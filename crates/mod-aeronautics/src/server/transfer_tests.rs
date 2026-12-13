@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 7] = [
+const STATES: [&str; 9] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -14,6 +14,8 @@ const STATES: [&str; 7] = [
     "minecraft:chest[facing=east,type=single,waterlogged=false]",
     "minecraft:iron_block",
     "create:linear_chassis[axis=x,sticky_bottom=false,sticky_top=true]",
+    "simulated:light_blue_nameplate[facing=north,position=single]",
+    "simulated:black_nameplate[facing=south,position=single]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -161,6 +163,13 @@ impl BlockEntitiesBackend for World {
 }
 impl api::BackendMut for World {}
 api::impl_backend_mut_areas!(World, except(levels, block_entities));
+impl api::LevelHost for World {
+    fn state_block(&self, block: BlockState) -> Option<&str> {
+        STATES.iter().enumerate().find_map(|(i, name)| {
+            (state(i as u32) == block).then(|| name.split('[').next().unwrap())
+        })
+    }
+}
 impl LevelsBackendMut for World {
     fn level_set_block(
         &mut self,
@@ -173,7 +182,24 @@ impl LevelsBackendMut for World {
         if self.block_state_has_block_entity(s) == Some(true) {
             self.contents.insert(pos, Compound::new());
         }
-        self.blocks.insert(pos, s);
+        // The old plate hears the write before the transfer can commit or roll back.
+        if let Some(old) = self.blocks.insert(pos, s)
+            && old != s
+            && api::LevelHost::state_block(self, old).is_some_and(crate::is_nameplate)
+        {
+            api::BlockPart::on_block_state_change(
+                &nameplate::Plate,
+                api::LevelSide::Server(self),
+                &mut api::OnBlockStateChangeEvent {
+                    dimension: api::LevelDimension::Overworld,
+                    pos: api::BlockPos::new(pos[0], pos[1], pos[2]),
+                    state: old,
+                    old,
+                    new: s,
+                    predicted: false,
+                },
+            );
+        }
         Ok(true)
     }
 }
@@ -186,6 +212,88 @@ impl BlockEntitiesBackendMut for World {
         self.contents.insert(be.fields().position, data);
         Ok(true)
     }
+}
+
+#[test]
+fn shared_name_survives_failed_save_landing_and_reassembly() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let [root, first, second] = [[10, 65, 10], [11, 65, 10], [12, 65, 10]];
+    for (pos, s) in [(root, 2), (first, 7), (second, 8)] {
+        world.blocks.insert(pos, state(s));
+    }
+    load(&world);
+    lock().glued_boxes.insert(DIM.into(), vec![[root, second]]);
+    let (id, count) = assemble_at(&mut world, DIM, root, None).unwrap();
+    assert_eq!(count, 3);
+    // The initial save omits the new fields, just like an older world.
+    clear();
+    load(&world);
+    let eye = [11.0, 66.5, 8.0];
+    for (dimension, at, index) in [
+        ("minecraft:the_nether", eye, 1),
+        (DIM, [0.0; 3], 1),
+        (DIM, eye, 0),
+        (DIM, eye, 3),
+    ] {
+        assert!(!nameplate::rename(&world, dimension, at, id, index, "No").unwrap());
+    }
+    assert!(lock().vessels[&id].name.is_empty());
+    assert!(nameplate::rename(&world, DIM, eye, id, 1, "Garuda ✈").unwrap());
+    world.refuse_save = true;
+    assert!(nameplate::rename(&world, DIM, eye, id, 2, "Lost").is_err());
+    assert_eq!(lock().vessels[&id].name, "Garuda ✈");
+    world.refuse_save = false;
+    clear();
+    load(&world);
+    assert_eq!(lock().vessels[&id].name, "Garuda ✈");
+    assert!(nameplate::rename(&world, DIM, eye, id, 2, "Rajawali").unwrap());
+    disassemble_vessel(&mut world, id, None).unwrap();
+    clear();
+    load(&world);
+    for pos in [first, second] {
+        assert_eq!(lock().landed_names[&(DIM.into(), pos)], "Rajawali");
+    }
+    world.refuse_save = true;
+    assert!(assemble_at(&mut world, DIM, second, None).is_err());
+    world.refuse_save = false;
+    assert_eq!(lock().landed_names[&(DIM.into(), second)], "Rajawali");
+    let (new_id, _) = assemble_at(&mut world, DIM, second, None).unwrap();
+    assert_eq!(lock().vessels[&new_id].name, "Rajawali");
+    assert!(nameplate::rename(&world, DIM, eye, new_id, 0, "").unwrap());
+    disassemble_vessel(&mut world, new_id, None).unwrap();
+    assert!(lock().landed_names.is_empty());
+    clear();
+}
+
+#[test]
+fn breaking_a_landed_plate_does_not_rename_its_replacement() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let pos = [10, 65, 10];
+    world.blocks.insert(pos, state(7));
+    load(&world);
+    let level = world.level(DIM).unwrap();
+    let (id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
+    assert!(nameplate::rename(&world, DIM, [10.5, 66.5, 8.0], id, 0, "Biru").unwrap());
+    disassemble_vessel(&mut world, id, None).unwrap();
+
+    // Changing the colour in place keeps the name. Breaking and replacing it loses it.
+    world
+        .level_set_block(level, pos, state(8), BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    assert_eq!(lock().landed_names[&(DIM.into(), pos)], "Biru");
+    for block in [state(0), state(8)] {
+        world
+            .level_set_block(level, pos, block, BlockUpdateFlags::CLIENTS)
+            .unwrap();
+    }
+    save(&world);
+    clear();
+    load(&world);
+    let (new_id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
+    assert!(lock().vessels[&new_id].name.is_empty());
+    clear();
 }
 
 #[test]

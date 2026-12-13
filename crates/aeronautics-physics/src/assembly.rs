@@ -86,8 +86,12 @@ pub fn assemble_connected(
             steering_limit_deg: 0.0,
             throttle_level: 0.0,
             altitude_min: 0.0,
+            altitude_min_set: false,
             altitude_max: 0.0,
+            altitude_max_set: false,
             velocity_max: 0.0,
+            typewriter_frequencies: Vec::new(),
+            typewriter_pressed: Vec::new(),
         });
 
         for delta in [

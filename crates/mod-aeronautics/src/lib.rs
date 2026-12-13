@@ -27,6 +27,15 @@ use mod_api::{
 pub const ID: &str = "tachyon_aeronautics";
 pub const VERSION: &str = "0.1.0";
 
+/// The bundled blocks are `simulated:<dye>_nameplate`.
+pub fn is_nameplate(id: &str) -> bool {
+    id.strip_prefix("simulated:")
+        .and_then(|path| path.strip_suffix("_nameplate"))
+        .is_some_and(|dye| create_kinetics::belt::DYE_COLORS.contains(&dye))
+}
+
+pub use ui::{nameplate_pad_click, nameplate_typing};
+
 /// Static registration record matching `tachyon/content/tachyon_aeronautics/horizon-mod.toml`.
 pub const BUILT: mod_api::__private::native::BuiltMod = mod_api::__private::native::BuiltMod {
     id: ID,
@@ -63,8 +72,18 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::Remove(id) => solid::remove_vessel(id),
                         net::ServerMsg::SetLocalPilot(id) => solid::set_local_pilot_vessel(id),
                         net::ServerMsg::SetLocalGrab(id) => solid::set_local_grab_vessel(id),
+                        net::ServerMsg::VesselName { vessel_id, name } => solid::set_name(vessel_id, name),
+                        net::ServerMsg::OpenNameplate { vessel_id, block_index, name } => {
+                            ui::queue_nameplate(context.client_host().map_err(failed)?, vessel_id, block_index, &name);
+                        }
                         net::ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones } => {
                             ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
+                        }
+                        net::ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y } => {
+                            ui::queue_altitude_sensor(vessel_id, block_index, min_y, max_y);
+                        }
+                        net::ServerMsg::OpenLinkedTypewriter { vessel_id, block_index, held_item, frequencies } => {
+                            ui::queue_linked_typewriter(vessel_id, block_index, held_item, frequencies);
                         }
                         net::ServerMsg::OpenValueBox {
                             vessel_id,
@@ -98,6 +117,7 @@ impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         glue::register(r);
         fx::register(r);
+        r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
         let mut handlers = r.payload_handlers();
         let mut view = handlers.registrar("1");
         let handler = Arc::new(NetHandler);
@@ -471,6 +491,22 @@ impl Hooks for Mod {
         event: &mut mod_api::ScreenKeyPressedPreEvent<'_>,
     ) -> Flow {
         ui::screen_key_pressed_pre(host, event)
+    }
+
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        ui::screen_char_typed_pre(host, event)
+    }
+
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
+    ) -> Flow {
+        ui::screen_mouse_dragged_pre(host, event)
     }
 
     fn screen_mouse_button_pressed_pre(

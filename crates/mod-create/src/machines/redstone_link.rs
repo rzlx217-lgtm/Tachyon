@@ -559,6 +559,25 @@ pub(crate) fn controller_remove(level: u8, key: &Key, pos: Pos) {
     }
 }
 
+/// A manual transmitter entry for a frequency pair given as item ids (the Linked
+/// Typewriter on a Tachyon vessel): joins the network at strength 15 where the
+/// typewriter block stands. Dyed-frequency colours are not carried by item ids.
+pub fn manual_entry_add(level: u8, first: &str, second: &str, pos: Pos) {
+    let key = Key::new(Frequency::of(first, -1), Frequency::of(second, -1));
+    controller_add(level, &key, pos);
+}
+
+/// Keeps a manual transmitter entry alive while its key is held.
+pub fn manual_entry_touch(level: u8, first: &str, second: &str, pos: Pos) {
+    let key = Key::new(Frequency::of(first, -1), Frequency::of(second, -1));
+    controller_touch(level, &key, pos);
+}
+
+pub fn manual_entry_remove(level: u8, first: &str, second: &str, pos: Pos) {
+    let key = Key::new(Frequency::of(first, -1), Frequency::of(second, -1));
+    controller_remove(level, &key, pos);
+}
+
 /// `LinkedControllerBindPacket`: the two frequency items a link is set to.
 pub(crate) fn link_stacks(nbt: &Compound) -> [Option<ItemStack>; 2] {
     [slot_stack(nbt, FREQUENCY_FIRST), slot_stack(nbt, FREQUENCY_LAST)]

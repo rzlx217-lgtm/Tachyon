@@ -2,10 +2,10 @@
 
 > **Untuk agen AI berikutnya:** Baca dokumen ini lebih dulu sebelum memindai ulang kode. Seluruh status progres, peta file, bug yang sudah terverifikasi, keputusan lisensi fisika, aset/kode Create yang bisa dipakai ulang, dan tahapan kerja terurut dicatat secara jujur di sini.
 
-- **Tanggal pembaruan** 13 Desember 2026
+- **Tanggal pembaruan** 14 Desember 2026
 - **Baseline:** `e0a958682e` + upgrade penuh `mod-create` ke `leanwrldd/Create-Horizon` (`5dff5d42d7` / `0.1.6`), bump target Create Aeronautics ke **`1.3.3`** (`fetch.rs` + `aeronautics_port.rs` `VERSION = "5"`), dan **Tahap 4 Slice 1** (`AltitudeSensor` min/max Y & `VelocitySensor` max b/s terkonfigurasi via `ValueBox`) pada cabang `tachyon` ([issue #2](https://github.com/barkfart34-netizen/Tachyon/issues/2)).
 - **Target mod referensi:** `create-aeronautics-bundled-1.21.1-1.3.3.jar` (berbasis **Create 6.0.10** + **Sable 2.x** `dev.ryanhcode.sable`, total **905 kelas Java top-level**: `simulated` 634, `aeronautics` 202, `offroad` 69). *(Di-upgrade dari `1.3.2` di `fetch.rs` dengan verifikasi SHA-512 Modrinth agar cocok dengan modpack penuh di [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md).)*
-- **Status** Tahap 4 Slice 2 di cabang `tachyon-stage4-diagram`, berdasarkan `eca3786654`. Diagram kapal dan perbaikan deklarasi Create 0.1.6 sudah lulus tes lokal. Layar `LinkedTypewriterScreen` dan `NameplateScreen`, blok mekanik lanjutan, benchmark server penuh 2.048 blok dan penyempurnaan kontrol sentuh masih terbuka.
+- **Status lokal** Tahap 4 Slice 5 di cabang `tachyon-hybrid-launcher`, di atas `10ae1435c3`. Diagram kapal, layar sensor ketinggian, Linked Typewriter dan editor nama kapal sudah tersedia. Berikutnya `SwivelBearing`, lalu blok mekanik lanjutan lainnya, benchmark server penuh 2.048 blok dan penyempurnaan kontrol sentuh.
 - **Kebijakan lisensi solver fisika:** `aeronautics-physics` memakai **`rapier3d-f64 0.36.1`** + **`parry3d-f64 0.31.1`** resmi Dimforge (berlisensi **Apache-2.0**). Fork **`ryanhcode/sable`** / `sable_rapier` **ditolak dan tidak boleh disalin** ke repositori karena berlisensi **PolyForm Shield 1.0.0** (non-compete source-available).
 - **Dokumen pendamping:** [rencana-modpack.md](rencana-modpack.md) · [create-port.md](create-port.md) · [tce.md](tce.md) · [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md) · [all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)
 
@@ -13,13 +13,23 @@
 
 ## 1. Status Singkat: Apa yang Sudah Jalan vs Belum
 
-### 13 Desember 2026 · Tahap 4 Slice 2
+### 14 Desember 2026 · Tahap 4 Slice 5 — `NameplateScreen`
+
+- Klik kanan atau ketuk salah satu dari 16 warna `simulated:<warna>_nameplate` pada kapal yang sudah dirakit. Semua papan di kapal itu menampilkan nama yang sama. Editor menerima satu baris Unicode hingga 32 unit UTF-16, mendukung seleksi dan salin/tempel, serta menampilkan jumlah unit yang terpakai. Enter atau Terapkan menyimpan perubahan, termasuk menghapus nama bila kolom dikosongkan. Esc, Batal atau ketukan di luar panel membuang perubahan.
+- Server mengirim nama saat editor dibuka. Saat menerima perubahan, server memeriksa kapal, dimensi, indeks dan jenis blok, jarak ke papan serta isi teks. Nama baru dikirim ke pemain setelah penyimpanan berhasil dan ke pemain yang baru masuk setelah snapshot kapal. `vessels-v1.json` lama tetap bisa dibaca. Saat kapal dibongkar, setiap papan menyimpan nama berdasarkan dimensi dan posisi hingga dirakit kembali atau dilepas. Bila dua kapal bernama digabung, papan bernama pertama yang ditemukan saat perakitan menentukan nama kapal.
+- Klien menggambar nama di sisi depan setiap papan dalam jarak 64 blok. Ukuran teks mengikuti lebar papan, warna tinta mengikuti warna papan, dan tulisan mengikuti gerak serta rotasi kapal. Saat kapal dibongkar, namanya tersimpan untuk perakitan berikutnya. Editor dan tulisan hanya aktif pada kapal yang sudah dirakit. Teks yang membentang di beberapa papan, pewarnaan dengan dye dan penguncian dengan honeycomb masih terbuka.
+- `cargo check` lulus untuk `aeronautics-physics`, `mod-aeronautics`, `mod-create`, `tachyon-desktop` dan `tachyon-android` (ARM64). Semua 45 tes `mod-aeronautics` lulus, termasuk pemulihan nama saat perakitan gagal dan penghapusan nama saat papan dilepas. Di `aeronautics-physics`, 38 tes lulus dan satu benchmark diabaikan.
+- Uji impor paket 1.3.3 memuat 95 blok, termasuk 16 warna dalam tag `simulated:nameplate_blocks`. Seluruh 256 kombinasi warna, arah dan posisi memiliki model. Uji geometri terpisah memeriksa 328 bidang glif untuk teks Latin, Han dan Arab pada empat arah dan dua orientasi kapal. Semua menghadap keluar, muat di papan dan memakai pencahayaan blok. Tampilan dalam gim, sinkronisasi dua klien termasuk pemain yang baru masuk, serta input fisik lewat papan ketik, kontroler dan layar sentuh Android masih perlu diuji.
+
+### 13 Desember 2026 · Tahap 4 Slice 3–4
 
 - Klik kanan atau ketuk kapal yang sudah dirakit sambil memegang `simulated:contraption_diagram`. Server memilih blok pertama yang terkena bidikan dalam jangkauan, termasuk jika blok itu assembler atau kemudi. Jika bidikan mengenai blok dunia, pesan menampilkan posisi dan jumlah zona Honey Glue yang mencakup blok tersebut.
 - Layar `crates/mod-aeronautics/src/ui/diagram.rs` menampilkan proyeksi atas, depan dan samping dalam koordinat lokal kapal. Pilih tab, gunakan tombol panah kiri/kanan atau roda mouse. Bingkai emas menandai blok sasaran dan tanda tambah sian menandai pusat massa. Tutup dengan X, Esc, E, atau ketuk di luar panel.
 - `ServerMsg::OpenDiagram` (tag 9) membawa ID kapal, indeks blok, massa dan jumlah zona lem. Klien memakai geometri yang sudah ada dan membaca tinggi, kecepatan dan RPM dari pembaruan posisi. Label tersedia dalam `id_id` dan `en_us`.
 - Pemeriksaan paket Create 0.1.6 kini memvalidasi 644 blok dan 693 item, termasuk minecart. `block` menentukan penempatan item. `world` pada cairan membuat blok dan ember madu serta cokelat secara otomatis. Penanda staging naik dari v3 ke v4 sehingga instalasi yang punya JAR Create di cache dapat memuat ulang deklarasi saat startup.
-- Tes lokal Windows lulus untuk `aeronautics-physics` (36, satu benchmark diabaikan), `mod-aeronautics` (29) dan `tachyon_create_decl` (1). Pengujian perangkat sentuh fisik masih terbuka.
+- Klik kanan pada `simulated:altitude_sensor` di kapal membuka satu panel untuk batas minimum dan maksimum. Tombol, ketukan, dan klik pada slider mengubah nilainya; Apply mengirim keduanya dan mempertahankan jarak minimal 8 Y. Paket `OpenAltitudeSensor` memvalidasi rentang dan langkah 8; flag konfigurasi baru menjaga nilai Y=0 tetap berbeda dari nilai bawaan pada save/load.
+- Klik kanan atau ketuk `simulated:linked_typewriter` di kapal membuka `LinkedTypewriterScreen` (`crates/mod-aeronautics/src/ui/typewriter.rs`): papan ketik 37 tombol (digit, QWERTY, ASDF, ZXCV, spasi). Menahan tombol fisik (dipolling tiap tick klien) atau menahan sel dengan pointer/sentuhan mengirim sinyal selama tombol ditahan; tombol dengan pasangan frekuensi bukan-kosong juga menjadi entri manual 15 pada jaringan Redstone Link Create (`mod-create::manual_entry_add/touch/remove`, ditahan hidup oleh `level_tick` dan dilepas saat tombol lepas, layar ditutup, atau pemain keluar). Tombol yang ditahan juga memberi daya 15 pada blok typewriter di jaringan redstone onboard (`onboard.rs`). Setiap tombol menyimpan dua slot frekuensi item (tersimpan di `BlockCell::typewriter_frequencies`, `""` = kosong); mengklik slot menyalin item di tangan utama saat layar dibuka, dan Clear mengosongkan keduanya. Paket `OpenLinkedTypewriter` (tag 11) memvalidasi jumlah kunci; pesan `TypewriterKey` (tag 4) dan `SetTypewriterFrequency` (tag 5) memvalidasi indeks kunci, slot, dan id item. Batasan jujur slice ini: slot frekuensi belum berupa slot inventaris hantu (Curios/`simulated` item mode juga masih terbuka), warna dye frekuensi tidak dibawa (hanya id item), typewriter hanya berfungsi sebagai blok onboard kapal (belum ada block entity dunia), dan dua pemain menahan tombol yang sama pada typewriter yang sama berbagi status tekan.
+- `cargo check --locked --offline -j 1 -p aeronautics-physics -p mod-aeronautics -p mod-create` lulus. Tes crate: `aeronautics-physics` 38 lulus, 1 benchmark diabaikan; `mod-aeronautics` 38 lulus; tes `redstone_link` di `mod-create` 2 lulus. `rustfmt --check` pada berkas baru `typewriter.rs` lulus, kedua JSON bahasa valid, dan `python tools/check_public_tree.py` lulus. Peringatan yang tampil berasal dari kode `mod-create` yang sudah ada. Pengujian perangkat sentuh fisik masih terbuka.
 
 ### Perubahan Tahap 1, Migrasi Rapier 0.36.1 & Fondasi Tahap 2
 
@@ -99,7 +109,7 @@
 
 ### Gap tersisa terhadap Create Aeronautics asli
 - **Tersisa di Tahap 3:** tidak ada untuk item-level mekanik inti (catatan aset: blok `control_surface` & `aero_turbine` terpisah tidak ada pada JSON blok bundle 1.3.2; kendali aerodinamik ditangani oleh `BlockRole::Sail` / `simulated:*_symmetric_sail`).
-- **Tersisa di Tahap 4** GUI kustom `simulated` (`LinkedTypewriterScreen`, `AltitudeSensorScreen`, `NameplateScreen`), blok mekanik lanjutan (`SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`), benchmark server penuh 2.048 blok, serta sinkronisasi HUD sentuh Android untuk kendali steering/GUI baru.
+- **Tersisa di Tahap 4** blok mekanik lanjutan (`SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`), benchmark server penuh 2.048 blok, uji main layar baru, serta penyesuaian HUD sentuh Android untuk kemudi dan GUI baru.
 
 ---
 
@@ -126,28 +136,29 @@
 | File | Peran | Catatan penting |
 |---|---|---|
 | `lib.rs` | Hook mod native: lifecycle server/klien, `server_tick` (`/tick freeze` guard), `standalone_models`, `model_baking_completed`, `right_click_empty`, input pilot & GUI HUD | Mengirim `ACTION_INTERACT_VESSEL` saat `right_click_empty` |
-| `net.rs` | Protokol biner `tachyon_aeronautics:net`: `VesselSnapshot`, `RenderBlock` (dengan `state` & `shape`), trailing record `EXTRA_VESSEL_ANIM` (`propeller_angle`, `pilot_seat`, `WheelVisualState`), `ACTION_INTERACT_VESSEL = 6`, `GlueView` | Kompatibel mundur untuk pembaca blok lama; roundtrip teruji |
-| `server.rs` & `server/transfer_tests.rs` | Perakitan, pendaratan, simpan/muat `vessels-v1.json`, guard `WORLD_RUNNING`, rollback lem & muatan, `try_interact_vessel`, `fx::tick_vessel_fx`, Honey Glue (`!s.loaded` guard + bunyi), `level_tick`, `/aero` | 6 tes di `transfer_tests.rs` + tes unit `server.rs` |
+| `net.rs` | Protokol biner `tachyon_aeronautics:net`, `VesselSnapshot`, `RenderBlock`, `EXTRA_VESSEL_ANIM`, `ACTION_INTERACT_VESSEL = 6`, `GlueView`, `OpenAltitudeSensor` (10), `OpenLinkedTypewriter` (11), `OpenNameplate` (12), `VesselName` (13) | Pesan klien `TypewriterKey` (4), `SetTypewriterFrequency` (5) dan `SetNameplate` (6). Nama divalidasi terpisah dari paket posisi dan geometri. |
+| `server.rs`, `server/nameplate.rs`, `server/transfer_tests.rs` | Perakitan, pendaratan, simpan/muat `vessels-v1.json`, `WORLD_RUNNING`, rollback lem, muatan dan nama, `try_interact_vessel`, `fx::tick_vessel_fx`, Honey Glue, `level_tick`, `/aero` | `ActiveVessel::name` untuk kapal aktif dan `State::landed_names` untuk papan setelah pembongkaran. Hook `simulated:nameplate_blocks` membersihkan nama saat papan dilepas. |
 | `transfer.rs` | Capture blok & NBT container (`CargoBlock`, `Cell`), read-back verification, transaksi `apply` + rollback penuh | Menjamin container tidak kehilangan NBT saat dirakit/mendarat |
 | `solid.rs`, `entity_collision.rs` | Cache kapal klien (`ClientVessel`, `RenderVessel`), interpolasi pose/sudut/roda (`lerp_angle`, `interpolate_wheels`), `Hull` (`ContinuousOBBCollider` + `save_client_player_from_clipping`), pass pemain lokal & mob/item server | `standing_on_vessel_deck_carries_player_with_vessel` & `rotated_slab_collides_at_the_side_and_underside_but_leaves_the_gap_open` |
 | `glue.rs` | Outline 3D Honey Glue (`WorldLine` zona cyan/hijau & preview kuning-emas), partikel madu, sinkronisasi `GlueView` | Kepemilikan zona & validasi mutasi tetap di server |
 | `render.rs` | Registrasi & render 6 model parsial animasi via `StandaloneModelsEvent` + HUD pilot brass `render_gui_post` | Memutar baling-baling, piringan bearing, dan menyalakan api `adjustable_burner/fire` |
 | `fx.rs` *(baru)* | Partikel server ter-throttle (`flame`, `soul_fire_flame`, `smoke`, `cloud`) & bunyi `campfire.crackle` untuk burner, baling-baling, dan debu ban | Berjalan tiap `(tick + id) % 4 == 0` |
-| `interact.rs` | Raycast 6-DOF ray-AABB ke blok kapal aktif (`raycast_vessel_blocks`) & `classify_hit` (`TogglePilot`, `CycleBurner`, `MountTire`, `OpenContainer`, `OpenValueBox`, `Disassemble`) | Mencakup konstanta `VALUE_STEERING_LIMIT`, `VALUE_WHEEL_STIFFNESS`, `VALUE_THROTTLE_TRIM` + tes unit |
-| `ui.rs` *(baru)* | Layar mod brass `ValueBox` (batas kemudi, kekakuan suspensi, trim throttle) & layar Cargo kontainer onboard 9x3 + inventori pemain | Sinkron dengan `OpenValueBox` / `OpenCargo` & tes hit-test `value_box_snaps_and_cargo_slot_grid_hits_accurately` |
+| `interact.rs` | Raycast 6-DOF ray-AABB ke blok kapal aktif (`raycast_vessel_blocks`) dan `classify_hit` (`OpenAltitudeSensor`, `OpenLinkedTypewriter`, `OpenNameplate`, `TogglePilot`, `MountTire`, `OpenContainer`, `OpenValueBox`, `Disassemble`) | Bidikan mengikuti rotasi kapal. Item diagram tetap diprioritaskan saat membidik papan nama. |
+| `ui.rs`, `ui/{diagram,altitude,typewriter,nameplate}.rs` | Diagram, panel sensor ketinggian min/max Y, Linked Typewriter, editor nama, `ValueBox`, dan Cargo onboard 9x3 + inventori pemain | Editor nama memakai `Widgets` dan `TextField` untuk seleksi, input teks, Terapkan dan Batal. |
 
 ### C. Titik Kait (Hooks) di Workspace Lain (`crates/horizon-client/` & `crates/mod-create/`)
 | File & Simbol | Peran |
 |---|---|
 | `crates/horizon-client/src/tachyon/fetch.rs` | Sumber unduhan JAR `AERONAUTICS` (tanpa menyalin `data/create/` lintas-namespace) |
-| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `VERSION = "4"`, `refresh_all`, `fix`, `restore_recipes`, strip namespace asing & normalisasi model OBJ/cuboid |
+| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `VERSION = "5"`, `refresh_all`, `fix`, `restore_recipes`, strip namespace asing & normalisasi model OBJ/cuboid |
 | `crates/horizon-client/src/tachyon/import.rs:138-140` | Memanggil `aeronautics_port::fix` & `restore_recipes` saat impor mod |
 | `crates/horizon-client/src/creative.rs` | Menggabungkan `aeronautics`, `simulated`, `offroad` ke tab `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`) |
 | `crates/horizon-client/src/tachyon_native_mods.rs:14,17,112` | Pendaftaran `mod_aeronautics` bersama `horizon_quests` dan `mod_create` |
-| `crates/horizon-client/src/game.rs:2185-2325` & `:5575` | `Game::aeronautics_vessel_geometry` — merender semua blok 6-DOF kapal serta ban `offroad:*_tire` beranimasi (`drop_y`, `steer`, `spin`) |
+| `crates/horizon-client/src/game.rs` | `Game::aeronautics_vessel_geometry` merender blok kapal 6-DOF, tulisan pada papan (`aeronautics_nameplate_text`) dan ban `offroad:*_tire` beranimasi (`drop_y`, `steer`, `spin`) |
+| `crates/horizon-client/src/game/tachyon_mods.rs`, `game/interface/{ime,pad_menu}.rs` | Fokus kolom nama, input IME, papan ketik Android dan pengendali, serta aktivasi tombol dengan pengendali |
 | `crates/horizon-client/src/game/network/remote/mod.rs:7486-7556` | `modded_local_player_solid()` menjalankan pass Create dan `mod_aeronautics::solid::local_player_pass_in` sebelum kirim posisi |
 | `crates/mod-create/src/lib.rs` & `crates/mod-create/src/machines/super_glue.rs` | Mengekspor `read_super_glue` dan `write_super_glue` agar `mod-aeronautics` ikut menangkap & mengembalikan Create Super Glue secara atomik |
-| `tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/{en_us,id_id}.json` | Teks terjemahan error transfer `tachyon_aeronautics.transfer.*` (bahasa Inggris & Indonesia) |
+| `tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/{en_us,id_id}.json` | Terjemahan pesan transfer dan layar kapal, termasuk `tachyon_aeronautics.nameplate.*` (bahasa Inggris dan Indonesia) |
 
 ### D. KODE CREATE YANG SUDAH DIPAKAI ULANG & YANG MASIH TERBUKA UNTUK TAHAP 3–4
 - **Sudah dipakai ulang:** `collider_obb.rs`, `collider.rs`, `solid.rs` (untuk `entity_collision.rs`), `super_glue.rs` (`GlueBox`, `GlueSet`, `minimised`), `chassis.rs` (`is_chassis`, `is_sticky`), `contraption.rs` (`Transform`, `State`), dan `nixie_tube::look_vector`.
@@ -170,7 +181,7 @@
 | 9 | Kursi, Steering Wheel & Kontrol | `SteeringWheelBlockEntity` (tahan klik kanan + gerak mouse + ValueBox) + klik blok onboard | Kamera bebas, klik kanan langsung kursi/kemudi/burner/wheel mount/assembler onboard via raycast 6-DOF (`interact.rs`); belum hold-click mouse steering & klik container/tuas umum | **55%** | Tahap 2 klik blok; Tahap 3 mouse steer |
 | 10 | Simulasi Kinetik & Redstone Onboard | SubLevel penuh: jaringan kinetik Create, redstone, mesin, dan blok entity tetap hidup di kapal | **0%** — blok di atas kendaraan masih snapshot statis `BlockCell` sampai mendarat | **0%** | Tahap 3 |
 | 11 | Sensor & Redstone Link Onboard | `AltitudeSensor`, `SpeedSensor`, `Compass`, `Gyroscope`, `AnalogLever` | Pembacaan telemetri pasif di `sensors.rs`, belum memancarkan sinyal redstone onboard | **10%** | Tahap 3 |
-| 12 | GUI Kustom `simulated` | `DiagramScreen`, `LinkedTypewriterScreen`, `AltitudeSensorScreen`, `NameplateScreen`, ValueBox | HUD pilot, ValueBox sensor, diagram interaktif tiga tampak | Sebagian | Tahap 4 |
+| 12 | GUI Kustom `simulated` | `DiagramScreen`, `LinkedTypewriterScreen`, `AltitudeSensorScreen`, `NameplateScreen`, ValueBox | HUD pilot, sensor ketinggian gabungan, diagram tiga tampak, Linked Typewriter dengan frekuensi per tombol, editor nama bersama dan tulisan di papan kapal | Uji main dan penyempurnaan tersisa | Tahap 4 |
 | 13 | Blok Mekanik Lanjutan `simulated` | `SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`, `Anchor` | Belum diporting sebagai perilaku mekanik aktif | **0%** | Tahap 4 |
 | 14 | Audio & Partikel | Suara propeller, burner, roda/suspensi, lem, partikel api/asap/madu/angin/debu | Partikel burner (`flame`/`soul_fire_flame`/`smoke`), propeller (`cloud`), debu ban, partikel & suara madu, serta `campfire.crackle` burner & suara pasang ban/pemantik api sudah jalan; suara putaran propeller & gesekan suspensi lanjutan belum ada | **55%** | Tahap 2 |
 | 15 | Persistensi, Multiplayer & Lifecycle | Simpan/muat vessel di dunia, sinkron LAN/server, rejoin/shutdown bersih | `vessels-v1.json` tervalidasi penuh, rollback atomic, bersihkan pilot saat disconnect/reopen, sinkron animasi `EXTRA_VESSEL_ANIM`, lulus playtest `smoke.py` + `lan.py` | **75%** | **Tahap 1 selesai** (SubLevel state di Tahap 3) |
@@ -211,11 +222,12 @@
 - [x] **Balon 3D & Pendaratan Lembut (`buoyancy.rs`, `rapier_world.rs`):** `BalloonLayerGraph` per-Y-layer + `LiftingGasType` + `step_balloon_gas`, serta `soft_landing_alignment_torque` saat rem ditekan di darat.
 - [x] **Kemudi, Suspensi, Kontainer Onboard & Permukaan Aerodinamik (`wheels.rs`, `aero.rs`, `transfer.rs`, `ui.rs`, `lib.rs`):** `SteeringWheel` (tahan klik kanan + gerak mouse + `ValueBox` batas kemudi), `WheelMount` (`ValueBox` kekakuan suspensi per-roda), layar Cargo kontainer onboard 9x3 dengan pelestarian tag non-`Items`, serta permukaan kendali aerodinamik via `BlockRole::Sail` (`simulated:*_symmetric_sail`; tidak ada blok terpisah `control_surface`/`aero_turbine` pada JSON aset 1.3.2 yang di-stage).
 
-### Tahap 4 — GUI Kustom `simulated`, Blok Lanjutan & Polish Android *(SLICE 2)*
+### Tahap 4 — GUI Kustom `simulated`, Blok Lanjutan & Polish Android *(SLICE 5)*
 1. **Sensor Terkonfigurasi & GUI Kustom (`simulated`):**
-   - [x] `AltitudeSensor` (batas `altitude_min` / `altitude_max` Y `-64..=384`) & `VelocitySensor` (`velocity_max` `2..=64` b/d) terkonfigurasi di `mass.rs`/`onboard.rs`/`interact.rs`/`server.rs`/`ui.rs` + upgrade pin `1.3.3`.
+   - [x] `AltitudeSensor` (batas minimum Y `-64..=376`, maksimum Y `-64..=384`, jarak minimum 8) dan layar gabungan; `VelocitySensor` (`velocity_max` `2..=64` b/d) terkonfigurasi melalui `ValueBox`. Nilai Y=0 tetap tersimpan eksplisit.
    - [x] Diagram kapal dengan proyeksi tiga tampak, telemetri dan pemilihan sasaran sesuai bidikan.
-   - [ ] `LinkedTypewriterScreen`, `NameplateScreen` dan layar khusus sensor ketinggian.
+   - [x] `LinkedTypewriterScreen`: papan ketik 37 tombol onboard; tombol ditahan mengirim ke Redstone Link dunia (entri manual Create) dan memberi daya onboard; frekuensi per tombol dari item di tangan.
+   - [x] `NameplateScreen` untuk 16 warna papan pada kapal rakitan. Satu nama per kapal, disinkronkan oleh server dan dipulihkan saat perakitan ulang.
 2. **Blok Mekanik Lanjutan:** `SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`.
 3. **Polish Android:** sinkronkan layout sentuh Android agar nyaman dengan skema kemudi & GUI baru.
 

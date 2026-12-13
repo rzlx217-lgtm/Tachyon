@@ -2215,6 +2215,53 @@ impl Game<'_> {
         (sky << 4) | block
     }
 
+    fn aeronautics_nameplate_text(
+        &self,
+        plate: &mod_aeronautics::net::RenderBlock,
+        name: &str,
+        block_mat: glam::Mat4,
+        light: u32,
+        out: &mut Vec<horizon_client::mesher::Vertex>,
+    ) {
+        use glam::{Mat4, Vec3};
+        use horizon_client::block_entity_render::{TextRun, push_text};
+
+        let font = &self.gui.atlas.font;
+        let width = font.width(name);
+        let scale = (0.84 / width.max(1.0)).min(0.044);
+        // In the north model the front is at z=12/16. Face local +Z outwards,
+        // just clear of that surface, with the font's +Y pointing down.
+        let matrix = block_mat
+            * Mat4::from_translation(Vec3::splat(0.5))
+            * Mat4::from_rotation_y(-plate.facing.yaw_deg().to_radians())
+            * Mat4::from_translation(Vec3::new(0.0, 0.0, -0.248))
+            * Mat4::from_scale(Vec3::new(scale, -scale, scale));
+        let ink = match plate.block_id.as_str() {
+            "simulated:black_nameplate" | "simulated:blue_nameplate" | "simulated:brown_nameplate"
+            | "simulated:gray_nameplate" | "simulated:green_nameplate" | "simulated:purple_nameplate"
+            | "simulated:red_nameplate" => 0xFF_FFF6DD,
+            _ => 0xFF_191617,
+        };
+        let text = horizon_client::bidi::visual_str(name);
+        push_text(
+            &|ch| font.glyph(ch),
+            None,
+            &TextRun {
+                matrix,
+                x: -width * 0.5,
+                y: -4.0,
+                text: &text,
+                style: &Default::default(),
+                color: ink,
+                outline: 0,
+                light,
+                tier: 0,
+            },
+            out,
+        );
+        self.text_patches.borrow_mut().extend(font.take_patches());
+    }
+
     fn aeronautics_vessel_geometry(
         &mut self,
         camera: glam::DVec3,
@@ -2321,6 +2368,11 @@ impl Game<'_> {
                         self.special_block_model(sid, block_mat, packed_light, out);
                     }
                     self.lit_entity(start..out.len());
+                    if !vessel.name.is_empty() && mod_aeronautics::is_nameplate(&b.block_id)
+                        && block_world.distance_squared(camera) < 64.0 * 64.0
+                    {
+                        self.aeronautics_nameplate_text(b, &vessel.name, block_mat, light, out);
+                    }
                 }
                 if let Some(tire) = b.tire {
                     let tire_id = match tire {

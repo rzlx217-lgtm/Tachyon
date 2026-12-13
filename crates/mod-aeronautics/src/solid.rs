@@ -21,6 +21,7 @@ pub use mod_create::solid::client::LocalPlayer;
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
     pub snapshot: VesselSnapshot,
+    name: Arc<str>,
     pub blocks: Arc<Vec<RenderBlock>>,
     pub prev_position: Vec3,
     pub prev_orientation: Quat,
@@ -47,6 +48,7 @@ const TELEPORT_SNAP_DISTANCE: f64 = 12.0;
 #[derive(Clone, Debug)]
 pub struct RenderVessel {
     pub id: u64,
+    pub name: Arc<str>,
     pub position: Vec3,
     pub orientation: Quat,
     pub center_of_mass: Vec3,
@@ -100,6 +102,7 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
                 interpolate_wheels(&v.prev_wheel_visuals, &v.render_wheel_visuals, t);
             RenderVessel {
                 id: v.snapshot.id,
+                name: Arc::clone(&v.name),
                 position,
                 orientation,
                 center_of_mass: v.snapshot.center_of_mass,
@@ -147,6 +150,12 @@ pub(crate) fn local_grab_info() -> Option<(u64, usize)> {
     let id = local_grab_vessel_id()?;
     let map = vessels();
     map.get(&id).map(|v| (id, v.blocks.len()))
+}
+
+pub(crate) fn set_name(id: u64, name: String) {
+    if let Some(v) = vessels().get_mut(&id) {
+        v.name = name.into();
+    }
 }
 
 pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
@@ -243,10 +252,13 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let target_orientation = snap.orientation;
     let target_propeller_angle = snap.propeller_angle;
     let target_wheel_visuals = snap.wheel_visuals.clone();
+    // Name updates are separate. A new block or pilot snapshot keeps the current label.
+    let name = map.get(&snap.id).map(|v| Arc::clone(&v.name)).unwrap_or_default();
     map.insert(
         snap.id,
         ClientVessel {
             snapshot: snap,
+            name,
             blocks,
             prev_position,
             prev_orientation,
@@ -562,6 +574,31 @@ mod tests {
     use aeronautics_physics::{Facing, IDENTITY_QUAT, StepTelemetry};
 
     static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn vessel_label_follows_snapshot_updates_and_clears_on_removal() {
+        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = aeronautics_physics::RigidContraption::from_blocks(7, [0.0; 3], vec![
+            aeronautics_physics::BlockCell::new([0; 3], "simulated:white_nameplate", Facing::North),
+        ]);
+        let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        apply_snapshot(snap.clone());
+        set_name(7, "Angkasa".into());
+        snap.position[0] = 3.0;
+        snap.pilot_uuid = Some(42);
+        apply_snapshot(snap.clone());
+        assert_eq!(&*render_vessels(dim, 0.5)[0].name, "Angkasa");
+        set_name(7, String::new());
+        assert!(render_vessels(dim, 1.0)[0].name.is_empty());
+        set_name(7, "Past".into());
+        remove_vessel(7);
+        set_name(7, "Late".into());
+        apply_snapshot(snap);
+        assert!(render_vessels(dim, 1.0)[0].name.is_empty());
+        clear();
+    }
 
     #[test]
     fn standing_on_vessel_deck_carries_player_with_vessel() {

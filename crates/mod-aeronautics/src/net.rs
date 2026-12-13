@@ -22,6 +22,74 @@ pub const ACTION_GLUE_RESIZE: u8 = 8;
 
 const CLIENT_MSG_MAGIC: u8 = 0xA1;
 
+/// Same units as the native text field. Even 32 three-byte glyphs fit a u8 byte count.
+pub(crate) const NAME_LIMIT: usize = 32;
+
+pub(crate) fn name_character(c: char) -> bool {
+    !c.is_control() && !matches!(c, '§' | '\u{2028}' | '\u{2029}')
+}
+
+pub(crate) fn valid_name(name: &str) -> bool {
+    name.len() <= NAME_LIMIT * 3
+        && name.encode_utf16().count() <= NAME_LIMIT
+        && name.chars().all(name_character)
+}
+
+fn push_name(out: &mut Vec<u8>, name: &str) {
+    out.push(name.len() as u8);
+    out.extend_from_slice(name.as_bytes());
+}
+
+/// The Linked Typewriter's keys in keyboard rows (digits, QWERTY row, ASDF row,
+/// ZXCV row, space): `(Horizon key name, label)`.
+pub const TYPEWRITER_KEYS: [(&str, &str); 37] = [
+    ("key.keyboard.1", "1"),
+    ("key.keyboard.2", "2"),
+    ("key.keyboard.3", "3"),
+    ("key.keyboard.4", "4"),
+    ("key.keyboard.5", "5"),
+    ("key.keyboard.6", "6"),
+    ("key.keyboard.7", "7"),
+    ("key.keyboard.8", "8"),
+    ("key.keyboard.9", "9"),
+    ("key.keyboard.0", "0"),
+    ("key.keyboard.q", "Q"),
+    ("key.keyboard.w", "W"),
+    ("key.keyboard.e", "E"),
+    ("key.keyboard.r", "R"),
+    ("key.keyboard.t", "T"),
+    ("key.keyboard.y", "Y"),
+    ("key.keyboard.u", "U"),
+    ("key.keyboard.i", "I"),
+    ("key.keyboard.o", "O"),
+    ("key.keyboard.p", "P"),
+    ("key.keyboard.a", "A"),
+    ("key.keyboard.s", "S"),
+    ("key.keyboard.d", "D"),
+    ("key.keyboard.f", "F"),
+    ("key.keyboard.g", "G"),
+    ("key.keyboard.h", "H"),
+    ("key.keyboard.j", "J"),
+    ("key.keyboard.k", "K"),
+    ("key.keyboard.l", "L"),
+    ("key.keyboard.z", "Z"),
+    ("key.keyboard.x", "X"),
+    ("key.keyboard.c", "C"),
+    ("key.keyboard.v", "V"),
+    ("key.keyboard.b", "B"),
+    ("key.keyboard.n", "N"),
+    ("key.keyboard.m", "M"),
+    ("key.keyboard.space", "Space"),
+];
+
+/// Whether `id` may be stored as one typewriter frequency slot (empty clears).
+pub fn valid_typewriter_frequency(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':'))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
     SetBlockSetting {
@@ -38,6 +106,22 @@ pub enum ClientMsg {
         half: bool,
     },
     CargoClose,
+    SetNameplate { vessel_id: u64, block_index: u32, name: String },
+    /// A typewriter key (index into `TYPEWRITER_KEYS`) went down or up.
+    TypewriterKey {
+        vessel_id: u64,
+        block_index: u32,
+        key: u8,
+        pressed: bool,
+    },
+    /// One frequency slot of a typewriter key takes an item id (empty clears it).
+    SetTypewriterFrequency {
+        vessel_id: u64,
+        block_index: u32,
+        key: u8,
+        slot: u8,
+        item_id: String,
+    },
 }
 
 impl ClientMsg {
@@ -74,6 +158,36 @@ impl ClientMsg {
             Self::CargoClose => {
                 out.push(3);
             }
+            Self::SetNameplate { vessel_id, block_index, ref name } => {
+                out.push(6);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                push_name(&mut out, name);
+            }
+            Self::TypewriterKey { vessel_id, block_index, key, pressed } => {
+                out.push(4);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                out.push(key);
+                out.push(u8::from(pressed));
+            }
+            Self::SetTypewriterFrequency {
+                vessel_id,
+                block_index,
+                key,
+                slot,
+                ref item_id,
+            } => {
+                out.push(5);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                out.push(key);
+                out.push(slot);
+                let bytes = item_id.as_bytes();
+                let len = bytes.len().min(255) as u8;
+                out.push(len);
+                out.extend_from_slice(&bytes[..usize::from(len)]);
+            }
         }
         out
     }
@@ -98,6 +212,39 @@ impl ClientMsg {
                 half: r.u8()? != 0,
             }),
             3 => Some(Self::CargoClose),
+            6 => Some(Self::SetNameplate {
+                vessel_id: r.u64()?,
+                block_index: r.u32()?,
+                name: r.final_name()?,
+            }),
+            4 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let key = r.u8()?;
+                let pressed = r.u8()?;
+                (usize::from(key) < TYPEWRITER_KEYS.len() && r.0.is_empty()).then_some(
+                    Self::TypewriterKey { vessel_id, block_index, key, pressed: pressed != 0 },
+                )
+            }
+            5 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let key = r.u8()?;
+                let slot = r.u8()?;
+                let len = usize::from(r.u8()?);
+                let item_id = std::str::from_utf8(r.take(len)?).ok()?.to_owned();
+                (usize::from(key) < TYPEWRITER_KEYS.len()
+                    && slot < 2
+                    && r.0.is_empty()
+                    && (item_id.is_empty() || valid_typewriter_frequency(&item_id)))
+                .then_some(Self::SetTypewriterFrequency {
+                    vessel_id,
+                    block_index,
+                    key,
+                    slot,
+                    item_id,
+                })
+            }
             _ => None,
         }
     }
@@ -169,6 +316,9 @@ pub enum ServerMsg {
     Remove(u64),
     SetLocalPilot(u64),
     SetLocalGrab(u64),
+    OpenNameplate { vessel_id: u64, block_index: u32, name: String },
+    /// A rename is independent of the vessel's geometry and motion.
+    VesselName { vessel_id: u64, name: String },
     Glue(crate::glue::GlueView),
     /// Geometry and live readings already travel in Snapshot and PoseUpdate.
     OpenDiagram {
@@ -176,6 +326,20 @@ pub enum ServerMsg {
         block_index: u32,
         mass_kg: f64,
         glue_zones: u32,
+    },
+    OpenAltitudeSensor {
+        vessel_id: u64,
+        block_index: u32,
+        min_y: i32,
+        max_y: i32,
+    },
+    OpenLinkedTypewriter {
+        vessel_id: u64,
+        block_index: u32,
+        /// Item in the opening player's main hand, copied into a frequency slot on click.
+        held_item: String,
+        /// One frequency pair per `TYPEWRITER_KEYS` entry, padded with empties.
+        frequencies: Vec<[String; 2]>,
     },
     OpenValueBox {
         vessel_id: u64,
@@ -466,6 +630,11 @@ impl<'a> Reader<'a> {
     fn u8(&mut self) -> Option<u8> {
         Some(self.take(1)?[0])
     }
+    fn final_name(&mut self) -> Option<String> {
+        let len = usize::from(self.u8()?);
+        let name = std::str::from_utf8(self.take(len)?).ok()?;
+        (self.0.is_empty() && valid_name(name)).then(|| name.to_owned())
+    }
     fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
@@ -568,6 +737,42 @@ impl ServerMsg {
                 out.extend_from_slice(&block_index.to_le_bytes());
                 push_f64(&mut out, *mass_kg);
                 out.extend_from_slice(&glue_zones.to_le_bytes());
+            }
+            ServerMsg::OpenNameplate { vessel_id, block_index, name } => {
+                out.push(12);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                push_name(&mut out, name);
+            }
+            ServerMsg::VesselName { vessel_id, name } => {
+                out.push(13);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                push_name(&mut out, name);
+            }
+            ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y } => {
+                out.push(10);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                out.extend_from_slice(&min_y.to_le_bytes());
+                out.extend_from_slice(&max_y.to_le_bytes());
+            }
+            ServerMsg::OpenLinkedTypewriter { vessel_id, block_index, held_item, frequencies } => {
+                out.push(11);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                let push_id = |dst: &mut Vec<u8>, id: &str| {
+                    let bytes = id.as_bytes();
+                    let len = bytes.len().min(255) as u8;
+                    dst.push(len);
+                    dst.extend_from_slice(&bytes[..usize::from(len)]);
+                };
+                push_id(&mut out, held_item);
+                let count = frequencies.len().min(TYPEWRITER_KEYS.len()) as u8;
+                out.push(count);
+                for pair in frequencies.iter().take(usize::from(count)) {
+                    push_id(&mut out, &pair[0]);
+                    push_id(&mut out, &pair[1]);
+                }
             }
             ServerMsg::OpenValueBox {
                 vessel_id,
@@ -728,6 +933,15 @@ impl ServerMsg {
             0 => Some(ServerMsg::Remove(r.u64()?)),
             2 => Some(ServerMsg::SetLocalPilot(r.u64()?)),
             5 => Some(ServerMsg::SetLocalGrab(r.u64()?)),
+            12 => Some(ServerMsg::OpenNameplate {
+                vessel_id: r.u64()?,
+                block_index: r.u32()?,
+                name: r.final_name()?,
+            }),
+            13 => Some(ServerMsg::VesselName {
+                vessel_id: r.u64()?,
+                name: r.final_name()?,
+            }),
             4 => {
                 let id = r.u64()?;
                 let position = r.vec3()?;
@@ -861,6 +1075,39 @@ impl ServerMsg {
                     ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones },
                 )
             }
+            10 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let min_y = r.i32()?;
+                let max_y = r.i32()?;
+                (r.0.is_empty() && valid_altitude_thresholds(min_y, max_y)).then_some(
+                    ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y },
+                )
+            }
+            11 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let held_len = usize::from(r.u8()?);
+                let held_item = std::str::from_utf8(r.take(held_len)?).ok()?.to_owned();
+                let count = usize::from(r.u8()?);
+                if count > TYPEWRITER_KEYS.len() {
+                    return None;
+                }
+                let mut frequencies = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let first_len = usize::from(r.u8()?);
+                    let first = std::str::from_utf8(r.take(first_len)?).ok()?.to_owned();
+                    let second_len = usize::from(r.u8()?);
+                    let second = std::str::from_utf8(r.take(second_len)?).ok()?.to_owned();
+                    frequencies.push([first, second]);
+                }
+                r.0.is_empty().then_some(ServerMsg::OpenLinkedTypewriter {
+                    vessel_id,
+                    block_index,
+                    held_item,
+                    frequencies,
+                })
+            }
             7 => Some(ServerMsg::OpenValueBox {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
@@ -902,9 +1149,43 @@ impl ServerMsg {
     }
 }
 
+fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
+    (-64..=376).contains(&min_y)
+        && (-64..=384).contains(&max_y)
+        && max_y - min_y >= 8
+        && (min_y + 64) % 8 == 0
+        && (max_y + 64) % 8 == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nameplate_packets_preserve_unicode_and_reject_invalid_lines() {
+        for name in [String::new(), "飛".repeat(32), "🛩".repeat(16)] {
+            let edit = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name: name.clone() };
+            assert_eq!(ClientMsg::decode(&edit.encode()), Some(edit));
+            for msg in [
+                ServerMsg::OpenNameplate { vessel_id: 4, block_index: 3, name: name.clone() },
+                ServerMsg::VesselName { vessel_id: 4, name },
+            ] {
+                let mut bytes = msg.encode();
+                assert_eq!(ServerMsg::decode(&bytes), Some(msg));
+                bytes.push(0);
+                assert!(ServerMsg::decode(&bytes).is_none());
+            }
+        }
+        for name in ["🛩".repeat(17), "a\nb".into(), "\u{2028}".into(), "§a".into()] {
+            let edit = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name };
+            assert!(ClientMsg::decode(&edit.encode()).is_none());
+        }
+        let mut bytes = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name: "A".into() }.encode();
+        *bytes.last_mut().unwrap() = 0xff;
+        assert!(ClientMsg::decode(&bytes).is_none());
+        bytes.pop();
+        assert!(ClientMsg::decode(&bytes).is_none());
+    }
 
     #[test]
     fn diagram_packet_round_trips_and_rejects_invalid_mass_or_length() {
@@ -917,6 +1198,92 @@ mod tests {
         bytes.push(0);
         assert!(ServerMsg::decode(&bytes).is_none());
         assert!(ServerMsg::decode(&message(f64::NAN).encode()).is_none());
+    }
+
+    #[test]
+    fn altitude_sensor_screen_packet_requires_a_valid_eight_block_range() {
+        let message = ServerMsg::OpenAltitudeSensor {
+            vessel_id: 12,
+            block_index: 4,
+            min_y: 64,
+            max_y: 256,
+        };
+        let bytes = message.encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(message));
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+
+        for (min_y, max_y) in [
+            (0_i32, 0_i32),
+            (-65, 0),
+            (0, 385),
+            (64, 64),
+            (65, 80),
+        ] {
+            let mut invalid = vec![10];
+            invalid.extend_from_slice(&12_u64.to_le_bytes());
+            invalid.extend_from_slice(&4_u32.to_le_bytes());
+            invalid.extend_from_slice(&min_y.to_le_bytes());
+            invalid.extend_from_slice(&max_y.to_le_bytes());
+            assert!(ServerMsg::decode(&invalid).is_none(), "accepted {min_y}..{max_y}");
+        }
+    }
+
+    #[test]
+    fn typewriter_packets_roundtrip_and_reject_out_of_range_keys() {
+        let freq = ClientMsg::SetTypewriterFrequency {
+            vessel_id: 12,
+            block_index: 4,
+            key: 36,
+            slot: 1,
+            item_id: "minecraft:redstone".into(),
+        };
+        assert_eq!(ClientMsg::decode(&freq.encode()), Some(freq));
+        let press = ClientMsg::TypewriterKey {
+            vessel_id: 12,
+            block_index: 4,
+            key: 10,
+            pressed: true,
+        };
+        assert_eq!(ClientMsg::decode(&press.encode()), Some(press));
+
+        for bad_key in [37_u8, 200] {
+            let mut bytes = vec![0xA1, 4];
+            bytes.extend_from_slice(&12_u64.to_le_bytes());
+            bytes.extend_from_slice(&4_u32.to_le_bytes());
+            bytes.push(bad_key);
+            bytes.push(1);
+            assert!(ClientMsg::decode(&bytes).is_none(), "accepted key {bad_key}");
+        }
+        let bad_freq = ClientMsg::SetTypewriterFrequency {
+            vessel_id: 12,
+            block_index: 4,
+            key: 0,
+            slot: 2,
+            item_id: "minecraft:stone".into(),
+        };
+        assert!(ClientMsg::decode(&bad_freq.encode()).is_none());
+
+        let mut frequencies = vec![[String::new(), String::new()]; TYPEWRITER_KEYS.len()];
+        frequencies[10] = ["minecraft:redstone".into(), "minecraft:stick".into()];
+        let open = ServerMsg::OpenLinkedTypewriter {
+            vessel_id: 12,
+            block_index: 4,
+            held_item: "minecraft:redstone".into(),
+            frequencies,
+        };
+        let bytes = open.encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(open));
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+
+        let mut oversized = vec![11];
+        oversized.extend_from_slice(&12_u64.to_le_bytes());
+        oversized.extend_from_slice(&4_u32.to_le_bytes());
+        oversized.push(0);
+        oversized.push(38);
+        assert!(ServerMsg::decode(&oversized).is_none());
+        assert!(!valid_typewriter_frequency("Minecraft:Stone"));
+        assert!(!valid_typewriter_frequency(""));
+        assert!(valid_typewriter_frequency("create:linked_controller"));
     }
 
     #[test]

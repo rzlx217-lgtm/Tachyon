@@ -1,7 +1,13 @@
 //! Vessel diagram, ValueBox settings and onboard container inventory.
 
+mod altitude;
 mod diagram;
+mod nameplate;
+mod typewriter;
+use altitude::{AltitudeSensor, ClickAction as AltitudeClickAction};
 use diagram::Diagram;
+use nameplate::{NameplateScreen, EditAction};
+use typewriter::LinkedTypewriter;
 pub(crate) use diagram::DiagramData;
 
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -56,9 +62,12 @@ struct CargoUi {
     player_slots: Vec<(u8, String, u32)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 enum ActiveUi {
     Diagram(Diagram),
+    AltitudeSensor(AltitudeSensor),
+    LinkedTypewriter(LinkedTypewriter),
+    Nameplate(NameplateScreen),
     ValueBox(ValueBoxUi),
     Cargo(CargoUi),
 }
@@ -116,6 +125,91 @@ pub(crate) fn queue_value_box(
     s.want_close = false;
 }
 
+pub(crate) fn queue_altitude_sensor(
+    vessel_id: u64,
+    block_index: u32,
+    min_y: i32,
+    max_y: i32,
+) {
+    let mut s = lock();
+    if matches!(s.active, Some(ActiveUi::Cargo(_))) {
+        s.outbox.push(ClientMsg::CargoClose);
+    }
+    s.active = Some(ActiveUi::AltitudeSensor(AltitudeSensor::new(
+        vessel_id,
+        block_index,
+        min_y,
+        max_y,
+    )));
+    s.want_open = true;
+    s.want_close = false;
+}
+
+pub(crate) fn queue_linked_typewriter(
+    vessel_id: u64,
+    block_index: u32,
+    held_item: String,
+    frequencies: Vec<[String; 2]>,
+) {
+    let mut s = lock();
+    s.close_active();
+    s.active = Some(ActiveUi::LinkedTypewriter(LinkedTypewriter::new(
+        vessel_id,
+        block_index,
+        held_item,
+        frequencies,
+    )));
+    s.want_open = true;
+    s.want_close = false;
+}
+
+pub(crate) fn queue_nameplate(host: &dyn ClientHost, vessel_id: u64, block_index: u32, name: &str) {
+    let screen = NameplateScreen::new(host, vessel_id, block_index, name);
+    let mut s = lock();
+    s.close_active();
+    s.active = Some(ActiveUi::Nameplate(screen));
+    s.want_open = true;
+    s.want_close = false;
+}
+
+/// Used by the game's IME and controller/touch keyboard while our screen is open.
+pub fn nameplate_typing() -> bool {
+    matches!(lock().active.as_ref(), Some(ActiveUi::Nameplate(screen)) if screen.typing())
+}
+
+/// A controller activates a drawn widget without firing the mod mouse hooks.
+pub fn nameplate_pad_click(host: &dyn ClientHost, at: [f32; 2]) -> bool {
+    let mut s = lock();
+    let view = s.last_screen;
+    let Some(ActiveUi::Nameplate(plate)) = s.active.as_mut() else { return false };
+    if view[0] > 1.0 && view[1] > 1.0 {
+        let action = plate.click(host, view, at, LEFT_MOUSE, 0);
+        plate.widgets.mouse_released(LEFT_MOUSE);
+        s.nameplate_action(action);
+    }
+    true
+}
+
+impl UiState {
+    fn close_active(&mut self) {
+        match self.active.take() {
+            Some(ActiveUi::Cargo(_)) => self.outbox.push(ClientMsg::CargoClose),
+            Some(ActiveUi::LinkedTypewriter(mut typewriter)) => self.outbox.extend(typewriter.release_all()),
+            _ => {}
+        }
+    }
+
+    fn nameplate_action(&mut self, action: EditAction) {
+        match action {
+            EditAction::Editing => return,
+            EditAction::Apply(msg) => self.outbox.push(msg),
+            EditAction::Cancel => {}
+        }
+        self.active = None;
+        self.want_close = true;
+    }
+}
+
 pub(crate) fn queue_cargo(
     vessel_id: u64,
     block_index: u32,
@@ -139,6 +233,17 @@ pub(crate) fn queue_cargo(
 }
 
 pub(crate) fn tick(host: &mut dyn ClientHost) {
+    // Physical typewriter keys are polled: the screen events only report presses.
+    let poll_msgs = {
+        let mut s = lock();
+        match s.active.as_mut() {
+            Some(ActiveUi::LinkedTypewriter(typewriter)) => typewriter.poll(host),
+            _ => Vec::new(),
+        }
+    };
+    if !poll_msgs.is_empty() {
+        lock().outbox.extend(poll_msgs);
+    }
     let (open_now, close_now, msgs) = {
         let mut s = lock();
         let open_now = std::mem::take(&mut s.want_open);
@@ -305,19 +410,24 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
     if event.screen.id != "mod" || host.mod_screen() != Some(crate::ID) {
         return;
     }
-    let active = {
-        let mut s = lock();
-        s.last_screen = event.draw.size();
-        s.active.clone()
-    };
-    let Some(ui) = active else { return };
     let screen = event.draw.size();
+    let mut s = lock();
+    s.last_screen = screen;
+    // Drawing the live field retains its scroll offset and glyph edges for pointer selection.
+    let Some(ui) = s.active.as_mut() else { return };
     let mouse = event.screen.mouse;
     event.draw.fill([0.0, 0.0, screen[0], screen[1]], BG_DIM);
 
     match ui {
+        ActiveUi::Nameplate(plate) => plate.render(host, event.draw, mouse),
         ActiveUi::Diagram(diagram) => {
             diagram.render(host, event.draw, mouse);
+        }
+        ActiveUi::AltitudeSensor(sensor) => {
+            sensor.render(host, event.draw, mouse);
+        }
+        ActiveUi::LinkedTypewriter(typewriter) => {
+            typewriter.render(host, event.draw, mouse);
         }
         ActiveUi::ValueBox(vb) => {
             let (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn) = value_box_rects(screen);
@@ -360,9 +470,7 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                     vb.max,
                     vb.step,
                 );
-                if let Some(ActiveUi::ValueBox(live)) = lock().active.as_mut() {
-                    live.value = next;
-                }
+                vb.value = next;
             }
         }
         ActiveUi::Cargo(cargo) => {
@@ -383,10 +491,7 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
 pub(crate) fn screen_closing(_host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
     if event.screen.id == "mod" {
         let mut s = lock();
-        if matches!(s.active, Some(ActiveUi::Cargo(_))) {
-            s.outbox.push(ClientMsg::CargoClose);
-        }
-        s.active = None;
+        s.close_active();
         s.want_open = false;
         s.want_close = false;
     }
@@ -401,6 +506,12 @@ pub(crate) fn screen_key_pressed_pre(
     }
     let mut s = lock();
     match s.active.take() {
+        Some(ActiveUi::Nameplate(mut plate)) => {
+            let action = plate.key(host, event.key, event.modifiers);
+            s.active = Some(ActiveUi::Nameplate(plate));
+            s.nameplate_action(action);
+            return Flow::Cancel;
+        }
         Some(ActiveUi::Diagram(mut diagram)) => {
             match event.key {
                 "key.keyboard.escape" | "key.keyboard.e" => {
@@ -434,6 +545,32 @@ pub(crate) fn screen_key_pressed_pre(
             }
             s.active = Some(ActiveUi::ValueBox(vb));
         }
+        Some(ActiveUi::AltitudeSensor(sensor)) => {
+            if event.key == "key.keyboard.enter" || event.key == "key.keyboard.kp.enter" {
+                s.outbox.extend(sensor.messages());
+                s.want_close = true;
+                return Flow::Cancel;
+            }
+            if event.key == "key.keyboard.escape" || event.key == "key.keyboard.e" {
+                s.want_close = true;
+                return Flow::Cancel;
+            }
+            s.active = Some(ActiveUi::AltitudeSensor(sensor));
+        }
+        Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
+            // E is a typewriter key here (polled in `tick`), never a close key.
+            if event.key == "key.keyboard.escape"
+                || event.key == "key.keyboard.enter"
+                || event.key == "key.keyboard.kp.enter"
+            {
+                let released = typewriter.release_all();
+                s.outbox.extend(released);
+                s.want_close = true;
+                return Flow::Cancel;
+            }
+            s.active = Some(ActiveUi::LinkedTypewriter(typewriter));
+            return Flow::Cancel;
+        }
         Some(ActiveUi::Cargo(cargo)) => {
             if event.key == "key.keyboard.escape" || event.key == "key.keyboard.e" {
                 s.outbox.push(ClientMsg::CargoClose);
@@ -443,6 +580,32 @@ pub(crate) fn screen_key_pressed_pre(
             s.active = Some(ActiveUi::Cargo(cargo));
         }
         None => {}
+    }
+    Flow::Continue
+}
+
+pub(crate) fn screen_char_typed_pre(
+    host: &dyn ClientHost,
+    event: &mut mod_api::ScreenCharTypedPreEvent<'_>,
+) -> Flow {
+    if event.screen.id == "mod" && host.mod_screen() == Some(crate::ID)
+        && let Some(ActiveUi::Nameplate(plate)) = lock().active.as_mut()
+    {
+        plate.type_char(host, event.c);
+        return Flow::Cancel;
+    }
+    Flow::Continue
+}
+
+pub(crate) fn screen_mouse_dragged_pre(
+    host: &dyn ClientHost,
+    event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
+) -> Flow {
+    if event.screen.id == "mod" && host.mod_screen() == Some(crate::ID)
+        && let Some(ActiveUi::Nameplate(plate)) = lock().active.as_mut()
+    {
+        plate.widgets.mouse_dragged(host, event.screen.mouse, event.button);
+        return Flow::Cancel;
     }
     Flow::Continue
 }
@@ -464,7 +627,58 @@ pub(crate) fn screen_mouse_button_pressed_pre(
             event.screen.rect[1] * 2.0 + event.screen.rect[3],
         ]
     };
+    if matches!(s.active, Some(ActiveUi::AltitudeSensor(_))) {
+        let action = if event.button == LEFT_MOUSE {
+            match s.active.as_mut() {
+                Some(ActiveUi::AltitudeSensor(sensor)) => sensor.mouse_click(view, mouse),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        match action {
+            Some(AltitudeClickAction::Apply) => {
+                let messages = match s.active.as_ref() {
+                    Some(ActiveUi::AltitudeSensor(sensor)) => sensor.messages(),
+                    _ => unreachable!(),
+                };
+                s.outbox.extend(messages);
+                s.want_close = true;
+            }
+            Some(AltitudeClickAction::Close) => s.want_close = true,
+            None => {}
+        }
+        return Flow::Cancel;
+    }
+    if matches!(s.active, Some(ActiveUi::LinkedTypewriter(_))) {
+        let outcome = if event.button == LEFT_MOUSE {
+            match s.active.as_mut() {
+                Some(ActiveUi::LinkedTypewriter(typewriter)) => {
+                    Some(typewriter.mouse_click(view, mouse))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(outcome) = outcome {
+            s.outbox.extend(outcome.msgs);
+            if outcome.close {
+                if let Some(ActiveUi::LinkedTypewriter(typewriter)) = s.active.as_mut() {
+                    let released = typewriter.release_all();
+                    s.outbox.extend(released);
+                }
+                s.want_close = true;
+            }
+        }
+        return Flow::Cancel;
+    }
     match s.active.as_mut() {
+        Some(ActiveUi::Nameplate(plate)) => {
+            let action = plate.click(host, view, mouse, event.button, event.modifiers);
+            s.nameplate_action(action);
+            Flow::Cancel
+        }
         Some(ActiveUi::Diagram(diagram)) => {
             if event.button == LEFT_MOUSE && diagram.click(view, mouse) {
                 s.active = None;
@@ -514,6 +728,7 @@ pub(crate) fn screen_mouse_button_pressed_pre(
             }
             Flow::Cancel
         }
+        Some(ActiveUi::AltitudeSensor(_)) | Some(ActiveUi::LinkedTypewriter(_)) => Flow::Cancel,
         Some(ActiveUi::Cargo(cargo)) => {
             let (panel, close_btn) = cargo_panel_rect(view);
             let (vid, bidx) = (cargo.vessel_id, cargo.block_index);
@@ -549,8 +764,17 @@ pub(crate) fn screen_mouse_button_released_pre(
         return Flow::Continue;
     }
     let mut s = lock();
+    if let Some(ActiveUi::Nameplate(plate)) = s.active.as_mut() {
+        plate.widgets.mouse_released(event.button);
+        return Flow::Cancel;
+    }
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
         vb.dragging = false;
+        return Flow::Cancel;
+    }
+    if let Some(ActiveUi::LinkedTypewriter(typewriter)) = s.active.as_mut() {
+        let released = typewriter.mouse_release();
+        s.outbox.extend(released);
         return Flow::Cancel;
     }
     Flow::Continue
@@ -571,6 +795,13 @@ pub(crate) fn screen_mouse_scrolled_pre(
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
         let delta = if event.scroll[1] > 0.0 { vb.step } else { -vb.step };
         vb.value = snap_value(vb.value + delta, vb.min, vb.max, vb.step);
+        return Flow::Cancel;
+    }
+    let screen = s.last_screen;
+    let mouse = event.screen.mouse;
+    let direction = if event.scroll[1] > 0.0 { 1 } else { -1 };
+    if let Some(ActiveUi::AltitudeSensor(sensor)) = s.active.as_mut() {
+        sensor.scroll(screen, mouse, direction);
         return Flow::Cancel;
     }
     Flow::Continue

@@ -594,6 +594,12 @@ impl Game<'_> {
     }
 
     fn pad_pointer_button(&mut self, event_loop: &dyn EventLoopCtl, right: bool, pressed: bool) {
+        if pressed && !right && !self.prompt_open()
+            && self.mod_screen() == Some(mod_aeronautics::ID)
+            && mod_aeronautics::nameplate_pad_click(self, self.cursor())
+        {
+            return;
+        }
         let Some(id) = self.window.as_ref().map(|w| w.id()) else {
             return;
         };
@@ -2092,7 +2098,7 @@ impl Game<'_> {
         self.pad.menu.osk = Some(Keyboard::new(self.pad_enter_keeps_typing(), suggests));
     }
 
-    /// Chat or a sign opened by the pad (either menu mode): the keyboard
+    /// Chat, a sign or a vessel nameplate opened by the pad (either menu mode): the keyboard
     /// opens with it (once per screen; B closes it for good). Not the chat a
     /// sleeper gets (`InBedChatScreen`): the game opens that one, not the
     /// player, so the keyboard waits for A on its chat box.
@@ -2105,7 +2111,9 @@ impl Game<'_> {
             menu.open_polls,
             !self.prompt_open()
                 && ((self.screen == Screen::Chat && !self.ui.in_bed_chat)
-                    || self.sign_edit.is_some()),
+                    || self.sign_edit.is_some()
+                    || (self.mod_screen() == Some(mod_aeronautics::ID)
+                        && mod_aeronautics::nameplate_typing())),
         ) {
             self.pad.menu.osk_dismissed = true;
             self.pad_open_keyboard();
@@ -2214,14 +2222,11 @@ impl Game<'_> {
                 None => {}
             }
         } else if self.screen == Screen::Mod && self.tachyon_mod_screen_typing() {
+            // The Android keyboard and the controller send the same screen hooks as desktop.
             if let Some(t) = text {
-                for c in t.chars() {
-                    self.tachyon_mod_screen_char(c);
-                }
-            } else if backspace {
-                self.tachyon_mod_screen_key("key.keyboard.backspace");
-            } else if key == Some(KeyCode::Enter) {
-                self.tachyon_mod_screen_key("key.keyboard.enter");
+                let _ = self.screen_text_typed(t);
+            } else if let Some(code) = key {
+                self.screen_key_pressed(code, false);
             }
         } else if self.screen == Screen::Options {
             let result = match text {

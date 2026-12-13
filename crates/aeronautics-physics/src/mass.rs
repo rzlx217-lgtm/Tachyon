@@ -27,15 +27,29 @@ pub struct BlockCell {
     /// Analog cruise throttle trim for `simulated:throttle_lever` (`-1.0..=1.0`, `0.0` = neutral).
     #[serde(default)]
     pub throttle_level: f32,
-    /// Custom minimum Y altitude threshold for `simulated:altitude_sensor` (`0.0` = default `64.0`, clamped `-64.0..=384.0`).
+    /// Custom minimum Y altitude threshold for `simulated:altitude_sensor` (default `64.0`, clamped `-64.0..=376.0`).
     #[serde(default)]
     pub altitude_min: f32,
-    /// Custom maximum Y altitude threshold for `simulated:altitude_sensor` (`0.0` = default `256.0`, clamped `-64.0..=384.0`).
+    /// Whether the minimum altitude has been configured; keeps an explicit Y=0 distinct from the legacy default.
+    #[serde(default)]
+    pub altitude_min_set: bool,
+    /// Custom maximum Y altitude threshold for `simulated:altitude_sensor` (default `256.0`, clamped `-64.0..=384.0`).
     #[serde(default)]
     pub altitude_max: f32,
+    /// Whether the maximum altitude has been configured; keeps an explicit Y=0 distinct from the legacy default.
+    #[serde(default)]
+    pub altitude_max_set: bool,
     /// Custom max speed threshold in blocks/s for `simulated:velocity_sensor` (`0.0` = default `30.0`, range `2.0..=64.0`).
     #[serde(default)]
     pub velocity_max: f32,
+    /// Per-key Redstone Link frequency item pair for `simulated:linked_typewriter`
+    /// (index = keyboard key, `""` = empty slot). Trailing empty keys are trimmed on save.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub typewriter_frequencies: Vec<[String; 2]>,
+    /// Typewriter keys currently held by a player with the screen open. Runtime only:
+    /// never persisted, so a crash or logout cannot leave a key stuck down.
+    #[serde(default, skip_serializing)]
+    pub typewriter_pressed: Vec<u8>,
 }
 
 impl BlockCell {
@@ -53,8 +67,12 @@ impl BlockCell {
             steering_limit_deg: 0.0,
             throttle_level: 0.0,
             altitude_min: 0.0,
+            altitude_min_set: false,
             altitude_max: 0.0,
+            altitude_max_set: false,
             velocity_max: 0.0,
+            typewriter_frequencies: Vec::new(),
+            typewriter_pressed: Vec::new(),
         }
     }
 }

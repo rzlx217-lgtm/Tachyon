@@ -26,6 +26,9 @@ pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VesselInteraction {
     OpenDiagram { vessel_id: u64, block_index: usize },
+    OpenAltitudeSensor { vessel_id: u64, block_index: usize },
+    OpenLinkedTypewriter { vessel_id: u64, block_index: usize },
+    OpenNameplate { vessel_id: u64, block_index: usize },
     TogglePilot { vessel_id: u64, seat: Pos },
     CycleBurner { vessel_id: u64 },
     MountTire { vessel_id: u64, block_index: usize, tire: TireKind },
@@ -188,14 +191,21 @@ pub(crate) fn classify_hit(
         });
     }
     if hit.block_id == "simulated:altitude_sensor" {
-        return Some(VesselInteraction::OpenValueBox {
+        return Some(VesselInteraction::OpenAltitudeSensor {
             vessel_id: hit.vessel_id,
             block_index: hit.block_index,
-            kind: if sneaking {
-                VALUE_ALTITUDE_MIN
-            } else {
-                VALUE_ALTITUDE_MAX
-            },
+        });
+    }
+    if hit.block_id == "simulated:linked_typewriter" {
+        return Some(VesselInteraction::OpenLinkedTypewriter {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+        });
+    }
+    if crate::is_nameplate(&hit.block_id) {
+        return Some(VesselInteraction::OpenNameplate {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
         });
     }
     if hit.block_id == "simulated:velocity_sensor" {
@@ -393,20 +403,29 @@ mod tests {
         };
         assert_eq!(
             classify_hit(&alt_hit, "minecraft:air", false),
-            Some(VesselInteraction::OpenValueBox {
-                vessel_id: 5,
-                block_index: 1,
-                kind: VALUE_ALTITUDE_MAX,
-            })
+            Some(VesselInteraction::OpenAltitudeSensor { vessel_id: 5, block_index: 1 })
         );
         assert_eq!(
             classify_hit(&alt_hit, "minecraft:air", true),
-            Some(VesselInteraction::OpenValueBox {
-                vessel_id: 5,
-                block_index: 1,
-                kind: VALUE_ALTITUDE_MIN,
-            })
+            Some(VesselInteraction::OpenAltitudeSensor { vessel_id: 5, block_index: 1 })
         );
+
+        let typewriter_hit = VesselHit {
+            block_id: "simulated:linked_typewriter".into(),
+            ..wheel_hit.clone()
+        };
+        assert_eq!(
+            classify_hit(&typewriter_hit, "minecraft:air", false),
+            Some(VesselInteraction::OpenLinkedTypewriter { vessel_id: 5, block_index: 1 })
+        );
+
+        for id in ["simulated:white_nameplate", "simulated:light_blue_nameplate"] {
+            let hit = VesselHit { block_id: id.into(), ..wheel_hit.clone() };
+            assert_eq!(classify_hit(&hit, "minecraft:air", false),
+                Some(VesselInteraction::OpenNameplate { vessel_id: 5, block_index: 1 }));
+            assert!(matches!(classify_hit(&hit, DIAGRAM_ITEM, false),
+                Some(VesselInteraction::OpenDiagram { .. })));
+        }
 
         let vel_hit = VesselHit {
             block_id: "simulated:velocity_sensor".into(),

@@ -45,12 +45,12 @@ fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
         "minecraft:lever" | "simulated:throttle_lever" | "create:analog_lever" if cell.powered => 15,
         id if id.ends_with("_button") && cell.powered => 15,
         "simulated:altitude_sensor" => {
-            let min_y = if cell.altitude_min != 0.0 {
-                f64::from(cell.altitude_min).clamp(-64.0, 384.0)
+            let min_y = if cell.altitude_min_set || cell.altitude_min != 0.0 {
+                f64::from(cell.altitude_min).clamp(-64.0, 376.0)
             } else {
                 64.0
             };
-            let max_y = if cell.altitude_max != 0.0 {
+            let max_y = if cell.altitude_max_set || cell.altitude_max != 0.0 {
                 f64::from(cell.altitude_max).clamp(-64.0, 384.0)
             } else {
                 256.0
@@ -66,6 +66,9 @@ fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
             };
             velocity_sensor_signal(speed_mps, max_speed)
         }
+        // A held typewriter key drives the block itself at full strength; the
+        // per-key frequency pairs additionally reach world Redstone Links.
+        "simulated:linked_typewriter" if !cell.typewriter_pressed.is_empty() => 15,
         _ => 0,
     }
 }
@@ -122,6 +125,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "create:analog_lever"
             | "simulated:altitude_sensor"
             | "simulated:velocity_sensor"
+            | "simulated:linked_typewriter"
     ) || id.ends_with("_button")
 }
 
@@ -393,5 +397,36 @@ mod tests {
         assert!(slow.powered_steam_vents.is_empty());
         let fast = evaluate_onboard(&[vel, vent], 64.0, 8.0);
         assert_eq!(fast.powered_steam_vents, vec![1]);
+    }
+
+    #[test]
+    fn held_typewriter_key_powers_the_block_until_released() {
+        let mut typewriter = BlockCell::new([0, 0, 0], "simulated:linked_typewriter", Facing::North);
+        let vent = BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North);
+        assert!(has_onboard_sources(&[typewriter.clone()]));
+        assert_eq!(source_redstone_power(&typewriter, 64.0, 0.0), 0);
+
+        typewriter.typewriter_pressed = vec![12];
+        assert_eq!(source_redstone_power(&typewriter, 64.0, 0.0), 15);
+        let net = evaluate_onboard(&[typewriter, vent], 64.0, 0.0);
+        assert_eq!(net.powered_steam_vents, vec![1]);
+    }
+
+    #[test]
+    fn configured_zero_altitude_threshold_is_not_treated_as_the_default() {
+        let mut sensor = BlockCell::new([0, 0, 0], "simulated:altitude_sensor", Facing::North);
+        sensor.altitude_min = 0.0;
+        sensor.altitude_min_set = true;
+        sensor.altitude_max = 8.0;
+        sensor.altitude_max_set = true;
+        assert_eq!(source_redstone_power(&sensor, 4.0, 0.0), 8);
+        assert_eq!(
+            source_redstone_power(
+                &BlockCell::new([0, 0, 0], "simulated:altitude_sensor", Facing::North),
+                4.0,
+                0.0
+            ),
+            0
+        );
     }
 }

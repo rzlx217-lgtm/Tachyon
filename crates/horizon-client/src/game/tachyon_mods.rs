@@ -208,16 +208,10 @@ impl Game<'_> {
         }
     }
     pub(super) fn tachyon_mod_screen_typing(&self) -> bool {
-        self.mod_screen() == Some(megamap_glue::ID) && megamap_glue::is_typing()
-    }
-    pub(super) fn tachyon_mod_screen_key(&self, key: &str) {
-        if self.on(megamap_glue::ID) {
-            let _ = megamap_glue::screen_key(self, key);
-        }
-    }
-    pub(super) fn tachyon_mod_screen_char(&self, c: char) {
-        if self.on(megamap_glue::ID) {
-            let _ = megamap_glue::screen_char(self, c);
+        match self.mod_screen() {
+            Some(megamap_glue::ID) => megamap_glue::is_typing(),
+            Some(mod_aeronautics::ID) => mod_aeronautics::nameplate_typing(),
+            _ => false,
         }
     }
     pub(super) fn tachyon_zoom(&self, out: &mut Option<mod_api::Zoom>) {

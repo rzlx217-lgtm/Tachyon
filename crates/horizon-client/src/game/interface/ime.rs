@@ -34,6 +34,7 @@ impl Game<'_> {
             // The language list's search, the settings search and the pack
             // screen's search (OptionsUi::typing).
             Screen::Options => self.ui.options.typing(),
+            Screen::Mod => self.tachyon_mod_screen_typing(),
             Screen::WorldOptions => self.world_options_typing(),
             Screen::Creative => self.mod_browser_typing() || self.creative_screen.tab().search,
             Screen::BlockEditor => self.block_editor.as_ref().is_some_and(|s| s.text_focused()),

@@ -24,6 +24,7 @@ mod press;
 pub(crate) mod recipes;
 pub(crate) mod signals;
 pub mod solid;
+pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
 pub(crate) mod util;
 

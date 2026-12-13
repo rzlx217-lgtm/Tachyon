@@ -260,6 +260,12 @@ pub fn classify(id: &str) -> BlockMass {
             buoyant_lift_n: 0.0,
             role: BlockRole::Sensor,
         },
+        "simulated:linked_typewriter" => BlockMass {
+            mass_kg: 25.0,
+            drag_area: 0.4,
+            buoyant_lift_n: 0.0,
+            role: BlockRole::Sensor,
+        },
         _ => BlockMass {
             mass_kg: default_mass_kg(id),
             drag_area: 0.85,

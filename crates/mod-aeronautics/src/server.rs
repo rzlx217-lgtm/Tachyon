@@ -1,5 +1,7 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
+pub(crate) mod nameplate;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use create_kinetics::{Axis, Dir};
@@ -46,6 +48,8 @@ struct StaffGrab {
 #[derive(Clone, Serialize, Deserialize)]
 struct ActiveVessel {
     dimension: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    name: String,
     body: RigidContraption,
     cargo: Vec<CargoBlock>,
     glue: Vec<[Pos; 2]>,
@@ -162,6 +166,8 @@ struct State {
     mounted_tires: HashMap<(String, Pos), TireKind>,
     #[serde(with = "position_map")]
     burner_heat: HashMap<(String, Pos), u8>,
+    #[serde(default, with = "position_map", skip_serializing_if = "HashMap::is_empty")]
+    landed_names: HashMap<(String, Pos), String>,
     #[serde(skip)]
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
@@ -194,7 +200,9 @@ pub(crate) fn load(host: &dyn ServerHost) {
     let mut s = lock();
     *s = State::default();
     match result {
-        Ok(mut saved) if saved.vessels.iter().all(|(id,v)| *id != 0 && *id <= saved.next_id && *id == v.body.id && v.has_valid_cargo()) => {
+        Ok(mut saved) if saved.vessels.iter().all(|(id,v)| *id != 0 && *id <= saved.next_id
+            && *id == v.body.id && v.has_valid_cargo() && crate::net::valid_name(&v.name))
+            && saved.landed_names.values().all(|name| crate::net::valid_name(name)) => {
             for v in saved.vessels.values_mut() {
                 v.body.ensure_caches();
             }
@@ -279,19 +287,56 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
         let s = lock();
         s.vessels
             .values()
-            .map(|v| v.snapshot(grabber_of(&s.grabs, v.body.id)))
+            .map(|v| (v.snapshot(grabber_of(&s.grabs, v.body.id)), v.name.clone()))
             .collect()
     };
-    for snap in snaps {
+    for (snap, name) in snaps {
+        let vessel_id = snap.id;
         send_to_player(host, player_uuid, &ServerMsg::Snapshot(snap));
+        if !name.is_empty() {
+            send_to_player(host, player_uuid, &ServerMsg::VesselName { vessel_id, name });
+        }
     }
 }
 
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
+    let mut stale_typewriter: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
     let updated = {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
+        for v in s.vessels.values_mut() {
+            let held: Vec<(usize, [i32; 3])> = v
+                .body
+                .blocks
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !c.typewriter_pressed.is_empty())
+                .map(|(i, c)| (i, c.local))
+                .collect();
+            for (idx, local) in held {
+                let pt = v.body.local_to_world([
+                    f64::from(local[0]) + 0.5,
+                    f64::from(local[1]) + 0.5,
+                    f64::from(local[2]) + 0.5,
+                ]);
+                let pos = pt.map(|c| c.floor() as i32);
+                let cell = &mut v.body.blocks[idx];
+                if cell.id == "simulated:linked_typewriter" {
+                    for &key in &cell.typewriter_pressed {
+                        let pair = cell
+                            .typewriter_frequencies
+                            .get(usize::from(key))
+                            .cloned()
+                            .unwrap_or_default();
+                        if pair.iter().any(|id| !id.is_empty()) {
+                            stale_typewriter.push((link_level_of(&v.dimension), pair, pos));
+                        }
+                    }
+                }
+                cell.typewriter_pressed.clear();
+            }
+        }
         if let Some(vid) = s.pilots.remove(&player_uuid) {
             let grabber = grabber_of(&s.grabs, vid);
             if let Some(v) = s.vessels.get_mut(&vid)
@@ -308,6 +353,9 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
             None
         }
     };
+    for (level, pair, pos) in stale_typewriter {
+        mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
+    }
     if let Some(snap) = updated {
         broadcast_msg(host, &ServerMsg::Snapshot(snap));
     }
@@ -458,6 +506,7 @@ pub(crate) fn assemble_at(
     let positions: Vec<Pos> = contraption.blocks.iter().map(|c| [0,1,2].map(|i| origin[i]+c.local[i])).collect();
     let mut edits = Vec::with_capacity(positions.len());
     let mut cargo = Vec::with_capacity(positions.len());
+    let mut plates = Vec::new();
     for (&pos, cell) in positions.iter().zip(&mut contraption.blocks) {
         let before = Cell::capture(host, level, pos)?;
         let boxes = level.block_shape(&*host, before.state, pos, mod_api::BlockShapeKind::Collision).ok_or_else(|| error("unloaded"))?;
@@ -467,6 +516,12 @@ pub(crate) fn assemble_at(
         edits.push(Edit { pos, before, after: Cell::empty(air) });
         next.mounted_tires.remove(&(dimension.to_owned(), pos));
         next.burner_heat.remove(&(dimension.to_owned(), pos));
+        if crate::is_nameplate(&cell.id) {
+            let key = (dimension.to_owned(), pos);
+            if let Some(name) = next.landed_names.remove(&key) {
+                plates.push((key, name));
+            }
+        }
     }
     contraption.refresh_structure();
 
@@ -506,6 +561,8 @@ pub(crate) fn assemble_at(
     let init_ori = contraption.orientation;
     let mut vessel = ActiveVessel {
         dimension: dimension.to_owned(),
+        // When combining two named builds, the first named plate reached from the seed wins.
+        name: plates.first().map(|(_, name)| name.clone()).unwrap_or_default(),
         body: contraption,
         cargo,
         glue: carried,
@@ -526,10 +583,17 @@ pub(crate) fn assemble_at(
     let snap = vessel.snapshot(None);
     vessel.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snap)));
     next.vessels.insert(id, vessel);
-    transfer::apply(host, level, &edits, |host| commit_transfer(host, &next, &create_glue, &remaining))?;
+    if let Err(err) = transfer::apply(host, level, &edits, |host| commit_transfer(host, &next, &create_glue, &remaining)) {
+        // Removing the plates also fired their block change hook. Restore their labels on rollback.
+        lock().landed_names.extend(plates);
+        return Err(err);
+    }
     *lock() = next;
 
     broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    if let Some((_, name)) = plates.into_iter().next() {
+        broadcast_msg(host, &ServerMsg::VesselName { vessel_id: id, name });
+    }
     if let Some(uuid) = pilot_uuid {
         send_to_player(host, uuid, &ServerMsg::SetLocalPilot(id));
     }
@@ -566,6 +630,9 @@ pub(crate) fn disassemble_vessel(
         }
         let after = cargo.unpack(host, &transform)?;
         edits.push(Edit { pos: *pos, before, after });
+        if crate::is_nameplate(&cell.id) && !vessel.name.is_empty() {
+            next.landed_names.insert((vessel.dimension.clone(), *pos), vessel.name.clone());
+        }
         if cell.id == "aeronautics:adjustable_burner" {
             next.burner_heat.insert((vessel.dimension.clone(), *pos), cell.heat);
         }
@@ -678,6 +745,46 @@ fn value_box_bounds(kind: u8, cell: &aeronautics_physics::BlockCell) -> Option<(
     }
 }
 
+fn altitude_sensor_thresholds(cell: &aeronautics_physics::BlockCell) -> (i32, i32) {
+    let min_raw = if cell.altitude_min_set || cell.altitude_min != 0.0 {
+        cell.altitude_min.round() as i32
+    } else {
+        64
+    };
+    let min_y = snap_altitude(min_raw, -64, 376);
+    let max_raw = if cell.altitude_max_set || cell.altitude_max != 0.0 {
+        cell.altitude_max.round() as i32
+    } else {
+        256
+    };
+    let max_y = snap_altitude(max_raw, min_y + 8, 384);
+    (min_y, max_y)
+}
+
+/// The typewriter's per-key frequency pairs padded to one entry per key.
+fn typewriter_frequencies_of(cell: &aeronautics_physics::BlockCell) -> Vec<[String; 2]> {
+    let mut frequencies = vec![[String::new(), String::new()]; crate::net::TYPEWRITER_KEYS.len()];
+    for (i, pair) in cell.typewriter_frequencies.iter().take(frequencies.len()).enumerate() {
+        frequencies[i] = pair.clone();
+    }
+    frequencies
+}
+
+/// The link-network level index of a dimension id (Create's link levels).
+fn link_level_of(dimension: &str) -> u8 {
+    match dimension {
+        "minecraft:the_nether" => 1,
+        "minecraft:the_end" => 2,
+        _ => 0,
+    }
+}
+
+fn snap_altitude(value: i32, min: i32, max: i32) -> i32 {
+    let clamped = value.clamp(min, max);
+    let offset = clamped - min;
+    min + ((offset + 4) / 8) * 8
+}
+
 fn apply_block_setting(
     host: &mut dyn ServerHost,
     player_uuid: u128,
@@ -734,21 +841,27 @@ fn apply_block_setting(
                     feedback = Some(format!("Trim throttle kapal #{vessel_id}: {pct:+}%."));
                 }
                 crate::interact::VALUE_ALTITUDE_MIN => {
-                    let min_y = value.clamp(-64, 384);
+                    let min_y = snap_altitude(value, -64, 376);
                     cell.altitude_min = min_y as f32;
-                    if cell.altitude_max != 0.0 && cell.altitude_max < (min_y + 8) as f32 {
+                    cell.altitude_min_set = true;
+                    if (cell.altitude_max_set || cell.altitude_max != 0.0)
+                        && cell.altitude_max < (min_y + 8) as f32
+                    {
                         cell.altitude_max = ((min_y + 8).min(384)) as f32;
+                    } else if !cell.altitude_max_set && cell.altitude_max == 0.0 {
+                        cell.altitude_max = 256.0_f32.max((min_y + 8) as f32);
                     }
                     feedback = Some(format!("Batas bawah sensor ketinggian kapal #{vessel_id}: Y={min_y}."));
                 }
                 crate::interact::VALUE_ALTITUDE_MAX => {
-                    let floor = if cell.altitude_min != 0.0 {
-                        cell.altitude_min.round() as i32
+                    let floor = if cell.altitude_min_set || cell.altitude_min != 0.0 {
+                        snap_altitude(cell.altitude_min.round() as i32, -64, 376)
                     } else {
                         64
                     };
-                    let max_y = value.clamp((floor + 8).min(384), 384);
+                    let max_y = snap_altitude(value, floor + 8, 384);
                     cell.altitude_max = max_y as f32;
+                    cell.altitude_max_set = true;
                     feedback = Some(format!("Batas atas sensor ketinggian kapal #{vessel_id}: Y={max_y}."));
                 }
                 crate::interact::VALUE_VELOCITY_MAX => {
@@ -779,6 +892,146 @@ fn apply_block_setting(
         if let Some(msg) = feedback {
             tell(host, player_uuid, &msg);
         }
+    }
+}
+
+fn set_typewriter_frequency(
+    host: &mut dyn ServerHost,
+    player_uuid: u128,
+    vessel_id: u64,
+    block_index: usize,
+    key: u8,
+    slot: u8,
+    item_id: &str,
+) {
+    if usize::from(key) >= crate::net::TYPEWRITER_KEYS.len()
+        || slot >= 2
+        || (!item_id.is_empty() && !crate::net::valid_typewriter_frequency(item_id))
+    {
+        return;
+    }
+    let Some(player) = host.player(player_uuid) else { return };
+    let dim = player_dim(&*host, player);
+    let Some(eye) = player
+        .entity()
+        .position(&*host)
+        .map(|p| [p[0], p[1] + 1.62, p[2]])
+    else {
+        return;
+    };
+    let mut snap_out = None;
+    {
+        let mut s = lock();
+        let grabber = grabber_of(&s.grabs, vessel_id);
+        if let Some(v) = s.vessels.get_mut(&vessel_id)
+            && v.dimension == dim
+            && let Some(local) = v.body.blocks.get(block_index).map(|c| c.local)
+            && v.body.blocks[block_index].id == "simulated:linked_typewriter"
+        {
+            let pt = v.body.local_to_world([
+                f64::from(local[0]) + 0.5,
+                f64::from(local[1]) + 0.5,
+                f64::from(local[2]) + 0.5,
+            ]);
+            if v_len(v_sub(eye, pt)) > 10.0 {
+                return;
+            }
+            let Some(cell) = v.body.blocks.get_mut(block_index) else { return };
+            let key_idx = usize::from(key);
+            if cell.typewriter_frequencies.len() <= key_idx {
+                cell.typewriter_frequencies
+                    .resize_with(key_idx + 1, || [String::new(), String::new()]);
+            }
+            cell.typewriter_frequencies[key_idx][usize::from(slot)] = item_id.to_owned();
+            while cell
+                .typewriter_frequencies
+                .last()
+                .is_some_and(|pair| pair.iter().all(|id| id.is_empty()))
+            {
+                cell.typewriter_frequencies.pop();
+            }
+            v.body.refresh_structure();
+            snap_out = Some(v.snapshot(grabber));
+        }
+    }
+    if let Some(snap) = snap_out {
+        save(host);
+        broadcast_msg(host, &ServerMsg::Snapshot(snap));
+        let label = crate::net::TYPEWRITER_KEYS[usize::from(key)].1;
+        tell(
+            host,
+            player_uuid,
+            &format!("Typewriter key {label} frequency {}: {}", slot + 1, if item_id.is_empty() { "(empty)" } else { item_id }),
+        );
+    }
+}
+
+fn set_typewriter_key(
+    host: &mut dyn ServerHost,
+    player_uuid: u128,
+    vessel_id: u64,
+    block_index: usize,
+    key: u8,
+    pressed: bool,
+) {
+    if usize::from(key) >= crate::net::TYPEWRITER_KEYS.len() {
+        return;
+    }
+    let Some(player) = host.player(player_uuid) else { return };
+    let dim = player_dim(&*host, player);
+    let Some(eye) = player
+        .entity()
+        .position(&*host)
+        .map(|p| [p[0], p[1] + 1.62, p[2]])
+    else {
+        return;
+    };
+    let mut entry: Option<(u8, [String; 2], [i32; 3])> = None;
+    let mut world_pt = [0.0; 3];
+    {
+        let mut s = lock();
+        if let Some(v) = s.vessels.get_mut(&vessel_id)
+            && v.dimension == dim
+            && let Some(local) = v.body.blocks.get(block_index).map(|c| c.local)
+            && v.body.blocks[block_index].id == "simulated:linked_typewriter"
+        {
+            let pt = v.body.local_to_world([
+                f64::from(local[0]) + 0.5,
+                f64::from(local[1]) + 0.5,
+                f64::from(local[2]) + 0.5,
+            ]);
+            if v_len(v_sub(eye, pt)) > 10.0 {
+                return;
+            }
+            world_pt = pt;
+            let Some(cell) = v.body.blocks.get_mut(block_index) else { return };
+            if pressed {
+                if !cell.typewriter_pressed.contains(&key) {
+                    cell.typewriter_pressed.push(key);
+                }
+            } else {
+                cell.typewriter_pressed.retain(|k| *k != key);
+            }
+            let pair = typewriter_frequencies_of(cell)[usize::from(key)].clone();
+            if pair.iter().any(|id| !id.is_empty()) {
+                let pos = pt.map(|c| c.floor() as i32);
+                entry = Some((link_level_of(&dim), pair, pos));
+            }
+        }
+    }
+    let has_entry = entry.is_some();
+    if let Some((level, pair, pos)) = entry {
+        if pressed {
+            mod_create::manual_entry_add(level, &pair[0], &pair[1], pos);
+        } else {
+            mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
+        }
+    }
+    if pressed
+        && has_entry
+        && let Some(level_ref) = host.level(&dim)
+    {
+        let _ = level_ref.play_sound(host, "minecraft:block.lever.click", world_pt, SoundSource::Blocks, 0.4, 1.4);
     }
 }
 
@@ -1010,6 +1263,23 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 slot,
                 half,
             ),
+            ClientMsg::TypewriterKey { vessel_id, block_index, key, pressed } => {
+                set_typewriter_key(host, player_uuid, vessel_id, block_index as usize, key, pressed);
+            }
+            ClientMsg::SetNameplate { vessel_id, block_index, name } => {
+                nameplate::set(host, player_uuid, vessel_id, block_index, name);
+            }
+            ClientMsg::SetTypewriterFrequency { vessel_id, block_index, key, slot, item_id } => {
+                set_typewriter_frequency(
+                    host,
+                    player_uuid,
+                    vessel_id,
+                    block_index as usize,
+                    key,
+                    slot,
+                    &item_id,
+                );
+            }
             ClientMsg::CargoClose => {
                 if let Some(player) = host.player(player_uuid)
                     && let Some(ppos) = player.entity().position(&*host)
@@ -1588,6 +1858,13 @@ fn try_interact_vessel(
     };
 
     match action {
+        crate::interact::VesselInteraction::OpenNameplate { vessel_id, block_index } => {
+            let Some(name) = lock().vessels.get(&vessel_id).map(|v| v.name.clone()) else { return false };
+            send_to_player(host, player_uuid, &ServerMsg::OpenNameplate {
+                vessel_id, block_index: block_index as u32, name,
+            });
+            true
+        }
         crate::interact::VesselInteraction::OpenDiagram { vessel_id, block_index } => {
             let msg = {
                 let s = lock();
@@ -1597,6 +1874,58 @@ fn try_interact_vessel(
                     block_index: block_index as u32,
                     mass_kg: vessel.body.mass.total_mass,
                     glue_zones: (vessel.glue.len() + vessel.super_glue.len()) as u32,
+                }
+            };
+            send_to_player(host, player_uuid, &msg);
+            true
+        }
+        crate::interact::VesselInteraction::OpenAltitudeSensor { vessel_id, block_index } => {
+            let (msg, world_pt) = {
+                let s = lock();
+                let Some(vessel) = s.vessels.get(&vessel_id) else { return false };
+                let Some(cell) = vessel.body.blocks.get(block_index) else { return false };
+                let (min_y, max_y) = altitude_sensor_thresholds(cell);
+                let world_pt = vessel.body.local_to_world([
+                    f64::from(cell.local[0]) + 0.5,
+                    f64::from(cell.local[1]) + 0.5,
+                    f64::from(cell.local[2]) + 0.5,
+                ]);
+                (
+                    ServerMsg::OpenAltitudeSensor {
+                        vessel_id,
+                        block_index: block_index as u32,
+                        min_y,
+                        max_y,
+                    },
+                    world_pt,
+                )
+            };
+            if let Some(level) = host.level(&dim) {
+                let _ = level.play_sound(
+                    host,
+                    "minecraft:block.lever.click",
+                    world_pt,
+                    SoundSource::Blocks,
+                    0.45,
+                    1.2,
+                );
+            }
+            send_to_player(host, player_uuid, &msg);
+            true
+        }
+        crate::interact::VesselInteraction::OpenLinkedTypewriter { vessel_id, block_index } => {
+            let msg = {
+                let s = lock();
+                let Some(vessel) = s.vessels.get(&vessel_id) else { return false };
+                let Some(cell) = vessel.body.blocks.get(block_index) else { return false };
+                if cell.id != "simulated:linked_typewriter" {
+                    return false;
+                }
+                ServerMsg::OpenLinkedTypewriter {
+                    vessel_id,
+                    block_index: block_index as u32,
+                    held_item: held_item_id(&*host, player),
+                    frequencies: typewriter_frequencies_of(cell),
                 }
             };
             send_to_player(host, player_uuid, &msg);
@@ -2023,6 +2352,44 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let dimension = host.dimension();
     let Some((bottom, height)) = level.height(&*host) else { return };
     let build_height = bottom..bottom.saturating_add(height);
+
+    // Keep held typewriter keys' manual link entries alive (Create's prune drops
+    // entries nobody touches); releases remove them immediately.
+    {
+        let mut held_entries: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
+        {
+            let s = lock();
+            for v in s.vessels.values() {
+                if v.dimension != dimension {
+                    continue;
+                }
+                for cell in &v.body.blocks {
+                    if cell.id != "simulated:linked_typewriter" || cell.typewriter_pressed.is_empty() {
+                        continue;
+                    }
+                    let pt = v.body.local_to_world([
+                        f64::from(cell.local[0]) + 0.5,
+                        f64::from(cell.local[1]) + 0.5,
+                        f64::from(cell.local[2]) + 0.5,
+                    ]);
+                    let pos = pt.map(|c| c.floor() as i32);
+                    for &key in &cell.typewriter_pressed {
+                        let pair = cell
+                            .typewriter_frequencies
+                            .get(usize::from(key))
+                            .cloned()
+                            .unwrap_or_default();
+                        if pair.iter().any(|id| !id.is_empty()) {
+                            held_entries.push((link_level_of(&dimension), pair, pos));
+                        }
+                    }
+                }
+            }
+        }
+        for (level, pair, pos) in held_entries {
+            mod_create::manual_entry_touch(level, &pair[0], &pair[1], pos);
+        }
+    }
 
     // Resolve air states once per tick so build_terrain_colliders skips air without hitting block_shape.
     let air_states: Vec<_> = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -2546,6 +2913,41 @@ mod tests {
     use aeronautics_physics::RigidContraption;
 
     #[test]
+    fn altitude_sensor_thresholds_keep_defaults_and_explicit_zero() {
+        let mut cell = aeronautics_physics::BlockCell::new(
+            [0, 0, 0],
+            "simulated:altitude_sensor",
+            Facing::North,
+        );
+        assert_eq!(altitude_sensor_thresholds(&cell), (64, 256));
+
+        cell.altitude_min = 0.0;
+        cell.altitude_min_set = true;
+        cell.altitude_max = 8.0;
+        cell.altitude_max_set = true;
+        assert_eq!(altitude_sensor_thresholds(&cell), (0, 8));
+    }
+
+    #[test]
+    fn typewriter_frequencies_pad_to_every_key() {
+        let mut cell = aeronautics_physics::BlockCell::new(
+            [0, 0, 0],
+            "simulated:linked_typewriter",
+            Facing::North,
+        );
+        let padded = typewriter_frequencies_of(&cell);
+        assert_eq!(padded.len(), crate::net::TYPEWRITER_KEYS.len());
+        assert!(padded.iter().all(|pair| pair.iter().all(|id| id.is_empty())));
+
+        cell.typewriter_frequencies = vec![["minecraft:redstone".into(), String::new()]];
+        let padded = typewriter_frequencies_of(&cell);
+        assert_eq!(padded[0], ["minecraft:redstone".to_owned(), String::new()]);
+        assert_eq!(link_level_of("minecraft:the_nether"), 1);
+        assert_eq!(link_level_of("minecraft:the_end"), 2);
+        assert_eq!(link_level_of("minecraft:overworld"), 0);
+    }
+
+    #[test]
     fn find_land_vessel_for_non_pilot_does_not_deadlock() {
         let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
         clear();
@@ -2554,6 +2956,7 @@ mod tests {
             42,
             ActiveVessel {
                 dimension: "minecraft:overworld".to_owned(),
+                name: String::new(),
                 body,
                 cargo: Vec::new(),
                 glue: Vec::new(),
