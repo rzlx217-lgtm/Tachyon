@@ -83,6 +83,7 @@ pub fn stage_create_horizon(
     let _ = fs::remove_file(dest_dir.join(".tachyon-create"));
     let _ = fs::remove_file(dest_dir.join(".tachyon-create-horizon-v1"));
     let _ = fs::remove_file(dest_dir.join(".tachyon-create-horizon-v2"));
+    let _ = fs::remove_file(dest_dir.join(".tachyon-create-horizon-v3"));
     let _ = fs::remove_file(dest_dir.join(".tachyon-fix"));
     fs::write(dest_dir.join("horizon-mod.toml"), manifest)
         .map_err(|e| format!("{}: {e}", dest_dir.join("horizon-mod.toml").display()))?;
@@ -1591,7 +1592,14 @@ mod tests {
             z.finish().unwrap();
         }
 
+        fs::create_dir_all(dest.join("data/create/horizon/item")).unwrap();
+        let old_bucket = dest.join("data/create/horizon/item/honey_bucket.json");
+        fs::write(&old_bucket, "{}").unwrap();
+        let old_stamp = dest.join(".tachyon-create-horizon-v3");
+        fs::write(&old_stamp, "").unwrap();
         stage_create_horizon(&decl, &jar, &dest).unwrap();
+        assert!(!old_stamp.exists());
+        assert!(!old_bucket.exists());
         assert!(dest.join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP).is_file());
         assert!(dest.join("assets/create/textures/block/axis.png").is_file());
         assert!(dest.join("assets/create/textures/gui/value_settings.png").is_file());

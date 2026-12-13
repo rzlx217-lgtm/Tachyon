@@ -42,15 +42,18 @@ fn staged_create_decl_validates_cleanly() {
     let pkg = packages::read_bundled_native(tmp.path())
         .expect("staged _create_decl manifest must validate as bundled native");
     assert_eq!(pkg.manifest.id, "create");
-    assert_eq!(pkg.manifest.version, "0.1.3");
+    assert_eq!(pkg.manifest.version, "0.1.6");
 
     let content = Content::read_declaring(tmp.path(), &pkg.manifest, &[])
         .expect("_create_decl content must pass horizon-mod-package validation");
 
-    assert_eq!(content.blocks.len(), 641);
+    assert_eq!(content.blocks.len(), 644);
     let block_ids: HashSet<&str> = content.blocks.iter().map(|b| b.id.as_str()).collect();
     for expected in [
         "create:adjustable_chain_gearshift",
+        "create:cart_assembler",
+        "create:controller_rail",
+        "create:minecart_anchor",
         "create:chocolate",
         "create:honey",
         "create:copper_backtank",
@@ -71,8 +74,14 @@ fn staged_create_decl_validates_cleanly() {
                 .map(|b| b.id.as_str()),
         )
         .collect();
-    assert_eq!(item_ids.len(), 688);
+    assert_eq!(item_ids.len(), 693);
+    assert!(!item_ids.contains("create:minecart_anchor"));
     for expected in [
+        "create:cart_assembler",
+        "create:controller_rail",
+        "create:minecart_contraption",
+        "create:chest_minecart_contraption",
+        "create:furnace_minecart_contraption",
         "create:chocolate_bucket",
         "create:honey_bucket",
         "create:copper_backtank",
@@ -83,7 +92,30 @@ fn staged_create_decl_validates_cleanly() {
         assert!(item_ids.contains(expected), "missing item {expected}");
     }
 
-    let fluid_ids: HashSet<&str> = content.fluids.iter().map(|f| f.id.as_str()).collect();
-    assert!(fluid_ids.contains("create:chocolate"));
-    assert!(fluid_ids.contains("create:honey"));
+    for (item, block) in [
+        ("create:copper_backtank", "create:copper_backtank"),
+        ("create:netherite_backtank", "create:netherite_backtank"),
+        ("create:empty_blaze_burner", "create:blaze_burner"),
+        ("create:vertical_gearbox", "create:gearbox"),
+    ] {
+        let placed = content.items.iter().find(|i| i.id == item).unwrap();
+        assert_eq!(placed.block.as_deref(), Some(block), "placement of {item}");
+    }
+    for id in ["create:chocolate", "create:honey"] {
+        let fluid = content.fluids.iter().find(|f| f.id == id).unwrap();
+        let world = fluid.world.expect("flowing fluid");
+        assert_eq!(
+            (world.tick_delay, world.drop_off, world.slope_find_distance),
+            (25, 2, 3)
+        );
+        let bucket = content
+            .items
+            .iter()
+            .find(|i| i.id == format!("{id}_bucket"))
+            .unwrap();
+        assert_eq!(
+            bucket.crafting_remainder.as_deref(),
+            Some("minecraft:bucket")
+        );
+    }
 }
