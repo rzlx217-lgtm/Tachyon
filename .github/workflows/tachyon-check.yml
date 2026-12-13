@@ -52,6 +52,7 @@ jobs:
           cargo test -p create-kinetics
           cargo test -p aeronautics-physics
           cargo test -p mod-aeronautics
+          cargo test -p jei_horizon
           cargo test -p horizon-mod-package --features runtime-process --test tachyon_create_decl
           cargo test -p megamap-engine --release -- --test-threads=1
           cargo test -p horizon-client --lib -- tachyon native_hooks

@@ -11,10 +11,10 @@ use std::sync::{
 
 /// Base statically linked `horizon-mod-api` mods bundled into Tachyon.
 const BUILTIN_BASE: &[mod_api::__private::native::BuiltMod] =
-    &[horizon_quests::BUILT, mod_aeronautics::BUILT];
+    &[horizon_quests::BUILT, mod_aeronautics::BUILT, jei_horizon::BUILT];
 /// Statically linked `horizon-mod-api` mods when Create (`mod-create`) is staged.
 const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] =
-    &[horizon_quests::BUILT, mod_aeronautics::BUILT, mod_create::BUILT];
+    &[horizon_quests::BUILT, mod_aeronautics::BUILT, jei_horizon::BUILT, mod_create::BUILT];
 
 /// Statically linked `horizon-mod-api` mods known to Tachyon.
 pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = BUILTIN_WITH_CREATE;
@@ -111,6 +111,7 @@ pub fn install() -> Runtime {
         let mut mods = vec![
             mod_api::ModEntry::new(horizon_quests::hq_meta::ID, horizon_quests::hooks()),
             mod_api::ModEntry::new(mod_aeronautics::ID, mod_aeronautics::hooks()),
+            mod_api::ModEntry::new(jei_horizon::BUILT.id, jei_horizon::hooks()),
         ];
         let builtin = if has_create {
             mods.push(mod_api::ModEntry::new("create", mod_create::hooks()));
@@ -140,7 +141,7 @@ pub fn install() -> Runtime {
 
     let mut bundled = Vec::new();
     if let Some(root) = horizon_client::brand::content() {
-        for expected in [&horizon_quests::BUILT, &mod_aeronautics::BUILT] {
+        for expected in BUILTIN_BASE {
             let path = root.join(expected.id);
             match packages::read_bundled_native(&path) {
                 Ok(pkg) => {

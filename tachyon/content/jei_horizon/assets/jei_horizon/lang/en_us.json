@@ -1,0 +1,22 @@
+{
+  "jei_horizon.setting.cheat_mode": "Cheat Mode",
+  "jei_horizon.setting.cheat_mode.tooltip": "Clicking an item in the list gives it to you (creative mode): left click a stack, right click one.",
+  "jei_horizon.setting.centred_search": "Centered Search Bar",
+  "jei_horizon.setting.centred_search.tooltip": "Put the search bar under the inventory window, like JEI's option.",
+  "jei_horizon.setting.show_bookmarks": "Show Bookmarks",
+  "jei_horizon.setting.show_bookmarks.tooltip": "Show the bookmark list on the left side of container screens.",
+  "jei_horizon.setting.show_mod_name": "Show Mod Name",
+  "jei_horizon.setting.show_mod_name.tooltip": "Show the mod name in JEI item and recipe tooltips.",
+  "jei_horizon.setting.show_recipe_by": "Show Recipe Mod Name",
+  "jei_horizon.setting.show_recipe_by.tooltip": "Show 'Recipe by: <mod>' on recipe output tooltips.",
+  "jei_horizon.setting.key_recipe": "Show Recipes Key",
+  "jei_horizon.setting.key_recipe.tooltip": "Key to show recipes for the hovered item.",
+  "jei_horizon.setting.key_uses": "Show Uses Key",
+  "jei_horizon.setting.key_uses.tooltip": "Key to show uses for the hovered item.",
+  "jei_horizon.setting.key_bookmark": "Bookmark Key",
+  "jei_horizon.setting.key_bookmark.tooltip": "Key to bookmark or unbookmark the hovered item.",
+  "jei_horizon.setting.key_back": "History Back Key",
+  "jei_horizon.setting.key_back.tooltip": "Key to go back to the previous recipe page.",
+  "jei_horizon.setting.key_toggle_overlay": "Toggle Overlay Key (Ctrl+Key)",
+  "jei_horizon.setting.key_toggle_overlay.tooltip": "Key (with Ctrl) to hide or show the JEI item list."
+}

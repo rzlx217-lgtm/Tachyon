@@ -20,7 +20,6 @@ impl Game<'_> {
         partial_tick: f32,
     ) {
         crate::game::orbital_glue::frame(self, elapsed);
-        self.tachyon_frame(elapsed);
         self.fire_render_frame_post(elapsed, world_partial_tick, partial_tick);
     }
 }

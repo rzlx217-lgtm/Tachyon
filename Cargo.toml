@@ -30,6 +30,7 @@ members = [
     "crates/mod-create/src/kinetics",
     "crates/aeronautics-physics",
     "crates/mod-aeronautics",
+    "crates/jei-horizon",
     "crates/megamap-engine",
     "crates/orbital-laser",
     "crates/horizon-engine-slots",

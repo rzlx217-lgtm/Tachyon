@@ -25,6 +25,7 @@ on:
       - "crates/mod-create/**"
       - "crates/aeronautics-physics/**"
       - "crates/mod-aeronautics/**"
+      - "crates/jei-horizon/**"
       - "crates/megamap-engine/**"
       - ".github/tachyon/scene.py"
       - "tachyon/**"

@@ -1,5 +1,5 @@
 //! Horizon's official native mods (horizon-rust/horizon-mods, `native/`),
-//! built into Tachyon: Coordinates HUD, FPS Counter, Keystrokes, Recipes and
+//! built into Tachyon: Coordinates HUD, FPS Counter, Keystrokes and
 //! Zoom, plus Teiwazik's All in One Map (`megamap`, MIT) replacing the old
 //! minimal minimap. Each Horizon native module is here as it is (MIT, Copyright
 //! (c) 2026 Ludovic Marie and the Horizon contributors: `tachyon_mods/LICENSE`);
@@ -13,8 +13,6 @@ mod fps_overlay;
 mod keystrokes;
 pub(super) mod megamap_glue;
 mod megamap_world;
-mod recipes;
-mod recipes_glue;
 mod zoom;
 
 use super::Game;
@@ -26,7 +24,6 @@ use horizon_client::{
         Installed, KeyConflictContext, KeyMapping, NativePage, NativeSetting, NativeSettingValue,
     },
 };
-use std::time::Duration;
 
 /// The four corners, in the order the mods' `corner` settings count them.
 const CORNERS: [Corner; 4] = [
@@ -60,7 +57,6 @@ pub(super) fn loading_mods(disabled: &std::collections::BTreeSet<String>) -> Vec
         (fps_overlay::ID, fps_overlay::NAME),
         (keystrokes::ID, keystrokes::NAME),
         (megamap_glue::ID, "Megamap"),
-        (recipes::ID, recipes::NAME),
         (zoom::ID, "Zoom"),
         (super::orbital_glue::ID, "Orbital Laser"),
     ]
@@ -86,9 +82,6 @@ impl Game<'_> {
         } else {
             megamap_glue::close_if_open(self);
         }
-    }
-    pub(super) fn tachyon_frame(&mut self, _elapsed: Duration) {
-        recipes_glue::frame(self);
     }
     pub(super) fn tachyon_hud(&mut self, batch: &mut HudBatch, corners: &mut Corners) {
         coords_hud_box(self, batch, corners);
@@ -280,15 +273,6 @@ impl Game<'_> {
             Vec::new(),
         ));
         built_in.push((
-            row(
-                recipes::ID,
-                recipes::NAME,
-                recipes::VERSION,
-                recipes::DESCRIPTION,
-            ),
-            recipes::KEYS.into_iter().map(key_mapping).collect(),
-        ));
-        built_in.push((
             row(zoom::ID, "Zoom", zoom::VERSION, zoom::DESCRIPTION),
             vec![key_mapping([zoom::KEY, "Zoom key", zoom::DEFAULT_KEY])],
         ));
@@ -338,11 +322,6 @@ impl Game<'_> {
                 ]
             }
             megamap_glue::ID => megamap_glue::page_settings(),
-            recipes::ID => vec![toggle(
-                "give",
-                "Click gives items (creative)",
-                recipes::gives(get(recipes::ID, "give")),
-            )],
             zoom::ID => {
                 let s = zoom::settings(|k| get(zoom::ID, k));
                 let levels = zoom::LEVELS.iter().map(|l| format!("{l}x")).collect();
@@ -399,12 +378,6 @@ impl Game<'_> {
                 true
             }
             megamap_glue::ID => megamap_glue::setting_event(key, value),
-            recipes::ID if key == "give" => {
-                if let NativeSettingValue::Toggle(give) = *value {
-                    self.store_setting(recipes::ID, "give", flag(give));
-                }
-                true
-            }
             zoom::ID => {
                 let mut s = zoom::settings(|k| self.stored_setting(zoom::ID, k));
                 match (key, value) {
@@ -420,11 +393,6 @@ impl Game<'_> {
                 true
             }
             _ => false,
-        }
-    }
-    pub(super) fn tachyon_panel_event(&mut self, mod_id: &str, event: &mod_api::PanelEvent) {
-        if mod_id == recipes::ID && self.on(recipes::ID) {
-            recipes_glue::event(self, event);
         }
     }
     /// Keeps a mod's stored settings.

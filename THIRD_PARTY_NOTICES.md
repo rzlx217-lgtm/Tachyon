@@ -1,5 +1,15 @@
 # Third-party notices
 
+## JEI-Horizon 2.0.6
+
+[Tameem-Zargar/JEI-Horizon](https://github.com/Tameem-Zargar/JEI-Horizon) at
+`bad982d467342d1454bca39f7d6b1f32ed6a8d2b7b628e7ac8718215fcdd2337` is linked
+into Tachyon with local adaptations for Horizon's menu API and machine recipes.
+Copyright (c) 2014-2026 mezz and the Just Enough Items contributors.
+Copyright (c) 2026 Nexus (Horizon port).
+The [MIT license](crates/jei-horizon/LICENSE) accompanies the source and the
+[asset credits](tachyon/content/jei_horizon/assets/jei_horizon/credits.md) accompany the mod.
+
 ## cap-std / cap-fs-ext
 
 `horizon-client` directly uses `cap-std` and `cap-fs-ext` 3.4.6 from

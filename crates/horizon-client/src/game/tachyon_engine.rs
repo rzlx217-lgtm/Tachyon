@@ -979,6 +979,34 @@ pub(in crate::game) const CREATE_CATEGORIES: usize = 11;
 pub(in crate::game) type CreateShown = (usize, Vec<(Vec<String>, u32)>, f32, Vec<(String, u32, f32)>, String);
 
 impl Game<'_> {
+    pub(in crate::game) fn tachyon_jei_machines(&self) -> Vec<jei_horizon::MachineRecipe> {
+        use jei_horizon::MachineRecipe;
+        const CREATE_TYPES: [&str; CREATE_CATEGORIES] = [
+            "create:milling", "create:crushing", "create:pressing", "create:mixing",
+            "create:compacting", "create:bulk_washing", "create:bulk_haunting", "create:sawing",
+            "create:item_application", "create:filling", "create:emptying",
+        ];
+        let mut recipes = Vec::new();
+        let kinds = ["kinetica:milling", "kinetica:pressing", "kinetica:mixing", "kinetica:washing"];
+        for (kind, group) in kinds.into_iter().zip(processing()) {
+            for (inputs, ticks, outputs) in group {
+                recipes.push(MachineRecipe {
+                    kind,
+                    inputs: inputs.into_iter().map(|(id, n)| (vec![id], n)).collect(),
+                    outputs,
+                    ticks,
+                    note: String::new(),
+                });
+            }
+        }
+        for (category, inputs, ticks, outputs, note) in self.tachyon_create_shown() {
+            if let Some(&kind) = CREATE_TYPES.get(category) {
+                recipes.push(MachineRecipe { kind, inputs, ticks, outputs, note });
+            }
+        }
+        recipes
+    }
+
     /// Create's recipes the machines work (read from the Create the player fetched), for the
     /// recipe viewer; none without Create.
     pub(in crate::game) fn tachyon_create_shown(&self) -> Vec<CreateShown> {

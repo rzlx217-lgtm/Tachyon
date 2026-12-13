@@ -1,0 +1,9 @@
+id = "jei_horizon"
+name = "Just Enough Items (Horizon port)"
+version = "2.0.6"
+description = "Find items, recipes and uses, save bookmarks and transfer ingredients."
+authors = ["mezz", "Nexus", "TameemZ"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
