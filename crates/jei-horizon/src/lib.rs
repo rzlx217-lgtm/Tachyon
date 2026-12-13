@@ -1922,6 +1922,11 @@ fn cheat_mode(host: &dyn ClientHost) -> bool {
     host.setting_bool("cheat_mode").unwrap_or(false)
 }
 
+/// Match the Cheat Mode tooltip across the item list, recipe slots and creative panel.
+fn give_count(right: bool) -> u32 {
+    if right { 1 } else { 64 }
+}
+
 // ---------------------------------------------------------------- hooks
 
 #[derive(Default)]
@@ -2193,7 +2198,7 @@ impl Hooks for Jei {
                 let comp = v.entries[i].components.clone();
                 let comp_opt = (!comp.is_empty()).then_some(comp);
                 if cheat_mode(host) {
-                    let count = if *right { 64 } else { 1 };
+                    let count = give_count(*right);
                     if let Some(c) = comp_opt.as_deref() {
                         if host.send_chat(&format!("/give @s {}{} {}", id.0, c, count)).is_ok() {
                             return;
@@ -2457,7 +2462,7 @@ fn on_click(
                         s.pending.push(Pending::Give {
                             item: item.0,
                             components: None,
-                            count: if right { 64 } else { 1 },
+                            count: give_count(right),
                         });
                     } else {
                         open(s, &item.0, right);
@@ -2517,7 +2522,7 @@ fn on_click(
                 s.pending.push(Pending::Give {
                     item: id,
                     components: comp,
-                    count: if right { 64 } else { 1 },
+                    count: give_count(right),
                 });
             } else {
                 open_variant(s, &id, comp, right);
