@@ -75,6 +75,7 @@ pub fn assemble_connected(
             pos[2] - origin[2],
         ];
         cells.push(BlockCell {
+            machine: None,
             local,
             id: sample.id,
             facing: sample.facing,

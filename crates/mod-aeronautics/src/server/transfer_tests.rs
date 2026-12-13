@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 9] = [
+const STATES: [&str; 10] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -16,6 +16,7 @@ const STATES: [&str; 9] = [
     "create:linear_chassis[axis=x,sticky_bottom=false,sticky_top=true]",
     "simulated:light_blue_nameplate[facing=north,position=single]",
     "simulated:black_nameplate[facing=south,position=single]",
+    "create:creative_motor[facing=east]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -153,7 +154,7 @@ impl LevelsBackend for World {
 }
 impl BlockStatesBackend for World {
     fn block_state_has_block_entity(&self, s: BlockState) -> Option<bool> {
-        Some(s == state(3) || s == state(4))
+        Some(s == state(3) || s == state(4) || s == state(9))
     }
 }
 impl BlockEntitiesBackend for World {
@@ -212,6 +213,41 @@ impl BlockEntitiesBackendMut for World {
         self.contents.insert(be.fields().position, data);
         Ok(true)
     }
+}
+
+#[test]
+fn motor_setting_rebuilds_from_saved_cargo_and_survives_refused_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let pos = [10, 65, 10];
+    let mut data = Compound::new();
+    data.insert("ScrollValue".into(), Tag::Int(-80));
+    data.insert("Custom".into(), Tag::String("kept".into()));
+    world.blocks.insert(pos, state(9));
+    world.contents.insert(pos, data.clone());
+    load(&world);
+    let (id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
+    clear();
+    load(&world);
+    {
+        let saved = lock();
+        let vessel = &saved.vessels[&id];
+        let machine = vessel.body.blocks[0].machine.as_ref().unwrap();
+        assert_eq!(machine.target, Some(-80));
+        let packet = ServerMsg::Snapshot(vessel.snapshot(None)).encode();
+        let Some(ServerMsg::Snapshot(snap)) = ServerMsg::decode(&packet) else {
+            panic!("missing motor snapshot");
+        };
+        assert_eq!(snap.blocks[0].state.as_deref(), Some(STATES[9]));
+        assert!(!packet.windows(4).any(|w| w == b"kept"));
+    }
+    world.refuse_save = true;
+    assert!(disassemble_vessel(&mut world, id, None).is_err());
+    assert!(!world.contents.contains_key(&pos));
+    world.refuse_save = false;
+    disassemble_vessel(&mut world, id, None).unwrap();
+    assert_eq!(world.contents[&pos], data);
+    clear();
 }
 
 #[test]

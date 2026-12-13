@@ -47,6 +47,7 @@ dependencies = [
 name = "aeronautics-physics"
 version = "0.1.0"
 dependencies = [
+ "create-kinetics",
  "rapier3d-f64",
  "serde",
 ]

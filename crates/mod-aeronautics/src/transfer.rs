@@ -89,6 +89,18 @@ impl Cell {
 }
 
 impl CargoBlock {
+    pub fn data(&self) -> Result<Option<Compound>, Text> {
+        self.nbt.as_ref().map(|bytes| {
+            let tag = Tag::try_from(bytes.clone()).map_err(|_| error("cargo"))?;
+            Compound::try_from(tag).map_err(|_| error("cargo"))
+        }).transpose()
+    }
+
+    pub fn replace_data(&mut self, data: &Compound) -> Result<(), Text> {
+        self.nbt = Some(Vec::<u8>::try_from(&Tag::from(data)).map_err(|_| error("cargo"))?);
+        Ok(())
+    }
+
     pub fn unpack(&self, host: &dyn ServerHost, transform: &Transform) -> Result<Cell, Text> {
         let state = transform.apply_state(&State::parse(&self.state));
         let state = host
@@ -98,14 +110,7 @@ impl CargoBlock {
             // A missing payload must not turn a carried container into an empty one.
             return Err(error("cargo"));
         }
-        let data = self
-            .nbt
-            .as_ref()
-            .map(|bytes| {
-                let tag = Tag::try_from(bytes.clone()).map_err(|_| error("cargo"))?;
-                Compound::try_from(tag).map_err(|_| error("cargo"))
-            })
-            .transpose()?;
+        let data = self.data()?;
         Ok(Cell { state, data })
     }
 
@@ -186,13 +191,7 @@ impl CargoBlock {
             list.push(Tag::from(&item));
         }
         root.insert("Items".into(), Tag::List(list));
-        match Vec::<u8>::try_from(&Tag::from(&root)) {
-            Ok(bytes) => {
-                self.nbt = Some(bytes);
-                true
-            }
-            Err(_) => false,
-        }
+        self.replace_data(&root).is_ok()
     }
 }
 

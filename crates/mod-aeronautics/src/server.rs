@@ -1,6 +1,7 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
 pub(crate) mod nameplate;
+mod sublevel;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -204,6 +205,10 @@ pub(crate) fn load(host: &dyn ServerHost) {
             && *id == v.body.id && v.has_valid_cargo() && crate::net::valid_name(&v.name))
             && saved.landed_names.values().all(|name| crate::net::valid_name(name)) => {
             for v in saved.vessels.values_mut() {
+                if sublevel::restore(&mut v.body, &v.cargo).is_err() {
+                    log::error!("Aeronautics: invalid machine data in vessel {}, saves disabled", v.body.id);
+                    return;
+                }
                 v.body.ensure_caches();
             }
             saved.loaded = true;
@@ -523,6 +528,7 @@ pub(crate) fn assemble_at(
             }
         }
     }
+    sublevel::restore(&mut contraption, &cargo)?;
     contraption.refresh_structure();
 
     let count = contraption.blocks.len();

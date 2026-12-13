@@ -3,9 +3,30 @@
 use crate::catalog::{self, TireKind};
 use crate::math::{Facing, Pos, Vec3};
 
+/// Runtime projection of a vessel's saved state. Cargo owns the original properties and NBT.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Machine {
+    pub properties: Vec<(String, String)>,
+    pub target: Option<i32>,
+    pub signal: u8,
+    pub crank_ticks: i32,
+    pub backwards: bool,
+    pub modifier: i32,
+    pub generated: f32,
+    pub links: Vec<Pos>,
+}
+
+impl Machine {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.properties.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+}
+
 /// A single block cell belonging to an assembled 6-DOF contraption.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BlockCell {
+    #[serde(skip)]
+    pub machine: Option<Box<Machine>>,
     pub local: Pos,
     pub id: String,
     pub facing: Facing,
@@ -56,6 +77,7 @@ impl BlockCell {
     /// Convenience constructor for tests and assemblers.
     pub fn new(local: Pos, id: impl Into<String>, facing: Facing) -> Self {
         Self {
+            machine: None,
             local,
             id: id.into(),
             facing,
