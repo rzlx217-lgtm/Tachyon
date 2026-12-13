@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tachyon's emulator test: installs the x86_64 APK, starts it with the intent
-# extra tachyon.smoke (the launcher then plays at once with it), and follows
+# extras tachyon.smoke and tachyon.smoke_ui, taps through the launcher and follows
 # the log: the resources unpack, the game starts, a creative world opens and
 # the player stays in it. Screenshots, the log and crash lines go to smoke/.
 set -u
@@ -37,6 +37,7 @@ finish() {
 
 adb shell svc power stayon true
 adb shell settings put system screen_off_timeout 1800000
+adb shell settings put secure immersive_mode_confirmations confirmed
 sleep 30
 adb install -r android/build/Tachyon.apk || finish "install failed"
 # A large log buffer, and the app's lines kept as they come.
@@ -44,13 +45,33 @@ adb logcat -G 16M
 adb logcat -c
 adb logcat -s Tachyon:* > smoke/tachyon-live.txt &
 LIVE=$!
-adb shell am start -n $PKG/.TachyonActivity --es tachyon.smoke "--world,Smoke,--creative,--seed,5"
-sleep 20
-shot launcher
+adb shell am start -n $PKG/.TachyonActivity --es tachyon.smoke "--world,Smoke,--creative,--seed,5" --es tachyon.smoke_ui on
+sleep 12
+shot preparing
 alive || finish "crashed at start"
 
-wait_for "Tachyon launcher: smoke test" 600 unpack || finish "the resources did not unpack (or the smoke extra was not read)"
-shot unpacked
+# Hit the actual controls in physical pixels, including the display cutout.
+tap_target() {
+  local point
+  point=$(log | grep -o "Tachyon launcher: target $1 [0-9]*,[0-9]*" | tail -1 | awk '{print $NF}')
+  [ -n "$point" ] || finish "missing launcher control $1"
+  adb shell input tap "${point%,*}" "${point#*,}" || finish "tap failed: $1"
+}
+wait_for 'Tachyon launcher: target settings' 600 unpack || finish "launcher not ready"
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
+sleep 2
+shot launcher
+for page in mods:Mods settings:Settings profile:Profile home:Play; do
+  tap_target "${page%:*}"
+  wait_for "Tachyon launcher: page ${page#*:}" 30 "${page%:*}" || finish "navigation failed: $page"
+  sleep 1
+  shot "${page%:*}"
+done
+tap_target play
+wait_for "Tachyon launcher: smoke test" 30 play || finish "Play did not launch the game"
+shot starting
+wait_for "Horizon: loading screen shown" 600 loading || finish "no game loading screen"
+shot loading
 wait_for "Tachyon status: title\|Tachyon status: joining\|Tachyon status: world" 600 start || finish "the game did not start"
 shot started
 wait_for "Tachyon status: world" 900 world || finish "the world did not open"

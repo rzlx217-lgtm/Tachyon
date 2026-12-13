@@ -133,6 +133,18 @@ jobs:
           PY
           sha256sum Tachyon.apk | tee Tachyon.apk.sha256
 
+      - name: Keep a private branch APK for testing
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !inputs.release_apk && github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tachyon-arm64-${{ github.run_number }}
+          path: |
+            android/build/Tachyon.apk
+            android/build/Tachyon.apk.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Save the APK to Releases
         if: github.ref == 'refs/heads/main' || inputs.release_apk
         env:

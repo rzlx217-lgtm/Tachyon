@@ -14,6 +14,30 @@ pub struct Picture {
     pub(super) flags: TextureFlags,
 }
 
+impl Picture {
+    fn new((width, height, pixels): (u32, u32, Vec<u8>), flags: TextureFlags) -> Arc<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Arc::new(Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            pixels,
+            flags,
+        })
+    }
+
+    /// A bundled picture can be displayed before the resource packs are loaded.
+    pub fn from_png(bytes: &[u8]) -> Option<Arc<Self>> {
+        Some(Self::new(
+            decode_bytes(bytes).ok()?,
+            TextureFlags {
+                clamp: true,
+                blur: false,
+            },
+        ))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     roots: Vec<crate::resource_source::ResourceSource>,
@@ -51,16 +75,7 @@ impl Cache {
                     .unwrap_or_default();
                 Some((image, flags))
             })
-            .map(|((width, height, pixels), flags)| {
-                static NEXT: AtomicU64 = AtomicU64::new(1);
-                Arc::new(Picture {
-                    id: NEXT.fetch_add(1, Ordering::Relaxed),
-                    width,
-                    height,
-                    pixels,
-                    flags,
-                })
-            });
+            .map(|(image, flags)| Picture::new(image, flags));
         self.entries
             .insert(name.into(), image.as_ref().map(Arc::downgrade));
         image
@@ -82,6 +97,10 @@ impl HudBatch {
         let Some(picture) = atlas.pictures.lock().unwrap().get(name) else {
             return;
         };
+        self.draw_image(picture, [x, y, w, h], tint);
+    }
+
+    pub fn draw_image(&mut self, picture: Arc<Picture>, [x, y, w, h]: [f32; 4], tint: u32) {
         let start = self.vertices.len();
         self.rect_uv(
             x,

@@ -1,9 +1,7 @@
-//! Tachyon's own startup display, in GUI pixels: two of Create's cogwheels
-//! turning faster as the load goes on, over drifting stars, the wordmark, the
-//! step with its percent, a bar, a tip that changes every few seconds, and
-//! the time (with an estimate from the last load), memory and mods. Only the idea of a mod-loader window is
-//! shared with Forge and NeoForge; none of their code or art is used.
+//! Tachyon's startup display. Android continues the launcher's flight while
+//! resources load. The desktop and the artwork fallback use the cogwheels.
 use crate::game::{Progress, UiResources};
+use horizon_client::hud::pictures::Picture;
 use horizon_client::hud::{HudAtlas, HudBatch, HudVertex};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -13,6 +11,53 @@ use std::{
 
 const LOG_ROWS: usize = 5;
 const STEPS: u32 = 8;
+
+#[path = "../../android/scenery.rs"]
+mod scenery;
+
+/// Held only until the game opens. These textures survive GUI atlas switches.
+struct Flight {
+    sky: Arc<Picture>,
+    ship: Arc<Picture>,
+    train: Arc<Picture>,
+    title: Arc<Picture>,
+}
+
+impl Flight {
+    fn load() -> Option<Self> {
+        Some(Self {
+            sky: Picture::from_png(scenery::SKY)?,
+            ship: Picture::from_png(scenery::SHIP)?,
+            train: Picture::from_png(scenery::TRAIN)?,
+            title: Picture::from_png(scenery::TITLE)?,
+        })
+    }
+
+    fn draw(&self, batch: &mut HudBatch, atlas: &HudAtlas, l: &Layout, seconds: f32) {
+        let (w, h) = (batch.width, batch.height);
+        let scene = scenery::Scene::new(w, h, seconds);
+        batch.draw_image(self.sky.clone(), scene.sky, u32::MAX);
+        batch.draw_image(
+            self.train.clone(),
+            scene.train,
+            faded(u32::MAX, scene.train_alpha),
+        );
+        for ([x, y, w, h], alpha) in scene.steam {
+            batch.fill(atlas, x, y, w, h, faded(color(0xffdbc2), alpha));
+        }
+        batch.draw_image(self.ship.clone(), scene.ship, u32::MAX);
+        let top = (l.step - 32.0).max(0.0);
+        batch.fill_gradient(atlas, (0.0, top, w, h - top), faded(PAGE, 0.0), PAGE);
+        let tw = l.title_scale * 3.1;
+        if tw > 0.0 {
+            batch.draw_image(
+                self.title.clone(),
+                [l.x, l.title, tw, l.title_scale],
+                u32::MAX,
+            );
+        }
+    }
+}
 
 const fn color(hex: u32) -> u32 {
     0xff00_0000 | (hex & 0xff) << 16 | (hex & 0xff00) | (hex >> 16 & 0xff)
@@ -322,6 +367,32 @@ fn small_cog(cx: f32, cy: f32, r: f32) -> (f32, f32, f32) {
 }
 
 impl Layout {
+    fn flight(w: f32, h: f32, [left, top, right, bottom]: [f32; 4]) -> Self {
+        let pad = (w * 0.055).clamp(12.0, 42.0);
+        let x = left.max(pad);
+        let width = (w - x - right.max(pad)).max(0.0);
+        let top = top.max(h * 0.07);
+        let footer = h - bottom.max(h * 0.045) - 10.0;
+        let tip = footer - 15.0;
+        let bar = tip - 13.0;
+        let step = bar - 14.0;
+        let logo_height = (width * 0.40 / 3.1)
+            .min((step - top - 4.0).max(0.0))
+            .min(92.0);
+        Self {
+            cog: (0.0, 0.0, 0.0),
+            x,
+            width,
+            title: top + (step - top - logo_height) * 0.45,
+            title_scale: logo_height,
+            step,
+            bar,
+            bar_height: 3.0,
+            tip,
+            footer,
+        }
+    }
+
     fn new(width: f32, height: f32, margins: [f32; 4]) -> Self {
         let [left, top, right, bottom] = margins;
         let (left, right) = (left.max(12.0), right.max(12.0));
@@ -380,7 +451,13 @@ impl Layout {
 
 /// A cogwheel: a disc with `teeth` teeth at `angle`, a darker hub and its
 /// shaft's square hole, all of quads.
-fn cog(batch: &mut HudBatch, atlas: &HudAtlas, (cx, cy, r): (f32, f32, f32), teeth: u32, angle: f32) {
+fn cog(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    (cx, cy, r): (f32, f32, f32),
+    teeth: u32,
+    angle: f32,
+) {
     if r < 2.0 {
         return;
     }
@@ -442,7 +519,8 @@ fn stars(batch: &mut HudBatch, atlas: &HudAtlas, w: f32, h: f32, seconds: f32) {
         let b = hash(i * 3 + 2);
         let c = hash(i * 3 + 3);
         let speed = 2.0 + (a % 7) as f32;
-        let x = ((b % 10_000) as f32 / 10_000.0 * (w + 8.0) - seconds * speed).rem_euclid(w + 8.0) - 4.0;
+        let x = ((b % 10_000) as f32 / 10_000.0 * (w + 8.0) - seconds * speed).rem_euclid(w + 8.0)
+            - 4.0;
         let y = (c % 10_000) as f32 / 10_000.0 * h;
         let twinkle = 0.45 + 0.4 * (seconds * (0.6 + (a % 5) as f32 * 0.25) + i as f32).sin();
         let size = if a % 9 == 0 { 2.0 } else { 1.0 };
@@ -461,6 +539,7 @@ pub(in crate::game) fn early_gui() -> UiResources {
 /// Kept across the core-to-game handoff: animation, messages, mod names and
 /// the last memory sample don't restart when the second worker is running.
 pub(in crate::game) struct Screen {
+    flight: Option<Flight>,
     status: Status,
     percent: u32,
     shown: f32,
@@ -510,6 +589,11 @@ impl Screen {
 
     fn new(started: Instant) -> Self {
         Self {
+            flight: if cfg!(target_os = "android") {
+                Flight::load()
+            } else {
+                None
+            },
             status: Status {
                 revision: 0,
                 ..Default::default()
@@ -536,7 +620,12 @@ impl Screen {
         if self.indonesian { indonesian } else { english }
     }
 
-    pub(in crate::game) fn draw(&mut self, batch: &mut HudBatch, atlas: &HudAtlas, progress: &Progress) {
+    pub(in crate::game) fn draw(
+        &mut self,
+        batch: &mut HudBatch,
+        atlas: &HudAtlas,
+        progress: &Progress,
+    ) {
         if self.font_epoch != atlas.font.epoch() {
             // A new renderer starts from the atlas's source pixels. Cached
             // glyph positions and patches from the previous texture no longer apply.
@@ -553,7 +642,10 @@ impl Screen {
         }
         let now = Instant::now();
         let seconds = now.duration_since(self.started).as_secs_f32();
-        let dt = now.duration_since(self.frame).as_secs_f32().clamp(0.0, 0.25);
+        let dt = now
+            .duration_since(self.frame)
+            .as_secs_f32()
+            .clamp(0.0, 0.25);
         self.shown = smooth(self.shown, self.status.done as f32 / STEPS as f32, dt);
         self.percent = (self.shown * 100.0).round() as u32;
         self.turn += dt * (0.5 + 2.5 * self.shown);
@@ -579,13 +671,26 @@ impl Screen {
         #[cfg(not(target_os = "android"))]
         let margins = [0.0; 4];
         let (w, h) = (batch.width, batch.height);
-        let l = Layout::new(w, h, margins);
-        batch.vertices.reserve(self.labels.len() + 1200);
-        batch.fill_gradient(atlas, (0.0, 0.0, w, h), PAGE, PAGE_LOW);
-        stars(batch, atlas, w, h, seconds);
-        let (cx, cy, r) = l.cog;
-        cog(batch, atlas, small_cog(cx, cy, r), SMALL_TEETH, -2.0 * self.turn + 0.2);
-        cog(batch, atlas, l.cog, LARGE_TEETH, self.turn);
+        let l = if let Some(flight) = &self.flight {
+            let layout = Layout::flight(w, h, margins);
+            flight.draw(batch, atlas, &layout, seconds);
+            layout
+        } else {
+            let l = Layout::new(w, h, margins);
+            batch.vertices.reserve(self.labels.len() + 1200);
+            batch.fill_gradient(atlas, (0.0, 0.0, w, h), PAGE, PAGE_LOW);
+            stars(batch, atlas, w, h, seconds);
+            let (cx, cy, r) = l.cog;
+            cog(
+                batch,
+                atlas,
+                small_cog(cx, cy, r),
+                SMALL_TEETH,
+                -2.0 * self.turn + 0.2,
+            );
+            cog(batch, atlas, l.cog, LARGE_TEETH, self.turn);
+            l
+        };
         if l.width <= 0.0 {
             return;
         }
@@ -608,22 +713,51 @@ impl Screen {
             self.tip_vertices = tips.start - first..tips.end - first;
             self.label_key = Some(key);
         } else {
-            let first = batch.vertices.len();
             batch.vertices.extend_from_slice(&self.labels);
-            let fade = ((seconds % TIP_SECONDS) / TIP_FADE).min(1.0);
-            for v in &mut batch.vertices[first + self.tip_vertices.start..first + self.tip_vertices.end] {
-                v.color = faded(v.color, fade);
-            }
+        }
+        let first = batch.vertices.len() - self.labels.len();
+        let fade = ((seconds % TIP_SECONDS) / TIP_FADE).min(1.0);
+        for v in &mut batch.vertices[first + self.tip_vertices.start..first + self.tip_vertices.end]
+        {
+            v.color = faded(v.color, fade);
         }
         // The bar: its track, the eased fill and a light running along it
         // while the work has no total.
         batch.fill(atlas, l.x, l.bar, l.width, l.bar_height, TRACK);
-        batch.fill(atlas, l.x, l.bar, l.width * self.shown, l.bar_height, ACCENT);
-        if !ready {
+        let accent = if self.flight.is_some() {
+            color(0x62efda)
+        } else {
+            ACCENT
+        };
+        batch.fill(
+            atlas,
+            l.x,
+            l.bar,
+            l.width * self.shown,
+            l.bar_height,
+            accent,
+        );
+        if !ready && (self.flight.is_none() || self.status.done == 0) {
             let (start, width) = segment(seconds, false);
             let x = l.x + l.width * self.shown;
             let room = l.width * (1.0 - self.shown);
-            batch.fill(atlas, x + room * start, l.bar, room * width, l.bar_height, GLOW);
+            batch.fill(
+                atlas,
+                x + room * start,
+                l.bar,
+                room * width,
+                l.bar_height,
+                faded(GLOW, 0.65),
+            );
+        } else if self.flight.is_some() && self.shown > 0.01 {
+            batch.fill(
+                atlas,
+                l.x + l.width * self.shown - 1.0,
+                l.bar - 1.0,
+                2.0,
+                l.bar_height + 2.0,
+                INK,
+            );
         }
     }
 
@@ -637,22 +771,48 @@ impl Screen {
         seconds: f32,
         tip: usize,
     ) -> std::ops::Range<usize> {
-        let name = horizon_client::brand::name().to_uppercase();
-        let name_width = HudBatch::text_width(atlas, &name).max(1.0);
-        let title_scale = l.title_scale.min(l.width / name_width);
-        let x = l.x + (l.width - name_width * title_scale) * 0.5;
-        let first = batch.vertices.len();
-        batch.text(atlas, &name, x, l.title, INK, false);
-        batch.scale_since(first, x, l.title, title_scale, title_scale);
-        let percent = format!("{}%", self.percent);
+        if self.flight.is_none() {
+            let name = horizon_client::brand::name().to_uppercase();
+            let name_width = HudBatch::text_width(atlas, &name).max(1.0);
+            let title_scale = l.title_scale.min(l.width / name_width);
+            let x = l.x + (l.width - name_width * title_scale) * 0.5;
+            let first = batch.vertices.len();
+            batch.text(atlas, &name, x, l.title, INK, false);
+            batch.scale_since(first, x, l.title, title_scale, title_scale);
+        }
+        let percent = if self.flight.is_some() && self.status.done == 0 {
+            String::new()
+        } else {
+            format!("{}%", self.percent)
+        };
         let percent_width = HudBatch::text_width(atlas, &percent);
         let step = if self.indonesian {
             indonesian(self.status.step)
         } else {
             self.status.step
         };
-        line(batch, atlas, step, l.x, l.step, (l.width - percent_width - 8.0).max(0.0), INK);
-        batch.text(atlas, &percent, l.x + l.width - percent_width, l.step, ACCENT, false);
+        line(
+            batch,
+            atlas,
+            step,
+            l.x,
+            l.step,
+            (l.width - percent_width - 8.0).max(0.0),
+            INK,
+        );
+        let accent = if self.flight.is_some() {
+            color(0x62efda)
+        } else {
+            ACCENT
+        };
+        batch.text(
+            atlas,
+            &percent,
+            l.x + l.width - percent_width,
+            l.step,
+            accent,
+            false,
+        );
         let (id, en) = TIPS[tip];
         let text = format!("{} {}", self.say("Tip:", "Tips:"), self.say(en, id));
         let tips_start = batch.vertices.len();
@@ -675,11 +835,35 @@ impl Screen {
         }
         let time_width = HudBatch::text_width(atlas, &time).min(l.width);
         let mods = self.status.mods.as_ref().map_or_else(
-            || self.say("Tachyon: discovering mods", "Tachyon: mencari mod").to_owned(),
+            || {
+                self.say("Tachyon: discovering mods", "Tachyon: mencari mod")
+                    .to_owned()
+            },
             |mods| mods.label(l.width - time_width - 12.0).to_owned(),
         );
-        line(batch, atlas, &mods, l.x, l.footer, (l.width - time_width - 12.0).max(0.0), DIM);
-        line(batch, atlas, &time, l.x + l.width - time_width, l.footer, time_width, DIM);
+        let dim = if self.flight.is_some() {
+            color(0xa8c2d3)
+        } else {
+            DIM
+        };
+        line(
+            batch,
+            atlas,
+            &mods,
+            l.x,
+            l.footer,
+            (l.width - time_width - 12.0).max(0.0),
+            dim,
+        );
+        line(
+            batch,
+            atlas,
+            &time,
+            l.x + l.width - time_width,
+            l.footer,
+            time_width,
+            dim,
+        );
         tips
     }
 
@@ -701,7 +885,15 @@ fn end(atlas: &HudAtlas, text: &str, width: f32) -> usize {
         .map_or(text.len(), |(i, _)| i)
 }
 
-fn line(batch: &mut HudBatch, atlas: &HudAtlas, text: &str, x: f32, y: f32, width: f32, color: u32) {
+fn line(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    text: &str,
+    x: f32,
+    y: f32,
+    width: f32,
+    color: u32,
+) {
     if width <= 0.0 {
         return;
     }
@@ -827,10 +1019,8 @@ mod tests {
 
     #[test]
     fn enabled_native_ports_join_content_once_and_survive_a_content_fallback() {
-        let disabled = std::collections::BTreeSet::from([
-            "fps_overlay".to_owned(),
-            "keystrokes".to_owned(),
-        ]);
+        let disabled =
+            std::collections::BTreeSet::from(["fps_overlay".to_owned(), "keystrokes".to_owned()]);
         let native = crate::game::tachyon_mods::loading_mods(&disabled);
         assert_eq!(native.len(), 5);
         let mut status = Status::default();
@@ -887,7 +1077,12 @@ mod tests {
 
     #[test]
     fn desktop_centers_a_bounded_panel_under_the_cogs() {
-        for (w, h) in [(426.0, 240.0), (640.0, 360.0), (1280.0, 720.0), (3840.0, 2160.0)] {
+        for (w, h) in [
+            (426.0, 240.0),
+            (640.0, 360.0),
+            (1280.0, 720.0),
+            (3840.0, 2160.0),
+        ] {
             let l = Layout::new(w, h, [0.0; 4]);
             fits(&l, w, h);
             assert!(l.width <= 420.0);
@@ -897,7 +1092,10 @@ mod tests {
 
     #[test]
     fn tips_and_steps_read_in_both_languages_and_times_are_clocks() {
-        assert!(TIPS.iter().all(|(id, en)| !id.is_empty() && !en.is_empty() && id != en));
+        assert!(
+            TIPS.iter()
+                .all(|(id, en)| !id.is_empty() && !en.is_empty() && id != en)
+        );
         for stage in 0..=9 {
             let step = checkpoint(stage).1;
             assert_ne!(indonesian(step), step, "{step}");
@@ -912,12 +1110,34 @@ mod tests {
     #[test]
     fn early_font_needs_no_game_assets_and_trims_unicode_at_a_byte_boundary() {
         let atlas = HudAtlas::loading_with(Some(horizon_theme::fonts::GEIST_MONO));
-        assert_eq!(atlas.pixels.len(), (atlas.width * atlas.height * 4) as usize);
+        assert_eq!(
+            atlas.pixels.len(),
+            (atlas.width * atlas.height * 4) as usize
+        );
         assert!(atlas.glyph('T').is_some());
         let text = "Créate";
         let at = end(&atlas, text, HudBatch::text_width(&atlas, "Cré"));
         assert!(text.is_char_boundary(at));
         assert_eq!(&text[..at], "Cré");
+    }
+
+    #[test]
+    fn flight_keeps_the_artwork_across_the_menu_atlas_handoff() {
+        let mut screen = Screen::new(Instant::now());
+        screen.flight = Some(Flight::load().expect("bundled flight artwork"));
+        screen.sampled = Some(Instant::now());
+        let progress = Progress::with(&STAGE_LINES);
+        let render = |screen: &mut Screen, size| {
+            let mut batch = HudBatch::scratch(size);
+            let atlas = HudAtlas::loading_with(Some(horizon_theme::fonts::GEIST_MONO));
+            screen.draw(&mut batch, &atlas, &progress);
+            assert!(!screen.labels.is_empty());
+            assert_eq!(batch.pictures.len(), 4);
+            batch.pictures
+        };
+        let first = render(&mut screen, [480, 220]);
+        let next = render(&mut screen, [640, 360]);
+        assert!(first.iter().zip(&next).all(|(a, b)| Arc::ptr_eq(a, b)));
     }
 
     #[test]

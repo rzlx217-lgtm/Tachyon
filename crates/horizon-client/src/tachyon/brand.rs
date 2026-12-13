@@ -33,15 +33,15 @@ pub const P: Palette = Palette {
 
 #[cfg(target_os = "android")]
 pub const P: Palette = Palette {
-    page: 0x101619,
-    plate_soft: 0x212b30,
-    plate: 0x28353a,
-    surface: 0x192126,
-    rule: 0x303c41,
+    page: 0x071625,
+    plate_soft: 0x173246,
+    plate: 0x224359,
+    surface: 0x102638,
+    rule: 0x2b4659,
     ink: 0xeffaf8,
     ink_soft: 0xc6d6d9,
-    muted: 0x9bafb4,
-    accent: 0x60e2da,
+    muted: 0xb3c9d9,
+    accent: 0x62efda,
     on_accent: 0x0c2426,
     danger: 0xff9186,
     success: 0x87d5a7,
@@ -55,7 +55,7 @@ pub const STREAK: [u32; 2] = [0x38d6ff, 0x7c5cff];
 pub const VIOLET: u32 = 0x7c5cff;
 pub const CYAN_GLOW: u32 = 0x7fe6ff;
 pub const SPECULAR: u32 = if cfg!(target_os = "android") {
-    0x37464b
+    0x41647a
 } else {
     0x253358
 };

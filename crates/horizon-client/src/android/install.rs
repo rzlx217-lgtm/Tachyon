@@ -79,7 +79,9 @@ pub struct Report<'a> {
 impl Report<'_> {
     pub fn line(&self, line: String) {
         log::info!("Tachyon launcher: {line}");
-        self.state.lock().unwrap().line = line;
+        let mut state = self.state.lock().unwrap();
+        state.line = line;
+        state.fraction = None;
     }
     pub fn fraction(&self, fraction: f32) {
         self.state.lock().unwrap().fraction = Some(fraction);
@@ -149,12 +151,25 @@ pub fn install(app: &AndroidApp, paths: &Paths, report: &Report) -> Result<(), S
         unpack(app, "content", &paths.content, report)?;
         report.line("Refreshing Create assets".into());
         crate::tachyon::create_port::refresh(
-            &paths.home.join(horizon_client::mod_list::DIR).join("create"),
-            Some(&paths.root.join("cache").join(crate::tachyon::fetch::CREATE.file)),
+            &paths
+                .home
+                .join(horizon_client::mod_list::DIR)
+                .join("create"),
+            Some(
+                &paths
+                    .root
+                    .join("cache")
+                    .join(crate::tachyon::fetch::CREATE.file),
+            ),
         );
         crate::tachyon::aeronautics_port::refresh_all(
             &paths.home,
-            Some(&paths.root.join("cache").join(crate::tachyon::fetch::AERONAUTICS.file)),
+            Some(
+                &paths
+                    .root
+                    .join("cache")
+                    .join(crate::tachyon::fetch::AERONAUTICS.file),
+            ),
         );
     }
     report.line("Ready".into());

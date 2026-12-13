@@ -266,6 +266,7 @@ pub fn resize_nearest(rgba: &[u8], w: u32, h: u32, nw: u32, nh: u32) -> Vec<u8> 
 pub struct Canvas<'a> {
     glyphs: &'a mut Glyphs,
     vertices: Vec<Vertex>,
+    scroll_area: Option<(std::ops::Range<u32>, Rect)>,
     /// Physical pixels per dp.
     pub scale: f32,
     pub width: f32,
@@ -273,6 +274,17 @@ pub struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
+    /// Scissor the launcher's scrolling list without covering up the scenery behind it.
+    pub fn begin_scroll(&mut self, clip: Rect) {
+        self.scroll_area = Some((self.vertices.len() as u32..0, clip));
+    }
+
+    pub fn end_scroll(&mut self) {
+        if let Some((range, _)) = &mut self.scroll_area {
+            range.end = self.vertices.len() as u32;
+        }
+    }
+
     fn quad(&mut self, r: Rect, uv: [f32; 4], color: [f32; 4], shape: [f32; 4]) {
         let s = self.scale;
         let (x0, y0, x1, y1) = (r.x * s, r.y * s, (r.x + r.w) * s, (r.y + r.h) * s);
@@ -330,7 +342,12 @@ impl Canvas<'_> {
     ) {
         let s = self.scale;
         let uv = Self::image_uv(image, src);
-        let (x0, y0, x1, y1) = (slice.x * s, slice.y * s, slice.right() * s, slice.bottom() * s);
+        let (x0, y0, x1, y1) = (
+            slice.x * s,
+            slice.y * s,
+            slice.right() * s,
+            slice.bottom() * s,
+        );
         let (fx, fy) = ((frame.x + frame.w / 2.0) * s, (frame.y + frame.h / 2.0) * s);
         let shape = [frame.w * s / 2.0, frame.h * s / 2.0, radius * s, -1.0];
         let corners = [
@@ -617,7 +634,11 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
+            mag_filter: if cfg!(target_os = "android") {
+                wgpu::FilterMode::Nearest
+            } else {
+                wgpu::FilterMode::Linear
+            },
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
@@ -837,8 +858,10 @@ impl Renderer {
             scale: self.scale,
             glyphs: &mut self.glyphs,
             vertices: Vec::new(),
+            scroll_area: None,
         };
         build(&mut canvas);
+        let scroll_area = canvas.scroll_area;
         let mut vertices = canvas.vertices;
         if self.srgb {
             for v in &mut vertices {
@@ -926,7 +949,21 @@ impl Renderer {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..vertices.len() as u32, 0..1);
+                let mut start = 0;
+                if let Some((range, r)) = scroll_area {
+                    let (w, h) = (self.config.width, self.config.height);
+                    let px = |n: f32| (n * self.scale).round() as u32;
+                    let (x, y) = (px(r.x), px(r.y));
+                    let (right, bottom) = (px(r.right()).min(w), px(r.bottom()).min(h));
+                    pass.draw(0..range.start, 0..1);
+                    start = range.end;
+                    if right > x && bottom > y {
+                        pass.set_scissor_rect(x, y, right - x, bottom - y);
+                        pass.draw(range, 0..1);
+                        pass.set_scissor_rect(0, 0, w, h);
+                    }
+                }
+                pass.draw(start..vertices.len() as u32, 0..1);
             }
         }
         match self.capture.take() {
