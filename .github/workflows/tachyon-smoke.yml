@@ -91,6 +91,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/tachyon/smoke.sh
 
+      - name: Check the game loading artwork reached the display
+        run: |
+          python3 -m venv "$RUNNER_TEMP/check-screen"
+          "$RUNNER_TEMP/check-screen/bin/python" -m pip install --quiet Pillow
+          "$RUNNER_TEMP/check-screen/bin/python" .github/tachyon/check-loading.py smoke
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

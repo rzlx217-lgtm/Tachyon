@@ -1022,7 +1022,12 @@ mod tests {
         let disabled =
             std::collections::BTreeSet::from(["fps_overlay".to_owned(), "keystrokes".to_owned()]);
         let native = crate::game::tachyon_mods::loading_mods(&disabled);
-        assert_eq!(native.len(), 5);
+        // Recipes was replaced by JEI, which arrives as a content package.
+        let ids: std::collections::BTreeSet<_> = native.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            std::collections::BTreeSet::from(["coords_hud", "megamap", "orbital", "zoom"])
+        );
         let mut status = Status::default();
         status.natives(native);
         status.mods(vec![
@@ -1030,18 +1035,25 @@ mod tests {
             ("lost_realms".into(), "Lost Realms".into()),
             ("chronicles".into(), "Chronicles".into()),
             ("create".into(), "Create".into()),
+            (
+                "jei_horizon".into(),
+                "Just Enough Items (Horizon port)".into(),
+            ),
+            ("megamap".into(), "Megamap".into()),
         ]);
         let names = status.mods.as_ref().unwrap();
         assert_eq!(names.count, 9);
         assert_eq!(names.wide.matches("Chronicles").count(), 1);
-        assert!(names.wide.contains("Megamap"));
+        assert_eq!(names.wide.matches("Megamap").count(), 1);
+        assert!(names.wide.contains("Just Enough Items"));
         assert!(!names.wide.contains("FPS Counter"));
         assert!(!names.wide.contains("Keystrokes"));
 
         status.mods(Vec::new());
         let names = status.mods.as_ref().unwrap();
-        assert_eq!(names.count, 5);
+        assert_eq!(names.count, 4);
         assert!(!names.wide.contains("Create"));
+        assert!(!names.wide.contains("Just Enough Items"));
         let all: std::collections::BTreeSet<String> =
             crate::game::tachyon_mods::loading_mods(&Default::default())
                 .into_iter()

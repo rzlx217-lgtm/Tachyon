@@ -47,6 +47,7 @@ adb logcat -s Tachyon:* > smoke/tachyon-live.txt &
 LIVE=$!
 adb shell am start -n $PKG/.TachyonActivity --es tachyon.smoke "--world,Smoke,--creative,--seed,5" --es tachyon.smoke_ui on
 sleep 12
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
 shot preparing
 alive || finish "crashed at start"
 
@@ -71,7 +72,13 @@ tap_target play
 wait_for "Tachyon launcher: smoke test" 30 play || finish "Play did not launch the game"
 shot starting
 wait_for "Horizon: loading screen shown" 600 loading || finish "no game loading screen"
+shot loading-first
+# Present queues work on SwiftShader. Android's compositor may still be
+# displaying the previous buffer when the first render call returns.
+sleep 3
 shot loading
+sleep 4
+shot loading-later
 wait_for "Tachyon status: title\|Tachyon status: joining\|Tachyon status: world" 600 start || finish "the game did not start"
 shot started
 wait_for "Tachyon status: world" 900 world || finish "the world did not open"
