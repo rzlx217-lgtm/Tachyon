@@ -7,7 +7,11 @@ use super::draw::{Canvas, Face, Rect, hex};
 
 pub const GUTTER: f32 = 24.0;
 pub const ROW: f32 = 56.0;
-pub const CONTROL: f32 = 36.0;
+pub const CONTROL: f32 = if cfg!(target_os = "android") {
+    48.0
+} else {
+    36.0
+};
 
 /// Where the finger is, and the tap the frame should act on.
 #[derive(Default)]
@@ -135,15 +139,15 @@ impl<'c, 'a> Ui<'c, 'a> {
         let radius = 9.0f32.min(r.h / 2.0);
         let (fill, text, border) = if !enabled {
             (
-                hex(0x0b101e, 0.85),
-                hex(0x526180, 0.9),
+                hex(P.surface, 0.85),
+                hex(P.muted, 0.9),
                 Some(hex(P.rule, 0.65)),
             )
         } else if primary {
             (
                 hex(P.accent, alpha),
                 hex(P.on_accent, 1.0),
-                Some(hex(0x9cecff, 0.35 * alpha)),
+                Some(hex(P.ink, 0.25 * alpha)),
             )
         } else {
             (
@@ -236,16 +240,23 @@ impl<'c, 'a> Ui<'c, 'a> {
         control: f32,
         draw_rule: bool,
     ) -> Rect {
-        let index_text = format!("{index:02}");
-        self.c.text(
-            r.x,
-            r.y + (r.h - self.c.line(Face::Mono, 12.0)) / 2.0,
-            &index_text,
-            Face::Mono,
-            12.0,
-            hex(P.muted, 1.0),
-        );
-        let x = r.x + 40.0;
+        if !cfg!(target_os = "android") {
+            let index_text = format!("{index:02}");
+            self.c.text(
+                r.x,
+                r.y + (r.h - self.c.line(Face::Mono, 12.0)) / 2.0,
+                &index_text,
+                Face::Mono,
+                12.0,
+                hex(P.muted, 1.0),
+            );
+        }
+        let x = r.x
+            + if cfg!(target_os = "android") {
+                0.0
+            } else {
+                40.0
+            };
         let width = (r.right() - control - 16.0 - x).max(40.0);
         let name_size = horizon_theme::UI.px + 1.0;
         let detail_size = horizon_theme::CAPTION.px;

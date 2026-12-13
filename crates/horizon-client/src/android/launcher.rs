@@ -1,13 +1,13 @@
 //! Tachyon's launcher: the wordmark, Play, the player's name and the touch
 //! controls, drawn in the game's window before the game takes it over. The
 //! first start unpacks the resources the APK carries.
-use crate::tachyon::brand::{self, P};
-use crate::tachyon::fetch;
 use super::controls;
-use crate::tachyon::draw::{Face, Rect, Renderer, hex};
 use super::install::{self, Paths, Task};
 use super::jni;
-use crate::tachyon::ui::{CONTROL, GUTTER, Pointer, ROW, Ui};
+use crate::tachyon::brand::{self, P};
+use crate::tachyon::draw::{Face, Image, Rect, Renderer, decode_png, hex};
+use crate::tachyon::fetch;
+use crate::tachyon::ui::{CONTROL, GUTTER, Pointer, Ui};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::event::{TouchPhase, WindowEvent};
@@ -17,6 +17,18 @@ use winit::window::Window;
 
 /// The task that installs an imported file.
 const IMPORTING: &str = "Importing";
+const ROW: f32 = 68.0;
+const COVER: &[u8] = include_bytes!("../tachyon/hangar.png");
+const WING: &[u8] = include_bytes!("../tachyon/wing.png");
+
+#[derive(Clone, Copy)]
+struct Language(bool);
+
+impl Language {
+    fn text(self, en: &'static str, id: &'static str) -> &'static str {
+        if self.0 { id } else { en }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -34,6 +46,9 @@ pub struct Launcher {
     pub paths: Paths,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
+    wing: Option<Image>,
+    cover: Option<Image>,
+    language: Language,
     pointer: Pointer,
     page: Page,
     scroll: f32,
@@ -72,15 +87,9 @@ fn insets() -> [f32; 4] {
     insets
 }
 
-/// A colour between two, `t` from 0 to 1.
-fn mix(a: u32, b: u32, t: f32, alpha: f32) -> [f32; 4] {
-    let (a, b) = (hex(a, alpha), hex(b, alpha));
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-        alpha,
-    ]
+fn image(renderer: &mut Renderer, png: &[u8]) -> Option<Image> {
+    let (pixels, w, h) = decode_png(png)?;
+    renderer.image(&pixels, w, h)
 }
 
 impl Launcher {
@@ -92,6 +101,12 @@ impl Launcher {
             paths,
             window: None,
             renderer: None,
+            cover: None,
+            wing: None,
+            language: Language(
+                jni::platform("language", "")
+                    .is_some_and(|s| matches!(s.split('-').next(), Some("id" | "in"))),
+            ),
             pointer: Pointer::default(),
             page: Page::Play,
             scroll: 0.0,
@@ -145,7 +160,8 @@ impl Launcher {
         self.note = None;
         self.task = Some(Task::spawn(IMPORTING, move |report| {
             let file = std::path::PathBuf::from(path);
-            let result = crate::tachyon::import::import(&file, &name, &home, &|line| report.line(line));
+            let result =
+                crate::tachyon::import::import(&file, &name, &home, &|line| report.line(line));
             let _ = std::fs::remove_file(&file);
             report.line(result?.note);
             Ok(())
@@ -188,7 +204,11 @@ impl Launcher {
             && let Some(window) = &self.window
         {
             match Renderer::new(window.clone()) {
-                Ok(r) => self.renderer = Some(r),
+                Ok(mut r) => {
+                    self.wing = image(&mut r, WING);
+                    self.cover = image(&mut r, COVER);
+                    self.renderer = Some(r);
+                }
                 Err(e) => log::error!("Tachyon launcher: no renderer: {e}"),
             }
         }
@@ -216,7 +236,10 @@ impl Launcher {
     }
 
     pub fn window_event(&mut self, event: WindowEvent) {
-        let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor() as f32);
+        let scale = self
+            .window
+            .as_ref()
+            .map_or(1.0, |w| w.scale_factor() as f32);
         match event {
             WindowEvent::Resized(size) => {
                 self.insets = None;
@@ -274,7 +297,10 @@ impl Launcher {
             match t {
                 jni::Typed::Back => {}
                 jni::Typed::Text(text) => {
-                    editing.text.extend(text.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_'));
+                    editing.text.extend(
+                        text.chars()
+                            .filter(|c| c.is_ascii_alphanumeric() || *c == '_'),
+                    );
                     editing.text.truncate(16);
                 }
                 jni::Typed::Backspace => {
@@ -292,7 +318,14 @@ impl Launcher {
         jni::show_keyboard(false);
         let name = editing.text.trim().to_owned();
         if !install::valid_name(&name) {
-            self.error = Some("A name is 3 to 16 letters, digits or _.".into());
+            self.error = Some(
+                self.language
+                    .text(
+                        "Use 3–16 letters, numbers or _",
+                        "Gunakan 3–16 huruf, angka atau _",
+                    )
+                    .into(),
+            );
             return;
         }
         match install::set_player_name(&self.paths, &name) {
@@ -345,7 +378,12 @@ impl Launcher {
         }
         let insets = self.insets.unwrap_or_default();
         let inset = |i: usize| insets[i] / renderer.scale;
-        let margins = (inset(0).max(GUTTER), inset(2).max(GUTTER));
+        let margins = [
+            inset(0).max(GUTTER),
+            inset(1),
+            inset(2).max(GUTTER),
+            inset(3),
+        ];
         let tap = std::mem::take(&mut self.pointer.tap);
         let scroll = std::mem::take(&mut self.pointer.scroll);
         self.scroll = (self.scroll + scroll).min(0.0);
@@ -364,47 +402,100 @@ impl Launcher {
         self.renderer = Some(renderer);
     }
 
-    /// The streak behind the wordmark: thin bands from the accent to violet,
-    /// fading out to the right.
-    fn streak(&self, ui: &mut Ui, x: f32, y: f32, w: f32) {
-        let t = self.started.elapsed().as_secs_f32();
-        let bands = 48;
-        for i in 0..bands {
-            let f = i as f32 / bands as f32;
-            let alpha = (1.0 - f) * 0.55;
-            let shimmer = ((t * 1.6 - f * 6.0).sin() * 0.5 + 0.5) * 0.25;
-            let band = Rect::new(x + f * w, y, w / bands as f32 + 0.5, 3.0);
-            ui.c.rect(band, 0.0, mix(brand::STREAK[0], brand::STREAK[1], f, alpha + shimmer * (1.0 - f)));
-        }
-    }
-
-    fn layout(&mut self, ui: &mut Ui, (left, right): (f32, f32)) {
+    fn layout(&mut self, ui: &mut Ui, [left, top, right, bottom]: [f32; 4]) {
         let (w, h) = (ui.c.width, ui.c.height);
-        let content = Rect::new(left, 0.0, w - left - right, h);
-        let top = 64.0;
+        let lang = self.language;
+        let mut content = Rect::new(left, top + 64.0, w - left - right, h - top - bottom - 80.0);
+        let split = content.w >= 580.0 && content.h >= 192.0 && self.page == Page::Play;
+        if split {
+            let width = (content.w * 0.42)
+                .min(content.h * 1.52)
+                .min(480.0)
+                .max(204.0);
+            let panel = Rect::new(left, content.y, width, content.h);
+            self.flight_panel(ui, panel);
+            content.x += width + 24.0;
+            content.w -= width + 24.0;
+        }
+        ui.clip = Some(content);
+        let mut start = content.y + self.scroll;
+        if !split && self.page == Page::Play {
+            self.flight_panel(ui, Rect::new(content.x, start, content.w, 200.0));
+            start += 212.0;
+        }
         let page_h = match self.page {
-            Page::Play => self.play_page(ui, content, top + self.scroll),
-            Page::Settings => self.settings_page(ui, content, top + self.scroll),
+            Page::Play => self.play_page(ui, content, start),
+            Page::Settings => self.settings_page(ui, content, start),
         };
-        // Scrolling stops at the end of the page.
-        let overflow = (page_h - h + 24.0).max(0.0);
+        let overflow = (page_h - content.bottom()).max(0.0);
         self.scroll = self.scroll.max(-overflow);
-        // The bar over the page.
-        ui.c.rect(Rect::new(0.0, 0.0, w, 56.0), 0.0, hex(P.page, 1.0));
-        ui.text(left, 18.0, brand::NAME, Face::Medium, 17.0, hex(P.ink, 1.0));
+        if overflow > 0.0 {
+            let track = content.h.max(1.0);
+            let thumb = (track * track / (track + overflow)).max(20.0);
+            let y = content.y - self.scroll / overflow * (track - thumb);
+            ui.c.rect(
+                Rect::new(content.right() + 8.0, y, 3.0, thumb),
+                1.5,
+                hex(P.muted, 0.5),
+            );
+        }
+        ui.clip = None;
+        ui.c.rect(Rect::new(0.0, 0.0, w, content.y), 0.0, hex(P.page, 1.0));
+        ui.c.rect(
+            Rect::new(0.0, content.bottom(), w, bottom + 16.0),
+            0.0,
+            hex(P.page, 1.0),
+        );
+        if let Some(wing) = self.wing {
+            ui.c.image(
+                wing,
+                Rect::new(left, top + 12.0, 36.0, 36.0),
+                [0., 0., 1., 1.],
+                [1.; 4],
+            );
+        }
+        if w - left - right >= 352.0 {
+            ui.text(
+                left + 44.0,
+                top + 16.0,
+                brand::NAME,
+                Face::Medium,
+                21.0,
+                hex(P.ink, 1.0),
+            );
+        }
         let mut x = content.right();
-        for (page, label) in [(Page::Settings, "Settings"), (Page::Play, "Play")] {
-            let tw = ui.c.measure(label, Face::Medium, horizon_theme::UI.px) + 28.0;
+        for (page, label) in [
+            (Page::Settings, lang.text("Settings", "Pengaturan")),
+            (Page::Play, lang.text("Home", "Beranda")),
+        ] {
+            let tw = ui.c.measure(label, Face::Medium, 14.0) + 24.0;
             x -= tw;
-            let r = Rect::new(x, 12.0, tw, CONTROL);
+            let r = Rect::new(x, top + 4.0, tw, CONTROL);
             if self.page == page {
-                ui.c.rect(r, r.h / 2.0, hex(P.plate, 1.0));
+                ui.c.rect(
+                    Rect::new(x + 12.0, r.bottom() - 2.0, tw - 24.0, 2.0),
+                    1.0,
+                    hex(P.accent, 1.0),
+                );
+                for i in 0..3 {
+                    ui.c.rect(
+                        Rect::new(
+                            x + tw - 9.0 - i as f32,
+                            r.bottom() - 3.0 + i as f32,
+                            3.0,
+                            1.0,
+                        ),
+                        0.0,
+                        hex(P.accent, 1.0),
+                    );
+                }
             }
             ui.centred(
                 r,
                 label,
                 Face::Medium,
-                horizon_theme::UI.px,
+                14.0,
                 hex(if self.page == page { P.ink } else { P.muted }, 1.0),
             );
             if ui.tapped(r) && self.page != page {
@@ -418,36 +509,74 @@ impl Launcher {
         }
     }
 
-    /// Returns the page's height.
-    fn play_page(&mut self, ui: &mut Ui, r: Rect, mut y: f32) -> f32 {
-        let status = if self.busy() {
-            "Getting ready"
-        } else if self.paths.prepared() {
-            "Ready"
-        } else {
-            "Not ready"
-        };
-        let caption = format!("Minecraft {} · {status}", horizon_core::VANILLA_VERSION);
-        ui.text(r.x, y, &caption, Face::Regular, 12.0, hex(P.muted, 1.0));
-        y += 20.0;
-        let display = 52.0;
-        let wordmark = brand::NAME.to_uppercase();
-        let mark_w = ui.text(r.x, y, &wordmark, Face::Medium, display, hex(P.ink, 1.0));
-        let line = ui.c.line(Face::Medium, display);
-        self.streak(ui, r.x, y + line + 2.0, mark_w.max(120.0) * 1.6);
-        // Play, the page's one main action.
-        let play = Rect::new(r.right() - 160.0, y + 8.0, 160.0, 48.0);
+    fn flight_panel(&mut self, ui: &mut Ui, r: Rect) {
+        let lang = self.language;
+        ui.c.rect(r, 16.0, hex(P.surface, 1.0));
+        let art = Rect::new(r.x, r.y, r.w, r.h - 84.0);
+        if let Some(image) = self.cover {
+            let aspect = art.w / art.h;
+            let width = (aspect / 1.6).min(1.0);
+            let height = (1.6 / aspect).min(1.0);
+            let u = (1.0 - width) * 0.46;
+            let v = (1.0 - height) * 0.35;
+            ui.c.image_in_frame(image, art, [u, v, u + width, v + height], r, 16.0, [1.; 4]);
+        }
+        let play = Rect::new(r.x + 12.0, r.bottom() - 60.0, r.w - 24.0, 48.0);
         let ready = self.paths.prepared() && !self.busy();
-        if ui.button(play, "Play", true, ready) {
+        let label = if self.busy() {
+            lang.text("Preparing…", "Menyiapkan…")
+        } else if ready {
+            lang.text("Play", "Main")
+        } else {
+            lang.text("Retry", "Coba lagi")
+        };
+        let version = format!("Minecraft {}", horizon_core::VANILLA_VERSION);
+        ui.text(
+            play.x,
+            play.y - 20.0,
+            &version,
+            Face::Mono,
+            12.0,
+            hex(P.ink_soft, 1.0),
+        );
+        if let Some(task) = &self.task {
+            let progress = task.progress();
+            ui.progress(
+                Rect::new(r.x, art.bottom() - 4.0, r.w, 4.0),
+                progress.fraction,
+                self.started.elapsed().as_secs_f32(),
+            );
+            if let Some(f) = progress.fraction {
+                let percent = format!("{:.0}%", f.clamp(0.0, 1.0) * 100.0);
+                let width = ui.c.measure(&percent, Face::Mono, 12.0);
+                ui.text(
+                    play.right() - width,
+                    play.y - 20.0,
+                    &percent,
+                    Face::Mono,
+                    12.0,
+                    hex(P.accent, 1.0),
+                );
+            }
+        }
+        if ui.button(play, label, true, !self.busy()) {
+            if !ready {
+                self.unpack();
+                return;
+            }
+            if self.editing.is_some() {
+                self.save_name();
+                if self.error.is_some() {
+                    return;
+                }
+            }
             self.play = Some(install::game_args(&self.paths));
         }
-        y += line + 18.0;
-        for line in ui.c.wrap(brand::TAGLINE, Face::Regular, 14.0, r.w.min(620.0)) {
-            ui.text(r.x, y, &line, Face::Regular, 14.0, hex(P.ink_soft, 1.0));
-            y += 21.0;
-        }
-        y += 14.0;
-        ui.c.rule(r.x, y, r.w, hex(P.rule, 1.0));
+    }
+
+    fn play_page(&mut self, ui: &mut Ui, r: Rect, mut y: f32) -> f32 {
+        let lang = self.language;
+        y = self.task_and_error(ui, r, y);
         if let Some(crash) = self.crash.clone() {
             let row = Rect::new(r.x, y, r.w, ROW);
             ui.c.rect(
@@ -455,8 +584,14 @@ impl Launcher {
                 3.0,
                 hex(P.danger, 1.0),
             );
-            ui.row(row, 0, "The game stopped with an error last time", &crash, 90.0);
-            if ui.row_button(row, "Dismiss", false, true) {
+            ui.row(
+                row,
+                0,
+                lang.text("Previous crash", "Gangguan terakhir"),
+                &crash,
+                96.0,
+            );
+            if ui.row_button(row, lang.text("Dismiss", "Tutup"), false, true) {
                 self.crash = None;
             }
             y += ROW;
@@ -464,20 +599,33 @@ impl Launcher {
         // 01 the player's name.
         let row = Rect::new(r.x, y, r.w, ROW);
         let (name, detail) = match (&self.editing, install::player_name(&self.paths)) {
-            (Some(e), _) => (format!("{}|", e.text), "Type a name, then Save.".to_owned()),
-            (None, Some(name)) => (format!("Playing as {name}"), "Offline: the name your worlds and LAN games know you by.".to_owned()),
-            (None, None) => ("No name yet".to_owned(), "Pick the name you play as (3 to 16 letters, digits or _).".to_owned()),
+            (Some(e), _) => (
+                format!("{}|", e.text),
+                lang.text("3–16 letters, numbers or _", "3–16 huruf, angka atau _"),
+            ),
+            (None, Some(name)) => (
+                name,
+                lang.text("Offline and LAN profile", "Profil offline dan LAN"),
+            ),
+            (None, None) => (
+                lang.text("Player name", "Nama pemain").to_owned(),
+                lang.text(
+                    "Set a name for your worlds and LAN",
+                    "Pilih nama untuk dunia dan LAN",
+                ),
+            ),
         };
         ui.row(row, 1, &name, &detail, 90.0);
         if self.editing.is_some() {
-            if ui.row_button(row, "Save", true, true) {
+            if ui.row_button(row, lang.text("Save", "Simpan"), true, true) {
                 self.save_name();
             }
-        } else if ui.row_button(row, "Edit", false, true) {
+        } else if ui.row_button(row, lang.text("Edit", "Ubah"), false, true) {
             self.editing = Some(Editing {
                 text: install::player_name(&self.paths).unwrap_or_default(),
             });
             jni::take_typed();
+            self.scroll = 0.0;
             jni::show_keyboard(true);
         }
         y += ROW;
@@ -486,35 +634,51 @@ impl Launcher {
         ui.row(
             row,
             2,
-            "Touch controls",
-            "A joystick and buttons over the game. Off for a controller or a keyboard.",
+            lang.text("Touch controls", "Kontrol sentuh"),
+            lang.text(
+                "Show the joystick and buttons",
+                "Tampilkan joystick dan tombol",
+            ),
             48.0,
         );
         if let Some(on) = ui.switch(row, self.touch) {
             self.touch = on;
-            set_preference(&self.paths.home, "touchControls", if on { "true" } else { "false" });
+            set_preference(
+                &self.paths.home,
+                "touchControls",
+                if on { "true" } else { "false" },
+            );
         }
         y += ROW;
         // 03 the resources.
         let row = Rect::new(r.x, y, r.w, ROW);
         let detail = if self.paths.prepared() {
-            "Unpacked on this phone, from the resources this build of Tachyon carries."
+            lang.text("Installed on this phone", "Terpasang di perangkat ini")
         } else {
-            "They unpack from the app on the first start: about a minute."
+            lang.text("Unpacks on first launch", "Diekstrak saat pertama dibuka")
         };
-        ui.row(row, 3, "Resources", detail, 0.0);
+        ui.row(
+            row,
+            3,
+            lang.text("Game resources", "Sumber daya game"),
+            detail,
+            0.0,
+        );
         y += ROW;
         // 04 bringing in worlds, packs and mods from the phone's files.
         let row = Rect::new(r.x, y, r.w, ROW * 1.5);
         ui.row(
             row,
             4,
-            "Import a world, pack or mod",
-            "A world or resource pack (.zip), a Horizon mod (.hmod), or a Java mod (.jar): its blocks, items and recipes come in; what it does in code can't.",
+            lang.text("Worlds, packs and mods", "Dunia, paket dan mod"),
+            lang.text(
+                "ZIP, HMOD or JAR. Java mods import content only.",
+                "ZIP, HMOD atau JAR. Mod Java hanya mengimpor konten.",
+            ),
             90.0,
         );
-        if ui.row_button(row, "Import", false, !self.busy()) {
-            self.note = Some("Pick the file in the phone's files.".into());
+        if ui.row_button(row, lang.text("Import", "Impor"), false, !self.busy()) {
+            self.note = Some(lang.text("Choose a file", "Pilih berkas").into());
             self.error = None;
             jni::pick_file();
         }
@@ -524,26 +688,33 @@ impl Launcher {
         for (n, f) in fetch::ALL.into_iter().enumerate() {
             let row = Rect::new(r.x, y, r.w, ROW * 1.5);
             let asking = self.fetch_ask == Some(n);
-            let what = if f.inner.is_empty() {
-                "its blocks, items, recipes, textures and sounds"
-            } else {
-                "its blocks, items, recipes, and 6-DOF airship & offroad physics"
-            };
+            let size = f.size.div_ceil(1 << 20);
             let (detail, label) = if asking {
-                (f.ask(), "Download")
+                (
+                    format!(
+                        "{} {size} MB {} Modrinth?",
+                        lang.text("Download", "Unduh"),
+                        lang.text("from", "dari")
+                    ),
+                    lang.text("Download", "Unduh"),
+                )
             } else if fetch::installed(&f, &self.paths.home) {
-                (format!("In the game: {what}, from its own file on Modrinth."), "Again")
+                (
+                    format!("{} · {}", lang.text("Installed", "Terpasang"), f.version),
+                    lang.text("Reinstall", "Pasang lagi"),
+                )
             } else {
-                (format!("From its own file on Modrinth, not from Tachyon: {what}."), "Get")
+                (format!("Modrinth · {size} MB"), lang.text("Get", "Pasang"))
             };
-            ui.row(row, 5 + n, &format!("{} (from Modrinth)", f.name), &detail, 90.0);
+            let button = ui.button_width(label);
+            ui.row(row, 5 + n, f.name, &detail, button);
             if ui.row_button(row, label, asking, !self.busy()) {
                 if asking {
                     self.fetch_ask = None;
                     self.get_fetch(f);
                 } else {
                     self.fetch_ask = Some(n);
-                    self.note = Some("Tap Download to get it: it is kept on the phone after.".into());
+                    self.note = None;
                 }
             }
             y += ROW * 1.5;
@@ -551,22 +722,35 @@ impl Launcher {
         // 06 how the last session ran, for reporting.
         if let Some(perf) = self.performance.clone() {
             let row = Rect::new(r.x, y, r.w, ROW * 1.5);
-            ui.row(row, 5 + fetch::ALL.len(), "Last session's performance", &perf, 70.0);
-            if ui.row_button(row, "Copy", false, true) {
+            ui.row(
+                row,
+                5 + fetch::ALL.len(),
+                lang.text("Last session", "Sesi terakhir"),
+                &perf,
+                80.0,
+            );
+            if ui.row_button(row, lang.text("Copy", "Salin"), false, true) {
                 jni::platform("clipboard_set", &perf);
-                self.note = Some("Copied: paste it in the chat.".into());
+                self.note = Some(
+                    lang.text("Performance copied", "Data performa disalin")
+                        .into(),
+                );
             }
             y += ROW * 1.5;
         }
-        y = self.task_and_error(ui, r, y + 12.0);
         y - self.scroll
     }
 
     fn task_and_error(&mut self, ui: &mut Ui, r: Rect, mut y: f32) -> f32 {
         if let Some(task) = &self.task {
             let progress = task.progress();
-            ui.text(r.x, y, task.what, Face::Medium, 14.0, hex(P.ink, 1.0));
-            y += 22.0;
+            let caption = if task.what == IMPORTING {
+                self.language.text("Importing", "Mengimpor")
+            } else {
+                self.language.text("Preparing game", "Menyiapkan game")
+            };
+            ui.text(r.x, y, caption, Face::Medium, 14.0, hex(P.ink, 1.0));
+            y += 24.0;
             let line = ui.c.fit(&progress.line, Face::Mono, 12.0, r.w);
             ui.text(r.x, y, &line, Face::Mono, 12.0, hex(P.muted, 1.0));
             y += 20.0;
@@ -574,13 +758,17 @@ impl Launcher {
             ui.progress(Rect::new(r.x, y, r.w, 3.0), progress.fraction, t);
             y += 16.0;
         }
-        for (text, color) in [(self.note.clone(), P.ink_soft), (self.error.clone(), P.danger)] {
+        for (text, color) in [
+            (self.note.clone(), P.ink_soft),
+            (self.error.clone(), P.danger),
+        ] {
             let Some(text) = text else {
                 continue;
             };
             for line in ui.c.wrap(&text, Face::Regular, 13.0, r.w) {
+                let line = ui.c.fit(&line, Face::Regular, 13.0, r.w);
                 ui.text(r.x, y, &line, Face::Regular, 13.0, hex(color, 1.0));
-                y += 19.0;
+                y += 20.0;
             }
             y += 8.0;
         }
@@ -588,10 +776,17 @@ impl Launcher {
     }
 
     fn settings_page(&mut self, ui: &mut Ui, r: Rect, mut y: f32) -> f32 {
-        ui.text(r.x, y, "Settings", Face::Medium, 44.0, hex(P.ink, 1.0));
-        y += ui.c.line(Face::Medium, 44.0) + 4.0;
-        ui.text(r.x, y, "The controls and the app's files. The game's own options are in game.", Face::Regular, 14.0, hex(P.muted, 1.0));
-        y += 34.0;
+        let lang = self.language;
+        y = self.task_and_error(ui, r, y);
+        ui.text(
+            r.x,
+            y,
+            lang.text("Controls and files", "Kontrol dan berkas"),
+            Face::Medium,
+            24.0,
+            hex(P.ink, 1.0),
+        );
+        y += 44.0;
         ui.c.rule(r.x, y, r.w, hex(P.rule, 1.0));
         let mut index = 0;
         let mut next = |y: &mut f32| {
@@ -604,56 +799,95 @@ impl Launcher {
         let (row, i) = next(&mut y);
         let layouts = controls::layouts(&self.paths.home);
         let current = controls::selected(&self.paths.home);
-        let index = layouts.iter().position(|(file, _)| *file == current).unwrap_or(0);
-        let name = layouts.get(index).map_or("Default", |(_, name)| name.as_str());
+        let index = layouts
+            .iter()
+            .position(|(file, _)| *file == current)
+            .unwrap_or(0);
+        let name = layouts
+            .get(index)
+            .map_or("Default", |(_, name)| name.as_str());
         ui.row(
             row,
             i,
-            "Control layout",
-            &format!("{name}, {} of {}.", index + 1, layouts.len()),
-            90.0,
+            lang.text("Control layout", "Tata letak kontrol"),
+            &format!("{name} · {}/{}", index + 1, layouts.len()),
+            112.0,
         );
-        if ui.row_button(row, "Next", false, layouts.len() > 1) {
+        if ui.row_button(
+            row,
+            lang.text("Next", "Berikutnya"),
+            false,
+            layouts.len() > 1,
+        ) {
             let (file, _) = &layouts[(index + 1) % layouts.len()];
             set_preference(&self.paths.home, "controlLayout", file);
         }
         let (row, i) = next(&mut y);
         let folder = self.paths.shared.join("controls");
-        ui.row(
+        let import = lang.text("Import", "Impor");
+        let export = lang.text("Export", "Ekspor");
+        let import_w = ui.button_width(import);
+        let export_w = ui.button_width(export);
+        let narrow = r.w < 440.0;
+        ui.row_ruleless(
             row,
             i,
-            "Import and export layouts",
-            &format!(
-                "Zalith Launcher 2's layouts work as they are: copy their .json files to {}, then Import. Export puts the current layout there.",
-                folder.display()
-            ),
-            190.0,
+            lang.text("Zalith layouts", "Tata letak Zalith"),
+            &format!("JSON · {}", folder.display()),
+            if narrow {
+                0.0
+            } else {
+                import_w + export_w + 8.0
+            },
         );
-        let import_w = ui.button_width("Import");
-        let export_w = ui.button_width("Export");
+        let row = if narrow { next(&mut y).0 } else { row };
+        ui.c.rule(row.x, row.bottom(), row.w, hex(P.rule, 1.0));
         let import_rect = Rect::new(
             row.right() - export_w - 8.0 - import_w,
             row.y + (row.h - CONTROL) / 2.0,
             import_w,
             CONTROL,
         );
-        if ui.button(import_rect, "Import", false, true) {
+        if ui.button(import_rect, import, false, true) {
             match controls::import(&folder, &self.paths.home) {
-                Ok(0) => self.note = Some(format!("No layouts to import in {}.", folder.display())),
-                Ok(n) => self.note = Some(format!("Imported {n} control layouts.")),
+                Ok(0) => {
+                    self.note = Some(format!(
+                        "{} {}",
+                        lang.text("No layouts in", "Tidak ada tata letak di"),
+                        folder.display()
+                    ))
+                }
+                Ok(n) => {
+                    self.note = Some(format!(
+                        "{n} {}",
+                        lang.text("layouts imported", "tata letak diimpor")
+                    ))
+                }
                 Err(e) => self.error = Some(e),
             }
         }
-        if ui.row_button(row, "Export", false, true) {
+        if ui.row_button(row, export, false, true) {
             match controls::export(&self.paths.home, &folder) {
-                Ok(file) => self.note = Some(format!("Exported to {}.", file.display())),
+                Ok(file) => {
+                    self.note = Some(format!(
+                        "{} {}",
+                        lang.text("Exported to", "Diekspor ke"),
+                        file.display()
+                    ))
+                }
                 Err(e) => self.error = Some(e),
             }
         }
         // Unpacking again, for resources that went missing.
         let (row, i) = next(&mut y);
-        ui.row(row, i, "Resources", "Unpack them again from the app, if the game says some are missing.", 140.0);
-        if ui.row_button(row, "Unpack again", false, !self.busy()) {
+        ui.row(
+            row,
+            i,
+            lang.text("Resources", "Sumber daya"),
+            lang.text("Restore missing game files", "Pulihkan berkas yang hilang"),
+            124.0,
+        );
+        if ui.row_button(row, lang.text("Restore", "Pulihkan"), false, !self.busy()) {
             let _ = std::fs::remove_file(self.paths.root.join(".unpacked"));
             self.unpack();
             self.page = Page::Play;
@@ -666,7 +900,7 @@ impl Launcher {
             i,
             &format!("{} {}", brand::NAME, super::BUILD),
             &format!(
-                "Built on Horizon by Ludovic Marie (MIT) and its Android port by MocLG. Source: {}.",
+                "Horizon · Ludovic Marie · Android · MocLG · {}",
                 brand::SOURCE
             ),
             0.0,
@@ -675,11 +909,10 @@ impl Launcher {
         ui.row(
             row,
             i,
-            "Not an official Minecraft product",
-            "Not approved by or associated with Mojang or Microsoft. For your own copy of Minecraft: Java Edition.",
+            lang.text("Not an official Minecraft product", "Bukan produk resmi Minecraft"),
+            lang.text("Not approved by or associated with Mojang or Microsoft. For your own copy of Minecraft: Java Edition.", "Tidak disetujui atau berafiliasi dengan Mojang maupun Microsoft. Gunakan salinan Minecraft: Java Edition milik Anda."),
             0.0,
         );
-        y = self.task_and_error(ui, r, y + 12.0);
         y - self.scroll
     }
 }

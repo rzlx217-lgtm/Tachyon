@@ -7,14 +7,14 @@ use horizon_theme::Palette;
 pub const NAME: &str = "Tachyon";
 /// Under the wordmark.
 pub const TAGLINE: &str = "Minecraft: Java Edition, native on Android. Built on Horizon, in Rust.";
-/// Where the source lives (private), for the About row.
-pub const SOURCE: &str = "github.com/Rxuser2/Tachyon";
+pub const SOURCE: &str = "github.com/barkfart34-netizen/Tachyon";
 /// The folder in the resources holding the content mods Tachyon carries
 /// built in (the modpack's, from `tachyon/content`).
 pub const CONTENT: &str = "tachyon-mods";
 
 /// Deep space and Cherenkov blue: the launcher's palette, in the design
 /// system's roles (`horizon_theme::Palette`).
+#[cfg(not(target_os = "android"))]
 pub const P: Palette = Palette {
     page: 0x070a14,
     plate_soft: 0x0f1526,
@@ -31,10 +31,31 @@ pub const P: Palette = Palette {
     dark: true,
 };
 
+#[cfg(target_os = "android")]
+pub const P: Palette = Palette {
+    page: 0x101619,
+    plate_soft: 0x212b30,
+    plate: 0x28353a,
+    surface: 0x192126,
+    rule: 0x303c41,
+    ink: 0xeffaf8,
+    ink_soft: 0xc6d6d9,
+    muted: 0x9bafb4,
+    accent: 0x60e2da,
+    on_accent: 0x0c2426,
+    danger: 0xff9186,
+    success: 0x87d5a7,
+    dark: true,
+};
+
 /// The streak behind the wordmark: from the accent to violet.
 pub const STREAK: [u32; 2] = [0x38d6ff, 0x7c5cff];
 
 /// Secondary arcane violet and luminous ice-cyan tokens shared across launchers.
 pub const VIOLET: u32 = 0x7c5cff;
 pub const CYAN_GLOW: u32 = 0x7fe6ff;
-pub const SPECULAR: u32 = 0x253358;
+pub const SPECULAR: u32 = if cfg!(target_os = "android") {
+    0x37464b
+} else {
+    0x253358
+};
