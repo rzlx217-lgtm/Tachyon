@@ -1,7 +1,6 @@
 # Tachyon's Android APK: prepares Minecraft 26.3's resources (once per
 # version of the preparation, then from the cache), builds the game for arm64,
-# packs both into the APK and publishes it as a release of this private
-# repository. Horizon's own workflows are not part of Tachyon.
+# packs both into the APK. Branch builds only keep the APK when requested.
 name: Tachyon APK
 
 on:
@@ -27,6 +26,10 @@ on:
         default: tachyon
         type: choice
         options: [tachyon, android, release]
+      release_apk:
+        description: "Save a branch build to Releases (draft while the repository is public)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -114,12 +117,35 @@ jobs:
         # so either one's APK installs over the other's.
         run: TACHYON_VERSION_CODE=$(( $(date +%s) / 60 )) bash android/build-apk.sh
 
-      - name: Publish a release
-        if: github.ref == 'refs/heads/main'
+      - name: Verify the signed APK and bundled JEI content
+        run: |
+          cd android/build
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs Tachyon.apk
+          python3 - <<'PY'
+          import io, zipfile
+          with zipfile.ZipFile('Tachyon.apk') as apk:
+              for path in ('lib/arm64-v8a/libtachyon.so', 'assets/resources.zip'):
+                  if apk.getinfo(path).file_size == 0:
+                      raise ValueError(f'Empty APK entry: {path}')
+              with zipfile.ZipFile(io.BytesIO(apk.read('assets/content.zip'))) as content:
+                  if content.read('jei_horizon/horizon-mod.toml') != open('../../tachyon/content/jei_horizon/horizon-mod.toml', 'rb').read():
+                      raise ValueError('Wrong JEI manifest')
+          PY
+          sha256sum Tachyon.apk | tee Tachyon.apk.sha256
+
+      - name: Save the APK to Releases
+        if: github.ref == 'refs/heads/main' || inputs.release_apk
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "tachyon-${{ github.run_number }}" android/build/Tachyon.apk
-          --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest
-          --title "Tachyon #${{ github.run_number }}${{ github.repository != 'barkfart34-netizen/Tachyon' && github.repository != 'Rxuser2/Tachyon' && ' (GPT worker)' || '' }}"
-          --notes "Tachyon untuk Android (arm64, Android 10+, Vulkan), profil ${{ env.PROFILE }}, dari commit ${{ github.sha }}. Resource Minecraft 26.3 sudah di dalam APK: pasang, buka, tunggu bongkar resource sekali (sekitar 1 menit), lalu Play. Untuk pribadi, jangan dibagikan."
+        run: |
+          mode=--latest
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            mode=--draft
+            if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" == private ]]; then
+              mode=--latest
+            fi
+          fi
+          gh release create "tachyon-$GITHUB_RUN_NUMBER" android/build/Tachyon.apk android/build/Tachyon.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "$mode" \
+            --title "Tachyon #${{ github.run_number }}${{ github.repository != 'barkfart34-netizen/Tachyon' && github.repository != 'Rxuser2/Tachyon' && ' (GPT worker)' || '' }}" \
+            --notes "Tachyon untuk Android (arm64, Android 10+, Vulkan), profil $PROFILE, dari commit $GITHUB_SHA. Resource Minecraft 26.3 sudah di dalam APK. Pasang, buka, tunggu ekstraksi pertama, lalu tekan Main. Untuk pribadi, jangan dibagikan."
