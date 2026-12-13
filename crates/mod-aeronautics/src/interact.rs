@@ -21,9 +21,11 @@ pub(crate) const VALUE_THROTTLE_TRIM: u8 = 3;
 pub(crate) const VALUE_ALTITUDE_MIN: u8 = 4;
 pub(crate) const VALUE_ALTITUDE_MAX: u8 = 5;
 pub(crate) const VALUE_VELOCITY_MAX: u8 = 6;
+pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VesselInteraction {
+    OpenDiagram { vessel_id: u64, block_index: usize },
     TogglePilot { vessel_id: u64, seat: Pos },
     CycleBurner { vessel_id: u64 },
     MountTire { vessel_id: u64, block_index: usize, tire: TireKind },
@@ -121,6 +123,13 @@ pub(crate) fn classify_hit(
     held_id: &str,
     sneaking: bool,
 ) -> Option<VesselInteraction> {
+    // Inspection takes precedence even on an assembler, helm or container.
+    if held_id == DIAGRAM_ITEM {
+        return Some(VesselInteraction::OpenDiagram {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+        });
+    }
     if hit.block_id == "simulated:physics_assembler"
         || (sneaking
             && (held_id == "simulated:creative_physics_staff" || held_id == "create:wrench"))
@@ -230,6 +239,30 @@ pub(crate) fn player_eye_and_look(host: &dyn ServerHost, player: PlayerRef) -> O
 mod tests {
     use super::*;
     use aeronautics_physics::{BlockCell, Facing, quat_from_euler};
+
+    #[test]
+    fn diagram_inspects_the_first_visible_vessel_without_activating_its_assembler() {
+        let vessel = |id, z| RigidContraption::from_blocks(
+            id,
+            [0.0, 70.0, z],
+            vec![
+                BlockCell::new([1, 0, 0], "minecraft:stone", Facing::North),
+                BlockCell::new([0, 0, 0], "simulated:physics_assembler", Facing::North),
+            ],
+        );
+        let far = vessel(2, 3.0);
+        let near = vessel(9, 1.0);
+        let candidates = [(2, &far), (9, &near)];
+        let cast = |reach| raycast_vessel_blocks(
+            &candidates, [0.5, 70.5, -1.0], [0.0, 0.0, 1.0], reach,
+        );
+        assert!(cast(1.5).is_none());
+        let hit = cast(5.0).unwrap();
+        assert_eq!(classify_hit(&hit, DIAGRAM_ITEM, true),
+            Some(VesselInteraction::OpenDiagram { vessel_id: 9, block_index: 1 }));
+        assert_eq!(classify_hit(&hit, "", false),
+            Some(VesselInteraction::Disassemble { vessel_id: 9 }));
+    }
 
     #[test]
     fn raycast_hits_rotated_vessel_seat_and_respects_max_distance() {

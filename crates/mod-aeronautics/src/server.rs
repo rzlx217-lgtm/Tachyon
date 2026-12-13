@@ -1386,31 +1386,15 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    if held_id == "simulated:contraption_diagram" {
-        let (zones, vessel_info) = {
-            let s = lock();
-            let z = s.glued_boxes.get(&dimension).map_or(0, Vec::len);
-            let vi = s.vessels.values().find(|v| v.dimension == dimension).map(|v| {
-                (
-                    v.body.id,
-                    v.body.blocks.len(),
-                    v.body.mass.total_mass,
-                    v.telemetry.altitude,
-                )
-            });
-            (z, vi)
-        };
-        let msg = if let Some((id, count, mass, alt)) = vessel_info {
-            format!(
-                "Diagram Kontrapsi: kapal aktif #{id} — {count} blok, massa {mass:.0} kg, alt {alt:.1} m, zona lem {zones}."
-            )
-        } else {
-            format!(
-                "Diagram Kontrapsi pada {block_id} [{}, {}, {}]: {zones} zona Honey Glue siap dirakit via Physics Assembler / Steering Wheel.",
-                pos[0], pos[1], pos[2]
-            )
-        };
-        tell(host, player_uuid, &msg);
+    if held_id == crate::interact::DIAGRAM_ITEM {
+        // The ray reached the world grid without intersecting a vessel.
+        let zones = lock().glued_boxes.get(&dimension).into_iter().flatten()
+            .filter(|[a, b]| GlueBox::span(*a, *b).contains(pos))
+            .count();
+        let _ = player.tell(host, Text::translate(
+            "tachyon_aeronautics.diagram.world",
+            vec![Text::literal(block_id), Text::literal(format!("{pos:?}")), Text::literal(zones.to_string())],
+        ));
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
@@ -1604,6 +1588,20 @@ fn try_interact_vessel(
     };
 
     match action {
+        crate::interact::VesselInteraction::OpenDiagram { vessel_id, block_index } => {
+            let msg = {
+                let s = lock();
+                let Some(vessel) = s.vessels.get(&vessel_id) else { return false };
+                ServerMsg::OpenDiagram {
+                    vessel_id,
+                    block_index: block_index as u32,
+                    mass_kg: vessel.body.mass.total_mass,
+                    glue_zones: (vessel.glue.len() + vessel.super_glue.len()) as u32,
+                }
+            };
+            send_to_player(host, player_uuid, &msg);
+            true
+        }
         crate::interact::VesselInteraction::Disassemble { vessel_id } => {
             let sound_pos = {
                 let s = lock();

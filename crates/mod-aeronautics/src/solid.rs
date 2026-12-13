@@ -379,6 +379,20 @@ pub fn has_vessels_in(dimension: &str) -> bool {
     vessels().values().any(|v| v.snapshot.dimension == dimension)
 }
 
+/// Copy only the instrument readings. The diagram shares the existing render geometry.
+pub(crate) fn diagram_data(id: u64, dimension: &str) -> Option<crate::ui::DiagramData> {
+    let map = vessels();
+    let v = map.get(&id)?;
+    let snap = &v.snapshot;
+    (snap.dimension == dimension).then(|| crate::ui::DiagramData {
+        blocks: Arc::clone(&v.blocks),
+        center: snap.center_of_mass,
+        altitude: snap.position[1] + snap.center_of_mass[1],
+        speed: v_len(snap.velocity),
+        rpm: snap.engine_rpm,
+    })
+}
+
 pub(crate) fn snapshot_for_render(dimension: &str) -> Vec<ClientVessel> {
     vessels()
         .values()

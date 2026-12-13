@@ -63,6 +63,9 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::Remove(id) => solid::remove_vessel(id),
                         net::ServerMsg::SetLocalPilot(id) => solid::set_local_pilot_vessel(id),
                         net::ServerMsg::SetLocalGrab(id) => solid::set_local_grab_vessel(id),
+                        net::ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones } => {
+                            ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
+                        }
                         net::ServerMsg::OpenValueBox {
                             vessel_id,
                             block_index,

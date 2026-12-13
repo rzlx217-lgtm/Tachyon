@@ -170,6 +170,13 @@ pub enum ServerMsg {
     SetLocalPilot(u64),
     SetLocalGrab(u64),
     Glue(crate::glue::GlueView),
+    /// Geometry and live readings already travel in Snapshot and PoseUpdate.
+    OpenDiagram {
+        vessel_id: u64,
+        block_index: u32,
+        mass_kg: f64,
+        glue_zones: u32,
+    },
     OpenValueBox {
         vessel_id: u64,
         block_index: u32,
@@ -555,6 +562,13 @@ impl ServerMsg {
                 out.push(0);
                 out.extend_from_slice(&id.to_le_bytes());
             }
+            ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones } => {
+                out.push(9);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                push_f64(&mut out, *mass_kg);
+                out.extend_from_slice(&glue_zones.to_le_bytes());
+            }
             ServerMsg::OpenValueBox {
                 vessel_id,
                 block_index,
@@ -838,6 +852,15 @@ impl ServerMsg {
                     blocks,
                 }))
             }
+            9 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let mass_kg = r.f64()?;
+                let glue_zones = r.u32()?;
+                (mass_kg.is_finite() && mass_kg > 0.0 && r.0.is_empty()).then_some(
+                    ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones },
+                )
+            }
             7 => Some(ServerMsg::OpenValueBox {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
@@ -882,6 +905,19 @@ impl ServerMsg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagram_packet_round_trips_and_rejects_invalid_mass_or_length() {
+        let message = |mass_kg| ServerMsg::OpenDiagram {
+            vessel_id: 7, block_index: 1300, mass_kg, glue_zones: 3,
+        };
+        let mut bytes = message(315.25).encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(message(315.25)));
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+        bytes.push(0);
+        assert!(ServerMsg::decode(&bytes).is_none());
+        assert!(ServerMsg::decode(&message(f64::NAN).encode()).is_none());
+    }
 
     #[test]
     fn pilot_packet_roundtrip() {

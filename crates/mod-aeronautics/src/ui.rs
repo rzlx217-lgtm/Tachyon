@@ -1,5 +1,8 @@
-//! Client-side mod screens for Stage 3 Create Aeronautics: ValueBox settings (`SteeringWheel`,
-//! `WheelMount`, `ThrottleLever`) and interactive onboard container inventory (`Chest`, `Barrel`).
+//! Vessel diagram, ValueBox settings and onboard container inventory.
+
+mod diagram;
+use diagram::Diagram;
+pub(crate) use diagram::DiagramData;
 
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -55,6 +58,7 @@ struct CargoUi {
 
 #[derive(Clone, Debug)]
 enum ActiveUi {
+    Diagram(Diagram),
     ValueBox(ValueBoxUi),
     Cargo(CargoUi),
 }
@@ -76,6 +80,16 @@ fn lock() -> std::sync::MutexGuard<'static, UiState> {
 
 pub(crate) fn clear() {
     *lock() = UiState::default();
+}
+
+pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue_zones: u32) {
+    let mut s = lock();
+    if matches!(s.active, Some(ActiveUi::Cargo(_))) {
+        s.outbox.push(ClientMsg::CargoClose);
+    }
+    s.active = Some(ActiveUi::Diagram(Diagram::new(vessel_id, block_index, mass_kg, glue_zones)));
+    s.want_open = true;
+    s.want_close = false;
 }
 
 pub(crate) fn queue_value_box(
@@ -302,6 +316,9 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
     event.draw.fill([0.0, 0.0, screen[0], screen[1]], BG_DIM);
 
     match ui {
+        ActiveUi::Diagram(diagram) => {
+            diagram.render(host, event.draw, mouse);
+        }
         ActiveUi::ValueBox(vb) => {
             let (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn) = value_box_rects(screen);
             draw_box(event.draw, panel, PANEL_BG, BRASS);
@@ -384,6 +401,22 @@ pub(crate) fn screen_key_pressed_pre(
     }
     let mut s = lock();
     match s.active.take() {
+        Some(ActiveUi::Diagram(mut diagram)) => {
+            match event.key {
+                "key.keyboard.escape" | "key.keyboard.e" => {
+                    s.want_close = true;
+                    return Flow::Cancel;
+                }
+                "key.keyboard.left" => diagram.cycle(-1),
+                "key.keyboard.right" => diagram.cycle(1),
+                _ => {
+                    s.active = Some(ActiveUi::Diagram(diagram));
+                    return Flow::Continue;
+                }
+            }
+            s.active = Some(ActiveUi::Diagram(diagram));
+            return Flow::Cancel;
+        }
         Some(ActiveUi::ValueBox(vb)) => {
             if event.key == "key.keyboard.enter" || event.key == "key.keyboard.kp.enter" {
                 s.outbox.push(ClientMsg::SetBlockSetting {
@@ -432,6 +465,13 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         ]
     };
     match s.active.as_mut() {
+        Some(ActiveUi::Diagram(diagram)) => {
+            if event.button == LEFT_MOUSE && diagram.click(view, mouse) {
+                s.active = None;
+                s.want_close = true;
+            }
+            Flow::Cancel
+        }
         Some(ActiveUi::ValueBox(vb)) => {
             let (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn) = value_box_rects(view);
             if event.button == LEFT_MOUSE {
@@ -524,6 +564,10 @@ pub(crate) fn screen_mouse_scrolled_pre(
         return Flow::Continue;
     }
     let mut s = lock();
+    if let Some(ActiveUi::Diagram(diagram)) = s.active.as_mut() {
+        diagram.cycle(if event.scroll[1] > 0.0 { -1 } else { 1 });
+        return Flow::Cancel;
+    }
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
         let delta = if event.scroll[1] > 0.0 { vb.step } else { -vb.step };
         vb.value = snap_value(vb.value + delta, vb.min, vb.max, vb.step);
