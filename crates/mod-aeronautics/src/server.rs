@@ -274,19 +274,26 @@ fn held_item_id(host: &dyn ServerHost, player: PlayerRef) -> String {
         .unwrap_or_default()
 }
 
-fn release_grab_in(grabs: &mut HashMap<u128, StaffGrab>, player_uuid: u128) -> Option<u64> {
-    grabs.remove(&player_uuid).map(|g| g.vessel_id)
+fn release_grab(host: &mut dyn ServerHost, player_uuid: u128) -> Option<u64> {
+    let grab = lock().grabs.remove(&player_uuid)?;
+    send_to_player(host, player_uuid, &ServerMsg::SetLocalGrab(0));
+    Some(grab.vessel_id)
 }
 
-fn release_grab(host: &mut dyn ServerHost, player_uuid: u128) -> Option<u64> {
-    let vid = {
-        let mut s = lock();
-        release_grab_in(&mut s.grabs, player_uuid)
-    };
-    if vid.is_some() {
-        send_to_player(host, player_uuid, &ServerMsg::SetLocalGrab(0));
+/// A second use releases the held vessel, or places it back on the grid while sneaking.
+/// Never keep a temporary STATE guard in an `if let` across the transfer or a host call.
+fn finish_staff_grab(host: &mut dyn ServerHost, player_uuid: u128, sneaking: bool) -> bool {
+    if !sneaking {
+        return release_grab(host, player_uuid).is_some();
     }
-    vid
+    let Some(vid) = lock().grabs.get(&player_uuid).map(|g| g.vessel_id) else {
+        return false;
+    };
+    // The transfer clears the grab only after the world edit and save both succeed.
+    if let Err(err) = disassemble_vessel(host, vid, Some(player_uuid)) {
+        tell_error(host, player_uuid, err);
+    }
+    true
 }
 
 pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
@@ -1201,23 +1208,16 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 .player(player_uuid)
                 .map(|p| held_item_id(&*host, p))
                 .unwrap_or_default();
-            if held_id == "simulated:creative_physics_staff"
-                && let Some(grab_vid) = lock().grabs.get(&player_uuid).map(|g| g.vessel_id)
-            {
+            if held_id == "simulated:creative_physics_staff" {
                 let sneaking = host
                     .player(player_uuid)
                     .and_then(|p| p.is_secondary_use_active(&*host))
                     .unwrap_or(false);
-                if sneaking {
-                    if let Err(err) = disassemble_vessel(host, grab_vid, Some(player_uuid)) {
-                        tell_error(host, player_uuid, err);
-                    }
-                } else {
-                    release_grab(host, player_uuid);
+                if finish_staff_grab(host, player_uuid, sneaking) {
+                    return;
                 }
-            } else {
-                try_interact_vessel(host, player_uuid, None, &held_id);
             }
+            try_interact_vessel(host, player_uuid, None, &held_id);
         }
         ACTION_STAFF_THROW => {
             on_staff_throw(host, player_uuid);
@@ -1460,16 +1460,11 @@ pub(crate) fn right_click_block(
         lock().last_block_click.insert(player_uuid, tick);
     }
 
+    let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     if held_id == "simulated:creative_physics_staff"
-        && let Some(grab_vid) = lock().grabs.get(&player_uuid).map(|g| g.vessel_id)
+        && finish_staff_grab(host, player_uuid, sneaking)
     {
-        let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
-        if sneaking {
-            if let Err(err) = disassemble_vessel(host, grab_vid, Some(player_uuid)) {
-                tell_error(host, player_uuid, err);
-            }
-        } else {
-            release_grab(host, player_uuid);
+        if !sneaking {
             let _ = level.play_sound(
                 host,
                 "minecraft:entity.item.pickup",
@@ -1603,7 +1598,6 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     if should_world_assemble(&block_id, &held_id, sneaking) {
         match assemble_at(host, &dimension, pos, None) {
             Ok((id, count)) => {
@@ -2212,15 +2206,8 @@ pub(crate) fn right_click_item(
         .and_then(|p| p.is_secondary_use_active(&*host))
         .unwrap_or(false);
     if !at_block && held_id == "simulated:creative_physics_staff"
-        && let Some(grab_vid) = lock().grabs.get(&player_uuid).map(|g| g.vessel_id)
+        && finish_staff_grab(host, player_uuid, sneaking)
     {
-        if sneaking {
-            if let Err(err) = disassemble_vessel(host, grab_vid, Some(player_uuid)) {
-                tell_error(host, player_uuid, err);
-            }
-        } else {
-            release_grab(host, player_uuid);
-        }
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }

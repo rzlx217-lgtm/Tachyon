@@ -20,7 +20,7 @@ const PROPELLER_PLATE: &str = "aeronautics:block/propeller_bearing/bearing_plate
 const PROPELLER_GYRO_PLATE: &str =
     "aeronautics:block/gyroscopic_propeller_bearing/metal_bearing_plate";
 const BURNER_FIRE: &str = "aeronautics:block/adjustable_burner/fire";
-const ASSEMBLER_LEVER: &str = "simulated:block/physics_assembler/lever";
+pub const ACTIVE_ASSEMBLER: &str = "simulated:block/physics_assembler/tachyon_active";
 
 const STANDALONE_MODELS: [&str; 7] = [
     PROPELLER_WOOD,
@@ -29,7 +29,7 @@ const STANDALONE_MODELS: [&str; 7] = [
     PROPELLER_PLATE,
     PROPELLER_GYRO_PLATE,
     BURNER_FIRE,
-    ASSEMBLER_LEVER,
+    ACTIVE_ASSEMBLER,
 ];
 
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
@@ -166,29 +166,6 @@ pub(crate) fn draw_animated_parts(
                     origin,
                     centered_transform(q, 1.0),
                     0xFFFF_FFFF,
-                    LightCoords::FULL_BRIGHT,
-                    Overlay::NONE,
-                ));
-            } else if b.block_id == "simulated:physics_assembler"
-                && models.contains_key(ASSEMBLER_LEVER)
-            {
-                // Draw engaged lever highlight tilted forward slightly when vessel is live.
-                let tilt = q_axis_angle([1.0, 0.0, 0.0], 0.35);
-                let q = q_mul(vessel.orientation, tilt);
-                let origin = solid::to_world(
-                    vessel.position,
-                    vessel.orientation,
-                    vessel.center_of_mass,
-                    [
-                        f64::from(b.local[0]) + 0.5,
-                        f64::from(b.local[1]) + 0.515,
-                        f64::from(b.local[2]) + 0.5,
-                    ],
-                );
-                by_model.entry(ASSEMBLER_LEVER).or_default().push(ModelInstance::new(
-                    origin,
-                    centered_transform(q, 1.005),
-                    0xFFCC_FFDD,
                     LightCoords::FULL_BRIGHT,
                     Overlay::NONE,
                 ));

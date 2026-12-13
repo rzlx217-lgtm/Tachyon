@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "5";
+pub const VERSION: &str = "6";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -1138,6 +1138,26 @@ fn normalize_all_models_in_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Reuse the imported model's joint, texture slots and lever geometry. The normal
+/// block keeps its upright lever. Only the vessel renderer selects this model.
+fn active_assembler(dir: &Path) -> Result<(), String> {
+    let Some(mut model) = read_json(&model_path(dir, "simulated", "block/physics_assembler/block")) else {
+        return Ok(());
+    };
+    let Some(elements) = model["elements"].as_array_mut() else { return Ok(()) };
+    let mut tilted = false;
+    for part in elements {
+        if part["name"] == "tachyon:block/physics_assembler/lever" {
+            part["rotation"] = json!({"origin": [8, 8, 8], "axis": "x", "angle": 22.5});
+            tilted = true;
+        }
+    }
+    if tilted {
+        write_json(&model_path(dir, "simulated", "block/physics_assembler/tachyon_active"), &model)?;
+    }
+    Ok(())
+}
+
 fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
     restore_obj_models(mod_id, dir)?;
 
@@ -1231,6 +1251,16 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             ];
             for (target, parts) in merges {
                 merge_partials(dir, "simulated", target, parts)?;
+            }
+            active_assembler(dir)?;
+            // Pipeline textures must be atlas sprites. Stage the local mod's
+            // translucent mask under block/ so the normal atlas scan picks it up.
+            let textures = dir.join("assets/simulated/textures");
+            let mask = textures.join("special/honey_glue.png");
+            if mask.is_file() {
+                let sprite = textures.join("block/tachyon_honey_glue.png");
+                fs::create_dir_all(textures.join("block")).map_err(|e| e.to_string())?;
+                fs::copy(&mask, &sprite).map_err(|e| format!("{}: {e}", sprite.display()))?;
             }
         }
         _ => {}
@@ -1533,6 +1563,36 @@ mod tests {
         for name in ["auger_cog", "auger_shaft", "directional_gearshift", "redstone_accumulator"] {
             assert!(specs.iter().any(|s| s.name == name), "missing {name}");
         }
+    }
+
+    #[test]
+    fn refresh_keeps_one_lever_per_pose_and_stages_the_local_glue_mask() {
+        let dir = scratch("assembler");
+        let model = |name: &str| model_path(&dir, "simulated", &format!("block/physics_assembler/{name}"));
+        let base = json!({"name":"joint", "from":[4,6,5], "to":[12,10,10]});
+        let lever = json!({"name":"handle", "from":[7,8,7], "to":[9,15,9]});
+        let knob = json!({"name":"knob", "from":[6,15,6], "to":[10,18,10]});
+        write_json(&model("block"), &json!({"elements":[base]})).unwrap();
+        write_json(&model("lever"), &json!({"elements":[lever, knob]})).unwrap();
+        let textures = dir.join("assets/simulated/textures");
+        fs::create_dir_all(textures.join("special")).unwrap();
+        fs::write(textures.join("special/honey_glue.png"), b"local mask").unwrap();
+        for _ in 0..2 {
+            fix("simulated", &dir).unwrap();
+            let idle = read_json(&model("block")).unwrap();
+            let active = read_json(&model("tachyon_active")).unwrap();
+            let idle = idle["elements"].as_array().unwrap();
+            let active = active["elements"].as_array().unwrap();
+            assert_eq!((idle.len(), active.len()), (3, 3));
+            assert_eq!(idle[0], active[0]);
+            for i in 1..=2 {
+                assert!(idle[i].get("rotation").is_none());
+                assert_eq!(active[i]["rotation"]["angle"], 22.5);
+                assert_eq!(active[i]["rotation"]["origin"], json!([8,8,8]));
+            }
+            assert_eq!(fs::read(textures.join("block/tachyon_honey_glue.png")).unwrap(), b"local mask");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
