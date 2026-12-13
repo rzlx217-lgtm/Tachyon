@@ -2309,7 +2309,24 @@ impl Game<'_> {
                 let block_mat = vessel_mat * glam::Mat4::from_translation(offset);
                 if let Some(sid) = state_id {
                     let start = out.len();
-                    self.block_model_vertices(sid, 42, block_mat, light, true, out);
+                    // A vessel's assembler replaces the idle model as a whole. Use the
+                    // selected blockstate rotation for floor, wall and ceiling mounts.
+                    let catalog = &self.pack.render.model_catalog;
+                    if b.block_id == "simulated:physics_assembler"
+                        && let Some(active) = catalog.standalone(mod_aeronautics::ACTIVE_ASSEMBLER)
+                        && let Ok(models) = catalog.collect_seeded(sid, 42)
+                        && let Some((variant, _)) = models.first()
+                    {
+                        let rows = horizon_assets::bake::BlockModelTransform::new(variant.rotations, false)
+                            .matrix_rows();
+                        let rotation = horizon_client::world_geometry::row_major_3x4(rows.as_flattened().try_into().unwrap());
+                        let center = glam::Vec3::splat(0.5);
+                        let pose = block_mat * glam::Mat4::from_translation(center)
+                            * rotation * glam::Mat4::from_translation(-center);
+                        self.baked_model_vertices([active], pose, |_| light, true, |_| None, out);
+                    } else {
+                        self.block_model_vertices(sid, 42, block_mat, light, true, out);
+                    }
                     if self
                         .res
                         .facts()

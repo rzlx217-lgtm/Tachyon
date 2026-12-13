@@ -189,6 +189,40 @@ impl BlockEntitiesBackendMut for World {
 }
 
 #[test]
+fn staff_releases_regrabs_and_places_before_shutdown() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let pos = [3, 65, 7];
+    world.blocks.insert(pos, state(5));
+    load(&world);
+    let (id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
+    let grab = || StaffGrab {
+        vessel_id: id,
+        grab_local: [0.5; 3],
+        hold_dist: 3.0,
+    };
+    for _ in 0..2 {
+        lock().grabs.insert(7, grab());
+        assert!(finish_staff_grab(&mut world, 7, false));
+        assert!(!finish_staff_grab(&mut world, 7, false));
+        assert!(lock().vessels.contains_key(&id));
+    }
+    lock().grabs.insert(7, grab());
+    world.refuse_save = true;
+    assert!(finish_staff_grab(&mut world, 7, true));
+    assert_eq!(lock().grabs[&7].vessel_id, id);
+    world.refuse_save = false;
+    assert!(finish_staff_grab(&mut world, 7, true));
+    assert_eq!(world.blocks[&pos], state(5));
+    assert!(lock().grabs.is_empty());
+    save(&world);
+    clear();
+    load(&world);
+    assert!(lock().vessels.is_empty());
+    clear();
+}
+
+#[test]
 fn glued_cargo_survives_rollback_obstruction_and_world_reopen() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();

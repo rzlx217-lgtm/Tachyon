@@ -10,6 +10,7 @@ mod server;
 mod transfer;
 mod ui;
 pub mod solid;
+pub use render::ACTIVE_ASSEMBLER;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -213,6 +214,14 @@ impl Hooks for Mod {
         event: &mut mod_api::StandaloneModelsEvent<'_>,
     ) {
         render::register_models(event);
+    }
+
+    fn register_render_pipelines(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
+    ) {
+        event.pipelines.push(glue::pipeline());
     }
 
     fn model_baking_completed(
