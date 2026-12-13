@@ -53,6 +53,11 @@ pub struct RigidContraption {
     /// Integrated propeller blade phase in radians `[0, TAU)`.
     #[serde(skip)]
     pub propeller_angle: f32,
+    /// Last authoritative solve, also used to tick cargo after the physics step.
+    #[serde(skip)]
+    pub onboard: crate::onboard::OnboardNetworkState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rotor_angles: Vec<(Pos, f32)>,
     /// Per-wheel visual telemetry (compression, steer, spin, grounded).
     #[serde(skip)]
     pub wheel_visuals: Vec<WheelVisualState>,
@@ -249,6 +254,8 @@ impl RigidContraption {
             cached_colliders,
             cached_collider_hash,
             propeller_angle: 0.0,
+            onboard: Default::default(),
+            rotor_angles: Vec::new(),
             wheel_visuals: Vec::new(),
             has_onboard_sources,
         }

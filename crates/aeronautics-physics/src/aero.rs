@@ -64,6 +64,20 @@ pub fn step_aero(
     blocks: &[BlockCell],
     input: PilotInput,
 ) -> AeroResult {
+    let net = crate::onboard::evaluate_onboard(blocks, world_y, v_len(velocity_world));
+    step_driven(world_y, velocity_world, orientation, omega_local, mass, blocks, input, &net)
+}
+
+pub(crate) fn step_driven(
+    world_y: f64,
+    velocity_world: Vec3,
+    orientation: Quat,
+    omega_local: Vec3,
+    mass: &MassProperties,
+    blocks: &[BlockCell],
+    input: PilotInput,
+    net: &crate::onboard::OnboardNetworkState,
+) -> AeroResult {
     let input = input.clamped();
     let rho = air_density(world_y);
     let vel_local = quat_rotate_inv(orientation, velocity_world);
@@ -84,11 +98,7 @@ pub fn step_aero(
         drag_area_total += info.drag_area;
         match info.role {
             BlockRole::Engine => engines += 1,
-            BlockRole::Propeller => propellers += 1,
-            BlockRole::GyroPropeller => {
-                propellers += 1;
-                gyros += 1;
-            }
+            BlockRole::GyroPropeller if net.drives.get(&cell.local) != Some(&0.0) => gyros += 1,
             BlockRole::Helm => helms += 1,
             BlockRole::Sail => sail_count += 1,
             _ => {}
@@ -112,7 +122,14 @@ pub fn step_aero(
         ];
         match role {
             BlockRole::Propeller | BlockRole::GyroPropeller => {
-                let mag = 5_200.0 * engine_mult * f64::from(input.throttle) * (0.35 + 0.65 * rho);
+                // Calibrate one 64 RPM prop to the original full-throttle thrust.
+                let drive = net.drives.get(&cell.local).map_or_else(
+                    || engine_mult * f64::from(input.throttle),
+                    |rpm| f64::from(*rpm) / 64.0,
+                );
+                if drive == 0.0 { continue; }
+                propellers += 1;
+                let mag = 5_200.0 * drive * (0.35 + 0.65 * rho);
                 total_thrust_n += mag.abs();
                 let dir = cell.facing.unit();
                 let f = v_scale(dir, mag);

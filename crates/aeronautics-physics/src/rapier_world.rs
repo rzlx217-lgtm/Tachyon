@@ -128,7 +128,7 @@ fn has_active_lift_or_thrust(
     if body.burner_heat > 0
         || net.redstone_burner_heat > 0
         || !net.powered_steam_vents.is_empty()
-        || net.connected_propellers > 0
+        || net.has_kinetic_drivetrain
         || net.analog_throttle_trim.abs() > 1e-3
     {
         return true;
@@ -353,7 +353,6 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
     let mut bounds = Vec::with_capacity(bodies.len());
-    let mut nets = Vec::with_capacity(bodies.len());
     for (idx, body) in bodies.iter_mut().enumerate() {
         sanitize_pose(body);
         body.ensure_caches();
@@ -381,7 +380,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         {
             resting[idx] = true;
         }
-        nets.push(net);
+        body.onboard = net;
     }
 
     // Wake any resting vessel near a moving/active vessel so collisions stay responsive.
@@ -495,7 +494,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
     let mut metas = Vec::with_capacity(bodies.len());
     for (idx, body) in bodies.iter_mut().enumerate() {
         let drive = drives.get(idx).copied().unwrap_or_default();
-        let net = &nets[idx];
+        let net = &body.onboard;
         let mut input = drive.input.clamped();
         if net.redstone_brake {
             input.brake = true;
@@ -542,7 +541,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             input.vertical,
         );
 
-        let aero = aero::step_aero(
+        let aero = aero::step_driven(
             cm_world[1],
             body.velocity,
             body.orientation,
@@ -550,6 +549,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             &body.mass,
             &body.blocks,
             input,
+            net,
         );
 
         let wheel_res = wheels::step_with_raycast(
@@ -562,6 +562,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             input,
             dt,
             &body.wheel_visuals,
+            net,
             |origin, down, length| wheels::raycast_shapes(origin, down, length, shapes),
         );
         body.wheel_visuals = wheel_res.wheel_states;
@@ -706,18 +707,19 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             .filter(|b| crate::catalog::is_engine(&b.id))
             .count();
         let pilot_rpm = aero::compute_propeller_rpm(engine_count, 48.0, input.throttle);
-        let engine_rpm = if net.has_kinetic_drivetrain && pilot_rpm.abs() < net.kinetic_rpm * 0.5 {
-            net.kinetic_rpm
-        } else {
+        let engine_rpm = if net.drives.is_empty() {
             pilot_rpm
-        };
-        let visual_rpm = if engine_rpm.abs() < 4.0 && input.throttle.abs() > 0.02 {
-            input.throttle * 32.0
         } else {
-            engine_rpm
+            net.kinetic_rpm
         };
+        let angle_step = std::f32::consts::TAU / 60.0 * dt as f32;
+        let old = std::mem::take(&mut body.rotor_angles);
+        body.rotor_angles = net.drives.iter().map(|(&pos, rpm)| {
+            let angle = old.binary_search_by_key(&pos, |(p, _)| *p).map_or(0., |i| old[i].1);
+            (pos, (angle + rpm * angle_step).rem_euclid(std::f32::consts::TAU))
+        }).collect();
         body.propeller_angle = (body.propeller_angle
-            + visual_rpm * (std::f32::consts::TAU / 60.0) * dt as f32)
+            + engine_rpm * angle_step)
             .rem_euclid(std::f32::consts::TAU);
 
         metas.push(BodyMeta {

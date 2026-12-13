@@ -47,6 +47,7 @@ pub fn step_wheels(
         input,
         0.05,
         &[],
+        &crate::onboard::evaluate_onboard(blocks, body_pos[1] + mass.center_of_mass[1], crate::math::v_len(body_vel)),
         |origin, down, length| raycast_ground(origin, down, length, is_solid),
     )
 }
@@ -61,6 +62,7 @@ pub(crate) fn step_with_raycast(
     input: PilotInput,
     dt: f64,
     prev_visuals: &[WheelVisualState],
+    net: &crate::onboard::OnboardNetworkState,
     cast: impl Fn(Vec3, Vec3, f64) -> Option<f64>,
 ) -> WheelSummary {
     let input = input.clamped();
@@ -117,8 +119,10 @@ pub(crate) fn step_with_raycast(
         let patch_vel = v_add(body_vel, v_cross(omega_world, r_world));
         let vel_local = quat_rotate_inv(orientation, patch_vel);
 
+        let rpm = net.drives.get(&cell.local).copied();
+        let driven_spin = rpm.map(|r| if input.brake || net.redstone_brake { 0.0 } else { r * tau / 60.0 });
         let Some(hit_dist) = cast(hub_world, down_world, rest_len) else {
-            let air_spin_rate = (-vel_local[2] / tire.radius()) as f32 * 0.25;
+            let air_spin_rate = driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32 * 0.25);
             let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
             wheel_states.push(WheelVisualState {
                 local: cell.local,
@@ -133,7 +137,7 @@ pub(crate) fn step_with_raycast(
 
         grounded_wheels += 1;
         let compression = (rest_len - hit_dist).clamp(0.0, rest_len);
-        let spin_rate = (-vel_local[2] / tire.radius()) as f32;
+        let spin_rate = driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32);
         let spin_rad = (prev_spin + spin_rate * dt as f32).rem_euclid(tau);
         wheel_states.push(WheelVisualState {
             local: cell.local,
@@ -156,8 +160,10 @@ pub(crate) fn step_with_raycast(
         .max(0.0);
 
         // Longitudinal traction along contraption facing (`-Z` forward or cell's horizontal forward).
-        let drive_force = f64::from(input.throttle) * tire.max_drive_force() * drive_scale;
-        let rolling_drag = -vel_local[2] * if input.brake { 2_400.0 } else { 140.0 };
+        let braking = input.brake || net.redstone_brake;
+        let drive = if braking { 0.0 } else { rpm.map_or(input.throttle, |r| r / 64.0) };
+        let drive_force = f64::from(drive) * tire.max_drive_force() * drive_scale;
+        let rolling_drag = -vel_local[2] * if braking { 2_400.0 } else { 140.0 };
         let forward_f = -drive_force + rolling_drag;
 
         // Lateral tire grip eliminates unrealistic ice-skating sideways drift.
@@ -263,11 +269,11 @@ mod tests {
 
         let res_soft = step_with_raycast(
             [0.0; 3], [0.0; 3], [1.0, 0.0, 0.0, 0.0], [0.0; 3],
-            &mass_soft, &[soft], PilotInput::default(), 0.05, &[], ground,
+            &mass_soft, &[soft], PilotInput::default(), 0.05, &[], &Default::default(), ground,
         );
         let res_stiff = step_with_raycast(
             [0.0; 3], [0.0; 3], [1.0, 0.0, 0.0, 0.0], [0.0; 3],
-            &mass_stiff, &[stiff], PilotInput::default(), 0.05, &[], ground,
+            &mass_stiff, &[stiff], PilotInput::default(), 0.05, &[], &Default::default(), ground,
         );
         assert!(res_stiff.force_world[1] > res_soft.force_world[1] * 3.0);
     }

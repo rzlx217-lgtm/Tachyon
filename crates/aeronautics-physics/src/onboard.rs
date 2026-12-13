@@ -2,10 +2,12 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::catalog::{self, BlockRole, is_engine};
+use crate::catalog::{self, BlockRole};
 use crate::mass::BlockCell;
 use crate::math::Pos;
 use crate::sensors::{altitude_sensor_signal, velocity_sensor_signal};
+
+mod transmission;
 
 const DIRS: [Pos; 6] = [
     [1, 0, 0],
@@ -19,6 +21,10 @@ const DIRS: [Pos; 6] = [
 /// Evaluated onboard mechanical & redstone signals driving actuators and propulsion.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OnboardNetworkState {
+    pub solution: create_kinetics::Solution,
+    /// Absence means a legacy craft. A zero entry means an undriven actuator.
+    pub drives: std::collections::BTreeMap<Pos, f32>,
+    pub signals: std::collections::BTreeMap<Pos, u8>,
     pub kinetic_rpm: f32,
     pub has_kinetic_drivetrain: bool,
     pub connected_propellers: usize,
@@ -42,7 +48,8 @@ fn is_redstone_wire_or_gate(id: &str) -> bool {
 fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
     match cell.id.as_str() {
         "minecraft:redstone_block" | "minecraft:redstone_torch" | "minecraft:redstone_wall_torch" => 15,
-        "minecraft:lever" | "simulated:throttle_lever" | "create:analog_lever" if cell.powered => 15,
+        "create:analog_lever" => cell.machine.as_ref().map_or(u8::from(cell.powered) * 15, |m| m.signal),
+        "minecraft:lever" | "simulated:throttle_lever" if cell.powered => 15,
         id if id.ends_with("_button") && cell.powered => 15,
         "simulated:altitude_sensor" => {
             let min_y = if cell.altitude_min_set || cell.altitude_min != 0.0 {
@@ -73,47 +80,6 @@ fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
     }
 }
 
-fn kinetic_source_rpm(cell: &BlockCell) -> f32 {
-    if is_engine(&cell.id) {
-        return 64.0;
-    }
-    match cell.id.as_str() {
-        "create:large_water_wheel" | "create:windmill_bearing" => 32.0,
-        "create:water_wheel" => 16.0,
-        "create:hand_crank" if cell.powered => 32.0,
-        _ => 0.0,
-    }
-}
-
-fn is_kinetic_part(cell: &BlockCell, redstone_at: u8) -> bool {
-    if kinetic_source_rpm(cell) > 0.0 {
-        return true;
-    }
-    if cell.id == "create:clutch" && redstone_at > 0 {
-        return false;
-    }
-    let role = catalog::classify(&cell.id).role;
-    if matches!(
-        role,
-        BlockRole::Propeller | BlockRole::GyroPropeller | BlockRole::WheelMount
-    ) {
-        return true;
-    }
-    matches!(
-        cell.id.as_str(),
-        "create:shaft"
-            | "create:cogwheel"
-            | "create:large_cogwheel"
-            | "create:gearbox"
-            | "create:vertical_gearbox"
-            | "create:encased_chain_drive"
-            | "create:clutch"
-            | "create:gearshift"
-            | "simulated:directional_gearshift"
-            | "simulated:analog_transmission"
-    ) || cell.id.ends_with("_encased_shaft")
-}
-
 fn is_potential_redstone_source(id: &str) -> bool {
     matches!(
         id,
@@ -129,27 +95,21 @@ fn is_potential_redstone_source(id: &str) -> bool {
     ) || id.ends_with("_button")
 }
 
-fn is_potential_kinetic_source(id: &str) -> bool {
-    is_engine(id)
-        || matches!(
-            id,
-            "create:water_wheel"
-                | "create:large_water_wheel"
-                | "create:windmill_bearing"
-                | "create:hand_crank"
-        )
+fn mechanical(id: &str) -> bool {
+    id.starts_with("create:") || catalog::is_engine(id) || id.ends_with("_encased_shaft")
+        || matches!(id, "simulated:directional_gearshift" | "simulated:analog_transmission")
 }
 
 /// Fast static structure check (independent of toggle state) for caching in `RigidContraption`.
 pub fn has_onboard_sources(blocks: &[BlockCell]) -> bool {
     blocks
         .iter()
-        .any(|b| is_potential_redstone_source(&b.id) || is_potential_kinetic_source(&b.id))
+        .any(|b| is_potential_redstone_source(&b.id) || mechanical(&b.id))
 }
 
 fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     if is_potential_redstone_source(&cell.id)
-        || is_potential_kinetic_source(&cell.id)
+        || mechanical(&cell.id)
         || is_redstone_wire_or_gate(&cell.id)
     {
         return true;
@@ -165,7 +125,7 @@ fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     ) {
         return true;
     }
-    is_kinetic_part(cell, 0)
+    false
 }
 
 /// Propagates onboard redstone (15-block Manhattan/conductor BFS) and Create shafts/engines.
@@ -250,11 +210,6 @@ pub fn evaluate_onboard(
         }
     }
 
-    // 2. Onboard Create kinetic shaft/gearbox connected-component BFS over active onboard cells
-    let mut visited = vec![false; active_indices.len()];
-    let mut best_rpm = 0.0_f32;
-    let mut has_drivetrain = false;
-    let mut connected_props = 0_usize;
     let mut analog_throttle_trim = 0.0_f32;
     for &orig_idx in &active_indices {
         let cell = &blocks[orig_idx];
@@ -266,63 +221,15 @@ pub fn evaluate_onboard(
         }
     }
 
-    for start in 0..active_indices.len() {
-        if visited[start] || !is_kinetic_part(&blocks[active_indices[start]], signal[start]) {
-            continue;
-        }
-        visited[start] = true;
-        let mut comp_rpm = 0.0_f32;
-        let mut props = 0_usize;
-        let mut has_actuator = false;
-        let mut queue = VecDeque::new();
-        queue.push_back(start);
-
-        while let Some(sparse_idx) = queue.pop_front() {
-            let cell = &blocks[active_indices[sparse_idx]];
-            comp_rpm += kinetic_source_rpm(cell);
-            let role = catalog::classify(&cell.id).role;
-            match role {
-                BlockRole::Propeller | BlockRole::GyroPropeller => {
-                    props += 1;
-                    has_actuator = true;
-                }
-                BlockRole::WheelMount => {
-                    has_actuator = true;
-                }
-                _ => {}
-            }
-            for d in DIRS {
-                let np = [
-                    cell.local[0] + d[0],
-                    cell.local[1] + d[1],
-                    cell.local[2] + d[2],
-                ];
-                if let Some(&n_sparse) = index_by_pos.get(&np)
-                    && !visited[n_sparse]
-                    && is_kinetic_part(&blocks[active_indices[n_sparse]], signal[n_sparse])
-                {
-                    visited[n_sparse] = true;
-                    queue.push_back(n_sparse);
-                }
-            }
-        }
-
-        if comp_rpm > 0.0 && has_actuator {
-            has_drivetrain = true;
-            best_rpm = (best_rpm + comp_rpm).min(256.0);
-            connected_props += props;
-        }
-    }
-
-    OnboardNetworkState {
-        kinetic_rpm: best_rpm,
-        has_kinetic_drivetrain: has_drivetrain,
-        connected_propellers: connected_props,
+    let mut result = OnboardNetworkState {
         redstone_burner_heat,
         powered_steam_vents,
         redstone_brake,
         analog_throttle_trim,
-    }
+        ..Default::default()
+    };
+    transmission::solve(&mut result, blocks, &active_indices, &signal);
+    result
 }
 
 #[cfg(test)]

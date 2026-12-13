@@ -1,0 +1,319 @@
+//! Map one vessel's local blocks to Create's pure solver. Never register the
+//! moving coordinates in the world network, even for a parked vessel.
+use super::{BlockCell, BlockRole, OnboardNetworkState, catalog};
+use crate::mass::Machine;
+use create_kinetics::{Axis, Dir, Kind, Node, belt, generators, rules, state, stress};
+use std::collections::BTreeMap;
+
+// Tachyon balance values per RPM for parts outside Create's stress table.
+const PORTABLE_CAPACITY: f32 = 32.0;
+const PROPELLER_LOAD: f32 = 8.0;
+const AXLE_LOAD: f32 = 4.0;
+
+fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
+    let id = cell.id.as_str();
+    let facing = Dir::from_name(cell.facing.as_str())?;
+    let axis = machine
+        .get("axis")
+        .and_then(Axis::from_name)
+        .unwrap_or(facing.axis());
+    let along = machine.get("axis_along_first") == Some("true");
+    let powered = signal > 0;
+    let prop = |key: &str| match key {
+        "powered" => Some(if powered { "true" } else { "false" }),
+        "axis" => Some(axis.name()),
+        "facing" => Some(facing.name()),
+        _ => machine.get(key),
+    };
+    let entity = state::Entity {
+        target: machine.target.unwrap_or(16).clamp(-256, 256),
+        signal,
+        sequence_modifier: machine.modifier,
+    };
+    let role = catalog::classify(id).role;
+    let actuator = match role {
+        BlockRole::Propeller | BlockRole::GyroPropeller => Some(PROPELLER_LOAD),
+        BlockRole::WheelMount => Some(AXLE_LOAD),
+        _ => None,
+    };
+    if let Some(impact) = actuator {
+        let kind = if id == "aeronautics:smart_propeller" {
+            Kind::Shaft(axis)
+        } else {
+            Kind::shafts(&[facing.opposite()])
+        };
+        return Some(Node {
+            impact,
+            ..Node::passive(kind)
+        });
+    }
+    if role == BlockRole::Engine && id != "create:creative_motor" {
+        let rpm = if machine.get("lit") == Some("false") {
+            0
+        } else {
+            64
+        };
+        return Some(Node {
+            generated: generators::motor_speed(rpm, facing),
+            capacity: PORTABLE_CAPACITY,
+            ..Node::passive(Kind::Motor(facing))
+        });
+    }
+    let kind = match id {
+        "create:vertical_gearbox" => Kind::Gearbox(axis),
+        "create:flywheel" | "create:crushing_wheel" | "create:powered_shaft" => Kind::Shaft(axis),
+        "create:mechanical_press" => Kind::Shaft(facing.axis()),
+        "create:large_water_wheel" => Kind::WaterWheel(axis),
+        "create:windmill_bearing"
+        | "create:mechanical_bearing"
+        | "create:encased_fan"
+        | "create:clockwork_bearing" => Kind::shafts(&[facing.opposite()]),
+        "create:chain_conveyor" => Kind::chain_conveyor(),
+        "create:belt" => Kind::Belt(
+            facing,
+            belt::Part::from_name(prop("part")?)?,
+            belt::Slope::from_name(prop("slope")?)?,
+        ),
+        "create:millstone" => Kind::encased_cog(Axis::Y, false, false, true),
+        "create:mechanical_mixer" => Kind::encased_cog(Axis::Y, false, false, false),
+        "create:mechanical_pump" => Kind::encased_cog(facing.axis(), false, false, false),
+        "create:mechanical_saw" => Kind::shafts(&rules::saw::shaft_faces(facing, along)),
+        "create:mechanical_piston" | "create:sticky_mechanical_piston" => {
+            Kind::shafts(&rules::piston::shaft_faces(facing, along))
+        }
+        "create:fluid_valve" => Kind::shafts(&rules::fluid_valve::shaft_faces(facing, along)),
+        "create:gantry_shaft" if powered => Kind::gantry_shaft(facing),
+        "create:gantry_shaft" => Kind::Shaft(facing.axis()),
+        "create:gantry_carriage" => {
+            Kind::pinion(rules::piston::rotation_axis(facing, along), facing)
+        }
+        "create:turntable" => Kind::shafts(&[Dir::Down]),
+        "create:speedometer" | "create:stressometer" => {
+            Kind::Shaft(rules::gauges::rotation_axis(facing, along))
+        }
+        rules::backtank::COPPER | rules::backtank::NETHERITE => Kind::shafts(&[Dir::Up]),
+        "simulated:directional_gearshift" if powered => Kind::gearshift(axis),
+        "simulated:directional_gearshift" | "simulated:analog_transmission" => Kind::Shaft(axis),
+        _ if id.ends_with("_encased_shaft") => Kind::Shaft(axis),
+        _ => state::kind(id, prop, &entity)?,
+    };
+    let generated = match kind {
+        Kind::Motor(dir) => generators::motor_speed(entity.target, dir),
+        Kind::Crank(dir) => generators::crank_speed(machine.crank_ticks, machine.backwards, dir),
+        _ => machine.generated,
+    };
+    let impact = if id == rules::backtank::NETHERITE {
+        rules::backtank::IMPACT
+    } else {
+        stress::default_impact(id)
+    };
+    Some(Node {
+        kind,
+        generated,
+        impact,
+        capacity: stress::default_capacity(id),
+    })
+}
+
+pub(super) fn solve(
+    net: &mut OnboardNetworkState,
+    blocks: &[BlockCell],
+    indices: &[usize],
+    signal: &[u8],
+) {
+    let mut nodes = BTreeMap::new();
+    let mut links = BTreeMap::new();
+    let mut actuators = Vec::new();
+    let mut wired = false;
+    let defaults = Machine::default();
+    for (&index, &power) in indices.iter().zip(signal) {
+        let cell = &blocks[index];
+        let m = cell.machine.as_deref().unwrap_or(&defaults);
+        let Some(part) = node(cell, power, m) else {
+            continue;
+        };
+        let pos = cell.local;
+        if !m.links.is_empty() {
+            links.insert(pos, m.links.clone());
+        }
+        if power > 0 {
+            net.signals.insert(pos, power);
+        }
+        match catalog::classify(&cell.id).role {
+            BlockRole::Propeller | BlockRole::GyroPropeller | BlockRole::WheelMount => {
+                actuators.push(cell)
+            }
+            // Old portable-only builds had no wiring. Direct coupling still
+            // opts in, as does any actual Create transmission or source.
+            BlockRole::Engine if cell.id.starts_with("simulated:") => {}
+            _ => wired = true,
+        }
+        nodes.insert(pos, part);
+    }
+    if nodes.is_empty() {
+        return;
+    }
+    let solution = create_kinetics::solve_with_links(&nodes, &links);
+    if !wired {
+        wired = actuators.iter().any(|c| {
+            let behind = c.facing.unit();
+            let pos = [0, 1, 2].map(|i| c.local[i] - behind[i] as i32);
+            nodes
+                .get(&pos)
+                .is_some_and(|n| matches!(n.kind, Kind::Motor(_)))
+        });
+    }
+    if wired {
+        for cell in actuators {
+            let mut rpm = solution.speeds[&cell.local];
+            let wheel = catalog::classify(&cell.id).role == BlockRole::WheelMount;
+            // Shafts use the positive axis as their reference. Propellers use
+            // their outward face. A common axle must drive both wheels alike.
+            if !wheel && cell.id != "aeronautics:smart_propeller" {
+                rpm *= Dir::from_name(cell.facing.as_str()).unwrap().sign() as f32;
+            }
+            if cell.machine.as_ref().and_then(|m| m.get("reversed")) == Some("true") {
+                rpm = -rpm;
+            }
+            net.drives.insert(cell.local, rpm);
+            if rpm != 0.0 {
+                net.has_kinetic_drivetrain = true;
+                net.connected_propellers += usize::from(!wheel);
+                if rpm.abs() > net.kinetic_rpm.abs() {
+                    net.kinetic_rpm = rpm;
+                }
+            }
+        }
+    }
+    net.solution = solution;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Facing::*, onboard::evaluate_onboard};
+
+    #[test]
+    fn propulsion_follows_each_shaft_even_at_full_pilot_input() {
+        use crate::{PilotInput, RigidContraption};
+        let craft = |part: &str, power| {
+            let mut lever = BlockCell::new([1, 0, -1], "minecraft:lever", East);
+            lever.powered = power;
+            let mut ship = RigidContraption::from_blocks(
+                1,
+                [0., 80., 0.],
+                vec![
+                    BlockCell::new([0, 0, 0], "create:creative_motor", North),
+                    BlockCell::new([0, 0, -1], part, North),
+                    BlockCell::new([0, 0, -2], "aeronautics:wooden_propeller", North),
+                    BlockCell::new([3, 0, -2], "aeronautics:wooden_propeller", North),
+                    lever,
+                ],
+            );
+            ship.step(
+                0.05,
+                PilotInput {
+                    throttle: 1.,
+                    ..Default::default()
+                },
+                |_| false,
+            );
+            ship
+        };
+        let forward = craft("create:clutch", false);
+        assert!(forward.velocity[2] < 0.);
+        assert!(forward.rotor_angles[0].1 > 0.);
+        assert_eq!(forward.rotor_angles[1].1, 0.);
+        assert!(craft("create:gearshift", true).velocity[2] > 0.);
+        for stopped in [
+            craft("create:clutch", true),
+            craft("minecraft:stone", false),
+        ] {
+            assert_eq!(stopped.engine_rpm, 0.);
+            assert!(stopped.velocity[2].abs() < 1e-7);
+        }
+    }
+
+    #[test]
+    fn axle_traction_requires_power_and_overload_halts_it() {
+        use crate::{
+            TireKind, mass::compute_mass_properties, math::IDENTITY_QUAT, wheels::step_with_raycast,
+        };
+        let mut wheel = BlockCell::new([2, 0, 0], "offroad:wheel_mount", East);
+        wheel.tire = Some(TireKind::Standard);
+        let mut parts = [
+            BlockCell::new([0, 0, 0], "create:hand_crank", West),
+            BlockCell::new([1, 0, 0], "create:shaft", East),
+            wheel,
+        ];
+        parts[0].machine = Some(Box::new(Machine {
+            crank_ticks: 2,
+            ..Default::default()
+        }));
+        let drive = |parts: &[BlockCell]| {
+            step_with_raycast(
+                [0.; 3],
+                [0.; 3],
+                IDENTITY_QUAT,
+                [0.; 3],
+                &compute_mass_properties(parts),
+                parts,
+                Default::default(),
+                0.05,
+                &[],
+                &evaluate_onboard(parts, 64., 0.),
+                |_, _, _| Some(0.1),
+            )
+        };
+        assert!(drive(&parts).force_world[2] > 0.);
+        parts[1].id = "create:mechanical_press".into();
+        assert_eq!(drive(&parts).force_world[2], 0.);
+        assert_eq!(drive(&parts).wheel_states[0].spin_rad, 0.);
+    }
+
+    #[test]
+    fn ratios_and_jams_are_local_to_each_connected_network() {
+        let mut blocks = vec![
+            BlockCell::new([0, 0, 0], "create:creative_motor", East),
+            BlockCell::new([1, 0, 0], "create:large_cogwheel", East),
+            BlockCell::new([1, 1, 1], "create:cogwheel", East),
+            BlockCell::new([2, 1, 1], "aeronautics:wooden_propeller", East),
+            BlockCell::new([0, 4, 0], "create:creative_motor", North),
+            BlockCell::new([0, 4, -1], "aeronautics:andesite_propeller", North),
+        ];
+        let good = evaluate_onboard(&blocks, 70., 0.);
+        assert_eq!(good.drives[&[2, 1, 1]], -32.);
+        assert_eq!(good.drives[&[0, 4, -1]], 16.);
+        blocks[0].machine = Some(Box::new(Machine {
+            target: Some(129),
+            ..Default::default()
+        }));
+        let jam = evaluate_onboard(&blocks, 70., 0.);
+        assert_eq!(jam.solution.breaks.len(), 1);
+        assert_eq!(jam.drives[&[2, 1, 1]], 0.);
+        assert_eq!(jam.drives[&[0, 4, -1]], 16.);
+        assert_eq!(good.drives[&[2, 1, 1]], -32.);
+    }
+
+    #[test]
+    fn an_overloaded_crank_recovers_when_the_press_is_disconnected() {
+        let mut blocks = vec![
+            BlockCell::new([0, 0, 0], "create:hand_crank", West),
+            BlockCell::new([1, 0, 0], "create:mechanical_press", East),
+            BlockCell::new([2, 0, 0], "aeronautics:wooden_propeller", East),
+        ];
+        blocks[0].machine = Some(Box::new(Machine {
+            crank_ticks: 1,
+            ..Default::default()
+        }));
+        let net = evaluate_onboard(&blocks, 64., 0.);
+        let network = net.solution.networks[0];
+        assert_eq!((network.capacity, network.stress), (256., 512.));
+        assert!(network.overstressed);
+        assert_eq!(net.drives[&[2, 0, 0]], 0.);
+        blocks[1].id = "create:shaft".into();
+        assert_eq!(evaluate_onboard(&blocks, 64., 0.).drives[&[2, 0, 0]], -32.);
+        blocks[1].facing = Up;
+        assert_eq!(evaluate_onboard(&blocks, 64., 0.).drives[&[2, 0, 0]], 0.);
+    }
+}
