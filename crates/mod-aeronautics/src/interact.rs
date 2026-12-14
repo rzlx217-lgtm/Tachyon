@@ -42,6 +42,10 @@ pub(crate) enum VesselInteraction {
     Disassemble { vessel_id: u64 },
 }
 
+pub(crate) fn reversible_propeller(id: &str) -> bool {
+    matches!(id, "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" | "aeronautics:smart_propeller")
+}
+
 pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
     if matches!(block_id, "minecraft:iron_door" | "minecraft:iron_trapdoor") {
         return false;
@@ -242,7 +246,9 @@ pub(crate) fn classify_hit(
             block_index: hit.block_index,
         });
     }
-    if is_toggleable_onboard_block(&hit.block_id) {
+    if is_toggleable_onboard_block(&hit.block_id)
+        || (held_id == "create:wrench" && reversible_propeller(&hit.block_id))
+    {
         return Some(VesselInteraction::ToggleBlock {
             vessel_id: hit.vessel_id,
             block_index: hit.block_index,
@@ -338,6 +344,26 @@ mod tests {
             classify_hit(&back_hit, "simulated:creative_physics_staff", true),
             Some(VesselInteraction::Disassemble { vessel_id: 3 })
         );
+    }
+
+    #[test]
+    fn wrench_reverses_propellers_without_changing_the_mount() {
+        for id in ["aeronautics:wooden_propeller", "aeronautics:andesite_propeller", "aeronautics:smart_propeller"] {
+            let hit = VesselHit {
+                vessel_id: 4, block_index: 2, local: [0, 0, 0],
+                local_point: [0.5; 3], block_id: id.into(), distance: 2.,
+            };
+            assert_eq!(classify_hit(&hit, "", false), None);
+            assert!(matches!(classify_hit(&hit, "create:wrench", false), Some(VesselInteraction::ToggleBlock { .. })));
+            assert!(matches!(classify_hit(&hit, "create:wrench", true), Some(VesselInteraction::Disassemble { .. })));
+            let props = if id.ends_with("smart_propeller") { "axis=x,ceiling=true" } else { "facing=west" };
+            let state = format!("{id}[{props},reversed=false]");
+            let (new, active, ..) = crate::server::toggle_onboard_block_state(id, &state).unwrap();
+            assert!(active && new.contains("reversed=true"));
+            let (back, active, ..) = crate::server::toggle_onboard_block_state(id, &new).unwrap();
+            assert!(!active);
+            assert_eq!(back, state);
+        }
     }
 
     #[test]

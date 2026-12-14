@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "7";
+pub const VERSION: &str = "8";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -747,7 +747,23 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
 
     let block_dir = dir.join(format!("data/{mod_id}/horizon/block"));
     let item_dir = dir.join(format!("data/{mod_id}/horizon/item"));
+    let mut placement: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for spec in &specs {
+        // A native block part can subscribe to an empty tag before the
+        // optional pack is installed. Keep each block in exactly one group.
+        if !spec.name.ends_with("_symmetric_sail") {
+            let dual = spec.props.iter().any(|p| matches!(p, PropDef::Bool("axis_along_first", _)));
+            let group = spec.props.iter().find_map(|p| match p {
+                PropDef::Enum("facing", v, _) if *v == FACING_6 => Some(if dual { "directional_axis" } else { "facing" }),
+                PropDef::Enum("facing", v, _) if *v == FACING_4 => Some("horizontal"),
+                PropDef::Enum("axis", v, _) if *v == AXIS_3 => Some("axis"),
+                PropDef::Enum("axis", v, _) if *v == AXIS_XZ => Some("horizontal_axis"),
+                _ => None,
+            });
+            if let Some(group) = group {
+                placement.entry(group).or_default().push(format!("{mod_id}:{}", spec.name));
+            }
+        }
         let block_file = block_dir.join(format!("{}.json", spec.name));
         write_json(&block_file, &build_block_decl(spec))?;
         // Remove any stale item file whose block declaration now supplies `item: true`.
@@ -755,6 +771,11 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
         if colliding_item.is_file() {
             let _ = fs::remove_file(&colliding_item);
         }
+    }
+
+    for (group, values) in placement {
+        let path = dir.join(format!("data/{mod_id}/tags/block/tachyon_placement/{group}.json"));
+        write_json(&path, &json!({"replace": false, "values": values}))?;
     }
 
     for item in extra_items(mod_id) {
@@ -1203,30 +1224,122 @@ fn simulated_items(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Preserve the vanilla variant rotations and pack overrides. Only redirect the
+/// original model for the matching property, including waterlogged variants.
+fn redirect_variants(dir: &Path, ns: &str, name: &str, condition: &str, from: &str, to: &str) -> Result<(), String> {
+    let path = dir.join(format!("assets/{ns}/blockstates/{name}.json"));
+    let Some(mut doc) = read_json(&path) else { return Ok(()) };
+    let Some(variants) = doc["variants"].as_object_mut() else { return Ok(()) };
+    let mut changed = false;
+    for (key, variant) in variants {
+        if key.split(',').any(|p| p == condition) && variant["model"] == from {
+            variant["model"] = json!(to);
+            changed = true;
+        }
+    }
+    if changed { write_json(&path, &doc)?; }
+    Ok(())
+}
+
+/// The wheel partial is authored flat, around the centre of a block. Stand it
+/// upright on the post hub. Keep its UVs, material library and original OBJ so
+/// a later refresh can start from the same source without accumulating shifts.
+fn steering_wheel(dir: &Path) -> Result<(), String> {
+    use std::fmt::Write;
+    let root = dir.join("assets/simulated/models/block/steering_wheel");
+    let Some(wheel) = read_json(&root.join("wheel.json")) else { return Ok(()) };
+    if wheel["model"] != "simulated:models/block/steering_wheel/wheel.obj" || !root.join("wheel.obj").is_file() {
+        return Ok(());
+    }
+    let source = fs::read_to_string(root.join("wheel.obj")).map_err(|e| e.to_string())?;
+    for (post, suffix, y, condition) in [("block", "floor", 13., "on_floor=true"), ("block_up", "ceiling", 3., "on_floor=false")] {
+        if !root.join(format!("{post}.json")).is_file() { continue; }
+        let mut mesh = String::with_capacity(source.len());
+        for line in source.lines() {
+            let mut tokens = line.split_ascii_whitespace();
+            match tokens.next() {
+                Some(kind @ ("v" | "vn")) => {
+                    let mut number = || tokens.next().and_then(|s| s.parse::<f64>().ok()).filter(|n| n.is_finite())
+                        .ok_or_else(|| "invalid steering wheel vertex".to_owned());
+                    let (x, v, z) = (number()?, number()?, number()?);
+                    let (dy, dz) = if kind == "v" { (y / 16. + 0.5, 1.5 / 16. - 0.5) } else { (0., 0.) };
+                    writeln!(mesh, "{kind} {x} {} {}", dy - z, dz + v).unwrap();
+                }
+                _ => writeln!(mesh, "{line}").unwrap(),
+            }
+        }
+        let part = format!("tachyon_wheel_{suffix}");
+        fs::write(root.join(format!("{part}.obj")), mesh).map_err(|e| e.to_string())?;
+        let mut mounted = wheel.clone();
+        mounted["model"] = json!(format!("simulated:models/block/steering_wheel/{part}.obj"));
+        write_json(&root.join(format!("{part}.json")), &mounted)?;
+        let prefix = "simulated:block/steering_wheel";
+        let model = format!("tachyon_{suffix}");
+        write_json(&root.join(format!("{model}.json")), &json!({
+            "loader": "neoforge:composite",
+            "textures": {"particle": wheel["textures"]["particle"]},
+            "children": {
+                "post": {"parent": format!("{prefix}/{post}")},
+                "wheel": {"parent": format!("{prefix}/{part}")}
+            }
+        }))?;
+        redirect_variants(dir, "simulated", "steering_wheel", condition, &format!("{prefix}/{post}"), &format!("{prefix}/{model}"))?;
+    }
+    Ok(())
+}
+
+/// Synthetic block items do not have their own model in the 1.3.3 bundle.
+/// Inherit the exact model used in the world, including its composite parts.
+fn block_item(dir: &Path, ns: &str, name: &str, parent: &str) -> Result<(), String> {
+    if !model_path(dir, ns, parent).is_file() { return Ok(()); }
+    let item = model_path(dir, ns, &format!("item/{name}"));
+    if !item.is_file() {
+        write_json(&item, &json!({"parent": format!("{ns}:{parent}")}))?;
+    }
+    let definition = dir.join(format!("assets/{ns}/items/{name}.json"));
+    if !definition.is_file() {
+        write_json(&definition, &json!({"model": {"type": "minecraft:model", "model": format!("{ns}:item/{name}")}}))?;
+    }
+    Ok(())
+}
+
+/// A fluid placeholder has only a particle slot. Stage its animation beside
+/// block sprites for the terrain atlas, including when upgrading a v7 cube.
+fn levitite_blend(dir: &Path) -> Result<(), String> {
+    const OLD: &str = "aeronautics:fluid/levitite_blend_still";
+    const SPRITE: &str = "aeronautics:block/tachyon_levitite_blend";
+    let path = model_path(dir, "aeronautics", "block/levitite_blend");
+    let Some(mut model) = read_json(&path) else { return Ok(()) };
+    if model.get("elements").is_some() || model.get("loader").is_some()
+        || (model.get("parent").is_some() && !(model["parent"] == "minecraft:block/cube_all"
+            && matches!(model["textures"]["all"].as_str(), Some(OLD | SPRITE)))) {
+        return Ok(());
+    }
+    let textures = dir.join("assets/aeronautics/textures");
+    let sprite = if textures.join("fluid/levitite_blend_still.png").is_file() {
+        fs::create_dir_all(textures.join("block")).map_err(|e| e.to_string())?;
+        for suffix in ["png", "png.mcmeta"] {
+            let source = textures.join(format!("fluid/levitite_blend_still.{suffix}"));
+            let target = textures.join(format!("block/tachyon_levitite_blend.{suffix}"));
+            if source.is_file() {
+                fs::copy(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+            }
+        }
+        SPRITE
+    } else { OLD };
+    model["parent"] = json!("minecraft:block/cube_all");
+    model["textures"]["particle"] = json!(sprite);
+    model["textures"]["all"] = json!(sprite);
+    write_json(&path, &model)
+}
+
 fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
     restore_obj_models(mod_id, dir)?;
 
     match mod_id {
         "aeronautics" => {
-            let blend_path = model_path(dir, "aeronautics", "block/levitite_blend");
-            if blend_path.is_file()
-                && let Some(mut blend) = read_json(&blend_path)
-            {
-                if blend.get("elements").is_none()
-                    && blend.get("parent").is_none()
-                    && let Some(obj) = blend.as_object_mut()
-                {
-                    obj.insert("parent".into(), json!("minecraft:block/cube_all"));
-                    obj.entry("textures")
-                        .or_insert_with(|| json!({}))
-                        .as_object_mut()
-                        .map(|t| {
-                            t.entry("all".to_owned())
-                                .or_insert_with(|| json!("aeronautics:fluid/levitite_blend_still"))
-                        });
-                    write_json(&blend_path, &blend)?;
-                }
-            }
+            levitite_blend(dir)?;
+            block_item(dir, mod_id, "levitite_blend", "block/levitite_blend")?;
             let z = [0.0; 3];
             let merges: &[(&str, &[(&str, [f64; 3])])] = &[
                 ("block/adjustable_burner/block_fire", &[("block/adjustable_burner/redstone_indicator", z)]),
@@ -1255,6 +1368,17 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                     let marker = format!("tachyon:{rotor}");
                     elements.retain(|e| e["name"].as_str() != Some(marker.as_str()));
                     write_json(&model_path(dir, "aeronautics", &format!("{base}/tachyon_base")), &model)?;
+                    if rotor.ends_with("/propeller") {
+                        let flipped = format!("{rotor}_reversed");
+                        if !model_path(dir, mod_id, &flipped).is_file() { continue; }
+                        let rel = format!("{base}/tachyon_reversed");
+                        let mut reversed = parts.to_vec();
+                        *reversed.last_mut().unwrap() = (&flipped, z);
+                        write_json(&model_path(dir, mod_id, &rel), &model)?;
+                        merge_partials(dir, mod_id, &rel, &reversed)?;
+                        redirect_variants(dir, mod_id, base.trim_start_matches("block/"), "reversed=true",
+                            &format!("{mod_id}:{target}"), &format!("{mod_id}:{rel}"))?;
+                    }
                 }
             }
         }
@@ -1309,6 +1433,14 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             for (target, parts) in merges {
                 merge_partials(dir, "simulated", target, parts)?;
             }
+            for (name, parent) in [
+                ("merging_glue", "block/merging_glue/block"),
+                ("paired_docking_connector", "block/docking_connector/block"),
+                ("swivel_bearing_link_block", "block/swivel_bearing/bearing_plate"),
+            ] {
+                block_item(dir, mod_id, name, parent)?;
+            }
+            steering_wheel(dir)?;
             active_assembler(dir)?;
             simulated_items(dir)?;
             // Pipeline textures must be atlas sprites. Stage the local mod's
@@ -1522,6 +1654,10 @@ pub fn refresh_all(home: &Path, bundle_jar: Option<&Path>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "aeronautics_bundle_tests.rs"]
+mod bundle_tests;
 
 #[cfg(test)]
 mod tests {

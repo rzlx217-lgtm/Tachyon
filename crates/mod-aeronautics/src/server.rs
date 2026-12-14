@@ -83,6 +83,20 @@ struct ActiveVessel {
 }
 
 impl ActiveVessel {
+    // Collision resolves the walking entity. Only explicit controls drive a vessel.
+    fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
+        VesselDrive {
+            input: if self.pilot.is_some() && self.pilot_seat.is_some() {
+                self.last_input
+            } else {
+                PilotInput::default()
+            },
+            grab,
+            impulse_linear: std::mem::take(&mut self.pending_impulse),
+            impulse_angular: std::mem::take(&mut self.pending_ang_impulse),
+        }
+    }
+
     fn has_valid_cargo(&self) -> bool {
         let blocks = &self.body.blocks;
         if !(1..=MAX_BLOCKS).contains(&blocks.len()) || blocks.len() != self.cargo.len() {
@@ -1505,6 +1519,15 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if !sneaking && held_id == "create:wrench" && crate::interact::reversible_propeller(&block_id) {
+        let reversed = !CreateState::parse(&state_str).flag("reversed");
+        if let Some(next) = with_prop(host, state, "reversed", if reversed { "true" } else { "false" }) {
+            let _ = level.set_block(host, pos, next, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        }
+    }
+
     if held_id == "simulated:honey_glue" {
         let mut s = lock();
         if !s.loaded {
@@ -2029,6 +2052,9 @@ fn try_interact_vessel(
                         cell.powered = active_now;
                     }
                     let parsed = CreateState::parse(&new_state);
+                    if crate::interact::reversible_propeller(&cell_id) {
+                        cell.machine.get_or_insert_with(Default::default).properties = parsed.props.clone();
+                    }
                     if cell_id.ends_with("_door")
                         && let Some(half) = parsed.get("half")
                     {
@@ -2304,7 +2330,6 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     // Validate active grabs and compute world pull targets.
     let mut dropped_grabs: Vec<u128> = Vec::new();
     let mut grab_targets: HashMap<u64, (u128, GrabTarget)> = HashMap::new();
-    let mut walk_pushes: HashMap<u64, Vec3> = HashMap::new();
     {
         let mut s = lock();
         let mut to_remove = Vec::new();
@@ -2355,48 +2380,6 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             }
             dropped_grabs.push(u);
         }
-
-        // Gentle horizontal walk-into nudge for loose unpiloted, ungrabbed blocks/vessels.
-        for player in host.players().server_players() {
-            let puuid = player.uuid();
-            if player_dim(host, player) != dimension
-                || s.pilots.contains_key(&puuid)
-                || s.grabs.contains_key(&puuid)
-                || player.is_secondary_use_active(&*host).unwrap_or(false)
-            {
-                continue;
-            }
-            let Some(ppos) = player.entity().position(&*host) else { continue };
-            let pvel = player.entity().velocity(&*host).unwrap_or_default();
-            let hspeed = (pvel[0] * pvel[0] + pvel[2] * pvel[2]).sqrt();
-            if hspeed < 0.03 {
-                continue;
-            }
-            let hdir = [pvel[0] / hspeed, 0.0, pvel[2] / hspeed];
-            for v in s.vessels.values_mut() {
-                if v.dimension != dimension
-                    || v.pilot.is_some()
-                    || v.body.blocks.len() > 64
-                    || grab_targets.contains_key(&v.body.id)
-                {
-                    continue;
-                }
-                let bounds = v
-                    .ensure_hull(None)
-                    .world_bounds((v.body.position, v.body.orientation), v.body.mass.center_of_mass);
-                if ppos[1] < bounds.max[1] - 0.35
-                    && ppos[1] + 1.8 > bounds.min[1] + 0.1
-                    && ppos[0] >= bounds.min[0] - 0.45
-                    && ppos[0] <= bounds.max[0] + 0.45
-                    && ppos[2] >= bounds.min[2] - 0.45
-                    && ppos[2] <= bounds.max[2] + 0.45
-                {
-                    let impulse = v_scale(hdir, v.body.mass.total_mass * hspeed.min(0.28) * 6.0);
-                    let entry = walk_pushes.entry(v.body.id).or_insert([0.0; 3]);
-                    *entry = v_add(*entry, impulse);
-                }
-            }
-        }
     }
     for u in dropped_grabs {
         send_to_player(host, u, &ServerMsg::SetLocalGrab(0));
@@ -2426,21 +2409,11 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             .map(|v| {
                 let vid = v.body.id;
                 let grab = grab_targets.get(&vid);
-                let mut imp = std::mem::take(&mut v.pending_impulse);
-                if let Some(&push) = walk_pushes.get(&vid) {
-                    imp = v_add(imp, push);
-                }
-                let ang = std::mem::take(&mut v.pending_ang_impulse);
                 Moving {
                     machines: sublevel::Batch::capture(v),
                     previous: (v.body.position, v.body.orientation),
                     body: v.body.clone(),
-                    drive: VesselDrive {
-                        input: v.last_input,
-                        grab: grab.map(|(_, g)| *g),
-                        impulse_linear: imp,
-                        impulse_angular: ang,
-                    },
+                    drive: v.take_drive(grab.map(|(_, g)| *g)),
                     telemetry: v.telemetry,
                     grabbed_by: grab.map(|&(u, _)| u),
                 }
@@ -2715,6 +2688,11 @@ pub(crate) fn toggle_onboard_block_state(
     state_str: &str,
 ) -> Option<(String, bool, &'static str, f32)> {
     let mut st = CreateState::parse(state_str);
+    if crate::interact::reversible_propeller(block_id) {
+        let next = !st.flag("reversed");
+        st.set("reversed", if next { "true" } else { "false" });
+        return Some((st.text(), next, "minecraft:block.lever.click", if next { 0.65 } else { 0.5 }));
+    }
     if matches!(
         block_id,
         "minecraft:lever" | "simulated:throttle_lever"

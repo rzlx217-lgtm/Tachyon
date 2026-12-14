@@ -5,6 +5,7 @@ mod entity_collision;
 mod fx;
 mod glue;
 mod interact;
+mod placement;
 mod render;
 mod server;
 mod transfer;
@@ -37,21 +38,6 @@ pub fn is_nameplate(id: &str) -> bool {
 }
 
 pub use ui::{nameplate_pad_click, nameplate_typing};
-
-struct SymmetricSail;
-
-#[mod_api::horizon_part]
-impl mod_api::BlockPart for SymmetricSail {
-    fn state_for_placement(
-        &self,
-        level: &dyn mod_api::LevelHost,
-        event: &mut mod_api::StateForPlacementEvent<'_>,
-    ) -> Option<Option<mod_api::BlockState>> {
-        let ctx = event.context;
-        let axis = create_kinetics::rules::funnel::nearest_looking(ctx.yaw, ctx.pitch)[0].axis();
-        level.state_with_property(event.state, "axis", axis.name()).map(Some)
-    }
-}
 
 /// Static registration record matching `tachyon/content/tachyon_aeronautics/horizon-mod.toml`.
 pub const BUILT: mod_api::__private::native::BuiltMod = mod_api::__private::native::BuiltMod {
@@ -139,7 +125,7 @@ impl Hooks for Mod {
         fx::register(r);
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
         // The native hooks load even before the optional Simulated pack is imported.
-        r.block_part_tag("simulated:symmetric_sails", SymmetricSail);
+        placement::register(r);
         let mut handlers = r.payload_handlers();
         let mut view = handlers.registrar("1");
         let handler = Arc::new(NetHandler);
@@ -496,6 +482,7 @@ impl Hooks for Mod {
         event: &mut SubmitCustomGeometryEvent<'_>,
     ) {
         glue::draw(host, event);
+        placement::draw(host, event);
         render::draw_animated_parts(host, event);
     }
 

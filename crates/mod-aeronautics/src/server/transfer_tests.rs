@@ -617,3 +617,51 @@ fn unreadable_save_is_never_overwritten() {
     save(&world);
     assert_eq!(world.file.borrow().as_deref(), Some(&b"{truncated"[..]));
 }
+
+#[test]
+fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
+    use create_kinetics::rules::collider::EntityBody;
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for width in [1, 9] {
+        let mut world = World::default();
+        for x in 0..width {
+            for z in 0..width {
+                world.blocks.insert([x, 65, z], state(5));
+            }
+        }
+        load(&world);
+        lock().glued_boxes.insert(DIM.into(), vec![[[0, 65, 0], [width-1, 65, width-1]]]);
+        let (id, count) = assemble_at(&mut world, DIM, [0, 65, 0], None).unwrap();
+        assert_eq!(count, (width * width) as usize);
+        let mut vessel = lock().vessels[&id].clone();
+        let snap = vessel.snapshot(None);
+        let hull = vessel.ensure_hull(None);
+        let mut player = EntityBody::new([-0.26, 65.0, 0.5], 0.6, 1.8);
+        player.motion = [0.2, 0.0, 0.0];
+        player.max_up_step = 0.6;
+        assert!(crate::entity_collision::collide(&hull, &snap, (snap.position, snap.orientation),
+            &mut player, &mut |motion, _| motion).is_some());
+        assert!(player.motion[0].abs() < 1e-6);
+        vessel.last_input.throttle = 1.0;
+        let drive = vessel.take_drive(None);
+        assert_eq!(drive, VesselDrive::default());
+        let air = |_: Pos| -> &[[f64; 6]] { &[] };
+        aeronautics_physics::step_vessels_with_drives(&mut [&mut vessel.body], &[drive], 0.05, &air);
+        assert!(vessel.body.velocity[1] < 0.0);
+        assert!(vessel.body.velocity[0].abs() < 1e-6 && vessel.body.velocity[2].abs() < 1e-6);
+        vessel.pilot = Some(7);
+        assert_eq!(vessel.take_drive(None).input.throttle, 0.0);
+        vessel.pilot_seat = Some([0; 3]);
+        assert_eq!(vessel.take_drive(None).input.throttle, 1.0);
+        vessel.pilot = None;
+        vessel.pilot_seat = None;
+        let grab = GrabTarget { target_world: [2., 67., 0.], grab_local: [0.5; 3] };
+        assert_eq!(vessel.take_drive(Some(grab)).grab, Some(grab));
+        vessel.pending_impulse[0] = 8.0 * vessel.body.mass.total_mass;
+        let drive = vessel.take_drive(None);
+        aeronautics_physics::step_vessels_with_drives(&mut [&mut vessel.body], &[drive], 0.05, &air);
+        assert!(vessel.body.velocity[0] > 5.0);
+        assert_eq!(vessel.take_drive(None), VesselDrive::default());
+        clear();
+    }
+}

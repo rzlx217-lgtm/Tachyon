@@ -124,7 +124,13 @@ pub(crate) fn step_driven(
             BlockRole::Propeller | BlockRole::GyroPropeller => {
                 // Calibrate one 64 RPM prop to the original full-throttle thrust.
                 let drive = net.drives.get(&cell.local).map_or_else(
-                    || engine_mult * f64::from(input.throttle),
+                    || {
+                        // The transmission already signs its RPM. Only the auxiliary
+                        // drive needs to account for blade pitch here.
+                        let reversed = cell.machine.as_deref().and_then(|m| m.get("reversed")) == Some("true");
+                        let speed = engine_mult * f64::from(input.throttle);
+                        if reversed { -speed } else { speed }
+                    },
                     |rpm| f64::from(*rpm) / 64.0,
                 );
                 if drive == 0.0 { continue; }
@@ -231,6 +237,30 @@ pub(crate) fn step_driven(
 mod tests {
     use super::*;
     use crate::math::Facing;
+
+    #[test]
+    fn reverse_blades_once_for_auxiliary_and_transmission_drive() {
+        let force = |reversed: bool, throttle, rpm| {
+            let mut prop = BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::East);
+            prop.machine = Some(Box::new(crate::mass::Machine {
+                properties: vec![("reversed".into(), reversed.to_string())], ..Default::default()
+            }));
+            let blocks = [prop];
+            let mass = crate::mass::compute_mass_properties(&blocks);
+            let mut net = crate::onboard::OnboardNetworkState::default();
+            if let Some(speed) = rpm { net.drives.insert([0; 3], speed); }
+            step_driven(80., [0.; 3], [1., 0., 0., 0.], [0.; 3], &mass, &blocks,
+                PilotInput { throttle, ..Default::default() }, &net).force_world[0]
+        };
+        let forward = force(false, 1., None);
+        assert!(forward > 0.);
+        assert_eq!(force(true, 1., None), -forward);
+        assert_eq!(force(true, -1., None), forward);
+        let wired = force(false, 0., Some(64.));
+        assert!(wired > 0.);
+        assert_eq!(force(true, 1., Some(-64.)), -wired);
+        assert_eq!(force(true, 1., Some(0.)), 0.);
+    }
 
     #[test]
     fn symmetric_sail_control_surfaces_generate_pitch_and_roll_torque_at_airspeed() {
