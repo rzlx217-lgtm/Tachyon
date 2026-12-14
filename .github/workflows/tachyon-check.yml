@@ -50,6 +50,7 @@ jobs:
         run: |
           cargo test -p horizon-quests
           cargo test -p create-kinetics
+          cargo test -p mod-create -- --test-threads=1
           cargo test -p aeronautics-physics
           cargo test -p mod-aeronautics
           cargo test -p jei_horizon

@@ -203,6 +203,8 @@ Total **3.069 kelas, 1.564 blok, 1.872 item, 2.617 resep, 87 worldgen**:
 
 ## 6. Checklist Progres Global (W0 – W6)
 
+**W2, [Issue #7](https://github.com/barkfart34-netizen/Tachyon/issues/7)** — Integrasi gerak memakai solver Create per kapal, dengan pengujian Millstone, Mixer/Basin, Press/Depot dan sinkronisasi kargo. Lihat [cakupan mesin dan batas pengujian](aeronautics-port.md#1-status-singkat-apa-yang-sudah-jalan-vs-belum). Pengujian ini belum mencakup seluruh modpack.
+
 - [x] **Audit & Inventaris Modpack Lengkap:** 231 JAR + datapacks + resourcepacks + shaderpacks + 39 file FTB Quests terpetakan ([all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)).
 - [x] **W0 — Engine Replacement (67/67):** Diambil alih engine Rust Horizon/Tachyon (performa, loader, `horizon-shaders`, `horizon-discord`, `horizon-friends`).
 - [ ] **W1 — Carry-Over Pack & 33 Chapter Quests (0/23 + 33 chapter):** Jalankan `horizon-port-pack` + importer SNBT ke `horizon-quests`.

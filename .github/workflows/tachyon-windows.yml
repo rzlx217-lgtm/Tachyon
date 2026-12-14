@@ -167,6 +167,16 @@ jobs:
           approved by or associated with Mojang or Microsoft.
           EOF
           cd dist && 7z a -tzip -mx=5 Tachyon-windows.zip Tachyon > /dev/null
+          7z t Tachyon-windows.zip > /dev/null
+          python - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('Tachyon-windows.zip') as archive:
+              for path in ('Tachyon.exe', 'resources/horizon-resources.json',
+                           'resources/tachyon-mods/tachyon_aeronautics/horizon-mod.toml'):
+                  if not archive.getinfo('Tachyon/' + path).file_size:
+                      raise ValueError('Empty entry: ' + path)
+          PY
+          sha256sum Tachyon-windows.zip | tee Tachyon-windows.zip.sha256
           ls -la Tachyon-windows.zip
 
       # Pictures of the launcher's pages (on Windows' software renderer), to
@@ -264,12 +274,12 @@ jobs:
           exit $code
 
       - name: Publish a release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/tachyon-aeronautics-kinetics' && github.event.repository.private)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "tachyon-windows-${{ github.run_number }}" dist/Tachyon-windows.zip
+          gh release create "tachyon-windows-${{ github.run_number }}" dist/Tachyon-windows.zip dist/Tachyon-windows.zip.sha256
           --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest=false
           --title "Tachyon for Windows #${{ github.run_number }}"
           --notes "Tachyon untuk Windows (x64, DirectX 12 / Vulkan), profil ${{ env.PROFILE }}, dari commit ${{ github.sha }}. Ekstrak zip, jalankan Tachyon.exe, tambahkan akun offline (cukup nama), lalu PLAY. Folder resources harus tetap di samping Tachyon.exe. Untuk pribadi, jangan dibagikan."

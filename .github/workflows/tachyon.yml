@@ -120,7 +120,7 @@ jobs:
       - name: Verify the signed APK and bundled JEI content
         run: |
           cd android/build
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs Tachyon.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs Tachyon.apk | tee Tachyon.apk.certs.txt
           python3 - <<'PY'
           import io, zipfile
           with zipfile.ZipFile('Tachyon.apk') as apk:
@@ -130,6 +130,10 @@ jobs:
               with zipfile.ZipFile(io.BytesIO(apk.read('assets/content.zip'))) as content:
                   if content.read('jei_horizon/horizon-mod.toml') != open('../../tachyon/content/jei_horizon/horizon-mod.toml', 'rb').read():
                       raise ValueError('Wrong JEI manifest')
+                  for lang in ('id_id', 'en_us'):
+                      path = f'tachyon_aeronautics/assets/tachyon_aeronautics/lang/{lang}.json'
+                      if content.read(path) != open('../../tachyon/content/' + path, 'rb').read():
+                          raise ValueError(f'Wrong Aeronautics translations: {lang}')
           PY
           sha256sum Tachyon.apk | tee Tachyon.apk.sha256
 
@@ -157,7 +161,7 @@ jobs:
               mode=--latest
             fi
           fi
-          gh release create "tachyon-$GITHUB_RUN_NUMBER" android/build/Tachyon.apk android/build/Tachyon.apk.sha256 \
+          gh release create "tachyon-$GITHUB_RUN_NUMBER" android/build/Tachyon.apk android/build/Tachyon.apk.sha256 android/build/Tachyon.apk.certs.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "$mode" \
             --title "Tachyon #${{ github.run_number }}${{ github.repository != 'barkfart34-netizen/Tachyon' && github.repository != 'Rxuser2/Tachyon' && ' (GPT worker)' || '' }}" \
             --notes "Tachyon untuk Android (arm64, Android 10+, Vulkan), profil $PROFILE, dari commit $GITHUB_SHA. Resource Minecraft 26.3 sudah di dalam APK. Pasang, buka, tunggu ekstraksi pertama, lalu tekan Main. Untuk pribadi, jangan dibagikan."

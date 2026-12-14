@@ -5,13 +5,21 @@
 - **Tanggal pembaruan** 14 Desember 2026
 - **Baseline:** `e0a958682e` + upgrade penuh `mod-create` ke `leanwrldd/Create-Horizon` (`5dff5d42d7` / `0.1.6`), bump target Create Aeronautics ke **`1.3.3`** (`fetch.rs` + `aeronautics_port.rs` `VERSION = "5"`), dan **Tahap 4 Slice 1** (`AltitudeSensor` min/max Y & `VelocitySensor` max b/s terkonfigurasi via `ValueBox`) pada cabang `tachyon` ([issue #2](https://github.com/barkfart34-netizen/Tachyon/issues/2)).
 - **Target mod referensi:** `create-aeronautics-bundled-1.21.1-1.3.3.jar` (berbasis **Create 6.0.10** + **Sable 2.x** `dev.ryanhcode.sable`, total **905 kelas Java top-level**: `simulated` 634, `aeronautics` 202, `offroad` 69). *(Di-upgrade dari `1.3.2` di `fetch.rs` dengan verifikasi SHA-512 Modrinth agar cocok dengan modpack penuh di [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md).)*
-- **Status lokal** Tahap 4 Slice 5 di cabang `tachyon-hybrid-launcher`, di atas `10ae1435c3`. Diagram kapal, layar sensor ketinggian, Linked Typewriter dan editor nama kapal sudah tersedia. Berikutnya `SwivelBearing`, lalu blok mekanik lanjutan lainnya, benchmark server penuh 2.048 blok dan penyempurnaan kontrol sentuh.
+- **Status lokal** Cabang `tachyon-aeronautics-kinetics` melanjutkan Tahap 4 Slice 5. Diagram kapal, layar sensor ketinggian, Linked Typewriter dan editor nama kapal tetap tersedia.
 - **Kebijakan lisensi solver fisika:** `aeronautics-physics` memakai **`rapier3d-f64 0.36.1`** + **`parry3d-f64 0.31.1`** resmi Dimforge (berlisensi **Apache-2.0**). Fork **`ryanhcode/sable`** / `sable_rapier` **ditolak dan tidak boleh disalin** ke repositori karena berlisensi **PolyForm Shield 1.0.0** (non-compete source-available).
 - **Dokumen pendamping:** [rencana-modpack.md](rencana-modpack.md) · [create-port.md](create-port.md) · [tce.md](tce.md) · [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md) · [all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)
 
 ---
 
 ## 1. Status Singkat: Apa yang Sudah Jalan vs Belum
+
+### Integrasi sublevel bergerak [#7](https://github.com/barkfart34-netizen/Tachyon/issues/7)
+
+- Setiap kapal memakai `create-kinetics` untuk RPM bertanda, rasio roda gigi, kopling, pembalik arah dan batas stres. Propeler dan roda membaca hasil per posisi. Kapal tanpa transmisi Create atau motor yang terhubung langsung masih memakai kendali pilot. Pada kapal berkabel, aktuator terputus berhenti.
+- `server/sublevel.rs` merekonstruksi properti dan konfigurasi dari kargo. `mod-create/src/sublevel.rs` memproses Millstone, Mixer dengan Basin, Press dengan Depot atau Basin, burner dan kontrol lokal. Perubahan inventaris ditampung sampai seluruh batch berhasil. Mesin lain seperti jalur belt, funnel, jaringan pipa dan Mechanical Crafter belum memiliki pemrosesan lengkap di kapal.
+- Pesan 16 membawa urutan, sudut, RPM, stres dan siklus mesin. Pesan 17 memperbarui inventaris terbuka dengan revisi slot bersama. Decoder masih membaca 14 dan 15. Gunakan build yang sama untuk klien dan server agar menerima animasi dan pembaruan kargo baru.
+- Importer v7 memisahkan basis propeler dan bilah, membuat model item Symmetric Sail berwarna, serta menghapus permukaan ganda Physics Staff. Gerakan Staff memakai enam bagian model lokal dan orientasi benda yang dipegang.
+- Tes lokal satu thread lulus untuk `create-kinetics` (2.621), `aeronautics-physics` (42), `mod-create` (171) dan `mod-aeronautics` (52). Dua tes diabaikan. Tes mencakup penghentian dan pemuatan ulang mesin, dua pemain dengan revisi berbeda, kegagalan simpan dan paket terlambat. Pengujian LAN langsung, Android fisik dan benchmark 2.048 blok masih diperlukan.
 
 ### 14 Desember 2026 · Tahap 4 Slice 5 — `NameplateScreen`
 

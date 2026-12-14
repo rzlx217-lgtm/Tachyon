@@ -412,6 +412,28 @@ def create(control, out):
     good = True
     commands = [f"{c[0]} {at(c[1])} {at(c[2])} {c[3]}" if c[0] == "fill" else f"{c[0]} {at(c[1])} {c[2]}"
                 for c in CREATE_SHOWCASE]
+    if os.environ.get("TACHYON_SCENE_WORLD") == "Aeronautics":
+        # Capture the staff against a plain backdrop, with three sail axes in view.
+        scene = [
+            f"fill {at((-5, 3, -6))} {at((5, 8, 2))} minecraft:air",
+            f"fill {at((-5, 2, -6))} {at((5, 2, 2))} minecraft:stone",
+            f"fill {at((-5, 3, -6))} {at((5, 8, -6))} minecraft:light_gray_concrete",
+            f"tp @s {at((0, 3, 1))}",
+            "item replace entity @s weapon.mainhand with simulated:creative_physics_staff",
+            "item replace entity @s weapon.offhand with simulated:blue_symmetric_sail",
+        ]
+        for x, dye, axis in [(-2, 'blue', 'z'), (0, 'red', 'y'), (2, 'yellow', 'x')]:
+            scene.append(f"setblock {at((x, 4, -3))} simulated:{dye}_symmetric_sail[axis={axis}]")
+        for cmd in scene:
+            control.send("chat /" + cmd)
+        look_at(control, [base[0], base[1] + 4.62, base[2] + 1], [base[0], base[1] + 4, base[2] - 3])
+        for i, delay in enumerate((2, 0.75)):
+            time.sleep(delay)
+            if not control.send("screenshot " + os.path.join(out, f"staff-sails-{i}.png")).get("ok"):
+                good = False
+        control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
+        control.send("chat /item replace entity @s weapon.offhand with minecraft:air")
+        control.send(f"chat /tp @s {px} {py} {pz}")
     wear = ["item replace entity @s armor.head with kinetica:engineers_goggles", "kill @e[type=item]"]
     for command in commands + wear:
         if "error" in control.send("chat /" + command):
