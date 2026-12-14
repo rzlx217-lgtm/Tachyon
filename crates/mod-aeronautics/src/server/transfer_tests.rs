@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 10] = [
+const STATES: [&str; 14] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -17,6 +17,10 @@ const STATES: [&str; 10] = [
     "simulated:light_blue_nameplate[facing=north,position=single]",
     "simulated:black_nameplate[facing=south,position=single]",
     "create:creative_motor[facing=east]",
+    "create:creative_motor[facing=down]",
+    "create:copper_backtank[facing=north]",
+    "create:hand_crank[facing=west]",
+    "aeronautics:wooden_propeller[facing=east,reversed=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -154,7 +158,7 @@ impl LevelsBackend for World {
 }
 impl BlockStatesBackend for World {
     fn block_state_has_block_entity(&self, s: BlockState) -> Option<bool> {
-        Some(s == state(3) || s == state(4) || s == state(9))
+        Some(s == state(3) || s == state(4) || (9..=12).any(|i| s == state(i)))
     }
 }
 impl BlockEntitiesBackend for World {
@@ -213,6 +217,65 @@ impl BlockEntitiesBackendMut for World {
         self.contents.insert(be.fields().position, data);
         Ok(true)
     }
+}
+
+#[test]
+fn moving_tank_fills_from_motor_and_lands_with_its_new_air() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let tank = [10,65,10];
+    let motor = [10,66,10];
+    for (pos, i) in [(tank,11),(motor,10)] {
+        world.blocks.insert(pos,state(i));
+        world.contents.insert(pos,Compound::new());
+    }
+    load(&world);
+    lock().glued_boxes.insert(DIM.into(),vec![[tank,motor]]);
+    let (id, _) = assemble_at(&mut world,DIM,tank,None).unwrap();
+    {
+        let mut state = lock();
+        let v = state.vessels.get_mut(&id).unwrap();
+        sublevel::configure(&mut v.body.blocks[1], &mut v.cargo[1], 128).unwrap();
+        v.body.velocity = [1.,0.,0.];
+        let batch = sublevel::Batch::capture(v);
+        v.body.step(0.05, Default::default(), |_| false);
+        batch.tick(&mut world,&mut v.body).unwrap().apply(v);
+        let packet = sublevel::instruments(&v.body);
+        let Some(ServerMsg::Drives{readings,..}) = ServerMsg::decode(&packet.encode()) else { panic!("drive packet") };
+        assert_eq!((readings[0].rpm,readings[0].stress),(-128.,512.));
+    }
+    save(&world);
+    clear();
+    load(&world);
+    disassemble_vessel(&mut world,id,None).unwrap();
+    assert_eq!(world.contents[&tank].get(&"Air".into()),Some(&Tag::Int(1)));
+    assert_eq!(world.contents[&motor].get(&"ScrollValue".into()),Some(&Tag::Int(128)));
+    clear();
+}
+
+#[test]
+fn crank_reverses_and_expires_without_pilot_fallback() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let crank = [10,65,10];
+    let prop = [11,65,10];
+    world.blocks.insert(crank,state(12));
+    world.contents.insert(crank,Compound::new());
+    world.blocks.insert(prop,state(13));
+    load(&world);
+    lock().glued_boxes.insert(DIM.into(),vec![[crank,prop]]);
+    let (id, _) = assemble_at(&mut world,DIM,crank,None).unwrap();
+    let mut state = lock();
+    let v = state.vessels.get_mut(&id).unwrap();
+    sublevel::configure(&mut v.body.blocks[0],&mut v.cargo[0], -1).unwrap();
+    for t in 0..11 {
+        let batch = sublevel::Batch::capture(v);
+        v.body.step(0.05, PilotInput { throttle: 1., ..Default::default() }, |_| false);
+        batch.tick(&mut world,&mut v.body).unwrap().apply(v);
+        assert_eq!(v.body.engine_rpm, if t < 10 { 32. } else { 0. });
+    }
+    drop(state);
+    clear();
 }
 
 #[test]

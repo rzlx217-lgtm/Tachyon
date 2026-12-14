@@ -106,7 +106,7 @@ const FUEL_LEVEL: &str = "fuelLevel";
 const BURN_TIME: &str = "burnTimeRemaining";
 const IS_CREATIVE: &str = "isCreative";
 
-struct BlazeBurner;
+pub(crate) struct BlazeBurner;
 
 /// Burners that ticked, ever, and the count `hears_projectile_impacts` last saw.
 static TICKED: AtomicU64 = AtomicU64::new(0);

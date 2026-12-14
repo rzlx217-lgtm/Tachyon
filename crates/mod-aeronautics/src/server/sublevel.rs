@@ -1,9 +1,77 @@
 //! Local block coordinates and saved entities belong to one vessel. Rebuild the
 //! physics view from cargo on assembly and load, including pre-kinetics saves.
-use super::{CargoBlock, CreateState, RigidContraption, Text, error};
+use super::{ActiveVessel, CargoBlock, CreateState, RigidContraption, Text, error};
 use aeronautics_physics::{BlockCell, mass::Machine};
 use create_kinetics::rules::windmill;
-use mod_api::{Compound, Tag};
+use mod_api::{Compound, Tag, ServerHost, LevelRef};
+use create_kinetics::{Axis, generators, rules::large_water_wheel};
+use aeronautics_physics::math::quat_rotate_inv;
+use mod_api::{ItemStack,PlayerRef};
+
+pub(super) enum Move {
+    Set(Option<ItemStack>),
+    Give(ItemStack),
+}
+
+/// Plan both halves before writing the player's slot. Keep stack components
+/// and arbitrary machine tags intact, even if the same item has another name.
+pub(super) fn move_stack(host: &dyn ServerHost, player: PlayerRef, cargo: &mut CargoBlock, id: &str, from_player: bool, slot: u8, half: bool) -> Option<Move> {
+    let data = cargo.data().ok()??;
+    let mut slots = std::collections::BTreeMap::new();
+    if let Some(list) = data.get(&"Items".into()) {
+        let Tag::List(entries) = list else { return None };
+        for entry in entries {
+            let Tag::Compound(c) = entry else { return None };
+            let index = u8::try_from(number(c,"Slot")?).ok()?;
+            if index >= 27 || slots.insert(index, c.clone()).is_some() { return None; }
+        }
+    }
+    let amount = |n: u32| if half { n.div_ceil(2) } else { n };
+    let change = if from_player {
+        if slot >= 36 { return None; }
+        let (_,stack) = player.inventory_slots(host)?.into_iter().find(|(i,_)| *i == u32::from(slot))?;
+        let limit = host.max_stack_size(stack.item())?.min(64);
+        let inputs = match id {
+            "create:millstone" | "create:depot" => 1,
+            "create:basin" => 9,
+            _ => 27,
+        };
+        let mut remaining = amount(stack.count());
+        for (_, tag) in slots.range_mut(..inputs) {
+            let other = ItemStack::from_nbt(host,tag)?;
+            if stack.is_stackable_with(&other) {
+                let add = remaining.min(limit.saturating_sub(other.count()));
+                tag.insert("count".into(),Tag::Int((other.count()+add) as i32));
+                remaining -= add;
+            }
+        }
+        for i in 0..inputs {
+            if remaining == 0 { break; }
+            if slots.contains_key(&i) { continue; }
+            let mut tag = stack.to_nbt(host)?;
+            let add = remaining.min(limit);
+            tag.insert("count".into(), Tag::Int(add as i32));
+            tag.insert("Slot".into(), Tag::Byte(i as i8));
+            slots.insert(i,tag);
+            remaining -= add;
+        }
+        let moved = amount(stack.count()) - remaining;
+        if moved == 0 { return None; }
+        Move::Set(stack.shrink(moved))
+    } else {
+        let entry = slots.get_mut(&slot)?;
+        let stack = ItemStack::from_nbt(host, entry)?;
+        let room = super::player_room_for_item(host,player,&stack,host.max_stack_size(stack.item())?);
+        let count = amount(stack.count()).min(room);
+        let split = stack.split(count);
+        if let Some(rest) = split.remainder {
+            entry.insert("count".into(),Tag::Int(rest.count() as i32));
+        } else { slots.remove(&slot); }
+        Move::Give(split.taken?)
+    };
+    cargo.store_slots(data, slots).ok()?;
+    Some(change)
+}
 
 fn number(data: &Compound, key: &str) -> Option<i32> {
     match data.get(&key.into())? {
@@ -80,4 +148,116 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &[CargoBlock]) -> Resu
         project(cell, saved)?;
     }
     Ok(())
+}
+
+/// Sample the moving rim at world positions, then rotate the current into the axle frame.
+pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, level: LevelRef) {
+    for i in 0..body.blocks.len() {
+        let cell = &body.blocks[i];
+        let large = cell.id == "create:large_water_wheel";
+        if !large && cell.id != "create:water_wheel" { continue; }
+        let Some(m) = &cell.machine else { continue };
+        let Some(axis) = m.get("axis").and_then(Axis::from_name) else { continue };
+        let flow = |offset: [i32;3]| {
+            let local = [0,1,2].map(|a| f64::from(cell.local[a] + offset[a]) + 0.5);
+            let at = body.local_to_world(local).map(|p| p.floor() as i32);
+            let current = level.fluid_flow(host, at).map_or([0.;3], |v| [v.x,v.y,v.z]);
+            quat_rotate_inv(body.orientation, current)
+        };
+        let rpm = if large { large_water_wheel::speed(large_water_wheel::score(axis, flow)) }
+            else { generators::wheel_speed(generators::wheel_score(axis, flow)) };
+        if let Some(m) = &mut body.blocks[i].machine { m.generated = rpm; }
+    }
+}
+
+/// Stage just the machine cargo outside the live vessel. A failure to encode
+/// any record discards the entire tick, including both sides of item transfers.
+pub(super) struct Batch(Vec<(usize, CargoBlock)>);
+
+impl Batch {
+    pub(super) fn capture(v: &ActiveVessel) -> Self {
+        let records = v.body.blocks.iter().enumerate().filter_map(|(i, cell)| {
+            cell.id.starts_with("create:").then(|| (i, v.cargo[i].clone()))
+        }).collect();
+        Self(records)
+    }
+
+    pub(super) fn tick(self, host: &mut dyn ServerHost, body: &mut RigidContraption) -> Result<Self, Text> {
+        if self.0.is_empty() { return Ok(self); }
+        let mut level = mod_create::sublevel::Sublevel::default();
+        let mut records = std::collections::BTreeMap::new();
+        for (index, cargo) in self.0 {
+            let cell = &body.blocks[index];
+            if !body.onboard.solution.speeds.contains_key(&cell.local) && !mod_create::sublevel::processes(&cell.id) { continue; }
+            let Some(data) = cargo.data()? else { continue };
+            if !level.insert(cell.local, CreateState::parse(&cargo.state), Some(data.clone())) {
+                return Err(error("cargo"));
+            }
+            records.insert(cell.local, (index, cargo, data));
+        }
+        if records.is_empty() { return Ok(Self(vec![])); }
+        for cell in &body.blocks {
+            if !records.contains_key(&cell.local) {
+                let mut state = CreateState::new(&cell.id);
+                if let Some(m) = &cell.machine { state.props.clone_from(&m.properties); }
+                level.insert(cell.local, state, None);
+            }
+        }
+        if !level.tick(host, &body.onboard.solution, &body.onboard.signals) { return Ok(Self(vec![])); }
+        let mut updates = vec![];
+        for (pos, state, data) in level.into_entities() {
+            let (index, mut cargo, before) = records.remove(&pos).ok_or_else(|| error("cargo"))?;
+            let text = state.text();
+            if data == before && text == cargo.state { continue; }
+            cargo.state = text;
+            cargo.replace_data(&data)?;
+            updates.push((index, cargo));
+        }
+        for (index, cargo) in &updates { project(&mut body.blocks[*index], cargo)?; }
+        Ok(Self(updates))
+    }
+
+    pub(super) fn apply(self, v: &mut ActiveVessel) -> bool {
+        let mut geometry_changed = false;
+        for (index, cargo) in self.0 {
+            geometry_changed |= v.cargo[index].state != cargo.state;
+            v.cargo[index] = cargo;
+        }
+        geometry_changed
+    }
+}
+
+pub(super) fn configure(cell: &mut BlockCell, cargo: &mut CargoBlock, setting: i32) -> Result<(), Text> {
+    let mut data = cargo.data()?.ok_or_else(|| error("cargo"))?;
+    match cell.id.as_str() {
+        "create:hand_crank" => {
+            data.insert("InUse".into(), Tag::Int(generators::CRANK_TICKS));
+            data.insert("Backwards".into(), Tag::Byte(i8::from(setting < 0)));
+        }
+        "create:analog_lever" if (0..=15).contains(&setting) => {
+            data.insert("State".into(), Tag::Int(setting));
+        }
+        "create:creative_motor" | "create:rotation_speed_controller" if (-256..=256).contains(&setting) => {
+            data.insert("ScrollValue".into(), Tag::Int(setting));
+        }
+        _ => return Err(error("state")),
+    }
+    cargo.replace_data(&data)?;
+    project(cell, cargo)
+}
+
+pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
+    let net = &body.onboard;
+    let solution = &net.solution;
+    let jammed: std::collections::HashSet<_> = solution.breaks.iter()
+        .filter_map(|p| solution.network_of.get(p).copied()).collect();
+    let readings = body.blocks.iter().enumerate().filter_map(|(i,cell)| {
+        let pos = &cell.local;
+        let network = *solution.network_of.get(pos)?;
+        let stats = solution.networks[network];
+        let rpm = net.drives.get(pos).copied().unwrap_or(solution.speeds[pos]);
+        let angle = body.rotor_angles.binary_search_by_key(pos, |(p,_)| *p).map_or(0., |i| body.rotor_angles[i].1);
+        Some(crate::net::DriveReading { index: i as u16, rpm, angle, stress: stats.stress, capacity: stats.capacity, stalled: stats.overstressed || jammed.contains(&network) })
+    }).collect();
+    super::ServerMsg::Drives { vessel_id: body.id, readings }
 }

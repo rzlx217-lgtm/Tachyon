@@ -21,10 +21,13 @@ pub(crate) const VALUE_THROTTLE_TRIM: u8 = 3;
 pub(crate) const VALUE_ALTITUDE_MIN: u8 = 4;
 pub(crate) const VALUE_ALTITUDE_MAX: u8 = 5;
 pub(crate) const VALUE_VELOCITY_MAX: u8 = 6;
+pub(crate) const VALUE_RPM: u8 = 7;
+pub(crate) const VALUE_SIGNAL: u8 = 8;
 pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VesselInteraction {
+    Crank { vessel_id: u64, block_index: usize },
     OpenDiagram { vessel_id: u64, block_index: usize },
     OpenAltitudeSensor { vessel_id: u64, block_index: usize },
     OpenLinkedTypewriter { vessel_id: u64, block_index: usize },
@@ -147,6 +150,18 @@ pub(crate) fn classify_hit(
             hit_point_local: hit.local_point,
             distance: hit.distance,
         });
+    }
+    match hit.block_id.as_str() {
+        "create:hand_crank" => return Some(VesselInteraction::Crank {
+            vessel_id: hit.vessel_id, block_index: hit.block_index,
+        }),
+        "create:creative_motor" | "create:rotation_speed_controller" | "create:analog_lever" => {
+            return Some(VesselInteraction::OpenValueBox {
+                vessel_id: hit.vessel_id, block_index: hit.block_index,
+                kind: if hit.block_id == "create:analog_lever" { VALUE_SIGNAL } else { VALUE_RPM },
+            });
+        }
+        _ => {}
     }
     if hit.block_id == "offroad:wheel_mount"
         && let Some(tire) = TireKind::from_item_id(held_id)

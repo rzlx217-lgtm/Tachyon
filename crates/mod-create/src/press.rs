@@ -873,6 +873,42 @@ mod glue_tests {
     }
 
     #[test]
+    fn moving_press_keeps_depot_inventory_across_a_stop_and_reload() {
+        use crate::sublevel::Sublevel;
+        use create_kinetics::rules::contraption::State;
+        let mut services = World::new(9);
+        let mut stack = ItemStack::new("minecraft:iron_ingot", 2).to_tag();
+        stack.insert("Slot".into(),Tag::Byte(0));
+        let mut depot = Compound::new();
+        depot.insert("Items".into(), Tag::List(vec![Tag::Compound(stack)]));
+        let mut level = Sublevel::default();
+        assert!(level.insert(DEPOT,State::new(depot::ID),Some(depot)));
+        assert!(level.insert(PRESS,State::new(ID),Some(services.entities[&PRESS].nbt.clone())));
+        let mut solved = create_kinetics::Solution::default();
+        for t in 0..190 {
+            solved.speeds.insert(PRESS, if (8..100).contains(&t) { 0. } else { 128. });
+            assert!(level.step(&mut services,&solved,&Default::default()));
+            let mut reloaded = Sublevel::default();
+            for (pos,state,data) in level.into_entities() {
+                if pos == DEPOT && (t == 99 || t == 189) {
+                    let Tag::List(items) = &data[&"Items".into()] else { panic!("empty depot") };
+                    let mut counts = HashMap::new();
+                    for entry in items {
+                        let Tag::Compound(stack) = entry else { panic!("invalid stack") };
+                        let item = ItemStack::from_tag(stack).unwrap();
+                        *counts.entry(item.item.to_string()).or_insert(0_u32) += item.count;
+                    }
+                    let expected = if t == 99 { "minecraft:iron_ingot" } else { "create:iron_sheet" };
+                    assert_eq!(counts,HashMap::from([(expected.to_owned(),2)]));
+                }
+                assert!(reloaded.insert(pos,state,Some(data)));
+            }
+            level = reloaded;
+        }
+        assert_eq!(services.count("create:iron_sheet"),0);
+    }
+
+    #[test]
     fn a_hand_fed_stack_of_three_is_pressed_to_three_sheets() {
         for depot_first in [true, false] {
             for slots in [0, 9] {

@@ -20,6 +20,7 @@ pub use mod_create::solid::client::LocalPlayer;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
+    drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
     name: Arc<str>,
     pub blocks: Arc<Vec<RenderBlock>>,
@@ -47,6 +48,7 @@ const TELEPORT_SNAP_DISTANCE: f64 = 12.0;
 /// Interpolated vessel snapshot exported for `horizon-client` textured 6-DOF block rendering.
 #[derive(Clone, Debug)]
 pub struct RenderVessel {
+    pub drives: Arc<Vec<crate::net::DriveReading>>,
     pub id: u64,
     pub name: Arc<str>,
     pub position: Vec3,
@@ -101,6 +103,7 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
             let wheel_visuals =
                 interpolate_wheels(&v.prev_wheel_visuals, &v.render_wheel_visuals, t);
             RenderVessel {
+                drives: Arc::clone(&v.drives),
                 id: v.snapshot.id,
                 name: Arc::clone(&v.name),
                 position,
@@ -155,6 +158,14 @@ pub(crate) fn local_grab_info() -> Option<(u64, usize)> {
 pub(crate) fn set_name(id: u64, name: String) {
     if let Some(v) = vessels().get_mut(&id) {
         v.name = name.into();
+    }
+}
+
+pub(crate) fn set_drives(id: u64, readings: Vec<crate::net::DriveReading>) {
+    let mut map = vessels();
+    if let Some(v) = map.get_mut(&id)
+        && readings.iter().all(|r| usize::from(r.index) < v.blocks.len()) {
+        v.drives = Arc::new(readings);
     }
 }
 
@@ -254,9 +265,11 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let target_wheel_visuals = snap.wheel_visuals.clone();
     // Name updates are separate. A new block or pilot snapshot keeps the current label.
     let name = map.get(&snap.id).map(|v| Arc::clone(&v.name)).unwrap_or_default();
+    let drives = map.get(&snap.id).map(|v| Arc::clone(&v.drives)).unwrap_or_default();
     map.insert(
         snap.id,
         ClientVessel {
+            drives,
             snapshot: snap,
             name,
             blocks,
@@ -335,6 +348,9 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
 pub fn client_tick() {
     let mut map = vessels();
     for v in map.values_mut() {
+        for r in Arc::make_mut(&mut v.drives) {
+            r.angle = (r.angle + r.rpm * std::f32::consts::TAU / 1200.).rem_euclid(std::f32::consts::TAU);
+        }
         v.prev_position = v.render_position;
         v.prev_orientation = v.render_orientation;
         v.prev_propeller_angle = v.render_propeller_angle;
@@ -392,11 +408,12 @@ pub fn has_vessels_in(dimension: &str) -> bool {
 }
 
 /// Copy only the instrument readings. The diagram shares the existing render geometry.
-pub(crate) fn diagram_data(id: u64, dimension: &str) -> Option<crate::ui::DiagramData> {
+pub(crate) fn diagram_data(id: u64, dimension: &str, target: usize) -> Option<crate::ui::DiagramData> {
     let map = vessels();
     let v = map.get(&id)?;
     let snap = &v.snapshot;
     (snap.dimension == dimension).then(|| crate::ui::DiagramData {
+        drive: v.drives.iter().find(|r| usize::from(r.index) == target).copied(),
         blocks: Arc::clone(&v.blocks),
         center: snap.center_of_mass,
         altitude: snap.position[1] + snap.center_of_mass[1],

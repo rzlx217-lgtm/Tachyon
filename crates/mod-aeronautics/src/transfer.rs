@@ -15,6 +15,7 @@ pub(crate) fn is_container_block(block_id: &str) -> bool {
     matches!(
         block_id,
         "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box"
+            | "create:millstone" | "create:basin" | "create:depot"
     ) || block_id.ends_with("_shulker_box")
 }
 
@@ -110,7 +111,23 @@ impl CargoBlock {
             // A missing payload must not turn a carried container into an empty one.
             return Err(error("cargo"));
         }
-        let data = self.data()?;
+        let mut data = self.data()?;
+        if let Some(nbt) = &mut data {
+            let rotate = |tag: &mut Tag| {
+                if let Tag::IntArray(v) = tag && v.len() == 3 {
+                    *v = create_kinetics::rules::contraption::rotate_pos([v[0],v[1],v[2]], transform.axis, transform.quarters).to_vec();
+                }
+            };
+            if self.state.starts_with("create:chain_conveyor") && let Some(Tag::List(offsets)) = nbt.get_mut(&"Connections".into()) {
+                for offset in offsets { rotate(offset); }
+                if let Some(Tag::List(routes)) = nbt.get_mut(&"TravellingPackages".into()) {
+                    for route in routes {
+                        if let Tag::Compound(c) = route && let Some(target) = c.get_mut(&"Target".into()) { rotate(target); }
+                    }
+                }
+            }
+            if self.state.starts_with("create:powered_shaft") && let Some(engine) = nbt.get_mut(&"EnginePos".into()) { rotate(engine); }
+        }
         Ok(Cell { state, data })
     }
 
@@ -148,50 +165,10 @@ impl CargoBlock {
         out
     }
 
-    pub fn write_items(&mut self, slots: &[(u8, String, u32)]) -> bool {
-        let mut root = self
-            .nbt
-            .as_ref()
-            .and_then(|bytes| Tag::try_from(bytes.clone()).ok())
-            .and_then(|tag| Compound::try_from(tag).ok())
-            .unwrap_or_default();
-
-        // Preserve any extra component sub-tags on matching (slot, id) entries.
-        let mut preserved: Vec<(u8, String, Compound)> = Vec::new();
-        if let Some(Tag::List(existing)) = root.get(&"Items".into()) {
-            for entry in existing {
-                if let Tag::Compound(c) = entry
-                    && let Some(Tag::String(id)) = c.get(&"id".into())
-                {
-                    let slot = match c.get(&"Slot".into()) {
-                        Some(Tag::Byte(b)) if *b >= 0 => Some(*b as u8),
-                        Some(Tag::Int(i)) if (0..=255).contains(i) => Some(*i as u8),
-                        _ => None,
-                    };
-                    if let Some(s) = slot {
-                        preserved.push((s, id.to_string_lossy(), c.clone()));
-                    }
-                }
-            }
-        }
-
-        let mut list = Vec::with_capacity(slots.len());
-        for (slot, id, count) in slots {
-            if *count == 0 {
-                continue;
-            }
-            let mut item = preserved
-                .iter()
-                .find(|(s, pid, _)| *s == *slot && pid == id)
-                .map(|(_, _, c)| c.clone())
-                .unwrap_or_default();
-            item.insert("Slot".into(), Tag::Byte(*slot as i8));
-            item.insert("id".into(), Tag::String(id.as_str().into()));
-            item.insert("count".into(), Tag::Int((*count).min(99) as i32));
-            list.push(Tag::from(&item));
-        }
-        root.insert("Items".into(), Tag::List(list));
-        self.replace_data(&root).is_ok()
+    pub fn store_slots(&mut self, mut root: Compound, slots: std::collections::BTreeMap<u8, Compound>) -> Result<(), Text> {
+        if slots.is_empty() { root.remove(&"Items".into()); }
+        else { root.insert("Items".into(), Tag::List(slots.into_values().map(Tag::Compound).collect())); }
+        self.replace_data(&root)
     }
 }
 
@@ -284,7 +261,8 @@ mod tests {
             nbt: Some(bytes),
         };
         assert_eq!(cargo.read_items(), vec![(5, "minecraft:diamond".into(), 17)]);
-        assert!(cargo.write_items(&[(5, "minecraft:diamond".into(), 12)]));
+        stack.insert("count".into(), Tag::Int(12));
+        cargo.store_slots(cargo.data().unwrap().unwrap(), [(5, stack)].into()).unwrap();
         assert_eq!(cargo.read_items(), vec![(5, "minecraft:diamond".into(), 12)]);
 
         let decoded = Compound::try_from(Tag::try_from(cargo.nbt.clone().unwrap()).unwrap()).unwrap();

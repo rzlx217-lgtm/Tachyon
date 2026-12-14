@@ -36,7 +36,8 @@ const BUSY: &str = "Busy";
 const SLOTS: usize = INPUT_SLOTS + OUTPUT_SLOTS;
 const CENTRE: [f32; 3] = [0.5; 3];
 
-struct Millstone;
+/// A moving sublevel has already solved this tick in its own coordinate space.
+pub(crate) struct Millstone(pub(crate) Option<(f32, bool)>);
 
 pub fn hooks() -> Box<dyn Hooks> {
     // `new DirectBeltInputBehaviour(this)`: every side, the item handler's insertion.
@@ -45,7 +46,7 @@ pub fn hooks() -> Box<dyn Hooks> {
         can_insert: |_, _, _| true,
         insert: |host, pos, _side, item, simulate| belt_insert(host, pos, &item.stack, simulate),
     });
-    Box::new(Millstone)
+    Box::new(Millstone(None))
 }
 
 /// The millstone on its network: `MillstoneBlock` is a small cogwheel (`ICogWheel`) turning about
@@ -248,7 +249,7 @@ impl Hooks for Millstone {
             return;
         }
         let pos = event.pos;
-        let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node()) else {
+        let Some((rpm, changed)) = self.0.or_else(|| kinetic::tick(host, pos, event.entity, node())) else {
             return; // The network jammed and the block broke.
         };
         let mut sync = changed;

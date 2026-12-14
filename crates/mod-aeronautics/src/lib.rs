@@ -66,6 +66,8 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
+                        net::ServerMsg::Drives { vessel_id, readings } => solid::set_drives(vessel_id, readings),
+                        net::ServerMsg::CargoUpdate { vessel_id, block_index, slots } => ui::update_cargo(vessel_id, block_index, slots),
                         net::ServerMsg::Snapshot(snap) => solid::apply_snapshot(snap),
                         net::ServerMsg::PoseUpdate(upd) => solid::apply_pose_update(upd),
                         net::ServerMsg::Glue(view) => glue::update(Some(view)),

@@ -19,7 +19,7 @@ use aeronautics_physics::{
 };
 use mod_api::{
     BlockMetadata, BlockState, BlockStateRecord, BlockUpdateFlags, Command as GameCommand,
-    CommandInvocation, CommandSource, EquipmentSlot, Flow, Hand, HostBlockStates, Identifier,
+    CommandInvocation, CommandSource, EquipmentSlot, Flow, Hand, HostBlockStates, HostTransaction,
     InteractionResult, ItemStack, PayloadBytes, PayloadId, PlayerRef, RightClickBlockEvent,
     RightClickItemEvent, ServerHost, SoundSource, Text,
 };
@@ -162,6 +162,8 @@ struct State {
     #[serde(skip)]
     pilots: HashMap<u128, u64>,
     #[serde(skip)]
+    viewers: HashMap<u128, (u64, usize)>,
+    #[serde(skip)]
     grabs: HashMap<u128, StaffGrab>,
     #[serde(with = "position_map")]
     mounted_tires: HashMap<(String, Pos), TireKind>,
@@ -292,12 +294,13 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
         let s = lock();
         s.vessels
             .values()
-            .map(|v| (v.snapshot(grabber_of(&s.grabs, v.body.id)), v.name.clone()))
+            .map(|v| (v.snapshot(grabber_of(&s.grabs, v.body.id)), v.name.clone(), sublevel::instruments(&v.body)))
             .collect()
     };
-    for (snap, name) in snaps {
+    for (snap, name, drives) in snaps {
         let vessel_id = snap.id;
         send_to_player(host, player_uuid, &ServerMsg::Snapshot(snap));
+        send_to_player(host, player_uuid, &drives);
         if !name.is_empty() {
             send_to_player(host, player_uuid, &ServerMsg::VesselName { vessel_id, name });
         }
@@ -309,6 +312,7 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
     let updated = {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
+        s.viewers.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
         for v in s.vessels.values_mut() {
             let held: Vec<(usize, [i32; 3])> = v
@@ -613,6 +617,7 @@ pub(crate) fn disassemble_vessel(
 ) -> Result<usize, Text> {
     let mut next = lock().clone();
     let vessel = next.vessels.remove(&vessel_id).ok_or_else(|| error("missing"))?;
+    next.viewers.retain(|_, (id,_)| *id != vessel_id);
     if let Some(uuid) = vessel.pilot { next.pilots.remove(&uuid); }
     let grabbers: Vec<u128> = next
         .grabs
@@ -681,14 +686,14 @@ fn player_main_slots(host: &dyn ServerHost, player: PlayerRef) -> Vec<(u8, Strin
         .collect()
 }
 
-fn player_room_for_item(host: &dyn ServerHost, player: PlayerRef, item_id: &str, max_stack: u32) -> u32 {
+fn player_room_for_item(host: &dyn ServerHost, player: PlayerRef, item: &ItemStack, max_stack: u32) -> u32 {
     let slots = player.inventory_slots(host).unwrap_or_default();
     let mut used = [false; 36];
     let mut room = 0_u32;
     for (slot, st) in slots {
         if let Some(flag) = used.get_mut(slot as usize) {
             *flag = true;
-            if st.item().id(host) == item_id {
+            if st.is_stackable_with(item) {
                 room = room.saturating_add(max_stack.saturating_sub(st.count()));
             }
         }
@@ -703,6 +708,12 @@ fn player_room_for_item(host: &dyn ServerHost, player: PlayerRef, item_id: &str,
 
 fn value_box_bounds(kind: u8, cell: &aeronautics_physics::BlockCell) -> Option<(i32, i32, i32, i32)> {
     match kind {
+        crate::interact::VALUE_RPM if matches!(cell.id.as_str(), "create:creative_motor" | "create:rotation_speed_controller") => {
+            Some((cell.machine.as_ref()?.target.unwrap_or(16).clamp(-256,256), -256, 256, 1))
+        }
+        crate::interact::VALUE_SIGNAL if cell.id == "create:analog_lever" => {
+            Some((i32::from(cell.machine.as_ref()?.signal), 0, 15, 1))
+        }
         crate::interact::VALUE_STEERING_LIMIT => {
             let cur = if cell.steering_limit_deg > 0.0 {
                 cell.steering_limit_deg.round() as i32
@@ -831,6 +842,10 @@ fn apply_block_setting(
                 return;
             };
             match kind {
+                crate::interact::VALUE_RPM | crate::interact::VALUE_SIGNAL => {
+                    let Some((_, min, max, _)) = value_box_bounds(kind, cell) else { return };
+                    if !(min..=max).contains(&value) || sublevel::configure(cell, &mut v.cargo[block_index], value).is_err() { return; }
+                }
                 crate::interact::VALUE_STEERING_LIMIT => {
                     let vdeg = value.clamp(15, 180);
                     cell.steering_limit_deg = vdeg as f32;
@@ -1060,26 +1075,9 @@ fn handle_cargo_click(
         return;
     };
 
-    enum CargoMovePlan {
-        ToPlayer {
-            slot_idx: usize,
-            item_id: String,
-            want: u32,
-            items: Vec<(u8, String, u32)>,
-        },
-        ToCargo {
-            source_slot: u32,
-            rem_stack: Option<ItemStack>,
-            items: Vec<(u8, String, u32)>,
-        },
-        RefreshOnly {
-            title: String,
-            items: Vec<(u8, String, u32)>,
-        },
-    }
-
-    let plan = {
+    let (id, mut cargo) = {
         let s = lock();
+        if s.viewers.get(&player_uuid) != Some(&(vessel_id, block_index)) { return; }
         let Some(v) = s.vessels.get(&vessel_id) else { return };
         if v.dimension != dim {
             return;
@@ -1097,139 +1095,26 @@ fn handle_cargo_click(
         if v_len(v_sub(eye, pt)) > 10.0 {
             return;
         }
-        let items = cargo_block.read_items();
-        if !from_player {
-            if let Some(pos) = items.iter().position(|(s_idx, _, _)| *s_idx == slot) {
-                let (_, ref id, count) = items[pos];
-                let want = if half { count.div_ceil(2).max(1) } else { count };
-                CargoMovePlan::ToPlayer {
-                    slot_idx: pos,
-                    item_id: id.clone(),
-                    want,
-                    items,
-                }
-            } else {
-                CargoMovePlan::RefreshOnly {
-                    title: format!("{} #{vessel_id}", cell.id.split(':').next_back().unwrap_or("Cargo")),
-                    items,
-                }
-            }
-        } else {
-            let p_slots = player.inventory_slots(&*host).unwrap_or_default();
-            if let Some((_, stack)) = p_slots.iter().find(|(idx, _)| *idx == u32::from(slot)) {
-                let id = stack.item().id(&*host);
-                let have = stack.count();
-                let mut req = if half { have.div_ceil(2).max(1) } else { have };
-                let mut next_items = items;
-                let max_per_slot = host.max_stack_size(stack.item()).unwrap_or(64).min(64);
-                // Merge into existing matching stacks first, then empty slots 0..27.
-                for (_, item_id, c) in &mut next_items {
-                    if req == 0 {
-                        break;
-                    }
-                    if item_id == &id && *c < max_per_slot {
-                        let add = req.min(max_per_slot - *c);
-                        *c += add;
-                        req -= add;
-                    }
-                }
-                for s_slot in 0_u8..27 {
-                    if req == 0 {
-                        break;
-                    }
-                    if !next_items.iter().any(|(existing, _, _)| *existing == s_slot) {
-                        let add = req.min(max_per_slot);
-                        next_items.push((s_slot, id.clone(), add));
-                        req -= add;
-                    }
-                }
-                let moved = (if half { have.div_ceil(2).max(1) } else { have }) - req;
-                if moved == 0 {
-                    CargoMovePlan::RefreshOnly {
-                        title: format!("{} #{vessel_id}", cell.id.split(':').next_back().unwrap_or("Cargo")),
-                        items: next_items,
-                    }
-                } else {
-                    let rem = have - moved;
-                    let rem_stack = (rem > 0).then(|| ItemStack::new(stack.item(), rem)).flatten();
-                    CargoMovePlan::ToCargo {
-                        source_slot: u32::from(slot),
-                        rem_stack,
-                        items: next_items,
-                    }
-                }
-            } else {
-                CargoMovePlan::RefreshOnly {
-                    title: format!("{} #{vessel_id}", cell.id.split(':').next_back().unwrap_or("Cargo")),
-                    items,
-                }
-            }
-        }
+        (cell.id.clone(), cargo_block.clone())
     };
-
-    let mut refreshed: Option<(String, Vec<(u8, String, u32)>)> = None;
-    match plan {
-        CargoMovePlan::ToPlayer {
-            slot_idx,
-            item_id,
-            want,
-            mut items,
-        } => {
-            if let Ok(ident) = Identifier::parse(&item_id)
-                && let Some(key) = host.item_key(&ident)
-            {
-                let max_stack = host.max_stack_size(key).unwrap_or(64).min(99);
-                let room = player_room_for_item(&*host, player, &item_id, max_stack);
-                let give_count = want.min(room);
-                if give_count > 0
-                    && let Some(stack) = ItemStack::new(key, give_count)
-                    && player.give_stack(host, stack).is_ok()
-                {
-                    if items[slot_idx].2 <= give_count {
-                        items.remove(slot_idx);
-                    } else {
-                        items[slot_idx].2 -= give_count;
-                    }
-                    let mut s = lock();
-                    if let Some(v) = s.vessels.get_mut(&vessel_id)
-                        && let Some(cargo) = v.cargo.get_mut(block_index)
-                        && cargo.write_items(&items)
-                    {
-                        let title = v.body.blocks.get(block_index).map_or_else(
-                            || format!("Cargo #{vessel_id}"),
-                            |c| format!("{} #{vessel_id}", c.id.split(':').next_back().unwrap_or("Cargo")),
-                        );
-                        refreshed = Some((title, items));
-                    }
-                }
-            }
+    let Some(change) = sublevel::move_stack(&*host, player, &mut cargo, &id, from_player, slot, half) else { return };
+    let cargo_slots = cargo.read_items();
+    let result = host.transaction(|host, _| -> Result<(), ()> {
+        match change {
+            sublevel::Move::Give(stack) => player.give_stack(host, stack),
+            sublevel::Move::Set(stack) => player.set_inventory_slot(host, u32::from(slot), stack),
+        }.map_err(|_| ())?;
+        let mut state = lock();
+        let current = state.vessels.get_mut(&vessel_id).ok_or(())?;
+        let old = std::mem::replace(&mut current.cargo[block_index], cargo);
+        if persist(&*host, &state).is_err() {
+            state.vessels.get_mut(&vessel_id).unwrap().cargo[block_index] = old;
+            return Err(());
         }
-        CargoMovePlan::ToCargo {
-            source_slot,
-            rem_stack,
-            items,
-        } => {
-            if player.set_inventory_slot(host, source_slot, rem_stack).is_ok() {
-                let mut s = lock();
-                if let Some(v) = s.vessels.get_mut(&vessel_id)
-                    && let Some(cargo) = v.cargo.get_mut(block_index)
-                    && cargo.write_items(&items)
-                {
-                    let title = v.body.blocks.get(block_index).map_or_else(
-                        || format!("Cargo #{vessel_id}"),
-                        |c| format!("{} #{vessel_id}", c.id.split(':').next_back().unwrap_or("Cargo")),
-                    );
-                    refreshed = Some((title, items));
-                }
-            }
-        }
-        CargoMovePlan::RefreshOnly { title, items } => {
-            refreshed = Some((title, items));
-        }
-    }
-
-    if let Some((title, cargo_slots)) = refreshed {
-        save(host);
+        Ok(())
+    });
+    if result.is_ok() {
+        let title = format!("{} #{vessel_id}", id.split(':').next_back().unwrap_or(&id));
         let player_slots = player_main_slots(&*host, player);
         send_to_player(
             host,
@@ -1287,6 +1172,7 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 );
             }
             ClientMsg::CargoClose => {
+                lock().viewers.remove(&player_uuid);
                 if let Some(player) = host.player(player_uuid)
                     && let Some(ppos) = player.entity().position(&*host)
                     && let Some(level) = host.level(&player_dim(&*host, player))
@@ -1864,6 +1750,11 @@ fn try_interact_vessel(
     };
 
     match action {
+        crate::interact::VesselInteraction::Crank { vessel_id, block_index } => {
+            let mut state = lock();
+            let Some(v) = state.vessels.get_mut(&vessel_id) else { return false };
+            sublevel::configure(&mut v.body.blocks[block_index], &mut v.cargo[block_index], if sneaking { -1 } else { 1 }).is_ok()
+        }
         crate::interact::VesselInteraction::OpenNameplate { vessel_id, block_index } => {
             let Some(name) = lock().vessels.get(&vessel_id).map(|v| v.name.clone()) else { return false };
             send_to_player(host, player_uuid, &ServerMsg::OpenNameplate {
@@ -2199,6 +2090,7 @@ fn try_interact_vessel(
                 let _ = level.play_sound(host, sound_name, world_pt, SoundSource::Blocks, 0.5, 1.0);
             }
             let player_slots = player_main_slots(&*host, player);
+            lock().viewers.insert(player_uuid, (vessel_id, block_index));
             send_to_player(
                 host,
                 player_uuid,
@@ -2506,6 +2398,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
 
     struct Moving {
         body: RigidContraption,
+        machines: sublevel::Batch,
         previous: (Vec3, Quat),
         drive: VesselDrive,
         telemetry: StepTelemetry,
@@ -2533,6 +2426,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 }
                 let ang = std::mem::take(&mut v.pending_ang_impulse);
                 Moving {
+                    machines: sublevel::Batch::capture(v),
                     previous: (v.body.position, v.body.orientation),
                     body: v.body.clone(),
                     drive: VesselDrive {
@@ -2557,6 +2451,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let drives: Vec<VesselDrive> = moving.iter().map(|v| v.drive).collect();
 
     let step_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for m in &mut moving { sublevel::sample_water(&mut m.body, &*host, level); }
         let mut refs: Vec<&mut RigidContraption> =
             moving.iter_mut().map(|m| &mut m.body).collect();
         aeronautics_physics::step_vessels_with_drives(&mut refs, &drives, 0.05, &|pos| {
@@ -2594,17 +2489,43 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         m.telemetry = t;
     }
     let tick = level.game_time(&*host).unwrap_or(0) as u64;
-    for v in moving {
+    for mut v in moving {
+        let changes = v.machines.tick(host, &mut v.body);
         crate::fx::tick_vessel_fx(host, level, &v.body, tick);
         if v.grabbed_by.is_some() {
             crate::fx::tick_grab_fx(host, level, &v.body, tick);
         }
         let mut to_broadcast = None;
+        let mut geometry = None;
+        let mut instruments = None;
+        let mut cargo_updates = Vec::new();
         let (hull, pose_snap) = {
             let mut s = lock();
+            let watching: Vec<_> = s.viewers.iter().filter_map(|(&uuid,&(id,i))| (id == v.body.id).then_some((uuid,i))).collect();
             let Some(active) = s.vessels.get_mut(&v.body.id) else { continue };
+            let changed = match changes {
+                Ok(batch) => batch.apply(active),
+                Err(_) => {
+                    if tick % 200 == 0 { log::error!("Aeronautics: invalid machine cargo on vessel {}", v.body.id); }
+                    false
+                }
+            };
+            let rpm_changed = active.body.onboard.drives != v.body.onboard.drives;
+            if rpm_changed || active.body.onboard.solution != v.body.onboard.solution
+                || (!v.body.onboard.drives.is_empty() && tick % 40 == 0) {
+                instruments = Some(sublevel::instruments(&v.body));
+            }
             active.body = v.body;
             active.telemetry = v.telemetry;
+            if tick % 5 == 0 {
+                for (uuid, i) in watching {
+                    if let Some(cargo) = active.cargo.get(i) {
+                        let pos = active.body.local_to_world(active.body.blocks[i].local.map(|a| f64::from(a)+0.5));
+                        cargo_updates.push((uuid, pos, ServerMsg::CargoUpdate { vessel_id: active.body.id, block_index: i as u32, slots: cargo.read_items() }));
+                    }
+                }
+            }
+            if changed { geometry = Some(active.snapshot(v.grabbed_by)); }
 
             let pos_delta = v_len(v_sub(active.body.position, active.last_broadcast_pos));
             let ori_dot = (0..4)
@@ -2622,6 +2543,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 || prop_delta > 1e-3
                 || vel_len > 1e-2
                 || grab_changed
+                || rpm_changed
                 || due_heartbeat
             {
                 active.last_broadcast_pos = active.body.position;
@@ -2636,6 +2558,14 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             (hull, snap)
         };
         crate::entity_collision::server_pass_with_hull(host, level, &hull, &pose_snap, v.previous);
+        if let Some(snap) = geometry { broadcast_msg(host, &ServerMsg::Snapshot(snap)); }
+        if let Some(msg) = instruments { broadcast_msg(host, &msg); }
+        for (uuid, pos, msg) in cargo_updates {
+            if let Some(player) = host.player(uuid) && player_dim(host, player) == dimension
+                && player.entity().position(&*host).is_some_and(|p| v_len(v_sub(p, pos)) <= 12.) {
+                send_to_player(host, uuid, &msg);
+            } else { lock().viewers.remove(&uuid); }
+        }
         if let Some(upd) = to_broadcast {
             broadcast_msg(host, &ServerMsg::PoseUpdate(upd));
         }

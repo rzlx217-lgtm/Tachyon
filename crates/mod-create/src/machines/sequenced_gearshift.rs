@@ -106,7 +106,7 @@ fn write_instruction(instruction: &Instruction) -> Tag {
 }
 
 /// `read`: the saved sequence; a block with none saved is idle with `createDefault`'s program.
-fn read_sequence(nbt: &Compound) -> Sequence {
+pub(crate) fn read_sequence(nbt: &Compound) -> Sequence {
     let instructions = match util::get(nbt, INSTRUCTIONS) {
         Some(Tag::List(list)) => list.iter().filter_map(read_instruction).collect(),
         _ => Vec::new(),
@@ -124,7 +124,7 @@ fn read_sequence(nbt: &Compound) -> Sequence {
 }
 
 /// Writes only what differs, as every write to a block entity counts as a change.
-fn write_sequence(nbt: &mut Compound, now: &Sequence, before: &Sequence) {
+pub(crate) fn write_sequence(nbt: &mut Compound, now: &Sequence, before: &Sequence) {
     if now.current != before.current || !util::has(nbt, INDEX) {
         nbt.insert(INDEX.into(), Tag::Int(now.current));
     }

@@ -94,7 +94,7 @@ pub(crate) fn tick_vessel_fx(
                 }
             }
             BlockRole::Propeller | BlockRole::GyroPropeller
-                if body.engine_rpm.abs() > 12.0 && prop_count < 4 =>
+                if body.onboard.drives.get(&cell.local).copied().unwrap_or(body.engine_rpm).abs() > 12.0 && prop_count < 4 =>
             {
                 prop_count += 1;
                 if let Some(&cloud_key) = CLOUD.get() {

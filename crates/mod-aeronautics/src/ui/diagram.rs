@@ -15,6 +15,7 @@ const VIEWS: [&str; 3] = ["top", "front", "side"];
 type Rect = [f32; 4];
 
 pub(crate) struct DiagramData {
+    pub drive: Option<crate::net::DriveReading>,
     pub blocks: Arc<Vec<RenderBlock>>,
     pub center: [f64; 3],
     pub altitude: f64,
@@ -195,14 +196,14 @@ impl Diagram {
         );
         let title = format!("{} #{}", tr("title"), self.id);
         draw.text(&title, [x + 9.0, y + 10.0], TEXT_LIGHT, true);
-        let data = crate::solid::diagram_data(self.id, host.dimension());
+        let data = crate::solid::diagram_data(self.id, host.dimension(), self.target);
         let Some(data) = data.filter(|v| self.target < v.blocks.len()) else {
             draw.text(&tr("missing"), [x + 9.0, y + 36.0], TEXT_MUTED, false);
             return;
         };
         let plan = self.plans[self.view].get_or_init(|| Plan::new(&data.blocks, self.view));
         plan.draw(draw, layout.chart, &data, self);
-        let stats = [
+        let mut stats = [
             ("blocks", data.blocks.len().to_string()),
             ("mass", format!("{:.0} kg", self.mass)),
             ("glue", self.zones.to_string()),
@@ -210,6 +211,11 @@ impl Diagram {
             ("speed", format!("{:.1} m/s", data.speed)),
             ("rpm", format!("{:.0}", data.rpm)),
         ];
+        if let Some(r) = data.drive {
+            stats[1] = ("stress", format!("{:.0}", r.stress));
+            stats[2] = ("capacity", format!("{:.0}", r.capacity));
+            stats[5] = ("rpm", if r.stalled { tr("stalled") } else { format!("{:.1}", r.rpm) });
+        }
         for (i, (key, value)) in stats.iter().enumerate() {
             let row = y + 31.0 + i as f32 * (h - 80.0) / 6.0;
             draw.text(&tr(key), [x + w - 107.0, row], TEXT_MUTED, false);

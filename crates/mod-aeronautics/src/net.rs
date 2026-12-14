@@ -309,8 +309,20 @@ pub struct VesselPoseUpdate {
     pub telemetry: StepTelemetry,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DriveReading {
+    pub index: u16,
+    pub rpm: f32,
+    pub angle: f32,
+    pub stress: f32,
+    pub capacity: f32,
+    pub stalled: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    Drives { vessel_id: u64, readings: Vec<DriveReading> },
+    CargoUpdate { vessel_id: u64, block_index: u32, slots: Vec<(u8, String, u32)> },
     Snapshot(VesselSnapshot),
     PoseUpdate(VesselPoseUpdate),
     Remove(u64),
@@ -723,6 +735,21 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::Drives { vessel_id, readings } => {
+                out.push(14);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for r in readings {
+                    out.extend_from_slice(&r.index.to_le_bytes());
+                    for value in [r.rpm, r.angle, r.stress, r.capacity] { out.extend_from_slice(&value.to_le_bytes()); }
+                    out.push(u8::from(r.stalled));
+                }
+            }
+            ServerMsg::CargoUpdate { vessel_id, block_index, slots } => {
+                out.push(15);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+                serde_json::to_writer(&mut out, slots).expect("serializable slot list");
+            }
             ServerMsg::Glue(view) => {
                 out.push(3);
                 serde_json::to_writer(&mut out, view).expect("serializable glue coordinates");
@@ -929,6 +956,33 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            14 => {
+                let vessel_id = r.u64()?;
+                if r.0.len() > 2048 * 19 || !r.0.len().is_multiple_of(19) { return None; }
+                let mut readings = Vec::with_capacity(r.0.len() / 19);
+                let mut prev = None;
+                while !r.0.is_empty() {
+                    let index = u16::from_le_bytes(r.take(2)?.try_into().ok()?);
+                    let rpm = r.f32()?;
+                    let angle = r.f32()?;
+                    let stress = r.f32()?;
+                    let capacity = r.f32()?;
+                    let flag = r.u8()?;
+                    if index >= 2048 || prev.is_some_and(|p| p >= index) || flag > 1
+                        || !(-256.01..=256.01).contains(&rpm) || !(0.0..=std::f32::consts::TAU).contains(&angle)
+                        || !stress.is_finite() || stress < 0. || !capacity.is_finite() || capacity < 0. { return None; }
+                    prev = Some(index);
+                    readings.push(DriveReading { index, rpm, angle, stress, capacity, stalled: flag != 0 });
+                }
+                Some(Self::Drives { vessel_id, readings })
+            }
+            15 if r.0.len() <= 8192 => {
+                let vessel_id = r.u64()?;
+                let block_index = r.u32()?;
+                let slots: Vec<(u8, String, u32)> = serde_json::from_slice(r.0).ok()?;
+                (block_index < 2048 && slots.len() <= 27 && slots.iter().all(|(i,id,n)| *i < 27 && id.len() <= 255 && (1..=99).contains(n)))
+                    .then_some(Self::CargoUpdate { vessel_id, block_index, slots })
+            }
             3 if r.0.len() <= 16384 => Some(ServerMsg::Glue(serde_json::from_slice(r.0).ok()?)),
             0 => Some(ServerMsg::Remove(r.u64()?)),
             2 => Some(ServerMsg::SetLocalPilot(r.u64()?)),

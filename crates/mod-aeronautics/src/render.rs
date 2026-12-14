@@ -137,13 +137,18 @@ pub(crate) fn draw_animated_parts(
     let time = event.view.game_time as f32 + event.view.partial_tick;
 
     for vessel in &vessels {
-        for b in vessel.blocks.iter() {
+        for (index, b) in vessel.blocks.iter().enumerate() {
             if let Some(model_name) = model_for_block(&b.block_id)
                 && models.contains_key(model_name)
             {
+                let angle = vessel.drives.binary_search_by_key(&(index as u16), |r| r.index)
+                    .map_or(vessel.propeller_angle, |i| {
+                        let r = vessel.drives[i];
+                        r.angle + r.rpm * event.view.partial_tick * std::f32::consts::TAU / 1200.
+                    });
                 let q = q_mul(
                     q_mul(vessel.orientation, facing_quat(b.facing)),
-                    q_axis_angle([0.0, 1.0, 0.0], f64::from(vessel.propeller_angle)),
+                    q_axis_angle([0.0, 1.0, 0.0], f64::from(angle)),
                 );
                 // Nudge slightly along facing axis so spinning blades don't Z-fight with static base models.
                 let face_u = b.facing.unit();

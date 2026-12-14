@@ -210,6 +210,13 @@ impl UiState {
     }
 }
 
+pub(crate) fn update_cargo(id: u64, index: u32, slots: Vec<(u8, String, u32)>) {
+    if let Some(ActiveUi::Cargo(cargo)) = lock().active.as_mut()
+        && (cargo.vessel_id, cargo.block_index) == (id, index) {
+        cargo.cargo_slots = slots;
+    }
+}
+
 pub(crate) fn queue_cargo(
     vessel_id: u64,
     block_index: u32,
@@ -438,7 +445,15 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                 [panel[0] + 4.0, panel[1] + 4.0, 12.0, 12.0],
                 None,
             );
-            let (title, val_label) = format_value(vb.kind, vb.value);
+            let translated;
+            let (title, val_label) = match vb.kind {
+                crate::interact::VALUE_RPM | crate::interact::VALUE_SIGNAL => {
+                    let key = if vb.kind == crate::interact::VALUE_RPM { "tachyon_aeronautics.drive.rpm" } else { "tachyon_aeronautics.drive.signal" };
+                    translated = host.translate(key).unwrap_or_else(|| key.into());
+                    (translated.as_str(), vb.value.to_string())
+                }
+                _ => format_value(vb.kind, vb.value),
+            };
             event.draw.text(title, [panel[0] + 20.0, panel[1] + 8.0], TEXT_LIGHT, true);
             let vw = event.draw.text_width(&val_label);
             event.draw.text(&val_label, [panel[0] + panel[2] - vw - 14.0, panel[1] + 8.0], BAR_FILL, true);

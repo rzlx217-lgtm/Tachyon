@@ -49,10 +49,10 @@ const SINCE: &str = "Since";
 const RECHECK: &str = "Recheck";
 const SIGNATURE: &str = "BasinSignature";
 
-struct MechanicalMixer;
+pub(crate) struct MechanicalMixer(pub(crate) Option<(f32, bool)>);
 
 pub fn hooks() -> Box<dyn Hooks> {
-    Box::new(MechanicalMixer)
+    Box::new(MechanicalMixer(None))
 }
 
 /// The mixer on its network: a small cogwheel about Y with no shaft ends, costing 4 su per RPM.
@@ -127,7 +127,7 @@ impl Hooks for MechanicalMixer {
             return;
         }
         let pos = event.pos;
-        let Some((rpm, speed_changed)) = kinetic::tick(host, pos, event.entity, node()) else {
+        let Some((rpm, speed_changed)) = self.0.or_else(|| kinetic::tick(host, pos, event.entity, node())) else {
             return; // The network jammed and the block broke.
         };
         let basin = [pos[0], pos[1] - 2, pos[2]];
