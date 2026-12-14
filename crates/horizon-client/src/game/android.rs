@@ -21,6 +21,7 @@ use horizon_client::controls::{
 };
 use horizon_client::gamepad::{Button as PadButton, PadState};
 use horizon_client::osk;
+use mod_aeronautics::touch as flight_pad;
 use horizon_client::tachyon_touch::{TouchContext, TouchControls, TouchFeedback, TouchScreen};
 use horizon_client::ui_theme::{preference, set_preference};
 use std::cell::{Cell, RefCell};
@@ -147,6 +148,7 @@ pub(crate) fn gamepad() -> PadState {
 /// Whether Starling's touch controls drive the pad now, which the pad reads
 /// even with controllers off in the options.
 pub(crate) fn touch_pad() -> bool {
+    if flight_pad::piloting() { return false; }
     STARLING_PAD.with(Cell::get) != PadState::default()
         || with_overlay(|o| o.engine == Engine::Starling && o.in_game).unwrap_or(false)
 }
@@ -164,7 +166,7 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
             editor.draw(batch, atlas, o.screen);
             return;
         }
-        if !o.settings.controls_hidden {
+        if !o.settings.controls_hidden && !(o.in_game && flight_pad::piloting()) {
             match o.engine {
                 Engine::Bedrock if o.in_game => {
                     o.bedrock.draw(batch, atlas, None, o.feedback, o.settings.opacity);
@@ -252,6 +254,7 @@ pub struct AndroidGame {
     /// Caller-owned monotonic clock for the pure touch engine.
     touch_epoch: Instant,
     was_in_game: bool,
+    was_piloting: bool,
     was_screen: Option<Screen>,
     /// When the last status line was logged (`Tachyon status`).
     last_status: Instant,
@@ -608,6 +611,7 @@ impl AndroidGame {
             dark,
             touch_epoch: started,
             was_in_game: false,
+            was_piloting: false,
             was_screen: None,
             last_status: Instant::now(),
             stats_mark: [0; 3],
@@ -696,6 +700,8 @@ impl AndroidGame {
     /// Drop unpolled work; the game ledger releases only the virtual sources
     /// already emitted. No old world release is sent as a mouse event to a new menu.
     fn cancel_touch(&mut self) {
+        flight_pad::cancel();
+        STARLING_PAD.with(|p| p.set(PadState::default()));
         let pointer_held = self.contacts.values().any(|c| matches!(c.role, Role::Pointer { held: true, .. }))
             || self.buttons.iter().any(|(button, playing)| *button == MouseButton::Left && !playing);
         self.contacts.clear();
@@ -748,9 +754,15 @@ impl AndroidGame {
         };
         let in_game = self.in_game();
         let resized = with_overlay(|o| o.screen != screen).unwrap_or(false);
-        if in_game != self.was_in_game || game_screen != self.was_screen || resized {
+        let piloting = in_game && flight_pad::piloting();
+        if in_game != self.was_in_game || game_screen != self.was_screen || resized
+            || piloting != self.was_piloting
+        {
             self.cancel_touch();
         }
+        flight_pad::set_visible(self.enabled && in_game
+            && with_overlay(|o| o.shown && !o.settings.controls_hidden).unwrap_or(false));
+        self.was_piloting = piloting;
         self.was_in_game = in_game;
         self.was_screen = game_screen;
         let context = self.touch_context();
@@ -770,7 +782,9 @@ impl AndroidGame {
     fn poll_touch(&mut self) {
         self.poll_starling();
         let frame = with_overlay(|o| {
-            if o.engine == Engine::Bedrock && o.shown && o.in_game && !o.settings.controls_hidden {
+            if o.engine == Engine::Bedrock && o.shown && o.in_game && !o.settings.controls_hidden
+                && !flight_pad::piloting()
+            {
                 Some(o.bedrock.poll_frame())
             } else {
                 o.bedrock.clear();
@@ -801,7 +815,9 @@ impl AndroidGame {
     /// uses it, and its buttons for chat, settings, debug and the camera act.
     fn poll_starling(&mut self) {
         let polled = with_overlay(|o| {
-            if o.engine != Engine::Starling || !o.shown || !o.in_game || o.settings.controls_hidden {
+            if o.engine != Engine::Starling || !o.shown || !o.in_game || o.settings.controls_hidden
+                || flight_pad::piloting()
+            {
                 o.starling.clear();
                 return None;
             }
@@ -1764,8 +1780,19 @@ impl AndroidGame {
             return;
         }
         let in_game = self.in_game();
+        // Share the HUD's hit regions between touch schemes. Keep a finger's
+        // original owner until release, even when it crosses another button.
+        if in_game && self.enabled && match finger.phase {
+            TouchPhase::Started => flight_pad::start(finger.id, point),
+            TouchPhase::Moved => flight_pad::moved(finger.id, point),
+            TouchPhase::Ended => flight_pad::end(finger.id, point),
+            TouchPhase::Cancelled => false,
+        } {
+            return;
+        }
+        let piloting = in_game && flight_pad::piloting();
         if in_game
-            && self.enabled
+            && self.enabled && !piloting
             && with_overlay(|o| o.engine == Engine::Starling && !o.settings.controls_hidden).unwrap_or(false)
             && !self.contacts.contains_key(&finger.id)
             && self.starling_touch(&finger, at, point)
@@ -1776,6 +1803,7 @@ impl AndroidGame {
         match finger.phase {
             TouchPhase::Started => {
                 let enabled = self.enabled;
+                let hotbar = self.hotbar_slot(at);
                 let claim = with_overlay(|o| {
                     if !enabled {
                         return Claim::None;
@@ -1783,7 +1811,10 @@ impl AndroidGame {
                     if o.menu.down(finger.id, at, screen) {
                         return Claim::Taken;
                     }
-                    if o.settings.controls_hidden {
+                    if piloting && hotbar.is_none() {
+                        return Claim::MoveOnly;
+                    }
+                    if o.settings.controls_hidden || piloting {
                         return Claim::None;
                     }
                     match o.engine {
@@ -1815,7 +1846,7 @@ impl AndroidGame {
                         move_only: true,
                         held: false,
                     },
-                    Claim::None => match self.hotbar_slot(at) {
+                    Claim::None => match hotbar {
                         Some(slot) if in_game => {
                             self.select_slot(slot);
                             Role::Hotbar {

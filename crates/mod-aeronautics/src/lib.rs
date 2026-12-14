@@ -11,6 +11,7 @@ mod server;
 mod transfer;
 mod ui;
 pub mod solid;
+pub mod touch;
 pub use render::{ACTIVE_ASSEMBLER, rotor_models};
 use render::rotor_id;
 
@@ -39,6 +40,10 @@ pub fn is_nameplate(id: &str) -> bool {
 
 pub use ui::{nameplate_pad_click, nameplate_typing};
 
+fn pilot_station(id: &str) -> bool {
+    aeronautics_physics::is_seat(id) || id == "simulated:steering_wheel"
+}
+
 /// Static registration record matching `tachyon/content/tachyon_aeronautics/horizon-mod.toml`.
 pub const BUILT: mod_api::__private::native::BuiltMod = mod_api::__private::native::BuiltMod {
     id: ID,
@@ -50,6 +55,53 @@ static LATEST_INPUT: LazyLock<Mutex<PilotInput>> = LazyLock::new(Mutex::default)
 static MOUSE_STEER_ANCHOR: LazyLock<Mutex<Option<(f32, f32)>>> = LazyLock::new(Mutex::default);
 static SNEAK_DISMOUNT_SENT: AtomicBool = AtomicBool::new(false);
 static PENDING_DISMOUNT: AtomicBool = AtomicBool::new(false);
+static BRAKING: AtomicBool = AtomicBool::new(false);
+
+fn reset_pilot_inputs() {
+    PENDING_DISMOUNT.store(false, Ordering::Relaxed);
+    SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
+    BRAKING.store(false, Ordering::Relaxed);
+    *MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = PilotInput::default();
+    touch::cancel();
+}
+
+fn steer(mut input: PilotInput, from: (f32, f32), look: [f32; 2]) -> PilotInput {
+    let dyaw = (look[0] - from.0 + 180.).rem_euclid(360.) - 180.;
+    let dpitch = look[1] - from.1;
+    if dyaw.abs() > 1.75 { input.yaw = -dyaw / 35.; }
+    if dpitch.abs() > 1.5 && input.pitch == 0. { input.pitch = -dpitch / 30.; }
+    input.clamped()
+}
+
+fn merge_controls(keys: PilotInput, pad: PilotInput) -> PilotInput {
+    let brake = keys.brake || pad.brake;
+    PilotInput {
+        throttle: if brake { 0. } else { keys.throttle + pad.throttle },
+        pitch: keys.pitch + pad.pitch,
+        yaw: keys.yaw + pad.yaw,
+        roll: keys.roll + pad.roll,
+        vertical: keys.vertical + pad.vertical,
+        brake,
+    }.clamped()
+}
+
+#[test]
+fn mouse_wraps_in_both_directions_and_keeps_keyboard_trim() {
+    let keys = PilotInput { throttle: -1., pitch: 1., yaw: -1., ..Default::default() };
+    let pad = PilotInput { throttle: -1., vertical: -1., roll: 1., ..Default::default() };
+    let mut input = merge_controls(keys, pad);
+    assert_eq!((input.throttle, input.vertical, input.roll), (-1., -1., 1.));
+    assert_eq!(steer(input, (0., 0.), [0.5, 0.5]), input);
+    assert_eq!(steer(input, (1080., 0.), [-35., 50.]).yaw, 1.);
+    assert_eq!(steer(input, (-1080., 0.), [35., 50.]).yaw, -1.);
+    assert_eq!(steer(input, (179., 0.), [-179., 30.]).pitch, 1.);
+    assert!(steer(input, (179., 0.), [-179., 30.]).yaw.abs() < 0.06);
+    input.pitch = 0.;
+    assert_eq!(steer(input, (0., 0.), [0., 40.]).pitch, -1.);
+    input.brake = true;
+    assert_eq!(merge_controls(keys, input).throttle, 0.);
+}
 
 struct NetHandler;
 
@@ -75,7 +127,10 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::PoseUpdate(upd) => solid::apply_pose_update(upd),
                         net::ServerMsg::Glue(view) => glue::update(Some(view)),
                         net::ServerMsg::Remove(id) => solid::remove_vessel(id),
-                        net::ServerMsg::SetLocalPilot(id) => solid::set_local_pilot_vessel(id),
+                        net::ServerMsg::SetLocalPilot(id) => {
+                            let uuid = context.client_host().map_err(failed)?.local_player().map(|p| p.uuid());
+                            solid::set_local_pilot_vessel(id, uuid);
+                        }
                         net::ServerMsg::SetLocalGrab(id) => solid::set_local_grab_vessel(id),
                         net::ServerMsg::VesselName { vessel_id, name } => solid::set_name(vessel_id, name),
                         net::ServerMsg::OpenNameplate { vessel_id, block_index, name } => {
@@ -156,10 +211,7 @@ impl Hooks for Mod {
         solid::clear();
         glue::update(None);
         ui::clear();
-        PENDING_DISMOUNT.store(false, Ordering::Relaxed);
-        SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
-        *MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = PilotInput::default();
+        reset_pilot_inputs();
     }
 
     fn player_logged_in(
@@ -294,75 +346,34 @@ impl Hooks for Mod {
     }
 
     fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
-        let Some(_vid) = solid::local_pilot_vessel_id() else {
-            SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
-            *MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            return;
-        };
-        if event.sneak {
+        if solid::local_pilot_vessel_id().is_none() { return; }
+        if !host.playing() || !host.window_focused() {
+            reset_pilot_inputs();
+        } else if event.sneak {
             if !SNEAK_DISMOUNT_SENT.swap(true, Ordering::Relaxed) {
                 PENDING_DISMOUNT.store(true, Ordering::Relaxed);
             }
-            event.forward = 0.0;
-            event.strafe = 0.0;
-            event.jump = false;
-            event.sneak = false;
-            return;
-        }
-        SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
-        let descend = host.is_key_down("key.keyboard.left.control")
-            || host.is_key_down("key.keyboard.c");
-        let vertical = if event.jump {
-            1.0
-        } else if descend {
-            -1.0
         } else {
-            0.0
-        };
-        let mut pitch = match (host.is_key_down("key.keyboard.r"), host.is_key_down("key.keyboard.f")) {
-            (true, false) => 1.0,
-            (false, true) => -1.0,
-            _ => 0.0,
-        };
-        let mut yaw = event.strafe.clamp(-1.0, 1.0);
-        // Hold right-click (`key.use`) while piloting to steer yaw/pitch smoothly via look delta.
-        let use_down = host.playing()
-            && matches!(host.mapping("key.use"), Ok(Some(m)) if m.down);
-        if use_down
-            && let Some([look_yaw, look_pitch]) =
-                host.local_player().and_then(|p| p.entity().rotation(host))
-        {
-            let mut guard = MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let (ay, ap) = *guard.get_or_insert((look_yaw, look_pitch));
-            let dyaw = ((look_yaw - ay + 540.0) % 360.0) - 180.0;
-            let dpitch = look_pitch - ap;
-            let mouse_yaw = (-dyaw / 35.0).clamp(-1.0, 1.0) as f32;
-            let mouse_pitch = (-dpitch / 30.0).clamp(-1.0, 1.0) as f32;
-            if mouse_yaw.abs() > 0.05 {
-                yaw = mouse_yaw;
+            SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
+            let axis = |plus: bool, minus: bool| (i8::from(plus) - i8::from(minus)) as f32;
+            let mut input = PilotInput {
+                throttle: event.forward,
+                yaw: event.strafe,
+                pitch: axis(host.is_key_down("key.keyboard.i"), host.is_key_down("key.keyboard.k")),
+                roll: axis(host.is_key_down("key.keyboard.o"), host.is_key_down("key.keyboard.u")),
+                vertical: axis(event.jump, host.is_key_down("key.keyboard.c")
+                    || host.is_key_down("key.keyboard.left.control")),
+                brake: host.is_key_down("key.keyboard.b"),
+            }.clamped();
+            let mut anchor = MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if matches!(host.mapping("key.use"), Ok(Some(m)) if m.down)
+                && let Some(look) = host.local_player().and_then(|p| p.entity().rotation(host))
+            {
+                input = steer(input, *anchor.get_or_insert((look[0], look[1])), look);
+            } else {
+                *anchor = None;
             }
-            if mouse_pitch.abs() > 0.05 && pitch == 0.0 {
-                pitch = mouse_pitch;
-            }
-        } else {
-            *MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        }
-        let roll = match (host.is_key_down("key.keyboard.q"), host.is_key_down("key.keyboard.e")) {
-            (true, false) => -1.0,
-            (false, true) => 1.0,
-            _ => 0.0,
-        };
-        let brake = host.is_key_down("key.keyboard.b");
-        let input = PilotInput {
-            throttle: event.forward.clamp(-1.0, 1.0),
-            pitch,
-            yaw,
-            roll,
-            vertical,
-            brake,
-        };
-        if let Ok(mut guard) = LATEST_INPUT.lock() {
-            *guard = input;
+            *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = input;
         }
         // Keep player movement from fighting vessel helm seat while piloting.
         event.forward = 0.0;
@@ -372,7 +383,7 @@ impl Hooks for Mod {
     }
 
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
-        if event.action != KeyAction::Press || !host.playing() {
+        if event.action != KeyAction::Press || !host.playing() || !host.window_focused() {
             return;
         }
         if solid::local_pilot_vessel_id().is_none()
@@ -445,31 +456,23 @@ impl Hooks for Mod {
         solid::client_tick();
         glue::tick(host);
         ui::tick(host);
-        let Some(vid) = solid::local_pilot_vessel_id() else {
-            PENDING_DISMOUNT.store(false, Ordering::Relaxed);
-            return;
+        let pilot = solid::local_pilot_vessel_id();
+        let (pad, tap) = if host.playing() && host.window_focused() {
+            touch::poll(host, pilot)
+        } else {
+            reset_pilot_inputs();
+            Default::default()
         };
-        if PENDING_DISMOUNT.swap(false, Ordering::Relaxed) {
-            let pkt = net::PilotPacket {
-                vessel_id: vid,
-                input: PilotInput::default(),
-                action: net::ACTION_TOGGLE_PILOT,
-            };
-            let _ = host.send_payload_to_server(
-                &PayloadId(net::PAYLOAD_ID.to_owned()),
-                PayloadBytes(pkt.encode()),
-            );
-            return;
-        }
-        let input = LATEST_INPUT
-            .lock()
-            .map(|g| *g)
-            .unwrap_or_default();
-        let pkt = net::PilotPacket {
-            vessel_id: vid,
-            input,
-            action: net::ACTION_CONTROL,
+        let keys = std::mem::take(&mut *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        if pilot.is_none() && tap != Some(net::ACTION_TOGGLE_PILOT) { return; }
+        let action = if PENDING_DISMOUNT.swap(false, Ordering::Relaxed) {
+            net::ACTION_TOGGLE_PILOT
+        } else {
+            tap.unwrap_or(net::ACTION_CONTROL)
         };
+        let input = if action == net::ACTION_CONTROL { merge_controls(keys, pad) } else { PilotInput::default() };
+        BRAKING.store(input.brake, Ordering::Relaxed);
+        let pkt = net::PilotPacket { vessel_id: pilot.unwrap_or(0), input, action };
         let _ = host.send_payload_to_server(
             &PayloadId(net::PAYLOAD_ID.to_owned()),
             PayloadBytes(pkt.encode()),

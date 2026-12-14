@@ -1,6 +1,7 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
 pub(crate) mod nameplate;
+mod pilot;
 mod sublevel;
 
 use std::collections::{HashMap, HashSet};
@@ -65,6 +66,8 @@ struct ActiveVessel {
     #[serde(skip)]
     last_input: PilotInput,
     #[serde(skip)]
+    input_lifetime: u8,
+    #[serde(skip)]
     hull: Option<Arc<crate::entity_collision::Hull>>,
     #[serde(skip)]
     pending_impulse: Vec3,
@@ -86,7 +89,7 @@ impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
         VesselDrive {
-            input: if self.pilot.is_some() && self.pilot_seat.is_some() {
+            input: if self.seated() {
                 self.last_input
             } else {
                 PilotInput::default()
@@ -367,21 +370,7 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
                 cell.typewriter_pressed.clear();
             }
         }
-        if let Some(vid) = s.pilots.remove(&player_uuid) {
-            let grabber = grabber_of(&s.grabs, vid);
-            if let Some(v) = s.vessels.get_mut(&vid)
-                && v.pilot == Some(player_uuid)
-            {
-                v.pilot = None;
-                v.pilot_seat = None;
-                v.last_input = PilotInput::default();
-                Some(v.snapshot(grabber))
-            } else {
-                None
-            }
-        } else {
-            None
-        }
+        s.leave(player_uuid)
     };
     for (level, pair, pos) in stale_typewriter {
         mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
@@ -466,6 +455,12 @@ fn broadcast_msg(host: &mut dyn ServerHost, msg: &ServerMsg) {
     }
 }
 
+fn assembled(id: u64, count: usize) -> Text {
+    Text::translate("tachyon_aeronautics.pilot.assembled", vec![
+        Text::literal(id.to_string()), Text::literal(count.to_string()),
+    ])
+}
+
 fn tell_error(host: &mut dyn ServerHost, uuid: u128, message: Text) {
     if let Some(player) = host.player(uuid) { let _ = player.tell(host, message); }
 }
@@ -532,6 +527,9 @@ pub(crate) fn assemble_at(
         aeronautics_physics::AssemblyError::TooLarge { .. } => error("limit"),
         aeronautics_physics::AssemblyError::BlockedByUnmovable { .. } => error("anchor"),
     })?;
+    if pilot_uuid.is_some() && !contraption.blocks.iter().any(|b| b.local == [0; 3] && crate::pilot_station(&b.id)) {
+        return Err(error("seat"));
+    }
     let air = host.block_state_id("minecraft:air").ok_or_else(|| error("state"))?;
     let positions: Vec<Pos> = contraption.blocks.iter().map(|c| [0,1,2].map(|i| origin[i]+c.local[i])).collect();
     let mut edits = Vec::with_capacity(positions.len());
@@ -581,12 +579,8 @@ pub(crate) fn assemble_at(
             } else { true }
         });
     }
-    if let Some(uuid) = pilot_uuid && let Some(old_id) = next.pilots.insert(uuid,id)
-        && let Some(old_v) = next.vessels.get_mut(&old_id) {
-        old_v.pilot = None;
-        old_v.pilot_seat = None;
-        old_v.last_input = PilotInput::default();
-    }
+    let previous = pilot_uuid.and_then(|uuid| next.leave(uuid));
+    if let Some(uuid) = pilot_uuid { next.pilots.insert(uuid, id); }
     next.next_id = id;
     let init_pos = contraption.position;
     let init_ori = contraption.orientation;
@@ -600,8 +594,9 @@ pub(crate) fn assemble_at(
         super_glue,
         telemetry,
         pilot: pilot_uuid,
-        pilot_seat: None,
+        pilot_seat: pilot_uuid.map(|_| [0; 3]),
         last_input: PilotInput::default(),
+        input_lifetime: 0,
         hull: None,
         pending_impulse: [0.0; 3],
         pending_ang_impulse: [0.0; 3],
@@ -620,7 +615,8 @@ pub(crate) fn assemble_at(
         return Err(err);
     }
     *lock() = next;
-
+    if let Some(uuid) = pilot_uuid { release_grab(host, uuid); }
+    if let Some(old) = previous { broadcast_msg(host, &ServerMsg::Snapshot(old)); }
     broadcast_msg(host, &ServerMsg::Snapshot(snap));
     if let Some((_, name)) = plates.into_iter().next() {
         broadcast_msg(host, &ServerMsg::VesselName { vessel_id: id, name });
@@ -1230,6 +1226,15 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
         return;
     }
     let Some(pkt) = PilotPacket::decode(data) else { return };
+    if matches!(pkt.action, ACTION_DISASSEMBLE | ACTION_BURNER_UP | ACTION_BURNER_DOWN) {
+        let Some(player) = host.player(player_uuid) else { return };
+        let dim = player_dim(host, player);
+        let s = lock();
+        if s.pilots.get(&player_uuid) != Some(&pkt.vessel_id)
+            || !s.vessels.get(&pkt.vessel_id).is_some_and(|v| v.pilot == Some(player_uuid) && v.dimension == dim && v.seated()) {
+            return;
+        }
+    }
     match pkt.action {
         crate::net::ACTION_GLUE_VIEW => send_glue_view(host, player_uuid),
         ACTION_GLUE_RESIZE => {
@@ -1261,7 +1266,7 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
             }
         }
         ACTION_TOGGLE_PILOT => {
-            toggle_pilot_nearest(host, player_uuid);
+            pilot::request(host, player_uuid, pkt.vessel_id);
         }
         ACTION_BURNER_UP | ACTION_BURNER_DOWN => {
             let mut snap_to_send = None;
@@ -1289,14 +1294,12 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 tell(host, player_uuid, &format!("Daya burner: {heat}/15 ({variant})"));
             }
         }
-        _ => {
-            let mut s = lock();
-            if let Some(v) = s.vessels.get_mut(&pkt.vessel_id)
-                && v.pilot == Some(player_uuid)
-            {
-                v.last_input = pkt.input.clamped();
-            }
+        crate::net::ACTION_CONTROL => {
+            let Some(player) = host.player(player_uuid) else { return };
+            let dim = player_dim(host, player);
+            lock().controls(player_uuid, &dim, pkt.vessel_id, pkt.input);
         }
+        _ => {}
     }
 }
 
@@ -1381,81 +1384,9 @@ pub(crate) fn left_click_block_staff(host: &mut dyn ServerHost) -> Flow {
     Flow::Continue
 }
 
-fn toggle_pilot_nearest(host: &mut dyn ServerHost, player_uuid: u128) {
-    let Some(player) = host.player(player_uuid) else { return };
-    let dim = player_dim(host, player);
-    let Some(ppos) = player.entity().position(host) else { return };
-
-    release_grab(host, player_uuid);
-    let mut snap_to_send = None;
-    let mut pilot_vid: Option<u64> = None;
-    let msg: Option<String>;
-
-    {
-        let mut s = lock();
-        if let Some(cur_id) = s.pilots.remove(&player_uuid) {
-            let grabber = grabber_of(&s.grabs, cur_id);
-            if let Some(v) = s.vessels.get_mut(&cur_id) {
-                v.pilot = None;
-                v.pilot_seat = None;
-                v.last_input = PilotInput::default();
-                snap_to_send = Some(v.snapshot(grabber));
-            }
-            pilot_vid = Some(0);
-            msg = Some("Keluar dari kendali kemudi.".to_owned());
-        } else {
-            let best_id = s
-                .vessels
-                .values()
-                .filter(|v| v.dimension == dim && v.pilot.is_none())
-                .map(|v| (v.body.id, v_len(v_sub(ppos, v.body.position))))
-                .filter(|(_, d)| *d <= 14.0)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(id, _)| id);
-            if let Some(vid) = best_id {
-                let grabber = grabber_of(&s.grabs, vid);
-                if let Some(v) = s.vessels.get_mut(&vid) {
-                    v.pilot = Some(player_uuid);
-                    let blocks_len = v.body.blocks.len();
-                    snap_to_send = Some(v.snapshot(grabber));
-                    pilot_vid = Some(vid);
-                    msg = Some(format!("Mengendalikan kendaraan #{vid} ({blocks_len} blok)."));
-                    s.pilots.insert(player_uuid, vid);
-                } else {
-                    msg = None;
-                }
-            } else {
-                msg = Some("Tidak ada kendaraan aktif dalam jangkauan 14 blok. Klik physics_assembler atau jalankan /aero assemble.".to_owned());
-            }
-        }
-    }
-
-    if let Some(vid) = pilot_vid {
-        send_to_player(host, player_uuid, &ServerMsg::SetLocalPilot(vid));
-    }
-    if let Some(snap) = snap_to_send {
-        broadcast_msg(host, &ServerMsg::Snapshot(snap));
-    }
-    if let Some(text) = msg {
-        tell(host, player_uuid, &text);
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WorldClickAction {
-    AssembleSteering,
-    TogglePilot,
-    Continue,
-}
-
-fn world_click_action(block_id: &str, is_piloting: bool) -> WorldClickAction {
-    if block_id == "simulated:steering_wheel" {
-        WorldClickAction::AssembleSteering
-    } else if aeronautics_physics::is_seat(block_id) && is_piloting {
-        WorldClickAction::TogglePilot
-    } else {
-        WorldClickAction::Continue
-    }
+fn board_station(block: &str, held: &str, sneaking: bool, simulated: bool) -> bool {
+    !sneaking && simulated && crate::pilot_station(block) && !held.ends_with("_dye")
+        && !matches!(held, "create:wrench" | "create:super_glue" | "simulated:honey_glue" | "simulated:creative_physics_staff")
 }
 
 fn should_world_assemble(block_id: &str, held_id: &str, sneaking: bool) -> bool {
@@ -1656,11 +1587,7 @@ pub(crate) fn right_click_block(
                         &format!("Blok fisika #{id} ({count} blok) siap! Klik bloknya untuk mengangkat & menggerakkan, pukul untuk melempar, Jongkok+klik untuk pasang kembali."),
                     );
                 } else {
-                    tell(
-                        host,
-                        player_uuid,
-                        &format!("Kendaraan #{id} dirakit ({count} blok)! Naik ke kursi/dek lalu tekan V, tombol Pilot, atau /aero pilot untuk mengemudi (/aero land untuk mendarat)."),
-                    );
+                    let _ = player.tell(host, assembled(id, count));
                 }
             }
             Err(err) => tell_error(host, player_uuid, err),
@@ -1669,35 +1596,17 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    let is_piloting = { lock().pilots.contains_key(&player_uuid) };
-    match world_click_action(&block_id, is_piloting) {
-        WorldClickAction::AssembleSteering => {
-            match assemble_at(host, &dimension, pos, None) {
-                Ok((id, count)) => {
-                    let pt = [
-                        f64::from(pos[0]) + 0.5,
-                        f64::from(pos[1]) + 0.5,
-                        f64::from(pos[2]) + 0.5,
-                    ];
-                    let _ = level.play_sound(host, "minecraft:block.piston.extend", pt, SoundSource::Blocks, 0.75, 1.1);
-                    let _ = level.play_sound(host, "minecraft:block.lever.click", pt, SoundSource::Blocks, 0.65, 1.2);
-                    tell(
-                        host,
-                        player_uuid,
-                        &format!("Kendaraan #{id} dirakit ({count} blok)! Klik kemudi/kursi atau tekan V untuk mulai mengemudi (/aero land untuk mendarat)."),
-                    );
-                }
-                Err(err) => tell_error(host, player_uuid, err),
+    if crate::pilot_station(&block_id) && board_station(&block_id, &held_id, sneaking,
+        !block_id.starts_with("create:") || host.block_state_id("simulated:physics_assembler").is_some()) {
+        match assemble_at(host, &dimension, pos, Some(player_uuid)) {
+            Ok(_) => {
+                let pt = pos.map(|c| f64::from(c) + 0.5);
+                let _ = level.play_sound(host, "minecraft:block.lever.click", pt, SoundSource::Blocks, 0.65, 1.2);
             }
-            *event.cancellation_result = InteractionResult::Consume;
-            return Flow::Cancel;
+            Err(err) => tell_error(host, player_uuid, err),
         }
-        WorldClickAction::TogglePilot => {
-            toggle_pilot_nearest(host, player_uuid);
-            *event.cancellation_result = InteractionResult::Consume;
-            return Flow::Cancel;
-        }
-        WorldClickAction::Continue => {}
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
     }
 
     Flow::Continue
@@ -2175,54 +2084,8 @@ fn try_interact_vessel(
             true
         }
         crate::interact::VesselInteraction::TogglePilot { vessel_id, seat } => {
-            release_grab(host, player_uuid);
-            let mut snaps = Vec::new();
-            let mut pilot_vid = None;
-            let mut msg = None;
-            {
-                let mut s = lock();
-                let current = s.pilots.get(&player_uuid).copied();
-                if current == Some(vessel_id) {
-                    s.pilots.remove(&player_uuid);
-                    let grabber = grabber_of(&s.grabs, vessel_id);
-                    if let Some(v) = s.vessels.get_mut(&vessel_id) {
-                        v.pilot = None;
-                        v.pilot_seat = None;
-                        v.last_input = PilotInput::default();
-                        snaps.push(v.snapshot(grabber));
-                    }
-                    pilot_vid = Some(0);
-                    msg = Some("Keluar dari kendali kemudi.".to_owned());
-                } else if s.vessels.get(&vessel_id).is_some_and(|v| v.pilot.is_none()) {
-                    if let Some(old_id) = s.pilots.insert(player_uuid, vessel_id) {
-                        let old_grabber = grabber_of(&s.grabs, old_id);
-                        if let Some(old_v) = s.vessels.get_mut(&old_id) {
-                            old_v.pilot = None;
-                            old_v.pilot_seat = None;
-                            old_v.last_input = PilotInput::default();
-                            snaps.push(old_v.snapshot(old_grabber));
-                        }
-                    }
-                    let grabber = grabber_of(&s.grabs, vessel_id);
-                    if let Some(v) = s.vessels.get_mut(&vessel_id) {
-                        v.pilot = Some(player_uuid);
-                        v.pilot_seat = Some(seat);
-                        snaps.push(v.snapshot(grabber));
-                        pilot_vid = Some(vessel_id);
-                        msg = Some(format!("Duduk mengendalikan kapal #{vessel_id}."));
-                    }
-                }
-            }
-            if let Some(vid) = pilot_vid {
-                send_to_player(host, player_uuid, &ServerMsg::SetLocalPilot(vid));
-            }
-            for snap in snaps {
-                broadcast_msg(host, &ServerMsg::Snapshot(snap));
-            }
-            if let Some(text) = msg {
-                tell(host, player_uuid, &text);
-            }
-            pilot_vid.is_some()
+            pilot::mount(host, player_uuid, &dim, vessel_id, seat);
+            true
         }
     }
 }
@@ -2326,6 +2189,14 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         .into_iter()
         .filter_map(|id| host.block_state_id(id))
         .collect();
+
+    let departures = lock().expire_controls(&dimension, |uuid| {
+        host.player(uuid).is_some_and(|p| player_dim(host, p) == dimension)
+    });
+    for (uuid, snap) in departures {
+        broadcast_msg(host, &ServerMsg::Snapshot(snap));
+        send_to_player(host, uuid, &ServerMsg::SetLocalPilot(0));
+    }
 
     // Validate active grabs and compute world pull targets.
     let mut dropped_grabs: Vec<u128> = Vec::new();
@@ -2594,7 +2465,8 @@ pub(crate) fn run_mod_command(
                 ];
                 match assemble_at(host, &dim, target, None) {
                     Ok((id, count)) => {
-                        format!("Kendaraan #{id} dirakit ({count} blok)! Naik ke dek lalu tekan V / klik kursi/kemudi (/aero pilot) untuk mengemudi.")
+                        let _ = host.commands().feedback(assembled(id, count));
+                        return Flow::Cancel;
                     }
                     Err(e) => { let _ = host.commands().feedback(e); return Flow::Cancel; },
                 }
@@ -2615,7 +2487,8 @@ pub(crate) fn run_mod_command(
             }
         }
         "pilot" => {
-            toggle_pilot_nearest(host, uuid);
+            let current = lock().pilots.get(&uuid).copied().unwrap_or(0);
+            pilot::request(host, uuid, current);
             String::new()
         }
         "status" => {
@@ -2891,6 +2764,7 @@ mod tests {
                 pilot: None,
                 pilot_seat: None,
                 last_input: PilotInput::default(),
+                input_lifetime: 0,
                 hull: None,
                 pending_impulse: [0.0; 3],
                 pending_ang_impulse: [0.0; 3],
@@ -2966,16 +2840,21 @@ mod tests {
     }
 
     #[test]
-    fn smart_propeller_ceiling_maps_vertical_facing_and_steering_assembles_over_piloting() {
+    fn smart_propeller_ceiling_maps_vertical_facing_and_station_use_respects_tools() {
         let (_, f_up, _, _) = parse_state_props("aeronautics:smart_propeller[axis=x,ceiling=false,reversed=false]");
         let (_, f_dn, _, _) = parse_state_props("aeronautics:smart_propeller[axis=z,ceiling=true,reversed=true]");
         assert_eq!(f_up, Facing::Up);
         assert_eq!(f_dn, Facing::Down);
 
-        assert_eq!(world_click_action("simulated:steering_wheel", false), WorldClickAction::AssembleSteering);
-        assert_eq!(world_click_action("simulated:steering_wheel", true), WorldClickAction::AssembleSteering);
-        assert_eq!(world_click_action("create:red_seat", false), WorldClickAction::Continue);
-        assert_eq!(world_click_action("create:red_seat", true), WorldClickAction::TogglePilot);
+        for station in ["simulated:steering_wheel", "create:red_seat"] {
+            assert!(board_station(station, "", false, true));
+            assert!(!board_station(station, "", true, true));
+            for tool in ["minecraft:red_dye", "create:wrench", "create:super_glue", "simulated:honey_glue", "simulated:creative_physics_staff"] {
+                assert!(!board_station(station, tool, false, true));
+            }
+        }
+        assert!(!board_station("create:red_seat", "", false, false));
+        assert!(!board_station("minecraft:stone", "", false, true));
     }
 
     #[test]

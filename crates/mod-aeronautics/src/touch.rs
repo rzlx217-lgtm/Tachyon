@@ -1,0 +1,318 @@
+//! Shared Android hit regions and HUD. All coordinates are fractions of the viewport.
+//! Own a finger until release, even if it slides out, so it cannot click the world.
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+use crate::{net, solid};
+use aeronautics_physics::PilotInput;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Pilot,
+    Forward,
+    Reverse,
+    Left,
+    Right,
+    Up,
+    Down,
+    PitchUp,
+    PitchDown,
+    RollLeft,
+    RollRight,
+    Brake,
+    Exit,
+    HeatUp,
+    HeatDown,
+    Land,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Button {
+    key: Key,
+    pub label: &'static str,
+    pub rect: [f32; 4],
+}
+
+impl Button {
+    fn contains(self, [x, y]: [f32; 2]) -> bool {
+        let [l, t, w, h] = self.rect;
+        (l..l + w).contains(&x) && (t..t + h).contains(&y)
+    }
+}
+
+const fn button(key: Key, label: &'static str, col: u8, row: u8) -> Button {
+    let x = [0.025, 0.161, 0.713, 0.849][col as usize];
+    Button {
+        key,
+        label,
+        rect: [x, 0.282 + (row as f32) * 0.139, 0.126, 0.125],
+    }
+}
+
+const ENTER: [Button; 1] = [Button {
+    key: Key::Pilot,
+    label: "enter",
+    rect: [0.415, 0.625, 0.17, 0.115],
+}];
+const CONTROLS: [Button; 15] = [
+    button(Key::HeatDown, "cool", 0, 0),
+    button(Key::HeatUp, "heat", 1, 0),
+    button(Key::Forward, "forward", 0, 1),
+    button(Key::Reverse, "reverse", 1, 1),
+    button(Key::Left, "left", 0, 2),
+    button(Key::Right, "right", 1, 2),
+    Button {
+        key: Key::Brake,
+        label: "brake",
+        rect: [0.025, 0.699, 0.262, 0.125],
+    },
+    button(Key::Land, "land", 2, 0),
+    button(Key::Exit, "exit", 3, 0),
+    button(Key::Up, "up", 2, 1),
+    button(Key::Down, "down", 3, 1),
+    button(Key::PitchUp, "pitch_up", 2, 2),
+    button(Key::PitchDown, "pitch_down", 3, 2),
+    button(Key::RollLeft, "roll_left", 2, 3),
+    button(Key::RollRight, "roll_right", 3, 3),
+];
+
+#[derive(Default)]
+struct Pad {
+    visible: bool,
+    nearby: bool,
+    pilot: Option<u64>,
+    fingers: BTreeMap<u64, (Button, bool)>,
+    action: Option<u8>,
+}
+
+impl Pad {
+    fn layout(&self) -> &'static [Button] {
+        if !self.visible {
+            &[]
+        } else if self.pilot.is_some() {
+            &CONTROLS
+        } else if self.nearby {
+            &ENTER
+        } else {
+            &[]
+        }
+    }
+    fn held(&self, key: Key) -> bool {
+        self.fingers
+            .values()
+            .any(|(b, inside)| *inside && b.key == key)
+    }
+    fn clear(&mut self) {
+        self.fingers.clear();
+        self.action = None;
+    }
+    fn sync(&mut self, pilot: Option<u64>, nearby: bool) {
+        if self.pilot != pilot || (!nearby && self.nearby) {
+            self.clear();
+        }
+        self.pilot = pilot;
+        self.nearby = nearby;
+    }
+    fn start(&mut self, finger: u64, point: [f32; 2]) -> bool {
+        self.fingers.remove(&finger);
+        let Some(b) = self.layout().iter().find(|b| b.contains(point)) else {
+            return false;
+        };
+        self.fingers.insert(finger, (*b, true));
+        true
+    }
+    fn update(&mut self, finger: u64, point: [f32; 2], end: bool) -> bool {
+        let Some((b, inside)) = self.fingers.get_mut(&finger) else {
+            return false;
+        };
+        *inside = b.contains(point);
+        if end {
+            let (b, inside) = self.fingers.remove(&finger).unwrap();
+            if inside && self.action.is_none() {
+                self.action = match b.key {
+                    Key::Pilot | Key::Exit => Some(net::ACTION_TOGGLE_PILOT),
+                    Key::HeatUp => Some(net::ACTION_BURNER_UP),
+                    Key::HeatDown => Some(net::ACTION_BURNER_DOWN),
+                    Key::Land => Some(net::ACTION_DISASSEMBLE),
+                    _ => None,
+                };
+            }
+        }
+        true
+    }
+    fn read(&mut self, pilot: Option<u64>) -> (PilotInput, Option<u8>) {
+        if !self.visible || self.pilot != pilot {
+            return Default::default();
+        }
+        let axis = |plus, minus| (i8::from(self.held(plus)) - i8::from(self.held(minus))) as f32;
+        let input = PilotInput {
+            throttle: axis(Key::Forward, Key::Reverse),
+            yaw: axis(Key::Left, Key::Right),
+            vertical: axis(Key::Up, Key::Down),
+            pitch: axis(Key::PitchUp, Key::PitchDown),
+            roll: axis(Key::RollRight, Key::RollLeft),
+            brake: self.held(Key::Brake),
+        };
+        (input, self.action.take())
+    }
+}
+
+fn pad() -> MutexGuard<'static, Pad> {
+    static PAD: LazyLock<Mutex<Pad>> = LazyLock::new(Mutex::default);
+    PAD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The platform owns visibility. Screens, focus changes and hidden controls release every finger.
+pub fn set_visible(visible: bool) {
+    let mut p = pad();
+    p.visible = visible;
+    if !visible {
+        p.clear();
+    }
+}
+pub fn cancel() {
+    let mut p = pad();
+    p.clear();
+    p.sync(None, false);
+}
+pub fn piloting() -> bool {
+    solid::local_pilot_vessel_id().is_some()
+}
+pub fn start(finger: u64, point: [f32; 2]) -> bool {
+    pad().start(finger, point)
+}
+pub fn moved(finger: u64, point: [f32; 2]) -> bool {
+    pad().update(finger, point, false)
+}
+pub fn end(finger: u64, point: [f32; 2]) -> bool {
+    pad().update(finger, point, true)
+}
+
+pub(crate) fn buttons() -> Vec<(Button, bool)> {
+    let p = pad();
+    p.layout().iter().map(|b| (*b, p.held(b.key))).collect()
+}
+pub(crate) fn visible() -> bool {
+    pad().visible
+}
+
+pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (PilotInput, Option<u8>) {
+    if !visible() {
+        return Default::default();
+    }
+    let nearby = pilot.is_none()
+        && host.local_player().is_some_and(|player| {
+            let entity = player.entity();
+            let Some(mut pos) = entity.position(host) else {
+                return false;
+            };
+            pos[1] += entity.eye_height(host).unwrap_or(1.62);
+            let reach = if player.game_mode(host).is_some_and(|mode| mode as i32 == 1) {
+                5.0
+            } else {
+                4.5
+            };
+            solid::near_station(host.dimension(), pos, reach)
+        });
+    let mut p = pad();
+    p.sync(pilot, nearby);
+    p.read(pilot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn at(key: Key) -> [f32; 2] {
+        let [x, y, w, h] = ENTER
+            .iter()
+            .chain(&CONTROLS)
+            .find(|b| b.key == key)
+            .unwrap()
+            .rect;
+        [x + w / 2., y + h / 2.]
+    }
+    #[test]
+    fn separate_fingers_release_and_cancel_without_clicking_the_world() {
+        let mut p = Pad {
+            visible: true,
+            ..Default::default()
+        };
+        assert!(!p.start(1, at(Key::Forward)));
+        p.sync(Some(4), false);
+        for (i, key) in [
+            Key::Forward,
+            Key::Right,
+            Key::Up,
+            Key::PitchDown,
+            Key::RollLeft,
+            Key::Brake,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(p.start(i as u64, at(key)));
+        }
+        let (input, action) = p.read(Some(4));
+        assert_eq!(action, None);
+        assert_eq!(
+            input,
+            PilotInput {
+                throttle: 1.,
+                yaw: -1.,
+                pitch: -1.,
+                roll: -1.,
+                vertical: 1.,
+                brake: true
+            }
+        );
+        assert!(p.update(1, [0.5; 2], false));
+        assert_eq!(p.read(Some(4)).0.yaw, 0.);
+        assert!(p.update(1, at(Key::Exit), true));
+        assert!(p.update(5, at(Key::Brake), true));
+        assert!(!p.read(Some(4)).0.brake);
+        assert_eq!(p.read(Some(4)).0.throttle, 1.);
+        p.sync(Some(8), false);
+        assert_eq!(p.read(Some(8)), Default::default());
+        assert!(p.start(10, at(Key::Reverse)));
+        assert_eq!(p.read(Some(8)).0.throttle, -1.);
+        p.clear();
+        assert_eq!(p.read(Some(8)), Default::default());
+    }
+    #[test]
+    fn pilot_and_exit_require_a_release_inside_and_never_repeat() {
+        let mut p = Pad {
+            visible: true,
+            ..Default::default()
+        };
+        assert!(!p.start(1, at(Key::Pilot)));
+        for (pilot, key) in [(None, Key::Pilot), (Some(42), Key::Exit)] {
+            p.sync(pilot, pilot.is_none());
+            assert!(p.start(1, at(key)));
+            assert_eq!(p.read(pilot).1, None);
+            assert!(p.update(1, [0.5; 2], true));
+            assert_eq!(p.read(pilot).1, None);
+            assert!(p.start(1, at(key)) && p.update(1, at(key), true));
+            assert_eq!(p.read(pilot).1, Some(net::ACTION_TOGGLE_PILOT));
+            assert_eq!(p.read(pilot).1, None);
+        }
+    }
+    #[test]
+    fn controls_fit_the_viewport_and_leave_the_hotbar_and_look_area_clear() {
+        for b in &CONTROLS {
+            let [x, y, w, h] = b.rect;
+            assert!(
+                x >= 0.
+                    && y >= 0.
+                    && x + w <= 1.
+                    && y + h < 0.84
+                    && w * 320. >= 40.
+                    && h * 180. >= 20.
+            );
+            assert!(!b.contains([0.5; 2]));
+            for other in CONTROLS.iter().filter(|o| o.key != b.key) {
+                let [l, t, a, b] = other.rect;
+                assert!(x + w <= l || y + h <= t || x >= l + a || y >= t + b);
+            }
+        }
+    }
+}

@@ -365,7 +365,7 @@ fn in_rect(p: [f32; 2], r: [f32; 4]) -> bool {
     p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
 }
 
-fn draw_box(draw: &mut dyn DrawContext, rect: [f32; 4], bg: u32, border: u32) {
+pub(super) fn draw_box(draw: &mut dyn DrawContext, rect: [f32; 4], bg: u32, border: u32) {
     let [x, y, w, h] = rect;
     draw.fill(rect, bg);
     draw.fill([x, y, w, 1.0], border);
@@ -374,7 +374,7 @@ fn draw_box(draw: &mut dyn DrawContext, rect: [f32; 4], bg: u32, border: u32) {
     draw.fill([x + w - 1.0, y, 1.0, h], border);
 }
 
-fn draw_button(draw: &mut dyn DrawContext, rect: [f32; 4], label: &str, bg: u32, hovered: bool) {
+pub(super) fn draw_button(draw: &mut dyn DrawContext, rect: [f32; 4], label: &str, bg: u32, hovered: bool) {
     let border = if hovered { 0xFF_FFF0C2 } else { BRASS };
     draw_box(draw, rect, bg, border);
     let tw = draw.text_width(label);

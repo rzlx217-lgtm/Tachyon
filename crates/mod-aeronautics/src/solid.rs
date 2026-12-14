@@ -7,10 +7,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use aeronautics_physics::math::{
     Quat, Vec3, quat_canonical, quat_rotate, quat_rotate_inv, quat_slerp, v_add, v_len, v_sub,
 };
-use aeronautics_physics::{BlockRole, WheelVisualState};
+use aeronautics_physics::{StepTelemetry, WheelVisualState};
 pub use aeronautics_physics::{Facing, TireKind};
 
-use crate::net::{RenderBlock, VesselPoseUpdate, VesselSnapshot, role_from_code};
+use crate::net::{RenderBlock, VesselPoseUpdate, VesselSnapshot};
 use crate::entity_collision::{self, Hull};
 use create_kinetics::rules::collider::EntityBody;
 use std::sync::Arc;
@@ -132,8 +132,18 @@ fn vessels() -> MutexGuard<'static, HashMap<u64, ClientVessel>> {
     VESSELS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn set_local_pilot_vessel(id: u64) {
-    LOCAL_PILOT_VESSEL.store(id, Ordering::Relaxed);
+fn switch_pilot(id: u64) {
+    if LOCAL_PILOT_VESSEL.swap(id, Ordering::Relaxed) != id {
+        crate::reset_pilot_inputs();
+    }
+}
+
+pub(crate) fn set_local_pilot_vessel(id: u64, player: Option<u128>) {
+    if id == 0 || vessels().get(&id).is_some_and(|v| {
+        v.snapshot.pilot_uuid == player && helm_local_pos(&v.snapshot).is_some()
+    }) {
+        switch_pilot(id);
+    }
 }
 
 pub(crate) fn local_pilot_vessel_id() -> Option<u64> {
@@ -187,14 +197,20 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
         return;
     }
     snap.orientation = quat_canonical(snap.orientation);
-    if snap.pilot_uuid.is_none() && LOCAL_PILOT_VESSEL.load(Ordering::Relaxed) == snap.id {
-        LOCAL_PILOT_VESSEL.store(0, Ordering::Relaxed);
-    }
     if snap.grabbed_by.is_none() && LOCAL_GRAB_VESSEL.load(Ordering::Relaxed) == snap.id {
         LOCAL_GRAB_VESSEL.store(0, Ordering::Relaxed);
     }
 
     let mut map = vessels();
+    if local_pilot_vessel_id() == Some(snap.id) {
+        if helm_local_pos(&snap).is_none()
+            || map.get(&snap.id).is_none_or(|v| v.snapshot.pilot_uuid != snap.pilot_uuid)
+        {
+            switch_pilot(0);
+        } else if map.get(&snap.id).is_some_and(|v| v.snapshot.pilot_seat != snap.pilot_seat) {
+            crate::reset_pilot_inputs();
+        }
+    }
     let unchanged_blocks = map
         .get(&snap.id)
         .filter(|old| old.snapshot.blocks == snap.blocks);
@@ -400,7 +416,7 @@ pub fn client_tick() {
 
 pub(crate) fn remove_vessel(id: u64) {
     if LOCAL_PILOT_VESSEL.load(Ordering::Relaxed) == id {
-        LOCAL_PILOT_VESSEL.store(0, Ordering::Relaxed);
+        switch_pilot(0);
     }
     if LOCAL_GRAB_VESSEL.load(Ordering::Relaxed) == id {
         LOCAL_GRAB_VESSEL.store(0, Ordering::Relaxed);
@@ -409,7 +425,7 @@ pub(crate) fn remove_vessel(id: u64) {
 }
 
 pub fn clear() {
-    LOCAL_PILOT_VESSEL.store(0, Ordering::Relaxed);
+    switch_pilot(0);
     LOCAL_GRAB_VESSEL.store(0, Ordering::Relaxed);
     vessels().clear();
 }
@@ -431,14 +447,6 @@ pub(crate) fn diagram_data(id: u64, dimension: &str, target: usize) -> Option<cr
         speed: v_len(snap.velocity),
         rpm: snap.engine_rpm,
     })
-}
-
-pub(crate) fn snapshot_for_render(dimension: &str) -> Vec<ClientVessel> {
-    vessels()
-        .values()
-        .filter(|v| v.snapshot.dimension == dimension)
-        .cloned()
-        .collect()
 }
 
 pub(crate) fn interpolated_pose(v: &ClientVessel, partial: f64) -> (Vec3, Quat) {
@@ -464,68 +472,43 @@ pub(crate) fn to_local(pos: Vec3, ori: Quat, com: Vec3, world: Vec3) -> Vec3 {
     v_add(rel, com)
 }
 
-pub(crate) fn helm_local_pos(snap: &VesselSnapshot) -> Vec3 {
-    if let Some(seat_pos) = snap.pilot_seat
-        && let Some(b) = snap.blocks.iter().find(|b| b.local == seat_pos)
-    {
-        let y_off = if matches!(role_from_code(b.role_code), BlockRole::Seat) {
-            0.56
-        } else {
-            1.02
-        };
-        return [
-            f64::from(b.local[0]) + 0.5,
-            f64::from(b.local[1]) + y_off,
-            f64::from(b.local[2]) + 0.5,
-        ];
-    }
-    if let Some(seat) = snap
-        .blocks
-        .iter()
-        .find(|b| matches!(role_from_code(b.role_code), BlockRole::Seat))
-    {
-        return [
-            f64::from(seat.local[0]) + 0.5,
-            f64::from(seat.local[1]) + 0.56,
-            f64::from(seat.local[2]) + 0.5,
-        ];
-    }
-    if let Some(helm) = snap
-        .blocks
-        .iter()
-        .find(|b| matches!(role_from_code(b.role_code), BlockRole::Helm))
-    {
-        return [
-            f64::from(helm.local[0]) + 0.5,
-            f64::from(helm.local[1]) + 1.02,
-            f64::from(helm.local[2]) + 0.5,
-        ];
-    }
-    if let Some(asm) = snap
-        .blocks
-        .iter()
-        .find(|b| matches!(role_from_code(b.role_code), BlockRole::Assembler))
-    {
-        return [
-            f64::from(asm.local[0]) + 0.5,
-            f64::from(asm.local[1]) + 1.02,
-            f64::from(asm.local[2]) + 0.5,
-        ];
-    }
-    if let Some(top) = snap.blocks.iter().max_by(|a, b| {
-        let da = (f64::from(a.local[0]) + 0.5 - snap.center_of_mass[0]).powi(2)
-            + (f64::from(a.local[2]) + 0.5 - snap.center_of_mass[2]).powi(2);
-        let db = (f64::from(b.local[0]) + 0.5 - snap.center_of_mass[0]).powi(2)
-            + (f64::from(b.local[2]) + 0.5 - snap.center_of_mass[2]).powi(2);
-        a.local[1].cmp(&b.local[1]).then_with(|| db.total_cmp(&da))
-    }) {
-        return [
-            f64::from(top.local[0]) + 0.5,
-            f64::from(top.local[1]) + 1.02,
-            f64::from(top.local[2]) + 0.5,
-        ];
-    }
-    snap.center_of_mass
+fn helm_local_pos(snap: &VesselSnapshot) -> Option<Vec3> {
+    snap.pilot_uuid?;
+    let pos = snap.pilot_seat?;
+    let b = snap.blocks.iter().find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
+    let y = if aeronautics_physics::is_seat(&b.block_id) { 0.56 } else { 1.02 };
+    Some([f64::from(pos[0]) + 0.5, f64::from(pos[1]) + y, f64::from(pos[2]) + 0.5])
+}
+
+pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
+    vessels().values().any(|v| {
+        let s = &v.snapshot;
+        s.dimension == dimension && s.pilot_uuid.is_none() && s.blocks.iter().any(|b| {
+            crate::pilot_station(&b.block_id) && v_len(v_sub(
+                to_world(s.position, s.orientation, s.center_of_mass, b.local.map(|n| f64::from(n) + 0.5)), eye,
+            )) <= reach
+        })
+    })
+}
+
+pub(crate) struct Instruments {
+    pub telemetry: StepTelemetry,
+    pub heat: u8,
+    pub engine_rpm: f32,
+    pub drive: Option<crate::net::DriveReading>,
+}
+
+/// Prefer a driven propeller or wheel. Surface stalls even if a second network still runs.
+pub(crate) fn instruments(id: u64, dimension: &str) -> Option<Instruments> {
+    let map = vessels();
+    let v = map.get(&id)?;
+    let s = &v.snapshot;
+    if s.dimension != dimension { return None; }
+    let drive = v.drives.iter().max_by_key(|r| {
+        let block = &v.blocks[usize::from(r.index)].block_id;
+        (r.stalled, crate::rotor_id(block) || block == "offroad:wheel_mount", r.rpm != 0.0)
+    }).copied();
+    Some(Instruments { telemetry: s.telemetry, heat: s.burner_heat, engine_rpm: s.engine_rpm, drive })
 }
 
 /// Keeps the local player riding cleanly on the helm seat when piloting or standing on a vessel deck.
@@ -549,12 +532,13 @@ fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut 
     if let Some(pilot_id) = local_pilot_vessel_id()
         && let Some(v) = map.get(&pilot_id)
         && dimension.is_none_or(|dim| dim == v.snapshot.dimension)
+        && let Some(local) = helm_local_pos(&v.snapshot)
     {
         let seat = to_world(
             v.snapshot.position,
             v.snapshot.orientation,
             v.snapshot.center_of_mass,
-            helm_local_pos(&v.snapshot),
+            local,
         );
         if vec_finite_safe(&seat) {
             player.position = seat;
@@ -599,9 +583,82 @@ fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut 
 mod tests {
     use super::*;
     use crate::net::{RenderBlock, encode_role};
-    use aeronautics_physics::{Facing, IDENTITY_QUAT, StepTelemetry};
+    use aeronautics_physics::{BlockRole, Facing, IDENTITY_QUAT, StepTelemetry};
 
     static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn only_the_assigned_pilot_attaches_to_a_real_station() {
+        use aeronautics_physics::{BlockCell, RigidContraption};
+        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = RigidContraption::from_blocks(9, [10., 60., 1.], vec![
+            BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+            BlockCell::new([0,1,0], "create:red_seat", Facing::North),
+            BlockCell::new([2,1,0], "simulated:steering_wheel", Facing::North),
+        ]);
+        let mut s = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        apply_snapshot(s.clone());
+        assert!(near_station(dim, [10.5,61.5,1.5], 4.5));
+        assert!(!near_station("nether", [10.5,61.5,1.5], 4.5));
+        assert!(!near_station(dim, [0.;3], 4.5));
+        s.pilot_uuid = Some(42);
+        for invalid in [None, Some([0;3]), Some([200;3])] {
+            s.pilot_seat = invalid;
+            apply_snapshot(s.clone());
+            set_local_pilot_vessel(9, Some(42));
+            assert_eq!(local_pilot_vessel_id(), None);
+        }
+        for (pos, y) in [([0,1,0], 1.56), ([2,1,0], 2.02)] {
+            s.pilot_seat = Some(pos);
+            apply_snapshot(s.clone());
+            assert!(!near_station(dim, [10.5,61.5,1.5], 4.5));
+            set_local_pilot_vessel(9, Some(41));
+            assert_eq!(local_pilot_vessel_id(), None);
+            set_local_pilot_vessel(9, Some(42));
+            assert_eq!(local_pilot_vessel_id(), Some(9));
+            let mut player = LocalPlayer { position: [0.;3], velocity: [1.;3], width: 0.6,
+                height: 1.8, max_up_step: 0.6, on_ground: false, fall_distance: 3., passenger: false };
+            assert!(local_player_pass(&mut player));
+            assert_eq!(player.position, [10.5 + f64::from(pos[0]), 60. + y, 1.5]);
+            assert_eq!(player.velocity, [0.;3]);
+            let mut taken = s.clone();
+            taken.pilot_uuid = Some(43);
+            apply_snapshot(taken);
+            assert_eq!(local_pilot_vessel_id(), None);
+        }
+        clear();
+    }
+
+    #[test]
+    fn instruments_show_manual_rpm_and_prioritize_rotors_unless_a_network_stalls() {
+        use crate::net::DriveReading;
+        use aeronautics_physics::{BlockCell, RigidContraption};
+        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = RigidContraption::from_blocks(10, [0.; 3], vec![
+            BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::South),
+            BlockCell::new([0, 0, 1], "create:creative_motor", Facing::North),
+        ]);
+        let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        snap.engine_rpm = 32.;
+        snap.burner_heat = 8;
+        apply_snapshot(snap);
+        assert!(instruments(10, "minecraft:the_nether").is_none());
+        let manual = instruments(10, dim).unwrap();
+        assert_eq!((manual.drive, manual.engine_rpm, manual.heat), (None, 32., 8));
+        let rotor = DriveReading { rpm: -64., stress: 16., capacity: 32., ..Default::default() };
+        let motor = DriveReading { index: 1, rpm: 64., ..rotor };
+        set_drives(10, 1, vec![rotor, motor]);
+        assert_eq!(instruments(10, dim).unwrap().drive, Some(rotor));
+        let stalled = DriveReading { stalled: true, rpm: 0., stress: 48., ..motor };
+        set_drives(10, 2, vec![stalled, rotor]);
+        assert_eq!(instruments(10, dim).unwrap().drive, Some(stalled));
+        remove_vessel(10);
+        assert!(instruments(10, dim).is_none());
+    }
 
     #[test]
     fn received_stroke_advances_in_reverse_and_rejects_late_or_invalid_readings() {

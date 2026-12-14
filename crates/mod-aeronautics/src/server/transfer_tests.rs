@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 14] = [
+const STATES: [&str; 16] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -21,6 +21,8 @@ const STATES: [&str; 14] = [
     "create:copper_backtank[facing=north]",
     "create:hand_crank[facing=west]",
     "aeronautics:wooden_propeller[facing=east,reversed=false]",
+    "create:red_seat",
+    "simulated:steering_wheel[facing=north,ceiling=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -470,7 +472,7 @@ fn glued_cargo_survives_rollback_obstruction_and_world_reopen() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();
     let [root, chest, end] = [[10, 65, 10], [11, 65, 10], [12, 65, 10]];
-    for (pos, s) in [(root, 2), (chest, 3), (end, 5)] {
+    for (pos, s) in [(root, 14), (chest, 3), (end, 5)] {
         world.blocks.insert(pos, state(s));
         world.blocks.insert([pos[0], 64, 10], state(1));
     }
@@ -651,8 +653,8 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
         assert!(vessel.body.velocity[0].abs() < 1e-6 && vessel.body.velocity[2].abs() < 1e-6);
         vessel.pilot = Some(7);
         assert_eq!(vessel.take_drive(None).input.throttle, 0.0);
-        vessel.pilot_seat = Some([0; 3]);
-        assert_eq!(vessel.take_drive(None).input.throttle, 1.0);
+        vessel.pilot_seat = Some([0; 3]); // An iron block cannot be a station.
+        assert_eq!(vessel.take_drive(None).input.throttle, 0.0);
         vessel.pilot = None;
         vessel.pilot_seat = None;
         let grab = GrabTarget { target_world: [2., 67., 0.], grab_local: [0.5; 3] };
@@ -664,4 +666,63 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
         assert_eq!(vessel.take_drive(None), VesselDrive::default());
         clear();
     }
+}
+
+#[test]
+fn only_a_seated_owner_drives_and_switching_is_transactional() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let [deck, chair, wheel] = [[1, 65, 0], [0, 65, 0], [10, 65, 0]];
+    for (pos, block) in [(deck, 5), (chair, 14), (wheel, 15)] {
+        world.blocks.insert(pos, state(block));
+    }
+    load(&world);
+    lock().glued_boxes.insert(DIM.into(), vec![[chair, deck]]);
+    assert!(assemble_at(&mut world, DIM, deck, Some(1)).is_err());
+    assert_eq!(world.blocks[&deck], state(5));
+    let (first, _) = assemble_at(&mut world, DIM, chair, None).unwrap();
+    let input = PilotInput { throttle: -1.0, yaw: 0.4, pitch: 0.5, roll: -0.7, vertical: 0.8, brake: true };
+    {
+        let mut s = lock();
+        assert_eq!(s.nearest_station(DIM, [0.5, 66., 0.5], 4.5), Some((first, [0; 3])));
+        assert!(s.nearest_station(DIM, [5.5, 66., 0.5], 4.5).is_none());
+        assert!(s.nearest_station("elsewhere", [0.5, 66., 0.5], 4.5).is_none());
+        assert!(s.sit(1, DIM, first, [1, 0, 0]).is_err());
+        assert!(s.sit(1, "elsewhere", first, [0; 3]).is_err());
+        assert_eq!(s.sit(1, DIM, first, [0; 3]).unwrap().len(), 1);
+        assert!(s.sit(1, DIM, first, [0; 3]).unwrap().is_empty());
+        assert!(s.sit(2, DIM, first, [0; 3]).is_err());
+        assert!(s.nearest_station(DIM, [0.5, 66., 0.5], 4.5).is_none());
+        s.controls(2, DIM, first, input);
+        s.controls(1, "elsewhere", first, input);
+        assert_eq!(s.vessels[&first].last_input, PilotInput::default());
+        s.controls(1, DIM, first, input);
+        assert_eq!(s.vessels.get_mut(&first).unwrap().take_drive(None).input, input);
+        for _ in 0..9 { assert!(s.expire_controls(DIM, |_| true).is_empty()); }
+        assert_eq!(s.vessels[&first].last_input, input);
+        assert!(s.expire_controls(DIM, |_| true).is_empty());
+        assert_eq!(s.vessels[&first].last_input, PilotInput::default());
+        s.controls(1, DIM, first, input);
+    }
+    world.refuse_save = true;
+    assert!(assemble_at(&mut world, DIM, wheel, Some(1)).is_err());
+    assert_eq!(lock().pilots.get(&1), Some(&first));
+    assert_eq!(lock().vessels[&first].last_input, input);
+    world.refuse_save = false;
+    let (second, _) = assemble_at(&mut world, DIM, wheel, Some(1)).unwrap();
+    {
+        let mut s = lock();
+        assert_eq!(s.vessels[&first].pilot, None);
+        assert_eq!(s.vessels[&first].last_input, PilotInput::default());
+        assert!(s.vessels[&second].seated());
+        s.controls(1, DIM, first, input);
+        assert_eq!(s.vessels[&first].last_input, PilotInput::default());
+        assert_eq!(s.sit(1, DIM, first, [0; 3]).unwrap().len(), 2);
+        assert!(s.sit(2, DIM, second, [0; 3]).is_ok());
+        assert_eq!(s.expire_controls(DIM, |id| id != 1).len(), 1);
+        assert!(s.leave(1).is_none());
+        assert!(s.leave(2).is_some());
+        assert!(s.pilots.is_empty());
+    }
+    clear();
 }

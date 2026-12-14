@@ -589,7 +589,10 @@ pub fn snapshot_from(
 
 impl PilotPacket {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(30);
+        let mut out = Vec::with_capacity(31);
+        // Legacy packets start with the little-endian id. Escape only ids
+        // whose low byte is also the discriminator for a structured UI message.
+        if self.vessel_id as u8 == CLIENT_MSG_MAGIC { out.push(0); }
         out.extend_from_slice(&self.vessel_id.to_le_bytes());
         out.extend_from_slice(&self.input.throttle.to_le_bytes());
         out.extend_from_slice(&self.input.pitch.to_le_bytes());
@@ -602,9 +605,11 @@ impl PilotPacket {
     }
 
     pub fn decode(data: &[u8]) -> Option<Self> {
-        if data.first() == Some(&CLIENT_MSG_MAGIC) || data.len() < 30 {
-            return None;
-        }
+        let data = match data {
+            [0, CLIENT_MSG_MAGIC, ..] if data.len() == 31 => &data[1..],
+            [first, ..] if data.len() == 30 && *first != CLIENT_MSG_MAGIC => data,
+            _ => return None,
+        };
         let vessel_id = u64::from_le_bytes(data[0..8].try_into().ok()?);
         let f = |i: usize| -> Option<f32> {
             let value = f32::from_le_bytes(data[i..i + 4].try_into().ok()?);
@@ -1418,6 +1423,17 @@ mod tests {
         };
         let decoded = PilotPacket::decode(&pkt.encode()).expect("decode PilotPacket");
         assert_eq!(pkt, decoded);
+        assert_eq!(pkt.encode().len(), 30);
+        for vessel_id in [0, 161, 417, 929, u64::MAX] {
+            let packet = PilotPacket { vessel_id, ..pkt };
+            let bytes = packet.encode();
+            assert!(ClientMsg::decode(&bytes).is_none());
+            assert_eq!(PilotPacket::decode(&bytes), Some(packet));
+        }
+        let mut bytes = pkt.encode();
+        bytes[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(PilotPacket::decode(&bytes).is_none());
+        assert!(PilotPacket::decode(&bytes[..29]).is_none());
     }
 
     #[test]

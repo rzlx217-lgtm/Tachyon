@@ -234,7 +234,8 @@ pub(crate) fn classify_hit(
             kind: VALUE_VELOCITY_MAX,
         });
     }
-    if is_seat(&hit.block_id) {
+    if is_seat(&hit.block_id) && !configuring && !held_id.ends_with("_dye")
+        && !matches!(held_id, "simulated:honey_glue" | "create:super_glue") {
         return Some(VesselInteraction::TogglePilot {
             vessel_id: hit.vessel_id,
             seat: hit.local,
