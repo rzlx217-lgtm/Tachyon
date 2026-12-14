@@ -2,10 +2,10 @@
 
 > **Untuk agen AI berikutnya:** Baca dokumen ini lebih dulu sebelum memindai ulang kode. Seluruh status progres, peta file, bug yang sudah terverifikasi, keputusan lisensi fisika, aset/kode Create yang bisa dipakai ulang, dan tahapan kerja terurut dicatat secara jujur di sini.
 
-- **Tanggal pembaruan** 14 Desember 2026
-- **Baseline:** `e0a958682e` + upgrade penuh `mod-create` ke `leanwrldd/Create-Horizon` (`5dff5d42d7` / `0.1.6`), bump target Create Aeronautics ke **`1.3.3`** (`fetch.rs` + `aeronautics_port.rs` `VERSION = "5"`), dan **Tahap 4 Slice 1** (`AltitudeSensor` min/max Y & `VelocitySensor` max b/s terkonfigurasi via `ValueBox`) pada cabang `tachyon` ([issue #2](https://github.com/barkfart34-netizen/Tachyon/issues/2)).
+- **Tanggal pembaruan** 15 Desember 2026
+- **Baseline:** `e0a958682e` + upgrade penuh `mod-create` ke `leanwrldd/Create-Horizon` (`5dff5d42d7` / `0.1.6`), bump target Create Aeronautics ke **`1.3.3`** (`fetch.rs` + `aeronautics_port.rs` `VERSION = "9"`), dan **Tahap 4 Slice 1** (`AltitudeSensor` min/max Y & `VelocitySensor` max b/s terkonfigurasi via `ValueBox`) pada cabang `tachyon` ([issue #2](https://github.com/barkfart34-netizen/Tachyon/issues/2)).
 - **Target mod referensi:** `create-aeronautics-bundled-1.21.1-1.3.3.jar` (berbasis **Create 6.0.10** + **Sable 2.x** `dev.ryanhcode.sable`, total **905 kelas Java top-level**: `simulated` 634, `aeronautics` 202, `offroad` 69). *(Di-upgrade dari `1.3.2` di `fetch.rs` dengan verifikasi SHA-512 Modrinth agar cocok dengan modpack penuh di [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md).)*
-- **Status lokal** Cabang `tachyon-aeronautics-kinetics` melanjutkan Tahap 4 Slice 5. Diagram kapal, layar sensor ketinggian, Linked Typewriter dan editor nama kapal tetap tersedia.
+- **Status lokal** Cabang `tachyon-aeronautics-kinetics` mencapai Tahap 4 dengan tujuh kelompok perbaikan dan Swivel Bearing awal. Lihat [hasil regresi dan batas pengujian](aeronautics-playtest-followup.md). Diagram kapal, layar sensor ketinggian, Linked Typewriter dan editor nama kapal tetap tersedia.
 - **Kebijakan lisensi solver fisika:** `aeronautics-physics` memakai **`rapier3d-f64 0.36.1`** + **`parry3d-f64 0.31.1`** resmi Dimforge (berlisensi **Apache-2.0**). Fork **`ryanhcode/sable`** / `sable_rapier` **ditolak dan tidak boleh disalin** ke repositori karena berlisensi **PolyForm Shield 1.0.0** (non-compete source-available).
 - **Dokumen pendamping:** [rencana-modpack.md](rencana-modpack.md) · [create-port.md](create-port.md) · [tce.md](tce.md) · [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md) · [all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)
 
@@ -111,7 +111,7 @@
         - **`python tools/check_public_tree.py`:** `Public tree check passed.`
 
 ### Fondasi sebelumnya (`586c9dda2a`) yang tetap aktif
-- **Unduh & staging aset runtime (tanpa aset ARR di repo):** `tachyon/fetch.rs` mengunduh JAR bundel Create Aeronautics 1.3.2 dan `tachyon/aeronautics_port.rs` (`VERSION = "4"`) mengekstrak `aeronautics`, `simulated`, dan `offroad` secara bersih (strip namespace `create` lintas-mod & direktori nested `horizon/`), merestorasi JSON `neoforge:obj`, dan menormalkan cuboid model.
+- **Unduh & staging aset runtime (tanpa aset ARR di repo):** `tachyon/fetch.rs` mengunduh JAR bundel Create Aeronautics 1.3.3 dan `tachyon/aeronautics_port.rs` (`VERSION = "9"`) mengekstrak `aeronautics`, `simulated`, dan `offroad` secara bersih (strip namespace `create` lintas-mod & direktori nested `horizon/`), merestorasi JSON `neoforge:obj`, dan menormalkan cuboid model.
 - **Tab Kreatif tunggal:** Semua blok dan item `aeronautics`, `simulated`, dan `offroad` tergabung dalam 1 tab kreatif `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`), tetap dapat dicari per namespace.
 - **Kamera bebas & HUD pilot:** Kamera pilot bebas (`Shift` turun, `Ctrl`/`C` turun ketinggian); HUD pilot strip berbingkai brass tampil saat mengemudi (`render.rs::render_gui_post`).
 
@@ -158,7 +158,7 @@
 | File & Simbol | Peran |
 |---|---|
 | `crates/horizon-client/src/tachyon/fetch.rs` | Sumber unduhan JAR `AERONAUTICS` (tanpa menyalin `data/create/` lintas-namespace) |
-| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `VERSION = "5"`, `refresh_all`, `fix`, `restore_recipes`, strip namespace asing & normalisasi model OBJ/cuboid |
+| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `VERSION = "9"`, `refresh_all`, `fix`, `restore_recipes`, strip namespace asing & normalisasi model OBJ/cuboid |
 | `crates/horizon-client/src/tachyon/import.rs:138-140` | Memanggil `aeronautics_port::fix` & `restore_recipes` saat impor mod |
 | `crates/horizon-client/src/creative.rs` | Menggabungkan `aeronautics`, `simulated`, `offroad` ke tab `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`) |
 | `crates/horizon-client/src/tachyon_native_mods.rs:14,17,112` | Pendaftaran `mod_aeronautics` bersama `horizon_quests` dan `mod_create` |
@@ -190,7 +190,7 @@
 | 10 | Simulasi Kinetik & Redstone Onboard | SubLevel penuh: jaringan kinetik Create, redstone, mesin, dan blok entity tetap hidup di kapal | **0%** — blok di atas kendaraan masih snapshot statis `BlockCell` sampai mendarat | **0%** | Tahap 3 |
 | 11 | Sensor & Redstone Link Onboard | `AltitudeSensor`, `SpeedSensor`, `Compass`, `Gyroscope`, `AnalogLever` | Pembacaan telemetri pasif di `sensors.rs`, belum memancarkan sinyal redstone onboard | **10%** | Tahap 3 |
 | 12 | GUI Kustom `simulated` | `DiagramScreen`, `LinkedTypewriterScreen`, `AltitudeSensorScreen`, `NameplateScreen`, ValueBox | HUD pilot, sensor ketinggian gabungan, diagram tiga tampak, Linked Typewriter dengan frekuensi per tombol, editor nama bersama dan tulisan di papan kapal | Uji main dan penyempurnaan tersisa | Tahap 4 |
-| 13 | Blok Mekanik Lanjutan `simulated` | `SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`, `Anchor` | Belum diporting sebagai perilaku mekanik aktif | **0%** | Tahap 4 |
+| 13 | Blok Mekanik Lanjutan `simulated` | `SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`, `Anchor` | Swivel Bearing memakai sendi Rapier, input roda gigi dan poros terpisah, redstone, kunci pas, serta pelat bergerak | Mode penguncian lanjutan dan mekanik lain masih terbuka | Tahap 4 |
 | 14 | Audio & Partikel | Suara propeller, burner, roda/suspensi, lem, partikel api/asap/madu/angin/debu | Partikel burner (`flame`/`soul_fire_flame`/`smoke`), propeller (`cloud`), debu ban, partikel & suara madu, serta `campfire.crackle` burner & suara pasang ban/pemantik api sudah jalan; suara putaran propeller & gesekan suspensi lanjutan belum ada | **55%** | Tahap 2 |
 | 15 | Persistensi, Multiplayer & Lifecycle | Simpan/muat vessel di dunia, sinkron LAN/server, rejoin/shutdown bersih | `vessels-v1.json` tervalidasi penuh, rollback atomic, bersihkan pilot saat disconnect/reopen, sinkron animasi `EXTRA_VESSEL_ANIM`, lulus playtest `smoke.py` + `lan.py` | **75%** | **Tahap 1 selesai** (SubLevel state di Tahap 3) |
 | 16 | Kontrol Sentuh Android | Overlay kontrol kendaraan di Android | Overlay dasar + lulus `cargo check --target aarch64-linux-android`; belum disinkronkan ke kontrol steering/GUI baru | **45%** | Tahap 4 |
@@ -236,7 +236,7 @@
    - [x] Diagram kapal dengan proyeksi tiga tampak, telemetri dan pemilihan sasaran sesuai bidikan.
    - [x] `LinkedTypewriterScreen`: papan ketik 37 tombol onboard; tombol ditahan mengirim ke Redstone Link dunia (entri manual Create) dan memberi daya onboard; frekuensi per tombol dari item di tangan.
    - [x] `NameplateScreen` untuk 16 warna papan pada kapal rakitan. Satu nama per kapal, disinkronkan oleh server dan dipulihkan saat perakitan ulang.
-2. **Blok Mekanik Lanjutan:** `SwivelBearing`, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`.
+2. **Blok Mekanik Lanjutan** Lengkapi mode penguncian Swivel Bearing, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon`.
 3. **Polish Android:** sinkronkan layout sentuh Android agar nyaman dengan skema kemudi & GUI baru.
 
 ---

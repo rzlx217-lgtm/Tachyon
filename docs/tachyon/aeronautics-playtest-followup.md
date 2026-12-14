@@ -1,8 +1,23 @@
 # Aeronautics Playtest Follow-up Plan
 
-Status: plan only. Do not implement from this document before checking `AGENTS.md`, `tools/.tachyon-session-handoff.md`, Git status, and the current branch commit.
+## Checkpoint on 15 December 2026
 
-## Prompt for the next AI agent
+The seven follow-up groups are implemented through `56dc429916`. APK #34 targets `77e6607f2b`, including the release title update. Swivel Bearing landed separately in `7f779df0ad`. Use the matching executable and bundle when reproducing a result.
+
+| Area | Regression coverage and remaining checks |
+| --- | --- |
+| Creative Motor | Six faces, signed RPM, persistence and connection to a shaft or gearbox. Check the hold gesture in a normal world. |
+| Walking | No walk impulse on the single-block or 81-block iron hull. Explicit Staff and pilot input remain separate. |
+| Placement | Steering wheel, propellers and drivetrain orientation have automated coverage. Inspect placed models in game. |
+| Symmetric Sail | Preview and placement share the X, Y and Z direction rules. Check the touch gesture on hardware. |
+| Models | The 1.3.3 CPU bake covers the four reported models and 24 bearing states plus six link orientations. Inspect the rendered textures in game. |
+| Pilot | Seating gates controls, including the Android touch layout. Test the HUD and simultaneous touches on a device. |
+| Smart Glue | Sneak-use Honey Glue to preview. Release both controls, then use the white starting block to confirm. Use a different block to cancel. The server rechecks the selection before writing. Test two live clients. |
+| Swivel Bearing | The wrench assembles or lands the rotor. The cog drives the hinge, the back shaft powers onboard machinery, and redstone unlocks the hinge. Tests cover independent networks, removed power, release on base loss, rotated inventory, glue and reassembly. Check live rotation and the remaining locking modes. |
+
+The four local suites recorded 45 physics, 2,622 kinetics, 74 Aeronautics and 174 Create passes, including the separate final Create run. Two tests were ignored. The 1.3.3 importer suite passed 10 tests. The isolated Windows #25 baseline exercised assembly, diagram navigation, dismissal and grid fallback. Physical Android and a fresh two-client LAN run remain open.
+
+## Original playtest checklist
 
 Work on the Tachyon Create Aeronautics playtest fixes on branch `tachyon-aeronautics-kinetics`. Preserve local launcher changes, untracked files, archived caches, existing Aeronautics screens, and the current `create-kinetics` integration. Use GitHub Actions for APK and Windows builds because local storage is limited.
 
