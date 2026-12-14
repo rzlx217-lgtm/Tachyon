@@ -769,7 +769,7 @@ mod glue_tests {
             true
         }
         fn recipes_of_type(&self, kind: &str) -> &[crate::compat::CustomRecipe] {
-            if kind == RECIPE_TYPE { &self.recipes } else { &[] }
+            if self.recipes.first().is_some_and(|r| r.json["type"] == kind) { &self.recipes } else { &[] }
         }
         fn recipe_ingredient(&self, json: &Value) -> Option<crate::compat::Ingredient> {
             let item = json.as_str()?.to_owned();
@@ -870,6 +870,67 @@ mod glue_tests {
     fn describe(world: &World) -> String {
         let depot = &world.entities[&DEPOT];
         format!("depot items {:?} nbt {:?}; press nbt {:?}; refused {}", depot.items, depot.nbt, world.entities[&PRESS].nbt, world.refused)
+    }
+
+    fn moving_recipe(kind: &str, machine: &str, container: Option<&str>, inputs: &[&str], result: &str) {
+        use crate::sublevel::Sublevel;
+        use create_kinetics::rules::contraption::State;
+        let mut services = World::new(9);
+        services.recipes = vec![crate::compat::CustomRecipe {
+            id: format!("create:test/{}", kind.split(':').next_back().unwrap()),
+            json: Arc::new(json!({
+                "type": kind, "processing_time": 30,
+                "ingredients": inputs.iter().map(|id| json!({"item": id})).collect::<Vec<_>>(),
+                "results": [{"id": result}]
+            })),
+        }];
+        let mut level = Sublevel::default();
+        let mut data = Compound::new();
+        data.insert("Items".into(), Tag::List(inputs.iter().enumerate().map(|(i, item)| {
+            let mut stack = ItemStack::new(item, 1).to_tag();
+            stack.insert("Slot".into(), Tag::Byte(i as i8));
+            Tag::Compound(stack)
+        }).collect()));
+        let inventory = if let Some(id) = container {
+            assert!(level.insert(PRESS, State::new(machine), Some(Compound::new())));
+            assert!(level.insert(DEPOT, State::new(id), Some(data)));
+            DEPOT
+        } else {
+            assert!(level.insert(PRESS, State::new(machine), Some(data)));
+            PRESS
+        };
+        let mut solved = create_kinetics::Solution::default();
+        for tick in 0..160 {
+            solved.speeds.insert(PRESS, if (1..40).contains(&tick) { 0. } else { -128. });
+            assert!(level.step(&mut services, &solved, &Default::default()));
+            let mut next = Sublevel::default();
+            for (pos, state, data) in level.into_entities() {
+                if pos == inventory && (tick == 39 || tick == 159) {
+                    let Tag::List(items) = &data[&"Items".into()] else { panic!("missing inventory") };
+                    let saved: Vec<_> = items.iter().map(|entry| {
+                        let Tag::Compound(stack) = entry else { panic!("invalid stack") };
+                        let item = ItemStack::from_tag(stack).unwrap();
+                        (item.item.to_string(), item.count)
+                    }).collect();
+                    let expected = if tick == 39 { inputs } else { std::slice::from_ref(&result) };
+                    assert_eq!(saved, expected.iter().map(|id| (id.to_string(), 1)).collect::<Vec<_>>());
+                }
+                assert!(next.insert(pos, state, Some(data)));
+            }
+            level = next;
+        }
+        assert_eq!(services.count(result), 0);
+    }
+
+    #[test]
+    fn moving_millstone_resumes_grinding_after_reload() {
+        moving_recipe("create:milling", "create:millstone", None, &["minecraft:wheat"], "create:wheat_flour");
+    }
+
+    #[test]
+    fn moving_mixer_consumes_both_basin_inputs_once_after_reload() {
+        moving_recipe("create:mixing", "create:mechanical_mixer", Some("create:basin"),
+            &["minecraft:red_dye", "minecraft:blue_dye"], "minecraft:purple_dye");
     }
 
     #[test]

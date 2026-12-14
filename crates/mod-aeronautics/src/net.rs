@@ -101,6 +101,7 @@ pub enum ClientMsg {
     CargoClick {
         vessel_id: u64,
         block_index: u32,
+        revision: u64,
         from_player: bool,
         slot: u8,
         half: bool,
@@ -144,6 +145,7 @@ impl ClientMsg {
             Self::CargoClick {
                 vessel_id,
                 block_index,
+                revision,
                 from_player,
                 slot,
                 half,
@@ -154,6 +156,7 @@ impl ClientMsg {
                 out.push(u8::from(from_player));
                 out.push(slot);
                 out.push(u8::from(half));
+                out.extend_from_slice(&revision.to_le_bytes());
             }
             Self::CargoClose => {
                 out.push(3);
@@ -204,12 +207,13 @@ impl ClientMsg {
                 kind: r.u8()?,
                 value: r.i32()?,
             }),
-            2 => Some(Self::CargoClick {
+            2 if matches!(r.0.len(), 15 | 23) => Some(Self::CargoClick {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
                 from_player: r.u8()? != 0,
                 slot: r.u8()?,
                 half: r.u8()? != 0,
+                revision: if r.0.is_empty() { 0 } else { r.u64()? },
             }),
             3 => Some(Self::CargoClose),
             6 => Some(Self::SetNameplate {
@@ -312,6 +316,7 @@ pub struct VesselPoseUpdate {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveReading {
     pub index: u16,
+    pub stroke: Option<(u16, u8)>,
     pub rpm: f32,
     pub angle: f32,
     pub stress: f32,
@@ -319,10 +324,37 @@ pub struct DriveReading {
     pub stalled: bool,
 }
 
+impl DriveReading {
+    pub fn rotation(self, partial: f32) -> f32 {
+        self.angle + self.rpm * partial * std::f32::consts::TAU / 1200.0
+    }
+
+    pub fn press_offset(self, partial: f32) -> f32 {
+        use create_kinetics::press;
+        let Some((ticks, mode)) = self.stroke else { return 0.0 };
+        let t = f32::from(ticks) + partial * press::progress_per_tick(self.rpm) as f32;
+        press::head_offset(true, t) * press::Mode::from_id(mode.into()).head_travel()
+    }
+
+    pub fn mixer_pose(self, partial: f32) -> (f32, f32) {
+        use create_kinetics::rules::mixer;
+        let running = self.stroke.is_some();
+        let ticks = i32::from(self.stroke.unwrap_or_default().0);
+        let offset = mixer::head_offset(running, ticks, if self.rpm == 0.0 { 0.0 } else { partial });
+        (offset, self.rotation(partial) * mixer::head_rotation_speed(running, ticks, 2.0))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
-    Drives { vessel_id: u64, readings: Vec<DriveReading> },
-    CargoUpdate { vessel_id: u64, block_index: u32, slots: Vec<(u8, String, u32)> },
+    Drives { vessel_id: u64, sequence: u64, readings: Vec<DriveReading> },
+    CargoUpdate {
+        vessel_id: u64,
+        block_index: u32,
+        revision: u64,
+        slots: Vec<(u8, String, u32)>,
+        player: Option<Vec<(u8, String, u32)>>,
+    },
     Snapshot(VesselSnapshot),
     PoseUpdate(VesselPoseUpdate),
     Remove(u64),
@@ -365,6 +397,7 @@ pub enum ServerMsg {
     OpenCargo {
         vessel_id: u64,
         block_index: u32,
+        revision: u64,
         title: String,
         cargo_slots: Vec<(u8, String, u32)>,
         player_slots: Vec<(u8, String, u32)>,
@@ -735,20 +768,24 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
-            ServerMsg::Drives { vessel_id, readings } => {
-                out.push(14);
+            ServerMsg::Drives { vessel_id, sequence, readings } => {
+                out.push(16);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&sequence.to_le_bytes());
                 for r in readings {
                     out.extend_from_slice(&r.index.to_le_bytes());
                     for value in [r.rpm, r.angle, r.stress, r.capacity] { out.extend_from_slice(&value.to_le_bytes()); }
                     out.push(u8::from(r.stalled));
+                    let stroke = r.stroke.map_or(0, |(ticks, mode)| (ticks + 1) | (u16::from(mode) << 12));
+                    out.extend_from_slice(&stroke.to_le_bytes());
                 }
             }
-            ServerMsg::CargoUpdate { vessel_id, block_index, slots } => {
-                out.push(15);
+            ServerMsg::CargoUpdate { vessel_id, block_index, revision, slots, player } => {
+                out.push(17);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
-                serde_json::to_writer(&mut out, slots).expect("serializable slot list");
+                out.extend_from_slice(&revision.to_le_bytes());
+                serde_json::to_writer(&mut out, &(slots, player)).expect("serializable slot lists");
             }
             ServerMsg::Glue(view) => {
                 out.push(3);
@@ -822,6 +859,7 @@ impl ServerMsg {
             ServerMsg::OpenCargo {
                 vessel_id,
                 block_index,
+                revision,
                 title,
                 cargo_slots,
                 player_slots,
@@ -847,6 +885,7 @@ impl ServerMsg {
                 };
                 push_slots(&mut out, cargo_slots);
                 push_slots(&mut out, player_slots);
+                out.extend_from_slice(&revision.to_le_bytes());
             }
             ServerMsg::SetLocalPilot(id) => {
                 out.push(2);
@@ -956,10 +995,13 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
-            14 => {
+            tag @ (14 | 16) => {
                 let vessel_id = r.u64()?;
-                if r.0.len() > 2048 * 19 || !r.0.len().is_multiple_of(19) { return None; }
-                let mut readings = Vec::with_capacity(r.0.len() / 19);
+                // Tag 14 predates machine strokes. Never infer the layout from
+                // a length divisible by both record sizes.
+                let (sequence, record) = if tag == 14 { (0, 19) } else { (r.u64()?, 21) };
+                if r.0.len() > 2048 * record || !r.0.len().is_multiple_of(record) { return None; }
+                let mut readings = Vec::with_capacity(r.0.len() / record);
                 let mut prev = None;
                 while !r.0.is_empty() {
                     let index = u16::from_le_bytes(r.take(2)?.try_into().ok()?);
@@ -968,20 +1010,38 @@ impl ServerMsg {
                     let stress = r.f32()?;
                     let capacity = r.f32()?;
                     let flag = r.u8()?;
+                    let raw = if tag == 14 { 0 } else { u16::from_le_bytes(r.take(2)?.try_into().ok()?) };
+                    let stroke = match (raw & 4095, raw >> 12) {
+                        (0, 0) => None,
+                        (ticks @ 1..=301, mode @ 0..=2) => Some((ticks - 1, mode as u8)),
+                        _ => return None,
+                    };
                     if index >= 2048 || prev.is_some_and(|p| p >= index) || flag > 1
                         || !(-256.01..=256.01).contains(&rpm) || !(0.0..=std::f32::consts::TAU).contains(&angle)
                         || !stress.is_finite() || stress < 0. || !capacity.is_finite() || capacity < 0. { return None; }
                     prev = Some(index);
-                    readings.push(DriveReading { index, rpm, angle, stress, capacity, stalled: flag != 0 });
+                    readings.push(DriveReading { index, rpm, angle, stroke, stress, capacity, stalled: flag != 0 });
                 }
-                Some(Self::Drives { vessel_id, readings })
+                Some(Self::Drives { vessel_id, sequence, readings })
             }
-            15 if r.0.len() <= 8192 => {
+            tag @ (15 | 17) if r.0.len() <= 20480 => {
                 let vessel_id = r.u64()?;
                 let block_index = r.u32()?;
-                let slots: Vec<(u8, String, u32)> = serde_json::from_slice(r.0).ok()?;
-                (block_index < 2048 && slots.len() <= 27 && slots.iter().all(|(i,id,n)| *i < 27 && id.len() <= 255 && (1..=99).contains(n)))
-                    .then_some(Self::CargoUpdate { vessel_id, block_index, slots })
+                let revision = if tag == 15 { 0 } else { r.u64()? };
+                type Slots = Vec<(u8, String, u32)>;
+                let (slots, player): (Slots, Option<Slots>) = if tag == 15 {
+                    (serde_json::from_slice(r.0).ok()?, None)
+                } else { serde_json::from_slice(r.0).ok()? };
+                let valid = |list: &Slots, size: u8| {
+                    let mut seen = 0_u64;
+                    list.len() <= usize::from(size) && list.iter().all(|(i,id,n)| {
+                        if *i >= size || seen & (1 << i) != 0 { return false; }
+                        seen |= 1 << i;
+                        !id.is_empty() && id.len() <= 255 && (1..=99).contains(n)
+                    })
+                };
+                (block_index < 2048 && valid(&slots, 27) && player.as_ref().is_none_or(|p| valid(p, 36)))
+                    .then_some(Self::CargoUpdate { vessel_id, block_index, revision, slots, player })
             }
             3 if r.0.len() <= 16384 => Some(ServerMsg::Glue(serde_json::from_slice(r.0).ok()?)),
             0 => Some(ServerMsg::Remove(r.u64()?)),
@@ -1190,9 +1250,11 @@ impl ServerMsg {
                 };
                 let cargo_slots = read_slots(&mut r)?;
                 let player_slots = read_slots(&mut r)?;
+                let revision = match r.0.len() { 0 => 0, 8 => r.u64()?, _ => return None };
                 Some(ServerMsg::OpenCargo {
                     vessel_id,
                     block_index,
+                    revision,
                     title,
                     cargo_slots,
                     player_slots,
@@ -1458,6 +1520,7 @@ mod tests {
         let c2 = ClientMsg::CargoClick {
             vessel_id: 3,
             block_index: 4,
+            revision: 41,
             from_player: true,
             slot: 12,
             half: true,
@@ -1479,10 +1542,17 @@ mod tests {
         let s2 = ServerMsg::OpenCargo {
             vessel_id: 3,
             block_index: 4,
+            revision: 40,
             title: "Chest #3".into(),
             cargo_slots: vec![(0, "minecraft:diamond".into(), 17)],
             player_slots: vec![(8, "minecraft:oak_planks".into(), 4)],
         };
         assert_eq!(ServerMsg::decode(&s2.encode()), Some(s2));
+        let update = ServerMsg::CargoUpdate {
+            vessel_id: 3, block_index: 4, revision: 41,
+            slots: vec![(0, "minecraft:diamond".into(), 9)],
+            player: Some(vec![(8, "minecraft:diamond".into(), 8)]),
+        };
+        assert_eq!(ServerMsg::decode(&update.encode()), Some(update));
     }
 }

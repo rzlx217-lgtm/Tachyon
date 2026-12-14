@@ -105,6 +105,9 @@ fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     };
     let int = |key| number(&data, key).unwrap_or_default();
     match cell.id.as_str() {
+        "create:mechanical_press" | "create:mechanical_mixer" if int("Running") != 0 => {
+            m.stroke = Some((int("Ticks").clamp(0, 300) as u16, int("Mode").clamp(0, 2) as u8));
+        }
         "create:hand_crank" => {
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
@@ -209,11 +212,20 @@ impl Batch {
             let (index, mut cargo, before) = records.remove(&pos).ok_or_else(|| error("cargo"))?;
             let text = state.text();
             if data == before && text == cargo.state { continue; }
+            if data.get(&"Items".into()) != before.get(&"Items".into()) {
+                cargo.revision += 1;
+            }
             cargo.state = text;
             cargo.replace_data(&data)?;
             updates.push((index, cargo));
         }
-        for (index, cargo) in &updates { project(&mut body.blocks[*index], cargo)?; }
+        // Project all records before exposing even the first machine change.
+        let projected = updates.iter().map(|(index, cargo)| {
+            let mut cell = body.blocks[*index].clone();
+            project(&mut cell, cargo)?;
+            Ok((*index, cell.machine))
+        }).collect::<Result<Vec<_>, Text>>()?;
+        for (index, machine) in projected { body.blocks[index].machine = machine; }
         Ok(Self(updates))
     }
 
@@ -253,11 +265,18 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
         .filter_map(|p| solution.network_of.get(p).copied()).collect();
     let readings = body.blocks.iter().enumerate().filter_map(|(i,cell)| {
         let pos = &cell.local;
+        // A portable-only craft animates from the pilot's throttle. A zero
+        // reading would override it even though no shaft is attached.
+        if !net.drives.contains_key(pos) && crate::rotor_id(&cell.id) { return None; }
         let network = *solution.network_of.get(pos)?;
         let stats = solution.networks[network];
         let rpm = net.drives.get(pos).copied().unwrap_or(solution.speeds[pos]);
         let angle = body.rotor_angles.binary_search_by_key(pos, |(p,_)| *p).map_or(0., |i| body.rotor_angles[i].1);
-        Some(crate::net::DriveReading { index: i as u16, rpm, angle, stress: stats.stress, capacity: stats.capacity, stalled: stats.overstressed || jammed.contains(&network) })
+        let stroke = cell.machine.as_ref().and_then(|m| m.stroke);
+        Some(crate::net::DriveReading { index: i as u16, rpm, angle, stroke, stress: stats.stress, capacity: stats.capacity, stalled: stats.overstressed || jammed.contains(&network) })
     }).collect();
-    super::ServerMsg::Drives { vessel_id: body.id, readings }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    super::ServerMsg::Drives { vessel_id: body.id, sequence, readings }
 }

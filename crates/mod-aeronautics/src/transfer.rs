@@ -22,6 +22,8 @@ pub(crate) fn is_container_block(block_id: &str) -> bool {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct CargoBlock {
     pub state: String,
+    #[serde(skip)]
+    pub revision: u64,
     nbt: Option<Vec<u8>>,
 }
 
@@ -58,7 +60,7 @@ impl Cell {
             .map(|d| Vec::<u8>::try_from(&Tag::from(d)))
             .transpose()
             .map_err(|_| error("cargo"))?;
-        Ok(CargoBlock { state, nbt })
+        Ok(CargoBlock { state, nbt, revision: 0 })
     }
 
     fn write(&self, host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
@@ -257,6 +259,7 @@ mod tests {
         let bytes = Vec::<u8>::try_from(&Tag::from(&root)).unwrap();
 
         let mut cargo = CargoBlock {
+            revision: 0,
             state: "minecraft:chest[facing=north,type=single,waterlogged=false]".into(),
             nbt: Some(bytes),
         };

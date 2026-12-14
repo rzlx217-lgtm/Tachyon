@@ -13,6 +13,8 @@ pub struct Machine {
     pub backwards: bool,
     pub modifier: i32,
     pub generated: f32,
+    /// Active press or mixer stroke, in the machine's own progress units.
+    pub stroke: Option<(u16, u8)>,
     pub links: Vec<Pos>,
 }
 

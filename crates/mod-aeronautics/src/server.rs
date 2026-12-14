@@ -1063,11 +1063,34 @@ fn set_typewriter_key(
     }
 }
 
+/// Called inside the player inventory transaction. A competing viewer or a
+/// machine may have changed this slot since the menu was drawn.
+fn commit_cargo(
+    host: &dyn ServerHost,
+    state: &mut State,
+    player: u128,
+    target: (u64, usize),
+    mut cargo: CargoBlock,
+) -> Result<(), ()> {
+    if state.viewers.get(&player) != Some(&target) { return Err(()); }
+    let (id, index) = target;
+    let current = state.vessels.get_mut(&id).and_then(|v| v.cargo.get_mut(index)).ok_or(())?;
+    if current.revision != cargo.revision { return Err(()); }
+    cargo.revision += 1;
+    let old = std::mem::replace(current, cargo);
+    if persist(host, state).is_err() {
+        state.vessels.get_mut(&id).unwrap().cargo[index] = old;
+        return Err(());
+    }
+    Ok(())
+}
+
 fn handle_cargo_click(
     host: &mut dyn ServerHost,
     player_uuid: u128,
     vessel_id: u64,
     block_index: usize,
+    revision: u64,
     from_player: bool,
     slot: u8,
     half: bool,
@@ -1091,6 +1114,7 @@ fn handle_cargo_click(
         }
         let Some(cell) = v.body.blocks.get(block_index) else { return };
         let Some(cargo_block) = v.cargo.get(block_index) else { return };
+        if cargo_block.revision != revision { return; }
         if !transfer::is_container_block(&cell.id) {
             return;
         }
@@ -1111,27 +1135,19 @@ fn handle_cargo_click(
             sublevel::Move::Give(stack) => player.give_stack(host, stack),
             sublevel::Move::Set(stack) => player.set_inventory_slot(host, u32::from(slot), stack),
         }.map_err(|_| ())?;
-        let mut state = lock();
-        let current = state.vessels.get_mut(&vessel_id).ok_or(())?;
-        let old = std::mem::replace(&mut current.cargo[block_index], cargo);
-        if persist(&*host, &state).is_err() {
-            state.vessels.get_mut(&vessel_id).unwrap().cargo[block_index] = old;
-            return Err(());
-        }
-        Ok(())
+        commit_cargo(host, &mut lock(), player_uuid, (vessel_id, block_index), cargo)
     });
     if result.is_ok() {
-        let title = format!("{} #{vessel_id}", id.split(':').next_back().unwrap_or(&id));
         let player_slots = player_main_slots(&*host, player);
         send_to_player(
             host,
             player_uuid,
-            &ServerMsg::OpenCargo {
+            &ServerMsg::CargoUpdate {
                 vessel_id,
                 block_index: block_index as u32,
-                title,
-                cargo_slots,
-                player_slots,
+                revision: revision + 1,
+                slots: cargo_slots,
+                player: Some(player_slots),
             },
         );
     }
@@ -1149,6 +1165,7 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
             ClientMsg::CargoClick {
                 vessel_id,
                 block_index,
+                revision,
                 from_player,
                 slot,
                 half,
@@ -1157,6 +1174,7 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 player_uuid,
                 vessel_id,
                 block_index as usize,
+                revision,
                 from_player,
                 slot,
                 half,
@@ -2062,7 +2080,7 @@ fn try_interact_vessel(
         }
         crate::interact::VesselInteraction::OpenContainer { vessel_id, block_index } => {
             let Some(player) = host.player(player_uuid) else { return false };
-            let (title, cargo_slots, world_pt, sound_name) = {
+            let (title, revision, cargo_slots, world_pt, sound_name) = {
                 let s = lock();
                 let Some(v) = s.vessels.get(&vessel_id) else { return false };
                 let Some(cell) = v.body.blocks.get(block_index) else { return false };
@@ -2078,7 +2096,7 @@ fn try_interact_vessel(
                     "minecraft:block.chest.open"
                 };
                 let title = format!("{} #{vessel_id}", cell.id.split(':').next_back().unwrap_or("Cargo"));
-                (title, cargo.read_items(), world_pt, snd)
+                (title, cargo.revision, cargo.read_items(), world_pt, snd)
             };
             if let Some(level) = host.level(&dim) {
                 let _ = level.play_sound(host, sound_name, world_pt, SoundSource::Blocks, 0.5, 1.0);
@@ -2091,6 +2109,7 @@ fn try_interact_vessel(
                 &ServerMsg::OpenCargo {
                     vessel_id,
                     block_index: block_index as u32,
+                    revision,
                     title,
                     cargo_slots,
                     player_slots,
@@ -2498,8 +2517,11 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 }
             };
             let rpm_changed = active.body.onboard.drives != v.body.onboard.drives;
-            if rpm_changed || active.body.onboard.solution != v.body.onboard.solution
-                || (!v.body.onboard.drives.is_empty() && tick % 40 == 0) {
+            let stroke_changed = active.body.blocks.iter().zip(&v.body.blocks).any(|(old, new)| {
+                old.machine.as_ref().and_then(|m| m.stroke) != new.machine.as_ref().and_then(|m| m.stroke)
+            });
+            if changed || rpm_changed || stroke_changed || active.body.onboard.solution != v.body.onboard.solution
+                || (!v.body.onboard.solution.speeds.is_empty() && tick % 40 == 0) {
                 instruments = Some(sublevel::instruments(&v.body));
             }
             active.body = v.body;
@@ -2508,7 +2530,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 for (uuid, i) in watching {
                     if let Some(cargo) = active.cargo.get(i) {
                         let pos = active.body.local_to_world(active.body.blocks[i].local.map(|a| f64::from(a)+0.5));
-                        cargo_updates.push((uuid, pos, ServerMsg::CargoUpdate { vessel_id: active.body.id, block_index: i as u32, slots: cargo.read_items() }));
+                        cargo_updates.push((uuid, pos, ServerMsg::CargoUpdate {
+                            vessel_id: active.body.id, block_index: i as u32,
+                            revision: cargo.revision, slots: cargo.read_items(), player: None,
+                        }));
                     }
                 }
             }

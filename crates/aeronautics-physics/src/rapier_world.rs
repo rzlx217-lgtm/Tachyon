@@ -714,7 +714,8 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         };
         let angle_step = std::f32::consts::TAU / 60.0 * dt as f32;
         let old = std::mem::take(&mut body.rotor_angles);
-        body.rotor_angles = net.drives.iter().map(|(&pos, rpm)| {
+        body.rotor_angles = net.solution.speeds.iter().map(|(&pos, speed)| {
+            let rpm = net.drives.get(&pos).unwrap_or(speed);
             let angle = old.binary_search_by_key(&pos, |(p, _)| *p).map_or(0., |i| old[i].1);
             (pos, (angle + rpm * angle_step).rem_euclid(std::f32::consts::TAU))
         }).collect();

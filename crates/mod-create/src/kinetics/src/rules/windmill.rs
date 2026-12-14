@@ -96,6 +96,9 @@ pub fn generated_speed(running: bool, sails: i32, rotation: Rotation) -> f32 {
 
 /// The `create:windmill_sails` tag: wool and Create's sails and sail frame.
 pub fn is_sail(state: &State) -> bool {
+    if let Some(path) = state.name.strip_prefix("simulated:") {
+        return path.strip_suffix("_symmetric_sail").is_some_and(|dye| COLOURS.contains(&dye));
+    }
     if state.name.starts_with("minecraft:") {
         return state.path().ends_with("_wool");
     }
@@ -274,10 +277,10 @@ mod tests {
 
     #[test]
     fn wool_and_every_sail_count_but_other_blocks_dont() {
-        for name in ["minecraft:red_wool", "create:sail_frame", "create:white_sail", "create:black_sail"] {
+        for name in ["minecraft:red_wool", "create:sail_frame", "create:white_sail", "create:black_sail", "simulated:light_blue_symmetric_sail"] {
             assert!(is_sail(&State::new(name)), "{name}");
         }
-        for name in ["minecraft:red_carpet", "minecraft:stone", "create:andesite_casing", "minecraft:sail"] {
+        for name in ["minecraft:red_carpet", "minecraft:stone", "create:andesite_casing", "minecraft:sail", "simulated:fake_symmetric_sail"] {
             assert!(!is_sail(&State::new(name)), "{name}");
         }
         let states = [State::new("minecraft:white_wool"), State::new("minecraft:stone"), State::new("create:sail_frame")];

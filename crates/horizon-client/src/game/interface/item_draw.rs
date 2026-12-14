@@ -22,6 +22,38 @@ use horizon_core::geometry::{Aabb, Vec3};
 use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
+fn physics_staff_parts(
+    renderer: &item_render::ItemRenderer,
+    state: &mut ItemRenderState,
+    millis: i64,
+    grabbed: Option<[f32; 4]>,
+) {
+    use glam::{Mat4, Vec3};
+    let phase = millis.rem_euclid(4000) as f32 * std::f32::consts::TAU / 4000.0;
+    let center = Vec3::splat(0.5);
+    let at = |height: f32, transform: Mat4| {
+        Mat4::from_translation(center + Vec3::Y * (height / 16.0))
+            * transform * Mat4::from_translation(-center)
+    };
+    let mut part = |id, pose| renderer.append_part(state, id, pose);
+    part("simulated:item/creative_physics_staff/core", Mat4::IDENTITY);
+    part("simulated:item/creative_physics_staff/core_glow", Mat4::IDENTITY);
+    let extension = if grabbed.is_some() { 3.0 } else { 0.0 };
+    let spin = if grabbed.is_some() { phase * 4.0 } else { phase };
+    part("simulated:item/creative_physics_staff/ring",
+        at(4.0 + 0.35 * (phase * 2.0).sin(), Mat4::from_rotation_y(spin)));
+    part("simulated:item/creative_physics_staff/sigma",
+        at(9.0 + extension, Mat4::from_rotation_y(-spin) * Mat4::from_rotation_z(-0.6)));
+    let size = if grabbed.is_some() { 1.35 } else { 0.8 } + 0.05 * (phase * 3.0).sin();
+    let orientation = grabbed.map_or_else(
+        || Mat4::from_rotation_y(spin) * Mat4::from_rotation_x(phase),
+        |xyzw| Mat4::from_quat(glam::Quat::from_array(xyzw).normalize()),
+    );
+    let cube = at(15.0 + extension, orientation * Mat4::from_scale(Vec3::splat(size)));
+    part("simulated:item/creative_physics_staff/inner_cube", cube);
+    part("simulated:item/creative_physics_staff/outer_cube", cube * at(0.0, Mat4::from_scale(Vec3::splat(1.2))));
+}
+
 struct ItemEntityDraw<'a> {
     item: &'a horizon_client::entities::ItemEntity,
     at: [f64; 3],
@@ -555,6 +587,13 @@ impl Game<'_> {
             &self.item_env(),
             rule,
         );
+        if &*stack.item == "simulated:creative_physics_staff" && rule.is_none() {
+            let held = owner.is_some_and(|o| o.is_local_player)
+                && matches!(display, DisplayContext::FirstPersonLeftHand | DisplayContext::FirstPersonRightHand
+                    | DisplayContext::ThirdPersonLeftHand | DisplayContext::ThirdPersonRightHand);
+            let grabbed = held.then(mod_aeronautics::solid::grabbed_orientation).flatten();
+            physics_staff_parts(renderer, &mut state, self.visual_millis(), grabbed);
+        }
         if let Some(glint) = glint {
             // The pack's enchantment rules replace vanilla's glint unless one keeps it, so far
             // only in the GUI, where their own layers draw: held, dropped and framed items keep

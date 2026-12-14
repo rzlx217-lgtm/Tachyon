@@ -278,6 +278,30 @@ struct Local<'a> {
     services: &'a mut dyn Host,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_duplicate_slot_keeps_named_and_damaged_cargo_intact() {
+        let mut stack = ItemStack::new("minecraft:iron_pickaxe", 1);
+        stack.damage = 27;
+        stack.data_mut().set_other("minecraft:custom_name", Some(Tag::String("Kai".into())));
+        let mut item = stack.to_tag();
+        item.insert("Slot".into(), Tag::Byte(4));
+        let mut original = Compound::new();
+        original.insert("Items".into(), Tag::List(vec![Tag::Compound(item.clone())]));
+        original.insert("Filter".into(), Tag::String("saved".into()));
+        let mut level = Sublevel::default();
+        let state = State::new("create:basin");
+        assert!(level.insert([0; 3], state.clone(), Some(original.clone())));
+        let mut invalid = Compound::new();
+        invalid.insert("Items".into(), Tag::List(vec![Tag::Compound(item.clone()), Tag::Compound(item)]));
+        assert!(!level.insert([0; 3], state, Some(invalid)));
+        assert_eq!(level.into_entities().next().unwrap().2, original);
+    }
+}
+
 impl Host for Local<'_> {
     fn block(&self, pos: Pos) -> String {
         self.level

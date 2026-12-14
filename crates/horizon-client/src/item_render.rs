@@ -869,6 +869,25 @@ impl ItemRenderer {
             bake_item_model(&self.library, &self.sprites, model)
         })
     }
+    /// Attach a pack-supplied part in the base layer's model space. A pack
+    /// without this optional part keeps its original item intact.
+    pub fn append_part(&self, state: &mut ItemRenderState, model: &str, local: Mat4) {
+        let Some(base) = state.layers.first() else { return };
+        if !self.library.resolves(model) {
+            return;
+        }
+        let baked = self.bake(model);
+        state.layers.push(LayerRender {
+            matrix: base.matrix * local,
+            foil: base.foil,
+            tints: Vec::new(),
+            uses_block_light: baked.uses_block_light,
+            particle: sprite_name(&baked.particle.sprite).to_owned(),
+            extents: self.quad_extents(model, &baked),
+            geometry: LayerGeometry::Quads(baked),
+        });
+        state.animated = true;
+    }
     /// A layer baked from something other than a model id, such as an extruded sprite,
     /// cached under `key` (which no model id can equal: identifiers hold no NUL).
     fn baked_with(

@@ -2306,7 +2306,7 @@ impl Game<'_> {
             let fallback_state = self.pack.assets.registry.default_state("minecraft:oak_planks");
             let mut states = std::collections::HashMap::new();
             let mut block_lights = std::collections::HashMap::new();
-            for b in vessel.blocks.iter() {
+            for (index, b) in vessel.blocks.iter().enumerate() {
                 let rel = glam::DVec3::new(
                     b.local[0] as f64 + 0.5 - com[0],
                     b.local[1] as f64 + 0.5 - com[1],
@@ -2356,21 +2356,80 @@ impl Game<'_> {
                 let block_mat = vessel_mat * glam::Mat4::from_translation(offset);
                 if let Some(sid) = state_id {
                     let start = out.len();
-                    // A vessel's assembler replaces the idle model as a whole. Use the
-                    // selected blockstate rotation for floor, wall and ceiling mounts.
+                    // Resolve both halves together so a missing partial falls back to
+                    // the complete stationary model. Use one pose and light sample.
                     let catalog = &self.pack.render.model_catalog;
-                    if b.block_id == "simulated:physics_assembler"
-                        && let Some(active) = catalog.standalone(mod_aeronautics::ACTIVE_ASSEMBLER)
+                    let drive = vessel.drives.binary_search_by_key(&(index as u16), |r| r.index)
+                        .ok().map(|i| vessel.drives[i]);
+                    let replacement = if b.block_id == "simulated:physics_assembler" {
+                        catalog.standalone(mod_aeronautics::ACTIVE_ASSEMBLER).map(|base| (base, None))
+                    } else {
+                        mod_aeronautics::rotor_models(b).and_then(|(base, rotor)| {
+                            Some((catalog.standalone(base)?, Some(catalog.standalone(rotor)?)))
+                        })
+                    };
+                    let center = glam::Vec3::splat(0.5);
+                    let around = |m| glam::Mat4::from_translation(center) * m * glam::Mat4::from_translation(-center);
+                    if let Some((active, rotor)) = replacement
                         && let Ok(models) = catalog.collect_seeded(sid, 42)
                         && let Some((variant, _)) = models.first()
                     {
                         let rows = horizon_assets::bake::BlockModelTransform::new(variant.rotations, false)
                             .matrix_rows();
                         let rotation = horizon_client::world_geometry::row_major_3x4(rows.as_flattened().try_into().unwrap());
-                        let center = glam::Vec3::splat(0.5);
-                        let pose = block_mat * glam::Mat4::from_translation(center)
-                            * rotation * glam::Mat4::from_translation(-center);
+                        let pose = block_mat * around(rotation);
                         self.baked_model_vertices([active], pose, |_| light, true, |_| None, out);
+                        if let Some(rotor) = rotor {
+                            let angle = drive.map_or(vessel.propeller_angle, |r| r.rotation(partial as f32));
+                            let spin = around(glam::Mat4::from_rotation_y(angle));
+                            self.baked_model_vertices([rotor], pose * spin, |_| light, true, |_| None, out);
+                        }
+                    } else if matches!(b.block_id.as_str(), "create:shaft" | "create:cogwheel" | "create:large_cogwheel"
+                        | "create:mechanical_press" | "create:mechanical_mixer" | "create:millstone") {
+                        use glam::{Mat4, Vec3};
+                        let reading = drive.unwrap_or_default();
+                        let id = b.block_id.as_str();
+                        let axis = match (id, b.facing) {
+                            ("create:mechanical_mixer" | "create:millstone", _) => Vec3::Y,
+                            (_, f) => Vec3::from_array(f.unit().map(|n| n.abs() as f32)),
+                        };
+                        let [x, y, z] = b.local;
+                        let plane = if axis == Vec3::X { y + z } else if axis == Vec3::Y { x + z } else { x + y };
+                        let phase: f32 = if plane % 2 == 0 { 22.5 } else if id == "create:large_cogwheel" { 11.25 } else { 0.0 };
+                        let angle = reading.rotation(partial as f32) + phase.to_radians();
+                        let spin = around(Mat4::from_axis_angle(axis, angle));
+                        let part = |name: &str, pose: Mat4, out: &mut Vec<_>| {
+                            if let Some(model) = catalog.standalone(name) {
+                                self.baked_model_vertices([model], block_mat * pose, |_| light, true, |_| None, out);
+                            }
+                        };
+                        let moving = matches!(id, "create:shaft" | "create:cogwheel" | "create:large_cogwheel");
+                        self.block_model_vertices(sid, 42, if moving { block_mat * spin } else { block_mat }, light, true, out);
+                        match id {
+                            "create:millstone" => part("create:block/millstone/inner", spin, out),
+                            "create:mechanical_mixer" => {
+                                let (drop, turn) = reading.mixer_pose(partial as f32);
+                                let down = Mat4::from_translation(-Vec3::Y * drop);
+                                part("create:block/cogwheel_shaftless", spin, out);
+                                part("create:block/mechanical_mixer/pole", down, out);
+                                part("create:block/mechanical_mixer/head", down * around(Mat4::from_rotation_y(turn)), out);
+                            }
+                            "create:mechanical_press" => {
+                                let yaw = match b.facing {
+                                    mod_aeronautics::solid::Facing::East => -std::f32::consts::FRAC_PI_2,
+                                    mod_aeronautics::solid::Facing::South => std::f32::consts::PI,
+                                    mod_aeronautics::solid::Facing::West => std::f32::consts::FRAC_PI_2,
+                                    _ => 0.0,
+                                };
+                                let down = Mat4::from_translation(-Vec3::Y * reading.press_offset(partial as f32));
+                                part("create:block/mechanical_press/head", down * around(Mat4::from_rotation_y(yaw)), out);
+                                let shaft = if axis == Vec3::X { "create:shaft[axis=x]" } else { "create:shaft[axis=z]" };
+                                if let Some(sid) = self.block_state_id(shaft) {
+                                    self.block_model_vertices(sid, 42, block_mat * spin, light, true, out);
+                                }
+                            }
+                            _ => {}
+                        }
                     } else {
                         self.block_model_vertices(sid, 42, block_mat, light, true, out);
                     }

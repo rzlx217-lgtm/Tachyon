@@ -10,7 +10,8 @@ mod server;
 mod transfer;
 mod ui;
 pub mod solid;
-pub use render::ACTIVE_ASSEMBLER;
+pub use render::{ACTIVE_ASSEMBLER, rotor_models};
+use render::rotor_id;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -36,6 +37,21 @@ pub fn is_nameplate(id: &str) -> bool {
 }
 
 pub use ui::{nameplate_pad_click, nameplate_typing};
+
+struct SymmetricSail;
+
+#[mod_api::horizon_part]
+impl mod_api::BlockPart for SymmetricSail {
+    fn state_for_placement(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::StateForPlacementEvent<'_>,
+    ) -> Option<Option<mod_api::BlockState>> {
+        let ctx = event.context;
+        let axis = create_kinetics::rules::funnel::nearest_looking(ctx.yaw, ctx.pitch)[0].axis();
+        level.state_with_property(event.state, "axis", axis.name()).map(Some)
+    }
+}
 
 /// Static registration record matching `tachyon/content/tachyon_aeronautics/horizon-mod.toml`.
 pub const BUILT: mod_api::__private::native::BuiltMod = mod_api::__private::native::BuiltMod {
@@ -67,8 +83,8 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
-                        net::ServerMsg::Drives { vessel_id, readings } => solid::set_drives(vessel_id, readings),
-                        net::ServerMsg::CargoUpdate { vessel_id, block_index, slots } => ui::update_cargo(vessel_id, block_index, slots),
+                        net::ServerMsg::Drives { vessel_id, sequence, readings } => solid::set_drives(vessel_id, sequence, readings),
+                        net::ServerMsg::CargoUpdate { vessel_id, block_index, revision, slots, player } => ui::update_cargo(vessel_id, block_index, revision, slots, player),
                         net::ServerMsg::Snapshot(snap) => solid::apply_snapshot(snap),
                         net::ServerMsg::PoseUpdate(upd) => solid::apply_pose_update(upd),
                         net::ServerMsg::Glue(view) => glue::update(Some(view)),
@@ -100,10 +116,11 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::OpenCargo {
                             vessel_id,
                             block_index,
+                            revision,
                             title,
                             cargo_slots,
                             player_slots,
-                        } => ui::queue_cargo(vessel_id, block_index, title, cargo_slots, player_slots),
+                        } => ui::queue_cargo(vessel_id, block_index, revision, title, cargo_slots, player_slots),
                     }
                 }
             }
@@ -121,6 +138,10 @@ impl Hooks for Mod {
         glue::register(r);
         fx::register(r);
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
+        for dye in create_kinetics::rules::windmill::COLOURS {
+            let key = r.block_key(&format!("simulated:{dye}_symmetric_sail"));
+            r.block_part(key, SymmetricSail);
+        }
         let mut handlers = r.payload_handlers();
         let mut view = handlers.registrar("1");
         let handler = Arc::new(NetHandler);

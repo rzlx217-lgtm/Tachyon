@@ -220,6 +220,42 @@ impl BlockEntitiesBackendMut for World {
 }
 
 #[test]
+fn two_viewers_cannot_overwrite_a_newer_slot_and_disk_full_rolls_back() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let pos = [10, 65, 10];
+    world.blocks.insert(pos, state(3));
+    world.contents.insert(pos, Compound::new());
+    load(&world);
+    let (id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
+    let target = (id, 0);
+    {
+        let mut s = lock();
+        s.viewers.extend([(1, target), (2, target)]);
+        let mut first = s.vessels[&id].cargo[0].clone();
+        let stale = first.clone();
+        let mut item = Compound::new();
+        item.insert("id".into(), Tag::String("minecraft:iron_ingot".into()));
+        item.insert("count".into(), Tag::Int(3));
+        item.insert("Slot".into(), Tag::Byte(0));
+        first.store_slots(Compound::new(), [(0, item)].into()).unwrap();
+        commit_cargo(&world, &mut s, 1, target, first).unwrap();
+        assert!(commit_cargo(&world, &mut s, 2, target, stale).is_err());
+        let mut fresh = s.vessels[&id].cargo[0].clone();
+        fresh.replace_data(&Compound::new()).unwrap();
+        world.refuse_save = true;
+        assert!(commit_cargo(&world, &mut s, 2, target, fresh.clone()).is_err());
+        assert_eq!(s.vessels[&id].cargo[0].read_items(), vec![(0, "minecraft:iron_ingot".into(), 3)]);
+        world.refuse_save = false;
+        commit_cargo(&world, &mut s, 2, target, fresh).unwrap();
+    }
+    clear();
+    load(&world);
+    assert!(lock().vessels[&id].cargo[0].read_items().is_empty());
+    clear();
+}
+
+#[test]
 fn moving_tank_fills_from_motor_and_lands_with_its_new_air() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();

@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use aeronautics_physics::Facing;
 use aeronautics_physics::math::{Quat, v_add, v_cross, v_scale};
 use mod_api::{
     ClientHost, Identifier, LightCoords, ModelInstance, ModelRef, Overlay, RenderGuiPostEvent,
@@ -22,12 +21,30 @@ const PROPELLER_GYRO_PLATE: &str =
 const BURNER_FIRE: &str = "aeronautics:block/adjustable_burner/fire";
 pub const ACTIVE_ASSEMBLER: &str = "simulated:block/physics_assembler/tachyon_active";
 
-const STANDALONE_MODELS: [&str; 7] = [
-    PROPELLER_WOOD,
-    PROPELLER_ANDESITE,
-    PROPELLER_SMART,
-    PROPELLER_PLATE,
-    PROPELLER_GYRO_PLATE,
+const ROTORS: [(&str, &str, &str, &str); 5] = [
+    ("aeronautics:wooden_propeller", "aeronautics:block/wooden_propeller/tachyon_base",
+        PROPELLER_WOOD, "aeronautics:block/wooden_propeller/propeller_reversed"),
+    ("aeronautics:andesite_propeller", "aeronautics:block/andesite_propeller/tachyon_base",
+        PROPELLER_ANDESITE, "aeronautics:block/andesite_propeller/propeller_reversed"),
+    ("aeronautics:smart_propeller", "aeronautics:block/smart_propeller/tachyon_base",
+        PROPELLER_SMART, "aeronautics:block/smart_propeller/propeller_reversed"),
+    ("aeronautics:propeller_bearing", "aeronautics:block/propeller_bearing/tachyon_base",
+        PROPELLER_PLATE, PROPELLER_PLATE),
+    ("aeronautics:gyroscopic_propeller_bearing", "aeronautics:block/gyroscopic_propeller_bearing/tachyon_base",
+        PROPELLER_GYRO_PLATE, PROPELLER_GYRO_PLATE),
+];
+
+pub(crate) fn rotor_id(id: &str) -> bool {
+    ROTORS.iter().any(|r| r.0 == id)
+}
+
+pub fn rotor_models(block: &crate::net::RenderBlock) -> Option<(&'static str, &'static str)> {
+    let &(_, base, normal, reversed) = ROTORS.iter().find(|r| r.0 == block.block_id)?;
+    let flipped = block.state.as_deref().is_some_and(|s| s.contains("reversed=true"));
+    Some((base, if flipped { reversed } else { normal }))
+}
+
+const STANDALONE_MODELS: [&str; 2] = [
     BURNER_FIRE,
     ACTIVE_ASSEMBLER,
 ];
@@ -35,7 +52,7 @@ const STANDALONE_MODELS: [&str; 7] = [
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
-    for &id in &STANDALONE_MODELS {
+    for id in STANDALONE_MODELS.into_iter().chain(ROTORS.into_iter().flat_map(|(_, base, rotor, reversed)| [base, rotor, reversed])) {
         let s = id.to_owned();
         if !event.models.contains(&s) {
             event.models.push(s);
@@ -53,43 +70,6 @@ pub(crate) fn on_models_baked(host: &mut dyn ClientHost) {
         }
     }
     *MODELS.lock().unwrap_or_else(PoisonError::into_inner) = resolved;
-}
-
-fn model_for_block(block_id: &str) -> Option<&'static str> {
-    match block_id {
-        "aeronautics:wooden_propeller" => Some(PROPELLER_WOOD),
-        "aeronautics:andesite_propeller" => Some(PROPELLER_ANDESITE),
-        "aeronautics:smart_propeller" => Some(PROPELLER_SMART),
-        "aeronautics:propeller_bearing" => Some(PROPELLER_PLATE),
-        "aeronautics:gyroscopic_propeller_bearing" => Some(PROPELLER_GYRO_PLATE),
-        _ => None,
-    }
-}
-
-fn q_mul(a: Quat, b: Quat) -> Quat {
-    [
-        a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
-        a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
-        a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
-        a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
-    ]
-}
-
-fn q_axis_angle(axis: [f64; 3], rad: f64) -> Quat {
-    let (s, c) = (0.5 * rad).sin_cos();
-    [c, axis[0] * s, axis[1] * s, axis[2] * s]
-}
-
-fn facing_quat(facing: Facing) -> Quat {
-    let h = std::f64::consts::FRAC_PI_2;
-    match facing {
-        Facing::Up => [1.0, 0.0, 0.0, 0.0],
-        Facing::Down => q_axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI),
-        Facing::North => q_axis_angle([1.0, 0.0, 0.0], -h),
-        Facing::South => q_axis_angle([1.0, 0.0, 0.0], h),
-        Facing::East => q_axis_angle([0.0, 0.0, 1.0], -h),
-        Facing::West => q_axis_angle([0.0, 0.0, 1.0], h),
-    }
 }
 
 fn q_rotate(q: Quat, v: [f64; 3]) -> [f64; 3] {
@@ -137,39 +117,8 @@ pub(crate) fn draw_animated_parts(
     let time = event.view.game_time as f32 + event.view.partial_tick;
 
     for vessel in &vessels {
-        for (index, b) in vessel.blocks.iter().enumerate() {
-            if let Some(model_name) = model_for_block(&b.block_id)
-                && models.contains_key(model_name)
-            {
-                let angle = vessel.drives.binary_search_by_key(&(index as u16), |r| r.index)
-                    .map_or(vessel.propeller_angle, |i| {
-                        let r = vessel.drives[i];
-                        r.angle + r.rpm * event.view.partial_tick * std::f32::consts::TAU / 1200.
-                    });
-                let q = q_mul(
-                    q_mul(vessel.orientation, facing_quat(b.facing)),
-                    q_axis_angle([0.0, 1.0, 0.0], f64::from(angle)),
-                );
-                // Nudge slightly along facing axis so spinning blades don't Z-fight with static base models.
-                let face_u = b.facing.unit();
-                let origin = solid::to_world(
-                    vessel.position,
-                    vessel.orientation,
-                    vessel.center_of_mass,
-                    [
-                        f64::from(b.local[0]) + 0.5 + face_u[0] * 0.008,
-                        f64::from(b.local[1]) + 0.5 + face_u[1] * 0.008,
-                        f64::from(b.local[2]) + 0.5 + face_u[2] * 0.008,
-                    ],
-                );
-                by_model.entry(model_name).or_default().push(ModelInstance::new(
-                    origin,
-                    centered_transform(q, 1.0),
-                    0xFFFF_FFFF,
-                    LightCoords::FULL_BRIGHT,
-                    Overlay::NONE,
-                ));
-            } else if b.block_id == "aeronautics:adjustable_burner"
+        for b in vessel.blocks.iter() {
+            if b.block_id == "aeronautics:adjustable_burner"
                 && vessel.burner_heat > 0
                 && models.contains_key(BURNER_FIRE)
             {

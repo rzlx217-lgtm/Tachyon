@@ -55,6 +55,7 @@ struct ValueBoxUi {
 
 #[derive(Clone, Debug)]
 struct CargoUi {
+    revision: u64,
     vessel_id: u64,
     block_index: u32,
     title: String,
@@ -210,16 +211,19 @@ impl UiState {
     }
 }
 
-pub(crate) fn update_cargo(id: u64, index: u32, slots: Vec<(u8, String, u32)>) {
+pub(crate) fn update_cargo(id: u64, index: u32, revision: u64, slots: Vec<(u8, String, u32)>, player: Option<Vec<(u8, String, u32)>>) {
     if let Some(ActiveUi::Cargo(cargo)) = lock().active.as_mut()
-        && (cargo.vessel_id, cargo.block_index) == (id, index) {
+        && (cargo.vessel_id, cargo.block_index) == (id, index) && revision >= cargo.revision {
+        cargo.revision = revision;
         cargo.cargo_slots = slots;
+        if let Some(player) = player { cargo.player_slots = player; }
     }
 }
 
 pub(crate) fn queue_cargo(
     vessel_id: u64,
     block_index: u32,
+    revision: u64,
     title: String,
     cargo_slots: Vec<(u8, String, u32)>,
     player_slots: Vec<(u8, String, u32)>,
@@ -227,6 +231,7 @@ pub(crate) fn queue_cargo(
     let mut s = lock();
     let already_cargo = matches!(s.active, Some(ActiveUi::Cargo(_)));
     s.active = Some(ActiveUi::Cargo(CargoUi {
+        revision,
         vessel_id,
         block_index,
         title,
@@ -746,7 +751,7 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         Some(ActiveUi::AltitudeSensor(_)) | Some(ActiveUi::LinkedTypewriter(_)) => Flow::Cancel,
         Some(ActiveUi::Cargo(cargo)) => {
             let (panel, close_btn) = cargo_panel_rect(view);
-            let (vid, bidx) = (cargo.vessel_id, cargo.block_index);
+            let (vid, bidx, revision) = (cargo.vessel_id, cargo.block_index, cargo.revision);
             if event.button == LEFT_MOUSE && (in_rect(mouse, close_btn) || !in_rect(mouse, panel)) {
                 s.outbox.push(ClientMsg::CargoClose);
                 s.active = None;
@@ -759,6 +764,7 @@ pub(crate) fn screen_mouse_button_pressed_pre(
                 s.outbox.push(ClientMsg::CargoClick {
                     vessel_id: vid,
                     block_index: bidx,
+                    revision,
                     from_player,
                     slot,
                     half: event.button == RIGHT_MOUSE,

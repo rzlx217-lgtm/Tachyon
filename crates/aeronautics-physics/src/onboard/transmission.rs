@@ -222,8 +222,9 @@ mod tests {
         };
         let forward = craft("create:clutch", false);
         assert!(forward.velocity[2] < 0.);
-        assert!(forward.rotor_angles[0].1 > 0.);
-        assert_eq!(forward.rotor_angles[1].1, 0.);
+        let angles: BTreeMap<_, _> = forward.rotor_angles.iter().copied().collect();
+        assert!(angles[&[0, 0, -2]] > 0.);
+        assert_eq!(angles[&[3, 0, -2]], 0.);
         assert!(craft("create:gearshift", true).velocity[2] > 0.);
         for stopped in [
             craft("create:clutch", true),

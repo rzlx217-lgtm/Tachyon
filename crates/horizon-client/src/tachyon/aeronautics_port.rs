@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "6";
+pub const VERSION: &str = "7";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -118,6 +118,13 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
     if !state_properties.is_empty() {
         obj.insert("state_properties".to_owned(), Value::Object(state_properties));
         obj.insert("default_state".to_owned(), Value::Object(default_state));
+    }
+    if spec.name.ends_with("_symmetric_sail") {
+        obj.insert("shapes".into(), json!({"property": "axis", "values": {
+            "x": [[0.375,0,0,0.625,1,1]],
+            "y": [[0,0.375,0,1,0.625,1]],
+            "z": [[0,0,0.375,1,1,0.625]]
+        }}));
     }
     Value::Object(obj)
 }
@@ -1158,6 +1165,44 @@ fn active_assembler(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn simulated_items(dir: &Path) -> Result<(), String> {
+    // The bundle supplies only the white item. Inherit its display transforms
+    // and reuse each dyed block's canvas, side and particle texture bindings.
+    for dye in DYES {
+        let name = format!("{dye}_symmetric_sail");
+        let mut item = json!({"parent": "simulated:block/symmetric_sail/item"});
+        if *dye != "white" {
+            let Some(block) = read_json(&model_path(dir, "simulated", &format!("block/{name}"))) else {
+                continue;
+            };
+            item["textures"] = block["textures"].clone();
+        }
+        write_json(&model_path(dir, "simulated", &format!("item/{name}")), &item)?;
+        write_json(&dir.join(format!("assets/simulated/items/{name}.json")),
+            &json!({"model": {"type":"minecraft:model", "model": format!("simulated:item/{name}")}}))?;
+    }
+    // The inside-out faces of the staff's bands become coincident shells
+    // after cuboid normalization. Remove the second shell on upgrades too.
+    for part in ["item", "ring"] {
+        let path = model_path(dir, "simulated", &format!("item/creative_physics_staff/{part}"));
+        let Some(mut doc) = read_json(&path) else { continue };
+        normalize_cuboids_in_doc(&mut doc);
+        if let Some(elements) = doc["elements"].as_array_mut() {
+            let mut seen = Vec::new();
+            elements.retain(|el| {
+                let bounds = ["from", "to"].map(|key| [0,1,2].map(|i| el[key][i].as_f64()));
+                let rotation = &el["rotation"];
+                let transform = (bounds, rotation["axis"].clone(), rotation["angle"].as_f64());
+                if seen.contains(&transform) { return false; }
+                seen.push(transform);
+                true
+            });
+            write_json(&path, &doc)?;
+        }
+    }
+    Ok(())
+}
+
 fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
     restore_obj_models(mod_id, dir)?;
 
@@ -1199,6 +1244,18 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             ];
             for (target, parts) in merges {
                 merge_partials(dir, "aeronautics", target, parts)?;
+                // Keep the complete stationary model. Assembled rotors render
+                // their spinning part separately, including the reversed blades.
+                if let Some((rotor, _)) = parts.last()
+                    && (rotor.ends_with("/propeller") || rotor.ends_with("bearing_plate"))
+                    && let Some(base) = target.strip_suffix("/block")
+                    && let Some(mut model) = read_json(&model_path(dir, "aeronautics", target))
+                    && let Some(elements) = model["elements"].as_array_mut()
+                {
+                    let marker = format!("tachyon:{rotor}");
+                    elements.retain(|e| e["name"].as_str() != Some(marker.as_str()));
+                    write_json(&model_path(dir, "aeronautics", &format!("{base}/tachyon_base")), &model)?;
+                }
             }
         }
         "offroad" => {
@@ -1253,6 +1310,7 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 merge_partials(dir, "simulated", target, parts)?;
             }
             active_assembler(dir)?;
+            simulated_items(dir)?;
             // Pipeline textures must be atlas sprites. Stage the local mod's
             // translucent mask under block/ so the normal atlas scan picks it up.
             let textures = dir.join("assets/simulated/textures");
@@ -1592,6 +1650,40 @@ mod tests {
             }
             assert_eq!(fs::read(textures.join("block/tachyon_honey_glue.png")).unwrap(), b"local mask");
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn moving_smart_rotor_keeps_the_hinge_but_only_the_stationary_model_has_blades() {
+        let dir = scratch("smart-rotor");
+        let path = |part: &str| model_path(&dir, "aeronautics", &format!("block/smart_propeller/{part}"));
+        for (i, part) in ["block", "hinge", "propeller"].iter().enumerate() {
+            write_json(&path(part), &json!({"elements":[{"from":[0,i,0], "to":[16,i+1,16]}]})).unwrap();
+        }
+        for _ in 0..2 {
+            fix("aeronautics", &dir).unwrap();
+            let base = read_json(&path("tachyon_base")).unwrap();
+            assert_eq!(base["elements"].as_array().unwrap().len(), 2);
+            assert_eq!(base["elements"][1]["name"], "tachyon:block/smart_propeller/hinge");
+            let full = read_json(&path("block")).unwrap();
+            assert_eq!(full["elements"].as_array().unwrap().len(), 3);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn dyed_sail_inherits_the_display_and_staff_bands_do_not_overlap() {
+        let dir = scratch("sail-staff");
+        let path = |name| model_path(&dir, "simulated", name);
+        let textures = json!({"0":"create:block/sail/canvas_blue", "1":"simulated:block/symmetric_sail/side_blue"});
+        write_json(&path("block/blue_symmetric_sail"), &json!({"textures": textures})).unwrap();
+        let ring = path("item/creative_physics_staff/ring");
+        write_json(&ring, &json!({"elements":[{"from":[6,7,6],"to":[10,9,10]}, {"from":[10,7,6],"to":[6,9,10]}]})).unwrap();
+        fix("simulated", &dir).unwrap();
+        let item = read_json(&path("item/blue_symmetric_sail")).unwrap();
+        assert_eq!(item["parent"], "simulated:block/symmetric_sail/item");
+        assert_eq!(item["textures"], textures);
+        assert_eq!(read_json(&ring).unwrap()["elements"].as_array().unwrap().len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 

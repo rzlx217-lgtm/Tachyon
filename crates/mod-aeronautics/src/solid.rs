@@ -20,6 +20,7 @@ pub use mod_create::solid::client::LocalPlayer;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
+    drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
     name: Arc<str>,
@@ -161,10 +162,18 @@ pub(crate) fn set_name(id: u64, name: String) {
     }
 }
 
-pub(crate) fn set_drives(id: u64, readings: Vec<crate::net::DriveReading>) {
+pub fn grabbed_orientation() -> Option<[f32; 4]> {
+    let id = local_grab_vessel_id()?;
+    let [w, x, y, z] = vessels().get(&id)?.render_orientation;
+    Some([x, y, z, w].map(|v| v as f32))
+}
+
+pub(crate) fn set_drives(id: u64, sequence: u64, readings: Vec<crate::net::DriveReading>) {
     let mut map = vessels();
     if let Some(v) = map.get_mut(&id)
+        && (sequence > v.drive_sequence || (sequence == 0 && v.drive_sequence == 0))
         && readings.iter().all(|r| usize::from(r.index) < v.blocks.len()) {
+        v.drive_sequence = sequence;
         v.drives = Arc::new(readings);
     }
 }
@@ -265,10 +274,12 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let target_wheel_visuals = snap.wheel_visuals.clone();
     // Name updates are separate. A new block or pilot snapshot keeps the current label.
     let name = map.get(&snap.id).map(|v| Arc::clone(&v.name)).unwrap_or_default();
-    let drives = map.get(&snap.id).map(|v| Arc::clone(&v.drives)).unwrap_or_default();
+    let drive_sequence = map.get(&snap.id).map_or(0, |v| v.drive_sequence);
+    let drives = unchanged_blocks.map(|v| Arc::clone(&v.drives)).unwrap_or_default();
     map.insert(
         snap.id,
         ClientVessel {
+            drive_sequence,
             drives,
             snapshot: snap,
             name,
@@ -591,6 +602,34 @@ mod tests {
     use aeronautics_physics::{Facing, IDENTITY_QUAT, StepTelemetry};
 
     static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn received_stroke_advances_in_reverse_and_rejects_late_or_invalid_readings() {
+        use crate::net::{DriveReading, ServerMsg};
+        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = aeronautics_physics::RigidContraption::from_blocks(8, [0.0; 3], vec![
+            aeronautics_physics::BlockCell::new([0; 3], "create:mechanical_press", Facing::North),
+        ]);
+        let snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        apply_snapshot(snap.clone());
+        let reading = DriveReading { rpm: -60.0, angle: 2.0, stroke: Some((120, 1)), ..Default::default() };
+        let bytes = ServerMsg::Drives { vessel_id: 8, sequence: 2, readings: vec![reading] }.encode();
+        assert!(ServerMsg::decode(&bytes[..bytes.len()-1]).is_none());
+        let Some(ServerMsg::Drives { vessel_id, sequence, readings }) = ServerMsg::decode(&bytes) else { panic!() };
+        set_drives(vessel_id, sequence, readings);
+        client_tick();
+        apply_snapshot(snap);
+        set_drives(8, 1, vec![]);
+        set_drives(8, 3, vec![DriveReading { index: 1, ..reading }]);
+        let r = render_vessels(dim, 0.5)[0].drives[0];
+        assert!((r.rotation(0.5) - (2.0 - 0.15 * std::f32::consts::PI)).abs() < 0.0001);
+        assert!(r.press_offset(0.0) > 0.0);
+        remove_vessel(8);
+        set_drives(8, 4, vec![reading]);
+        assert!(render_vessels(dim, 1.0).is_empty());
+    }
 
     #[test]
     fn vessel_label_follows_snapshot_updates_and_clears_on_removal() {
