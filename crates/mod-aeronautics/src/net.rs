@@ -19,6 +19,7 @@ pub const ACTION_GLUE_VIEW: u8 = 5;
 pub const ACTION_INTERACT_VESSEL: u8 = 6;
 pub const ACTION_STAFF_THROW: u8 = 7;
 pub const ACTION_GLUE_RESIZE: u8 = 8;
+pub const ACTION_GLUE_RELEASE: u8 = 9;
 
 const CLIENT_MSG_MAGIC: u8 = 0xA1;
 
@@ -1048,7 +1049,10 @@ impl ServerMsg {
                 (block_index < 2048 && valid(&slots, 27) && player.as_ref().is_none_or(|p| valid(p, 36)))
                     .then_some(Self::CargoUpdate { vessel_id, block_index, revision, slots, player })
             }
-            3 if r.0.len() <= 16384 => Some(ServerMsg::Glue(serde_json::from_slice(r.0).ok()?)),
+            3 if r.0.len() <= 16384 => {
+                let view: crate::glue::GlueView = serde_json::from_slice(r.0).ok()?;
+                view.valid().then_some(ServerMsg::Glue(view))
+            }
             0 => Some(ServerMsg::Remove(r.u64()?)),
             2 => Some(ServerMsg::SetLocalPilot(r.u64()?)),
             5 => Some(ServerMsg::SetLocalGrab(r.u64()?)),

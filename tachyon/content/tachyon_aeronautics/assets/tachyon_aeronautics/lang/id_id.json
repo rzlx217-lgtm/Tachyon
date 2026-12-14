@@ -74,5 +74,14 @@
   "tachyon_aeronautics.pilot.axes": "I/K pitch  U/O roll  [ ] api  X darat  V keluar",
   "tachyon_aeronautics.pilot.staff": "Tongkat Fisika   #%s   %s blok",
   "tachyon_aeronautics.pilot.staff_keys": "Ketuk lepas   Pukul lempar   Jongkok + ketuk pasang",
+  "tachyon_aeronautics.smart.summary": "Lem Pintar   %s / 512 blok   %s / 75000 kg",
+  "tachyon_aeronautics.smart.keys": "Gunakan di blok putih untuk merekatkan. Blok lain membatalkan.",
+  "tachyon_aeronautics.smart.preview": "Blok hijau terpilih. Blok merah tidak ikut. Garis emas menandai batas 15 blok.",
+  "tachyon_aeronautics.smart.single": "Hanya satu blok. Gunakan di blok lain untuk batal.",
+  "tachyon_aeronautics.smart.limit": "Melewati batas atau area belum dimuat. Lem dibatalkan.",
+  "tachyon_aeronautics.smart.cancelled": "Lem Pintar dibatalkan.",
+  "tachyon_aeronautics.smart.changed": "Struktur berubah. Pratinjau ulang sebelum merekatkan.",
+  "tachyon_aeronautics.smart.already": "Semua blok terpilih sudah direkatkan.",
+  "tachyon_aeronautics.smart.saved": "Lem Pintar merekatkan %s blok.",
   "tachyon_aeronautics.transfer.missing": "Kapal tidak ditemukan."
 }

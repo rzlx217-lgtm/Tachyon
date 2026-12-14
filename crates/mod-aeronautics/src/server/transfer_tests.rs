@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 16] = [
+const STATES: [&str; 22] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -23,6 +23,12 @@ const STATES: [&str; 16] = [
     "aeronautics:wooden_propeller[facing=east,reversed=false]",
     "create:red_seat",
     "simulated:steering_wheel[facing=north,ceiling=false]",
+    "minecraft:water",
+    "minecraft:lava",
+    "minecraft:obsidian",
+    "minecraft:slime_block",
+    "minecraft:honey_block",
+    "minecraft:oak_slab[type=bottom,waterlogged=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -75,9 +81,15 @@ api::impl_host_areas!(
         block_states,
         block_entities,
         mod_state,
+        tags,
         players
     )
 );
+impl TagsHost for World {
+    fn block_in_tag(&self, _: api::BlockKey, _: &str) -> Option<bool> {
+        Some(false)
+    }
+}
 impl ConfigHost for World {
     fn dimension(&self) -> &'static str {
         DIM
@@ -142,6 +154,12 @@ impl api::Players for World {
 impl api::Backend for World {}
 api::impl_backend_areas!(World, except(levels, block_states, block_entities));
 impl LevelsBackend for World {
+    fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
+        Some((-64, 384))
+    }
+    fn level_is_loaded(&self, _: LevelRef, pos: Pos) -> bool {
+        pos[0] < 512
+    }
     fn level_in_place(&self, _: LevelRef) -> bool {
         true
     }
@@ -151,11 +169,12 @@ impl LevelsBackend for World {
     fn level_block_shape(
         &self,
         _: LevelRef,
-        _: BlockState,
+        s: BlockState,
         _: Pos,
         _: api::BlockShapeKind,
     ) -> Option<Vec<[f64; 6]>> {
-        Some(vec![[0., 0., 0., 1., 1., 1.]])
+        let h = if s == state(21) { 0.5 } else { 1.0 };
+        Some(vec![[0., 0., 0., 1., h, 1.]])
     }
 }
 impl BlockStatesBackend for World {
@@ -726,3 +745,6 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
     }
     clear();
 }
+
+#[path = "smart_tests.rs"]
+mod smart_tests;

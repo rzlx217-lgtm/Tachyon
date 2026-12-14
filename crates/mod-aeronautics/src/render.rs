@@ -183,7 +183,20 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         crate::ui::draw_button(draw, [width*x, height*y, width*w, height*h], &tr(button.label), bg, pressed);
     }
     let Some(id) = solid::local_pilot_vessel_id() else {
-        if let Some((grab_id, count)) = solid::local_grab_info() {
+        if let Some((count, mass, limited)) = crate::glue::status(host.dimension()) {
+            let label = |name: &str| {
+                let key = format!("tachyon_aeronautics.smart.{name}");
+                host.translate(&key).unwrap_or(key)
+            };
+            let title = label("summary").replacen("%s", &count.to_string(), 1).replacen("%s", &mass.to_string(), 1);
+            let keys = label(if limited { "limit" } else if count < 2 { "single" } else { "keys" });
+            let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);
+            let y = (height - 90.).max(2.);
+            let color = if limited || count < 2 { 0xFFFF7783 } else { 0xFF57F3CE };
+            crate::ui::draw_box(draw, [(width-w)*0.5, y, w, 28.], 0xE0162027, color);
+            centered(draw, &title, y+5., color);
+            centered(draw, &keys, y+16., 0xFFFFDD8D);
+        } else if let Some((grab_id, count)) = solid::local_grab_info() {
             let title = tr("staff").replacen("%s", &grab_id.to_string(), 1).replacen("%s", &count.to_string(), 1);
             let keys = tr("staff_keys");
             let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);

@@ -74,5 +74,14 @@
   "tachyon_aeronautics.pilot.axes": "RMB steer   I/K pitch   U/O roll   [ ] heat   X land   V exit",
   "tachyon_aeronautics.pilot.staff": "Physics Staff   #%s   %s blocks",
   "tachyon_aeronautics.pilot.staff_keys": "Use to release   Hit to throw   Sneak + use to place",
+  "tachyon_aeronautics.smart.summary": "Smart Glue   %s / 512 blocks   %s / 75000 kg",
+  "tachyon_aeronautics.smart.keys": "Use the white block to glue. Use another to cancel.",
+  "tachyon_aeronautics.smart.preview": "Teal blocks are selected. Red blocks are excluded. Gold marks the 15-block boundary.",
+  "tachyon_aeronautics.smart.single": "Only one block. Use another block to cancel.",
+  "tachyon_aeronautics.smart.limit": "Limit or unloaded area reached. Cannot glue.",
+  "tachyon_aeronautics.smart.cancelled": "Smart Glue cancelled.",
+  "tachyon_aeronautics.smart.changed": "The structure changed. Preview it again.",
+  "tachyon_aeronautics.smart.already": "All selected blocks are already bonded.",
+  "tachyon_aeronautics.smart.saved": "Smart Glue joined %s blocks.",
   "tachyon_aeronautics.transfer.missing": "Vessel not found."
 }

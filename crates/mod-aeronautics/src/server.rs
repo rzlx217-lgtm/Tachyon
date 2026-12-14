@@ -2,6 +2,7 @@
 
 pub(crate) mod nameplate;
 mod pilot;
+mod smart;
 mod sublevel;
 
 use std::collections::{HashMap, HashSet};
@@ -192,6 +193,12 @@ struct State {
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
     last_block_click: HashMap<u128, i64>,
+    #[serde(skip)]
+    smart: HashMap<u128, smart::Preview>,
+    #[serde(skip)]
+    smart_token: u64,
+    #[serde(skip)]
+    glue_release: HashMap<u128, u64>,
     glued_boxes: HashMap<String, Vec<[Pos; 2]>>,
     #[serde(skip)]
     loaded: bool,
@@ -336,6 +343,9 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
     let updated = {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
+        s.smart.remove(&player_uuid);
+        s.glue_release.remove(&player_uuid);
+        s.last_block_click.remove(&player_uuid);
         s.viewers.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
         for v in s.vessels.values_mut() {
@@ -1237,6 +1247,11 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
     }
     match pkt.action {
         crate::net::ACTION_GLUE_VIEW => send_glue_view(host, player_uuid),
+        crate::net::ACTION_GLUE_RELEASE => {
+            if host.player(player_uuid).is_some_and(|p| crate::glue::holding(host, p)) {
+                smart::release(player_uuid, pkt.vessel_id);
+            }
+        }
         ACTION_GLUE_RESIZE => {
             on_glue_resize(host, player_uuid, pkt.input.throttle);
         }
@@ -1460,6 +1475,19 @@ pub(crate) fn right_click_block(
     }
 
     if held_id == "simulated:honey_glue" {
+        let editing = {
+            let s = lock();
+            s.smart.contains_key(&player_uuid) || s.glue_release.contains_key(&player_uuid)
+        };
+        if sneaking || editing {
+            match smart::interact(host, player_uuid, &dimension, pos, sneaking) {
+                Ok(Some(text)) | Err(text) => tell_error(host, player_uuid, text),
+                Ok(None) => {}
+            }
+            send_glue_view(host, player_uuid);
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        }
         let mut s = lock();
         if !s.loaded {
             drop(s);
@@ -1618,12 +1646,14 @@ fn send_glue_view(host: &mut dyn ServerHost, uuid: u128) {
     let Some(pos) = player.entity().position(&*host) else { return };
     let dimension = player_dim(host, player);
     let s = lock();
-    let zones = s.glued_boxes.get(&dimension).into_iter().flatten().filter(|[lo,hi]| {
+    let release = s.glue_release.get(&uuid).copied();
+    let smart = s.smart.get(&uuid).filter(|p| p.dimension == dimension).map(|p| p.view.clone());
+    let zones = s.glued_boxes.get(&dimension).filter(|_| smart.is_none()).into_iter().flatten().filter(|[lo,hi]| {
         (0..3).all(|i| f64::from(lo[i])-32. <= pos[i] && pos[i] <= f64::from(hi[i])+33.)
     }).take(128).copied().collect();
     let first = s.glue_first_corner.get(&uuid).filter(|(d,_)| d == &dimension).map(|(_,p)| *p);
     drop(s);
-    send_to_player(host,uuid,&ServerMsg::Glue(crate::glue::GlueView { dimension,zones,first }));
+    send_to_player(host,uuid,&ServerMsg::Glue(crate::glue::GlueView { dimension,zones,first,smart,release }));
 }
 
 pub(crate) fn remove_glue(host: &mut dyn ServerHost, pos: Pos) -> Flow {
@@ -1634,6 +1664,11 @@ pub(crate) fn remove_glue(host: &mut dyn ServerHost, pos: Pos) -> Flow {
     if !s.loaded {
         drop(s);
         tell_error(host, player.uuid(), error("save"));
+        return Flow::Cancel;
+    }
+    if s.smart.remove(&player.uuid()).is_some() {
+        drop(s);
+        send_glue_view(host, player.uuid());
         return Flow::Cancel;
     }
     if let Some(zones) = s.glued_boxes.get_mut(&dimension)
@@ -2608,7 +2643,7 @@ pub(crate) fn toggle_onboard_block_state(
 }
 
 fn on_glue_resize(host: &mut dyn ServerHost, player_uuid: u128, scroll_dir: f32) {
-    if scroll_dir.abs() < 0.1 {
+    if scroll_dir.abs() < 0.1 || lock().smart.contains_key(&player_uuid) {
         return;
     }
     let Some(player) = host.player(player_uuid) else { return };
