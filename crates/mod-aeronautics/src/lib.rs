@@ -138,10 +138,8 @@ impl Hooks for Mod {
         glue::register(r);
         fx::register(r);
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
-        for dye in create_kinetics::rules::windmill::COLOURS {
-            let key = r.block_key(&format!("simulated:{dye}_symmetric_sail"));
-            r.block_part(key, SymmetricSail);
-        }
+        // The native hooks load even before the optional Simulated pack is imported.
+        r.block_part_tag("simulated:symmetric_sails", SymmetricSail);
         let mut handlers = r.payload_handlers();
         let mut view = handlers.registrar("1");
         let handler = Arc::new(NetHandler);

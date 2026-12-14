@@ -21,9 +21,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
       # Shadow .cargo/config.toml (-Zthreads=8) so rustc stays within 16 GB RAM on ubuntu-24.04.
       RUSTFLAGS: -C debuginfo=0
     steps:
@@ -56,8 +57,11 @@ jobs:
           cargo test -p jei_horizon
           cargo test -p horizon-mod-package --features runtime-process --test tachyon_create_decl
           cargo test -p megamap-engine --release -- --test-threads=1
-          cargo test -p horizon-client --lib -- tachyon native_hooks
-          cargo test -p horizon-client --bin tachyon-desktop -- tachyon desktop
+
+      - name: Client and desktop tests
+        run: |
+          cargo test -j 1 -p horizon-client --lib -- tachyon native_hooks
+          cargo test -j 1 -p horizon-client --bin tachyon-desktop -- tachyon desktop
 
       - name: The import's Java mod port
         run: cargo test -p horizon-port-pack
