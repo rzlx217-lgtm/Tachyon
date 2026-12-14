@@ -71,9 +71,9 @@ pub struct Shown {
 pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
     let side = looked.hit.side;
     vb::with_props(host, looked.pos, &looked.block, |p, nbt| {
-        let Some(nbt) = nbt else {
-            return Vec::new();
-        };
+        // A fresh chunk can arrive before its first entity update. Only numeric RPM
+        // slots have a known safe default. Filters need the actual inventory.
+        let empty = crate::compat::Compound::new();
         let mut out = Vec::new();
         for def in table::boxes(&looked.block) {
             if !(def.active)(p) || !def.slot.exists(p, side) {
@@ -81,6 +81,11 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
             }
             let Some(pose) = def.slot.pose(p, side) else {
                 continue;
+            };
+            let nbt = match nbt {
+                Some(tag) => tag,
+                None if matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })) => &empty,
+                None => continue,
             };
             let values = vb::values_of(host, nbt, def, side);
             out.push(Shown {
@@ -119,6 +124,31 @@ fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, c
     }
 }
 
+/// WorldDrawContext supports lines and quads. Seven-segment strokes keep the
+/// readout on the casing, including on vertical shafts and in third person.
+fn rpm_digits(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, pose: &Pose, text: &str, tint: u32) {
+    const DIGITS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+    const EDGES: [[i32; 4]; 7] = [
+        [-1, 2, 1, 2], [1, 2, 1, 0], [1, 0, 1, -2], [-1, -2, 1, -2],
+        [-1, 0, -1, -2], [-1, 2, -1, 0], [-1, 0, 1, 0],
+    ];
+    let unit = 0.09_f64.min(0.86 / (text.len() as f64 * 3.0));
+    for (i, digit) in text.bytes().enumerate() {
+        let Some(bits) = DIGITS.get(digit.wrapping_sub(b'0') as usize) else { continue };
+        let x = (i as f64 - (text.len() as f64 - 1.0) * 0.5) * 3.0;
+        let point = |u: i32, v: i32| {
+            // A viewer outside the -Z face sees local +X to their left.
+            let p = pose.apply([-(x + f64::from(u)) * unit, f64::from(v) * unit * 1.3, -LIFT * 1.5]);
+            std::array::from_fn(|i| origin[i] + p[i])
+        };
+        for (bit, [u, v, a, b]) in EDGES.into_iter().enumerate() {
+            if bits & (1 << bit) != 0 {
+                primitives.line(point(u, v), point(a, b), tint, 2.0);
+            }
+        }
+    }
+}
+
 impl Hooks for Draw {
     /// `ScrollValueRenderer.tick` and `FilteringRenderer.tick`: the boxes of the block looked at.
     fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
@@ -144,8 +174,12 @@ impl Hooks for Draw {
                             (text, scale)
                         }
                     };
-                    let at = item.pose.front(LIFT * 2.0);
-                    event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], text, tint, scale);
+                    if matches!(behaviour, Behaviour::Kinetic { .. }) {
+                        rpm_digits(event.primitives, origin, &item.pose, &text, tint);
+                    } else {
+                        let at = item.pose.front(LIFT * 2.0);
+                        event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], text, tint, scale);
+                    }
                 }
                 Kind::Filter { .. } => {
                     // The count's label beside the filter item (`ItemValueBox.renderContents`).
@@ -184,6 +218,9 @@ impl Hooks for Draw {
             return;
         };
         let mut lines = vec![say(&*host, item.def.label())];
+        if matches!(item.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
+            lines[0].push_str(&format!("  {} RPM", item.values.scroll));
+        }
         match item.def.kind {
             Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
             Kind::Filter { .. } => {

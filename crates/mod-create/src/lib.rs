@@ -176,6 +176,58 @@ fn dir(direction: Direction) -> Dir {
     }
 }
 
+/// A motor points *into* a neighbour. At a junction, prefer the end in
+/// the direction the player is aiming. A gearbox closes its least-used axis.
+fn connected_orientation(
+    block: Block,
+    yaw: f32,
+    pitch: f32,
+    mut neighbour: impl FnMut(Dir) -> Option<Kind>,
+) -> Option<&'static str> {
+    let mut connects = |side: Dir| neighbour(side).is_some_and(|k| k.has_shaft(side.opposite()));
+    match block {
+        Block::Motor => create_kinetics::rules::funnel::nearest_looking(yaw, pitch)
+            .into_iter().find(|&side| connects(side)).map(Dir::name),
+        Block::Gearbox => {
+            let mut sockets = [0usize; 3];
+            for side in Dir::ALL {
+                if connects(side) { sockets[side.axis().index()] += 1; }
+            }
+            let look = looking(yaw, 0.0);
+            [Axis::Y, look.clockwise_about(Axis::Y).axis(), look.axis()]
+                .into_iter().min_by_key(|a| sockets[a.index()]).map(Axis::name)
+        }
+        Block::HandCrank => preferred_shaft(neighbour).map(|s| s.opposite().name()),
+        Block::WaterWheel => preferred_shaft(neighbour).map(|s| s.axis().name()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn motor_and_gearbox_connect_in_either_placement_order_on_every_side() {
+    for side in Dir::ALL {
+        let at = side.normal();
+        let axis = connected_orientation(Block::Gearbox, 0., 0., |s| {
+            (s == side.opposite()).then_some(Kind::Motor(side))
+        }).and_then(Axis::from_name).unwrap();
+        assert_ne!(side.axis(), axis);
+        for receiver in [Kind::Gearbox(axis), Kind::Shaft(side.axis())] {
+            let facing = connected_orientation(Block::Motor, 0., 0., |s| {
+                (s == side).then_some(receiver)
+            }).and_then(Dir::from_name).unwrap();
+            assert_eq!(facing, side);
+            let motor = Node { kind: Kind::Motor(facing), generated: -48., capacity: MOTOR_CAPACITY, impact: 0. };
+            let net = create_kinetics::solve(&BTreeMap::from([([0; 3], motor), (at, Node::passive(receiver))]));
+            assert_eq!(net.speeds[&at].abs(), 48.);
+            assert!(net.breaks.is_empty());
+        }
+        assert_eq!(connected_orientation(Block::Motor, 0., 0., |s| {
+            (s == side).then_some(Kind::Gearbox(side.axis()))
+        }), None);
+    }
+}
+
 /// The first slices: shafts, cogwheels, the gearbox, the generators, the depot, the belt and the
 /// press.
 struct Core;
@@ -453,9 +505,12 @@ impl Hooks for Core {
         let context = event.context;
         let (key, value) = match Block::of(&context.item)? {
             // The shaft points out of the face clicked, as a log does.
-            Block::Shaft | Block::Cogwheel | Block::LargeCogwheel | Block::Gearbox => {
+            Block::Shaft | Block::Cogwheel | Block::LargeCogwheel => {
                 ("axis", dir(context.face).axis().name())
             }
+            // The regular gearbox has four horizontal sockets. Sneaking chooses
+            // the closed axis directly, including when beside a motor.
+            Block::Gearbox => ("axis", if context.sneaking { dir(context.face).axis().name() } else { "y" }),
             // The handle points out of the face clicked; its shaft goes into that block.
             Block::HandCrank => ("facing", dir(context.face).name()),
             // Facing the player (`HorizontalKineticBlock.getStateForPlacement`). Create first
@@ -478,12 +533,13 @@ impl Hooks for Core {
     }
 
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
-        let (key, crank) = match Block::of(&event.stack.item) {
-            Some(Block::HandCrank) => ("facing", true),
-            Some(Block::WaterWheel) => ("axis", false),
+        let (block, key) = match Block::of(&event.stack.item) {
+            Some(b @ (Block::HandCrank | Block::Motor)) => (b, "facing"),
+            Some(b @ (Block::WaterWheel | Block::Gearbox)) => (b, "axis"),
             _ => return,
         };
-        if host.acting_player().is_none_or(|player| player.sneaking)
+        let Some(player) = host.acting_player() else { return };
+        if player.sneaking
             || matches!(event.stack.data().and_then(|data| data.other("minecraft:block_state")),
                 Some(Tag::Compound(properties)) if matches!(properties.get(&key.into()), Some(Tag::String(_))))
         {
@@ -492,23 +548,22 @@ impl Hooks for Core {
 
         // The placement context's LevelHost can't read block names. Align once
         // after player placement, where Host can inspect each neighbor.
-        let preferred = preferred_shaft(|side| {
+        let value = connected_orientation(block, player.yaw, player.pitch, |side| {
             let pos = add(event.pos, side.normal());
-            let block = Block::of(&host.block(pos))?;
+            let Some(neighbour) = Block::of(&host.block(pos)) else {
+                return machines::encased::neighbour_kind(host, event.pos, side);
+            };
             let axis = host.block_property(pos, "axis");
             let facing = host.block_property(pos, "facing");
-            block.kind(|key| match key {
+            neighbour.kind(|key| match key {
                 "axis" => axis.as_deref(),
                 "facing" => facing.as_deref(),
                 _ => None,
             })
         });
-        if let Some(side) = preferred {
-            let value = if crank {
-                side.opposite().name()
-            } else {
-                side.axis().name()
-            };
+        if let Some(value) = value
+            && host.block_property(event.pos, key).as_deref() != Some(value)
+        {
             host.set_block_property(event.pos, key, value);
         }
     }
@@ -817,6 +872,20 @@ impl mod_api::Hooks for Mod {
 
     fn input_key(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InputKeyEvent<'_>) {
         compat::client::input_key(host, event)
+    }
+
+    fn interaction_key_mapping_triggered(
+        &self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        if event.key == mod_api::InteractionKey::Use && event.hand == mod_api::Hand::Main
+            && machines::value_box_screen::kinetic_use(
+                &compat::Adapter::Client(host), event.attempt == mod_api::InteractionAttempt::Press,
+            )
+        {
+            event.swing_hand = false;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn mouse_button_post(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseButtonPostEvent) {

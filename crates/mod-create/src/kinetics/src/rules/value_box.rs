@@ -347,7 +347,8 @@ impl Slot {
             }
             Slot::Motor => {
                 let facing = p.dir("facing")?;
-                let at = sided_offset(voxel_space(8.0, 8.0, 12.5), side);
+                // The imported casing extends to 13/16. Keep hit, outline and digits on the same face.
+                let at = sided_offset(voxel_space(8.0, 8.0, 13.0), side);
                 let n = normal(facing);
                 Some([at[0] - n[0] / 16.0, at[1] - n[1] / 16.0, at[2] - n[2] / 16.0])
             }
@@ -717,9 +718,9 @@ mod tests {
         assert!(!Slot::Motor.side_active(&p, Dir::South));
         assert!(Slot::Motor.side_active(&p, Dir::Up));
         assert!(Slot::Motor.side_active(&p, Dir::East));
-        // On the east face: (8, 8, 12.5) turned east, then 1/16 back from the facing (towards +z).
+        // On the east face: (8, 8, 13) turned east, then 1/16 back from the facing (towards +z).
         let at = Slot::Motor.offset(&p, Dir::East).unwrap();
-        assert!(near(at, [12.5 / 16.0, 0.5, 0.5 + 1.0 / 16.0]), "{at:?}");
+        assert!(near(at, [13.0 / 16.0, 0.5, 0.5 + 1.0 / 16.0]), "{at:?}");
         // On top of a horizontal motor the box is turned about z as well.
         let turns = Slot::Motor.rotations(&p, Dir::Up);
         assert_eq!(turns.last(), Some(&(Axis::Z, -180.0 + 180.0)));
@@ -727,6 +728,28 @@ mod tests {
         let p = props("create:creative_motor", &up);
         assert!(Slot::Motor.side_active(&p, Dir::Down) == false);
         assert!(Slot::Motor.side_active(&p, Dir::East));
+    }
+
+    #[test]
+    fn motor_hits_and_outline_agree_on_all_casing_faces() {
+        for facing in Dir::ALL {
+            let get = |key: &str| (key == "facing").then(|| facing.name().to_owned());
+            let p = props("create:creative_motor", &get);
+            for side in Dir::ALL {
+                let valid = side.axis() != facing.axis() && side != Dir::Down;
+                assert_eq!(Slot::Motor.exists(&p, side), valid);
+                let centre = Slot::Motor.offset(&p, side).unwrap();
+                assert_eq!(Slot::Motor.test_hit(&p, side, centre), valid);
+                if valid {
+                    let n = normal(side);
+                    let pose = Slot::Motor.pose(&p, side).unwrap();
+                    for corner in pose.corners(0.5, 0.06) {
+                        let depth: f64 = (0..3).map(|i| (corner[i] - 0.5) * n[i]).sum();
+                        assert!(depth > 5.0 / 16.0, "{facing:?} {side:?} {corner:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

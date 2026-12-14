@@ -11,8 +11,6 @@
 //! - Horizon can't move the pointer, so the board doesn't open with the pointer on the box's current value: the
 //!   current value is marked on the bar and stays selected until the pointer moves (or the wheel is turned); then
 //!   the value under the pointer is the one set.
-//! - A synthetic click from the agent tools doesn't reach the `key` hook that starts the hold, so a box with a board
-//!   can only be tried with a real mouse.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -122,6 +120,33 @@ fn playing(host: &dyn Host) -> bool {
     host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
+/// Touch, controller and remapped keys use the same RPM board. Raw mouse state only
+/// distinguishes a desktop drag from a tap here.
+pub(crate) fn kinetic_use(host: &dyn Host, press: bool) -> bool {
+    if host.sneaking() || !playing(host) {
+        return false;
+    }
+    let Some((target, _)) = board_target(host) else { return false };
+    if !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
+        return false;
+    }
+    let mut c = client();
+    if press && c.hold.is_none() && c.open.is_none() {
+        c.hold = Some((Hold::start(), target));
+    }
+    c.hold.is_some()
+}
+
+fn board_action(outcome: Held, kind: Kind, touch: bool) -> (Held, bool) {
+    if outcome == Held::Short && matches!(kind, Kind::Value { behaviour, .. }
+        if touch || matches!(behaviour, Behaviour::Kinetic { .. }))
+    {
+        (Held::Open, true)
+    } else {
+        (outcome, touch)
+    }
+}
+
 impl Hooks for Screen {
     /// `ValueSettingsInputHandler` + `startInteractionWith`: a right click on a box with a board starts the hold.
     fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {
@@ -134,7 +159,9 @@ impl Hooks for Screen {
             return;
         }
         drop(c);
-        if let Some((target, _)) = board_target(&*host) {
+        if let Some((target, _)) = board_target(&*host)
+            && !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. }))
+        {
             client().hold = Some((Hold::start(), target));
         }
     }
@@ -166,13 +193,7 @@ impl Hooks for Screen {
         let now = board_target(&*host);
         let valid = !host.sneaking()
             && now.as_ref().is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
-        let mut outcome = hold.tick(valid, down);
-        if cfg!(target_os = "android")
-            && matches!(outcome, Held::Short)
-            && matches!(target.def.kind, Kind::Value { .. })
-        {
-            outcome = Held::Open;
-        }
+        let (outcome, sticky) = board_action(hold.tick(valid, down), target.def.kind, cfg!(target_os = "android"));
         match outcome {
             Held::Waiting => client().hold = Some((hold, target)),
             Held::Cancelled => {}
@@ -203,7 +224,7 @@ impl Hooks for Screen {
                         selected: current,
                         pointer_drives: false,
                         last_mouse: None,
-                        sticky: cfg!(target_os = "android"),
+                        sticky,
                         closing: false,
                         hover: HoverSound::default(),
                     });
@@ -362,7 +383,10 @@ impl Hooks for Screen {
 
     fn screen_closing(&self, _: &dyn Host, event: &mut ScreenClosingEvent<'_>) {
         if event.screen.id == "mod" {
-            client().open = None;
+            let mut c = client();
+            c.open = None;
+            c.right_down = false;
+            c.hold = None;
         }
     }
 }
@@ -599,4 +623,23 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let (cursor_x, cursor_y) = (cx.floor() - (width / 2.0).floor(), cy.floor() - 7.0);
     rect(host, event, cursor_x - 3.0, cursor_y, width + 6.0, 14.0, CURSOR);
     host.text(event.batch, &text, [cursor_x + 2.0, cursor_y + 3.0], INK, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use create_kinetics::rules::value_box_blocks::boxes;
+
+    #[test]
+    fn rpm_tap_is_sticky_and_mouse_hold_still_commits_on_release() {
+        for block in ["create:creative_motor", "create:rotation_speed_controller"] {
+            let kind = boxes(block)[0].kind;
+            assert_eq!(board_action(Held::Short, kind, false), (Held::Open, true));
+            assert_eq!(board_action(Held::Open, kind, false), (Held::Open, false));
+            assert_eq!(board_action(Held::Open, kind, true), (Held::Open, true));
+            assert_eq!(board_action(Held::Cancelled, kind, false).0, Held::Cancelled);
+        }
+        assert!(boxes("create:analog_lever").is_empty());
+        assert_eq!(board_action(Held::Short, boxes("create:smart_chute")[0].kind, true).0, Held::Short);
+    }
 }
