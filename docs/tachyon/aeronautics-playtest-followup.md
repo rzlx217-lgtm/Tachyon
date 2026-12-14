@@ -1,0 +1,68 @@
+# Aeronautics Playtest Follow-up Plan
+
+Status: plan only. Do not implement from this document before checking `AGENTS.md`, `tools/.tachyon-session-handoff.md`, Git status, and the current branch commit.
+
+## Prompt for the next AI agent
+
+Work on the Tachyon Create Aeronautics playtest fixes on branch `tachyon-aeronautics-kinetics`. Preserve local launcher changes, untracked files, archived caches, existing Aeronautics screens, and the current `create-kinetics` integration. Use GitHub Actions for APK and Windows builds because local storage is limited.
+
+Implement in this order:
+
+1. **Creative Motor and Create ValueBox**
+   - Make Creative Motor in an ordinary Create world show the Create value box on the correct face.
+   - Right-click/hold must open the RPM slider, not only work inside a vessel.
+   - Keep desktop pointer behavior and Android sticky touch controls.
+   - Persist the selected RPM through block entity save/load and vessel assembly, and feed it into the kinetics solver.
+   - Regression-check Rotation Speed Controller and Analog Lever if they share the ValueBox path.
+
+2. **Mass, collisions, and player movement**
+   - A large or heavy vessel must not move merely because a player walks into it.
+   - Remove or disable the ordinary-player `walk_pushes` impulse. Physics Staff deliberate grab/throw must remain available.
+   - Verify mass, gravity, friction, colliders, wheels, landing, and player collision. Do not reduce mass as a workaround.
+   - Add a behavior test proving that a stationary vessel receives no player walk impulse while pilot and Staff interactions still work.
+
+3. **Block placement and orientation**
+   - Steering Wheel must render after placement and follow the chosen direction.
+   - Propeller, Smart Propeller, bearing, gearbox, and directional blocks must preserve facing/axis/ceiling/reversed state.
+   - Placement hooks must be safe when the optional Simulated pack is absent. Do not directly request optional block keys during startup; use valid tags or importer-created tags.
+   - When Creative Motor is placed beside a gearbox/shaft, choose a facing that connects to the nearest kinetic network unless the player explicitly overrides it with wrench or sneak placement.
+   - Add placement tests for the main directions and motor/gearbox connection.
+
+4. **Symmetric Sail placement preview**
+   - Support horizontal and vertical axes like Create Aeronautics.
+   - Add a hologram/preview with an arrow or clear axis indicator before placement.
+   - Preview must follow PC mouse direction and Android tap direction, and must not alter the world before confirmation.
+   - Use Create's `nearest_looking` placement rules as the reference and test X, Y, and Z axes.
+
+5. **Missing models and textures**
+   - Repair `simulated:merging_glue`, `simulated:paired_docking_connector`, `aeronautics:levitite_blend`, and `simulated:swivel_bearing_link_block`.
+   - Preserve valid OBJ and partial models; do not replace them with empty cubes merely to pass declarations.
+   - Add a regression check against the imported Aeronautics/Simulated 1.3.3 bundle for textures, parent, loader, blockstates, and baked geometry.
+
+6. **PC and mobile vehicle controls**
+   - Make the seat the primary entry point: click seat/steering wheel to sit, sneak to dismount, and enable vehicle input only while seated.
+   - Improve PC controls toward Aeronautics: throttle forward/reverse, yaw/steer, pitch, roll, vertical movement, brake, and consistent mouse steering.
+   - Add clear mobile buttons for pilot, throttle, steer, pitch/vertical, brake, and dismount. Do not depend on PC-only keybinds on Android.
+   - Show an understandable control/status HUD. Test both compatibility fallback without a drivetrain and Create-driven RPM/stress control.
+
+7. **Smarter glue tool**
+   - Add a new glue item or glue mode that detects the connected vehicle/building component instead of requiring a manual cuboid.
+   - Starting from one block, select connected solid blocks using deterministic rules for adjacency, chassis/sticky blocks, and existing Super Glue, subject to safe size and mass limits.
+   - Preview selected blocks, rejected blocks, and the maximum boundary with distinct visual colors.
+   - Require a clear confirm/cancel action. Adjacent but disconnected buildings must not merge.
+   - Exclude water/lava, unmovable blocks, active vessels, and out-of-bounds areas. Save atomically and roll back on failure.
+   - Preserve Honey Glue and Create Super Glue behavior; support assembly, disassembly, save/load, and multiplayer.
+   - Add tests for connected components, adjacent separate buildings, size/mass limits, unmovable blocks, preview reversal, rollback, and two players.
+
+8. **Next stage: Swivel Bearing**
+   - After the playtest regressions pass, continue `simulated:swivel_bearing` and `simulated:swivel_bearing_link_block`.
+   - Implement assembled/powered/facing state, link block, Create kinetics connection, contraption rotation, wrench interaction, and moving model rendering.
+   - Preserve NBT, glue, inventory, orientation, landing, and reassembly.
+
+## Required verification
+
+- Use `RUSTFLAGS=-C debuginfo=0`, `CARGO_INCREMENTAL=0`, and `TEMP`/`TMP` under `E:\Experiment\_work`; run targeted `cargo test --offline --locked -j 1`.
+- Run `git diff --check` and `python tools/check_public_tree.py`.
+- For client/render/importer changes, run the 1.3.3 model regression and CPU-only geometry checks before packaging.
+- Test an ordinary Create world, small and large vessels, seat, steering wheel, propeller directions, gearbox plus Creative Motor, all three sail axes, the four missing model cases, smart glue, landing, save/load, and two-client LAN.
+- After source stabilizes, commit, push, run check/Android/Windows Actions, and verify checksums, startup, and artifacts. Do not claim visual fidelity, physical Android, or LAN success from unit tests alone.
