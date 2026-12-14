@@ -163,5 +163,5 @@ jobs:
           fi
           gh release create "tachyon-$GITHUB_RUN_NUMBER" android/build/Tachyon.apk android/build/Tachyon.apk.sha256 android/build/Tachyon.apk.certs.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "$mode" \
-            --title "Tachyon #${{ github.run_number }}${{ github.repository != 'barkfart34-netizen/Tachyon' && github.repository != 'Rxuser2/Tachyon' && ' (GPT worker)' || '' }}" \
+            --title "Tachyon #${{ github.run_number }}${{ github.repository != 'rzlx217-lgtm/Tachyon' && github.repository != 'barkfart34-netizen/Tachyon' && github.repository != 'Rxuser2/Tachyon' && ' (GPT worker)' || '' }}" \
             --notes "Tachyon untuk Android (arm64, Android 10+, Vulkan), profil $PROFILE, dari commit $GITHUB_SHA. Resource Minecraft 26.3 sudah di dalam APK. Pasang, buka, tunggu ekstraksi pertama, lalu tekan Main. Untuk pribadi, jangan dibagikan."
