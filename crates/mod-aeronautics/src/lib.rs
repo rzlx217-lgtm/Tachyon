@@ -179,6 +179,7 @@ impl Hooks for Mod {
         glue::register(r);
         fx::register(r);
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
+        r.block_part_tag("simulated:swivel_bearings", server::swivel::Bearing);
         // The native hooks load even before the optional Simulated pack is imported.
         placement::register(r);
         let mut handlers = r.payload_handlers();

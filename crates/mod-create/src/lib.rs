@@ -77,6 +77,57 @@ pub(crate) fn networks() -> MutexGuard<'static, Networks> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The swivel's rim meshes with cogs. Its rear shaft is a separate input
+/// and must never couple the world's two networks together.
+pub fn swivel_inputs(
+    dimension: &'static str,
+    pos: [i32; 3],
+    face: Dir,
+) -> (f32, Option<(f32, f32)>) {
+    report_swivel(&mut networks(), dimension, pos, face)
+}
+
+fn report_swivel(
+    table: &mut Networks,
+    dimension: &'static str,
+    pos: [i32; 3],
+    face: Dir,
+) -> (f32, Option<(f32, f32)>) {
+    let rim = Kind::encased_cog(face.axis(), false, false, false);
+    let (speed, breaks) = table.report(dimension, pos, Node::passive(rim));
+    let rear = [0, 1, 2].map(|i| pos[i] - face.normal()[i]);
+    let shaft = table
+        .kind_at(dimension, rear)
+        .filter(|kind| kind.has_shaft(face))
+        .and_then(|_| {
+            let rpm = table.speed_at(dimension, rear)?;
+            let net = table.network_at(dimension, rear)?;
+            Some((rpm, (net.capacity - net.stress).max(0.0)))
+        });
+    (if breaks { 0.0 } else { speed }, shaft)
+}
+
+#[test]
+fn swivel_keeps_rim_and_rear_independent_and_forgets_removed_sources() {
+    let mut table = Networks::default();
+    let dim = "test:swivel";
+    let motor = |generated| Node {
+        kind: Kind::Motor(Dir::Up),
+        generated,
+        capacity: 10.0,
+        impact: 0.0,
+    };
+    let read = |table: &mut Networks| report_swivel(table, dim, [0; 3], Dir::Up);
+    assert_eq!(read(&mut table), (0.0, None));
+    table.report(dim, [1, 0, 0], Node::passive(Kind::Cogwheel(Axis::Y)));
+    table.report(dim, [1, -1, 0], motor(16.0));
+    table.report(dim, [0, -1, 0], motor(32.0));
+    table.advance();
+    assert_eq!(read(&mut table), (-16.0, Some((32.0, 320.0))));
+    table.advance();
+    assert_eq!(read(&mut table), (0.0, None));
+}
+
 /// The block entity's speed in RPM, saved and sent to clients.
 const SPEED: &str = "Speed";
 /// The speed a Creative Motor makes, saved with it.

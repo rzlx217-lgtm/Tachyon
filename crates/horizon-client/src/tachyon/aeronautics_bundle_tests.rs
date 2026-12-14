@@ -111,7 +111,10 @@ fn imported_aeronautics_133_geometry() {
         // Repeat the fix as a cache upgrade. No duplicate partials or shifted pivots.
         fix(ns, &dir).unwrap();
     }
+    let swivel_tag = read_json(&root.join("simulated/data/simulated/tags/block/swivel_bearings.json")).unwrap();
+    assert_eq!(swivel_tag["values"], json!(["simulated:swivel_bearing"]));
     for (ns, block, count, parent) in [
+        ("simulated", "swivel_bearing", 24, ""),
         ("simulated", "merging_glue", 6, "block/merging_glue/block"),
         (
             "simulated",
@@ -157,6 +160,13 @@ fn imported_aeronautics_133_geometry() {
             if let Some(item) = &item {
                 assert_eq!(model, format!("{ns}:{parent}"));
                 assert_eq!(geometry.len(), item.len());
+            }
+            if block == "swivel_bearing" {
+                assert_eq!(model.ends_with("/block_assembled"), variant.contains("assembled=true"));
+                let base = json(&format!("models/{}", model.split_once(':').unwrap().1));
+                assert!(base["elements"].as_array().unwrap().iter().any(|el| {
+                    el["name"] == "tachyon:block/swivel_bearing/ironcog"
+                }), "missing cog on {variant}");
             }
             if block == "steering_wheel" {
                 let suffix = if variant.contains("on_floor=true") {

@@ -30,13 +30,62 @@ pub struct GrabTarget {
     pub grab_local: Vec3,
 }
 
+/// The first cargo block turns about a fixed world anchor. Both speeds use
+/// Create's positive-axis convention, even on a negative-facing bearing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwivelDrive {
+    pub pivot: Vec3,
+    pub facing: crate::Facing,
+    pub cog_rpm: f32,
+    pub unlocked: bool,
+    /// Independent rear shaft speed and remaining stress units.
+    pub shaft: Option<(f32, f32)>,
+}
+
+impl SwivelDrive {
+    fn axis(self) -> Vec3 {
+        self.facing.unit().map(f64::abs)
+    }
+
+    fn target(self) -> f64 {
+        f64::from(self.cog_rpm.clamp(-256.0, 256.0)) * std::f64::consts::TAU / 60.0
+    }
+
+    // Remove solver drift after contacts. Only rotation about the pin is
+    // admissible. Keep the COM velocity tangent to the resulting arc.
+    fn constrain(self, body: &mut RigidContraption, previous: [f64; 4]) {
+        let axis = self.axis();
+        let k = axis.iter().position(|&v| v == 1.0).unwrap();
+        let mut twist = [body.orientation[0], 0.0, 0.0, 0.0];
+        twist[1 + k] = body.orientation[1 + k];
+        let mut omega = body.angular_velocity[k];
+        if !self.unlocked && self.cog_rpm == 0.0 {
+            twist[0] = previous[0];
+            twist[1 + k] = previous[1 + k];
+            omega = 0.0;
+        }
+        body.orientation = quat_canonical(quat_normalize(twist));
+        body.angular_velocity = v_scale(axis, omega);
+        let arm = quat_rotate(body.orientation, v_sub(body.mass.center_of_mass, [0.5; 3]));
+        body.position = v_sub(v_add(self.pivot, arm), body.mass.center_of_mass);
+        body.velocity = v_cross(body.angular_velocity, arm);
+    }
+}
+
 /// Per-vessel external drive passed to `step_vessels_with_drives`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VesselDrive {
     pub input: PilotInput,
+    pub swivel: Option<SwivelDrive>,
     pub grab: Option<GrabTarget>,
     pub impulse_linear: Vec3,
     pub impulse_angular: Vec3,
+}
+
+impl VesselDrive {
+    fn angular_limit(self) -> f64 {
+        self.swivel.map_or(MAX_ANGULAR_SPEED, |_| 256.0 * std::f64::consts::TAU / 60.0)
+    }
 }
 
 thread_local! {
@@ -111,7 +160,8 @@ fn body_world_bounds(body: &RigidContraption) -> (Vec3, Vec3) {
 
 fn drive_is_neutral(drive: &VesselDrive) -> bool {
     let i = drive.input.clamped();
-    drive.grab.is_none()
+    drive.swivel.is_none()
+        && drive.grab.is_none()
         && v_len(drive.impulse_linear) < 1e-6
         && v_len(drive.impulse_angular) < 1e-6
         && i.throttle.abs() < 1e-3
@@ -364,12 +414,12 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         ));
         bounds.push(body_world_bounds(body));
         let cm_y = body.position[1] + body.mass.center_of_mass[1];
-        let net = if body.has_onboard_sources == Some(false) {
+        let drive = drives.get(idx).copied().unwrap_or_default();
+        let net = if body.has_onboard_sources == Some(false) && drive.swivel.is_none() {
             crate::onboard::OnboardNetworkState::default()
         } else {
-            crate::onboard::evaluate_onboard(&body.blocks, cm_y, v_len(body.velocity))
+            crate::onboard::evaluate_with_bearing(&body.blocks, cm_y, v_len(body.velocity), drive.swivel)
         };
-        let drive = drives.get(idx).copied().unwrap_or_default();
         if body.grounded
             && v_len(body.velocity) < 0.005
             && v_len(body.angular_velocity) < 0.005
@@ -649,7 +699,7 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         let init_vel = clamp_vec(v_add(body.velocity, lin_delta), MAX_LINEAR_SPEED);
         let init_angvel_world = quat_rotate(
             body.orientation,
-            clamp_vec(v_add(body.angular_velocity, ang_delta), MAX_ANGULAR_SPEED),
+            clamp_vec(v_add(body.angular_velocity, ang_delta), drive.angular_limit()),
         );
 
         let mprops = MassProperties::new(
@@ -672,6 +722,15 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             .can_sleep(false)
             .build();
         let rb_handle = rb_set.insert(rb);
+        if let Some(pin) = drive.swivel {
+            let base = rb_set.insert(RigidBodyBuilder::fixed().translation(to_dvec(pin.pivot)));
+            let mut hinge = RevoluteJointBuilder::new(to_dvec(pin.axis()))
+                .local_anchor2(to_dvec(v_sub([0.5; 3], body.mass.center_of_mass)));
+            if !pin.unlocked {
+                hinge = hinge.motor_velocity(pin.target(), 1.0e5);
+            }
+            impulse_joints.insert(base, rb_handle, hinge, true);
+        }
         if let Some(rb_mut) = rb_set.get_mut(rb_handle) {
             if vec_finite(&total_force) {
                 rb_mut.add_force(to_dvec(total_force), false);
@@ -787,7 +846,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
                 body.orientation = ori;
                 body.velocity = clamp_vec(raw_vel, MAX_LINEAR_SPEED);
                 body.angular_velocity =
-                    clamp_vec(quat_rotate_inv(ori, raw_ang), MAX_ANGULAR_SPEED);
+                    clamp_vec(
+                        quat_rotate_inv(ori, raw_ang),
+                        drives.get(idx).copied().unwrap_or_default().angular_limit(),
+                    );
             } else {
                 body.position = backup.0;
                 body.orientation = backup.1;
@@ -846,7 +908,9 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             }
         }
         let push = v_add(pos_push, neg_push);
-        if vec_finite(&push) {
+        if let Some(pin) = drives.get(idx).and_then(|drive| drive.swivel) {
+            pin.constrain(body, backup.1);
+        } else if vec_finite(&push) {
             body.position = v_add(body.position, push);
         }
         sanitize_pose(body);
@@ -885,6 +949,54 @@ mod tests {
     use super::*;
     use crate::Facing;
     use crate::mass::BlockCell;
+
+    #[test]
+    fn swivel_drives_all_axes_and_holds_an_offset_mass_at_rest() {
+        use Facing::*;
+        for facing in [North, South, East, West, Up, Down] {
+            for rpm in [-60., 60.] {
+                let mut body = RigidContraption::from_blocks(
+                    1, [1., 64., 0.],
+                    vec![
+                        BlockCell::new([0; 3], "minecraft:stone", facing),
+                        BlockCell::new([1, 1, 1], "minecraft:iron_block", facing),
+                    ],
+                );
+                let mut pin = SwivelDrive {
+                    pivot: [1.5, 64.5, 0.5], facing, cog_rpm: rpm, unlocked: false, shaft: None,
+                };
+                let tick = |b: &mut RigidContraption, p| {
+                    let d = VesselDrive { swivel: Some(p), ..Default::default() };
+                    step_vessels_with_drives(&mut [b], &[d], 0.05, &|_| Vec::<[f64; 6]>::new());
+                    assert!(v_len(v_sub(b.local_to_world([0.5; 3]), p.pivot)) < 1e-7);
+                };
+                for _ in 0..5 { tick(&mut body, pin); }
+                let actual = body.angular_velocity;
+                assert!(v_len(v_sub(actual, v_scale(pin.axis(), pin.target()))) < 0.15,
+                        "{facing:?} at {rpm} RPM gave {actual:?}");
+                let at_rest = body.orientation;
+                pin.cog_rpm = 0.;
+                for _ in 0..10 { tick(&mut body, pin); }
+                assert_eq!(body.angular_velocity, [0.; 3]);
+                assert!(body.orientation.iter().zip(at_rest).all(|(a,b)| (a-b).abs() < 1e-7));
+                pin.unlocked = true;
+                body.angular_velocity = v_scale(pin.axis(), 1.0);
+                tick(&mut body, pin);
+                assert_ne!(at_rest, body.orientation);
+            }
+        }
+    }
+
+    #[test]
+    fn swivel_back_shaft_has_independent_speed_and_limited_stress() {
+        let cargo = [BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::North)];
+        let solve = |capacity| crate::onboard::evaluate_with_bearing(&cargo, 70., 0., Some(SwivelDrive {
+            pivot: [0.5; 3], facing: Facing::North, cog_rpm: 16., unlocked: true,
+            shaft: Some((-64., capacity)),
+        }));
+        assert_eq!(solve(1024.).drives[&[0; 3]], 64.);
+        assert_eq!(solve(20.).drives[&[0; 3]], 0.);
+    }
 
     #[test]
     fn rapier_voxel_hull_slides_smoothly_across_flat_block_seams() {

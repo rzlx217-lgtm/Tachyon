@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "8";
+pub const VERSION: &str = "9";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -778,6 +778,13 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
         write_json(&path, &json!({"replace": false, "values": values}))?;
     }
 
+    if mod_id == "simulated" {
+        write_json(
+            &dir.join("data/simulated/tags/block/swivel_bearings.json"),
+            &json!({"replace": false, "values": ["simulated:swivel_bearing"]}),
+        )?;
+    }
+
     for item in extra_items(mod_id) {
         let item_file = item_dir.join(format!("{item}.json"));
         if !item_file.is_file() {
@@ -1417,6 +1424,7 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 ("block/redstone_accumulator/block_front", &[("block/redstone_accumulator/diode", z)]),
                 ("block/docking_connector/block", &[("block/docking_connector/main_piston_1", z), ("block/docking_connector/main_piston_2", z), ("block/docking_connector/side_piston_1", z), ("block/docking_connector/side_piston_2", z)]),
                 ("block/swivel_bearing/block", &[("block/swivel_bearing/ironcog", z)]),
+                ("block/swivel_bearing/block_assembled", &[("block/swivel_bearing/ironcog", z)]),
                 ("block/altitude_sensor/block", &[("block/altitude_sensor/indicator", z), ("block/altitude_sensor/linear_case", z), ("block/altitude_sensor/linear_hand", z)]),
                 ("block/gimbal_sensor/block", &[("block/gimbal_sensor/gimbal", c8), ("block/gimbal_sensor/compass", c8), ("block/gimbal_sensor/needle", c8), ("block/gimbal_sensor/redstone_indicator", z)]),
                 ("block/tilt_sensor/block", &[("block/tilt_sensor/pendulum", z)]),

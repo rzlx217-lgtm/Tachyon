@@ -120,6 +120,7 @@ pub(super) fn solve(
     blocks: &[BlockCell],
     indices: &[usize],
     signal: &[u8],
+    swivel: Option<crate::SwivelDrive>,
 ) {
     let mut nodes = BTreeMap::new();
     let mut links = BTreeMap::new();
@@ -152,6 +153,20 @@ pub(super) fn solve(
     }
     if nodes.is_empty() {
         return;
+    }
+    // Only one port enters cargo. Never add the virtual source to the list of
+    // blocks used for inventory transfer, collision, or rendering.
+    if let Some(pin) = swivel
+        && let Some((speed, spare)) = pin.shaft
+    {
+        let pos = pin.facing.unit().map(|v| -v as i32);
+        nodes.insert(pos, Node {
+            kind: Kind::Motor(Dir::from_name(pin.facing.as_str()).unwrap()),
+            generated: speed,
+            impact: 0.0,
+            capacity: if speed != 0.0 { spare.max(0.0) / speed.abs() } else { 0.0 },
+        });
+        wired = true;
     }
     let solution = create_kinetics::solve_with_links(&nodes, &links);
     if !wired {

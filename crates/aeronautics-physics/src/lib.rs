@@ -33,7 +33,7 @@ pub use math::{
     quat_slerp, quat_to_yaw_pitch_roll,
 };
 pub use rapier_world::{
-    GrabTarget, RapierScene, VesselDrive, soft_landing_alignment_torque, step_vessels,
+    GrabTarget, RapierScene, SwivelDrive, VesselDrive, soft_landing_alignment_torque, step_vessels,
     step_vessels_with_drives,
 };
 pub use sensors::{

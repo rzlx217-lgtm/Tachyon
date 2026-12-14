@@ -1101,6 +1101,11 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
 /// Whether the block's `facing` can point up and down (a `DirectionalBlock`'s) rather than only
 /// sideways: told by the property of this mod's blocks and vanilla's six-way ones.
 fn has_vertical_facing(state: &State) -> bool {
+    if matches!(state.name.as_str(), "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller"
+        | "aeronautics:propeller_bearing" | "aeronautics:gyroscopic_propeller_bearing"
+        | "simulated:swivel_bearing" | "simulated:swivel_bearing_link_block") {
+        return true;
+    }
     if state.name.starts_with("create:") {
         return !matches!(
             state.path(),

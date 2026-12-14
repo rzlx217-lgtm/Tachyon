@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 22] = [
+const STATES: [&str; 28] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -29,6 +29,12 @@ const STATES: [&str; 22] = [
     "minecraft:slime_block",
     "minecraft:honey_block",
     "minecraft:oak_slab[type=bottom,waterlogged=false]",
+    "simulated:swivel_bearing[assembled=false,facing=up,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,powered=false]",
+    "simulated:swivel_bearing[assembled=false,facing=up,powered=true]",
+    "simulated:swivel_bearing[assembled=true,facing=up,powered=true]",
+    "simulated:swivel_bearing[assembled=false,facing=south,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=south,powered=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -42,6 +48,7 @@ struct World {
     glue: api::Attachments,
     file: RefCell<Option<Vec<u8>>>,
     refuse_save: bool,
+    signal: i32,
 }
 
 impl ConfigFiles for World {
@@ -154,6 +161,12 @@ impl api::Players for World {
 impl api::Backend for World {}
 api::impl_backend_areas!(World, except(levels, block_states, block_entities));
 impl LevelsBackend for World {
+    fn level_best_neighbor_signal(&self, _: LevelRef, _: Pos) -> Option<i32> {
+        Some(self.signal)
+    }
+    fn level_game_time(&self, _: LevelRef) -> Option<i64> {
+        Some(10)
+    }
     fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
         Some((-64, 384))
     }
@@ -209,8 +222,19 @@ impl LevelsBackendMut for World {
             self.contents.insert(pos, Compound::new());
         }
         // The old plate hears the write before the transfer can commit or roll back.
-        if let Some(old) = self.blocks.insert(pos, s)
-            && old != s
+        let old = self.blocks.insert(pos, s).unwrap_or_else(|| state(0));
+        if old != s && [old, s].iter().any(|&b| api::LevelHost::state_block(self, b) == Some(swivel::BASE)) {
+            api::BlockPart::on_block_state_change(
+                &swivel::Bearing,
+                api::LevelSide::Server(self),
+                &mut api::OnBlockStateChangeEvent {
+                    dimension: api::LevelDimension::Overworld,
+                    pos: api::BlockPos::new(pos[0], pos[1], pos[2]),
+                    state: s, old, new: s, predicted: false,
+                },
+            );
+        }
+        if old != s
             && api::LevelHost::state_block(self, old).is_some_and(crate::is_nameplate)
         {
             api::BlockPart::on_block_state_change(
@@ -748,3 +772,117 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
 
 #[path = "smart_tests.rs"]
 mod smart_tests;
+
+#[test]
+fn swivel_wrench_rotates_inventory_and_glue_atomically_and_reassembles() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    load(&world);
+    let level = world.level(DIM).unwrap();
+    let [base, root, chest, landed] = [[10, 64, 10], [10, 65, 10], [11, 65, 10], [10, 65, 11]];
+    let flags = BlockUpdateFlags::CLIENTS;
+    world.level_set_block(level, base, state(22), flags).unwrap();
+    assert_eq!(lock().bearings.get(&(DIM.into(), base)), Some(&false));
+    world.blocks.insert(root, state(5));
+    world.blocks.insert(chest, state(3));
+    let mut cargo = Compound::new();
+    cargo.insert("CustomName".into(), Tag::String("Rotor".into()));
+    let mut item = Compound::new();
+    item.insert("id".into(), Tag::String("minecraft:iron_ingot".into()));
+    item.insert("count".into(), Tag::Int(8));
+    item.insert("Slot".into(), Tag::Byte(0));
+    cargo.insert("Items".into(), Tag::List(vec![Tag::Compound(item)]));
+    world.contents.insert(chest, cargo.clone());
+    lock().glued_boxes.insert(DIM.into(), vec![[root, chest]]);
+    world.refuse_save = true;
+    assert!(swivel::wrench(&mut world, DIM, base, STATES[22], 7).is_err());
+    assert_eq!(world.blocks[&base], state(22));
+    assert_eq!(world.contents[&chest], cargo);
+    assert!(lock().vessels.is_empty());
+    world.refuse_save = false;
+    swivel::wrench(&mut world, DIM, base, STATES[22], 7).unwrap();
+    assert_eq!(world.blocks[&base], state(23));
+    clear();
+    load(&world);
+    {
+        let mut s = lock();
+        let v = s.vessels.get_mut(&1).unwrap();
+        assert_eq!(v.cargo.len(), 2);
+        assert_eq!(v.bearing_drive.unwrap().pivot, [10.5, 65.5, 10.5]);
+        let bytes = ServerMsg::Snapshot(v.snapshot(None)).encode();
+        let Some(ServerMsg::Snapshot(packet)) = ServerMsg::decode(&bytes) else {panic!("rotor snapshot")};
+        assert_eq!(packet.blocks.len(), 3);
+        let link = &packet.blocks[2];
+        assert_eq!(link.block_id, swivel::LINK);
+        assert_eq!(link.local, [0, -1, 0]);
+        assert_eq!(link.shape, Some(vec![]));
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        v.body.orientation = [h, 0., -h, 0.];
+    }
+    world.blocks.insert(landed, state(1));
+    assert!(swivel::wrench(&mut world, DIM, base, STATES[23], 7).is_err());
+    assert_eq!(world.blocks[&landed], state(1));
+    world.blocks.remove(&landed);
+    world.refuse_save = true;
+    assert!(swivel::wrench(&mut world, DIM, base, STATES[23], 7).is_err());
+    assert_eq!(world.blocks[&base], state(23));
+    assert_eq!(world.blocks[&root], state(0));
+    assert!(!world.contents.contains_key(&landed));
+    assert_eq!(lock().vessels[&1].cargo.len(), 2);
+    world.refuse_save = false;
+    swivel::wrench(&mut world, DIM, base, STATES[23], 7).unwrap();
+    assert_eq!(world.blocks[&base], state(22));
+    assert_eq!(world.blocks[&landed], state(4));
+    assert_eq!(world.contents[&landed], cargo);
+    assert_eq!(lock().glued_boxes[DIM], vec![[root, landed]]);
+    assert!(lock().bearings[&(DIM.into(), base)]);
+    swivel::wrench(&mut world, DIM, base, STATES[22], 7).unwrap();
+    assert_eq!(lock().vessels[&2].cargo.len(), 2);
+    clear();
+}
+
+#[test]
+fn swivel_redstone_unlocks_and_a_broken_base_releases_the_rotor_intact() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    load(&world);
+    let level = world.level(DIM).unwrap();
+    let [base, motor] = [[10, 64, 10], [10, 65, 10]];
+    world.blocks.insert(base, state(22));
+    world.blocks.insert(motor, state(9));
+    let mut data = Compound::new();
+    data.insert("ScrollValue".into(), Tag::Int(-55));
+    world.contents.insert(motor, data.clone());
+    swivel::wrench(&mut world, DIM, base, STATES[22], 7).unwrap();
+    world.signal = 15;
+    swivel::tick(&mut world, level, DIM);
+    assert!(lock().vessels[&1].bearing_drive.unwrap().unlocked);
+    assert_eq!(world.blocks[&base], state(25));
+    world.level_set_block(level, base, state(0), BlockUpdateFlags::CLIENTS).unwrap();
+    swivel::tick(&mut world, level, DIM);
+    assert!(lock().vessels[&1].bearing_drive.is_none());
+    assert_eq!(lock().vessels[&1].snapshot(None).blocks.len(), 1);
+    disassemble_vessel(&mut world, 1, None).unwrap();
+    assert_eq!(world.contents[&motor], data);
+    clear();
+}
+
+#[test]
+fn horizontal_swivel_turns_a_motor_from_east_to_down() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    load(&world);
+    let [base, motor] = [[10, 64, 10], [10, 64, 11]];
+    world.blocks.insert(base, state(26));
+    world.blocks.insert(motor, state(9));
+    let mut data = Compound::new();
+    data.insert("ScrollValue".into(), Tag::Int(72));
+    world.contents.insert(motor, data.clone());
+    swivel::wrench(&mut world, DIM, base, STATES[26], 7).unwrap();
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    lock().vessels.get_mut(&1).unwrap().body.orientation = [h, 0., 0., -h];
+    swivel::wrench(&mut world, DIM, base, STATES[27], 7).unwrap();
+    assert_eq!(world.blocks[&motor], state(10));
+    assert_eq!(world.contents[&motor], data);
+    clear();
+}

@@ -4,6 +4,7 @@ pub(crate) mod nameplate;
 mod pilot;
 mod smart;
 mod sublevel;
+pub(crate) mod swivel;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -54,6 +55,10 @@ struct ActiveVessel {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     name: String,
     body: RigidContraption,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bearing: Option<swivel::Mount>,
+    #[serde(skip)]
+    bearing_drive: Option<aeronautics_physics::SwivelDrive>,
     cargo: Vec<CargoBlock>,
     glue: Vec<[Pos; 2]>,
     #[serde(default)]
@@ -90,6 +95,7 @@ impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
         VesselDrive {
+            swivel: self.bearing_drive,
             input: if self.seated() {
                 self.last_input
             } else {
@@ -121,6 +127,9 @@ impl ActiveVessel {
             if cargo.state != block.block_id {
                 block.state = Some(cargo.state.clone());
             }
+        }
+        if let Some(mount) = self.bearing {
+            snap.blocks.push(mount.link());
         }
         snap
     }
@@ -189,6 +198,9 @@ struct State {
     burner_heat: HashMap<(String, Pos), u8>,
     #[serde(default, with = "position_map", skip_serializing_if = "HashMap::is_empty")]
     landed_names: HashMap<(String, Pos), String>,
+    /// True after manual detachment until the cog comes to rest.
+    #[serde(default, with = "position_map", skip_serializing_if = "HashMap::is_empty")]
+    bearings: HashMap<(String, Pos), bool>,
     #[serde(skip)]
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
@@ -231,6 +243,10 @@ pub(crate) fn load(host: &dyn ServerHost) {
             && *id == v.body.id && v.has_valid_cargo() && crate::net::valid_name(&v.name))
             && saved.landed_names.values().all(|name| crate::net::valid_name(name)) => {
             for v in saved.vessels.values_mut() {
+                if let Some(mount) = v.bearing {
+                    saved.bearings.insert((v.dimension.clone(), mount.base), false);
+                    v.bearing_drive = Some(mount.drive(0.0, false, None));
+                }
                 if sublevel::restore(&mut v.body, &v.cargo).is_err() {
                     log::error!("Aeronautics: invalid machine data in vessel {}, saves disabled", v.body.id);
                     return;
@@ -481,6 +497,16 @@ pub(crate) fn assemble_at(
     origin: Pos,
     pilot_uuid: Option<u128>,
 ) -> Result<(u64, usize), Text> {
+    assemble(host, dimension, origin, pilot_uuid, None)
+}
+
+fn assemble(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    origin: Pos,
+    pilot_uuid: Option<u128>,
+    bearing: Option<swivel::Mount>,
+) -> Result<(u64, usize), Text> {
     let level = host.level(dimension).filter(|l| l.in_place(&*host)).ok_or_else(|| error("unloaded"))?;
     let mut next = lock().clone();
     if !next.loaded { return Err(error("save")); }
@@ -494,7 +520,7 @@ pub(crate) fn assemble_at(
         let Some(state) = level.block_state(&*host, pos) else { missing.set(true); return None };
         let Some(text) = host.block_state_string(state) else { missing.set(true); return None };
         let (block_id, facing, powered, variant) = parse_state_props(&text);
-        if block_id.is_empty() {
+        if block_id.is_empty() || matches!(block_id.as_str(), swivel::BASE | swivel::LINK) {
             return None;
         }
         let key = (dimension.to_owned(), pos);
@@ -561,6 +587,10 @@ pub(crate) fn assemble_at(
             }
         }
     }
+    if let Some(mount) = bearing {
+        edits.push(mount.edit(host, level, true)?);
+        next.bearings.insert((dimension.to_owned(), mount.base), false);
+    }
     sublevel::restore(&mut contraption, &cargo)?;
     contraption.refresh_structure();
 
@@ -599,6 +629,8 @@ pub(crate) fn assemble_at(
         // When combining two named builds, the first named plate reached from the seed wins.
         name: plates.first().map(|(_, name)| name.clone()).unwrap_or_default(),
         body: contraption,
+        bearing,
+        bearing_drive: bearing.map(|mount| mount.drive(0.0, false, None)),
         cargo,
         glue: carried,
         super_glue,
@@ -656,26 +688,32 @@ pub(crate) fn disassemble_vessel(
     }
     let level = host.level(&vessel.dimension).filter(|l| l.in_place(&*host)).ok_or_else(|| error("unloaded"))?;
 
-    let snapped = vessel.body.snap_disassembly();
-    let count = snapped.len();
-    let (_, _, steps) = snapped.first().ok_or_else(|| error("empty"))?;
-    let transform = Transform { offset: vessel.body.landing_anchor(*steps), axis: Axis::Y, quarters: -*steps };
-    let mut edits = Vec::with_capacity(count);
-    for ((pos, cell, _), cargo) in snapped.iter().zip(&vessel.cargo) {
-        let before = Cell::capture(host, level, *pos)?;
+    let count = vessel.cargo.len();
+    let mut edits = Vec::with_capacity(count + 1);
+    let transform = if let Some(mount) = vessel.bearing {
+        edits.push(mount.edit(host, level, false)?);
+        next.bearings.insert((vessel.dimension.clone(), mount.base), true);
+        mount.landing(vessel.body.orientation)
+    } else {
+        let steps = vessel.body.snap_disassembly().first().ok_or_else(|| error("empty"))?.2;
+        Transform { offset: vessel.body.landing_anchor(steps), axis: Axis::Y, quarters: -steps }
+    };
+    for (cell, cargo) in vessel.body.blocks.iter().zip(&vessel.cargo) {
+        let pos = transform.apply(cell.local);
+        let before = Cell::capture(host, level, pos)?;
         if !host.block_state_string(before.state).is_some_and(|s| matches!(s.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")) {
             return Err(Text::translate("tachyon_aeronautics.transfer.blocked", pos.iter().map(|v| Text::literal(v.to_string())).collect()));
         }
         let after = cargo.unpack(host, &transform)?;
-        edits.push(Edit { pos: *pos, before, after });
+        edits.push(Edit { pos, before, after });
         if crate::is_nameplate(&cell.id) && !vessel.name.is_empty() {
-            next.landed_names.insert((vessel.dimension.clone(), *pos), vessel.name.clone());
+            next.landed_names.insert((vessel.dimension.clone(), pos), vessel.name.clone());
         }
         if cell.id == "aeronautics:adjustable_burner" {
-            next.burner_heat.insert((vessel.dimension.clone(), *pos), cell.heat);
+            next.burner_heat.insert((vessel.dimension.clone(), pos), cell.heat);
         }
         if let Some(tire) = cell.tire {
-            next.mounted_tires.insert((vessel.dimension.clone(), *pos), tire);
+            next.mounted_tires.insert((vessel.dimension.clone(), pos), tire);
         }
     }
 
@@ -1439,6 +1477,13 @@ pub(crate) fn right_click_block(
     }
 
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if block_id == swivel::BASE && held_id == "create:wrench" {
+        if let Err(message) = swivel::wrench(host, &dimension, pos, &state_str, player_uuid) {
+            tell_error(host, player_uuid, message);
+        }
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if held_id == "simulated:creative_physics_staff"
         && finish_staff_grab(host, player_uuid, sneaking)
     {
@@ -2180,6 +2225,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let dimension = host.dimension();
     let Some((bottom, height)) = level.height(&*host) else { return };
     let build_height = bottom..bottom.saturating_add(height);
+    swivel::tick(host, level, dimension);
 
     // Keep held typewriter keys' manual link entries alive (Create's prune drops
     // entries nobody touches); releases remove them immediately.
@@ -2792,6 +2838,8 @@ mod tests {
                 dimension: "minecraft:overworld".to_owned(),
                 name: String::new(),
                 body,
+                bearing: None,
+                bearing_drive: None,
                 cargo: Vec::new(),
                 glue: Vec::new(),
                 super_glue: Vec::new(),

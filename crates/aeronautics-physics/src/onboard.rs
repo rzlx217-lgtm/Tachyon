@@ -134,7 +134,16 @@ pub fn evaluate_onboard(
     world_y: f64,
     speed_mps: f64,
 ) -> OnboardNetworkState {
-    if blocks.is_empty() || !has_onboard_sources(blocks) {
+    evaluate_with_bearing(blocks, world_y, speed_mps, None)
+}
+
+pub(crate) fn evaluate_with_bearing(
+    blocks: &[BlockCell],
+    world_y: f64,
+    speed_mps: f64,
+    swivel: Option<crate::SwivelDrive>,
+) -> OnboardNetworkState {
+    if blocks.is_empty() || (swivel.is_none() && !has_onboard_sources(blocks)) {
         return OnboardNetworkState::default();
     }
 
@@ -228,7 +237,7 @@ pub fn evaluate_onboard(
         analog_throttle_trim,
         ..Default::default()
     };
-    transmission::solve(&mut result, blocks, &active_indices, &signal);
+    transmission::solve(&mut result, blocks, &active_indices, &signal, swivel);
     result
 }
 
