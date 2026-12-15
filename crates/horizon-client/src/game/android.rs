@@ -769,6 +769,17 @@ impl AndroidGame {
         self.was_in_game = in_game;
         self.was_screen = game_screen;
         let context = self.touch_context();
+        let hud_height = match &self.app {
+            App::Ready(game) => {
+                let inputs = game.settings.gui_scale_inputs();
+                let window = [screen.width as u32, screen.height as u32];
+                let size =
+                    horizon_client::window::GuiSize::new(window, inputs.requested, inputs.unicode)
+                        .size;
+                Some(size[1])
+            }
+            App::Loading(_) => None,
+        };
         with_overlay(|o| {
             if resized { o.settings.fitted = 0.0; }
             o.screen = screen;
@@ -776,6 +787,9 @@ impl AndroidGame {
             o.bedrock.viewport(screen.width as u32, screen.height as u32);
             o.bedrock.context = context;
             o.starling.viewport(screen.width as u32, screen.height as u32);
+            if let Some(height) = hud_height {
+                o.starling.set_hud_height(height);
+            }
             o.starling.in_menu = !in_game;
             o.starling.in_inventory = false;
         });

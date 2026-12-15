@@ -3593,12 +3593,35 @@ impl State {
             set_last_mini_rect(None);
             return;
         }
-        let s = self.settings.size_px() as f32;
-        let block_lines = self.info_block_lines(false);
+        let flight = mod_aeronautics::touch::flight_hud();
+        let compact =
+            cfg!(target_os = "android") && self.settings.corner == settings::Corner::TopRight;
+        let original = self.settings.size_px() as f32;
+        let mut block_lines = self.info_block_lines(false);
+        let limit = if let Some(hud) = &flight {
+            block_lines.clear();
+            hud.map_limit(batch.height)
+        } else if compact {
+            // The coordinates already have a HUD. Keep the hostile warning above the thumb area.
+            block_lines.retain(|line| line.color == HOSTILE_RED);
+            (batch.height * 0.29 - 8.0).floor().max(0.0)
+        } else {
+            original
+        };
+        let s = original.min(limit);
+        if s < 24.0 && (flight.is_some() || compact) {
+            set_last_mini_rect(None);
+            return;
+        }
         let width = |t: &str| host.text_width(t);
         let (bw, rows) = infoblock::measure(&block_lines, s + 4.0, batch.width, &width);
         let bh = if rows > 0 { rows as f32 * infoblock::ROW_H + 2.0 } else { 0.0 };
-        let (x, y) = corners.place(hcorner(self.settings.corner), (s + 4.0).max(bw), s + 4.0 + bh);
+        let corner = if flight.is_some() { HCorner::TopRight } else { hcorner(self.settings.corner) };
+        let (x, y) = corners.place(corner, (s + 4.0).max(bw), s + 4.0 + bh);
+        if flight.is_some() && y + s + 6.0 >= batch.height * 0.282 {
+            set_last_mini_rect(None);
+            return;
+        }
         // A block wider than the frame grows away from the screen edge, the frame stays in the corner.
         let right = matches!(self.settings.corner, settings::Corner::TopRight | settings::Corner::BottomRight);
         let x = if right && bw > s + 4.0 { x + bw - (s + 4.0) } else { x };
@@ -3636,7 +3659,16 @@ impl State {
             }
         }
         let rotation = if self.settings.north_lock { 0.0 } else { (self.yaw as f64).to_radians() + std::f64::consts::PI };
-        let v = View { center: [self.player[0], self.player[2]], bpp: self.mini_bpp, rotation, round, fog: false, style: Default::default() };
+        // The texture still covers the configured range. Match its marker projection.
+        let bpp = self.mini_bpp * f64::from(original / s);
+        let v = View {
+            center: [self.player[0], self.player[2]],
+            bpp,
+            rotation,
+            round,
+            fog: false,
+            style: Default::default(),
+        };
         let su = s as usize;
         let (cx, cy) = (mx + s / 2.0, my + s / 2.0);
         let half = s / 2.0;

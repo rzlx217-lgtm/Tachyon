@@ -36,6 +36,73 @@ mod tests {
     }
 
     #[test]
+    fn thumb_targets_follow_the_gui_and_leave_all_nine_slots_free() {
+        use horizon_client::touch::{Control as Key, Mode, TouchControls as Pad};
+        for (w, h) in [(2400, 1080), (1280, 720), (1024, 768), (320, 240)] {
+            for left in [false, true] {
+                for (mode, split, _) in Mode::SCHEMES {
+                    let mut pad = Pad::default();
+                    pad.viewport(w, h);
+                    pad.settings.mode = mode;
+                    pad.settings.split_controls = split;
+                    pad.settings.left_handed = left;
+                    pad.settings.offhand_button = true;
+                    pad.shield_available = true;
+                    let saved = pad.settings.layouts;
+                    for scale in [0.75, 1., 1.5, 2.] {
+                        pad.settings.button_scale = scale;
+                        for gui in [0, 1, 2] {
+                            let [gw, gh] =
+                                horizon_client::window::GuiSize::new([w, h], gui, false).size;
+                            pad.set_hud_height(gh);
+                            let stick = pad.placement(Key::Move);
+                            assert_eq!(stick.center[0] > 0.5, left);
+                            for i in -4..=4 {
+                                let slot =
+                                    [0.5 + (20 * i) as f32 / gw as f32, 1.0 - 10.0 / gh as f32];
+                                assert_eq!(pad.control_at(slot), None, "{mode:?} slot {i}");
+                            }
+                            let mut seen: Vec<[f32; 4]> = Vec::new();
+                            for key in Key::ALL {
+                                if key == Key::Move || !pad.visible(key) {
+                                    continue;
+                                }
+                                let p = pad.placement(key);
+                                let [x, y, dx, dy] = p.rect(pad.aspect());
+                                assert_eq!(
+                                    pad.control_at(p.center),
+                                    Some(key),
+                                    "{w} {scale} {mode:?}"
+                                );
+                                assert!(x >= 0. && y >= 0. && x + dx <= 1.001 && y + dy <= 1.001);
+                                for &[l, t, sw, sh] in &seen {
+                                    assert!(
+                                        x >= l + sw || l >= x + dx || y >= t + sh || t >= y + dy,
+                                        "{key:?} {w} {scale} {mode:?} {x} {y} {l} {t}"
+                                    );
+                                }
+                                seen.push([x, y, dx, dy]);
+                                if matches!(key, Key::Inventory | Key::Offhand) {
+                                    assert!(
+                                        ((p.center[0] - 0.5).abs() - dx / 2.) * gw as f32 >= 121.
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    assert_eq!(pad.settings.layouts, saved);
+                    pad.settings.button_scale = 1.;
+                    pad.settings.layouts[mode.index()][Key::Jump as usize].center = [0.36, 0.52];
+                    near(
+                        pad.placement(Key::Jump).center[0],
+                        if left { 0.64 } else { 0.36 },
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn starling_without_optional_textures_has_distinct_icons_and_feedback() {
         use horizon_client::touch::{Control as Key, TouchControls as Pad, draw_single_mcpe_control};
         let pad = Pad::default();

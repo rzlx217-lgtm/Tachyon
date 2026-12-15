@@ -1699,6 +1699,24 @@ impl Game<'_> {
         // The fractional tick makes the smooth chat extra's slide move every
         // frame; vanilla's fade reads it too.
         let now = self.visual_ticks() as f32 + self.clock.fraction() as f32;
+        if !focused && let Some(hud) = mod_aeronautics::touch::flight_hud() {
+            let chat = &self.ui.chat;
+            let width = chat.options.width_px() as f32 + 12.0;
+            let (x, scale) = hud.chat(batch.width, width);
+            use horizon_client::hud_layout::{self, GuiDraw, PoseOp};
+            let mut draws = chat.layout(batch.height as i32, now, false);
+            if !draws.is_empty() {
+                // Keep the last line anchored above the hotbar as the chat shrinks.
+                let y = (batch.height - 40.0) * (1.0 - scale);
+                draws.insert(
+                    0,
+                    GuiDraw::Push(vec![PoseOp::Translate(x, y), PoseOp::Scale(scale, scale)]),
+                );
+                draws.push(GuiDraw::Pop);
+                hud_layout::paint(batch, &self.gui.atlas, &draws);
+            }
+            return;
+        }
         // NeoForge's `CustomizeGuiOverlayEvent.Chat`: a mod may move the chat's bottom-left
         // corner, and the chat is drawn shifted by as much (`Gui.renderChat`'s translate).
         let (width, height) = (batch.width as i32, batch.height as i32);

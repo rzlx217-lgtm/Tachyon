@@ -374,6 +374,19 @@ impl super::Game<'_> {
     }
 
     fn tutorial_toast(&self, hint: Hint, progress: Option<f32>) -> Option<HintToast> {
+        // Keyboard and mouse prompts obscure touch targets and name unavailable inputs.
+        if cfg!(target_os = "android")
+            && matches!(
+                hint,
+                Hint::Move
+                    | Hint::Look
+                    | Hint::PunchTree
+                    | Hint::OpenInventory
+                    | Hint::SocialInteractions
+            )
+        {
+            return None;
+        }
         use horizon_client::{keybinds, text::Text};
         let key = |mapping: &str| keybinds::display_name(self.settings.keys.get(mapping)).plain();
         let (title_key, fallback, description_key, description, icon_args) = match hint {

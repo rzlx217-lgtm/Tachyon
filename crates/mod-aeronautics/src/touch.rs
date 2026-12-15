@@ -178,6 +178,28 @@ pub fn cancel() {
 pub fn piloting() -> bool {
     solid::local_pilot_vessel_id().is_some()
 }
+/// Space reserved by the active flight pad. Desktop pilots keep the normal HUD.
+pub fn flight_hud() -> Option<FlightHud> {
+    if !cfg!(target_os = "android") {
+        return None;
+    }
+    let p = pad();
+    (p.visible && p.pilot.is_some()).then_some(FlightHud)
+}
+
+pub struct FlightHud;
+
+impl FlightHud {
+    /// Leave a gutter around both banks of flight controls.
+    pub fn chat(&self, width: f32, content: f32) -> (f32, f32) {
+        let scale = (width * 0.40 / content.max(1.)).min(1.);
+        ((width - content * scale) * 0.5, scale)
+    }
+
+    pub fn map_limit(&self, height: f32) -> f32 {
+        (height * 0.27 - 8.).floor().max(0.)
+    }
+}
 pub fn start(finger: u64, point: [f32; 2]) -> bool {
     pad().start(finger, point)
 }
@@ -294,6 +316,26 @@ mod tests {
             assert!(p.start(1, at(key)) && p.update(1, at(key), true));
             assert_eq!(p.read(pilot).1, Some(net::ACTION_TOGGLE_PILOT));
             assert_eq!(p.read(pilot).1, None);
+        }
+    }
+    #[test]
+    fn flight_overlays_clear_all_finger_targets() {
+        for (width, height) in [(320., 180.), (600., 270.), (400., 300.)] {
+            let map = FlightHud.map_limit(height);
+            for button in CONTROLS {
+                let [_, top, _, _] = button.rect;
+                assert!(map + 10. < top * height);
+            }
+            let (x, scale) = FlightHud.chat(width, 332.);
+            assert!(x >= 0. && x + 332. * scale <= width);
+            for button in CONTROLS {
+                let [left, top, w, h] = button.rect;
+                let overlaps = x < (left + w) * width
+                    && left * width < x + 332. * scale
+                    && height - 40.0 < (top + h) * height
+                    && top * height < height;
+                assert!(!overlaps);
+            }
         }
     }
     #[test]

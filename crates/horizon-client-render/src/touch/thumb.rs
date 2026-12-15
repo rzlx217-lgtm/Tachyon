@@ -60,7 +60,34 @@ fn rim(b: &mut HudBatch, a: &HudAtlas, center: [f32; 2], r: f32, inner: f32, col
     }
 }
 
-pub(super) fn paint(b: &mut HudBatch, a: &HudAtlas, name: &str, rect: [f32; 4], color: u32) {
+pub(super) fn joystick(
+    b: &mut HudBatch,
+    a: &HudAtlas,
+    bounds: [f32; 4],
+    color: u32,
+    movement: [f32; 2],
+    pressed: bool,
+) {
+    let [x, y, size, _] = bounds;
+    paint(b, a, "joystick_frame", bounds, color, false);
+    let travel = 0.25 / movement[0].hypot(movement[1]).max(1.);
+    let knob = [
+        x + size * (0.33 + movement[0] * travel),
+        y + size * (0.33 - movement[1] * travel),
+        size * 0.34,
+        size * 0.34,
+    ];
+    paint(b, a, "joystick_knob", knob, color, pressed);
+}
+
+pub(super) fn paint(
+    b: &mut HudBatch,
+    a: &HudAtlas,
+    name: &str,
+    rect: [f32; 4],
+    color: u32,
+    pressed: bool,
+) {
     let [x, y, w, h] = rect;
     let size = w.min(h);
     let center = [x + w * 0.5, y + h * 0.5];
@@ -73,8 +100,6 @@ pub(super) fn paint(b: &mut HudBatch, a: &HudAtlas, name: &str, rect: [f32; 4], 
     let white = ink(250, 253, 255, 255);
     let cyan = ink(94, 240, 221, 255);
     let id = name.rsplit('/').next().unwrap_or(name);
-    let pressed = id.ends_with("_pressed");
-    let id = id.trim_end_matches("_pressed");
     let accent = if pressed { cyan } else { white };
     if id == "joystick_frame" {
         rim(
@@ -127,7 +152,8 @@ pub(super) fn paint(b: &mut HudBatch, a: &HudAtlas, name: &str, rect: [f32; 4], 
         return;
     }
     // An inset face leaves a forgiving invisible margin at the edge of the target.
-    let step = size / 32.;
+    let scale = b.scale.max(1.);
+    let step = (size * scale / 32.).round().max(1.).min(size * scale / 24.) / scale;
     let mut plate = |inset: f32, cut: f32, color| {
         let l = x + inset * step;
         let t = y + inset * step;
@@ -145,26 +171,35 @@ pub(super) fn paint(b: &mut HudBatch, a: &HudAtlas, name: &str, rect: [f32; 4], 
             color,
         );
     };
-    plate(1., 3., ink(5, 11, 18, 190));
+    plate(1., 2., ink(5, 11, 18, 195));
     plate(
         2.,
-        2.,
+        1.,
         if pressed {
             cyan
         } else {
-            ink(228, 240, 248, 181)
+            ink(228, 240, 248, 210)
         },
     );
     plate(
         3.,
-        2.,
+        1.,
         if pressed {
             ink(22, 103, 104, 245)
         } else {
             ink(24, 33, 48, 238)
         },
     );
-    let scale = b.scale.max(1.);
+    // A narrow ledge lifts the face. Pressing sinks both the face and its glyph.
+    let ledge = if pressed { 3. } else { h / step - 5. };
+    b.fill(
+        a,
+        x + 4. * step,
+        y + ledge * step,
+        w - 8. * step,
+        2. * step,
+        shadow,
+    );
     let unit = (size * 0.052 * scale).round().max(1.) / scale;
     let unit = unit.min(size / 14.);
     let snap = |v: f32| (v * scale).round() / scale;

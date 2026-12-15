@@ -212,6 +212,7 @@ pub struct TouchControls {
     tap_aim: Option<[f32; 2]>,
     pending_tap: Option<bool>,
     aspect: f32,
+    hud_height: Option<u32>,
     pub chat_requested: bool,
     pub settings_requested: bool,
     pub debug_requested: bool,
@@ -259,6 +260,7 @@ impl Default for TouchControls {
             tap_aim: None,
             pending_tap: None,
             aspect: 0.0,
+            hud_height: None,
             chat_requested: false,
             settings_requested: false,
             debug_requested: false,
@@ -325,6 +327,11 @@ impl TouchControls {
     /// assign them from the player's saved layout, so this never touches disk.
     pub fn viewport(&mut self, width: u32, height: u32) {
         self.aspect = width.max(1) as f32 / height.max(1) as f32;
+        self.hud_height = None;
+    }
+    /// The hotbar uses GUI pixels, while the thumb controls scale with screen height.
+    pub fn set_hud_height(&mut self, height: u32) {
+        self.hud_height = Some(height.max(1));
     }
     pub fn aspect(&self) -> f32 {
         if self.aspect > 0.0 {
@@ -371,6 +378,18 @@ impl TouchControls {
                 self.visible_for_state(*c, self.in_menu)
             };
             if !vis {
+                return false;
+            }
+            // A floating stick can cover the end slots on a 4:3 display. Give
+            // the hotbar new touches there without interrupting an existing drag.
+            if *c == Control::Move
+                && self.editor.is_none()
+                && !self.in_menu
+                && let Some(h) = self.hud_height
+                && self.dynamic_joystick()
+                && point[1] >= 1.0 - 22.0 / h as f32
+                && (point[0] - 0.5).abs() * self.aspect() * h as f32 <= 91.0
+            {
                 return false;
             }
             if *c == Control::Move && self.dynamic_joystick() && self.editor.is_none() {
@@ -512,6 +531,17 @@ impl TouchControls {
     }
     pub fn placement(&self, c: Control) -> layout::Placement {
         let p = self.settings.placement(c);
+        if let Some(height) = self.hud_height
+            && self.aspect() >= 1.25
+            && self.settings.control_style == ControlStyle::Mcpe
+            && !p.use_goy_style
+            && !self.inventory_mode
+            && self.editor.is_none()
+            && !self.in_menu
+            && let Some(button) = self.landscape_button(c, height as f32)
+        {
+            return button;
+        }
         let factory_swap = c == Control::Offhand
             && self.settings.layouts[self.settings.mode.index()][c as usize].center == [0.80, 0.96]
             && p.size == 0.075;
@@ -549,6 +579,75 @@ impl TouchControls {
             p.center[0] = p.center[0].clamp(half, 1.0 - half);
         }
         p
+    }
+    /// Keep the two thumb rows in physical button units even on very wide phones.
+    /// Only adapt untouched slots. Never write the fitted positions back to a profile.
+    fn landscape_button(&self, c: Control, height: f32) -> Option<Placement> {
+        let slot = self.settings.slot(c);
+        let mut p = self.settings.layouts[self.settings.mode.index()][slot];
+        let key = Control::ALL[slot];
+        let original = layout::factory_button(self.settings.mode, key);
+        if p.center != original.center
+            || p.size != original.size
+            || p.width_ratio != 1.0
+            || p.height_ratio != 1.0
+        {
+            return None;
+        }
+        let aspect = self.aspect();
+        let scale = self.settings.button_scale.clamp(0.5, 2.);
+        let step = (0.16 * scale).min(0.21).min(aspect * 0.15);
+        let right = 0.065 + step * 0.5;
+        let lower = 0.868 - step * 0.5;
+        let upper = lower - step * 1.16;
+        let inner = right + step * 1.16;
+        // Compute in screen-height units from the left edge, then mirror once.
+        let (x, y, size) = match key {
+            Control::Move => {
+                let size = (p.size * scale).min(0.43).min(aspect * 0.30);
+                (0.07 + size * 0.5, 0.88 - size * 0.5, size)
+            }
+            Control::Sneak if self.settings.mode == Mode::Dpad => {
+                let stick = self.placement(Control::Move);
+                p.center = stick.center;
+                p.size = (p.size * scale).min(stick.size / 3.);
+                return Some(p);
+            }
+            Control::Use => (aspect - right, upper, step),
+            Control::Shield if self.visible(Control::Use) => {
+                (aspect - inner - step, upper, step * 0.74)
+            }
+            Control::Shield => (aspect - right, upper, step * 0.88),
+            Control::Attack => (aspect - inner, upper, step),
+            Control::Jump => (aspect - right, lower, step),
+            Control::Sneak => (aspect - inner, lower, step * 0.88),
+            Control::Sprint => (aspect - inner - step, lower, step * 0.74),
+            Control::Inventory | Control::Offhand => {
+                // Keep the nine slots, attack meter and equipped offhand free.
+                let edge = 122. / height;
+                let size = (0.09 * scale).min(0.10).min(aspect * 0.5 - edge - 0.02);
+                if size < 0.045 {
+                    return None;
+                }
+                let side = if key == Control::Inventory { 1. } else { -1. };
+                (
+                    aspect * 0.5 + side * (edge + size * 0.5),
+                    0.989 - size * 0.5,
+                    size,
+                )
+            }
+            _ => return None,
+        };
+        p.center = [
+            if self.settings.left_handed {
+                1. - x / aspect
+            } else {
+                x / aspect
+            },
+            y,
+        ];
+        p.size = size;
+        Some(p)
     }
     fn button(c: Control) -> Option<Button> {
         Some(match c {
@@ -662,10 +761,10 @@ impl TouchControls {
                             (-1, 0) => state.left[0] < -0.2,
                             _ => state.left[0] > 0.2,
                         };
-                        fitted_sprite(
+                        thumb::paint(
                             b,
                             a,
-                            &format!("controls/{name}{}", if pressed { "_pressed" } else { "" }),
+                            name,
                             [
                                 x + cell * (dx + 1) as f32,
                                 y + cell * (dy + 1) as f32,
@@ -673,50 +772,39 @@ impl TouchControls {
                                 cell,
                             ],
                             color,
+                            pressed,
                         );
                     }
-                    // Vanilla shows the diagonal keys while their adjoining arrow is held.
                     if state.left[1].abs() > 0.2 {
-                        let (dy, prefix) = if state.left[1] > 0.0 {
-                            (0, "up")
+                        let (dy, names) = if state.left[1] > 0.0 {
+                            (0, ["up_left", "up_right"])
                         } else {
-                            (2, "down")
+                            (2, ["down_left", "down_right"])
                         };
-                        for (dx, suffix) in [(0, "left"), (2, "right")] {
+                        for (dx, name) in [0, 2].into_iter().zip(names) {
                             let pressed = if dx == 0 {
                                 state.left[0] < -0.2
                             } else {
                                 state.left[0] > 0.2
                             };
-                            sprite(
+                            thumb::paint(
                                 b,
                                 a,
-                                &format!(
-                                    "controls/{prefix}_{suffix}{}",
-                                    if pressed { "_pressed" } else { "" }
-                                ),
+                                name,
                                 [x + cell * dx as f32, y + cell * dy as f32, cell, cell],
                                 color,
+                                pressed,
                             );
                         }
                     }
                 } else {
-                    sprite(b, a, "ui/joystick_frame", [x, y, size, size], color);
-                    sprite(
+                    thumb::joystick(
                         b,
                         a,
-                        if anchor.is_some() && !a.sprites.contains_key("gui/bedrock/ui/joystick_knob") {
-                            "ui/joystick_knob_pressed"
-                        } else {
-                            "ui/joystick_knob"
-                        },
-                        [
-                            x + size * (0.33 + state.left[0] * 0.25),
-                            y + size * (0.33 - state.left[1] * 0.25),
-                            size * 0.34,
-                            size * 0.34,
-                        ],
+                        [x, y, size, size],
                         color,
+                        state.left,
+                        anchor.is_some(),
                     );
                 }
             } else {
@@ -1413,9 +1501,6 @@ fn nine(
     }
 }
 
-fn sprite(b: &mut HudBatch, a: &HudAtlas, name: &str, [x, y, w, h]: [f32; 4], color: u32) {
-    fitted_sprite(b, a, name, [x, y, w, h], color);
-}
 fn mining_radius(radius: f32, progress: f32) -> f32 {
     if progress.is_finite() {
         (radius - 1.5).max(0.0) * progress.clamp(0.0, 1.0)
@@ -1475,10 +1560,10 @@ pub fn draw_single_mcpe_control(
                 (1, 0, "right"),
                 (0, 1, "down"),
             ] {
-                fitted_sprite(
+                thumb::paint(
                     b,
                     a,
-                    &format!("controls/{name}"),
+                    name,
                     [
                         cx + cell * (dx + 1) as f32,
                         cy + cell * (dy + 1) as f32,
@@ -1486,17 +1571,11 @@ pub fn draw_single_mcpe_control(
                         cell,
                     ],
                     color,
+                    false,
                 );
             }
         } else {
-            sprite(b, a, "ui/joystick_frame", [cx, cy, size, size], color);
-            sprite(
-                b,
-                a,
-                "ui/joystick_knob",
-                [cx + size * 0.33, cy + size * 0.33, size * 0.34, size * 0.34],
-                color,
-            );
+            thumb::joystick(b, a, [cx, cy, size, size], color, [0., 0.], pressed);
         }
         return;
     }
@@ -1535,58 +1614,9 @@ pub fn draw_single_mcpe_control(
         Control::Shield => "ui/shield_icon",
         Control::Move => "ui/joystick_frame",
     };
-    let sheet = a.sprites.contains_key("gui/bedrock/gui");
-    let available = match control {
-        Control::Chat | Control::Debug | Control::Perspective => sheet,
-        Control::Pause | Control::Settings => sheet && a.sprites.contains_key(&format!("gui/bedrock/{name}")),
-        Control::Inventory => a.sprites.contains_key("gui/bedrock/ui/joystick_knob")
-            && a.sprites.contains_key("gui/bedrock/ui/more-dots"),
-        Control::Offhand | Control::Shield => false,
-        _ => a.sprites.contains_key(&format!("gui/bedrock/{name}")),
-    };
-    if !available {
-        let active = if pressed { format!("{name}_pressed") } else { name.to_owned() };
-        thumb::paint(b, a, &active, bounds, color);
-        return;
-    }
-    match control {
-        Control::Chat => {
-            region(b, a, "gui", [200.0, 82.0, 18.0, 18.0], bounds, color)
-        }
-        Control::Debug => {
-            region(b, a, "gui", [236.0, 82.0, 18.0, 18.0], bounds, color)
-        }
-        Control::Perspective => {
-            region(b, a, "gui", [236.0, 46.0, 18.0, 18.0], bounds, color)
-        }
-        Control::Inventory => {
-            sprite(b, a, "ui/joystick_knob", bounds, color);
-            fitted_sprite(
-                b,
-                a,
-                name,
-                [cx + size * 0.2, cy + size * 0.2, size * 0.6, size * 0.6],
-                color,
-            );
-        }
-        Control::Pause | Control::Settings => {
-            menu_frame(b, a, bounds, color);
-            fitted_sprite(
-                b,
-                a,
-                name,
-                [cx + size * 0.23, cy + size * 0.23, size * 0.54, size * 0.54],
-                color,
-            );
-        }
-        _ => fitted_sprite(
-            b,
-            a,
-            &format!("{name}{}", if pressed { "_pressed" } else { "" }),
-            bounds,
-            color,
-        ),
-    }
+    // Use one matching set for every state. Explicit resource-pack themes above
+    // still take precedence over these built-in glyphs.
+    thumb::paint(b, a, name, bounds, color, pressed);
 }
 
 fn scale_alpha(c: u32, opacity: f32) -> u32 {
@@ -1700,24 +1730,6 @@ pub fn draw_goy_joystick(
     }
 }
 
-fn fitted_sprite(b: &mut HudBatch, a: &HudAtlas, name: &str, [x, y, w, h]: [f32; 4], color: u32) {
-    if let Some(rect) = a.sprites.get(&format!("gui/bedrock/{name}")).copied() {
-        let scale = (w / rect.w as f32).min(h / rect.h as f32);
-        let (width, height) = (rect.w as f32 * scale, rect.h as f32 * scale);
-        control_quad(
-            b,
-            a,
-            x + (w - width) / 2.0,
-            y + (h - height) / 2.0,
-            width,
-            height,
-            rect,
-            color,
-        );
-    } else {
-        thumb::paint(b, a, name, [x, y, w, h], color);
-    }
-}
 fn region(
     b: &mut HudBatch,
     a: &HudAtlas,

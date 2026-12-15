@@ -569,27 +569,30 @@ fn deserialize_visibility<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8;
     values[..old.len()].copy_from_slice(&old);
     Ok(values)
 }
+pub(super) fn factory_button(mode: Mode, key: Control) -> Placement {
+    match key {
+        Control::Sneak if mode == Mode::Dpad => Placement::new(0.13, 0.76, 0.10),
+        Control::Jump if mode == Mode::Dpad => Placement::new(0.90, 0.78, 0.14),
+        Control::Move => Placement::new(0.13, 0.76, 0.32),
+        Control::Sprint => Placement::new(0.72, 0.78, 0.105),
+        Control::Jump => Placement::new(0.92, 0.78, 0.16),
+        Control::Sneak => Placement::new(0.81, 0.86, 0.115),
+        Control::Attack => Placement::new(0.80, 0.64, 0.16),
+        Control::Use => Placement::new(0.92, 0.52, 0.16),
+        Control::Chat => Placement::new(0.46, 0.055, 0.075),
+        Control::Pause => Placement::new(0.50, 0.055, 0.075),
+        Control::Settings => Placement::new(0.54, 0.055, 0.075),
+        Control::Inventory => Placement::new(0.73, 0.95, 0.075),
+        Control::Debug => Placement::new(0.42, 0.055, 0.075),
+        Control::Perspective => Placement::new(0.58, 0.055, 0.075),
+        Control::Offhand => Placement::new(0.80, 0.96, 0.075),
+        Control::Shield => Placement::new(0.92, 0.36, 0.12),
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
-        let base = [
-            Placement::new(0.13, 0.76, 0.32),
-            Placement::new(0.72, 0.78, 0.105),
-            Placement::new(0.92, 0.78, 0.16),
-            Placement::new(0.81, 0.86, 0.115),
-            Placement::new(0.80, 0.64, 0.16),
-            Placement::new(0.92, 0.52, 0.16),
-            Placement::new(0.46, 0.055, 0.075),
-            Placement::new(0.50, 0.055, 0.075),
-            Placement::new(0.54, 0.055, 0.075),
-            Placement::new(0.73, 0.95, 0.075),
-            Placement::new(0.42, 0.055, 0.075),
-            Placement::new(0.58, 0.055, 0.075),
-            Placement::new(0.80, 0.96, 0.075),
-            Placement::new(0.92, 0.36, 0.12),
-        ];
-        let mut layouts = [base; 3];
-        layouts[2][Control::Sneak as usize] = Placement::new(0.13, 0.76, 0.10);
-        layouts[2][Control::Jump as usize] = Placement::new(0.90, 0.78, 0.14);
+        let mut layouts = Mode::ALL.map(|mode| Control::ALL.map(|key| factory_button(mode, key)));
         for row in &mut layouts {
             for c in Control::ALL {
                 row[c as usize].visible_in_game = true;
