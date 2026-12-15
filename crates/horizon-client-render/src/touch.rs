@@ -33,6 +33,7 @@ pub mod editor;
 pub use custom::CustomButton;
 pub use editor::{Editor, EditorDragKind, PickerStep};
 pub mod layout;
+pub(crate) mod thumb;
 pub use layout::{
     Control, ControlStyle, JoystickMoveArea, JoystickStyle, Mode, Placement, PresetMeta, Settings,
 };
@@ -1992,12 +1993,15 @@ mod tests {
     #[test]
     fn shortcuts_consume_their_finger_and_preserve_movement() {
         let mut touch = TouchControls::default();
+        touch.viewport(2400, 1080);
+        touch.set_hud_height(270);
         touch.update(1, [0.13, 0.76], true, false);
         touch.update(1, [0.13, 0.68], false, false);
         let moving = touch.poll_state().left;
         assert_ne!(moving, [0.0; 2]);
-        for (id, control) in [(2, Control::Debug), (3, Control::Perspective)] {
-            let point = touch.settings.placement(control).center;
+        // Physical centres of the outer shortcuts on the Nubia, while moving.
+        for (id, x) in [(2, 1008.), (3, 1392.)] {
+            let point = [x / 2400., 59. / 1080.];
             touch.update(id, point, true, false);
             assert!(matches!(touch.fingers[&id].0, Role::Ignore));
             assert_eq!(touch.poll_state().left, moving);
