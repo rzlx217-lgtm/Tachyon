@@ -566,7 +566,10 @@ impl AndroidGame {
                 let (x, y) = v.split_once(',')?;
                 Some((x.parse().ok()?, y.parse().ok()?))
             })
-            .unwrap_or((0.5, 0.05));
+            // Keep the draggable launcher clear of Pause and the pilot readout.
+            // Migrate only the previous factory position, never a custom location.
+            .filter(|pos| *pos != (0.5, 0.05))
+            .unwrap_or((0.085, 0.185));
         if touch.gyroscope {
             jni::gyroscope(true);
         }

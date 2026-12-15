@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Tachyon</string>
     <string name="playtest_name" translatable="false">Tachyon Playtest</string>
+    <string name="ui_preview_name" translatable="false">Tachyon UI</string>
 </resources>

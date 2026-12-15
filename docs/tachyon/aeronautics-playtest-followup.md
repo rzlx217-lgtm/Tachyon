@@ -15,7 +15,15 @@ The seven follow-up groups are implemented through `56dc429916`. APK #34 targets
 | Smart Glue | Sneak-use Honey Glue to preview. Release both controls, then use the white starting block to confirm. Use a different block to cancel. The server rechecks the selection before writing. Test two live clients. |
 | Swivel Bearing | The wrench assembles or lands the rotor. The cog drives the hinge, the back shaft powers onboard machinery, and redstone unlocks the hinge. Tests cover independent networks, removed power, release on base loss, rotated inventory, glue and reassembly. Check live rotation and the remaining locking modes. |
 
-The four local suites recorded 45 physics, 2,622 kinetics, 74 Aeronautics and 174 Create passes, including the separate final Create run. Two tests were ignored. The 1.3.3 importer suite passed 10 tests. The isolated Windows #25 baseline exercised assembly, diagram navigation, dismissal and grid fallback. Physical Android and a fresh two-client LAN run remain open.
+The four local suites recorded 45 physics, 2,622 kinetics, 74 Aeronautics and 174 Create passes, including the separate final Create run. Two tests were ignored. The 1.3.3 importer suite passed 10 tests. The isolated Windows #25 baseline exercised assembly, diagram navigation, dismissal and grid fallback. The physical LAN follow-up below supersedes the earlier multiplayer gap.
+
+### Nubia Z2352N and Windows LAN on d4dc4b746b
+
+APK Playtest #36 hosted a separate creative world on port 25674 with Create 6.0.10 and Aeronautics 1.3.3. Windows #27 joined headless in 7.56 s (49 chunks) and rejoined in 2.12 s (9 chunks). The listing went from one to two players and back each time. Chat worked in both directions. A gold block placed by the host was still visible on reconnect and disappeared when the host removed it.
+
+A second run assembled a sticky X-axis chassis and a north-facing steering wheel. The guest held the only seat, disconnected, then rejoined while Android held the seat. The guest could take over after the host released it. Landing restored both original block states and left zero active vessels. These tests used chat commands. Simultaneous physical touches, Smart Glue, a driven swivel and external internet play remain separate checks.
+
+The mobile HUD change addresses missing offline shortcut glyphs, overlapping top controls and the floating menu covering Pause. Use the optional private UI preview with Playtest enabled to compare builds without replacing existing saves.
 
 ## Original playtest checklist
 

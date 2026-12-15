@@ -35,6 +35,11 @@ on:
         type: boolean
         default: false
 
+      ui_preview:
+        description: "Use a separate Playtest slot for mobile UI comparisons"
+        type: boolean
+        default: false
+
 permissions:
   contents: write
 
@@ -49,10 +54,15 @@ jobs:
     env:
       PROFILE: ${{ inputs.profile || 'tachyon' }}
       TACHYON_PLAYTEST: ${{ inputs.playtest && 'true' || 'false' }}
+      TACHYON_UI_PREVIEW: ${{ inputs.ui_preview && 'true' || 'false' }}
       CARGO_INCREMENTAL: "0"
       # Shadow .cargo/config.toml (-Zthreads=8) so rustc stays within 16 GB RAM on ubuntu-24.04.
       RUSTFLAGS: -C debuginfo=0
     steps:
+      - name: UI previews need a private Playtest
+        if: inputs.ui_preview && !inputs.playtest
+        run: echo 'Enable playtest for UI comparisons.' >&2 && exit 1
+
       - name: Require a private artifact for playtests
         if: inputs.playtest && (inputs.release_apk || !github.event.repository.private)
         run: echo 'Playtests require a private repository and release_apk disabled.' >&2 && exit 1
@@ -131,6 +141,7 @@ jobs:
           cd android/build
           expected=com.tachyon.game
           if [[ "$TACHYON_PLAYTEST" == true ]]; then expected+=.playtest; fi
+          if [[ "$TACHYON_UI_PREVIEW" == true ]]; then expected+=.ui; fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging Tachyon.apk > badging.txt
           grep -F "package: name='$expected'" badging.txt
           grep -F "launchable-activity: name='com.tachyon.game.TachyonActivity'" badging.txt

@@ -174,13 +174,25 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
     let mobile = crate::touch::visible();
     for (button, pressed) in crate::touch::buttons() {
         let [x, y, w, h] = button.rect;
-        let bg = match (pressed, button.label) {
-            (true, _) => 0xEE_24798B,
-            (_, "exit" | "brake") => 0xCF_622B29,
-            (_, "enter") => 0xD8_1B5A51,
-            _ => 0xBC_191F29,
+        // Inset the face inside the finger target. The opaque contrast behind
+        // the label keeps it legible over map annotations and chat.
+        let (x, y, w, h) = (width*x+1., height*y+1., width*w-2., height*h-2.);
+        let accent = match button.label {
+            _ if pressed => 0xFF_60F1DA,
+            "exit" | "brake" => 0xFF_F08B71,
+            "enter" | "land" => 0xFF_66D8C2,
+            _ => 0xCC_D2DFEF,
         };
-        crate::ui::draw_button(draw, [width*x, height*y, width*w, height*h], &tr(button.label), bg, pressed);
+        let bg = if pressed { 0xF0_155651 } else { 0xDE_101923 };
+        let lift = if pressed { 1. } else { 0. };
+        draw.fill([x+1., y+lift, w-2., h-lift], bg);
+        draw.fill([x, y+1.+lift, 1., h-2.-lift], accent);
+        draw.fill([x+w-1., y+1.+lift, 1., h-2.-lift], accent);
+        draw.fill([x+1., y+lift, w-2., 1.], accent);
+        draw.fill([x+1., y+h-2., w-2., 2.], if pressed { accent } else { 0xBB_536473 });
+        let text = tr(button.label);
+        let tx = x + (w-draw.text_width(&text))*0.5;
+        draw.text(&text, [tx, y+(h-8.)*0.5+lift], 0xFF_F6FAFF, true);
     }
     let Some(id) = solid::local_pilot_vessel_id() else {
         if let Some((count, mass, limited)) = crate::glue::status(host.dimension()) {

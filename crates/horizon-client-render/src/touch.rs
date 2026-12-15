@@ -28,6 +28,7 @@ pub fn set_current_hud_opacity_scale(scale: f32) {
     LAST_HUD_OPACITY_BITS.store(clamped.to_bits(), Ordering::Relaxed);
 }
 
+mod thumb;
 pub mod custom;
 pub mod editor;
 pub use custom::CustomButton;
@@ -510,38 +511,33 @@ impl TouchControls {
         }
     }
     pub fn placement(&self, c: Control) -> layout::Placement {
-        let mut p = self.settings.placement(c);
+        let p = self.settings.placement(c);
         let factory_swap = c == Control::Offhand
             && self.settings.layouts[self.settings.mode.index()][c as usize].center == [0.80, 0.96]
             && p.size == 0.075;
-        // Keep factory top buttons separate on tall surfaces. Custom positions
-        // and every landscape layout remain exactly as the player saved them.
-        if self.aspect() < 1.0 && p.center[1] == 0.055 && p.size == 0.075 {
-            let top = match c {
-                Control::Debug => Some((0.42, 0.18)),
-                Control::Chat => Some((0.46, 0.34)),
-                Control::Pause => Some((0.50, 0.50)),
-                Control::Settings => Some((0.54, 0.66)),
-                Control::Perspective => Some((0.58, 0.82)),
-                _ => None,
-            };
-            if let Some((old, new)) = top {
-                let old = if self.settings.left_handed {
-                    1.0 - old
-                } else {
-                    old
-                };
-                if (p.center[0] - old).abs() < 0.0001 {
-                    p.center[0] = if self.settings.left_handed {
-                        1.0 - new
-                    } else {
-                        new
-                    };
-                    p.size = p.size.min(self.aspect() * 0.12);
-                }
+        // Space the factory shortcuts in button widths. Normalized X positions
+        // otherwise overlap on 16:9 phones and when scaling up the controls.
+        let mut p = self.fit_placement(p);
+        let slot = match c {
+            Control::Debug => Some((0.42, -2.0)),
+            Control::Chat => Some((0.46, -1.0)),
+            Control::Pause => Some((0.50, 0.0)),
+            Control::Settings => Some((0.54, 1.0)),
+            Control::Perspective => Some((0.58, 2.0)),
+            _ => None,
+        };
+        if let Some((original, offset)) = slot {
+            let saved = &self.settings.layouts[self.settings.mode.index()][c as usize];
+            if saved.center == [original, 0.055] && saved.size == 0.075 {
+                let aspect = self.aspect();
+                let direction = if self.settings.left_handed { -1.0 } else { 1.0 };
+                p.size = (p.size * 1.16).min(aspect * 0.145);
+                p.center = [
+                    0.5 + direction * offset * p.size * 1.09 / aspect,
+                    p.size * 0.5 + 0.014,
+                ];
             }
         }
-        let mut p = self.fit_placement(p);
         if factory_swap {
             // Keep the factory Swap beside Inventory in physical button units,
             // including portrait displays and the left-handed layout.
@@ -709,7 +705,11 @@ impl TouchControls {
                     sprite(
                         b,
                         a,
-                        "ui/joystick_knob",
+                        if anchor.is_some() && !a.sprites.contains_key("gui/bedrock/ui/joystick_knob") {
+                            "ui/joystick_knob_pressed"
+                        } else {
+                            "ui/joystick_knob"
+                        },
                         [
                             x + size * (0.33 + state.left[0] * 0.25),
                             y + size * (0.33 - state.left[1] * 0.25),
@@ -725,83 +725,7 @@ impl TouchControls {
                         .fingers
                         .values()
                         .any(|(_, point)| layout::contains(p.rect(self.aspect()), *point));
-                let themed = match control {
-                    Control::Chat => Some("chat"),
-                    Control::Pause => Some("pause"),
-                    Control::Settings => Some("settings"),
-                    Control::Debug => Some("debug"),
-                    Control::Perspective => Some("perspective"),
-                    _ => None,
-                };
-                if themed.is_some_and(|name| {
-                    theme_button(b, a, name, [x, y, size, size], pressed, color, false)
-                }) {
-                    continue;
-                }
-                let name = match control {
-                    Control::Sprint => "ui/sprint",
-                    Control::Attack => "ui/attack",
-                    Control::Use => "ui/interact",
-                    Control::Jump if self.swimming => "controls/waterascend",
-                    Control::Sneak if self.swimming => "controls/waterdescend",
-                    Control::Jump if self.vertical_movement => "controls/flyingascend",
-                    Control::Sneak if self.vertical_movement => "controls/flyingdescend",
-                    Control::Sneak if self.mounted => "controls/dismount",
-                    Control::Jump if self.settings.mode == Mode::Dpad => "controls/jump_dpad",
-                    Control::Sneak if self.settings.mode == Mode::Dpad => "controls/sneak_dpad",
-                    Control::Jump => "ui/jump",
-                    Control::Sneak => "ui/sneak",
-                    Control::Pause => "ui/pause_icon",
-                    Control::Chat | Control::Debug | Control::Perspective => "gui",
-                    Control::Inventory => "ui/more-dots",
-                    Control::Settings => "ui/gear",
-                    Control::Offhand | Control::Shield => "ui/joystick_knob",
-                    _ => continue,
-                };
-                let bounds = [x, y, size, size];
-                match control {
-                    Control::Chat => region(b, a, "gui", [200.0, 82.0, 18.0, 18.0], bounds, color),
-                    Control::Debug => region(b, a, "gui", [236.0, 82.0, 18.0, 18.0], bounds, color),
-                    Control::Perspective => {
-                        region(b, a, "gui", [236.0, 46.0, 18.0, 18.0], bounds, color)
-                    }
-                    Control::Offhand | Control::Shield => {
-                        let label = if control == Control::Offhand {
-                            "Swap"
-                        } else {
-                            "Shield"
-                        };
-                        text_button(b, a, bounds, label, pressed, color, false);
-                    }
-                    Control::Inventory => {
-                        sprite(b, a, "ui/joystick_knob", bounds, color);
-                        fitted_sprite(
-                            b,
-                            a,
-                            name,
-                            [x + size * 0.2, y + size * 0.2, size * 0.6, size * 0.6],
-                            color,
-                        );
-                    }
-                    Control::Pause | Control::Settings => {
-                        // The same square frame as Chat, sampled without its speech glyph.
-                        menu_frame(b, a, bounds, color);
-                        fitted_sprite(
-                            b,
-                            a,
-                            name,
-                            [x + size * 0.23, y + size * 0.23, size * 0.54, size * 0.54],
-                            color,
-                        );
-                    }
-                    _ => sprite(
-                        b,
-                        a,
-                        &format!("{name}{}", if held { "_pressed" } else { "" }),
-                        bounds,
-                        color,
-                    ),
-                }
+                draw_single_mcpe_control(self, b, a, control, [x, y, size, size], color, pressed);
             }
             if let Some(e) = &self.editor
                 && e.selected == Some(control)
@@ -1528,10 +1452,8 @@ fn ring(b: &mut HudBatch, a: &HudAtlas, center: [f32; 2], radius: f32, color: u3
         );
     }
 }
-/// Glyphs such as the inventory ellipsis are deliberately wide and short.
-/// Fit their original pixels inside the hit target without stretching them.
-/// Renders a single MCPE control using bedrock sprites when loaded or authentic
-/// MCPE pixel-art bevel buttons + pixel icons when in the Launcher editor.
+/// Shared by the editor and gameplay. Keep the glyph and pressed state in
+/// one place even when only some optional sprites have been installed.
 pub fn draw_single_mcpe_control(
     tc: &TouchControls,
     b: &mut HudBatch,
@@ -1613,25 +1535,31 @@ pub fn draw_single_mcpe_control(
         Control::Shield => "ui/shield_icon",
         Control::Move => "ui/joystick_frame",
     };
+    let sheet = a.sprites.contains_key("gui/bedrock/gui");
+    let available = match control {
+        Control::Chat | Control::Debug | Control::Perspective => sheet,
+        Control::Pause | Control::Settings => sheet && a.sprites.contains_key(&format!("gui/bedrock/{name}")),
+        Control::Inventory => a.sprites.contains_key("gui/bedrock/ui/joystick_knob")
+            && a.sprites.contains_key("gui/bedrock/ui/more-dots"),
+        Control::Offhand | Control::Shield => false,
+        _ => a.sprites.contains_key(&format!("gui/bedrock/{name}")),
+    };
+    if !available {
+        let active = if pressed { format!("{name}_pressed") } else { name.to_owned() };
+        thumb::paint(b, a, &active, bounds, color);
+        return;
+    }
     match control {
-        Control::Chat if a.sprites.contains_key("gui/bedrock/gui") => {
+        Control::Chat => {
             region(b, a, "gui", [200.0, 82.0, 18.0, 18.0], bounds, color)
         }
-        Control::Debug if a.sprites.contains_key("gui/bedrock/gui") => {
+        Control::Debug => {
             region(b, a, "gui", [236.0, 82.0, 18.0, 18.0], bounds, color)
         }
-        Control::Perspective if a.sprites.contains_key("gui/bedrock/gui") => {
+        Control::Perspective => {
             region(b, a, "gui", [236.0, 46.0, 18.0, 18.0], bounds, color)
         }
-        Control::Offhand | Control::Shield => {
-            let label = if control == Control::Offhand {
-                "Swap"
-            } else {
-                "Shield"
-            };
-            text_button(b, a, bounds, label, pressed, color, false);
-        }
-        Control::Inventory if a.sprites.contains_key("gui/bedrock/ui/joystick_knob") => {
+        Control::Inventory => {
             sprite(b, a, "ui/joystick_knob", bounds, color);
             fitted_sprite(
                 b,
@@ -1787,86 +1715,7 @@ fn fitted_sprite(b: &mut HudBatch, a: &HudAtlas, name: &str, [x, y, w, h]: [f32;
             color,
         );
     } else {
-        // Authentic MCPE classic double-bevel stone plate + pixel-art icon when bedrock atlas is unloaded.
-        let alpha = (color >> 24) as u8;
-        let bg = rgba(58, 58, 62, (u16::from(alpha) * 185 / 255) as u8);
-        let hi = rgba(215, 215, 222, (u16::from(alpha) * 210 / 255) as u8);
-        let lo = rgba(28, 28, 32, (u16::from(alpha) * 220 / 255) as u8);
-        let fg = rgba(242, 242, 246, alpha);
-        let bw = (w.min(h) * 0.065).clamp(1.2, 3.0);
-        b.fill(a, x, y, w, h, lo);
-        b.fill(
-            a,
-            x + bw,
-            y + bw,
-            (w - bw * 2.0).max(1.0),
-            (h - bw * 2.0).max(1.0),
-            bg,
-        );
-        b.fill(a, x + bw, y + bw, (w - bw * 2.0).max(1.0), bw, hi);
-        b.fill(a, x + bw, y + bw, bw, (h - bw * 2.0).max(1.0), hi);
-        let cx = x + w * 0.5;
-        let cy = y + h * 0.5;
-        let u = w.min(h) * 0.08;
-        if name.contains("up") || name.contains("jump") || name.contains("ascend") {
-            // Pixel-art upward chevron / arrow
-            b.fill(a, cx - u, cy - u * 2.5, u * 2.0, u, fg);
-            b.fill(a, cx - u * 2.0, cy - u * 1.5, u * 4.0, u, fg);
-            b.fill(a, cx - u * 3.0, cy - u * 0.5, u * 6.0, u, fg);
-            b.fill(a, cx - u, cy + u * 0.5, u * 2.0, u * 2.2, fg);
-        } else if name.contains("down") || name.contains("descend") {
-            b.fill(a, cx - u, cy - u * 2.5, u * 2.0, u * 2.2, fg);
-            b.fill(a, cx - u * 3.0, cy - u * 0.3, u * 6.0, u, fg);
-            b.fill(a, cx - u * 2.0, cy + u * 0.7, u * 4.0, u, fg);
-            b.fill(a, cx - u, cy + u * 1.7, u * 2.0, u, fg);
-        } else if name.contains("left") {
-            b.fill(a, cx - u * 2.5, cy - u, u, u * 2.0, fg);
-            b.fill(a, cx - u * 1.5, cy - u * 2.0, u, u * 4.0, fg);
-            b.fill(a, cx - u * 0.5, cy - u * 3.0, u, u * 6.0, fg);
-            b.fill(a, cx + u * 0.5, cy - u, u * 2.2, u * 2.0, fg);
-        } else if name.contains("right") {
-            b.fill(a, cx - u * 2.7, cy - u, u * 2.2, u * 2.0, fg);
-            b.fill(a, cx - u * 0.5, cy - u * 3.0, u, u * 6.0, fg);
-            b.fill(a, cx + u * 0.5, cy - u * 2.0, u, u * 4.0, fg);
-            b.fill(a, cx + u * 1.5, cy - u, u, u * 2.0, fg);
-        } else if name.contains("sneak") {
-            // MCPE center diamond / sneak icon
-            b.fill(a, cx - u, cy - u * 2.2, u * 2.0, u * 4.4, fg);
-            b.fill(a, cx - u * 2.2, cy - u, u * 4.4, u * 2.0, fg);
-            b.fill(a, cx - u * 0.8, cy - u * 0.8, u * 1.6, u * 1.6, bg);
-        } else if name.contains("attack") {
-            // MCPE diagonal sword icon
-            for step in -2..=2 {
-                let sf = step as f32 * u;
-                b.fill(
-                    a,
-                    cx + sf - u * 0.6,
-                    cy - sf - u * 0.6,
-                    u * 1.3,
-                    u * 1.3,
-                    fg,
-                );
-            }
-            b.fill(a, cx - u * 2.4, cy + u * 0.4, u * 2.6, u * 0.9, fg);
-        } else if name.contains("interact") {
-            // MCPE split-crosshair / use icon
-            b.fill(a, cx - u * 2.8, cy - u * 0.45, u * 5.6, u * 0.9, fg);
-            b.fill(a, cx - u * 0.45, cy - u * 2.8, u * 0.9, u * 5.6, fg);
-        } else if name.contains("sprint") {
-            // Double forward chevrons
-            b.fill(a, cx - u * 2.2, cy - u * 2.0, u * 1.4, u * 4.0, fg);
-            b.fill(a, cx + u * 0.4, cy - u * 2.0, u * 1.4, u * 4.0, fg);
-        } else if name.contains("more-dots") {
-            // 3 inventory ellipsis dots
-            for dx in [-2.2, 0.0, 2.2] {
-                b.fill(a, cx + dx * u - u * 0.6, cy - u * 0.6, u * 1.2, u * 1.2, fg);
-            }
-        } else if name.contains("pause") {
-            b.fill(a, cx - u * 1.8, cy - u * 2.2, u * 1.2, u * 4.4, fg);
-            b.fill(a, cx + u * 0.6, cy - u * 2.2, u * 1.2, u * 4.4, fg);
-        } else {
-            b.fill(a, cx - u * 1.6, cy - u * 1.6, u * 3.2, u * 3.2, fg);
-        }
+        thumb::paint(b, a, name, [x, y, w, h], color);
     }
 }
 fn region(

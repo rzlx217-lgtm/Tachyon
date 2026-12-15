@@ -7,14 +7,17 @@ plugins {
 def staged = rootProject.file('build/stage')
 def playtest = (project.findProperty('tachyonPlaytest') ?: 'false').toBoolean()
 
+def preview = playtest && System.getenv('TACHYON_UI_PREVIEW') == 'true'
+
 android {
     namespace 'com.tachyon.game'
     compileSdk 36
 
     defaultConfig {
         // Keep the Java/JNI namespace fixed. Playtests own a separate save directory.
-        applicationId (playtest ? 'com.tachyon.game.playtest' : 'com.tachyon.game')
-        manifestPlaceholders = [tachyonLabel: playtest ? '@string/playtest_name' : '@string/app_name']
+        applicationId (preview ? 'com.tachyon.game.playtest.ui' :
+                playtest ? 'com.tachyon.game.playtest' : 'com.tachyon.game')
+        manifestPlaceholders = [tachyonLabel: preview ? '@string/ui_preview_name' : playtest ? '@string/playtest_name' : '@string/app_name']
         minSdk 29
         targetSdk 36
         versionCode Integer.parseInt(project.findProperty('tachyonVersionCode') ?: '1')

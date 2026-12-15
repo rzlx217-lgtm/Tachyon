@@ -7,6 +7,59 @@ mod tests {
     use horizon_client::tachyon_touch::{Mode, TouchContext, TouchControls, TouchFeedback, TouchRequest};
     use std::time::Duration;
 
+    #[test]
+    fn starling_shortcuts_fit_and_keep_custom_positions() {
+        use horizon_client::touch::{Control as Key, TouchControls as Pad};
+        for (w, h) in [(2400, 1080), (1280, 720), (1024, 768), (480, 854)] {
+            for left in [false, true] {
+                let mut pad = Pad::default();
+                pad.viewport(w, h);
+                pad.settings.left_handed = left;
+                for scale in [0.75, 1.0, 1.5, 2.0] {
+                    pad.settings.button_scale = scale;
+                    let mut last: Option<f32> = None;
+                    for key in [Key::Debug, Key::Chat, Key::Pause, Key::Settings, Key::Perspective] {
+                        let p = pad.placement(key);
+                        let [x, y, width, height] = p.rect(pad.aspect());
+                        assert!(x >= 0. && y >= 0. && x + width <= 1. && y + height <= 1.);
+                        assert_eq!(pad.control_at(p.center), Some(key));
+                        if let Some(previous) = last {
+                            assert!((p.center[0] - previous).abs() > width);
+                        }
+                        last = Some(p.center[0]);
+                    }
+                }
+                pad.settings.layouts[0][Key::Chat as usize].center = [0.3, 0.2];
+                assert_eq!(pad.placement(Key::Chat).center, [if left { 0.7 } else { 0.3 }, 0.2]);
+            }
+        }
+    }
+
+    #[test]
+    fn starling_without_optional_textures_has_distinct_icons_and_feedback() {
+        use horizon_client::touch::{Control as Key, TouchControls as Pad, draw_single_mcpe_control};
+        let pad = Pad::default();
+        let mut atlas = HudAtlas::loading();
+        atlas.sprites.clear();
+        let mut icons = Vec::new();
+        for key in Key::ALL {
+            let mut b = batch([400, 300], 2.);
+            let bounds = [12., 14., 64., 64.];
+            draw_single_mcpe_control(&pad, &mut b, &atlas, key, bounds, 0xA6FFFFFF, false);
+            assert!(!b.vertices.is_empty(), "{key:?}");
+            let shape: Vec<_> = b.vertices.iter().map(|v| v.pos).collect();
+            assert!(!icons.contains(&shape), "{key:?}");
+            icons.push(shape);
+            assert!(b.vertices.iter().all(|v| v.color >> 24 <= 166));
+            if key != Key::Move {
+                let normal: Vec<_> = b.vertices.iter().map(|v| v.color).collect();
+                b.vertices.clear();
+                draw_single_mcpe_control(&pad, &mut b, &atlas, key, bounds, 0xA6FFFFFF, true);
+                assert_ne!(normal, b.vertices.iter().map(|v| v.color).collect::<Vec<_>>());
+            }
+        }
+    }
+
     fn button(control: Control) -> Button {
         Button {
             control,
