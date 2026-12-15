@@ -20,6 +20,31 @@ mod tests {
     }
 
     #[test]
+    fn starling_direct_taps_and_preferences_follow_the_active_profile() {
+        use horizon_client::controls::menu::{StarlingChoice::*, next_scheme};
+        use horizon_client::touch::{Mode as Scheme, Settings};
+        let mut s = Settings::default();
+        assert!(Engine::Starling.direct_touch(s.virtual_mouse_enabled));
+        assert!(!Engine::Zalith.direct_touch(false));
+        assert!(!Engine::Bedrock.direct_touch(false));
+        VirtualMouse.apply(&mut s);
+        assert!(!Engine::Starling.direct_touch(s.virtual_mouse_enabled));
+        let saved = (s.left_handed, s.offhand_button, s.button_scale, s.layouts);
+        LeftHanded.apply(&mut s);
+        Offhand.apply(&mut s);
+        assert_eq!((s.left_handed, s.offhand_button), (!saved.0, !saved.1));
+        for _ in 0..6 {
+            ButtonSize.apply(&mut s);
+            assert!((0.8..=1.3).contains(&s.button_scale));
+        }
+        assert_eq!((s.button_scale, s.layouts), (saved.2, saved.3));
+        for (i, (mode, split, _)) in Scheme::SCHEMES.into_iter().enumerate() {
+            let next = Scheme::SCHEMES[(i + 1) % Scheme::SCHEMES.len()];
+            assert_eq!(next_scheme(mode, split, &Scheme::SCHEMES), (next.0, next.1));
+        }
+    }
+
+    #[test]
     fn starling_is_the_default_engine_and_actions_are_canonical() {
         assert_eq!(Engine::default(), Engine::Starling);
         for value in [None, Some(""), Some("unknown"), Some("Bedrock")] {

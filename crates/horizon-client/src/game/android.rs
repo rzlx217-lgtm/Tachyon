@@ -2,20 +2,15 @@
 //! touch screen, the soft keyboard, a gamepad, the gyroscope, the back
 //! gesture and the window that goes away while the app is in the background.
 //!
-//! Bedrock's is the default; `touchEngine=zalith` keeps Zalith's. Bedrock has fixed
-//! gameplay buttons and movement. Both engines use the same menu, hotbar and look fallback.
-//! Bedrock world gestures and custom keys are not active yet. The Zalith layout
-//! (`horizon_client::controls`) takes the fingers that land on its buttons
-//! and joysticks, and its floating ball opens the game menu and the layout
-//! editor. In the world any other finger looks around (with gestures on, a
-//! tap uses and a hold attacks), and the hotbar takes taps (select), double
-//! taps (swap hands) and long presses (drop). Over a screen a finger moves a
-//! mouse pointer the way a touchpad does: a tap clicks where it points and a
-//! long press holds the button.
+//! Starling is the default. Screens accept direct taps unless the player
+//! enables the virtual mouse or chooses Bedrock or Zalith. All three share
+//! the floating menu, hotbar and long-press handling.
 use super::*;
 use super::touch_input::{Engine, Source};
 use horizon_client::controls::editor::{Editor, Outcome};
-use horizon_client::controls::menu::{Choice, Menu, Settings as TouchSettings};
+use horizon_client::controls::menu::{
+    Choice, Menu, Profile, Settings as TouchSettings, next_scheme,
+};
 use horizon_client::controls::{
     self, Claim, Controls, Event as ControlEvent, Screen as ControlScreen,
 };
@@ -172,7 +167,7 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
                     o.bedrock.draw(batch, atlas, None, o.feedback, o.settings.opacity);
                 }
                 Engine::Starling if o.in_game => {
-                    o.starling.update_visibility(true, 1.0 / 60.0);
+                    o.starling.hud_opacity_scale = o.settings.opacity.clamp(0.0, 1.0);
                     o.starling.draw(batch, atlas);
                 }
                 Engine::Zalith => o.controls
@@ -180,13 +175,17 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
                 _ => {}
             }
         }
-        let s = &o.bedrock.settings;
-        let scheme = horizon_client::tachyon_touch::Mode::SCHEMES
-            .iter()
-            .find(|(mode, split, _)| *mode == s.mode && *split == s.split_controls)
-            .map_or("Joystick & aim crosshair", |(_, _, name)| *name);
-        o.menu.draw(batch, atlas, o.screen, o.settings, o.engine == Engine::Zalith, scheme);
-        if let Some(at) = o.pointer {
+        let profile = match o.engine {
+            Engine::Starling => Profile::Starling(&o.starling.settings),
+            Engine::Bedrock => Profile::Bedrock(&o.bedrock.settings),
+            Engine::Zalith => Profile::Zalith,
+        };
+        o.menu.draw(batch, atlas, o.screen, o.settings, profile);
+        if let Some(at) = o.pointer
+            && !o
+                .engine
+                .direct_touch(o.starling.settings.virtual_mouse_enabled)
+        {
             controls::draw_pointer(batch, atlas, at, 24.0 * o.screen.density);
         }
     });
@@ -365,7 +364,10 @@ fn load_starling(home: &Path) -> horizon_client::touch::TouchControls {
     let mut touch = horizon_client::touch::TouchControls::default();
     match std::fs::read_to_string(&path) {
         Ok(json) => match serde_json::from_str::<horizon_client::touch::Settings>(&json) {
-            Ok(settings) => touch.settings = settings,
+            Ok(mut settings) => {
+                settings.sanitize();
+                touch.settings = settings;
+            }
             Err(e) => log::warn!("Tachyon: touch settings {}: {e}", path.display()),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -535,6 +537,7 @@ impl AndroidGame {
             gyroscope: flag(&home, "touchGyroscope", false),
             opacity: preference(&home, "touchOpacity")
                 .and_then(|v| v.parse().ok())
+                .filter(|v: &f32| (0.0..=1.0).contains(v))
                 .unwrap_or(1.0),
             controls_hidden: false,
             size: preference(&home, "touchSize")
@@ -909,7 +912,7 @@ impl AndroidGame {
                 return true;
             }
             let on_control = with_overlay(|o| o.starling.control_at_point(point)).unwrap_or(false);
-            if !on_control && self.hotbar_slot(at).is_some() {
+            if !on_control && (self.hotbar_slot(at).is_some() || self.on_minimap(at)) {
                 return false;
             }
         }
@@ -1492,16 +1495,20 @@ impl AndroidGame {
         }
     }
 
-    fn move_pointer(&mut self, event_loop: &ActiveEventLoop, id: WindowId, delta: (f32, f32)) {
+    fn move_pointer(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        delta: (f32, f32),
+        absolute: Option<(f32, f32)>,
+    ) {
         let screen = self.screen();
         let at = with_overlay(|o| {
             let p = o
                 .pointer
                 .unwrap_or((screen.width / 2.0, screen.height / 2.0));
-            let p = (
-                (p.0 + delta.0).clamp(0.0, screen.width),
-                (p.1 + delta.1).clamp(0.0, screen.height),
-            );
+            let (x, y) = absolute.unwrap_or((p.0 + delta.0, p.1 + delta.1));
+            let p = (x.clamp(0.0, screen.width), y.clamp(0.0, screen.height));
             o.pointer = Some(p);
             p
         })
@@ -1657,27 +1664,43 @@ impl AndroidGame {
                 set_preference(&home, "touchEngine", Some(engine.name()));
                 log::info!("Tachyon: touch engine {engine:?}");
             }
-            Choice::Scheme => {
-                // The next of Bedrock's four schemes, kept in its own file.
-                let json = with_overlay(|o| {
-                    let s = &mut o.bedrock.settings;
-                    let schemes = horizon_client::tachyon_touch::Mode::SCHEMES;
-                    let at = (schemes.iter())
-                        .position(|(mode, split, _)| *mode == s.mode && *split == s.split_controls)
-                        .map_or(0, |i| (i + 1) % schemes.len());
-                    (s.mode, s.split_controls) = (schemes[at].0, schemes[at].1);
-                    s.sanitize();
-                    s.to_json().ok()
-                })
-                .flatten();
-                if let Some(json) = json {
-                    let path = home.join("touch/bedrock.json");
-                    let written = std::fs::create_dir_all(home.join("touch"))
-                        .and_then(|()| std::fs::write(&path, json));
-                    if let Err(e) = written {
+            Choice::Scheme | Choice::Starling(_) => {
+                with_overlay(|o| {
+                    let (path, result) = match o.engine {
+                        Engine::Starling => {
+                            let s = &mut o.starling.settings;
+                            if let Choice::Starling(action) = choice {
+                                action.apply(s);
+                            } else {
+                                (s.mode, s.split_controls) = next_scheme(
+                                    s.mode,
+                                    s.split_controls,
+                                    &horizon_client::touch::Mode::SCHEMES,
+                                );
+                            }
+                            let path = home.join("touch/starling.json");
+                            let result = s.save_to(&path);
+                            (path, result)
+                        }
+                        Engine::Bedrock if choice == Choice::Scheme => {
+                            let s = &mut o.bedrock.settings;
+                            (s.mode, s.split_controls) = next_scheme(
+                                s.mode,
+                                s.split_controls,
+                                &horizon_client::tachyon_touch::Mode::SCHEMES,
+                            );
+                            s.sanitize();
+                            let path = home.join("touch/bedrock.json");
+                            let result = std::fs::create_dir_all(home.join("touch"))
+                                .and_then(|()| std::fs::write(&path, s.to_json()?));
+                            (path, result)
+                        }
+                        _ => return,
+                    };
+                    if let Err(e) = result {
                         log::warn!("Tachyon: touch settings {}: {e}", path.display());
                     }
-                }
+                });
             }
             Choice::EditControls => {
                 if self.in_game()
@@ -1900,6 +1923,29 @@ impl AndroidGame {
                         },
                     },
                 };
+                if matches!(
+                    role,
+                    Role::Pointer {
+                        move_only: false,
+                        ..
+                    }
+                ) && enabled
+                    && with_overlay(|o| {
+                        o.engine
+                            .direct_touch(o.starling.settings.virtual_mouse_enabled)
+                    })
+                    .unwrap_or(false)
+                {
+                    // Keep a second finger from moving a held click or triggering another tap.
+                    if self
+                        .contacts
+                        .values()
+                        .any(|c| matches!(c.role, Role::Pointer { .. }))
+                    {
+                        return;
+                    }
+                    self.move_pointer(event_loop, id, (0.0, 0.0), Some(at));
+                }
                 if matches!(role, Role::Look { bedrock: Some(true), .. })
                     && let App::Ready(game) = &mut self.app
                 {
@@ -1962,10 +2008,16 @@ impl AndroidGame {
                             }
                         }
                     }
-                    Role::Pointer { .. } => self.move_pointer(event_loop, id, delta),
-                    Role::Hotbar { slot, .. } => {
-                        if let Some(over) = hotbar {
+                    Role::Pointer { .. } => self.move_pointer(event_loop, id, delta, None),
+                    Role::Hotbar { slot, dropped } => {
+                        if let Some(over) = hotbar
+                            && over != *slot
+                            && !*dropped
+                        {
                             *slot = over;
+                            contact.moved = true;
+                            self.last_slot_tap = None;
+                            self.select_slot(over);
                         }
                     }
                     Role::Control => {}
@@ -2044,7 +2096,7 @@ impl AndroidGame {
                             self.aim_clear = Some(now + Duration::from_millis(150));
                         }
                     }
-                    Role::Hotbar { slot, dropped } if !dropped && !cancelled => {
+                    Role::Hotbar { slot, dropped } if !dropped && quick => {
                         let double = self
                             .last_slot_tap
                             .is_some_and(|(last, at)| last == slot && now - at < DOUBLE_TAP);

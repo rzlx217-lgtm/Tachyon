@@ -28,6 +28,11 @@ impl Engine {
             _ => Self::Starling,
         }
     }
+    /// Only Starling defaults to directly touching UI elements.
+    pub(super) fn direct_touch(self, virtual_mouse: bool) -> bool {
+        self == Self::Starling && !virtual_mouse
+    }
+
     /// What `touchEngine` keeps for the engine.
     pub(super) fn name(self) -> &'static str {
         match self {
