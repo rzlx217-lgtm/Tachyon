@@ -2255,6 +2255,8 @@ fn mip_chain_layers(
     out
 }
 mod device;
+mod window_size;
+use window_size::{can_resize, drawable_size};
 pub use device::*;
 /// Logs a step of the renderer's start, for a native crash in the graphics
 /// driver: it leaves no panic or crash report, so the log's last line is the
@@ -4828,6 +4830,17 @@ impl Renderer {
     pub fn detached(&self) -> bool {
         cfg!(target_os = "android") && self.surface.is_none() && self.offscreen.is_none()
     }
+    /// Android destroys the native window on suspend. Even a spare swapchain
+    /// held for a renderer rebuild must be gone before we return to winit.
+    #[cfg(target_os = "android")]
+    pub fn suspend_window(&mut self) {
+        self.release_surface();
+        self.spare_surface
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        self.suspended = true;
+    }
     /// Hand the window surface over to the renderer that replaces this one on
     /// the same device (it takes `spare_surface`).
     #[horizon_mod_api_macros::replaceable]
@@ -4939,7 +4952,7 @@ impl Renderer {
     /// ([`drawable_size`]) keeps the last one and draws nothing until the next.
     pub fn resize(&mut self, width: u32, height: u32) {
         let max = self.device.limits().max_texture_dimension_2d;
-        self.suspended = !drawable_size(width, height, max);
+        self.suspended = !can_resize(self.detached(), width, height, max);
         if self.suspended {
             return;
         }

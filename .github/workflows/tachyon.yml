@@ -30,6 +30,10 @@ on:
         description: "Save a branch build to Releases (draft while the repository is public)"
         type: boolean
         default: false
+      playtest:
+        description: "Build Tachyon Playtest beside the main app (private artifact only)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -44,10 +48,15 @@ jobs:
     timeout-minutes: 180
     env:
       PROFILE: ${{ inputs.profile || 'tachyon' }}
+      TACHYON_PLAYTEST: ${{ inputs.playtest && 'true' || 'false' }}
       CARGO_INCREMENTAL: "0"
       # Shadow .cargo/config.toml (-Zthreads=8) so rustc stays within 16 GB RAM on ubuntu-24.04.
       RUSTFLAGS: -C debuginfo=0
     steps:
+      - name: Require a private artifact for playtests
+        if: inputs.playtest && (inputs.release_apk || !github.event.repository.private)
+        run: echo 'Playtests require a private repository and release_apk disabled.' >&2 && exit 1
+
       - uses: actions/checkout@v4
 
       - name: Free disk space
@@ -120,6 +129,11 @@ jobs:
       - name: Verify the signed APK and bundled JEI content
         run: |
           cd android/build
+          expected=com.tachyon.game
+          if [[ "$TACHYON_PLAYTEST" == true ]]; then expected+=.playtest; fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging Tachyon.apk > badging.txt
+          grep -F "package: name='$expected'" badging.txt
+          grep -F "launchable-activity: name='com.tachyon.game.TachyonActivity'" badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs Tachyon.apk | tee Tachyon.apk.certs.txt
           python3 - <<'PY'
           import io, zipfile
@@ -138,10 +152,10 @@ jobs:
           sha256sum Tachyon.apk | tee Tachyon.apk.sha256
 
       - name: Keep a private branch APK for testing
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !inputs.release_apk && github.event.repository.private
+        if: github.event_name == 'workflow_dispatch' && (inputs.playtest || github.ref != 'refs/heads/main') && !inputs.release_apk && github.event.repository.private
         uses: actions/upload-artifact@v4
         with:
-          name: Tachyon-arm64-${{ github.run_number }}
+          name: Tachyon-${{ inputs.playtest && 'Playtest-' || '' }}arm64-${{ github.run_number }}
           path: |
             android/build/Tachyon.apk
             android/build/Tachyon.apk.sha256
@@ -150,7 +164,7 @@ jobs:
           retention-days: 7
 
       - name: Save the APK to Releases
-        if: github.ref == 'refs/heads/main' || inputs.release_apk
+        if: ${{ !inputs.playtest && (github.ref == 'refs/heads/main' || inputs.release_apk) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

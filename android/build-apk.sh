@@ -7,6 +7,7 @@
 #
 #   TACHYON_PROFILE      cargo profile: android (no LTO, quick) or release
 #   TACHYON_VERSION_CODE the APK's version code (a newer APK needs a larger one)
+#   TACHYON_PLAYTEST=true installs beside the regular game with independent data
 #   TACHYON_KEYSTORE, TACHYON_KEYSTORE_PASSWORD, TACHYON_KEY_ALIAS sign it
 #     (else Gradle's debug key does)
 #
@@ -86,6 +87,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 "${GRADLE:-gradle}" --no-daemon -q :app:assembleRelease \
     -PtachyonVersionName="$version" \
     -PtachyonAbi="$abi" \
+    -PtachyonPlaytest="${TACHYON_PLAYTEST:-false}" \
     -PtachyonVersionCode="$code"
 cp app/build/outputs/apk/release/app-release.apk "$build/Tachyon.apk"
 ls -la "$build/Tachyon.apk"

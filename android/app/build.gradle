@@ -5,13 +5,16 @@ plugins {
 // android/build-apk.sh fills these: the game's library and the assets (the
 // prepared resources and their id).
 def staged = rootProject.file('build/stage')
+def playtest = (project.findProperty('tachyonPlaytest') ?: 'false').toBoolean()
 
 android {
     namespace 'com.tachyon.game'
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.tachyon.game'
+        // Keep the Java/JNI namespace fixed. Playtests own a separate save directory.
+        applicationId (playtest ? 'com.tachyon.game.playtest' : 'com.tachyon.game')
+        manifestPlaceholders = [tachyonLabel: playtest ? '@string/playtest_name' : '@string/app_name']
         minSdk 29
         targetSdk 36
         versionCode Integer.parseInt(project.findProperty('tachyonVersionCode') ?: '1')

@@ -61,7 +61,8 @@ impl Game<'_> {
         if let Some(r) = self.renderer.as_mut() {
             r.set_msaa_rebuildable(!split);
         }
-        if split {
+        // Keep pending frame changes until Android has a native window again.
+        if split || self.renderer.as_ref().is_some_and(Renderer::detached) {
             return;
         }
         // 4x MSAA's pipelines come with a renderer made while it is on: switched on in one made

@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
-        android:label="@string/app_name"
+        android:label="${tachyonLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:hasCode="true"
@@ -27,7 +27,7 @@
         android:theme="@style/Tachyon">
 
         <activity
-            android:name=".TachyonActivity"
+            android:name="com.tachyon.game.TachyonActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"

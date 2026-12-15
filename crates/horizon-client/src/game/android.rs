@@ -247,7 +247,7 @@ pub struct AndroidGame {
     /// The IME button opened the keyboard without a field.
     forced_keyboard: bool,
     enabled: bool,
-    active: bool,
+    surface: tachyon_surface::WindowState,
     /// Physical pixels per dp.
     dp: f32,
     dark: bool,
@@ -606,7 +606,7 @@ impl AndroidGame {
             keyboard_dismissed: false,
             forced_keyboard: false,
             enabled,
-            active: true,
+            surface: tachyon_surface::WindowState::default(),
             dp,
             dark,
             touch_epoch: started,
@@ -671,7 +671,7 @@ impl AndroidGame {
             App::Ready(game) => game.touch_playing(),
             App::Loading(_) => false,
         };
-        self.active && playing && !with_overlay(|o| o.menu.open || o.editor.is_some()).unwrap_or(false)
+        self.surface.active() && playing && !with_overlay(|o| o.menu.open || o.editor.is_some()).unwrap_or(false)
     }
 
     fn startup_loading(&self) -> bool {
@@ -690,7 +690,7 @@ impl AndroidGame {
             App::Ready(game) => game.touch_context(),
             App::Loading(_) => TouchContext::default(),
         };
-        if !self.active { context.screen = TouchScreen::Inactive; }
+        if !self.surface.active() { context.screen = TouchScreen::Inactive; }
         if context.screen == TouchScreen::Playing && !self.in_game() {
             context.screen = TouchScreen::Menu;
         }
@@ -928,22 +928,39 @@ impl AndroidGame {
         true
     }
 
+    fn restore_surface(&mut self, now: Instant) {
+        let detached = self.renderer().is_some_and(|r| r.detached());
+        if !self.surface.should_restore(now, detached) {
+            return;
+        }
+        let Some(window) = self.window().cloned() else {
+            return;
+        };
+        let size = window.inner_size();
+        if !self.surface.size_ready(now, size.width, size.height) {
+            return;
+        }
+        let Some(renderer) = self.renderer() else {
+            return;
+        };
+        if let Err(e) = renderer.recreate_surface() {
+            renderer.suspended = true;
+            self.surface.failed(now);
+            log::warn!("Tachyon: waiting for the Android window surface: {e}");
+            return;
+        }
+        renderer.resize(size.width, size.height);
+        log::info!("Tachyon: Android surface restored at {}x{}", size.width, size.height);
+        window.request_redraw();
+    }
+
     pub fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.active = true;
+        self.surface.set_active(true);
         if self.window().is_none() {
             self.app.resumed(event_loop);
             return;
         }
-        // Back on screen: a new native window behind the same winit window.
-        let size = self.window().map(|w| w.inner_size());
-        if let Some(renderer) = self.renderer() {
-            if let Err(e) = renderer.recreate_surface() {
-                log::warn!("Horizon: the window came back without a surface: {e}");
-            }
-            if let Some(size) = size {
-                renderer.resize(size.width, size.height);
-            }
-        }
+        self.restore_surface(Instant::now());
         if let App::Ready(game) = &mut self.app {
             game.audio.set_output(true);
         }
@@ -957,14 +974,13 @@ impl AndroidGame {
 
     /// The app left the screen and its window with it.
     pub fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        self.active = false;
+        self.surface.set_active(false);
         self.cancel_touch();
         self.ask_keyboard(false);
         jni::gyroscope(false);
         self.forced_keyboard = false;
         if let Some(renderer) = self.renderer() {
-            renderer.release_surface();
-            renderer.suspended = true;
+            renderer.suspend_window();
         }
         GAMEPAD.with(|g| g.set(PadState::default()));
         if let App::Ready(game) = &mut self.app {
@@ -1110,6 +1126,8 @@ impl AndroidGame {
     pub fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_touch_lifecycle();
         let now = Instant::now();
+        // A missing surface only stops presentation. Keep ticking a LAN host.
+        self.restore_surface(now);
         let screen = self.screen();
         let startup_loading = self.startup_loading();
         let in_game = self.in_game() && !self.editing();
@@ -1180,7 +1198,7 @@ impl AndroidGame {
                 App::Loading(_) => log::info!("Tachyon status: loading"),
             }
         }
-        let enabled = self.enabled && self.active;
+        let enabled = self.enabled && self.surface.active();
         let gyroscope = with_overlay(|o| {
             if o.screen != screen || o.settings.fitted == 0.0 {
                 // A new screen: Auto fits the layout to it again.
@@ -1252,7 +1270,7 @@ impl AndroidGame {
             if !typing {
                 self.keyboard_dismissed = false;
             }
-            let want = self.active && ((typing && !self.keyboard_dismissed)
+            let want = self.surface.active() && ((typing && !self.keyboard_dismissed)
                 || self.forced_keyboard
                 || (editing && self.keyboard));
             if want != self.keyboard {
@@ -1767,7 +1785,7 @@ impl AndroidGame {
             return;
         }
         self.sync_touch_lifecycle();
-        if !self.active || self.startup_loading() {
+        if !self.surface.active() || self.startup_loading() {
             return;
         }
         let at = (finger.location.x as f32, finger.location.y as f32);
