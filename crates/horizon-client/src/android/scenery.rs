@@ -1,4 +1,4 @@
-//! One camera and flight path for both the Android launcher and the game HUD.
+//! One camera and flight path for the launchers and the game HUD.
 //! Positions are in the original panorama's 800 by 400 pixel grid.
 pub const SKY: &[u8] = include_bytes!("horizon.png");
 pub const SHIP: &[u8] = include_bytes!("airship.png");

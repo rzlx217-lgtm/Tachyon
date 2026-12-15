@@ -6,32 +6,13 @@ use horizon_theme::Palette;
 
 pub const NAME: &str = "Tachyon";
 /// Under the wordmark.
-pub const TAGLINE: &str = "Minecraft: Java Edition, native on Android. Built on Horizon, in Rust.";
+pub const TAGLINE: &str = "Minecraft: Java Edition, powered by Horizon.";
 pub const SOURCE: &str = "github.com/barkfart34-netizen/Tachyon";
 /// The folder in the resources holding the content mods Tachyon carries
 /// built in (the modpack's, from `tachyon/content`).
 pub const CONTENT: &str = "tachyon-mods";
 
-/// Deep space and Cherenkov blue: the launcher's palette, in the design
-/// system's roles (`horizon_theme::Palette`).
-#[cfg(not(target_os = "android"))]
-pub const P: Palette = Palette {
-    page: 0x070a14,
-    plate_soft: 0x0f1526,
-    plate: 0x172038,
-    surface: 0x0e1424,
-    rule: 0x1b2440,
-    ink: 0xeaf2ff,
-    ink_soft: 0xbdd0ec,
-    muted: 0x7b88a6,
-    accent: 0x38d6ff,
-    on_accent: 0x03111b,
-    danger: 0xff6b6b,
-    success: 0x3ddc97,
-    dark: true,
-};
-
-#[cfg(target_os = "android")]
+/// Aether & Gears, shared by both launchers.
 pub const P: Palette = Palette {
     page: 0x071625,
     plate_soft: 0x173246,
@@ -48,14 +29,14 @@ pub const P: Palette = Palette {
     dark: true,
 };
 
-/// The streak behind the wordmark: from the accent to violet.
-pub const STREAK: [u32; 2] = [0x38d6ff, 0x7c5cff];
+pub const BRASS: u32 = 0xffd68e;
+pub const SPECULAR: u32 = 0x41647a;
 
-/// Secondary arcane violet and luminous ice-cyan tokens shared across launchers.
-pub const VIOLET: u32 = 0x7c5cff;
-pub const CYAN_GLOW: u32 = 0x7fe6ff;
-pub const SPECULAR: u32 = if cfg!(target_os = "android") {
-    0x41647a
-} else {
-    0x253358
-};
+#[derive(Clone, Copy)]
+pub struct Language(pub bool);
+
+impl Language {
+    pub fn text(self, en: &'static str, id: &'static str) -> &'static str {
+        if self.0 { id } else { en }
+    }
+}

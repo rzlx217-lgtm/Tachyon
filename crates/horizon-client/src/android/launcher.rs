@@ -1,14 +1,13 @@
 //! Tachyon's launcher: the wordmark, Play, the player's name and the touch
 //! controls, drawn in the game's window before the game takes it over. The
 //! first start unpacks the resources the APK carries.
-#[path = "scenery.rs"]
-mod scenery;
 use super::controls;
 use super::install::{self, Paths, Task};
 use super::jni;
-use crate::tachyon::brand::{self, P};
-use crate::tachyon::draw::{Face, Image, Rect, Renderer, decode_png, hex};
+use crate::tachyon::brand::{self, Language, P};
+use crate::tachyon::draw::{Face, Rect, Renderer, hex};
 use crate::tachyon::fetch;
+use crate::tachyon::flight::Flight;
 use crate::tachyon::ui::{CONTROL, GUTTER, Pointer, Ui};
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,17 +19,6 @@ use winit::window::Window;
 /// The task that installs an imported file.
 const IMPORTING: &str = "Importing";
 const ROW: f32 = 68.0;
-const ICONS: &[u8] = include_bytes!("menu.png");
-const WING: &[u8] = include_bytes!("../tachyon/wing.png");
-
-#[derive(Clone, Copy)]
-struct Language(bool);
-
-impl Language {
-    fn text(self, en: &'static str, id: &'static str) -> &'static str {
-        if self.0 { id } else { en }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Page {
@@ -50,12 +38,7 @@ pub struct Launcher {
     pub paths: Paths,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
-    wing: Option<Image>,
-    cover: Option<Image>,
-    ship: Option<Image>,
-    train: Option<Image>,
-    title: Option<Image>,
-    icons: Option<Image>,
+    flight: Flight,
     player: Option<String>,
     ready: bool,
     language: Language,
@@ -101,11 +84,6 @@ fn insets() -> [f32; 4] {
     insets
 }
 
-fn image(renderer: &mut Renderer, png: &[u8]) -> Option<Image> {
-    let (pixels, w, h) = decode_png(png)?;
-    renderer.image(&pixels, w, h)
-}
-
 impl Launcher {
     pub fn new(app: AndroidApp, paths: Paths, crash: Option<String>) -> Self {
         let touch = horizon_client::ui_theme::preference(&paths.home, "touchControls")
@@ -115,12 +93,7 @@ impl Launcher {
             paths,
             window: None,
             renderer: None,
-            cover: None,
-            ship: None,
-            train: None,
-            wing: None,
-            title: None,
-            icons: None,
+            flight: Flight::default(),
             player: None,
             ready: false,
             language: Language(
@@ -233,12 +206,7 @@ impl Launcher {
         {
             match Renderer::new(window.clone()) {
                 Ok(mut r) => {
-                    self.wing = image(&mut r, WING);
-                    self.cover = image(&mut r, scenery::SKY);
-                    self.ship = image(&mut r, scenery::SHIP);
-                    self.train = image(&mut r, scenery::TRAIN);
-                    self.title = image(&mut r, scenery::TITLE);
-                    self.icons = image(&mut r, ICONS);
+                    self.flight = Flight::load(&mut r);
                     self.renderer = Some(r);
                 }
                 Err(e) => log::error!("Tachyon launcher: no renderer: {e}"),
@@ -458,10 +426,7 @@ impl Launcher {
     }
 
     fn icon(&self, ui: &mut Ui, index: usize, r: Rect) {
-        if let Some(image) = self.icons {
-            let u = index as f32 / 6.0;
-            ui.c.image(image, r, [u, 0.0, u + 1.0 / 6.0, 1.0], [1.; 4]);
-        }
+        self.flight.icon(ui.c, index, r);
     }
 
     fn smoke_target(&self, ui: &Ui, name: &str, r: Rect) {
@@ -481,7 +446,7 @@ impl Launcher {
         let lang = self.language;
         let compact = bar.w < 510.0;
         let mut x = bar.x;
-        if !compact && let Some(wing) = self.wing {
+        if !compact && let Some(wing) = self.flight.wing {
             ui.c.image(
                 wing,
                 Rect::new(x, bar.y + 8.0, 32.0, 32.0),
@@ -490,7 +455,7 @@ impl Launcher {
             );
             x += 48.0;
         }
-        let avatar_only = bar.w < 425.0 && self.icons.is_some();
+        let avatar_only = bar.w < 425.0 && self.flight.icons.is_some();
         let name = self
             .player
             .as_deref()
@@ -613,23 +578,7 @@ impl Launcher {
             (h - bottom - bar.bottom() - 24.0).max(1.0),
         );
         let t = self.started.elapsed().as_secs_f32();
-        let scene = scenery::Scene::new(w, h, t);
-        let rect = |[x, y, w, h]: [f32; 4]| Rect::new(x, y, w, h);
-        for (image, area, alpha) in [
-            (self.cover, scene.sky, 1.0),
-            (self.train, scene.train, scene.train_alpha),
-            (self.ship, scene.ship, 1.0),
-        ] {
-            if let Some(image) = image {
-                ui.c.image(image, rect(area), [0., 0., 1., 1.], [1., 1., 1., alpha]);
-            }
-        }
-        for (area, alpha) in scene.steam {
-            ui.c.rect(rect(area), 0.0, hex(0xffdbc2, alpha));
-        }
-        if w < h * 1.8 {
-            ui.c.gradient_across(screen, 0.0, hex(P.page, 0.75), hex(P.page, 0.0));
-        }
+        self.flight.draw(ui.c, t);
         if self.launching || (!self.ready && self.busy()) {
             self.loading(ui, Rect::new(left, top, bar.w, h - top - bottom), t);
             return;
@@ -692,7 +641,7 @@ impl Launcher {
             .min(394.0)
             .min((safe.h - 98.0).max(0.0) * 3.1);
         if title_w > 0.0
-            && let Some(title) = self.title
+            && let Some(title) = self.flight.title
         {
             let y = safe.y + (safe.h - 84.0 - title_w / 3.1) * 0.49;
             ui.c.image(
@@ -766,7 +715,7 @@ impl Launcher {
         }
         let title = Rect::new(cx - title_w / 2.0, y, title_w, title_h);
         if title_w >= 135.0
-            && let Some(image) = self.title
+            && let Some(image) = self.flight.title
         {
             ui.c.image(image, title, [0., 0., 1., 1.], [1.; 4]);
         } else if title_h > 16.0 {
@@ -799,32 +748,8 @@ impl Launcher {
         } else {
             lang.text("Retry", "Coba lagi")
         };
-        let pressed = ui.pressed(play) && !self.busy();
-        let mut face = play;
-        if !pressed && !self.busy() {
-            ui.c.glow(play, 10.0, hex(P.accent, 0.14), 10.0);
-        }
-        ui.c.rect(
-            Rect::new(face.x, face.y + 4.0, width, face.h),
-            9.0,
-            hex(0x107979, 1.0),
-        );
-        if pressed {
-            face.y += 3.0;
-        }
-        ui.c.gradient(face, 9.0, hex(0x87ffe0, 1.0), hex(0x43dac9, 1.0));
-        ui.c.ring(face, 9.0, 1.0, hex(0xc4ffed, 0.7));
-        let icon = self.icons.is_some() && !self.busy() && self.ready;
-        if icon {
-            let tw = ui.c.measure(label, Face::Medium, 19.0);
-            self.icon(
-                ui,
-                1,
-                Rect::new(cx - tw / 2.0 - 16.0, face.y + 12.0, 24.0, 24.0),
-            );
-            face.x += 12.0;
-        }
-        ui.centred(face, label, Face::Medium, 19.0, hex(0x062e36, 1.0));
+        self.flight
+            .play_button(ui, play, label, self.ready, self.busy());
         if let Some(task) = &self.task {
             let progress = task.progress();
             ui.progress(

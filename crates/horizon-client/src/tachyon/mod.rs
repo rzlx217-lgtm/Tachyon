@@ -6,6 +6,7 @@ pub mod brand;
 pub mod create_port;
 pub mod draw;
 pub mod fetch;
+pub mod flight;
 pub mod import;
 pub mod mods;
 pub mod ui;

@@ -125,8 +125,7 @@ impl<'c, 'a> Ui<'c, 'a> {
         );
     }
 
-    /// A crisp rounded button: Cherenkov cyan for the screen's main action,
-    /// deep-space plate with hairline specular border otherwise.
+    /// Mint for the main action, a dark plate with a fine border otherwise.
     pub fn button(&mut self, r: Rect, label: &str, primary: bool, enabled: bool) -> bool {
         let pressed = enabled && self.pressed(r);
         let alpha = if !enabled {

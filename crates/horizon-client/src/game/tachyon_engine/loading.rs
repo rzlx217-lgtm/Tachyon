@@ -1,5 +1,5 @@
-//! Tachyon's startup display. Android continues the launcher's flight while
-//! resources load. The desktop and the artwork fallback use the cogwheels.
+//! Continue the launcher's flight while resources load. The cogwheels are
+//! a fallback if the bundled artwork cannot be decoded.
 use crate::game::{Progress, UiResources};
 use horizon_client::hud::pictures::Picture;
 use horizon_client::hud::{HudAtlas, HudBatch, HudVertex};
@@ -62,7 +62,7 @@ impl Flight {
 const fn color(hex: u32) -> u32 {
     0xff00_0000 | (hex & 0xff) << 16 | (hex & 0xff00) | (hex >> 16 & 0xff)
 }
-// The launcher's deep-space palette (tachyon/brand.rs).
+// The fallback cogwheel palette.
 const PAGE: u32 = color(0x070a14);
 const TRACK: u32 = color(0x1b2440);
 const INK: u32 = color(0xeaf2ff);
@@ -540,6 +540,7 @@ pub(in crate::game) fn early_gui() -> UiResources {
 /// the last memory sample don't restart when the second worker is running.
 pub(in crate::game) struct Screen {
     flight: Option<Flight>,
+    still: bool,
     status: Status,
     percent: u32,
     shown: f32,
@@ -589,11 +590,8 @@ impl Screen {
 
     fn new(started: Instant) -> Self {
         Self {
-            flight: if cfg!(target_os = "android") {
-                Flight::load()
-            } else {
-                None
-            },
+            flight: Flight::load(),
+            still: std::env::var_os("TACHYON_STILL").is_some(),
             status: Status {
                 revision: 0,
                 ..Default::default()
@@ -673,7 +671,12 @@ impl Screen {
         let (w, h) = (batch.width, batch.height);
         let l = if let Some(flight) = &self.flight {
             let layout = Layout::flight(w, h, margins);
-            flight.draw(batch, atlas, &layout, seconds);
+            flight.draw(
+                batch,
+                atlas,
+                &layout,
+                if self.still { 0.0 } else { seconds },
+            );
             layout
         } else {
             let l = Layout::new(w, h, margins);
@@ -1088,7 +1091,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_centers_a_bounded_panel_under_the_cogs() {
+    fn fallback_centers_a_bounded_panel_under_the_cogs() {
         for (w, h) in [
             (426.0, 240.0),
             (640.0, 360.0),
@@ -1136,7 +1139,6 @@ mod tests {
     #[test]
     fn flight_keeps_the_artwork_across_the_menu_atlas_handoff() {
         let mut screen = Screen::new(Instant::now());
-        screen.flight = Some(Flight::load().expect("bundled flight artwork"));
         screen.sampled = Some(Instant::now());
         let progress = Progress::with(&STAGE_LINES);
         let render = |screen: &mut Screen, size| {

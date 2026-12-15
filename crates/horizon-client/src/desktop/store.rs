@@ -1,5 +1,6 @@
 //! What the launcher keeps between starts (`launcher.json` in Tachyon's
 //! folder): the offline accounts, the installations, and its settings.
+use crate::tachyon::brand::Language;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -95,7 +96,7 @@ pub struct Store {
     pub selected: String,
     /// The launcher stays on screen while the game runs.
     pub keep_open: bool,
-    /// The panorama behind the Play tab stands still.
+    /// Freeze the launcher and loading screen scenery.
     pub still: bool,
 }
 
@@ -218,17 +219,21 @@ impl Store {
 }
 
 /// "3 minutes ago" for a time in seconds since 1970.
-pub fn ago(then: u64, now: u64) -> String {
+pub fn ago(then: u64, now: u64, lang: Language) -> String {
     let s = now.saturating_sub(then);
     let (n, unit) = match s {
-        0..60 => return "Just now".into(),
-        60..3600 => (s / 60, "minute"),
-        3600..86400 => (s / 3600, "hour"),
-        86400..2_592_000 => (s / 86400, "day"),
-        2_592_000..31_536_000 => (s / 2_592_000, "month"),
-        _ => (s / 31_536_000, "year"),
+        0..60 => return lang.text("Just now", "Baru saja").into(),
+        60..3600 => (s / 60, lang.text("minute", "menit")),
+        3600..86400 => (s / 3600, lang.text("hour", "jam")),
+        86400..2_592_000 => (s / 86400, lang.text("day", "hari")),
+        2_592_000..31_536_000 => (s / 2_592_000, lang.text("month", "bulan")),
+        _ => (s / 31_536_000, lang.text("year", "tahun")),
     };
-    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+    if lang.0 {
+        format!("{n} {unit} lalu")
+    } else {
+        format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+    }
 }
 
 #[cfg(test)]
@@ -290,8 +295,9 @@ mod tests {
 
     #[test]
     fn times_read_as_words() {
-        assert_eq!(ago(100, 130), "Just now");
-        assert_eq!(ago(0, 7200), "2 hours ago");
-        assert_eq!(ago(0, 86400), "1 day ago");
+        assert_eq!(ago(100, 130, Language(false)), "Just now");
+        assert_eq!(ago(0, 7200, Language(false)), "2 hours ago");
+        assert_eq!(ago(0, 86400, Language(false)), "1 day ago");
+        assert_eq!(ago(0, 7200, Language(true)), "2 jam lalu");
     }
 }
