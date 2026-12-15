@@ -124,6 +124,9 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/tachyon.keystore"
             echo "TACHYON_KEYSTORE=$RUNNER_TEMP/tachyon.keystore" >> "$GITHUB_ENV"
+          elif [[ "$TACHYON_UI_PREVIEW" == true ]]; then
+            # A fresh runner signs with a different debug certificate.
+            echo "TACHYON_PREVIEW_BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           fi
 
       - name: Build the APK
@@ -142,6 +145,7 @@ jobs:
           expected=com.tachyon.game
           if [[ "$TACHYON_PLAYTEST" == true ]]; then expected+=.playtest; fi
           if [[ "$TACHYON_UI_PREVIEW" == true ]]; then expected+=.ui; fi
+          if [[ -n "${TACHYON_PREVIEW_BUILD:-}" ]]; then expected+=".b$TACHYON_PREVIEW_BUILD"; fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging Tachyon.apk > badging.txt
           grep -F "package: name='$expected'" badging.txt
           grep -F "launchable-activity: name='com.tachyon.game.TachyonActivity'" badging.txt
