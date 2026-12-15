@@ -143,7 +143,8 @@ impl ClientPayload {
 pub struct Camera {
     /// The camera position in blocks (x, y, z).
     pub position: [f64; 3],
-    /// The eye height above the position, in blocks.
+    /// Interpolated eye height above the camera entity's feet, in blocks.
+    /// The rendered camera position already includes this offset.
     pub eye_height: f32,
     /// The fraction of the current tick elapsed, 0 to 1.
     pub partial_tick: f32,

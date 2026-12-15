@@ -9,6 +9,12 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use super::*;
 
+/// Horizon extracts the world-space camera after interpolating the eye height.
+/// Adding it again moves Create's interaction ray above the visible crosshair.
+fn camera_eye(camera: &mod_api::Camera) -> [f64; 3] {
+    camera.position
+}
+
 /// What a hook was handed by the new API: the server's host, a client's, the shared base of both, or nothing
 /// (registration time, and the hooks that have no host at all).
 pub enum Adapter<'a> {
@@ -1247,9 +1253,7 @@ impl Host for Adapter<'_> {
             gui_size: super::types::gui_size(),
             logged_in: host.camera_entity().is_some(),
             world_partial_tick: camera.as_ref().map_or(0.0, |c| f64::from(c.partial_tick)),
-            eye_position: camera
-                .as_ref()
-                .map(|c| [c.position[0], c.position[1] + f64::from(c.eye_height), c.position[2]]),
+            eye_position: camera.as_ref().map(camera_eye),
             yaw: camera.as_ref().map_or(0.0, |c| c.yaw),
             pitch: camera.as_ref().map_or(0.0, |c| c.pitch),
             menu_blur: host.menu_blur_radius(),
@@ -1378,5 +1382,39 @@ impl From<DisplayContext> for mod_api::ItemDisplayContext {
             DisplayContext::Fixed => Self::Fixed,
             DisplayContext::OnShelf => Self::OnShelf,
         }
+    }
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::camera_eye;
+    use create_kinetics::rules::value_box::{Props, Slot, ray_boxes, view_vector};
+    use create_kinetics::Dir;
+
+    #[test]
+    fn creative_motor_crosshair_uses_the_rendered_eye_once() {
+        // First-person view of an east-facing motor at (10, 112, -10).
+        let camera = mod_api::Camera {
+            position: [10.4375, 112.62, -12.5],
+            eye_height: 1.62,
+            partial_tick: 1.,
+            yaw: 0.,
+            pitch: 2.55,
+            fov_degrees: 70.,
+            near: 0.05,
+            far: 64.,
+            view: [0.; 16],
+            projection: [0.; 16],
+            dimension: "minecraft:overworld".into(),
+        };
+        let [x, y, z] = camera_eye(&camera);
+        let origin = [x - 10., y - 112., z + 10.];
+        let dir = view_vector(camera.yaw.into(), camera.pitch.into());
+        let casing = [[0., 0., 3. / 16., 1., 1., 13. / 16.]];
+        let (hit, side) = ray_boxes(&casing, origin, dir, 5.).unwrap();
+        assert_eq!(side, Dir::North);
+        let get = |key: &str| (key == "facing").then(|| "east".to_owned());
+        let motor = Props::new("create:creative_motor", &get);
+        assert!(Slot::Motor.test_hit(&motor, side, hit));
     }
 }
