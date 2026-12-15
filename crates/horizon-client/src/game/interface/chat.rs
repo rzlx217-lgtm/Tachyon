@@ -1722,6 +1722,10 @@ impl Game<'_> {
         let (width, height) = (batch.width as i32, batch.height as i32);
         let (home_x, home_y) = (0, height - 40);
         let (mut x, mut y) = (home_x, home_y);
+        #[cfg(target_os = "android")]
+        if !focused && let Some(bottom) = super::android::chat_bottom() {
+            y = y.min((batch.height * bottom) as i32);
+        }
         self.native_customize_chat_overlay(width, height, focused, &mut x, &mut y);
         let offset = [(x - home_x) as f32, (y - home_y) as f32];
         self.ui

@@ -103,6 +103,55 @@ mod tests {
     }
 
     #[test]
+    fn mobile_engines_keep_the_same_targets_when_switching_profiles() {
+        let mut starling = horizon_client::touch::TouchControls::default();
+        let mut bedrock = TouchControls::default();
+        for (w, h, gui_height) in [(2400, 1080, 270), (1280, 720, 240), (1024, 768, 256)] {
+            starling.viewport(w, h);
+            bedrock.viewport(w, h);
+            starling.set_hud_height(gui_height);
+            bedrock.set_hud_height(gui_height);
+            for (mode, split, _) in Mode::SCHEMES {
+                for left in [true, false] {
+                    starling.settings.mode = mode;
+                    bedrock.settings.mode = mode;
+                    starling.settings.split_controls = split;
+                    bedrock.settings.split_controls = split;
+                    starling.settings.left_handed = left;
+                    bedrock.settings.left_handed = left;
+                    for button in bedrock.hud_buttons() {
+                        let key = button.control;
+                        let expected = starling.placement(key);
+                        // The centre of the D-pad is its own crouch target.
+                        let mut point = expected.center;
+                        if mode == Mode::Dpad && key == Control::Move {
+                            point[1] -= expected.size / 3.;
+                        }
+                        assert_eq!(bedrock.control_at(point), Some(key));
+                        assert_eq!(bedrock.placement(key).size, expected.size);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stretched_custom_buttons_fit_without_moving_the_saved_anchor() {
+        let mut pad = horizon_client::touch::TouchControls::default();
+        pad.viewport(480, 854);
+        let mut key = horizon_client::touch::Placement::new(0.98, 0.01, 0.4);
+        key.width_ratio = 3.;
+        key.height_ratio = 1.5;
+        let fitted = pad.fit_placement(key);
+        let [x, y, w, h] = fitted.rect(pad.aspect());
+        near(x, 0.);
+        near(y, 0.);
+        near(w, 1.);
+        near(h, 240. / 854.);
+        assert_eq!(key.center, [0.98, 0.01]);
+    }
+
+    #[test]
     fn starling_without_optional_textures_has_distinct_icons_and_feedback() {
         use horizon_client::touch::{Control as Key, TouchControls as Pad, draw_single_mcpe_control};
         let pad = Pad::default();

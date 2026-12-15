@@ -1,7 +1,7 @@
 //! The game menu, after Zalith Launcher 2's floating ball: a ball over the
 //! game that drags anywhere and, tapped, opens the menu (the layout editor,
 //! gestures, the gyroscope, the controls' opacity, the keyboard).
-use super::widgets::{self, Hits, MUTED, PLATE, TEXT};
+use super::widgets::{self, Hits, TEXT};
 use super::*;
 use crate::lang::get_or;
 use crate::ui_theme::{Face, color};
@@ -108,6 +108,15 @@ pub struct Menu {
     pending: Option<(u64, Choice)>,
 }
 
+fn inset(r: Rect, pad: f32) -> Rect {
+    Rect {
+        x: r.x + pad,
+        y: r.y + pad,
+        w: r.w - 2. * pad,
+        h: r.h - 2. * pad,
+    }
+}
+
 impl Menu {
     pub fn new(ball: (f32, f32)) -> Self {
         Self {
@@ -203,37 +212,58 @@ impl Menu {
         let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
         self.hits.clear();
         let d = screen.density;
-        let text_scale = d / ui.density;
         let (x, y, r) = self.ball_disc(screen);
-        ui.rounded_px(
-            (x - r).round(),
-            (y - r).round(),
-            (x + r).round(),
-            (y + r).round(),
-            [r; 4],
-            PLATE,
-        );
+        let half = r * 0.75;
+        let handle = Rect {
+            x: x - half,
+            y: y - half,
+            w: 2. * half,
+            h: 2. * half,
+        };
+        let lit = self.on_ball.is_some() || self.open;
+        widgets::plate(&mut ui, handle, 2. * d, color::hex(0x0e1011, 174));
         ui.border_px(
-            (x - r).round(),
-            (y - r).round(),
-            (x + r).round(),
-            (y + r).round(),
-            [r; 4],
-            1.0f32.max(d.round()),
-            widgets::ACCENT,
+            handle.x.round(),
+            handle.y.round(),
+            (x + half).round(),
+            (y + half).round(),
+            [2. * d; 4],
+            d.round().max(1.),
+            if lit {
+                color::hex(0xaff47b, 255)
+            } else {
+                color::hex(0xe3e6e3, 165)
+            },
         );
-        widgets::centred(
+        // The handle stays draggable at its original touch radius.
+        let u = (half / 5.).round().max(1.);
+        let (x, y) = (x.round(), y.round());
+        let ink = if lit {
+            color::hex(0xaff47b, 255)
+        } else {
+            color::hex(0xffffff, 215)
+        };
+        widgets::plate(
             &mut ui,
             Rect {
-                x: x - r,
-                y: y - r,
-                w: 2.0 * r,
-                h: 2.0 * r,
+                x: x - 3. * u,
+                y: y - 3. * u,
+                w: 6. * u,
+                h: 2. * u,
             },
-            15.0 * text_scale,
-            Face::SemiBold,
-            TEXT,
-            "T",
+            0.,
+            ink,
+        );
+        widgets::plate(
+            &mut ui,
+            Rect {
+                x: x - u,
+                y: y - u,
+                w: 2. * u,
+                h: 4. * u,
+            },
+            0.,
+            ink,
         );
         if self.open {
             let toggle = |name: String, enabled: bool| {
@@ -377,26 +407,41 @@ impl Menu {
                 w,
                 h,
             };
-            let cyan = color::hex(0x66e5ee, 255);
             let font_scale = d / ui.density;
-            widgets::plate(&mut ui, p, 7.0 * d, PLATE);
-            widgets::text(
+            let black = color::hex(0x101212, 255);
+            let green = color::hex(0x87d45a, 255);
+            widgets::plate(
                 &mut ui,
-                p.x + 14.0 * d,
-                p.y + 7.0 * d,
-                16.0 * font_scale,
-                Face::SemiBold,
-                cyan,
-                "Tachyon",
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: screen.width,
+                    h: screen.height,
+                },
+                0.,
+                color::hex(0x000000, 95),
             );
-            widgets::text(
+            widgets::plate(&mut ui, p, 0., black);
+            widgets::plate(&mut ui, inset(p, 2. * d), 0., color::hex(0x303432, 250));
+            let header = Rect {
+                x: p.x + 2. * d,
+                y: p.y + 2. * d,
+                w: p.w - 4. * d,
+                h: 30. * d,
+            };
+            widgets::plate(&mut ui, header, 0., color::hex(0x1b1d1c, 255));
+            let title = get_or("tachyon.touch.title", "Touch controls");
+            let title_size = 16. * font_scale;
+            let fit = ((header.w - 30. * d)
+                / widgets::text_width(&ui, title_size, Face::SemiBold, &title).max(1.))
+            .min(1.);
+            widgets::centred(
                 &mut ui,
-                p.x + 102.0 * d,
-                p.y + 10.0 * d,
-                12.0 * font_scale,
-                Face::Medium,
-                MUTED,
-                &get_or("tachyon.touch.title", "Touch controls"),
+                header,
+                title_size * fit,
+                Face::SemiBold,
+                TEXT,
+                &title,
             );
             let column = (p.w - 30.0 * d) / 2.0;
             for (n, (label, choice)) in items.into_iter().enumerate() {
@@ -408,21 +453,78 @@ impl Menu {
                     w: if close { w - 24.0 * d } else { column },
                     h: row - 6.0 * d,
                 };
-                let fill = if close || pressed {
-                    cyan
-                } else {
-                    color::hex(0x303846, 255)
+                let enabled = match (&profile, choice) {
+                    (Profile::Starling(s), Choice::Starling(StarlingChoice::LeftHanded)) => {
+                        Some(s.left_handed)
+                    }
+                    (Profile::Starling(s), Choice::Starling(StarlingChoice::Offhand)) => {
+                        Some(s.offhand_button)
+                    }
+                    (Profile::Starling(s), Choice::Starling(StarlingChoice::VirtualMouse)) => {
+                        Some(s.virtual_mouse_enabled)
+                    }
+                    (_, Choice::Gyroscope) => Some(settings.gyroscope),
+                    (_, Choice::Interface) => Some(settings.larger_interface),
+                    (_, Choice::Gestures) => Some(settings.gestures),
+                    _ => None,
                 };
-                let ink = if close || pressed {
-                    widgets::ON_ACCENT
-                } else {
-                    TEXT
+                let primary = close || pressed;
+                let depth = if pressed { 0. } else { 3. * d };
+                widgets::plate(&mut ui, b, 0., black);
+                let inner = inset(b, 1.5 * d);
+                widgets::plate(
+                    &mut ui,
+                    inner,
+                    0.,
+                    color::hex(if primary { 0x215812 } else { 0x575b58 }, 255),
+                );
+                let face = Rect {
+                    h: inner.h - depth,
+                    ..inner
                 };
-                widgets::plate(&mut ui, b, 4.0 * d, fill);
+                widgets::plate(
+                    &mut ui,
+                    face,
+                    0.,
+                    color::hex(if primary { 0x4a9525 } else { 0xd6d8d5 }, 255),
+                );
+                widgets::plate(
+                    &mut ui,
+                    Rect { h: 1.5 * d, ..face },
+                    0.,
+                    if primary {
+                        green
+                    } else {
+                        color::hex(0xffffff, 255)
+                    },
+                );
+                if let Some(on) = enabled {
+                    let mark = Rect {
+                        x: face.x + 8. * d,
+                        y: face.y + face.h * 0.5 - 5. * d,
+                        w: 10. * d,
+                        h: 10. * d,
+                    };
+                    widgets::plate(&mut ui, mark, 0., black);
+                    widgets::plate(
+                        &mut ui,
+                        inset(mark, 1.5 * d),
+                        0.,
+                        if on { green } else { color::hex(0x777d78, 255) },
+                    );
+                }
                 let size = 14.0 * font_scale;
-                let width = widgets::text_width(&ui, size, Face::Medium, &label).max(1.);
-                let fit = ((b.w - 16.0 * d) / width).min(1.);
-                widgets::centred(&mut ui, b, size * fit, Face::Medium, ink, &label);
+                let width = widgets::text_width(&ui, size, Face::SemiBold, &label).max(1.);
+                let pad = if enabled.is_some() { 44. } else { 16. };
+                let fit = ((face.w - pad * d) / width).min(1.);
+                widgets::centred(
+                    &mut ui,
+                    face,
+                    size * fit,
+                    Face::SemiBold,
+                    if primary { TEXT } else { black },
+                    &label,
+                );
                 self.hits.push(choice, b);
             }
         }

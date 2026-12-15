@@ -28,7 +28,6 @@ pub fn set_current_hud_opacity_scale(scale: f32) {
     LAST_HUD_OPACITY_BITS.store(clamped.to_bits(), Ordering::Relaxed);
 }
 
-mod thumb;
 pub mod custom;
 pub mod editor;
 pub use custom::CustomButton;
@@ -536,7 +535,6 @@ impl TouchControls {
             && self.settings.control_style == ControlStyle::Mcpe
             && !p.use_goy_style
             && !self.inventory_mode
-            && self.editor.is_none()
             && !self.in_menu
             && let Some(button) = self.landscape_button(c, height as f32)
         {
@@ -586,67 +584,28 @@ impl TouchControls {
         let slot = self.settings.slot(c);
         let mut p = self.settings.layouts[self.settings.mode.index()][slot];
         let key = Control::ALL[slot];
-        let original = layout::factory_button(self.settings.mode, key);
-        if p.center != original.center
-            || p.size != original.size
-            || p.width_ratio != 1.0
-            || p.height_ratio != 1.0
-        {
+        if p.width_ratio != 1.0 || p.height_ratio != 1.0 {
             return None;
         }
-        let aspect = self.aspect();
-        let scale = self.settings.button_scale.clamp(0.5, 2.);
-        let step = (0.16 * scale).min(0.21).min(aspect * 0.15);
-        let right = 0.065 + step * 0.5;
-        let lower = 0.868 - step * 0.5;
-        let upper = lower - step * 1.16;
-        let inner = right + step * 1.16;
-        // Compute in screen-height units from the left edge, then mirror once.
-        let (x, y, size) = match key {
-            Control::Move => {
-                let size = (p.size * scale).min(0.43).min(aspect * 0.30);
-                (0.07 + size * 0.5, 0.88 - size * 0.5, size)
-            }
-            Control::Sneak if self.settings.mode == Mode::Dpad => {
-                let stick = self.placement(Control::Move);
-                p.center = stick.center;
-                p.size = (p.size * scale).min(stick.size / 3.);
-                return Some(p);
-            }
-            Control::Use => (aspect - right, upper, step),
-            Control::Shield if self.visible(Control::Use) => {
-                (aspect - inner - step, upper, step * 0.74)
-            }
-            Control::Shield => (aspect - right, upper, step * 0.88),
-            Control::Attack => (aspect - inner, upper, step),
-            Control::Jump => (aspect - right, lower, step),
-            Control::Sneak => (aspect - inner, lower, step * 0.88),
-            Control::Sprint => (aspect - inner - step, lower, step * 0.74),
-            Control::Inventory | Control::Offhand => {
-                // Keep the nine slots, attack meter and equipped offhand free.
-                let edge = 122. / height;
-                let size = (0.09 * scale).min(0.10).min(aspect * 0.5 - edge - 0.02);
-                if size < 0.045 {
-                    return None;
-                }
-                let side = if key == Control::Inventory { 1. } else { -1. };
-                (
-                    aspect * 0.5 + side * (edge + size * 0.5),
-                    0.989 - size * 0.5,
-                    size,
-                )
-            }
-            _ => return None,
+        let layout = layout::Landscape {
+            aspect: self.aspect(),
+            height,
+            scale: self.settings.button_scale,
+            left_handed: self.settings.left_handed,
+            mode: self.settings.mode,
+            show_use: self.visible(Control::Use),
         };
-        p.center = [
-            if self.settings.left_handed {
-                1. - x / aspect
-            } else {
-                x / aspect
-            },
-            y,
-        ];
-        p.size = size;
+        if key == Control::Sneak && self.settings.mode == Mode::Dpad {
+            let original = layout::factory_button(self.settings.mode, key);
+            if p.center != original.center || p.size != original.size {
+                return None;
+            }
+            let stick = self.placement(Control::Move);
+            p.center = stick.center;
+            p.size = (p.size * layout.scale).min(stick.size / 3.);
+        } else {
+            (p.center, p.size) = layout.fit(key, p.center, p.size)?;
+        }
         Some(p)
     }
     fn button(c: Control) -> Option<Button> {
@@ -716,9 +675,9 @@ impl TouchControls {
                 draw_goy_joystick(b, a, [x, y, size, size], &js, state.left);
                 continue;
             }
-            let p = self.placement(control);
+            let [nx, ny, nw, nh] = p.rect(self.aspect());
+            let bounds = [nx * w, ny * h, nw * w, nh * h];
             let size = p.size * h;
-            let (x, y) = (p.center[0] * w - size / 2.0, p.center[1] * h - size / 2.0);
             let color = rgba(255, 255, 255, (opacity * 255.0).round() as u8);
             let held = (self.inventory_mode
                 && Self::inventory_token(control)
@@ -747,86 +706,29 @@ impl TouchControls {
                     }
                     _ => (p.center[0] * w - size / 2.0, p.center[1] * h - size / 2.0),
                 };
-                if self.settings.mode == Mode::Dpad {
-                    let cell = size / 3.0;
-                    for (dx, dy, name) in [
-                        (0, -1, "up"),
-                        (-1, 0, "left"),
-                        (1, 0, "right"),
-                        (0, 1, "down"),
-                    ] {
-                        let pressed = match (dx, dy) {
-                            (0, -1) => state.left[1] > 0.2,
-                            (0, 1) => state.left[1] < -0.2,
-                            (-1, 0) => state.left[0] < -0.2,
-                            _ => state.left[0] > 0.2,
-                        };
-                        thumb::paint(
-                            b,
-                            a,
-                            name,
-                            [
-                                x + cell * (dx + 1) as f32,
-                                y + cell * (dy + 1) as f32,
-                                cell,
-                                cell,
-                            ],
-                            color,
-                            pressed,
-                        );
-                    }
-                    if state.left[1].abs() > 0.2 {
-                        let (dy, names) = if state.left[1] > 0.0 {
-                            (0, ["up_left", "up_right"])
-                        } else {
-                            (2, ["down_left", "down_right"])
-                        };
-                        for (dx, name) in [0, 2].into_iter().zip(names) {
-                            let pressed = if dx == 0 {
-                                state.left[0] < -0.2
-                            } else {
-                                state.left[0] > 0.2
-                            };
-                            thumb::paint(
-                                b,
-                                a,
-                                name,
-                                [x + cell * dx as f32, y + cell * dy as f32, cell, cell],
-                                color,
-                                pressed,
-                            );
-                        }
-                    }
-                } else {
-                    thumb::joystick(
-                        b,
-                        a,
-                        [x, y, size, size],
-                        color,
-                        state.left,
-                        anchor.is_some(),
-                    );
-                }
+                thumb::movement(
+                    b,
+                    a,
+                    [x, y, size, size],
+                    color,
+                    state.left,
+                    anchor.is_some(),
+                    self.settings.mode,
+                );
             } else {
                 let pressed = held
                     || self
                         .fingers
                         .values()
                         .any(|(_, point)| layout::contains(p.rect(self.aspect()), *point));
-                draw_single_mcpe_control(self, b, a, control, [x, y, size, size], color, pressed);
+                draw_single_mcpe_control(self, b, a, control, bounds, color, pressed);
             }
-            if let Some(e) = &self.editor
-                && e.selected == Some(control)
+            if self
+                .editor
+                .as_ref()
+                .is_some_and(|e| e.selected == Some(control))
             {
-                let green = rgba(255, 255, 255, 255);
-                for (p, q) in [
-                    ([x - 1.0, y - 1.0], [x + size + 1.0, y - 1.0]),
-                    ([x - 1.0, y + size + 1.0], [x + size + 1.0, y + size + 1.0]),
-                    ([x - 1.0, y - 1.0], [x - 1.0, y + size + 1.0]),
-                    ([x + size + 1.0, y - 1.0], [x + size + 1.0, y + size + 1.0]),
-                ] {
-                    line(b, a, p, q, green);
-                }
+                editor::selection(b, a, bounds);
             }
         }
         self.draw_custom(b, a);
@@ -1285,13 +1187,20 @@ pub fn theme_button(
         ),
         _ => return false,
     };
-    let key = if pressed && a.sprites.contains_key(active) {
+    let has_pressed = pressed && a.sprites.contains_key(active);
+    let key = if has_pressed {
         active
     } else {
         base
     };
     let Some(rect) = a.sprites.get(key).copied() else {
         return false;
+    };
+    let color = if pressed && !has_pressed {
+        let [r, g, blue, alpha] = color.to_le_bytes();
+        rgba(r / 2, g / 2, blue / 2, alpha)
+    } else {
+        color
     };
     let [x, y, w, h] = bounds;
     if frame {
@@ -1311,28 +1220,9 @@ pub fn draw_mcpe_custom_button(
     pressed: bool,
     color: u32,
 ) {
-    text_button(b, a, bounds, label, pressed, color, true);
-}
-
-/// Shared text controls: keep the raised frame at rest, visibly depress it while held.
-fn text_button(
-    b: &mut HudBatch,
-    a: &HudAtlas,
-    bounds: [f32; 4],
-    label: &str,
-    pressed: bool,
-    color: u32,
-    themed: bool,
-) {
-    let custom_art = themed && theme_button(b, a, "button", bounds, pressed, color, true);
+    let custom_art = theme_button(b, a, "button", bounds, pressed, color, true);
     if !custom_art {
-        let [r, g, blue, alpha] = color.to_le_bytes();
-        let tint = if pressed {
-            rgba(r / 2, g / 2, blue / 2, alpha)
-        } else {
-            color
-        };
-        menu_frame(b, a, bounds, tint);
+        thumb::face(b, a, bounds, color, pressed);
     }
     let [x, y, w, h] = bounds;
     let offset = if pressed { (h / 18.0).min(2.0) } else { 0.0 };
@@ -1353,152 +1243,6 @@ fn text_button(
     );
     let scale = ((w - 6.0).max(1.0) / width.max(1.0)).min(((h - 6.0).max(1.0) / 8.0).min(1.0));
     b.scale_since(start, x + w / 2.0, y + h / 2.0 + offset, scale, scale);
-}
-
-fn draw_mcpe_bevel_button(b: &mut HudBatch, a: &HudAtlas, [x, y, w, h]: [f32; 4], color: u32) {
-    let Some(white) = a.sprites.get("horizon/white") else {
-        return;
-    };
-    let uv = [[(white.u0 + white.u1) / 2.0, (white.v0 + white.v1) / 2.0]; 4];
-    let border = 2.0;
-    let [r, g, bl, a] = color.to_le_bytes();
-    let top = rgba(
-        r.saturating_add(40),
-        g.saturating_add(40),
-        bl.saturating_add(40),
-        a,
-    );
-    let bottom = rgba(
-        r.saturating_sub(40),
-        g.saturating_sub(40),
-        bl.saturating_sub(40),
-        a,
-    );
-    b.quad(
-        [
-            [x, y],
-            [x + w, y],
-            [x + w - border, y + border],
-            [x + border, y + border],
-        ],
-        uv,
-        top,
-    );
-    b.quad(
-        [
-            [x, y + h],
-            [x + border, y + h - border],
-            [x + w - border, y + h - border],
-            [x + w, y + h],
-        ],
-        uv,
-        bottom,
-    );
-    b.quad(
-        [
-            [x, y],
-            [x + border, y + border],
-            [x + border, y + h - border],
-            [x, y + h],
-        ],
-        uv,
-        top,
-    );
-    b.quad(
-        [
-            [x + w, y],
-            [x + w, y + h],
-            [x + w - border, y + h - border],
-            [x + w - border, y + border],
-        ],
-        uv,
-        bottom,
-    );
-    b.quad(
-        [
-            [x + border, y + border],
-            [x + w - border, y + border],
-            [x + w - border, y + h - border],
-            [x + border, y + h - border],
-        ],
-        uv,
-        color,
-    );
-}
-
-/// Reuse Chat's complete 18x18 border, including its bottommost pixel row.
-fn menu_frame(b: &mut HudBatch, a: &HudAtlas, [x, y, w, h]: [f32; 4], color: u32) {
-    if !a.sprites.contains_key("gui/bedrock/gui") {
-        draw_mcpe_bevel_button(b, a, [x, y, w, h], color);
-        return;
-    }
-    let border = (w / 18.0 * 2.0).min(h / 2.0);
-    let xs = [200.0, 202.0, 216.0, 218.0];
-    let ys = [82.0, 84.0, 96.0, 100.0];
-    let dx = [x, x + border, x + w - border, x + w];
-    let dy = [y, y + border, y + h - border * 2.0, y + h];
-    for row in 0..3 {
-        for col in 0..3 {
-            let source = if row == 1 && col == 1 {
-                [202.0, 84.0, 1.0, 1.0]
-            } else {
-                [
-                    xs[col],
-                    ys[row],
-                    xs[col + 1] - xs[col],
-                    ys[row + 1] - ys[row],
-                ]
-            };
-            region(
-                b,
-                a,
-                "gui",
-                source,
-                [
-                    dx[col],
-                    dy[row],
-                    dx[col + 1] - dx[col],
-                    dy[row + 1] - dy[row],
-                ],
-                color,
-            );
-        }
-    }
-}
-
-fn nine(
-    b: &mut HudBatch,
-    a: &HudAtlas,
-    name: &str,
-    border: f32,
-    [x, y, w, h]: [f32; 4],
-    color: u32,
-) {
-    if let Some(r) = a.sprites.get(&format!("gui/bedrock/{name}")).copied() {
-        let xs = [0.0, border, r.w as f32 - border, r.w as f32];
-        let ys = [0.0, border, r.h as f32 - border, r.h as f32];
-        let dx = [x, x + border, x + w - border, x + w];
-        let dy = [y, y + border, y + h - border, y + h];
-        for row in 0..3 {
-            for col in 0..3 {
-                let mut cell = r;
-                cell.u0 = r.u0 + (r.u1 - r.u0) * xs[col] / r.w as f32;
-                cell.u1 = r.u0 + (r.u1 - r.u0) * xs[col + 1] / r.w as f32;
-                cell.v0 = r.v0 + (r.v1 - r.v0) * ys[row] / r.h as f32;
-                cell.v1 = r.v0 + (r.v1 - r.v0) * ys[row + 1] / r.h as f32;
-                control_quad(
-                    b,
-                    a,
-                    dx[col],
-                    dy[row],
-                    dx[col + 1] - dx[col],
-                    dy[row + 1] - dy[row],
-                    cell,
-                    color,
-                );
-            }
-        }
-    }
 }
 
 fn mining_radius(radius: f32, progress: f32) -> f32 {
@@ -1548,75 +1292,74 @@ pub fn draw_single_mcpe_control(
     color: u32,
     pressed: bool,
 ) {
-    let size = w.min(h);
-    let cx = x + (w - size) * 0.5;
-    let cy = y + (h - size) * 0.5;
-    if control == Control::Move {
-        if tc.settings.mode == Mode::Dpad {
-            let cell = size / 3.0;
-            for (dx, dy, name) in [
-                (0, -1, "up"),
-                (-1, 0, "left"),
-                (1, 0, "right"),
-                (0, 1, "down"),
-            ] {
-                thumb::paint(
-                    b,
-                    a,
-                    name,
-                    [
-                        cx + cell * (dx + 1) as f32,
-                        cy + cell * (dy + 1) as f32,
-                        cell,
-                        cell,
-                    ],
-                    color,
-                    false,
-                );
-            }
-        } else {
-            thumb::joystick(b, a, [cx, cy, size, size], color, [0., 0.], pressed);
+    let style = ButtonStyle {
+        mode: tc.settings.mode,
+        swimming: tc.swimming,
+        vertical_movement: tc.vertical_movement,
+        mounted: tc.mounted,
+    };
+    style.draw(b, a, control, [x, y, w, h], color, pressed);
+}
+
+pub(crate) struct ButtonStyle {
+    pub mode: Mode,
+    pub swimming: bool,
+    pub vertical_movement: bool,
+    pub mounted: bool,
+}
+
+impl ButtonStyle {
+    pub fn draw(
+        &self,
+        b: &mut HudBatch,
+        a: &HudAtlas,
+        control: Control,
+        bounds: [f32; 4],
+        color: u32,
+        pressed: bool,
+    ) {
+        if control == Control::Move {
+            thumb::movement(b, a, bounds, color, [0., 0.], pressed, self.mode);
+            return;
         }
-        return;
+        let themed = match control {
+            Control::Chat => Some("chat"),
+            Control::Pause => Some("pause"),
+            Control::Settings => Some("settings"),
+            Control::Debug => Some("debug"),
+            Control::Perspective => Some("perspective"),
+            _ => None,
+        };
+        if themed.is_some_and(|name| theme_button(b, a, name, bounds, pressed, color, false)) {
+            return;
+        }
+        let name = match control {
+            Control::Sprint => "ui/sprint",
+            Control::Attack => "ui/attack",
+            Control::Use => "ui/interact",
+            Control::Jump if self.swimming => "controls/waterascend",
+            Control::Sneak if self.swimming => "controls/waterdescend",
+            Control::Jump if self.vertical_movement => "controls/flyingascend",
+            Control::Sneak if self.vertical_movement => "controls/flyingdescend",
+            Control::Sneak if self.mounted => "controls/dismount",
+            Control::Jump if self.mode == Mode::Dpad => "controls/jump_dpad",
+            Control::Sneak if self.mode == Mode::Dpad => "controls/sneak_dpad",
+            Control::Jump => "ui/jump",
+            Control::Sneak => "ui/sneak",
+            Control::Pause => "ui/pause_icon",
+            Control::Chat => "ui/chat_icon",
+            Control::Debug => "ui/debug_icon",
+            Control::Perspective => "ui/perspective_icon",
+            Control::Inventory => "ui/more-dots",
+            Control::Settings => "ui/gear",
+            Control::Offhand => "ui/offhand_icon",
+            Control::Shield => "ui/shield_icon",
+            Control::Move => "ui/joystick_frame",
+        };
+        // Use one matching set for every state. Explicit resource-pack themes above
+        // still take precedence over these built-in glyphs.
+        thumb::paint(b, a, name, bounds, color, pressed);
     }
-    let bounds = [cx, cy, size, size];
-    let themed = match control {
-        Control::Chat => Some("chat"),
-        Control::Pause => Some("pause"),
-        Control::Settings => Some("settings"),
-        Control::Debug => Some("debug"),
-        Control::Perspective => Some("perspective"),
-        _ => None,
-    };
-    if themed.is_some_and(|name| theme_button(b, a, name, bounds, pressed, color, false)) {
-        return;
-    }
-    let name = match control {
-        Control::Sprint => "ui/sprint",
-        Control::Attack => "ui/attack",
-        Control::Use => "ui/interact",
-        Control::Jump if tc.swimming => "controls/waterascend",
-        Control::Sneak if tc.swimming => "controls/waterdescend",
-        Control::Jump if tc.vertical_movement => "controls/flyingascend",
-        Control::Sneak if tc.vertical_movement => "controls/flyingdescend",
-        Control::Sneak if tc.mounted => "controls/dismount",
-        Control::Jump if tc.settings.mode == Mode::Dpad => "controls/jump_dpad",
-        Control::Sneak if tc.settings.mode == Mode::Dpad => "controls/sneak_dpad",
-        Control::Jump => "ui/jump",
-        Control::Sneak => "ui/sneak",
-        Control::Pause => "ui/pause_icon",
-        Control::Chat => "ui/chat_icon",
-        Control::Debug => "ui/debug_icon",
-        Control::Perspective => "ui/perspective_icon",
-        Control::Inventory => "ui/more-dots",
-        Control::Settings => "ui/gear",
-        Control::Offhand => "ui/offhand_icon",
-        Control::Shield => "ui/shield_icon",
-        Control::Move => "ui/joystick_frame",
-    };
-    // Use one matching set for every state. Explicit resource-pack themes above
-    // still take precedence over these built-in glyphs.
-    thumb::paint(b, a, name, bounds, color, pressed);
 }
 
 fn scale_alpha(c: u32, opacity: f32) -> u32 {
@@ -1730,25 +1473,6 @@ pub fn draw_goy_joystick(
     }
 }
 
-fn region(
-    b: &mut HudBatch,
-    a: &HudAtlas,
-    name: &str,
-    [sx, sy, sw, sh]: [f32; 4],
-    [x, y, w, h]: [f32; 4],
-    color: u32,
-) {
-    if let Some(mut r) = a.sprites.get(&format!("gui/bedrock/{name}")).copied() {
-        let (u, v) = (r.u0, r.v0);
-        let (du, dv) = ((r.u1 - u) / r.w as f32, (r.v1 - v) / r.h as f32);
-        r.u0 = u + sx * du;
-        r.u1 = u + (sx + sw) * du;
-        r.v0 = v + sy * dv;
-        r.v1 = v + (sy + sh) * dv;
-        control_quad(b, a, x, y, w, h, r, color);
-    }
-}
-
 /// Atlas-wide clamp cannot protect an individual button from adjacent texels.
 /// Keep UVs at texel centres and snap both screen edges to physical pixels.
 #[allow(clippy::too_many_arguments)]
@@ -1772,26 +1496,6 @@ fn control_quad(
     b.rect_uv(left, top, right - left, bottom - top, r, color);
 }
 
-fn line(
-    b: &mut crate::hud::HudBatch,
-    a: &crate::hud::HudAtlas,
-    p: [f32; 2],
-    q: [f32; 2],
-    color: u32,
-) {
-    let steps = (q[0] - p[0]).abs().max((q[1] - p[1]).abs()).ceil().max(1.0) as u32;
-    for i in 0..=steps {
-        let t = i as f32 / steps as f32;
-        b.fill(
-            a,
-            p[0] + (q[0] - p[0]) * t - 0.7,
-            p[1] + (q[1] - p[1]) * t - 0.7,
-            1.4,
-            1.4,
-            color,
-        );
-    }
-}
 #[cfg(test)]
 mod tests {
     #[test]

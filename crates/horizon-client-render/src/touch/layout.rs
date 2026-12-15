@@ -363,7 +363,7 @@ impl Placement {
             visible_in_menu: false,
         }
     }
-    pub fn rect(self, aspect: f32) -> [f32; 4] {
+    fn ratios(self) -> [f32; 2] {
         let wr = if self.width_ratio.is_finite() && self.width_ratio > 0.05 {
             self.width_ratio
         } else {
@@ -374,9 +374,28 @@ impl Placement {
         } else {
             1.0
         };
+        [wr, hr]
+    }
+
+    pub fn rect(self, aspect: f32) -> [f32; 4] {
+        let [wr, hr] = self.ratios();
         let sx = (self.size * wr) / aspect.max(0.1);
         let sy = self.size * hr;
         [self.center[0] - sx / 2.0, self.center[1] - sy / 2.0, sx, sy]
+    }
+
+    // Editor handles can stretch a button independently in both axes. Fit the
+    // entire rectangle, preserving that ratio and the saved size.
+    pub(super) fn fitted(mut self, aspect: f32, scale: f32) -> Self {
+        let aspect = aspect.max(0.1);
+        let [wr, hr] = self.ratios();
+        self.size = (self.size * scale).min(aspect / wr).min(1.0 / hr);
+        let [_, _, w, h] = self.rect(aspect);
+        for (coord, span) in self.center.iter_mut().zip([w, h]) {
+            let half = (span * 0.5).min(0.5);
+            *coord = coord.clamp(half, 1.0 - half);
+        }
+        self
     }
     pub fn sanitize(&mut self) {
         if !self.size.is_finite() {
@@ -569,7 +588,7 @@ fn deserialize_visibility<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8;
     values[..old.len()].copy_from_slice(&old);
     Ok(values)
 }
-pub(super) fn factory_button(mode: Mode, key: Control) -> Placement {
+pub(crate) fn factory_button(mode: Mode, key: Control) -> Placement {
     match key {
         Control::Sneak if mode == Mode::Dpad => Placement::new(0.13, 0.76, 0.10),
         Control::Jump if mode == Mode::Dpad => Placement::new(0.90, 0.78, 0.14),
@@ -587,6 +606,87 @@ pub(super) fn factory_button(mode: Mode, key: Control) -> Placement {
         Control::Perspective => Placement::new(0.58, 0.055, 0.075),
         Control::Offhand => Placement::new(0.80, 0.96, 0.075),
         Control::Shield => Placement::new(0.92, 0.36, 0.12),
+    }
+}
+
+/// In landscape both touch engines use the same distances in screen heights.
+/// Keep factory coordinates on disk so customized slots can opt out individually.
+pub(crate) struct Landscape {
+    pub aspect: f32,
+    pub height: f32,
+    pub scale: f32,
+    pub left_handed: bool,
+    pub mode: Mode,
+    pub show_use: bool,
+}
+
+impl Landscape {
+    pub fn fit(&self, key: Control, center: [f32; 2], size: f32) -> Option<([f32; 2], f32)> {
+        let original = factory_button(self.mode, key);
+        if center != original.center || size != original.size || self.aspect < 1.25 {
+            return None;
+        }
+        let aspect = self.aspect;
+        let scale = self.scale.clamp(0.5, 2.);
+        let step = (0.15 * scale).min(0.20).min(aspect * 0.14);
+        let outer = 0.072 + step * 0.5;
+        let inner = outer + step * 1.08;
+        let lower = 0.866 - step * 0.5;
+        let upper = lower - step * 1.08;
+        let (x, y, size) = match key {
+            Control::Move => {
+                let side = (size * scale).min(0.41).min(aspect * 0.28);
+                (0.075 + side * 0.5, 0.87 - side * 0.5, side)
+            }
+            Control::Sneak if self.mode == Mode::Dpad => return None,
+            Control::Use => (aspect - outer, upper, step),
+            Control::Attack => (aspect - inner, upper, step),
+            Control::Jump => (aspect - outer, lower, step),
+            Control::Sneak => (aspect - inner, lower, step),
+            Control::Sprint => (aspect - inner - step, lower, step * 0.78),
+            Control::Shield if self.show_use => (aspect - inner - step, upper, step * 0.78),
+            Control::Shield => (aspect - outer, upper, step),
+            Control::Inventory | Control::Offhand => {
+                let edge = 122. / self.height;
+                let side = (24. / self.height * scale)
+                    .clamp(0.078, 0.10)
+                    .min(aspect * 0.5 - edge - 0.02);
+                if side < 0.045 {
+                    return None;
+                }
+                let sign = if key == Control::Inventory { 1. } else { -1. };
+                (
+                    aspect * 0.5 + sign * (edge + side * 0.5),
+                    0.991 - side * 0.5,
+                    side,
+                )
+            }
+            Control::Debug
+            | Control::Chat
+            | Control::Pause
+            | Control::Settings
+            | Control::Perspective => {
+                let offset = match key {
+                    Control::Debug => -2.,
+                    Control::Chat => -1.,
+                    Control::Settings => 1.,
+                    Control::Perspective => 2.,
+                    _ => 0.,
+                };
+                let side = (0.085 * scale).min(0.115);
+                (
+                    aspect * 0.5 + offset * side * 1.045,
+                    side * 0.5 + 0.012,
+                    side,
+                )
+            }
+        };
+        let x = if self.left_handed {
+            1. - x / aspect
+        } else {
+            x / aspect
+        };
+        Some(([x, y], size))
     }
 }
 

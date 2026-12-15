@@ -116,17 +116,30 @@ impl TouchControls {
         feedback: TouchFeedback,
         opacity: f32,
     ) {
-        draw(
+        paint(
             b,
             a,
             &self.hud_buttons(),
             &self.hud_state(pointer, feedback),
             opacity,
+            self.hud_height.is_some(),
         );
     }
 }
 
+/// Legacy sprite-based snapshots and packs remain usable without an Android HUD.
 pub fn draw(b: &mut HudBatch, a: &HudAtlas, buttons: &[Button], state: &State, opacity: f32) {
+    paint(b, a, buttons, state, opacity, false);
+}
+
+fn paint(
+    b: &mut HudBatch,
+    a: &HudAtlas,
+    buttons: &[Button],
+    state: &State,
+    opacity: f32,
+    mobile: bool,
+) {
     if !b.scale.is_finite() || b.scale <= 0.0 {
         return;
     }
@@ -141,11 +154,31 @@ pub fn draw(b: &mut HudBatch, a: &HudAtlas, buttons: &[Button], state: &State, o
         }
         let bounds = button.bounds.map(|v| v / b.scale);
         let color = rgba(255, 255, 255, (alpha * 255.0).round() as u8);
-        if button.control == Control::Move {
+        let pressed =
+            button.pressed || (button.control == Control::Sneak && state.context.sneaking);
+        if mobile {
+            if button.control == Control::Move {
+                crate::touch::thumb::movement(
+                    b,
+                    a,
+                    bounds,
+                    color,
+                    state.pad.left,
+                    pressed,
+                    state.mode,
+                );
+            } else {
+                crate::touch::ButtonStyle {
+                    mode: state.mode,
+                    swimming: state.context.swimming,
+                    vertical_movement: state.context.vertical_movement,
+                    mounted: state.context.mounted,
+                }
+                .draw(b, a, button.control, bounds, color, pressed);
+            }
+        } else if button.control == Control::Move {
             movement(b, a, bounds, state, color);
         } else {
-            let pressed =
-                button.pressed || (button.control == Control::Sneak && state.context.sneaking);
             button_art(b, a, bounds, button.control, state, pressed, color);
         }
     }

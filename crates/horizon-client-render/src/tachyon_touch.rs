@@ -133,6 +133,7 @@ pub struct TouchControls {
     requests: Vec<TouchRequest>,
     aspect: f32,
     surface: [u32; 2],
+    hud_height: Option<u32>,
     last_sneak_tap: Option<Duration>,
     sprint_latched: bool,
 }
@@ -140,6 +141,7 @@ pub struct TouchControls {
 impl TouchControls {
     pub fn viewport(&mut self, width: u32, height: u32) {
         self.surface = [width.max(1), height.max(1)];
+        self.hud_height = None;
         self.aspect = (width.max(1) as f32 / height.max(1) as f32).max(0.1);
     }
 
@@ -156,11 +158,41 @@ impl TouchControls {
             && (control != Control::Shield || self.context.shield_available)
     }
 
+    pub fn set_hud_height(&mut self, height: u32) {
+        self.hud_height = Some(height.max(1));
+    }
+
     /// Shared hit and HUD geometry, without changing the saved layout.
     pub fn placement(&self, control: Control) -> Placement {
-        self.settings
+        let settings = &self.settings;
+        let mut p = settings
             .placement(control)
-            .fitted(self.aspect(), self.settings.button_scale)
+            .fitted(self.aspect(), settings.button_scale);
+        if let Some(height) = self.hud_height {
+            let slot = settings.slot(control);
+            let key = Control::ALL[slot];
+            let saved = settings.layouts[settings.mode.index()][slot];
+            let layout = crate::touch::layout::Landscape {
+                aspect: self.aspect(),
+                height: height as f32,
+                scale: settings.button_scale,
+                left_handed: settings.left_handed,
+                mode: settings.mode,
+                show_use: self.visible(Control::Use),
+            };
+            if let Some((center, size)) = layout.fit(key, saved.center, saved.size) {
+                p.center = center;
+                p.size = size;
+            } else if key == Control::Sneak && settings.mode == Mode::Dpad {
+                let original = crate::touch::layout::factory_button(settings.mode, key);
+                if saved.center == original.center && saved.size == original.size {
+                    let stick = self.placement(Control::Move);
+                    p.center = stick.center;
+                    p.size = p.size.min(stick.size / 3.);
+                }
+            }
+        }
+        p
     }
 
     pub fn control_at(&self, point: [f32; 2]) -> Option<Control> {

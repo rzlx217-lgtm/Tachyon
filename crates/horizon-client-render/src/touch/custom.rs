@@ -241,15 +241,8 @@ impl TouchControls {
         };
         handled
     }
-    pub fn fit_placement(&self, mut p: Placement) -> Placement {
-        p.size = (p.size * self.settings.button_scale)
-            .min(self.aspect())
-            .min(1.0);
-        let half = [p.size / self.aspect() / 2.0, p.size / 2.0];
-        for (i, half) in half.into_iter().enumerate() {
-            p.center[i] = p.center[i].clamp(half, 1.0 - half);
-        }
-        p
+    pub fn fit_placement(&self, p: Placement) -> Placement {
+        p.fitted(self.aspect(), self.settings.button_scale)
     }
     pub fn custom_placement(&self, index: usize) -> Placement {
         let Some(btn) = self.settings.custom_buttons.get(index) else {
@@ -513,15 +506,21 @@ impl TouchControls {
             if is_goy {
                 draw_goy_static_button(b, a, rect, &p, &button.label(), held, toggled, opacity);
             } else {
-                text_button(
+                draw_mcpe_custom_button(
                     b,
                     a,
                     rect,
                     &button.label(),
                     pressed,
                     rgba(255, 255, 255, (opacity * 255.0).round() as u8),
-                    true,
                 );
+            }
+            if self
+                .editor
+                .as_ref()
+                .is_some_and(|e| e.selected_custom == Some(i))
+            {
+                editor::selection(b, a, rect);
             }
         }
     }

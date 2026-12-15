@@ -4,66 +4,8 @@ use serde::{Deserialize, Serialize};
 
 pub const FORMAT_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Mode {
-    #[default]
-    Crosshair,
-    Tap,
-    Dpad,
-}
-impl Mode {
-    pub const ALL: [Self; 3] = [Self::Crosshair, Self::Tap, Self::Dpad];
-    pub const SCHEMES: [(Self, bool, &str); 4] = [
-        (Self::Crosshair, false, "Joystick & aim crosshair"),
-        (Self::Tap, false, "Joystick & tap to interact"),
-        (Self::Dpad, false, "D-Pad & tap to interact"),
-        (Self::Dpad, true, "D-Pad & aim crosshair"),
-    ];
-    pub fn index(self) -> usize {
-        match self {
-            Self::Crosshair => 0,
-            Self::Tap => 1,
-            Self::Dpad => 2,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Control {
-    Move,
-    Sprint,
-    Jump,
-    Sneak,
-    Attack,
-    Use,
-    Chat,
-    Pause,
-    Settings,
-    Inventory,
-    Debug,
-    Perspective,
-    Offhand,
-    Shield,
-}
-impl Control {
-    pub const ALL: [Self; 14] = [
-        Self::Move,
-        Self::Sprint,
-        Self::Jump,
-        Self::Sneak,
-        Self::Attack,
-        Self::Use,
-        Self::Chat,
-        Self::Pause,
-        Self::Settings,
-        Self::Inventory,
-        Self::Debug,
-        Self::Perspective,
-        Self::Offhand,
-        Self::Shield,
-    ];
-}
+// Both engines persist the same mode names and button order.
+pub use crate::touch::{Control, Mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
@@ -148,25 +90,16 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let base = [
-            Placement::new(0.13, 0.76, 0.32),
-            Placement::new(0.72, 0.78, 0.105),
-            Placement::new(0.92, 0.78, 0.16),
-            Placement::new(0.81, 0.86, 0.115),
-            Placement::new(0.80, 0.64, 0.16),
-            Placement::new(0.92, 0.52, 0.16),
-            Placement::new(0.46, 0.055, 0.075),
-            Placement::new(0.50, 0.055, 0.075),
-            Placement::new(0.54, 0.055, 0.075),
-            Placement::new(0.73, 0.95, 0.075),
-            Placement::new(0.42, 0.055, 0.075),
-            Placement::new(0.58, 0.055, 0.075),
-            Placement::new(0.80, 0.96, 0.075),
-            Placement::new(0.92, 0.36, 0.12),
-        ];
-        let mut layouts = [base; 3];
-        layouts[2][Control::Sneak as usize] = Placement::new(0.13, 0.76, 0.10);
-        layouts[2][Control::Jump as usize] = Placement::new(0.90, 0.78, 0.14);
+        let layouts = Mode::ALL.map(|mode| {
+            Control::ALL.map(|key| {
+                let p = crate::touch::layout::factory_button(mode, key);
+                Placement {
+                    center: p.center,
+                    size: p.size,
+                    opacity: p.opacity,
+                }
+            })
+        });
         Self {
             version: FORMAT_VERSION,
             mode: Mode::Crosshair,

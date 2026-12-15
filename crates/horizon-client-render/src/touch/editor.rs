@@ -99,7 +99,7 @@ pub struct Editor {
 }
 
 enum Drag {
-    Control([f32; 2]),
+    Control { start: [f32; 2], offset: [f32; 2] },
     Slider(usize),
 }
 
@@ -317,7 +317,13 @@ impl TouchControls {
                 e.selected = Some(c);
                 e.option = None;
                 let center = self.placement(c).center;
-                e.drag = Some((id, Drag::Control([p[0] - center[0], p[1] - center[1]])));
+                e.drag = Some((
+                    id,
+                    Drag::Control {
+                        start: p,
+                        offset: [p[0] - center[0], p[1] - center[1]],
+                    },
+                ));
             } else {
                 e.selected = None;
                 e.option = None;
@@ -331,7 +337,8 @@ impl TouchControls {
             let slot = self.settings.slot(selected);
             let place = &mut self.settings.layouts[self.settings.mode.index()][slot];
             match drag {
-                Drag::Control(offset) => {
+                Drag::Control { start, .. } if *start == p => {}
+                Drag::Control { offset, .. } => {
                     let mut center = [p[0] - offset[0], p[1] - offset[1]];
                     if self.settings.left_handed {
                         center[0] = 1.0 - center[0];
@@ -342,13 +349,8 @@ impl TouchControls {
                     if self.settings.snap_to_grid {
                         center = center.map(|v| (v * 40.0).round() / 40.0);
                     }
-                    let size = (place.size * self.settings.button_scale)
-                        .min(aspect)
-                        .min(1.0);
-                    place.center = [
-                        center[0].clamp(size / aspect / 2.0, 1.0 - size / aspect / 2.0),
-                        center[1].clamp(size / 2.0, 1.0 - size / 2.0),
-                    ];
+                    place.center = center;
+                    place.center = place.fitted(aspect, self.settings.button_scale).center;
                 }
                 Drag::Slider(index) => {
                     let value = ((p[0] - 0.335) / 0.33).clamp(0.0, 1.0);
@@ -412,7 +414,7 @@ impl TouchControls {
         let text = rgba(245, 245, 245, 255);
         if let Some(selected) = e.selected {
             plate(b, a, [0.32, 0.88, 0.36, 0.07], "Remove button", false);
-            let p = self.placement(selected);
+            let p = self.settings.placement(selected);
             plate(b, a, [0.32, 0.46, 0.115, 0.06], "PassThru", p.passthrough);
             plate(b, a, [0.442, 0.46, 0.115, 0.06], "Toggle", p.toggleable);
             plate(b, a, [0.565, 0.46, 0.115, 0.06], "Swipe", p.swipeable);
@@ -462,22 +464,7 @@ impl TouchControls {
                     text,
                     true,
                 );
-                nine(
-                    b,
-                    a,
-                    "ui/slider_background",
-                    1.0,
-                    [w * 0.335, h * 0.72, w * 0.33, h * 0.025],
-                    rgba(255, 255, 255, 255),
-                );
-                nine(
-                    b,
-                    a,
-                    "ui/slider_button_default",
-                    2.0,
-                    [w * (0.335 + value * 0.33) - 3.0, h * 0.707, 6.0, h * 0.05],
-                    rgba(255, 255, 255, 255),
-                );
+                slider(b, a, value);
             }
         }
         if e.palette {
@@ -522,50 +509,45 @@ fn palette_rect(index: usize) -> [f32; 4] {
     ]
 }
 fn plate(b: &mut HudBatch, a: &HudAtlas, [x, y, w, h]: [f32; 4], label: &str, on: bool) {
-    let (bw, bh) = (b.width, b.height);
-    nine(
+    let bounds = [x * b.width, y * b.height, w * b.width, h * b.height];
+    draw_mcpe_custom_button(b, a, bounds, label, on, rgba(255, 255, 255, 255));
+}
+
+pub(super) fn selection(b: &mut HudBatch, a: &HudAtlas, [x, y, w, h]: [f32; 4]) {
+    let line = (2. / b.scale.max(1.)).max(0.75);
+    let color = rgba(201, 255, 162, 255);
+    b.fill(a, x - line, y - line, w + 2. * line, line, color);
+    b.fill(a, x - line, y + h, w + 2. * line, line, color);
+    b.fill(a, x - line, y, line, h, color);
+    b.fill(a, x + w, y, line, h, color);
+}
+
+fn slider(b: &mut HudBatch, a: &HudAtlas, value: f32) {
+    let (w, h) = (b.width, b.height);
+    let fraction = value.clamp(0., 1.);
+    let (x, y, width) = (w * 0.335, h * 0.725, w * 0.33);
+    let knob = h * 0.055;
+    b.fill(a, x, y - h * 0.009, width, h * 0.018, rgba(75, 78, 76, 255));
+    b.fill(
+        a,
+        x,
+        y - h * 0.009,
+        width * fraction,
+        h * 0.018,
+        rgba(128, 211, 76, 255),
+    );
+    thumb::face(
         b,
         a,
-        "ui/button_borderless_light",
-        1.0,
-        [x * bw, y * bh, w * bw, h * bh],
-        if on {
-            rgba(100, 210, 90, 255)
-        } else {
-            rgba(255, 255, 255, 255)
-        },
+        [
+            x + width * fraction - knob * 0.5,
+            y - knob * 0.5,
+            knob,
+            knob,
+        ],
+        u32::MAX,
+        true,
     );
-    if let Some((first, second)) = label.split_once(" & ") {
-        b.text(
-            a,
-            &format!("{first} &"),
-            x * bw + 3.0,
-            y * bh + (h * bh - 20.0) / 2.0,
-            rgba(35, 35, 35, 255),
-            false,
-        );
-        b.text(
-            a,
-            second,
-            x * bw + 3.0,
-            y * bh + (h * bh - 20.0) / 2.0 + 10.0,
-            rgba(35, 35, 35, 255),
-            false,
-        );
-    } else {
-        let mut display = label.to_owned();
-        while HudBatch::text_width(a, &display) > w * bw - 6.0 && !display.is_empty() {
-            display.pop();
-        }
-        b.text(
-            a,
-            &display,
-            x * bw + 3.0,
-            y * bh + (h * bh - 8.0) / 2.0,
-            rgba(35, 35, 35, 255),
-            false,
-        );
-    }
 }
 
 impl TouchControls {
@@ -701,7 +683,13 @@ impl TouchControls {
             e.selected_custom = Some(index);
             e.option = None;
             e.apply_all = false;
-            e.drag = Some((id, Drag::Control([p[0] - center[0], p[1] - center[1]])));
+            e.drag = Some((
+                id,
+                Drag::Control {
+                    start: p,
+                    offset: [p[0] - center[0], p[1] - center[1]],
+                },
+            ));
         }
         let Some(index) = e.selected_custom else {
             return false;
@@ -721,16 +709,14 @@ impl TouchControls {
             if let Some(btn) = self.settings.custom_buttons.get_mut(index) {
                 let place = &mut btn.layouts[mode_idx];
                 match drag {
-                    Drag::Control(offset) => {
+                    Drag::Control { start, .. } if *start == p => {}
+                    Drag::Control { offset, .. } => {
                         let mut center = [p[0] - offset[0], p[1] - offset[1]];
                         if mirror {
                             center[0] = 1.0 - center[0];
                         }
-                        let size = (place.size * scale).min(aspect).min(1.0);
-                        place.center = [
-                            center[0].clamp(size / aspect / 2.0, 1.0 - size / aspect / 2.0),
-                            center[1].clamp(size / 2.0, 1.0 - size / 2.0),
-                        ];
+                        place.center = center;
+                        place.center = place.fitted(aspect, scale).center;
                     }
                     Drag::Slider(option) => {
                         let value = ((p[0] - 0.335) / 0.33).clamp(0.0, 1.0);
@@ -912,22 +898,7 @@ impl TouchControls {
                     rgba(245, 245, 245, 255),
                     true,
                 );
-                nine(
-                    b,
-                    a,
-                    "ui/slider_background",
-                    1.0,
-                    [w * 0.335, h * 0.72, w * 0.33, h * 0.025],
-                    rgba(255, 255, 255, 255),
-                );
-                nine(
-                    b,
-                    a,
-                    "ui/slider_button_default",
-                    2.0,
-                    [w * (0.335 + value * 0.33) - 3.0, h * 0.707, 6.0, h * 0.05],
-                    rgba(255, 255, 255, 255),
-                );
+                slider(b, a, value);
             }
         }
         if e.key_picker {
