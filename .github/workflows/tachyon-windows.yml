@@ -37,6 +37,10 @@ on:
         default: tachyon
         type: choice
         options: [tachyon, fast, release]
+      release_windows:
+        description: "Also publish this private branch build to Releases"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -210,6 +214,13 @@ jobs:
             echo "::error::Tachyon.exe failed to start or finish smoke run (exit $code)"
             exit 1
           fi
+          python - <<'PY'
+          import json
+          with open("report.json", encoding="utf-8") as f:
+              report = json.load(f)
+          if report["error"] is not None or report["frames"] < 20 or report["chunks"] < 1:
+              raise SystemExit(f"Smoke world did not render: {report}")
+          PY
 
       # The built-in mods in a world, through the game's control socket: the
       # Minimap and Coordinates HUD in a picture, /where in chat, and their
@@ -273,8 +284,21 @@ jobs:
           cp "$home/tachyon-import.txt" "$GITHUB_WORKSPACE/snapshots/aeronautics-import.txt" || true
           exit $code
 
+      # Keep a complete, installable package even when Releases is unavailable.
+      - name: Save the tested Windows package
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tachyon-windows-${{ github.run_number }}
+          path: |
+            dist/Tachyon-windows.zip
+            dist/Tachyon-windows.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish a release
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/tachyon-aeronautics-kinetics' && github.event.repository.private)
+        if: github.ref == 'refs/heads/main' || (inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics' && github.event.repository.private)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
