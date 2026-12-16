@@ -237,6 +237,55 @@ pub fn row_offset(
         .map(|d| (crate::rules::contraption::relative(pos, *d, 1), facing))
 }
 
+/// The Create sail model's frame rails and thin canvas panel as local cuboids, turned by the
+/// blockstate's directional model rotation. Bounds are `[min x, min y, min z, max x, max y, max z]`.
+pub fn sail_preview_boxes(facing: Dir, canvas: bool) -> Vec<[f64; 6]> {
+    const FRAME: [[f64; 6]; 8] = [
+        [0.0, 5.0, 0.0, 3.0, 9.0, 3.0],
+        [0.0, 5.0, 13.0, 3.0, 9.0, 16.0],
+        [13.0, 5.0, 0.0, 16.0, 9.0, 3.0],
+        [13.0, 5.0, 13.0, 16.0, 9.0, 16.0],
+        [3.0, 6.0, 0.0, 13.0, 9.0, 2.0],
+        [3.0, 6.0, 14.0, 13.0, 9.0, 16.0],
+        [0.0, 6.0, 3.0, 2.0, 9.0, 13.0],
+        [14.0, 6.0, 3.0, 16.0, 9.0, 13.0],
+    ];
+    const CANVAS: [[f64; 6]; 1] = [[0.0, 9.0, 0.0, 16.0, 10.0, 16.0]];
+    let source: &[[f64; 6]] = if canvas { &CANVAS } else { &FRAME };
+    source
+        .iter()
+        .map(|bounds| {
+            let mut min = [f64::INFINITY; 3];
+            let mut max = [f64::NEG_INFINITY; 3];
+            for corner in 0..8 {
+                let point = [
+                    bounds[if corner & 1 == 0 { 0 } else { 3 }],
+                    bounds[if corner & 2 == 0 { 1 } else { 4 }],
+                    bounds[if corner & 4 == 0 { 2 } else { 5 }],
+                ];
+                let point = sail_model_point(facing, point).map(|value| value / 16.0);
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(point[axis]);
+                    max[axis] = max[axis].max(point[axis]);
+                }
+            }
+            [min[0], min[1], min[2], max[0], max[1], max[2]]
+        })
+        .collect()
+}
+
+/// The blockstate model's negative XYZ quarter-turns, around the block centre.
+pub fn sail_model_point(facing: Dir, [x, y, z]: [f64; 3]) -> [f64; 3] {
+    match facing {
+        Dir::Up => [x, y, z],
+        Dir::Down => [x, 16.0 - y, 16.0 - z],
+        Dir::North => [x, z, 16.0 - y],
+        Dir::South => [16.0 - x, z, y],
+        Dir::East => [y, z, x],
+        Dir::West => [16.0 - y, z, 16.0 - x],
+    }
+}
+
 /// `SailBlock.getStateForPlacement`: `WrenchableDirectionalBlock` faces the nearest looking
 /// direction and the sail turns that round: it faces back toward the player. `nearest` is the
 /// direction nearest the look.
@@ -371,6 +420,32 @@ mod tests {
         // Never along the facing.
         assert!(row_offset(Dir::Up, [0, 0, 0], [0.0, 0.5, 0.0], &|_| true).unwrap().0[1] == 0);
         assert!(row_offset(Dir::Up, [0, 0, 0], [0.0; 3], &|_| false).is_none());
+    }
+
+    #[test]
+    fn sail_preview_matches_rotated_model_bounds_and_canvas_thickness() {
+        let expected = [
+            (Dir::Up, [0.0, 5.0, 0.0, 3.0, 9.0, 3.0]),
+            (Dir::Down, [0.0, 7.0, 13.0, 3.0, 11.0, 16.0]),
+            (Dir::North, [0.0, 0.0, 7.0, 3.0, 3.0, 11.0]),
+            (Dir::South, [13.0, 0.0, 5.0, 16.0, 3.0, 9.0]),
+            (Dir::East, [5.0, 0.0, 0.0, 9.0, 3.0, 3.0]),
+            (Dir::West, [7.0, 0.0, 13.0, 11.0, 3.0, 16.0]),
+        ];
+        for (facing, expected_bounds) in expected {
+            let frame = sail_preview_boxes(facing, false);
+            let canvas = sail_preview_boxes(facing, true);
+            assert_eq!(
+                frame[0],
+                expected_bounds.map(|voxel| voxel / 16.0),
+                "{facing:?}"
+            );
+            assert_eq!(frame.len(), 8);
+            assert_eq!(canvas.len(), 1);
+            let axis = facing.axis() as usize;
+            let thickness = canvas[0][axis + 3] - canvas[0][axis];
+            assert!((thickness - 1.0 / 16.0).abs() < 1e-9, "{facing:?}");
+        }
     }
 
     #[test]

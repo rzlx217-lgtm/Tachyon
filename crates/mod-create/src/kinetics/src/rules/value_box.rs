@@ -347,10 +347,14 @@ impl Slot {
             }
             Slot::Motor => {
                 let facing = p.dir("facing")?;
-                // The imported casing extends to 13/16. Keep hit, outline and digits on the same face.
-                let at = sided_offset(voxel_space(8.0, 8.0, 13.0), side);
+                // `CreativeMotorBlockEntity.MotorValueBox.getSouthLocation`: 12.5 voxels.
+                let at = sided_offset(voxel_space(8.0, 8.0, 12.5), side);
                 let n = normal(facing);
-                Some([at[0] - n[0] / 16.0, at[1] - n[1] / 16.0, at[2] - n[2] / 16.0])
+                Some([
+                    at[0] - n[0] / 16.0,
+                    at[1] - n[1] / 16.0,
+                    at[2] - n[2] / 16.0,
+                ])
             }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
             // `getSouthLocation`: `voxelSpace(8, 7, 17.5)`, half a block out of the face.
@@ -718,9 +722,11 @@ mod tests {
         assert!(!Slot::Motor.side_active(&p, Dir::South));
         assert!(Slot::Motor.side_active(&p, Dir::Up));
         assert!(Slot::Motor.side_active(&p, Dir::East));
-        // On the east face: (8, 8, 13) turned east, then 1/16 back from the facing (towards +z).
+        // On the east face: (8, 8, 12.5) turned east, then 1/16 back from the facing (towards +z).
         let at = Slot::Motor.offset(&p, Dir::East).unwrap();
-        assert!(near(at, [13.0 / 16.0, 0.5, 0.5 + 1.0 / 16.0]), "{at:?}");
+        assert!(near(at, [12.5 / 16.0, 0.5, 0.5 + 1.0 / 16.0]), "{at:?}");
+        let top = Slot::Motor.offset(&p, Dir::Up).unwrap();
+        assert!(near(top, [0.5, 12.5 / 16.0, 0.5 + 1.0 / 16.0]), "{top:?}");
         // On top of a horizontal motor the box is turned about z as well.
         let turns = Slot::Motor.rotations(&p, Dir::Up);
         assert_eq!(turns.last(), Some(&(Axis::Z, -180.0 + 180.0)));
@@ -745,7 +751,7 @@ mod tests {
                     let pose = Slot::Motor.pose(&p, side).unwrap();
                     for corner in pose.corners(0.5, 0.06) {
                         let depth: f64 = (0..3).map(|i| (corner[i] - 0.5) * n[i]).sum();
-                        assert!(depth > 5.0 / 16.0, "{facing:?} {side:?} {corner:?}");
+                        assert!(depth > 0.31, "{facing:?} {side:?} {corner:?}");
                     }
                 }
             }

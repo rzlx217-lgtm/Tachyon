@@ -842,6 +842,7 @@ impl mod_api::Hooks for Mod {
     }
 
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
+        machines::sail_placement::client_tick(&*host);
         machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
@@ -905,8 +906,17 @@ impl mod_api::Hooks for Mod {
     }
 
     fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
+        machines::sail_placement::submit_custom_geometry(host, event);
         machines::cog_placement::submit_custom_geometry(host, event);
         machines::train_overlay::submit_custom_geometry(host, event)
+    }
+
+    fn register_render_pipelines(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
+    ) {
+        machines::sail_placement::register_render_pipelines(event)
     }
 
     fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {

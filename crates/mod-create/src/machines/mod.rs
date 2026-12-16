@@ -128,6 +128,7 @@ pub mod roller_actor;
 pub mod rose_quartz_lamp;
 pub mod sand_paper;
 pub mod saw;
+pub mod sail_placement;
 pub mod schedule;
 pub mod schedule_screen;
 pub mod schematic;

@@ -12,13 +12,14 @@
 //!   enchanted item is frozen and the hover fade of the hint is a plain on and off.
 //! - The checkered face highlight of Create's filter box (`AllSpecialTextures.THIN_CHECKERED`) isn't drawn.
 
+use crate::compat::{
+    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, Text,
+    WorldPrimitivesEvent,
+};
 use create_kinetics::rules::value_box::{self as geo, Pose, Props, Vec3};
 use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Values};
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::{
-    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, WorldPrimitivesEvent,
-};
 
 use super::value_box::{self as vb, Hit};
 
@@ -117,6 +118,167 @@ const LIFT: f64 = 0.06;
 /// dimmer than the one under the crosshair.
 const PASSIVE: u32 = 0xB0_B8B8B8;
 
+/// The matrix applied by `ValueBox.render` before a `TextValueBox` draws its contents. This is
+/// Create's `getFontScale()` and the text box's centring/scaling, expressed as a few values so
+/// rendering stays on the block entity pose stack instead of a camera-facing world label.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TextValueLayout {
+    number_scale: f32,
+    at: [f32; 2],
+}
+
+fn text_value_layout(width: f32) -> TextValueLayout {
+    let width = width.max(1.0);
+    let mut number_scale = 9.0 / width;
+    let single_digit = width < 10.0;
+    if single_digit {
+        number_scale *= 0.5;
+    }
+    let vertical_margin = (width - 9.0) * 0.5;
+    TextValueLayout {
+        number_scale,
+        at: [
+            if single_digit { width * 0.5 } else { 0.0 },
+            if single_digit {
+                -vertical_margin
+            } else {
+                vertical_margin
+            },
+        ],
+    }
+}
+
+fn apply_pose(draw: &mut crate::compat::BlockEntityDraw, pose: &Pose) {
+    draw.translate(pose.offset.map(|value| value as f32));
+    for (axis, degrees) in &pose.rotations {
+        let vector = match axis {
+            Axis::X => [1.0, 0.0, 0.0],
+            Axis::Y => [0.0, 1.0, 0.0],
+            Axis::Z => [0.0, 0.0, 1.0],
+        };
+        draw.rotate_about(vector, *degrees as f32, [0.0; 3]);
+    }
+    draw.scale([pose.scale as f32; 3]);
+}
+
+/// `ValueBox.TextValueBox.renderContents`, used by the Creative Motor and speed controller. The
+/// API's block-entity text is in font pixels, so the same pose transforms as Create's 8x outline
+/// are retained while its `fontScale`, three-times size and number centring are applied.
+fn draw_value_text(
+    host: &dyn Host,
+    event: &mut BlockEntitySubmitEvent<'_>,
+    pose: &Pose,
+    text: &str,
+    tint: u32,
+    outlined: bool,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let width = host.text_width(text);
+    let layout = text_value_layout(width);
+    let component = Text::literal(text.to_owned());
+    event.draw.push();
+    apply_pose(event.draw, pose);
+    event.draw.scale([-1.0 / 64.0; 3]);
+    event.draw.scale([3.0, 3.0, 1.0]);
+    event.draw.translate([-4.0, -3.75, 5.0]);
+    event.draw.scale([layout.number_scale; 3]);
+    event.draw.translate([layout.at[0], layout.at[1], 0.0]);
+    host.draw_text(
+        event.draw,
+        &component,
+        [0.0, 0.0],
+        tint,
+        true,
+        if outlined { 0xFF333333 } else { 0 },
+    );
+    event.draw.pop();
+}
+
+/// `ValueBox.ItemValueBox.renderContents`, the amount shown beside a filter item. The item
+/// itself continues to use `ValueBoxRenderer.renderItemIntoValueBox` below.
+fn draw_filter_count(
+    host: &dyn Host,
+    event: &mut BlockEntitySubmitEvent<'_>,
+    item: &Shown,
+    label: &str,
+) {
+    if label.is_empty() {
+        return;
+    }
+    let stack = item.filter.as_ref();
+    let block_item = stack.is_some_and(|stack| host.default_state(&stack.item).is_some());
+    let is_filter = stack.is_some_and(|stack| super::filter::is_filter_item(&stack.item));
+    let is_empty = stack.is_none_or(ItemStack::is_empty);
+    let layout = filter_count_layout(
+        host.text_width(label),
+        label,
+        is_filter,
+        is_empty,
+        block_item,
+    );
+    let component = Text::literal(label.to_owned());
+
+    event.draw.push();
+    apply_pose(event.draw, &item.pose);
+    event.draw.scale([-1.0 / 64.0; 3]);
+    event.draw.translate(layout.translate);
+    event.draw.scale([layout.scale; 3]);
+    host.draw_text(
+        event.draw,
+        &component,
+        [0.0, 0.0],
+        layout.tint,
+        true,
+        0xFF333333,
+    );
+    event.draw.pop();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FilterCountLayout {
+    translate: [f32; 3],
+    scale: f32,
+    tint: u32,
+}
+
+/// `ItemValueBox.renderContents` layout, including the count beside an empty filter slot.
+fn filter_count_layout(
+    width: f32,
+    label: &str,
+    is_filter: bool,
+    is_empty: bool,
+    block_item: bool,
+) -> FilterCountLayout {
+    let mut translate = [17.5 - width, -5.0, 7.0];
+    let mut scale = 1.5;
+    if is_filter {
+        translate[0] -= 5.0;
+        translate[1] += 8.0;
+    } else if is_empty {
+        translate[0] -= 15.0;
+        translate[1] -= 1.0;
+        translate[2] -= 2.75;
+        scale = 1.65;
+    } else {
+        translate[0] -= 7.0;
+        translate[1] += 10.0;
+        if block_item {
+            translate[2] += 10.25;
+        }
+    }
+    if label == "*" {
+        translate[0] -= 1.0;
+        translate[1] += 3.0;
+    }
+    FilterCountLayout {
+        translate,
+        scale,
+        tint: if is_filter { WHITE } else { TEXT },
+    }
+}
+
 fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
     let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
     for i in 0..4 {
@@ -124,33 +286,8 @@ fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, c
     }
 }
 
-/// WorldDrawContext supports lines and quads. Seven-segment strokes keep the
-/// readout on the casing, including on vertical shafts and in third person.
-fn rpm_digits(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, pose: &Pose, text: &str, tint: u32) {
-    const DIGITS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
-    const EDGES: [[i32; 4]; 7] = [
-        [-1, 2, 1, 2], [1, 2, 1, 0], [1, 0, 1, -2], [-1, -2, 1, -2],
-        [-1, 0, -1, -2], [-1, 2, -1, 0], [-1, 0, 1, 0],
-    ];
-    let unit = 0.09_f64.min(0.86 / (text.len() as f64 * 3.0));
-    for (i, digit) in text.bytes().enumerate() {
-        let Some(bits) = DIGITS.get(digit.wrapping_sub(b'0') as usize) else { continue };
-        let x = (i as f64 - (text.len() as f64 - 1.0) * 0.5) * 3.0;
-        let point = |u: i32, v: i32| {
-            // A viewer outside the -Z face sees local +X to their left.
-            let p = pose.apply([-(x + f64::from(u)) * unit, f64::from(v) * unit * 1.3, -LIFT * 1.5]);
-            std::array::from_fn(|i| origin[i] + p[i])
-        };
-        for (bit, [u, v, a, b]) in EDGES.into_iter().enumerate() {
-            if bits & (1 << bit) != 0 {
-                primitives.line(point(u, v), point(a, b), tint, 2.0);
-            }
-        }
-    }
-}
-
 impl Hooks for Draw {
-    /// `ScrollValueRenderer.tick` and `FilteringRenderer.tick`: the boxes of the block looked at.
+    /// `ScrollValueRenderer.tick` and `FilteringRenderer.tick`: the box outlines of the block looked at.
     fn world_primitives(&self, host: &dyn Host, event: &mut WorldPrimitivesEvent<'_>) {
         if !host.window() || host.sneaking() {
             return;
@@ -160,37 +297,8 @@ impl Hooks for Draw {
         };
         let origin = [f64::from(looked.pos[0]), f64::from(looked.pos[1]), f64::from(looked.pos[2])];
         for item in shown(host, &looked) {
-            let tint = item.def.slot.override_color().map_or(TEXT, |rgb| 0xFF00_0000 | rgb);
-            match item.def.kind {
-                Kind::Value { behaviour, .. } => {
-                    let (text, scale) = match behaviour {
-                        Behaviour::Options { options } => {
-                            let key = options.get(item.values.scroll.max(0) as usize).copied().unwrap_or("");
-                            (say(host, key), 0.28)
-                        }
-                        _ => {
-                            let text = board::box_text(behaviour, &item.values);
-                            let scale = if text.len() <= 2 { 0.85 } else { 0.6 };
-                            (text, scale)
-                        }
-                    };
-                    if matches!(behaviour, Behaviour::Kinetic { .. }) {
-                        rpm_digits(event.primitives, origin, &item.pose, &text, tint);
-                    } else {
-                        let at = item.pose.front(LIFT * 2.0);
-                        event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], text, tint, scale);
-                    }
-                }
-                Kind::Filter { .. } => {
-                    // The count's label beside the filter item (`ItemValueBox.renderContents`).
-                    let label = board::count_label(item.counts, &item.values);
-                    if !label.is_empty() {
-                        let mut at = item.pose.front(LIFT * 2.0);
-                        at[1] -= 0.17;
-                        event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], label, TEXT, 0.8);
-                    }
-                }
-            }
+            // ValueBox and ItemValueBox contents are drawn in block_entity_submit below. Keeping
+            // them out of this world-primitive pass avoids a second, camera-facing copy.
             if item.hovered {
                 let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
                 corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
@@ -248,10 +356,57 @@ impl Hooks for Draw {
     /// `FilteringRenderer.renderOnBlockEntity`: the filter item on its slot, drawn with the slot's own pose.
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         let defs = table::boxes(event.block);
-        if !defs.iter().any(BoxDef::is_filter) {
+        if defs.is_empty() {
             return;
         }
         let nbt = &event.entity.nbt;
+
+        // `ScrollValueRenderer.tick` only puts Create's value box on the block under the
+        // crosshair. Draw its contents in the block's own pose, just as `ValueBox.render` does.
+        if !host.sneaking() {
+            if let Some(looked) = looked_at(host)
+                .filter(|looked| looked.pos == event.pos && looked.block == event.block)
+            {
+                for item in shown(host, &looked) {
+                    match item.def.kind {
+                        Kind::Value { behaviour, .. } => {
+                            let (text, color) = match behaviour {
+                                Behaviour::Options { options } => {
+                                    let key = options
+                                        .get(item.values.scroll.max(0) as usize)
+                                        .copied()
+                                        .unwrap_or("");
+                                    (
+                                        say(host, key),
+                                        item.def.slot.override_color().unwrap_or(0xEDEDED),
+                                    )
+                                }
+                                _ => (
+                                    board::box_text(behaviour, &item.values),
+                                    item.def.slot.override_color().unwrap_or(0xEDEDED),
+                                ),
+                            };
+                            draw_value_text(
+                                host,
+                                event,
+                                &item.pose,
+                                &text,
+                                color,
+                                item.def.slot.override_color().is_none(),
+                            );
+                        }
+                        Kind::Filter { .. } => {
+                            let label = board::count_label(item.counts, &item.values);
+                            draw_filter_count(host, event, &item, &label);
+                        }
+                    }
+                }
+            }
+        }
+
+        if !defs.iter().any(BoxDef::is_filter) {
+            return;
+        }
         let mut drawn = false;
         for def in defs.iter().filter(|def| def.is_filter()) {
             let sides: &[Dir] = if def.slot.sided() { &Dir::ALL } else { &[Dir::Up] };
@@ -316,11 +471,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn text_value_layout_matches_create_number_scaling_and_single_digit_alignment() {
+        assert_eq!(
+            text_value_layout(5.0),
+            TextValueLayout {
+                number_scale: 0.9,
+                at: [2.5, 2.0]
+            }
+        );
+        assert_eq!(
+            text_value_layout(10.0),
+            TextValueLayout {
+                number_scale: 0.9,
+                at: [0.0, 0.5]
+            }
+        );
+        assert_eq!(
+            text_value_layout(18.0),
+            TextValueLayout {
+                number_scale: 0.5,
+                at: [0.0, 4.5]
+            }
+        );
+    }
+
+    #[test]
     fn the_thin_blocks_are_nudged() {
         assert!(nudged("create:shaft"));
         assert!(nudged("minecraft:oak_fence"));
         assert!(nudged("minecraft:stone_button"));
         assert!(nudged("minecraft:end_rod"));
         assert!(!nudged("minecraft:stone"));
+    }
+
+    #[test]
+    fn empty_filter_slots_still_place_their_count_label() {
+        assert_eq!(
+            filter_count_layout(7.0, "*", false, true, false),
+            FilterCountLayout {
+                translate: [-5.5, -3.0, 4.25],
+                scale: 1.65,
+                tint: TEXT,
+            }
+        );
     }
 }

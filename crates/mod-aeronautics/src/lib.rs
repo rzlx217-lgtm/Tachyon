@@ -302,6 +302,7 @@ impl Hooks for Mod {
         event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
     ) {
         event.pipelines.push(glue::pipeline());
+        placement::register_pipelines(event);
     }
 
     fn model_baking_completed(
@@ -454,6 +455,7 @@ impl Hooks for Mod {
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        placement::client_tick(host);
         solid::client_tick();
         glue::tick(host);
         ui::tick(host);

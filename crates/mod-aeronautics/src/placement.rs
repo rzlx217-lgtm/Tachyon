@@ -1,13 +1,59 @@
 //! Directional placement for optional imported blocks. The importer groups blocks
 //! by their actual property domains, so a missing pack registers no concrete keys.
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use create_kinetics::{
     Axis, Dir,
-    rules::{deployer, funnel},
+    rules::{cog_placement as ghost, deployer, funnel},
 };
 use mod_api::{
-    BlockPart, BlockState, ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, LevelHost,
-    Registrar, StateForPlacementEvent, SubmitCustomGeometryEvent, WorldDepth, WorldLine, WorldQuad,
+    BlockPart, BlockState, ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, Identifier,
+    LevelHost, PipelineBlend, PipelineQuad, PipelineTexture, Registrar, RenderPipeline,
+    StateForPlacementEvent, SubmitCustomGeometryEvent, WorldDepth,
 };
+
+const SAIL_COLORS: [&str; 16] = [
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
+];
+const SAIL_SHADER: &str = "tachyon_aeronautics:symmetric_sail_preview";
+const SAIL_CANVAS_PIPELINE: &str = "tachyon_aeronautics:symmetric_sail_canvas_preview";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SailTarget {
+    pos: [i32; 3],
+    axis: Axis,
+    color: &'static str,
+}
+
+#[derive(Default)]
+struct ShownSail {
+    target: Option<SailTarget>,
+    animation_tick: i32,
+}
+
+static SHOWN_SAIL: Mutex<ShownSail> = Mutex::new(ShownSail {
+    target: None,
+    animation_tick: 0,
+});
+
+fn shown_sail() -> MutexGuard<'static, ShownSail> {
+    SHOWN_SAIL.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Clone, Copy)]
 enum Mount {
@@ -48,110 +94,152 @@ fn destination(pos: [i32; 3], face: Dir, replaceable: bool) -> Option<[i32; 3]> 
     Some(dest)
 }
 
-/// A read-only preview. The normal is the very same one used by the placement hook,
-/// including the look angles delivered by touch aiming.
-fn sail_ghost(pos: [i32; 3], normal: Dir) -> (Vec<WorldQuad>, Vec<WorldLine>) {
-    let axis = normal.axis().index();
-    let center = pos.map(|x| f64::from(x) + 0.5);
-    let mut half = [0.5; 3];
-    half[axis] = 2. / 16.;
-    let mut faces = Vec::with_capacity(6);
-    let mut lines = Vec::with_capacity(17);
-    for i in 0..3 {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        let corner = |x: f64, y: f64, z: f64| {
-            let mut p = center;
-            p[i] += x * half[i];
-            p[j] += y * half[j];
-            p[k] += z * half[k];
-            p
-        };
-        for side in [-1., 1.] {
-            let points = [
-                corner(side, -1., -side),
-                corner(side, 1., -side),
-                corner(side, 1., side),
-                corner(side, -1., side),
-            ];
-            faces.push(WorldQuad::new(points, 0x5854_e9ed, WorldDepth::Tested));
-            for edge in [-1., 1.] {
-                lines.push(WorldLine::new(
-                    corner(-1., side, edge),
-                    corner(1., side, edge),
-                    0xe578_ffff,
-                    1.7,
-                    WorldDepth::Tested,
-                ));
-            }
-        }
-    }
-    let arrow = |length: f64| {
-        let mut p = center;
-        p[axis] += length * f64::from(normal.sign());
-        p
-    };
-    let tip = arrow(0.47);
-    let mut segment = |point| {
-        lines.push(WorldLine::new(
-            point,
-            tip,
-            0xffff_d359,
-            2.8,
-            WorldDepth::Tested,
-        ))
-    };
-    segment(arrow(-0.42));
-    for i in [(axis + 1) % 3, (axis + 2) % 3] {
-        for sign in [-1., 1.] {
-            let mut point = arrow(0.29);
-            point[i] += sign * 0.115;
-            segment(point);
-        }
-    }
-    (faces, lines)
+fn sail_color(item: &str) -> Option<&'static str> {
+    let color = item.strip_prefix("simulated:")?.strip_suffix("_symmetric_sail")?;
+    SAIL_COLORS.iter().copied().find(|known| *known == color)
 }
 
-pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
-    let Some(player) = host.local_player() else {
-        return;
-    };
-    let Some(stack) = host
-        .living(player.entity())
-        .and_then(|p| p.equipment(host, EquipmentSlot::MainHand))
-    else {
-        return;
-    };
-    let id = stack.item().id(host);
-    if !id.starts_with("simulated:") || !id.ends_with("_symmetric_sail") {
-        return;
+fn side_pipeline_id(color: &str) -> String {
+    format!("tachyon_aeronautics:symmetric_sail_{color}_preview")
+}
+
+fn sprite_pipeline(id: &str, texture: &str) -> RenderPipeline {
+    RenderPipeline::new(
+        Identifier::parse(id).expect("static sail preview pipeline id"),
+        Identifier::parse(SAIL_SHADER).expect("static sail preview shader id"),
+        PipelineBlend::Translucent,
+        WorldDepth::Tested,
+    )
+    .textured(PipelineTexture::Sprite(
+        Identifier::parse(texture).expect("static sail preview sprite id"),
+    ))
+    .optional()
+}
+
+pub(crate) fn register_pipelines(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
+    for color in SAIL_COLORS {
+        let id = side_pipeline_id(color);
+        let sprite = format!("simulated:block/symmetric_sail/side_{color}");
+        event.pipelines.push(sprite_pipeline(&id, &sprite));
     }
+    event.pipelines.push(sprite_pipeline(
+        SAIL_CANVAS_PIPELINE,
+        "create:block/sail/canvas_white",
+    ));
+}
+
+/// `symmetric_sail/block.json` with the `axis` blockstate variant's negative XYZ quarter-turns.
+fn sail_model_point(axis: Axis, [x, y, z]: [f64; 3]) -> [f64; 3] {
+    match axis {
+        Axis::X => [y, z, x],
+        Axis::Y => [x, y, z],
+        Axis::Z => [16.0 - x, z, y],
+    }
+}
+
+const FACE_CORNERS: [[[u8; 3]; 4]; 6] = [
+    [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]],
+    [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],
+    [[1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0]],
+    [[0, 1, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1]],
+    [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]],
+    [[1, 1, 1], [1, 0, 1], [1, 0, 0], [1, 1, 0]],
+];
+
+fn sail_preview_quads(
+    pos: [i32; 3],
+    axis: Axis,
+    color: u32,
+) -> (Vec<PipelineQuad>, Vec<PipelineQuad>) {
+    // Model from simulated:block/symmetric_sail/block: [0, 6, 0] to [16, 10, 16].
+    let bounds = [0.0, 6.0, 0.0, 16.0, 10.0, 16.0];
+    let origin = pos.map(f64::from);
+    let (mut sides, mut canvas) = (Vec::with_capacity(4), Vec::with_capacity(2));
+    for (face, selectors) in FACE_CORNERS.into_iter().enumerate() {
+        let is_canvas = face < 2;
+        let uv_bounds = if is_canvas { [0.0, 0.0, 16.0, 16.0] } else { [0.0, 0.0, 16.0, 4.0] };
+        // The model rotates only the up face's canvas UVs by 180 degrees.
+        let uv_rotation = usize::from(face == 1) * 2;
+        let corners = selectors.map(|selector| {
+            let point = std::array::from_fn(|i| bounds[i + usize::from(selector[i]) * 3]);
+            let point = sail_model_point(axis, point).map(|value| value / 16.0);
+            std::array::from_fn(|i| {
+                origin[i] + 0.5 + (point[i] - 0.5) * ghost::GHOST_SCALE
+            })
+        });
+        let uv = std::array::from_fn(|index| {
+            let corner = (index + uv_rotation) % 4;
+            [
+                uv_bounds[if corner < 2 { 0 } else { 2 }] / 16.0,
+                uv_bounds[if corner == 0 || corner == 3 { 1 } else { 3 }] / 16.0,
+            ]
+        });
+        let quad = PipelineQuad::new(corners, uv, color);
+        if is_canvas {
+            canvas.push(quad);
+        } else {
+            sides.push(quad);
+        }
+    }
+    (sides, canvas)
+}
+
+fn find_sail_target(host: &dyn ClientHost) -> Option<SailTarget> {
+    let player = host.local_player()?;
+    let stack = host.living(player.entity())?.equipment(host, EquipmentSlot::MainHand)?;
+    let color = sail_color(&stack.item().id(host))?;
     let Some(CrosshairTarget::Block { pos, state, hit }) = host.crosshair_target() else {
-        return;
+        return None;
     };
-    let Some(face) = Dir::from_normal(hit.face) else {
-        return;
-    };
-    let Some([yaw, pitch]) = player.entity().rotation(host) else {
-        return;
-    };
-    let Some(replaceable) = host.block_states().replaceable(state) else {
-        return;
-    };
-    let Some(target) = destination([pos.x, pos.y, pos.z], face, replaceable) else {
-        return;
-    };
+    let face = Dir::from_normal(hit.face)?;
+    let [yaw, pitch] = player.entity().rotation(host)?;
+    let replaceable = host.block_states().replaceable(state)?;
+    let target = destination([pos.x, pos.y, pos.z], face, replaceable)?;
     if !replaceable
         && !host
             .level(host.dimension())
-            .and_then(|l| l.block_state(host, target))
-            .and_then(|s| host.block_states().replaceable(s))
+            .and_then(|level| level.block_state(host, target))
+            .and_then(|state| host.block_states().replaceable(state))
             .unwrap_or(false)
     {
-        return;
+        return None;
     }
-    let (faces, lines) = sail_ghost(target, sail_normal(yaw, pitch));
-    let _ = event.draw.quads(&faces);
-    let _ = event.draw.lines(&lines);
+    Some(SailTarget {
+        pos: target,
+        axis: sail_normal(yaw, pitch).axis(),
+        color,
+    })
+}
+
+pub(crate) fn client_tick(host: &dyn ClientHost) {
+    let target = find_sail_target(host);
+    let mut shown = shown_sail();
+    shown.animation_tick = ghost::animation_step(shown.animation_tick, target.is_some());
+    shown.target = target;
+}
+
+pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+    let (target, animation_tick) = {
+        let shown = shown_sail();
+        let Some(target) = shown.target else {
+            return;
+        };
+        (target, shown.animation_tick)
+    };
+    let side_id = Identifier::parse(&side_pipeline_id(target.color)).expect("static sail pipeline id");
+    let canvas_id = Identifier::parse(SAIL_CANVAS_PIPELINE).expect("static sail pipeline id");
+    let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
+    let alpha = ghost::breathing_alpha(millis)
+        * ghost::GHOST_ALPHA
+        * ghost::current_alpha(animation_tick);
+    let argb = ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF;
+    let (side_quads, canvas_quads) = sail_preview_quads(target.pos, target.axis, argb);
+    if let Ok(pipeline) = host.render_assets().render_pipeline(&side_id) {
+        let _ = event.draw.pipeline_quads(pipeline, &side_quads);
+    }
+    if let Ok(pipeline) = host.render_assets().render_pipeline(&canvas_id) {
+        let _ = event.draw.pipeline_quads(pipeline, &canvas_quads);
+    }
 }
 
 impl Mount {
@@ -264,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn sail_ghost_has_placed_thickness_and_points_along_all_six_look_directions() {
+    fn symmetric_sail_preview_matches_the_textured_model_on_all_three_axes() {
         let pos = [-12, 20, 4];
         for (yaw, pitch, dir) in [
             (0., 0., Dir::South),
@@ -290,20 +378,35 @@ mod tests {
                 },
             );
             assert_eq!(axis, dir.axis().name());
-            let (faces, lines) = sail_ghost(pos, n);
-            assert_eq!((faces.len(), lines.len()), (6, 17));
+            let (sides, canvas) = sail_preview_quads(pos, n.axis(), 0x8854_E9ED);
+            assert_eq!((sides.len(), canvas.len()), (4, 2));
             for i in 0..3 {
                 let mid = f64::from(pos[i]) + 0.5;
-                let half = if i == dir.axis().index() { 0.125 } else { 0.5 };
-                for q in &faces {
+                let half = if i == dir.axis().index() {
+                    ghost::GHOST_SCALE * 2.0 / 16.0
+                } else {
+                    ghost::GHOST_SCALE * 0.5
+                };
+                for q in sides.iter().chain(&canvas) {
                     for c in q.corners {
-                        assert_eq!((c[i] - mid).abs(), half);
+                        assert!(((c[i] - mid).abs() - half).abs() < 1e-8);
                     }
                 }
-                assert!(
-                    (lines[12].to[i] - lines[12].from[i] - 0.89 * f64::from(n.normal()[i])).abs()
-                        < 1e-8
-                );
+            }
+            assert!(sides.iter().all(|quad| quad.color == 0x8854_E9ED));
+            assert!(canvas.iter().all(|quad| quad.color == 0x8854_E9ED));
+            for quad in &sides {
+                let u = quad.uv.map(|uv| uv[0]);
+                let v = quad.uv.map(|uv| uv[1]);
+                assert!(u.iter().any(|value| *value == 0.0));
+                assert!(u.iter().any(|value| *value == 1.0));
+                assert!(v.iter().any(|value| *value == 0.0));
+                assert!(v.iter().any(|value| *value == 0.25));
+            }
+            for quad in &canvas {
+                let v = quad.uv.map(|uv| uv[1]);
+                assert!(v.iter().any(|value| *value == 0.0));
+                assert!(v.iter().any(|value| *value == 1.0));
             }
             assert_eq!(destination(pos, dir, true), Some(pos));
             assert_eq!(
@@ -312,6 +415,20 @@ mod tests {
             );
         }
         assert!(destination([i32::MAX, 0, 0], Dir::East, false).is_none());
+    }
+
+    #[test]
+    fn symmetric_sail_preview_uses_each_installed_side_sprite() {
+        for color in SAIL_COLORS {
+            let item = format!("simulated:{color}_symmetric_sail");
+            assert_eq!(sail_color(&item), Some(color));
+            assert_eq!(
+                side_pipeline_id(color),
+                format!("tachyon_aeronautics:symmetric_sail_{color}_preview")
+            );
+        }
+        assert_eq!(sail_color("simulated:custom_sail"), None);
+        assert_eq!(sail_color("create:white_symmetric_sail"), None);
     }
 
     #[test]
