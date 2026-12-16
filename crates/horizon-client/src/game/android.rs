@@ -3,7 +3,7 @@
 //! gesture and the window that goes away while the app is in the background.
 //!
 //! Starling is the default. Screens accept direct taps unless the player
-//! enables the virtual mouse or chooses Bedrock or Zalith. All three share
+//! enables the virtual mouse or chooses Zalith. All three share
 //! the floating menu, hotbar and long-press handling.
 use super::*;
 use super::touch_input::{Engine, Source};
@@ -43,7 +43,7 @@ pub struct Platform {
     /// How far the phone turned, in radians, since the last call.
     pub take_gyro: fn() -> (f32, f32),
     /// Whether the soft keyboard came up or went away since the last call.
-    pub take_keyboard: fn() -> Option<bool>,
+    pub take_keyboard: fn() -> Option<(bool, i32)>,
     pub take_typed: fn() -> Vec<Typed>,
 }
 
@@ -79,7 +79,7 @@ mod jni {
         platform("keyboard", if show { "1" } else { "0" });
     }
 
-    pub(super) fn take_keyboard() -> Option<bool> {
+    pub(super) fn take_keyboard() -> Option<(bool, i32)> {
         get().and_then(|p| (p.take_keyboard)())
     }
 
@@ -110,6 +110,7 @@ struct Overlay {
     feedback: TouchFeedback,
     menu: Menu,
     editor: Option<Editor>,
+    layout: Option<controls::bedrock_editor::Layout>,
     settings: TouchSettings,
     screen: ControlScreen,
     in_game: bool,
@@ -119,6 +120,7 @@ struct Overlay {
 }
 
 thread_local! {
+    pub(super) static IME_BOTTOM: Cell<i32> = const { Cell::new(0) };
     static OVERLAY: RefCell<Option<Overlay>> = const { RefCell::new(None) };
     /// The gamepad as the activity's events left it.
     static GAMEPAD: Cell<PadState> = Cell::new(PadState::default());
@@ -184,6 +186,10 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
         if !o.shown {
             return;
         }
+        if let Some(layout) = &o.layout {
+            layout.draw(batch, atlas, o.screen, &o.bedrock);
+            return;
+        }
         if let Some(editor) = &mut o.editor {
             editor.draw(batch, atlas, o.screen);
             return;
@@ -211,7 +217,7 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
         if let Some(at) = o.pointer
             && !o
                 .engine
-                .direct_touch(o.starling.settings.virtual_mouse_enabled)
+                .direct_touch(if o.engine == Engine::Bedrock { o.bedrock.settings.virtual_mouse } else { o.starling.settings.virtual_mouse_enabled })
         {
             controls::draw_pointer(batch, atlas, at, 24.0 * o.screen.density);
         }
@@ -551,6 +557,7 @@ impl AndroidGame {
                 feedback: TouchFeedback::default(),
                 menu: Menu::new(ball),
                 editor: None,
+                layout: None,
                 settings: touch,
                 screen: ControlScreen {
                     width: 1.0,
@@ -643,7 +650,7 @@ impl AndroidGame {
             App::Ready(game) => game.touch_playing(),
             App::Loading(_) => false,
         };
-        self.surface.active() && playing && !with_overlay(|o| o.menu.open || o.editor.is_some()).unwrap_or(false)
+        self.surface.active() && playing && !with_overlay(|o| o.menu.open || o.editor.is_some() || o.layout.is_some()).unwrap_or(false)
     }
 
     fn startup_loading(&self) -> bool {
@@ -654,7 +661,7 @@ impl AndroidGame {
     }
 
     fn editing(&self) -> bool {
-        with_overlay(|o| o.editor.is_some()).unwrap_or(false)
+        with_overlay(|o| o.editor.is_some() || o.layout.is_some()).unwrap_or(false)
     }
 
     fn touch_context(&self) -> TouchContext {
@@ -690,6 +697,7 @@ impl AndroidGame {
             o.controls.take_events();
             o.menu.cancel();
             if let Some(editor) = &mut o.editor { editor.cancel_input(); }
+            if let Some(layout) = &mut o.layout { layout.release(); }
         });
         if let App::Ready(game) = &mut self.app {
             game.set_touch_aim(None);
@@ -1085,7 +1093,10 @@ impl AndroidGame {
             return;
         }
         let closed = with_overlay(|o| {
-            if let Some(editor) = &mut o.editor {
+            if let Some(layout) = o.layout.take() {
+                layout.cancel(&mut o.bedrock);
+                true
+            } else if let Some(editor) = &mut o.editor {
                 if !editor.finish_typing() {
                     o.editor = None;
                     o.controls = load_controls_into(&o.controls);
@@ -1294,9 +1305,10 @@ impl AndroidGame {
 
     /// Android showed or hid the keyboard, whether or not the game asked.
     fn keyboard_changed(&mut self) {
-        let Some(shown) = jni::take_keyboard() else {
+        let Some((shown, bottom)) = jni::take_keyboard() else {
             return;
         };
+        IME_BOTTOM.set(if shown { bottom.max(0) } else { 0 });
         self.keyboard_shown = Some(shown);
         // A change just after a request may still be the one before it.
         if self.keyboard_asked.elapsed() < Duration::from_millis(600) {
@@ -1631,7 +1643,7 @@ impl AndroidGame {
                 set_preference(&home, "touchEngine", Some(engine.name()));
                 log::info!("Tachyon: touch engine {engine:?}");
             }
-            Choice::Scheme | Choice::Starling(_) => {
+            Choice::Scheme | Choice::BedrockMouse | Choice::Starling(_) => {
                 with_overlay(|o| {
                     let (path, result) = match o.engine {
                         Engine::Starling => {
@@ -1649,13 +1661,17 @@ impl AndroidGame {
                             let result = s.save_to(&path);
                             (path, result)
                         }
-                        Engine::Bedrock if choice == Choice::Scheme => {
+                        Engine::Bedrock if matches!(choice, Choice::Scheme | Choice::BedrockMouse) => {
                             let s = &mut o.bedrock.settings;
-                            (s.mode, s.split_controls) = next_scheme(
-                                s.mode,
-                                s.split_controls,
-                                &horizon_client::tachyon_touch::Mode::SCHEMES,
-                            );
+                            if choice == Choice::BedrockMouse {
+                                s.virtual_mouse = !s.virtual_mouse;
+                            } else {
+                                (s.mode, s.split_controls) = next_scheme(
+                                    s.mode,
+                                    s.split_controls,
+                                    &horizon_client::tachyon_touch::Mode::SCHEMES,
+                                );
+                            }
                             s.sanitize();
                             let path = home.join("touch/bedrock.json");
                             let result = std::fs::create_dir_all(home.join("touch"))
@@ -1666,6 +1682,14 @@ impl AndroidGame {
                     };
                     if let Err(e) = result {
                         log::warn!("Tachyon: touch settings {}: {e}", path.display());
+                    }
+                });
+            }
+            Choice::EditBedrock => {
+                with_overlay(|o| {
+                    if o.engine == Engine::Bedrock {
+                        o.menu.open = false;
+                        o.layout = Some(controls::bedrock_editor::Layout::new(&o.bedrock));
                     }
                 });
             }
@@ -1801,6 +1825,18 @@ impl AndroidGame {
         let point = [at.0 / screen.width.max(1.0), at.1 / screen.height.max(1.0)];
         let elapsed = now.saturating_duration_since(self.touch_epoch);
         if self.enabled && self.editing() {
+            if with_overlay(|o| {
+                let Some(layout) = &mut o.layout else { return false };
+                if finger.phase == TouchPhase::Cancelled {
+                    layout.release();
+                } else if layout.touch(&mut o.bedrock, screen, finger.id, at,
+                    finger.phase == TouchPhase::Started, finger.phase == TouchPhase::Ended, &self.home) {
+                    o.layout = None;
+                }
+                true
+            }).unwrap_or(false) {
+                return;
+            }
             self.edit_touch(finger.id, finger.phase, at, screen);
             return;
         }
@@ -1899,7 +1935,7 @@ impl AndroidGame {
                 ) && enabled
                     && with_overlay(|o| {
                         o.engine
-                            .direct_touch(o.starling.settings.virtual_mouse_enabled)
+                            .direct_touch(if o.engine == Engine::Bedrock { o.bedrock.settings.virtual_mouse } else { o.starling.settings.virtual_mouse_enabled })
                     })
                     .unwrap_or(false)
                 {

@@ -34,6 +34,8 @@ pub enum Choice {
     /// The Bedrock-style controls' scheme: joystick or D-pad, crosshair or tap.
     Scheme,
     EditControls,
+    EditBedrock,
+    BedrockMouse,
     Gestures,
     Gyroscope,
     Opacity,
@@ -322,6 +324,11 @@ impl Menu {
                     items.push((
                         scheme_label(s.mode, s.split_controls, &tachyon_touch::Mode::SCHEMES),
                         Choice::Scheme,
+                    ));
+                    items.push((get_or("tachyon.touch.edit", "Edit controls"), Choice::EditBedrock));
+                    items.push((
+                        toggle(get_or("tachyon.touch.mouse", "Virtual mouse"), s.virtual_mouse),
+                        Choice::BedrockMouse,
                     ));
                 }
                 Profile::Zalith => {

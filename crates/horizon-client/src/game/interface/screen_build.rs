@@ -491,6 +491,12 @@ impl Game<'_> {
         );
         let inputs = self.settings.gui_scale_inputs();
         let gui = GuiSize::new(framebuffer, inputs.requested, inputs.unicode);
+        #[cfg(target_os = "android")]
+        let gui = if self.screen == Screen::Chat {
+            GuiSize { size: [gui.size[0], self.chat_height(gui.size[1] as f32) as u32], ..gui }
+        } else {
+            gui
+        };
         (framebuffer, gui)
     }
 

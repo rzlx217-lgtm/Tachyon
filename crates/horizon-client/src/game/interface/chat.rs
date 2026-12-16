@@ -23,6 +23,35 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// NativeActivity leaves the surface full-size while the IME covers its bottom.
+/// Round up the occlusion to avoid clipping the last row of the input.
+#[cfg(any(target_os = "android", test))]
+fn visible_chat_height(height: f32, scale: f32, bottom: i32) -> f32 {
+    (height - (bottom.max(0) as f32 / scale.max(1.)).ceil()).max(12.).min(height)
+}
+
+#[cfg(test)]
+#[test]
+fn tachyon_chat_avoids_docked_keyboard_and_recovers_full_height() {
+    assert_eq!(visible_chat_height(270., 4., 625), 113.);
+    assert_eq!(visible_chat_height(270., 4., 0), 270.);
+    assert_eq!(visible_chat_height(270., 4., 1300), 12.);
+}
+
+impl Game {
+    pub(super) fn chat_height(&self, height: f32) -> f32 {
+        #[cfg(target_os = "android")]
+        if let Some(r) = &self.renderer {
+            let scale = HudBatch::new(
+                [r.config.width, r.config.height],
+                self.settings.gui_scale_inputs(),
+            ).scale;
+            return visible_chat_height(height, scale, super::android::IME_BOTTOM.get());
+        }
+        height
+    }
+}
+
 /// The tree the chat parses and completes with: `Remote::chat_tree`, which is
 /// a server's, once it has sent one (ClientPacketListener.commands), else the
 /// game's own, plus the commands native mods own (`chat_tree_for`).
@@ -155,7 +184,7 @@ fn with_studio_commands(base: &Dispatcher) -> Dispatcher {
 impl Game<'_> {
     /// The tree the chat box colours, completes and parses with for the
     /// world's connection: `base`, the tree the server sent, or the game's own
-    /// before it does. Built where that base changes — once per connection —
+    /// before it does. Built where that base changes â€” once per connection â€”
     /// rather than at each keystroke, and asking the mods then, not per key.
     pub(super) fn chat_tree_for(
         &mut self,
@@ -1424,13 +1453,13 @@ impl Game<'_> {
     }
     pub(super) fn chat_click(&mut self) {
         let cursor = self.cursor;
-        let height = self.renderer.as_ref().map_or(720.0, |r| {
+        let height = self.chat_height(self.renderer.as_ref().map_or(720.0, |r| {
             HudBatch::new(
                 [r.config.width, r.config.height],
                 self.settings.gui_scale_inputs(),
             )
             .height
-        });
+        }));
         let m = Measure(&self.gui.atlas.font);
         let c = Commands {
             dispatcher: chat_tree(&self.remote),
@@ -1723,7 +1752,9 @@ impl Game<'_> {
         let (home_x, home_y) = (0, height - 40);
         let (mut x, mut y) = (home_x, home_y);
         #[cfg(target_os = "android")]
-        if !focused && let Some(bottom) = super::android::chat_bottom() {
+        if focused {
+            y = self.chat_height(batch.height) as i32 - 40;
+        } else if let Some(bottom) = super::android::chat_bottom() {
             y = y.min((batch.height * bottom) as i32);
         }
         self.native_customize_chat_overlay(width, height, focused, &mut x, &mut y);
@@ -1802,7 +1833,7 @@ impl Game<'_> {
         self.ui.chat_screen = Some(screen);
         let tooltip = horizon_client::screen_draw::paint(batch, &self.gui.atlas, &draws);
         if in_bed {
-            let (w, h) = (batch.width, batch.height);
+            let (w, h) = (batch.width, self.chat_height(batch.height));
             let rect = self
                 .built_chat(w, h)
                 .map_or_else(|| Self::leave_bed_button(w, h), |l| l.leave_bed);
@@ -1813,7 +1844,7 @@ impl Game<'_> {
         horizon_client::screen_draw::paint_tooltip(batch, &self.gui.atlas, &draws, tooltip);
         // The hovered message part's tooltip (`renderComponentHoverEffect`),
         // or the text of the message tag under the cursor.
-        let height = batch.height as i32;
+        let height = self.chat_height(batch.height) as i32;
         let (cx, cy) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
         // handleTagIcon: the chat-modified icons over the cursor or its message.
         let (tag_tooltip, tag_icons) =

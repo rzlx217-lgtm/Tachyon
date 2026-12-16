@@ -28,9 +28,9 @@ impl Engine {
             _ => Self::Starling,
         }
     }
-    /// Only Starling defaults to directly touching UI elements.
+    /// The two thumb layouts use direct taps unless their own virtual mouse is on.
     pub(super) fn direct_touch(self, virtual_mouse: bool) -> bool {
-        self == Self::Starling && !virtual_mouse
+        self != Self::Zalith && !virtual_mouse
     }
 
     /// What `touchEngine` keeps for the engine.

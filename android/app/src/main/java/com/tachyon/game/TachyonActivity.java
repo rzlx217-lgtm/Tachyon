@@ -60,7 +60,7 @@ public class TachyonActivity extends NativeActivity {
     static native void nativeKey(int key);
 
     /** The soft keyboard showed or hid, whoever asked it to. */
-    static native void nativeKeyboard(boolean shown);
+    static native void nativeKeyboard(boolean shown, int bottom);
 
     /** The phone turned by (x, y) radians since the last call: the gyroscope's look. */
     static native void nativeGyro(float x, float y);
@@ -76,6 +76,7 @@ public class TachyonActivity extends NativeActivity {
 
     private TextSink sink;
     private boolean keyboardShown;
+    private int keyboardBottom;
     private SensorEventListener gyroscope;
     private WifiManager.MulticastLock multicast;
 
@@ -90,9 +91,11 @@ public class TachyonActivity extends NativeActivity {
             // game has to know to show it again on the next press.
             getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 boolean shown = insets.isVisible(WindowInsets.Type.ime());
-                if (shown != keyboardShown) {
+                int bottom = shown ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+                if (shown != keyboardShown || bottom != keyboardBottom) {
                     keyboardShown = shown;
-                    nativeKeyboard(shown);
+                    keyboardBottom = bottom;
+                    nativeKeyboard(shown, bottom);
                 }
                 return view.onApplyWindowInsets(insets);
             });

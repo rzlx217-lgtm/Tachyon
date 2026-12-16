@@ -66,9 +66,9 @@ extern "system" fn Java_com_tachyon_game_TachyonActivity_nativeKey<'caller>(
 }
 
 /// Whether the soft keyboard last showed or hid, until the game takes it.
-static KEYBOARD: Mutex<Option<bool>> = Mutex::new(None);
+static KEYBOARD: Mutex<Option<(bool, i32)>> = Mutex::new(None);
 
-pub fn take_keyboard() -> Option<bool> {
+pub fn take_keyboard() -> Option<(bool, i32)> {
     KEYBOARD.lock().unwrap().take()
 }
 
@@ -77,8 +77,9 @@ extern "system" fn Java_com_tachyon_game_TachyonActivity_nativeKeyboard<'caller>
     _env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     shown: jni::sys::jboolean,
+    bottom: jni::sys::jint,
 ) {
-    *KEYBOARD.lock().unwrap() = Some(shown);
+    *KEYBOARD.lock().unwrap() = Some((shown, bottom));
     if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
         let _ = proxy.send_event(());
     }

@@ -26,7 +26,8 @@ mod tests {
         let mut s = Settings::default();
         assert!(Engine::Starling.direct_touch(s.virtual_mouse_enabled));
         assert!(!Engine::Zalith.direct_touch(false));
-        assert!(!Engine::Bedrock.direct_touch(false));
+        assert!(Engine::Bedrock.direct_touch(false));
+        assert!(!Engine::Bedrock.direct_touch(true));
         VirtualMouse.apply(&mut s);
         assert!(!Engine::Starling.direct_touch(s.virtual_mouse_enabled));
         let saved = (s.left_handed, s.offhand_button, s.button_scale, s.layouts);

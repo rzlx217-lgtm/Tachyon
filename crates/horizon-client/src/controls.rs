@@ -8,6 +8,7 @@
 //! it leaves; a toggle flips with each press; a penetrable one lets the
 //! finger look around too. Layer events act when a button goes down.
 //! Everything is in physical pixels.
+pub mod bedrock_editor;
 pub mod editor;
 pub mod layout;
 pub mod menu;
