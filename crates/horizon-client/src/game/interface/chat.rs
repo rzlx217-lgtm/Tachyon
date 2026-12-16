@@ -38,7 +38,7 @@ fn tachyon_chat_avoids_docked_keyboard_and_recovers_full_height() {
     assert_eq!(visible_chat_height(270., 4., 1300), 12.);
 }
 
-impl Game {
+impl Game<'_> {
     pub(super) fn chat_height(&self, height: f32) -> f32 {
         #[cfg(target_os = "android")]
         if let Some(r) = &self.renderer {
