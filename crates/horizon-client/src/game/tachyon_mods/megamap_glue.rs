@@ -7157,8 +7157,8 @@ pub(super) fn page_settings() -> Vec<NativeSetting> {
             tr.t("megamap.set.lang"),
             vec![
                 tr.t("megamap.v.as_game"),
-                "English".into(),
-                "Русский".into(),
+                tr.t("megamap.lang.en"),
+                tr.t("megamap.lang.ru"),
             ], // lang-ok
             (st.lang as usize).min(2),
         ),
