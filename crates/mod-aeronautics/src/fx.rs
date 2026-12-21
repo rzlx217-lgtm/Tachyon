@@ -95,10 +95,8 @@ pub(crate) fn tick_vessel_fx(
             }
             BlockRole::Propeller | BlockRole::GyroPropeller
                 if body
-                    .onboard
-                    .drives
-                    .get(&cell.local)
-                    .copied()
+                    .blade_rpm(cell.local)
+                    .or_else(|| body.onboard.drives.get(&cell.local).copied())
                     .unwrap_or(body.engine_rpm)
                     .abs()
                     > 12.0
@@ -123,7 +121,12 @@ pub(crate) fn tick_vessel_fx(
         }
     }
 
-    let rpm_abs = body.engine_rpm.abs();
+    let rpm_abs = body
+        .blade_rpms
+        .iter()
+        .map(|(_, rpm)| rpm.abs())
+        .reduce(f32::max)
+        .unwrap_or(body.engine_rpm.abs());
     if let Some(world) = first_prop_world
         && rpm_abs > 16.0
         && (tick + body.id) % 12 == 0

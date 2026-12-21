@@ -11,7 +11,7 @@ use crate::body::{RigidContraption, StepTelemetry};
 use crate::buoyancy;
 use crate::catalog::BlockRole;
 use crate::math::{
-    GRAVITY, IDENTITY_QUAT, Pos, Vec3, air_density, quat_canonical, quat_normalize, quat_rotate,
+    GRAVITY, IDENTITY_QUAT, Pos, Vec3, quat_canonical, quat_normalize, quat_rotate,
     quat_rotate_inv, quat_to_yaw_pitch_roll, v_add, v_cross, v_len, v_scale, v_sub,
 };
 use crate::wheels;
@@ -177,8 +177,10 @@ fn has_active_lift_or_thrust(
     net: &crate::onboard::OnboardNetworkState,
 ) -> bool {
     if body.burner_heat > 0
+        || body.balloons.iter().any(|p| p.gas_fill > 1e-6)
         || net.redstone_burner_heat > 0
         || !net.powered_steam_vents.is_empty()
+        || body.blade_rpms.iter().any(|(_, rpm)| *rpm != 0.)
         || net.has_kinetic_drivetrain
         || net.analog_throttle_trim.abs() > 1e-3
     {
@@ -601,11 +603,20 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
         let weight_n = body.mass.total_mass * GRAVITY;
         let gravity_force = [0.0, -weight_n, 0.0];
 
-        let effective_burner = if body.burner_heat > 0 || net.redstone_burner_heat > 0 {
-            Some(body.burner_heat.max(net.redstone_burner_heat))
-        } else {
-            None
-        };
+        // Zero is an explicit off setting, even if the burner was lit at assembly.
+        let effective_burner = Some(body.burner_heat.max(net.redstone_burner_heat));
+        for pocket in &mut body.balloons {
+            if pocket.gas_type == buoyancy::LiftingGasType::Steam {
+                // Steam output tracks this vent's signal / 15. A directly
+                // powered vent supplies full flow even without a wire.
+                let signal = net.signals.get(&pocket.burner_pos).copied().unwrap_or(0);
+                let powered = body
+                    .blocks
+                    .iter()
+                    .any(|b| b.local == pocket.burner_pos && b.powered);
+                pocket.burner_heat = if powered { 15 } else { signal };
+            }
+        }
         buoyancy::step_balloon_gas(&mut body.balloons, effective_burner, input.vertical, dt);
         let buoy = buoyancy::solve_buoyancy(
             cm_world[1],
@@ -626,6 +637,7 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
             &body.blocks,
             input,
             net,
+            Some((&mut body.blade_rpms, dt)),
         );
 
         let wheel_res = wheels::step_with_raycast(
@@ -651,26 +663,6 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
             buoy.torque_local,
             v_add(aero.torque_local, wheel_res.torque_local),
         );
-
-        if !net.powered_steam_vents.is_empty() {
-            let rho = air_density(cm_world[1]);
-            let residual_frac = 1.0 - f64::from(input.throttle.abs());
-            if residual_frac > 1e-4 {
-                let mut vent_force_local = [0.0_f64; 3];
-                for &vi in &net.powered_steam_vents {
-                    if let Some(cell) = body.blocks.get(vi)
-                        && !cell.powered
-                    {
-                        let f = v_scale(
-                            cell.facing.unit(),
-                            3_600.0 * residual_frac * (0.4 + 0.6 * rho),
-                        );
-                        vent_force_local = v_add(vent_force_local, f);
-                    }
-                }
-                total_force = v_add(total_force, quat_rotate(body.orientation, vent_force_local));
-            }
-        }
 
         if body.grounded && input.brake && drive.grab.is_none() && v_len(body.velocity) < 1.5 {
             total_torque_local = v_add(
@@ -699,10 +691,7 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
                 ),
                 [0.0, weight_n, 0.0],
             );
-            total_force = clamp_vec(
-                v_add(total_force, v_sub(spring, gravity_force)),
-                body.mass.total_mass * 240.0,
-            );
+            total_force = clamp_vec(v_add(total_force, spring), body.mass.total_mass * 240.0);
             // Smoothly damp tumble and gently level roll/pitch while held.
             let world_up_local = quat_rotate_inv(body.orientation, [0.0, 1.0, 0.0]);
             let level_axis = v_cross([0.0, 1.0, 0.0], world_up_local);
@@ -816,7 +805,9 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
             .speeds
             .iter()
             .map(|(&pos, speed)| {
-                let rpm = net.drives.get(&pos).unwrap_or(speed);
+                let rpm = body
+                    .blade_rpm(pos)
+                    .unwrap_or_else(|| *net.drives.get(&pos).unwrap_or(speed));
                 let angle = old
                     .binary_search_by_key(&pos, |(p, _)| *p)
                     .map_or(0., |i| old[i].1);
@@ -826,6 +817,22 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
                 )
             })
             .collect();
+        // Auxiliary propellers can rotate even without a shaft network.
+        let wired_count = body.rotor_angles.len();
+        for &(pos, rpm) in &body.blade_rpms {
+            if !net.solution.speeds.contains_key(&pos) {
+                let angle = old
+                    .binary_search_by_key(&pos, |(p, _)| *p)
+                    .map_or(0., |i| old[i].1);
+                body.rotor_angles.push((
+                    pos,
+                    (angle + rpm * angle_step).rem_euclid(std::f32::consts::TAU),
+                ));
+            }
+        }
+        if body.rotor_angles.len() != wired_count {
+            body.rotor_angles.sort_unstable_by_key(|(pos, _)| *pos);
+        }
         body.propeller_angle =
             (body.propeller_angle + engine_rpm * angle_step).rem_euclid(std::f32::consts::TAU);
 
@@ -1007,6 +1014,135 @@ mod tests {
     use super::*;
     use crate::Facing;
     use crate::mass::BlockCell;
+
+    #[test]
+    fn blades_coast_with_thrust_after_the_shaft_stops_and_do_not_reverse_instantly() {
+        let mut motor = BlockCell::new([0; 3], "create:creative_motor", Facing::East);
+        motor.machine = Some(Box::new(crate::mass::Machine {
+            target: Some(64),
+            ..Default::default()
+        }));
+        let prop = [1, 0, 0];
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 64., 0.],
+            vec![
+                motor,
+                BlockCell::new(prop, "aeronautics:wooden_propeller", Facing::East),
+            ],
+        );
+        let mut split = ship.clone();
+        for _ in 0..2 {
+            split.step(0.025, PilotInput::default(), |_| false);
+        }
+        let tick = |v: &mut RigidContraption| {
+            v.step(0.05, PilotInput::default(), |_| false);
+        };
+        tick(&mut ship);
+        assert_eq!(ship.onboard.drives[&prop], 64.);
+        assert!((ship.blade_rpm(prop).unwrap() - 9.6).abs() < 1e-5);
+        assert!((split.blade_rpm(prop).unwrap() - 9.6).abs() < 1e-5);
+        tick(&mut ship);
+        let angle = ship
+            .rotor_angles
+            .iter()
+            .find(|(p, _)| *p == prop)
+            .unwrap()
+            .1;
+        ship.blocks[0].machine.as_mut().unwrap().target = Some(0);
+        ship.velocity = [0.; 3];
+        tick(&mut ship);
+        assert_eq!(ship.onboard.drives[&prop], 0.);
+        assert!((ship.blade_rpm(prop).unwrap() - 15.096).abs() < 1e-4);
+        assert!(ship.velocity[0] > 0.);
+        assert!(
+            ship.rotor_angles
+                .iter()
+                .find(|(p, _)| *p == prop)
+                .unwrap()
+                .1
+                > angle
+        );
+        ship.blocks[0].machine.as_mut().unwrap().target = Some(-64);
+        tick(&mut ship);
+        assert!(ship.blade_rpm(prop).unwrap() > 0.);
+        tick(&mut ship);
+        assert!(ship.blade_rpm(prop).unwrap() < 0.);
+    }
+
+    #[test]
+    fn stationary_staff_grab_cancels_weight_once_and_releases_into_free_fall() {
+        let mut body = RigidContraption::from_blocks(
+            1,
+            [0., 90., 0.],
+            vec![BlockCell::new([0; 3], "minecraft:stone", Facing::North)],
+        );
+        let drive = VesselDrive {
+            grab: Some(GrabTarget {
+                grab_local: [0.5; 3],
+                target_world: [0.5, 90.5, 0.5],
+            }),
+            ..Default::default()
+        };
+        step_vessels_with_drives(&mut [&mut body], &[drive], 0.05, &|_| {
+            Vec::<[f64; 6]>::new()
+        });
+        assert!(body.velocity[1].abs() < 1e-8, "drift: {:?}", body.velocity);
+        body.step(0.05, PilotInput::default(), |_| false);
+        assert!((body.velocity[1] + GRAVITY * 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn steam_supply_follows_its_own_analog_signal_after_assembly() {
+        let mut lever = BlockCell::new([1, 0, 0], "create:analog_lever", Facing::Up);
+        lever.machine = Some(Box::new(crate::mass::Machine {
+            signal: 6,
+            ..Default::default()
+        }));
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 90., 0.],
+            vec![
+                BlockCell::new([0; 3], "aeronautics:steam_vent", Facing::Up),
+                BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::North),
+                lever,
+            ],
+        );
+        assert_eq!(ship.balloons[0].gas_fill, 0.);
+        ship.step(0.05, PilotInput::default(), |_| false);
+        let fill = ship.balloons[0].gas_fill;
+        assert_eq!(ship.balloons[0].burner_heat, 6);
+        assert!(fill > 0.);
+        ship.blocks[2].machine.as_mut().unwrap().signal = 0;
+        ship.step(0.05, PilotInput::default(), |_| false);
+        assert!(ship.balloons[0].gas_fill < fill);
+    }
+
+    #[test]
+    fn structure_edits_conserve_gas_and_a_switched_off_burner_cools() {
+        let mut burner = BlockCell::new([0; 3], "aeronautics:adjustable_burner", Facing::Up);
+        burner.heat = 15;
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 90., 0.],
+            vec![
+                burner,
+                BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::North),
+            ],
+        );
+        ship.balloons[0].gas_fill = 0.4;
+        ship.burner_heat = 0;
+        ship.blocks.push(BlockCell::new(
+            [1, 2, 0],
+            "aeronautics:white_envelope",
+            Facing::North,
+        ));
+        ship.refresh_structure();
+        assert_eq!(ship.balloons[0].volume, 2);
+        assert_eq!(ship.balloons[0].gas_fill, 0.2);
+        ship.step(0.05, PilotInput::default(), |_| false);
+        assert!(ship.balloons[0].gas_fill < 0.2);
+    }
 
     #[test]
     fn swivel_drives_all_axes_and_holds_an_offset_mass_at_rest() {

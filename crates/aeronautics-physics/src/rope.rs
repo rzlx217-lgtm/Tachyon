@@ -1,4 +1,4 @@
-//! Endpoint rope physics and segmented cable geometry. No force while slack.
+//! Endpoint rope physics and segmented cable geometry. No tension while slack.
 use crate::RigidContraption;
 use crate::math::{
     Vec3, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len, v_scale, v_sub,
@@ -12,6 +12,10 @@ pub const SEGMENT_LENGTH: f64 = 0.125;
 // keeps a restored or very fast vessel from receiving an unbounded velocity
 // jump while still allowing a taut cable to pull hard on ordinary ticks.
 const MAX_ENDPOINT_VELOCITY_CHANGE: f64 = 18.0;
+/// Sable's free-rope constraint configures a linear velocity motor with this damping.
+pub const LINEAR_MOTOR_DAMPING: f64 = 0.25;
+/// Sable's free-rope constraint configures angular velocity motors with this damping.
+pub const ANGULAR_MOTOR_DAMPING: f64 = 1.3;
 
 /// Create converts RPM to blocks per server tick. A stretched cable can still pay out.
 pub fn wind(length: f64, distance: f64, rpm: f32) -> f64 {
@@ -111,62 +115,55 @@ pub fn rope_points(a: Vec3, b: Vec3, length: f64, max_segments: usize) -> Vec<Ve
         return vec![a, b];
     }
 
-    // Project gravity onto the plane perpendicular to the span. This is the
-    // direction in which a hanging cable sags. When the span is vertical,
-    // gravity has no such component and the cable remains straight.
-    let chord = v_scale(delta, 1.0 / distance);
-    let gravity = [0.0, -1.0, 0.0];
-    let sag = v_sub(gravity, v_scale(chord, v_dot(gravity, chord)));
-    let sag_length = v_len(sag);
-    if !sag_length.is_finite() || sag_length <= 1e-9 {
+    // Solve in the vertical plane, with world gravity pointing down. For
+    // unequal eye heights the low point moves toward the lower socket.
+    // A rotated symmetric curve would bend back beyond that socket.
+    let horizontal = delta[0].hypot(delta[2]);
+    if horizontal <= 1e-9 {
         return vec![a, b];
     }
-    let sag_direction = v_scale(sag, 1.0 / sag_length);
-
-    // For a catenary y = a*cosh(x/a), L/d = sinh(u)/u where u is the
-    // half-span measured in units of the catenary scale. Bisection is slower
-    // than Newton here but remains stable for almost taut and very slack ropes.
-    let ratio = length / distance;
-    let ratio_at = |u: f64| if u <= 1e-8 { 1.0 } else { u.sinh() / u };
-    let mut high = 1.0;
-    while ratio_at(high) < ratio && high < 32.0 {
+    let rise = delta[1];
+    // Eliminate the unknown horizontal shift using the arc length and rise:
+    // 2 * scale * sinh(u) = sqrt(L^2 - rise^2), u = horizontal / (2 * scale).
+    let ratio = ((length - rise) * (length + rise)).sqrt() / horizontal;
+    let mut low = 0.0;
+    let mut high: f64 = 1.0;
+    while high < 32.0 && high.sinh() / high < ratio {
         high *= 2.0;
     }
-    let mut low = 0.0;
-    for _ in 0..64 {
+    for _ in 0..44 {
         let mid = (low + high) * 0.5;
-        if ratio_at(mid) < ratio {
+        if mid.sinh() / mid < ratio {
             low = mid;
         } else {
             high = mid;
         }
     }
     let u = ((low + high) * 0.5).max(1e-8);
-    let scale = distance / (2.0 * u);
-    let endpoint_cosh = u.cosh();
-    let endpoint_sinh = u.sinh();
+    let scale = horizontal / (2.0 * u);
+    // Signed arc distance from the low point at the first eye.
+    let start = (rise / u.tanh() - length) * 0.5;
+    let start_x = (start / scale).asinh();
+    let start_y = scale.hypot(start);
     // ServerRopeStrand uses a point every eighth of a block.
-    // spacing for the client curve, then respect the shared line budget.
     let required = (length / SEGMENT_LENGTH).ceil();
     let segments = required.clamp(1.0, max_segments as f64) as usize;
 
     (0..=segments)
         .map(|index| {
-            // Sample equal arc lengths along the catenary. Uniformly sampling
-            // its horizontal parameter bunches points near the low point and
-            // leaves the end spans too long, which is visible at the rope's
-            // one-eighth-block segment resolution.
-            let fraction = index as f64 / segments as f64;
-            let t = if u <= 1e-7 {
-                fraction
-            } else {
-                let x = ((2.0 * fraction - 1.0) * endpoint_sinh).asinh();
-                ((x / u) + 1.0) * 0.5
-            };
-            let along = v_scale(delta, t);
-            let x = (2.0 * t - 1.0) * u;
-            let profile = scale * (endpoint_cosh - x.cosh());
-            v_add(v_add(a, along), v_scale(sag_direction, profile))
+            if index == 0 {
+                return a;
+            }
+            if index == segments {
+                return b;
+            }
+            let arc = start + length * (index as f64 / segments as f64);
+            let t = (((arc / scale).asinh() - start_x) / (2.0 * u)).clamp(0.0, 1.0);
+            [
+                a[0] + delta[0] * t,
+                a[1] + (scale.hypot(arc) - start_y),
+                a[2] + delta[2] * t,
+            ]
         })
         .collect()
 }
@@ -187,7 +184,7 @@ pub fn tension([a, b]: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
         || !valid_point(b)
         || !(1.0..=RANGE).contains(&length)
         || !distance.is_finite()
-        || distance < length
+        || distance <= 1e-9
         || !dt.is_finite()
         || dt <= 0.
     {
@@ -202,7 +199,13 @@ pub fn tension([a, b]: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
     if !effective_inverse_mass.is_finite() || effective_inverse_mass <= 0.0 {
         return Default::default();
     }
-    let requested = speed + (0.2 * (distance - length) / dt).min(10.);
+    // A vessel can consume the remaining slack within this tick. Allow
+    // precisely that much separation before constraining outward speed.
+    let requested = if distance < length {
+        speed - (length - distance) / dt
+    } else {
+        speed + (0.2 * (distance - length) / dt).min(10.)
+    };
     if !requested.is_finite() {
         return Default::default();
     }
@@ -230,10 +233,66 @@ pub fn tension([a, b]: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
     pulls
 }
 
+/// Damps relative endpoint translation and rotation like Aeronautics' free-rope motors.
+///
+/// This is independent of cable tension. Slack rope can still damp relative socket
+/// motion, while fixed world endpoints never receive an impulse. Linear impulses
+/// act at each socket, so an offset socket also receives its corresponding torque.
+pub fn motor_damping([a, b]: [Point<'_>; 2], dt: f64) -> [Pull; 2] {
+    if a.body.map(|body| body.id) == b.body.map(|body| body.id)
+        || !valid_point(a)
+        || !valid_point(b)
+        || !dt.is_finite()
+        || dt <= 0.0
+    {
+        return Default::default();
+    }
+
+    let linear = v_scale(v_sub(b.velocity, a.velocity), LINEAR_MOTOR_DAMPING * dt);
+    let spin = |point: Point<'_>| {
+        point.body.map_or([0.0; 3], |body| {
+            quat_rotate(body.orientation, body.angular_velocity)
+        })
+    };
+    let angular = v_scale(v_sub(spin(b), spin(a)), ANGULAR_MOTOR_DAMPING * dt);
+    if !finite_vector(linear) || !finite_vector(angular) {
+        return Default::default();
+    }
+
+    let impulse = |point: Point<'_>, sign: f64| {
+        let Some(body) = point.body else {
+            return Pull::default();
+        };
+        let linear = v_scale(linear, sign);
+        let local_linear = quat_rotate_inv(body.orientation, linear);
+        let local_angular = v_add(
+            v_cross(point.arm, local_linear),
+            quat_rotate_inv(body.orientation, v_scale(angular, sign)),
+        );
+        Pull {
+            linear,
+            angular: local_angular,
+        }
+    };
+    let pulls = [impulse(a, 1.0), impulse(b, -1.0)];
+    if pulls
+        .iter()
+        .any(|pull| !finite_vector(pull.linear) || !finite_vector(pull.angular))
+    {
+        return Default::default();
+    }
+    pulls
+}
+
 /// A plunger pulls even when the tether is short. The lighter point limits the
 /// impulse. Approximate the free joint's velocity motors at the two sockets.
 pub fn plunger_pull([a, b]: [Point<'_>; 2], dt: f64) -> [Pull; 2] {
-    if a.body.map(|v| v.id) == b.body.map(|v| v.id) || !dt.is_finite() || dt <= 0. {
+    if a.body.map(|v| v.id) == b.body.map(|v| v.id)
+        || !valid_point(a)
+        || !valid_point(b)
+        || !dt.is_finite()
+        || dt <= 0.
+    {
         return Default::default();
     }
     let delta = v_sub(b.position, a.position);
@@ -362,6 +421,38 @@ mod tests {
     }
 
     #[test]
+    fn sloped_rope_stays_between_eyes_and_hangs_under_world_gravity() {
+        let a = [0., 0., 1.];
+        let b = [2., 6., 1.];
+        let points = rope_points(a, b, 9., 96);
+        let reversed = rope_points(b, a, 9., 96);
+        assert_eq!(points.len(), 73);
+        assert!(points.iter().any(|p| p[1] < -1.));
+        let mut length = 0.;
+        for span in points.windows(2) {
+            assert!(span[1][0] > span[0][0]);
+            length += v_len(v_sub(span[1], span[0]));
+        }
+        assert!((length - 9.).abs() < 0.01);
+        for (p, q) in points.iter().zip(reversed.iter().rev()) {
+            assert!(v_len(v_sub(*p, *q)) < 1e-9);
+        }
+    }
+
+    #[test]
+    fn fast_vessel_uses_only_the_remaining_slack_before_tension_engages() {
+        let mut body = hull(2, 3.75);
+        let fixed = Point::new(None, [0.5; 3]);
+        for (speed, expected) in [(-12., -12.), (4., 4.), (5., 5.), (12., 5.)] {
+            body.velocity[0] = speed;
+            let [world, pull] = tension([fixed, Point::new(Some(&body), [0.5; 3])], 4., 0.05);
+            assert_eq!(world, Pull::default());
+            let next = speed + pull.linear[0] / body.mass.total_mass.max(10.);
+            assert!((next - expected).abs() < 1e-10);
+        }
+    }
+
+    #[test]
     fn offset_tension_exchanges_momentum_and_twists_only_the_offset_body() {
         let a = hull(1, 0.);
         let b = hull(2, 4.);
@@ -376,6 +467,57 @@ mod tests {
             tension([near, Point::new(Some(&a), [5.; 3])], 1., 0.05),
             [Pull::default(); 2]
         );
+    }
+
+    #[test]
+    fn rope_motor_damping_opposes_socket_slip_and_spin_with_offset_torque() {
+        let a = hull(1, 0.0);
+        let mut b = hull(2, 4.0);
+        b.velocity = [0.0, 0.0, 2.0];
+        b.angular_velocity = [0.0, 1.0, 0.0];
+        let left = Point::new(Some(&a), [0.5, 1.5, 0.5]);
+        let right = Point::new(Some(&b), [0.5, 1.5, 0.5]);
+
+        let [pull_left, pull_right] = motor_damping([left, right], 0.05);
+        assert_eq!(pull_left.linear, [0.0, 0.0, 0.025]);
+        assert_eq!(pull_right.linear, [0.0, 0.0, -0.025]);
+        assert_eq!(v_add(pull_left.linear, pull_right.linear), [0.0; 3]);
+        assert_eq!(pull_left.angular, [0.025, 0.065, 0.0]);
+        assert_eq!(pull_right.angular, [-0.025, -0.065, 0.0]);
+    }
+
+    #[test]
+    fn fixed_rope_endpoint_stays_still_while_the_vessel_is_damped() {
+        let mut body = hull(2, 4.0);
+        body.velocity = [3.0, 0.0, 0.0];
+        let fixed = Point::new(None, [0.5; 3]);
+        let moving = Point::new(Some(&body), [0.5; 3]);
+        let [world, vessel] = motor_damping([fixed, moving], 0.05);
+        assert_eq!(world, Pull::default());
+        assert!((vessel.linear[0] + 0.0375).abs() < 1e-12);
+        assert_eq!(vessel.linear[1..], [0.0, 0.0]);
+        assert_eq!(
+            motor_damping([fixed, moving], f64::NAN),
+            [Pull::default(); 2]
+        );
+        body.velocity[0] = f64::INFINITY;
+        assert_eq!(
+            motor_damping([fixed, Point::new(Some(&body), [0.5; 3])], 0.05),
+            [Pull::default(); 2]
+        );
+    }
+
+    #[test]
+    fn slack_rope_has_no_tension_but_keeps_its_joint_damping() {
+        let a = hull(1, 0.0);
+        let mut b = hull(2, 4.0);
+        b.velocity = [0.0, 0.0, 1.0];
+        let left = Point::new(Some(&a), [0.5; 3]);
+        let right = Point::new(Some(&b), [0.5; 3]);
+        assert_eq!(tension([left, right], 8.0, 0.05), [Pull::default(); 2]);
+        let [pull_left, pull_right] = motor_damping([left, right], 0.05);
+        assert_eq!(pull_left.linear, [0.0, 0.0, 0.0125]);
+        assert_eq!(pull_right.linear, [0.0, 0.0, -0.0125]);
     }
 
     #[test]

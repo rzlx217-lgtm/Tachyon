@@ -2,7 +2,7 @@
 use super::*;
 use crate::rope::{COUPLING, Holder, Link, Start, Update, WINCH, holder};
 use crate::spring::Anchor;
-use aeronautics_physics::rope::{Point, RANGE, tension, wind};
+use aeronautics_physics::rope::{Point, RANGE, motor_damping, tension, wind};
 use create_kinetics::rules::{contraption::rotate_dir, gauges::rotation_axis};
 use mod_api::{Identifier, LevelRef};
 
@@ -452,8 +452,17 @@ pub(super) fn tick_with_inputs(
                     changes.push(link.put(anchor));
                 }
             }
-            let pulls = tension(ends, link.length, 0.05);
-            for (end, pull) in link.ends.into_iter().zip(pulls) {
+            let tension_pulls = tension(ends, link.length, 0.05);
+            let damping_pulls = motor_damping(ends, 0.05);
+            for (end, (tension, damping)) in link
+                .ends
+                .into_iter()
+                .zip(tension_pulls.into_iter().zip(damping_pulls))
+            {
+                let pull = aeronautics_physics::rope::Pull {
+                    linear: v_add(tension.linear, damping.linear),
+                    angular: v_add(tension.angular, damping.angular),
+                };
                 if let Some(v) = end.anchor.vessel.and_then(|id| vessels.get_mut(&id)) {
                     v.pending_impulse = v_add(v.pending_impulse, pull.linear);
                     v.pending_ang_impulse = v_add(v.pending_ang_impulse, pull.angular);

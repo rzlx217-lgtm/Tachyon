@@ -253,29 +253,26 @@ pub fn solve(a: End<'_>, b: End<'_>, length: f64, size: Size, dt: f64) -> ([Impu
     if controller.body.is_none() {
         return (Default::default(), false);
     }
-    // These multipliers match Aeronautics' spring sizes. Small springs are
-    // deliberately the stiffest and large springs the softest.
+    // SpringBlockEntity$1 maps the switch cases to LARGE, MEDIUM, SMALL.
     let factor = match size {
-        Size::Small => 8.0,
+        Size::Small => 0.5,
         Size::Medium => 1.0,
-        Size::Large => 0.5,
+        Size::Large => 8.0,
     };
-    // Aeronautics blends the two attachment normals and then normalizes the
-    // result. Using subtraction makes equal-facing attachments lose their
-    // spring offset while diagonal attachments keep a unit offset direction.
-    let average_normal = v_norm(v_scale(v_add(controller.normal, partner.normal), 0.5));
-    let target_offset = v_scale(average_normal, (length - 0.75) * 0.5);
-    let midpoint = v_scale(v_add(controller.eye, partner.block_center), 0.5);
-    let force = v_scale(
-        v_sub(v_sub(midpoint, target_offset), controller.eye),
-        145.0 * factor,
-    );
+    // physicsTick transforms getCenter() for the controller (recessed by
+    // 1/4 block), but atCenterOf(partnerPos) for the far end. Its cross
+    // product negates the partner normal in place before the lerp. Keep
+    // the shorter average for oblique mounts until projecting the twist.
+    let span = v_sub(partner.block_center, controller.eye);
+    let average_normal = v_scale(v_sub(controller.normal, partner.normal), 0.5);
+    let error = v_sub(span, v_scale(average_normal, length - 0.75));
+    let force = v_scale(error, 0.5 * 145.0 * factor);
     let alignment = v_scale(
         v_cross(controller.normal, v_scale(partner.normal, -1.0)),
         20.0 * factor,
     );
     let drag = v_scale(v_sub(partner.velocity, controller.velocity), 4.5 * factor);
-    let normal_axis = average_normal;
+    let normal_axis = v_norm(average_normal);
     let relative_spin = v_sub(controller.spin, partner.spin);
     let twist = v_scale(
         normal_axis,
@@ -297,7 +294,7 @@ pub fn solve(a: End<'_>, b: End<'_>, length: f64, size: Size, dt: f64) -> ([Impu
     {
         return (Default::default(), false);
     }
-    let distance_sq = v_len_sq(v_sub(partner.block_center, controller.eye));
+    let distance_sq = v_len_sq(span);
     let snap_distance = length * 4.0 + 2.0;
     let snaps = distance_sq.is_finite() && distance_sq > snap_distance * snap_distance;
     let impulses = if swapped {
@@ -403,15 +400,11 @@ mod tests {
     fn target_length_and_size_set_force_in_each_direction() {
         let body = hull(1, 0.0);
         let a = End::new(Some(&body), [0, 0, 0], Facing::East);
-        let b = End::new(None, [3, 64, 0], Facing::East);
-        for (size, expected) in [
-            (Size::Small, 29.0),
-            (Size::Medium, 3.625),
-            (Size::Large, 1.8125),
-        ] {
-            for (length, sign) in [(3.0, 1.0), (4.0, 0.0), (5.0, -1.0)] {
+        let b = End::new(None, [3, 64, 0], Facing::West);
+        for (size, factor) in [(Size::Small, 0.5), (Size::Medium, 1.0), (Size::Large, 8.0)] {
+            for (length, expected) in [(3.0, 3.625), (4.0, 0.0), (5.0, -3.625)] {
                 let ([impulse, fixed], _) = solve(a, b, length, size, 0.05);
-                assert_eq!(impulse.linear, [expected * sign, 0.0, 0.0]);
+                assert_eq!(impulse.linear, [expected * factor, 0.0, 0.0]);
                 assert_eq!(fixed.linear, [0.0; 3]);
             }
         }
@@ -428,12 +421,16 @@ mod tests {
             (Facing::North, [0, 0, -1]),
         ];
         for (facing, direction) in directions {
+            let opposite = directions
+                .into_iter()
+                .find(|(_, d)| *d == direction.map(|x| -x))
+                .unwrap()
+                .0;
             let body = hull(1, 0.0);
-            let partner = [0, 64, 0].map(|v| v + 3 * direction[0]);
-            let partner = [partner[0], 64 + 3 * direction[1], 3 * direction[2]];
+            let partner = [3 * direction[0], 64 + 3 * direction[1], 3 * direction[2]];
             let ([impulse, _], _) = solve(
                 End::new(Some(&body), [0, 0, 0], facing),
-                End::new(None, partner, facing),
+                End::new(None, partner, opposite),
                 3.0,
                 Size::Medium,
                 0.05,
@@ -451,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn diagonal_attachment_normals_use_a_unit_average_for_offset() {
+    fn diagonal_attachment_normals_keep_the_raw_average_for_offset() {
         let body = hull(1, 0.0);
         let ([impulse, _], _) = solve(
             End::new(Some(&body), [0, 0, 0], Facing::East),
@@ -460,12 +457,7 @@ mod tests {
             Size::Medium,
             0.05,
         );
-        let diagonal = 2.0_f64.sqrt().recip();
-        let expected = [
-            (0.125 - 1.125 * diagonal) * 7.25,
-            0.0,
-            1.125 * diagonal * 7.25,
-        ];
+        let expected = [-3.171875, 0.0, -4.078125];
         for (actual, expected) in impulse.linear.into_iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
         }
@@ -474,7 +466,7 @@ mod tests {
     #[test]
     fn world_anchor_first_still_applies_the_impulse_to_the_vessel() {
         let body = hull(1, 0.0);
-        let anchor = End::new(None, [3, 64, 0], Facing::East);
+        let anchor = End::new(None, [3, 64, 0], Facing::West);
         let moving = End::new(Some(&body), [0, 0, 0], Facing::East);
         let ([fixed, impulse], _) = solve(anchor, moving, 3.0, Size::Medium, 0.05);
         assert_eq!(fixed, Impulse::default());
@@ -492,8 +484,8 @@ mod tests {
             Size::Medium,
             0.05,
         );
-        assert_eq!(pair[0].linear, [15.40625, 0.0, 0.0]);
-        assert_eq!(pair[1].linear, [-15.40625, 0.0, 0.0]);
+        assert_eq!(pair[0].linear, [3.625, 0.0, 0.0]);
+        assert_eq!(pair[1].linear, [-3.625, 0.0, 0.0]);
         assert!(pair[0].angular[2] > 0.0);
         assert!(pair[1].angular[2] < 0.0);
         assert!((pair[0].angular[2] + pair[1].angular[2]).abs() < 1e-12);
@@ -520,13 +512,13 @@ mod tests {
         a.angular_velocity = [1.0, 0.0, 0.0];
         let ([i, j], _) = solve(
             End::new(Some(&a), [0, 0, 0], Facing::East),
-            End::new(Some(&b), [0, 0, 0], Facing::East),
+            End::new(Some(&b), [0, 0, 0], Facing::West),
             4.0,
             Size::Medium,
             0.05,
         );
         assert_eq!(i.linear, [-0.225, 0.0, 0.0]);
-        assert_eq!(j.linear, [0.0; 3]);
+        assert_eq!(j.linear, [0.0, 0.0, 0.0]);
         assert_eq!(i.angular, [-0.1, 0.0, 0.0]);
         assert_eq!(j.angular, [0.0; 3]);
     }
@@ -625,7 +617,7 @@ mod tests {
     fn spring_tracks_rotated_attachment_axis_and_opposing_facings() {
         let mut body = hull(1, 0.0);
         body.orientation = crate::math::quat_from_euler(std::f64::consts::FRAC_PI_2, 0.0, 0.0);
-        let fixed = End::new(None, [0, 64, -3], Facing::North);
+        let fixed = End::new(None, [0, 64, -3], Facing::South);
         let moving = End::new(Some(&body), [0, 0, 0], Facing::East);
         let ([impulse, _], snaps) = solve(moving, fixed, 3.0, Size::Medium, 0.05);
         assert!(!snaps);

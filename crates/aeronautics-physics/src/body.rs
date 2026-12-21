@@ -58,6 +58,9 @@ pub struct RigidContraption {
     pub onboard: crate::onboard::OnboardNetworkState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rotor_angles: Vec<(Pos, f32)>,
+    /// Signed blade speeds, separate from instantaneous shaft speeds. Sorted by socket.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blade_rpms: Vec<(Pos, f32)>,
     /// Per-wheel visual telemetry (compression, steer, spin, grounded).
     #[serde(skip)]
     pub wheel_visuals: Vec<WheelVisualState>,
@@ -258,9 +261,17 @@ impl RigidContraption {
             propeller_angle: 0.0,
             onboard: Default::default(),
             rotor_angles: Vec::new(),
+            blade_rpms: Vec::new(),
             wheel_visuals: Vec::new(),
             has_onboard_sources,
         }
+    }
+
+    pub fn blade_rpm(&self, pos: Pos) -> Option<f32> {
+        self.blade_rpms
+            .binary_search_by_key(&pos, |(p, _)| *p)
+            .ok()
+            .map(|i| self.blade_rpms[i].1)
     }
 
     /// Populates skipped or stale runtime caches (surface indices and merged colliders).
@@ -285,7 +296,20 @@ impl RigidContraption {
     /// Recomputes mass properties, hot-air cavities, and colliders after blocks change.
     pub fn refresh_structure(&mut self) {
         self.mass = mass::compute_mass_properties(&self.blocks);
-        self.balloons = buoyancy::detect_balloons(&self.blocks);
+        // Attaching or removing a spring must not refill an envelope. Preserve
+        // the amount of gas through edits and vent any excess after shrinking.
+        let mut pockets = buoyancy::detect_balloons(&self.blocks);
+        for pocket in &mut pockets {
+            if let Some(old) = self
+                .balloons
+                .iter()
+                .find(|old| old.burner_pos == pocket.burner_pos && old.gas_type == pocket.gas_type)
+            {
+                pocket.gas_fill =
+                    (old.gas_fill * f64::from(old.volume) / f64::from(pocket.volume)).clamp(0., 1.);
+            }
+        }
+        self.balloons = pockets;
         self.surface_indices = compute_surface_indices(&self.blocks);
         self.cached_colliders = compute_cached_colliders(&self.blocks, self.mass.center_of_mass);
         self.cached_collider_hash = compute_collider_hash(&self.blocks);

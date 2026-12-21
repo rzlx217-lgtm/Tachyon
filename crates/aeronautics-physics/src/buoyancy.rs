@@ -4,8 +4,12 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use crate::catalog::{self, BlockRole};
 use crate::mass::BlockCell;
-use crate::math::{Pos, Quat, Vec3, air_density, quat_rotate_inv, v_add, v_cross, v_scale};
+use crate::math::{
+    GRAVITY, Pos, Quat, Vec3, air_density, quat_rotate_inv, v_add, v_cross, v_dot, v_scale, v_sub,
+};
 
+// Tachyon uses kg. One base lift unit is calibrated to an ordinary hull block.
+const LIFT_UNIT_KG: f64 = 80.0;
 const MAX_CAVITY_CELLS: usize = 512;
 const HORIZONTAL_RADIUS: i32 = 6;
 const VERTICAL_REACH: i32 = 12;
@@ -20,12 +24,11 @@ pub enum LiftingGasType {
 }
 
 impl LiftingGasType {
-    /// Relative buoyant efficiency factor per unit temperature/fill.
+    /// Lift per filled cell. Steam and hot air have the same default strength.
     pub fn lift_multiplier(self) -> f64 {
         match self {
-            Self::HotAir => 1.0,
-            Self::Steam => 1.25,
-            Self::LevititeVapor => 1.5,
+            Self::HotAir | Self::Steam => 1.5,
+            Self::LevititeVapor => 2.25,
         }
     }
 }
@@ -47,6 +50,10 @@ pub struct BalloonPocket {
     pub gas_fill: f64,
     #[serde(default)]
     pub layer_volumes: Vec<(i32, u32)>,
+    /// Mean outer product of cell offsets about the pocket center. Older
+    /// saves retain their center of lift until the next structure refresh.
+    #[serde(default)]
+    pub covariance: [Vec3; 3],
 }
 
 /// Net buoyant force (world space) and torque (local body space around CoM).
@@ -97,16 +104,20 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
         let mut by_layer: BTreeMap<i32, u32> = BTreeMap::new();
         visited.insert(seed);
         queue.push_back(seed);
-        let mut sum = [0.0_f64; 3];
+        let mut center = [0.; 3];
+        let mut covariance = [[0.; 3]; 3];
+        let mut count = 0_u32;
 
         while let Some(pos) = queue.pop_front() {
             global_claimed.insert(pos);
             *by_layer.entry(pos[1]).or_insert(0) += 1;
-            sum[0] += f64::from(pos[0]) + 0.5;
-            sum[1] += f64::from(pos[1]) + 0.5;
-            sum[2] += f64::from(pos[2]) + 0.5;
-            if visited.len() >= MAX_CAVITY_CELLS {
-                break;
+            // Welford's update keeps second moments independent of grid origin.
+            count += 1;
+            let point = pos.map(|n| f64::from(n) + 0.5);
+            let offset = v_sub(point, center);
+            center = v_add(center, v_scale(offset, 1. / f64::from(count)));
+            for (row, component) in covariance.iter_mut().zip(offset) {
+                *row = v_add(*row, v_scale(v_sub(point, center), component));
             }
             for delta in [
                 [1, 0, 0],
@@ -124,7 +135,13 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
                 {
                     continue;
                 }
-                if visited.contains(&np) || by_pos.contains_key(&np) {
+                // Finish processing all queued cells at the cap. Every cell
+                // counted in the volume must also contribute to the moments.
+                if visited.len() >= MAX_CAVITY_CELLS {
+                    break;
+                }
+                if visited.contains(&np) || global_claimed.contains(&np) || by_pos.contains_key(&np)
+                {
                     continue;
                 }
                 if has_envelope_overhead(np) {
@@ -135,7 +152,7 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
         }
 
         if !visited.is_empty() {
-            let count = visited.len() as f64;
+            let count = f64::from(count);
             let has_adjacent_levitite = visited.iter().any(|p| {
                 [
                     [1, 0, 0],
@@ -160,18 +177,17 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
                 LiftingGasType::HotAir
             };
             let initial_heat = if heat_role == BlockRole::SteamVent {
-                if cell.powered { 12 } else { 4 }
+                if cell.powered { 15 } else { 0 }
             } else {
-                cell.heat.max(4)
+                cell.heat.min(15)
             };
-            let gas_fill = if cell.heat > 0 || cell.powered {
-                0.85
-            } else {
-                0.35
-            };
+            // Assembly may capture an already hot envelope. A cold burner
+            // starts empty and cannot produce lift until supplied.
+            let gas_fill = f64::from(initial_heat) / 15.0;
             pockets.push(BalloonPocket {
                 volume: visited.len() as u32,
-                center_local: [sum[0] / count, sum[1] / count, sum[2] / count],
+                center_local: center,
+                covariance: covariance.map(|row| v_scale(row, 1. / count)),
                 burner_pos: bpos,
                 burner_heat: initial_heat,
                 gas_type,
@@ -191,19 +207,29 @@ pub fn step_balloon_gas(
     vertical_input: f32,
     dt: f64,
 ) {
-    let v_ctrl = f64::from(vertical_input.clamp(-1.0, 1.0));
-    let dt = dt.clamp(0.0, 0.25);
+    if !dt.is_finite() || dt <= 0.0 || !vertical_input.is_finite() {
+        return;
+    }
+    let trim = f64::from(vertical_input.clamp(-1.0, 1.0)) * 6.0;
     for pocket in pockets {
-        let base_heat = f64::from(burner_override.unwrap_or(pocket.burner_heat).min(15));
-        let demand = ((base_heat + v_ctrl * 6.0) / 15.0).clamp(0.0, 1.0);
-        let fill = pocket.gas_fill.clamp(0.0, 1.0);
-        let rate = if demand >= fill { 0.85 } else { 0.22 };
-        let step = (demand - fill).signum() * rate * dt;
-        pocket.gas_fill = if (demand - fill).abs() <= step.abs() {
-            demand
+        let heat = if pocket.gas_type == LiftingGasType::Steam {
+            pocket.burner_heat
         } else {
-            (fill + step).clamp(0.0, 1.0)
+            burner_override.unwrap_or(pocket.burner_heat)
         };
+        let target = ((f64::from(heat.min(15)) + trim) / 15.0).clamp(0.0, 1.0);
+        let mut fill = pocket.gas_fill.clamp(0.0, 1.0);
+        // ServerBalloon.updateGasAmounts, in fractions of capacity. Both
+        // directions take 180 ticks, with faster response near the target.
+        let mut ticks = dt.min(0.25) * 20.0;
+        while ticks > 0.0 {
+            let error = target - fill;
+            let relative = error / 0.05;
+            let gain = 1.0 + 5.0 / (1.0 + 3.0 * relative * relative);
+            fill += error / 180.0 * gain * ticks.min(1.0);
+            ticks -= 1.0;
+        }
+        pocket.gas_fill = fill;
     }
 }
 
@@ -214,7 +240,7 @@ pub fn solve_buoyancy(
     center_of_mass: Vec3,
     blocks: &[BlockCell],
     pockets: &[BalloonPocket],
-    burner_override: Option<u8>,
+    _burner_override: Option<u8>,
     vertical_input: f32,
 ) -> BuoyancySummary {
     let rho = air_density(world_y);
@@ -225,23 +251,25 @@ pub fn solve_buoyancy(
     let mut torque_local = [0.0_f64; 3];
 
     for pocket in pockets {
-        let base_heat = f64::from(burner_override.unwrap_or(pocket.burner_heat).min(15));
-        let effective_heat = (base_heat + v_ctrl * 6.0).clamp(0.0, 18.0);
-        let fill_factor = 0.45 + 0.55 * pocket.gas_fill.clamp(0.0, 1.0);
-        // Each trapped hot-air cell at standard heat lifts ~52 kg at sea level.
-        let lift = f64::from(pocket.volume)
-            * (160.0 + effective_heat * 62.0)
-            * rho
-            * fill_factor
-            * pocket.gas_type.lift_multiplier();
-        hot_air_lift_n += lift;
+        // The burner changes the target, never the force directly. Apply
+        // pressure once at the envelope center, not at the hull's CoM.
+        let filled = f64::from(pocket.volume) * pocket.gas_fill.clamp(0., 1.);
+        let force = filled * pocket.gas_type.lift_multiplier() * LIFT_UNIT_KG * GRAVITY;
+        let r = v_sub(pocket.center_local, center_of_mass);
+        let altitude = world_y + v_dot(r, up_local);
+        let pressure = air_density(altitude);
+        hot_air_lift_n += force * pressure;
 
-        let r = [
-            pocket.center_local[0] - center_of_mass[0],
-            pocket.center_local[1] - center_of_mass[1],
-            pocket.center_local[2] - center_of_mass[2],
-        ];
-        torque_local = v_add(torque_local, v_cross(r, v_scale(up_local, lift)));
+        // Pressure depends only on world Y. Rotate its forward difference
+        // into the body frame before weighting all three local moments.
+        let slope = (air_density(altitude + 0.1) - pressure) / 0.1;
+        let gradient = v_scale(up_local, slope);
+        let shift = pocket.covariance.map(|row| v_dot(row, gradient));
+        let weighted_arm = v_add(v_scale(r, pressure), shift);
+        torque_local = v_add(
+            torque_local,
+            v_cross(weighted_arm, v_scale(up_local, force)),
+        );
     }
 
     let mut levitite_lift_n = 0.0_f64;
@@ -303,16 +331,81 @@ mod tests {
         assert_eq!(pockets[0].gas_type, LiftingGasType::HotAir);
         assert_eq!(pockets[0].layer_volumes, vec![(1, 1), (2, 1)]);
 
-        let initial = pockets[0].gas_fill;
-        for _ in 0..20 {
-            step_balloon_gas(&mut pockets, Some(0), 0.0, 0.05);
+        pockets[0].gas_fill = 0.05;
+        step_balloon_gas(&mut pockets, Some(0), 0.0, 0.05);
+        // At 5% error the gain is 2.25. A single tick removes 1/80.
+        assert!((pockets[0].gas_fill - 0.049375).abs() < 1e-12);
+        let mut ticks = pockets.clone();
+        for _ in 0..5 {
+            step_balloon_gas(&mut ticks, Some(15), 0., 0.05);
         }
-        assert!(pockets[0].gas_fill < initial - 0.15);
+        step_balloon_gas(&mut pockets, Some(15), 0., 0.25);
+        assert_eq!(pockets, ticks);
+        assert!(pockets[0].gas_fill > 0.075 && pockets[0].gas_fill < 0.076);
+    }
 
-        let cooled = pockets[0].gas_fill;
-        for _ in 0..20 {
-            step_balloon_gas(&mut pockets, Some(15), 0.5, 0.05);
+    #[test]
+    fn sloped_pocket_applies_more_lift_on_the_lower_side_even_when_centered() {
+        let mut burner = BlockCell::new([0; 3], "aeronautics:adjustable_burner", Facing::Up);
+        burner.heat = 15;
+        let blocks = [
+            burner,
+            BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::North),
+            BlockCell::new([1, 3, 0], "aeronautics:white_envelope", Facing::North),
+        ];
+        let mut pockets = detect_balloons(&blocks);
+        let center = pockets[0].center_local;
+        let solve = |pockets: &[BalloonPocket]| {
+            solve_buoyancy(
+                64.,
+                crate::IDENTITY_QUAT,
+                center,
+                &blocks,
+                pockets,
+                Some(0),
+                0.,
+            )
+        };
+        let full = solve(&pockets);
+        assert!((full.hot_air_lift_n - 3531.6).abs() < 1e-8);
+        // Cells (0,1), (1,1), (1,2) have xy covariance 1/9. The
+        // lower left cell sees the greatest pressure, producing negative Z.
+        assert!((full.torque_local[2] + 1.78323).abs() < 0.001);
+        pockets[0].gas_type = LiftingGasType::Steam;
+        pockets[0].gas_fill = 0.5;
+        assert_eq!(solve(&pockets).hot_air_lift_n, full.hot_air_lift_n * 0.5);
+        pockets[0].gas_fill = 0.;
+        assert_eq!(solve(&pockets), BuoyancySummary::default());
+    }
+
+    #[test]
+    fn capped_pocket_has_consistent_volume_layers_and_center() {
+        let mut blocks = vec![BlockCell::new(
+            [0; 3],
+            "aeronautics:adjustable_burner",
+            Facing::Up,
+        )];
+        for x in -6..=6 {
+            for z in -6..=6 {
+                blocks.push(BlockCell::new(
+                    [x, 12, z],
+                    "aeronautics:white_envelope",
+                    Facing::North,
+                ));
+            }
         }
-        assert!(pockets[0].gas_fill > cooled + 0.35);
+        let p = detect_balloons(&blocks).pop().unwrap();
+        assert_eq!(p.volume, 512);
+        assert_eq!(
+            p.layer_volumes.iter().map(|(_, n)| n).sum::<u32>(),
+            p.volume
+        );
+        let mean_y = p
+            .layer_volumes
+            .iter()
+            .map(|(y, n)| (f64::from(*y) + 0.5) * f64::from(*n))
+            .sum::<f64>()
+            / 512.;
+        assert!((mean_y - p.center_local[1]).abs() < 1e-10);
     }
 }

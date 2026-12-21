@@ -3236,7 +3236,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 }
             };
             changed |= dock::update_cargo(&mut active.cargo, &mut v.body, &docks);
-            let rpm_changed = active.body.onboard.drives != v.body.onboard.drives;
+            let rpm_changed = active.body.onboard.drives != v.body.onboard.drives
+                || active.body.blade_rpms != v.body.blade_rpms;
             let stroke_changed = active
                 .body
                 .blocks

@@ -451,6 +451,81 @@ def placement(control, out):
     return good
 
 
+def constraints(control, out, base):
+    """Connect a sloped rope and horizontal spring using normal player clicks."""
+    x, y, z = base
+    row = z - 3
+    good = True
+
+    def chat(command):
+        nonlocal good
+        if not control.send("chat /" + command).get("ok"):
+            good = False
+
+    def picture(name):
+        nonlocal good
+        time.sleep(1.5)
+        if not control.send("screenshot " + os.path.join(out, name + ".png")).get("ok"):
+            good = False
+
+    def stand(depth):
+        chat(f"tp @s {x+0.5} {y+3} {depth+0.5}")
+        time.sleep(1.5)
+        return [x + 0.5, y + 4.62, depth + 0.5]
+
+    def overview(name):
+        chat("item replace entity @s weapon.mainhand with minecraft:air")
+        eye = stand(z + 1)
+        look_at(control, eye, [x, y + 4.5, row])
+        picture(name)
+
+    def connect(name, item, depth, targets):
+        nonlocal good
+        overview(name + "-before")
+        eye = stand(depth)
+        chat("item replace entity @s weapon.mainhand with " + item)
+        for i, (pos, block) in enumerate(targets):
+            look_at(control, eye, pos)
+            deadline = time.monotonic() + 12
+            while True:
+                time.sleep(0.75)
+                status = control.send("status")
+                if status.get("target") == {"block": block, "pos": pos} and (status.get("held") or {}).get("item") == item:
+                    break
+                if time.monotonic() >= deadline:
+                    print("Missed attachment", name, status.get("target"), status.get("held"))
+                    picture(name + "-miss")
+                    control.send("chat-log 10")
+                    good = False
+                    return
+            if i == 1:
+                picture(name + "-preview")
+            if not control.send("mouse right click").get("ok"):
+                good = False
+            time.sleep(1.5)
+            control.send("chat-log 5")
+        overview(name + "-after")
+
+    chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
+    chat(f"fill {x-5} {y+3} {z-6} {x+5} {y+8} {z-6} minecraft:gray_concrete")
+    ends = []
+    for dx, dy in [(-2, 4), (2, 5)]:
+        chat(f"setblock {x+dx} {y+dy} {row-1} minecraft:stone")
+        chat(f"setblock {x+dx} {y+dy} {row} simulated:rope_connector[facing=south]")
+        ends.append(([x+dx, y+dy, row], "simulated:rope_connector"))
+    connect("rope", "simulated:rope_coupling", z, ends)
+    chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
+    # Standing between the supports makes the two inward faces unambiguous.
+    ends = []
+    for dx in [-3, 3]:
+        chat(f"setblock {x+dx} {y+4} {row} minecraft:stone")
+        ends.append(([x+dx, y+4, row], "minecraft:stone"))
+    connect("spring", "simulated:spring", row, ends)
+    chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
+    chat("item replace entity @s weapon.mainhand with minecraft:air")
+    return good
+
+
 def create(control, out):
     """Create's blocks placed by commands and turned, in pictures; its
     millstone, press and mixer working by Create's own recipes (what they
@@ -484,6 +559,8 @@ def create(control, out):
                 good = False
         control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
         control.send("chat /item replace entity @s weapon.offhand with minecraft:air")
+        if not constraints(control, out, base):
+            good = False
         control.send(f"chat /tp @s {px} {py} {pz}")
     wear = ["item replace entity @s armor.head with kinetica:engineers_goggles", "kill @e[type=item]"]
     for command in commands + wear:

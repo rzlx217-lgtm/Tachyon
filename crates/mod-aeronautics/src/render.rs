@@ -67,7 +67,7 @@ pub fn rotor_models(block: &crate::net::RenderBlock) -> Option<(&'static str, &'
     Some((base, if flipped { reversed } else { normal }))
 }
 
-const STANDALONE_MODELS: [&str; 2] = [BURNER_FIRE, ACTIVE_ASSEMBLER];
+const STANDALONE_MODELS: [&str; 3] = [BURNER_FIRE, ACTIVE_ASSEMBLER, crate::rope::MODEL];
 
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
 
@@ -138,7 +138,12 @@ pub(crate) fn draw_animated_parts(
 ) {
     let vessels = solid::render_vessels(host.dimension(), f64::from(event.view.partial_tick));
     crate::spring::draw(host, event, &vessels);
-    crate::rope::draw(host, event, &vessels);
+    let rope_model = MODELS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(crate::rope::MODEL)
+        .copied();
+    crate::rope::draw(host, event, &vessels, rope_model);
     crate::plunger::draw(host, event, &vessels);
     if vessels.is_empty() {
         return;

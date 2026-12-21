@@ -402,14 +402,15 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
         .enumerate()
         .filter_map(|(i, cell)| {
             let pos = &cell.local;
-            // A portable-only craft animates from the pilot's throttle. A zero
-            // reading would override it even though no shaft is attached.
-            if !net.drives.contains_key(pos) && crate::rotor_id(&cell.id) {
+            let blade = body.blade_rpm(*pos);
+            if blade.is_none() && !net.drives.contains_key(pos) && crate::rotor_id(&cell.id) {
                 return None;
             }
-            let network = *solution.network_of.get(pos)?;
-            let stats = solution.networks[network];
-            let rpm = net.drives.get(pos).copied().unwrap_or(solution.speeds[pos]);
+            let network = solution.network_of.get(pos);
+            let stats = network.map(|&id| solution.networks[id]);
+            let rpm = blade
+                .or_else(|| net.drives.get(pos).copied())
+                .or_else(|| solution.speeds.get(pos).copied())?;
             let angle = body
                 .rotor_angles
                 .binary_search_by_key(pos, |(p, _)| *p)
@@ -420,9 +421,10 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
                 rpm,
                 angle,
                 stroke,
-                stress: stats.stress,
-                capacity: stats.capacity,
-                stalled: stats.overstressed || jammed.contains(&network),
+                stress: stats.map_or(0., |s| s.stress),
+                capacity: stats.map_or(0., |s| s.capacity),
+                stalled: stats.is_some_and(|s| s.overstressed)
+                    || network.is_some_and(|id| jammed.contains(id)),
             })
         })
         .collect();

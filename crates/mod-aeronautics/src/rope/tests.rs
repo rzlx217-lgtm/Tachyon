@@ -90,6 +90,11 @@ fn lift_replaces_only_the_local_pair_and_disconnect_clears_preview_and_links() {
             link: pair.clone(),
         });
     }
+    // Server updates arrive before the next client tick. The transient render
+    // state therefore still shows the previous rope length until interpolation
+    // advances it.
+    assert_eq!(client.view(DIM), (Some(first), vec![(pair.ends, 7.)]));
+    client.client_tick();
     assert_eq!(client.view(DIM), (Some(first), vec![(pair.ends, 6.)]));
     client.apply(Update::Remove {
         dimension: DIM.into(),
@@ -101,6 +106,33 @@ fn lift_replaces_only_the_local_pair_and_disconnect_clears_preview_and_links() {
     for dim in [DIM, other] {
         assert_eq!(client.view(dim), (None, vec![]));
     }
+}
+
+#[test]
+fn winch_length_is_interpolated_between_client_ticks() {
+    let mut client = Client::default();
+    let pair = link();
+    client.apply(Update::Put {
+        previous: pair.ends[0].anchor,
+        link: pair.clone(),
+    });
+    assert_eq!(client.view_at(DIM, 0.5).1, vec![(pair.ends, 8.)]);
+
+    let mut shorter = pair.clone();
+    shorter.length = 6.;
+    client.apply(Update::Put {
+        previous: shorter.ends[0].anchor,
+        link: shorter.clone(),
+    });
+    // The target changes immediately, while the rendered length still starts
+    // at the previous tick's value until the client tick advances it.
+    assert_eq!(client.view(DIM).1, vec![(pair.ends, 8.)]);
+    client.client_tick();
+    assert_eq!(client.view_at(DIM, 0.0).1, vec![(pair.ends, 8.)]);
+    assert_eq!(client.view_at(DIM, 0.5).1, vec![(pair.ends, 7.)]);
+    assert_eq!(client.view_at(DIM, 1.0).1, vec![(pair.ends, 6.)]);
+    client.client_tick();
+    assert_eq!(client.view(DIM).1, vec![(pair.ends, 6.)]);
 }
 
 #[test]
@@ -148,4 +180,32 @@ fn slack_cable_sags_between_fixed_eyes_and_respects_the_shared_line_budget() {
     cable(&mut lines, 2, b, a, 10., 0xffffffff);
     assert_eq!(lines.len(), 2);
     assert_eq!((lines[1].from, lines[1].to), (b, a));
+}
+
+#[test]
+fn model_segments_meet_at_the_eyes_without_stretching_the_cross_section() {
+    let start = [12., 81., -3.];
+    for (end, length) in [
+        ([12., 77., -3.], 4.),
+        ([18., 81., -3.], 6.),
+        ([17., 83., -2.], 8.),
+    ] {
+        let copies = strand_copies(start, end, length, 0xffffffff);
+        let mut previous = start;
+        for copy in copies {
+            let point = |x: f32, y: f32, z: f32| {
+                [0, 1, 2].map(|r| {
+                    let m = &copy.transform[4 * r..];
+                    copy.origin[r] + f64::from(m[0] * x + m[1] * y + m[2] * z + m[3])
+                })
+            };
+            let base = point(0.5, 0., 0.5);
+            assert!(v_len(v_sub(base, previous)) < 1e-6);
+            for side in [point(1., 0., 0.5), point(0.5, 0., 1.)] {
+                assert!((v_len(v_sub(side, base)) - 0.5).abs() < 1e-6);
+            }
+            previous = point(0.5, 1., 0.5);
+        }
+        assert!(v_len(v_sub(previous, end)) < 1e-6);
+    }
 }

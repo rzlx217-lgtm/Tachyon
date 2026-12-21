@@ -212,6 +212,7 @@ pub(crate) fn evaluate_with_bearing(
 
     let mut redstone_burner_heat = 0_u8;
     let mut powered_steam_vents = Vec::new();
+    let mut signals = std::collections::BTreeMap::new();
     let mut redstone_brake = false;
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
         let sig = signal[sparse_idx];
@@ -224,6 +225,7 @@ pub(crate) fn evaluate_with_bearing(
             }
             BlockRole::SteamVent => {
                 powered_steam_vents.push(orig_idx);
+                signals.insert(blocks[orig_idx].local, sig.min(15));
             }
             BlockRole::WheelMount => {
                 redstone_brake = true;
@@ -246,6 +248,7 @@ pub(crate) fn evaluate_with_bearing(
     let mut result = OnboardNetworkState {
         redstone_burner_heat,
         powered_steam_vents,
+        signals,
         redstone_brake,
         analog_throttle_trim,
         ..Default::default()

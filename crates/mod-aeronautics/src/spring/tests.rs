@@ -76,16 +76,47 @@ fn replacing_a_pair_preserves_the_other_dimension_and_disconnect_clears_both() {
     }
     let links = client.view(DIM).0.unwrap();
     assert_eq!(links.len(), 1);
-    assert_eq!(links[&c.ends[0]], c);
+    assert_eq!(links[&c.ends[0]].coil, c);
     client.apply(Update::Remove {
         dimension: DIM.into(),
         first: c.ends[0],
     });
     assert!(client.view(DIM).0.is_none());
-    assert_eq!(client.view(other).0.unwrap()[&first], coil());
+    assert_eq!(client.view(other).0.unwrap()[&first].coil, coil());
     client.apply(Update::Reset);
     assert_eq!(client.view(DIM), (None, None));
     assert_eq!(client.view(other), (None, None));
+}
+
+#[test]
+fn spring_length_is_interpolated_between_client_ticks() {
+    let mut client = Client::default();
+    let c = coil();
+    client.apply(Update::Put {
+        dimension: DIM.into(),
+        previous: c.ends[0],
+        coil: c,
+    });
+    let mut shorter = c;
+    shorter.length = 4.75;
+    client.apply(Update::Put {
+        dimension: DIM.into(),
+        previous: shorter.ends[0],
+        coil: shorter,
+    });
+
+    let before = client.view(DIM).0.unwrap();
+    let initial = before[&c.ends[0]];
+    assert_eq!(initial.length_at(0.0), 5.0);
+    assert_eq!(initial.length_at(1.0), 5.0);
+
+    client.client_tick();
+    let after = client.view(DIM).0.unwrap();
+    let rendered = after[&c.ends[0]];
+    assert_eq!(rendered.length_at(0.0), 5.0);
+    assert!(rendered.length_at(0.5) < 5.0);
+    assert!(rendered.length_at(1.0) < 5.0);
+    assert!(rendered.length_at(1.0) > shorter.length);
 }
 
 #[test]

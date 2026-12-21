@@ -109,11 +109,33 @@ impl Update {
     }
 }
 
-type Links = HashMap<Anchor, Coil>;
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct VisualCoil {
+    coil: Coil,
+    previous_length: f64,
+    render_length: f64,
+}
+
+impl VisualCoil {
+    fn new(coil: Coil) -> Self {
+        Self {
+            previous_length: coil.length,
+            render_length: coil.length,
+            coil,
+        }
+    }
+
+    fn length_at(self, partial: f64) -> f64 {
+        let partial = partial.clamp(0.0, 1.0);
+        self.previous_length + (self.render_length - self.previous_length) * partial
+    }
+}
+
+type VisualLinks = HashMap<Anchor, VisualCoil>;
 
 #[derive(Default)]
 struct Client {
-    links: HashMap<String, Arc<Links>>,
+    visual_links: HashMap<String, Arc<VisualLinks>>,
     selection: Option<Start>,
 }
 
@@ -127,26 +149,50 @@ impl Client {
                 previous,
                 coil,
             } => {
-                let links = Arc::make_mut(self.links.entry(dimension).or_default());
+                let visuals = Arc::make_mut(self.visual_links.entry(dimension).or_default());
                 if previous != coil.ends[0] {
-                    links.remove(&previous);
+                    visuals.remove(&previous);
                 }
-                links.insert(coil.ends[0], coil);
+                match visuals.get_mut(&coil.ends[0]) {
+                    Some(old) if old.coil.ends == coil.ends => {
+                        old.coil = coil;
+                    }
+                    _ => {
+                        visuals.insert(coil.ends[0], VisualCoil::new(coil));
+                    }
+                }
             }
             Update::Remove { dimension, first } => {
-                if let Some(links) = self.links.get_mut(&dimension) {
-                    Arc::make_mut(links).remove(&first);
-                    if links.is_empty() {
-                        self.links.remove(&dimension);
+                if let Some(visuals) = self.visual_links.get_mut(&dimension) {
+                    Arc::make_mut(visuals).remove(&first);
+                    if visuals.is_empty() {
+                        self.visual_links.remove(&dimension);
                     }
                 }
             }
         }
     }
 
-    fn view(&self, dimension: &str) -> (Option<Arc<Links>>, Option<Anchor>) {
+    fn view(&self, dimension: &str) -> (Option<Arc<VisualLinks>>, Option<Anchor>) {
         let start = self.selection.as_ref().filter(|s| s.dimension == dimension);
-        (self.links.get(dimension).cloned(), start.map(|s| s.anchor))
+        (
+            self.visual_links.get(dimension).cloned(),
+            start.map(|s| s.anchor),
+        )
+    }
+
+    fn client_tick(&mut self) {
+        for visuals in self.visual_links.values_mut() {
+            let visuals = Arc::make_mut(visuals);
+            for visual in visuals.values_mut() {
+                visual.previous_length = visual.render_length;
+                // Create's LerpedFloat uses an exponential chaser with a 0.2
+                // rate. This keeps quarter-block edits smooth without lagging
+                // behind a sequence of fast server updates.
+                visual.render_length +=
+                    (visual.coil.length - visual.render_length) * (1.0 - (-0.2_f64).exp());
+            }
+        }
     }
 }
 
@@ -157,6 +203,13 @@ pub(crate) fn apply(update: Update) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .apply(update);
+}
+
+pub(crate) fn client_tick() {
+    CLIENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .client_tick();
 }
 
 #[derive(Clone, Copy)]
@@ -333,7 +386,7 @@ pub(crate) fn draw(
     vessels: &[RenderVessel],
 ) {
     let dim = host.dimension();
-    let (links, start) = CLIENT
+    let (visual_links, start) = CLIENT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .view(dim);
@@ -345,20 +398,21 @@ pub(crate) fn draw(
         usage.quad_capacity.saturating_sub(usage.quads) as usize,
     );
     preview(host, vessels, start, &mut mesh);
-    if let Some(links) = links {
+    if let Some(visual_links) = visual_links {
+        let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
         let mut visible = Vec::new();
-        for coil in links.values() {
-            let [Some(a), Some(b)] = coil.ends.map(|e| e.mount(vessels)) else {
+        for visual in visual_links.values() {
+            let [Some(a), Some(b)] = visual.coil.ends.map(|e| e.mount(vessels)) else {
                 continue;
             };
             let distance = v_len_sq(v_sub(camera, a.center)).min(v_len_sq(v_sub(camera, b.center)));
             if distance <= 96. * 96. {
-                visible.push((distance, [a, b], coil));
+                visible.push((distance, [a, b], *visual));
             }
         }
         visible.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, ends, coil) in visible {
-            mesh.coil(ends, coil.size, coil.length, None);
+        for (_, ends, visual) in visible {
+            mesh.coil(ends, visual.coil.size, visual.length_at(partial), None);
         }
     }
     if !mesh.quads.is_empty() {

@@ -3,7 +3,8 @@
 use crate::catalog::{self, BlockRole};
 use crate::mass::{BlockCell, MassProperties};
 use crate::math::{
-    Quat, Vec3, air_density, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len, v_scale,
+    Pos, Quat, Vec3, air_density, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len,
+    v_scale,
 };
 
 /// Normalized pilot controls for airships, planes, and offroad rovers.
@@ -76,6 +77,7 @@ pub fn step_aero(
         blocks,
         input,
         &net,
+        None,
     )
 }
 
@@ -88,6 +90,9 @@ pub(crate) fn step_driven(
     blocks: &[BlockCell],
     input: PilotInput,
     net: &crate::onboard::OnboardNetworkState,
+    // A stateless evaluation reports steady thrust. The simulation carries
+    // blade speed between steps without changing the transmission solution.
+    blades: Option<(&mut Vec<(Pos, f32)>, f64)>,
 ) -> AeroResult {
     let input = input.clamped();
     let rho = air_density(world_y);
@@ -123,6 +128,10 @@ pub(crate) fn step_driven(
         0.7
     };
 
+    let mut next_blades = Vec::new();
+    let response = blades
+        .as_ref()
+        .map_or(1., |(_, dt)| 1. - 0.85_f64.powf(dt * 20.)) as f32;
     let mut total_thrust_n = 0.0_f64;
     for cell in blocks {
         let role = catalog::classify(&cell.id).role;
@@ -134,7 +143,7 @@ pub(crate) fn step_driven(
         match role {
             BlockRole::Propeller | BlockRole::GyroPropeller => {
                 // Calibrate one 64 RPM prop to the original full-throttle thrust.
-                let drive = net.drives.get(&cell.local).map_or_else(
+                let mut drive = net.drives.get(&cell.local).map_or_else(
                     || {
                         // The transmission already signs its RPM. Only the auxiliary
                         // drive needs to account for blade pitch here.
@@ -145,6 +154,27 @@ pub(crate) fn step_driven(
                     },
                     |rpm| f64::from(*rpm) / 64.0,
                 );
+                // BasePropellerBlockEntity approaches shaft speed by 15% per
+                // tick. Large bearings have a different, sail-dependent law.
+                if let Some((old, _)) = &blades
+                    && matches!(
+                        cell.id.as_str(),
+                        "aeronautics:wooden_propeller"
+                            | "aeronautics:andesite_propeller"
+                            | "aeronautics:smart_propeller"
+                    )
+                {
+                    let last = old
+                        .binary_search_by_key(&cell.local, |(p, _)| *p)
+                        .map_or(0., |i| old[i].1);
+                    let target = (drive * 64.) as f32;
+                    let mut rpm = last + (target - last) * response;
+                    if (rpm - target).abs() < 0.001 {
+                        rpm = target;
+                    }
+                    next_blades.push((cell.local, rpm));
+                    drive = f64::from(rpm) / 64.;
+                }
                 if drive == 0.0 {
                     continue;
                 }
@@ -158,7 +188,7 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
             }
             BlockRole::SteamVent => {
-                let active = if cell.powered {
+                let active = if cell.powered || net.signals.contains_key(&cell.local) {
                     1.0
                 } else {
                     f64::from(input.throttle.abs())
@@ -189,6 +219,11 @@ pub(crate) fn step_driven(
             }
             _ => {}
         }
+    }
+
+    if let Some((speeds, _)) = blades {
+        next_blades.sort_unstable_by_key(|(pos, _)| *pos);
+        *speeds = next_blades;
     }
 
     // Sail wing lift: proportional to sail area * horizontal airspeed * (base camber + small pitch angle).
@@ -257,6 +292,36 @@ mod tests {
     use crate::math::Facing;
 
     #[test]
+    fn off_center_vent_has_the_same_thrust_and_torque_on_wire_or_local_power() {
+        let solve = |local, throttle| {
+            let mut vent = BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North);
+            vent.powered = local;
+            let blocks = [
+                BlockCell::new([0; 3], "minecraft:redstone_block", Facing::Up),
+                vent,
+            ];
+            let mass = crate::mass::compute_mass_properties(&blocks);
+            step_aero(
+                64.,
+                [0.; 3],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &blocks,
+                PilotInput {
+                    throttle,
+                    ..Default::default()
+                },
+            )
+        };
+        let via_wire = solve(false, 0.);
+        assert_eq!(via_wire.total_thrust_n, 3600.);
+        assert!(via_wire.torque_local[1] > 0.);
+        assert_eq!(solve(false, 0.35), via_wire);
+        assert_eq!(solve(true, 1.), via_wire);
+    }
+
+    #[test]
     fn reverse_blades_once_for_auxiliary_and_transmission_drive() {
         let force = |reversed: bool, throttle, rpm| {
             let mut prop = BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::East);
@@ -282,6 +347,7 @@ mod tests {
                     ..Default::default()
                 },
                 &net,
+                None,
             )
             .force_world[0]
         };
