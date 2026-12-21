@@ -689,3 +689,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Farmer's Delight 1.21.1-1.3.4
+
+Copyright (c) 2020 vectorwing. The recipe index, item data and porting
+rules in `mod-farmers-delight` and `tools/farmersdelight` adapt
+[Farmer's Delight](https://github.com/vectorwing/FarmersDelight).
+See the [MIT license](LICENSES/FarmersDelight.txt), also included with
+each converted package. The original art and sound are read from the
+player's local JAR during import.

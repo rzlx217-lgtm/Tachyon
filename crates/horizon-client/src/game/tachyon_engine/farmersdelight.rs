@@ -1,0 +1,900 @@
+//! World adapter for Farmer's Delight. Per-dimension saves and remote views
+//! share Tachyon's existing held-stack protocol.
+use super::{Game, ItemStack, OWNERS, Owner, Shown, Vertex};
+use glam::{DVec3, Mat4, Vec3};
+use horizon_assets::item_model::DisplayContext;
+use horizon_core::random::RandomSource;
+use mod_farmers_delight::{Stack, Station, feast, tool};
+
+type Pos = [i32; 3];
+
+impl Game<'_> {
+    fn fd_block(&self, [x, y, z]: Pos) -> &str {
+        self.pack
+            .assets
+            .registry
+            .state(self.world.block(x, y, z))
+            .map_or("", |s| s.name.as_str())
+    }
+
+    fn fd_property(&self, [x, y, z]: Pos, key: &str) -> Option<&str> {
+        self.pack
+            .assets
+            .registry
+            .state(self.world.block(x, y, z))?
+            .properties
+            .get(key)
+            .map(String::as_str)
+    }
+
+    fn fd_set(&mut self, p: Pos, key: &str, value: &str) -> bool {
+        let registry = self.pack.assets.registry;
+        let old = self.world.block(p[0], p[1], p[2]);
+        let Some(mut state) = registry.state(old).cloned() else {
+            return false;
+        };
+        state.properties.insert(key.into(), value.into());
+        let Ok(id) = registry.resolve(&state) else {
+            return false;
+        };
+        id != old && self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
+    }
+
+    fn fd_replace(&mut self, p: Pos, name: &str) -> bool {
+        let Some(id) = self.pack.assets.registry.default_state(name) else {
+            return false;
+        };
+        self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
+    }
+
+    fn fd_sound(&mut self, pos: Pos, event: &str) {
+        if let Some(level) = self.native_level(self.native_dimension()) {
+            self.native_level_play_sound(
+                level,
+                event,
+                pos.map(|v| f64::from(v) + 0.5),
+                4,
+                1.0,
+                1.0,
+            );
+        }
+    }
+
+    fn fd_heat(&self, p: Pos) -> bool {
+        match self.fd_block(p) {
+            "farmersdelight:stove" | "minecraft:campfire" | "minecraft:soul_campfire" => {
+                self.fd_property(p, "lit") == Some("true")
+            }
+            "minecraft:fire"
+            | "minecraft:soul_fire"
+            | "minecraft:magma_block"
+            | "minecraft:lava"
+            | "minecraft:lava_cauldron" => true,
+            _ => false,
+        }
+    }
+
+    pub(super) fn fd_tick(&self, owner: &mut Owner, drops: &mut Vec<(Pos, ItemStack)>) -> bool {
+        if owner.kitchens.is_empty()
+            || self
+                .pack
+                .assets
+                .registry
+                .default_state("farmersdelight:stove")
+                .is_none()
+        {
+            return false;
+        }
+        let mut changed = false;
+        owner.kitchens.retain(|&p, station| {
+            let [x, y, z] = p;
+            if !self.world.loaded(x, z) {
+                return true;
+            }
+            if self.fd_block(p) != station.block() {
+                for (id, count) in station.display() {
+                    drops.push((p, ItemStack::new(&id, count)));
+                }
+                changed = true;
+                return false;
+            }
+            if matches!(station, Station::Board(_)) {
+                return true;
+            }
+            let source = if matches!(station, Station::Stove(_)) {
+                p
+            } else if matches!(
+                self.fd_block([x, y - 1, z]),
+                "minecraft:hopper" | "create:chute"
+            ) {
+                [x, y - 2, z]
+            } else {
+                [x, y - 1, z]
+            };
+            if let Some(change) = station.tick(self.fd_heat(source)) {
+                for Stack(id, n) in change.output {
+                    drops.push(([x, y + 1, z], ItemStack::new(&id, n)));
+                }
+                changed = true;
+            } else if station.progressing() {
+                owner.mills_changed = true;
+            }
+            !station.empty()
+        });
+        changed
+    }
+
+    pub(super) fn fd_takes_use(&self, p: Pos, held: Option<&ItemStack>) -> bool {
+        let Some(name) = self.fd_block(p).strip_prefix("farmersdelight:") else {
+            return false;
+        };
+        let hand = held.map_or("", |s| &*s.item);
+        match name {
+            "stove" | "skillet" => {
+                hand.is_empty()
+                    || hand == "minecraft:flint_and_steel"
+                    || hand.ends_with("_shovel")
+                    || held.is_some_and(|s| {
+                        self.recipes()
+                            .cook(&self.loop_context, "minecraft:campfire_cooking", s)
+                            .is_some()
+                    })
+            }
+            "cutting_board" => {
+                hand.is_empty() || tool(hand).is_some() || mod_farmers_delight::can_cut(hand)
+            }
+            "cooking_pot" => true,
+            "budding_tomatoes" => self.fd_property(p, "age") == Some("7"),
+            "tomatoes" | "tomatoes_on_rope" => self.fd_property(p, "age") == Some("3"),
+            "rice" | "rice_panicles" => hand == "minecraft:bone_meal",
+            "rich_soil" => tool(hand) == Some("hoe"),
+            "apple_pie" | "chocolate_pie" | "sweet_berry_cheesecake" | "pumpkin_pie" => {
+                hand.is_empty() || tool(hand) == Some("knife")
+            }
+            _ => name.ends_with("_block") && (hand.is_empty() || hand == "minecraft:bowl"),
+        }
+    }
+
+    pub(super) fn fd_use(&mut self, pos: Pos) -> bool {
+        if !self.fd_block(pos).starts_with("farmersdelight:") {
+            return false;
+        }
+        let held = self.held().cloned();
+        if !self.fd_takes_use(pos, held.as_ref()) {
+            return false;
+        }
+        let hand = held.as_ref().map(|s| &*s.item);
+        let block = self.fd_block(pos).to_owned();
+        let above = [pos[0], pos[1] + 1, pos[2]];
+        match block.as_str() {
+            "farmersdelight:stove" => {
+                let lit = self.fd_heat(pos);
+                if (!lit && hand == Some("minecraft:flint_and_steel"))
+                    || (lit && hand.and_then(tool) == Some("shovel"))
+                {
+                    if self.fd_set(pos, "lit", if lit { "false" } else { "true" }) {
+                        self.damage_held(1);
+                        self.fd_sound(
+                            pos,
+                            if lit {
+                                "minecraft:block.fire.extinguish"
+                            } else {
+                                "minecraft:item.flintandsteel.use"
+                            },
+                        );
+                    }
+                    return true;
+                }
+                if self.fd_block(above) != "minecraft:air" && hand.is_some() {
+                    return false;
+                }
+            }
+            "farmersdelight:rice" | "farmersdelight:rice_panicles" => {
+                let mut base = pos;
+                if block.ends_with("panicles") {
+                    base[1] -= 1;
+                }
+                let upper = [base[0], base[1] + 1, base[2]];
+                if self.fd_block(base) != "farmersdelight:rice" {
+                    return false;
+                }
+                let age = self
+                    .fd_property(base, "age")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                let top = if self.fd_block(upper) == "farmersdelight:rice_panicles" {
+                    self.fd_property(upper, "age").and_then(|n| n.parse().ok())
+                } else {
+                    None
+                };
+                let growth = if top.is_some() {
+                    (2 + self.world.random.next_int_bound(4).unwrap()) as u8 / 3
+                } else {
+                    1 + self.world.random.next_int_bound(4).unwrap() as u8
+                };
+                let Some((next, panicle)) = mod_farmers_delight::grow_rice(
+                    age,
+                    top,
+                    self.fd_block(upper) == "minecraft:air",
+                    growth,
+                ) else {
+                    return false;
+                };
+                if next != age && !self.fd_set(base, "age", &next.to_string()) {
+                    return false;
+                }
+                if let Some(value) = panicle {
+                    if top.is_none() && !self.fd_replace(upper, "farmersdelight:rice_panicles") {
+                        return false;
+                    }
+                    self.fd_set(base, "supporting", "true");
+                    self.fd_set(upper, "age", &value.to_string());
+                }
+                self.tachyon_spend_held(1);
+                return true;
+            }
+            "farmersdelight:rich_soil" => {
+                if self.fd_block(above) == "minecraft:air"
+                    && self.fd_replace(pos, "farmersdelight:rich_soil_farmland")
+                {
+                    self.damage_held(1);
+                    self.fd_sound(pos, "minecraft:item.hoe.till");
+                    return true;
+                }
+                return false;
+            }
+            "farmersdelight:budding_tomatoes"
+            | "farmersdelight:tomatoes"
+            | "farmersdelight:tomatoes_on_rope" => {
+                if self.fd_set(
+                    pos,
+                    "age",
+                    if block.ends_with("budding_tomatoes") {
+                        "4"
+                    } else {
+                        "0"
+                    },
+                ) {
+                    let count = if self.world.random.next_float() < 0.5 {
+                        1
+                    } else {
+                        2
+                    };
+                    self.give_or_drop(ItemStack::new("farmersdelight:tomato", count));
+                    if self.world.random.next_float() < 0.05 {
+                        self.give_or_drop(ItemStack::new("farmersdelight:rotten_tomato", 1));
+                    }
+                    self.fd_sound(pos, "farmersdelight:block.tomatoes.pick_tomatoes");
+                }
+                return true;
+            }
+            _ => {}
+        }
+        if let Some(bites) = self
+            .fd_property(pos, "bites")
+            .and_then(|s| s.parse::<u8>().ok())
+        {
+            if (bites == 3 && self.fd_replace(pos, "minecraft:air"))
+                || (bites < 3 && self.fd_set(pos, "bites", &(bites + 1).to_string()))
+            {
+                if hand.is_some() {
+                    self.damage_held(1);
+                }
+                self.give_or_drop(ItemStack::new(&format!("{block}_slice"), 1));
+                self.fd_sound(pos, "farmersdelight:block.food.slice");
+            }
+            return true;
+        }
+        if let Some(left) = self
+            .fd_property(pos, "servings")
+            .and_then(|s| s.parse::<u8>().ok())
+        {
+            if left == 0 {
+                return self.fd_replace(pos, "minecraft:air");
+            }
+            let Some((id, bowl)) = feast(&block, left) else {
+                return false;
+            };
+            if bowl && hand != Some("minecraft:bowl") {
+                return false;
+            }
+            let changed = if left == 1 && block.ends_with(":stuffed_pumpkin_block") {
+                self.fd_replace(pos, "minecraft:air")
+            } else {
+                self.fd_set(pos, "servings", &(left - 1).to_string())
+            };
+            if changed {
+                if bowl {
+                    self.tachyon_spend_held(1);
+                }
+                self.give_or_drop(ItemStack::new(id, 1));
+                self.fd_sound(pos, "farmersdelight:block.food.take_portion");
+            }
+            return true;
+        }
+        let Some(empty) = Station::new(&block) else {
+            return false;
+        };
+        let cook = held
+            .as_ref()
+            .and_then(|s| {
+                self.recipes()
+                    .cook(&self.loop_context, "minecraft:campfire_cooking", s)
+            })
+            .map(|r| {
+                (
+                    Stack(r.result.item.to_string(), r.result.count),
+                    r.time as u32,
+                )
+            });
+        let root = self.save.root.clone();
+        let dim = self.dim.id();
+        let change = OWNERS.with_borrow_mut(|owners| {
+            let owner = owners.entry(dim).or_default();
+            owner.load(&root, dim);
+            let mut station = owner.kitchens.get(&pos).cloned().unwrap_or(empty);
+            if station.block() != block {
+                return None;
+            }
+            let change = station.interact(hand, cook, || self.world.random.next_float())?;
+            // Names/counts alone cannot round-trip renamed or enchanted inputs.
+            if change.consume
+                && held
+                    .as_ref()
+                    .is_some_and(|s| s.extra.is_some() || s.damage > 0)
+            {
+                return None;
+            }
+            if station.empty() {
+                owner.kitchens.remove(&pos);
+            } else {
+                owner.kitchens.insert(pos, station);
+            }
+            owner.save(&root, dim);
+            Some(change)
+        });
+        let Some(change) = change else { return false };
+        if change.consume {
+            self.tachyon_spend_held(1);
+        }
+        if change.wear {
+            self.damage_held(1);
+        }
+        for Stack(id, n) in change.output {
+            self.give_or_drop(ItemStack::new(&id, n));
+        }
+        if change.experience > 0.0 {
+            let xp = change.experience.floor() as u32
+                + u32::from(self.world.random.next_float() < change.experience.fract());
+            if xp > 0 {
+                self.spawn_orbs(pos.map(|v| f64::from(v) + 0.5), xp);
+            }
+        }
+        if let Some(event) = change.sound {
+            self.fd_sound(pos, event);
+        }
+        true
+    }
+
+    /// Show the pot's slots, progress and serving container without goggles.
+    pub(super) fn fd_hud(&self, pos: Pos) -> Option<Vec<String>> {
+        let block = self.fd_block(pos);
+        Station::new(block)?;
+        let items = self.tachyon_view(|_, shown| shown.held.get(&pos).cloned())?;
+        let mut lines = Vec::new();
+        if self.remote.is_none() {
+            OWNERS.with_borrow(|owners| {
+                let station = owners.get(self.dim.id())?.kitchens.get(&pos)?;
+                let (id, progress, container) = station.status()?;
+                let name = self.tachyon_item_name(id);
+                let status = if let Some(container) = container {
+                    format!("{} → {name}", self.tachyon_item_name(container))
+                } else {
+                    format!("{name}  {progress}%")
+                };
+                lines.push(status);
+                Some(())
+            });
+        }
+        if block == "farmersdelight:cooking_pot" {
+            let mut counts = std::collections::BTreeMap::new();
+            for (id, count) in items {
+                *counts.entry(id).or_insert(0u32) += count;
+            }
+            for (id, count) in counts {
+                lines.push(format!("{count} × {}", self.tachyon_item_name(&id)));
+            }
+        }
+        Some(lines)
+    }
+
+    pub(super) fn fd_render(&self, shown: &Shown, camera: DVec3, out: &mut Vec<Vertex>) {
+        for (&pos, items) in &shown.held {
+            let origin = DVec3::from_array(pos.map(f64::from)) - camera;
+            if origin.length_squared() > 64.0 * 64.0 {
+                continue;
+            }
+            let block = self.fd_block(pos);
+            let (height, scale, grid) = match block {
+                "farmersdelight:cutting_board" => (0.11, 0.6, false),
+                "farmersdelight:skillet" => (0.13, 0.5, false),
+                "farmersdelight:stove" => (1.02, 0.375, true),
+                _ => continue,
+            };
+            let yaw = match self.fd_property(pos, "facing") {
+                Some("west") => -90.0_f32,
+                Some("south") => 0.0,
+                Some("east") => 90.0,
+                _ => 180.0,
+            };
+            let [x, y, z] = pos;
+            let light =
+                horizon_client::block_entity_render::vertex_light(self.world.light(x, y + 1, z));
+            for (i, (id, _)) in items.iter().take(if grid { 6 } else { 1 }).enumerate() {
+                let item = self.resolve_item(
+                    &ItemStack::new(id, 1),
+                    DisplayContext::Fixed,
+                    None,
+                    i as i32,
+                );
+                if item.is_empty() {
+                    continue;
+                }
+                let offset = if grid {
+                    Vec3::new(0.3 - (i % 3) as f32 * 0.3, 0., 0.2 - (i / 3) as f32 * 0.4)
+                } else {
+                    Vec3::ZERO
+                };
+                // A log sits upright. A sprite lies flat above the board's top.
+                let (height, scale, tilt) =
+                    if item.uses_block_light() && block == "farmersdelight:cutting_board" {
+                        (0.30, 0.8, Mat4::IDENTITY)
+                    } else {
+                        (
+                            height,
+                            scale,
+                            Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                        )
+                    };
+                let pose = Mat4::from_translation(origin.as_vec3() + Vec3::new(0.5, height, 0.5))
+                    * Mat4::from_rotation_y(yaw.to_radians())
+                    * Mat4::from_translation(offset)
+                    * tilt
+                    * Mat4::from_scale(Vec3::splat(scale));
+                self.submit_item_world(&item, pose, light, out);
+            }
+        }
+    }
+}
+
+impl super::super::GameLevel<'_> {
+    pub(in crate::game) fn fd_place(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+        context: &horizon_world::level::PlacementContext,
+        answer: &mut Option<Option<horizon_world::registry::BlockStateId>>,
+    ) {
+        if answer.is_some() {
+            return;
+        }
+        let Some(name) = self
+            .native_state_block(state)
+            .and_then(|s| s.strip_prefix("farmersdelight:"))
+        else {
+            return;
+        };
+        let p = context.pos;
+        if name == "rice" {
+            let water = self.registry.state(self.world.block(p.x, p.y, p.z));
+            let soil = self.native_state_block(self.world.block(p.x, p.y - 1, p.z));
+            let source = water.is_some_and(|b| {
+                b.name == "minecraft:water" && b.properties.get("level").is_some_and(|v| v == "0")
+            });
+            let fertile = matches!(
+                soil,
+                Some(
+                    "minecraft:dirt"
+                        | "minecraft:grass_block"
+                        | "minecraft:coarse_dirt"
+                        | "minecraft:podzol"
+                        | "minecraft:rooted_dirt"
+                        | "minecraft:mycelium"
+                        | "minecraft:farmland"
+                        | "minecraft:mud"
+                        | "farmersdelight:rich_soil"
+                        | "farmersdelight:rich_soil_farmland"
+                )
+            );
+            *answer = Some((source && fertile).then_some(state));
+            return;
+        }
+        if name == "rope" {
+            let mut placed = state;
+            for d in Direction::ALL {
+                let [x, y, z] = d.normal();
+                let neighbour = self.world.block(p.x + x, p.y + y, p.z + z);
+                placed = self.fd_rope(placed, d, neighbour).unwrap_or(placed);
+            }
+            if self.fd_water(p.x, p.y, p.z) {
+                placed = self
+                    .native_state_with_property(placed, "waterlogged", "true")
+                    .unwrap_or(placed);
+            }
+            *answer = Some(Some(placed));
+            return;
+        }
+        if matches!(name, "rice_bale" | "tatami") {
+            let side = if name == "tatami" {
+                context.face.opposite()
+            } else {
+                context.face
+            };
+            *answer = Some(self.native_state_with_property(state, "facing", face(side)));
+            return;
+        }
+        let forward = super::hose::horizontal(context.yaw);
+        if name == "full_tatami_mat" {
+            let [x, _, z] = forward.offset();
+            let other = self.world.block(p.x + x, p.y, p.z + z);
+            let below = self.world.block(p.x + x, p.y - 1, p.z + z);
+            if self.native_state_block(other) != Some("minecraft:air")
+                || self.native_state_block(below) == Some("minecraft:air")
+            {
+                *answer = Some(None);
+                return;
+            }
+        }
+        let facing = match name {
+            "skillet"
+            | "apple_pie"
+            | "chocolate_pie"
+            | "sweet_berry_cheesecake"
+            | "pumpkin_pie"
+            | "full_tatami_mat" => forward,
+            "cutting_board" | "cooking_pot" | "stove" | "half_tatami_mat" => forward.opposite(),
+            n if n.ends_with("_cabinet") || n.ends_with("_block") => forward.opposite(),
+            _ => return,
+        };
+        let Some(mut placed) = self.native_state_with_property(state, "facing", facing.name())
+        else {
+            return;
+        };
+        if matches!(name, "cooking_pot" | "skillet") {
+            let below = self.world.block(p.x, p.y - 1, p.z);
+            placed = self
+                .fd_support(placed, below, context.face == Direction::Down)
+                .unwrap_or(placed);
+        }
+        *answer = Some(Some(placed));
+    }
+}
+
+use horizon_core::{geometry::Direction, position::BlockPos};
+use horizon_world::{
+    level::{LevelAccess, Ticks},
+    registry::BlockStateId,
+};
+
+fn face(d: Direction) -> &'static str {
+    match d {
+        Direction::Down => "down",
+        Direction::Up => "up",
+        Direction::North => "north",
+        Direction::South => "south",
+        Direction::West => "west",
+        Direction::East => "east",
+    }
+}
+
+const MAT: &str = "farmersdelight:full_tatami_mat";
+
+impl Game<'_> {
+    pub(in crate::game) fn fd_place_mat_head(&mut self, pos: BlockPos) {
+        let p = [pos.x, pos.y, pos.z];
+        if self.remote.is_some()
+            || self.fd_block(p) != MAT
+            || self.fd_property(p, "part") != Some("foot")
+        {
+            return;
+        }
+        let Some(d) = Direction::ALL
+            .into_iter()
+            .find(|d| self.fd_property(p, "facing") == Some(face(*d)))
+        else {
+            return;
+        };
+        let [x, _, z] = d.normal();
+        let next = [pos.x + x, pos.y, pos.z + z];
+        if self.fd_block(next) != "minecraft:air" {
+            return;
+        }
+        let registry = self.pack.assets.registry;
+        let Some(mut state) = registry
+            .state(self.world.block(pos.x, pos.y, pos.z))
+            .cloned()
+        else {
+            return;
+        };
+        state.properties.insert("part".into(), "head".into());
+        if let Ok(id) = registry.resolve(&state) {
+            let _ = self.level_set(next, id);
+        }
+    }
+}
+
+impl super::super::GameLevel<'_> {
+    fn fd_water(&self, x: i32, y: i32, z: i32) -> bool {
+        self.registry
+            .state(self.world.block(x, y, z))
+            .is_some_and(|s| {
+                s.name == "minecraft:water"
+                    || s.properties.get("waterlogged").is_some_and(|v| v == "true")
+            })
+    }
+
+    /// Runs from the world's normal random tick schedule, including its game rule.
+    pub(in crate::game) fn fd_random_tick(
+        &mut self,
+        ticks: &mut Ticks,
+        p: BlockPos,
+        state: BlockStateId,
+    ) -> bool {
+        let Some(s) = self.registry.state(state) else {
+            return false;
+        };
+        let (x, y, z) = (p.x, p.y, p.z);
+        match s.name.as_str() {
+            "farmersdelight:rice" | "farmersdelight:rice_panicles" => {
+                let base = s.name == "farmersdelight:rice";
+                let age = s
+                    .properties
+                    .get("age")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(0);
+                let light = self.world.light(x, y + 1, z);
+                if (light >> 4).max(light & 15) < (if base { 6 } else { 9 })
+                    || self
+                        .world
+                        .random
+                        .next_int_bound(if base { 3 } else { 7 })
+                        .unwrap()
+                        != 0
+                {
+                    return true;
+                }
+                if age < 3 {
+                    if let Some(id) =
+                        self.native_state_with_property(state, "age", &(age + 1).to_string())
+                    {
+                        self.native_set_block(ticks, [x, y, z], id, 2);
+                    }
+                } else if base
+                    && self.native_state_block(self.world.block(x, y + 1, z))
+                        == Some("minecraft:air")
+                    && let Some(top) = self.registry.default_state("farmersdelight:rice_panicles")
+                    && self.native_set_block(ticks, [x, y + 1, z], top, 3)
+                    && let Some(id) = self.native_state_with_property(state, "supporting", "true")
+                {
+                    self.native_set_block(ticks, [x, y, z], id, 2);
+                }
+            }
+            "farmersdelight:organic_compost" => {
+                let Some(stage) = s
+                    .properties
+                    .get("composting")
+                    .and_then(|v| v.parse::<u8>().ok())
+                else {
+                    return false;
+                };
+                let mut count = 0;
+                let mut water = false;
+                let mut sky = 0;
+                for dz in z - 1..=z + 1 {
+                    for dy in y - 1..=y + 1 {
+                        for dx in x - 1..=x + 1 {
+                            if matches!(
+                                self.native_state_block(self.world.block(dx, dy, dz)),
+                                Some(
+                                    "minecraft:brown_mushroom"
+                                        | "minecraft:red_mushroom"
+                                        | "minecraft:podzol"
+                                        | "minecraft:mycelium"
+                                        | "farmersdelight:organic_compost"
+                                        | "farmersdelight:rich_soil"
+                                        | "farmersdelight:rich_soil_farmland"
+                                        | "farmersdelight:red_mushroom_colony"
+                                        | "farmersdelight:brown_mushroom_colony"
+                                )
+                            ) {
+                                count += 1;
+                            }
+                            water |= self.fd_water(dx, dy, dz);
+                            sky = sky.max(self.world.light(dx, dy + 1, dz) >> 4);
+                        }
+                    }
+                }
+                if mod_farmers_delight::compost_advances(
+                    count,
+                    water,
+                    sky,
+                    self.world.random.next_float(),
+                ) {
+                    let next = if stage >= 7 {
+                        self.registry.default_state("farmersdelight:rich_soil")
+                    } else {
+                        self.native_state_with_property(
+                            state,
+                            "composting",
+                            &(stage + 1).to_string(),
+                        )
+                    };
+                    if let Some(next) = next {
+                        self.native_set_block(ticks, [x, y, z], next, 3);
+                    }
+                }
+            }
+            "farmersdelight:rich_soil_farmland" => {
+                let moisture = s
+                    .properties
+                    .get("moisture")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or_default();
+                let wet = self.is_raining_at(BlockPos::new(x, y + 1, z))
+                    || (x - 4..=x + 4).any(|dx| {
+                        (z - 4..=z + 4)
+                            .any(|dz| self.fd_water(dx, y, dz) || self.fd_water(dx, y + 1, dz))
+                    });
+                let next = if wet { 7 } else { moisture.saturating_sub(1) };
+                if next != moisture
+                    && let Some(id) =
+                        self.native_state_with_property(state, "moisture", &next.to_string())
+                {
+                    self.native_set_block(ticks, [x, y, z], id, 2);
+                } else if wet && self.world.random.next_float() <= 0.2 {
+                    let plant = self.world.block(x, y + 1, z);
+                    if let Some(crop) = self.registry.state(plant) {
+                        let max = match crop.name.as_str() {
+                            "minecraft:wheat"
+                            | "minecraft:carrots"
+                            | "minecraft:potatoes"
+                            | "farmersdelight:budding_tomatoes"
+                            | "farmersdelight:onions"
+                            | "farmersdelight:cabbages" => 7,
+                            "minecraft:beetroots"
+                            | "farmersdelight:rice"
+                            | "farmersdelight:tomatoes"
+                            | "farmersdelight:tomatoes_on_rope" => 3,
+                            _ => return true,
+                        };
+                        if let Some(age) = crop
+                            .properties
+                            .get("age")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            && age < max
+                            && let Some(id) = self.native_state_with_property(
+                                plant,
+                                "age",
+                                &(age + 1).to_string(),
+                            )
+                        {
+                            self.native_set_block(ticks, [x, y + 1, z], id, 2);
+                        }
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn fd_support(
+        &self,
+        state: BlockStateId,
+        below: BlockStateId,
+        hanging: bool,
+    ) -> Option<BlockStateId> {
+        let tray = matches!(
+            self.native_state_block(below),
+            Some(
+                "minecraft:campfire"
+                    | "minecraft:soul_campfire"
+                    | "minecraft:fire"
+                    | "minecraft:soul_fire"
+                    | "minecraft:lava"
+            )
+        );
+        let support = match self.native_state_block(state)? {
+            "farmersdelight:skillet" => {
+                if tray {
+                    "true"
+                } else {
+                    "false"
+                }
+            }
+            "farmersdelight:cooking_pot" => {
+                if hanging {
+                    "handle"
+                } else if tray {
+                    "tray"
+                } else {
+                    "none"
+                }
+            }
+            _ => return None,
+        };
+        self.native_state_with_property(state, "support", support)
+    }
+
+    fn fd_rope(
+        &self,
+        state: BlockStateId,
+        d: Direction,
+        neighbour: BlockStateId,
+    ) -> Option<BlockStateId> {
+        let name = self.native_state_block(neighbour)?;
+        let (property, connects) = match d {
+            Direction::Down => return None,
+            Direction::Up => ("tied_to_bell", name == "minecraft:bell"),
+            _ => (
+                face(d),
+                matches!(
+                    name,
+                    "farmersdelight:rope" | "minecraft:iron_bars" | "minecraft:glass_pane"
+                ) || name.ends_with("_wall")
+                    || name.ends_with("_glass_pane"),
+            ),
+        };
+        self.native_state_with_property(state, property, if connects { "true" } else { "false" })
+    }
+
+    pub(in crate::game) fn fd_update_shape(
+        &self,
+        state: BlockStateId,
+        d: Direction,
+        neighbour: BlockStateId,
+        new: &mut Option<BlockStateId>,
+    ) {
+        if new.is_some() {
+            return;
+        }
+        let Some(s) = self.registry.state(state) else {
+            return;
+        };
+        match s.name.as_str() {
+            "farmersdelight:skillet" | "farmersdelight:cooking_pot" if d == Direction::Down => {
+                let hanging = s.properties.get("support").is_some_and(|v| v == "handle");
+                *new = self.fd_support(state, neighbour, hanging);
+            }
+            "farmersdelight:rice" if d == Direction::Up => {
+                let flag =
+                    self.native_state_block(neighbour) == Some("farmersdelight:rice_panicles");
+                *new = self.native_state_with_property(
+                    state,
+                    "supporting",
+                    if flag { "true" } else { "false" },
+                );
+            }
+            "farmersdelight:rice_panicles"
+                if d == Direction::Down
+                    && self.native_state_block(neighbour) != Some("farmersdelight:rice") =>
+            {
+                *new = self.registry.default_state("minecraft:air");
+            }
+            "farmersdelight:rope" => *new = self.fd_rope(state, d, neighbour),
+            MAT => {
+                let foot = s.properties.get("part").is_some_and(|v| v == "foot");
+                let other = if foot { d } else { d.opposite() };
+                if s.properties.get("facing").is_some_and(|v| v == face(other))
+                    && !self.registry.state(neighbour).is_some_and(|n| {
+                        n.name == MAT
+                            && n.properties.get("part") != s.properties.get("part")
+                            && n.properties.get("facing") == s.properties.get("facing")
+                    })
+                {
+                    *new = self.registry.default_state("minecraft:air");
+                }
+            }
+            _ => {}
+        }
+    }
+}

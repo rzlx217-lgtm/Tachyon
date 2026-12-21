@@ -1963,6 +1963,7 @@ dependencies = [
  "megamap-engine",
  "mod-aeronautics",
  "mod-create",
+ "mod-farmers-delight",
  "naga",
  "ndk-context",
  "objc2 0.6.5",
@@ -3736,6 +3737,19 @@ dependencies = [
  "create-kinetics",
  "flate2",
  "horizon-mod-api",
+]
+
+[[package]]
+name = "mod-farmers-delight"
+version = "1.3.4"
+dependencies = [
+ "horizon-assets",
+ "horizon-mod-package",
+ "png",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zip",
 ]
 
 [[package]]

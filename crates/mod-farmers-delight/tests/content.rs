@@ -1,0 +1,337 @@
+//! End-to-end import checks. No game or mod assets are stored in the repository.
+#[path = "support/oracle.rs"]
+mod oracle;
+use horizon_assets::{
+    bake::{BlockModelTransform, ModelQuad, bake_block_model},
+    blockstate::{
+        BlockStateDefinition, VariantSet,
+        bind::{Properties, PropertySchema, PropertyValues},
+    },
+    item_bake::{SpriteLookup, SpriteMask, bake_item_model},
+    item_model::ClientItem,
+    model::CuboidModel,
+    resolve::{GENERATED_MODEL, ModelLibrary},
+};
+use horizon_mod_package::{Content, Package};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{Cursor, Read},
+    path::PathBuf,
+};
+
+struct Assets {
+    files: BTreeMap<String, Vec<u8>>,
+    resources: PathBuf,
+}
+
+impl Assets {
+    fn get(&self, path: &str) -> Vec<u8> {
+        if path.starts_with("assets/minecraft/") {
+            fs::read(self.resources.join(path)).unwrap_or_else(|_| panic!("missing {path}"))
+        } else {
+            self.files
+                .get(path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+                .clone()
+        }
+    }
+
+    fn text(&self, path: &str) -> String {
+        String::from_utf8(self.get(path)).unwrap()
+    }
+
+    fn check_quads(&self, name: &str, quads: &[ModelQuad]) {
+        assert!(!quads.is_empty(), "empty mesh {name}");
+        for q in quads {
+            assert!(
+                q.positions
+                    .iter()
+                    .flatten()
+                    .chain(q.uv.iter().flatten())
+                    .all(|v| v.is_finite()),
+                "nonfinite {name}"
+            );
+            let (ns, path) = q.material.sprite.split_once(':').unwrap();
+            let file = format!("assets/{ns}/textures/{path}.png");
+            assert!(
+                path != "missingno"
+                    && (self.files.contains_key(&file)
+                        || (ns == "minecraft" && self.resources.join(&file).is_file())),
+                "{name}: {file}"
+            );
+        }
+    }
+}
+
+impl SpriteLookup for Assets {
+    fn mask(&self, sprite: &str) -> Option<SpriteMask> {
+        let (ns, path) = sprite.split_once(':')?;
+        let file = format!("assets/{ns}/textures/{path}.png");
+        let mut decoder = png::Decoder::new(Cursor::new(self.get(&file)));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        let width = info.width as usize;
+        let height = if self.files.contains_key(&format!("{file}.mcmeta")) {
+            width
+        } else {
+            info.height as usize
+        };
+        let stride = info.color_type.samples();
+        assert_eq!(info.height as usize % height, 0, "bad animation {sprite}");
+        let frames = buf[..info.buffer_size()]
+            .chunks_exact(width * height * stride)
+            .map(|frame| {
+                frame
+                    .chunks_exact(stride)
+                    .map(|p| matches!(stride, 2 | 4) && p[stride - 1] == 0)
+                    .collect()
+            })
+            .collect();
+        Some(SpriteMask {
+            width,
+            height,
+            frames,
+        })
+    }
+}
+
+#[test]
+#[ignore = "requires FD_JAR, the generated FD_HMOD and the prepared FD_RESOURCES directory"]
+fn verify_tachyon_models() {
+    let path = PathBuf::from(env::var_os("FD_HMOD").unwrap());
+    let resources = PathBuf::from(env::var_os("FD_RESOURCES").unwrap());
+    let package = Package::read(&path).unwrap();
+    let content = Content::read(&path, &package.manifest).unwrap();
+    assert_eq!(content.blocks.len(), 132);
+    assert_eq!(
+        content.blocks.iter().filter(|b| b.item).count() + content.items.len(),
+        184
+    );
+    let mut archive = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut files = BTreeMap::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        assert!(
+            files
+                .insert(entry.name().unwrap().into_owned(), bytes)
+                .is_none()
+        );
+    }
+    // The launcher's direct JAR importer must produce the same package as
+    // the offline builder, including every byte of textures and sound.
+    let jar = PathBuf::from(env::var_os("FD_JAR").unwrap());
+    // Both converters use the same overlay. Also check the source directly,
+    // so a shared regression cannot silently replace the original art.
+    let mut source = zip::ZipArchive::new(fs::File::open(&jar).unwrap()).unwrap();
+    let mut counts = [0; 3];
+    for index in 0..source.len() {
+        let mut entry = source.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let category = if name.starts_with("assets/farmersdelight/models/block/")
+            && name.ends_with(".json")
+        {
+            0
+        } else if name.starts_with("assets/farmersdelight/textures/") && name.ends_with(".png") {
+            1
+        } else if name.starts_with("assets/farmersdelight/sounds/") && name.ends_with(".ogg") {
+            2
+        } else {
+            continue;
+        };
+        let mut original = Vec::new();
+        entry.read_to_end(&mut original).unwrap();
+        assert!(files[&name] == original, "changed original asset {name}");
+        counts[category] += 1;
+    }
+    assert_eq!(counts, [182, 428, 14]);
+    println!("Unchanged from JAR: 182 block models, 428 PNGs and 14 sounds");
+    let bytes = mod_farmers_delight::import::convert(&jar).unwrap().unwrap();
+    let mut direct = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(files.len(), direct.len());
+    for (name, expected) in &files {
+        let mut actual = Vec::new();
+        direct
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut actual)
+            .unwrap();
+        if name.ends_with(".json") && actual != *expected {
+            let a: Value = serde_json::from_slice(&actual).unwrap();
+            let b: Value = serde_json::from_slice(expected).unwrap();
+            assert_eq!(a, b, "{name}");
+        } else {
+            assert!(actual == *expected, "{name}");
+        }
+    }
+    let assets = Assets { files, resources };
+    let mut models = BTreeMap::new();
+    let mut pending: Vec<_> = assets
+        .files
+        .keys()
+        .filter_map(|p| {
+            Some(format!(
+                "farmersdelight:{}",
+                p.strip_prefix("assets/farmersdelight/models/")?
+                    .strip_suffix(".json")?
+            ))
+        })
+        .collect();
+    let original = pending.len();
+    while let Some(id) = pending.pop() {
+        if id == GENERATED_MODEL || models.contains_key(&id) {
+            continue;
+        }
+        let (ns, path) = id.split_once(':').unwrap();
+        let file = format!("assets/{ns}/models/{path}.json");
+        let model =
+            CuboidModel::from_json(&assets.text(&file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        pending.extend(model.referenced_models());
+        models.insert(id, model);
+    }
+    let library = ModelLibrary::with_item_generator(models).unwrap();
+    let mut item_count = 0;
+    for name in assets
+        .files
+        .keys()
+        .filter(|s| s.starts_with("assets/farmersdelight/items/"))
+    {
+        let text = assets.text(name);
+        ClientItem::from_json(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let json: Value = serde_json::from_str(&text).unwrap();
+        let id = json["model"]["model"].as_str().unwrap();
+        library.resolve(id).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let item = bake_item_model(&library, &assets, id).unwrap();
+        assets.check_quads(id, &item.quads);
+        for t in item.transforms.iter().flatten() {
+            assert!(
+                t.rotation
+                    .iter()
+                    .chain(&t.translation)
+                    .chain(&t.scale)
+                    .all(|v| v.is_finite()),
+                "{id}"
+            );
+            assert!(!t.scale.contains(&0.), "collapsed transform {id}");
+        }
+        item_count += 1;
+    }
+    assert_eq!(item_count, 184);
+
+    let facts: Value =
+        serde_json::from_slice(&fs::read(assets.resources.join("facts.json")).unwrap()).unwrap();
+    let mut templates: BTreeMap<String, Vec<Properties>> = BTreeMap::new();
+    for state in facts["states"].as_array().unwrap() {
+        let props = state[4]
+            .get("properties")
+            .map(|v| serde_json::from_value(v.clone()).unwrap())
+            .unwrap_or_default();
+        templates
+            .entry(state[0].as_str().unwrap().to_string())
+            .or_default()
+            .push(props);
+    }
+    let mut total = 0;
+    let mut baked = 0;
+    let mut signs = 0;
+    let mut oracle = env::var_os("FD_ORACLE").map(oracle::Oracle::load);
+    for b in &content.blocks {
+        let mut states = templates
+            .get(&b.template)
+            .unwrap_or_else(|| panic!("{}: {}", b.id, b.template))
+            .clone();
+        for (k, prop) in &b.state_properties {
+            let mut next = Vec::new();
+            for state in states {
+                for val in prop.values() {
+                    let mut m = state.clone();
+                    assert!(
+                        m.insert(k.clone(), val.into()).is_none(),
+                        "{}: duplicate {k}",
+                        b.id
+                    );
+                    next.push(m);
+                }
+            }
+            states = next;
+        }
+        assert!(
+            states
+                .iter()
+                .any(|s| b.default_state.iter().all(|(k, v)| s.get(k) == Some(v))),
+            "{}: bad default",
+            b.id
+        );
+        let schema: PropertySchema = states[0]
+            .keys()
+            .map(|k| {
+                (
+                    k.clone(),
+                    PropertyValues::Named(states.iter().map(|m| m[k].clone()).collect()),
+                )
+            })
+            .collect();
+        let name = b.id.strip_prefix("farmersdelight:").unwrap();
+        let file = format!("assets/farmersdelight/blockstates/{name}.json");
+        let def = BlockStateDefinition::from_json(&assets.text(&file))
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+        let bound = def
+            .bind(&schema, &states)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (selected, state) in bound.iter().zip(&states) {
+            assert!(selected.is_some(), "{name}: unbound {state:?}");
+        }
+        total += states.len();
+        if let Some(wood) = &b.wood_type {
+            let hanging = if name.contains("hanging") {
+                "hanging/"
+            } else {
+                ""
+            };
+            let path = wood.strip_prefix("farmersdelight:").unwrap();
+            assets.get(&format!(
+                "assets/farmersdelight/textures/entity/signs/{hanging}{path}.png"
+            ));
+            signs += 1;
+        }
+        for set in def
+            .variants
+            .iter()
+            .flatten()
+            .map(|(_, s)| s)
+            .chain(def.multipart.iter().flatten().map(|s| &s.variant))
+        {
+            let variants: Vec<_> = match set {
+                VariantSet::Single(v) => vec![v],
+                VariantSet::Weighted(v) => v.iter().map(|(v, _)| v).collect(),
+            };
+            for v in variants {
+                let resolved = library
+                    .resolve(&v.model)
+                    .unwrap_or_else(|e| panic!("{}: {e}", v.model));
+                let quads =
+                    bake_block_model(&resolved, BlockModelTransform::new(v.rotations, v.uv_lock))
+                        .unwrap();
+                assets.check_quads(&v.model, &quads);
+                if b.wood_type.is_none()
+                    && let Some(check) = &mut oracle
+                {
+                    check.compare(&v.model, v.rotations, &quads);
+                }
+                baked += 1;
+            }
+        }
+    }
+    if let Some(check) = oracle {
+        check.finish();
+    }
+    assert_eq!(signs, 68);
+    println!(
+        "{original} model files, {item_count} items, {total} block states, {baked} block variants, {signs} sign blocks"
+    );
+}

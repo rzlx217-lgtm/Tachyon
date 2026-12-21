@@ -1255,10 +1255,34 @@ impl Game<'_> {
         } else {
             Vec::new()
         };
+        let regenerating = effects
+            .list
+            .iter()
+            .any(|v| v.id == "minecraft:regeneration");
         let (actions, raid_omen_added) = effects.tick_with(
             &mut |e, t, actions, dispatch| {
                 for action in actions.drain(..) {
                     self.apply_effect_action(action);
+                }
+                // Food effects also tick when there is no native mod callback.
+                if self.remote.is_none()
+                    && let Some(player) = self.player.as_mut()
+                {
+                    if e.id == "farmersdelight:nourishment" {
+                        let healing = self.world.health_rules.natural_regeneration
+                            && player.health.food.saturation > 0.0
+                            && player.health.health()
+                                < player.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                        if !healing {
+                            player.health.food.exhaustion = 0.0;
+                        }
+                    } else if e.id == "farmersdelight:comfort"
+                        && !regenerating
+                        && e.duration % 80 == 0
+                        && player.health.food.saturation <= 0.0
+                    {
+                        actions.push(EffectAction::Heal(1.0));
+                    }
                 }
                 if !dispatch {
                     return OmenTick::Continue;

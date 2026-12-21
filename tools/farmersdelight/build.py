@@ -1,0 +1,489 @@
+"""Build the Tachyon content package from the player's Farmer's Delight 1.3.4 JAR.
+
+Only resources are read. Recipe and food data (c) 2020 vectorwing, MIT.
+Run with --update-recipes when intentionally rebuilding the Rust recipe index.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+from signs import convert_sign
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+INDEX = ROOT / "crates/mod-farmers-delight/src/recipes.json"
+SHA = "139ad7696462c89c03eea463f805abffa552526c5dadaadae221dd9624cb197c"
+FD = "farmersdelight:"
+MC = "minecraft:"
+ASSETS = "assets/farmersdelight/"
+DATA = "data/farmersdelight/"
+ITEMS = json.loads((HERE / "items.json").read_text())
+SEEDS = {"onions": "onion", "cabbages": "cabbage_seeds", "rice": "rice",
+         "budding_tomatoes": "tomato_seeds"}
+MANIFEST = """id = "farmersdelight"
+name = "Farmer's Delight"
+version = "1.3.4"
+authors = ["vectorwing"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+"""
+# NeoForge provides these convention tags, but a stand-alone Tachyon world may not.
+BASE = {
+    "eggs": ["egg", "brown_egg", "blue_egg"], "bones": ["bone"],
+    "mushrooms": ["brown_mushroom", "red_mushroom"], "drinks/milk": ["milk_bucket"],
+    "foods/berry": ["sweet_berries", "glow_berries"], "foods/bread": ["bread"],
+    "foods/vegetable": ["carrot", "potato", "beetroot"],
+    "buckets/water": ["water_bucket"], "ingots/iron": ["iron_ingot"],
+    "tools/shear": ["shears"],
+    **{"crops/"+v: [v] for v in ("wheat", "carrot", "potato", "beetroot")},
+}
+for color in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split():
+    BASE["dyes/"+color] = [color+"_dye"]
+
+
+def read(jar, name):
+    return json.loads(jar.read(name))
+
+
+def tag_values(jar):
+    tags = {"c:"+key: [MC+v for v in vs] for key, vs in BASE.items()}
+    for path in jar.namelist():
+        if path.startswith(("data/c/tags/item/", DATA+"tags/item/")) and path.endswith(".json"):
+            key = path.split("/")[1]+":"+path.split("/tags/item/")[1][:-5]
+            tags.setdefault(key, []).extend(read(jar, path)["values"])
+    return tags
+
+
+def choices(ing, tags):
+    if isinstance(ing, list):
+        return sorted(set().union(*(choices(i, tags) for i in ing)))
+    if "item" in ing:
+        return [ing["item"]]
+    if "tag" in ing:
+        entries = tags[ing["tag"]]
+        return choices([{"tag": x[1:]} if x.startswith("#") else {"item": x}
+                        for x in entries if isinstance(x, str)], tags)
+    if ing["type"] == "neoforge:difference":
+        return sorted(set(choices(ing["base"], tags)) - set(choices(ing["subtracted"], tags)))
+    return choices(ing["children"], tags)
+
+
+def compile_kitchen(recipe, tags, cuts, meals):
+    inputs = [choices(i, tags) for i in recipe["ingredients"]]
+    assert all(inputs)
+    if recipe["type"] == FD+"cutting":
+        tool = recipe["tool"]
+        action = (tool[0] if isinstance(tool, list) else tool)["action"].split("_")[0]
+        outputs = [[i["item"], 1, 1.0] if isinstance(i["item"], str) else
+                   [i["item"]["id"], i["item"].get("count", 1), i.get("chance", 1.0)]
+                   for i in recipe["result"]]
+        assert len(inputs) == 1
+        cuts.append([inputs[0], action, outputs, recipe["sound"] if isinstance(recipe.get("sound"), str) else recipe.get("sound", {}).get("sound_id")])
+    else:
+        out = recipe["result"]
+        info = ITEMS.get(out["id"].removeprefix(FD), {})
+        container = recipe.get("container", {}).get("id")
+        if not container and "container" in info:
+            container = MC+info["container"]
+        meals.append([inputs, out["id"], out["count"], recipe.get("cookingtime", 200),
+                      container, recipe.get("experience", 0)])
+
+
+def ingredient(value):
+    if isinstance(value, list):
+        return [ingredient(v) for v in value]
+    return value["item"] if "item" in value else "#"+value["tag"]
+
+
+def convert_recipe(r):
+    r.pop("neoforge:conditions", None)
+    if r["type"] == FD+"dough":
+        return dict(type=MC+"crafting_shapeless", category="food",
+                    ingredients=[MC+"wheat", MC+"water_bucket"], result=dict(id=FD+"wheat_dough"))
+    if "key" in r:
+        r["key"] = {k: ingredient(v) for k, v in r["key"].items()}
+    if "ingredients" in r:
+        r["ingredients"] = [ingredient(v) for v in r["ingredients"]]
+    for k in ("ingredient", "addition", "base", "template"):
+        if k in r:
+            r[k] = ingredient(r[k])
+    return r
+
+
+def declare_item(name, info):
+    components = {}
+    item = dict(template=MC+"stick", components=components)
+    if "stack" in info:
+        item["max_stack_size"] = info["stack"]
+    if "container" in info:
+        item["crafting_remainder"] = MC+info["container"]
+        components[MC+"use_remainder"] = dict(id=MC+info["container"], count=1)
+    for crop, seed in SEEDS.items():
+        if name == seed:
+            item["block"] = FD+crop
+    if name.endswith("_knife"):
+        material = name.split("_")[0]
+        item["template"] = MC+("stone" if material == "flint" else material)+"_sword"
+        # KnifeItem.createAttributes uses the tier's bonus +0.5 and speed -2.
+        damage = {"flint": 1.5, "iron": 2.5, "golden": 0.5, "diamond": 3.5, "netherite": 4.5}
+        components[MC+"attribute_modifiers"] = [
+            dict(type=MC+"attack_"+attr, id=MC+"base_attack_"+attr, amount=n,
+                 operation="add_value", slot="mainhand")
+            for attr, n in (("damage", damage[material]), ("speed", -2.0))]
+    if "nutrition" in info or info.get("drink"):
+        components[MC+"food"] = dict(nutrition=info.get("nutrition", 0),
+                                     saturation=info.get("saturation", 0),
+                                     can_always_eat=info.get("always", False) or info.get("drink", False))
+        consume = dict(consume_seconds=info.get("duration", 1.6))
+        if info.get("drink"):
+            consume.update(animation="drink", sound=MC+"entity.generic.drink", has_consume_particles=False)
+        if "effect" in info:
+            effect, duration, chance = info["effect"]
+            entry = dict(id=effect, duration=duration)
+            if effect.startswith(FD) or effect == MC+"speed":
+                entry["show_particles"] = False
+            consume["on_consume_effects"] = [dict(type=MC+"apply_effects", effects=[entry], probability=chance)]
+        components[MC+"consumable"] = consume
+    return item
+
+
+def box(*coords):
+    return [n/16 for n in coords]
+
+
+def rotated(boxes, turns):
+    for _ in range(turns):
+        boxes = [(16-z1, y, x, 16-z, y1, x1) for x, y, z, x1, y1, z1 in boxes]
+    return [box(*b) for b in boxes]
+
+
+def food_shapes(name):
+    """Match the plate, remaining servings and rotation instead of a full-block hitbox."""
+    directions = ["north", "east", "south", "west"]
+    if name == "rice_roll_medley_block":
+        base = [(2, 1, 1, 14, 3, 15), (2, 0, 3, 14, 2, 5), (2, 0, 11, 14, 2, 13)]
+        return dict(property="facing", values={d: rotated(base, i) for i, d in enumerate(directions)})
+    key = "servings"
+    tray = [(1, 0, 1, 15, 1, 15), (1, 1, 1, 15, 2, 2), (1, 1, 14, 15, 2, 15),
+            (1, 1, 2, 2, 2, 14), (14, 1, 2, 15, 2, 14)]
+    if name.endswith("_pie") or name == "sweet_berry_cheesecake":
+        key = "bites"
+        tray = []
+        dishes = [[(2, 0, 2, 14, 4, 14)], [(2, 0, 8, 8, 4, 14), (2, 0, 2, 14, 4, 8)],
+                  [(2, 0, 2, 14, 4, 8)], [(8, 0, 2, 14, 4, 8)]]
+    elif name == "roast_chicken_block":
+        dishes = [[]] + [[(4, 1, z, 12, 8, 12)] for z in (10, 8, 6, 4)]
+    elif name == "honey_glazed_ham_block":
+        dishes = [[], [(4, 1, 3, 12, 3, 11)], [(4, 1, 6, 12, 9, 10)],
+                  [(4, 2, 4, 12, 10, 10)], [(4, 2, 2, 12, 10, 10)]]
+    elif name == "shepherds_pie_block":
+        dishes = [[], [(2, 1, 8, 8, 8, 14)], [(2, 1, 8, 14, 8, 14)],
+                  [(8, 1, 2, 14, 8, 8), (2, 1, 8, 14, 8, 14)], [(2, 1, 2, 14, 8, 14)]]
+    else:
+        return dict(property=key, values={str(n): [box(2, 0, 2, 14, max(2, n*2), 14)] for n in range(5)})
+    return dict(properties=[key, "facing"], values={
+        f"{n},{d}": rotated(tray+parts, i)
+        for n, parts in enumerate(dishes) for i, d in enumerate(directions)})
+
+
+def declare_block(name, state):
+    auto = name in ITEMS and name != "rice"
+    block = dict(item=auto)
+    template = "oak_planks"
+    inherit = set()
+    props = {}
+    if auto and "stack" in ITEMS[name]:
+        block["components"] = {MC+"max_stack_size": ITEMS[name]["stack"]}
+    if name in ("rice", "rice_panicles"):
+        template = "seagrass" if name == "rice" else "glass"
+        if name == "rice":
+            block["block_item"] = FD+"rice"
+        block["properties"] = dict(random_ticks=True, occludes=False, hardness=0, sounds=MC+"wheat")
+        block["shapes"] = dict(property="age", values={
+            str(i): [box(m, 0, m, 16-m, h, 16-m)] for i, (m, h) in
+            enumerate([(3, 8), (3, 10), (2, 12), (1, 16)])})
+        block["collision_shapes"] = {"default": []}
+    elif name in SEEDS:
+        template = "wheat"
+        inherit.add("age")
+        block["block_item"] = FD+SEEDS[name]
+    elif name.endswith("sign"):
+        wall = "wall_" in name
+        hanging = "hanging" in name
+        template = "oak_"+("wall_" if wall else "")+("hanging_" if hanging else "")+"sign"
+        color = name.split("canvas")[0].replace("wall_", "").replace("hanging_", "").strip("_")
+        block["wood_type"] = FD+"canvas"+("_"+color if color else "")
+        if not wall:
+            block["wall_block"] = FD+name.replace("canvas_sign", "canvas_wall_sign") if not hanging else FD+name.replace("hanging_", "wall_hanging_")
+    elif name.endswith(("_cabinet", "_basket")):
+        template = "barrel"
+        inherit.update(["facing", "open"])
+        if name.endswith("_cabinet"):
+            for side in ("up", "down"):
+                for v in ("true", "false"):
+                    state["variants"][f"facing={side},open={v}"] = state["variants"][f"facing=north,open={v}"]
+    elif name.startswith("wild_") or name == "sandy_shrub":
+        template = "tall_grass" if name == "wild_rice" else "dandelion"
+        inherit.add("half")
+    elif name in ("tomatoes", "tomatoes_on_rope") or name.endswith("_colony"):
+        template = "beetroots"
+        inherit.add("age")
+    elif name == "rich_soil_farmland":
+        template = "farmland"
+        block["properties"] = dict(random_ticks=True)
+        block["base_block"] = FD+"rich_soil"
+        inherit.add("moisture")
+    elif name in ("rich_soil", "organic_compost"):
+        template = "dirt"
+        if name == "organic_compost":
+            block["properties"] = dict(random_ticks=True)
+    elif name == "stove":
+        template = "bricks"
+        block["state_light"] = dict(properties=["lit"], values={"true": 13}, default=0)
+    elif name == "straw_bale":
+        template = "hay_block"
+        inherit.add("axis")
+    elif name in ("rope_fence", "rope_fence_gate"):
+        template = name.replace("rope_", "oak_")
+        inherit.update(["facing", "open", "in_wall"])
+    elif name == "rope":
+        template = "iron_chain"
+        props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
+    elif name == "canvas_rug" or name.endswith("_mat"):
+        template = "white_carpet"
+    elif name == "safety_net":
+        template = "slime_block"
+    boxes = {"cutting_board": (1, 0, 1, 15, 1, 15), "cooking_pot": (2, 0, 2, 14, 10, 14),
+             "skillet": (1, 0, 1, 15, 4, 15), "rope": (6.5, 0, 6.5, 9.5, 16, 9.5)}
+    food = name.endswith(("_block", "_pie")) or name == "sweet_berry_cheesecake"
+    if food or name in boxes:
+        template = "glass"
+        block["properties"] = dict(occludes=False, hardness=0.5,
+                                   sounds=MC+("lantern" if name in ("cooking_pot", "skillet") else "oak_planks"))
+        shape = food_shapes(name) if food else {"default": [box(*boxes[name])]}
+        block["shapes"] = block["collision_shapes"] = shape
+        if name in ("skillet", "cooking_pot"):
+            support = "true" if name == "skillet" else "tray"
+            block["collision_shapes"] = dict(property="support", default=shape["default"],
+                                   values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
+    if name == "rope":
+        block["collision_shapes"] = {"default": []}
+    for key in state.get("variants", {}):
+        for pair in filter(bool, key.split(",")):
+            k, v = pair.split("=")
+            if k not in inherit and v not in props.setdefault(k, []):
+                props[k].append(v)
+    block["template"] = MC+template
+    if props:
+        defaults = {"facing": "north", "support": "none", "lit": "true", "part": "foot"}
+        block["state_properties"] = {}
+        block["default_state"] = {}
+        for k, vs in props.items():
+            boolean = set(vs) == {"true", "false"}
+            block["state_properties"][k] = dict(type="boolean") if boolean else dict(type="enum", values=vs)
+            block["default_state"][k] = ("false" if boolean else
+                                         max(vs) if k == "servings" else defaults.get(k, vs[0]))
+            if k == "lit":
+                block["default_state"][k] = "true"
+    return block
+
+
+def loot(v):
+    """Convert legacy 1.21 tables to the 26.3 predicate and modifier codecs."""
+    if isinstance(v, list):
+        return [loot(child) for child in v]
+    if not isinstance(v, dict):
+        return v
+    c = v.get("condition")
+    if c == "neoforge:can_item_perform_ability":
+        return MC+"tool/can_shear"
+    if c == MC+"block_state_property":
+        return dict(type=MC+"match_block", blocks=v["block"], state=v["properties"])
+    out = {}
+    for key, val in v.items():
+        if key == "conditions":
+            conditions = loot(val)
+            out["condition"] = conditions[0] if len(conditions) == 1 else dict(type=MC+"all_of", terms=conditions)
+        elif key == "functions":
+            mods = [loot(f) for f in val if f["function"] not in (FD+"copy_skillet", MC+"copy_components")]
+            if mods:
+                out["modifier"] = mods
+        elif key in ("function", "condition"):
+            out["type"] = val
+        elif key in ("rolls", "bonus_rolls") and isinstance(val, float):
+            out[key] = int(val)
+        else:
+            out[key] = loot(val)
+    return out
+
+
+def simple_drop(name, count=1, when=None):
+    entry = dict(type=MC+"item", name=FD+name)
+    if count != 1:
+        entry["modifier"] = dict(type=MC+"set_count", count=count)
+    pool = dict(rolls=1, entries=[entry])
+    if when:
+        pool["condition"] = dict(type=MC+"match_block", blocks=FD+when, state={"age": "7"})
+    return pool
+
+
+def crops(jar, files):
+    # Wheat's native growth and bone meal have eight states. Map those onto
+    # the two stages of tomato growth. Rice uses separate lower and upper blocks.
+    def variants(name):
+        return files[ASSETS+"blockstates/"+name+".json"]["variants"]
+    tomato = variants("budding_tomatoes")
+    for age in range(4):
+        tomato[f"age={age+4}"] = variants("tomatoes")[f"age={age},ropelogged=false"]
+    files[DATA+"loot_table/blocks/budding_tomatoes.json"] = dict(
+        type=MC+"block", pools=[simple_drop("tomato_seeds"), simple_drop("tomato", 2, "budding_tomatoes")])
+    # Use 26.3 simple_block features instead of NeoForge's wild_crop type.
+    regions = {
+        "wild_cabbages": "beach snowy_beach", "wild_beetroots": "beach snowy_beach",
+        "wild_onions": "plains forest birch_forest flower_forest meadow",
+        "wild_carrots": "plains sunflower_plains forest birch_forest",
+        "wild_tomatoes": "savanna savanna_plateau windswept_savanna",
+        "wild_rice": "swamp mangrove_swamp jungle sparse_jungle",
+        "wild_potatoes": "taiga snowy_taiga old_growth_pine_taiga old_growth_spruce_taiga",
+        "brown_mushroom_colony": "mushroom_fields", "red_mushroom_colony": "mushroom_fields",
+    }
+    for name, regions_list in regions.items():
+        path = "patch_"+name
+        original = read(jar, DATA+"worldgen/placed_feature/"+path+".json")
+        chance = next((p["chance"] for p in original["placement"] if "chance" in p), 30)
+        files[DATA+"worldgen/feature/"+path+".json"] = dict(type=MC+"simple_block", to_place=dict(id=FD+name))
+        spread = dict(type=MC+"trapezoid", min=-4, max=4, plateau=0)
+        files[DATA+"worldgen/placed_feature/"+path+".json"] = dict(feature=FD+path, placement=[
+            dict(type=MC+"rarity_filter", chance=chance), dict(type=MC+"in_square"),
+            dict(type=MC+"count", count=8), dict(type=MC+"offset", x=spread, y=0, z=spread),
+            dict(type=MC+"heightmap", heightmap="MOTION_BLOCKING"), dict(type=MC+"biome"),
+            dict(type=MC+"block_predicate_filter", predicate=dict(type=MC+"matching_block_tag", tag=MC+"air"))])
+        files[DATA+"neoforge/biome_modifier/"+name+".json"] = dict(
+            type="neoforge:add_features", biomes=[MC+b for b in regions_list.split()],
+            features=FD+path, step="vegetal_decoration")
+
+
+def build(jar):
+    files = {"horizon-mod.toml": MANIFEST.encode(),
+             DATA+"license.txt": (ROOT/"LICENSES/FarmersDelight.txt").read_bytes()}
+    tags = tag_values(jar)
+    cuts, meals, create = [], [], []
+    aliases = {}
+    blocks = set()
+    for path in sorted(jar.namelist()):
+        if path.endswith("/"):
+            continue
+        if path.startswith(ASSETS):
+            if "/blockstates/" in path:
+                blocks.add(Path(path).stem)
+                files[path] = read(jar, path)
+            elif "/models/" in path:
+                model = read(jar, path)
+                # The old skillet_cooking override points at a Java-only
+                # builtin/entity renderer. Keep the actual 3-D skillet.
+                model.pop("overrides", None)
+                if model.get("parent") == "builtin/entity":
+                    model = {"parent": FD+"item/skillet"}
+                files[path] = model
+            else:
+                files[path] = jar.read(path)
+        elif path.startswith(DATA+"recipe/"):
+            r = read(jar, path)
+            if r["type"] in (FD+"cooking", FD+"cutting"):
+                compile_kitchen(r, tags, cuts, meals)
+            elif r["type"].startswith("create:"):
+                r.pop("neoforge:conditions", None)
+                create.append(r)
+            elif r["type"].startswith(MC) or r["type"] == FD+"dough":
+                files[path] = convert_recipe(r)
+        elif path.startswith(DATA+"loot_table/blocks/"):
+            files[path] = loot(read(jar, path))
+        elif path.startswith((DATA+"tags/item/", DATA+"tags/block/", "data/minecraft/tags/block/",
+                              "data/minecraft/tags/item/")):
+            files[path] = read(jar, path)
+    for k, vs in tags.items():
+        if k.startswith("c:"):
+            files["data/c/tags/item/"+k[2:]+".json"] = dict(values=vs)
+    crops(jar, files)
+    for name in sorted(blocks):
+        decl = declare_block(name, files[ASSETS+"blockstates/"+name+".json"])
+        files[DATA+"horizon/block/"+name+".json"] = decl
+        if name.endswith("sign"):
+            convert_sign(files, name, decl["wood_type"], aliases)
+        if decl["item"] and name.endswith("sign"):
+            files.setdefault(DATA+"loot_table/blocks/"+name+".json",
+                             dict(type=MC+"block", pools=[simple_drop(name)]))
+    for name, info in ITEMS.items():
+        if name not in blocks or name == "rice":
+            files[DATA+"horizon/item/"+name+".json"] = declare_item(name, info)
+        files[ASSETS+"items/"+name+".json"] = dict(model=dict(type=MC+"model", model=FD+"item/"+name))
+    files[DATA+"horizon/creative_tab/main.json"] = dict(
+        title="itemGroup.farmersdelight", icon=FD+"stove", items=[FD+k for k in ITEMS])
+    for effect, color in (("comfort", 14545909), ("nourishment", 15971072)):
+        files[DATA+"horizon/mob_effect/"+effect+".json"] = dict(category="beneficial", color=color)
+    remainders = {FD+k: MC+v["container"] for k, v in ITEMS.items() if "container" in v}
+    remainders[MC+"milk_bucket"] = MC+"bucket"
+    index = {"cuts": cuts, "meals": meals, "remainders": remainders, "create": create}
+    return files, index, aliases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jar", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--update-recipes", action="store_true")
+    args = parser.parse_args()
+    if hashlib.sha256(args.jar.read_bytes()).hexdigest() != SHA:
+        parser.error("expected Farmer's Delight 1.21.1-1.3.4 (NeoForge)")
+    with zipfile.ZipFile(args.jar) as jar:
+        files, index, aliases = build(jar)
+        # Keep unchanged resources solely in the player's JAR. Store only
+        # the declaration and conversion deltas needed by the Rust importer.
+        patches, copy = {}, []
+        for path, value in sorted(files.items()):
+            if isinstance(value, bytes):
+                if path == DATA+"license.txt":
+                    continue
+                if path == "horizon-mod.toml":
+                    patches[path] = value.decode()
+                continue
+            data = json.loads(json.dumps(value).replace('"minecraft:chain"', '"minecraft:iron_chain"'))
+            files[path] = data
+            if path in jar.NameToInfo and data == read(jar, path):
+                if not path.startswith(ASSETS):
+                    copy.append(path)
+                files[path] = jar.read(path)
+            else:
+                patches[path] = data
+    overlay = dict(sha256=SHA, size=args.jar.stat().st_size, copy=copy, aliases=aliases, patches=patches)
+    def compact(obj):
+        return json.dumps(obj, separators=(",", ":"))
+    for target, data in ((INDEX, index), (INDEX.with_name("overlay.json"), overlay)):
+        if args.update_recipes:
+            lines = []
+            for k, v in data.items():
+                if isinstance(v, list):
+                    part = "[\n    "+",\n    ".join(map(compact, v))+"\n  ]"
+                elif isinstance(v, dict):
+                    part = "{\n    "+",\n    ".join(compact(key)+": "+compact(x)
+                                                     for key, x in v.items())+"\n  }"
+                else:
+                    part = compact(v)
+                lines.append(compact(k)+": "+part)
+            target.write_text("{\n  "+",\n  ".join(lines)+"\n}\n", encoding="utf8")
+        if json.loads(target.read_text()) != data:
+            parser.error(f"{target} differs from the JAR")
+    with zipfile.ZipFile(args.output, "w") as out:
+        for path, content in sorted(files.items()):
+            if not isinstance(content, bytes):
+                content = compact(content).encode()
+            out.writestr(zipfile.ZipInfo(path), content, compress_type=zipfile.ZIP_DEFLATED)
+    print(len(files), "files,", len(index["cuts"]), "cutting,", len(index["meals"]), "cooking,",
+          len(index["create"]), "Create")
+
+
+if __name__ == "__main__":
+    main()

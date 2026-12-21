@@ -29,6 +29,7 @@ mod clock;
 mod create_recipes;
 mod crusher;
 mod fan;
+mod farmersdelight;
 mod girder;
 pub(super) mod loading;
 mod millstone;
@@ -117,7 +118,8 @@ impl Kinds {
             create.push(state.is_some_and(|s| s.name.starts_with("create:")));
             brass_funnel.push(state.is_some_and(|s| s.name == "create:brass_funnel"));
         }
-        let any = parts.iter().any(Option::is_some);
+        let any = parts.iter().any(Option::is_some)
+            || registry.default_state("farmersdelight:stove").is_some();
         Self {
             registry: std::ptr::from_ref(registry) as usize,
             parts,
@@ -478,6 +480,7 @@ struct Owner {
     natural: HashMap<[i32; 3], f32>,
     /// What the millstones hold, kept with the motors' speeds.
     mills: HashMap<[i32; 3], millstone::Mill>,
+    kitchens: HashMap<[i32; 3], mod_farmers_delight::Station>,
     /// What the basins hold.
     basins: HashMap<[i32; 3], basin::Basin>,
     /// What each chute holds, with its item components and height.
@@ -604,6 +607,9 @@ impl Owner {
         let mills: Vec<([i32; 3], millstone::Mill)> =
             serde_json::from_value(value["mills"].clone()).unwrap_or_default();
         self.mills = mills.into_iter().collect();
+        let kitchens: Vec<([i32; 3], mod_farmers_delight::Station)> =
+            serde_json::from_value(value["kitchens"].clone()).unwrap_or_default();
+        self.kitchens = kitchens.into_iter().collect();
         let basins: Vec<([i32; 3], basin::Basin)> =
             serde_json::from_value(value["basins"].clone()).unwrap_or_default();
         self.basins = basins.into_iter().collect();
@@ -665,6 +671,8 @@ impl Owner {
         let mut mills: Vec<(&[i32; 3], &millstone::Mill)> =
             self.mills.iter().filter(|(_, m)| !m.is_empty()).collect();
         mills.sort_by_key(|(p, _)| **p);
+        let mut kitchens: Vec<_> = self.kitchens.iter().collect();
+        kitchens.sort_by_key(|(p, _)| **p);
         let mut basins: Vec<(&[i32; 3], &basin::Basin)> =
             self.basins.iter().filter(|(_, b)| !b.is_empty()).collect();
         basins.sort_by_key(|(p, _)| **p);
@@ -712,6 +720,7 @@ impl Owner {
             "motors": rows,
             "controllers": controllers,
             "mills": mills,
+            "kitchens": kitchens,
             "basins": basins,
             "arms": arms,
             "burners": burners,
@@ -1615,7 +1624,12 @@ impl Game<'_> {
                 tagged: &tagged,
                 known: &known,
             };
-            let r = create_recipes::Recipes::read(&dir, &lookup);
+            let mut r = create_recipes::Recipes::read(&dir, &lookup);
+            if known("farmersdelight:stove") {
+                for recipe in mod_farmers_delight::create_recipes() {
+                    r.add(recipe, &lookup);
+                }
+            }
             log::info!(
                 "Tachyon: Create's recipes: {} milling, {} crushing, {} pressing, {} splashing, {} haunting, {} mixing, {} compacting, {} item application",
                 r.milling.len(),
@@ -1699,6 +1713,9 @@ impl Game<'_> {
             }
             // A millstone, a depot or a basin broken drops what it held.
             let mut drops: Vec<([i32; 3], ItemStack)> = Vec::new();
+            if self.fd_tick(owner, &mut drops) {
+                owner.save(&root, dimension);
+            }
             for p in &removed {
                 let held = (owner.mills.remove(p).map(|mut m| m.take_all()))
                     .or_else(|| owner.basins.remove(p).map(|mut b| b.take_all()))
@@ -1905,11 +1922,16 @@ impl Game<'_> {
         let send = OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dimension).or_default();
             let mut send = send;
-            let random = &mut self.world.random;
             // The millstones turning grind; a press turning works the depot
             // under it. What the depots hold shows on them.
             let mut work = HashMap::new();
             let mut held = HashMap::new();
+            for (p, station) in &owner.kitchens {
+                if self.world.loaded(p[0], p[2]) {
+                    held.insert(*p, station.display());
+                }
+            }
+            let random = &mut self.world.random;
             let mut chutes = HashMap::new();
             for (p, mill) in &mut owner.mills {
                 let part = owner.index.parts.get(p).copied();
@@ -2344,6 +2366,9 @@ impl Game<'_> {
         if self.remote.is_some() {
             return false;
         }
+        if !self.tachyon_sneaking() && self.fd_use(pos) {
+            return true;
+        }
         let Some(kinds) = self.tachyon_kinds() else {
             return false;
         };
@@ -2575,6 +2600,9 @@ impl Game<'_> {
     /// both server `OWNERS` and guest `CLIENT.shown.held` so block placement against
     /// non-interacting faces is not swallowed on LAN clients).
     pub(super) fn tachyon_takes_use(&self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+        if !self.tachyon_sneaking() && self.fd_takes_use(pos, held) {
+            return true;
+        }
         let Some(kinds) = self.tachyon_kinds() else {
             return false;
         };
@@ -3375,6 +3403,7 @@ impl Game<'_> {
         let mut gauges: HashMap<[i32; 3], kinetic::Stress> = HashMap::new();
         let mut steam_shafts: HashMap<[i32; 3], (Axis, f32)> = HashMap::new();
         self.tachyon_view(|index, shown| {
+            self.fd_render(shown, camera, out);
             for (pos, part) in &index.parts {
                 let at = DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
                 if (at + DVec3::splat(0.5)).distance_squared(camera) > VIEW * VIEW {
@@ -4000,13 +4029,25 @@ impl Game<'_> {
     pub(super) fn tachyon_engine_hud(&mut self, batch: &mut HudBatch, corners: &mut Corners) {
         if !self.native_corner_shown(Corner::TopLeft)
             || self.tachyon_kinds().is_none()
-            || !self.tachyon_goggles()
+            || !(self.tachyon_goggles() || self.pack.assets.registry.default_state("farmersdelight:stove").is_some())
         {
             return;
         }
         let Some(hit) = self.pick() else {
             return;
         };
+        if let Some(lines) = self.fd_hud(hit.pos) {
+            for line in lines {
+                let w = self.native_text_width(batch, &line) + 4.0;
+                let (x, y) = corners.place(Corner::TopLeft, w, 12.0);
+                self.native_fill(batch, [x, y, w, 12.0], 0x9000_0000);
+                self.native_text(batch, &line, [x + 2.0, y + 2.0], 0xFFFF_D27A, true);
+            }
+            return;
+        }
+        if !self.tachyon_goggles() {
+            return;
+        }
         let seen = self.tachyon_view(|index, shown| {
             let part = *index.parts.get(&hit.pos)?;
             let [a, b] = shown.speeds.get(&hit.pos).copied().unwrap_or([0.0; 2]);

@@ -116,6 +116,35 @@ fn horizon_mod(file: &Path, stem: &str, home: &Path) -> Result<Imported, String>
 
 /// A Java mod: its content carried over into a folder mod, turned on.
 fn java_mod(file: &Path, home: &Path, report: &dyn Fn(String)) -> Result<Imported, String> {
+    if let Some(bytes) = mod_farmers_delight::import::convert(file).map_err(|e| e.to_string())? {
+        report("Importing Farmer's Delight 1.3.4 for Tachyon".into());
+        let mods = home.join(horizon_client::mod_list::DIR);
+        fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
+        let folder = mods.join("farmersdelight");
+        if folder.exists() {
+            return Err(format!("Another port is in {}. Move it out of the mods folder first.", folder.display()));
+        }
+        // Validate the completed package before replacing an earlier installation.
+        let tmp = home.join(format!(".farmersdelight-{}.hmod", std::process::id()));
+        let mut writer = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+        let result = (|| {
+            io::Write::write_all(&mut writer, &bytes).map_err(|e| e.to_string())?;
+            drop(writer);
+            let package = horizon_mod_package::Package::read(&tmp)?;
+            horizon_mod_package::Content::read(&tmp, &package.manifest)?;
+            fs::rename(&tmp, mods.join("farmersdelight.hmod")).map_err(|e| e.to_string())?;
+            enable(home, "farmersdelight");
+            Ok(Imported {
+                what: Kind::Mod,
+                name: package.manifest.name,
+                note: "Farmer's Delight 1.3.4 is installed and on.".into(),
+            })
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return result;
+    }
     report("Porting the mod's content (its code can't come along)".into());
     let work = home.join(".tachyon-import");
     let _ = fs::remove_dir_all(&work);

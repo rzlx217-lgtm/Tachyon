@@ -567,6 +567,9 @@ impl LevelAccess for GameLevel<'_> {
             // Any block the hook writes moves the world's revision on.
             let revision = self.world.revision;
             self.native_random_tick(ticks, self.dimension, pos, *state, handled);
+            if !*handled && self.world.revision == revision {
+                *handled = self.fd_random_tick(ticks, pos, *state);
+            }
             if !*handled && self.world.revision != revision {
                 *state = self.block_state(pos);
             }
@@ -598,6 +601,7 @@ impl LevelAccess for GameLevel<'_> {
         neighbour: BlockStateId,
         new: &mut Option<BlockStateId>,
     ) {
+        self.fd_update_shape(state, direction, neighbour, new);
         if self.native_authoritative {
             self.native_update_shape(
                 ticks,

@@ -442,6 +442,7 @@ impl GameLevel<'_> {
         context: &PlacementContext,
         answer: &mut Option<Option<BlockStateId>>,
     ) {
+        self.fd_place(state, context, answer);
         self.tachyon_water_wheel_place(state, context, answer);
         self.tachyon_clock_place(state, context, answer);
         self.tachyon_saw_place(state, context, answer);
