@@ -8,6 +8,7 @@
 //! module writes clean `horizon-mod-package` block/item declarations and upgrades
 //! crafting recipes automatically after JAR import and during startup refresh.
 
+use horizon_client::tachyon_native_mods::attachment_boxes;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -149,9 +150,8 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
                 } else {
                     format!("{face},{variant}")
                 };
-                let boxes =
-                    mod_aeronautics::attachment_boxes(spec.name, face, variant, variant == "true")
-                        .expect("known Simulated attachment state");
+                let boxes = attachment_boxes(spec.name, face, variant, variant == "true")
+                    .expect("known Simulated attachment state");
                 values.insert(key, json!(boxes));
             }
         }

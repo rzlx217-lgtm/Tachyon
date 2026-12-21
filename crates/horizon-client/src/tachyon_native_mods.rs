@@ -9,6 +9,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+// The Android importer depends on horizon-client, which links the native mod.
+// Expose the same shape lookup to both launchers and the vessel simulation.
+pub use mod_aeronautics::attachment_boxes;
+
 /// Base statically linked `horizon-mod-api` mods bundled into Tachyon.
 const BUILTIN_BASE: &[mod_api::__private::native::BuiltMod] = &[
     horizon_quests::BUILT,
