@@ -1189,11 +1189,7 @@ pub fn theme_button(
         _ => return false,
     };
     let has_pressed = pressed && a.sprites.contains_key(active);
-    let key = if has_pressed {
-        active
-    } else {
-        base
-    };
+    let key = if has_pressed { active } else { base };
     let Some(rect) = a.sprites.get(key).copied() else {
         return false;
     };

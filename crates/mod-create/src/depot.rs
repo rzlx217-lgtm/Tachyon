@@ -20,14 +20,14 @@
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 
-use create_kinetics::belt::{Item, Processing};
-use create_kinetics::rules::basin::insert_stacked;
-use create_kinetics::{Axis, Dir, looking};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{
     BlockEntityDraw, Compound, ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Host,
     ItemStack, ModBlockEntity, ModContainer, NativeInventoryKind, NativeServerPlayer, Tag,
 };
+use create_kinetics::belt::{Item, Processing};
+use create_kinetics::rules::basin::insert_stacked;
+use create_kinetics::{Axis, Dir, looking};
 
 use crate::{float, int, press, set_float, util};
 
@@ -262,7 +262,12 @@ pub fn tick(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
 
 /// The second half of `DepotBehaviour.tick`: a press (or another processor, the Spout) two blocks
 /// above takes or holds the item.
-fn offer_to_press(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, transport: &mut Transport) {
+fn offer_to_press(
+    host: &mut dyn Host,
+    pos: [i32; 3],
+    stack: &ItemStack,
+    transport: &mut Transport,
+) {
     let above = [pos[0], pos[1] + 2, pos[2]];
     if let Some(processor) = crate::belt::extra_processor(&host.block(above)) {
         if !transport.locked && crate::belt::blocked(host, pos) {
@@ -302,7 +307,8 @@ fn landed(host: &mut dyn Host, pos: [i32; 3], entity: &mut ModBlockEntity) {
     let dimension = host.dimension();
     for item in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = item.position;
-        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
+        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py)
+        {
             continue;
         }
         let resting = host
@@ -458,9 +464,7 @@ pub(crate) fn process_held(
             ..transport
         };
         host.change_mod_block_entity(pos, &mut |entity| {
-            entity
-                .nbt
-                .insert(HELD.into(), Tag::Compound(free.write()));
+            entity.nbt.insert(HELD.into(), Tag::Compound(free.write()));
         });
         host.block_entity_sync(pos);
         return false;
@@ -510,9 +514,7 @@ pub(crate) fn process_held(
         entity.items = items.clone();
         match held {
             Some(held) => {
-                entity
-                    .nbt
-                    .insert(HELD.into(), Tag::Compound(held.write()));
+                entity.nbt.insert(HELD.into(), Tag::Compound(held.write()));
             }
             None => {
                 remove(&mut entity.nbt, HELD);
@@ -600,9 +602,7 @@ pub(crate) fn apply_held(
         entity.items = items.clone();
         match held {
             Some(held) => {
-                entity
-                    .nbt
-                    .insert(HELD.into(), Tag::Compound(held.write()));
+                entity.nbt.insert(HELD.into(), Tag::Compound(held.write()));
             }
             None => {
                 remove(&mut entity.nbt, HELD);
@@ -953,7 +953,11 @@ fn slide(transport: &Transport, ticked: Option<i64>, game_time: i64, partial: f3
     let ticks = ((game_time - ticked) as f32 + partial - 1.0).clamp(-2.0, 4.0);
     let diff = 0.5 - transport.pos;
     let along = (0.5 - diff * 0.75f32.powf(ticks)).clamp(0.0, 0.5);
-    let turned = if diff > 1.0 / 32.0 { angle + ticks.max(-1.0) } else { angle };
+    let turned = if diff > 1.0 / 32.0 {
+        angle + ticks.max(-1.0)
+    } else {
+        angle
+    };
     (along, turned)
 }
 
@@ -1073,8 +1077,15 @@ mod tests {
 
     #[test]
     fn an_emptied_depot_still_sends_its_held_item_key() {
-        let mut entity = ModBlockEntity { id: ID.into(), items: vec![None; 1], ..Default::default() };
-        entity.nbt.insert(HELD.into(), Tag::Compound(Transport::new(90, Dir::West, 0.25).write()));
+        let mut entity = ModBlockEntity {
+            id: ID.into(),
+            items: vec![None; 1],
+            ..Default::default()
+        };
+        entity.nbt.insert(
+            HELD.into(),
+            Tag::Compound(Transport::new(90, Dir::West, 0.25).write()),
+        );
         let tag = update_tag(&entity);
         // Empty, so the client's merge replaces the stack it drew.
         assert_eq!(get(&tag, HELD), Some(&Tag::Compound(Compound::new())));

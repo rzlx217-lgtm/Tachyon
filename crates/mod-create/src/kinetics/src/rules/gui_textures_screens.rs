@@ -3,10 +3,16 @@
 //! and the `AllIcons` those screens' buttons use). Same rules as `gui_textures`: pixels of Create's own sheets, imported from
 //! the player's jar at staging (`tools/gui_assets.py`), never committed; a missing sheet makes the screens draw flat.
 
-use super::gui_textures::{gui, icon, Gui};
+use super::gui_textures::{Gui, gui, icon};
 
 /// The sheets this file names (the staging step copies them; `tools/test_gui_assets.py` checks the list).
-pub const SCREEN_SHEETS: [&str; 5] = ["filters", "filters_2", "player_inventory", "curiosities_2", "sequencer"];
+pub const SCREEN_SHEETS: [&str; 5] = [
+    "filters",
+    "filters_2",
+    "player_inventory",
+    "curiosities_2",
+    "sequencer",
+];
 
 pub const PLAYER_INVENTORY: Gui = gui("player_inventory", 0, 0, 176, 108);
 pub const FILTER: Gui = gui("filters", 0, 0, 214, 99);
@@ -42,7 +48,10 @@ mod tests {
         assert_eq!((I_TRASH.u, I_TRASH.v), (16, 0));
         assert_eq!((I_WHITELIST_NOT.u, I_WHITELIST_NOT.v), (192, 0));
         assert_eq!((I_IGNORE_NBT.u, I_IGNORE_NBT.v), (224, 0));
-        assert_eq!((I_ADD_INVERTED_ATTRIBUTE.u, I_ADD_INVERTED_ATTRIBUTE.v), (112, 64));
+        assert_eq!(
+            (I_ADD_INVERTED_ATTRIBUTE.u, I_ADD_INVERTED_ATTRIBUTE.v),
+            (112, 64)
+        );
     }
 
     #[test]
@@ -53,7 +62,15 @@ mod tests {
 
     #[test]
     fn every_sheet_named_here_is_listed() {
-        for piece in [PLAYER_INVENTORY, FILTER, ATTRIBUTE_FILTER, PACKAGE_FILTER, LINKED_CONTROLLER, SEQUENCER, SEQUENCER_EMPTY] {
+        for piece in [
+            PLAYER_INVENTORY,
+            FILTER,
+            ATTRIBUTE_FILTER,
+            PACKAGE_FILTER,
+            LINKED_CONTROLLER,
+            SEQUENCER,
+            SEQUENCER_EMPTY,
+        ] {
             assert!(SCREEN_SHEETS.contains(&piece.sheet), "{}", piece.sheet);
         }
     }

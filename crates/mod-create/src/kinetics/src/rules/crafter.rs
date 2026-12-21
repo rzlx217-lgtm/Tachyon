@@ -25,7 +25,12 @@ pub enum Pointing {
 
 impl Pointing {
     /// The enum's order, which `BlockState.cycle` steps through.
-    pub const ALL: [Pointing; 4] = [Pointing::Up, Pointing::Left, Pointing::Down, Pointing::Right];
+    pub const ALL: [Pointing; 4] = [
+        Pointing::Up,
+        Pointing::Left,
+        Pointing::Down,
+        Pointing::Right,
+    ];
 
     /// `getSerializedName`, the state's `pointing` value.
     pub const fn name(self) -> &'static str {
@@ -120,7 +125,11 @@ pub fn target_direction(facing: Dir, pointing: Pointing) -> Dir {
 /// `block_facing` pass its items towards `pointing_face`.
 pub fn pointing_from_facing(pointing_face: Dir, block_facing: Dir) -> Pointing {
     let positive = block_facing.sign() > 0;
-    let mut pointing = if pointing_face == Dir::Down { Pointing::Up } else { Pointing::Down };
+    let mut pointing = if pointing_face == Dir::Down {
+        Pointing::Up
+    } else {
+        Pointing::Down
+    };
     let pick = |positive_left: bool| match (positive, positive_left) {
         (true, true) | (false, false) => Pointing::Left,
         _ => Pointing::Right,
@@ -171,7 +180,11 @@ pub fn is_valid_target(facing: Dir, pointing: Pointing, target: Option<(Dir, Poi
 
 /// `getCountDownSpeed`: the speed's size held between 4 and 250, or 0 when still.
 pub fn count_down_speed(rpm: f32) -> i32 {
-    if rpm == 0.0 { 0 } else { (rpm.abs() as i32).clamp(4, 250) }
+    if rpm == 0.0 {
+        0
+    } else {
+        (rpm.abs() as i32).clamp(4, 250)
+    }
 }
 
 // --- the picture (`MechanicalCrafterRenderer`) --------------------------------------------------------------
@@ -198,7 +211,10 @@ pub fn gather_progress(count_down: f32) -> f32 {
 
 /// `earlyProgress` and `lateProgress` of a progress.
 pub fn early_late(progress: f32) -> (f32, f32) {
-    ((progress * 2.0).clamp(0.0, 1.0), (progress * 2.0 - 1.0).clamp(0.0, 1.0))
+    (
+        (progress * 2.0).clamp(0.0, 1.0),
+        (progress * 2.0 - 1.0).clamp(0.0, 1.0),
+    )
 }
 
 /// The spacing between the items of the grid while crafting: 0.5, a little more mid-way.
@@ -259,7 +275,10 @@ pub struct Input {
 impl Default for Input {
     /// `new ConnectedInput()`: alone, its own controller.
     fn default() -> Self {
-        Input { controller: true, data: vec![[0; 3]] }
+        Input {
+            controller: true,
+            data: vec![[0; 3]],
+        }
     }
 }
 
@@ -272,7 +291,11 @@ impl Input {
 
     /// `read`: "nbt got wiped -> reset".
     pub fn or_reset(self) -> Self {
-        if self.data.is_empty() { Input::default() } else { self }
+        if self.data.is_empty() {
+            Input::default()
+        } else {
+            self
+        }
     }
 
     /// Where the controller of a group the crafter at `me` belongs to is
@@ -305,7 +328,8 @@ pub fn touched(read: &dyn Fn(Pos) -> Option<Input>, a: Pos, b: Pos) -> Vec<Pos> 
 /// `toggleConnection(world, pos, pos2)`: in one group, the crafters part there; in two, the
 /// second group joins the first. Does nothing unless both are crafters (in `inputs`).
 pub fn toggle(inputs: &mut Inputs, pos: Pos, pos2: Pos) {
-    let (Some(first), Some(second)) = (inputs.get(&pos).cloned(), inputs.get(&pos2).cloned()) else {
+    let (Some(first), Some(second)) = (inputs.get(&pos).cloned(), inputs.get(&pos2).cloned())
+    else {
         return;
     };
     let controller1 = first.controller_of(pos);
@@ -315,8 +339,11 @@ pub fn toggle(inputs: &mut Inputs, pos: Pos, pos2: Pos) {
         let Some(controller) = inputs.get(&controller1).cloned() else {
             return;
         };
-        let mut positions: BTreeSet<Pos> =
-            controller.data.iter().map(|o| add(controller1, *o)).collect();
+        let mut positions: BTreeSet<Pos> = controller
+            .data
+            .iter()
+            .map(|o| add(controller1, *o))
+            .collect();
         let mut frontier = VecDeque::from([pos2]);
         let mut split_group = Vec::new();
         positions.remove(&pos2);
@@ -361,13 +388,18 @@ fn init_and_add_all(inputs: &mut Inputs, crafter: Pos, positions: &[Pos]) {
 /// `connectControllers`: everything the second controller leads, then the controller itself,
 /// goes under the first.
 fn connect_controllers(inputs: &mut Inputs, crafter1: Pos, crafter2: Pos) {
-    let offsets = inputs.get(&crafter2).map(|i| i.data.clone()).unwrap_or_default();
+    let offsets = inputs
+        .get(&crafter2)
+        .map(|i| i.data.clone())
+        .unwrap_or_default();
     for offset in offsets {
         if offset == [0; 3] {
             continue;
         }
         let connected = add(crafter2, offset);
-        let Some(input) = inputs.get_mut(&connected) else { continue };
+        let Some(input) = inputs.get_mut(&connected) else {
+            continue;
+        };
         // `BlockPos.ZERO.subtract(input.data.get(0))`: where this crafter was, from crafter 2.
         let new = sub(connected, crafter1);
         input.attach_to(crafter1, connected);
@@ -465,12 +497,20 @@ pub fn use_item_on(c: UseCase) -> Use {
     }
     if c.idle && !c.empty_main_hand && !c.wrench {
         if c.cover_item {
-            return if c.covered || !c.slot_empty { Use::Pass } else { Use::PlaceCover };
+            return if c.covered || !c.slot_empty {
+                Use::Pass
+            } else {
+                Use::PlaceCover
+            };
         }
         return Use::Insert;
     }
     if c.slot_empty {
-        return if c.covered && !c.wrench { Use::Uncover } else { Use::Pass };
+        return if c.covered && !c.wrench {
+            Use::Uncover
+        } else {
+            Use::Pass
+        };
     }
     if !c.empty_main_hand && !c.same_as_slot {
         return Use::Pass;
@@ -483,9 +523,15 @@ pub fn use_item_on(c: UseCase) -> Use {
 pub fn face_covered(boxes: &[[f64; 6]], side: Dir) -> bool {
     let axis = side.axis().index();
     boxes.iter().any(|b| {
-        let reaches = if side.sign() > 0 { b[axis + 3] >= 1.0 - 1e-6 } else { b[axis] <= 1e-6 };
+        let reaches = if side.sign() > 0 {
+            b[axis + 3] >= 1.0 - 1e-6
+        } else {
+            b[axis] <= 1e-6
+        };
         reaches
-            && (0..3).filter(|i| *i != axis).all(|i| b[i] <= 1e-6 && b[i + 3] >= 1.0 - 1e-6)
+            && (0..3)
+                .filter(|i| *i != axis)
+                .all(|i| b[i] <= 1e-6 && b[i + 3] >= 1.0 - 1e-6)
     })
 }
 
@@ -557,7 +603,15 @@ mod tests {
             p = p.cycle();
             seen.push(p);
         }
-        assert_eq!(seen, [Pointing::Left, Pointing::Down, Pointing::Right, Pointing::Up]);
+        assert_eq!(
+            seen,
+            [
+                Pointing::Left,
+                Pointing::Down,
+                Pointing::Right,
+                Pointing::Up
+            ]
+        );
     }
 
     #[test]
@@ -575,18 +629,39 @@ mod tests {
 
     #[test]
     fn placement_copies_the_crafter_it_is_put_against() {
-        assert_eq!(placement(Dir::East, Dir::South, false, Some(Dir::North)), (Dir::North, Pointing::Right));
+        assert_eq!(
+            placement(Dir::East, Dir::South, false, Some(Dir::North)),
+            (Dir::North, Pointing::Right)
+        );
         // Sneaking ignores it: faces the player, pointing towards the clicked face.
-        assert_eq!(placement(Dir::East, Dir::South, true, Some(Dir::North)), (Dir::South, Pointing::Left));
+        assert_eq!(
+            placement(Dir::East, Dir::South, true, Some(Dir::North)),
+            (Dir::South, Pointing::Left)
+        );
         // Clicked on the side the player faces towards: points up.
-        assert_eq!(placement(Dir::South, Dir::South, false, None), (Dir::South, Pointing::Up));
+        assert_eq!(
+            placement(Dir::South, Dir::South, false, None),
+            (Dir::South, Pointing::Up)
+        );
     }
 
     #[test]
     fn a_target_must_face_the_same_way_and_not_point_back() {
-        assert!(is_valid_target(Dir::South, Pointing::Left, Some((Dir::South, Pointing::Left))));
-        assert!(!is_valid_target(Dir::South, Pointing::Left, Some((Dir::South, Pointing::Right))));
-        assert!(!is_valid_target(Dir::South, Pointing::Up, Some((Dir::North, Pointing::Up))));
+        assert!(is_valid_target(
+            Dir::South,
+            Pointing::Left,
+            Some((Dir::South, Pointing::Left))
+        ));
+        assert!(!is_valid_target(
+            Dir::South,
+            Pointing::Left,
+            Some((Dir::South, Pointing::Right))
+        ));
+        assert!(!is_valid_target(
+            Dir::South,
+            Pointing::Up,
+            Some((Dir::North, Pointing::Up))
+        ));
         assert!(!is_valid_target(Dir::South, Pointing::Up, None));
     }
 
@@ -688,8 +763,14 @@ mod tests {
         assert!((max[0] - (1.1875 + 1.0 / 256.0)).abs() < 1e-9);
         assert!(min[1] < 0.0 && max[1] > 1.0);
         let hit = [0.95, 0.5, 0.0];
-        assert_eq!(activated_direction([0, 0, 0], &[Dir::West, Dir::East], hit), Some(Dir::East));
-        assert_eq!(activated_direction([0, 0, 0], &[Dir::West, Dir::East], [0.5, 0.5, 0.0]), None);
+        assert_eq!(
+            activated_direction([0, 0, 0], &[Dir::West, Dir::East], hit),
+            Some(Dir::East)
+        );
+        assert_eq!(
+            activated_direction([0, 0, 0], &[Dir::West, Dir::East], [0.5, 0.5, 0.0]),
+            None
+        );
         // The ray from in front meets the north face.
         let at = face_hit([0, 0, 0], Dir::North, [0.9, 0.5, -3.0], [0.0, 0.0, 1.0]).unwrap();
         assert_eq!(at, [0.9, 0.5, 0.0]);
@@ -697,29 +778,100 @@ mod tests {
     }
 
     fn case() -> UseCase {
-        UseCase { front: true, idle: true, slot_empty: true, ..UseCase::default() }
+        UseCase {
+            front: true,
+            idle: true,
+            slot_empty: true,
+            ..UseCase::default()
+        }
     }
 
     #[test]
     fn a_click_on_the_front_does_what_the_block_says() {
         // An item goes in; a cover goes on an empty, uncovered slot.
         assert_eq!(use_item_on(case()), Use::Insert);
-        assert_eq!(use_item_on(UseCase { cover_item: true, ..case() }), Use::PlaceCover);
-        assert_eq!(use_item_on(UseCase { cover_item: true, covered: true, ..case() }), Use::Pass);
-        assert_eq!(use_item_on(UseCase { cover_item: true, slot_empty: false, ..case() }), Use::Pass);
+        assert_eq!(
+            use_item_on(UseCase {
+                cover_item: true,
+                ..case()
+            }),
+            Use::PlaceCover
+        );
+        assert_eq!(
+            use_item_on(UseCase {
+                cover_item: true,
+                covered: true,
+                ..case()
+            }),
+            Use::Pass
+        );
+        assert_eq!(
+            use_item_on(UseCase {
+                cover_item: true,
+                slot_empty: false,
+                ..case()
+            }),
+            Use::Pass
+        );
         // The empty hand takes the item, or the cover.
-        let hand = UseCase { empty_main_hand: true, ..case() };
-        assert_eq!(use_item_on(UseCase { slot_empty: false, ..hand }), Use::TakeItem);
-        assert_eq!(use_item_on(UseCase { covered: true, ..hand }), Use::Uncover);
+        let hand = UseCase {
+            empty_main_hand: true,
+            ..case()
+        };
+        assert_eq!(
+            use_item_on(UseCase {
+                slot_empty: false,
+                ..hand
+            }),
+            Use::TakeItem
+        );
+        assert_eq!(
+            use_item_on(UseCase {
+                covered: true,
+                ..hand
+            }),
+            Use::Uncover
+        );
         assert_eq!(use_item_on(hand), Use::Pass);
         // A working crafter throws its grid out, whatever the hand holds; not for the wrench.
-        assert_eq!(use_item_on(UseCase { idle: false, ..hand }), Use::EjectGrid);
-        assert_eq!(use_item_on(UseCase { idle: false, wrench: true, ..case() }), Use::Pass);
+        assert_eq!(
+            use_item_on(UseCase {
+                idle: false,
+                ..hand
+            }),
+            Use::EjectGrid
+        );
+        assert_eq!(
+            use_item_on(UseCase {
+                idle: false,
+                wrench: true,
+                ..case()
+            }),
+            Use::Pass
+        );
         // Other faces and the arm pass.
-        assert_eq!(use_item_on(UseCase { front: false, ..case() }), Use::Pass);
-        assert_eq!(use_item_on(UseCase { arm: true, ..case() }), Use::Pass);
+        assert_eq!(
+            use_item_on(UseCase {
+                front: false,
+                ..case()
+            }),
+            Use::Pass
+        );
+        assert_eq!(
+            use_item_on(UseCase {
+                arm: true,
+                ..case()
+            }),
+            Use::Pass
+        );
         // The wrench never covers or inserts.
-        assert_eq!(use_item_on(UseCase { wrench: true, ..case() }), Use::Pass);
+        assert_eq!(
+            use_item_on(UseCase {
+                wrench: true,
+                ..case()
+            }),
+            Use::Pass
+        );
     }
 
     #[test]

@@ -21,7 +21,10 @@ fn sine_table() -> &'static [f32] {
     static TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
     TABLE.get_or_init(|| {
         // The same formula Horizon uses for vanilla's table (`horizon-core/src/geometry/trig.rs`).
-        (0..65536).map(|i| (f64::from(i) / SIN_SCALE).sin() as f32).collect::<Vec<_>>().into_boxed_slice()
+        (0..65536)
+            .map(|i| (f64::from(i) / SIN_SCALE).sin() as f32)
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
     })
 }
 
@@ -48,12 +51,20 @@ pub fn jsignum(v: f64) -> f64 {
 
 /// `Math.max(double, double)`: NaN if either is NaN.
 fn jmax(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
 }
 
 /// `Math.min(double, double)`.
 fn jmin(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
 }
 
 pub fn vadd(a: Vec3, b: Vec3) -> Vec3 {
@@ -80,7 +91,11 @@ pub fn vdot(a: Vec3, b: Vec3) -> f64 {
 
 /// `Vec3.cross`.
 pub fn vcross(a: Vec3, b: Vec3) -> Vec3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 pub fn vlength(a: Vec3) -> f64 {
@@ -99,7 +114,11 @@ pub fn vhorizontal_sqr(a: Vec3) -> f64 {
 /// `Vec3.normalize`: the zero vector under 1e-5.
 pub fn vnormalize(a: Vec3) -> Vec3 {
     let d = vlength(a);
-    if d < 1.0E-5 { [0.0; 3] } else { [a[0] / d, a[1] / d, a[2] / d] }
+    if d < 1.0E-5 {
+        [0.0; 3]
+    } else {
+        [a[0] / d, a[1] / d, a[2] / d]
+    }
 }
 
 /// `v.equals(Vec3.ZERO)`: `Vec3.equals` compares with `Double.compare`, so only +0.0 matches.
@@ -109,7 +128,11 @@ pub fn is_zero_vec(v: Vec3) -> bool {
 
 /// `BlockPos.containing(vec)`: the cell a point is in.
 pub fn block_containing(v: Vec3) -> [i32; 3] {
-    [v[0].floor() as i32, v[1].floor() as i32, v[2].floor() as i32]
+    [
+        v[0].floor() as i32,
+        v[1].floor() as i32,
+        v[2].floor() as i32,
+    ]
 }
 
 /// `Mth.lerp(double, double, double)`.
@@ -156,7 +179,10 @@ impl Aabb {
 
     /// `AABB.move(Vec3)`.
     pub fn moved(&self, by: Vec3) -> Self {
-        Self { min: vadd(self.min, by), max: vadd(self.max, by) }
+        Self {
+            min: vadd(self.min, by),
+            max: vadd(self.max, by),
+        }
     }
 
     /// `AABB.inflate(double)`.
@@ -228,7 +254,9 @@ pub struct Matrix3d {
 impl Matrix3d {
     /// `new Matrix3d().asIdentity()`.
     pub const fn identity() -> Self {
-        Self { m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] }
+        Self {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
     }
 
     /// `Matrix3d.asXRotation`.
@@ -346,7 +374,11 @@ impl OrientedBB {
 
     /// `OrientedBB.getAsAABB`.
     pub fn as_aabb(&self) -> Aabb {
-        Aabb::new(self.center, self.center).inflate_xyz(self.extents[0], self.extents[1], self.extents[2])
+        Aabb::new(self.center, self.center).inflate_xyz(
+            self.extents[0],
+            self.extents[1],
+            self.extents[2],
+        )
     }
 }
 
@@ -477,7 +509,15 @@ impl Manifold {
     }
 
     /// `ContinuousSeparationManifold.separate`: true if not colliding.
-    fn separate(&mut self, axis: Vec3, tl: f64, ra: f64, rb: f64, projected_motion: f64, axis_of_obj_a: bool) -> bool {
+    fn separate(
+        &mut self,
+        axis: Vec3,
+        tl: f64,
+        ra: f64,
+        rb: f64,
+        projected_motion: f64,
+        axis_of_obj_a: bool,
+    ) -> bool {
         let distance = tl.abs();
         let diff = distance - (ra + rb);
 
@@ -518,8 +558,13 @@ impl Manifold {
                 let sep_vec = vscale(axis, dot_separation);
                 let axis_plane = vcross(axis, cross);
                 let step_plane = vcross(self.step_axis, cross);
-                let step_separation_vec =
-                    vsub(sep_vec, vscale(axis_plane, vdot(sep_vec, step_plane) / vdot(axis_plane, step_plane)));
+                let step_separation_vec = vsub(
+                    sep_vec,
+                    vscale(
+                        axis_plane,
+                        vdot(sep_vec, step_plane) / vdot(axis_plane, step_plane),
+                    ),
+                );
                 step_separation = vlength(step_separation_vec);
                 if self.step_separation.abs() > step_separation.abs() && step_separation != 0.0 {
                     self.step_separation = step_separation;
@@ -532,7 +577,8 @@ impl Manifold {
         if distance != 0.0 && -diff <= self.separation.abs() {
             self.axis = Some(axis);
             self.separation = separation;
-            let scale = jsignum(tl) * (if axis_of_obj_a { -ra } else { -rb }) - jsignum(separation) * 0.125;
+            let scale =
+                jsignum(tl) * (if axis_of_obj_a { -ra } else { -rb }) - jsignum(separation) * 0.125;
             self.collision = [axis[0] * scale, axis[1] * scale, axis[2] * scale];
         }
 
@@ -651,20 +697,56 @@ pub fn collide_many(
             let [extents_x, extents_y, extents_z] = dense.extents[bb_idx];
 
             // Separate along A's local axes (global XYZ)
-            if mf.separate(U_A0, delta_x, extents_x, a00 * obb_extents[0] + a01 * obb_extents[1] + a02 * obb_extents[2], motion[0], true)
-                || mf.separate(U_A1, delta_y, extents_y, a10 * obb_extents[0] + a11 * obb_extents[1] + a12 * obb_extents[2], motion[1], true)
-                || mf.separate(U_A2, delta_z, extents_z, a20 * obb_extents[0] + a21 * obb_extents[1] + a22 * obb_extents[2], motion[2], true)
-            {
+            if mf.separate(
+                U_A0,
+                delta_x,
+                extents_x,
+                a00 * obb_extents[0] + a01 * obb_extents[1] + a02 * obb_extents[2],
+                motion[0],
+                true,
+            ) || mf.separate(
+                U_A1,
+                delta_y,
+                extents_y,
+                a10 * obb_extents[0] + a11 * obb_extents[1] + a12 * obb_extents[2],
+                motion[1],
+                true,
+            ) || mf.separate(
+                U_A2,
+                delta_z,
+                extents_z,
+                a20 * obb_extents[0] + a21 * obb_extents[1] + a22 * obb_extents[2],
+                motion[2],
+                true,
+            ) {
                 continue;
             }
 
             let delta_entity_frame = rotation.transform_transposed([delta_x, delta_y, delta_z]);
 
             // Separate along B's local axes
-            if mf.separate(u_b0, delta_entity_frame[0], extents_x * a00 + extents_y * a10 + extents_z * a20, obb_extents[0], motion2[0], false)
-                || mf.separate(u_b1, delta_entity_frame[1], extents_x * a01 + extents_y * a11 + extents_z * a21, obb_extents[1], motion2[1], false)
-                || mf.separate(u_b2, delta_entity_frame[2], extents_x * a02 + extents_y * a12 + extents_z * a22, obb_extents[2], motion2[2], false)
-            {
+            if mf.separate(
+                u_b0,
+                delta_entity_frame[0],
+                extents_x * a00 + extents_y * a10 + extents_z * a20,
+                obb_extents[0],
+                motion2[0],
+                false,
+            ) || mf.separate(
+                u_b1,
+                delta_entity_frame[1],
+                extents_x * a01 + extents_y * a11 + extents_z * a21,
+                obb_extents[1],
+                motion2[1],
+                false,
+            ) || mf.separate(
+                u_b2,
+                delta_entity_frame[2],
+                extents_x * a02 + extents_y * a12 + extents_z * a22,
+                obb_extents[2],
+                motion2[2],
+                false,
+            ) {
                 continue;
             }
 
@@ -744,14 +826,21 @@ mod tests {
         assert_eq!(jsignum(-3.0), -1.0);
         assert_eq!(jsignum(2.0), 1.0);
         assert!(is_zero_vec([0.0, 0.0, 0.0]));
-        assert!(!is_zero_vec([-0.0, 0.0, 0.0]), "Double.compare tells -0.0 from 0.0");
+        assert!(
+            !is_zero_vec([-0.0, 0.0, 0.0]),
+            "Double.compare tells -0.0 from 0.0"
+        );
     }
 
     #[test]
     fn sine_table_matches_cardinal_angles() {
         assert_eq!(mth_sin(0.0), 0.0);
         assert_eq!(mth_cos(0.0), 1.0);
-        assert!(near(f64::from(mth_sin(std::f32::consts::FRAC_PI_2)), 1.0, 1e-6));
+        assert!(near(
+            f64::from(mth_sin(std::f32::consts::FRAC_PI_2)),
+            1.0,
+            1e-6
+        ));
         assert!(near(f64::from(mth_cos(std::f32::consts::PI)), -1.0, 1e-6));
     }
 
@@ -788,7 +877,10 @@ mod tests {
         assert_eq!(a.contract(0.0, 0.5, 0.0).max, [1.0, 1.5, 3.0]);
         assert_eq!(a.contract(0.0, -0.5, 0.0).min, [0.0, 0.5, 0.0]);
         assert!(a.intersects(&Aabb::new([0.9, 0.9, 0.9], [2.0, 2.0, 2.0])));
-        assert!(!a.intersects(&Aabb::new([1.0, 0.0, 0.0], [2.0, 1.0, 1.0])), "touching is not intersecting");
+        assert!(
+            !a.intersects(&Aabb::new([1.0, 0.0, 0.0], [2.0, 1.0, 1.0])),
+            "touching is not intersecting"
+        );
     }
 
     /// A 1x1x1 block at the origin, the entity (a 0.6 x 1.8 x 0.6 box) falling onto it. Checked by

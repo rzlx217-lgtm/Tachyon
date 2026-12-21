@@ -8,7 +8,12 @@
 use crate::Pos;
 
 /// The blocks registered with `.item(AssemblyOperatorBlockItem::new)`.
-pub const OPERATORS: [&str; 4] = ["create:mechanical_press", "create:mechanical_mixer", "create:spout", "create:deployer"];
+pub const OPERATORS: [&str; 4] = [
+    "create:mechanical_press",
+    "create:mechanical_mixer",
+    "create:spout",
+    "create:deployer",
+];
 
 pub fn is_operator(item: &str) -> bool {
     OPERATORS.contains(&item)
@@ -73,12 +78,18 @@ mod tests {
 
     #[test]
     fn the_top_of_a_depot_lifts_the_block_two_up() {
-        assert_eq!(decide([4, 64, -2], true, true, true), Some(Outcome::Lifted([4, 66, -2])));
+        assert_eq!(
+            decide([4, 64, -2], true, true, true),
+            Some(Outcome::Lifted([4, 66, -2]))
+        );
     }
 
     #[test]
     fn a_taken_spot_refuses() {
-        assert_eq!(decide([0, 64, 0], true, true, false), Some(Outcome::Refused));
+        assert_eq!(
+            decide([0, 64, 0], true, true, false),
+            Some(Outcome::Refused)
+        );
     }
 
     #[test]

@@ -14,7 +14,8 @@ use super::trains::bogey::{BogeySize, LARGE, SMALL};
 
 /// `AbstractBogeyBlockEntity.animate(moved)` applied for `distance` blocks in all: the wheels' angle in degrees, 0 to 360.
 pub fn wheel_angle(distance: f32, size: BogeySize) -> f32 {
-    let turned = 360.0 * f64::from(distance) / (std::f64::consts::TAU * f64::from(size.wheel_radius));
+    let turned =
+        360.0 * f64::from(distance) / (std::f64::consts::TAU * f64::from(size.wheel_radius));
     (-turned).rem_euclid(360.0) as f32
 }
 
@@ -39,7 +40,9 @@ mod tests {
     #[test]
     fn one_wheel_circumference_is_a_full_turn_backwards() {
         let circumference = std::f32::consts::TAU * SMALL.wheel_radius;
-        assert!(wheel_angle(circumference, SMALL).min(360.0 - wheel_angle(circumference, SMALL)) < 0.01);
+        assert!(
+            wheel_angle(circumference, SMALL).min(360.0 - wheel_angle(circumference, SMALL)) < 0.01
+        );
         // A quarter of it turns the wheels 90 degrees the other way round: 270.
         assert!((wheel_angle(circumference / 4.0, SMALL) - 270.0).abs() < 0.01);
     }

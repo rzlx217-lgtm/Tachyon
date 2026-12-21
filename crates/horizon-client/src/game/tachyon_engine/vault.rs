@@ -45,7 +45,10 @@ impl Vault {
         }
         while left > 0 && self.slots.len() < SLOTS {
             let n = left.min(STACK);
-            self.slots.push(Held { item: item.to_owned(), count: n });
+            self.slots.push(Held {
+                item: item.to_owned(),
+                count: n,
+            });
             left -= n;
         }
         count - left
@@ -55,7 +58,10 @@ impl Vault {
     pub fn take_one(&mut self) -> Option<Held> {
         let first = self.slots.first_mut()?;
         first.count -= 1;
-        let one = Held { item: first.item.clone(), count: 1 };
+        let one = Held {
+            item: first.item.clone(),
+            count: 1,
+        };
         if first.count == 0 {
             self.slots.remove(0);
         }
@@ -78,7 +84,10 @@ pub(super) fn joined(parts: &HashMap<[i32; 3], Part>, pos: [i32; 3]) -> Vec<[i32
         for d in Dir::ALL {
             let o = d.offset();
             let q = [p[0] + o[0], p[1] + o[1], p[2] + o[2]];
-            if seen.len() < MAX_BLOCKS && parts.get(&q) == Some(&Part::Vault(axis)) && seen.insert(q) {
+            if seen.len() < MAX_BLOCKS
+                && parts.get(&q) == Some(&Part::Vault(axis))
+                && seen.insert(q)
+            {
                 queue.push_back(q);
             }
         }
@@ -105,7 +114,10 @@ mod tests {
         assert_eq!(v.room("minecraft:stone", 10_000), 64 * 20 - 100);
         assert_eq!(v.put("minecraft:dirt", 64 * 30), 64 * 18);
         assert_eq!(v.room("minecraft:dirt", 5), 0);
-        assert_eq!(v.take_one().map(|h| h.item), Some("minecraft:stone".to_owned()));
+        assert_eq!(
+            v.take_one().map(|h| h.item),
+            Some("minecraft:stone".to_owned())
+        );
         assert_eq!(v.slots[0].count, 63);
         let parts = HashMap::from([
             ([0, 0, 0], Part::Vault(Axis::X)),
@@ -114,7 +126,10 @@ mod tests {
             // Lying the other way: a vault of its own.
             ([2, 0, 0], Part::Vault(Axis::Z)),
         ]);
-        assert_eq!(joined(&parts, [1, 0, 0]), vec![[0, 0, 0], [0, 1, 0], [1, 0, 0]]);
+        assert_eq!(
+            joined(&parts, [1, 0, 0]),
+            vec![[0, 0, 0], [0, 1, 0], [1, 0, 0]]
+        );
         assert_eq!(joined(&parts, [2, 0, 0]), vec![[2, 0, 0]]);
         assert!(joined(&parts, [9, 9, 9]).is_empty());
     }

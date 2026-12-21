@@ -87,8 +87,11 @@ pub const TYPEWRITER_KEYS: [(&str, &str); 37] = [
 pub fn valid_typewriter_frequency(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
-        && id.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':'))
+        && id.bytes().all(|b| {
+            b.is_ascii_lowercase()
+                || b.is_ascii_digit()
+                || matches!(b, b'_' | b'-' | b'.' | b'/' | b':')
+        })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +111,11 @@ pub enum ClientMsg {
         half: bool,
     },
     CargoClose,
-    SetNameplate { vessel_id: u64, block_index: u32, name: String },
+    SetNameplate {
+        vessel_id: u64,
+        block_index: u32,
+        name: String,
+    },
     /// A typewriter key (index into `TYPEWRITER_KEYS`) went down or up.
     TypewriterKey {
         vessel_id: u64,
@@ -162,13 +169,22 @@ impl ClientMsg {
             Self::CargoClose => {
                 out.push(3);
             }
-            Self::SetNameplate { vessel_id, block_index, ref name } => {
+            Self::SetNameplate {
+                vessel_id,
+                block_index,
+                ref name,
+            } => {
                 out.push(6);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
                 push_name(&mut out, name);
             }
-            Self::TypewriterKey { vessel_id, block_index, key, pressed } => {
+            Self::TypewriterKey {
+                vessel_id,
+                block_index,
+                key,
+                pressed,
+            } => {
                 out.push(4);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
@@ -228,7 +244,12 @@ impl ClientMsg {
                 let key = r.u8()?;
                 let pressed = r.u8()?;
                 (usize::from(key) < TYPEWRITER_KEYS.len() && r.0.is_empty()).then_some(
-                    Self::TypewriterKey { vessel_id, block_index, key, pressed: pressed != 0 },
+                    Self::TypewriterKey {
+                        vessel_id,
+                        block_index,
+                        key,
+                        pressed: pressed != 0,
+                    },
                 )
             }
             5 => {
@@ -332,7 +353,9 @@ impl DriveReading {
 
     pub fn press_offset(self, partial: f32) -> f32 {
         use create_kinetics::press;
-        let Some((ticks, mode)) = self.stroke else { return 0.0 };
+        let Some((ticks, mode)) = self.stroke else {
+            return 0.0;
+        };
         let t = f32::from(ticks) + partial * press::progress_per_tick(self.rpm) as f32;
         press::head_offset(true, t) * press::Mode::from_id(mode.into()).head_travel()
     }
@@ -341,14 +364,25 @@ impl DriveReading {
         use create_kinetics::rules::mixer;
         let running = self.stroke.is_some();
         let ticks = i32::from(self.stroke.unwrap_or_default().0);
-        let offset = mixer::head_offset(running, ticks, if self.rpm == 0.0 { 0.0 } else { partial });
-        (offset, self.rotation(partial) * mixer::head_rotation_speed(running, ticks, 2.0))
+        let offset =
+            mixer::head_offset(running, ticks, if self.rpm == 0.0 { 0.0 } else { partial });
+        (
+            offset,
+            self.rotation(partial) * mixer::head_rotation_speed(running, ticks, 2.0),
+        )
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
-    Drives { vessel_id: u64, sequence: u64, readings: Vec<DriveReading> },
+    Spring(crate::spring::Update),
+    Plunger(crate::plunger::Update),
+    Rope(crate::rope::Update),
+    Drives {
+        vessel_id: u64,
+        sequence: u64,
+        readings: Vec<DriveReading>,
+    },
     CargoUpdate {
         vessel_id: u64,
         block_index: u32,
@@ -361,9 +395,16 @@ pub enum ServerMsg {
     Remove(u64),
     SetLocalPilot(u64),
     SetLocalGrab(u64),
-    OpenNameplate { vessel_id: u64, block_index: u32, name: String },
+    OpenNameplate {
+        vessel_id: u64,
+        block_index: u32,
+        name: String,
+    },
     /// A rename is independent of the vessel's geometry and motion.
-    VesselName { vessel_id: u64, name: String },
+    VesselName {
+        vessel_id: u64,
+        name: String,
+    },
     Glue(crate::glue::GlueView),
     /// Geometry and live readings already travel in Snapshot and PoseUpdate.
     OpenDiagram {
@@ -486,23 +527,41 @@ fn tire_from_byte(b: u8) -> Option<TireKind> {
 }
 
 fn dye_color(id: &str) -> Option<u32> {
-    if id.contains("white_") { Some(0xEE_ECE8) }
-    else if id.contains("orange_") { Some(0xD8_7F33) }
-    else if id.contains("magenta_") { Some(0xB2_4CD8) }
-    else if id.contains("light_blue_") { Some(0x66_99D8) }
-    else if id.contains("yellow_") { Some(0xE5_E533) }
-    else if id.contains("lime_") { Some(0x7F_CC19) }
-    else if id.contains("pink_") { Some(0xF2_7FA5) }
-    else if id.contains("light_gray_") { Some(0x99_9999) }
-    else if id.contains("gray_") { Some(0x4C_4C4C) }
-    else if id.contains("cyan_") { Some(0x4C_7F99) }
-    else if id.contains("purple_") { Some(0x7F_3FB2) }
-    else if id.contains("blue_") { Some(0x33_4CB2) }
-    else if id.contains("brown_") { Some(0x66_4C33) }
-    else if id.contains("green_") { Some(0x66_7F33) }
-    else if id.contains("red_") { Some(0x99_3333) }
-    else if id.contains("black_") { Some(0x28_282C) }
-    else { None }
+    if id.contains("white_") {
+        Some(0xEE_ECE8)
+    } else if id.contains("orange_") {
+        Some(0xD8_7F33)
+    } else if id.contains("magenta_") {
+        Some(0xB2_4CD8)
+    } else if id.contains("light_blue_") {
+        Some(0x66_99D8)
+    } else if id.contains("yellow_") {
+        Some(0xE5_E533)
+    } else if id.contains("lime_") {
+        Some(0x7F_CC19)
+    } else if id.contains("pink_") {
+        Some(0xF2_7FA5)
+    } else if id.contains("light_gray_") {
+        Some(0x99_9999)
+    } else if id.contains("gray_") {
+        Some(0x4C_4C4C)
+    } else if id.contains("cyan_") {
+        Some(0x4C_7F99)
+    } else if id.contains("purple_") {
+        Some(0x7F_3FB2)
+    } else if id.contains("blue_") {
+        Some(0x33_4CB2)
+    } else if id.contains("brown_") {
+        Some(0x66_4C33)
+    } else if id.contains("green_") {
+        Some(0x66_7F33)
+    } else if id.contains("red_") {
+        Some(0x99_3333)
+    } else if id.contains("black_") {
+        Some(0x28_282C)
+    } else {
+        None
+    }
 }
 
 /// Assigns a crisp 24-bit RGB color for 6-DOF block rendering.
@@ -593,7 +652,9 @@ impl PilotPacket {
         let mut out = Vec::with_capacity(31);
         // Legacy packets start with the little-endian id. Escape only ids
         // whose low byte is also the discriminator for a structured UI message.
-        if self.vessel_id as u8 == CLIENT_MSG_MAGIC { out.push(0); }
+        if self.vessel_id as u8 == CLIENT_MSG_MAGIC {
+            out.push(0);
+        }
         out.extend_from_slice(&self.vessel_id.to_le_bytes());
         out.extend_from_slice(&self.input.throttle.to_le_bytes());
         out.extend_from_slice(&self.input.pitch.to_le_bytes());
@@ -722,9 +783,17 @@ impl<'a> Reader<'a> {
         let pitch_deg = self.f64()?;
         let roll_deg = self.f64()?;
         let grounded = self.u8()? != 0;
-        if ![altitude, speed_mps, vertical_speed, lift_ratio, yaw_deg, pitch_deg, roll_deg]
-            .iter()
-            .all(|v| v.is_finite())
+        if ![
+            altitude,
+            speed_mps,
+            vertical_speed,
+            lift_ratio,
+            yaw_deg,
+            pitch_deg,
+            roll_deg,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
             || !throttle.is_finite()
         {
             return None;
@@ -774,24 +843,50 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
-            ServerMsg::Drives { vessel_id, sequence, readings } => {
+            ServerMsg::Drives {
+                vessel_id,
+                sequence,
+                readings,
+            } => {
                 out.push(16);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&sequence.to_le_bytes());
                 for r in readings {
                     out.extend_from_slice(&r.index.to_le_bytes());
-                    for value in [r.rpm, r.angle, r.stress, r.capacity] { out.extend_from_slice(&value.to_le_bytes()); }
+                    for value in [r.rpm, r.angle, r.stress, r.capacity] {
+                        out.extend_from_slice(&value.to_le_bytes());
+                    }
                     out.push(u8::from(r.stalled));
-                    let stroke = r.stroke.map_or(0, |(ticks, mode)| (ticks + 1) | (u16::from(mode) << 12));
+                    let stroke = r
+                        .stroke
+                        .map_or(0, |(ticks, mode)| (ticks + 1) | (u16::from(mode) << 12));
                     out.extend_from_slice(&stroke.to_le_bytes());
                 }
             }
-            ServerMsg::CargoUpdate { vessel_id, block_index, revision, slots, player } => {
+            ServerMsg::CargoUpdate {
+                vessel_id,
+                block_index,
+                revision,
+                slots,
+                player,
+            } => {
                 out.push(17);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
                 out.extend_from_slice(&revision.to_le_bytes());
                 serde_json::to_writer(&mut out, &(slots, player)).expect("serializable slot lists");
+            }
+            ServerMsg::Plunger(update) => {
+                out.push(20);
+                serde_json::to_writer(&mut out, update).expect("serializable plunger update");
+            }
+            ServerMsg::Rope(update) => {
+                out.push(19);
+                serde_json::to_writer(&mut out, update).expect("serializable rope update");
+            }
+            ServerMsg::Spring(update) => {
+                out.push(18);
+                serde_json::to_writer(&mut out, update).expect("serializable spring update");
             }
             ServerMsg::Glue(view) => {
                 out.push(3);
@@ -801,14 +896,23 @@ impl ServerMsg {
                 out.push(0);
                 out.extend_from_slice(&id.to_le_bytes());
             }
-            ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones } => {
+            ServerMsg::OpenDiagram {
+                vessel_id,
+                block_index,
+                mass_kg,
+                glue_zones,
+            } => {
                 out.push(9);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
                 push_f64(&mut out, *mass_kg);
                 out.extend_from_slice(&glue_zones.to_le_bytes());
             }
-            ServerMsg::OpenNameplate { vessel_id, block_index, name } => {
+            ServerMsg::OpenNameplate {
+                vessel_id,
+                block_index,
+                name,
+            } => {
                 out.push(12);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
@@ -819,14 +923,24 @@ impl ServerMsg {
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 push_name(&mut out, name);
             }
-            ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y } => {
+            ServerMsg::OpenAltitudeSensor {
+                vessel_id,
+                block_index,
+                min_y,
+                max_y,
+            } => {
                 out.push(10);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
                 out.extend_from_slice(&min_y.to_le_bytes());
                 out.extend_from_slice(&max_y.to_le_bytes());
             }
-            ServerMsg::OpenLinkedTypewriter { vessel_id, block_index, held_item, frequencies } => {
+            ServerMsg::OpenLinkedTypewriter {
+                vessel_id,
+                block_index,
+                held_item,
+                frequencies,
+            } => {
                 out.push(11);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
@@ -974,7 +1088,11 @@ impl ServerMsg {
                     if let Some(boxes) = &b.shape {
                         out.extend_from_slice(&(i as u32).to_le_bytes());
                         out.extend_from_slice(&(boxes.len() as u32).to_le_bytes());
-                        for coords in boxes { for n in coords { out.extend_from_slice(&n.to_le_bytes()); } }
+                        for coords in boxes {
+                            for n in coords {
+                                out.extend_from_slice(&n.to_le_bytes());
+                            }
+                        }
                     }
                 }
                 out.extend_from_slice(&EXTRA_VESSEL_ANIM.to_le_bytes());
@@ -1001,12 +1119,26 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            20 if r.0.len() <= 2048 => {
+                let update: crate::plunger::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Plunger(update))
+            }
+            19 if r.0.len() <= 2048 => {
+                let update: crate::rope::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Rope(update))
+            }
+            18 if r.0.len() <= 2048 => {
+                let update: crate::spring::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Spring(update))
+            }
             tag @ (14 | 16) => {
                 let vessel_id = r.u64()?;
                 // Tag 14 predates machine strokes. Never infer the layout from
                 // a length divisible by both record sizes.
                 let (sequence, record) = if tag == 14 { (0, 19) } else { (r.u64()?, 21) };
-                if r.0.len() > 2048 * record || !r.0.len().is_multiple_of(record) { return None; }
+                if r.0.len() > 2048 * record || !r.0.len().is_multiple_of(record) {
+                    return None;
+                }
                 let mut readings = Vec::with_capacity(r.0.len() / record);
                 let mut prev = None;
                 while !r.0.is_empty() {
@@ -1016,19 +1148,44 @@ impl ServerMsg {
                     let stress = r.f32()?;
                     let capacity = r.f32()?;
                     let flag = r.u8()?;
-                    let raw = if tag == 14 { 0 } else { u16::from_le_bytes(r.take(2)?.try_into().ok()?) };
+                    let raw = if tag == 14 {
+                        0
+                    } else {
+                        u16::from_le_bytes(r.take(2)?.try_into().ok()?)
+                    };
                     let stroke = match (raw & 4095, raw >> 12) {
                         (0, 0) => None,
                         (ticks @ 1..=301, mode @ 0..=2) => Some((ticks - 1, mode as u8)),
                         _ => return None,
                     };
-                    if index >= 2048 || prev.is_some_and(|p| p >= index) || flag > 1
-                        || !(-256.01..=256.01).contains(&rpm) || !(0.0..=std::f32::consts::TAU).contains(&angle)
-                        || !stress.is_finite() || stress < 0. || !capacity.is_finite() || capacity < 0. { return None; }
+                    if index >= 2048
+                        || prev.is_some_and(|p| p >= index)
+                        || flag > 1
+                        || !(-256.01..=256.01).contains(&rpm)
+                        || !(0.0..=std::f32::consts::TAU).contains(&angle)
+                        || !stress.is_finite()
+                        || stress < 0.
+                        || !capacity.is_finite()
+                        || capacity < 0.
+                    {
+                        return None;
+                    }
                     prev = Some(index);
-                    readings.push(DriveReading { index, rpm, angle, stroke, stress, capacity, stalled: flag != 0 });
+                    readings.push(DriveReading {
+                        index,
+                        rpm,
+                        angle,
+                        stroke,
+                        stress,
+                        capacity,
+                        stalled: flag != 0,
+                    });
                 }
-                Some(Self::Drives { vessel_id, sequence, readings })
+                Some(Self::Drives {
+                    vessel_id,
+                    sequence,
+                    readings,
+                })
             }
             tag @ (15 | 17) if r.0.len() <= 20480 => {
                 let vessel_id = r.u64()?;
@@ -1037,17 +1194,30 @@ impl ServerMsg {
                 type Slots = Vec<(u8, String, u32)>;
                 let (slots, player): (Slots, Option<Slots>) = if tag == 15 {
                     (serde_json::from_slice(r.0).ok()?, None)
-                } else { serde_json::from_slice(r.0).ok()? };
+                } else {
+                    serde_json::from_slice(r.0).ok()?
+                };
                 let valid = |list: &Slots, size: u8| {
                     let mut seen = 0_u64;
-                    list.len() <= usize::from(size) && list.iter().all(|(i,id,n)| {
-                        if *i >= size || seen & (1 << i) != 0 { return false; }
-                        seen |= 1 << i;
-                        !id.is_empty() && id.len() <= 255 && (1..=99).contains(n)
-                    })
+                    list.len() <= usize::from(size)
+                        && list.iter().all(|(i, id, n)| {
+                            if *i >= size || seen & (1 << i) != 0 {
+                                return false;
+                            }
+                            seen |= 1 << i;
+                            !id.is_empty() && id.len() <= 255 && (1..=99).contains(n)
+                        })
                 };
-                (block_index < 2048 && valid(&slots, 27) && player.as_ref().is_none_or(|p| valid(p, 36)))
-                    .then_some(Self::CargoUpdate { vessel_id, block_index, revision, slots, player })
+                (block_index < 2048
+                    && valid(&slots, 27)
+                    && player.as_ref().is_none_or(|p| valid(p, 36)))
+                .then_some(Self::CargoUpdate {
+                    vessel_id,
+                    block_index,
+                    revision,
+                    slots,
+                    player,
+                })
             }
             3 if r.0.len() <= 16384 => {
                 let view: crate::glue::GlueView = serde_json::from_slice(r.0).ok()?;
@@ -1107,12 +1277,16 @@ impl ServerMsg {
                 let angular_velocity = r.vec3()?;
                 let center_of_mass = r.vec3()?;
                 let engine_rpm = r.f32()?;
-                if !engine_rpm.is_finite() { return None; }
+                if !engine_rpm.is_finite() {
+                    return None;
+                }
                 let burner_heat = r.u8()?;
                 let pilot_uuid = if r.u8()? != 0 { Some(r.u128()?) } else { None };
                 let telemetry = r.telemetry()?;
                 let count = r.u32()? as usize;
-                if count > 4096 { return None; }
+                if count > 4096 {
+                    return None;
+                }
                 let mut blocks = Vec::with_capacity(count);
                 for _ in 0..count {
                     let local = [r.i32()?, r.i32()?, r.i32()?];
@@ -1141,7 +1315,9 @@ impl ServerMsg {
                     let record = r.u32()?;
                     if record == EXTRA_VESSEL_ANIM {
                         propeller_angle = r.f32()?;
-                        if !propeller_angle.is_finite() { return None; }
+                        if !propeller_angle.is_finite() {
+                            return None;
+                        }
                         pilot_seat = if r.u8()? != 0 {
                             Some([r.i32()?, r.i32()?, r.i32()?])
                         } else {
@@ -1157,15 +1333,21 @@ impl ServerMsg {
                     let block = blocks.get_mut((record & !STATE_RECORD) as usize)?;
                     let n = r.u32()? as usize;
                     if record & STATE_RECORD != 0 {
-                        if block.state.is_some() { return None; }
+                        if block.state.is_some() {
+                            return None;
+                        }
                         block.state = Some(std::str::from_utf8(r.take(n)?).ok()?.to_owned());
                         continue;
                     }
-                    if n > r.0.len()/24 || block.shape.is_some() { return None; }
+                    if n > r.0.len() / 24 || block.shape.is_some() {
+                        return None;
+                    }
                     let mut boxes = Vec::with_capacity(n);
                     for _ in 0..n {
-                        let b = [r.f32()?,r.f32()?,r.f32()?,r.f32()?,r.f32()?,r.f32()?];
-                        if !b.iter().all(|v| v.is_finite()) || !(0..3).all(|i| b[i] < b[i+3]) { return None; }
+                        let b = [r.f32()?, r.f32()?, r.f32()?, r.f32()?, r.f32()?, r.f32()?];
+                        if !b.iter().all(|v| v.is_finite()) || !(0..3).all(|i| b[i] < b[i + 3]) {
+                            return None;
+                        }
                         boxes.push(b);
                     }
                     block.shape = Some(boxes);
@@ -1195,7 +1377,12 @@ impl ServerMsg {
                 let mass_kg = r.f64()?;
                 let glue_zones = r.u32()?;
                 (mass_kg.is_finite() && mass_kg > 0.0 && r.0.is_empty()).then_some(
-                    ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones },
+                    ServerMsg::OpenDiagram {
+                        vessel_id,
+                        block_index,
+                        mass_kg,
+                        glue_zones,
+                    },
                 )
             }
             10 => {
@@ -1204,7 +1391,12 @@ impl ServerMsg {
                 let min_y = r.i32()?;
                 let max_y = r.i32()?;
                 (r.0.is_empty() && valid_altitude_thresholds(min_y, max_y)).then_some(
-                    ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y },
+                    ServerMsg::OpenAltitudeSensor {
+                        vessel_id,
+                        block_index,
+                        min_y,
+                        max_y,
+                    },
                 )
             }
             11 => {
@@ -1259,7 +1451,11 @@ impl ServerMsg {
                 };
                 let cargo_slots = read_slots(&mut r)?;
                 let player_slots = read_slots(&mut r)?;
-                let revision = match r.0.len() { 0 => 0, 8 => r.u64()?, _ => return None };
+                let revision = match r.0.len() {
+                    0 => 0,
+                    8 => r.u64()?,
+                    _ => return None,
+                };
                 Some(ServerMsg::OpenCargo {
                     vessel_id,
                     block_index,
@@ -1289,10 +1485,18 @@ mod tests {
     #[test]
     fn nameplate_packets_preserve_unicode_and_reject_invalid_lines() {
         for name in [String::new(), "飛".repeat(32), "🛩".repeat(16)] {
-            let edit = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name: name.clone() };
+            let edit = ClientMsg::SetNameplate {
+                vessel_id: 4,
+                block_index: 3,
+                name: name.clone(),
+            };
             assert_eq!(ClientMsg::decode(&edit.encode()), Some(edit));
             for msg in [
-                ServerMsg::OpenNameplate { vessel_id: 4, block_index: 3, name: name.clone() },
+                ServerMsg::OpenNameplate {
+                    vessel_id: 4,
+                    block_index: 3,
+                    name: name.clone(),
+                },
                 ServerMsg::VesselName { vessel_id: 4, name },
             ] {
                 let mut bytes = msg.encode();
@@ -1301,11 +1505,25 @@ mod tests {
                 assert!(ServerMsg::decode(&bytes).is_none());
             }
         }
-        for name in ["🛩".repeat(17), "a\nb".into(), "\u{2028}".into(), "§a".into()] {
-            let edit = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name };
+        for name in [
+            "🛩".repeat(17),
+            "a\nb".into(),
+            "\u{2028}".into(),
+            "§a".into(),
+        ] {
+            let edit = ClientMsg::SetNameplate {
+                vessel_id: 4,
+                block_index: 3,
+                name,
+            };
             assert!(ClientMsg::decode(&edit.encode()).is_none());
         }
-        let mut bytes = ClientMsg::SetNameplate { vessel_id: 4, block_index: 3, name: "A".into() }.encode();
+        let mut bytes = ClientMsg::SetNameplate {
+            vessel_id: 4,
+            block_index: 3,
+            name: "A".into(),
+        }
+        .encode();
         *bytes.last_mut().unwrap() = 0xff;
         assert!(ClientMsg::decode(&bytes).is_none());
         bytes.pop();
@@ -1315,7 +1533,10 @@ mod tests {
     #[test]
     fn diagram_packet_round_trips_and_rejects_invalid_mass_or_length() {
         let message = |mass_kg| ServerMsg::OpenDiagram {
-            vessel_id: 7, block_index: 1300, mass_kg, glue_zones: 3,
+            vessel_id: 7,
+            block_index: 1300,
+            mass_kg,
+            glue_zones: 3,
         };
         let mut bytes = message(315.25).encode();
         assert_eq!(ServerMsg::decode(&bytes), Some(message(315.25)));
@@ -1337,19 +1558,16 @@ mod tests {
         assert_eq!(ServerMsg::decode(&bytes), Some(message));
         assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
 
-        for (min_y, max_y) in [
-            (0_i32, 0_i32),
-            (-65, 0),
-            (0, 385),
-            (64, 64),
-            (65, 80),
-        ] {
+        for (min_y, max_y) in [(0_i32, 0_i32), (-65, 0), (0, 385), (64, 64), (65, 80)] {
             let mut invalid = vec![10];
             invalid.extend_from_slice(&12_u64.to_le_bytes());
             invalid.extend_from_slice(&4_u32.to_le_bytes());
             invalid.extend_from_slice(&min_y.to_le_bytes());
             invalid.extend_from_slice(&max_y.to_le_bytes());
-            assert!(ServerMsg::decode(&invalid).is_none(), "accepted {min_y}..{max_y}");
+            assert!(
+                ServerMsg::decode(&invalid).is_none(),
+                "accepted {min_y}..{max_y}"
+            );
         }
     }
 
@@ -1377,7 +1595,10 @@ mod tests {
             bytes.extend_from_slice(&4_u32.to_le_bytes());
             bytes.push(bad_key);
             bytes.push(1);
-            assert!(ClientMsg::decode(&bytes).is_none(), "accepted key {bad_key}");
+            assert!(
+                ClientMsg::decode(&bytes).is_none(),
+                "accepted key {bad_key}"
+            );
         }
         let bad_freq = ClientMsg::SetTypewriterFrequency {
             vessel_id: 12,
@@ -1483,7 +1704,7 @@ mod tests {
                 facing: Facing::North,
                 rgb: 0xD8_A840,
                 tire: Some(TireKind::Standard),
-                shape: Some(vec![[0.,0.,0.,1.,0.5,1.]]),
+                shape: Some(vec![[0., 0., 0., 1., 0.5, 1.]]),
             }],
         };
         let decoded = ServerMsg::decode(&ServerMsg::Snapshot(snap.clone()).encode())
@@ -1546,7 +1767,10 @@ mod tests {
             half: true,
         };
         assert_eq!(ClientMsg::decode(&c2.encode()), Some(c2));
-        assert_eq!(ClientMsg::decode(&ClientMsg::CargoClose.encode()), Some(ClientMsg::CargoClose));
+        assert_eq!(
+            ClientMsg::decode(&ClientMsg::CargoClose.encode()),
+            Some(ClientMsg::CargoClose)
+        );
 
         let s1 = ServerMsg::OpenValueBox {
             vessel_id: 3,
@@ -1569,7 +1793,9 @@ mod tests {
         };
         assert_eq!(ServerMsg::decode(&s2.encode()), Some(s2));
         let update = ServerMsg::CargoUpdate {
-            vessel_id: 3, block_index: 4, revision: 41,
+            vessel_id: 3,
+            block_index: 4,
+            revision: 41,
             slots: vec![(0, "minecraft:diamond".into(), 9)],
             player: Some(vec![(8, "minecraft:diamond".into(), 8)]),
         };

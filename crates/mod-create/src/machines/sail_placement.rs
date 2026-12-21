@@ -1,11 +1,13 @@
 //! `SailBlock.PlacementHelper` and Catnip's placement ghost: the nearest free side of the clicked
-//! sail, with its facing copied to the new block. The preview cuboids follow Create's two Blockbench
-//! models, rather than drawing a full-cube stand-in.
+//! sail, with its facing copied to the new block. The preview uses the active resource-pack blockstate model for the selected sail state,
+//! with hand-authored atlas quads as the fallback.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::rules::{cog_placement as ghost, windmill};
 use create_kinetics::{Dir, Pos};
+
+use super::cog_placement;
 use mod_api::HostBlockStates;
 
 const FRAME: &str = "create:sail_frame";
@@ -40,13 +42,9 @@ struct Target {
 #[derive(Default)]
 struct Shown {
     target: Option<Target>,
-    animation_tick: i32,
 }
 
-static SHOWN: Mutex<Shown> = Mutex::new(Shown {
-    target: None,
-    animation_tick: 0,
-});
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { target: None });
 
 fn lock() -> MutexGuard<'static, Shown> {
     SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -90,6 +88,10 @@ fn canvas_color(id: &str) -> Option<&'static str> {
 
 fn canvas_pipeline_id(color: &str) -> String {
     format!("create:sail_canvas_{color}_preview")
+}
+
+fn preview_block_id(canvas_color: Option<&str>) -> String {
+    canvas_color.map_or_else(|| FRAME.to_owned(), |color| format!("create:{color}_sail"))
 }
 
 struct Reader<'a> {
@@ -161,12 +163,12 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
     None
 }
 
-/// `PlacementHelpers.tick`: retain the target between frames and fade it in like Create's ghost.
-pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
+/// `PlacementHelpers.tick`: retain the target between frames and return it to the shared HUD indicator.
+pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) -> Option<Pos> {
     let target = find_target(host);
     let mut shown = lock();
-    shown.animation_tick = ghost::animation_step(shown.animation_tick, target.is_some());
     shown.target = target;
+    target.map(|target| target.pos)
 }
 
 #[derive(Clone, Copy)]
@@ -376,22 +378,38 @@ pub(crate) fn submit_custom_geometry(
     host: &dyn mod_api::ClientHost,
     event: &mut mod_api::SubmitCustomGeometryEvent<'_>,
 ) {
-    let (target, animation_tick) = {
+    let target = {
         let shown = lock();
         let Some(target) = shown.target else {
             return;
         };
-        (target, shown.animation_tick)
+        target
     };
-    let frame = mod_api::Identifier::parse(FRAME_PIPELINE).expect("static Create pipeline id");
-    let Ok(frame_pipeline) = host.render_assets().render_pipeline(&frame) else {
-        return;
-    };
-
+    let animation_tick = cog_placement::animation_tick();
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
     let alpha =
         ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
     let argb = ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF;
+    let metadata = host.block_states();
+    let state_for = |block: &str| {
+        let state = host.block_state_id(block)?;
+        state.with(&metadata, "facing", target.facing.name()).ok()
+    };
+    if let Some(state) = state_for(&preview_block_id(target.canvas_color)) {
+        let preview = mod_api::BlockPreview::new(
+            state,
+            target.pos,
+            ghost::GHOST_SCALE as f32,
+            alpha.clamp(0.0, 1.0),
+        );
+        if event.draw.block_previews(&[preview]).is_ok() {
+            return;
+        }
+    }
+    let frame = mod_api::Identifier::parse(FRAME_PIPELINE).expect("static Create pipeline id");
+    let Ok(frame_pipeline) = host.render_assets().render_pipeline(&frame) else {
+        return;
+    };
     let frame_quads = frame_quads(
         target.pos,
         target.facing,
@@ -429,7 +447,13 @@ mod tests {
     }
 
     #[test]
-    fn model_preview_keeps_create_face_selection_and_uvs() {
+    fn colored_sail_preview_uses_one_combined_model() {
+        assert_eq!(preview_block_id(None), FRAME);
+        assert_eq!(preview_block_id(Some("blue")), "create:blue_sail");
+    }
+
+    #[test]
+    fn fallback_preview_keeps_create_face_selection_and_uvs() {
         let origin = [0, 0, 0];
         let frame = frame_quads(origin, Dir::Up, false, 0x80FF_FFFF);
         let sail_frame = frame_quads(origin, Dir::Up, true, 0x80FF_FFFF);

@@ -92,7 +92,11 @@ pub fn nearest_looking(yaw: f32, pitch: f32, clicked: Dir, replace_clicked: bool
 /// `Entity.calculateViewVector`.
 pub fn look_vector(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 /// `DoubleFaceAttachedBlock.getStateForPlacement` then `NixieTubeBlock.getStateForPlacement`: the
@@ -101,26 +105,39 @@ pub fn look_vector(yaw: f32, pitch: f32) -> [f64; 3] {
 pub fn placement(nearest: [Dir; 6], horizontal: Dir, look: [f64; 3]) -> (Face, Dir) {
     let direction = nearest[0];
     if direction.axis() == crate::Axis::Y {
-        let face = if direction == Dir::Up { Face::Ceiling } else { Face::Floor };
+        let face = if direction == Dir::Up {
+            Face::Ceiling
+        } else {
+            Face::Floor
+        };
         // A tube lying on the floor or ceiling has its row turned across the player.
         return (face, clockwise(horizontal));
     }
     let n = clockwise(direction).normal();
     let dot = look[0] * f64::from(n[0]) + look[1] * f64::from(n[1]) + look[2] * f64::from(n[2]);
-    let face = if dot < 0.0 { Face::WallReversed } else { Face::Wall };
+    let face = if dot < 0.0 {
+        Face::WallReversed
+    } else {
+        Face::Wall
+    };
     (face, direction.opposite())
 }
 
 /// `NixieTubeBlockEntity.charOrEmpty`.
 fn char_or_empty(text: &str, index: usize) -> String {
-    text.chars().nth(index).map_or_else(|| " ".to_owned(), |c| c.to_string())
+    text.chars()
+        .nth(index)
+        .map_or_else(|| " ".to_owned(), |c| c.to_string())
 }
 
 /// `NixieTubeBlockEntity.updateDisplayedStrings`: what the two tubes of the block at `index` in
 /// its row show, for the text a link wrote (`custom`) or else the redstone strength.
 pub fn displayed(custom: Option<&str>, strength: i32, index: usize) -> (String, String) {
     match custom {
-        Some(text) => (char_or_empty(text, index * 2), char_or_empty(text, index * 2 + 1)),
+        Some(text) => (
+            char_or_empty(text, index * 2),
+            char_or_empty(text, index * 2 + 1),
+        ),
         None => (
             if strength < 10 { "0" } else { "1" }.to_owned(),
             (strength % 10).to_string(),
@@ -183,7 +200,11 @@ pub const DYES: [(&str, u32, u32); 16] = [
 
 /// `DyeHelper.getDyeColors`: the front and back colour of a dye (white's for an unknown one).
 pub fn dye_colors(dye: &str) -> (u32, u32) {
-    let (_, bright, dark) = DYES.iter().find(|(name, _, _)| *name == dye).copied().unwrap_or(DYES[0]);
+    let (_, bright, dark) = DYES
+        .iter()
+        .find(|(name, _, _)| *name == dye)
+        .copied()
+        .unwrap_or(DYES[0]);
     (bright, dark)
 }
 
@@ -198,7 +219,9 @@ pub fn block_id(dye: &str) -> String {
 
 /// `NixieTubeBlock.colorOf`: the dye of a tube block, `None` for another block.
 pub fn dye_of_block(id: &str) -> Option<&'static str> {
-    DYES.iter().map(|(name, _, _)| *name).find(|dye| block_id(dye) == id)
+    DYES.iter()
+        .map(|(name, _, _)| *name)
+        .find(|dye| block_id(dye) == id)
 }
 
 /// `DyeColor.getColor(stack)`: the dye an item is.
@@ -221,7 +244,11 @@ pub fn mix_colors(a: u32, b: u32, t: f32) -> u32 {
 /// and the shadow behind the back glyph.
 pub fn tube_colors(dye: &str, flicker: f32) -> (u32, u32, u32) {
     let (bright, dark) = dye_colors(dye);
-    (mix_colors(bright, dark, flicker / 4.0), dark, mix_colors(dark, 0, 0.35))
+    (
+        mix_colors(bright, dark, flicker / 4.0),
+        dark,
+        mix_colors(dark, 0, 0.35),
+    )
 }
 
 #[cfg(test)]
@@ -249,7 +276,10 @@ mod tests {
         assert_eq!(facing, Dir::West);
         // Looking up puts it on the ceiling.
         let nearest = nearest_looking(0.0, -80.0, Dir::Down, false);
-        assert_eq!(placement(nearest, Dir::South, look_vector(0.0, -80.0)).0, Face::Ceiling);
+        assert_eq!(
+            placement(nearest, Dir::South, look_vector(0.0, -80.0)).0,
+            Face::Ceiling
+        );
     }
 
     #[test]

@@ -27,15 +27,15 @@
 //!   Shaft show the capacity it provides (`goggles.rs`).
 //! - A Powered Shaft can't take Shafts beside it by clicking (`PoweredShaftBlock.useItemOn`).
 
-use create_kinetics::rules::sound_entries as rules_sound;
-use create_kinetics::rules::steam_engine::{self as rules, ENGINE_CAPACITY};
-use create_kinetics::{Axis, Dir, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     Flow, Hooks, Host, LevelHost, ModBlockEntity, StandaloneModelsEvent, StateForPlacementEvent,
     Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::sound_entries as rules_sound;
+use create_kinetics::rules::steam_engine::{self as rules, ENGINE_CAPACITY};
+use create_kinetics::{Axis, Dir, Node};
 
 use super::steam_engine_boiler::{self as boiler, Attached};
 use crate::{kinetic, util};
@@ -103,7 +103,9 @@ fn engine_at(host: &dyn Host, pos: Pos) -> Option<Dir> {
 }
 
 fn axis_of(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)
+    host.block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
 }
 
 // --- the powered shaft's state ------------------------------------------------------------------------
@@ -205,7 +207,10 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // `tick`: the warm-up counts down; written only while it does.
     if driven.warmup > 0 {
         driven.warmup -= 1;
-        event.entity.nbt.insert(WARMUP.into(), Tag::Int(driven.warmup));
+        event
+            .entity
+            .nbt
+            .insert(WARMUP.into(), Tag::Int(driven.warmup));
         wrote = true;
     }
     // `remove(sourcePos)`: the engine that powered it has gone.
@@ -297,7 +302,11 @@ fn tick_engine(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         return;
     };
     // A floor or ceiling engine takes the direction its block faces (`facing.getAxis() == Y`).
-    let facing_used = if connected.axis() == Axis::Y { facing } else { connected };
+    let facing_used = if connected.axis() == Axis::Y {
+        facing
+    } else {
+        connected
+    };
     let efficiency = tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0);
     let mut conveyed = rules::conveyed_direction(
         efficiency,
@@ -362,21 +371,30 @@ fn draw_engine(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     else {
         return;
     };
-    let offset = rules::position_offset(shaft_pos, axis) + rules::rotation_angle_offset(shaft_pos, axis);
+    let offset =
+        rules::position_offset(shaft_pos, axis) + rules::rotation_angle_offset(shaft_pos, axis);
     let draw = &mut *event.draw;
     let time = draw.game_time as f64 + f64::from(draw.partial);
     let angle = rules::shaft_angle(time, kinetic::speed(&shaft), offset);
     let Some(angle) = rules::target_angle(connected, axis, angle) else {
         return;
     };
-    let roll = if rules::roll90(connected, axis) { -90.0 } else { 0.0 };
+    let roll = if rules::roll90(connected, axis) {
+        -90.0
+    } else {
+        0.0
+    };
     let (piston, angle2) = rules::piston_pose(angle);
     let lift = piston + 20.0 / 16.0;
 
     // `transformed`: the model's block turned to the engine's facing.
     let orient = |draw: &mut crate::compat::BlockEntityDraw| {
         draw.rotate_about(Axis::Y.unit(), rules::horizontal_angle(connected), CENTRE);
-        draw.rotate_about(Axis::X.unit(), rules::vertical_angle(connected) + 90.0, CENTRE);
+        draw.rotate_about(
+            Axis::X.unit(),
+            rules::vertical_angle(connected) + 90.0,
+            CENTRE,
+        );
         draw.rotate_about(Axis::Y.unit(), roll, CENTRE);
     };
 
@@ -418,7 +436,8 @@ fn draw_shaft(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         return;
     };
     let rpm = kinetic::speed(event.entity);
-    let phase = rules::position_offset(event.pos, axis) + rules::rotation_angle_offset(event.pos, axis);
+    let phase =
+        rules::position_offset(event.pos, axis) + rules::rotation_angle_offset(event.pos, axis);
     let draw = &mut *event.draw;
     draw.spin(axis.unit(), CENTRE, rpm * 0.3, phase);
     host.draw_block(draw, POWERED_SHAFT, &[("axis", axis.name())]);
@@ -431,7 +450,9 @@ fn draw_shaft(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
 /// Whether the state is one of a Fluid Tank, from what a level can say of it: only a tank has the
 /// `window` shape (`FluidTankBlock.Shape`).
 fn is_tank_state(level: &dyn LevelHost, state: BlockStateId) -> bool {
-    level.state_with_property(state, "shape", "window").is_some()
+    level
+        .state_with_property(state, "shape", "window")
+        .is_some()
 }
 
 /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` with `canSurvive`.
@@ -453,7 +474,9 @@ fn placement(
         return Some(None);
     };
     let state = level.state_with_property(event.state, "face", face)?;
-    level.state_with_property(state, "facing", facing.name()).map(Some)
+    level
+        .state_with_property(state, "facing", facing.name())
+        .map(Some)
 }
 
 /// `SteamEngineBlock.PlacementHelper`: clicking an engine with a Shaft puts a Shaft in front.
@@ -467,7 +490,11 @@ fn place_shaft(host: &mut dyn Host, engine: Pos, connected: Dir, face: Dir) -> F
     // `BlockState.canBeReplaced`: air and fluids.
     if !matches!(
         target.as_str(),
-        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava"
+        "minecraft:air"
+            | "minecraft:cave_air"
+            | "minecraft:void_air"
+            | "minecraft:water"
+            | "minecraft:lava"
     ) {
         return Flow::Cancel;
     }
@@ -478,7 +505,13 @@ fn place_shaft(host: &mut dyn Host, engine: Pos, connected: Dir, face: Dir) -> F
     }
     // The server places the Powered Shaft itself, as the helper does.
     if super::encased::switch_block(host, shaft_pos, POWERED_SHAFT, &[("axis", axis.name())]) {
-        host.play_sound("minecraft:block.stone.place", util::centre(shaft_pos), 4, 1.0, 0.8);
+        host.play_sound(
+            "minecraft:block.stone.place",
+            util::centre(shaft_pos),
+            4,
+            1.0,
+            0.8,
+        );
     }
     Flow::Cancel
 }
@@ -667,7 +700,10 @@ mod tests {
         assert!(update_shaft(&mut nbt, [0, 5, 0], [0, 3, 0], 1, 0.5));
         clear_shaft(&mut nbt);
         let driven = read_driven(&nbt);
-        assert_eq!((driven.engine, driven.power, driven.direction), (None, 0.0, 0));
+        assert_eq!(
+            (driven.engine, driven.power, driven.direction),
+            (None, 0.0, 0)
+        );
     }
 
     #[test]
@@ -682,7 +718,13 @@ mod tests {
         assert_eq!(node.generated, -64.0);
         assert_eq!(node.capacity, 256.0);
         assert_eq!(node.impact, 0.0);
-        let idle = shaft_node(Axis::X, &Driven { power: 0.0, ..driven });
+        let idle = shaft_node(
+            Axis::X,
+            &Driven {
+                power: 0.0,
+                ..driven
+            },
+        );
         assert_eq!(idle.generated, 0.0);
     }
 

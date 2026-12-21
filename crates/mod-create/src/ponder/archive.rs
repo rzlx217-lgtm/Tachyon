@@ -3,34 +3,44 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::compat::{
-    BlockStateId, Host, HudBatch, ItemStack, ModBlockEntity, NativeSceneBlock, NativeSceneClock, NativeSceneEntity,
-    NativeSceneView, Tag,
+    BlockStateId, Host, HudBatch, ItemStack, ModBlockEntity, NativeSceneBlock, NativeSceneClock,
+    NativeSceneEntity, NativeSceneView, Tag,
     serde_json::{self, Value},
 };
 
 use create_kinetics::Dir;
 use create_kinetics::belt::{Ending, Part as BeltPart, Slope as BeltSlope};
-use create_kinetics::rules::fluid_tank::Part as TankPart;
-use create_kinetics::rules::ponder_belt::{self as belt_items, Action as BeltAction, Segment as BeltSegment};
-use create_kinetics::rules::ponder_fluid::{self as tank_fluid, Kind as VesselKind, Op as FluidOp, Saved as SavedTank, Vessel};
 use create_kinetics::rules::arm::Phase as ArmPhase;
-use create_kinetics::rules::arm_points::{Mode as ArmMode, Point as ArmPoint, PointType as ArmPointType};
+use create_kinetics::rules::arm_points::{
+    Mode as ArmMode, Point as ArmPoint, PointType as ArmPointType,
+};
+use create_kinetics::rules::fluid_tank::Part as TankPart;
 use create_kinetics::rules::ponder_anim::{self as anim, Instruction};
-use create_kinetics::rules::ponder_entities::{self as entities, Element, Kind as ElementKind, Pose, Sample, Thrown, V3};
 use create_kinetics::rules::ponder_arm::{Arm, Instruction as ArmInstruction};
-use create_kinetics::rules::redstone_requester::AutoRequestData;
+use create_kinetics::rules::ponder_belt::{
+    self as belt_items, Action as BeltAction, Segment as BeltSegment,
+};
+use create_kinetics::rules::ponder_entities::{
+    self as entities, Element, Kind as ElementKind, Pose, Sample, Thrown, V3,
+};
+use create_kinetics::rules::ponder_fluid::{
+    self as tank_fluid, Kind as VesselKind, Op as FluidOp, Saved as SavedTank, Vessel,
+};
 use create_kinetics::rules::ponder_grind;
+use create_kinetics::rules::ponder_particles::{
+    Kind as ParticleKind, Particle, Rng, Spawn, destroy_burst, emission_runs, glue_burst, jittered,
+    jittered_across, particle, within_block,
+};
 use create_kinetics::rules::ponder_stabilize;
 use create_kinetics::rules::ponder_station::{self as station_flag, Change as StationChange};
-use create_kinetics::rules::ponder_particles::{
-    Kind as ParticleKind, Particle, Rng, Spawn, destroy_burst, emission_runs, glue_burst, jittered, jittered_across, particle,
-    within_block,
-};
+use create_kinetics::rules::redstone_requester::AutoRequestData;
 
 use crate::machines::funnel as create_funnel;
 use crate::machines::tunnel_world;
 
-use create_kinetics::rules::ponder_crafter::{Action as CrafterAction, Target as CrafterTarget, Timeline as CrafterTimeline};
+use create_kinetics::rules::ponder_crafter::{
+    Action as CrafterAction, Target as CrafterTarget, Timeline as CrafterTimeline,
+};
 
 use super::crafters;
 use super::scene::Pos;
@@ -101,7 +111,11 @@ impl FromJson for String {
 
 impl<T: FromJson> FromJson for Option<T> {
     fn from_json(value: &Value) -> Option<Self> {
-        Some(if value.is_null() { None } else { Some(T::from_json(value)?) })
+        Some(if value.is_null() {
+            None
+        } else {
+            Some(T::from_json(value)?)
+        })
     }
 }
 
@@ -117,7 +131,12 @@ impl<T: FromJson, const N: usize> FromJson for [T; N] {
         if items.len() != N {
             return None;
         }
-        items.iter().map(T::from_json).collect::<Option<Vec<T>>>()?.try_into().ok()
+        items
+            .iter()
+            .map(T::from_json)
+            .collect::<Option<Vec<T>>>()?
+            .try_into()
+            .ok()
     }
 }
 
@@ -131,7 +150,11 @@ impl<A: FromJson, B: FromJson> FromJson for (A, B) {
 impl<A: FromJson, B: FromJson, C: FromJson> FromJson for (A, B, C) {
     fn from_json(value: &Value) -> Option<Self> {
         let items = value.as_array()?;
-        Some((A::from_json(items.first()?)?, B::from_json(items.get(1)?)?, C::from_json(items.get(2)?)?))
+        Some((
+            A::from_json(items.first()?)?,
+            B::from_json(items.get(1)?)?,
+            C::from_json(items.get(2)?)?,
+        ))
     }
 }
 
@@ -628,7 +651,11 @@ impl Frame<'_> {
         let fade = (1.5 * (1.0 - age / particle.lifetime)).clamp(0.0, 1.0);
         let colour = particle.kind.colour();
         let alpha = ((colour >> 24) as f32 * fade) as u32;
-        self.particles.push((at.map(|v| v as f32), (alpha << 24) | (colour & 0xFF_FFFF), particle.kind.size()));
+        self.particles.push((
+            at.map(|v| v as f32),
+            (alpha << 24) | (colour & 0xFF_FFFF),
+            particle.kind.size(),
+        ));
     }
 }
 
@@ -656,13 +683,19 @@ impl Scene {
         markers.dedup();
         events.sort_by(|(a, _), (b, _)| a.total_cmp(b));
         // `setKineticSpeed` and its relatives, as a log: what each block turned at, from when.
-        let mut speed_log: BTreeMap<Pos, Vec<(f32, f32)>> =
-            file.speeds.iter().map(|&(pos, rpm)| (pos, vec![(-1.0, rpm)])).collect();
+        let mut speed_log: BTreeMap<Pos, Vec<(f32, f32)>> = file
+            .speeds
+            .iter()
+            .map(|&(pos, rpm)| (pos, vec![(-1.0, rpm)]))
+            .collect();
         for (at, event) in &events {
             if let Event::Speed(positions, factor, base) = event {
                 for &pos in positions {
                     let log = speed_log.entry(pos).or_default();
-                    let rpm = log.last().map_or(0.0, |&(_, rpm)| rpm).mul_add(*factor, *base);
+                    let rpm = log
+                        .last()
+                        .map_or(0.0, |&(_, rpm)| rpm)
+                        .mul_add(*factor, *base);
                     log.push((*at, rpm));
                 }
             }
@@ -680,14 +713,21 @@ impl Scene {
             };
             let mut actions: crafters::Actions = Vec::new();
             let depot = |pos: &Pos| {
-                blocks.get(pos).and_then(|&state| file.palette.get(state)).is_some_and(|(id, _)| id == "create:depot")
+                blocks
+                    .get(pos)
+                    .and_then(|&state| file.palette.get(state))
+                    .is_some_and(|(id, _)| id == "create:depot")
             };
             for (at, event) in &events {
                 let at = *at as i64;
                 match event {
                     Event::Block(positions, state) => {
                         for &pos in positions {
-                            scenery.changes.entry(pos).or_default().push((at, Some(*state)));
+                            scenery
+                                .changes
+                                .entry(pos)
+                                .or_default()
+                                .push((at, Some(*state)));
                         }
                     }
                     Event::Restore(positions) => {
@@ -700,20 +740,32 @@ impl Scene {
                             scenery.toggles.entry(pos).or_default().push(at);
                         }
                     }
-                    Event::Crafter(rows) => actions.extend(rows.iter().cloned().map(|row| (at, row))),
+                    Event::Crafter(rows) => {
+                        actions.extend(rows.iter().cloned().map(|row| (at, row)))
+                    }
                     Event::Nbt(positions, entries) => {
                         for (key, tag) in entries {
                             if key == "Cover"
                                 && let Tag::Byte(covered) = tag
                             {
-                                actions.extend(
-                                    positions.iter().map(|&pos| (at, CrafterAction::Cover { pos, covered: *covered != 0 })),
-                                );
+                                actions.extend(positions.iter().map(|&pos| {
+                                    (
+                                        at,
+                                        CrafterAction::Cover {
+                                            pos,
+                                            covered: *covered != 0,
+                                        },
+                                    )
+                                }));
                             }
                         }
                     }
-                    Event::BeltPut(_, _, pos) if depot(pos) => actions.push((at, CrafterAction::Occupy { pos: *pos })),
-                    Event::BeltRemove(pos) => actions.push((at, CrafterAction::Clear { pos: *pos })),
+                    Event::BeltPut(_, _, pos) if depot(pos) => {
+                        actions.push((at, CrafterAction::Occupy { pos: *pos }))
+                    }
+                    Event::BeltRemove(pos) => {
+                        actions.push((at, CrafterAction::Clear { pos: *pos }))
+                    }
                     _ => {}
                 }
             }
@@ -723,7 +775,16 @@ impl Scene {
             // An ejected stack drops from the crafter's front; a scene's `modifyEntities(ItemEntity.class, ..)` clears it.
             for dropped in &timeline.drops {
                 let point = crafters::eject_point(dropped.pos, dropped.facing);
-                events.push((dropped.tick as f32, Event::Item(dropped.stack.item.to_string(), point, [0.0, -0.04, 0.0], 25.0, 0)));
+                events.push((
+                    dropped.tick as f32,
+                    Event::Item(
+                        dropped.stack.item.to_string(),
+                        point,
+                        [0.0, -0.04, 0.0],
+                        25.0,
+                        0,
+                    ),
+                ));
             }
             events.sort_by(|(a, _), (b, _)| a.total_cmp(b));
         }
@@ -782,21 +843,32 @@ impl Scene {
             .collect();
         let mut belt_stacks: Vec<String> = Vec::new();
         let mut stack_of = |name: &str| {
-            belt_stacks.iter().position(|known| known == name).unwrap_or_else(|| {
-                belt_stacks.push(name.to_owned());
-                belt_stacks.len() - 1
-            }) as u32
+            belt_stacks
+                .iter()
+                .position(|known| known == name)
+                .unwrap_or_else(|| {
+                    belt_stacks.push(name.to_owned());
+                    belt_stacks.len() - 1
+                }) as u32
         };
         let mut belt_actions: Vec<(i64, BeltAction)> = events
             .iter()
             .filter_map(|(at, event)| {
                 let action = match event {
-                    Event::BeltPut(link, item, pos) => {
-                        BeltAction::Put { link: *link, stack: stack_of(item), pos: *pos }
-                    }
+                    Event::BeltPut(link, item, pos) => BeltAction::Put {
+                        link: *link,
+                        stack: stack_of(item),
+                        pos: *pos,
+                    },
                     Event::BeltRemove(pos) => BeltAction::Remove { pos: *pos },
-                    Event::BeltStall(link, stalled) => BeltAction::Stall { link: *link, stalled: *stalled },
-                    Event::BeltChange(link, item) => BeltAction::Change { link: *link, stack: stack_of(item) },
+                    Event::BeltStall(link, stalled) => BeltAction::Stall {
+                        link: *link,
+                        stalled: *stalled,
+                    },
+                    Event::BeltChange(link, item) => BeltAction::Change {
+                        link: *link,
+                        stack: stack_of(item),
+                    },
                     _ => return None,
                 };
                 Some((*at as i64, action))
@@ -807,7 +879,14 @@ impl Scene {
             for (n, output) in timeline.outputs.iter().enumerate() {
                 if matches!(output.kind, CrafterTarget::Depot | CrafterTarget::Belt) {
                     let link = CRAFTED_LINKS + n as u32;
-                    belt_actions.push((output.tick, BeltAction::Put { link, stack: stack_of(&output.stack.item), pos: output.at }));
+                    belt_actions.push((
+                        output.tick,
+                        BeltAction::Put {
+                            link,
+                            stack: stack_of(&output.stack.item),
+                            pos: output.at,
+                        },
+                    ));
                 }
             }
             belt_actions.sort_by_key(|(at, _)| *at);
@@ -817,21 +896,28 @@ impl Scene {
             .iter()
             .map(|&(pos, offset, positive)| {
                 let assembling = |state: usize| {
-                    file.palette.get(state).is_some_and(|(_, props)| props.get("assembling").is_some_and(|value| value == "true"))
+                    file.palette.get(state).is_some_and(|(_, props)| {
+                        props.get("assembling").is_some_and(|value| value == "true")
+                    })
                 };
-                let initial = file.blocks.iter().any(|&(at, state)| at == pos && assembling(state));
+                let initial = file
+                    .blocks
+                    .iter()
+                    .any(|&(at, state)| at == pos && assembling(state));
                 let mut changes = Vec::new();
                 for (at, event) in &events {
                     match event {
                         Event::Block(positions, state) if positions.contains(&pos) => {
-                            changes.push((*at as i64, StationChange::Assembling(assembling(*state))));
+                            changes
+                                .push((*at as i64, StationChange::Assembling(assembling(*state))));
                         }
                         Event::Nbt(positions, entries) if positions.contains(&pos) => {
                             for (key, tag) in entries {
                                 if key == "ForceFlag"
                                     && let Tag::Byte(present) = tag
                                 {
-                                    changes.push((*at as i64, StationChange::Forced(*present != 0)));
+                                    changes
+                                        .push((*at as i64, StationChange::Forced(*present != 0)));
                                 }
                             }
                         }
@@ -839,7 +925,14 @@ impl Scene {
                     }
                 }
                 let track = std::array::from_fn(|axis| pos[axis] + offset[axis]);
-                (pos, Station { track, positive, log: station_flag::wanted_log(initial, &changes) })
+                (
+                    pos,
+                    Station {
+                        track,
+                        positive,
+                        log: station_flag::wanted_log(initial, &changes),
+                    },
+                )
             })
             .collect();
         let tanks = {
@@ -856,11 +949,17 @@ impl Scene {
             events,
             markers,
             crafters,
-            boards: file.boards.iter().map(|&(pos, x, y)| (pos, (x, y))).collect(),
+            boards: file
+                .boards
+                .iter()
+                .map(|&(pos, x, y)| (pos, (x, y)))
+                .collect(),
             vessels: file
                 .blocks
                 .iter()
-                .filter_map(|&(pos, state)| Some((pos, VesselKind::of(&file.palette.get(state)?.0)?)))
+                .filter_map(|&(pos, state)| {
+                    Some((pos, VesselKind::of(&file.palette.get(state)?.0)?))
+                })
                 .collect(),
             tanks,
             stations,
@@ -996,7 +1095,9 @@ impl Scene {
                     .rotation
                     .add(*movement, *at, *duration),
                 Event::Pivot(id, pivot) => sections.entry(*id).or_default().pivot = Some(*pivot),
-                Event::Stabilize(id, anchor) => sections.entry(*id).or_default().stabilize = Some(*anchor),
+                Event::Stabilize(id, anchor) => {
+                    sections.entry(*id).or_default().stabilize = Some(*anchor)
+                }
                 Event::Grind(positions, duration, _) => {
                     // `MillstoneBlockEntity.spawnParticles`, one a tick while the block turns, each living as the game's item particle.
                     let ticks = duration.min((tick - at).floor() + 1.0).max(0.0) as u32;
@@ -1011,10 +1112,20 @@ impl Scene {
                             if speed == 0.0 {
                                 continue;
                             }
-                            let mut rng = Rng::seeded(&[*at as u64, u64::from(step), pos[0] as u64, pos[1] as u64, pos[2] as u64, index as u64]);
+                            let mut rng = Rng::seeded(&[
+                                *at as u64,
+                                u64::from(step),
+                                pos[0] as u64,
+                                pos[1] as u64,
+                                pos[2] as u64,
+                                index as u64,
+                            ]);
                             let (offset, motion) = ponder_grind::spawn(&mut rng, speed > 0.0);
                             let centre = pos.map(|axis| f64::from(axis) + 0.5);
-                            let spawn = Spawn { pos: std::array::from_fn(|axis| centre[axis] + offset[axis]), motion };
+                            let spawn = Spawn {
+                                pos: std::array::from_fn(|axis| centre[axis] + offset[axis]),
+                                motion,
+                            };
                             let particle = particle(ParticleKind::Item, spawn, &mut rng);
                             frame.add_particle(&particle, age);
                         }
@@ -1050,7 +1161,10 @@ impl Scene {
                     end: *duration,
                 }),
                 Event::ItemMotion(link, velocity) => {
-                    for item in thrown.iter_mut().filter(|item| item.link == *link && item.alive(*at)) {
+                    for item in thrown
+                        .iter_mut()
+                        .filter(|item| item.link == *link && item.alive(*at))
+                    {
                         item.push(*at, *velocity);
                     }
                 }
@@ -1062,7 +1176,11 @@ impl Scene {
                 Event::Birb(link, pos, pose) => {
                     placed.insert(
                         *link,
-                        Placed { element: Element::parrot(*pos, *at, *pose), label: "minecraft:parrot", data: Vec::new() },
+                        Placed {
+                            element: Element::parrot(*pos, *at, *pose),
+                            label: "minecraft:parrot",
+                            data: Vec::new(),
+                        },
                     );
                 }
                 Event::BirbPose(link, pose) => {
@@ -1076,12 +1194,23 @@ impl Scene {
                     }
                 }
                 Event::Cart(link, pos, angle, kind) => {
-                    placed.insert(*link, Placed { element: Element::cart(*pos, *at, *angle), label: kind.as_str(), data: Vec::new() });
+                    placed.insert(
+                        *link,
+                        Placed {
+                            element: Element::cart(*pos, *at, *angle),
+                            label: kind.as_str(),
+                            data: Vec::new(),
+                        },
+                    );
                 }
                 Event::Mob(link, kind, pos, yaw, data) => {
                     placed.insert(
                         *link,
-                        Placed { element: Element::mob(*pos, *at, *yaw), label: kind.as_str(), data: data.clone() },
+                        Placed {
+                            element: Element::mob(*pos, *at, *yaw),
+                            label: kind.as_str(),
+                            data: data.clone(),
+                        },
                     );
                 }
                 Event::MobData(link, key, tag) => {
@@ -1143,7 +1272,10 @@ impl Scene {
                 Event::Fluid(positions, op) => {
                     for &pos in positions {
                         if let Some(&kind) = self.vessels.get(&pos) {
-                            vessels.entry(pos).or_insert_with(|| Vessel::new(kind)).apply(op);
+                            vessels
+                                .entry(pos)
+                                .or_insert_with(|| Vessel::new(kind))
+                                .apply(op);
                         } else {
                             tank_fluid::apply(&mut tanks, pos, op);
                         }
@@ -1193,11 +1325,19 @@ impl Scene {
                         duration: *duration,
                     });
                 }
-                Event::BeltPut(..) | Event::BeltRemove(_) | Event::BeltStall(..) | Event::BeltChange(..) => {}
+                Event::BeltPut(..)
+                | Event::BeltRemove(_)
+                | Event::BeltStall(..)
+                | Event::BeltChange(..) => {}
                 Event::Arm(pos, phase, held, index) => {
                     let speed = rotations.get(pos).map_or(0.0, |rotation| rotation.rpm);
                     let arm = arms.entry(*pos).or_default();
-                    arm.0.push(ArmInstruction { at: *at as i64, phase: *phase, index: *index, speed });
+                    arm.0.push(ArmInstruction {
+                        at: *at as i64,
+                        phase: *phase,
+                        index: *index,
+                        speed,
+                    });
                     arm.1 = held.as_deref();
                 }
                 Event::Glue(pos, normal, full) => {
@@ -1251,13 +1391,18 @@ impl Scene {
                                 (true, false) => jittered(*motion, *jitter, &mut rng),
                                 _ => *motion,
                             };
-                            let spawn = Spawn { pos: start, motion: motion.map(f64::from) };
+                            let spawn = Spawn {
+                                pos: start,
+                                motion: motion.map(f64::from),
+                            };
                             let particle = particle(*kind, spawn, &mut rng);
                             frame.add_particle(&particle, age);
                         }
                     }
                 }
-                Event::Board(pos, line, edit) => boards.entry(*pos).or_default().push((*line, edit.clone())),
+                Event::Board(pos, line, edit) => {
+                    boards.entry(*pos).or_default().push((*line, edit.clone()))
+                }
                 Event::Crafter(_) => {}
                 Event::Marker => {}
             }
@@ -1267,7 +1412,12 @@ impl Scene {
         }
         for placed in placed.into_values() {
             if let Some(sample) = placed.element.sample(tick, &poi) {
-                frame.creatures.push(Creature { kind: placed.element.kind, label: placed.label, data: placed.data, sample });
+                frame.creatures.push(Creature {
+                    kind: placed.element.kind,
+                    label: placed.label,
+                    data: placed.data,
+                    sample,
+                });
             }
         }
         // Each crafter shows what the replay of its chain left in it at this tick.
@@ -1288,24 +1438,36 @@ impl Scene {
         }
         // Each tank block shows what the structure file and the fluid instructions left in it.
         for (pos, part) in &tanks {
-            data.entry(*pos).or_default().extend(crate::machines::fluid_tank::scene_tags(*pos, part));
+            data.entry(*pos)
+                .or_default()
+                .extend(crate::machines::fluid_tank::scene_tags(*pos, part));
         }
         if !self.belt_actions.is_empty() {
             let world = belt_items::World {
                 belt: &|pos| self.belts.get(&pos).copied(),
                 rpm: &|pos, tick| {
                     self.speed_log.get(&pos).map_or(0.0, |log| {
-                        log.iter().rev().find(|(from, _)| *from <= tick as f32).map_or(0.0, |&(_, rpm)| rpm)
+                        log.iter()
+                            .rev()
+                            .find(|(from, _)| *from <= tick as f32)
+                            .map_or(0.0, |&(_, rpm)| rpm)
                     })
                 },
-                ending: &|pos| match self.blocks.get(&pos).and_then(|&state| self.palette.get(state)) {
+                ending: &|pos| match self
+                    .blocks
+                    .get(&pos)
+                    .and_then(|&state| self.palette.get(state))
+                {
                     None => Ending::Eject,
                     Some(block) if block.id.starts_with("create:") => Ending::Insert,
                     Some(_) => Ending::Blocked,
                 },
             };
             for placed in belt_items::run(&world, &self.belt_actions, tick.floor() as i64) {
-                frame.items.push((&self.belt_stacks[placed.stack as usize], placed.at.map(|v| v as f32)));
+                frame.items.push((
+                    &self.belt_stacks[placed.stack as usize],
+                    placed.at.map(|v| v as f32),
+                ));
             }
         }
         if !has_reveals {
@@ -1331,8 +1493,19 @@ impl Scene {
                 };
                 let pose = moving.then(|| match section.stabilize {
                     // Turned back about the anchor: the block keeps its orientation and goes where the anchor does.
-                    Some(anchor) => (ponder_stabilize::stabilized_shift(anchor, offset, angles.map(f32::to_radians), pivot), [0.0; 3]),
-                    None => (translation(pos, offset, angles.map(f32::to_radians), pivot), angles),
+                    Some(anchor) => (
+                        ponder_stabilize::stabilized_shift(
+                            anchor,
+                            offset,
+                            angles.map(f32::to_radians),
+                            pivot,
+                        ),
+                        [0.0; 3],
+                    ),
+                    None => (
+                        translation(pos, offset, angles.map(f32::to_radians), pivot),
+                        angles,
+                    ),
                 });
                 let rotation = rotations.get(&pos).copied().unwrap_or_default();
                 frame.blocks.push(VisibleBlock {
@@ -1341,15 +1514,25 @@ impl Scene {
                     rotation,
                     toggled: toggled.contains(&pos),
                     pose,
-                    animated: animations.get(&pos).map(|steps| anim::value_at(steps, tick)),
+                    animated: animations
+                        .get(&pos)
+                        .map(|steps| anim::value_at(steps, tick)),
                     arm: arms.get(&pos).map(|(steps, held)| {
                         let facing = |at: Pos| {
                             let state = *edited.get(&at).or_else(|| self.blocks.get(&at))?;
-                            let (_, value) = self.palette.get(state)?.properties.iter().find(|(key, _)| key == "facing")?;
+                            let (_, value) = self
+                                .palette
+                                .get(state)?
+                                .properties
+                                .iter()
+                                .find(|(key, _)| key == "facing")?;
                             Dir::from_name(value)
                         };
                         let ceiling = self.palette.get(state).is_some_and(|block| {
-                            block.properties.iter().any(|(key, value)| key == "ceiling" && value == "true")
+                            block
+                                .properties
+                                .iter()
+                                .any(|(key, value)| key == "ceiling" && value == "true")
                         });
                         let reach = Arm {
                             pos,
@@ -1376,11 +1559,27 @@ impl Scene {
 
     /// What a Train Station's renderer reads in a scene (`super::render::STATION`): the track it targets as the structure file
     /// saved it (`TargetTrack`, `TargetDirection`), that track block's shape, whether the block assembles, and its flag.
-    fn write_station(&self, nbt: &mut crate::Compound, pos: Pos, station: &Station, block: &ResolvedBlock, tick: f32) {
+    fn write_station(
+        &self,
+        nbt: &mut crate::Compound,
+        pos: Pos,
+        station: &Station,
+        block: &ResolvedBlock,
+        tick: f32,
+    ) {
         let relative: Vec<i32> = (0..3).map(|axis| station.track[axis] - pos[axis]).collect();
         nbt.insert("TargetTrack".into(), Tag::IntArray(relative));
-        nbt.insert("TargetDirection".into(), Tag::Byte(i8::from(station.positive)));
-        let property = |block: &ResolvedBlock, name: &str| block.properties.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+        nbt.insert(
+            "TargetDirection".into(),
+            Tag::Byte(i8::from(station.positive)),
+        );
+        let property = |block: &ResolvedBlock, name: &str| {
+            block
+                .properties
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
         let shape = self
             .blocks
             .get(&station.track)
@@ -1420,74 +1619,90 @@ impl Scene {
                 let custom_model = !block.models.is_empty() && self.proxy.is_some();
                 let pose = visible.pose.filter(|_| self.proxy.is_some());
                 let cracked = visible.crack.is_some();
-                let entity = (block.id.starts_with("create:") || pose.is_some() || cracked).then(|| {
-                    let mut entity = ModBlockEntity::default();
-                    entity.id.clone_from(&block.id);
-                    crate::set_float(&mut entity.nbt, super::TICK, tick);
-                    crate::set_float(&mut entity.nbt, super::ANGLE, visible.rotation.angle(tick));
-                    crate::set_float(&mut entity.nbt, crate::SPEED, visible.rotation.rpm);
-                    if let Some((ticks, mode)) = visible.press {
+                let entity =
+                    (block.id.starts_with("create:") || pose.is_some() || cracked).then(|| {
+                        let mut entity = ModBlockEntity::default();
+                        entity.id.clone_from(&block.id);
+                        crate::set_float(&mut entity.nbt, super::TICK, tick);
                         crate::set_float(
                             &mut entity.nbt,
-                            super::PRESS_PROGRESS,
-                            ticks / create_kinetics::press::CYCLE as f32,
+                            super::ANGLE,
+                            visible.rotation.angle(tick),
                         );
+                        crate::set_float(&mut entity.nbt, crate::SPEED, visible.rotation.rpm);
+                        if let Some((ticks, mode)) = visible.press {
+                            crate::set_float(
+                                &mut entity.nbt,
+                                super::PRESS_PROGRESS,
+                                ticks / create_kinetics::press::CYCLE as f32,
+                            );
+                            entity
+                                .nbt
+                                .insert(super::PRESS_MODE.into(), crate::compat::Tag::Int(mode));
+                        }
+                        if let Some((angles, held)) = &visible.arm {
+                            super::render::store_arm(&mut entity, *angles, held.as_deref());
+                        }
+                        if let Some(value) = visible.animated {
+                            crate::set_float(&mut entity.nbt, super::render::ANIMATED, value);
+                        }
+                        if let Some((translation, rotation)) = pose {
+                            super::render::store_pose(&mut entity, translation, rotation);
+                        }
+                        for (key, tag) in &visible.nbt {
+                            entity.nbt.insert(key.as_str().into(), tag.clone());
+                        }
+                        if let Some(station) = self.stations.get(&visible.pos) {
+                            self.write_station(&mut entity.nbt, visible.pos, station, block, tick);
+                        }
+                        if let Some(&(x, y)) = self.boards.get(&visible.pos) {
+                            crate::machines::flap_display::write_board(
+                                &mut entity.nbt,
+                                &display_board(host, x, y, &visible.board),
+                            );
+                        }
+                        if let Some((at, outward)) = visible.flap {
+                            // `FunnelBlockEntity.flap(inward)`: `FlapTick` is the scene tick the flap began.
+                            entity.nbt.insert(
+                                create_funnel::FLAP_KEY.into(),
+                                Tag::Byte(if outward { 1 } else { -1 }),
+                            );
+                            entity
+                                .nbt
+                                .insert(create_funnel::FLAP_TICK.into(), Tag::Long(at as i64));
+                        }
+                        if let Some(stage) = visible.crack {
+                            entity
+                                .nbt
+                                .insert(super::render::CRACK.into(), Tag::Int(stage));
+                        }
+                        if custom_model {
+                            super::render::store_models(
+                                &mut entity,
+                                block
+                                    .models
+                                    .iter()
+                                    .map(|model| (model.0.as_str(), model.1, model.2)),
+                            );
+                        } else if block.redraw && self.proxy.is_some() {
+                            entity.nbt.insert(
+                                super::render::DRAW_STATE.into(),
+                                crate::compat::Tag::Int(actual.0 as i32),
+                            );
+                        } else if pose.is_some() || (cracked && !block.id.starts_with("create:")) {
+                            super::render::store_geometry(
+                                &mut entity,
+                                &block.geometry,
+                                &block.properties,
+                            );
+                        }
                         entity
-                            .nbt
-                            .insert(super::PRESS_MODE.into(), crate::compat::Tag::Int(mode));
-                    }
-                    if let Some((angles, held)) = &visible.arm {
-                        super::render::store_arm(&mut entity, *angles, held.as_deref());
-                    }
-                    if let Some(value) = visible.animated {
-                        crate::set_float(&mut entity.nbt, super::render::ANIMATED, value);
-                    }
-                    if let Some((translation, rotation)) = pose {
-                        super::render::store_pose(&mut entity, translation, rotation);
-                    }
-                    for (key, tag) in &visible.nbt {
-                        entity.nbt.insert(key.as_str().into(), tag.clone());
-                    }
-                    if let Some(station) = self.stations.get(&visible.pos) {
-                        self.write_station(&mut entity.nbt, visible.pos, station, block, tick);
-                    }
-                    if let Some(&(x, y)) = self.boards.get(&visible.pos) {
-                        crate::machines::flap_display::write_board(&mut entity.nbt, &display_board(host, x, y, &visible.board));
-                    }
-                    if let Some((at, outward)) = visible.flap {
-                        // `FunnelBlockEntity.flap(inward)`: `FlapTick` is the scene tick the flap began.
-                        entity.nbt.insert(
-                            create_funnel::FLAP_KEY.into(),
-                            Tag::Byte(if outward { 1 } else { -1 }),
-                        );
-                        entity.nbt.insert(create_funnel::FLAP_TICK.into(), Tag::Long(at as i64));
-                    }
-                    if let Some(stage) = visible.crack {
-                        entity.nbt.insert(super::render::CRACK.into(), Tag::Int(stage));
-                    }
-                    if custom_model {
-                        super::render::store_models(
-                            &mut entity,
-                            block
-                                .models
-                                .iter()
-                                .map(|model| (model.0.as_str(), model.1, model.2)),
-                        );
-                    } else if block.redraw && self.proxy.is_some() {
-                        entity.nbt.insert(
-                            super::render::DRAW_STATE.into(),
-                            crate::compat::Tag::Int(actual.0 as i32),
-                        );
-                    } else if pose.is_some() || (cracked && !block.id.starts_with("create:")) {
-                        super::render::store_geometry(
-                            &mut entity,
-                            &block.geometry,
-                            &block.properties,
-                        );
-                    }
-                    entity
-                });
-                let state = if block.redraw || custom_model || pose.is_some() || (cracked && !block.id.starts_with("create:")) {
+                    });
+                let state = if block.redraw
+                    || custom_model
+                    || pose.is_some()
+                    || (cracked && !block.id.starts_with("create:"))
+                {
                     self.proxy.unwrap_or(actual)
                 } else {
                     actual
@@ -1496,9 +1711,14 @@ impl Scene {
             })
             .collect();
         if let Some(proxy) = self.proxy {
-            for creature in frame.creatures.iter().filter(|creature| creature.kind == ElementKind::Cart) {
+            for creature in frame
+                .creatures
+                .iter()
+                .filter(|creature| creature.kind == ElementKind::Cart)
+            {
                 let pos = creature.sample.pos.map(|axis| axis.floor() as i32);
-                let offset = std::array::from_fn(|axis| creature.sample.pos[axis] - pos[axis] as f32);
+                let offset =
+                    std::array::from_fn(|axis| creature.sample.pos[axis] - pos[axis] as f32);
                 let mut entity = ModBlockEntity::default();
                 super::render::store_cart(&mut entity, offset, creature.sample.yaw, creature.label);
                 blocks.push((pos, proxy, Some(entity)));
@@ -1526,7 +1746,11 @@ impl Scene {
             .filter(|creature| creature.kind != ElementKind::Cart)
             .map(|creature| scene_entity(creature, view.yaw))
             .collect();
-        batch.scene_clock = Some(NativeSceneClock { id: 1, tick: tick.max(0.0).floor() as u64, partial: tick.max(0.0).fract() });
+        batch.scene_clock = Some(NativeSceneClock {
+            id: 1,
+            tick: tick.max(0.0).floor() as u64,
+            partial: tick.max(0.0).fract(),
+        });
         host.draw_scene(batch, rect, &blocks, view);
         for &(from, to, color) in &frame.lines {
             overlay_line(
@@ -1541,7 +1765,8 @@ impl Scene {
         for &(at, colour, size) in &frame.particles {
             let [x, y] = project(at, rect, view);
             let side = size * view.scale / 30.0;
-            if x > rect[0] + side && x < rect[2] - side && y > rect[1] + side && y < rect[3] - side {
+            if x > rect[0] + side && x < rect[2] - side && y > rect[1] + side && y < rect[3] - side
+            {
                 host.fill(batch, [x - side * 0.5, y - side * 0.5, side, side], colour);
             }
         }
@@ -1680,7 +1905,10 @@ fn scene_entity(creature: &Creature<'_>, view_yaw: f32) -> NativeSceneEntity {
         if sample.conductor {
             let mut scale = crate::Compound::new();
             scale.insert("id".into(), Tag::String("minecraft:scale".into()));
-            scale.insert("base".into(), Tag::Double(entities::CONDUCTOR_SCALE.to_bits()));
+            scale.insert(
+                "base".into(),
+                Tag::Double(entities::CONDUCTOR_SCALE.to_bits()),
+            );
             data.insert("attributes".into(), Tag::List(vec![Tag::Compound(scale)]));
         }
         if sample.faces_viewer {
@@ -1883,21 +2111,40 @@ fn decode(row: &[Value], palette: &mut Vec<State>) -> Option<(f32, Event)> {
                     row.get(5)?
                         .as_array()?
                         .iter()
-                        .map(|part| Some((part.get(0)?.as_str()?.to_owned(), part.get(1)?.as_str()?.to_owned())))
+                        .map(|part| {
+                            Some((
+                                part.get(0)?.as_str()?.to_owned(),
+                                part.get(1)?.as_str()?.to_owned(),
+                            ))
+                        })
                         .collect::<Option<_>>()?,
                 ),
-                "dye" => BoardEdit::Dye(Some(row.get(5)?.as_str()?.to_owned()).filter(|dye| dye != "white")),
+                "dye" => BoardEdit::Dye(
+                    Some(row.get(5)?.as_str()?.to_owned()).filter(|dye| dye != "white"),
+                ),
                 _ => return None,
             };
             Event::Board(*positions.first()?, read(row, 4)?, edit)
         }
-        "birb" => Event::Birb(read(row, 2)?, read(row, 3)?, Pose::parse(row.get(4)?.as_str()?)?),
+        "birb" => Event::Birb(
+            read(row, 2)?,
+            read(row, 3)?,
+            Pose::parse(row.get(4)?.as_str()?)?,
+        ),
         "birb_pose" => Event::BirbPose(read(row, 2)?, Pose::parse(row.get(3)?.as_str()?)?),
         "birb_conductor" => Event::BirbConductor(read(row, 2)?, read(row, 3)?),
         "cart" => Event::Cart(read(row, 2)?, read(row, 3)?, read(row, 4)?, read(row, 5)?),
-        "mob" => Event::Mob(read(row, 2)?, read(row, 3)?, read(row, 4)?, read(row, 5)?, nbt_entries(row.get(6)?)?),
+        "mob" => Event::Mob(
+            read(row, 2)?,
+            read(row, 3)?,
+            read(row, 4)?,
+            read(row, 5)?,
+            nbt_entries(row.get(6)?)?,
+        ),
         "mob_data" => {
-            let entry = Value::Object(std::iter::once((row.get(3)?.as_str()?.to_owned(), row.get(4)?.clone())).collect());
+            let entry = Value::Object(
+                std::iter::once((row.get(3)?.as_str()?.to_owned(), row.get(4)?.clone())).collect(),
+            );
             let (key, tag) = nbt_entries(&entry)?.into_iter().next()?;
             Event::MobData(read(row, 2)?, key, tag)
         }
@@ -1923,13 +2170,41 @@ fn crafter_actions(row: &[Value]) -> Option<Vec<CrafterAction<ItemStack>>> {
     let stack = || ItemStack::new(&id, count.max(1));
     let one = || ItemStack::new(&id, 1);
     Some(match kind {
-        "connect" => vec![CrafterAction::Connect { first: *positions.first()?, second: *positions.get(1)? }],
-        "result" => positions.into_iter().map(|pos| CrafterAction::Result { pos, stack: stack() }).collect(),
-        "insert" => positions.into_iter().map(|pos| CrafterAction::Insert { pos, stack: one() }).collect(),
-        "set" => positions.into_iter().map(|pos| CrafterAction::Set { pos, stack: one() }).collect(),
-        "stack" => positions.into_iter().map(|pos| CrafterAction::Stacked { pos, stack: one(), count }).collect(),
-        "check" => positions.into_iter().map(|pos| CrafterAction::Check { pos }).collect(),
-        "eject" => positions.into_iter().map(|pos| CrafterAction::Eject { pos }).collect(),
+        "connect" => vec![CrafterAction::Connect {
+            first: *positions.first()?,
+            second: *positions.get(1)?,
+        }],
+        "result" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Result {
+                pos,
+                stack: stack(),
+            })
+            .collect(),
+        "insert" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Insert { pos, stack: one() })
+            .collect(),
+        "set" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Set { pos, stack: one() })
+            .collect(),
+        "stack" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Stacked {
+                pos,
+                stack: one(),
+                count,
+            })
+            .collect(),
+        "check" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Check { pos })
+            .collect(),
+        "eject" => positions
+            .into_iter()
+            .map(|pos| CrafterAction::Eject { pos })
+            .collect(),
         _ => return None,
     })
 }
@@ -1981,12 +2256,19 @@ fn nbt_entries(value: &Value) -> Option<Vec<(String, Tag)>> {
                 // A shop's order (`TableClothBlockEntity.requestData`: `PackageOrderWithCrafts.simple` of one stack), valid.
                 "request" => {
                     let mut data = AutoRequestData::<ItemStack>::default();
-                    data.encoded_request.stacks.push((crate::machines::package::key(&ItemStack::new(value.as_str()?, 1)), 1));
+                    data.encoded_request.stacks.push((
+                        crate::machines::package::key(&ItemStack::new(value.as_str()?, 1)),
+                        1,
+                    ));
                     data.is_valid = true;
                     crate::machines::logistics::request_tag(&data)
                 }
                 "items" => Tag::List(
-                    value.as_array()?.iter().map(|id| Some(crate::util::stack_tag(&ItemStack::new(id.as_str()?, 1)))).collect::<Option<_>>()?,
+                    value
+                        .as_array()?
+                        .iter()
+                        .map(|id| Some(crate::util::stack_tag(&ItemStack::new(id.as_str()?, 1))))
+                        .collect::<Option<_>>()?,
                 ),
                 _ => return None,
             };
@@ -1997,7 +2279,12 @@ fn nbt_entries(value: &Value) -> Option<Vec<(String, Tag)>> {
 
 /// A Display Board as a scene left it: each line's text worded from the language (`FlapDisplayBlockEntity.applyTextManually`
 /// in a virtual world refreshes the flaps at once, so none is left spinning) and its dye.
-fn display_board(host: &dyn Host, x_size: i32, y_size: i32, edits: &[(usize, BoardEdit)]) -> create_kinetics::rules::flap_display::Board {
+fn display_board(
+    host: &dyn Host,
+    x_size: i32,
+    y_size: i32,
+    edits: &[(usize, BoardEdit)],
+) -> create_kinetics::rules::flap_display::Board {
     use create_kinetics::rules::flap_display::Board;
     let lang = crate::machines::goggles::lang(host);
     let mut board = Board::new(x_size, y_size);
@@ -2062,11 +2349,17 @@ fn set_nbt(stored: &mut Vec<(String, Tag)>, key: &str, tag: &Tag, at: i64) {
             }
             // The slots a filter sits on are the tunnel's open sides (`BrassTunnelBlockEntity.sides`).
             let mut known = crate::Compound::new();
-            if let Some((_, open)) = stored.iter().find(|(known, _)| known == tunnel_world::SIDES) {
+            if let Some((_, open)) = stored
+                .iter()
+                .find(|(known, _)| known == tunnel_world::SIDES)
+            {
                 known.insert(tunnel_world::SIDES.into(), open.clone());
             }
             let mut open = tunnel_world::dirs_of(&known, tunnel_world::SIDES);
-            for dir in sides.keys().filter_map(|side| create_kinetics::Dir::from_name(&side.to_string_lossy())) {
+            for dir in sides
+                .keys()
+                .filter_map(|side| create_kinetics::Dir::from_name(&side.to_string_lossy()))
+            {
                 if !open.contains(&dir) {
                     open.push(dir);
                 }
@@ -2086,7 +2379,10 @@ fn vessel_tag(vessel: &Vessel) -> Tag {
             .iter()
             .map(|(fluid, amount)| {
                 let mut tank = crate::Compound::new();
-                let fluid = fluid.as_deref().filter(|_| *amount > 0).unwrap_or("minecraft:empty");
+                let fluid = fluid
+                    .as_deref()
+                    .filter(|_| *amount > 0)
+                    .unwrap_or("minecraft:empty");
                 tank.insert("Fluid".into(), Tag::String(fluid.into()));
                 tank.insert("Amount".into(), Tag::Int((*amount).max(0)));
                 Tag::Compound(tank)
@@ -2099,7 +2395,10 @@ fn vessel_tag(vessel: &Vessel) -> Tag {
 /// fields `TransportedItemStack` starts with, which `depot::draw` reads (it came in from above, so it rests in the middle).
 fn held_tag(id: &str) -> Tag {
     let mut held = crate::Compound::new();
-    held.insert("Item".into(), crate::util::stack_tag(&ItemStack::new(id, 1)));
+    held.insert(
+        "Item".into(),
+        crate::util::stack_tag(&ItemStack::new(id, 1)),
+    );
     for key in ["Pos", "PrevPos", "Offset", "PrevOffset"] {
         crate::set_float(&mut held, key, 0.0);
     }
@@ -2217,7 +2516,11 @@ mod tests {
     use super::*;
 
     fn row(json: &str) -> Vec<Value> {
-        serde_json::from_str::<Value>(json).unwrap().as_array().unwrap().clone()
+        serde_json::from_str::<Value>(json)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
     }
 
     fn actions(json: &str) -> Vec<CrafterAction<ItemStack>> {
@@ -2233,31 +2536,61 @@ mod tests {
         assert_eq!(
             actions(r#"[12, "crafter", "insert", [[1,1,2],[2,1,2]], "minecraft:oak_planks", 1]"#),
             vec![
-                CrafterAction::Insert { pos: [1, 1, 2], stack: planks.clone() },
-                CrafterAction::Insert { pos: [2, 1, 2], stack: planks.clone() },
+                CrafterAction::Insert {
+                    pos: [1, 1, 2],
+                    stack: planks.clone()
+                },
+                CrafterAction::Insert {
+                    pos: [2, 1, 2],
+                    stack: planks.clone()
+                },
             ]
         );
         assert_eq!(
             actions(r#"[1, "crafter", "stack", [[3,2,5]], "minecraft:iron_ingot", 4]"#),
-            vec![CrafterAction::Stacked { pos: [3, 2, 5], stack: ItemStack::new("minecraft:iron_ingot", 1), count: 4 }]
+            vec![CrafterAction::Stacked {
+                pos: [3, 2, 5],
+                stack: ItemStack::new("minecraft:iron_ingot", 1),
+                count: 4
+            }]
         );
         assert_eq!(
             actions(r#"[1, "crafter", "result", [[1,1,2]], "minecraft:oak_door", 3]"#),
-            vec![CrafterAction::Result { pos: [1, 1, 2], stack: ItemStack::new("minecraft:oak_door", 3) }]
+            vec![CrafterAction::Result {
+                pos: [1, 1, 2],
+                stack: ItemStack::new("minecraft:oak_door", 3)
+            }]
         );
         assert_eq!(
             actions(r#"[1, "crafter", "connect", [[2,2,2],[1,2,2]], "", 0]"#),
-            vec![CrafterAction::Connect { first: [2, 2, 2], second: [1, 2, 2] }]
+            vec![CrafterAction::Connect {
+                first: [2, 2, 2],
+                second: [1, 2, 2]
+            }]
         );
-        assert_eq!(actions(r#"[1, "crafter", "check", [[6,3,2]], "", 0]"#), vec![CrafterAction::Check { pos: [6, 3, 2] }]);
-        assert_eq!(actions(r#"[1, "crafter", "eject", [[2,2,5]], "", 0]"#), vec![CrafterAction::Eject { pos: [2, 2, 5] }]);
-        assert!(decode(&row(r#"[1, "crafter", "shake", [[2,2,5]], "", 0]"#), &mut Vec::new()).is_none());
+        assert_eq!(
+            actions(r#"[1, "crafter", "check", [[6,3,2]], "", 0]"#),
+            vec![CrafterAction::Check { pos: [6, 3, 2] }]
+        );
+        assert_eq!(
+            actions(r#"[1, "crafter", "eject", [[2,2,5]], "", 0]"#),
+            vec![CrafterAction::Eject { pos: [2, 2, 5] }]
+        );
+        assert!(
+            decode(
+                &row(r#"[1, "crafter", "shake", [[2,2,5]], "", 0]"#),
+                &mut Vec::new()
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn a_board_row_is_a_text_or_a_dye_for_a_line() {
         let text = decode(
-            &row(r#"[5, "board", "text", [[3,2,3]], 1, [["lit","1024 "],["lang","create.generic.unit.stress"]]]"#),
+            &row(
+                r#"[5, "board", "text", [[3,2,3]], 1, [["lit","1024 "],["lang","create.generic.unit.stress"]]]"#,
+            ),
             &mut Vec::new(),
         );
         match text {
@@ -2278,7 +2611,10 @@ mod tests {
             Some((_, Event::Board(_, 0, BoardEdit::Dye(Some(dye))))) if dye == "pink"
         ));
         assert!(matches!(
-            decode(&row(r#"[5, "board", "dye", [[3,2,3]], 0, "white"]"#), &mut Vec::new()),
+            decode(
+                &row(r#"[5, "board", "dye", [[3,2,3]], 0, "white"]"#),
+                &mut Vec::new()
+            ),
             Some((_, Event::Board(_, 0, BoardEdit::Dye(None))))
         ));
     }
@@ -2290,8 +2626,12 @@ mod tests {
     #[test]
     fn a_depots_held_stack_is_what_its_renderer_reads() {
         let held = entries(r#"{"HeldItem": ["held", "minecraft:clay_ball"]}"#);
-        let Some((_, Tag::Compound(held))) = held.first() else { panic!("no held item") };
-        let stack = crate::util::get(held, "Item").and_then(crate::util::stack_of).unwrap();
+        let Some((_, Tag::Compound(held))) = held.first() else {
+            panic!("no held item")
+        };
+        let stack = crate::util::get(held, "Item")
+            .and_then(crate::util::stack_of)
+            .unwrap();
         assert_eq!(&*stack.item, "minecraft:clay_ball");
         assert_eq!(crate::util::int(held, "InDirection"), 1);
         assert_eq!(crate::util::int(held, "Angle"), 0);
@@ -2299,34 +2639,54 @@ mod tests {
 
     #[test]
     fn a_basins_output_stacks_are_a_list_and_remember_when_they_were_set() {
-        let items = entries(r#"{"VisualizedItems": ["items", ["minecraft:bricks", "create:brass_ingot"]]}"#);
-        let Some((key, tag)) = items.first() else { panic!("no items") };
+        let items = entries(
+            r#"{"VisualizedItems": ["items", ["minecraft:bricks", "create:brass_ingot"]]}"#,
+        );
+        let Some((key, tag)) = items.first() else {
+            panic!("no items")
+        };
         let mut stored = Vec::new();
         set_nbt(&mut stored, key, tag, 120);
-        let Some((_, Tag::List(list))) = stored.iter().find(|(known, _)| known == "VisualizedItems") else {
+        let Some((_, Tag::List(list))) =
+            stored.iter().find(|(known, _)| known == "VisualizedItems")
+        else {
             panic!("no list")
         };
         assert_eq!(list.len(), 2);
-        assert!(matches!(stored.iter().find(|(known, _)| known == "VisualizedSince"), Some((_, Tag::Long(120)))));
+        assert!(matches!(
+            stored.iter().find(|(known, _)| known == "VisualizedSince"),
+            Some((_, Tag::Long(120)))
+        ));
     }
 
     #[test]
     fn a_tunnels_filters_are_kept_by_side_and_open_the_side_they_sit_on() {
         let mut stored = Vec::new();
         for (json, at) in [
-            (r#"{"Filters": ["filters", {"west": "minecraft:copper_ingot"}]}"#, 1),
-            (r#"{"Filters": ["filters", {"north": "minecraft:iron_ingot"}]}"#, 2),
+            (
+                r#"{"Filters": ["filters", {"west": "minecraft:copper_ingot"}]}"#,
+                1,
+            ),
+            (
+                r#"{"Filters": ["filters", {"north": "minecraft:iron_ingot"}]}"#,
+                2,
+            ),
             (r#"{"Filters": ["filters", {"west": ""}]}"#, 3),
         ] {
             for (key, tag) in entries(json) {
                 set_nbt(&mut stored, &key, &tag, at);
             }
         }
-        let Some((_, Tag::Compound(filters))) = stored.iter().find(|(known, _)| known == "Filters") else {
+        let Some((_, Tag::Compound(filters))) = stored.iter().find(|(known, _)| known == "Filters")
+        else {
             panic!("no filters")
         };
         assert!(crate::util::get(filters, "west").is_none());
-        assert!(crate::util::get(filters, "north").and_then(crate::util::stack_of).is_some());
+        assert!(
+            crate::util::get(filters, "north")
+                .and_then(crate::util::stack_of)
+                .is_some()
+        );
         let mut nbt = crate::Compound::new();
         for (key, tag) in &stored {
             nbt.insert(key.as_str().into(), tag.clone());
@@ -2338,11 +2698,22 @@ mod tests {
     #[test]
     fn a_vessels_tanks_are_saved_the_way_its_block_saves_them() {
         let mut basin = Vessel::new(VesselKind::Basin);
-        basin.apply(&FluidOp::Fill { fluid: "create:chocolate".into(), amount: 750 });
-        let Tag::List(tanks) = vessel_tag(&basin) else { panic!("no list") };
+        basin.apply(&FluidOp::Fill {
+            fluid: "create:chocolate".into(),
+            amount: 750,
+        });
+        let Tag::List(tanks) = vessel_tag(&basin) else {
+            panic!("no list")
+        };
         assert_eq!(tanks.len(), 4);
-        assert_eq!(tanks[0].get("Fluid"), Some(&Tag::String("create:chocolate".into())));
+        assert_eq!(
+            tanks[0].get("Fluid"),
+            Some(&Tag::String("create:chocolate".into()))
+        );
         assert_eq!(tanks[0].get("Amount"), Some(&Tag::Int(750)));
-        assert_eq!(tanks[1].get("Fluid"), Some(&Tag::String("minecraft:empty".into())));
+        assert_eq!(
+            tanks[1].get("Fluid"),
+            Some(&Tag::String("minecraft:empty".into()))
+        );
     }
 }

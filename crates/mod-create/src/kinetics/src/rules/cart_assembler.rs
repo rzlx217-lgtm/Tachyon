@@ -53,7 +53,10 @@ pub enum Action {
 
 impl Action {
     pub const fn should_assemble(self) -> bool {
-        matches!(self, Action::Assemble | Action::AssembleAccelerate | Action::AssembleAccelerateDirectional)
+        matches!(
+            self,
+            Action::Assemble | Action::AssembleAccelerate | Action::AssembleAccelerateDirectional
+        )
     }
 
     pub const fn should_disassemble(self) -> bool {
@@ -65,19 +68,51 @@ impl Action {
 /// `powered` being its redstone state and `has_passengers` whether the cart carries anyone.
 pub fn action_for_cart(rail: RailType, powered: bool, has_passengers: bool) -> Action {
     match rail {
-        RailType::ActivatorRail => if powered { Action::Disassemble } else { Action::Pass },
-        RailType::ControllerRail => {
-            if powered { Action::AssembleAccelerateDirectional } else { Action::DisassembleBrake }
+        RailType::ActivatorRail => {
+            if powered {
+                Action::Disassemble
+            } else {
+                Action::Pass
+            }
         }
-        RailType::DetectorRail => if has_passengers { Action::Disassemble } else { Action::AssembleAccelerate },
-        RailType::PoweredRail => if powered { Action::AssembleAccelerate } else { Action::DisassembleBrake },
-        RailType::Regular => if powered { Action::Assemble } else { Action::Disassemble },
+        RailType::ControllerRail => {
+            if powered {
+                Action::AssembleAccelerateDirectional
+            } else {
+                Action::DisassembleBrake
+            }
+        }
+        RailType::DetectorRail => {
+            if has_passengers {
+                Action::Disassemble
+            } else {
+                Action::AssembleAccelerate
+            }
+        }
+        RailType::PoweredRail => {
+            if powered {
+                Action::AssembleAccelerate
+            } else {
+                Action::DisassembleBrake
+            }
+        }
+        RailType::Regular => {
+            if powered {
+                Action::Assemble
+            } else {
+                Action::Disassemble
+            }
+        }
     }
 }
 
 /// `CartAssemblerBlock.canAssembleTo`: a cart that can be ridden, or a furnace or chest cart.
 pub fn can_assemble_to(cart_kind: &str, can_be_ridden: bool) -> bool {
-    can_be_ridden || matches!(cart_kind, "minecraft:furnace_minecart" | "minecraft:chest_minecart")
+    can_be_ridden
+        || matches!(
+            cart_kind,
+            "minecraft:furnace_minecart" | "minecraft:chest_minecart"
+        )
 }
 
 /// `CartAssemblerBlockEntity.assemblyCooldown`: ticks between two looks at a passing cart.
@@ -107,7 +142,10 @@ impl Mode {
     }
 
     pub fn from_index(index: i32) -> Mode {
-        Mode::ALL.get(usize::try_from(index).unwrap_or(0)).copied().unwrap_or_default()
+        Mode::ALL
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or_default()
     }
 
     pub const fn index(self) -> i32 {
@@ -172,8 +210,16 @@ pub fn is_assembler_shape(shape: &str) -> bool {
 /// `getHorizontalDirection`: where the assembler points, `backwards` turning it round. An east-west
 /// assembler points west, a north-south one north.
 pub fn horizontal_direction(shape: &str, backwards: bool) -> Dir {
-    let pointing = if shape == "east_west" { Dir::West } else { Dir::North };
-    if backwards { pointing.opposite() } else { pointing }
+    let pointing = if shape == "east_west" {
+        Dir::West
+    } else {
+        Dir::North
+    };
+    if backwards {
+        pointing.opposite()
+    } else {
+        pointing
+    }
 }
 
 /// `CartAssemblerBlockItem.tryPlaceAssembler`: the `backwards` a new assembler gets when its rail has
@@ -184,7 +230,11 @@ pub fn backwards_for_player(facing: Dir) -> bool {
 
 /// `createAnchor`: the axis of the Minecart Anchor block that stands for the assembler in a structure.
 pub fn anchor_axis(shape: &str) -> Axis {
-    if shape == "north_south" { Axis::Z } else { Axis::X }
+    if shape == "north_south" {
+        Axis::Z
+    } else {
+        Axis::X
+    }
 }
 
 /// `Direction.toYRot`: south 0, west 90, north 180, east 270. Vertical directions have none.
@@ -209,7 +259,8 @@ pub fn dir_of_yaw(yaw: f32) -> Dir {
 
 /// `AbstractContraptionEntity.yawFromVector`: the heading of a horizontal motion, in `toYRot` degrees.
 pub fn yaw_from_vector(x: f64, z: f64) -> f32 {
-    (((3.0 * std::f64::consts::PI / 2.0 + z.atan2(x)) / std::f64::consts::PI * 180.0) as f32).rem_euclid(360.0)
+    (((3.0 * std::f64::consts::PI / 2.0 + z.atan2(x)) / std::f64::consts::PI * 180.0) as f32)
+        .rem_euclid(360.0)
 }
 
 /// `AngleHelper.getShortestAngleDiff`: from `current` to `target`, within -180 to 180.
@@ -222,7 +273,14 @@ pub fn shortest_angle_diff(current: f32, target: f32) -> f32 {
 /// cart's horizontal `motion` (x, z). `locked` is `ROTATION_LOCKED`; a cart that doesn't move keeps its
 /// `target`. `moved` is how far the cart went since the last tick (it picks the way round a half turn).
 /// `width` is the structure's extent along x, which slows the turn of a wide one. Returns `(yaw, target)`.
-pub fn orient(yaw: f32, target: f32, motion: [f64; 2], moved: [f64; 2], width: f32, locked: bool) -> (f32, f32) {
+pub fn orient(
+    yaw: f32,
+    target: f32,
+    motion: [f64; 2],
+    moved: [f64; 2],
+    width: f32,
+    locked: bool,
+) -> (f32, f32) {
     if locked {
         return (yaw, target);
     }
@@ -261,7 +319,11 @@ pub fn set_down_angle(initial_yaw: f32, assembler_direction: Dir) -> f32 {
 /// direction, `blocked` says whether the cell beside the assembler in that direction is solid.
 pub fn accelerate_direction(direction: Dir, axis: Axis, blocked: &dyn Fn(Dir) -> bool) -> Dir {
     let mut facing = direction;
-    let ends = if axis == Axis::X { [Dir::West, Dir::East] } else { [Dir::North, Dir::South] };
+    let ends = if axis == Axis::X {
+        [Dir::West, Dir::East]
+    } else {
+        [Dir::North, Dir::South]
+    };
     for d in ends {
         if blocked(d) {
             facing = d.opposite();
@@ -273,12 +335,20 @@ pub fn accelerate_direction(direction: Dir, axis: Axis, blocked: &dyn Fn(Dir) ->
 /// The motion the assembler gives a cart: `facing` at the rail's top speed (`getRailMaxSpeed`).
 pub fn accelerate_to(facing: Dir, speed: f64) -> [f64; 3] {
     let n = facing.normal();
-    [f64::from(n[0]) * speed, f64::from(n[1]) * speed, f64::from(n[2]) * speed]
+    [
+        f64::from(n[0]) * speed,
+        f64::from(n[1]) * speed,
+        f64::from(n[2]) * speed,
+    ]
 }
 
 /// `DISASSEMBLE_BRAKE`: the cart eases to the middle of the assembler.
 pub fn brake(centre_minus_cart: [f64; 3]) -> [f64; 3] {
-    [centre_minus_cart[0] / 16.0, 0.0, centre_minus_cart[2] / 16.0]
+    [
+        centre_minus_cart[0] / 16.0,
+        0.0,
+        centre_minus_cart[2] / 16.0,
+    ]
 }
 
 /// `tryAssemble`'s test for accelerating: only a cart that moves (`length > 1/128`).
@@ -347,7 +417,10 @@ pub fn on_same_axis(a: [i32; 3], b: [i32; 3], axis: Axis) -> bool {
 /// in a structure anchored at `anchor` has a usable cart in its cell: it must line up with the anchor on a
 /// horizontal axis, and a cart (`has_cart`) must be there.
 pub fn secondary_assembler_has_cart(anchor: [i32; 3], pos: [i32; 3], has_cart: bool) -> bool {
-    [Axis::X, Axis::Z].into_iter().any(|axis| on_same_axis(anchor, pos, axis)) && has_cart
+    [Axis::X, Axis::Z]
+        .into_iter()
+        .any(|axis| on_same_axis(anchor, pos, axis))
+        && has_cart
 }
 
 /// `OrientedContraptionEntity.updateOrientation` for a structure on a pair of coupled carts
@@ -381,14 +454,23 @@ pub struct Heading {
 
 impl Heading {
     pub fn new(start: f32) -> Heading {
-        Heading { yaw: start, prev_yaw: start, target: start, pitch: 0.0, prev_pitch: 0.0, last: None }
+        Heading {
+            yaw: start,
+            prev_yaw: start,
+            target: start,
+            pitch: 0.0,
+            prev_pitch: 0.0,
+            last: None,
+        }
     }
 
     /// One tick on a single cart at `at`: `updateOrientation`. `width` is the structure's extent along x,
     /// `locked` is `ROTATION_LOCKED`, `was_stalled` skips the turn (`if (wasStalled) return false`). Returns
     /// whether the structure is still turning (`rotating`).
     pub fn step(&mut self, at: [f64; 3], width: f32, locked: bool, was_stalled: bool) -> bool {
-        let moved = self.last.map_or([0.0, 0.0], |last| [at[0] - last[0], at[2] - last[2]]);
+        let moved = self
+            .last
+            .map_or([0.0, 0.0], |last| [at[0] - last[0], at[2] - last[2]]);
         self.last = Some(at);
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
@@ -515,24 +597,54 @@ mod tests {
 
     #[test]
     fn a_regular_assembler_follows_its_power() {
-        assert_eq!(action_for_cart(RailType::Regular, true, false), Action::Assemble);
-        assert_eq!(action_for_cart(RailType::Regular, false, false), Action::Disassemble);
+        assert_eq!(
+            action_for_cart(RailType::Regular, true, false),
+            Action::Assemble
+        );
+        assert_eq!(
+            action_for_cart(RailType::Regular, false, false),
+            Action::Disassemble
+        );
     }
 
     #[test]
     fn a_powered_rail_assembler_also_holds_and_releases_the_cart() {
-        assert_eq!(action_for_cart(RailType::PoweredRail, true, false), Action::AssembleAccelerate);
-        assert_eq!(action_for_cart(RailType::PoweredRail, false, false), Action::DisassembleBrake);
-        assert_eq!(action_for_cart(RailType::ControllerRail, true, false), Action::AssembleAccelerateDirectional);
-        assert_eq!(action_for_cart(RailType::ControllerRail, false, false), Action::DisassembleBrake);
+        assert_eq!(
+            action_for_cart(RailType::PoweredRail, true, false),
+            Action::AssembleAccelerate
+        );
+        assert_eq!(
+            action_for_cart(RailType::PoweredRail, false, false),
+            Action::DisassembleBrake
+        );
+        assert_eq!(
+            action_for_cart(RailType::ControllerRail, true, false),
+            Action::AssembleAccelerateDirectional
+        );
+        assert_eq!(
+            action_for_cart(RailType::ControllerRail, false, false),
+            Action::DisassembleBrake
+        );
     }
 
     #[test]
     fn detector_and_activator_assemblers_read_the_cart_and_the_signal() {
-        assert_eq!(action_for_cart(RailType::DetectorRail, false, false), Action::AssembleAccelerate);
-        assert_eq!(action_for_cart(RailType::DetectorRail, false, true), Action::Disassemble);
-        assert_eq!(action_for_cart(RailType::ActivatorRail, true, false), Action::Disassemble);
-        assert_eq!(action_for_cart(RailType::ActivatorRail, false, false), Action::Pass);
+        assert_eq!(
+            action_for_cart(RailType::DetectorRail, false, false),
+            Action::AssembleAccelerate
+        );
+        assert_eq!(
+            action_for_cart(RailType::DetectorRail, false, true),
+            Action::Disassemble
+        );
+        assert_eq!(
+            action_for_cart(RailType::ActivatorRail, true, false),
+            Action::Disassemble
+        );
+        assert_eq!(
+            action_for_cart(RailType::ActivatorRail, false, false),
+            Action::Pass
+        );
     }
 
     #[test]
@@ -541,7 +653,10 @@ mod tests {
         assert!(can_assemble_to("minecraft:furnace_minecart", false));
         assert!(can_assemble_to("minecraft:chest_minecart", false));
         assert!(!can_assemble_to("minecraft:hopper_minecart", false));
-        assert!(Action::AssembleAccelerate.should_assemble() && Action::DisassembleBrake.should_disassemble());
+        assert!(
+            Action::AssembleAccelerate.should_assemble()
+                && Action::DisassembleBrake.should_disassemble()
+        );
         assert!(!Action::Pass.should_assemble() && !Action::Pass.should_disassemble());
         assert_eq!(RailType::ControllerRail.block(), "create:controller_rail");
     }
@@ -562,14 +677,26 @@ mod tests {
     fn only_straight_level_rails_become_assemblers() {
         assert!(is_assembler_shape("east_west") && is_assembler_shape("north_south"));
         assert!(!is_assembler_shape("ascending_east") && !is_assembler_shape("south_east"));
-        assert_eq!(RailType::of_block("minecraft:powered_rail"), Some(RailType::PoweredRail));
-        assert_eq!(RailType::of_block("create:controller_rail"), Some(RailType::ControllerRail));
+        assert_eq!(
+            RailType::of_block("minecraft:powered_rail"),
+            Some(RailType::PoweredRail)
+        );
+        assert_eq!(
+            RailType::of_block("create:controller_rail"),
+            Some(RailType::ControllerRail)
+        );
         assert_eq!(RailType::of_block("minecraft:oak_planks"), None);
-        assert_eq!(RailType::from_name("powered_rail"), Some(RailType::PoweredRail));
+        assert_eq!(
+            RailType::from_name("powered_rail"),
+            Some(RailType::PoweredRail)
+        );
         let (block, props) = rail_state(RailType::ControllerRail, "east_west", true);
         assert_eq!(block, "create:controller_rail");
         assert!(props.contains(&("backwards".to_owned(), "true".to_owned())));
-        assert_eq!(rail_state(RailType::Regular, "north_south", true).1.len(), 1);
+        assert_eq!(
+            rail_state(RailType::Regular, "north_south", true).1.len(),
+            1
+        );
     }
 
     #[test]
@@ -590,7 +717,9 @@ mod tests {
             assert_eq!(dir_of_yaw(yaw_of(d)), d);
         }
         // Moving south (+z) faces yaw 0 (or 360), west (-x) yaw 90, north 180, east 270.
-        assert!(yaw_from_vector(0.0, 1.0) < 1e-3 || (yaw_from_vector(0.0, 1.0) - 360.0).abs() < 1e-3);
+        assert!(
+            yaw_from_vector(0.0, 1.0) < 1e-3 || (yaw_from_vector(0.0, 1.0) - 360.0).abs() < 1e-3
+        );
         assert!((yaw_from_vector(-1.0, 0.0) - 90.0).abs() < 1e-3);
         assert!((yaw_from_vector(0.0, -1.0) - 180.0).abs() < 1e-3);
         assert!((yaw_from_vector(1.0, 0.0) - 270.0).abs() < 1e-3);
@@ -619,7 +748,10 @@ mod tests {
         let (stay, kept) = orient(30.0, 90.0, [0.0, 0.0], [0.0, 0.0], 1.0, false);
         assert_eq!((stay, kept), (30.0, 90.0));
         // A locked structure never turns.
-        assert_eq!(orient(0.0, 0.0, [-0.4, 0.0], [-0.4, 0.0], 1.0, true), (0.0, 0.0));
+        assert_eq!(
+            orient(0.0, 0.0, [-0.4, 0.0], [-0.4, 0.0], 1.0, true),
+            (0.0, 0.0)
+        );
     }
 
     #[test]
@@ -637,8 +769,14 @@ mod tests {
 
     #[test]
     fn an_accelerating_assembler_pushes_away_from_a_wall() {
-        assert_eq!(accelerate_direction(Dir::East, Axis::X, &|_| false), Dir::East);
-        assert_eq!(accelerate_direction(Dir::East, Axis::X, &|d| d == Dir::East), Dir::West);
+        assert_eq!(
+            accelerate_direction(Dir::East, Axis::X, &|_| false),
+            Dir::East
+        );
+        assert_eq!(
+            accelerate_direction(Dir::East, Axis::X, &|d| d == Dir::East),
+            Dir::West
+        );
         assert_eq!(accelerate_to(Dir::West, 0.4), [-0.4, 0.0, 0.0]);
         assert!(is_moving([0.1, 0.0, 0.0]) && !is_moving([0.001, 0.0, 0.0]));
         assert_eq!(brake([1.6, 0.4, -3.2]), [0.1, 0.0, -0.2]);
@@ -648,8 +786,14 @@ mod tests {
     fn carts_and_their_items_pair_up() {
         for (cart, item) in [
             ("minecraft:minecart", "create:minecart_contraption"),
-            ("minecraft:furnace_minecart", "create:furnace_minecart_contraption"),
-            ("minecraft:chest_minecart", "create:chest_minecart_contraption"),
+            (
+                "minecraft:furnace_minecart",
+                "create:furnace_minecart_contraption",
+            ),
+            (
+                "minecraft:chest_minecart",
+                "create:chest_minecart_contraption",
+            ),
         ] {
             assert_eq!(item_for_cart(cart), Some(item));
             assert_eq!(cart_for_item(item), Some(cart));
@@ -667,7 +811,10 @@ mod tests {
         assert!(mode_box_on_side("east_west", Dir::North));
         assert!(!mode_box_on_side("east_west", Dir::East));
         assert!(!mode_box_on_side("east_west", Dir::Up));
-        assert_eq!(MODE_KEYS[Mode::RotatePaused.index() as usize], "create.contraptions.cart_movement_mode.rotate_paused");
+        assert_eq!(
+            MODE_KEYS[Mode::RotatePaused.index() as usize],
+            "create.contraptions.cart_movement_mode.rotate_paused"
+        );
     }
 
     #[test]
@@ -676,7 +823,10 @@ mod tests {
         assert!(secondary_assembler_has_cart([0, 5, 0], [0, 5, -3], true));
         assert!(!secondary_assembler_has_cart([0, 5, 0], [4, 5, 0], false));
         assert!(!secondary_assembler_has_cart([0, 5, 0], [4, 5, 1], true));
-        assert!(!secondary_assembler_has_cart([0, 5, 0], [0, 7, 0], true), "vertical is not horizontal");
+        assert!(
+            !secondary_assembler_has_cart([0, 5, 0], [0, 7, 0], true),
+            "vertical is not horizontal"
+        );
         assert!(!secondary_assembler_has_cart([0, 5, 0], [0, 5, 0], true));
     }
 
@@ -695,7 +845,10 @@ mod tests {
     #[test]
     fn a_heading_turns_towards_the_motion_and_says_when_it_is_done() {
         let mut h = Heading::new(0.0);
-        assert!(!h.step([0.0, 0.0, 0.0], 1.0, false, false), "first tick: no motion");
+        assert!(
+            !h.step([0.0, 0.0, 0.0], 1.0, false, false),
+            "first tick: no motion"
+        );
         let mut rotating = true;
         for i in 1..=60 {
             rotating = h.step([0.4 * f64::from(i), 0.0, 0.0], 1.0, false, false);
@@ -708,7 +861,10 @@ mod tests {
     fn a_heading_that_has_not_arrived_is_rotating_and_a_locked_one_never() {
         let mut h = Heading::new(0.0);
         h.step([0.0; 3], 1.0, false, false);
-        assert!(h.step([0.1, 0.0, 0.0], 1.0, false, false), "slow cart, far to turn");
+        assert!(
+            h.step([0.1, 0.0, 0.0], 1.0, false, false),
+            "slow cart, far to turn"
+        );
         let mut locked = Heading::new(90.0);
         locked.step([0.0; 3], 1.0, true, false);
         assert!(!locked.step([5.0, 0.0, 0.0], 1.0, true, false));
@@ -759,7 +915,10 @@ mod tests {
                 false
             }
         };
-        assert!(!fuel.step(0, &mut take), "no fuel yet: no push this tick, the coal is taken");
+        assert!(
+            !fuel.step(0, &mut take),
+            "no fuel yet: no push this tick, the coal is taken"
+        );
         assert_eq!(fuel.ticks, FUEL_PER_ITEM - 1);
         assert!(fuel.step(0, &mut take));
         let mut other = FurnaceFuel::default();

@@ -27,18 +27,18 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent,
+    BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost,
+    ModBlockEntity, NativeCommand, PerformCommandEvent, RegisterCommandsEvent,
+    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{self as rules, Transform, World, add};
 use create_kinetics::rules::elevator::{self as elevator, Column, ColumnCoords, Snapshot};
 use create_kinetics::rules::pulley as pulley_rules;
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound,
-    DestroyBlockEvent, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, ModBlockEntity, NativeCommand,
-    PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 use create_kinetics::rules::trains::train_doors::{DoorControl, elevator_door_contact};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 
 use super::train_doors;
 
@@ -49,8 +49,8 @@ use super::contraption::{
 };
 use super::diodes_signal as signal;
 use super::portable_interface_motion as psi_motion;
-use create_kinetics::rules::actor::{Carrier, Structure};
 use crate::{kinetic, util};
+use create_kinetics::rules::actor::{Carrier, Structure};
 
 const PULLEY: &str = elevator::PULLEY;
 const CONTACT: &str = elevator::CONTACT;
@@ -186,17 +186,35 @@ pub(super) fn floors_of(host: &dyn Host, dimension: &str, nbt: &Compound) -> Opt
         .iter()
         .map(|y| {
             let entity = host.mod_block_entity(state.column.contact_at(*y));
-            let name = |key: &str| entity.as_ref().and_then(|e| util::get(&e.nbt, key).map(|t| match t {
-                Tag::String(s) => s.to_string_lossy(),
-                _ => String::new(),
-            }));
-            (name(SHORT_NAME).unwrap_or_default(), name(LONG_NAME).unwrap_or_default())
+            let name = |key: &str| {
+                entity.as_ref().and_then(|e| {
+                    util::get(&e.nbt, key).map(|t| match t {
+                        Tag::String(s) => s.to_string_lossy(),
+                        _ => String::new(),
+                    })
+                })
+            };
+            (
+                name(SHORT_NAME).unwrap_or_default(),
+                name(LONG_NAME).unwrap_or_default(),
+            )
         })
         .collect();
     let shorts: Vec<String> = given.iter().map(|(short, _)| short.clone()).collect();
     let numbered = elevator::number_floors(&shorts);
-    let names = numbered.into_iter().zip(given).map(|(short, (_, long))| (short, long)).collect();
-    Some(Floors { coords: state.column, heights, names, target, min: state.min_contact_y, max: state.max_contact_y })
+    let names = numbered
+        .into_iter()
+        .zip(given)
+        .map(|(short, (_, long))| (short, long))
+        .collect();
+    Some(Floors {
+        coords: state.column,
+        heights,
+        names,
+        target,
+        min: state.min_contact_y,
+        max: state.max_contact_y,
+    })
 }
 
 /// `ElevatorTargetFloorPacket.handle` once it is allowed: calls the contact at `y` if it is still one.
@@ -317,15 +335,27 @@ pub(crate) fn solid_sample(
     let held = psi_motion::is_stalled(&entity.nbt);
     let at = |t: f64| {
         let whole = t.floor();
-        let (cabin, speed, _) = elevator::replay_as(state.snapshot, rpm, whole as i64 - state.snapshot.time, held);
-        let cabin = if held { cabin } else { cabin + speed * (t - whole) as f32 };
+        let (cabin, speed, _) = elevator::replay_as(
+            state.snapshot,
+            rpm,
+            whole as i64 - state.snapshot.time,
+            held,
+        );
+        let cabin = if held {
+            cabin
+        } else {
+            cabin + speed * (t - whole) as f32
+        };
         [
             f64::from(anchor[0]),
             f64::from(anchor[1]) + f64::from(pulley_rules::rise(state.initial, cabin)),
             f64::from(anchor[2]),
         ]
     };
-    Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+    Some(crate::solid::Sample::Slide {
+        now: at(t),
+        prev: at(t - 1.0),
+    })
 }
 
 fn saved(entity: &ModBlockEntity) -> Saved {
@@ -337,9 +367,16 @@ fn saved_nbt(nbt: &Compound) -> Saved {
         Some(Tag::Compound(c)) => ColumnCoords {
             x: util::int(c, "X"),
             z: util::int(c, "Z"),
-            side: usize::try_from(util::int(c, "Side")).ok().and_then(|i| Dir::ALL.get(i).copied()).unwrap_or(Dir::North),
+            side: usize::try_from(util::int(c, "Side"))
+                .ok()
+                .and_then(|i| Dir::ALL.get(i).copied())
+                .unwrap_or(Dir::North),
         },
-        _ => ColumnCoords { x: 0, z: 0, side: Dir::North },
+        _ => ColumnCoords {
+            x: 0,
+            z: 0,
+            side: Dir::North,
+        },
     };
     Saved {
         running: util::boolean(nbt, RUNNING),
@@ -389,12 +426,20 @@ fn axis_ends(axis: Axis) -> [Dir; 2] {
 }
 
 /// `ElevatorPulleyBlockEntity.assemble`. Returns whether the cabin runs now.
-fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64, manual: bool) -> bool {
+fn assemble(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    now: i64,
+    manual: bool,
+) -> bool {
     let dimension = host.dimension().to_owned();
     engine::prepare(host);
     // The first block below that has collision and can't be replaced is the cabin's top.
     let offset = {
-        let Some(world) = HostWorld::new(&*host) else { return false };
+        let Some(world) = HostWorld::new(&*host) else {
+            return false;
+        };
         let mut i = 1;
         while i <= pulley_rules::MAX_ROPE_LENGTH {
             let at = below(pos, i);
@@ -408,7 +453,9 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
     };
     let anchor = pulley_rules::anchor(pos, offset);
     let checked = {
-        let Some(world) = HostWorld::new(&*host) else { return false };
+        let Some(world) = HostWorld::new(&*host) else {
+            return false;
+        };
         pulley_rules::assemble(&world, anchor, offset).and_then(|found| {
             if found.blocks.is_empty() {
                 return Ok(None);
@@ -421,7 +468,10 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
                 .collect();
             let (column, contact_y) = elevator::cabin_column(&contacts)?;
             let column = column.relative(anchor);
-            if lock(&COLUMNS).get(&(dimension.clone(), column)).is_some_and(Column::is_active) {
+            if lock(&COLUMNS)
+                .get(&(dimension.clone(), column))
+                .is_some_and(Column::is_active)
+            {
                 return Err(rules::Fail::ColumnConflict);
             }
             Ok(Some((found, column, contact_y)))
@@ -442,7 +492,12 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
         }
     };
     let moving = engine::capture(host, anchor, &found.blocks, &[], &|p| rules::sub(p, anchor));
-    engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
+    engine::remove_from_world(
+        host,
+        &moving,
+        &|local| add(local, anchor),
+        &mut |_, _, _| false,
+    );
     engine::set_live(&dimension, pos, moving.clone());
     let max_contact_y = pos[1] + contact_y - 1;
     // `column.target(...)`, `setActive(true)`: the cabin stands at the floor it started at.
@@ -456,12 +511,19 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
     };
     lock(&ARRIVED).insert((dimension, column), target_y);
     save_column(host, column, &snapshot);
-    entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+    entity
+        .nbt
+        .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
     entity.nbt.insert(RUNNING.into(), flag(true));
     entity.nbt.insert(INITIAL_OFFSET.into(), Tag::Int(offset));
     entity.nbt.insert(CONTACT_Y.into(), Tag::Int(contact_y));
-    entity.nbt.insert(MAX_CONTACT_Y.into(), Tag::Int(max_contact_y));
-    entity.nbt.insert(MIN_CONTACT_Y.into(), Tag::Int(max_contact_y - pulley_rules::MAX_ROPE_LENGTH));
+    entity
+        .nbt
+        .insert(MAX_CONTACT_Y.into(), Tag::Int(max_contact_y));
+    entity.nbt.insert(
+        MIN_CONTACT_Y.into(),
+        Tag::Int(max_contact_y - pulley_rules::MAX_ROPE_LENGTH),
+    );
     entity.nbt.insert(COLUMN.into(), column_tag(column));
     entity.nbt.insert(TARGET.into(), Tag::Int(offset));
     util::set_float(&mut entity.nbt, OFFSET, offset as f32);
@@ -473,7 +535,14 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
 }
 
 /// `ElevatorPulleyBlockEntity.disassemble`: the cabin down where it is, the column let go.
-fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, offset: f32, initial: i32, column: ColumnCoords) {
+fn set_down(
+    host: &mut dyn Host,
+    pos: Pos,
+    nbt: &Compound,
+    offset: f32,
+    initial: i32,
+    column: ColumnCoords,
+) {
     let dimension = host.dimension().to_owned();
     // `Contraption.stop`: the actors on the cabin stop first.
     actor::stop(host, pos, nbt);
@@ -557,7 +626,12 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if changed || target != state.snapshot.target {
         // A new target or speed: the cabin up to now at the old ones, then from here.
         let (offset, speed, _) = site(&state.snapshot);
-        let snapshot = Snapshot { offset, speed, time: now, target };
+        let snapshot = Snapshot {
+            offset,
+            speed,
+            time: now,
+            target,
+        };
         util::set_float(&mut entity.nbt, OFFSET, snapshot.offset);
         util::set_float(&mut entity.nbt, SPEED, snapshot.speed);
         entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
@@ -567,9 +641,17 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     }
 
     // A click on a running elevator sets the cabin down.
-    let (offset, _, _) = elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_now);
+    let (offset, _, _) =
+        elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_now);
     if util::boolean(&entity.nbt, DISASSEMBLE) {
-        set_down(host, pos, &entity.nbt.clone(), offset, state.initial, state.column);
+        set_down(
+            host,
+            pos,
+            &entity.nbt.clone(),
+            offset,
+            state.initial,
+            state.column,
+        );
         stop(entity, now);
         host.block_entity_sync(pos);
         return;
@@ -588,8 +670,13 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
                 }
             }
             let whole = t.floor();
-            let (cabin, speed, _) = elevator::replay_as(snapshot, rpm, whole as i64 - snapshot.time, held_now);
-            let cabin = if held_now { cabin } else { cabin + speed * (t - whole) as f32 };
+            let (cabin, speed, _) =
+                elevator::replay_as(snapshot, rpm, whole as i64 - snapshot.time, held_now);
+            let cabin = if held_now {
+                cabin
+            } else {
+                cabin + speed * (t - whole) as f32
+            };
             let out = [
                 f64::from(anchor[0]),
                 f64::from(anchor[1]) + f64::from(pulley_rules::rise(initial, cabin)),
@@ -599,18 +686,48 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             out
         };
         let pose = psi_motion::Pose::Translating { origin: &origin };
-        let (_, cabin_speed, cabin_arrived) = elevator::replay_as(snapshot, rpm, now - snapshot.time, held_now);
+        let (_, cabin_speed, cabin_arrived) =
+            elevator::replay_as(snapshot, rpm, now - snapshot.time, held_now);
         actor::note_elevator(&dimension, pos, cabin_arrived);
-        let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Elevator);
+        let acted = actor::tick(
+            host,
+            pos,
+            entity,
+            &pose,
+            now,
+            Carrier::Controlled,
+            Structure::Elevator,
+        );
         // The cabin's doors (`SlidingDoorMovementBehaviour`): the door control of the contact at the column's target floor.
         let current = lock(&COLUMNS).get(&key).and_then(Column::targeted);
-        let contact = elevator_door_contact(current, state.min_contact_y, state.max_contact_y, (state.column.x, state.column.z));
+        let contact = elevator_door_contact(
+            current,
+            state.min_contact_y,
+            state.max_contact_y,
+            (state.column.x, state.column.z),
+        );
         let mode = contact.and_then(|at| train_doors::mode_at(&*host, at));
-        train_doors::tick_elevator(host, pos, entity, &pose, now, f64::from(cabin_speed).abs(), held_now, cabin_arrived, mode);
+        train_doors::tick_elevator(
+            host,
+            pos,
+            entity,
+            &pose,
+            now,
+            f64::from(cabin_speed).abs(),
+            held_now,
+            cabin_arrived,
+            mode,
+        );
         let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
         if want != held_now {
-            let (at_now, speed, _) = elevator::replay_as(snapshot, rpm, now - snapshot.time, held_now);
-            let moved = Snapshot { offset: at_now, speed, time: now, target: snapshot.target };
+            let (at_now, speed, _) =
+                elevator::replay_as(snapshot, rpm, now - snapshot.time, held_now);
+            let moved = Snapshot {
+                offset: at_now,
+                speed,
+                time: now,
+                target: snapshot.target,
+            };
             util::set_float(&mut entity.nbt, OFFSET, moved.offset);
             util::set_float(&mut entity.nbt, SPEED, moved.speed);
             entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
@@ -620,7 +737,8 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         }
     }
     let held_after = psi_motion::is_stalled(&entity.nbt);
-    let (_, _, arrived) = elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_after);
+    let (_, _, arrived) =
+        elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held_after);
     // `triggerContact`: the contact at the floor the cabin has reached powers.
     let floor = state.max_contact_y - (target);
     let reached = if arrived { Some(floor) } else { None };
@@ -630,7 +748,13 @@ fn tick_pulley(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             if arrivals.insert(key.clone(), y) != Some(y) {
                 drop(arrivals);
                 // `CONTRAPTION_DISASSEMBLE.play(level, null, worldPosition.below((int) offset), 0.75f, 0.8f)` once the cabin arrives.
-                util::create_sound_at(host, "contraption_disassemble", below(pos, offset as i32), 0.75, 0.8);
+                util::create_sound_at(
+                    host,
+                    "contraption_disassemble",
+                    below(pos, offset as i32),
+                    0.75,
+                    0.8,
+                );
             }
         }
         None => {
@@ -677,7 +801,10 @@ impl Hooks for Elevators {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if entity.id != PULLEY {
             return None;
@@ -696,7 +823,10 @@ impl Hooks for Elevators {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(
+            psi_motion::STALLED.into(),
+            psi_motion::tag_value(&entity.nbt),
+        );
         Some(tag)
     }
 
@@ -705,7 +835,10 @@ impl Hooks for Elevators {
         if event.block != PULLEY {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let rpm = kinetic::speed(event.entity);
@@ -730,10 +863,18 @@ impl Hooks for Elevators {
         let mut cabin_speed = 0.0;
         let offset = if state.running {
             let whole = now.floor();
-            let (offset, speed, _) =
-                elevator::replay_as(state.snapshot, rpm, whole as i64 - state.snapshot.time, held);
+            let (offset, speed, _) = elevator::replay_as(
+                state.snapshot,
+                rpm,
+                whole as i64 - state.snapshot.time,
+                held,
+            );
             cabin_speed = speed;
-            if held { offset } else { offset + speed * (now - whole) as f32 }
+            if held {
+                offset
+            } else {
+                offset + speed * (now - whole) as f32
+            }
         } else {
             0.0
         };
@@ -781,7 +922,11 @@ impl Hooks for Elevators {
         engine::draw_blocks_at(host, draw, &parsed, base, Some(event.pos));
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != PULLEY {
             return;
         }
@@ -813,12 +958,16 @@ impl Hooks for Elevators {
         let item: &str = &context.item;
         if item == PULLEY {
             let facing = create_kinetics::rules::saw::horizontal_direction(context.yaw).opposite();
-            return level.state_with_property(event.state, "facing", facing.name()).map(Some);
+            return level
+                .state_with_property(event.state, "facing", facing.name())
+                .map(Some);
         }
         if item == CONTACT {
             // `WrenchableDirectionalBlock`: the nearest looking direction.
             let facing = looking(context.yaw, context.pitch);
-            return level.state_with_property(event.state, "facing", facing.name()).map(Some);
+            return level
+                .state_with_property(event.state, "facing", facing.name())
+                .map(Some);
         }
         None
     }
@@ -829,8 +978,11 @@ impl Hooks for Elevators {
         if level.state_with_property(own, "calling", "true").is_some() {
             if !event.direct && level.state_with_property(own, "powering", "true") == Some(own) {
                 let n = util::dir(event.face).normal();
-                let reader = level.block_state([event.pos.x + n[0], event.pos.y + n[1], event.pos.z + n[2]]);
-                let reader_is_contact = level.state_with_property(reader, "calling", "true").is_some();
+                let reader =
+                    level.block_state([event.pos.x + n[0], event.pos.y + n[1], event.pos.z + n[2]]);
+                let reader_is_contact = level
+                    .state_with_property(reader, "calling", "true")
+                    .is_some();
                 event.signal = i32::from(elevator::signal(true, reader_is_contact));
             }
         }
@@ -856,7 +1008,9 @@ impl Hooks for Elevators {
         let (pos, clicked) = (event.pos, Dir::from_normal(event.face));
         util::wrench(host, pos, |host| {
             let Some(clicked) = clicked else { return };
-            let Some(facing) = util::facing(host, pos, "facing") else { return };
+            let Some(facing) = util::facing(host, pos, "facing") else {
+                return;
+            };
             if block == PULLEY {
                 let mut running = false;
                 host.change_mod_block_entity(pos, &mut |entity| {
@@ -874,7 +1028,11 @@ impl Hooks for Elevators {
                 return;
             }
             // `WrenchableDirectionalBlock.getRotatedBlockState`.
-            let next = if facing.axis() == clicked.axis() { facing } else { facing.clockwise_about(clicked.axis()) };
+            let next = if facing.axis() == clicked.axis() {
+                facing
+            } else {
+                facing.clockwise_about(clicked.axis())
+            };
             if next != facing {
                 host.set_block_property(pos, "facing", next.name());
             }
@@ -883,19 +1041,27 @@ impl Hooks for Elevators {
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(NativeCommand::new("elevator"));
-        event.commands.push(NativeCommand::new("elevator <text:text>"));
+        event
+            .commands
+            .push(NativeCommand::new("elevator <text:text>"));
     }
 
     /// `/elevator doors <all|north|east|south|west|none>`: the door control of the Elevator Contact clicked last
     /// (`ElevatorContactEditPacket`'s `doorControls.set`, set from `ElevatorContactScreen`'s button).
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "elevator" { Some("") } else { line.strip_prefix("elevator ") }) else {
+        let Some(rest) = (if line == "elevator" {
+            Some("")
+        } else {
+            line.strip_prefix("elevator ")
+        }) else {
             return Flow::Continue;
         };
         let uuid = event.player.uuid;
         let opened = lock(&OPEN).get(&uuid).cloned();
-        let Some((_, pos)) = opened.filter(|(d, p)| *d == host.dimension() && host.block(*p) == CONTACT) else {
+        let Some((_, pos)) =
+            opened.filter(|(d, p)| *d == host.dimension() && host.block(*p) == CONTACT)
+        else {
             super::train_net::tell(host, uuid, "Right-click an Elevator Contact first");
             return Flow::Cancel;
         };
@@ -903,21 +1069,43 @@ impl Hooks for Elevators {
         match (words.next(), words.next()) {
             (None, _) => {
                 let mode = train_doors::mode_at(&*host, pos).unwrap_or_default();
-                super::train_net::tell(host, uuid, format!("Elevator Contact: Onboard Door Control: {} (/elevator doors <all | north | east | south | west | none>)", mode.long()));
+                super::train_net::tell(
+                    host,
+                    uuid,
+                    format!(
+                        "Elevator Contact: Onboard Door Control: {} (/elevator doors <all | north | east | south | west | none>)",
+                        mode.long()
+                    ),
+                );
             }
             (Some("doors"), Some(word)) => match DoorControl::parse(word) {
                 Some(mode) => {
                     // `be.doorControls.set(mode)`: saved, and told to the clients, only when it changes.
                     if train_doors::mode_at(&*host, pos) != Some(mode) {
                         host.change_mod_block_entity(pos, &mut |e| {
-                            e.nbt.insert(train_doors::DOOR_CONTROL.into(), Tag::String(mode.constant().into()));
+                            e.nbt.insert(
+                                train_doors::DOOR_CONTROL.into(),
+                                Tag::String(mode.constant().into()),
+                            );
                         });
                     }
-                    super::train_net::tell(host, uuid, format!("Onboard Door Control: {}", mode.long()));
+                    super::train_net::tell(
+                        host,
+                        uuid,
+                        format!("Onboard Door Control: {}", mode.long()),
+                    );
                 }
-                None => super::train_net::tell(host, uuid, "doors <all | north | east | south | west | none>"),
+                None => super::train_net::tell(
+                    host,
+                    uuid,
+                    "doors <all | north | east | south | west | none>",
+                ),
             },
-            _ => super::train_net::tell(host, uuid, "Unknown elevator command (doors <all | north | east | south | west | none>)"),
+            _ => super::train_net::tell(
+                host,
+                uuid,
+                "Unknown elevator command (doors <all | north | east | south | west | none>)",
+            ),
         }
         Flow::Cancel
     }
@@ -927,11 +1115,16 @@ impl Hooks for Elevators {
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.block(pos) == CONTACT {
-            let Some(player) = host.acting_player() else { return Flow::Continue };
+            let Some(player) = host.acting_player() else {
+                return Flow::Continue;
+            };
             if player.sneaking || player.game_mode == util::SPECTATOR {
                 return Flow::Continue;
             }
-            if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+            if host
+                .held_stack(player.uuid)
+                .is_some_and(|stack| stack.count > 0)
+            {
                 return Flow::Continue;
             }
             if !util::first_click(&*host, player.uuid, pos) {
@@ -940,7 +1133,14 @@ impl Hooks for Elevators {
             let dimension = host.dimension().to_owned();
             lock(&OPEN).insert(player.uuid, (dimension, pos));
             let mode = train_doors::mode_at(&*host, pos).unwrap_or_default();
-            super::train_net::tell(host, player.uuid, format!("Elevator Contact: Onboard Door Control: {} (/elevator doors <all | north | east | south | west | none>)", mode.long()));
+            super::train_net::tell(
+                host,
+                player.uuid,
+                format!(
+                    "Elevator Contact: Onboard Door Control: {} (/elevator doors <all | north | east | south | west | none>)",
+                    mode.long()
+                ),
+            );
             return Flow::Cancel;
         }
         if host.block(pos) != PULLEY {
@@ -952,7 +1152,10 @@ impl Hooks for Elevators {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
@@ -984,7 +1187,8 @@ impl Hooks for Elevators {
         let now = util::game_time(&*host);
         let rpm = kinetic::speed(&entity);
         let held = psi_motion::is_stalled(&entity.nbt);
-        let (offset, _, _) = elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held);
+        let (offset, _, _) =
+            elevator::replay_as(state.snapshot, rpm, now - state.snapshot.time, held);
         set_down(host, pos, &entity.nbt, offset, state.initial, state.column);
         Flow::Continue
     }

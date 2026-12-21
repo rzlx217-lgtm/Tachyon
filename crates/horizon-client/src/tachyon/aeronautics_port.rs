@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "9";
+pub const VERSION: &str = "12";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -59,7 +59,13 @@ struct BlockSpec<'a> {
 }
 
 impl<'a> BlockSpec<'a> {
-    fn new(name: &'a str, hardness: f64, sounds: &'a str, occludes: bool, props: Vec<PropDef>) -> Self {
+    fn new(
+        name: &'a str,
+        hardness: f64,
+        sounds: &'a str,
+        occludes: bool,
+        props: Vec<PropDef>,
+    ) -> Self {
         Self {
             name,
             hardness,
@@ -116,15 +122,25 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
         }),
     );
     if !state_properties.is_empty() {
-        obj.insert("state_properties".to_owned(), Value::Object(state_properties));
+        obj.insert(
+            "state_properties".to_owned(),
+            Value::Object(state_properties),
+        );
         obj.insert("default_state".to_owned(), Value::Object(default_state));
     }
+    if spec.name == "paired_docking_connector" {
+        // Piston heads are created and removed by their base, never given to players.
+        obj.insert("item".into(), json!(false));
+    }
     if spec.name.ends_with("_symmetric_sail") {
-        obj.insert("shapes".into(), json!({"property": "axis", "values": {
-            "x": [[0.375,0,0,0.625,1,1]],
-            "y": [[0,0.375,0,1,0.625,1]],
-            "z": [[0,0,0.375,1,1,0.625]]
-        }}));
+        obj.insert(
+            "shapes".into(),
+            json!({"property": "axis", "values": {
+                "x": [[0.375,0,0,0.625,1,1]],
+                "y": [[0,0.375,0,1,0.625,1]],
+                "z": [[0,0,0.375,1,1,0.625]]
+            }}),
+        );
     }
     Value::Object(obj)
 }
@@ -211,14 +227,27 @@ fn aeronautics_specs() -> Vec<BlockSpec<'static>> {
             ],
         ),
         BlockSpec::new("levitite", 2.0, "minecraft:amethyst_block", false, vec![]),
-        BlockSpec::new("pearlescent_levitite", 2.0, "minecraft:amethyst_block", false, vec![]),
+        BlockSpec::new(
+            "pearlescent_levitite",
+            2.0,
+            "minecraft:amethyst_block",
+            false,
+            vec![],
+        ),
         BlockSpec::new("levitite_blend", 1.0, "minecraft:sand", true, vec![]),
     ];
 
     for dye in DYES {
         let env: &'static str = Box::leak(format!("{dye}_envelope").into_boxed_str());
-        let shaft: &'static str = Box::leak(format!("{dye}_envelope_encased_shaft").into_boxed_str());
-        out.push(BlockSpec::new(env, 0.8, "minecraft:white_wool", false, vec![]));
+        let shaft: &'static str =
+            Box::leak(format!("{dye}_envelope_encased_shaft").into_boxed_str());
+        out.push(BlockSpec::new(
+            env,
+            0.8,
+            "minecraft:white_wool",
+            false,
+            vec![],
+        ));
         out.push(BlockSpec::new(
             shaft,
             1.5,
@@ -294,6 +323,18 @@ fn simulated_specs() -> Vec<BlockSpec<'static>> {
             vec![
                 PropDef::Bool("assembled", "false"),
                 PropDef::Enum("facing", FACING_6, "up"),
+                // Simulated has no native block entity here. The base owns the setting
+                // across world saves, chunk updates and both directions of transfer.
+                PropDef::Enum(
+                    "locking",
+                    &[
+                        "always_locked",
+                        "locked_default",
+                        "unlocked_default",
+                        "always_unlocked",
+                    ],
+                    "locked_default",
+                ),
                 PropDef::Bool("powered", "false"),
             ],
         ),
@@ -315,7 +356,13 @@ fn simulated_specs() -> Vec<BlockSpec<'static>> {
                 PropDef::Bool("powered", "false"),
             ],
         ),
-        BlockSpec::new("paired_docking_connector", 2.5, "minecraft:iron_block", false, vec![]),
+        BlockSpec::new(
+            "paired_docking_connector",
+            2.5,
+            "minecraft:iron_block",
+            false,
+            vec![PropDef::Enum("facing", FACING_6, "south")],
+        ),
         BlockSpec::new(
             "analog_transmission",
             2.0,
@@ -666,8 +713,7 @@ fn strip_foreign_namespaces(mod_id: &str, dir: &Path) -> Result<(), String> {
                 continue;
             };
             if ns != mod_id && !matches!(ns.as_str(), "minecraft" | "c" | "horizon") {
-                fs::remove_dir_all(&path)
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             }
         }
     }
@@ -751,17 +797,25 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
     for spec in &specs {
         // A native block part can subscribe to an empty tag before the
         // optional pack is installed. Keep each block in exactly one group.
-        if !spec.name.ends_with("_symmetric_sail") {
-            let dual = spec.props.iter().any(|p| matches!(p, PropDef::Bool("axis_along_first", _)));
+        if !spec.name.ends_with("_symmetric_sail") && spec.name != "paired_docking_connector" {
+            let dual = spec
+                .props
+                .iter()
+                .any(|p| matches!(p, PropDef::Bool("axis_along_first", _)));
             let group = spec.props.iter().find_map(|p| match p {
-                PropDef::Enum("facing", v, _) if *v == FACING_6 => Some(if dual { "directional_axis" } else { "facing" }),
+                PropDef::Enum("facing", v, _) if *v == FACING_6 => {
+                    Some(if dual { "directional_axis" } else { "facing" })
+                }
                 PropDef::Enum("facing", v, _) if *v == FACING_4 => Some("horizontal"),
                 PropDef::Enum("axis", v, _) if *v == AXIS_3 => Some("axis"),
                 PropDef::Enum("axis", v, _) if *v == AXIS_XZ => Some("horizontal_axis"),
                 _ => None,
             });
             if let Some(group) = group {
-                placement.entry(group).or_default().push(format!("{mod_id}:{}", spec.name));
+                placement
+                    .entry(group)
+                    .or_default()
+                    .push(format!("{mod_id}:{}", spec.name));
             }
         }
         let block_file = block_dir.join(format!("{}.json", spec.name));
@@ -774,11 +828,17 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
     }
 
     for (group, values) in placement {
-        let path = dir.join(format!("data/{mod_id}/tags/block/tachyon_placement/{group}.json"));
+        let path = dir.join(format!(
+            "data/{mod_id}/tags/block/tachyon_placement/{group}.json"
+        ));
         write_json(&path, &json!({"replace": false, "values": values}))?;
     }
 
     if mod_id == "simulated" {
+        write_json(
+            &dir.join("data/simulated/tags/block/docking_connectors.json"),
+            &json!({"replace": false, "values": ["simulated:docking_connector", "simulated:paired_docking_connector"]}),
+        )?;
         write_json(
             &dir.join("data/simulated/tags/block/swivel_bearings.json"),
             &json!({"replace": false, "values": ["simulated:swivel_bearing"]}),
@@ -787,7 +847,16 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
 
     for item in extra_items(mod_id) {
         let item_file = item_dir.join(format!("{item}.json"));
-        if !item_file.is_file() {
+        if mod_id == "simulated" && *item == "plunger_launcher" {
+            // Replace the generic stackable item left by earlier imports as well.
+            write_json(
+                &item_file,
+                &json!({
+                    "template": "minecraft:stick", "max_stack_size": 1,
+                    "components": {"minecraft:max_damage": 100, "minecraft:damage": 0}
+                }),
+            )?;
+        } else if !item_file.is_file() {
             write_json(&item_file, &json!({"template": "minecraft:stick"}))?;
         }
     }
@@ -835,63 +904,108 @@ fn obj_specs_for(mod_id: &str) -> &'static [ObjRestoreSpec] {
                 rel_json: "block/rockcutting_wheel/item",
                 model_loc: "offroad:models/block/rockcutting_wheel/item.obj",
                 parent: "block/block",
-                textures: &[("wheel", "offroad:block/rockcutting_wheel"), ("base", "offroad:block/rockcutting_base")],
+                textures: &[
+                    ("wheel", "offroad:block/rockcutting_wheel"),
+                    ("base", "offroad:block/rockcutting_base"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[3.5,2.5,0],"scale":[0.35,0.35,0.35]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,-1.5,0],"scale":[0.35,0.35,0.35]},"firstperson_righthand":{"rotation":[0,45,0],"translation":[4,0,0],"scale":[0.3,0.3,0.3]},"firstperson_lefthand":{"rotation":[0,45,0],"translation":[0,0,4],"scale":[0.3,0.3,0.3]},"ground":{"translation":[2,3,2],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,-135,0],"translation":[-5.25,-2,0],"scale":[0.45,0.45,0.45]},"head":{"translation":[6,-3.75,4.25],"scale":[0.75,0.75,0.75]},"fixed":{"translation":[4,-2,4],"scale":[0.5,0.5,0.5]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/small_tire/small_tire",
                 model_loc: "offroad:models/item/small_tire/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/small_tire/item",
                 model_loc: "offroad:models/item/small_tire/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"firstperson_righthand":{"rotation":[0,45,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,225,0],"scale":[0.4,0.4,0.4]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.5,0.5,0.5]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.6,0.6,0.6]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/tire/tire",
                 model_loc: "offroad:models/item/tire/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/tire/item",
                 model_loc: "offroad:models/item/tire/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"firstperson_righthand":{"rotation":[0,45,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,225,0],"scale":[0.4,0.4,0.4]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.6,0.6,0.6]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/large_tire/large_tire",
                 model_loc: "offroad:models/item/large_tire/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/large_tire/item",
                 model_loc: "offroad:models/item/large_tire/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.35,0.35,0.35]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.325,0.325,0.325]},"firstperson_righthand":{"rotation":[0,45,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,225,0],"scale":[0.4,0.4,0.4]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.6,0.6,0.6]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/monstrous_tire/monstrous_tire",
                 model_loc: "offroad:models/item/monstrous_tire/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("tire_1", "offroad:block/tire/tire_1"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("tire_1", "offroad:block/tire/tire_1"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "item/monstrous_tire/item",
                 model_loc: "offroad:models/item/monstrous_tire/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("tire_0", "offroad:block/tire/tire_0"), ("tire_1", "offroad:block/tire/tire_1"), ("particle", "offroad:block/custom_break_particles/wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("tire_0", "offroad:block/tire/tire_0"),
+                    ("tire_1", "offroad:block/tire/tire_1"),
+                    ("particle", "offroad:block/custom_break_particles/wheel"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.2,0.2,0.2]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.2,0.2,0.2]},"firstperson_righthand":{"rotation":[0,45,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,225,0],"scale":[0.4,0.4,0.4]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.3,0.3,0.3]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.6,0.6,0.6]}}"#,
             },
         ],
@@ -900,49 +1014,82 @@ fn obj_specs_for(mod_id: &str) -> &'static [ObjRestoreSpec] {
                 rel_json: "block/mecanum_wheel/block",
                 model_loc: "simulated:models/block/mecanum_wheel/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("mecanum_wheel", "simulated:block/mecanum_wheel"), ("particle", "create:block/dark_metal_block")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("mecanum_wheel", "simulated:block/mecanum_wheel"),
+                    ("particle", "create:block/dark_metal_block"),
+                ],
                 display_json: "{}",
             },
             ObjRestoreSpec {
                 rel_json: "block/mecanum_wheel/block_flipped",
                 model_loc: "simulated:models/block/mecanum_wheel/block_flipped.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("mecanum_wheel", "simulated:block/mecanum_wheel"), ("particle", "create:block/dark_metal_block")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("mecanum_wheel", "simulated:block/mecanum_wheel"),
+                    ("particle", "create:block/dark_metal_block"),
+                ],
                 display_json: "{}",
             },
             ObjRestoreSpec {
                 rel_json: "block/mecanum_wheel/item",
                 model_loc: "simulated:models/block/mecanum_wheel/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("mecanum_wheel", "simulated:block/mecanum_wheel"), ("particle", "create:block/dark_metal_block")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("mecanum_wheel", "simulated:block/mecanum_wheel"),
+                    ("particle", "create:block/dark_metal_block"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "block/plunger_wheel/block",
                 model_loc: "simulated:models/block/plunger_wheel/block.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("plunger_wheel", "simulated:block/plunger_wheel"), ("particle", "simulated:block/plunger_wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("plunger_wheel", "simulated:block/plunger_wheel"),
+                    ("particle", "simulated:block/plunger_wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "block/plunger_wheel/item",
                 model_loc: "simulated:models/block/plunger_wheel/item.obj",
                 parent: "block/block",
-                textures: &[("axis", "create:block/axis"), ("axis_top", "create:block/axis_top"), ("plunger_wheel", "simulated:block/plunger_wheel"), ("particle", "simulated:block/plunger_wheel")],
+                textures: &[
+                    ("axis", "create:block/axis"),
+                    ("axis_top", "create:block/axis_top"),
+                    ("plunger_wheel", "simulated:block/plunger_wheel"),
+                    ("particle", "simulated:block/plunger_wheel"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,225,0],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "block/steering_wheel/wheel",
                 model_loc: "simulated:models/block/steering_wheel/wheel.obj",
                 parent: "block/block",
-                textures: &[("steering_wheel", "simulated:block/steering_wheel"), ("planks", "block/oak_planks"), ("particle", "create:block/andesite_casing")],
+                textures: &[
+                    ("steering_wheel", "simulated:block/steering_wheel"),
+                    ("planks", "block/oak_planks"),
+                    ("particle", "create:block/andesite_casing"),
+                ],
                 display_json: r#"{"gui":{"rotation":[30,135,90],"translation":[0,0,0],"scale":[0.4,0.4,0.4]},"fixed":{"rotation":[90,0,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]}}"#,
             },
             ObjRestoreSpec {
                 rel_json: "block/steering_wheel/item",
                 model_loc: "simulated:models/block/steering_wheel/item.obj",
                 parent: "block/block",
-                textures: &[("steering_wheel", "simulated:block/steering_wheel"), ("spruce_planks", "block/spruce_planks"), ("particle", "create:block/andesite_casing")],
+                textures: &[
+                    ("steering_wheel", "simulated:block/steering_wheel"),
+                    ("spruce_planks", "block/spruce_planks"),
+                    ("particle", "create:block/andesite_casing"),
+                ],
                 display_json: r#"{"thirdperson_righthand":{"rotation":[75,45,0],"translation":[3.5,2.5,0],"scale":[0.375,0.375,0.375]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,-1.5,0],"scale":[0.375,0.375,0.375]},"firstperson_righthand":{"rotation":[0,45,0],"translation":[4,0,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,45,0],"translation":[0,0,4],"scale":[0.4,0.4,0.4]},"ground":{"translation":[2,3,2],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,-135,0],"translation":[-8,-1,0],"scale":[0.625,0.625,0.625]},"head":{"translation":[6,-3.75,4.25],"scale":[0.75,0.75,0.75]},"fixed":{"translation":[4,-2,4],"scale":[0.5,0.5,0.5]}}"#,
             },
         ],
@@ -1002,10 +1149,18 @@ fn is_tachyon_tex_key(k: &str) -> bool {
 
 fn strip_tachyon_merged(t_obj: &mut Map<String, Value>) {
     if let Some(els) = t_obj.get_mut("elements").and_then(Value::as_array_mut) {
-        els.retain(|el| !el.get("name").and_then(Value::as_str).is_some_and(|n| n.starts_with("tachyon:")));
+        els.retain(|el| {
+            !el.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.starts_with("tachyon:"))
+        });
     }
     if let Some(tm) = t_obj.get_mut("textures").and_then(Value::as_object_mut) {
-        let stale: Vec<String> = tm.keys().filter(|k| is_tachyon_tex_key(k)).cloned().collect();
+        let stale: Vec<String> = tm
+            .keys()
+            .filter(|k| is_tachyon_tex_key(k))
+            .cloned()
+            .collect();
         for k in stale {
             tm.remove(&k);
         }
@@ -1024,7 +1179,12 @@ fn shift_vec3(v: &mut Value, offset: [f64; 3]) {
     }
 }
 
-fn merge_partials(dir: &Path, mod_id: &str, target_rel: &str, partials: &[(&str, [f64; 3])]) -> Result<(), String> {
+fn merge_partials(
+    dir: &Path,
+    mod_id: &str,
+    target_rel: &str,
+    partials: &[(&str, [f64; 3])],
+) -> Result<(), String> {
     let target_path = model_path(dir, mod_id, target_rel);
     if !target_path.is_file() {
         return Ok(());
@@ -1072,7 +1232,9 @@ fn merge_partials(dir: &Path, mod_id: &str, target_rel: &str, partials: &[(&str,
                         if let Some(to) = el_obj.get_mut("to") {
                             shift_vec3(to, *offset);
                         }
-                        if let Some(origin) = el_obj.get_mut("rotation").and_then(|r| r.get_mut("origin")) {
+                        if let Some(origin) =
+                            el_obj.get_mut("rotation").and_then(|r| r.get_mut("origin"))
+                        {
                             shift_vec3(origin, *offset);
                         }
                     }
@@ -1176,10 +1338,16 @@ fn normalize_all_models_in_dir(dir: &Path) -> Result<(), String> {
 /// Reuse the imported model's joint, texture slots and lever geometry. The normal
 /// block keeps its upright lever. Only the vessel renderer selects this model.
 fn active_assembler(dir: &Path) -> Result<(), String> {
-    let Some(mut model) = read_json(&model_path(dir, "simulated", "block/physics_assembler/block")) else {
+    let Some(mut model) = read_json(&model_path(
+        dir,
+        "simulated",
+        "block/physics_assembler/block",
+    )) else {
         return Ok(());
     };
-    let Some(elements) = model["elements"].as_array_mut() else { return Ok(()) };
+    let Some(elements) = model["elements"].as_array_mut() else {
+        return Ok(());
+    };
     let mut tilted = false;
     for part in elements {
         if part["name"] == "tachyon:block/physics_assembler/lever" {
@@ -1188,7 +1356,10 @@ fn active_assembler(dir: &Path) -> Result<(), String> {
         }
     }
     if tilted {
-        write_json(&model_path(dir, "simulated", "block/physics_assembler/tachyon_active"), &model)?;
+        write_json(
+            &model_path(dir, "simulated", "block/physics_assembler/tachyon_active"),
+            &model,
+        )?;
     }
     Ok(())
 }
@@ -1200,28 +1371,42 @@ fn simulated_items(dir: &Path) -> Result<(), String> {
         let name = format!("{dye}_symmetric_sail");
         let mut item = json!({"parent": "simulated:block/symmetric_sail/item"});
         if *dye != "white" {
-            let Some(block) = read_json(&model_path(dir, "simulated", &format!("block/{name}"))) else {
+            let Some(block) = read_json(&model_path(dir, "simulated", &format!("block/{name}")))
+            else {
                 continue;
             };
             item["textures"] = block["textures"].clone();
         }
-        write_json(&model_path(dir, "simulated", &format!("item/{name}")), &item)?;
-        write_json(&dir.join(format!("assets/simulated/items/{name}.json")),
-            &json!({"model": {"type":"minecraft:model", "model": format!("simulated:item/{name}")}}))?;
+        write_json(
+            &model_path(dir, "simulated", &format!("item/{name}")),
+            &item,
+        )?;
+        write_json(
+            &dir.join(format!("assets/simulated/items/{name}.json")),
+            &json!({"model": {"type":"minecraft:model", "model": format!("simulated:item/{name}")}}),
+        )?;
     }
     // The inside-out faces of the staff's bands become coincident shells
     // after cuboid normalization. Remove the second shell on upgrades too.
     for part in ["item", "ring"] {
-        let path = model_path(dir, "simulated", &format!("item/creative_physics_staff/{part}"));
-        let Some(mut doc) = read_json(&path) else { continue };
+        let path = model_path(
+            dir,
+            "simulated",
+            &format!("item/creative_physics_staff/{part}"),
+        );
+        let Some(mut doc) = read_json(&path) else {
+            continue;
+        };
         normalize_cuboids_in_doc(&mut doc);
         if let Some(elements) = doc["elements"].as_array_mut() {
             let mut seen = Vec::new();
             elements.retain(|el| {
-                let bounds = ["from", "to"].map(|key| [0,1,2].map(|i| el[key][i].as_f64()));
+                let bounds = ["from", "to"].map(|key| [0, 1, 2].map(|i| el[key][i].as_f64()));
                 let rotation = &el["rotation"];
                 let transform = (bounds, rotation["axis"].clone(), rotation["angle"].as_f64());
-                if seen.contains(&transform) { return false; }
+                if seen.contains(&transform) {
+                    return false;
+                }
                 seen.push(transform);
                 true
             });
@@ -1233,10 +1418,21 @@ fn simulated_items(dir: &Path) -> Result<(), String> {
 
 /// Preserve the vanilla variant rotations and pack overrides. Only redirect the
 /// original model for the matching property, including waterlogged variants.
-fn redirect_variants(dir: &Path, ns: &str, name: &str, condition: &str, from: &str, to: &str) -> Result<(), String> {
+fn redirect_variants(
+    dir: &Path,
+    ns: &str,
+    name: &str,
+    condition: &str,
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
     let path = dir.join(format!("assets/{ns}/blockstates/{name}.json"));
-    let Some(mut doc) = read_json(&path) else { return Ok(()) };
-    let Some(variants) = doc["variants"].as_object_mut() else { return Ok(()) };
+    let Some(mut doc) = read_json(&path) else {
+        return Ok(());
+    };
+    let Some(variants) = doc["variants"].as_object_mut() else {
+        return Ok(());
+    };
     let mut changed = false;
     for (key, variant) in variants {
         if key.split(',').any(|p| p == condition) && variant["model"] == from {
@@ -1244,7 +1440,83 @@ fn redirect_variants(dir: &Path, ns: &str, name: &str, condition: &str, from: &s
             changed = true;
         }
     }
-    if changed { write_json(&path, &doc)?; }
+    if changed {
+        write_json(&path, &doc)?;
+    }
+    Ok(())
+}
+
+/// The head faces back at its base. Reuse the opposite base rotation and keep
+/// both piston models inside their respective cells, including on a cache refresh.
+fn docking_connector(dir: &Path) -> Result<(), String> {
+    let path = dir.join("assets/simulated/blockstates/docking_connector.json");
+    let Some(mut states) = read_json(&path) else {
+        return Ok(());
+    };
+    let model =
+        |part: &str| model_path(dir, "simulated", &format!("block/docking_connector/{part}"));
+    let Some(mut base) = read_json(&model("block")) else {
+        return Ok(());
+    };
+    let Some(head) = read_json(&model("main_piston_2")) else {
+        return Ok(());
+    };
+    let Some(obj) = base.as_object_mut() else {
+        return Ok(());
+    };
+    strip_tachyon_merged(obj);
+    let stem = "block/docking_connector/main_piston_1";
+    write_json(&model("tachyon_head"), &head)?;
+    merge_partials(
+        dir,
+        "simulated",
+        "block/docking_connector/tachyon_head",
+        &[(stem, [0., -4., 0.])],
+    )?;
+    write_json(&model("tachyon_extended"), &base)?;
+    merge_partials(
+        dir,
+        "simulated",
+        "block/docking_connector/tachyon_extended",
+        &[(stem, [0., 3., 0.])],
+    )?;
+    if let Some(mut powered) = read_json(&model("block_powered")) {
+        powered["parent"] = json!("simulated:block/docking_connector/tachyon_extended");
+        write_json(&model("tachyon_extended_powered"), &powered)?;
+    }
+    let mut heads = Map::new();
+    for (facing, back) in [
+        ("up", "down"),
+        ("down", "up"),
+        ("north", "south"),
+        ("south", "north"),
+        ("east", "west"),
+        ("west", "east"),
+    ] {
+        let key = format!("extended=false,facing={facing},powered=false");
+        let mut variant = states["variants"][&key].clone();
+        if !variant.is_object() {
+            continue;
+        }
+        variant["model"] = json!("simulated:block/docking_connector/tachyon_head");
+        heads.insert(format!("facing={back}"), variant);
+        for powered in [false, true] {
+            let key = format!("extended=true,facing={facing},powered={powered}");
+            let suffix = if powered { "_powered" } else { "" };
+            let name = format!("tachyon_extended{suffix}");
+            if model(&name).is_file() && states["variants"][&key].is_object() {
+                states["variants"][&key]["model"] =
+                    json!(format!("simulated:block/docking_connector/{name}"));
+            }
+        }
+    }
+    if heads.len() == 6 {
+        write_json(&path, &states)?;
+        write_json(
+            &path.with_file_name("paired_docking_connector.json"),
+            &json!({"variants": heads}),
+        )?;
+    }
     Ok(())
 }
 
@@ -1254,22 +1526,40 @@ fn redirect_variants(dir: &Path, ns: &str, name: &str, condition: &str, from: &s
 fn steering_wheel(dir: &Path) -> Result<(), String> {
     use std::fmt::Write;
     let root = dir.join("assets/simulated/models/block/steering_wheel");
-    let Some(wheel) = read_json(&root.join("wheel.json")) else { return Ok(()) };
-    if wheel["model"] != "simulated:models/block/steering_wheel/wheel.obj" || !root.join("wheel.obj").is_file() {
+    let Some(wheel) = read_json(&root.join("wheel.json")) else {
+        return Ok(());
+    };
+    if wheel["model"] != "simulated:models/block/steering_wheel/wheel.obj"
+        || !root.join("wheel.obj").is_file()
+    {
         return Ok(());
     }
     let source = fs::read_to_string(root.join("wheel.obj")).map_err(|e| e.to_string())?;
-    for (post, suffix, y, condition) in [("block", "floor", 13., "on_floor=true"), ("block_up", "ceiling", 3., "on_floor=false")] {
-        if !root.join(format!("{post}.json")).is_file() { continue; }
+    for (post, suffix, y, condition) in [
+        ("block", "floor", 13., "on_floor=true"),
+        ("block_up", "ceiling", 3., "on_floor=false"),
+    ] {
+        if !root.join(format!("{post}.json")).is_file() {
+            continue;
+        }
         let mut mesh = String::with_capacity(source.len());
         for line in source.lines() {
             let mut tokens = line.split_ascii_whitespace();
             match tokens.next() {
                 Some(kind @ ("v" | "vn")) => {
-                    let mut number = || tokens.next().and_then(|s| s.parse::<f64>().ok()).filter(|n| n.is_finite())
-                        .ok_or_else(|| "invalid steering wheel vertex".to_owned());
+                    let mut number = || {
+                        tokens
+                            .next()
+                            .and_then(|s| s.parse::<f64>().ok())
+                            .filter(|n| n.is_finite())
+                            .ok_or_else(|| "invalid steering wheel vertex".to_owned())
+                    };
                     let (x, v, z) = (number()?, number()?, number()?);
-                    let (dy, dz) = if kind == "v" { (y / 16. + 0.5, 1.5 / 16. - 0.5) } else { (0., 0.) };
+                    let (dy, dz) = if kind == "v" {
+                        (y / 16. + 0.5, 1.5 / 16. - 0.5)
+                    } else {
+                        (0., 0.)
+                    };
                     writeln!(mesh, "{kind} {x} {} {}", dy - z, dz + v).unwrap();
                 }
                 _ => writeln!(mesh, "{line}").unwrap(),
@@ -1282,15 +1572,25 @@ fn steering_wheel(dir: &Path) -> Result<(), String> {
         write_json(&root.join(format!("{part}.json")), &mounted)?;
         let prefix = "simulated:block/steering_wheel";
         let model = format!("tachyon_{suffix}");
-        write_json(&root.join(format!("{model}.json")), &json!({
-            "loader": "neoforge:composite",
-            "textures": {"particle": wheel["textures"]["particle"]},
-            "children": {
-                "post": {"parent": format!("{prefix}/{post}")},
-                "wheel": {"parent": format!("{prefix}/{part}")}
-            }
-        }))?;
-        redirect_variants(dir, "simulated", "steering_wheel", condition, &format!("{prefix}/{post}"), &format!("{prefix}/{model}"))?;
+        write_json(
+            &root.join(format!("{model}.json")),
+            &json!({
+                "loader": "neoforge:composite",
+                "textures": {"particle": wheel["textures"]["particle"]},
+                "children": {
+                    "post": {"parent": format!("{prefix}/{post}")},
+                    "wheel": {"parent": format!("{prefix}/{part}")}
+                }
+            }),
+        )?;
+        redirect_variants(
+            dir,
+            "simulated",
+            "steering_wheel",
+            condition,
+            &format!("{prefix}/{post}"),
+            &format!("{prefix}/{model}"),
+        )?;
     }
     Ok(())
 }
@@ -1298,14 +1598,19 @@ fn steering_wheel(dir: &Path) -> Result<(), String> {
 /// Synthetic block items do not have their own model in the 1.3.3 bundle.
 /// Inherit the exact model used in the world, including its composite parts.
 fn block_item(dir: &Path, ns: &str, name: &str, parent: &str) -> Result<(), String> {
-    if !model_path(dir, ns, parent).is_file() { return Ok(()); }
+    if !model_path(dir, ns, parent).is_file() {
+        return Ok(());
+    }
     let item = model_path(dir, ns, &format!("item/{name}"));
     if !item.is_file() {
         write_json(&item, &json!({"parent": format!("{ns}:{parent}")}))?;
     }
     let definition = dir.join(format!("assets/{ns}/items/{name}.json"));
     if !definition.is_file() {
-        write_json(&definition, &json!({"model": {"type": "minecraft:model", "model": format!("{ns}:item/{name}")}}))?;
+        write_json(
+            &definition,
+            &json!({"model": {"type": "minecraft:model", "model": format!("{ns}:item/{name}")}}),
+        )?;
     }
     Ok(())
 }
@@ -1316,10 +1621,15 @@ fn levitite_blend(dir: &Path) -> Result<(), String> {
     const OLD: &str = "aeronautics:fluid/levitite_blend_still";
     const SPRITE: &str = "aeronautics:block/tachyon_levitite_blend";
     let path = model_path(dir, "aeronautics", "block/levitite_blend");
-    let Some(mut model) = read_json(&path) else { return Ok(()) };
-    if model.get("elements").is_some() || model.get("loader").is_some()
-        || (model.get("parent").is_some() && !(model["parent"] == "minecraft:block/cube_all"
-            && matches!(model["textures"]["all"].as_str(), Some(OLD | SPRITE)))) {
+    let Some(mut model) = read_json(&path) else {
+        return Ok(());
+    };
+    if model.get("elements").is_some()
+        || model.get("loader").is_some()
+        || (model.get("parent").is_some()
+            && !(model["parent"] == "minecraft:block/cube_all"
+                && matches!(model["textures"]["all"].as_str(), Some(OLD | SPRITE))))
+    {
         return Ok(());
     }
     let textures = dir.join("assets/aeronautics/textures");
@@ -1333,7 +1643,9 @@ fn levitite_blend(dir: &Path) -> Result<(), String> {
             }
         }
         SPRITE
-    } else { OLD };
+    } else {
+        OLD
+    };
     model["parent"] = json!("minecraft:block/cube_all");
     model["textures"]["particle"] = json!(sprite);
     model["textures"]["all"] = json!(sprite);
@@ -1349,18 +1661,79 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             block_item(dir, mod_id, "levitite_blend", "block/levitite_blend")?;
             let z = [0.0; 3];
             let merges: &[(&str, &[(&str, [f64; 3])])] = &[
-                ("block/adjustable_burner/block_fire", &[("block/adjustable_burner/redstone_indicator", z)]),
-                ("block/andesite_propeller/block", &[("block/andesite_propeller/propeller", z)]),
-                ("block/wooden_propeller/block", &[("block/wooden_propeller/propeller", z)]),
-                ("block/smart_propeller/block", &[("block/smart_propeller/hinge", z), ("block/smart_propeller/propeller", z)]),
-                ("block/propeller_bearing/block", &[("block/propeller_bearing/bearing_plate", z)]),
-                ("block/gyroscopic_propeller_bearing/block", &[("block/gyroscopic_propeller_bearing/metal_bearing_plate", z)]),
-                ("block/mounted_potato_cannon/block_horizontal", &[("block/mounted_potato_cannon/partials/barrel", z), ("block/mounted_potato_cannon/partials/bellow", z), ("block/mounted_potato_cannon/partials/cog", z)]),
-                ("block/mounted_potato_cannon/block_horizontal_powered", &[("block/mounted_potato_cannon/partials/barrel", z), ("block/mounted_potato_cannon/partials/bellow", z), ("block/mounted_potato_cannon/partials/cog", z)]),
-                ("block/mounted_potato_cannon/block_vertical", &[("block/mounted_potato_cannon/partials/barrel", z), ("block/mounted_potato_cannon/partials/bellow", z), ("block/mounted_potato_cannon/partials/cog", z)]),
-                ("block/mounted_potato_cannon/block_vertical_powered", &[("block/mounted_potato_cannon/partials/barrel", z), ("block/mounted_potato_cannon/partials/bellow", z), ("block/mounted_potato_cannon/partials/cog", z)]),
-                ("block/steam_vent/block_iron", &[("block/steam_vent/redstone", z), ("block/steam_vent/steam_base", z)]),
-                ("block/steam_vent/block_gold", &[("block/steam_vent/redstone", z), ("block/steam_vent/steam_base", z)]),
+                (
+                    "block/adjustable_burner/block_fire",
+                    &[("block/adjustable_burner/redstone_indicator", z)],
+                ),
+                (
+                    "block/andesite_propeller/block",
+                    &[("block/andesite_propeller/propeller", z)],
+                ),
+                (
+                    "block/wooden_propeller/block",
+                    &[("block/wooden_propeller/propeller", z)],
+                ),
+                (
+                    "block/smart_propeller/block",
+                    &[
+                        ("block/smart_propeller/hinge", z),
+                        ("block/smart_propeller/propeller", z),
+                    ],
+                ),
+                (
+                    "block/propeller_bearing/block",
+                    &[("block/propeller_bearing/bearing_plate", z)],
+                ),
+                (
+                    "block/gyroscopic_propeller_bearing/block",
+                    &[("block/gyroscopic_propeller_bearing/metal_bearing_plate", z)],
+                ),
+                (
+                    "block/mounted_potato_cannon/block_horizontal",
+                    &[
+                        ("block/mounted_potato_cannon/partials/barrel", z),
+                        ("block/mounted_potato_cannon/partials/bellow", z),
+                        ("block/mounted_potato_cannon/partials/cog", z),
+                    ],
+                ),
+                (
+                    "block/mounted_potato_cannon/block_horizontal_powered",
+                    &[
+                        ("block/mounted_potato_cannon/partials/barrel", z),
+                        ("block/mounted_potato_cannon/partials/bellow", z),
+                        ("block/mounted_potato_cannon/partials/cog", z),
+                    ],
+                ),
+                (
+                    "block/mounted_potato_cannon/block_vertical",
+                    &[
+                        ("block/mounted_potato_cannon/partials/barrel", z),
+                        ("block/mounted_potato_cannon/partials/bellow", z),
+                        ("block/mounted_potato_cannon/partials/cog", z),
+                    ],
+                ),
+                (
+                    "block/mounted_potato_cannon/block_vertical_powered",
+                    &[
+                        ("block/mounted_potato_cannon/partials/barrel", z),
+                        ("block/mounted_potato_cannon/partials/bellow", z),
+                        ("block/mounted_potato_cannon/partials/cog", z),
+                    ],
+                ),
+                (
+                    "block/steam_vent/block_iron",
+                    &[
+                        ("block/steam_vent/redstone", z),
+                        ("block/steam_vent/steam_base", z),
+                    ],
+                ),
+                (
+                    "block/steam_vent/block_gold",
+                    &[
+                        ("block/steam_vent/redstone", z),
+                        ("block/steam_vent/steam_base", z),
+                    ],
+                ),
             ];
             for (target, parts) in merges {
                 merge_partials(dir, "aeronautics", target, parts)?;
@@ -1374,24 +1747,38 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 {
                     let marker = format!("tachyon:{rotor}");
                     elements.retain(|e| e["name"].as_str() != Some(marker.as_str()));
-                    write_json(&model_path(dir, "aeronautics", &format!("{base}/tachyon_base")), &model)?;
+                    write_json(
+                        &model_path(dir, "aeronautics", &format!("{base}/tachyon_base")),
+                        &model,
+                    )?;
                     if rotor.ends_with("/propeller") {
                         let flipped = format!("{rotor}_reversed");
-                        if !model_path(dir, mod_id, &flipped).is_file() { continue; }
+                        if !model_path(dir, mod_id, &flipped).is_file() {
+                            continue;
+                        }
                         let rel = format!("{base}/tachyon_reversed");
                         let mut reversed = parts.to_vec();
                         *reversed.last_mut().unwrap() = (&flipped, z);
                         write_json(&model_path(dir, mod_id, &rel), &model)?;
                         merge_partials(dir, mod_id, &rel, &reversed)?;
-                        redirect_variants(dir, mod_id, base.trim_start_matches("block/"), "reversed=true",
-                            &format!("{mod_id}:{target}"), &format!("{mod_id}:{rel}"))?;
+                        redirect_variants(
+                            dir,
+                            mod_id,
+                            base.trim_start_matches("block/"),
+                            "reversed=true",
+                            &format!("{mod_id}:{target}"),
+                            &format!("{mod_id}:{rel}"),
+                        )?;
                     }
                 }
             }
         }
         "offroad" => {
             // Strip any stale v2 elements from rockcutting_wheel (its wheel is a native neoforge:obj).
-            for rel in ["block/rockcutting_wheel/block_horizontal", "block/rockcutting_wheel/block_vertical"] {
+            for rel in [
+                "block/rockcutting_wheel/block_horizontal",
+                "block/rockcutting_wheel/block_vertical",
+            ] {
                 merge_partials(dir, "offroad", rel, &[])?;
             }
             let z = [0.0; 3];
@@ -1410,44 +1797,158 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
         }
         "simulated" => {
             // Strip any stale v2 wheel elements from steering_wheel base post blocks.
-            for rel in ["block/steering_wheel/block", "block/steering_wheel/block_up"] {
+            for rel in [
+                "block/steering_wheel/block",
+                "block/steering_wheel/block_up",
+            ] {
                 merge_partials(dir, "simulated", rel, &[])?;
             }
             let z = [0.0; 3];
             let c8 = [8.0, 8.0, 8.0];
             let merges: &[(&str, &[(&str, [f64; 3])])] = &[
-                ("block/physics_assembler/block", &[("block/physics_assembler/lever", z)]),
-                ("block/throttle_lever/block", &[("block/throttle_lever/handle", z), ("block/throttle_lever/button", z), ("block/throttle_lever/diode", z)]),
-                ("block/portable_engine/block", &[("block/portable_engine/mouth", z), ("block/portable_engine/hatch_bottom", z), ("block/portable_engine/hatch_top", z), ("block/portable_engine/exhaust_pipe_left", z), ("block/portable_engine/exhaust_pipe_right", z), ("block/portable_engine/exhaust_outlet_left", z), ("block/portable_engine/exhaust_outlet_right", z)]),
-                ("block/directional_gearshift/horizontal/middle", &[("block/directional_gearshift/barrel", z), ("block/directional_gearshift/barrel_shaft", z)]),
-                ("block/directional_gearshift/vertical/middle", &[("block/directional_gearshift/barrel", z), ("block/directional_gearshift/barrel_shaft", z)]),
-                ("block/redstone_accumulator/block_front", &[("block/redstone_accumulator/diode", z)]),
-                ("block/docking_connector/block", &[("block/docking_connector/main_piston_1", z), ("block/docking_connector/main_piston_2", z), ("block/docking_connector/side_piston_1", z), ("block/docking_connector/side_piston_2", z)]),
-                ("block/swivel_bearing/block", &[("block/swivel_bearing/ironcog", z)]),
-                ("block/swivel_bearing/block_assembled", &[("block/swivel_bearing/ironcog", z)]),
-                ("block/altitude_sensor/block", &[("block/altitude_sensor/indicator", z), ("block/altitude_sensor/linear_case", z), ("block/altitude_sensor/linear_hand", z)]),
-                ("block/gimbal_sensor/block", &[("block/gimbal_sensor/gimbal", c8), ("block/gimbal_sensor/compass", c8), ("block/gimbal_sensor/needle", c8), ("block/gimbal_sensor/redstone_indicator", z)]),
-                ("block/tilt_sensor/block", &[("block/tilt_sensor/pendulum", z)]),
-                ("block/velocity_sensor/block_horizontal", &[("block/velocity_sensor/fan", z), ("block/velocity_sensor/diode", z)]),
-                ("block/velocity_sensor/block_vertical", &[("block/velocity_sensor/fan", z), ("block/velocity_sensor/diode", z)]),
-                ("block/rope_winch/block_horizontal", &[("block/rope_winch/rope_coil", z), ("block/rope_winch/shaft", z)]),
-                ("block/rope_winch/block_vertical", &[("block/rope_winch/rope_coil", z), ("block/rope_winch/shaft", z)]),
-                ("block/analog_transmission/block", &[("block/analog_transmission/gear", z)]),
-                ("block/laser_pointer/block", &[("block/laser_pointer/lens_off", z)]),
-                ("block/navigation_table/block", &[("block/navigation_table/nav_table_pointer", z), ("block/navigation_table/redstone_indicator", z)]),
-                ("block/redstone_inductor/block", &[("block/redstone_inductor/redstone_indicator", z)]),
-                ("block/torsion_spring/block", &[("block/torsion_spring/spring", z)]),
+                (
+                    "block/physics_assembler/block",
+                    &[("block/physics_assembler/lever", z)],
+                ),
+                (
+                    "block/throttle_lever/block",
+                    &[
+                        ("block/throttle_lever/handle", z),
+                        ("block/throttle_lever/button", z),
+                        ("block/throttle_lever/diode", z),
+                    ],
+                ),
+                (
+                    "block/portable_engine/block",
+                    &[
+                        ("block/portable_engine/mouth", z),
+                        ("block/portable_engine/hatch_bottom", z),
+                        ("block/portable_engine/hatch_top", z),
+                        ("block/portable_engine/exhaust_pipe_left", z),
+                        ("block/portable_engine/exhaust_pipe_right", z),
+                        ("block/portable_engine/exhaust_outlet_left", z),
+                        ("block/portable_engine/exhaust_outlet_right", z),
+                    ],
+                ),
+                (
+                    "block/directional_gearshift/horizontal/middle",
+                    &[
+                        ("block/directional_gearshift/barrel", z),
+                        ("block/directional_gearshift/barrel_shaft", z),
+                    ],
+                ),
+                (
+                    "block/directional_gearshift/vertical/middle",
+                    &[
+                        ("block/directional_gearshift/barrel", z),
+                        ("block/directional_gearshift/barrel_shaft", z),
+                    ],
+                ),
+                (
+                    "block/redstone_accumulator/block_front",
+                    &[("block/redstone_accumulator/diode", z)],
+                ),
+                (
+                    "block/docking_connector/block",
+                    &[
+                        ("block/docking_connector/main_piston_1", z),
+                        ("block/docking_connector/main_piston_2", z),
+                    ],
+                ),
+                (
+                    "block/swivel_bearing/block",
+                    &[("block/swivel_bearing/ironcog", z)],
+                ),
+                (
+                    "block/swivel_bearing/block_assembled",
+                    &[("block/swivel_bearing/ironcog", z)],
+                ),
+                (
+                    "block/altitude_sensor/block",
+                    &[
+                        ("block/altitude_sensor/indicator", z),
+                        ("block/altitude_sensor/linear_case", z),
+                        ("block/altitude_sensor/linear_hand", z),
+                    ],
+                ),
+                (
+                    "block/gimbal_sensor/block",
+                    &[
+                        ("block/gimbal_sensor/gimbal", c8),
+                        ("block/gimbal_sensor/compass", c8),
+                        ("block/gimbal_sensor/needle", c8),
+                        ("block/gimbal_sensor/redstone_indicator", z),
+                    ],
+                ),
+                (
+                    "block/tilt_sensor/block",
+                    &[("block/tilt_sensor/pendulum", z)],
+                ),
+                (
+                    "block/velocity_sensor/block_horizontal",
+                    &[
+                        ("block/velocity_sensor/fan", z),
+                        ("block/velocity_sensor/diode", z),
+                    ],
+                ),
+                (
+                    "block/velocity_sensor/block_vertical",
+                    &[
+                        ("block/velocity_sensor/fan", z),
+                        ("block/velocity_sensor/diode", z),
+                    ],
+                ),
+                (
+                    "block/rope_winch/block_horizontal",
+                    &[
+                        ("block/rope_winch/rope_coil", z),
+                        ("block/rope_winch/shaft", z),
+                    ],
+                ),
+                (
+                    "block/rope_winch/block_vertical",
+                    &[
+                        ("block/rope_winch/rope_coil", z),
+                        ("block/rope_winch/shaft", z),
+                    ],
+                ),
+                (
+                    "block/analog_transmission/block",
+                    &[("block/analog_transmission/gear", z)],
+                ),
+                (
+                    "block/laser_pointer/block",
+                    &[("block/laser_pointer/lens_off", z)],
+                ),
+                (
+                    "block/navigation_table/block",
+                    &[
+                        ("block/navigation_table/nav_table_pointer", z),
+                        ("block/navigation_table/redstone_indicator", z),
+                    ],
+                ),
+                (
+                    "block/redstone_inductor/block",
+                    &[("block/redstone_inductor/redstone_indicator", z)],
+                ),
+                (
+                    "block/torsion_spring/block",
+                    &[("block/torsion_spring/spring", z)],
+                ),
             ];
             for (target, parts) in merges {
                 merge_partials(dir, "simulated", target, parts)?;
             }
             for (name, parent) in [
                 ("merging_glue", "block/merging_glue/block"),
-                ("paired_docking_connector", "block/docking_connector/block"),
-                ("swivel_bearing_link_block", "block/swivel_bearing/bearing_plate"),
+                (
+                    "swivel_bearing_link_block",
+                    "block/swivel_bearing/bearing_plate",
+                ),
             ] {
                 block_item(dir, mod_id, name, parent)?;
             }
+            docking_connector(dir)?;
             steering_wheel(dir)?;
             active_assembler(dir)?;
             simulated_items(dir)?;
@@ -1557,11 +2058,15 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
     for name in names {
         let out = dir.join(&name);
         let mut raw = Vec::new();
-        let Ok(mut entry) = zip.by_name(&name) else { continue };
+        let Ok(mut entry) = zip.by_name(&name) else {
+            continue;
+        };
         if entry.read_to_end(&mut raw).is_err() {
             continue;
         }
-        let Ok(parsed) = serde_json::from_slice::<Value>(&raw) else { continue };
+        let Ok(parsed) = serde_json::from_slice::<Value>(&raw) else {
+            continue;
+        };
         match normalize_recipe(parsed) {
             Some(upgraded) => {
                 if read_json(&out).as_ref() != Some(&upgraded) {
@@ -1601,7 +2106,9 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
 }
 
 fn clean_existing_recipes(dir: &Path) -> Result<(), String> {
-    let Ok(entries) = fs::read_dir(dir) else { return Ok(()) };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(());
+    };
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
@@ -1612,7 +2119,10 @@ fn clean_existing_recipes(dir: &Path) -> Result<(), String> {
             let mc_recipe = val["type"]
                 .as_str()
                 .is_some_and(|t| !t.contains(':') || t.starts_with("minecraft:"));
-            if mc_recipe && let Some(upgraded) = normalize_recipe(val.clone()) && upgraded != val {
+            if mc_recipe
+                && let Some(upgraded) = normalize_recipe(val.clone())
+                && upgraded != val
+            {
                 write_json(&p, &upgraded)?;
             }
         }
@@ -1674,17 +2184,41 @@ mod tests {
     use std::path::PathBuf;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tachyon-aero-port-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("tachyon-aero-port-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     #[test]
+    fn upgrades_stackable_launcher_to_a_durable_tool() {
+        let dir = scratch("launcher");
+        let path = dir.join("data/simulated/horizon/item/plunger_launcher.json");
+        write_json(&path, &json!({"template": "minecraft:stick"})).unwrap();
+        fix("simulated", &dir).unwrap();
+        let item = read_json(&path).unwrap();
+        assert_eq!(item["max_stack_size"], 1);
+        assert_eq!(item["components"]["minecraft:max_damage"], 100);
+        assert_eq!(item["components"]["minecraft:damage"], 0);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn fixes_all_three_mods_and_removes_colliding_items() {
         for (mod_id, sample_block, expect_prop, pure_item) in [
-            ("aeronautics", "adjustable_burner", "variant", "aviators_goggles"),
-            ("simulated", "physics_assembler", "face", "creative_physics_staff"),
+            (
+                "aeronautics",
+                "adjustable_burner",
+                "variant",
+                "aviators_goggles",
+            ),
+            (
+                "simulated",
+                "physics_assembler",
+                "face",
+                "creative_physics_staff",
+            ),
             ("offroad", "wheel_mount", "facing", "large_tire"),
         ] {
             let dir = scratch(mod_id);
@@ -1696,8 +2230,9 @@ mod tests {
 
             fix(mod_id, &dir).unwrap();
 
-            let decl = read_json(&dir.join(format!("data/{mod_id}/horizon/block/{sample_block}.json")))
-                .expect("block decl exists");
+            let decl =
+                read_json(&dir.join(format!("data/{mod_id}/horizon/block/{sample_block}.json")))
+                    .expect("block decl exists");
             assert_eq!(decl["template"], "minecraft:polished_andesite");
             assert!(!decl["state_properties"][expect_prop].is_null());
             assert!(
@@ -1751,7 +2286,8 @@ mod tests {
         fix("aeronautics", &dir).unwrap();
         restore_recipes("aeronautics", &dir, &jar).unwrap();
 
-        let burner = read_json(&dir.join("data/aeronautics/recipe/adjustable_burner.json")).unwrap();
+        let burner =
+            read_json(&dir.join("data/aeronautics/recipe/adjustable_burner.json")).unwrap();
         assert!(burner.get("neoforge:conditions").is_none());
         assert_eq!(burner["key"]["C"], "minecraft:iron_chain");
         assert_eq!(burner["key"]["P"], "#c:plates/iron");
@@ -1762,7 +2298,12 @@ mod tests {
     #[test]
     fn simulated_includes_auger_directional_and_accumulator() {
         let specs = simulated_specs();
-        for name in ["auger_cog", "auger_shaft", "directional_gearshift", "redstone_accumulator"] {
+        for name in [
+            "auger_cog",
+            "auger_shaft",
+            "directional_gearshift",
+            "redstone_accumulator",
+        ] {
             assert!(specs.iter().any(|s| s.name == name), "missing {name}");
         }
     }
@@ -1770,7 +2311,13 @@ mod tests {
     #[test]
     fn refresh_keeps_one_lever_per_pose_and_stages_the_local_glue_mask() {
         let dir = scratch("assembler");
-        let model = |name: &str| model_path(&dir, "simulated", &format!("block/physics_assembler/{name}"));
+        let model = |name: &str| {
+            model_path(
+                &dir,
+                "simulated",
+                &format!("block/physics_assembler/{name}"),
+            )
+        };
         let base = json!({"name":"joint", "from":[4,6,5], "to":[12,10,10]});
         let lever = json!({"name":"handle", "from":[7,8,7], "to":[9,15,9]});
         let knob = json!({"name":"knob", "from":[6,15,6], "to":[10,18,10]});
@@ -1790,9 +2337,12 @@ mod tests {
             for i in 1..=2 {
                 assert!(idle[i].get("rotation").is_none());
                 assert_eq!(active[i]["rotation"]["angle"], 22.5);
-                assert_eq!(active[i]["rotation"]["origin"], json!([8,8,8]));
+                assert_eq!(active[i]["rotation"]["origin"], json!([8, 8, 8]));
             }
-            assert_eq!(fs::read(textures.join("block/tachyon_honey_glue.png")).unwrap(), b"local mask");
+            assert_eq!(
+                fs::read(textures.join("block/tachyon_honey_glue.png")).unwrap(),
+                b"local mask"
+            );
         }
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1800,15 +2350,28 @@ mod tests {
     #[test]
     fn moving_smart_rotor_keeps_the_hinge_but_only_the_stationary_model_has_blades() {
         let dir = scratch("smart-rotor");
-        let path = |part: &str| model_path(&dir, "aeronautics", &format!("block/smart_propeller/{part}"));
+        let path = |part: &str| {
+            model_path(
+                &dir,
+                "aeronautics",
+                &format!("block/smart_propeller/{part}"),
+            )
+        };
         for (i, part) in ["block", "hinge", "propeller"].iter().enumerate() {
-            write_json(&path(part), &json!({"elements":[{"from":[0,i,0], "to":[16,i+1,16]}]})).unwrap();
+            write_json(
+                &path(part),
+                &json!({"elements":[{"from":[0,i,0], "to":[16,i+1,16]}]}),
+            )
+            .unwrap();
         }
         for _ in 0..2 {
             fix("aeronautics", &dir).unwrap();
             let base = read_json(&path("tachyon_base")).unwrap();
             assert_eq!(base["elements"].as_array().unwrap().len(), 2);
-            assert_eq!(base["elements"][1]["name"], "tachyon:block/smart_propeller/hinge");
+            assert_eq!(
+                base["elements"][1]["name"],
+                "tachyon:block/smart_propeller/hinge"
+            );
             let full = read_json(&path("block")).unwrap();
             assert_eq!(full["elements"].as_array().unwrap().len(), 3);
         }
@@ -1820,14 +2383,28 @@ mod tests {
         let dir = scratch("sail-staff");
         let path = |name| model_path(&dir, "simulated", name);
         let textures = json!({"0":"create:block/sail/canvas_blue", "1":"simulated:block/symmetric_sail/side_blue"});
-        write_json(&path("block/blue_symmetric_sail"), &json!({"textures": textures})).unwrap();
+        write_json(
+            &path("block/blue_symmetric_sail"),
+            &json!({"textures": textures}),
+        )
+        .unwrap();
         let ring = path("item/creative_physics_staff/ring");
-        write_json(&ring, &json!({"elements":[{"from":[6,7,6],"to":[10,9,10]}, {"from":[10,7,6],"to":[6,9,10]}]})).unwrap();
+        write_json(
+            &ring,
+            &json!({"elements":[{"from":[6,7,6],"to":[10,9,10]}, {"from":[10,7,6],"to":[6,9,10]}]}),
+        )
+        .unwrap();
         fix("simulated", &dir).unwrap();
         let item = read_json(&path("item/blue_symmetric_sail")).unwrap();
         assert_eq!(item["parent"], "simulated:block/symmetric_sail/item");
         assert_eq!(item["textures"], textures);
-        assert_eq!(read_json(&ring).unwrap()["elements"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            read_json(&ring).unwrap()["elements"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1866,7 +2443,8 @@ mod tests {
 
         // Second fix() call must remain idempotent
         fix("offroad", &dir).unwrap();
-        let mount_again = read_json(&model_path(&dir, "offroad", "block/wheel_mount/block")).unwrap();
+        let mount_again =
+            read_json(&model_path(&dir, "offroad", "block/wheel_mount/block")).unwrap();
         assert_eq!(mount_again["elements"].as_array().unwrap().len(), 2);
 
         let tire = read_json(&model_path(&dir, "offroad", "item/tire/tire")).unwrap();
@@ -1898,10 +2476,22 @@ mod tests {
         fix("simulated", &dir).unwrap();
 
         assert!(!dir.join("data/create").exists());
-        assert!(!dir.join("data/simulated/horizon/item/creative_physics_staff").is_dir());
-        assert!(dir.join("data/simulated/horizon/item/creative_physics_staff.json").is_file());
-        assert!(dir.join("data/simulated/horizon/item/honey_glue.json").is_file());
-        assert!(dir.join("data/simulated/horizon/block/physics_assembler.json").is_file());
+        assert!(
+            !dir.join("data/simulated/horizon/item/creative_physics_staff")
+                .is_dir()
+        );
+        assert!(
+            dir.join("data/simulated/horizon/item/creative_physics_staff.json")
+                .is_file()
+        );
+        assert!(
+            dir.join("data/simulated/horizon/item/honey_glue.json")
+                .is_file()
+        );
+        assert!(
+            dir.join("data/simulated/horizon/block/physics_assembler.json")
+                .is_file()
+        );
 
         let toml_text = fs::read_to_string(dir.join("horizon-mod.toml")).unwrap();
         assert!(!toml_text.contains("namespaces"));

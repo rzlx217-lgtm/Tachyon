@@ -115,11 +115,24 @@ pub struct CarriageBogey {
 
 impl CarriageBogey {
     /// `new CarriageBogey(type, upsideDown, data, point, point2)`.
-    pub fn new(ty: BogeyType, upside_down: bool, bogey_data: Vec<u8>, mut p1: TravellingPoint, mut p2: TravellingPoint, derail_angle: i32) -> CarriageBogey {
+    pub fn new(
+        ty: BogeyType,
+        upside_down: bool,
+        bogey_data: Vec<u8>,
+        mut p1: TravellingPoint,
+        mut p2: TravellingPoint,
+        derail_angle: i32,
+    ) -> CarriageBogey {
         let upside_down = ty.can_be_upside_down && upside_down;
         p1.upside_down = upside_down;
         p2.upside_down = upside_down;
-        CarriageBogey { ty, upside_down, points: [p1, p2], bogey_data, derail_angle }
+        CarriageBogey {
+            ty,
+            upside_down,
+            points: [p1, p2],
+            bogey_data,
+            derail_angle,
+        }
     }
 
     /// `isUpsideDown()`.
@@ -155,7 +168,10 @@ impl CarriageBogey {
         if self.dimension(graph).is_none() || derailed {
             return 0.0;
         }
-        let (Some(a), Some(b)) = (self.leading().get_position(Some(graph), false), self.trailing().get_position(Some(graph), false)) else {
+        let (Some(a), Some(b)) = (
+            self.leading().get_position(Some(graph), false),
+            self.trailing().get_position(Some(graph), false),
+        ) else {
             return 0.0;
         };
         self.ty.wheel_point_spacing - distance_to(a, b)
@@ -200,12 +216,20 @@ pub struct CarriageShape {
 impl DimensionalCarriage {
     /// `leadingAnchor()`.
     pub fn leading_anchor(&self, on_two_bogeys: bool) -> Option<Vec3> {
-        if on_two_bogeys { self.rotation_anchors[0] } else { self.position_anchor }
+        if on_two_bogeys {
+            self.rotation_anchors[0]
+        } else {
+            self.position_anchor
+        }
     }
 
     /// `trailingAnchor()`.
     pub fn trailing_anchor(&self, on_two_bogeys: bool) -> Option<Vec3> {
-        if on_two_bogeys { self.rotation_anchors[1] } else { self.position_anchor }
+        if on_two_bogeys {
+            self.rotation_anchors[1]
+        } else {
+            self.position_anchor
+        }
     }
 
     /// `minAllowedLocalCoord()`.
@@ -234,17 +258,24 @@ impl DimensionalCarriage {
 
     /// `discardPivot()`.
     pub fn discard_pivot(&mut self, bogey_spacing: i32) {
-        let (pmin, pmax) = (self.min_allowed_local_coord(bogey_spacing), self.max_allowed_local_coord(bogey_spacing));
+        let (pmin, pmax) = (
+            self.min_allowed_local_coord(bogey_spacing),
+            self.max_allowed_local_coord(bogey_spacing),
+        );
         self.cutoff = 0.0;
         self.pivot = None;
-        if pmin != self.min_allowed_local_coord(bogey_spacing) || pmax != self.max_allowed_local_coord(bogey_spacing) {
+        if pmin != self.min_allowed_local_coord(bogey_spacing)
+            || pmax != self.max_allowed_local_coord(bogey_spacing)
+        {
             self.cutoff_changed = true;
         }
     }
 
     /// `updateCutoff(leadingIsCurrent)`.
     pub fn update_cutoff(&mut self, leading_is_current: bool, shape: &CarriageShape) {
-        let (Some(mut leading_anchor), Some(mut trailing_anchor)) = (self.rotation_anchors[0], self.rotation_anchors[1]) else {
+        let (Some(mut leading_anchor), Some(mut trailing_anchor)) =
+            (self.rotation_anchors[0], self.rotation_anchors[1])
+        else {
             return;
         };
         let Some(pivot) = self.pivot else {
@@ -274,7 +305,11 @@ impl DimensionalCarriage {
         } else if !leading_is_current && leading_diff < trailing_diff && trailing_diff > 1.0 {
             0.0
         } else {
-            let d = if leading_is_current { leading_diff } else { trailing_diff };
+            let d = if leading_is_current {
+                leading_diff
+            } else {
+                trailing_diff
+            };
             ((1.0 - d).clamp(0.0, 1.0) * if leading_is_current { 1.0 } else { -1.0 }) as f32
         };
     }
@@ -319,7 +354,12 @@ pub struct Carriage {
 
 impl Carriage {
     /// `new Carriage(bogey1, bogey2, bogeySpacing)`.
-    pub fn new(id: i32, bogey1: CarriageBogey, bogey2: Option<CarriageBogey>, bogey_spacing: i32) -> Carriage {
+    pub fn new(
+        id: i32,
+        bogey1: CarriageBogey,
+        bogey2: Option<CarriageBogey>,
+        bogey_spacing: i32,
+    ) -> Carriage {
         Carriage {
             id,
             blocked: false,
@@ -382,19 +422,29 @@ impl Carriage {
     }
 
     /// `isOnIncompatibleTrack()`: either end sits on an edge of a track type its bogey doesn't run on.
-    pub fn is_on_incompatible_track(&self, graph: &TrackGraph, track_type_of: &dyn Fn(Option<&str>) -> String) -> bool {
+    pub fn is_on_incompatible_track(
+        &self,
+        graph: &TrackGraph,
+        track_type_of: &dyn Fn(Option<&str>) -> String,
+    ) -> bool {
         let check = |b: &CarriageBogey, p: &TravellingPoint| {
-            let Some(edge) = p.edge(graph) else { return false };
+            let Some(edge) = p.edge(graph) else {
+                return false;
+            };
             b.ty.is_on_incompatible_track(Some(&track_type_of(edge.material.as_deref())))
         };
-        check(self.leading_bogey(), self.leading_point()) || check(self.trailing_bogey(), self.trailing_point())
+        check(self.leading_bogey(), self.leading_point())
+            || check(self.trailing_bogey(), self.trailing_point())
     }
 
     /// `getAnchorDiff()`: how far apart the entity's anchors are, the spacing when unknown.
     pub fn anchor_diff(&self, graph: &TrackGraph) -> f64 {
         let spacing = f64::from(self.bogey_spacing);
         let two = self.is_on_two_bogeys();
-        if let (Some(a), Some(b)) = (node_dimension(graph, self.leading_point().node1), node_dimension(graph, self.trailing_point().node1)) {
+        if let (Some(a), Some(b)) = (
+            node_dimension(graph, self.leading_point().node1),
+            node_dimension(graph, self.trailing_point().node1),
+        ) {
             if a != b {
                 return spacing;
             }
@@ -407,7 +457,11 @@ impl Carriage {
                 diff += distance_to(l, t);
             }
         }
-        if entries == 0 { spacing } else { diff / f64::from(entries) }
+        if entries == 0 {
+            spacing
+        } else {
+            diff / f64::from(entries)
+        }
     }
 
     /// `travel(level, graph, distance, toFollowForward, toFollowBackward, type)`: moves every wheel
@@ -423,7 +477,11 @@ impl Carriage {
         ctx: &mut TravelCtx,
     ) -> f64 {
         let on_two = self.is_on_two_bogeys();
-        let stress = if ctx.derailed || !on_two { 0.0 } else { f64::from(self.bogey_spacing) - self.anchor_diff(graph) };
+        let stress = if ctx.derailed || !on_two {
+            0.0
+        } else {
+            f64::from(self.bogey_spacing) - self.anchor_diff(graph)
+        };
         self.blocked = false;
 
         let mut distance_moved = distance;
@@ -436,7 +494,11 @@ impl Carriage {
             let actually_first_bogey = !on_two || (first_bogey ^ iterate_from_back);
             let bogey_correction = stress * if actually_first_bogey { 0.5 } else { -0.5 };
             let bogey_stress = {
-                let b = if actually_first_bogey { &self.bogeys.0 } else { self.bogeys.1.as_ref().unwrap() };
+                let b = if actually_first_bogey {
+                    &self.bogeys.0
+                } else {
+                    self.bogeys.1.as_ref().unwrap()
+                };
                 b.stress(graph, ctx.derailed)
             };
 
@@ -478,8 +540,12 @@ impl Carriage {
                     Some(p) => Pick::Follow(p),
                 };
 
-                let at_front = matches!(kind, CarriageKind::First | CarriageKind::Both) && actually_first_wheel && actually_first_bogey;
-                let at_back = matches!(kind, CarriageKind::Last | CarriageKind::Both) && !actually_first_wheel && (!actually_first_bogey || !on_two);
+                let at_front = matches!(kind, CarriageKind::First | CarriageKind::Both)
+                    && actually_first_wheel
+                    && actually_first_bogey;
+                let at_back = matches!(kind, CarriageKind::Last | CarriageKind::Both)
+                    && !actually_first_wheel
+                    && (!actually_first_bogey || !on_two);
 
                 to_move += correction + bogey_correction;
 
@@ -493,7 +559,13 @@ impl Carriage {
                     Passive,
                 }
                 let which = if to_move > 0.0 {
-                    if at_front { Which::Front } else if at_back { Which::Back } else { Which::Passive }
+                    if at_front {
+                        Which::Front
+                    } else if at_back {
+                        Which::Back
+                    } else {
+                        Which::Passive
+                    }
                 } else if at_front {
                     Which::Back
                 } else if at_back {
@@ -502,11 +574,23 @@ impl Carriage {
                     Which::Passive
                 };
 
-                let Carriage { bogeys, dimensions, .. } = self;
-                let bogey = if actually_first_bogey { &mut bogeys.0 } else { bogeys.1.as_mut().unwrap() };
+                let Carriage {
+                    bogeys, dimensions, ..
+                } = self;
+                let bogey = if actually_first_bogey {
+                    &mut bogeys.0
+                } else {
+                    bogeys.1.as_mut().unwrap()
+                };
                 let point = &mut bogey.points[wheel];
 
-                let TravelCtx { control, front, back, double_portal, .. } = &mut *ctx;
+                let TravelCtx {
+                    control,
+                    front,
+                    back,
+                    double_portal,
+                    ..
+                } = &mut *ctx;
                 let mut selector = match pick {
                     Pick::Control => TrackSelector::Custom(&mut **control),
                     Pick::Follow(other) => TrackSelector::follow(&other),
@@ -552,14 +636,21 @@ impl Carriage {
     }
 
     fn pick_bogey(&self, first: bool) -> &CarriageBogey {
-        if first { &self.bogeys.0 } else { self.bogeys.1.as_ref().unwrap_or(&self.bogeys.0) }
+        if first {
+            &self.bogeys.0
+        } else {
+            self.bogeys.1.as_ref().unwrap_or(&self.bogeys.0)
+        }
     }
 
     /// The start of `manageEntities`: the dimensions the wheels are in. What the glue does with
     /// them (create, align and discard entities) is its own.
     pub fn update_traversed_dimensions(&mut self, graph: &TrackGraph) {
         let mut dims: Vec<u32> = Vec::new();
-        for b in [Some(&self.bogeys.0), self.bogeys.1.as_ref()].into_iter().flatten() {
+        for b in [Some(&self.bogeys.0), self.bogeys.1.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             for p in &b.points {
                 if let Some(d) = node_dimension(graph, p.node1) {
                     if !dims.contains(&d) {
@@ -578,7 +669,11 @@ impl Carriage {
             return;
         }
         let trailing_bogey = self.trailing_bogey().clone();
-        if trailing_bogey.points.iter().any(|t| t.edge(graph).is_none()) {
+        if trailing_bogey
+            .points
+            .iter()
+            .any(|t| t.edge(graph).is_none())
+        {
             return;
         }
         let two = self.is_on_two_bogeys();
@@ -595,9 +690,17 @@ impl Carriage {
         let trailing_point = self.trailing_point().clone();
 
         for leading in [true, false] {
-            let (point, other) = if leading { (&leading_point, &trailing_point) } else { (&trailing_point, &leading_point) };
-            let Some(dimension) = node_dimension(graph, point.node1) else { continue };
-            let Some(other_dimension) = node_dimension(graph, other.node1) else { continue };
+            let (point, other) = if leading {
+                (&leading_point, &trailing_point)
+            } else {
+                (&trailing_point, &leading_point)
+            };
+            let Some(dimension) = node_dimension(graph, point.node1) else {
+                continue;
+            };
+            let Some(other_dimension) = node_dimension(graph, other.node1) else {
+                continue;
+            };
 
             if dimension == other_dimension && leading {
                 self.dimensional(dimension).discard_pivot(bogey_spacing);
@@ -607,10 +710,26 @@ impl Carriage {
             let mut dce = self.dimensions.remove(&dimension).unwrap_or_default();
 
             let pivoted = |dce: &mut DimensionalCarriage, offset: f64| -> Option<Vec3> {
-                pivoted(graph, dce, dimension, point, leading, &leading_point, &trailing_point, spacing, offset, leading_ud, trailing_ud)
+                pivoted(
+                    graph,
+                    dce,
+                    dimension,
+                    point,
+                    leading,
+                    &leading_point,
+                    &trailing_point,
+                    spacing,
+                    offset,
+                    leading_ud,
+                    trailing_ud,
+                )
             };
 
-            let leading_offset = if leading { leading_wheel_spacing / 2.0 } else { spacing + trailing_wheel_spacing / 2.0 };
+            let leading_offset = if leading {
+                leading_wheel_spacing / 2.0
+            } else {
+                spacing + trailing_wheel_spacing / 2.0
+            };
             dce.position_anchor = if Some(dimension) == leading_dim {
                 leading_bogey.anchor_position(graph, false)
             } else {
@@ -628,7 +747,14 @@ impl Carriage {
                 dce.rotation_anchors[1] = if Some(dimension) == trailing_dim {
                     trailing_bogey.anchor_position(graph, back_anchor_flip)
                 } else {
-                    pivoted(&mut dce, if leading { leading_wheel_spacing / 2.0 + spacing } else { trailing_wheel_spacing / 2.0 })
+                    pivoted(
+                        &mut dce,
+                        if leading {
+                            leading_wheel_spacing / 2.0 + spacing
+                        } else {
+                            trailing_wheel_spacing / 2.0
+                        },
+                    )
                 };
             } else if dimension == other_dimension {
                 dce.rotation_anchors = [
@@ -636,14 +762,24 @@ impl Carriage {
                     leading_bogey.points[1].get_position(Some(graph), false),
                 ];
             } else {
-                dce.rotation_anchors[0] = if leading { point.get_position(Some(graph), false) } else { pivoted(&mut dce, leading_wheel_spacing) };
-                dce.rotation_anchors[1] = if !leading { point.get_position(Some(graph), false) } else { pivoted(&mut dce, leading_wheel_spacing) };
+                dce.rotation_anchors[0] = if leading {
+                    point.get_position(Some(graph), false)
+                } else {
+                    pivoted(&mut dce, leading_wheel_spacing)
+                };
+                dce.rotation_anchors[1] = if !leading {
+                    point.get_position(Some(graph), false)
+                } else {
+                    pivoted(&mut dce, leading_wheel_spacing)
+                };
             }
 
             let prevmin = dce.min_allowed_local_coord(bogey_spacing);
             let prevmax = dce.max_allowed_local_coord(bogey_spacing);
             dce.update_cutoff(leading, &shape);
-            if prevmin != dce.min_allowed_local_coord(bogey_spacing) || prevmax != dce.max_allowed_local_coord(bogey_spacing) {
+            if prevmin != dce.min_allowed_local_coord(bogey_spacing)
+                || prevmax != dce.max_allowed_local_coord(bogey_spacing)
+            {
                 dce.cutoff_changed = true;
             }
             self.dimensions.insert(dimension, dce);
@@ -669,16 +805,34 @@ fn pivoted(
     let pivot = match dce.pivot {
         Some(p) => Some(p),
         None => {
-            let end = if start_is_leading { trailing_point } else { leading_point };
-            let found = find_pivot(graph, start, end, bogey_spacing, start_is_leading, dimension);
+            let end = if start_is_leading {
+                trailing_point
+            } else {
+                leading_point
+            };
+            let found = find_pivot(
+                graph,
+                start,
+                end,
+                bogey_spacing,
+                start_is_leading,
+                dimension,
+            );
             dce.pivot = found;
             found
         }
     }?;
     let flipped = !start_is_leading && (leading_upside_down != trailing_upside_down);
     let start_vec = start.get_position(Some(graph), flipped)?;
-    let portal_vec = add(pivot.location(), [0.0, if leading_upside_down { -1.0 } else { 1.0 }, 0.0]);
-    Some(lerp((offset / distance_to(start_vec, portal_vec)) as f32, start_vec, portal_vec))
+    let portal_vec = add(
+        pivot.location(),
+        [0.0, if leading_upside_down { -1.0 } else { 1.0 }, 0.0],
+    );
+    Some(lerp(
+        (offset / distance_to(start_vec, portal_vec)) as f32,
+        start_vec,
+        portal_vec,
+    ))
 }
 
 /// `findPivot(dimension, leading)`: scouts from `start`, following `end`, `bogeySpacing + 10` blocks
@@ -691,7 +845,13 @@ pub fn find_pivot(
     leading: bool,
     dimension: u32,
 ) -> Option<TrackNodeLocation> {
-    let mut scout = TravellingPoint { node1: start.node1, node2: start.node2, position: start.position, blocked: false, upside_down: false };
+    let mut scout = TravellingPoint {
+        node1: start.node1,
+        node2: start.node2,
+        position: start.position,
+        blocked: false,
+        upside_down: false,
+    };
     let mut selector = TrackSelector::follow(end);
     let distance = bogey_spacing + 10.0;
     let direction = if leading { -1.0 } else { 1.0 };
@@ -705,7 +865,11 @@ pub fn find_pivot(
             }
             true
         };
-        let mut listeners = Listeners { edge_point: None, turn: None, portal: Some(&mut portal) };
+        let mut listeners = Listeners {
+            edge_point: None,
+            turn: None,
+            portal: Some(&mut portal),
+        };
         scout.travel(graph, direction * distance, &mut selector, &mut listeners);
     }
     pivot
@@ -713,11 +877,11 @@ pub fn find_pivot(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::network::RailNetworks;
     use super::super::network::tests::line;
     use super::super::travelling_point::SteerDirection;
     use super::super::travelling_point::steer_select;
+    use super::*;
 
     fn carriage(nets: &RailNetworks, g: u128, p: [f64; 4], spacing: i32, two: bool) -> Carriage {
         let ids: Vec<NodeId> = nets.graphs[&g].nodes().map(|n| n.net_id).collect();
@@ -725,16 +889,35 @@ mod tests {
         // Points sit on the first edge, measured from node `a`.
         let pt = |x: f64| TravellingPoint::new(a, b, x, false);
         let b1 = CarriageBogey::new(BogeyType::small(), false, vec![], pt(p[0]), pt(p[1]), 0);
-        let b2 = if two { Some(CarriageBogey::new(BogeyType::small(), false, vec![], pt(p[2]), pt(p[3]), 0)) } else { None };
+        let b2 = if two {
+            Some(CarriageBogey::new(
+                BogeyType::small(),
+                false,
+                vec![],
+                pt(p[2]),
+                pt(p[3]),
+                0,
+            ))
+        } else {
+            None
+        };
         Carriage::new(1, b1, b2, spacing)
     }
 
     fn run(c: &mut Carriage, graph: &TrackGraph, d: f64, kind: CarriageKind) -> f64 {
-        let mut control = |g: &TrackGraph, tp: &TravellingPoint, _f: bool, cands: &[Candidate]| steer_select(g, tp, SteerDirection::None, [0.0, 1.0, 0.0], cands);
+        let mut control = |g: &TrackGraph, tp: &TravellingPoint, _f: bool, cands: &[Candidate]| {
+            steer_select(g, tp, SteerDirection::None, [0.0, 1.0, 0.0], cands)
+        };
         let mut front = |_: f64, _: &EdgePointHit| false;
         let mut back = |_: f64, _: &EdgePointHit| false;
         let mut dp = || {};
-        let mut ctx = TravelCtx { derailed: false, control: &mut control, front: &mut front, back: &mut back, double_portal: &mut dp };
+        let mut ctx = TravelCtx {
+            derailed: false,
+            control: &mut control,
+            front: &mut front,
+            back: &mut back,
+            double_portal: &mut dp,
+        };
         c.travel(graph, d, None, None, kind, &mut ctx)
     }
 
@@ -745,7 +928,12 @@ mod tests {
         let mut c = carriage(&nets, g, [11.0, 9.0, 0.0, 0.0], 0, false);
         let moved = run(&mut c, &nets.graphs[&g], 3.0, CarriageKind::Both);
         assert!((moved - 3.0).abs() < 1e-4);
-        assert!((c.leading_point().position - 14.0).abs() < 1e-4, "lead {} trail {}", c.leading_point().position, c.trailing_point().position);
+        assert!(
+            (c.leading_point().position - 14.0).abs() < 1e-4,
+            "lead {} trail {}",
+            c.leading_point().position,
+            c.trailing_point().position
+        );
         assert!((c.trailing_point().position - 12.0).abs() < 1e-4);
         assert!(!c.blocked);
         assert!(c.dimensions.contains_key(&0));
@@ -785,9 +973,15 @@ mod tests {
         d.cutoff = 1.0;
         assert_eq!(d.min_allowed_local_coord(3), i32::MAX);
         d.cutoff = 0.5;
-        assert_eq!(d.min_allowed_local_coord(3), (-3.0f64 - 1.0 + 5.0 * 0.5).floor() as i32);
+        assert_eq!(
+            d.min_allowed_local_coord(3),
+            (-3.0f64 - 1.0 + 5.0 * 0.5).floor() as i32
+        );
         d.cutoff = -0.5;
-        assert_eq!(d.max_allowed_local_coord(3), (-3.0f64 - 1.0 + 5.0 * 0.5).ceil() as i32);
+        assert_eq!(
+            d.max_allowed_local_coord(3),
+            (-3.0f64 - 1.0 + 5.0 * 0.5).ceil() as i32
+        );
         d.cutoff = -1.0;
         assert_eq!(d.max_allowed_local_coord(3), i32::MIN);
     }

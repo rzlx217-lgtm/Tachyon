@@ -31,7 +31,11 @@ pub(super) fn plan(
     if axis == Axis::Y || second_axis != axis {
         return Err("both shafts must lie the same way, level");
     }
-    let d = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
+    let d = [
+        second[0] - first[0],
+        second[1] - first[1],
+        second[2] - first[2],
+    ];
     if d[1] != 0 {
         return Err("only level belts are laid for now");
     }
@@ -81,7 +85,10 @@ pub(super) fn partials(part: &str) -> [&'static str; 2] {
     match part {
         "start" => ["create:block/belt/start", "create:block/belt/start_bottom"],
         "end" => ["create:block/belt/end", "create:block/belt/end_bottom"],
-        _ => ["create:block/belt/middle", "create:block/belt/middle_bottom"],
+        _ => [
+            "create:block/belt/middle",
+            "create:block/belt/middle_bottom",
+        ],
     }
 }
 
@@ -118,7 +125,11 @@ pub(super) enum BeltPlan {
 }
 
 impl super::super::Game<'_> {
-    pub(super) fn tachyon_belt_connector_plan(&mut self, stack: &ItemStack, pos: [i32; 3]) -> BeltPlan {
+    pub(super) fn tachyon_belt_connector_plan(
+        &mut self,
+        stack: &ItemStack,
+        pos: [i32; 3],
+    ) -> BeltPlan {
         if &*stack.item != CONNECTOR || !self.may_build() {
             return BeltPlan::Ignored;
         }
@@ -140,7 +151,9 @@ impl super::super::Game<'_> {
         let first = first_shaft(remote, player);
         if sneaking || first.is_none() || first == Some(pos) {
             set_first_shaft(remote, player, (!sneaking).then_some(pos));
-            return BeltPlan::Message((!sneaking).then(|| "Belt: now use it on the second shaft".to_owned()));
+            return BeltPlan::Message(
+                (!sneaking).then(|| "Belt: now use it on the second shaft".to_owned()),
+            );
         }
         set_first_shaft(remote, player, None);
         let first = first.unwrap_or(pos);
@@ -150,7 +163,9 @@ impl super::super::Game<'_> {
         let free = |p: [i32; 3]| {
             let state = self.world.block(p[0], p[1], p[2]);
             self.res.facts().get(state).replaceable
-                || (self.native_block(p) == "create:shaft" && self.native_block_property(p, "axis").as_deref() == Some(axis_name(first_axis)))
+                || (self.native_block(p) == "create:shaft"
+                    && self.native_block_property(p, "axis").as_deref()
+                        == Some(axis_name(first_axis)))
         };
         let (facing, blocks) = match plan(first, pos, first_axis, axis, free) {
             Ok(plan) => plan,
@@ -159,20 +174,33 @@ impl super::super::Game<'_> {
         let registry = self.pack.assets.registry;
         let mut out = Vec::with_capacity(blocks.len());
         for (p, part) in blocks {
-            let Some(mut state) = registry.default_state(BELT).and_then(|s| registry.state(s)).cloned() else {
+            let Some(mut state) = registry
+                .default_state(BELT)
+                .and_then(|s| registry.state(s))
+                .cloned()
+            else {
                 return BeltPlan::Message(None);
             };
-            state.properties.insert("facing".into(), facing.name().into());
+            state
+                .properties
+                .insert("facing".into(), facing.name().into());
             state.properties.insert("part".into(), part.into());
             state.properties.insert("slope".into(), "horizontal".into());
-            let Ok(id) = registry.resolve(&state) else { return BeltPlan::Message(None) };
+            let Ok(id) = registry.resolve(&state) else {
+                return BeltPlan::Message(None);
+            };
             out.push((p, id));
         }
         BeltPlan::Place(out)
     }
 
     /// A belt connector used on a shaft: the first chosen, or the belt laid to the second.
-    pub(in crate::game) fn tachyon_belt_connector_use(&mut self, stack: &ItemStack, pos: [i32; 3], claimed: &mut bool) {
+    pub(in crate::game) fn tachyon_belt_connector_use(
+        &mut self,
+        stack: &ItemStack,
+        pos: [i32; 3],
+        claimed: &mut bool,
+    ) {
         if *claimed {
             return;
         }
@@ -211,7 +239,9 @@ impl super::super::Game<'_> {
                     if self.native_block(q) != BELT {
                         break;
                     }
-                    let facing = self.native_block_property(q, "facing").and_then(|f| Dir::parse(&f));
+                    let facing = self
+                        .native_block_property(q, "facing")
+                        .and_then(|f| Dir::parse(&f));
                     if facing.map(Dir::axis) != Some(d.axis()) {
                         break;
                     }
@@ -219,10 +249,14 @@ impl super::super::Game<'_> {
                     let registry = self.pack.assets.registry;
                     let next = if pulley(&part) {
                         let across = if d.axis() == Axis::X { "z" } else { "x" };
-                        registry.default_state("create:shaft").and_then(|s| registry.state(s)).cloned().and_then(|mut s| {
-                            s.properties.insert("axis".into(), across.into());
-                            registry.resolve(&s).ok()
-                        })
+                        registry
+                            .default_state("create:shaft")
+                            .and_then(|s| registry.state(s))
+                            .cloned()
+                            .and_then(|mut s| {
+                                s.properties.insert("axis".into(), across.into());
+                                registry.resolve(&s).ok()
+                            })
                     } else {
                         registry.default_state("minecraft:air")
                     };

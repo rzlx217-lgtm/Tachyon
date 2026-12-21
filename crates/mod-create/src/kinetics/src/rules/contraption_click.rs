@@ -65,7 +65,11 @@ fn clip(b: &Aabb, origin: Vec3, from: Vec3, to: Vec3) -> Option<(f64, Dir)> {
         }
         let (t0, t1) = ((lo - from[i]) / d[i], (hi - from[i]) / d[i]);
         // Entering through the low face when moving up the axis, the high face when moving down.
-        let (near, far, low_face) = if t0 < t1 { (t0, t1, true) } else { (t1, t0, false) };
+        let (near, far, low_face) = if t0 < t1 {
+            (t0, t1, true)
+        } else {
+            (t1, t0, false)
+        };
         if near > t_min {
             t_min = near;
             enter = Some((i, low_face));
@@ -79,7 +83,9 @@ fn clip(b: &Aabb, origin: Vec3, from: Vec3, to: Vec3) -> Option<(f64, Dir)> {
         Some((axis, low)) => face_of(axis, low),
         None => {
             // Inside: the face the segment points away from.
-            let axis = (0..3).max_by(|a, b| d[*a].abs().total_cmp(&d[*b].abs())).unwrap_or(1);
+            let axis = (0..3)
+                .max_by(|a, b| d[*a].abs().total_cmp(&d[*b].abs()))
+                .unwrap_or(1);
             face_of(axis, d[axis] > 0.0)
         }
     };
@@ -99,7 +105,11 @@ fn face_of(axis: usize, low: bool) -> Dir {
 
 /// `rayTraceContraption`: the nearest block of `blocks` whose shape the segment `from`..`to` (the
 /// player's ray in the structure's local frame) enters. A block with no boxes is not hit.
-pub fn ray_trace<'a>(blocks: impl IntoIterator<Item = ClickBlock<'a>>, from: Vec3, to: Vec3) -> Option<Hit> {
+pub fn ray_trace<'a>(
+    blocks: impl IntoIterator<Item = ClickBlock<'a>>,
+    from: Vec3,
+    to: Vec3,
+) -> Option<Hit> {
     let lo = [0, 1, 2].map(|i| from[i].min(to[i]) - 1.0);
     let hi = [0, 1, 2].map(|i| from[i].max(to[i]) + 1.0);
     let mut best: Option<Hit> = None;
@@ -110,10 +120,17 @@ pub fn ray_trace<'a>(blocks: impl IntoIterator<Item = ClickBlock<'a>>, from: Vec
             continue;
         }
         for b in block.boxes {
-            let Some((t, face)) = clip(b, origin, from, to) else { continue };
+            let Some((t, face)) = clip(b, origin, from, to) else {
+                continue;
+            };
             if best.is_none_or(|h| t < h.t) {
                 let point = [0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * t);
-                best = Some(Hit { local: block.local, face, point, t });
+                best = Some(Hit {
+                    local: block.local,
+                    face,
+                    point,
+                    t,
+                });
             }
         }
     }
@@ -171,7 +188,9 @@ pub fn interaction_of(name: &str) -> Option<Interaction> {
             "contraption_controls" => Some(Interaction::Controls),
             "controls" => Some(Interaction::TrainControls),
             "blaze_burner" => Some(Interaction::Conductor),
-            _ if super::trains::train_doors::is_sliding_door(name) => Some(Interaction::SlidingDoor),
+            _ if super::trains::train_doors::is_sliding_door(name) => {
+                Some(Interaction::SlidingDoor)
+            }
             p if p.ends_with("_seat") => Some(Interaction::Seat),
             _ => None,
         },
@@ -227,7 +246,11 @@ pub fn simple_toggle(
             let pitch = if state.flag("powered") { 0.5 } else { 0.6 };
             Some(Toggle {
                 changes: vec![(local, cycle(state, "powered"))],
-                sound: Sound { event: "minecraft:block.lever.click", volume: 0.3, pitch },
+                sound: Sound {
+                    event: "minecraft:block.lever.click",
+                    volume: 0.3,
+                    pitch,
+                },
                 colliders: false,
             })
         }
@@ -246,7 +269,15 @@ pub fn simple_toggle(
             } else {
                 "minecraft:block.wooden_door.open"
             };
-            Some(Toggle { changes, sound: Sound { event, volume: 0.3, pitch }, colliders: true })
+            Some(Toggle {
+                changes,
+                sound: Sound {
+                    event,
+                    volume: 0.3,
+                    pitch,
+                },
+                colliders: true,
+            })
         }
         Interaction::Trapdoor | Interaction::FenceGate => {
             if !state.has("open") {
@@ -260,7 +291,11 @@ pub fn simple_toggle(
             };
             Some(Toggle {
                 changes: vec![(local, cycle(state, "open"))],
-                sound: Sound { event, volume: 0.3, pitch },
+                sound: Sound {
+                    event,
+                    volume: 0.3,
+                    pitch,
+                },
                 colliders: true,
             })
         }
@@ -374,7 +409,11 @@ pub fn scroll_floor(index: usize, delta: f64, count: usize) -> usize {
     if count == 0 {
         return 0;
     }
-    let step = if delta > 0.0 { delta.ceil() } else { delta.floor() } as i64;
+    let step = if delta > 0.0 {
+        delta.ceil()
+    } else {
+        delta.floor()
+    } as i64;
     (index as i64 + step).clamp(0, count as i64 - 1) as usize
 }
 
@@ -393,8 +432,16 @@ pub enum FloorClick {
 
 /// The click, with `floors` the heights of the column's contacts from the lowest, `index` the chosen one,
 /// `target` the column's target and `min`/`max` the heights the cabin can reach (`ElevatorTargetFloorPacket.handle`).
-pub fn floor_click(floors: &[i32], index: usize, target: Option<i32>, min: i32, max: i32) -> FloorClick {
-    let Some(&y) = floors.get(index.min(floors.len().saturating_sub(1))) else { return FloorClick::NoFloors };
+pub fn floor_click(
+    floors: &[i32],
+    index: usize,
+    target: Option<i32>,
+    min: i32,
+    max: i32,
+) -> FloorClick {
+    let Some(&y) = floors.get(index.min(floors.len().saturating_sub(1))) else {
+        return FloorClick::NoFloors;
+    };
     if target == Some(y) {
         FloorClick::AlreadyTarget
     } else if y < min || y > max {
@@ -443,8 +490,14 @@ mod tests {
     fn the_ray_hits_the_nearest_block_and_its_face() {
         let a = cube();
         let blocks = [
-            ClickBlock { local: [0, 0, 0], boxes: &a },
-            ClickBlock { local: [2, 0, 0], boxes: &a },
+            ClickBlock {
+                local: [0, 0, 0],
+                boxes: &a,
+            },
+            ClickBlock {
+                local: [2, 0, 0],
+                boxes: &a,
+            },
         ];
         let hit = ray_trace(blocks, [-1.0, 0.5, 0.5], [5.0, 0.5, 0.5]).unwrap();
         assert_eq!(hit.local, [0, 0, 0]);
@@ -458,18 +511,34 @@ mod tests {
     #[test]
     fn the_ray_misses_and_stops_short() {
         let a = cube();
-        let blocks = [ClickBlock { local: [0, 0, 0], boxes: &a }];
+        let blocks = [ClickBlock {
+            local: [0, 0, 0],
+            boxes: &a,
+        }];
         assert!(ray_trace(blocks, [-1.0, 2.5, 0.5], [5.0, 2.5, 0.5]).is_none());
         // Not long enough to arrive.
         assert!(ray_trace(blocks, [-3.0, 0.5, 0.5], [-1.5, 0.5, 0.5]).is_none());
         // A block with no shape is not there.
-        assert!(ray_trace([ClickBlock { local: [0, 0, 0], boxes: &[] }], [-1.0, 0.5, 0.5], [2.0, 0.5, 0.5]).is_none());
+        assert!(
+            ray_trace(
+                [ClickBlock {
+                    local: [0, 0, 0],
+                    boxes: &[]
+                }],
+                [-1.0, 0.5, 0.5],
+                [2.0, 0.5, 0.5]
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn a_lever_is_hit_through_its_small_box_only() {
         let lever = [Aabb::new([0.3, 0.0, 0.3], [0.7, 0.4, 0.7])];
-        let blocks = [ClickBlock { local: [0, 0, 0], boxes: &lever }];
+        let blocks = [ClickBlock {
+            local: [0, 0, 0],
+            boxes: &lever,
+        }];
         assert!(ray_trace(blocks, [-1.0, 0.8, 0.5], [2.0, 0.8, 0.5]).is_none());
         let hit = ray_trace(blocks, [0.5, 2.0, 0.5], [0.5, -1.0, 0.5]).unwrap();
         assert_eq!(hit.face, Dir::Up);
@@ -479,7 +548,15 @@ mod tests {
     #[test]
     fn a_ray_starting_inside_hits_at_once() {
         let a = cube();
-        let hit = ray_trace([ClickBlock { local: [0, 0, 0], boxes: &a }], [0.5, 0.5, 0.5], [3.0, 0.5, 0.5]).unwrap();
+        let hit = ray_trace(
+            [ClickBlock {
+                local: [0, 0, 0],
+                boxes: &a,
+            }],
+            [0.5, 0.5, 0.5],
+            [3.0, 0.5, 0.5],
+        )
+        .unwrap();
         assert_eq!(hit.t, 0.0);
         assert_eq!(hit.face, Dir::West);
     }
@@ -487,15 +564,30 @@ mod tests {
     #[test]
     fn behaviours_by_block() {
         assert_eq!(interaction_of("minecraft:lever"), Some(Interaction::Lever));
-        assert_eq!(interaction_of("minecraft:oak_door"), Some(Interaction::Door));
-        assert_eq!(interaction_of("minecraft:crimson_trapdoor"), Some(Interaction::Trapdoor));
+        assert_eq!(
+            interaction_of("minecraft:oak_door"),
+            Some(Interaction::Door)
+        );
+        assert_eq!(
+            interaction_of("minecraft:crimson_trapdoor"),
+            Some(Interaction::Trapdoor)
+        );
         assert_eq!(interaction_of("minecraft:iron_door"), None);
         assert_eq!(interaction_of("minecraft:copper_trapdoor"), None);
         assert_eq!(interaction_of("minecraft:exposed_copper_door"), None);
-        assert_eq!(interaction_of("minecraft:birch_fence_gate"), Some(Interaction::FenceGate));
+        assert_eq!(
+            interaction_of("minecraft:birch_fence_gate"),
+            Some(Interaction::FenceGate)
+        );
         assert_eq!(interaction_of("create:red_seat"), Some(Interaction::Seat));
-        assert_eq!(interaction_of("create:deployer"), Some(Interaction::Deployer));
-        assert_eq!(interaction_of("create:contraption_controls"), Some(Interaction::Controls));
+        assert_eq!(
+            interaction_of("create:deployer"),
+            Some(Interaction::Deployer)
+        );
+        assert_eq!(
+            interaction_of("create:contraption_controls"),
+            Some(Interaction::Controls)
+        );
         assert_eq!(interaction_of("minecraft:stone"), None);
     }
 
@@ -503,29 +595,68 @@ mod tests {
     fn a_lever_toggles() {
         let lever = State::new("minecraft:lever").with("powered", "false");
         let t = simple_toggle(Interaction::Lever, [1, 2, 3], &lever, None, 0.5).unwrap();
-        assert_eq!(t.changes, vec![([1, 2, 3], State::new("minecraft:lever").with("powered", "true"))]);
+        assert_eq!(
+            t.changes,
+            vec![(
+                [1, 2, 3],
+                State::new("minecraft:lever").with("powered", "true")
+            )]
+        );
         assert_eq!(t.sound.pitch, 0.6);
         assert!(!t.colliders);
         let on = State::new("minecraft:lever").with("powered", "true");
-        assert_eq!(simple_toggle(Interaction::Lever, [0; 3], &on, None, 0.0).unwrap().sound.pitch, 0.5);
-        assert!(simple_toggle(Interaction::Lever, [0; 3], &State::new("minecraft:lever"), None, 0.0).is_none());
+        assert_eq!(
+            simple_toggle(Interaction::Lever, [0; 3], &on, None, 0.0)
+                .unwrap()
+                .sound
+                .pitch,
+            0.5
+        );
+        assert!(
+            simple_toggle(
+                Interaction::Lever,
+                [0; 3],
+                &State::new("minecraft:lever"),
+                None,
+                0.0
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn the_train_doors_and_the_conductor_s_burner_have_behaviours_of_their_own() {
-        assert_eq!(interaction_of("create:train_door"), Some(Interaction::SlidingDoor));
-        assert_eq!(interaction_of("create:andesite_door"), Some(Interaction::SlidingDoor));
-        assert_eq!(interaction_of("create:blaze_burner"), Some(Interaction::Conductor));
-        assert_eq!(route("create:train_door", false), Route::Behaviour(Interaction::SlidingDoor));
+        assert_eq!(
+            interaction_of("create:train_door"),
+            Some(Interaction::SlidingDoor)
+        );
+        assert_eq!(
+            interaction_of("create:andesite_door"),
+            Some(Interaction::SlidingDoor)
+        );
+        assert_eq!(
+            interaction_of("create:blaze_burner"),
+            Some(Interaction::Conductor)
+        );
+        assert_eq!(
+            route("create:train_door", false),
+            Route::Behaviour(Interaction::SlidingDoor)
+        );
         // Not a simple toggle: the glue asks `train_doors::click`.
-        let door = State::new("create:train_door").with("half", "lower").with("open", "false");
+        let door = State::new("create:train_door")
+            .with("half", "lower")
+            .with("open", "false");
         assert!(simple_toggle(Interaction::SlidingDoor, [0, 0, 0], &door, None, 0.5).is_none());
     }
 
     #[test]
     fn a_door_opens_both_halves() {
-        let lower = State::new("minecraft:oak_door").with("half", "lower").with("open", "false");
-        let upper = State::new("minecraft:oak_door").with("half", "upper").with("open", "false");
+        let lower = State::new("minecraft:oak_door")
+            .with("half", "lower")
+            .with("open", "false");
+        let upper = State::new("minecraft:oak_door")
+            .with("half", "upper")
+            .with("open", "false");
         let t = simple_toggle(Interaction::Door, [0, 5, 0], &lower, Some(&upper), 0.0).unwrap();
         assert_eq!(t.changes.len(), 2);
         assert_eq!(t.changes[0].0, [0, 5, 0]);
@@ -536,7 +667,14 @@ mod tests {
         // From the top half the other is below, and an open door closes.
         let open_upper = upper.clone().with("open", "true");
         let open_lower = lower.clone().with("open", "true");
-        let t = simple_toggle(Interaction::Door, [0, 6, 0], &open_upper, Some(&open_lower), 0.0).unwrap();
+        let t = simple_toggle(
+            Interaction::Door,
+            [0, 6, 0],
+            &open_upper,
+            Some(&open_lower),
+            0.0,
+        )
+        .unwrap();
         assert_eq!(t.changes[1].0, [0, 5, 0]);
         assert!(t.changes.iter().all(|(_, s)| !s.flag("open")));
         assert_eq!(t.sound.event, "minecraft:block.wooden_door.close");
@@ -550,14 +688,26 @@ mod tests {
         assert!(t.colliders);
         assert!((t.sound.pitch - 1.0).abs() < 1e-6);
         let gate = State::new("minecraft:oak_fence_gate").with("open", "false");
-        assert!(simple_toggle(Interaction::FenceGate, [0; 3], &gate, None, 0.0).unwrap().changes[0].1.flag("open"));
+        assert!(
+            simple_toggle(Interaction::FenceGate, [0; 3], &gate, None, 0.0)
+                .unwrap()
+                .changes[0]
+                .1
+                .flag("open")
+        );
     }
 
     #[test]
     fn a_seat_is_sat_on_unless_the_wrench_is_held() {
         assert_eq!(route("create:red_seat", false), Route::Sit);
-        assert_eq!(route("create:red_seat", true), Route::Behaviour(Interaction::Seat));
-        assert_eq!(route("minecraft:lever", false), Route::Behaviour(Interaction::Lever));
+        assert_eq!(
+            route("create:red_seat", true),
+            Route::Behaviour(Interaction::Seat)
+        );
+        assert_eq!(
+            route("minecraft:lever", false),
+            Route::Behaviour(Interaction::Lever)
+        );
         assert_eq!(route("minecraft:chest", false), Route::Storage);
     }
 
@@ -565,9 +715,17 @@ mod tests {
     fn the_controls_disable_then_enable() {
         let actors = ["create:mechanical_drill", "create:mechanical_saw"];
         let mut list = Vec::new();
-        assert!(toggle_controls(&mut list, "create:mechanical_drill", &actors));
+        assert!(toggle_controls(
+            &mut list,
+            "create:mechanical_drill",
+            &actors
+        ));
         assert_eq!(list, ["create:mechanical_drill"]);
-        assert!(!toggle_controls(&mut list, "create:mechanical_drill", &actors));
+        assert!(!toggle_controls(
+            &mut list,
+            "create:mechanical_drill",
+            &actors
+        ));
         assert!(list.is_empty());
     }
 
@@ -578,7 +736,11 @@ mod tests {
         assert!(toggle_controls(&mut list, "", &actors));
         assert_eq!(list, [""]);
         // A drill's Controls while everything is off: the drill is on, the saw stays off.
-        assert!(!toggle_controls(&mut list, "create:mechanical_drill", &actors));
+        assert!(!toggle_controls(
+            &mut list,
+            "create:mechanical_drill",
+            &actors
+        ));
         assert_eq!(list, ["create:mechanical_saw"]);
         // Empty Controls while one is off: everything off (Create clears the list and adds the empty filter).
         assert!(toggle_controls(&mut list, "", &actors));
@@ -612,10 +774,22 @@ mod tests {
     #[test]
     fn a_click_on_the_elevators_controls_calls_the_chosen_floor() {
         let floors = [64, 70, 80];
-        assert_eq!(floor_click(&floors, 1, Some(64), 64, 80), FloorClick::Call(70));
-        assert_eq!(floor_click(&floors, 1, Some(70), 64, 80), FloorClick::AlreadyTarget);
-        assert_eq!(floor_click(&floors, 2, None, 64, 75), FloorClick::Unreachable);
-        assert_eq!(floor_click(&floors, 0, None, 66, 80), FloorClick::Unreachable);
+        assert_eq!(
+            floor_click(&floors, 1, Some(64), 64, 80),
+            FloorClick::Call(70)
+        );
+        assert_eq!(
+            floor_click(&floors, 1, Some(70), 64, 80),
+            FloorClick::AlreadyTarget
+        );
+        assert_eq!(
+            floor_click(&floors, 2, None, 64, 75),
+            FloorClick::Unreachable
+        );
+        assert_eq!(
+            floor_click(&floors, 0, None, 66, 80),
+            FloorClick::Unreachable
+        );
         assert_eq!(floor_click(&[], 0, None, 0, 10), FloorClick::NoFloors);
         // A stale index past the end takes the last floor.
         assert_eq!(floor_click(&floors, 9, None, 64, 80), FloorClick::Call(80));

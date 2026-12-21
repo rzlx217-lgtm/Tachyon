@@ -16,7 +16,9 @@
 
 use std::collections::HashSet;
 
-use crate::rules::contraption::{self as contraption, Config, Fail, Found, State, Transform, World, relative};
+use crate::rules::contraption::{
+    self as contraption, Config, Fail, Found, State, Transform, World, relative,
+};
 use crate::{Axis, Dir, Pos};
 
 /// `CStress.setImpact(4.0)` (`AllBlocks.MECHANICAL_BEARING`).
@@ -101,7 +103,12 @@ mod tests {
 
     impl World for Grid {
         fn state(&self, pos: Pos) -> Option<State> {
-            Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.0
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
@@ -120,8 +127,12 @@ mod tests {
     #[test]
     fn the_bearing_takes_what_hangs_on_the_block_in_front_of_it() {
         let mut grid = Grid(HashMap::new());
-        grid.0.insert([0, 0, 0], State::parse("create:mechanical_bearing[facing=up]"));
-        grid.0.insert([0, 1, 0], State::new("minecraft:slime_block"));
+        grid.0.insert(
+            [0, 0, 0],
+            State::parse("create:mechanical_bearing[facing=up]"),
+        );
+        grid.0
+            .insert([0, 1, 0], State::new("minecraft:slime_block"));
         grid.0.insert([1, 1, 0], State::new("minecraft:stone"));
         grid.0.insert([5, 1, 0], State::new("minecraft:stone"));
         let (anchor, found) = assemble(&grid, [0, 0, 0], Dir::Up).expect("assembles");
@@ -136,9 +147,18 @@ mod tests {
     fn a_lone_block_is_a_structure_and_air_is_not() {
         let mut grid = Grid(HashMap::new());
         grid.0.insert([0, 1, 0], State::new("minecraft:stone"));
-        assert_eq!(assemble(&grid, [0, 0, 0], Dir::Up).unwrap().1.blocks.len(), 1);
+        assert_eq!(
+            assemble(&grid, [0, 0, 0], Dir::Up).unwrap().1.blocks.len(),
+            1
+        );
         grid.0.clear();
-        assert!(assemble(&grid, [0, 0, 0], Dir::Up).unwrap().1.blocks.is_empty());
+        assert!(
+            assemble(&grid, [0, 0, 0], Dir::Up)
+                .unwrap()
+                .1
+                .blocks
+                .is_empty()
+        );
     }
 
     #[test]

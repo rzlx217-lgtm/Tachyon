@@ -2,8 +2,8 @@
 //! from the player's own jar when the package is staged, never committed) as `Blit`s on a mod screen. A sheet that is not in the
 //! package (a jar-less dev build) makes `blit` return false, and the screen draws its flat stand-in instead.
 
-use create_kinetics::rules::gui_textures::Blit;
 use crate::compat::{Hooks, Host, HudBatch};
+use create_kinetics::rules::gui_textures::Blit;
 
 struct Draw;
 

@@ -26,15 +26,15 @@
 //! - Clients are told an item is waiting at a tunnel (`at_tunnel` on the belt's item) rather than
 //!   working it out from the tunnel they can see, so a waiting stack is drawn standing.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, EquipmentSlot, Flow,
+    Hooks, Host, LevelHost, ModBlockEntity, PlaceBlockEvent, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::tunnel as rules;
 use create_kinetics::rules::tunnel_brass::Mode;
 use create_kinetics::{Axis, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks,
-    Host, LevelHost, ModBlockEntity, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::tunnel_cross as cross;
 use super::tunnel_distribute as distribute;
@@ -153,11 +153,19 @@ fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         };
         // `FlapStuffs.renderFlaps`.
         draw.push();
-        draw.rotate_about([0.0, 1.0, 0.0], rules::horizontal_angle(side.opposite()), [0.5; 3]);
+        draw.rotate_about(
+            [0.0, 1.0, 0.0],
+            rules::horizontal_angle(side.opposite()),
+            [0.5; 3],
+        );
         draw.translate([rules::FLAP_X_OFFSET, 0.0, 0.0]);
         for segment in 0..rules::FLAP_COUNT {
             draw.push();
-            draw.rotate_about([1.0, 0.0, 0.0], rules::flap_angle(flapness, segment), rules::FLAP_PIVOT);
+            draw.rotate_about(
+                [1.0, 0.0, 0.0],
+                rules::flap_angle(flapness, segment),
+                rules::FLAP_PIVOT,
+            );
             host.draw_model(draw, FLAP, 0xFF_FFFF);
             draw.pop();
             draw.translate([rules::FLAP_SEGMENT_STEP, 0.0, 0.0]);
@@ -201,7 +209,8 @@ impl Hooks for Tunnels {
             return;
         };
         let now = util::game_time(host);
-        if !util::has(&event.entity.nbt, world::SIDES) || (now + salt(pos)) % world::STATE_RATE == 0 {
+        if !util::has(&event.entity.nbt, world::SIDES) || (now + salt(pos)) % world::STATE_RATE == 0
+        {
             if refresh(host, pos, event.entity, &view) {
                 return;
             }
@@ -211,13 +220,19 @@ impl Hooks for Tunnels {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !world::is_tunnel(&event.entity.id) {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();
-        tag.insert(world::FLAPS.into(), world::dirs_tag(&world::dirs_of(nbt, world::FLAPS)));
+        tag.insert(
+            world::FLAPS.into(),
+            world::dirs_tag(&world::dirs_of(nbt, world::FLAPS)),
+        );
         // Always sent, even empty, so a client that had swings drops them.
         let swings = match util::get(nbt, world::SWINGS) {
             Some(swings) => swings.clone(),
@@ -248,9 +263,16 @@ impl Hooks for Tunnels {
         if level.state_with_property(under, "slope", "horizontal") != Some(under) {
             return Some(None);
         }
-        let along = |facing: &str| level.state_with_property(under, "facing", facing) == Some(under);
-        let axis = if along("east") || along("west") { Axis::X } else { Axis::Z };
-        level.state_with_property(event.state, "axis", axis.name()).map(Some)
+        let along =
+            |facing: &str| level.state_with_property(under, "facing", facing) == Some(under);
+        let axis = if along("east") || along("west") {
+            Axis::X
+        } else {
+            Axis::Z
+        };
+        level
+            .state_with_property(event.state, "axis", axis.name())
+            .map(Some)
     }
 
     /// `BeltTunnelItem.updateCustomBlockEntityTag`: a belt with no casing gets this tunnel's.
@@ -262,7 +284,11 @@ impl Hooks for Tunnels {
         };
         let under = world::below(event.pos);
         if belt::below(&*host, under).is_some() && belt::casing(&*host, under) == 0 {
-            belt::set_casing(host, under, if brass { BRASS_CASING } else { ANDESITE_CASING });
+            belt::set_casing(
+                host,
+                under,
+                if brass { BRASS_CASING } else { ANDESITE_CASING },
+            );
         }
     }
 
@@ -312,10 +338,17 @@ impl Hooks for Tunnels {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        if host.player_equipment(uuid, EquipmentSlot::MainHand).is_some() {
+        if host
+            .player_equipment(uuid, EquipmentSlot::MainHand)
+            .is_some()
+        {
             return Flow::Continue;
         }
-        if player.sneaking && host.player_equipment(uuid, EquipmentSlot::OffHand).is_some() {
+        if player.sneaking
+            && host
+                .player_equipment(uuid, EquipmentSlot::OffHand)
+                .is_some()
+        {
             return Flow::Continue;
         }
         if distribute::grab_group(host, pos, true).is_empty() {
@@ -330,7 +363,13 @@ impl Hooks for Tunnels {
             }
         }
         let pitch = 1.0 + (util::random() % 1000) as f32 / 1000.0;
-        host.play_sound("minecraft:entity.item.pickup", util::centre(pos), PLAYERS, 0.2, pitch);
+        host.play_sound(
+            "minecraft:entity.item.pickup",
+            util::centre(pos),
+            PLAYERS,
+            0.2,
+            pitch,
+        );
         Flow::Cancel
     }
 }

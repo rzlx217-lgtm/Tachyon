@@ -374,8 +374,20 @@ impl super::super::GameLevel<'_> {
         let (facing, along_first, flipped) = super::saw::placement(context.yaw, context.pitch);
         let placed = self
             .native_state_with_property(state, "facing", facing.name())
-            .and_then(|s| self.native_state_with_property(s, "axis_along_first", if along_first { "true" } else { "false" }))
-            .and_then(|s| self.native_state_with_property(s, "flipped", if flipped { "true" } else { "false" }));
+            .and_then(|s| {
+                self.native_state_with_property(
+                    s,
+                    "axis_along_first",
+                    if along_first { "true" } else { "false" },
+                )
+            })
+            .and_then(|s| {
+                self.native_state_with_property(
+                    s,
+                    "flipped",
+                    if flipped { "true" } else { "false" },
+                )
+            });
         if let Some(placed) = placed {
             *answer = Some(Some(placed));
         }

@@ -109,7 +109,10 @@ impl super::super::Game<'_> {
             return;
         };
         *claimed = true;
-        let BracketPlan::Replace { item, old, next, .. } = plan else {
+        let BracketPlan::Replace {
+            item, old, next, ..
+        } = plan
+        else {
             return;
         };
         self.native_set_block_property(pos, "bracket", &next);

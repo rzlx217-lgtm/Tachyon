@@ -2,7 +2,7 @@
 //! mask are a transform at sampling time: turning the player never re-bakes a chunk, it only resamples.
 
 use super::color;
-use super::region::{Region, MIP_LEVELS, SIZE};
+use super::region::{MIP_LEVELS, Region, SIZE};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
@@ -65,7 +65,14 @@ impl Default for Style {
 
 impl View {
     pub fn new(center: [f64; 2], bpp: f64) -> Self {
-        View { center, bpp, rotation: 0.0, round: false, fog: true, style: Style::default() }
+        View {
+            center,
+            bpp,
+            rotation: 0.0,
+            round: false,
+            fog: true,
+            style: Style::default(),
+        }
     }
 }
 
@@ -116,16 +123,26 @@ const SHORE: u32 = 0xFFE8_F4FF;
 /// Mip level for a zoom: the coarsest level whose texels are still no larger than a pixel.
 #[inline]
 pub fn mip_for(bpp: f64) -> usize {
-    if bpp < 2.0 { 0 } else { (bpp.log2().floor() as usize).min(MIP_LEVELS - 1) }
+    if bpp < 2.0 {
+        0
+    } else {
+        (bpp.log2().floor() as usize).min(MIP_LEVELS - 1)
+    }
 }
 
 impl View {
     /// Image pixel (fractional) -> world block (x, z).
     #[inline]
     pub fn to_world(&self, w: usize, h: usize, px: f64, py: f64) -> [f64; 2] {
-        let (dx, dy) = ((px - w as f64 / 2.0) * self.bpp, (py - h as f64 / 2.0) * self.bpp);
+        let (dx, dy) = (
+            (px - w as f64 / 2.0) * self.bpp,
+            (py - h as f64 / 2.0) * self.bpp,
+        );
         let (s, c) = self.rotation.sin_cos();
-        [self.center[0] + dx * c - dy * s, self.center[1] + dx * s + dy * c]
+        [
+            self.center[0] + dx * c - dy * s,
+            self.center[1] + dx * s + dy * c,
+        ]
     }
     /// World block (x, z) -> image pixel (fractional).
     #[inline]
@@ -133,7 +150,10 @@ impl View {
         let (dx, dz) = (x - self.center[0], z - self.center[1]);
         let (s, c) = self.rotation.sin_cos();
         let (ix, iy) = (dx * c + dz * s, -dx * s + dz * c);
-        [ix / self.bpp + w as f64 / 2.0, iy / self.bpp + h as f64 / 2.0]
+        [
+            ix / self.bpp + w as f64 / 2.0,
+            iy / self.bpp + h as f64 / 2.0,
+        ]
     }
 }
 
@@ -169,7 +189,12 @@ impl<'a> Grid<'a> {
         let bounds = lk.bounds();
         let mut lo = [f64::MAX; 2];
         let mut hi = [f64::MIN; 2];
-        for (px, py) in [(0.0, 0.0), (w as f64, 0.0), (0.0, h as f64), (w as f64, h as f64)] {
+        for (px, py) in [
+            (0.0, 0.0),
+            (w as f64, 0.0),
+            (0.0, h as f64),
+            (w as f64, h as f64),
+        ] {
             let p = v.to_world(w, h, px, py);
             for k in 0..2 {
                 lo[k] = lo[k].min(p[k]);
@@ -178,18 +203,39 @@ impl<'a> Grid<'a> {
         }
         // A region of margin: the filter and the relief read a few texels past the image.
         let reg = |b: f64| (b / SIZE as f64).floor().clamp(-1e9, 1e9) as i64;
-        let (mut x0, mut z0, mut x1, mut z1) = (reg(lo[0]) - 1, reg(lo[1]) - 1, reg(hi[0]) + 1, reg(hi[1]) + 1);
+        let (mut x0, mut z0, mut x1, mut z1) = (
+            reg(lo[0]) - 1,
+            reg(lo[1]) - 1,
+            reg(hi[0]) + 1,
+            reg(hi[1]) + 1,
+        );
         if let Some(b) = bounds {
-            (x0, z0, x1, z1) = (x0.max(b[0] as i64), z0.max(b[1] as i64), x1.min(b[2] as i64), z1.min(b[3] as i64));
+            (x0, z0, x1, z1) = (
+                x0.max(b[0] as i64),
+                z0.max(b[1] as i64),
+                x1.min(b[2] as i64),
+                z1.min(b[3] as i64),
+            );
         }
         let (gw, gh) = ((x1 - x0 + 1).max(0), (z1 - z0 + 1).max(0));
-        let mut g = Grid { lk, x0: x0.clamp(i32::MIN as i64, i32::MAX as i64) as i32, z0: z0.clamp(i32::MIN as i64, i32::MAX as i64) as i32, w: 0, h: 0, cells: Vec::new(), bounds };
+        let mut g = Grid {
+            lk,
+            x0: x0.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            z0: z0.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            w: 0,
+            h: 0,
+            cells: Vec::new(),
+            bounds,
+        };
         if gw > 0 && gh > 0 && gw * gh <= GRID_MAX {
             (g.w, g.h) = (gw as i32, gh as i32);
             g.cells.reserve_exact((gw * gh) as usize);
             for rz in z0..=z1 {
                 for rx in x0..=x1 {
-                    g.cells.push((lk.region(rx as i32, rz as i32), lk.far_region(rx as i32, rz as i32)));
+                    g.cells.push((
+                        lk.region(rx as i32, rz as i32),
+                        lk.far_region(rx as i32, rz as i32),
+                    ));
                 }
             }
         }
@@ -242,12 +288,21 @@ fn texel(grid: &Grid, level: usize, tx: i32, tz: i32) -> (u32, i16) {
 #[inline]
 fn light(c: u32, h: i16, n: &[(u32, i16); 5], s: f32, st: &Style) -> u32 {
     let hf = h as f32;
-    let hn = |k: usize| if n[k].1 == i16::MIN { hf } else { n[k].1 as f32 };
+    let hn = |k: usize| {
+        if n[k].1 == i16::MIN {
+            hf
+        } else {
+            n[k].1 as f32
+        }
+    };
     let depth = color::water_depth(c);
     if depth > 0 {
         // Deeper water darker; a light rim where it meets land.
         let mut out = color::shade(color::OPAQUE | c, 268 - depth * 9);
-        if n[..4].iter().any(|&(nc, _)| nc >> 24 != 0 && color::water_depth(nc) == 0) {
+        if n[..4]
+            .iter()
+            .any(|&(nc, _)| nc >> 24 != 0 && color::water_depth(nc) == 0)
+        {
             out = color::mix(out, SHORE, 70);
         }
         return out;
@@ -288,7 +343,9 @@ pub const REVEAL_ALPHA: u8 = 129;
 /// The reveal fraction (0..=256) a `mark_unknown` output alpha carries, `None` for any other alpha.
 #[inline]
 pub fn revealing(a: u8) -> Option<u32> {
-    (REVEAL_ALPHA..=254).contains(&a).then(|| (a - REVEAL_ALPHA) as u32 * 256 / 125)
+    (REVEAL_ALPHA..=254)
+        .contains(&a)
+        .then(|| (a - REVEAL_ALPHA) as u32 * 256 / 125)
 }
 
 /// Hands the reveal ramp of a `mark_unknown` image to the cloud pass (0.3.7): ground past the middle of the ramp
@@ -311,9 +368,17 @@ pub const GLOW: u32 = 0xFFFF_B45A;
 /// glow, stronger the darker the map.
 #[inline]
 fn night_glow(px: u32, bl: u32, night: u32, st: &Style) -> u32 {
-    let lf = if st.glow > 0 && bl > 0 { (bl * bl * 256 / 225) * st.glow.min(256) / 256 } else { 0 };
+    let lf = if st.glow > 0 && bl > 0 {
+        (bl * bl * 256 / 225) * st.glow.min(256) / 256
+    } else {
+        0
+    };
     let n = night * (256 - lf) / 256;
-    let mut px = if n > 0 { color::mix(px, color::multiply(px, st.night), n) } else { px };
+    let mut px = if n > 0 {
+        color::mix(px, color::multiply(px, st.night), n)
+    } else {
+        px
+    };
     if lf > 0 {
         let amt = lf * (36 + night * 140 / 256) / 256;
         px = color::mix(px, color::multiply(GLOW, px | 0xFF40_3020), amt / 2);
@@ -389,7 +454,10 @@ impl<'a> Sampler<'a, '_> {
         let (level, side, shift) = (self.level, self.side, self.shift);
         let (rx, rz) = (tx >> shift, tz >> shift);
         let (live, fars) = self.grid.get(rx, rz);
-        let (ix, iz) = ((tx & (side as i32 - 1)) as usize, (tz & (side as i32 - 1)) as usize);
+        let (ix, iz) = (
+            (tx & (side as i32 - 1)) as usize,
+            (tz & (side as i32 - 1)) as usize,
+        );
         let at = iz * side + ix;
         let (mut p, mut ph, mut src, mut far) = match live {
             Some(r) => (r.level(level)[at], r.height_level(level)[at], live, false),
@@ -407,7 +475,13 @@ impl<'a> Sampler<'a, '_> {
         let n = if ix >= 2 && iz >= 2 && ix + 1 < side && iz + 1 < side {
             let (cs, hs) = (r.level(level), r.height_level(level));
             let g = |i: usize| (cs[i], hs[i]);
-            [g(at - 1), g(at - side), g(at + 1), g(at + side), g(at - 2 * side - 2)]
+            [
+                g(at - 1),
+                g(at - side),
+                g(at + 1),
+                g(at + side),
+                g(at - 2 * side - 2),
+            ]
         } else {
             [
                 texel(self.grid, level, tx - 1, tz),
@@ -423,14 +497,22 @@ impl<'a> Sampler<'a, '_> {
             px = color::shade(px, 228);
         }
         px = night_glow(px, color::block_light(p), self.night, st);
-        let mut a = if far && st.mark_unknown { FAR_ALPHA } else { 255 };
+        let mut a = if far && st.mark_unknown {
+            FAR_ALPHA
+        } else {
+            255
+        };
         if !far {
             // The block under the texel's centre.
             let half = (1i32 << level) >> 1;
             let reveal = self.lk.reveal((tx << level) + half, (tz << level) + half);
             // New ground over far terrain the player already sees (0.3.7): the chunk replaces the far texel with a
             // cross-fade, no fog in between.
-            let under = if reveal < 256 && !(st.mark_unknown && st.far_fog) { self.far_under(fars, at, &n) } else { None };
+            let under = if reveal < 256 && !(st.mark_unknown && st.far_fog) {
+                self.far_under(fars, at, &n)
+            } else {
+                None
+            };
             if let Some(fp) = under {
                 px = color::mix(fp, px, reveal);
             } else if reveal < 256 {
@@ -442,7 +524,13 @@ impl<'a> Sampler<'a, '_> {
                 }
             }
         }
-        pack(px, a, if far { K_FAR } else { K_LIVE }, color::water_depth(p) > 0, ph)
+        pack(
+            px,
+            a,
+            if far { K_FAR } else { K_LIVE },
+            color::water_depth(p) > 0,
+            ph,
+        )
     }
 
     /// The far terrain texel under live texel `at` of region (`rx`, `rz`), lit as `lit` would show it (with the
@@ -475,7 +563,14 @@ pub fn render(out: &mut [u8], w: usize, h: usize, v: &View, lk: &dyn Lookup) {
         return;
     }
     let out = &mut out[..w * h * 4];
-    let take = || TEX_CACHES.lock().map(|mut p| p.pop()).ok().flatten().unwrap_or_default();
+    let take = || {
+        TEX_CACHES
+            .lock()
+            .map(|mut p| p.pop())
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
     let give = |tc: TexCache| {
         if let Ok(mut p) = TEX_CACHES.lock() {
             p.push(tc);
@@ -496,7 +591,9 @@ pub fn render(out: &mut [u8], w: usize, h: usize, v: &View, lk: &dyn Lookup) {
     let work = || {
         let mut tc = take();
         loop {
-            let Some((i, rows)) = jobs.lock().ok().and_then(|mut j| j.next()) else { break };
+            let Some((i, rows)) = jobs.lock().ok().and_then(|mut j| j.next()) else {
+                break;
+            };
             let y0 = i * band;
             render_rows(rows, w, h, y0, (y0 + band).min(h), v, grid, &mut tc);
         }
@@ -512,7 +609,16 @@ pub fn render(out: &mut [u8], w: usize, h: usize, v: &View, lk: &dyn Lookup) {
 
 /// Rows `y0..y1` of the image into `out` (those rows only).
 #[allow(clippy::too_many_arguments)]
-fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &View, grid: &Grid, tc: &mut TexCache) {
+fn render_rows(
+    out: &mut [u8],
+    w: usize,
+    h: usize,
+    y0: usize,
+    y1: usize,
+    v: &View,
+    grid: &Grid,
+    tc: &mut TexCache,
+) {
     let lk = grid.lk;
     let st = &v.style;
     // The finer mip of the two around the scale (a texel at most a pixel wide), filtered down by the pixel's own
@@ -553,13 +659,25 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let t0 = [(lo[0] / tscale as f64).floor() as i64 - 2, (lo[1] / tscale as f64).floor() as i64 - 2];
-    let t1 = [(hi[0] / tscale as f64).floor() as i64 + 2, (hi[1] / tscale as f64).floor() as i64 + 2];
-    let (cw, ch) = ((t1[0] - t0[0] + 1).max(0) as usize, (t1[1] - t0[1] + 1).max(0) as usize);
+    let t0 = [
+        (lo[0] / tscale as f64).floor() as i64 - 2,
+        (lo[1] / tscale as f64).floor() as i64 - 2,
+    ];
+    let t1 = [
+        (hi[0] / tscale as f64).floor() as i64 + 2,
+        (hi[1] / tscale as f64).floor() as i64 + 2,
+    ];
+    let (cw, ch) = (
+        (t1[0] - t0[0] + 1).max(0) as usize,
+        (t1[1] - t0[1] + 1).max(0) as usize,
+    );
     // Below half a pixel per texel (the coarsest mip zoomed out further) neighbouring pixels are two texels or
     // more apart in any direction (2.83 when turned) and share none: the cache would only cost a miss per texel.
     let lonely = tscale as f64 / v.bpp < if v.rotation == 0.0 { 0.5 } else { 0.35 };
-    let cached = !lonely && cw.saturating_mul(ch) <= CACHE_MAX && t0[0] > i32::MIN as i64 / 2 && t1[0] < i32::MAX as i64 / 2;
+    let cached = !lonely
+        && cw.saturating_mul(ch) <= CACHE_MAX
+        && t0[0] > i32::MIN as i64 / 2
+        && t1[0] < i32::MAX as i64 / 2;
     if cached {
         let n = cw * ch;
         if tc.val.len() < n {
@@ -595,8 +713,13 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
     let inv = 1.0 / tscale as f64;
     // Block textures when a block is a few pixels wide.
     let ppb = (1.0 / v.bpp) as f32;
-    let tex_k = if st.textures && level == 0 { super::detail::strength(ppb) } else { 0 };
-    let mut tex_last: (i32, i32, i16, Option<&super::detail::Detail>) = (i32::MIN, i32::MIN, i16::MIN, None);
+    let tex_k = if st.textures && level == 0 {
+        super::detail::strength(ppb)
+    } else {
+        0
+    };
+    let mut tex_last: (i32, i32, i16, Option<&super::detail::Detail>) =
+        (i32::MIN, i32::MIN, i16::MIN, None);
     // Empty spans (an unturned view only, where a row runs along world x): where neither the explored map nor
     // the far terrain has a region under a pixel's texels, the pixel is the unknown fill whatever the filter
     // does, so it is written straight away. A far-zoomed map is mostly that; it paid the full sampling for it.
@@ -622,7 +745,11 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
         let bz_row = ffloor(wz);
         if span_ok && !coarse && !hatched && !v.round {
             // A row outside the lookup's bounds altogether: one fill.
-            let tz = if st.smooth { ffloor(wz * inv - 0.5) } else { bz_row >> level };
+            let tz = if st.smooth {
+                ffloor(wz * inv - 0.5)
+            } else {
+                bz_row >> level
+            };
             if grid.rows_empty(tz >> shift, (tz + 1) >> shift) {
                 for px in row.chunks_exact_mut(4) {
                     px.copy_from_slice(&fog_px);
@@ -639,7 +766,11 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
             }
             if wx < empty_until {
                 if !coarse || lk.far(ffloor(wx), bz_row) >> 24 == 0 {
-                    let o = if hatched && ((ffloor(wx) >> 2) + (bz_row >> 2)) & 3 == 0 { &hatch_px } else { &fog_px };
+                    let o = if hatched && ((ffloor(wx) >> 2) + (bz_row >> 2)) & 3 == 0 {
+                        &hatch_px
+                    } else {
+                        &fog_px
+                    };
                     row[x * 4..x * 4 + 4].copy_from_slice(o);
                     wx += rx_x;
                     wz += rx_z;
@@ -666,9 +797,17 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
                 if none(rz0) && (rz1 == rz0 || none(rz1)) {
                     // Smooth reads texel columns floor(wx / t - 0.5) and the next: both inside the region while
                     // wx < (last - 0.5) * t (a texel early, clear of rounding). Plain reads floor(wx) >> level.
-                    empty_until = if st.smooth { (last as f64 - 0.5) * tscale as f64 } else { (rx as f64 + 1.0) * SIZE as f64 };
+                    empty_until = if st.smooth {
+                        (last as f64 - 0.5) * tscale as f64
+                    } else {
+                        (rx as f64 + 1.0) * SIZE as f64
+                    };
                     if wx < empty_until && (!coarse || lk.far(bx, bz) >> 24 == 0) {
-                        let o = if hatched && ((bx >> 2) + (bz >> 2)) & 3 == 0 { &hatch_px } else { &fog_px };
+                        let o = if hatched && ((bx >> 2) + (bz >> 2)) & 3 == 0 {
+                            &hatch_px
+                        } else {
+                            &fog_px
+                        };
                         row[x * 4..x * 4 + 4].copy_from_slice(o);
                         wx += rx_x;
                         wz += rx_z;
@@ -678,12 +817,29 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
             }
             let q = [
                 get(&mut sm, tx, tz),
-                if fu > 0.0 { get(&mut sm, tx + 1, tz) } else { 0 },
-                if fv > 0.0 { get(&mut sm, tx, tz + 1) } else { 0 },
-                if fu > 0.0 && fv > 0.0 { get(&mut sm, tx + 1, tz + 1) } else { 0 },
+                if fu > 0.0 {
+                    get(&mut sm, tx + 1, tz)
+                } else {
+                    0
+                },
+                if fv > 0.0 {
+                    get(&mut sm, tx, tz + 1)
+                } else {
+                    0
+                },
+                if fu > 0.0 && fv > 0.0 {
+                    get(&mut sm, tx + 1, tz + 1)
+                } else {
+                    0
+                },
             ];
             let (fu, fv) = (fu as f32, fv as f32);
-            let wts = [(1.0 - fu) * (1.0 - fv), fu * (1.0 - fv), (1.0 - fu) * fv, fu * fv];
+            let wts = [
+                (1.0 - fu) * (1.0 - fv),
+                fu * (1.0 - fv),
+                (1.0 - fu) * fv,
+                fu * fv,
+            ];
             let dom = (0..4).fold(0, |b, k| if wts[k] > wts[b] { k } else { b });
             // Unknown ground for this pixel: the coarse far terrain or the fog.
             let mut unknown: Option<(u32, u8, bool)> = None;
@@ -693,7 +849,11 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
                     if far >> 24 != 0 {
                         // Far terrain drawn a little darker, so what is live and what is estimated stays readable.
                         let px = color::shade(color::OPAQUE | far, 214);
-                        let px = if night > 0 { color::mix(px, color::multiply(px, st.night), night) } else { px };
+                        let px = if night > 0 {
+                            color::mix(px, color::multiply(px, st.night), night)
+                        } else {
+                            px
+                        };
                         (px, if st.mark_unknown { FAR_ALPHA } else { 255 }, true)
                     } else if st.mark_unknown {
                         (FOG, 0, false)
@@ -713,7 +873,11 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
                     continue;
                 }
                 let t = q[k];
-                let (c, a, kn) = if (t >> 40) & 3 == K_UNKNOWN { fill(&mut unknown) } else { (t as u32, (t >> 32) as u8, true) };
+                let (c, a, kn) = if (t >> 40) & 3 == K_UNKNOWN {
+                    fill(&mut unknown)
+                } else {
+                    (t as u32, (t >> 32) as u8, true)
+                };
                 if k == dom {
                     alpha = a;
                     known = kn;
@@ -735,7 +899,9 @@ fn render_rows(out: &mut [u8], w: usize, h: usize, y0: usize, y1: usize, v: &Vie
                         tex_last = (bx, bz, hgt, lk.detail(bx, hgt as i32, bz));
                     }
                     if let Some(d) = tex_last.3 {
-                        if let Some(ratio) = d.sample((wx - bx as f64) as f32, (wz - bz as f64) as f32, ppb) {
+                        if let Some(ratio) =
+                            d.sample((wx - bx as f64) as f32, (wz - bz as f64) as f32, ppb)
+                        {
                             px = super::detail::apply(px, ratio, tex_k);
                         }
                     }
@@ -790,8 +956,14 @@ pub fn visible_regions(v: &View, w: usize, h: usize, out: &mut Vec<(i32, i32)>) 
 pub fn explored_percent(v: &View, w: usize, h: usize, lk: &dyn Lookup) -> f32 {
     let a = v.to_world(w, h, 0.0, 0.0);
     let b = v.to_world(w, h, w as f64 - 0.5, h as f64 - 0.5);
-    let (cx0, cx1) = ((a[0].min(b[0]).floor() as i32) >> 4, (a[0].max(b[0]).floor() as i32) >> 4);
-    let (cz0, cz1) = ((a[1].min(b[1]).floor() as i32) >> 4, (a[1].max(b[1]).floor() as i32) >> 4);
+    let (cx0, cx1) = (
+        (a[0].min(b[0]).floor() as i32) >> 4,
+        (a[0].max(b[0]).floor() as i32) >> 4,
+    );
+    let (cz0, cz1) = (
+        (a[1].min(b[1]).floor() as i32) >> 4,
+        (a[1].max(b[1]).floor() as i32) >> 4,
+    );
     // Sample at most 64x64 chunks so a far-zoomed map stays cheap.
     let step = (((cx1 - cx0).max(cz1 - cz0) / 64) + 1).max(1);
     let (mut seen, mut total) = (0u32, 0u32);
@@ -809,7 +981,11 @@ pub fn explored_percent(v: &View, w: usize, h: usize, lk: &dyn Lookup) -> f32 {
         }
         cz += step;
     }
-    if total == 0 { 0.0 } else { seen as f32 * 100.0 / total as f32 }
+    if total == 0 {
+        0.0
+    } else {
+        seen as f32 * 100.0 / total as f32
+    }
 }
 
 /// Smooths a position the game moves in steps (the player, 20 times a second) for the map: each new position is
@@ -830,7 +1006,12 @@ impl Follow {
     /// Feeds the game's position at `now`; returns the position to show.
     pub fn update(&mut self, raw: [f64; 2], now: std::time::Instant) -> [f64; 2] {
         let Some(t0) = self.t0 else {
-            *self = Follow { from: raw, to: raw, t0: Some(now), period: 0.05 };
+            *self = Follow {
+                from: raw,
+                to: raw,
+                t0: Some(now),
+                period: 0.05,
+            };
             return raw;
         };
         if raw != self.to {
@@ -842,7 +1023,8 @@ impl Follow {
                 self.from = shown;
                 // A step after a pause is not the period.
                 if dt < 0.25 {
-                    self.period = (self.period * 0.7 + dt.clamp(0.03, 0.12) * 0.3).clamp(0.03, 0.12);
+                    self.period =
+                        (self.period * 0.7 + dt.clamp(0.03, 0.12) * 0.3).clamp(0.03, 0.12);
                 }
             }
             self.to = raw;
@@ -854,8 +1036,12 @@ impl Follow {
     /// The shown position at `now`.
     pub fn at(&self, now: std::time::Instant) -> [f64; 2] {
         let Some(t0) = self.t0 else { return self.to };
-        let k = (now.saturating_duration_since(t0).as_secs_f64() / self.period.max(0.001)).clamp(0.0, 1.0);
-        [self.from[0] + (self.to[0] - self.from[0]) * k, self.from[1] + (self.to[1] - self.from[1]) * k]
+        let k = (now.saturating_duration_since(t0).as_secs_f64() / self.period.max(0.001))
+            .clamp(0.0, 1.0);
+        [
+            self.from[0] + (self.to[0] - self.from[0]) * k,
+            self.from[1] + (self.to[1] - self.from[1]) * k,
+        ]
     }
 
     /// Forgets the position (a new world or dimension): the next one is taken as is.

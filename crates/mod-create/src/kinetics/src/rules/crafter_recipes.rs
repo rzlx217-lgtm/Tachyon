@@ -23,7 +23,11 @@ impl<I> Shaped<I> {
         let top = rows.iter().position(used_row);
         let bottom = rows.iter().rposition(used_row);
         let (Some(top), Some(bottom)) = (top, bottom) else {
-            return Shaped { width: 0, height: 0, cells: Vec::new() };
+            return Shaped {
+                width: 0,
+                height: 0,
+                cells: Vec::new(),
+            };
         };
         let left = (0..width)
             .find(|c| rows.iter().any(|r| r.get(*c).is_some_and(Option::is_some)))
@@ -37,7 +41,11 @@ impl<I> Shaped<I> {
             row.resize_with(width, || None);
             cells.extend(row.into_iter().skip(left).take(right - left + 1));
         }
-        Shaped { width: right - left + 1, height: bottom - top + 1, cells }
+        Shaped {
+            width: right - left + 1,
+            height: bottom - top + 1,
+            cells,
+        }
     }
 }
 
@@ -53,7 +61,11 @@ pub enum Mode {
 }
 
 /// Whether the cell of a pattern takes the cell of the input: a space takes only an empty cell.
-fn cell_matches<I, S>(pattern: Option<&I>, input: Option<&S>, test: &dyn Fn(&I, &S) -> bool) -> bool {
+fn cell_matches<I, S>(
+    pattern: Option<&I>,
+    input: Option<&S>,
+    test: &dyn Fn(&I, &S) -> bool,
+) -> bool {
     match (pattern, input) {
         (None, None) => true,
         (Some(ingredient), Some(stack)) => test(ingredient, stack),
@@ -108,7 +120,9 @@ pub fn shaped_matches<I, S>(
                                 && (k as usize) < pattern.width
                                 && (l as usize) < pattern.height;
                             let cell = inside
-                                .then(|| pattern.cells[l as usize * pattern.width + k as usize].as_ref())
+                                .then(|| {
+                                    pattern.cells[l as usize * pattern.width + k as usize].as_ref()
+                                })
                                 .flatten();
                             cell_matches(cell, input[y * width + x].as_ref(), test)
                         })
@@ -266,8 +280,14 @@ mod tests {
 
     #[test]
     fn vanilla_craft_remainders_are_buckets_and_bottles() {
-        assert_eq!(crafting_remainder("minecraft:milk_bucket"), Some("minecraft:bucket"));
-        assert_eq!(crafting_remainder("minecraft:honey_bottle"), Some("minecraft:glass_bottle"));
+        assert_eq!(
+            crafting_remainder("minecraft:milk_bucket"),
+            Some("minecraft:bucket")
+        );
+        assert_eq!(
+            crafting_remainder("minecraft:honey_bottle"),
+            Some("minecraft:glass_bottle")
+        );
         assert_eq!(crafting_remainder("minecraft:iron_ingot"), None);
     }
 }

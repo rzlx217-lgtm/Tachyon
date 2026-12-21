@@ -115,17 +115,33 @@ pub fn brass_step(kind: Brass, state: i32, max: i32, powered: bool, powering: bo
                 return keep;
             }
             if at_min || powered {
-                return Step { state: max, powering: true };
+                return Step {
+                    state: max,
+                    powering: true,
+                };
             }
             if state == 1 {
-                return Step { state: 0, powering: false };
+                return Step {
+                    state: 0,
+                    powering: false,
+                };
             }
-            Step { state: state - 1, powering }
+            Step {
+                state: state - 1,
+                powering,
+            }
         }
         Brass::Timer => {
-            let state = if powered || state >= max - 1 { 0 } else { state + 1 };
+            let state = if powered || state >= max - 1 {
+                0
+            } else {
+                state + 1
+            };
             let should_power = !powered && (if max == 2 { state == 0 } else { state <= 1 });
-            Step { state, powering: should_power }
+            Step {
+                state,
+                powering: should_power,
+            }
         }
     }
 }
@@ -236,7 +252,10 @@ pub fn latch_click(state: Latch) -> Option<Latch> {
     if state.powered != state.powered_side {
         return None;
     }
-    Some(Latch { powering: !state.powering, ..state })
+    Some(Latch {
+        powering: !state.powering,
+        ..state
+    })
 }
 
 /// `ItemInteractionResult` sounds: `LEVER_CLICK` at 0.3 volume, pitched 0.6 when the click turned
@@ -274,7 +293,12 @@ mod tests {
 
     /// Runs a brass diode for `ticks` ticks with `powered` held, folding `powering` back in as
     /// the block state would: the states `powering` took, from the first tick on.
-    fn run(kind: Brass, max: i32, ticks: usize, powered: impl Fn(usize) -> bool) -> Vec<(i32, bool)> {
+    fn run(
+        kind: Brass,
+        max: i32,
+        ticks: usize,
+        powered: impl Fn(usize) -> bool,
+    ) -> Vec<(i32, bool)> {
         let (mut state, mut powering) = (0, false);
         (0..ticks)
             .map(|tick| {
@@ -399,20 +423,51 @@ mod tests {
     fn a_toggle_latch_flips_on_each_rising_edge() {
         let mut state = Toggle::default();
         (state, _) = toggle_tick(state, true);
-        assert_eq!(state, Toggle { powered: true, powering: true });
+        assert_eq!(
+            state,
+            Toggle {
+                powered: true,
+                powering: true
+            }
+        );
         (state, _) = toggle_tick(state, true);
-        assert_eq!(state, Toggle { powered: true, powering: true });
+        assert_eq!(
+            state,
+            Toggle {
+                powered: true,
+                powering: true
+            }
+        );
         (state, _) = toggle_tick(state, false);
-        assert_eq!(state, Toggle { powered: false, powering: true });
+        assert_eq!(
+            state,
+            Toggle {
+                powered: false,
+                powering: true
+            }
+        );
         (state, _) = toggle_tick(state, true);
-        assert_eq!(state, Toggle { powered: true, powering: false });
+        assert_eq!(
+            state,
+            Toggle {
+                powered: true,
+                powering: false
+            }
+        );
     }
 
     #[test]
     fn a_powered_latch_is_set_by_the_back_and_reset_by_the_side() {
         let mut state = Latch::default();
         state = latch_tick(state, true, false);
-        assert_eq!(state, Latch { powered: true, powering: true, powered_side: false });
+        assert_eq!(
+            state,
+            Latch {
+                powered: true,
+                powering: true,
+                powered_side: false
+            }
+        );
         // The back goes away: it stays on.
         state = latch_tick(state, false, false);
         assert!(state.powering);
@@ -443,9 +498,17 @@ mod tests {
     fn a_powered_latch_can_be_clicked_only_while_its_inputs_agree() {
         let off = Latch::default();
         assert_eq!(latch_click(off).unwrap().powering, true);
-        let back = Latch { powered: true, powering: true, powered_side: false };
+        let back = Latch {
+            powered: true,
+            powering: true,
+            powered_side: false,
+        };
         assert_eq!(latch_click(back), None);
-        let both = Latch { powered: true, powering: false, powered_side: true };
+        let both = Latch {
+            powered: true,
+            powering: false,
+            powered_side: true,
+        };
         assert_eq!(latch_click(both).unwrap().powering, true);
     }
 

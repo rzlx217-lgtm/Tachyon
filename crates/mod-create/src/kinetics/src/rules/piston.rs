@@ -57,7 +57,9 @@ pub fn collect_extensions(
     let sticky = piston.is("create:sticky_mechanical_piston");
     let pole_on = |state: &State| {
         state.is("create:piston_extension_pole")
-            && state.dir("facing").is_some_and(|f| f.axis() == direction.axis())
+            && state
+                .dir("facing")
+                .is_some_and(|f| f.axis() == direction.axis())
     };
     let head_facing = |state: &State| {
         state.is("create:mechanical_piston_head") && state.dir("facing") == Some(direction)
@@ -74,7 +76,9 @@ pub fn collect_extensions(
             if next.is("create:mechanical_piston_head") {
                 break;
             }
-            next = world.state(relative(actual_start, direction, 1)).unwrap_or_else(air);
+            next = world
+                .state(relative(actual_start, direction, 1))
+                .unwrap_or_else(air);
             if in_front > contraption::MAX_PISTON_POLES {
                 return Err(Fail::TooManyPistonPoles);
             }
@@ -94,13 +98,17 @@ pub fn collect_extensions(
         ));
     }
     let mut end = pos;
-    let mut next = world.state(relative(end, direction, -1)).unwrap_or_else(air);
+    let mut next = world
+        .state(relative(end, direction, -1))
+        .unwrap_or_else(air);
     let mut in_back = 0;
     while pole_on(&next) {
         end = relative(end, direction, -1);
         poles.push((end, next.clone().with("facing", direction.name())));
         in_back += 1;
-        next = world.state(relative(end, direction, -1)).unwrap_or_else(air);
+        next = world
+            .state(relative(end, direction, -1))
+            .unwrap_or_else(air);
         if in_front + in_back > contraption::MAX_PISTON_POLES {
             return Err(Fail::TooManyPistonPoles);
         }
@@ -195,7 +203,11 @@ pub fn assemble(
     piston: &State,
 ) -> Result<(Collected, Found), Fail> {
     let collected = collect_extensions(world, pos, direction, piston)?;
-    let search_direction = if retract { direction.opposite() } else { direction };
+    let search_direction = if retract {
+        direction.opposite()
+    } else {
+        direction
+    };
     let sticky = piston.is("create:sticky_mechanical_piston");
     let frontier = initial_frontier(
         world,
@@ -352,7 +364,12 @@ mod tests {
 
     impl World for Grid {
         fn state(&self, pos: Pos) -> Option<State> {
-            Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.0
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
@@ -399,7 +416,9 @@ mod tests {
         let blocked = |offset: f32| {
             let position = self::position([4, 0, 0], Dir::East, offset);
             let cell = collision_anchor(position, Dir::East);
-            cells.iter().any(|c| blocked_by(&grid, [cell[0] + c[0], cell[1] + c[1], cell[2] + c[2]]))
+            cells
+                .iter()
+                .any(|c| blocked_by(&grid, [cell[0] + c[0], cell[1] + c[1], cell[2] + c[2]]))
         };
         assert!(!blocked(1.9));
         // At offset 2 the chest's next cell (7,1) is stone, whatever the drill has cleared.
@@ -417,10 +436,12 @@ mod tests {
         assert_eq!(collected.initial, 0);
         assert_eq!(collected.anchor, [1, 0, 0]);
         assert_eq!(collected.poles.len(), 4);
-        assert!(collected
-            .poles
-            .iter()
-            .any(|(p, s)| *p == [0, 0, 0] && s.is("create:mechanical_piston_head")));
+        assert!(
+            collected
+                .poles
+                .iter()
+                .any(|(p, s)| *p == [0, 0, 0] && s.is("create:mechanical_piston_head"))
+        );
         let found: Vec<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
         assert_eq!(found.len(), 2);
         assert!(found.contains(&[1, 0, 0]) && found.contains(&[2, 0, 0]));
@@ -443,17 +464,22 @@ mod tests {
             .with("state", "extended");
         grid.0.insert([0, 0, 0], piston.clone());
         grid.set([1, 0, 0], "create:piston_extension_pole[facing=east]");
-        grid.set([2, 0, 0], "create:mechanical_piston_head[facing=east,type=normal]");
+        grid.set(
+            [2, 0, 0],
+            "create:mechanical_piston_head[facing=east,type=normal]",
+        );
         grid.set([3, 0, 0], "minecraft:stone");
         let (collected, found) =
             assemble(&grid, [0, 0, 0], Dir::East, false, &piston).expect("assembles");
         assert_eq!(collected.initial, 2);
         assert_eq!(collected.extension_length, 3);
         assert_eq!(found.blocks.len(), 1);
-        assert!(collected
-            .poles
-            .iter()
-            .any(|(p, s)| *p == [0, 0, 0] && s.is("create:piston_extension_pole")));
+        assert!(
+            collected
+                .poles
+                .iter()
+                .any(|(p, s)| *p == [0, 0, 0] && s.is("create:piston_extension_pole"))
+        );
     }
 
     #[test]
@@ -464,7 +490,10 @@ mod tests {
             .with("state", "extended");
         grid.0.insert([0, 0, 0], piston.clone());
         grid.set([1, 0, 0], "create:piston_extension_pole[facing=east]");
-        grid.set([2, 0, 0], "create:mechanical_piston_head[facing=east,type=sticky]");
+        grid.set(
+            [2, 0, 0],
+            "create:mechanical_piston_head[facing=east,type=sticky]",
+        );
         grid.set([3, 0, 0], "minecraft:stone");
         grid.set([4, 0, 0], "minecraft:stone");
         let (_, found) = assemble(&grid, [0, 0, 0], Dir::East, true, &piston).expect("assembles");
@@ -503,7 +532,9 @@ mod tests {
     fn the_anchoring_column_is_behind_the_anchor() {
         let anchoring_east = anchoring([1, 0, 0], Dir::East, 3);
         assert!(anchoring_east([0, 0, 0]) && anchoring_east([-3, 0, 0]));
-        assert!(!anchoring_east([-4, 0, 0]) && !anchoring_east([1, 0, 0]) && !anchoring_east([0, 1, 0]));
+        assert!(
+            !anchoring_east([-4, 0, 0]) && !anchoring_east([1, 0, 0]) && !anchoring_east([0, 1, 0])
+        );
         let west = anchoring([-1, 0, 0], Dir::West, 2);
         assert!(west([0, 0, 0]) && west([2, 0, 0]) && !west([-1, 0, 0]));
     }
@@ -512,7 +543,11 @@ mod tests {
     fn speed_and_direction_follow_create() {
         // 64 RPM is 0.125 blocks a tick.
         assert!((movement_speed(-64.0, Dir::East, 0.0, 3) - 0.125).abs() < 1e-6);
-        assert_eq!(movement_speed(64.0, Dir::East, 0.0, 3), 0.0, "can't retract past zero");
+        assert_eq!(
+            movement_speed(64.0, Dir::East, 0.0, 3),
+            0.0,
+            "can't retract past zero"
+        );
         assert!((movement_speed(1024.0, Dir::West, 0.0, 3) - 0.49).abs() < 1e-6);
         // Facing north (a negative step on z): the z flip cancels the step, so a negative speed extends.
         assert!(movement_speed(-64.0, Dir::North, 0.0, 3) > 0.0);
@@ -530,8 +565,16 @@ mod tests {
         for facing in Dir::ALL {
             for rpm in [64.0_f32, -64.0] {
                 let speed = movement_speed(rpm, facing, 1.0, 3);
-                let world = if speed > 0.0 { facing } else { facing.opposite() };
-                assert_eq!(movement_direction(rpm, facing.axis()), world, "{facing:?} {rpm}");
+                let world = if speed > 0.0 {
+                    facing
+                } else {
+                    facing.opposite()
+                };
+                assert_eq!(
+                    movement_direction(rpm, facing.axis()),
+                    world,
+                    "{facing:?} {rpm}"
+                );
             }
         }
     }

@@ -17,14 +17,14 @@
 //! - Create's `PlacementHelper` (right-clicking the controller with a large cogwheel places it above) and
 //!   the ComputerCraft peripheral aren't here.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    Flow, Hooks, Host, LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent,
+    Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::speed_controller::{self as rules, DEFAULT_SPEED};
 use create_kinetics::{Axis, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
-};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -53,7 +53,9 @@ fn target_of(nbt: &Compound) -> i32 {
 }
 
 fn axis_at(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)
+    host.block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
 }
 
 fn above(pos: Pos) -> Pos {
@@ -64,7 +66,10 @@ fn above(pos: Pos) -> Pos {
 fn bracket_wanted(host: &dyn Host, pos: Pos) -> bool {
     let up = above(pos);
     let block = host.block(up);
-    let axis = host.block_property(up, "axis").as_deref().and_then(Axis::from_name);
+    let axis = host
+        .block_property(up, "axis")
+        .as_deref()
+        .and_then(Axis::from_name);
     rules::has_bracket(&block, axis)
 }
 
@@ -107,7 +112,9 @@ impl Hooks for Controller {
             return;
         }
         let pos = event.pos;
-        let Some(axis) = axis_at(host, pos) else { return };
+        let Some(axis) = axis_at(host, pos) else {
+            return;
+        };
         // `CStress.setNoImpact`; the target is what the cogwheel above will be asked to turn at.
         let target = target_of(&event.entity.nbt);
         let node = Node::passive(Kind::speed_controller(axis, target));
@@ -116,7 +123,10 @@ impl Hooks for Controller {
         };
         let bracket = bracket_wanted(host, pos);
         if util::boolean(&event.entity.nbt, BRACKET) != bracket {
-            event.entity.nbt.insert(BRACKET.into(), Tag::Byte(i8::from(bracket)));
+            event
+                .entity
+                .nbt
+                .insert(BRACKET.into(), Tag::Byte(i8::from(bracket)));
             changed = true;
         }
         if changed {
@@ -132,7 +142,10 @@ impl Hooks for Controller {
             return None;
         }
         let mut tag = kinetic::update_tag(event.entity);
-        tag.insert(BRACKET.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BRACKET))));
+        tag.insert(
+            BRACKET.into(),
+            Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BRACKET))),
+        );
         tag.insert(SCROLL_VALUE.into(), Tag::Int(target_of(&event.entity.nbt)));
         Some(tag)
     }
@@ -176,23 +189,35 @@ impl Hooks for Controller {
             return None;
         }
         let axis = rules::look_axis(looking(context.yaw, 0.0));
-        level.state_with_property(event.state, "axis", axis.name()).map(Some)
+        level
+            .state_with_property(event.state, "axis", axis.name())
+            .map(Some)
     }
 
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
         if &*event.stack.item != ID {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let pos = event.pos;
         let up = above(pos);
         let block = host.block(up);
-        let cog_axis = host.block_property(up, "axis").as_deref().and_then(Axis::from_name);
+        let cog_axis = host
+            .block_property(up, "axis")
+            .as_deref()
+            .and_then(Axis::from_name);
         let preferred = rules::preferred_horizontal_axis(|side| {
-            encased::neighbour_kind(host, pos, side).is_some_and(|kind| kind.has_shaft(side.opposite()))
+            encased::neighbour_kind(host, pos, side)
+                .is_some_and(|kind| kind.has_shaft(side.opposite()))
         });
         let facing = looking(player.yaw, 0.0);
-        let axis = rules::placement_axis(cog_axis.map(|axis| (block.as_str(), axis)), preferred, facing);
+        let axis = rules::placement_axis(
+            cog_axis.map(|axis| (block.as_str(), axis)),
+            preferred,
+            facing,
+        );
         if host.block_property(pos, "axis").as_deref() != Some(axis.name()) {
             host.set_block_property(pos, "axis", axis.name());
         }
@@ -205,7 +230,9 @@ impl Hooks for Controller {
         if &*event.stack.item != util::WRENCH || host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }

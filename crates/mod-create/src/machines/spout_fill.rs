@@ -14,11 +14,11 @@
 //! - A potion with custom effects (`custom_effects`, `custom_color`, `custom_name`) can't be
 //!   emptied: the fluid carries only the potion's id.
 
+use crate::compat::serde_json::{Value, json};
+use crate::compat::{Hooks, Host, ItemStack, Tag};
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::potion_fluid as potion_rules;
 use create_kinetics::rules::sequenced::Machine;
-use crate::compat::serde_json::{Value, json};
-use crate::compat::{Hooks, Host, ItemStack, Tag};
 
 use super::sequenced;
 use crate::recipes::{self, Processing};
@@ -53,20 +53,29 @@ fn fluid_matches(ingredient: &Value, fluid: &str) -> bool {
                 .and_then(|c| c.get(potion_rules::BOTTLE_TYPE_COMPONENT))
                 .and_then(Value::as_str);
             // `minecraft:potion_contents` is `{"potion": id}` (or the bare id).
-            let potion = components.and_then(|c| c.get(potion_rules::POTION_CONTENTS)).and_then(|contents| {
-                contents.as_str().or_else(|| contents.get("potion").and_then(Value::as_str))
-            });
+            let potion = components
+                .and_then(|c| c.get(potion_rules::POTION_CONTENTS))
+                .and_then(|contents| {
+                    contents
+                        .as_str()
+                        .or_else(|| contents.get("potion").and_then(Value::as_str))
+                });
             ingredient
                 .get("fluids")
                 .and_then(Value::as_str)
-                .is_some_and(|fluids| potion_rules::ingredient_matches(fluid, fluids, bottle, potion))
+                .is_some_and(|fluids| {
+                    potion_rules::ingredient_matches(fluid, fluids, bottle, potion)
+                })
         }
         _ => false,
     }
 }
 
 fn fluid_amount(ingredient: &Value) -> i32 {
-    ingredient.get("amount").and_then(Value::as_i64).unwrap_or(0) as i32
+    ingredient
+        .get("amount")
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i32
 }
 
 /// The recipes of `kind` whose single item ingredient takes `stack`.
@@ -82,7 +91,10 @@ fn matching(host: &dyn Host, kind: &str, stack: &ItemStack) -> Vec<Processing> {
 /// name).
 fn potion_of(stack: &ItemStack) -> Option<(potion_rules::Bottle, Option<String>)> {
     let bottle = potion_rules::Bottle::of_item(&stack.item)?;
-    let potion = match stack.data().and_then(|data| data.other(potion_rules::POTION_CONTENTS)) {
+    let potion = match stack
+        .data()
+        .and_then(|data| data.other(potion_rules::POTION_CONTENTS))
+    {
         None => None,
         Some(Tag::String(potion)) => Some(potion.to_string_lossy()),
         Some(Tag::Compound(contents)) => {
@@ -149,7 +161,10 @@ pub fn can_be_filled(host: &dyn Host, stack: &ItemStack) -> bool {
 pub fn required_amount(host: &dyn Host, stack: &ItemStack, fluid: &str) -> Option<i32> {
     // `matchItemAndFluid`: the assembly's step if its fluid takes `fluid`.
     let step = sequenced::find(host, stack, Machine::Filling, &|step| {
-        step.recipe.fluid_ingredients.first().is_some_and(|i| fluid_matches(i, fluid))
+        step.recipe
+            .fluid_ingredients
+            .first()
+            .is_some_and(|i| fluid_matches(i, fluid))
     });
     if let Some(ingredient) = step.and_then(|step| step.recipe.fluid_ingredients.first().cloned()) {
         return Some(fluid_amount(&ingredient));
@@ -172,7 +187,12 @@ pub fn required_amount(host: &dyn Host, stack: &ItemStack, fluid: &str) -> Optio
 
 /// `FillingBySpout.fillItem` for one item of `stack`, with `fluid` of at least `required`: what
 /// it becomes. `None` when nothing comes of it (Create's empty stack).
-pub fn fill_item(host: &mut dyn Host, stack: &ItemStack, fluid: &str, required: i32) -> Option<ItemStack> {
+pub fn fill_item(
+    host: &mut dyn Host,
+    stack: &ItemStack,
+    fluid: &str,
+    required: i32,
+) -> Option<ItemStack> {
     let step = sequenced::find(&*host, stack, Machine::Filling, &|step| {
         step.recipe
             .fluid_ingredients
@@ -189,7 +209,9 @@ pub fn fill_item(host: &mut dyn Host, stack: &ItemStack, fluid: &str, required: 
         };
         if fluid_matches(ingredient, fluid) && fluid_amount(ingredient) <= required {
             let dimension = host.dimension().to_owned();
-            return recipes::roll(host, &dimension, &recipe.results).into_iter().next();
+            return recipes::roll(host, &dimension, &recipe.results)
+                .into_iter()
+                .next();
         }
     }
     // `GenericItemFilling.fillItem`.
@@ -225,7 +247,11 @@ pub fn empty_item(host: &dyn Host, stack: &ItemStack) -> Option<Emptied> {
     if let Some((fluid, amount)) = potion_fluid(stack) {
         // `PotionFluidHandler.emptyPotion`: a potion is 250 mB of its fluid (water for a bottle of water) in a
         // glass bottle.
-        return Some(Emptied { fluid, amount, item: Some(ItemStack::new(GLASS_BOTTLE, 1)) });
+        return Some(Emptied {
+            fluid,
+            amount,
+            item: Some(ItemStack::new(GLASS_BOTTLE, 1)),
+        });
     }
     if let Some(recipe) = matching(host, EMPTYING, stack).into_iter().next() {
         let fluid = recipe.fluid_results.first()?;
@@ -264,7 +290,11 @@ pub fn tank_of(nbt: &crate::compat::Compound) -> (Option<String>, i32) {
         Some(Tag::String(id)) => Some(id.to_string_lossy()).filter(|f| f != "minecraft:empty"),
         _ => None,
     };
-    if amount > 0 { (fluid, amount) } else { (None, 0) }
+    if amount > 0 {
+        (fluid, amount)
+    } else {
+        (None, 0)
+    }
 }
 
 /// Horizon's `write_tanks` for one tank: an empty one as `minecraft:empty`.
@@ -318,9 +348,18 @@ mod tests {
                 "minecraft:potion_contents": {"potion": "minecraft:night_vision"},
             },
         });
-        assert!(fluid_matches(&potion, "create:potion[bottle=regular,potion=minecraft:night_vision]"));
-        assert!(!fluid_matches(&potion, "create:potion[bottle=regular,potion=minecraft:strength]"));
-        assert!(!fluid_matches(&potion, "create:potion[bottle=splash,potion=minecraft:night_vision]"));
+        assert!(fluid_matches(
+            &potion,
+            "create:potion[bottle=regular,potion=minecraft:night_vision]"
+        ));
+        assert!(!fluid_matches(
+            &potion,
+            "create:potion[bottle=regular,potion=minecraft:strength]"
+        ));
+        assert!(!fluid_matches(
+            &potion,
+            "create:potion[bottle=splash,potion=minecraft:night_vision]"
+        ));
         assert!(!fluid_matches(&potion, "minecraft:water"));
         assert_eq!(fluid_amount(&potion), 25);
     }

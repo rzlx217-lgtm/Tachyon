@@ -84,7 +84,8 @@ pub struct VesselDrive {
 
 impl VesselDrive {
     fn angular_limit(self) -> f64 {
-        self.swivel.map_or(MAX_ANGULAR_SPEED, |_| 256.0 * std::f64::consts::TAU / 60.0)
+        self.swivel
+            .map_or(MAX_ANGULAR_SPEED, |_| 256.0 * std::f64::consts::TAU / 60.0)
     }
 }
 
@@ -212,7 +213,11 @@ pub fn soft_landing_alignment_torque(
     ]
 }
 
-fn needs_soft_alignment(body: &RigidContraption, drive: &VesselDrive, net: &crate::onboard::OnboardNetworkState) -> bool {
+fn needs_soft_alignment(
+    body: &RigidContraption,
+    drive: &VesselDrive,
+    net: &crate::onboard::OnboardNetworkState,
+) -> bool {
     if !body.grounded || drive.grab.is_some() || !(drive.input.brake || net.redstone_brake) {
         return false;
     }
@@ -292,8 +297,8 @@ fn build_terrain_colliders<S: AsRef<[[f64; 6]]>>(
 
         let lo_x = (center[0] - ext[0] + step_v[0].min(0.0).max(-16.0)).floor() as i32;
         let hi_x = (center[0] + ext[0] + step_v[0].max(0.0).min(16.0)).ceil() as i32;
-        let lo_y = ((center[1] - ext[1] + step_v[1].min(0.0).max(-16.0)).floor() as i32)
-            .saturating_sub(1);
+        let lo_y =
+            ((center[1] - ext[1] + step_v[1].min(0.0).max(-16.0)).floor() as i32).saturating_sub(1);
         let hi_y = (center[1] + ext[1] + step_v[1].max(0.0).min(16.0)).ceil() as i32;
         let lo_z = (center[2] - ext[2] + step_v[2].min(0.0).max(-16.0)).floor() as i32;
         let hi_z = (center[2] + ext[2] + step_v[2].max(0.0).min(16.0)).ceil() as i32;
@@ -395,10 +400,19 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    let mut docks = crate::docking::Docks::default();
+    step_with_docks(bodies, drives, &mut docks, dt, shapes)
+}
+
+/// Collect powered vessel connectors from the same tick's redstone solve.
+pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
-    if bodies.is_empty() {
-        return Vec::new();
-    }
 
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
@@ -418,7 +432,12 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         let net = if body.has_onboard_sources == Some(false) && drive.swivel.is_none() {
             crate::onboard::OnboardNetworkState::default()
         } else {
-            crate::onboard::evaluate_with_bearing(&body.blocks, cm_y, v_len(body.velocity), drive.swivel)
+            crate::onboard::evaluate_with_bearing(
+                &body.blocks,
+                cm_y,
+                v_len(body.velocity),
+                drive.swivel,
+            )
         };
         if body.grounded
             && v_len(body.velocity) < 0.005
@@ -431,6 +450,13 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             resting[idx] = true;
         }
         body.onboard = net;
+    }
+
+    let connections = docks.solve(bodies);
+    for connection in &connections {
+        for index in connection.bodies.iter().flatten() {
+            resting[*index] = false;
+        }
     }
 
     // Wake any resting vessel near a moving/active vessel so collisions stay responsive.
@@ -621,8 +647,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             v_add(gravity_force, buoy.force_world),
             v_add(aero.force_world, wheel_res.force_world),
         );
-        let mut total_torque_local =
-            v_add(buoy.torque_local, v_add(aero.torque_local, wheel_res.torque_local));
+        let mut total_torque_local = v_add(
+            buoy.torque_local,
+            v_add(aero.torque_local, wheel_res.torque_local),
+        );
 
         if !net.powered_steam_vents.is_empty() {
             let rho = air_density(cm_world[1]);
@@ -665,7 +693,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             let err = clamp_vec(v_sub(grab.target_world, grab_world), 12.0);
             let desired_vel = clamp_vec(v_scale(err, 11.0), 20.0);
             let spring = v_add(
-                v_scale(v_sub(desired_vel, body.velocity), body.mass.total_mass * 12.0),
+                v_scale(
+                    v_sub(desired_vel, body.velocity),
+                    body.mass.total_mass * 12.0,
+                ),
                 [0.0, weight_n, 0.0],
             );
             total_force = clamp_vec(
@@ -699,7 +730,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         let init_vel = clamp_vec(v_add(body.velocity, lin_delta), MAX_LINEAR_SPEED);
         let init_angvel_world = quat_rotate(
             body.orientation,
-            clamp_vec(v_add(body.angular_velocity, ang_delta), drive.angular_limit()),
+            clamp_vec(
+                v_add(body.angular_velocity, ang_delta),
+                drive.angular_limit(),
+            ),
         );
 
         let mprops = MassProperties::new(
@@ -714,7 +748,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
 
         let use_ccd = v_len(init_vel) > 4.0 || grabbed;
         let rb = RigidBodyBuilder::dynamic()
-            .pose(DPose3::from_parts(to_dvec(cm_world), to_drot(body.orientation)))
+            .pose(DPose3::from_parts(
+                to_dvec(cm_world),
+                to_drot(body.orientation),
+            ))
             .linvel(to_dvec(init_vel))
             .angvel(to_dvec(init_angvel_world))
             .additional_mass_properties(mprops)
@@ -741,7 +778,8 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         }
 
         let mut colliders = Vec::with_capacity(body.cached_colliders.len());
-        let aligning = body.grounded && input.brake && drive.grab.is_none() && v_len(body.velocity) < 1.5;
+        let aligning =
+            body.grounded && input.brake && drive.grab.is_none() && v_len(body.velocity) < 1.5;
         let friction = if grabbed {
             0.05
         } else if aligning {
@@ -773,14 +811,23 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
         };
         let angle_step = std::f32::consts::TAU / 60.0 * dt as f32;
         let old = std::mem::take(&mut body.rotor_angles);
-        body.rotor_angles = net.solution.speeds.iter().map(|(&pos, speed)| {
-            let rpm = net.drives.get(&pos).unwrap_or(speed);
-            let angle = old.binary_search_by_key(&pos, |(p, _)| *p).map_or(0., |i| old[i].1);
-            (pos, (angle + rpm * angle_step).rem_euclid(std::f32::consts::TAU))
-        }).collect();
-        body.propeller_angle = (body.propeller_angle
-            + engine_rpm * angle_step)
-            .rem_euclid(std::f32::consts::TAU);
+        body.rotor_angles = net
+            .solution
+            .speeds
+            .iter()
+            .map(|(&pos, speed)| {
+                let rpm = net.drives.get(&pos).unwrap_or(speed);
+                let angle = old
+                    .binary_search_by_key(&pos, |(p, _)| *p)
+                    .map_or(0., |i| old[i].1);
+                (
+                    pos,
+                    (angle + rpm * angle_step).rem_euclid(std::f32::consts::TAU),
+                )
+            })
+            .collect();
+        body.propeller_angle =
+            (body.propeller_angle + engine_rpm * angle_step).rem_euclid(std::f32::consts::TAU);
 
         metas.push(BodyMeta {
             rb_handle: Some(rb_handle),
@@ -792,6 +839,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             engine_rpm,
             grabbed,
         });
+    }
+
+    for connection in connections {
+        connection.attach(&mut rb_set, &mut impulse_joints, |i| metas[i].rb_handle);
     }
 
     THREAD_PIPELINE.with(|cell| {
@@ -841,15 +892,18 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             } else {
                 backup.1
             };
-            if vec_finite(&raw_cm) && vec_finite(&ori) && vec_finite(&raw_vel) && vec_finite(&raw_ang) {
+            if vec_finite(&raw_cm)
+                && vec_finite(&ori)
+                && vec_finite(&raw_vel)
+                && vec_finite(&raw_ang)
+            {
                 body.position = v_sub(raw_cm, body.mass.center_of_mass);
                 body.orientation = ori;
                 body.velocity = clamp_vec(raw_vel, MAX_LINEAR_SPEED);
-                body.angular_velocity =
-                    clamp_vec(
-                        quat_rotate_inv(ori, raw_ang),
-                        drives.get(idx).copied().unwrap_or_default().angular_limit(),
-                    );
+                body.angular_velocity = clamp_vec(
+                    quat_rotate_inv(ori, raw_ang),
+                    drives.get(idx).copied().unwrap_or_default().angular_limit(),
+                );
             } else {
                 body.position = backup.0;
                 body.orientation = backup.1;
@@ -883,7 +937,11 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
                         hull_grounded = true;
                     }
                     if is_static && n[1] <= 0.5 && !m.points.is_empty() {
-                        let min_dist = m.points.iter().map(|p| p.dist).fold(f64::INFINITY, f64::min);
+                        let min_dist = m
+                            .points
+                            .iter()
+                            .map(|p| p.dist)
+                            .fold(f64::INFINITY, f64::min);
                         if min_dist < 0.0 && min_dist.is_finite() {
                             let depth = (-min_dist).min(2.0);
                             for i in 0..3 {
@@ -956,29 +1014,48 @@ mod tests {
         for facing in [North, South, East, West, Up, Down] {
             for rpm in [-60., 60.] {
                 let mut body = RigidContraption::from_blocks(
-                    1, [1., 64., 0.],
+                    1,
+                    [1., 64., 0.],
                     vec![
                         BlockCell::new([0; 3], "minecraft:stone", facing),
                         BlockCell::new([1, 1, 1], "minecraft:iron_block", facing),
                     ],
                 );
                 let mut pin = SwivelDrive {
-                    pivot: [1.5, 64.5, 0.5], facing, cog_rpm: rpm, unlocked: false, shaft: None,
+                    pivot: [1.5, 64.5, 0.5],
+                    facing,
+                    cog_rpm: rpm,
+                    unlocked: false,
+                    shaft: None,
                 };
                 let tick = |b: &mut RigidContraption, p| {
-                    let d = VesselDrive { swivel: Some(p), ..Default::default() };
+                    let d = VesselDrive {
+                        swivel: Some(p),
+                        ..Default::default()
+                    };
                     step_vessels_with_drives(&mut [b], &[d], 0.05, &|_| Vec::<[f64; 6]>::new());
                     assert!(v_len(v_sub(b.local_to_world([0.5; 3]), p.pivot)) < 1e-7);
                 };
-                for _ in 0..5 { tick(&mut body, pin); }
+                for _ in 0..5 {
+                    tick(&mut body, pin);
+                }
                 let actual = body.angular_velocity;
-                assert!(v_len(v_sub(actual, v_scale(pin.axis(), pin.target()))) < 0.15,
-                        "{facing:?} at {rpm} RPM gave {actual:?}");
+                assert!(
+                    v_len(v_sub(actual, v_scale(pin.axis(), pin.target()))) < 0.15,
+                    "{facing:?} at {rpm} RPM gave {actual:?}"
+                );
                 let at_rest = body.orientation;
                 pin.cog_rpm = 0.;
-                for _ in 0..10 { tick(&mut body, pin); }
+                for _ in 0..10 {
+                    tick(&mut body, pin);
+                }
                 assert_eq!(body.angular_velocity, [0.; 3]);
-                assert!(body.orientation.iter().zip(at_rest).all(|(a,b)| (a-b).abs() < 1e-7));
+                assert!(
+                    body.orientation
+                        .iter()
+                        .zip(at_rest)
+                        .all(|(a, b)| (a - b).abs() < 1e-7)
+                );
                 pin.unlocked = true;
                 body.angular_velocity = v_scale(pin.axis(), 1.0);
                 tick(&mut body, pin);
@@ -989,11 +1066,25 @@ mod tests {
 
     #[test]
     fn swivel_back_shaft_has_independent_speed_and_limited_stress() {
-        let cargo = [BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::North)];
-        let solve = |capacity| crate::onboard::evaluate_with_bearing(&cargo, 70., 0., Some(SwivelDrive {
-            pivot: [0.5; 3], facing: Facing::North, cog_rpm: 16., unlocked: true,
-            shaft: Some((-64., capacity)),
-        }));
+        let cargo = [BlockCell::new(
+            [0; 3],
+            "aeronautics:wooden_propeller",
+            Facing::North,
+        )];
+        let solve = |capacity| {
+            crate::onboard::evaluate_with_bearing(
+                &cargo,
+                70.,
+                0.,
+                Some(SwivelDrive {
+                    pivot: [0.5; 3],
+                    facing: Facing::North,
+                    cog_rpm: 16.,
+                    unlocked: true,
+                    shaft: Some((-64., capacity)),
+                }),
+            )
+        };
         assert_eq!(solve(1024.).drives[&[0; 3]], 64.);
         assert_eq!(solve(20.).drives[&[0; 3]], 0.);
     }
@@ -1012,14 +1103,25 @@ mod tests {
         );
         hull.velocity = [12.0, 0.0, 0.0];
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] == 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] == 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..25 {
             step_vessels(&mut [&mut hull], &[PilotInput::default()], 0.05, &floor);
         }
-        assert!(hull.position[0] > 5.0, "slid across multiple voxel seams: x={}", hull.position[0]);
+        assert!(
+            hull.position[0] > 5.0,
+            "slid across multiple voxel seams: x={}",
+            hull.position[0]
+        );
         let (_, pitch, roll) = quat_to_yaw_pitch_roll(hull.orientation);
-        assert!(pitch.abs() < 1.0 && roll.abs() < 1.0, "snagged on seam: pitch={pitch} roll={roll}");
+        assert!(
+            pitch.abs() < 1.0 && roll.abs() < 1.0,
+            "snagged on seam: pitch={pitch} roll={roll}"
+        );
     }
 
     #[test]
@@ -1031,7 +1133,11 @@ mod tests {
         );
         hull.velocity = [45.0, 0.0, 0.0];
         let wall = |p: Pos| -> &[[f64; 6]] {
-            if p[0] == 3 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[0] == 3 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..10 {
             step_vessels(&mut [&mut hull], &[PilotInput::default()], 0.05, &wall);
@@ -1051,19 +1157,31 @@ mod tests {
         let mut floor_blocks = Vec::new();
         for x in -2..=2 {
             for z in -2..=2 {
-                floor_blocks.push(BlockCell::new([x, 0, z], "minecraft:iron_block", Facing::North));
+                floor_blocks.push(BlockCell::new(
+                    [x, 0, z],
+                    "minecraft:iron_block",
+                    Facing::North,
+                ));
             }
         }
         let mut carrier = RigidContraption::from_blocks(1, [0.0, 64.0, 0.0], floor_blocks);
         let mut craft_blocks = Vec::new();
         for x in -1..=1 {
             for z in -1..=1 {
-                craft_blocks.push(BlockCell::new([x, 0, z], "minecraft:oak_planks", Facing::North));
+                craft_blocks.push(BlockCell::new(
+                    [x, 0, z],
+                    "minecraft:oak_planks",
+                    Facing::North,
+                ));
             }
         }
         let mut craft = RigidContraption::from_blocks(2, [0.0, 65.1, 0.0], craft_blocks);
         let ground = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] <= 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..40 {
             step_vessels(
@@ -1074,9 +1192,16 @@ mod tests {
             );
         }
         assert!(carrier.grounded && craft.grounded);
-        assert!((craft.position[1] - 65.0).abs() < 0.08, "y={}", craft.position[1]);
+        assert!(
+            (craft.position[1] - 65.0).abs() < 0.08,
+            "y={}",
+            craft.position[1]
+        );
         let (_, pitch, roll) = quat_to_yaw_pitch_roll(craft.orientation);
-        assert!(pitch.abs() < 0.5 && roll.abs() < 0.5, "pitch={pitch} roll={roll}");
+        assert!(
+            pitch.abs() < 0.5 && roll.abs() < 0.5,
+            "pitch={pitch} roll={roll}"
+        );
     }
 
     #[test]
@@ -1093,7 +1218,11 @@ mod tests {
             ],
         );
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 79 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] <= 79 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for tick in 0..200 {
             step_vessels(&mut [&mut hull], &[PilotInput::default()], 0.05, &floor);
@@ -1112,10 +1241,18 @@ mod tests {
         let mut hull = RigidContraption::from_blocks(
             10,
             [2.0, 64.0, 2.0],
-            vec![BlockCell::new([0, 0, 0], "minecraft:oak_planks", Facing::North)],
+            vec![BlockCell::new(
+                [0, 0, 0],
+                "minecraft:oak_planks",
+                Facing::North,
+            )],
         );
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] == 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] == 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..10 {
             step_vessels(&mut [&mut hull], &[PilotInput::default()], 0.05, &floor);
@@ -1140,7 +1277,11 @@ mod tests {
         let mut hull = RigidContraption::from_blocks(
             11,
             [0.0, 64.0, 0.0],
-            vec![BlockCell::new([0, 0, 0], "minecraft:oak_planks", Facing::North)],
+            vec![BlockCell::new(
+                [0, 0, 0],
+                "minecraft:oak_planks",
+                Facing::North,
+            )],
         );
         let floor_wall = |p: Pos| -> &[[f64; 6]] {
             if p[1] <= 63 || p[0] == 5 {
@@ -1159,7 +1300,11 @@ mod tests {
         for _ in 0..40 {
             step_vessels_with_drives(&mut [&mut hull], &[drive], 0.05, &floor_wall);
         }
-        assert!(hull.position[1] > 66.0, "must lift off ground: y={}", hull.position[1]);
+        assert!(
+            hull.position[1] > 66.0,
+            "must lift off ground: y={}",
+            hull.position[1]
+        );
         assert!(
             hull.position[0] <= 4.05,
             "grabbed block must not tunnel past wall at x=5: x={}",
@@ -1172,14 +1317,25 @@ mod tests {
         let mut grass = BlockCell::new([0, 0, 0], "minecraft:short_grass", Facing::North);
         grass.shape = Some(Vec::new());
         let mut hull = RigidContraption::from_blocks(12, [0.0, 64.0, 0.0], vec![grass]);
-        assert!(!hull.cached_colliders.is_empty(), "fallback collider must exist");
+        assert!(
+            !hull.cached_colliders.is_empty(),
+            "fallback collider must exist"
+        );
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] <= 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..30 {
             step_vessels(&mut [&mut hull], &[PilotInput::default()], 0.05, &floor);
         }
-        assert!(hull.position[1] >= 63.9, "must rest on floor instead of falling: y={}", hull.position[1]);
+        assert!(
+            hull.position[1] >= 63.9,
+            "must rest on floor instead of falling: y={}",
+            hull.position[1]
+        );
     }
 
     #[test]
@@ -1212,7 +1368,11 @@ mod tests {
         hull.orientation = crate::math::quat_from_euler(12.0_f64.to_radians(), 0.12, 0.08);
         hull.grounded = true;
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] <= 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         let brake_drive = VesselDrive {
             input: PilotInput {
@@ -1226,7 +1386,10 @@ mod tests {
         }
         let (yaw, pitch, roll) = quat_to_yaw_pitch_roll(hull.orientation);
         assert!(yaw.abs() < 2.5, "yaw must settle near 0 mod 90: yaw={yaw}");
-        assert!(pitch.abs() < 2.0 && roll.abs() < 2.0, "must level upright: p={pitch} r={roll}");
+        assert!(
+            pitch.abs() < 2.0 && roll.abs() < 2.0,
+            "must level upright: p={pitch} r={roll}"
+        );
     }
 
     #[test]
@@ -1236,13 +1399,21 @@ mod tests {
         for y in 0..8 {
             for x in 0..16 {
                 for z in 0..16 {
-                    blocks.push(BlockCell::new([x, y, z], "minecraft:oak_planks", Facing::North));
+                    blocks.push(BlockCell::new(
+                        [x, y, z],
+                        "minecraft:oak_planks",
+                        Facing::North,
+                    ));
                 }
             }
         }
         let mut parked = RigidContraption::from_blocks(100, [0.0, 64.0, 0.0], blocks);
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 63 { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { &[] }
+            if p[1] <= 63 {
+                &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            } else {
+                &[]
+            }
         };
         for _ in 0..20 {
             step_vessels(&mut [&mut parked], &[PilotInput::default()], 0.05, &floor);
@@ -1260,7 +1431,11 @@ mod tests {
                 RigidContraption::from_blocks(
                     200 + i,
                     [(i as f64) * 3.0, 64.0, 0.0],
-                    vec![BlockCell::new([0, 0, 0], "minecraft:oak_planks", Facing::North)],
+                    vec![BlockCell::new(
+                        [0, 0, 0],
+                        "minecraft:oak_planks",
+                        Facing::North,
+                    )],
                 )
             })
             .collect();
@@ -1284,10 +1459,7 @@ mod tests {
 
         println!(
             "BENCH_2048_PARKED median={:.4}ms p95={:.4}ms | BENCH_8_WITH_GRAB median={:.4}ms p95={:.4}ms",
-            times_parked[50],
-            times_parked[95],
-            times_eight[50],
-            times_eight[95],
+            times_parked[50], times_parked[95], times_eight[50], times_eight[95],
         );
     }
 }

@@ -60,7 +60,11 @@ impl Reader<'_> {
     }
 
     fn expect(&mut self, c: char) -> Result<(), String> {
-        if self.eat(c) { Ok(()) } else { Err(format!("expected '{c}' at {}", self.at)) }
+        if self.eat(c) {
+            Ok(())
+        } else {
+            Err(format!("expected '{c}' at {}", self.at))
+        }
     }
 
     fn quoted(&mut self, quote: char) -> Result<String, String> {
@@ -145,7 +149,10 @@ impl Reader<'_> {
         // `[B;` `[I;` `[L;`
         self.skip();
         let rest = &self.text[self.at..];
-        let kind = rest.chars().next().filter(|c| matches!(c, 'B' | 'I' | 'L') && rest[1..].trim_start().starts_with(';'));
+        let kind = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, 'B' | 'I' | 'L') && rest[1..].trim_start().starts_with(';'));
         if let Some(kind) = kind {
             self.at += 1;
             self.expect(';')?;
@@ -180,7 +187,16 @@ fn typed_array(kind: char, items: Vec<Value>) -> Result<Value, String> {
     let bad = || format!("a '{kind}' array holds only its own numbers");
     Ok(match kind {
         'B' => Value::ByteArray(
-            items.into_iter().map(|v| if let Value::Byte(b) = v { Ok(b) } else { Err(bad()) }).collect::<Result<_, _>>()?,
+            items
+                .into_iter()
+                .map(|v| {
+                    if let Value::Byte(b) = v {
+                        Ok(b)
+                    } else {
+                        Err(bad())
+                    }
+                })
+                .collect::<Result<_, _>>()?,
         ),
         'I' => Value::IntArray(
             items
@@ -221,7 +237,9 @@ fn scalar(word: &str) -> Value {
     };
     let decimal = digits.parse::<f64>().is_ok()
         && digits.bytes().any(|b| b.is_ascii_digit())
-        && digits.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E'));
+        && digits
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E'));
     let parsed = match suffix {
         Some('b') if integer => digits.parse().ok().map(Value::Byte),
         Some('s') if integer => digits.parse().ok().map(Value::Short),
@@ -261,7 +279,10 @@ mod tests {
     #[test]
     fn a_word_that_is_not_a_number_is_a_string() {
         assert_eq!(ok("abc"), Value::Str("abc".into()));
-        assert_eq!(ok("minecraft:chest"[..9].trim_end_matches(':')), Value::Str("minecraft".into()));
+        assert_eq!(
+            ok("minecraft:chest"[..9].trim_end_matches(':')),
+            Value::Str("minecraft".into())
+        );
         assert_eq!(ok("1x"), Value::Str("1x".into()));
         assert_eq!(ok("300b"), Value::Str("300b".into()));
     }
@@ -275,12 +296,25 @@ mod tests {
 
     #[test]
     fn compounds_and_lists_nest() {
-        let v = ok(r#"{"id":"minecraft:sign", x: 1, messages:["a","b"], empty:{}, at:[I;1,2,3], b:[B;1b,2b], l:[L;1L]}"#);
-        let Value::Compound(fields) = v else { panic!("compound") };
-        let get = |k: &str| fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).unwrap();
+        let v = ok(
+            r#"{"id":"minecraft:sign", x: 1, messages:["a","b"], empty:{}, at:[I;1,2,3], b:[B;1b,2b], l:[L;1L]}"#,
+        );
+        let Value::Compound(fields) = v else {
+            panic!("compound")
+        };
+        let get = |k: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
         assert_eq!(get("id"), Value::Str("minecraft:sign".into()));
         assert_eq!(get("x"), Value::Int(1));
-        assert_eq!(get("messages"), Value::List(vec![Value::Str("a".into()), Value::Str("b".into())]));
+        assert_eq!(
+            get("messages"),
+            Value::List(vec![Value::Str("a".into()), Value::Str("b".into())])
+        );
         assert_eq!(get("empty"), Value::Compound(vec![]));
         assert_eq!(get("at"), Value::IntArray(vec![1, 2, 3]));
         assert_eq!(get("b"), Value::ByteArray(vec![1, 2]));
@@ -308,14 +342,19 @@ mod tests {
     fn a_trailing_comma_and_an_empty_list_are_fine() {
         assert_eq!(ok("[]"), Value::List(vec![]));
         assert_eq!(ok("[1,]"), Value::List(vec![Value::Int(1)]));
-        assert_eq!(ok("{a:1,}"), Value::Compound(vec![("a".into(), Value::Int(1))]));
+        assert_eq!(
+            ok("{a:1,}"),
+            Value::Compound(vec![("a".into(), Value::Int(1))])
+        );
     }
 
     #[test]
     fn what_the_writer_prints_reads_back() {
         // the shape machines::display_link_target::to_snbt writes
         let text = r#"{"messages":["a \"b\"",""],"is_waxed":0b,"n":3,"at":[I;1,2,3],"f":1.5f,"d":2.0d,"l":7L}"#;
-        let Value::Compound(fields) = ok(text) else { panic!("compound") };
+        let Value::Compound(fields) = ok(text) else {
+            panic!("compound")
+        };
         assert_eq!(fields.len(), 7);
         assert_eq!(fields[1], ("is_waxed".into(), Value::Byte(0)));
         assert_eq!(fields[4], ("f".into(), Value::Float(1.5)));

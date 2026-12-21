@@ -14,12 +14,12 @@
 //!   imported from the jar for the still one). Their lava interactions (`registerFluidInteractions`)
 //!   are not declared.
 
-use create_kinetics::rules::pump::{Cell, Faces};
-use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntityDraw, Compound, CubeFace, Direction, Hooks, Host, NativeFluidRenderOptions,
     NativeFluidStack,
 };
+use create_kinetics::rules::pump::{Cell, Faces};
+use create_kinetics::{Axis, Dir};
 
 pub type Pos = [i32; 3];
 
@@ -82,12 +82,17 @@ pub fn pipe_axis(host: &dyn Host, pos: Pos) -> Option<Axis> {
         FLUID_VALVE => {
             let facing = property("facing").as_deref().and_then(Dir::from_name)?;
             let along_first = property("axis_along_first").as_deref() == Some("true");
-            Some(create_kinetics::rules::fluid_pipe::valve_pipe_axis(facing, along_first))
+            Some(create_kinetics::rules::fluid_pipe::valve_pipe_axis(
+                facing,
+                along_first,
+            ))
         }
         SMART_FLUID_PIPE => {
             let face = property("face")?;
             let facing = property("facing").as_deref().and_then(Dir::from_name)?;
-            Some(create_kinetics::rules::fluid_pipe::smart_pipe_axis(&face, facing))
+            Some(create_kinetics::rules::fluid_pipe::smart_pipe_axis(
+                &face, facing,
+            ))
         }
         _ => None,
     }
@@ -155,11 +160,19 @@ pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell 
                 .collect();
             Cell::Pipe(Faces::of(&open))
         }
-        GLASS_FLUID_PIPE => match host.block_property(pos, "axis").as_deref().and_then(Axis::from_name) {
+        GLASS_FLUID_PIPE => match host
+            .block_property(pos, "axis")
+            .as_deref()
+            .and_then(Axis::from_name)
+        {
             Some(axis) => Cell::Pipe(Faces::axis(axis)),
             None => Cell::Nothing,
         },
-        MECHANICAL_PUMP => match host.block_property(pos, "facing").as_deref().and_then(Dir::from_name) {
+        MECHANICAL_PUMP => match host
+            .block_property(pos, "facing")
+            .as_deref()
+            .and_then(Dir::from_name)
+        {
             Some(facing) => Cell::Pump(facing),
             None => Cell::Nothing,
         },
@@ -183,7 +196,8 @@ pub fn has_fluid_capability(host: &mut dyn Host, pos: Pos, face: Direction) -> b
     let dimension = host.dimension();
     let ours = host.fluid_tanks(dimension, pos, face).is_some();
     let has_block_entity = ours || host.block_entity_tag(dimension, pos).is_some();
-    let has_handler = ours || (has_block_entity && host.fluid_tanks_mut(dimension, pos, face).is_some());
+    let has_handler =
+        ours || (has_block_entity && host.fluid_tanks_mut(dimension, pos, face).is_some());
     create_kinetics::rules::fluids::has_capability(has_block_entity, has_handler)
 }
 
@@ -209,7 +223,9 @@ pub fn room(host: &mut dyn Host, pos: Pos, face: Direction, fluid: &str) -> i32 
 pub fn contents(host: &mut dyn Host, pos: Pos, face: Direction) -> Option<(String, i32)> {
     let dimension = host.dimension();
     let tanks = host.fluid_tanks_mut(dimension, pos, face)?;
-    let first = tanks.iter().find(|t| t.can_drain && t.fluid.is_some() && t.amount > 0)?;
+    let first = tanks
+        .iter()
+        .find(|t| t.can_drain && t.fluid.is_some() && t.amount > 0)?;
     let fluid = first.fluid.clone()?;
     let total = tanks
         .iter()
@@ -231,9 +247,16 @@ pub fn draw_fluid(
 ) {
     // A potion fluid (`rules/potion_fluid.rs`) is water in the potion's colour, as Create's `PotionFluidType` tints it.
     let potion = create_kinetics::rules::potion_fluid::parse(fluid);
-    let colour = potion.as_ref().map(|p| crate::compat::brewing::potion_color(p.potion.as_deref()));
+    let colour = potion
+        .as_ref()
+        .map(|p| crate::compat::brewing::potion_color(p.potion.as_deref()));
     let stack = NativeFluidStack {
-        fluid: if potion.is_some() { "minecraft:water" } else { fluid }.to_owned(),
+        fluid: if potion.is_some() {
+            "minecraft:water"
+        } else {
+            fluid
+        }
+        .to_owned(),
         amount,
         components: Compound::new(),
     };

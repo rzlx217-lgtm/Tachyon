@@ -80,7 +80,10 @@ pub fn fill_tick(speed: f32, air: i32, timer: i32, max: i32) -> Fill {
         return Fill { air, timer };
     }
     if timer > 0 {
-        return Fill { air, timer: timer - 1 };
+        return Fill {
+            air,
+            timer: timer - 1,
+        };
     }
     if air == max {
         return Fill { air, timer };
@@ -98,8 +101,16 @@ pub fn fill_tick(speed: f32, air: i32, timer: i32, max: i32) -> Fill {
 /// corner whatever the pose, so both are turned here: `(axis, pivot)`, in blocks.
 pub fn cog_spin(turn: f32) -> ([f32; 3], [f32; 3]) {
     let axis = super::chain_conveyor::rotate_y([1.0, 0.0, 0.0], f64::from(turn));
-    let pivot = super::chain_conveyor::rotate_y([0.0, 6.5 / 16.0, 11.0 / 16.0 - 0.5], f64::from(turn));
-    (axis.map(|v| v as f32), [pivot[0] as f32 + 0.5, pivot[1] as f32, pivot[2] as f32 + 0.5])
+    let pivot =
+        super::chain_conveyor::rotate_y([0.0, 6.5 / 16.0, 11.0 / 16.0 - 0.5], f64::from(turn));
+    (
+        axis.map(|v| v as f32),
+        [
+            pivot[0] as f32 + 0.5,
+            pivot[1] as f32,
+            pivot[2] as f32 + 0.5,
+        ],
+    )
 }
 
 #[cfg(test)]

@@ -148,7 +148,11 @@ impl<L: FnMut(Pos) -> Option<Part>> Region<L> {
 
     /// `partAt`: the block at `pos`, if it is a vault and not being removed.
     pub fn get(&mut self, pos: Pos) -> Option<Part> {
-        if self.removed.as_ref().is_some_and(|(removed, _)| *removed == pos) {
+        if self
+            .removed
+            .as_ref()
+            .is_some_and(|(removed, _)| *removed == pos)
+        {
             return None;
         }
         if !self.parts.contains_key(&pos) {
@@ -365,11 +369,7 @@ fn of_width<L: FnMut(Pos) -> Option<Part>>(
 /// `ConnectivityHandler.splitMulti`: the vault block at `pos` is going away (or changing), so
 /// the whole vault it is part of comes apart into single blocks. `part` is the block as it is
 /// now.
-pub fn split_removed<L: FnMut(Pos) -> Option<Part>>(
-    region: &mut Region<L>,
-    pos: Pos,
-    part: Part,
-) {
+pub fn split_removed<L: FnMut(Pos) -> Option<Part>>(region: &mut Region<L>, pos: Pos, part: Part) {
     region.removed = Some((pos, part));
     let mut cache = Cache::new();
     split_with(region, &mut cache, pos);
@@ -422,7 +422,9 @@ fn split_with<L: FnMut(Pos) -> Option<Part>>(region: &mut Region<L>, cache: &mut
         for x in 0..be.width {
             for z in 0..be.width {
                 let there = at(origin, be.axis, y, x, z);
-                let Some(part) = region.get(there) else { continue };
+                let Some(part) = region.get(there) else {
+                    continue;
+                };
                 if part.controller != origin {
                     continue;
                 }
@@ -494,7 +496,10 @@ mod tests {
 
     fn world(positions: &[Pos], axis: Axis) -> World {
         Rc::new(RefCell::new(
-            positions.iter().map(|p| (*p, Part::new(*p, axis))).collect(),
+            positions
+                .iter()
+                .map(|p| (*p, Part::new(*p, axis)))
+                .collect(),
         ))
     }
 
@@ -520,7 +525,9 @@ mod tests {
                 .filter(|(_, p)| p.update_connectivity)
                 .map(|(pos, _)| *pos)
                 .collect();
-            let Some(pos) = todo.first().copied() else { return };
+            let Some(pos) = todo.first().copied() else {
+                return;
+            };
             let is_controller = {
                 let mut w = world.borrow_mut();
                 let part = w.get_mut(&pos).unwrap();
@@ -606,7 +613,10 @@ mod tests {
         let w = w.borrow();
         let c = &w[&[0, 0, 0]];
         assert_eq!((c.width, c.length, c.large(), c.blocks()), (3, 3, true, 27));
-        assert!(big.iter().all(|b| w[b].controller == [0, 0, 0] && w[b].large()));
+        assert!(
+            big.iter()
+                .all(|b| w[b].controller == [0, 0, 0] && w[b].large())
+        );
     }
 
     #[test]
@@ -623,7 +633,8 @@ mod tests {
     #[test]
     fn vaults_of_different_axes_do_not_join() {
         let w = world(&[[0, 0, 0]], Axis::X);
-        w.borrow_mut().insert([1, 0, 0], Part::new([1, 0, 0], Axis::Z));
+        w.borrow_mut()
+            .insert([1, 0, 0], Part::new([1, 0, 0], Axis::Z));
         settle(&w);
         let w = w.borrow();
         assert_eq!(w[&[0, 0, 0]].blocks(), 1);
@@ -635,7 +646,8 @@ mod tests {
         let w = world(&line(Axis::X, 2), Axis::X);
         settle(&w);
         // One more beyond the end (a higher x).
-        w.borrow_mut().insert([2, 0, 0], Part::new([2, 0, 0], Axis::X));
+        w.borrow_mut()
+            .insert([2, 0, 0], Part::new([2, 0, 0], Axis::X));
         settle(&w);
         {
             let w = w.borrow();
@@ -643,7 +655,8 @@ mod tests {
             assert_eq!(w[&[2, 0, 0]].controller, [0, 0, 0]);
         }
         // And one before the start (a lower x) takes over as controller.
-        w.borrow_mut().insert([-1, 0, 0], Part::new([-1, 0, 0], Axis::X));
+        w.borrow_mut()
+            .insert([-1, 0, 0], Part::new([-1, 0, 0], Axis::X));
         settle(&w);
         let w = w.borrow();
         // The vault is already 3 long: the new block can't join, so the line stays as it was.
@@ -655,7 +668,8 @@ mod tests {
     fn a_block_before_the_start_becomes_the_controller_of_a_short_line() {
         let w = world(&line(Axis::X, 2), Axis::X);
         settle(&w);
-        w.borrow_mut().insert([-1, 0, 0], Part::new([-1, 0, 0], Axis::X));
+        w.borrow_mut()
+            .insert([-1, 0, 0], Part::new([-1, 0, 0], Axis::X));
         settle(&w);
         let w = w.borrow();
         assert_eq!(w[&[-1, 0, 0]].length, 3);
@@ -675,7 +689,10 @@ mod tests {
         w.borrow_mut().remove(&[1, 0, 0]);
         {
             let w = w.borrow();
-            assert!(w.values().all(|p| p.width == 1 && p.length == 1 && p.update_connectivity));
+            assert!(
+                w.values()
+                    .all(|p| p.width == 1 && p.length == 1 && p.update_connectivity)
+            );
         }
         settle(&w);
         let w = w.borrow();

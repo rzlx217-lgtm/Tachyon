@@ -22,15 +22,16 @@
 //! - A placed drill does not line up with a shaft beside it (`getPreferredFacing`), and keeps no
 //!   placement helper (`PlacementHelpers`: right-clicking a drill with a drill).
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
+    ModBlockEntity, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::drill::{
     self as rules, Breaker, DAMAGE_SCAN, DROP_SPREAD, PICKUP_DELAY, Step, Target,
 };
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, ModBlockEntity,
-    RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use crate::{kinetic, util};
 
@@ -94,7 +95,8 @@ fn target_of(host: &dyn Host, at: Pos, tool: &dyn Tool) -> (Target, String) {
     let non_breakable = host
         .block_name_in_tag(&block, "create:non_breakable")
         .unwrap_or(false);
-    let breakable = rules::is_breakable(&block, hardness, non_breakable) && tool.allowed(host, at, &block);
+    let breakable =
+        rules::is_breakable(&block, hardness, non_breakable) && tool.allowed(host, at, &block);
     (
         Target {
             hardness,

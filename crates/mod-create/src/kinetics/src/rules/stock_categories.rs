@@ -15,7 +15,7 @@ use super::gui_textures::{Blit, Gui};
 use super::gui_textures_logistics as art;
 use super::item_screen::Kind;
 use super::stock_grid::Scroll;
-use super::stock_screen::{parse_pos, Cue, LIST_SEP, PART_SEP, SEP};
+use super::stock_screen::{Cue, LIST_SEP, PART_SEP, SEP, parse_pos};
 use super::trains::station_screen::TextField;
 
 /// `CARD_HEADER` and `CARD_WIDTH`.
@@ -33,7 +33,10 @@ pub const INVENTORY_SLOTS: usize = 36;
 
 /// The items a category's filter can be (`mayPlace`: `FilterItem`, which the Package Filter is one of).
 pub fn is_category_filter(id: &str) -> bool {
-    matches!(id, "create:filter" | "create:attribute_filter" | "create:package_filter")
+    matches!(
+        id,
+        "create:filter" | "create:attribute_filter" | "create:package_filter"
+    )
 }
 
 /// A filter's hover name when it has no custom name.
@@ -74,13 +77,39 @@ pub struct Open {
 
 impl Open {
     pub fn encode(&self) -> String {
-        let clean = |s: &str| s.chars().map(|c| if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() { ' ' } else { c }).collect::<String>();
+        let clean = |s: &str| {
+            s.chars()
+                .map(|c| {
+                    if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() {
+                        ' '
+                    } else {
+                        c
+                    }
+                })
+                .collect::<String>()
+        };
         let join = |items: Vec<String>| items.join(&LIST_SEP.to_string());
-        let entries = join(self.entries.iter().map(|e| format!("{}{PART_SEP}{}", clean(&e.name), clean(&e.id))).collect());
+        let entries = join(
+            self.entries
+                .iter()
+                .map(|e| format!("{}{PART_SEP}{}", clean(&e.name), clean(&e.id)))
+                .collect(),
+        );
         let inventory = join(
             self.inventory
                 .iter()
-                .map(|s| s.as_ref().map(|s| format!("{}{PART_SEP}{}{PART_SEP}{}", clean(&s.id), s.count, clean(&s.name))).unwrap_or_default())
+                .map(|s| {
+                    s.as_ref()
+                        .map(|s| {
+                            format!(
+                                "{}{PART_SEP}{}{PART_SEP}{}",
+                                clean(&s.id),
+                                s.count,
+                                clean(&s.name)
+                            )
+                        })
+                        .unwrap_or_default()
+                })
                 .collect(),
         );
         [
@@ -104,7 +133,10 @@ impl Open {
         if n > 0 {
             for part in p[4].split(LIST_SEP) {
                 let (name, id) = part.split_once(PART_SEP)?;
-                entries.push(CategoryEntry { name: name.to_owned(), id: id.to_owned() });
+                entries.push(CategoryEntry {
+                    name: name.to_owned(),
+                    id: id.to_owned(),
+                });
             }
         }
         if entries.len() != n {
@@ -114,12 +146,24 @@ impl Open {
             .split(LIST_SEP)
             .map(|slot| {
                 let f: Vec<&str> = slot.split(PART_SEP).collect();
-                (f.len() == 3 && !f[0].is_empty()).then(|| f[1].parse().ok().map(|count| InvSlot { id: f[0].to_owned(), count, name: f[2].to_owned() })).flatten()
+                (f.len() == 3 && !f[0].is_empty())
+                    .then(|| {
+                        f[1].parse().ok().map(|count| InvSlot {
+                            id: f[0].to_owned(),
+                            count,
+                            name: f[2].to_owned(),
+                        })
+                    })
+                    .flatten()
             })
             .collect();
         inventory.resize(INVENTORY_SLOTS, None);
         inventory.truncate(INVENTORY_SLOTS);
-        Some(Open { ticker: parse_pos(p[0], p[1], p[2])?, entries, inventory })
+        Some(Open {
+            ticker: parse_pos(p[0], p[1], p[2])?,
+            entries,
+            inventory,
+        })
     }
 }
 
@@ -139,8 +183,20 @@ impl Edit {
             Edit::Take { slot, rename } => ("t", *slot, rename),
         };
         let text = rename.as_deref().unwrap_or("");
-        let text: String = text.chars().map(|c| if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() { ' ' } else { c }).collect();
-        format!("{tag}{PART_SEP}{n}{PART_SEP}{}{PART_SEP}{text}", u8::from(rename.is_some()))
+        let text: String = text
+            .chars()
+            .map(|c| {
+                if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        format!(
+            "{tag}{PART_SEP}{n}{PART_SEP}{}{PART_SEP}{text}",
+            u8::from(rename.is_some())
+        )
     }
 
     pub fn decode(text: &str) -> Option<Edit> {
@@ -182,7 +238,10 @@ pub struct Area {
 
 impl Area {
     pub fn has(&self, p: [f32; 2]) -> bool {
-        p[0] >= self.x as f32 && p[0] < (self.x + self.w) as f32 && p[1] >= self.y as f32 && p[1] < (self.y + self.h) as f32
+        p[0] >= self.x as f32
+            && p[0] < (self.x + self.w) as f32
+            && p[1] >= self.y as f32
+            && p[1] < (self.y + self.h) as f32
     }
 }
 
@@ -204,21 +263,44 @@ pub enum Hit {
 
 impl Layout {
     pub fn new(screen: [i32; 2]) -> Layout {
-        Layout { left: (screen[0] - WINDOW_WIDTH) / 2, top: (screen[1] - WINDOW_HEIGHT) / 2 }
+        Layout {
+            left: (screen[0] - WINDOW_WIDTH) / 2,
+            top: (screen[1] - WINDOW_HEIGHT) / 2,
+        }
     }
 
     pub fn confirm(&self) -> Area {
-        Area { x: self.left + WINDOW_WIDTH - 25, y: self.top + WINDOW_HEIGHT - 25, w: 18, h: 18 }
+        Area {
+            x: self.left + WINDOW_WIDTH - 25,
+            y: self.top + WINDOW_HEIGHT - 25,
+            w: 18,
+            h: 18,
+        }
     }
     pub fn editor_confirm(&self) -> Area {
-        Area { x: self.left + 36 + 131, y: self.top + 59, w: 18, h: 18 }
+        Area {
+            x: self.left + 36 + 131,
+            y: self.top + 59,
+            w: 18,
+            h: 18,
+        }
     }
     pub fn name_box(&self) -> Area {
-        Area { x: self.left + 47, y: self.top + 28, w: 124, h: 10 }
+        Area {
+            x: self.left + 47,
+            y: self.top + 28,
+            w: 124,
+            h: 10,
+        }
     }
     /// The filter slot of the editor.
     pub fn slot(&self) -> Area {
-        Area { x: self.left + 16, y: self.top + 24, w: 16, h: 16 }
+        Area {
+            x: self.left + 16,
+            y: self.top + 24,
+            w: 16,
+            h: 16,
+        }
     }
     /// `renderPlayerInventory(leftPos + 10, topPos + 88)`.
     pub fn inventory_picture(&self) -> (i32, i32) {
@@ -226,9 +308,18 @@ impl Layout {
     }
     /// Inventory slot `n` (0 to 8 the hotbar, then the three rows) from `addPlayerSlots(18, 106)`.
     pub fn inventory_slot(&self, n: usize) -> Area {
-        let (col, row) = if n < 9 { (n as i32, 3) } else { ((n as i32 - 9) % 9, (n as i32 - 9) / 9) };
+        let (col, row) = if n < 9 {
+            (n as i32, 3)
+        } else {
+            ((n as i32 - 9) % 9, (n as i32 - 9) / 9)
+        };
         let y = self.top + 106 + row * 18 + if row == 3 { 4 } else { 0 };
-        Area { x: self.left + 18 + col * 18, y, w: 16, h: 16 }
+        Area {
+            x: self.left + 18 + col * 18,
+            y,
+            w: 16,
+            h: 16,
+        }
     }
     pub fn inventory_slot_at(&self, mouse: [f32; 2]) -> Option<usize> {
         (0..INVENTORY_SLOTS).find(|n| self.inventory_slot(*n).has(mouse))
@@ -239,7 +330,12 @@ impl Layout {
     }
     /// The scissor around the cards (`enableScissor`): `[x, y, w, h]`.
     pub fn clip(&self) -> [f32; 4] {
-        [(self.left + 3) as f32, (self.top + 16) as f32, 184.0, (SLICE.h * SLICES + 3) as f32]
+        [
+            (self.left + 3) as f32,
+            (self.top + 16) as f32,
+            184.0,
+            (SLICE.h * SLICES + 3) as f32,
+        ]
     }
     /// Where the title is centred.
     pub fn title_centre(&self) -> i32 {
@@ -315,7 +411,11 @@ impl Item {
         }
         let cut: String = self.name.chars().take(20).collect();
         let cut = cut.trim_end().to_owned();
-        if self.name.chars().count() > 20 { format!("{cut}...") } else { cut }
+        if self.name.chars().count() > 20 {
+            format!("{cut}...")
+        } else {
+            cut
+        }
     }
 }
 
@@ -355,7 +455,12 @@ impl Editor {
                 .entries
                 .into_iter()
                 .enumerate()
-                .map(|(i, e)| Item { source: Source::Existing(i), id: e.id, name: e.name, rename: None })
+                .map(|(i, e)| Item {
+                    source: Source::Existing(i),
+                    id: e.id,
+                    name: e.name,
+                    rename: None,
+                })
                 .collect(),
             inventory: open.inventory,
             scroll: Scroll::default(),
@@ -370,7 +475,11 @@ impl Editor {
         }
         let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
         // Prevent actions outside the window for them.
-        if mx < layout.left || mx >= layout.left + WINDOW_WIDTH || my < layout.top + 15 || my >= layout.top + 99 {
+        if mx < layout.left
+            || mx >= layout.left + WINDOW_WIDTH
+            || my < layout.top + 15
+            || my >= layout.top + 99
+        {
             return None;
         }
         let mut x = mx - layout.left - 20;
@@ -424,12 +533,19 @@ impl Editor {
         };
         let mut name = TextField::new(NAME_LENGTH);
         name.set(&shown);
-        self.editing = Some(Editing { index, slot: item.filter(|i| !i.is_empty()), name, original: shown });
+        self.editing = Some(Editing {
+            index,
+            slot: item.filter(|i| !i.is_empty()),
+            name,
+            original: shown,
+        });
     }
 
     /// `stopEditing`: an empty slot removes the category; a filter in it is kept, named as the box says.
     pub fn stop_editing(&mut self) {
-        let Some(editing) = self.editing.take() else { return };
+        let Some(editing) = self.editing.take() else {
+            return;
+        };
         match (editing.slot, editing.index) {
             (None, Some(index)) => {
                 if index < self.items.len() {
@@ -441,8 +557,16 @@ impl Editor {
                 let value = editing.name.value();
                 let changed = index.is_none() || value != editing.original;
                 if changed {
-                    item.name = if value.trim().is_empty() { title_of(&item.id) } else { value.clone() };
-                    item.rename = Some(if value.trim().is_empty() { String::new() } else { value });
+                    item.name = if value.trim().is_empty() {
+                        title_of(&item.id)
+                    } else {
+                        value.clone()
+                    };
+                    item.rename = Some(if value.trim().is_empty() {
+                        String::new()
+                    } else {
+                        value
+                    });
                 }
                 match index {
                     Some(index) if index < self.items.len() => self.items[index] = item,
@@ -474,12 +598,19 @@ impl Editor {
 
     /// Whether inventory slot `n` holds a filter that can go in a category and that no category already takes.
     pub fn available(&self, n: usize) -> bool {
-        let Some(Some(stack)) = self.inventory.get(n) else { return false };
+        let Some(Some(stack)) = self.inventory.get(n) else {
+            return false;
+        };
         if !is_category_filter(&stack.id) {
             return false;
         }
         let taken = |item: &Item| item.source == Source::Taken(n);
-        !self.items.iter().any(taken) && !self.editing.as_ref().and_then(|e| e.slot.as_ref()).is_some_and(taken)
+        !self.items.iter().any(taken)
+            && !self
+                .editing
+                .as_ref()
+                .and_then(|e| e.slot.as_ref())
+                .is_some_and(taken)
     }
 
     /// A click on a filter of the inventory picture: it goes in the editor's slot.
@@ -487,10 +618,23 @@ impl Editor {
         if !self.available(n) {
             return false;
         }
-        let Some(Some(stack)) = self.inventory.get(n).cloned() else { return false };
-        let Some(editing) = self.editing.as_mut() else { return false };
-        let name = if stack.name.is_empty() { title_of(&stack.id) } else { stack.name.clone() };
-        editing.slot = Some(Item { source: Source::Taken(n), id: stack.id, name: name.clone(), rename: None });
+        let Some(Some(stack)) = self.inventory.get(n).cloned() else {
+            return false;
+        };
+        let Some(editing) = self.editing.as_mut() else {
+            return false;
+        };
+        let name = if stack.name.is_empty() {
+            title_of(&stack.id)
+        } else {
+            stack.name.clone()
+        };
+        editing.slot = Some(Item {
+            source: Source::Taken(n),
+            id: stack.id,
+            name: name.clone(),
+            rename: None,
+        });
         // `containerTick`: a box still on the default text takes the filter's own name.
         if editing.name.value() == NEW_CATEGORY && !stack.name.is_empty() {
             editing.name.set(&name);
@@ -501,7 +645,10 @@ impl Editor {
 
     /// `mouseClicked`.
     pub fn click(&mut self, layout: &Layout, mouse: [f32; 2], button: i32) -> Outcome {
-        let mut out = Outcome { handled: true, ..Outcome::default() };
+        let mut out = Outcome {
+            handled: true,
+            ..Outcome::default()
+        };
         let lmb = button == 0;
         if self.editing.is_some() {
             if lmb && layout.editor_confirm().has(mouse) {
@@ -592,18 +739,31 @@ impl Editor {
                 ]);
             }
             if layout.name_box().has(mouse) && !editing.name.focused {
-                return Some(vec!["Category Name".to_owned(), "Left-Click to Edit".to_owned()]);
+                return Some(vec![
+                    "Category Name".to_owned(),
+                    "Left-Click to Edit".to_owned(),
+                ]);
             }
             return None;
         }
         match self.hit(layout, mouse)? {
             Hit::Edit(i) => {
                 let item = self.items.get(i)?;
-                Some(vec![if item.is_empty() { EMPTY_NAME.to_owned() } else { item.name.clone() }, "Left-Click to Edit".to_owned()])
+                Some(vec![
+                    if item.is_empty() {
+                        EMPTY_NAME.to_owned()
+                    } else {
+                        item.name.clone()
+                    },
+                    "Left-Click to Edit".to_owned(),
+                ])
             }
             Hit::Delete(_) => Some(vec!["Delete Category".to_owned()]),
             Hit::Up(_) => Some(vec!["Move up".to_owned(), "Shift moves to top".to_owned()]),
-            Hit::Down(_) => Some(vec!["Move down".to_owned(), "Shift moves to bottom".to_owned()]),
+            Hit::Down(_) => Some(vec![
+                "Move down".to_owned(),
+                "Shift moves to bottom".to_owned(),
+            ]),
             Hit::New => Some(vec![NEW_CATEGORY.to_owned()]),
         }
     }
@@ -621,7 +781,9 @@ impl Editor {
     /// `keyPressed`: Enter in the box, Escape or the inventory key leave the editor; the box takes the text keys.
     pub fn key(&mut self, key: &str) -> Outcome {
         let mut out = Outcome::default();
-        let Some(editing) = self.editing.as_mut() else { return out };
+        let Some(editing) = self.editing.as_mut() else {
+            return out;
+        };
         let enter = key.ends_with("enter");
         let escape = key == "key.keyboard.escape";
         let inventory = key == "key.keyboard.e" && !editing.name.focused;
@@ -647,8 +809,14 @@ impl Editor {
         self.items
             .iter()
             .map(|item| match item.source {
-                Source::Existing(index) => Edit::Keep { index: index as u32, rename: item.rename.clone() },
-                Source::Taken(slot) => Edit::Take { slot: slot as u32, rename: item.rename.clone() },
+                Source::Existing(index) => Edit::Keep {
+                    index: index as u32,
+                    rename: item.rename.clone(),
+                },
+                Source::Taken(slot) => Edit::Take {
+                    slot: slot as u32,
+                    rename: item.rename.clone(),
+                },
             })
             .collect()
     }
@@ -660,15 +828,36 @@ mod tests {
 
     fn open() -> Open {
         let mut inventory = vec![None; INVENTORY_SLOTS];
-        inventory[0] = Some(InvSlot { id: "create:filter".into(), count: 1, name: String::new() });
-        inventory[10] = Some(InvSlot { id: "create:attribute_filter".into(), count: 1, name: "Food".into() });
-        inventory[11] = Some(InvSlot { id: "minecraft:stone".into(), count: 64, name: String::new() });
+        inventory[0] = Some(InvSlot {
+            id: "create:filter".into(),
+            count: 1,
+            name: String::new(),
+        });
+        inventory[10] = Some(InvSlot {
+            id: "create:attribute_filter".into(),
+            count: 1,
+            name: "Food".into(),
+        });
+        inventory[11] = Some(InvSlot {
+            id: "minecraft:stone".into(),
+            count: 64,
+            name: String::new(),
+        });
         Open {
             ticker: [4, 5, 6],
             entries: vec![
-                CategoryEntry { name: "Ores".into(), id: "create:filter".into() },
-                CategoryEntry { name: "A very long category name indeed".into(), id: "create:attribute_filter".into() },
-                CategoryEntry { name: "Tools".into(), id: "create:filter".into() },
+                CategoryEntry {
+                    name: "Ores".into(),
+                    id: "create:filter".into(),
+                },
+                CategoryEntry {
+                    name: "A very long category name indeed".into(),
+                    id: "create:attribute_filter".into(),
+                },
+                CategoryEntry {
+                    name: "Tools".into(),
+                    id: "create:filter".into(),
+                },
             ],
             inventory,
         }
@@ -680,20 +869,38 @@ mod tests {
 
     /// The point of card `i`'s name field, `dy` down in it.
     fn field(l: &Layout, i: usize, x: i32) -> [f32; 2] {
-        [(l.left + 20 + x) as f32, (l.top + 24 + i as i32 * CARD_HEADER + 8) as f32]
+        [
+            (l.left + 20 + x) as f32,
+            (l.top + 24 + i as i32 * CARD_HEADER + 8) as f32,
+        ]
     }
 
     #[test]
     fn the_messages_survive_the_wire() {
         let o = open();
         assert_eq!(Open::decode(&o.encode()), Some(o));
-        let none = Open { entries: vec![], ..open() };
+        let none = Open {
+            entries: vec![],
+            ..open()
+        };
         assert_eq!(Open::decode(&none.encode()), Some(none));
         let edits = vec![
-            Edit::Keep { index: 2, rename: None },
-            Edit::Keep { index: 0, rename: Some("Metals".into()) },
-            Edit::Take { slot: 10, rename: Some(String::new()) },
-            Edit::Take { slot: 3, rename: None },
+            Edit::Keep {
+                index: 2,
+                rename: None,
+            },
+            Edit::Keep {
+                index: 0,
+                rename: Some("Metals".into()),
+            },
+            Edit::Take {
+                slot: 10,
+                rename: Some(String::new()),
+            },
+            Edit::Take {
+                slot: 3,
+                rename: None,
+            },
         ];
         for e in edits {
             assert_eq!(Edit::decode(&e.encode()), Some(e.clone()), "{e:?}");
@@ -720,17 +927,55 @@ mod tests {
         assert_eq!(bg[1].dst[1], (l.top + 18) as f32);
         assert_eq!(bg[5].dst[1], (l.top + 98) as f32);
         // The "says" tab sits 6 pixels inside the right edge, 7 below the footer's top.
-        assert_eq!(bg[6].dst[..2], [(l.left + 186) as f32, (l.top + 105) as f32]);
-        assert_eq!(l.confirm(), Area { x: l.left + 167, y: l.top + 106, w: 18, h: 18 });
+        assert_eq!(
+            bg[6].dst[..2],
+            [(l.left + 186) as f32, (l.top + 105) as f32]
+        );
+        assert_eq!(
+            l.confirm(),
+            Area {
+                x: l.left + 167,
+                y: l.top + 106,
+                w: 18,
+                h: 18
+            }
+        );
     }
 
     #[test]
     fn the_inventory_picture_has_three_rows_and_a_hotbar() {
         let l = layout();
-        assert_eq!(l.inventory_slot(9), Area { x: l.left + 18, y: l.top + 106, w: 16, h: 16 });
-        assert_eq!(l.inventory_slot(35), Area { x: l.left + 18 + 8 * 18, y: l.top + 106 + 36, w: 16, h: 16 });
-        assert_eq!(l.inventory_slot(0), Area { x: l.left + 18, y: l.top + 106 + 58, w: 16, h: 16 });
-        assert_eq!(l.inventory_slot_at([(l.left + 20) as f32, (l.top + 108) as f32]), Some(9));
+        assert_eq!(
+            l.inventory_slot(9),
+            Area {
+                x: l.left + 18,
+                y: l.top + 106,
+                w: 16,
+                h: 16
+            }
+        );
+        assert_eq!(
+            l.inventory_slot(35),
+            Area {
+                x: l.left + 18 + 8 * 18,
+                y: l.top + 106 + 36,
+                w: 16,
+                h: 16
+            }
+        );
+        assert_eq!(
+            l.inventory_slot(0),
+            Area {
+                x: l.left + 18,
+                y: l.top + 106 + 58,
+                w: 16,
+                h: 16
+            }
+        );
+        assert_eq!(
+            l.inventory_slot_at([(l.left + 20) as f32, (l.top + 108) as f32]),
+            Some(9)
+        );
     }
 
     #[test]
@@ -741,7 +986,12 @@ mod tests {
         assert_eq!(e.hit(&l, field(&l, 2, 30)), Some(Hit::Edit(2)));
         assert_eq!(e.hit(&l, field(&l, 1, 150)), Some(Hit::Delete(1)));
         // The arrows: up at y 3..10 of the card, down at 11..22; none for the ends.
-        let arrow = |i: usize, dy: i32| [(l.left + 20 + 165) as f32, (l.top + 24 + i as i32 * CARD_HEADER + dy) as f32];
+        let arrow = |i: usize, dy: i32| {
+            [
+                (l.left + 20 + 165) as f32,
+                (l.top + 24 + i as i32 * CARD_HEADER + dy) as f32,
+            ]
+        };
         assert_eq!(e.hit(&l, arrow(1, 5)), Some(Hit::Up(1)));
         assert_eq!(e.hit(&l, arrow(1, 15)), Some(Hit::Down(1)));
         assert_eq!(e.hit(&l, arrow(0, 5)), None);
@@ -753,10 +1003,16 @@ mod tests {
 
     #[test]
     fn the_new_button_comes_after_the_last_card() {
-        let mut e = Editor::new(Open { entries: vec![], ..open() });
+        let mut e = Editor::new(Open {
+            entries: vec![],
+            ..open()
+        });
         let l = layout();
         // With no cards the button is hit 1 to 16 below the list's first row and 1 to 16 over from x = 20.
-        assert_eq!(e.hit(&l, [(l.left + 20 + 8) as f32, (l.top + 24 + 8) as f32]), Some(Hit::New));
+        assert_eq!(
+            e.hit(&l, [(l.left + 20 + 8) as f32, (l.top + 24 + 8) as f32]),
+            Some(Hit::New)
+        );
         e.act(Hit::New, false);
         assert!(e.editing.is_some());
         assert_eq!(e.editing.as_ref().unwrap().name.value(), NEW_CATEGORY);
@@ -766,7 +1022,10 @@ mod tests {
     fn a_card_moves_by_one_or_to_the_end() {
         let mut e = Editor::new(open());
         e.act(Hit::Down(0), false);
-        assert_eq!(e.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>()[..1], ["A very long category name indeed"]);
+        assert_eq!(
+            e.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>()[..1],
+            ["A very long category name indeed"]
+        );
         e.act(Hit::Up(2), true);
         assert_eq!(e.items[0].name, "Tools");
         e.act(Hit::Down(0), true);
@@ -780,7 +1039,12 @@ mod tests {
         let e = Editor::new(open());
         assert_eq!(e.items[0].card_text(), "Ores");
         assert_eq!(e.items[1].card_text(), "A very long category...");
-        let empty = Item { source: Source::Existing(9), id: String::new(), name: String::new(), rename: None };
+        let empty = Item {
+            source: Source::Existing(9),
+            id: String::new(),
+            name: String::new(),
+            rename: None,
+        };
         assert_eq!(empty.card_text(), EMPTY_NAME);
     }
 
@@ -809,7 +1073,10 @@ mod tests {
         assert_eq!(e.items[3].name, "Fo");
         assert_eq!(
             e.edits().last(),
-            Some(&Edit::Take { slot: 10, rename: Some("Fo".into()) })
+            Some(&Edit::Take {
+                slot: 10,
+                rename: Some("Fo".into())
+            })
         );
         // The slot is used now.
         assert!(!e.available(10));
@@ -823,24 +1090,54 @@ mod tests {
         assert_eq!(e.editing.as_ref().unwrap().name.value(), "Ores");
         // Confirmed untouched: nothing to send but the keeping.
         e.stop_editing();
-        assert_eq!(e.edits()[0], Edit::Keep { index: 0, rename: None });
+        assert_eq!(
+            e.edits()[0],
+            Edit::Keep {
+                index: 0,
+                rename: None
+            }
+        );
         e.start_editing(Some(0));
         e.editing.as_mut().unwrap().name.set("Metals");
         e.stop_editing();
-        assert_eq!(e.edits()[0], Edit::Keep { index: 0, rename: Some("Metals".into()) });
+        assert_eq!(
+            e.edits()[0],
+            Edit::Keep {
+                index: 0,
+                rename: Some("Metals".into())
+            }
+        );
         assert_eq!(e.items[0].name, "Metals");
         // A blank name takes the custom name off.
         e.start_editing(Some(0));
         e.editing.as_mut().unwrap().name.set("  ");
         e.stop_editing();
         assert_eq!(e.items[0].name, "List Filter");
-        assert_eq!(e.edits()[0], Edit::Keep { index: 0, rename: Some(String::new()) });
+        assert_eq!(
+            e.edits()[0],
+            Edit::Keep {
+                index: 0,
+                rename: Some(String::new())
+            }
+        );
         // Clearing the slot drops the category.
         e.start_editing(Some(1));
         e.editing.as_mut().unwrap().slot = None;
         e.stop_editing();
         assert_eq!(e.items.len(), 2);
-        assert_eq!(e.edits(), vec![Edit::Keep { index: 0, rename: Some(String::new()) }, Edit::Keep { index: 2, rename: None }]);
+        assert_eq!(
+            e.edits(),
+            vec![
+                Edit::Keep {
+                    index: 0,
+                    rename: Some(String::new())
+                },
+                Edit::Keep {
+                    index: 2,
+                    rename: None
+                }
+            ]
+        );
     }
 
     #[test]
@@ -850,7 +1147,13 @@ mod tests {
         assert!(e.put_in_slot(0));
         e.stop_editing();
         assert_eq!(e.items.last().unwrap().name, NEW_CATEGORY);
-        assert_eq!(e.edits().last(), Some(&Edit::Take { slot: 0, rename: Some(NEW_CATEGORY.into()) }));
+        assert_eq!(
+            e.edits().last(),
+            Some(&Edit::Take {
+                slot: 0,
+                rename: Some(NEW_CATEGORY.into())
+            })
+        );
         // A new one with an empty slot adds nothing.
         e.act(Hit::New, false);
         e.stop_editing();
@@ -859,10 +1162,20 @@ mod tests {
 
     #[test]
     fn the_wheel_scrolls_only_a_list_that_does_not_fit() {
-        let mut e = Editor::new(Open { entries: vec![], ..open() });
+        let mut e = Editor::new(Open {
+            entries: vec![],
+            ..open()
+        });
         e.wheel(-1.0);
         assert_eq!(e.scroll.target, 0.0);
-        e.items = (0..8).map(|i| Item { source: Source::Existing(i), id: "create:filter".into(), name: format!("c{i}"), rename: None }).collect();
+        e.items = (0..8)
+            .map(|i| Item {
+                source: Source::Existing(i),
+                id: "create:filter".into(),
+                name: format!("c{i}"),
+                rename: None,
+            })
+            .collect();
         // 40 - 83 + 160 + 24 = 141.
         assert_eq!(e.max_scroll(), 141.0);
         e.wheel(-1.0);
@@ -876,12 +1189,23 @@ mod tests {
     fn the_tooltips_say_what_the_point_is_over() {
         let e = Editor::new(open());
         let l = layout();
-        assert_eq!(e.tooltip(&l, field(&l, 0, 30)), Some(vec!["Ores".to_owned(), "Left-Click to Edit".to_owned()]));
-        assert_eq!(e.tooltip(&l, field(&l, 0, 150)), Some(vec!["Delete Category".to_owned()]));
+        assert_eq!(
+            e.tooltip(&l, field(&l, 0, 30)),
+            Some(vec!["Ores".to_owned(), "Left-Click to Edit".to_owned()])
+        );
+        assert_eq!(
+            e.tooltip(&l, field(&l, 0, 150)),
+            Some(vec!["Delete Category".to_owned()])
+        );
         assert_eq!(e.tooltip(&l, [0.0, 0.0]), None);
         let mut editing = Editor::new(open());
         editing.act(Hit::New, false);
-        assert_eq!(editing.tooltip(&l, [(l.left + 20) as f32, (l.top + 30) as f32]).unwrap()[0], "Category Filter");
+        assert_eq!(
+            editing
+                .tooltip(&l, [(l.left + 20) as f32, (l.top + 30) as f32])
+                .unwrap()[0],
+            "Category Filter"
+        );
     }
 
     #[test]

@@ -116,7 +116,9 @@ impl State {
 
     /// The block's id without its namespace.
     pub fn path(&self) -> &str {
-        self.name.split_once(':').map_or(&self.name, |(_, path)| path)
+        self.name
+            .split_once(':')
+            .map_or(&self.name, |(_, path)| path)
     }
 
     pub fn is_air(&self) -> bool {
@@ -153,7 +155,11 @@ pub fn sub(a: Pos, b: Pos) -> Pos {
 /// `BlockPos.relative(direction, steps)`.
 pub fn relative(pos: Pos, dir: Dir, steps: i32) -> Pos {
     let n = dir.normal();
-    [pos[0] + n[0] * steps, pos[1] + n[1] * steps, pos[2] + n[2] * steps]
+    [
+        pos[0] + n[0] * steps,
+        pos[1] + n[1] * steps,
+        pos[2] + n[2] * steps,
+    ]
 }
 
 // --- what the search asks the world --------------------------------------------------------------
@@ -212,17 +218,27 @@ impl Fail {
     pub fn message(&self) -> String {
         match self {
             Fail::UnloadedChunk(p) => {
-                format!("Cannot move blocks in an unloaded chunk ({}, {}, {})", p[0], p[1], p[2])
+                format!(
+                    "Cannot move blocks in an unloaded chunk ({}, {}, {})",
+                    p[0], p[1], p[2]
+                )
             }
             Fail::UnmovableBlock(p, name) => {
-                format!("Cannot move the block at ({}, {}, {}): {name}", p[0], p[1], p[2])
+                format!(
+                    "Cannot move the block at ({}, {}, {}): {name}",
+                    p[0], p[1], p[2]
+                )
             }
             Fail::StructureTooLarge => {
                 format!("Structure too large (more than {MAX_BLOCKS_MOVED} blocks)")
             }
-            Fail::TooManyPistonPoles => format!("Too many extension poles behind the piston (more than {MAX_PISTON_POLES})"),
+            Fail::TooManyPistonPoles => {
+                format!("Too many extension poles behind the piston (more than {MAX_PISTON_POLES})")
+            }
             Fail::NoPistonPoles => "The piston has no extension poles behind it".to_owned(),
-            Fail::NoContacts => "Elevators require a horizontal Contact attached to the structure".to_owned(),
+            Fail::NoContacts => {
+                "Elevators require a horizontal Contact attached to the structure".to_owned()
+            }
             Fail::TooManyContacts => "Cannot attach more than one Contact to Elevators".to_owned(),
             Fail::ColumnConflict => {
                 "Another Elevator is already targeting this column of contacts".to_owned()
@@ -275,7 +291,10 @@ pub fn is_brittle_name(state: &State) -> bool {
             || path.ends_with("_wall_sign")
             || path.ends_with("hanging_sign")
             || path.ends_with("pressure_plate")
-            || matches!(path, "rail" | "powered_rail" | "detector_rail" | "activator_rail")
+            || matches!(
+                path,
+                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+            )
             || matches!(path, "repeater" | "comparator" | "redstone_wire")
             || (path.ends_with("_carpet") && path != "moss_carpet" && path != "pale_moss_carpet")
         {
@@ -387,7 +406,12 @@ pub fn movement_allowed(world: &dyn World, state: &State, pos: Pos) -> bool {
     let path = state.path();
     let create = state.name.starts_with("create:");
     // Chassis are always allowed.
-    if create && matches!(path, "linear_chassis" | "secondary_linear_chassis" | "radial_chassis") {
+    if create
+        && matches!(
+            path,
+            "linear_chassis" | "secondary_linear_chassis" | "radial_chassis"
+        )
+    {
         return true;
     }
     if hardness(&state.name) < 0.0 {
@@ -405,7 +429,12 @@ pub fn movement_allowed(world: &dyn World, state: &State, pos: Pos) -> bool {
     if create && matches!(path, "mechanical_piston" | "sticky_mechanical_piston") {
         return state.get("state") != Some("moving");
     }
-    if create && matches!(path, "mechanical_bearing" | "windmill_bearing" | "gantry_shaft") {
+    if create
+        && matches!(
+            path,
+            "mechanical_bearing" | "windmill_bearing" | "gantry_shaft"
+        )
+    {
         return !world.running(pos);
     }
     if state.is("minecraft:grindstone") {
@@ -422,8 +451,11 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
     let vanilla = state.name.starts_with("minecraft:");
     let facing = state.dir("facing");
     if vanilla {
-        if path == "ladder" || path == "wall_torch" || path == "soul_wall_torch"
-            || path == "redstone_wall_torch" || path.ends_with("_wall_sign")
+        if path == "ladder"
+            || path == "wall_torch"
+            || path == "soul_wall_torch"
+            || path == "redstone_wall_torch"
+            || path.ends_with("_wall_sign")
             || path.ends_with("_wall_banner")
         {
             return facing == Some(direction.opposite());
@@ -450,7 +482,8 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
         if path == "flower_pot" || path.starts_with("potted_") {
             return direction == Dir::Down;
         }
-        if matches!(path, "repeater" | "comparator" | "redstone_wire") || path.ends_with("_carpet") {
+        if matches!(path, "repeater" | "comparator" | "redstone_wire") || path.ends_with("_carpet")
+        {
             return direction == Dir::Down;
         }
         if path.ends_with("torch") {
@@ -466,9 +499,17 @@ pub fn attached_towards(world: &dyn World, state: &State, direction: Dir) -> boo
             };
         }
         if let Some(hanging) = state.get("hanging") {
-            return direction == if hanging == "true" { Dir::Up } else { Dir::Down };
+            return direction
+                == if hanging == "true" {
+                    Dir::Up
+                } else {
+                    Dir::Down
+                };
         }
-        if matches!(path, "rail" | "powered_rail" | "detector_rail" | "activator_rail") {
+        if matches!(
+            path,
+            "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+        ) {
             return direction == Dir::Down;
         }
         if path == "bell" {
@@ -612,16 +653,27 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
         if state.has("type") && state.has("facing") && state.name.ends_with("chest") {
             let facing = state.dir("facing");
             match (state.get("type"), facing) {
-                (Some("left"), Some(f)) => add(relative(pos, clockwise(f), 1), &mut frontier, &mut queued),
-                (Some("right"), Some(f)) => {
-                    add(relative(pos, clockwise(f).opposite(), 1), &mut frontier, &mut queued)
+                (Some("left"), Some(f)) => {
+                    add(relative(pos, clockwise(f), 1), &mut frontier, &mut queued)
                 }
+                (Some("right"), Some(f)) => add(
+                    relative(pos, clockwise(f).opposite(), 1),
+                    &mut frontier,
+                    &mut queued,
+                ),
                 _ => {}
             }
         }
         // Bogeys tend to have sticky sides (`AbstractBogeyBlock.getStickySurfaces`: along the track's axis).
-        if matches!(state.name.as_str(), "create:small_bogey" | "create:large_bogey") {
-            let sides = if state.get("axis") == Some("x") { [Dir::East, Dir::West] } else { [Dir::South, Dir::North] };
+        if matches!(
+            state.name.as_str(),
+            "create:small_bogey" | "create:large_bogey"
+        ) {
+            let sides = if state.get("axis") == Some("x") {
+                [Dir::East, Dir::West]
+            } else {
+                [Dir::South, Dir::North]
+            };
             for side in sides {
                 add(relative(pos, side, 1), &mut frontier, &mut queued);
             }
@@ -645,8 +697,10 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
             }
         }
         // Pistons drag their attached poles and extension.
-        if matches!(state.path(), "mechanical_piston" | "sticky_mechanical_piston")
-            && state.name.starts_with("create:")
+        if matches!(
+            state.path(),
+            "mechanical_piston" | "sticky_mechanical_piston"
+        ) && state.name.starts_with("create:")
         {
             let Some(facing) = state.dir("facing") else {
                 continue;
@@ -658,7 +712,8 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
             if is_pole_on(world, behind, facing.axis()) {
                 add(behind, &mut frontier, &mut queued);
             }
-            if state.get("state") == Some("extended") || state.is("create:sticky_mechanical_piston") {
+            if state.get("state") == Some("extended") || state.is("create:sticky_mechanical_piston")
+            {
                 add(relative(pos, facing, 1), &mut frontier, &mut queued);
             }
         }
@@ -669,17 +724,23 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
                     if visited.contains(&offset) {
                         continue;
                     }
-                    let Some(other) = world.state(offset) else { continue };
+                    let Some(other) = world.state(offset) else {
+                        continue;
+                    };
                     let on_axis = other.dir("facing").is_some_and(|f| f.axis() == d.axis());
-                    if (other.is("create:piston_extension_pole") || other.is("create:mechanical_piston_head"))
+                    if (other.is("create:piston_extension_pole")
+                        || other.is("create:mechanical_piston_head"))
                         && on_axis
                     {
                         add(offset, &mut frontier, &mut queued);
                     }
-                    if other.name.starts_with("create:") && other.path().ends_with("mechanical_piston") {
+                    if other.name.starts_with("create:")
+                        && other.path().ends_with("mechanical_piston")
+                    {
                         let piston = other.dir("facing");
                         if piston == Some(d)
-                            || (piston == Some(d.opposite()) && other.get("state") == Some("extended"))
+                            || (piston == Some(d.opposite())
+                                && other.get("state") == Some("extended"))
                         {
                             add(offset, &mut frontier, &mut queued);
                         }
@@ -693,7 +754,9 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
                 if !visited.contains(&offset) {
                     if let Some(other) = world.state(offset) {
                         let pole = other.is("create:piston_extension_pole")
-                            && other.dir("facing").is_some_and(|f| f.axis() == direction.axis());
+                            && other
+                                .dir("facing")
+                                .is_some_and(|f| f.axis() == direction.axis());
                         let piston = other.name.starts_with("create:")
                             && other.path().ends_with("mechanical_piston")
                             && other.dir("facing") == Some(direction)
@@ -714,7 +777,9 @@ pub fn search(world: &dyn World, config: &Config<'_>) -> Result<Found, Fail> {
             if let Some(facing) = state.dir("facing") {
                 let attached = relative(pos, facing, 1);
                 if !visited.contains(&attached)
-                    && world.state(attached).is_some_and(|front| !not_supportive(world, &front, facing.opposite()))
+                    && world
+                        .state(attached)
+                        .is_some_and(|front| !not_supportive(world, &front, facing.opposite()))
                 {
                     add(attached, &mut frontier, &mut queued);
                 }
@@ -843,7 +908,10 @@ fn glueable(state: &State, face: Dir) -> bool {
 }
 
 fn axis_of(state: &State) -> Axis {
-    state.get("axis").and_then(Axis::from_name).unwrap_or(Axis::Y)
+    state
+        .get("axis")
+        .and_then(Axis::from_name)
+        .unwrap_or(Axis::Y)
 }
 
 /// `ChassisBlockEntity.getIncludedBlockPositions`.
@@ -873,7 +941,9 @@ pub fn chassis_targets(
                 if d >= (f64::from(range) + 0.5).powi(2) {
                     continue;
                 }
-                let Some(searched) = world.state(search) else { continue };
+                let Some(searched) = world.state(search) else {
+                    continue;
+                };
                 if !movement_necessary(world, &searched, search) || is_brittle(world, &searched) {
                     continue;
                 }
@@ -902,7 +972,9 @@ pub fn chassis_targets(
         let sticky = glueable(state, facing);
         for i in 1..=range {
             let current = relative(pos, facing, i);
-            let Some(current_state) = world.state(current) else { break };
+            let Some(current_state) = world.state(current) else {
+                break;
+            };
             if forced != Some(facing) && !sticky {
                 break;
             }
@@ -946,8 +1018,11 @@ pub fn chassis_neighbours(world: &dyn World, state: &State, pos: Pos) -> Vec<Pos
     }
     for offset in Dir::ALL {
         let current = relative(pos, offset, 1);
-        let Some(neighbour) = world.state(current) else { continue };
-        let linear = neighbour.is("create:linear_chassis") || neighbour.is("create:secondary_linear_chassis");
+        let Some(neighbour) = world.state(current) else {
+            continue;
+        };
+        let linear = neighbour.is("create:linear_chassis")
+            || neighbour.is("create:secondary_linear_chassis");
         // `LinearChassisBlock.sameKind`.
         if linear && neighbour.name == state.name && axis_of(&neighbour) == axis {
             out.push(current);
@@ -1053,6 +1128,25 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
         return crate::rules::chassis::rotate(state, axis, quarters);
     }
     let mut out = state.clone();
+    // Holders and boreheads have two independent axes. Rotate both, including on roll
+    // and pitch, then express the new shaft relative to the new mounting face.
+    if matches!(
+        state.name.as_str(),
+        "simulated:rope_winch"
+            | "simulated:rope_connector"
+            | "offroad:borehead_bearing"
+            | "offroad:rockcutting_wheel"
+            | "aeronautics:mounted_potato_cannon"
+    ) && let Some(face) = state.dir("facing")
+    {
+        let shaft = crate::rules::gauges::rotation_axis(face, state.flag("axis_along_first"));
+        let turned = rotate_dir(face, axis, quarters);
+        let axle = rotate_dir(axis_positive(shaft), axis, quarters).axis();
+        let along = crate::rules::gauges::rotation_axis(turned, true) == axle;
+        out.set("facing", turned.name());
+        out.set("axis_along_first", if along { "true" } else { "false" });
+        return out;
+    }
     // Create's own `TransformableBlock`s: the directional axis blocks flip `axis_along_first` on
     // a quarter turn (`DirectionalAxisKineticBlock.rotate`).
     if axis == Axis::Y {
@@ -1062,7 +1156,10 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
     let name = state.name.as_str();
     let path = state.path();
     // `FaceAttachedHorizontalDirectionalBlock` (levers, buttons, grindstone).
-    if state.has("face") && state.has("facing") && matches!(state.get("face"), Some("floor" | "wall" | "ceiling")) {
+    if state.has("face")
+        && state.has("facing")
+        && matches!(state.get("face"), Some("floor" | "wall" | "ceiling"))
+    {
         return rotate_face_attached(state, axis, quarters);
     }
     if path.ends_with("_stairs") && name.starts_with("minecraft:") {
@@ -1101,9 +1198,15 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
 /// Whether the block's `facing` can point up and down (a `DirectionalBlock`'s) rather than only
 /// sideways: told by the property of this mod's blocks and vanilla's six-way ones.
 fn has_vertical_facing(state: &State) -> bool {
-    if matches!(state.name.as_str(), "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller"
-        | "aeronautics:propeller_bearing" | "aeronautics:gyroscopic_propeller_bearing"
-        | "simulated:swivel_bearing" | "simulated:swivel_bearing_link_block") {
+    if matches!(
+        state.name.as_str(),
+        "aeronautics:wooden_propeller"
+            | "aeronautics:andesite_propeller"
+            | "aeronautics:propeller_bearing"
+            | "aeronautics:gyroscopic_propeller_bearing"
+            | "simulated:swivel_bearing"
+            | "simulated:swivel_bearing_link_block"
+    ) {
         return true;
     }
     if state.name.starts_with("create:") {
@@ -1114,11 +1217,26 @@ fn has_vertical_facing(state: &State) -> bool {
     }
     matches!(
         state.path(),
-        "piston" | "sticky_piston" | "dispenser" | "dropper" | "observer" | "piston_head"
-            | "end_rod" | "lightning_rod" | "barrel" | "hopper" | "command_block"
-            | "chain_command_block" | "repeating_command_block" | "amethyst_cluster"
-            | "large_amethyst_bud" | "medium_amethyst_bud" | "small_amethyst_bud"
-    ) || state.get("facing").is_some_and(|f| f == "up" || f == "down")
+        "piston"
+            | "sticky_piston"
+            | "dispenser"
+            | "dropper"
+            | "observer"
+            | "piston_head"
+            | "end_rod"
+            | "lightning_rod"
+            | "barrel"
+            | "hopper"
+            | "command_block"
+            | "chain_command_block"
+            | "repeating_command_block"
+            | "amethyst_cluster"
+            | "large_amethyst_bud"
+            | "medium_amethyst_bud"
+            | "small_amethyst_bud"
+    ) || state
+        .get("facing")
+        .is_some_and(|f| f == "up" || f == "down")
 }
 
 /// `BlockState.rotate(Rotation)` about the Y axis, `quarters` counterclockwise quarter turns seen
@@ -1149,7 +1267,10 @@ fn rotate_y(state: &mut State, quarters: i32) {
     // Signs and banners: `rotation` 0 to 15, 4 per quarter. Counterclockwise from above is
     // -4 on the sign's clockwise count (`Rotation.COUNTERCLOCKWISE_90.rotate(rot, 16)`).
     if let Some(rotation) = state.get("rotation").and_then(|r| r.parse::<i32>().ok()) {
-        state.set("rotation", &(rotation - 4 * quarters).rem_euclid(16).to_string());
+        state.set(
+            "rotation",
+            &(rotation - 4 * quarters).rem_euclid(16).to_string(),
+        );
     }
     // Fences, walls, panes, redstone wire, vines and multifaces: the four sides move.
     if state.has("north") || state.has("east") || state.has("south") || state.has("west") {
@@ -1179,10 +1300,18 @@ fn rotate_rail_shape(shape: &str, quarters: i32) -> Option<&'static str> {
     };
     Some(match shape {
         "north_south" => {
-            if quarters % 2 == 1 { "east_west" } else { "north_south" }
+            if quarters % 2 == 1 {
+                "east_west"
+            } else {
+                "north_south"
+            }
         }
         "east_west" => {
-            if quarters % 2 == 1 { "north_south" } else { "east_west" }
+            if quarters % 2 == 1 {
+                "north_south"
+            } else {
+                "east_west"
+            }
         }
         s if s.starts_with("ascending_") => match turn(s.trim_start_matches("ascending_"))? {
             "north" => "ascending_north",
@@ -1204,7 +1333,9 @@ fn rotate_rail_shape(shape: &str, quarters: i32) -> Option<&'static str> {
 fn rotate_stairs(state: &State, axis: Axis, quarters: i32) -> State {
     let mut out = state.clone();
     let half_turn = quarters == 2;
-    let Some(facing) = state.dir("facing") else { return out };
+    let Some(facing) = state.dir("facing") else {
+        return out;
+    };
     if facing.axis() != axis {
         for _ in 0..quarters {
             let direction = out.dir("facing").unwrap_or(facing);
@@ -1237,12 +1368,19 @@ fn rotate_face_attached(state: &State, axis: Axis, quarters: i32) -> State {
         let face = out.get("face").unwrap_or("wall").to_owned();
         let facing = out.dir("facing").unwrap_or(Dir::North);
         let ceiling = face == "ceiling";
-        out.set("facing", if ceiling { forced } else { forced.opposite() }.name());
+        out.set(
+            "facing",
+            if ceiling { forced } else { forced.opposite() }.name(),
+        );
         if face != "wall" {
             out.set("face", "wall");
             continue;
         }
-        let negative = if z { facing.sign() < 0 } else { facing.sign() > 0 };
+        let negative = if z {
+            facing.sign() < 0
+        } else {
+            facing.sign() > 0
+        };
         out.set("face", if negative { "floor" } else { "ceiling" });
     }
     out
@@ -1288,21 +1426,32 @@ mod tests {
             if pos[1] < -64 || pos[1] > 320 {
                 return None;
             }
-            Some(self.blocks.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.blocks
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
-            self.blocks.get(&pos).is_none_or(|s| s.is_air() || is_brittle(self, s))
+            self.blocks
+                .get(&pos)
+                .is_none_or(|s| s.is_air() || is_brittle(self, s))
         }
         fn glued(&self, pos: Pos, face: Dir) -> bool {
             self.glue.contains(&(pos, face))
-                || self.glue.contains(&(relative(pos, face, 1), face.opposite()))
+                || self
+                    .glue
+                    .contains(&(relative(pos, face, 1), face.opposite()))
         }
     }
 
     fn config(forced: Option<Dir>, anchor: Pos) -> Config<'static> {
         Config {
             forced,
-            anchoring: Box::leak(Box::new(move |p: Pos| p == [anchor[0], anchor[1] + 1000, anchor[2]])),
+            anchoring: Box::leak(Box::new(move |p: Pos| {
+                p == [anchor[0], anchor[1] + 1000, anchor[2]]
+            })),
             frontier: vec![anchor],
             preexisting: 0,
             known: HashSet::new(),
@@ -1314,14 +1463,23 @@ mod tests {
         let s = State::parse("minecraft:oak_stairs[facing=east,half=bottom,shape=straight]");
         assert_eq!(s.name, "minecraft:oak_stairs");
         assert_eq!(s.get("half"), Some("bottom"));
-        assert_eq!(s.text(), "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]");
+        assert_eq!(
+            s.text(),
+            "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]"
+        );
         assert_eq!(State::parse("minecraft:stone").props.len(), 0);
         assert_eq!(State::parse("minecraft:stone").text(), "minecraft:stone");
     }
 
     #[test]
     fn positions_pack_like_block_pos() {
-        for pos in [[0, 0, 0], [1, 2, 3], [-1, -1, -1], [-5, 64, 300], [30_000_000, -64, -30_000_000]] {
+        for pos in [
+            [0, 0, 0],
+            [1, 2, 3],
+            [-1, -1, -1],
+            [-5, 64, 300],
+            [30_000_000, -64, -30_000_000],
+        ] {
             assert_eq!(unpack(pack(pos)), pos);
         }
         // `BlockPos.asLong(1, 2, 3)`.
@@ -1364,7 +1522,10 @@ mod tests {
     #[test]
     fn an_extended_sticker_holds_the_block_in_front_and_goes_with_it() {
         let mut grid = Grid::new();
-        grid.set([0, 0, 0], "create:sticker[facing=east,extended=true,powered=true]");
+        grid.set(
+            [0, 0, 0],
+            "create:sticker[facing=east,extended=true,powered=true]",
+        );
         grid.set([1, 0, 0], "minecraft:stone");
         grid.set([2, 0, 0], "minecraft:stone");
         // From the sticker: the block in front, not the one behind that.
@@ -1377,7 +1538,10 @@ mod tests {
         let positions: HashSet<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
         assert!(positions.contains(&[0, 0, 0]));
         // A retracted one holds nothing, and nothing is supported on its face.
-        grid.set([0, 0, 0], "create:sticker[facing=east,extended=false,powered=false]");
+        grid.set(
+            [0, 0, 0],
+            "create:sticker[facing=east,extended=false,powered=false]",
+        );
         let found = search(&grid, &config(None, [0, 0, 0])).expect("found");
         assert_eq!(found.blocks.len(), 1);
         let found = search(&grid, &config(None, [1, 0, 0])).expect("found");
@@ -1394,10 +1558,22 @@ mod tests {
         grid.set([0, 0, 1], "minecraft:oak_pressure_plate");
         let found = search(&grid, &config(None, [0, 0, 0])).expect("found");
         let positions: HashSet<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
-        assert!(positions.contains(&[0, 1, 0]), "a torch stands on the block");
-        assert!(positions.contains(&[1, 0, 0]), "a wall torch facing away from it hangs on it");
-        assert!(!positions.contains(&[-1, 0, 0]), "one facing the block isn't attached to it");
-        assert!(!positions.contains(&[0, 0, 1]), "a plate beside the block isn't");
+        assert!(
+            positions.contains(&[0, 1, 0]),
+            "a torch stands on the block"
+        );
+        assert!(
+            positions.contains(&[1, 0, 0]),
+            "a wall torch facing away from it hangs on it"
+        );
+        assert!(
+            !positions.contains(&[-1, 0, 0]),
+            "one facing the block isn't attached to it"
+        );
+        assert!(
+            !positions.contains(&[0, 0, 1]),
+            "a plate beside the block isn't"
+        );
     }
 
     #[test]
@@ -1419,9 +1595,21 @@ mod tests {
     #[test]
     fn a_fluid_tank_may_move_but_a_creative_one_and_a_belt_may_not() {
         let grid = Grid::new();
-        assert!(movement_allowed(&grid, &State::parse("create:fluid_tank"), [0, 0, 0]));
-        assert!(!movement_allowed(&grid, &State::parse("create:creative_fluid_tank"), [0, 0, 0]));
-        assert!(!movement_allowed(&grid, &State::parse("create:belt"), [0, 0, 0]));
+        assert!(movement_allowed(
+            &grid,
+            &State::parse("create:fluid_tank"),
+            [0, 0, 0]
+        ));
+        assert!(!movement_allowed(
+            &grid,
+            &State::parse("create:creative_fluid_tank"),
+            [0, 0, 0]
+        ));
+        assert!(!movement_allowed(
+            &grid,
+            &State::parse("create:belt"),
+            [0, 0, 0]
+        ));
     }
 
     #[test]
@@ -1433,7 +1621,10 @@ mod tests {
         for pos in grid.blocks.clone().keys() {
             grid.set(*pos, "minecraft:slime_block");
         }
-        assert_eq!(search(&grid, &config(None, [0, 0, 0])).unwrap_err(), Fail::StructureTooLarge);
+        assert_eq!(
+            search(&grid, &config(None, [0, 0, 0])).unwrap_err(),
+            Fail::StructureTooLarge
+        );
     }
 
     #[test]
@@ -1466,7 +1657,10 @@ mod tests {
         for axis in Axis::ALL {
             let p = [3, -2, 5];
             assert_eq!(rotate_pos(rotate_pos(p, axis, 1), axis, 3), p);
-            assert_eq!(rotate_pos(p, axis, 2), rotate_pos(rotate_pos(p, axis, 1), axis, 1));
+            assert_eq!(
+                rotate_pos(p, axis, 2),
+                rotate_pos(rotate_pos(p, axis, 1), axis, 1)
+            );
         }
         // North turned counterclockwise from above is west; `getClockWise` is the opposite.
         assert_eq!(rotate_dir(Dir::North, Axis::Y, 1), Dir::West);
@@ -1485,24 +1679,78 @@ mod tests {
     }
 
     #[test]
+    fn borehead_and_cutters_keep_the_same_axle_after_a_roll() {
+        for id in ["offroad:borehead_bearing", "offroad:rockcutting_wheel"] {
+            let text = format!("{id}[axis_along_first=true,facing=south]");
+            let head = State::parse(&text);
+            let rolled = rotate_state(&head, Axis::Z, 1);
+            assert_eq!(rolled.get("facing"), Some("south"));
+            assert_eq!(rolled.get("axis_along_first"), Some("false"));
+            assert_eq!(rotate_state(&rolled, Axis::Z, -1), head);
+        }
+    }
+
+    #[test]
+    fn mounted_potato_cannon_keeps_its_mount_shaft_and_state_on_landing() {
+        let cannon = State::parse(
+            "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=true]",
+        );
+        let rolled = rotate_state(&cannon, Axis::Z, 1);
+        assert_eq!(rolled.get("facing"), Some("south"));
+        assert_eq!(rolled.get("axis_along_first"), Some("false"));
+        assert_eq!(rolled.get("blocked"), Some("true"));
+        assert_eq!(rolled.get("powered"), Some("true"));
+        assert_eq!(rotate_state(&rolled, Axis::Z, -1), cannon);
+
+        let pitched = rotate_state(&cannon, Axis::X, 1);
+        assert_eq!(pitched.get("facing"), Some("down"));
+        assert_eq!(pitched.get("axis_along_first"), Some("true"));
+        assert_eq!(rotate_state(&pitched, Axis::X, -1), cannon);
+    }
+
+    #[test]
+    fn rope_mount_and_shaft_follow_pitch_and_roll_on_landing() {
+        // An east-facing winch keeps its facing on roll about X, but its Y shaft becomes Z.
+        let winch = State::parse("simulated:rope_winch[axis_along_first=true,facing=east]");
+        let rolled = rotate_state(&winch, Axis::X, 1);
+        assert_eq!(rolled.get("facing"), Some("east"));
+        assert_eq!(rolled.get("axis_along_first"), Some("false"));
+        // Pitching around Z takes the west-facing connector to the floor-facing orientation.
+        // Its Z axle now occupies the second axis perpendicular to the mount.
+        let eye = State::parse("simulated:rope_connector[axis_along_first=false,facing=west]");
+        let pitched = rotate_state(&eye, Axis::Z, 1);
+        assert_eq!(pitched.get("facing"), Some("down"));
+        assert_eq!(pitched.get("axis_along_first"), Some("false"));
+    }
+
+    #[test]
     fn states_turn_with_the_structure() {
         let stairs = State::parse("minecraft:oak_stairs[facing=north,half=bottom,shape=straight]");
-        assert_eq!(rotate_state(&stairs, Axis::Y, 1).get("facing"), Some("west"));
-        assert_eq!(rotate_state(&stairs, Axis::Y, 2).get("facing"), Some("south"));
+        assert_eq!(
+            rotate_state(&stairs, Axis::Y, 1).get("facing"),
+            Some("west")
+        );
+        assert_eq!(
+            rotate_state(&stairs, Axis::Y, 2).get("facing"),
+            Some("south")
+        );
         let log = State::parse("minecraft:oak_log[axis=x]");
         assert_eq!(rotate_state(&log, Axis::Y, 1).get("axis"), Some("z"));
         assert_eq!(rotate_state(&log, Axis::Z, 1).get("axis"), Some("y"));
         let shaft = State::parse("create:shaft[axis=y]");
         assert_eq!(rotate_state(&shaft, Axis::Y, 1).get("axis"), Some("y"));
         assert_eq!(rotate_state(&shaft, Axis::X, 1).get("axis"), Some("z"));
-        let fence = State::parse("minecraft:oak_fence[east=true,north=false,south=false,west=false]");
+        let fence =
+            State::parse("minecraft:oak_fence[east=true,north=false,south=false,west=false]");
         let turned = rotate_state(&fence, Axis::Y, 1);
         // East turned counterclockwise from above is north.
         assert_eq!(turned.get("north"), Some("true"));
         assert_eq!(turned.get("east"), Some("false"));
         let sign = State::parse("minecraft:oak_sign[rotation=4]");
         assert_eq!(rotate_state(&sign, Axis::Y, 1).get("rotation"), Some("0"));
-        let piston = State::parse("create:mechanical_piston[axis_along_first=false,facing=east,state=retracted]");
+        let piston = State::parse(
+            "create:mechanical_piston[axis_along_first=false,facing=east,state=retracted]",
+        );
         let turned = rotate_state(&piston, Axis::Y, 1);
         assert_eq!(turned.get("facing"), Some("north"));
         assert_eq!(turned.get("axis_along_first"), Some("true"));
@@ -1511,7 +1759,10 @@ mod tests {
         assert_eq!(rotate_state(&up, Axis::Y, 1).get("facing"), Some("up"));
         assert_eq!(rotate_state(&up, Axis::X, 1).get("facing"), Some("south"));
         // Stone is stone.
-        assert_eq!(rotate_state(&State::new("minecraft:stone"), Axis::Y, 1).text(), "minecraft:stone");
+        assert_eq!(
+            rotate_state(&State::new("minecraft:stone"), Axis::Y, 1).text(),
+            "minecraft:stone"
+        );
     }
 
     #[test]
@@ -1563,7 +1814,10 @@ mod tests {
             }
         }
         let mut grid = Grid::new();
-        grid.set([0, 0, 0], "create:linear_chassis[axis=x,sticky_top=true,sticky_bottom=false]");
+        grid.set(
+            [0, 0, 0],
+            "create:linear_chassis[axis=x,sticky_top=true,sticky_bottom=false]",
+        );
         grid.fill([1, 0, 0], [5, 0, 0], "minecraft:stone");
         grid.set([-1, 0, 0], "minecraft:stone");
         let world = Chassis(grid);
@@ -1614,7 +1868,8 @@ mod tests {
 
     #[test]
     fn a_turned_chassis_keeps_its_glue_on_the_same_blocks() {
-        let state = State::parse("create:linear_chassis[axis=y,sticky_bottom=false,sticky_top=true]");
+        let state =
+            State::parse("create:linear_chassis[axis=y,sticky_bottom=false,sticky_top=true]");
         let turned = rotate_state(&state, Axis::Z, 1);
         assert_eq!(turned.get("axis"), Some("x"));
         // The top end turned from up to a horizontal end.

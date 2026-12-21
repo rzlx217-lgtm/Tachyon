@@ -8,7 +8,12 @@
 
 /// How far `point` moves when the section turns by `angles` (radians about x, y and z, applied in that order as the scene
 /// player does) about `pivot`, plus `offset`.
-pub fn displacement(point: [f32; 3], offset: [f32; 3], angles: [f32; 3], pivot: [f32; 3]) -> [f32; 3] {
+pub fn displacement(
+    point: [f32; 3],
+    offset: [f32; 3],
+    angles: [f32; 3],
+    pivot: [f32; 3],
+) -> [f32; 3] {
     let [mut x, mut y, mut z] = std::array::from_fn(|i| point[i] - pivot[i]);
     (y, z) = turn(y, z, angles[0]);
     (z, x) = turn(z, x, angles[1]);
@@ -23,7 +28,12 @@ fn turn(a: f32, b: f32, angle: f32) -> (f32, f32) {
 }
 
 /// The shift of every block of a section stabilized at `anchor`: its anchor's displacement. The blocks keep their orientation.
-pub fn stabilized_shift(anchor: [f32; 3], offset: [f32; 3], angles: [f32; 3], pivot: [f32; 3]) -> [f32; 3] {
+pub fn stabilized_shift(
+    anchor: [f32; 3],
+    offset: [f32; 3],
+    angles: [f32; 3],
+    pivot: [f32; 3],
+) -> [f32; 3] {
     displacement(anchor, offset, angles, pivot)
 }
 
@@ -37,13 +47,21 @@ mod tests {
 
     #[test]
     fn a_point_on_the_pivot_does_not_move() {
-        assert!(near(displacement([2.5, 1.5, 2.5], [0.0; 3], [0.0, 1.0, 0.0], [2.5, 1.5, 2.5]), [0.0; 3]));
+        assert!(near(
+            displacement([2.5, 1.5, 2.5], [0.0; 3], [0.0, 1.0, 0.0], [2.5, 1.5, 2.5]),
+            [0.0; 3]
+        ));
     }
 
     #[test]
     fn a_quarter_turn_about_y_takes_a_point_round_the_pivot() {
         // (x, z) = (1, 0) about the origin: the scene player turns (z, x), so a positive angle takes +x to -z.
-        let shift = displacement([1.0, 0.0, 0.0], [0.0; 3], [0.0, std::f32::consts::FRAC_PI_2, 0.0], [0.0; 3]);
+        let shift = displacement(
+            [1.0, 0.0, 0.0],
+            [0.0; 3],
+            [0.0, std::f32::consts::FRAC_PI_2, 0.0],
+            [0.0; 3],
+        );
         assert!(near([1.0 + shift[0], shift[1], shift[2]], [0.0, 0.0, -1.0]));
     }
 
@@ -58,6 +76,9 @@ mod tests {
 
     #[test]
     fn no_turn_leaves_only_the_offset() {
-        assert!(near(stabilized_shift([1.0, 1.0, 1.0], [0.0, 2.0, 0.0], [0.0; 3], [0.0; 3]), [0.0, 2.0, 0.0]));
+        assert!(near(
+            stabilized_shift([1.0, 1.0, 1.0], [0.0, 2.0, 0.0], [0.0; 3], [0.0; 3]),
+            [0.0, 2.0, 0.0]
+        ));
     }
 }

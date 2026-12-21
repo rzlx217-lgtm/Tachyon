@@ -27,16 +27,22 @@
 use super::carriage::{CargoState, Carriage, CarriageKind, TravelCtx};
 use super::graph::{EdgePointType, NodeId, TrackNodeLocation, Uuid};
 use super::navigation::{
-    ConductorStatus, DiscoveredPath, NavTrain, Navigation, OtherTrain, SearchEnv, TRACK_TYPE_STANDARD, carriage_valid_types,
-    navigation_penalty,
+    ConductorStatus, DiscoveredPath, NavTrain, Navigation, OtherTrain, SearchEnv,
+    TRACK_TYPE_STANDARD, carriage_valid_types, navigation_penalty,
 };
 use super::network::{RailNetworks, TrackGraph};
 use super::schedule::{
     ConditionWorld, PortInfo, ScheduleRuntime, ScheduleTrain, State, StationInfo, TrainStatusEvent,
 };
 use super::station::TrainStates;
-use super::travelling_point::{Candidate, EdgePointHit, Listeners, SteerDirection, TrackGraphLocation, TrackSelector, TravellingPoint, steer_select};
-use super::vec::{Vec3, add, distance_to, equal, intersect, intersect_sphere, length, normalize, scale, sub, Plane, UP};
+use super::travelling_point::{
+    Candidate, EdgePointHit, Listeners, SteerDirection, TrackGraphLocation, TrackSelector,
+    TravellingPoint, steer_select,
+};
+use super::vec::{
+    Plane, UP, Vec3, add, distance_to, equal, intersect, intersect_sphere, length, normalize,
+    scale, sub,
+};
 use crate::Pos;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,7 +91,11 @@ impl Default for TrainConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StatusMessage {
     /// `displayInformation(key, itsAGoodThing, args)`.
-    Info { key: String, good: bool, args: Vec<String> },
+    Info {
+        key: String,
+        good: bool,
+        args: Vec<String>,
+    },
     /// `crash()`: `train.status.collision` and a `train.status.collision.where` per dimension.
     Crash { locations: Vec<(u32, Pos)> },
 }
@@ -102,7 +112,11 @@ pub struct TrainStatus {
 
 impl TrainStatus {
     fn info(&mut self, key: &str, good: bool, args: Vec<String>) {
-        self.add_message(StatusMessage::Info { key: key.to_string(), good, args });
+        self.add_message(StatusMessage::Info {
+            key: key.to_string(),
+            good,
+            args,
+        });
     }
 
     /// `addMessage(message)`.
@@ -268,20 +282,39 @@ pub trait TrainWorld {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrainEvent {
     /// `level.explode(null, x, y, z, power, NONE)`.
-    Explosion { pos: Vec3, power: f32 },
-    Crashed { train: Uuid },
+    Explosion {
+        pos: Vec3,
+        power: f32,
+    },
+    Crashed {
+        train: Uuid,
+    },
     /// `station.runMailTransfer()`.
-    MailTransfer { train: Uuid, station: Uuid },
+    MailTransfer {
+        train: Uuid,
+        station: Uuid,
+    },
     /// A train left the manager (`invalid`, or disassembled): `RemoveTrainPacket`.
-    TrainRemoved { train: Uuid },
+    TrainRemoved {
+        train: Uuid,
+    },
     /// `carriage.manageEntities(level)`: create, align or discard the carriage's entities for the
     /// dimensions its wheels traverse (`Carriage::traversed_dimensions`).
-    ManageEntities { train: Uuid, carriage: i32 },
+    ManageEntities {
+        train: Uuid,
+        carriage: i32,
+    },
     /// `burnFuel` took one item out of a carriage's fuel storage (the glue removes it, returning a
     /// container item if it has one).
-    FuelConsumed { train: Uuid, carriage: i32, slot: usize },
+    FuelConsumed {
+        train: Uuid,
+        carriage: i32,
+        slot: usize,
+    },
     /// `AllAdvancements.RED_SIGNAL` for a train without a running schedule stopped at a red signal.
-    RedSignal { train: Uuid },
+    RedSignal {
+        train: Uuid,
+    },
 }
 
 // --- migration ---------------------------------------------------------------------------------
@@ -303,9 +336,16 @@ impl TrainMigration {
     }
 
     /// The same, from an edge that is no longer in the graph.
-    pub fn from_edge(point: &TravellingPoint, edge: &super::graph::TrackEdge, graph: &TrackGraph) -> TrainMigration {
+    pub fn from_edge(
+        point: &TravellingPoint,
+        edge: &super::graph::TrackEdge,
+        graph: &TrackGraph,
+    ) -> TrainMigration {
         let t = point.position / edge.length();
-        let loc = |n: Option<NodeId>, fallback: TrackNodeLocation| n.and_then(|n| graph.get_node(n)).map_or(fallback, |n| n.location);
+        let loc = |n: Option<NodeId>, fallback: TrackNodeLocation| {
+            n.and_then(|n| graph.get_node(n))
+                .map_or(fallback, |n| n.location)
+        };
         TrainMigration {
             fallback: edge.position(None, t),
             curve: edge.is_turn(),
@@ -316,18 +356,29 @@ impl TrainMigration {
 
     /// `tryMigratingTo(graph)`: the same edge if the graph has it, else a straight edge whose line
     /// passes the old place (within 1/64 of a block) in the same direction.
-    pub fn try_migrating_to(&self, graph_id: Uuid, graph: &TrackGraph) -> Option<TrackGraphLocation> {
+    pub fn try_migrating_to(
+        &self,
+        graph_id: Uuid,
+        graph: &TrackGraph,
+    ) -> Option<TrackGraphLocation> {
         let n1 = graph.locate_node(&self.locations[0]);
         let n2 = graph.locate_node(&self.locations[1]);
         if let (Some(n1), Some(n2)) = (n1, n2) {
             if graph.edge(n1.net_id, n2.net_id).is_some() {
-                return Some(TrackGraphLocation { graph: graph_id, edge: self.locations, position: self.position_on_old_edge });
+                return Some(TrackGraphLocation {
+                    graph: graph_id,
+                    edge: self.locations,
+                    position: self.position_on_old_edge,
+                });
             }
         }
         if self.curve {
             return None;
         }
-        let prev_direction = normalize(sub(self.locations[1].location(), self.locations[0].location()));
+        let prev_direction = normalize(sub(
+            self.locations[1].location(),
+            self.locations[0].location(),
+        ));
         for node in graph.nodes() {
             let loc = node.location;
             let node_vec = loc.location();
@@ -335,7 +386,9 @@ impl TrainMigration {
             if d * d > 32.0 * 32.0 {
                 continue;
             }
-            let Some(conns) = graph.connections_from(node.net_id) else { continue };
+            let Some(conns) = graph.connections_from(node.net_id) else {
+                continue;
+            };
             for (other, edge) in conns {
                 if edge.is_turn() {
                     continue;
@@ -345,16 +398,27 @@ impl TrainMigration {
                 if !equal(super::vec::dot(direction, prev_direction), 1.0) {
                     continue;
                 }
-                let Some(hit) = intersect_sphere(node_vec, direction, self.fallback, radius) else { continue };
-                if !equal(super::vec::dot(direction, normalize(sub(hit, node_vec))), 1.0) {
+                let Some(hit) = intersect_sphere(node_vec, direction, self.fallback, radius) else {
+                    continue;
+                };
+                if !equal(
+                    super::vec::dot(direction, normalize(sub(hit, node_vec))),
+                    1.0,
+                ) {
                     continue;
                 }
                 let position = distance_to(hit, node_vec) - radius;
                 if position.is_nan() || position < 0.0 || position > edge.length() {
                     continue;
                 }
-                let Some(other_node) = graph.get_node(*other) else { continue };
-                return Some(TrackGraphLocation { graph: graph_id, edge: [loc, other_node.location], position });
+                let Some(other_node) = graph.get_node(*other) else {
+                    continue;
+                };
+                return Some(TrackGraphLocation {
+                    graph: graph_id,
+                    edge: [loc, other_node.location],
+                    position,
+                });
             }
         }
         None
@@ -382,7 +446,12 @@ struct Run<'a> {
 }
 
 /// `occupy(groupId, boundaryId)`.
-fn occupy(occupied: &mut BTreeMap<Uuid, Option<Uuid>>, reserved: &mut BTreeSet<Uuid>, group: Uuid, boundary: Option<Uuid>) -> bool {
+fn occupy(
+    occupied: &mut BTreeMap<Uuid, Option<Uuid>>,
+    reserved: &mut BTreeSet<Uuid>,
+    group: Uuid,
+    boundary: Option<Uuid>,
+) -> bool {
     reserved.remove(&group);
     if let Some(b) = boundary {
         if let Some(Some(current)) = occupied.get(&group) {
@@ -476,7 +545,9 @@ impl TrainStates for TrainView<'_> {
                 return m.2;
             }
         }
-        self.others.get(&train).is_some_and(|t| t.navigation.is_active())
+        self.others
+            .get(&train)
+            .is_some_and(|t| t.navigation.is_active())
     }
     fn distance_to_destination(&self, train: Uuid) -> f64 {
         if let Some(m) = self.me {
@@ -484,7 +555,9 @@ impl TrainStates for TrainView<'_> {
                 return m.3;
             }
         }
-        self.others.get(&train).map_or(0.0, |t| t.navigation.distance_to_destination)
+        self.others
+            .get(&train)
+            .map_or(0.0, |t| t.navigation.distance_to_destination)
     }
 }
 
@@ -499,7 +572,8 @@ impl TrainStates for BTreeMap<Uuid, Train> {
         self.get(&train).is_some_and(|t| t.navigation.is_active())
     }
     fn distance_to_destination(&self, train: Uuid) -> f64 {
-        self.get(&train).map_or(0.0, |t| t.navigation.distance_to_destination)
+        self.get(&train)
+            .map_or(0.0, |t| t.navigation.distance_to_destination)
     }
 }
 
@@ -572,19 +646,37 @@ impl Train {
     /// `maxSpeed()`: blocks per tick.
     pub fn max_speed(&self) -> f64 {
         let c = &self.config;
-        f64::from((if self.fuel_ticks > 0 { c.powered_train_top_speed } else { c.train_top_speed }) / 20.0)
+        f64::from(
+            (if self.fuel_ticks > 0 {
+                c.powered_train_top_speed
+            } else {
+                c.train_top_speed
+            }) / 20.0,
+        )
     }
 
     /// `maxTurnSpeed()`.
     pub fn max_turn_speed(&self) -> f64 {
         let c = &self.config;
-        f64::from((if self.fuel_ticks > 0 { c.powered_train_turning_top_speed } else { c.train_turning_top_speed }) / 20.0)
+        f64::from(
+            (if self.fuel_ticks > 0 {
+                c.powered_train_turning_top_speed
+            } else {
+                c.train_turning_top_speed
+            }) / 20.0,
+        )
     }
 
     /// `acceleration()`.
     pub fn acceleration(&self) -> f64 {
         let c = &self.config;
-        f64::from((if self.fuel_ticks > 0 { c.powered_train_acceleration } else { c.train_acceleration }) / 400.0)
+        f64::from(
+            (if self.fuel_ticks > 0 {
+                c.powered_train_acceleration
+            } else {
+                c.train_acceleration
+            }) / 400.0,
+        )
     }
 
     /// `getCurrentStation()`'s id (Java also needs the graph and the station in it; see
@@ -597,9 +689,14 @@ impl Train {
     }
 
     /// `getCurrentStation()`: the station point in the train's graph.
-    pub fn current_station_in<'a>(&self, nets: &'a RailNetworks) -> Option<&'a super::graph::TrackEdgePoint> {
+    pub fn current_station_in<'a>(
+        &self,
+        nets: &'a RailNetworks,
+    ) -> Option<&'a super::graph::TrackEdgePoint> {
         let id = self.current_station?;
-        nets.graphs.get(&self.graph?)?.point(EdgePointType::Station, id)
+        nets.graphs
+            .get(&self.graph?)?
+            .point(EdgePointType::Station, id)
     }
 
     /// `hasForwardConductor()`.
@@ -639,7 +736,11 @@ impl Train {
     /// `getNavigationPenalty()`.
     pub fn navigation_penalty(&self) -> i32 {
         let paused = self.runtime_paused_now();
-        navigation_penalty(&self.navigation.penalty_input(self.manual_tick, self.runtime.schedule().is_some(), paused))
+        navigation_penalty(&self.navigation.penalty_input(
+            self.manual_tick,
+            self.runtime.schedule().is_some(),
+            paused,
+        ))
     }
 
     fn runtime_paused_now(&self) -> bool {
@@ -648,7 +749,9 @@ impl Train {
 
     /// `getEndpointEdges()`: the nodes of the edge under the leading point and under the trailing one.
     pub fn endpoint_edges(&self) -> [(Option<NodeId>, Option<NodeId>); 2] {
-        let (Some(first), Some(last)) = (self.carriages.first(), self.carriages.last()) else { return [(None, None); 2] };
+        let (Some(first), Some(last)) = (self.carriages.first(), self.carriages.last()) else {
+            return [(None, None); 2];
+        };
         let l = first.leading_point();
         let t = last.trailing_point();
         [(l.node1, l.node2), (t.node1, t.node2)]
@@ -691,7 +794,9 @@ impl Train {
 
     /// `isTravellingOn(node)`.
     pub fn is_travelling_on(&self, node: NodeId) -> bool {
-        self.travelling_points().iter().any(|tp| tp.node1 == Some(node) || tp.node2 == Some(node))
+        self.travelling_points()
+            .iter()
+            .any(|tp| tp.node1 == Some(node) || tp.node2 == Some(node))
     }
 
     /// `forEachTravellingPointBackwards`: each wheel's point with the distance to travel to reach it
@@ -708,7 +813,11 @@ impl Train {
             let trail_spacing = trailing_bogey.ty.wheel_point_spacing;
 
             // trailing point
-            let gap = if i == 0 { 0.0 } else { f64::from(self.carriage_spacing[index]) - last_wheel_offset - trail_spacing / 2.0 };
+            let gap = if i == 0 {
+                0.0
+            } else {
+                f64::from(self.carriage_spacing[index]) - last_wheel_offset - trail_spacing / 2.0
+            };
             out.push((trailing_bogey.trailing().clone(), gap));
             // inside 1st bogey
             out.push((trailing_bogey.leading().clone(), trail_spacing));
@@ -723,7 +832,10 @@ impl Train {
             let lead_spacing = leading_bogey.ty.wheel_point_spacing;
 
             // between bogeys
-            out.push((leading_bogey.trailing().clone(), f64::from(carriage.bogey_spacing) - last_wheel_offset - lead_spacing / 2.0));
+            out.push((
+                leading_bogey.trailing().clone(),
+                f64::from(carriage.bogey_spacing) - last_wheel_offset - lead_spacing / 2.0,
+            ));
             // inside 2nd bogey
             out.push((trailing_bogey.leading().clone(), lead_spacing));
 
@@ -741,7 +853,9 @@ impl Train {
             if carriage.present_in_multiple_dimensions() {
                 return false;
             }
-            let Some((pitch, yaw)) = entity_of(carriage) else { return false };
+            let Some((pitch, yaw)) = entity_of(carriage) else {
+                return false;
+            };
             if !mth_equal_f32(pitch, 0.0) {
                 return false;
             }
@@ -763,12 +877,31 @@ impl Train {
         for i in 0..n {
             let index = if backwards { n - i - 1 } else { i };
             let carriage = &self.carriages[index];
-            let steps = if backwards { offset + carriage.bogey_spacing } else { offset };
-            let below = if carriage.leading_bogey().is_upside_down() { 2 } else { 0 };
-            out.push((index, [pos[0] + direction[0] * steps, pos[1] + direction[1] * steps - below, pos[2] + direction[2] * steps]));
+            let steps = if backwards {
+                offset + carriage.bogey_spacing
+            } else {
+                offset
+            };
+            let below = if carriage.leading_bogey().is_upside_down() {
+                2
+            } else {
+                0
+            };
+            out.push((
+                index,
+                [
+                    pos[0] + direction[0] * steps,
+                    pos[1] + direction[1] * steps - below,
+                    pos[2] + direction[2] * steps,
+                ],
+            ));
             offset += carriage.bogey_spacing;
             if i < self.carriage_spacing.len() {
-                let si = if backwards { self.carriage_spacing.len() - i - 1 } else { i };
+                let si = if backwards {
+                    self.carriage_spacing.len() - i - 1
+                } else {
+                    i
+                };
                 offset += self.carriage_spacing[si];
             }
         }
@@ -785,7 +918,12 @@ impl Train {
     /// `leaveStation()`.
     pub fn leave_station(&mut self, nets: &mut RailNetworks) {
         if let (Some(g), Some(s)) = (self.graph, self.current_station) {
-            if let Some(station) = nets.graphs.get_mut(&g).and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s)).and_then(|p| p.station_mut()) {
+            if let Some(station) = nets
+                .graphs
+                .get_mut(&g)
+                .and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s))
+                .and_then(|p| p.station_mut())
+            {
                 station.train_departed(self.id);
             }
         }
@@ -816,7 +954,12 @@ impl Train {
     fn view_of<'a>(&self, others: &'a BTreeMap<Uuid, Train>) -> TrainView<'a> {
         TrainView {
             others,
-            me: Some((self.id, self.current_station_id(), self.navigation.is_active(), self.navigation.distance_to_destination)),
+            me: Some((
+                self.id,
+                self.current_station_id(),
+                self.navigation.is_active(),
+                self.navigation.distance_to_destination,
+            )),
         }
     }
 
@@ -827,7 +970,11 @@ impl Train {
     }
 
     /// `navigation.startNavigation(path)`.
-    pub fn start_navigation(&mut self, nets: &mut RailNetworks, path: Option<DiscoveredPath>) -> f64 {
+    pub fn start_navigation(
+        &mut self,
+        nets: &mut RailNetworks,
+        path: Option<DiscoveredPath>,
+    ) -> f64 {
         let r = self.with_navigation(|nav, t| nav.start_navigation(nets, t, path));
         self.flush(nets);
         r
@@ -844,7 +991,13 @@ impl Train {
         self.runtime_paused = runtime.paused;
         let mut nav = std::mem::take(&mut self.navigation);
         let r = {
-            let mut ctx = ScheduleCtx { train: &mut *self, nav: &mut nav, nets, others, world };
+            let mut ctx = ScheduleCtx {
+                train: &mut *self,
+                nav: &mut nav,
+                nets,
+                others,
+                world,
+            };
             f(&mut runtime, &mut ctx)
         };
         self.navigation = nav;
@@ -861,17 +1014,33 @@ impl Train {
         others: &BTreeMap<Uuid, Train>,
         world: &dyn TrainWorld,
     ) -> Option<DiscoveredPath> {
-        self.with_runtime(nets, others, world, |rt, ctx| rt.start_current_instruction(ctx))
+        self.with_runtime(nets, others, world, |rt, ctx| {
+            rt.start_current_instruction(ctx)
+        })
     }
 
     /// `navigation.findPathTo(station, Double.MAX_VALUE)`.
-    pub fn find_path_to(&mut self, nets: &mut RailNetworks, others: &BTreeMap<Uuid, Train>, station: Uuid) -> Option<DiscoveredPath> {
+    pub fn find_path_to(
+        &mut self,
+        nets: &mut RailNetworks,
+        others: &BTreeMap<Uuid, Train>,
+        station: Uuid,
+    ) -> Option<DiscoveredPath> {
         let mut nav = std::mem::take(&mut self.navigation);
         let r = {
-            let other_views: Vec<OtherTrain> = others.iter().filter(|(id, _)| **id != self.id).filter_map(|(_, t)| t.as_other()).collect();
+            let other_views: Vec<OtherTrain> = others
+                .iter()
+                .filter(|(id, _)| **id != self.id)
+                .filter_map(|(_, t)| t.as_other())
+                .collect();
             let view = self.view_of(others);
             let track_type_of = |_: Option<&str>| TRACK_TYPE_STANDARD.to_string();
-            let env = SearchEnv { nets: &*nets, trains: &view, others: &other_views, track_type_of: &track_type_of };
+            let env = SearchEnv {
+                nets: &*nets,
+                trains: &view,
+                others: &other_views,
+                track_type_of: &track_type_of,
+            };
             nav.find_path_to(&env, &*self, station, f64::MAX)
         };
         self.navigation = nav;
@@ -879,13 +1048,27 @@ impl Train {
     }
 
     /// `navigation.findNearestApproachable(forward)`.
-    pub fn find_nearest_approachable(&mut self, nets: &RailNetworks, others: &BTreeMap<Uuid, Train>, forward: bool) -> Option<Uuid> {
+    pub fn find_nearest_approachable(
+        &mut self,
+        nets: &RailNetworks,
+        others: &BTreeMap<Uuid, Train>,
+        forward: bool,
+    ) -> Option<Uuid> {
         let nav = std::mem::take(&mut self.navigation);
         let r = {
-            let other_views: Vec<OtherTrain> = others.iter().filter(|(id, _)| **id != self.id).filter_map(|(_, t)| t.as_other()).collect();
+            let other_views: Vec<OtherTrain> = others
+                .iter()
+                .filter(|(id, _)| **id != self.id)
+                .filter_map(|(_, t)| t.as_other())
+                .collect();
             let view = self.view_of(others);
             let track_type_of = |_: Option<&str>| TRACK_TYPE_STANDARD.to_string();
-            let env = SearchEnv { nets, trains: &view, others: &other_views, track_type_of: &track_type_of };
+            let env = SearchEnv {
+                nets,
+                trains: &view,
+                others: &other_views,
+                track_type_of: &track_type_of,
+            };
             nav.find_nearest_approachable(&env, &*self, forward)
         };
         self.navigation = nav;
@@ -913,11 +1096,18 @@ impl Train {
         schedule: super::schedule::Schedule,
         auto: bool,
     ) {
-        self.with_runtime(nets, others, world, |rt, ctx| rt.set_schedule(schedule, auto, ctx));
+        self.with_runtime(nets, others, world, |rt, ctx| {
+            rt.set_schedule(schedule, auto, ctx)
+        });
     }
 
     /// `runtime.discardSchedule()`.
-    pub fn discard_schedule(&mut self, nets: &mut RailNetworks, others: &BTreeMap<Uuid, Train>, world: &dyn TrainWorld) {
+    pub fn discard_schedule(
+        &mut self,
+        nets: &mut RailNetworks,
+        others: &BTreeMap<Uuid, Train>,
+        world: &dyn TrainWorld,
+    ) {
         self.with_runtime(nets, others, world, |rt, ctx| rt.discard_schedule(ctx));
     }
 
@@ -932,11 +1122,21 @@ impl Train {
     }
 
     /// `arriveAt(station)`: sets the station, drops the reserved blocks, tells the runtime.
-    pub fn arrive_at(&mut self, nets: &mut RailNetworks, others: &BTreeMap<Uuid, Train>, world: &dyn TrainWorld, station: Uuid, events: &mut Vec<TrainEvent>) {
+    pub fn arrive_at(
+        &mut self,
+        nets: &mut RailNetworks,
+        others: &BTreeMap<Uuid, Train>,
+        world: &dyn TrainWorld,
+        station: Uuid,
+        events: &mut Vec<TrainEvent>,
+    ) {
         self.set_current_station(station);
         self.reserved_signal_blocks.clear();
         self.with_runtime(nets, others, world, |rt, ctx| rt.destination_reached(ctx));
-        events.push(TrainEvent::MailTransfer { train: self.id, station });
+        events.push(TrainEvent::MailTransfer {
+            train: self.id,
+            station,
+        });
         self.ticks_since_last_mail_transfer = 0;
     }
 
@@ -984,7 +1184,12 @@ impl Train {
         let locations: Vec<(u32, Pos)> = self
             .carriages
             .iter()
-            .flat_map(|c| c.dimensions.iter().filter_map(|(d, dce)| dce.position_anchor.map(|p| (*d, super::vec::block_containing(p)))))
+            .flat_map(|c| {
+                c.dimensions.iter().filter_map(|(d, dce)| {
+                    dce.position_anchor
+                        .map(|p| (*d, super::vec::block_containing(p)))
+                })
+            })
             .fold(Vec::new(), |mut acc, x| {
                 if !acc.iter().any(|(d, _)| *d == x.0) {
                     acc.push(x);
@@ -1000,11 +1205,19 @@ impl Train {
     /// `collectInitiallyOccupiedSignalBlocks()`.
     pub fn collect_initially_occupied_signal_blocks(&mut self, nets: &RailNetworks) {
         let Some(gid) = self.graph else { return };
-        let Some(graph) = nets.graphs.get(&gid) else { return };
-        let Some(last) = self.carriages.last() else { return };
+        let Some(graph) = nets.graphs.get(&gid) else {
+            return;
+        };
+        let Some(last) = self.carriages.last() else {
+            return;
+        };
         let trailing = last.trailing_point().clone();
-        let (Some(node1), Some(node2)) = (trailing.node1, trailing.node2) else { return };
-        let Some(edge) = graph.edge(node1, node2) else { return };
+        let (Some(node1), Some(node2)) = (trailing.node1, trailing.node2) else {
+            return;
+        };
+        let Some(edge) = graph.edge(node1, node2) else {
+            return;
+        };
         let position = trailing.position;
         let node2_loc = graph.get_node(node2).map(|n| n.location);
         let node1_loc = graph.get_node(node1).map(|n| n.location);
@@ -1014,7 +1227,13 @@ impl Train {
         self.occupied_observers.clear();
         self.cached_observer_filtering.clear();
 
-        let mut scout = TravellingPoint { node1: Some(node1), node2: Some(node2), position, blocked: false, upside_down: false };
+        let mut scout = TravellingPoint {
+            node1: Some(node1),
+            node2: Some(node2),
+            position,
+            blocked: false,
+            upside_down: false,
+        };
         let mut prev_group: Option<Uuid> = None;
         let groups = &nets.signal_edge_groups;
         let group_of = |id: Uuid, loc: Option<TrackNodeLocation>| -> Option<Uuid> {
@@ -1035,7 +1254,12 @@ impl Train {
                     if let Some(p) = prev {
                         if let Some(group) = group_of(p, node2_loc) {
                             if groups.contains_key(&group) {
-                                occupy(&mut self.occupied_signal_blocks, &mut self.reserved_signal_blocks, group, None);
+                                occupy(
+                                    &mut self.occupied_signal_blocks,
+                                    &mut self.reserved_signal_blocks,
+                                    group,
+                                    None,
+                                );
                                 prev_group = Some(group);
                             }
                         }
@@ -1044,7 +1268,12 @@ impl Train {
                 Some(next) => {
                     if let Some(group) = group_of(next.id, node1_loc) {
                         if groups.contains_key(&group) {
-                            occupy(&mut self.occupied_signal_blocks, &mut self.reserved_signal_blocks, group, None);
+                            occupy(
+                                &mut self.occupied_signal_blocks,
+                                &mut self.reserved_signal_blocks,
+                                group,
+                                None,
+                            );
                             prev_group = Some(group);
                         }
                     }
@@ -1052,7 +1281,12 @@ impl Train {
             }
         } else if let Some(group) = data.effective_edge_group_id(gid) {
             if groups.contains_key(&group) {
-                occupy(&mut self.occupied_signal_blocks, &mut self.reserved_signal_blocks, group, None);
+                occupy(
+                    &mut self.occupied_signal_blocks,
+                    &mut self.reserved_signal_blocks,
+                    group,
+                    None,
+                );
                 prev_group = Some(group);
             }
         }
@@ -1068,10 +1302,16 @@ impl Train {
                     observers.insert(hit.point.id);
                     return false;
                 }
-                let Some(signal) = hit.point.signal() else { return false };
+                let Some(signal) = hit.point.signal() else {
+                    return false;
+                };
                 for loc in [hit.nodes.0, hit.nodes.1] {
-                    let Some(l) = graph.get_node(loc).map(|n| n.location) else { continue };
-                    let Some(id) = signal.group(hit.point.is_primary(&l)) else { continue };
+                    let Some(l) = graph.get_node(loc).map(|n| n.location) else {
+                        continue;
+                    };
+                    let Some(id) = signal.group(hit.point.is_primary(&l)) else {
+                        continue;
+                    };
                     if !groups.contains_key(&id) {
                         continue;
                     }
@@ -1083,7 +1323,11 @@ impl Train {
                 }
                 false
             };
-            let mut listeners = Listeners { edge_point: Some(&mut on_point), turn: None, portal: None };
+            let mut listeners = Listeners {
+                edge_point: Some(&mut on_point),
+                turn: None,
+                portal: None,
+            };
             scout.travel(graph, d, &mut selector, &mut listeners);
         }
     }
@@ -1095,7 +1339,11 @@ impl Train {
             self.reattach_to_tracks(nets);
         }
         if self.graph.is_none() {
-            add_to_signal_groups_map(&mut nets.signal_edge_groups, &mut self.occupied_signal_blocks, self.id);
+            add_to_signal_groups_map(
+                &mut nets.signal_edge_groups,
+                &mut self.occupied_signal_blocks,
+                self.id,
+            );
             return;
         }
 
@@ -1104,8 +1352,16 @@ impl Train {
             self.collect_initially_occupied_signal_blocks(nets);
         }
 
-        add_to_signal_groups_map(&mut nets.signal_edge_groups, &mut self.occupied_signal_blocks, self.id);
-        add_to_signal_groups_set(&mut nets.signal_edge_groups, &mut self.reserved_signal_blocks, self.id);
+        add_to_signal_groups_map(
+            &mut nets.signal_edge_groups,
+            &mut self.occupied_signal_blocks,
+            self.id,
+        );
+        add_to_signal_groups_set(
+            &mut nets.signal_edge_groups,
+            &mut self.reserved_signal_blocks,
+            self.id,
+        );
 
         if self.occupied_observers.is_empty() {
             return;
@@ -1118,8 +1374,14 @@ impl Train {
         let storage_version: i32 = self.carriages.iter().map(|c| c.storage.version).sum();
         let ids: Vec<Uuid> = self.occupied_observers.iter().copied().collect();
         for uuid in ids {
-            let Some(graph) = nets.graphs.get_mut(&gid) else { return };
-            let Some(observer) = graph.edge_points.get_mut(EdgePointType::Observer, uuid).and_then(|p| p.observer_mut()) else {
+            let Some(graph) = nets.graphs.get_mut(&gid) else {
+                return;
+            };
+            let Some(observer) = graph
+                .edge_points
+                .get_mut(EdgePointType::Observer, uuid)
+                .and_then(|p| p.observer_mut())
+            else {
                 continue;
             };
             let Some(filter) = observer.filter.clone() else {
@@ -1127,7 +1389,10 @@ impl Train {
                 continue;
             };
 
-            let cached = *self.cached_observer_filtering.entry(uuid).or_insert((-1, false));
+            let cached = *self
+                .cached_observer_filtering
+                .entry(uuid)
+                .or_insert((-1, false));
             let mut should_activate = cached.1;
             if cached.0 == storage_version {
                 if should_activate {
@@ -1150,7 +1415,12 @@ impl Train {
                     }
                     should_activate |= world.item_matches(&filter, &item.id);
                 }
-                if let Some((fluid, _)) = carriage.storage.fluids.iter().find(|(_, amount)| *amount > 0) {
+                if let Some((fluid, _)) = carriage
+                    .storage
+                    .fluids
+                    .iter()
+                    .find(|(_, amount)| *amount > 0)
+                {
                     // `drain(1, SIMULATE)` drains the same fluid for every tank, so one test.
                     if !should_activate {
                         should_activate |= world.item_matches(&filter, fluid);
@@ -1158,7 +1428,8 @@ impl Train {
                 }
             }
 
-            self.cached_observer_filtering.insert(uuid, (storage_version, should_activate));
+            self.cached_observer_filtering
+                .insert(uuid, (storage_version, should_activate));
             if should_activate {
                 observer.keep_alive(self.id);
             }
@@ -1169,11 +1440,17 @@ impl Train {
 
     /// `detachFromTracks()`: remembers where every wheel was and lets go of the graph.
     /// Cancel the navigation first (it needs the networks).
-    pub fn detach_from_tracks(&mut self, graph: &TrackGraph, removed_edges: &[super::graph::TrackEdge]) {
+    pub fn detach_from_tracks(
+        &mut self,
+        graph: &TrackGraph,
+        removed_edges: &[super::graph::TrackEdge],
+    ) {
         self.migrating_points.clear();
         let mut migrations = Vec::new();
         for tp in self.travelling_points() {
-            let (Some(a), Some(b)) = (tp.node1, tp.node2) else { continue };
+            let (Some(a), Some(b)) = (tp.node1, tp.node2) else {
+                continue;
+            };
             let removed = removed_edges.iter().find(|e| e.node1 == a && e.node2 == b);
             match (removed, tp.edge(graph)) {
                 (_, Some(e)) => migrations.push(TrainMigration::from_edge(tp, e, graph)),
@@ -1238,8 +1515,21 @@ impl Train {
         if let Some(s) = self.current_station {
             let (id, distance) = (self.id, self.navigation.distance_to_destination);
             let empty = BTreeMap::new();
-            let view = TrainView { others: &empty, me: Some((id, self.current_station_id(), self.navigation.is_active(), distance)) };
-            if let Some(station) = nets.graphs.get_mut(&gid).and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s)).and_then(|p| p.station_mut()) {
+            let view = TrainView {
+                others: &empty,
+                me: Some((
+                    id,
+                    self.current_station_id(),
+                    self.navigation.is_active(),
+                    distance,
+                )),
+            };
+            if let Some(station) = nets
+                .graphs
+                .get_mut(&gid)
+                .and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s))
+                .and_then(|p| p.station_mut())
+            {
                 station.reserve_for(id, distance, &view);
             }
         }
@@ -1272,7 +1562,10 @@ impl Train {
 
         let Some(gid) = self.graph else {
             for c in &self.carriages {
-                events.push(TrainEvent::ManageEntities { train: self.id, carriage: c.id });
+                events.push(TrainEvent::ManageEntities {
+                    train: self.id,
+                    carriage: c.id,
+                });
             }
             self.update_conductors(world);
             return;
@@ -1283,7 +1576,10 @@ impl Train {
             self.ticks_since_last_mail_transfer += 1;
             if self.ticks_since_last_mail_transfer > 20 {
                 if let Some(s) = self.current_station {
-                    events.push(TrainEvent::MailTransfer { train: self.id, station: s });
+                    events.push(TrainEvent::MailTransfer {
+                        train: self.id,
+                        station: s,
+                    });
                 }
                 self.ticks_since_last_mail_transfer = 0;
             }
@@ -1331,7 +1627,9 @@ impl Train {
                 let mut entries = 0;
                 let mut total = 0.0;
 
-                if let (Some(g), Some(n1), Some(n2)) = (graph_ref, leading_point.node1, trailing_point.node1) {
+                if let (Some(g), Some(n1), Some(n2)) =
+                    (graph_ref, leading_point.node1, trailing_point.node1)
+                {
                     let d1 = g.get_node(n1).map(|n| n.location.dimension);
                     let d2 = g.get_node(n2).map(|n| n.location.dimension);
                     if let (Some(d1), Some(d2)) = (d1, d2) {
@@ -1343,19 +1641,25 @@ impl Train {
                             if d1 != d2 {
                                 continue;
                             }
-                            let (Some(dimensional), Some(dimensional2)) = (carriage.dimensional_if_present(d), previous.dimensional_if_present(d)) else {
+                            let (Some(dimensional), Some(dimensional2)) = (
+                                carriage.dimensional_if_present(d),
+                                previous.dimensional_if_present(d),
+                            ) else {
                                 continue;
                             };
-                            let (Some(leading_anchor), Some(trailing_anchor)) =
-                                (dimensional.leading_anchor(carriage.is_on_two_bogeys()), dimensional2.trailing_anchor(previous.is_on_two_bogeys()))
-                            else {
+                            let (Some(leading_anchor), Some(trailing_anchor)) = (
+                                dimensional.leading_anchor(carriage.is_on_two_bogeys()),
+                                dimensional2.trailing_anchor(previous.is_on_two_bogeys()),
+                            ) else {
                                 continue;
                             };
                             let d_sqr = {
                                 let dd = distance_to(leading_anchor, trailing_anchor);
                                 dd * dd
                             };
-                            let distance_to_ = if carriage.leading_bogey().is_upside_down() != previous.trailing_bogey().is_upside_down() {
+                            let distance_to_ = if carriage.leading_bogey().is_upside_down()
+                                != previous.trailing_bogey().is_upside_down()
+                            {
                                 (d_sqr - 4.0).sqrt()
                             } else {
                                 d_sqr.sqrt()
@@ -1448,17 +1752,55 @@ impl Train {
             });
 
             for index in 0..carriage_count {
-                let i = if iterate_from_back { carriage_count - 1 - index } else { index };
-                let leading_stress = if i == 0 { 0.0 } else { stress[i - 1] * -(if iterate_from_back { trailing_modifier } else { leading_modifier }) };
-                let trailing_stress = if i == stress.len() { 0.0 } else { stress[i] * (if iterate_from_back { leading_modifier } else { trailing_modifier }) };
+                let i = if iterate_from_back {
+                    carriage_count - 1 - index
+                } else {
+                    index
+                };
+                let leading_stress = if i == 0 {
+                    0.0
+                } else {
+                    stress[i - 1]
+                        * -(if iterate_from_back {
+                            trailing_modifier
+                        } else {
+                            leading_modifier
+                        })
+                };
+                let trailing_stress = if i == stress.len() {
+                    0.0
+                } else {
+                    stress[i]
+                        * (if iterate_from_back {
+                            leading_modifier
+                        } else {
+                            trailing_modifier
+                        })
+                };
 
-                let to_follow_forward = if i == 0 { None } else { Some(carriages[i - 1].trailing_point().clone()) };
-                let to_follow_backward = if i == carriage_count - 1 { None } else { Some(carriages[i + 1].leading_point().clone()) };
+                let to_follow_forward = if i == 0 {
+                    None
+                } else {
+                    Some(carriages[i - 1].trailing_point().clone())
+                };
+                let to_follow_backward = if i == carriage_count - 1 {
+                    None
+                } else {
+                    Some(carriages[i + 1].leading_point().clone())
+                };
 
-                let total_stress = if derailed { 0.0 } else { leading_stress + trailing_stress };
+                let total_stress = if derailed {
+                    0.0
+                } else {
+                    leading_stress + trailing_stress
+                };
                 let kind = CarriageKind::of(i, carriage_count);
 
-                let mut control = |g: &TrackGraph, tp: &TravellingPoint, _forward: bool, cands: &[Candidate]| -> usize {
+                let mut control = |g: &TrackGraph,
+                                   tp: &TravellingPoint,
+                                   _forward: bool,
+                                   cands: &[Candidate]|
+                 -> usize {
                     let mut r = run.borrow_mut();
                     if r.nav.destination.is_none() {
                         steer_select(g, tp, manual_steer, UP, cands)
@@ -1466,22 +1808,42 @@ impl Train {
                         r.nav.select_track(g, cands)
                     }
                 };
-                let mut front = |_d: f64, hit: &EdgePointHit| -> bool { front_signal(&run, &graph, hit) };
-                let mut back = |_d: f64, hit: &EdgePointHit| -> bool { back_signal(&run, &graph, hit) };
+                let mut front =
+                    |_d: f64, hit: &EdgePointHit| -> bool { front_signal(&run, &graph, hit) };
+                let mut back =
+                    |_d: f64, hit: &EdgePointHit| -> bool { back_signal(&run, &graph, hit) };
                 let mut double_portal = || run.borrow_mut().status.double_portal();
-                let mut ctx = TravelCtx { derailed, control: &mut control, front: &mut front, back: &mut back, double_portal: &mut double_portal };
+                let mut ctx = TravelCtx {
+                    derailed,
+                    control: &mut control,
+                    front: &mut front,
+                    back: &mut back,
+                    double_portal: &mut double_portal,
+                };
 
-                let actual_distance =
-                    carriages[i].travel(&graph, distance + total_stress, to_follow_forward, to_follow_backward, kind, &mut ctx);
+                let actual_distance = carriages[i].travel(
+                    &graph,
+                    distance + total_stress,
+                    to_follow_forward,
+                    to_follow_backward,
+                    kind,
+                    &mut ctx,
+                );
                 events_push_manage(&run, train_id, carriages[i].id);
-                let incompatible = carriages[i].is_on_incompatible_track(&graph, &|_| TRACK_TYPE_STANDARD.to_string());
+                let incompatible = carriages[i]
+                    .is_on_incompatible_track(&graph, &|_| TRACK_TYPE_STANDARD.to_string());
                 blocked |= carriages[i].blocked || incompatible;
 
                 let on_two_bogeys = carriages[i].is_on_two_bogeys();
-                max_stress = max_stress.max(if on_two_bogeys { f64::from(carriages[i].bogey_spacing) - carriages[i].anchor_diff(&graph) } else { 0.0 });
+                max_stress = max_stress.max(if on_two_bogeys {
+                    f64::from(carriages[i].bogey_spacing) - carriages[i].anchor_diff(&graph)
+                } else {
+                    0.0
+                });
                 max_stress = max_stress.max(carriages[i].leading_bogey().stress(&graph, derailed));
                 if on_two_bogeys {
-                    max_stress = max_stress.max(carriages[i].trailing_bogey().stress(&graph, derailed));
+                    max_stress =
+                        max_stress.max(carriages[i].trailing_bogey().stress(&graph, derailed));
                 }
 
                 if let Some(s) = run.borrow_mut().pending_arrival.take() {
@@ -1516,7 +1878,10 @@ impl Train {
 
         if let Some((other_id, pos, combined)) = crash_with {
             if combined > f64::from(0.2_f32) {
-                events.push(TrainEvent::Explosion { pos, power: (3.0 * combined).min(5.0) as f32 });
+                events.push(TrainEvent::Explosion {
+                    pos,
+                    power: (3.0 * combined).min(5.0) as f32,
+                });
             }
             self.crash(nets, events);
             if let Some(other) = others.get_mut(&other_id) {
@@ -1550,17 +1915,30 @@ impl Train {
     }
 
     /// `updateNavigationTarget(level, distance)`.
-    fn update_navigation_target(&mut self, nets: &mut RailNetworks, others: &BTreeMap<Uuid, Train>, world: &dyn TrainWorld, distance: f64) {
+    fn update_navigation_target(
+        &mut self,
+        nets: &mut RailNetworks,
+        others: &BTreeMap<Uuid, Train>,
+        world: &dyn TrainWorld,
+        distance: f64,
+    ) {
         if self.navigation.destination.is_none() {
             return;
         }
 
         let blocking_signal = self.navigation.waiting_for_signal;
-        let mut full_refresh = self.navigation.distance_to_destination > 100.0 && self.navigation.distance_to_destination % 100.0 > 20.0;
-        let mut signal_refresh = blocking_signal.is_some() && self.navigation.distance_to_signal % 50.0 > 5.0;
-        let mut partial_refresh = self.navigation.distance_to_destination < 100.0 && self.navigation.distance_to_destination % 50.0 > 5.0;
+        let mut full_refresh = self.navigation.distance_to_destination > 100.0
+            && self.navigation.distance_to_destination % 100.0 > 20.0;
+        let mut signal_refresh =
+            blocking_signal.is_some() && self.navigation.distance_to_signal % 50.0 > 5.0;
+        let mut partial_refresh = self.navigation.distance_to_destination < 100.0
+            && self.navigation.distance_to_destination % 50.0 > 5.0;
 
-        let to_subtract = if self.navigation.destination_behind_train { -distance } else { distance };
+        let to_subtract = if self.navigation.destination_behind_train {
+            -distance
+        } else {
+            distance
+        };
         let navigating_manually = self.runtime.paused;
 
         self.navigation.distance_to_destination -= to_subtract;
@@ -1579,7 +1957,9 @@ impl Train {
                     .and_then(|g| nets.graphs.get(&g))
                     .and_then(|g| g.point(EdgePointType::Signal, signal_id))
                     .and_then(|p| p.signal())
-                    .is_some_and(|s| s.types[if side { 0 } else { 1 }] == super::signal::SignalType::CrossSignal);
+                    .is_some_and(|s| {
+                        s.types[if side { 0 } else { 1 }] == super::signal::SignalType::CrossSignal
+                    });
                 full_refresh |= cross;
             }
         }
@@ -1595,7 +1975,9 @@ impl Train {
         }
 
         if !navigating_manually && full_refresh {
-            let preferred = self.with_runtime(nets, others, world, |rt, ctx| rt.start_current_instruction(ctx));
+            let preferred = self.with_runtime(nets, others, world, |rt, ctx| {
+                rt.start_current_instruction(ctx)
+            });
             if let Some(path) = preferred {
                 self.start_navigation(nets, Some(path));
             }
@@ -1604,11 +1986,17 @@ impl Train {
 }
 
 fn events_push_manage(run: &RefCell<Run>, train: Uuid, carriage: i32) {
-    run.borrow_mut().events.push(TrainEvent::ManageEntities { train, carriage });
+    run.borrow_mut()
+        .events
+        .push(TrainEvent::ManageEntities { train, carriage });
 }
 
 /// `addToSignalGroups` for the occupied map: groups that are gone are forgotten, the rest list the train.
-fn add_to_signal_groups_map(groups: &mut BTreeMap<Uuid, super::signal::SignalEdgeGroup>, ids: &mut BTreeMap<Uuid, Option<Uuid>>, train: Uuid) {
+fn add_to_signal_groups_map(
+    groups: &mut BTreeMap<Uuid, super::signal::SignalEdgeGroup>,
+    ids: &mut BTreeMap<Uuid, Option<Uuid>>,
+    train: Uuid,
+) {
     ids.retain(|k, _| groups.contains_key(k));
     for k in ids.keys() {
         if let Some(g) = groups.get_mut(k) {
@@ -1618,7 +2006,11 @@ fn add_to_signal_groups_map(groups: &mut BTreeMap<Uuid, super::signal::SignalEdg
 }
 
 /// `addToSignalGroups` for the reserved set.
-fn add_to_signal_groups_set(groups: &mut BTreeMap<Uuid, super::signal::SignalEdgeGroup>, ids: &mut BTreeSet<Uuid>, train: Uuid) {
+fn add_to_signal_groups_set(
+    groups: &mut BTreeMap<Uuid, super::signal::SignalEdgeGroup>,
+    ids: &mut BTreeSet<Uuid>,
+    train: Uuid,
+) {
     ids.retain(|k| groups.contains_key(k));
     for k in ids.iter() {
         if let Some(g) = groups.get_mut(k) {
@@ -1632,7 +2024,9 @@ fn front_signal(run: &RefCell<Run>, graph: &TrackGraph, hit: &EdgePointHit) -> b
     let mut r = run.borrow_mut();
     let r = &mut *r;
     let point = hit.point;
-    let Some(node2_loc) = graph.get_node(hit.nodes.1).map(|n| n.location) else { return false };
+    let Some(node2_loc) = graph.get_node(hit.nodes.1).map(|n| n.location) else {
+        return false;
+    };
 
     if point.ty == EdgePointType::Station {
         if !point.can_approach_from(&node2_loc) || r.nav.destination != Some(point.id) {
@@ -1654,7 +2048,9 @@ fn front_signal(run: &RefCell<Run>, graph: &TrackGraph, hit: &EdgePointHit) -> b
         return false;
     }
 
-    let Some(signal) = point.signal() else { return false };
+    let Some(signal) = point.signal() else {
+        return false;
+    };
     if let Some((id, _)) = r.nav.waiting_for_signal {
         if id == point.id {
             *r.speed = 0.0;
@@ -1663,7 +2059,9 @@ fn front_signal(run: &RefCell<Run>, graph: &TrackGraph, hit: &EdgePointHit) -> b
         }
     }
 
-    let Some(group_id) = signal.group(point.is_primary(&node2_loc)) else { return false };
+    let Some(group_id) = signal.group(point.is_primary(&node2_loc)) else {
+        return false;
+    };
     if !r.nets.signal_edge_groups.contains_key(&group_id) {
         return false;
     }
@@ -1689,8 +2087,12 @@ fn back_signal(run: &RefCell<Run>, graph: &TrackGraph, hit: &EdgePointHit) -> bo
         r.cached_observer_filtering.remove(&point.id);
         return false;
     }
-    let Some(signal) = point.signal() else { return false };
-    let Some(node1_loc) = graph.get_node(hit.nodes.0).map(|n| n.location) else { return false };
+    let Some(signal) = point.signal() else {
+        return false;
+    };
+    let Some(node1_loc) = graph.get_node(hit.nodes.0).map(|n| n.location) else {
+        return false;
+    };
     if let Some(group_id) = signal.group(point.is_primary(&node1_loc)) {
         r.occupied.remove(&group_id);
     }
@@ -1712,7 +2114,9 @@ pub fn collide_with_other_trains(
 ) -> Option<(Uuid, Vec3, f64)> {
     let trailing = carriage.trailing_point();
     let leading = carriage.leading_point();
-    let (Some(ln), Some(tn)) = (leading.node1, trailing.node1) else { return None };
+    let (Some(ln), Some(tn)) = (leading.node1, trailing.node1) else {
+        return None;
+    };
     if leading.edge(graph).is_none() || trailing.edge(graph).is_none() {
         return None;
     }
@@ -1724,7 +2128,17 @@ pub fn collide_with_other_trains(
     let start = (if speed < 0.0 { trailing } else { leading }).get_position(Some(graph), false)?;
     let end = (if speed < 0.0 { leading } else { trailing }).get_position(Some(graph), false)?;
 
-    let (other_id, v) = find_colliding_train(me, graph_id, graph, start, end, dimension, others, max_assembly_length, None)?;
+    let (other_id, v) = find_colliding_train(
+        me,
+        graph_id,
+        graph,
+        start,
+        end,
+        dimension,
+        others,
+        max_assembly_length,
+        None,
+    )?;
     let other_speed = others.get(&other_id).map_or(0.0, |t| t.speed);
     Some((other_id, v, speed.abs() + other_speed.abs()))
 }
@@ -1773,8 +2187,14 @@ pub fn find_colliding_train(
                     continue;
                 }
                 let (Some(d1), Some(d2)) = (
-                    other_leading.node1.and_then(|n| tgraph.get_node(n)).map(|n| n.location.dimension),
-                    other_trailing.node1.and_then(|n| tgraph.get_node(n)).map(|n| n.location.dimension),
+                    other_leading
+                        .node1
+                        .and_then(|n| tgraph.get_node(n))
+                        .map(|n| n.location.dimension),
+                    other_trailing
+                        .node1
+                        .and_then(|n| tgraph.get_node(n))
+                        .map(|n| n.location.dimension),
                 ) else {
                     continue;
                 };
@@ -1782,9 +2202,10 @@ pub fn find_colliding_train(
                     continue;
                 }
 
-                let (Some(mut start2), Some(mut end2)) =
-                    (other_leading.get_position(Some(tgraph), false), other_trailing.get_position(Some(tgraph), false))
-                else {
+                let (Some(mut start2), Some(mut end2)) = (
+                    other_leading.get_position(Some(tgraph), false),
+                    other_trailing.get_position(Some(tgraph), false),
+                ) else {
                     continue;
                 };
 
@@ -1803,7 +2224,9 @@ pub fn find_colliding_train(
 
                 last_point = Some(end2);
 
-                if (end[1] < end2[1] - 3.0 || end2[1] < end[1] - 3.0) && (start[1] < start2[1] - 3.0 || start2[1] < start[1] - 3.0) {
+                if (end[1] < end2[1] - 3.0 || end2[1] < end[1] - 3.0)
+                    && (start[1] < start2[1] - 3.0 || start2[1] < start[1] - 3.0)
+                {
                     continue;
                 }
 
@@ -1813,11 +2236,21 @@ pub fn find_colliding_train(
                 let mut hit = intersect(start, start2, normed_diff, normed_diff2, Plane::Y);
 
                 if hit.is_none() {
-                    let Some(sphere) = intersect_sphere(start2, normed_diff2, start, 0.125_f32 as f64) else { continue };
-                    if !equal(super::vec::dot(normed_diff2, normalize(sub(sphere, start2))), 1.0) {
+                    let Some(sphere) =
+                        intersect_sphere(start2, normed_diff2, start, 0.125_f32 as f64)
+                    else {
+                        continue;
+                    };
+                    if !equal(
+                        super::vec::dot(normed_diff2, normalize(sub(sphere, start2))),
+                        1.0,
+                    ) {
                         continue;
                     }
-                    hit = Some([distance_to(sphere, start) - 0.125, distance_to(sphere, start2) - 0.125]);
+                    hit = Some([
+                        distance_to(sphere, start) - 0.125,
+                        distance_to(sphere, start2) - 0.125,
+                    ]);
                 }
                 let hit = hit.unwrap();
 
@@ -1860,7 +2293,12 @@ impl NavTrain for Train {
         let cs: Vec<(Vec<String>, Option<Vec<String>>)> = self
             .carriages
             .iter()
-            .map(|c| (c.leading_bogey().ty.valid_pathfinding_types(), c.bogeys.1.as_ref().map(|b| b.ty.valid_pathfinding_types())))
+            .map(|c| {
+                (
+                    c.leading_bogey().ty.valid_pathfinding_types(),
+                    c.bogeys.1.as_ref().map(|b| b.ty.valid_pathfinding_types()),
+                )
+            })
             .collect();
         carriage_valid_types(&cs)
     }
@@ -1931,7 +2369,11 @@ impl NavTrain for Train {
         let n = self.carriages.len();
         let id = self.id;
         for index in 0..n {
-            let i = if iterate_from_back { n - 1 - index } else { index };
+            let i = if iterate_from_back {
+                n - 1 - index
+            } else {
+                index
+            };
             let carriage = &mut self.carriages[i];
             let cid = carriage.id;
             for (slot, fuel) in carriage.storage.fuel.iter_mut().enumerate() {
@@ -1941,7 +2383,11 @@ impl NavTrain for Train {
                 fuel.count -= 1;
                 self.fuel_ticks += fuel.burn_time;
                 carriage.storage.change_detected();
-                self.pending_events.push(TrainEvent::FuelConsumed { train: id, carriage: cid, slot });
+                self.pending_events.push(TrainEvent::FuelConsumed {
+                    train: id,
+                    carriage: cid,
+                    slot,
+                });
                 return;
             }
         }
@@ -1979,7 +2425,12 @@ pub struct ScheduleCtx<'a> {
 impl ScheduleCtx<'_> {
     fn station_name(&self, id: Uuid) -> Option<String> {
         let g = self.train.graph?;
-        self.nets.graphs.get(&g)?.point(EdgePointType::Station, id)?.station().map(|s| s.name.clone())
+        self.nets
+            .graphs
+            .get(&g)?
+            .point(EdgePointType::Station, id)?
+            .station()
+            .map(|s| s.name.clone())
     }
 }
 
@@ -2000,7 +2451,9 @@ impl ScheduleTrain for ScheduleCtx<'_> {
         self.train.current_station_id()
     }
     fn stations(&self) -> Vec<StationInfo> {
-        let Some(g) = self.train.graph.and_then(|g| self.nets.graphs.get(&g)) else { return Vec::new() };
+        let Some(g) = self.train.graph.and_then(|g| self.nets.graphs.get(&g)) else {
+            return Vec::new();
+        };
         g.points(EdgePointType::Station)
             .into_iter()
             .filter_map(|p| {
@@ -2008,13 +2461,17 @@ impl ScheduleTrain for ScheduleCtx<'_> {
                 Some(StationInfo {
                     id: p.id,
                     name: s.name.clone(),
-                    dimension_loaded: s.block_entity_dimension.is_some_and(|d| self.world.dimension_loaded(d)),
+                    dimension_loaded: s
+                        .block_entity_dimension
+                        .is_some_and(|d| self.world.dimension_loaded(d)),
                     ports: s
                         .connected_ports
                         .iter()
                         .map(|(pos, port)| PortInfo {
                             address: port.address.clone(),
-                            waiting_packages: self.world.port_packages(*pos, s.block_entity_dimension.unwrap_or(0)),
+                            waiting_packages: self
+                                .world
+                                .port_packages(*pos, s.block_entity_dimension.unwrap_or(0)),
                         })
                         .collect(),
                 })
@@ -2025,21 +2482,43 @@ impl ScheduleTrain for ScheduleCtx<'_> {
         self.train
             .carriages
             .iter()
-            .flat_map(|c| c.storage.items.iter().filter_map(|i| i.package_address.clone()))
+            .flat_map(|c| {
+                c.storage
+                    .items
+                    .iter()
+                    .filter_map(|i| i.package_address.clone())
+            })
             .collect()
     }
     fn find_path_to(&mut self, destinations: &[Uuid]) -> Option<DiscoveredPath> {
-        let others: Vec<OtherTrain> = self.others.iter().filter(|(id, _)| **id != self.train.id).filter_map(|(_, t)| t.as_other()).collect();
+        let others: Vec<OtherTrain> = self
+            .others
+            .iter()
+            .filter(|(id, _)| **id != self.train.id)
+            .filter_map(|(_, t)| t.as_other())
+            .collect();
         let view = TrainView {
             others: self.others,
-            me: Some((self.train.id, self.train.current_station_id(), self.nav.is_active(), self.nav.distance_to_destination)),
+            me: Some((
+                self.train.id,
+                self.train.current_station_id(),
+                self.nav.is_active(),
+                self.nav.distance_to_destination,
+            )),
         };
         let track_type_of = |_: Option<&str>| TRACK_TYPE_STANDARD.to_string();
-        let env = SearchEnv { nets: &*self.nets, trains: &view, others: &others, track_type_of: &track_type_of };
-        self.nav.find_path_to_any(&env, &*self.train, destinations, f64::MAX)
+        let env = SearchEnv {
+            nets: &*self.nets,
+            trains: &view,
+            others: &others,
+            track_type_of: &track_type_of,
+        };
+        self.nav
+            .find_path_to_any(&env, &*self.train, destinations, f64::MAX)
     }
     fn start_navigation(&mut self, path: DiscoveredPath) -> f64 {
-        self.nav.start_navigation(self.nets, &mut *self.train, Some(path))
+        self.nav
+            .start_navigation(self.nets, &mut *self.train, Some(path))
     }
     fn cancel_navigation(&mut self) {
         self.nav.cancel_navigation(self.nets, &mut *self.train);
@@ -2104,12 +2583,20 @@ pub struct ConditionView<'a> {
 impl<'a> ConditionView<'a> {
     /// The cargo is copied only while the runtime waits at a station (`PostTransit`), the one
     /// state that reads it.
-    pub fn new(world: &'a dyn TrainWorld, train: &Train, runtime: &ScheduleRuntime) -> ConditionView<'a> {
+    pub fn new(
+        world: &'a dyn TrainWorld,
+        train: &Train,
+        runtime: &ScheduleRuntime,
+    ) -> ConditionView<'a> {
         ConditionView {
             world,
             train: train.id,
             station: train.current_station_id(),
-            cargo: if runtime.state == State::PostTransit { train.carriages.iter().map(|c| c.storage.clone()).collect() } else { Vec::new() },
+            cargo: if runtime.state == State::PostTransit {
+                train.carriages.iter().map(|c| c.storage.clone()).collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -2122,7 +2609,11 @@ impl ConditionWorld for ConditionView<'_> {
         self.cargo.iter().map(|c| c.version).sum()
     }
     fn min_ticks_since_last_exchange(&self) -> i32 {
-        self.cargo.iter().map(|c| c.ticks_since_last_exchange).min().unwrap_or(i32::MAX)
+        self.cargo
+            .iter()
+            .map(|c| c.ticks_since_last_exchange)
+            .min()
+            .unwrap_or(i32::MAX)
     }
     fn matching_item_slots(&self, filter: Option<&str>) -> Vec<(i32, i32)> {
         self.cargo
@@ -2162,8 +2653,8 @@ mod tests {
     use super::super::bogey::BogeyType;
     use super::super::carriage::{CarriageBogey, FuelSlot};
     use super::super::graph::TrackEdgePoint;
-    use super::super::network::tests::{line, loc};
     use super::super::network::RailEvent;
+    use super::super::network::tests::{line, loc};
     use super::super::railways::Railways;
     use super::*;
 
@@ -2206,22 +2697,55 @@ mod tests {
     /// +x) or its leading wheel `x` from the near end, facing -x.
     fn mk_train(nets: &RailNetworks, g: Uuid, id: Uuid, end: f64, x: f64, forward: bool) -> Train {
         let (a, b) = (node(nets, g, 0.0), node(nets, g, end));
-        let pt = |p: f64| if forward { TravellingPoint::new(a, b, p, false) } else { TravellingPoint::new(b, a, end - p, false) };
+        let pt = |p: f64| {
+            if forward {
+                TravellingPoint::new(a, b, p, false)
+            } else {
+                TravellingPoint::new(b, a, end - p, false)
+            }
+        };
         let (l, t) = if forward { (x, x - 2.0) } else { (x, x + 2.0) };
         let bogey = CarriageBogey::new(BogeyType::small(), false, vec![], pt(l), pt(t), 0);
         let mut c = Carriage::new(1, bogey, None, 0);
         c.present_conductors = [true, true];
-        Train::new(id, None, Some(g), vec![c], vec![], false, "Train", "create:traditional", 0)
+        Train::new(
+            id,
+            None,
+            Some(g),
+            vec![c],
+            vec![],
+            false,
+            "Train",
+            "create:traditional",
+            0,
+        )
     }
 
     fn two_carriage_train(nets: &RailNetworks, g: Uuid, id: Uuid, end: f64, x: f64) -> Train {
         let (a, b) = (node(nets, g, 0.0), node(nets, g, end));
         let pt = |p: f64| TravellingPoint::new(a, b, p, false);
         let b1 = CarriageBogey::new(BogeyType::small(), false, vec![], pt(x), pt(x - 2.0), 0);
-        let b2 = CarriageBogey::new(BogeyType::small(), false, vec![], pt(x - 6.0), pt(x - 8.0), 0);
+        let b2 = CarriageBogey::new(
+            BogeyType::small(),
+            false,
+            vec![],
+            pt(x - 6.0),
+            pt(x - 8.0),
+            0,
+        );
         let c1 = Carriage::new(1, b1, None, 0);
         let c2 = Carriage::new(2, b2, None, 0);
-        Train::new(id, None, Some(g), vec![c1, c2], vec![6], false, "Two", "create:traditional", 0)
+        Train::new(
+            id,
+            None,
+            Some(g),
+            vec![c1, c2],
+            vec![6],
+            false,
+            "Two",
+            "create:traditional",
+            0,
+        )
     }
 
     fn setup(end: f64) -> (Railways, Uuid) {
@@ -2277,7 +2801,12 @@ mod tests {
         let t = &rw.trains[&1];
         assert_eq!(t.speed, 0.0);
         assert!(t.status.track);
-        assert!(t.status.queued.iter().any(|m| matches!(m, StatusMessage::Info { key, .. } if key == "end_of_track")));
+        assert!(
+            t.status
+                .queued
+                .iter()
+                .any(|m| matches!(m, StatusMessage::Info { key, .. } if key == "end_of_track"))
+        );
         assert!((t.carriages[0].leading_point().position - 30.0).abs() < 1e-3);
     }
 
@@ -2286,12 +2815,22 @@ mod tests {
         let (mut rw, g) = setup(200.0);
         let station = rw.nets.new_uuid();
         let (a, b) = (loc(0.0, 0.0), loc(200.0, 0.0));
-        rw.nets.add_point(g, TrackEdgePoint::new_station(station, [a, b], 120.0));
+        rw.nets
+            .add_point(g, TrackEdgePoint::new_station(station, [a, b], 120.0));
         let t = mk_train(&rw.nets, g, 1, 200.0, 11.0, true);
         rw.add_train(t);
-        let path = DiscoveredPath { path: vec![], destination: station, distance: 109.0, cost: 109.0 };
+        let path = DiscoveredPath {
+            path: vec![],
+            destination: station,
+            distance: 109.0,
+            cost: 109.0,
+        };
         let mut nets = std::mem::take(&mut rw.nets);
-        let cost = rw.trains.get_mut(&1).unwrap().start_navigation(&mut nets, Some(path));
+        let cost = rw
+            .trains
+            .get_mut(&1)
+            .unwrap()
+            .start_navigation(&mut nets, Some(path));
         rw.nets = nets;
         assert_eq!(cost, 109.0);
         let mut arrived = false;
@@ -2308,7 +2847,11 @@ mod tests {
         assert!(t.navigation.destination.is_none());
         let p = t.carriages[0].leading_point().position;
         assert!((p - 120.0).abs() < 1.0, "stopped at {p}");
-        assert!(rw.events.iter().any(|e| matches!(e, TrainEvent::MailTransfer { .. })));
+        assert!(
+            rw.events
+                .iter()
+                .any(|e| matches!(e, TrainEvent::MailTransfer { .. }))
+        );
     }
 
     #[test]
@@ -2330,10 +2873,26 @@ mod tests {
         assert!(crashed);
         assert!(rw.trains[&2].derailed);
         assert!(rw.trains[&1].graph.is_none() && rw.trains[&2].graph.is_none());
-        assert!(rw.events.iter().any(|e| matches!(e, TrainEvent::Explosion { .. })));
-        assert_eq!(rw.events.iter().filter(|e| matches!(e, TrainEvent::Crashed { .. })).count(), 2);
+        assert!(
+            rw.events
+                .iter()
+                .any(|e| matches!(e, TrainEvent::Explosion { .. }))
+        );
+        assert_eq!(
+            rw.events
+                .iter()
+                .filter(|e| matches!(e, TrainEvent::Crashed { .. }))
+                .count(),
+            2
+        );
         assert!(rw.trains[&1].speed <= 0.0);
-        assert!(rw.trains[&1].status.queued.iter().any(|m| matches!(m, StatusMessage::Crash { .. })));
+        assert!(
+            rw.trains[&1]
+                .status
+                .queued
+                .iter()
+                .any(|m| matches!(m, StatusMessage::Crash { .. }))
+        );
     }
 
     #[test]
@@ -2378,7 +2937,10 @@ mod tests {
         let lead = t.carriages[0].leading_point().position;
         let trail = t.carriages[1].trailing_point().position;
         assert!(lead > 30.0);
-        assert!((lead - trail - 8.0).abs() < 1.5, "lead {lead} trail {trail}");
+        assert!(
+            (lead - trail - 8.0).abs() < 1.5,
+            "lead {lead} trail {trail}"
+        );
         assert!(t.stress.iter().all(|s| s.abs() < 1.5));
     }
 
@@ -2424,7 +2986,10 @@ mod tests {
         let t = two_carriage_train(&rw.nets, g, 7, 300.0, 20.0);
         rw.add_train(t);
         let tilted = |_: &Carriage| Some((10.0f32, 0.0f32));
-        assert!(rw.disassemble_train(7, [1, 0, 0], [0, 0, 0], &tilted).is_none());
+        assert!(
+            rw.disassemble_train(7, [1, 0, 0], [0, 0, 0], &tilted)
+                .is_none()
+        );
         assert!(rw.trains.contains_key(&7));
         let ok = |_: &Carriage| Some((0.0f32, 0.0f32));
         let plan = rw.disassemble_train(7, [1, 0, 0], [0, 0, 0], &ok).unwrap();
@@ -2464,7 +3029,9 @@ mod tests {
         s.manual_controls();
         s.manual_controls();
         assert_eq!(s.queued.len(), 3);
-        assert!(matches!(&s.queued[0], StatusMessage::Info { key, .. } if key == "paused_for_manual"));
+        assert!(
+            matches!(&s.queued[0], StatusMessage::Info { key, .. } if key == "paused_for_manual")
+        );
         s.successful_navigation();
         assert!(!s.navigation);
         s.missing_conductor();
@@ -2488,7 +3055,10 @@ mod tests {
     fn burning_fuel_takes_an_item() {
         let (rw, g) = setup(300.0);
         let mut t = mk_train(&rw.nets, g, 1, 300.0, 10.0, true);
-        t.carriages[0].storage.fuel = vec![FuelSlot { count: 2, burn_time: 1600 }];
+        t.carriages[0].storage.fuel = vec![FuelSlot {
+            count: 2,
+            burn_time: 1600,
+        }];
         NavTrain::burn_fuel(&mut t);
         assert_eq!(t.fuel_ticks, 1600);
         assert_eq!(t.carriages[0].storage.fuel[0].count, 1);
@@ -2504,7 +3074,10 @@ mod tests {
         let t = mk_train(&rw.nets, g, 1, 300.0, 50.0, true);
         rw.add_train(t);
         let graph = rw.nets.graphs[&g].clone();
-        rw.trains.get_mut(&1).unwrap().detach_from_tracks(&graph, &[]);
+        rw.trains
+            .get_mut(&1)
+            .unwrap()
+            .detach_from_tracks(&graph, &[]);
         assert!(rw.trains[&1].graph.is_none());
         assert_eq!(rw.trains[&1].migrating_points.len(), 2);
         rw.tick(&W);
@@ -2521,7 +3094,10 @@ mod tests {
         let t = mk_train(&rw.nets, g, 1, 300.0, 50.0, true);
         rw.add_train(t);
         let graph = rw.nets.graphs[&g].clone();
-        rw.trains.get_mut(&1).unwrap().detach_from_tracks(&graph, &[]);
+        rw.trains
+            .get_mut(&1)
+            .unwrap()
+            .detach_from_tracks(&graph, &[]);
         rw.nets.graphs.clear();
         rw.tick(&W);
         let t = &rw.trains[&1];
@@ -2539,7 +3115,10 @@ mod tests {
         assert_eq!(rw.trains[&1].graph, Some(99));
         rw.trains.get_mut(&1).unwrap().graph = Some(g);
         let edge = (node(&rw.nets, g, 0.0), node(&rw.nets, g, 300.0));
-        rw.apply_rail_events(&[RailEvent::SignalBlocksStale { graph: g, edges: vec![edge] }]);
+        rw.apply_rail_events(&[RailEvent::SignalBlocksStale {
+            graph: g,
+            edges: vec![edge],
+        }]);
         assert!(rw.trains[&1].update_signal_blocks);
     }
 
@@ -2548,14 +3127,19 @@ mod tests {
         let (mut rw, g) = setup(300.0);
         let ob = rw.nets.new_uuid();
         let (a, b) = (loc(0.0, 0.0), loc(300.0, 0.0));
-        rw.nets.add_point(g, TrackEdgePoint::new_observer(ob, [a, b], 50.0));
+        rw.nets
+            .add_point(g, TrackEdgePoint::new_observer(ob, [a, b], 50.0));
         let mut t = mk_train(&rw.nets, g, 1, 300.0, 49.0, true);
         t.speed = 0.4;
         rw.add_train(t);
         let mut seen = false;
         for _ in 0..40 {
             manual_ticks(&mut rw, 1, 1);
-            let o = rw.nets.graphs[&g].point(EdgePointType::Observer, ob).unwrap().observer().unwrap();
+            let o = rw.nets.graphs[&g]
+                .point(EdgePointType::Observer, ob)
+                .unwrap()
+                .observer()
+                .unwrap();
             if o.is_activated() {
                 seen = true;
                 assert_eq!(o.current_train(), Some(1));

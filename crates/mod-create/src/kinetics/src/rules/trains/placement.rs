@@ -12,8 +12,8 @@
 
 use super::bezier::BezierConnection;
 use super::vec::{
-    Plane, UP, Vec3, add, center_of, cross, deg, distance_to, dot, equal, floor, intersect, length, normalize, round,
-    scale, sub, block_containing,
+    Plane, UP, Vec3, add, block_containing, center_of, cross, deg, distance_to, dot, equal, floor,
+    intersect, length, normalize, round, scale, sub,
 };
 use crate::Pos;
 
@@ -125,7 +125,11 @@ fn offset_pos(pos: Pos, by: Pos) -> Pos {
 }
 
 fn pos_dist_sqr(a: Pos, b: Pos) -> f64 {
-    let d = [f64::from(a[0] - b[0]), f64::from(a[1] - b[1]), f64::from(a[2] - b[2])];
+    let d = [
+        f64::from(a[0] - b[0]),
+        f64::from(a[1] - b[1]),
+        f64::from(a[2] - b[2]),
+    ];
     d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
 }
 
@@ -275,8 +279,16 @@ pub fn try_connect(input: &PlacementInput) -> PlacementInfo {
                 // This is for standardising s curve sizes
                 if t > target_t {
                     let correction = ((t - target_t) / length(axis1)) as i32;
-                    info.end1_extent = if input.maximise_turn { 0 } else { correction / 2 + (correction % 2) };
-                    info.end2_extent = if input.maximise_turn { 0 } else { correction / 2 };
+                    info.end1_extent = if input.maximise_turn {
+                        0
+                    } else {
+                        correction / 2 + (correction % 2)
+                    };
+                    info.end2_extent = if input.maximise_turn {
+                        0
+                    } else {
+                        correction / 2
+                    };
                 }
             }
         }
@@ -302,7 +314,11 @@ pub fn try_connect(input: &PlacementInput) -> PlacementInfo {
         info.end1_extent = 0;
         info.end2_extent = 0;
 
-        let plane = if equal(axis1[0], 0.0) { Plane::X } else { Plane::Z };
+        let plane = if equal(axis1[0], 0.0) {
+            Plane::X
+        } else {
+            Plane::Z
+        };
         hit = intersect(end1, end2, normed_axis1, normed_axis2, plane);
         let Some(h) = hit else {
             // Java dereferences the null here; refuse as too sharp instead.
@@ -346,15 +362,28 @@ pub fn try_connect(input: &PlacementInput) -> PlacementInfo {
             }
 
             info.end1_extent = 0;
-            let min_h_distance =
-                (if abs_ascend < 4.0 { abs_ascend * 4.0 } else { abs_ascend * 3.0 }).max(6.0) / length(axis1);
+            let min_h_distance = (if abs_ascend < 4.0 {
+                abs_ascend * 4.0
+            } else {
+                abs_ascend * 3.0
+            })
+            .max(6.0)
+                / length(axis1);
             if f64::from(h_distance) < min_h_distance {
                 refuse!(PlacementError::TooSteep);
             }
             if f64::from(h_distance) > min_h_distance {
                 let correction = (f64::from(h_distance) - min_h_distance) as i32;
-                info.end1_extent = if input.maximise_turn { 0 } else { correction / 2 + (correction % 2) };
-                info.end2_extent = if input.maximise_turn { 0 } else { correction / 2 };
+                info.end1_extent = if input.maximise_turn {
+                    0
+                } else {
+                    correction / 2 + (correction % 2)
+                };
+                info.end2_extent = if input.maximise_turn {
+                    0
+                } else {
+                    correction / 2
+                };
             }
 
             skip_curve = false;
@@ -421,7 +450,11 @@ pub fn try_connect(input: &PlacementInput) -> PlacementInfo {
     let target_pos1 = offset_pos(pos1, block_containing(offset1));
     let target_pos2 = offset_pos(pos2, block_containing(offset2));
 
-    info.curve = if skip_curve { None } else { Some(make_curve(&info, end1, end2, axis1, axis2)) };
+    info.curve = if skip_curve {
+        None
+    } else {
+        Some(make_curve(&info, end1, end2, axis1, axis2))
+    };
     info.valid = true;
     info.pos1 = pos1;
     info.pos2 = pos2;
@@ -443,15 +476,32 @@ mod tests {
     fn curve_start(pos: Pos) -> impl Fn(Vec3) -> Vec3 {
         move |axis| {
             let vertical = axis[1] != 0.0;
-            add(add(center_of(pos), [0.0, if vertical { 0.0 } else { -0.5 }, 0.0]), scale(axis, 0.5))
+            add(
+                add(
+                    center_of(pos),
+                    [0.0, if vertical { 0.0 } else { -0.5 }, 0.0],
+                ),
+                scale(axis, 0.5),
+            )
         }
     }
 
-    fn flat(from_pos: Pos, from_axis: Vec3, to_pos: Pos, to_axis: Vec3, maximise: bool) -> PlacementInfo {
+    fn flat(
+        from_pos: Pos,
+        from_axis: Vec3,
+        to_pos: Pos,
+        to_axis: Vec3,
+        maximise: bool,
+    ) -> PlacementInfo {
         let cs1 = curve_start(from_pos);
         let cs2 = curve_start(to_pos);
         let input = PlacementInput {
-            from: ConnectingFrom { pos: from_pos, axis: from_axis, normal: UP, end: cs1(from_axis) },
+            from: ConnectingFrom {
+                pos: from_pos,
+                axis: from_axis,
+                normal: UP,
+                end: cs1(from_axis),
+            },
             original_has_be: true,
             pos2: to_pos,
             axis2: to_axis,
@@ -471,7 +521,13 @@ mod tests {
 
     #[test]
     fn straight_line_has_no_curve_and_extends_between() {
-        let info = flat([0, 64, 0], [1.0, 0.0, 0.0], [10, 64, 0], [-1.0, 0.0, 0.0], false);
+        let info = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [10, 64, 0],
+            [-1.0, 0.0, 0.0],
+            false,
+        );
         assert!(info.valid, "{:?}", info.error);
         assert!(info.curve.is_none());
         // 10 blocks apart: (10 + 1) / 1 extension on the first end.
@@ -481,9 +537,21 @@ mod tests {
 
     #[test]
     fn same_block_and_too_far_are_refused() {
-        let same = flat([0, 64, 0], [1.0, 0.0, 0.0], [0, 64, 0], [1.0, 0.0, 0.0], false);
+        let same = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            false,
+        );
         assert_eq!(same.error, Some(PlacementError::SecondPoint));
-        let far = flat([0, 64, 0], [1.0, 0.0, 0.0], [40, 64, 0], [1.0, 0.0, 0.0], false);
+        let far = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [40, 64, 0],
+            [1.0, 0.0, 0.0],
+            false,
+        );
         assert_eq!(far.error, Some(PlacementError::TooFar));
         assert_eq!(PlacementError::TooFar.key(), "track.too_far");
     }
@@ -491,19 +559,43 @@ mod tests {
     #[test]
     fn a_ninety_degree_turn_needs_room() {
         // A quarter turn with a seven-block leg each way: valid.
-        let ok = flat([0, 64, 0], [1.0, 0.0, 0.0], [9, 64, 9], [0.0, 0.0, 1.0], true);
+        let ok = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [9, 64, 9],
+            [0.0, 0.0, 1.0],
+            true,
+        );
         assert!(ok.valid, "{:?}", ok.error);
         let curve = ok.curve.expect("a turn has a curve");
         assert!(curve.radius() > 5.0);
         // Too tight for a ninety: min turn size 7.
-        let tight = flat([0, 64, 0], [1.0, 0.0, 0.0], [5, 64, 5], [0.0, 0.0, 1.0], true);
+        let tight = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [5, 64, 5],
+            [0.0, 0.0, 1.0],
+            true,
+        );
         assert_eq!(tight.error, Some(PlacementError::TooSharp));
     }
 
     #[test]
     fn a_standard_turn_is_trimmed_unless_maximised() {
-        let std = flat([0, 64, 0], [1.0, 0.0, 0.0], [16, 64, 16], [0.0, 0.0, 1.0], false);
-        let max = flat([0, 64, 0], [1.0, 0.0, 0.0], [16, 64, 16], [0.0, 0.0, 1.0], true);
+        let std = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [16, 64, 16],
+            [0.0, 0.0, 1.0],
+            false,
+        );
+        let max = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [16, 64, 16],
+            [0.0, 0.0, 1.0],
+            true,
+        );
         assert!(std.valid && max.valid);
         assert!(std.end1_extent + std.end2_extent >= max.end1_extent + max.end2_extent);
         assert!(max.curve.unwrap().radius() > std.curve.unwrap().radius() - 1e-9);
@@ -512,9 +604,21 @@ mod tests {
     #[test]
     fn an_s_curve_needs_length() {
         // Parallel tracks one block apart sideways: needs t >= 3.
-        let short = flat([0, 64, 0], [1.0, 0.0, 0.0], [2, 64, 2], [-1.0, 0.0, 0.0], false);
+        let short = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [2, 64, 2],
+            [-1.0, 0.0, 0.0],
+            false,
+        );
         assert_eq!(short.error, Some(PlacementError::TooSharp));
-        let long = flat([0, 64, 0], [1.0, 0.0, 0.0], [12, 64, 2], [-1.0, 0.0, 0.0], false);
+        let long = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [12, 64, 2],
+            [-1.0, 0.0, 0.0],
+            false,
+        );
         assert!(long.valid, "{:?}", long.error);
         let c = long.curve.expect("an S-curve is a curve");
         assert_eq!(c.radius(), 0.0);
@@ -524,7 +628,12 @@ mod tests {
     fn a_missing_original_and_a_tilted_target_are_refused() {
         let cs = curve_start([0, 64, 0]);
         let mut input = PlacementInput {
-            from: ConnectingFrom { pos: [0, 64, 0], axis: [1.0, 0.0, 0.0], normal: UP, end: cs([1.0, 0.0, 0.0]) },
+            from: ConnectingFrom {
+                pos: [0, 64, 0],
+                axis: [1.0, 0.0, 0.0],
+                normal: UP,
+                end: cs([1.0, 0.0, 0.0]),
+            },
             original_has_be: false,
             pos2: [10, 64, 0],
             axis2: [-1.0, 0.0, 0.0],
@@ -539,7 +648,10 @@ mod tests {
             material: String::new(),
             client: false,
         };
-        assert_eq!(try_connect(&input).error, Some(PlacementError::OriginalMissing));
+        assert_eq!(
+            try_connect(&input).error,
+            Some(PlacementError::OriginalMissing)
+        );
         input.original_has_be = true;
         input.target_tilted = true;
         assert_eq!(try_connect(&input).error, Some(PlacementError::TurnStart));
@@ -552,7 +664,12 @@ mod tests {
         let cs2 = curve_start([10, 64, 10]);
         let a2 = normalize([1.0, 0.0, -1.0]);
         let input = PlacementInput {
-            from: ConnectingFrom { pos: [0, 64, 0], axis: [1.0, 0.0, 0.0], normal: UP, end: cs1([1.0, 0.0, 0.0]) },
+            from: ConnectingFrom {
+                pos: [0, 64, 0],
+                axis: [1.0, 0.0, 0.0],
+                normal: UP,
+                end: cs1([1.0, 0.0, 0.0]),
+            },
             original_has_be: true,
             pos2: [10, 64, 10],
             axis2: a2,
@@ -575,16 +692,34 @@ mod tests {
     #[test]
     fn a_climb_needs_run() {
         // Two up over five blocks is too steep: it needs at least max(2 x 4, 6) = 8 blocks.
-        let steep = flat([0, 64, 0], [1.0, 0.0, 0.0], [5, 66, 0], [-1.0, 0.0, 0.0], false);
+        let steep = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [5, 66, 0],
+            [-1.0, 0.0, 0.0],
+            false,
+        );
         assert_eq!(steep.error, Some(PlacementError::TooSteep));
         // Over twelve it is fine, and becomes a curve (the ramp) with the spare length shared out.
-        let ok = flat([0, 64, 0], [1.0, 0.0, 0.0], [12, 66, 0], [-1.0, 0.0, 0.0], false);
+        let ok = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [12, 66, 0],
+            [-1.0, 0.0, 0.0],
+            false,
+        );
         assert!(ok.valid, "{:?}", ok.error);
         assert!(ok.curve.is_some());
         assert_eq!(ok.end1_extent, 3);
         assert_eq!(ok.end2_extent, 2);
         // Maximised, no spare is spent.
-        let max = flat([0, 64, 0], [1.0, 0.0, 0.0], [12, 66, 0], [-1.0, 0.0, 0.0], true);
+        let max = flat(
+            [0, 64, 0],
+            [1.0, 0.0, 0.0],
+            [12, 66, 0],
+            [-1.0, 0.0, 0.0],
+            true,
+        );
         assert!(max.valid);
         assert_eq!((max.end1_extent, max.end2_extent), (0, 0));
         assert_eq!(PlacementError::TooSteep.key(), "track.too_steep");

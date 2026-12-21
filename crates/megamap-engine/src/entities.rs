@@ -11,7 +11,12 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 4] = [Category::Hostile, Category::Passive, Category::Players, Category::Other];
+    pub const ALL: [Category; 4] = [
+        Category::Hostile,
+        Category::Passive,
+        Category::Players,
+        Category::Other,
+    ];
     /// Its translation key.
     pub fn name_key(self) -> &'static str {
         match self {
@@ -37,13 +42,20 @@ impl Category {
 
 /// Icon shapes, drawn from quads by the glue (`icon_quads`).
 /// Keys of the icon names.
-pub const ICONS: [&str; 6] = ["megamap.ent_icon.0", "megamap.ent_icon.1", "megamap.ent_icon.2", "megamap.ent_icon.3", "megamap.ent_icon.4", "megamap.ent_icon.5"];
+pub const ICONS: [&str; 6] = [
+    "megamap.ent_icon.0",
+    "megamap.ent_icon.1",
+    "megamap.ent_icon.2",
+    "megamap.ent_icon.3",
+    "megamap.ent_icon.4",
+    "megamap.ent_icon.5",
+];
 /// Icon side in GUI pixels for size 0..=4.
 pub const ICON_PX: [f32; 5] = [2.0, 3.0, 4.0, 5.0, 7.0];
 /// Colour choices the window cycles through (0xRRGGBB).
 pub const COLORS: [u32; 12] = [
-    0xFF4040, 0xFF9030, 0xFFE040, 0x60E060, 0x40C0C0, 0x4090FF, 0xA070FF, 0xFF70C0, 0xFFFFFF, 0xA0A0A0, 0x8B5A2B,
-    0x202020,
+    0xFF4040, 0xFF9030, 0xFFE040, 0x60E060, 0x40C0C0, 0x4090FF, 0xA070FF, 0xFF70C0, 0xFFFFFF,
+    0xA0A0A0, 0x8B5A2B, 0x202020,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +73,14 @@ pub struct Style {
 
 impl Style {
     pub fn to_text(&self) -> String {
-        format!("{},{},{:06x},{},{}", self.mini as u8, self.map as u8, self.color & 0xFFFFFF, self.icon, self.size)
+        format!(
+            "{},{},{:06x},{},{}",
+            self.mini as u8,
+            self.map as u8,
+            self.color & 0xFFFFFF,
+            self.icon,
+            self.size
+        )
     }
     pub fn from_text(v: &str, d: Style) -> Style {
         let p: Vec<&str> = v.split(',').map(str::trim).collect();
@@ -76,9 +95,19 @@ impl Style {
         Style {
             mini: flag(p[0], d.mini),
             map: flag(p[1], d.map),
-            color: u32::from_str_radix(p[2], 16).map(|c| c & 0xFFFFFF).unwrap_or(d.color),
-            icon: p[3].parse::<u8>().ok().filter(|&i| (i as usize) < ICONS.len()).unwrap_or(d.icon),
-            size: p[4].parse::<u8>().ok().filter(|&i| (i as usize) < ICON_PX.len()).unwrap_or(d.size),
+            color: u32::from_str_radix(p[2], 16)
+                .map(|c| c & 0xFFFFFF)
+                .unwrap_or(d.color),
+            icon: p[3]
+                .parse::<u8>()
+                .ok()
+                .filter(|&i| (i as usize) < ICONS.len())
+                .unwrap_or(d.icon),
+            size: p[4]
+                .parse::<u8>()
+                .ok()
+                .filter(|&i| (i as usize) < ICON_PX.len())
+                .unwrap_or(d.size),
         }
     }
     pub fn px(&self) -> f32 {
@@ -172,14 +201,41 @@ pub fn category(kind: &str) -> Category {
 
 pub fn default_style(kind: &str) -> Style {
     let cat = category(kind);
-    let color = CATALOG.iter().find(|e| e.0 == kind).map_or(0xA0A0A0, |e| e.2);
+    let color = CATALOG
+        .iter()
+        .find(|e| e.0 == kind)
+        .map_or(0xA0A0A0, |e| e.2);
     match cat {
         // Hostile mobs: red-ish diamonds everywhere, by their own colour so a creeper reads differently.
-        Category::Hostile => Style { mini: true, map: true, color, icon: 1, size: 2 },
+        Category::Hostile => Style {
+            mini: true,
+            map: true,
+            color,
+            icon: 1,
+            size: 2,
+        },
         // Passive mobs crowd the minimap; on the map only.
-        Category::Passive => Style { mini: false, map: true, color, icon: 0, size: 1 },
-        Category::Players => Style { mini: true, map: true, color, icon: 5, size: 3 },
-        Category::Other => Style { mini: false, map: false, color, icon: 0, size: 0 },
+        Category::Passive => Style {
+            mini: false,
+            map: true,
+            color,
+            icon: 0,
+            size: 1,
+        },
+        Category::Players => Style {
+            mini: true,
+            map: true,
+            color,
+            icon: 5,
+            size: 3,
+        },
+        Category::Other => Style {
+            mini: false,
+            map: false,
+            color,
+            icon: 0,
+            size: 0,
+        },
     }
 }
 
@@ -205,7 +261,12 @@ pub fn list(seen: &[String], search: &str, cat: Option<Category>) -> Vec<String>
 
 /// `list` with the shown names from `name` (the game's or the built-in translation): the search matches the shown
 /// name or the id (`lang::matches`), and the rows sort by category, then shown name.
-pub fn list_named(seen: &[String], search: &str, cat: Option<Category>, name: &mut dyn FnMut(&str) -> String) -> Vec<String> {
+pub fn list_named(
+    seen: &[String],
+    search: &str,
+    cat: Option<Category>,
+    name: &mut dyn FnMut(&str) -> String,
+) -> Vec<String> {
     let mut out: Vec<String> = CATALOG.iter().map(|e| e.0.to_string()).collect();
     for k in seen {
         if !out.contains(k) {
@@ -213,8 +274,12 @@ pub fn list_named(seen: &[String], search: &str, cat: Option<Category>, name: &m
         }
     }
     let mut named: Vec<(String, String)> = out.into_iter().map(|k| (name(&k), k)).collect();
-    named.retain(|(n, k)| cat.is_none_or(|c| category(k) == c) && super::lang::matches(search, n, k));
-    named.sort_by(|a, b| (category(&a.1), a.0.to_lowercase()).cmp(&(category(&b.1), b.0.to_lowercase())));
+    named.retain(|(n, k)| {
+        cat.is_none_or(|c| category(k) == c) && super::lang::matches(search, n, k)
+    });
+    named.sort_by(|a, b| {
+        (category(&a.1), a.0.to_lowercase()).cmp(&(category(&b.1), b.0.to_lowercase()))
+    });
     named.into_iter().map(|(_, k)| k).collect()
 }
 
@@ -233,7 +298,15 @@ pub fn icon_rects(icon: u8, c: [f32; 2], px: f32) -> Vec<([f32; 4], bool)> {
             for i in 0..n {
                 let t = (i as f32 + 0.5) / n as f32 * 2.0 - 1.0;
                 let w = (px * (1.0 - t.abs())).max(1.0);
-                v.push(([x - w / 2.0, y - h + i as f32 * px / n as f32, w, px / n as f32], false));
+                v.push((
+                    [
+                        x - w / 2.0,
+                        y - h + i as f32 * px / n as f32,
+                        w,
+                        px / n as f32,
+                    ],
+                    false,
+                ));
             }
         }
         // Triangle pointing up.
@@ -242,7 +315,15 @@ pub fn icon_rects(icon: u8, c: [f32; 2], px: f32) -> Vec<([f32; 4], bool)> {
             v.push(([x - h - 1.0, y + h - 0.5, px + 2.0, 1.5], true));
             for i in 0..n {
                 let w = (px * (i as f32 + 1.0) / n as f32).max(1.0);
-                v.push(([x - w / 2.0, y - h + i as f32 * px / n as f32, w, px / n as f32], false));
+                v.push((
+                    [
+                        x - w / 2.0,
+                        y - h + i as f32 * px / n as f32,
+                        w,
+                        px / n as f32,
+                    ],
+                    false,
+                ));
             }
         }
         // Cross.

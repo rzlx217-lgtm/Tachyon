@@ -362,16 +362,12 @@ impl MegamapHost for Game<'_> {
                     || self.pack_reload.is_some(),
             ),
             debug_screen: self.debug,
-            world: self
-                .remote
-                .as_ref()
-                .filter(|r| r.logged_in)
-                .map(|r| {
-                    NativeWorldId::of(
-                        self.integrated.as_ref().map(|s| s.save_folder.as_str()),
-                        &r.session.address,
-                    )
-                }),
+            world: self.remote.as_ref().filter(|r| r.logged_in).map(|r| {
+                NativeWorldId::of(
+                    self.integrated.as_ref().map(|s| s.save_folder.as_str()),
+                    &r.session.address,
+                )
+            }),
         })
     }
 
@@ -546,9 +542,7 @@ impl Game<'_> {
                     edges.cuboid(*min, *max, *color, *width);
                     lines[through].extend(edges.lines);
                 }
-                PrimitiveShape::FilledBox { min, max, color }
-                    if finite(min) && finite(max) =>
-                {
+                PrimitiveShape::FilledBox { min, max, color } if finite(min) && finite(max) => {
                     let color = vertex_color(*color, 255);
                     for quad in gizmos::cuboid_fill_quads(*min, *max) {
                         quads[through]

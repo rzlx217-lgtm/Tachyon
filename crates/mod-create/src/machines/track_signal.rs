@@ -19,15 +19,16 @@
 //!   `hasNeighborSignal`).
 //! - The red light is full bright in Create (`LightTexture.FULL_BLOCK`); here it is the indicator model's own lighting.
 
+use crate::compat::{
+    AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, Compound, Flow, HasAnalogOutputEvent, Hooks, Host, LevelHost,
+    StandaloneModelsEvent, Tag, UseItemOnEvent,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::trains::edge_blocks::{self as rules, SignalLights};
 use create_kinetics::rules::trains::graph::EdgePointType;
 use create_kinetics::rules::trains::signal::{OverlayState, SignalState, SignalType};
 use create_kinetics::rules::trains::targeting::BlockEntityInfo;
-use create_kinetics::Pos;
-use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow,
-    HasAnalogOutputEvent, Hooks, Host, LevelHost, StandaloneModelsEvent, Tag, UseItemOnEvent,
-};
 
 use super::diodes_signal as signal;
 use super::train_net as net;
@@ -60,7 +61,9 @@ fn text(nbt: &Compound, key: &str) -> String {
 }
 
 fn type_of(host: &dyn Host, pos: Pos) -> Option<SignalType> {
-    host.block_property(pos, "type").as_deref().and_then(SignalType::from_property)
+    host.block_property(pos, "type")
+        .as_deref()
+        .and_then(SignalType::from_property)
 }
 
 /// `SignalBlockEntity.tick`, with `SignalBlock.neighborChanged` before it.
@@ -102,8 +105,16 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     };
     let ensured = net::ensure_point(&*host, &mut target, &info);
 
-    let boundary = net::with_point(&*host, EdgePointType::Signal, target.id, |p| p.signal().cloned()).flatten();
-    let out = lights.tick(boundary.as_ref(), pos, Some(now_powered), type_of(&*host, pos));
+    let boundary = net::with_point(&*host, EdgePointType::Signal, target.id, |p| {
+        p.signal().cloned()
+    })
+    .flatten();
+    let out = lights.tick(
+        boundary.as_ref(),
+        pos,
+        Some(now_powered),
+        type_of(&*host, pos),
+    );
     if let Some(power) = out.report_power {
         net::with_point(&*host, EdgePointType::Signal, target.id, |p| {
             if let Some(s) = p.signal_mut() {
@@ -118,9 +129,18 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
     net::store(&target, &mut nbt, pos);
     nbt.insert(STATE.into(), Tag::String(lights.state.nbt_name().into()));
-    nbt.insert(OVERLAY.into(), Tag::String(lights.overlay.nbt_name().into()));
-    nbt.insert(POWER.into(), Tag::Byte(i8::from(lights.last_reported_power)));
-    nbt.insert(SWITCH.into(), Tag::Int(lights.switch_to_red_after_train_entered));
+    nbt.insert(
+        OVERLAY.into(),
+        Tag::String(lights.overlay.nbt_name().into()),
+    );
+    nbt.insert(
+        POWER.into(),
+        Tag::Byte(i8::from(lights.last_reported_power)),
+    );
+    nbt.insert(
+        SWITCH.into(),
+        Tag::Int(lights.switch_to_red_after_train_entered),
+    );
     let _ = ensured;
     if nbt != event.entity.nbt {
         event.entity.nbt = nbt;
@@ -132,8 +152,12 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
 /// `SignalBlock.onWrenched`: the signal's type switches, and the player is told which.
 fn wrench(host: &mut dyn Host, pos: Pos) {
-    let Some(uuid) = host.acting_player().map(|p| p.uuid) else { return };
-    let Some(entity) = host.mod_block_entity(pos) else { return };
+    let Some(uuid) = host.acting_player().map(|p| p.uuid) else {
+        return;
+    };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return;
+    };
     let target = net::load(&entity.nbt, EdgePointType::Signal, pos);
     let boundary = net::with_point(&*host, EdgePointType::Signal, target.id, |point| {
         if let Some(s) = point.signal_mut() {
@@ -157,7 +181,11 @@ impl Hooks for Signals {
         event.models.push(INDICATOR_OFF.to_owned());
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == SIGNAL).then(|| (SIGNAL.to_owned(), Compound::new()))
     }
 
@@ -184,9 +212,17 @@ impl Hooks for Signals {
             return;
         }
         let state = SignalState::from_nbt_name(&text(&event.entity.nbt, STATE));
-        let state = if util::has(&event.entity.nbt, STATE) { state } else { SignalState::Invalid };
+        let state = if util::has(&event.entity.nbt, STATE) {
+            state
+        } else {
+            SignalState::Invalid
+        };
         let time = util::game_time(host) as f32;
-        let model = if state.is_red_light(time) { INDICATOR_ON } else { INDICATOR_OFF };
+        let model = if state.is_red_light(time) {
+            INDICATOR_ON
+        } else {
+            INDICATOR_OFF
+        };
         host.draw_model(&mut *event.draw, model, 0xFF_FFFF);
         // Only an invalid signal changes by itself (it blinks).
         if state != SignalState::Invalid {
@@ -215,7 +251,9 @@ impl Hooks for Signals {
         if &*event.stack.item != util::WRENCH || host.block(pos) != SIGNAL {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }

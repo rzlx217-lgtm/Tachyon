@@ -885,7 +885,6 @@ pub fn dispatch_block_signal(
     *signal = event.signal;
 }
 
-
 /// The old `Host`: only the methods the modules call. Every default is a logged neutral value;
 /// `adapter.rs` overrides the ones the new API can answer.
 pub trait Host {
@@ -1602,7 +1601,14 @@ pub trait Host {
         false
     }
     /// `sprite` with every texel multiplied by `tint` (`0xAARRGGBB`): added after the old API was frozen, for a screen's fades.
-    fn sprite_tinted(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4], tint: u32) -> bool {
+    fn sprite_tinted(
+        &self,
+        batch: &mut HudBatch,
+        name: &str,
+        src: [f32; 4],
+        dst: [f32; 4],
+        tint: u32,
+    ) -> bool {
         self.sprite(batch, name, src, dst)
     }
     fn summon(&mut self, dimension: &str, kind: &str, pos: [f64; 3], nbt: Compound) -> Option<u32> {
@@ -1690,6 +1696,10 @@ pub trait Host {
     fn component(&self, stack: &ItemStack, id: &str) -> Result<Option<Tag>, NativeComponentError> {
         gap("component");
         Ok(None)
+    }
+    /// The active client language (compat only). Non-client hosts use the package fallback.
+    fn translate(&self, _key: &str) -> Option<String> {
+        None
     }
     fn new_host(&self) -> &dyn mod_api::Host {
         panic!("compat: no new-API host behind this Host (a test double)")

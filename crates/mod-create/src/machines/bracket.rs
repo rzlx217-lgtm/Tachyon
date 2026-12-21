@@ -26,12 +26,12 @@
 //!   known placement-prediction gap).
 //! - The sound is `scaffolding` or `netherite_block`'s place sound, played at 0.75 volume.
 
+use crate::compat::{
+    BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, EquipmentSlot,
+    Flow, Hooks, Host, ItemStack, LootDropsEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::bracket::{self as rules, Bracket, Type};
 use create_kinetics::{Axis, Dir, looking};
-use crate::compat::{
-    BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow, Hooks, Host,
-    DestroyBlockEvent, ItemStack, LootDropsEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
-};
 
 use crate::util;
 
@@ -67,12 +67,21 @@ fn can_have_bracket(block: &str) -> bool {
 fn suitable(host: &dyn Host, pos: Pos, direction: Dir) -> Option<Bracket> {
     let block = host.block(pos);
     let (axis, kind) = match block.as_str() {
-        SHAFT => (host.block_property(pos, "axis").as_deref().and_then(Axis::from_name), Type::Shaft),
-        COGWHEEL | LARGE_COGWHEEL => {
-            (host.block_property(pos, "axis").as_deref().and_then(Axis::from_name), Type::Cog)
-        }
+        SHAFT => (
+            host.block_property(pos, "axis")
+                .as_deref()
+                .and_then(Axis::from_name),
+            Type::Shaft,
+        ),
+        COGWHEEL | LARGE_COGWHEEL => (
+            host.block_property(pos, "axis")
+                .as_deref()
+                .and_then(Axis::from_name),
+            Type::Cog,
+        ),
         FLUID_PIPE => {
-            let sides = Dir::ALL.map(|d| host.block_property(pos, d.name()).as_deref() == Some("true"));
+            let sides =
+                Dir::ALL.map(|d| host.block_property(pos, d.name()).as_deref() == Some("true"));
             (rules::straight_pipe_axis(&sides), Type::Pipe)
         }
         _ => return None,
@@ -87,7 +96,14 @@ fn to_tag(item: &str, bracket: &Bracket) -> Tag {
     properties.insert("facing".into(), Tag::String(bracket.facing.name().into()));
     properties.insert(
         "axis_along_first".into(),
-        Tag::String(if bracket.axis_along_first { "true" } else { "false" }.into()),
+        Tag::String(
+            if bracket.axis_along_first {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+        ),
     );
     let mut tag = Compound::new();
     tag.insert("Name".into(), Tag::String(item.into()));
@@ -111,7 +127,10 @@ fn from_tag(nbt: &Compound) -> Option<(String, Vec<(String, String)>)> {
     if let Some(Tag::Compound(saved)) = util::get(tag, "Properties") {
         for (key, value) in saved.iter() {
             if let Tag::String(value) = value {
-                properties.push((key.to_string_lossy().to_string(), value.to_string_lossy().to_string()));
+                properties.push((
+                    key.to_string_lossy().to_string(),
+                    value.to_string_lossy().to_string(),
+                ));
             }
         }
     }
@@ -178,13 +197,19 @@ fn place_sound(item: &str) -> &'static str {
 fn wrench_in_hand(host: &mut dyn Host, uuid: u128) -> bool {
     [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
         .into_iter()
-        .any(|slot| host.player_equipment(uuid, slot).is_some_and(|stack| &*stack.item == util::WRENCH))
+        .any(|slot| {
+            host.player_equipment(uuid, slot)
+                .is_some_and(|stack| &*stack.item == util::WRENCH)
+        })
 }
 
 impl Hooks for Brackets {
     /// The pipe's update tag: its own module sends none, so this sends the bracket. (The shaft's and the
     /// cogwheels' tags are made in `lib.rs`.)
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != FLUID_PIPE {
             return None;
         }
@@ -204,8 +229,10 @@ impl Hooks for Brackets {
         let Some((name, properties)) = from_tag(&event.entity.nbt) else {
             return;
         };
-        let properties: Vec<(&str, &str)> =
-            properties.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let properties: Vec<(&str, &str)> = properties
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
         event.draw.still();
         host.draw_block(&mut *event.draw, &name, &properties);
         // Whatever the block's own drawing kept stays kept: it changes with the entity's data.
@@ -230,7 +257,13 @@ impl Hooks for Brackets {
         };
         if player.sneaking {
             // The block is about to be picked up: the bracket drops where it was.
-            util::spawn_item(host, util::centre(pos), &ItemStack::new(&item, 1), [0.0; 3], 10);
+            util::spawn_item(
+                host,
+                util::centre(pos),
+                &ItemStack::new(&item, 1),
+                [0.0; 3],
+                10,
+            );
             return Flow::Continue;
         }
         if player.game_mode == util::CREATIVE {
@@ -263,7 +296,11 @@ impl Hooks for Brackets {
         let mut fit = suitable(&*host, pos, clicked);
         if fit.is_none() {
             // `Direction.orderedByNearest(player)[0].getOpposite()`.
-            fit = suitable(&*host, pos, rules::towards_player(looking(player.yaw, player.pitch)));
+            fit = suitable(
+                &*host,
+                pos,
+                rules::towards_player(looking(player.yaw, player.pitch)),
+            );
         }
         let Some(new) = fit else {
             return Flow::Cancel;
@@ -293,7 +330,13 @@ impl Hooks for Brackets {
             return Flow::Continue;
         }
         if let Some(item) = remove(host, pos) {
-            util::spawn_item(host, util::centre(pos), &ItemStack::new(&item, 1), [0.0; 3], 10);
+            util::spawn_item(
+                host,
+                util::centre(pos),
+                &ItemStack::new(&item, 1),
+                [0.0; 3],
+                10,
+            );
         }
         Flow::Continue
     }

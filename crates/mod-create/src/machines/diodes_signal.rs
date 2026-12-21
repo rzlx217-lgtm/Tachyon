@@ -11,10 +11,8 @@
 
 use std::sync::Mutex;
 
+use crate::compat::{BlockSignalEvent, BlockStateId, Hooks, Host, LevelDimension, LevelHost, Text};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockSignalEvent, BlockStateId, Hooks, Host, LevelDimension, LevelHost, Text,
-};
 
 use crate::util;
 
@@ -171,7 +169,10 @@ pub fn read_sides(host: &mut dyn Host, pos: Pos, open: &[Dir]) -> i32 {
         flags[index(side)] = true;
     }
     if let Ok(mut probe) = PROBE.lock() {
-        *probe = Some(Probe { target: pos, open: flags });
+        *probe = Some(Probe {
+            target: pos,
+            open: flags,
+        });
     }
     let signal = host.neighbor_signal(host.dimension(), pos);
     if let Ok(mut probe) = PROBE.lock() {
@@ -206,7 +207,11 @@ pub fn mask(event: &mut BlockSignalEvent) {
     // that passes through a conductor), and the asking block itself beside the source otherwise.
     let adjacent = if event.direct {
         let normal = event.face.normal();
-        [source[0] + normal[0], source[1] + normal[1], source[2] + normal[2]]
+        [
+            source[0] + normal[0],
+            source[1] + normal[1],
+            source[2] + normal[2],
+        ]
     } else {
         source
     };
@@ -299,7 +304,10 @@ mod tests {
     }
 
     fn world(gives: Vec<(Pos, Direction, i32)>) -> World {
-        World { gives, mods: vec![Box::new(Masker)] }
+        World {
+            gives,
+            mods: vec![Box::new(Masker)],
+        }
     }
 
     #[test]
@@ -318,7 +326,10 @@ mod tests {
         assert_eq!(read_sides(&mut host, [0, 0, 0], &[Dir::East]), 9);
         assert_eq!(read_sides(&mut host, [0, 0, 0], &[Dir::East, Dir::West]), 9);
         assert_eq!(read_sides(&mut host, [0, 0, 0], &[Dir::Up]), 6);
-        assert_eq!(read_sides(&mut host, [0, 0, 0], &[Dir::South, Dir::West, Dir::Down]), 0);
+        assert_eq!(
+            read_sides(&mut host, [0, 0, 0], &[Dir::South, Dir::West, Dir::Down]),
+            0
+        );
         // The mask is off again once the read is over.
         assert_eq!(host.neighbor_signal("minecraft:overworld", [0, 0, 0]), 15);
     }
@@ -329,7 +340,10 @@ mod tests {
         // A probe on [0, 0, 0] leaves signals for another block alone.
         let mut host = world(vec![([5, 0, 4], Direction::South, 12)]);
         if let Ok(mut probe) = PROBE.lock() {
-            *probe = Some(Probe { target: [0, 0, 0], open: [false; 6] });
+            *probe = Some(Probe {
+                target: [0, 0, 0],
+                open: [false; 6],
+            });
         }
         let seen = host.neighbor_signal("minecraft:overworld", [5, 0, 5]);
         if let Ok(mut probe) = PROBE.lock() {
@@ -378,7 +392,9 @@ pub(crate) mod fake {
                 .iter()
                 .position(|state| {
                     state.len() == want.len()
-                        && want.iter().all(|(key, value)| state.get(key) == Some(value))
+                        && want
+                            .iter()
+                            .all(|(key, value)| state.get(key) == Some(value))
                 })
                 .expect("no such state");
             BlockStateId(index as u32)

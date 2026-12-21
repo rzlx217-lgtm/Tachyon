@@ -16,11 +16,16 @@ pub struct Machine {
     /// Active press or mixer stroke, in the machine's own progress units.
     pub stroke: Option<(u16, u8)>,
     pub links: Vec<Pos>,
+    /// Indices of the connected cutting face, rebuilt from the rigid hull on load.
+    pub cutters: Vec<usize>,
 }
 
 impl Machine {
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.properties.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.properties
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -35,7 +40,7 @@ pub struct BlockCell {
     pub powered: bool,
     /// Burner heat level (`0..=15`) when `role == BlockRole::Burner`.
     pub heat: u8,
-    /// Mounted tire on `offroad:wheel_mount` or `offroad:borehead_bearing`.
+    /// Mounted tire on `offroad:wheel_mount`.
     pub tire: Option<TireKind>,
     /// Local collision boxes of the captured state. None is the common full cube;
     /// an explicitly empty list is a non-colliding state.

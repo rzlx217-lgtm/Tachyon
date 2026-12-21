@@ -237,7 +237,11 @@ impl TouchControls {
         };
         let role = match control {
             Control::Move => {
-                if self.fingers.values().any(|(r, _)| matches!(r, Role::Move(_))) {
+                if self
+                    .fingers
+                    .values()
+                    .any(|(r, _)| matches!(r, Role::Move(_)))
+                {
                     Role::Ignore
                 } else {
                     Role::Move(self.placement(Control::Move).center)
@@ -308,7 +312,9 @@ impl TouchControls {
     }
 
     pub fn shield_held(&self) -> bool {
-        self.fingers.values().any(|(r, _)| matches!(r, Role::Shield))
+        self.fingers
+            .values()
+            .any(|(r, _)| matches!(r, Role::Shield))
     }
 
     pub fn state(&self) -> PadState {
@@ -360,7 +366,10 @@ impl TouchControls {
             movement,
             edges: self.edges.update(&pad, 0.5),
             sneak_toggle: std::mem::take(&mut self.pending_sneak_toggle)
-                || self.fingers.values().any(|(r, _)| matches!(r, Role::SneakToggle)),
+                || self
+                    .fingers
+                    .values()
+                    .any(|(r, _)| matches!(r, Role::SneakToggle)),
             requests: std::mem::take(&mut self.requests),
             shield_held: self.shield_held(),
             ..TouchFrame::default()

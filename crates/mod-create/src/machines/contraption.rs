@@ -101,17 +101,17 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::compat::{
+    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound,
+    DisplayContext, Flow, Hooks, Host, ItemStack, LevelDimension, LevelHost, LevelRef,
+    ModBlockEntity, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{
     self as rules, Fail, State, Transform, World, pack, unpack,
 };
-use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::rules::drill::hardness;
+use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, DisplayContext,
-    Flow, Hooks, Host, ItemStack, LevelDimension, LevelHost, LevelRef, ModBlockEntity,
-    StateForPlacementEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
-};
 
 use crate::util;
 
@@ -168,7 +168,8 @@ impl World for HostWorld<'_> {
         if let Some(known) = self.cache.borrow().get(&pos) {
             return known.clone();
         }
-        let state = crate::compat::state_text(self.host, self.level, pos).map(|text| State::parse(&text));
+        let state =
+            crate::compat::state_text(self.host, self.level, pos).map(|text| State::parse(&text));
         self.cache.borrow_mut().insert(pos, state.clone());
         state
     }
@@ -327,7 +328,10 @@ impl Moving {
         out.insert("Sails".into(), Tag::Int(self.sails));
         // `Contraption.writeNBT`'s `DisabledActors` (Create saves each filter as an item stack).
         if let (false, Some(disabled)) = (for_client, &self.disabled) {
-            out.insert("DisabledActors".into(), Tag::List(disabled.iter().map(|f| string(f)).collect()));
+            out.insert(
+                "DisabledActors".into(),
+                Tag::List(disabled.iter().map(|f| string(f)).collect()),
+            );
         }
         out
     }
@@ -351,7 +355,9 @@ impl Moving {
                 if let Some(Tag::Compound(props)) = util::get(compound(entry)?, "Properties") {
                     for (key, value) in props {
                         if let Tag::String(value) = value {
-                            state.props.push((key.to_string_lossy(), value.to_string_lossy()));
+                            state
+                                .props
+                                .push((key.to_string_lossy(), value.to_string_lossy()));
                         }
                     }
                 }
@@ -390,12 +396,24 @@ impl Moving {
         let disabled = match util::get(nbt, "DisabledActors") {
             Some(Tag::List(list)) => Some(
                 list.iter()
-                    .filter_map(|t| if let Tag::String(s) = t { Some(s.to_string_lossy()) } else { None })
+                    .filter_map(|t| {
+                        if let Tag::String(s) = t {
+                            Some(s.to_string_lossy())
+                        } else {
+                            None
+                        }
+                    })
                     .collect(),
             ),
             _ => None,
         };
-        Some(Moving { anchor, blocks: out, glue, sails: util::int(nbt, "Sails"), disabled })
+        Some(Moving {
+            anchor,
+            blocks: out,
+            glue,
+            sails: util::int(nbt, "Sails"),
+            disabled,
+        })
     }
 
     /// The block states by position, for the collision check.
@@ -470,13 +488,23 @@ pub fn capture(
         .into_iter()
         .map(|g| GlueBox::span(local_of(g.min), local_of(g.max)))
         .collect();
-    Moving { anchor, blocks, glue, sails: 0, disabled: None }
+    Moving {
+        anchor,
+        blocks,
+        glue,
+        sails: 0,
+        disabled: None,
+    }
 }
 
 /// `Contraption.moveBlock`'s handling of a multi-block's controller (a Fluid Tank's, an Item Vault's):
 /// its saved `Controller` is kept relative to the structure's anchor. One that points outside
 /// the structure (the multi-block is only partly in it) is dropped and the block stands alone.
-pub fn localise_controller(data: &mut Compound, local_of: &dyn Fn(Pos) -> Pos, inside: &dyn Fn(Pos) -> bool) {
+pub fn localise_controller(
+    data: &mut Compound,
+    local_of: &dyn Fn(Pos) -> Pos,
+    inside: &dyn Fn(Pos) -> bool,
+) {
     let world: Pos = match util::get(data, "Controller") {
         Some(Tag::IntArray(c)) if c.len() == 3 => [c[0], c[1], c[2]],
         _ => return,
@@ -500,7 +528,10 @@ pub fn globalise_controller(data: &mut Compound, transform: &Transform) {
         Some(Tag::IntArray(c)) if c.len() == 3 => [c[0], c[1], c[2]],
         _ => return,
     };
-    data.insert("Controller".into(), Tag::IntArray(transform.apply(local).to_vec()));
+    data.insert(
+        "Controller".into(),
+        Tag::IntArray(transform.apply(local).to_vec()),
+    );
 }
 
 /// What `Contraption.capture` changes in a state as it is taken: a button or pressure plate is
@@ -556,7 +587,11 @@ pub fn remove_from_world(
                 .level(dimension)
                 .and_then(|level| level.block_property(host.new_host(), at, "waterlogged"))
                 .is_some_and(|v| v == "true");
-            let target = if wet { water.unwrap_or(air_state) } else { air_state };
+            let target = if wet {
+                water.unwrap_or(air_state)
+            } else {
+                air_state
+            };
             host.set_block(dimension, at, target, MOVE_FLAGS);
         }
     }
@@ -758,7 +793,9 @@ pub fn tell_near(host: &mut dyn Host, pos: Pos, fail: &Fail) {
         if player.dimension != dimension {
             continue;
         }
-        let d: f64 = (0..3).map(|i| (player.position[i] - f64::from(pos[i])).powi(2)).sum();
+        let d: f64 = (0..3)
+            .map(|i| (player.position[i] - f64::from(pos[i])).powi(2))
+            .sum();
         if d < 12.0 * 12.0 {
             host.action_bar(player.uuid, Text::literal(line.clone()));
         }
@@ -839,7 +876,8 @@ pub fn parsed_with(pos: Pos, entity: &ModBlockEntity, key_in_nbt: &str) -> Optio
 pub fn draw_state(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State) {
     let path = state.path();
     if state.name.starts_with("minecraft:")
-        && (matches!(path, "chest" | "trapped_chest" | "ender_chest") || path.ends_with("shulker_box"))
+        && (matches!(path, "chest" | "trapped_chest" | "ender_chest")
+            || path.ends_with("shulker_box"))
     {
         draw_entity_block(host, draw, state);
         return;
@@ -897,14 +935,25 @@ pub fn draw_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed,
 
 /// [`draw_blocks`] for a structure that only slides (a piston's, a pulley's, a gantry's, an elevator's): with the controller's
 /// position `pos` its Blaze Burners' heads can turn to the camera.
-pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], pos: Option<[i32; 3]>) {
+pub fn draw_blocks_at(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &Parsed,
+    base: [f32; 3],
+    pos: Option<[i32; 3]>,
+) {
     // How the structure moves, for the actors' turning heads (`actor_draw.rs`).
     let motion = super::actor_draw::take_motion();
     // The camera in the structure's own frame: only slid, so the controller's corner and the offset.
     let aim = pos.and_then(|pos| {
         let eye = host.client_state()?.eye_position?;
         let camera = [0, 1, 2].map(|i| eye[i] - f64::from(pos[i]) - f64::from(base[i]));
-        Some(super::burner::Aim { camera: Some(camera), motion: None, initial_along_x: false, owner: pos })
+        Some(super::burner::Aim {
+            camera: Some(camera),
+            motion: None,
+            initial_along_x: false,
+            owner: pos,
+        })
     });
     for block in &parsed.moving.blocks {
         draw.push();
@@ -915,8 +964,19 @@ pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Pars
         ]);
         draw_state(host, draw, &block.state);
         // `BlazeBurnerMovementBehaviour.renderInContraption`: the burner's head (the block entity doesn't render here).
-        let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
-        super::burner::draw_in_structure(host, draw, &block.state, block.local, false, goggles, aim.as_ref());
+        let goggles = block
+            .data
+            .as_ref()
+            .is_some_and(|data| util::get(data, "Goggles").is_some());
+        super::burner::draw_in_structure(
+            host,
+            draw,
+            &block.state,
+            block.local,
+            false,
+            goggles,
+            aim.as_ref(),
+        );
         super::actor_draw::draw_actor(host, draw, &block.state, block.local, motion);
         draw.pop();
     }
@@ -1005,7 +1065,10 @@ mod tests {
                     data: None,
                 },
             ],
-            glue: vec![GlueBox { min: [0, 0, 0], max: [2, 0, 0] }],
+            glue: vec![GlueBox {
+                min: [0, 0, 0],
+                max: [2, 0, 0],
+            }],
             sails: 9,
             disabled: Some(vec!["create:mechanical_saw".to_owned(), String::new()]),
         }
@@ -1014,20 +1077,50 @@ mod tests {
     #[test]
     fn the_disabled_actors_survive_the_nbt_and_never_go_to_a_client() {
         let back = Moving::from_nbt(&sample().to_nbt(false)).expect("reads back");
-        assert_eq!(back.disabled, Some(vec!["create:mechanical_saw".to_owned(), String::new()]));
+        assert_eq!(
+            back.disabled,
+            Some(vec!["create:mechanical_saw".to_owned(), String::new()])
+        );
         // Nothing clicked yet: no key, so the Controls' `Disabled` decide.
-        let none = Moving { disabled: None, ..sample() };
-        assert_eq!(Moving::from_nbt(&none.to_nbt(false)).expect("reads back").disabled, None);
+        let none = Moving {
+            disabled: None,
+            ..sample()
+        };
+        assert_eq!(
+            Moving::from_nbt(&none.to_nbt(false))
+                .expect("reads back")
+                .disabled,
+            None
+        );
         // An empty list is a click that switched everything back on.
-        let empty = Moving { disabled: Some(Vec::new()), ..sample() };
-        assert_eq!(Moving::from_nbt(&empty.to_nbt(false)).expect("reads back").disabled, Some(Vec::new()));
-        assert_eq!(Moving::from_nbt(&sample().to_nbt(true)).expect("reads back").disabled, None);
+        let empty = Moving {
+            disabled: Some(Vec::new()),
+            ..sample()
+        };
+        assert_eq!(
+            Moving::from_nbt(&empty.to_nbt(false))
+                .expect("reads back")
+                .disabled,
+            Some(Vec::new())
+        );
+        assert_eq!(
+            Moving::from_nbt(&sample().to_nbt(true))
+                .expect("reads back")
+                .disabled,
+            None
+        );
     }
 
     #[test]
     fn the_glue_a_structure_carries_survives_its_nbt() {
         let back = Moving::from_nbt(&sample().to_nbt(false)).expect("reads back");
-        assert_eq!(back.glue, vec![GlueBox { min: [0, 0, 0], max: [2, 0, 0] }]);
+        assert_eq!(
+            back.glue,
+            vec![GlueBox {
+                min: [0, 0, 0],
+                max: [2, 0, 0]
+            }]
+        );
         assert_eq!(back.sails, 9);
         // An older save without the key has none.
         let mut nbt = sample().to_nbt(false);
@@ -1076,12 +1169,22 @@ mod tests {
         data.insert("Controller".into(), Tag::IntArray(vec![10, 65, 11]));
         data.insert("Size".into(), Tag::Int(2));
         localise_controller(&mut data, &local_of, &|p| p == [10, 65, 11]);
-        assert_eq!(util::get(&data, "Controller"), Some(&Tag::IntArray(vec![0, 1, 1])));
+        assert_eq!(
+            util::get(&data, "Controller"),
+            Some(&Tag::IntArray(vec![0, 1, 1]))
+        );
         assert_eq!(util::int(&data, "Size"), 2);
         // Landing three blocks east and a quarter turn about Y.
-        let transform = Transform { offset: [13, 64, 10], axis: create_kinetics::Axis::Y, quarters: 0 };
+        let transform = Transform {
+            offset: [13, 64, 10],
+            axis: create_kinetics::Axis::Y,
+            quarters: 0,
+        };
         globalise_controller(&mut data, &transform);
-        assert_eq!(util::get(&data, "Controller"), Some(&Tag::IntArray(vec![13, 65, 11])));
+        assert_eq!(
+            util::get(&data, "Controller"),
+            Some(&Tag::IntArray(vec![13, 65, 11]))
+        );
         // A controller outside the structure is dropped and the block stands alone.
         let mut outside = Compound::new();
         outside.insert("Controller".into(), Tag::IntArray(vec![0, 0, 0]));
@@ -1089,7 +1192,10 @@ mod tests {
         outside.insert("Height".into(), Tag::Int(4));
         localise_controller(&mut outside, &local_of, &|_| false);
         assert!(!util::has(&outside, "Controller"));
-        assert_eq!((util::int(&outside, "Size"), util::int(&outside, "Height")), (1, 1));
+        assert_eq!(
+            (util::int(&outside, "Size"), util::int(&outside, "Height")),
+            (1, 1)
+        );
         // A block with no controller is left alone.
         let mut plain = Compound::new();
         localise_controller(&mut plain, &local_of, &|_| true);
@@ -1125,22 +1231,38 @@ mod tests {
         let mut nbt = Compound::new();
         nbt.insert(RUNNING.into(), Tag::Byte(1));
         nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
-        ModBlockEntity { id: id.to_owned(), nbt, items: Vec::new(), data: Vec::new() }
+        ModBlockEntity {
+            id: id.to_owned(),
+            nbt,
+            items: Vec::new(),
+            data: Vec::new(),
+        }
     }
 
     /// The client draws only what the controller's update tag carried: the structure's `Anchor` and
     /// `Blocks` (palette and block list) must reach it whichever module answers the hook first.
     #[test]
     fn every_controllers_update_tag_carries_the_structure() {
-        for id in ["create:mechanical_piston", "create:sticky_mechanical_piston", "create:mechanical_bearing", "create:rope_pulley"] {
+        for id in [
+            "create:mechanical_piston",
+            "create:sticky_mechanical_piston",
+            "create:mechanical_bearing",
+            "create:rope_pulley",
+        ] {
             let entity = running_controller(id, &sample());
-            let mut event = crate::compat::BlockEntityUpdateTagEvent { pos: [0, 64, 0], entity: &entity };
-            let tag = crate::create().block_entity_update_tag(&mut event).unwrap_or_else(|| panic!("{id}: no update tag"));
+            let mut event = crate::compat::BlockEntityUpdateTagEvent {
+                pos: [0, 64, 0],
+                entity: &entity,
+            };
+            let tag = crate::create()
+                .block_entity_update_tag(&mut event)
+                .unwrap_or_else(|| panic!("{id}: no update tag"));
             assert!(util::boolean(&tag, RUNNING), "{id}: Running");
             let Some(Tag::Compound(structure)) = util::get(&tag, CONTRAPTION) else {
                 panic!("{id}: no Contraption in the update tag")
             };
-            let drawn = Moving::from_nbt(structure).unwrap_or_else(|| panic!("{id}: the client can't read the structure"));
+            let drawn = Moving::from_nbt(structure)
+                .unwrap_or_else(|| panic!("{id}: the client can't read the structure"));
             assert_eq!(drawn.blocks.len(), 4, "{id}");
             assert_eq!(drawn.anchor, [10, 64, -5], "{id}");
         }
@@ -1151,15 +1273,37 @@ mod tests {
     #[test]
     fn a_controller_draws_its_new_structure_not_the_first_it_saw() {
         let pos = [900, 64, 900];
-        let mut entity = running_controller("create:mechanical_piston", &Moving { anchor: [1, 2, 3], ..Moving::default() });
+        let mut entity = running_controller(
+            "create:mechanical_piston",
+            &Moving {
+                anchor: [1, 2, 3],
+                ..Moving::default()
+            },
+        );
         // A structure with nothing in it is a structure all the same, and is later replaced.
         assert_eq!(parsed(pos, &entity).expect("reads").moving.blocks.len(), 0);
         let one = running_controller("create:mechanical_piston", &sample());
-        assert_eq!(parsed(pos, &one).expect("the new structure").moving.blocks.len(), 4);
+        assert_eq!(
+            parsed(pos, &one)
+                .expect("the new structure")
+                .moving
+                .blocks
+                .len(),
+            4
+        );
         // One that could not be read does not hide the next that can.
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(Compound::new()));
+        entity
+            .nbt
+            .insert(CONTRAPTION.into(), Tag::Compound(Compound::new()));
         assert!(parsed(pos, &entity).is_none());
-        assert_eq!(parsed(pos, &one).expect("readable again").moving.blocks.len(), 4);
+        assert_eq!(
+            parsed(pos, &one)
+                .expect("readable again")
+                .moving
+                .blocks
+                .len(),
+            4
+        );
         // Not running: nothing is drawn.
         entity.nbt.insert(RUNNING.into(), Tag::Byte(0));
         assert!(parsed(pos, &entity).is_none());

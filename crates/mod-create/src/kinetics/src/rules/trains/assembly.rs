@@ -89,7 +89,11 @@ pub struct AssembledTrain {
 /// `assemble`'s `location` search: the connected end of the station's track block that lies in the
 /// assembly direction. `ends` are the end locations (`getConnected`), `center` the middle of the
 /// block, `direction` the direction's normal.
-pub fn find_assembly_start<T: Copy>(ends: &[(T, Vec3)], center: Vec3, direction: Vec3) -> Option<T> {
+pub fn find_assembly_start<T: Copy>(
+    ends: &[(T, Vec3)],
+    center: Vec3,
+    direction: Vec3,
+) -> Option<T> {
     let mut found = None;
     for (loc, at) in ends {
         let d = distance_to(direction, normalize(sub(*at, center)));
@@ -138,7 +142,12 @@ pub fn assemble_train(
         };
         at_least_one_forward_controls |= result.has_forward_controls;
         if !result.success {
-            return fail(AssemblyError::NothingAttached { carriage: bogey_index + 1 }, -1);
+            return fail(
+                AssemblyError::NothingAttached {
+                    carriage: bogey_index + 1,
+                },
+                -1,
+            );
         }
         any_backward_controls |= result.has_backward_controls;
 
@@ -146,7 +155,14 @@ pub fn assemble_train(
         let (Some(p1), Some(p2)) = (points.next(), points.next()) else {
             return fail(AssemblyError::NoBogeys, -1);
         };
-        let first_bogey = CarriageBogey::new(type_of_first.clone(), scan.upside_down[bogey_index], result.first_bogey_data, p1, p2, derail_angle());
+        let first_bogey = CarriageBogey::new(
+            type_of_first.clone(),
+            scan.upside_down[bogey_index],
+            result.first_bogey_data,
+            p1,
+            p2,
+            derail_angle(),
+        );
         let mut second_bogey = None;
         let mut bogey_spacing = 0;
         let first_index = bogey_index;
@@ -154,9 +170,13 @@ pub fn assemble_train(
 
         if let Some(second) = result.second_bogey {
             if bogey_index == bogey_count - 1 || !second.matches_next_bogey {
-                return fail(AssemblyError::NotConnectedInOrder, carriages.len() as i32 + 1);
+                return fail(
+                    AssemblyError::NotConnectedInOrder,
+                    carriages.len() as i32 + 1,
+                );
             }
-            bogey_spacing = scan.bogey_locations[bogey_index + 1] - scan.bogey_locations[bogey_index];
+            bogey_spacing =
+                scan.bogey_locations[bogey_index + 1] - scan.bogey_locations[bogey_index];
             let (Some(p3), Some(p4)) = (points.next(), points.next()) else {
                 return fail(AssemblyError::NoBogeys, -1);
             };
@@ -171,10 +191,18 @@ pub fn assemble_train(
             second_index = Some(bogey_index + 1);
             bogey_index += 1;
         } else if !type_of_first.allows_single_bogey_carriage {
-            return fail(AssemblyError::SingleBogeyCarriage, carriages.len() as i32 + 1);
+            return fail(
+                AssemblyError::SingleBogeyCarriage,
+                carriages.len() as i32 + 1,
+            );
         }
 
-        carriages.push(Carriage::new(next_id, first_bogey, second_bogey, bogey_spacing));
+        carriages.push(Carriage::new(
+            next_id,
+            first_bogey,
+            second_bogey,
+            bogey_spacing,
+        ));
         indices.push((first_index, second_index));
         next_id += 1;
         bogey_index += 1;
@@ -184,12 +212,25 @@ pub fn assemble_train(
         return fail(AssemblyError::NoControls, -1);
     }
 
-    let mut train = Train::new(input.train_id, input.player, Some(input.graph), carriages, spacing, any_backward_controls, UNNAMED_TRAIN, DEFAULT_ICON, 0);
+    let mut train = Train::new(
+        input.train_id,
+        input.player,
+        Some(input.graph),
+        carriages,
+        spacing,
+        any_backward_controls,
+        UNNAMED_TRAIN,
+        DEFAULT_ICON,
+        0,
+    );
     if let Some((name, color)) = input.last_disassembled {
         train.name = name;
         train.map_color_index = color;
     }
-    Ok(AssembledTrain { train, bogey_indices: indices })
+    Ok(AssembledTrain {
+        train,
+        bogey_indices: indices,
+    })
 }
 
 impl Railways {
@@ -201,7 +242,13 @@ impl Railways {
             if let Some(g) = train.graph {
                 let (id, distance) = (train.id, train.navigation.distance_to_destination);
                 let view = train_view(&train, &self.trains);
-                if let Some(st) = self.nets.graphs.get_mut(&g).and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s)).and_then(|p| p.station_mut()) {
+                if let Some(st) = self
+                    .nets
+                    .graphs
+                    .get_mut(&g)
+                    .and_then(|g| g.edge_points.get_mut(EdgePointType::Station, s))
+                    .and_then(|p| p.station_mut())
+                {
                     st.reserve_for(id, distance, &view);
                 }
             }
@@ -213,9 +260,16 @@ impl Railways {
     /// `enterAssemblyMode`'s last step: every train whose destination is this station finds its path
     /// to it again (the station now refuses approach, so the path goes).
     pub fn station_entered_assembly(&mut self, station: Uuid, world: &dyn TrainWorld) {
-        let ids: Vec<Uuid> = self.trains.iter().filter(|(_, t)| t.navigation.destination == Some(station)).map(|(id, _)| *id).collect();
+        let ids: Vec<Uuid> = self
+            .trains
+            .iter()
+            .filter(|(_, t)| t.navigation.destination == Some(station))
+            .map(|(id, _)| *id)
+            .collect();
         for id in ids {
-            let Some(mut train) = self.trains.remove(&id) else { continue };
+            let Some(mut train) = self.trains.remove(&id) else {
+                continue;
+            };
             let nets = &mut self.nets;
             let others = &self.trains;
             let preferred = train.start_current_instruction(nets, others, world);
@@ -229,21 +283,40 @@ impl Railways {
     }
 
     /// What `StationBlockEntity.tick` works out about the trains at a station each tick.
-    pub fn station_train_state(&self, station: Uuid, entity_of: &dyn Fn(&Carriage) -> Option<(f32, f32)>) -> StationTrainState {
+    pub fn station_train_state(
+        &self,
+        station: Uuid,
+        entity_of: &dyn Fn(&Carriage) -> Option<(f32, f32)>,
+    ) -> StationTrainState {
         let mut state = StationTrainState::default();
-        let Some(graph) = self.nets.graphs.values().find(|g| g.point(EdgePointType::Station, station).is_some()) else {
+        let Some(graph) = self
+            .nets
+            .graphs
+            .values()
+            .find(|g| g.point(EdgePointType::Station, station).is_some())
+        else {
             return state;
         };
-        let Some(gs) = graph.point(EdgePointType::Station, station).and_then(|p| p.station()) else { return state };
-        let Some(imminent) = gs.imminent_train(station, &self.trains) else { return state };
-        let Some(train) = self.trains.get(&imminent) else { return state };
+        let Some(gs) = graph
+            .point(EdgePointType::Station, station)
+            .and_then(|p| p.station())
+        else {
+            return state;
+        };
+        let Some(imminent) = gs.imminent_train(station, &self.trains) else {
+            return state;
+        };
+        let Some(train) = self.trains.get(&imminent) else {
+            return state;
+        };
         state.imminent_train = Some(imminent);
         state.train_present = train.current_station_id() == Some(station);
         state.can_disassemble = state.train_present && train.can_disassemble(entity_of);
         state.has_schedule = state.train_present && train.runtime.schedule().is_some();
         state.has_auto_schedule = state.has_schedule && train.runtime.is_auto_schedule;
         state.backwards = train.currently_backwards;
-        state.display_link_update_requested = state.train_present && train.runtime.display_link_update_requested;
+        state.display_link_update_requested =
+            state.train_present && train.runtime.display_link_update_requested;
         state
     }
 }
@@ -264,7 +337,12 @@ pub struct StationTrainState {
 fn train_view<'a>(t: &Train, others: &'a BTreeMap<Uuid, Train>) -> super::train::TrainView<'a> {
     super::train::TrainView {
         others,
-        me: Some((t.id, t.current_station_id(), t.navigation.is_active(), t.navigation.distance_to_destination)),
+        me: Some((
+            t.id,
+            t.current_station_id(),
+            t.navigation.is_active(),
+            t.navigation.distance_to_destination,
+        )),
     }
 }
 
@@ -285,7 +363,9 @@ mod tests {
     }
 
     fn pts(n: usize) -> Vec<TravellingPoint> {
-        (0..n).map(|i| TravellingPoint::new(1, 2, 10.0 - i as f64, false)).collect()
+        (0..n)
+            .map(|i| TravellingPoint::new(1, 2, 10.0 - i as f64, false))
+            .collect()
     }
 
     fn input(scan: &AssemblyScan<BogeyType>) -> AssemblyInput<'_> {
@@ -306,7 +386,10 @@ mod tests {
             has_forward_controls: forward,
             has_backward_controls: backward,
             first_bogey_data: vec![1],
-            second_bogey: second.map(|m| SecondBogeyFound { matches_next_bogey: m, data: vec![2] }),
+            second_bogey: second.map(|m| SecondBogeyFound {
+                matches_next_bogey: m,
+                data: vec![2],
+            }),
         }
     }
 
@@ -331,11 +414,17 @@ mod tests {
         assert_eq!(t.owner, Some(3));
         assert_eq!(t.graph, Some(1));
         assert_eq!(t.name, UNNAMED_TRAIN);
-        assert_eq!(t.carriages.iter().map(|c| c.id).collect::<Vec<_>>(), vec![100, 101, 102]);
+        assert_eq!(
+            t.carriages.iter().map(|c| c.id).collect::<Vec<_>>(),
+            vec![100, 101, 102]
+        );
         assert_eq!(r.bogey_indices, vec![(0, None), (1, None), (2, None)]);
         assert_eq!(t.carriages[0].leading_bogey().derail_angle, 7);
         assert_eq!(t.carriages[0].leading_bogey().bogey_data, vec![1]);
-        assert_eq!(t.carriages[0].leading_point(), &TravellingPoint::new(1, 2, 10.0, false));
+        assert_eq!(
+            t.carriages[0].leading_point(),
+            &TravellingPoint::new(1, 2, 10.0, false)
+        );
     }
 
     #[test]
@@ -343,7 +432,13 @@ mod tests {
         let scan = scan_of(&[0, 6, 14]);
         let r = assemble_train(
             input(&scan),
-            &mut |i, _| Ok(if i == 0 { ok(true, false, Some(true)) } else { ok(false, false, None) }),
+            &mut |i, _| {
+                Ok(if i == 0 {
+                    ok(true, false, Some(true))
+                } else {
+                    ok(false, false, None)
+                })
+            },
             &mut || 0,
         )
         .unwrap();
@@ -351,8 +446,14 @@ mod tests {
         assert_eq!(t.carriages.len(), 2);
         assert_eq!(t.carriages[0].bogey_spacing, 6);
         assert!(t.carriages[0].is_on_two_bogeys());
-        assert_eq!(t.carriages[0].bogeys.1.as_ref().unwrap().bogey_data, vec![2]);
-        assert_eq!(t.carriages[0].trailing_point(), &TravellingPoint::new(1, 2, 7.0, false));
+        assert_eq!(
+            t.carriages[0].bogeys.1.as_ref().unwrap().bogey_data,
+            vec![2]
+        );
+        assert_eq!(
+            t.carriages[0].trailing_point(),
+            &TravellingPoint::new(1, 2, 7.0, false)
+        );
         assert_eq!(t.carriage_spacing, vec![8]);
         assert_eq!(r.bogey_indices, vec![(0, Some(1)), (2, None)]);
         assert!(!t.double_ended);
@@ -362,38 +463,110 @@ mod tests {
     fn errors_come_with_their_carriage() {
         let scan = scan_of(&[0, 6]);
         // Second bogey not where the next one is.
-        let e = assemble_train(input(&scan), &mut |_, _| Ok(ok(true, false, Some(false))), &mut || 0).unwrap_err();
-        assert_eq!(e, AssemblyFailure { error: AssemblyError::NotConnectedInOrder, carriage: 1 });
+        let e = assemble_train(
+            input(&scan),
+            &mut |_, _| Ok(ok(true, false, Some(false))),
+            &mut || 0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            AssemblyFailure {
+                error: AssemblyError::NotConnectedInOrder,
+                carriage: 1
+            }
+        );
         // A second bogey with none after it.
         let scan1 = scan_of(&[0]);
-        let e = assemble_train(input(&scan1), &mut |_, _| Ok(ok(true, false, Some(true))), &mut || 0).unwrap_err();
+        let e = assemble_train(
+            input(&scan1),
+            &mut |_, _| Ok(ok(true, false, Some(true))),
+            &mut || 0,
+        )
+        .unwrap_err();
         assert_eq!(e.error, AssemblyError::NotConnectedInOrder);
         // Nothing attached to the second carriage's bogey: no carriage index.
         let e = assemble_train(
             input(&scan),
-            &mut |i, _| Ok(if i == 0 { ok(true, false, None) } else { ContraptionResult::default() }),
+            &mut |i, _| {
+                Ok(if i == 0 {
+                    ok(true, false, None)
+                } else {
+                    ContraptionResult::default()
+                })
+            },
             &mut || 0,
         )
         .unwrap_err();
-        assert_eq!(e, AssemblyFailure { error: AssemblyError::NothingAttached { carriage: 2 }, carriage: -1 });
+        assert_eq!(
+            e,
+            AssemblyFailure {
+                error: AssemblyError::NothingAttached { carriage: 2 },
+                carriage: -1
+            }
+        );
         // The contraption threw.
-        let e = assemble_train(input(&scan), &mut |i, _| if i == 1 { Err(AssemblyError::NoBogeys) } else { Ok(ok(true, false, None)) }, &mut || 0).unwrap_err();
-        assert_eq!(e, AssemblyFailure { error: AssemblyError::NoBogeys, carriage: 2 });
+        let e = assemble_train(
+            input(&scan),
+            &mut |i, _| {
+                if i == 1 {
+                    Err(AssemblyError::NoBogeys)
+                } else {
+                    Ok(ok(true, false, None))
+                }
+            },
+            &mut || 0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            AssemblyFailure {
+                error: AssemblyError::NoBogeys,
+                carriage: 2
+            }
+        );
         // No controls.
-        let e = assemble_train(input(&scan), &mut |_, _| Ok(ok(false, true, None)), &mut || 0).unwrap_err();
-        assert_eq!(e, AssemblyFailure { error: AssemblyError::NoControls, carriage: -1 });
+        let e = assemble_train(
+            input(&scan),
+            &mut |_, _| Ok(ok(false, true, None)),
+            &mut || 0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            AssemblyFailure {
+                error: AssemblyError::NoControls,
+                carriage: -1
+            }
+        );
         // No points.
         let mut inp = input(&scan);
         inp.points.clear();
-        assert_eq!(assemble_train(inp, &mut |_, _| Ok(ok(true, false, None)), &mut || 0).unwrap_err().error, AssemblyError::NoBogeys);
+        assert_eq!(
+            assemble_train(inp, &mut |_, _| Ok(ok(true, false, None)), &mut || 0)
+                .unwrap_err()
+                .error,
+            AssemblyError::NoBogeys
+        );
     }
 
     #[test]
     fn single_bogey_carriage_can_be_refused() {
         let mut scan = scan_of(&[0]);
         scan.bogey_types[0].allows_single_bogey_carriage = false;
-        let e = assemble_train(input(&scan), &mut |_, _| Ok(ok(true, false, None)), &mut || 0).unwrap_err();
-        assert_eq!(e, AssemblyFailure { error: AssemblyError::SingleBogeyCarriage, carriage: 1 });
+        let e = assemble_train(
+            input(&scan),
+            &mut |_, _| Ok(ok(true, false, None)),
+            &mut || 0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            AssemblyFailure {
+                error: AssemblyError::SingleBogeyCarriage,
+                carriage: 1
+            }
+        );
     }
 
     #[test]
@@ -402,7 +575,10 @@ mod tests {
         let mut inp = input(&scan);
         inp.last_disassembled = Some(("Express".into(), 4));
         let r = assemble_train(inp, &mut |_, _| Ok(ok(true, false, None)), &mut || 0).unwrap();
-        assert_eq!((r.train.name.as_str(), r.train.map_color_index), ("Express", 4));
+        assert_eq!(
+            (r.train.name.as_str(), r.train.map_color_index),
+            ("Express", 4)
+        );
     }
 
     #[test]
@@ -410,7 +586,10 @@ mod tests {
         let center = [0.5, 64.0, 0.5];
         let ends = [(1, [1.5, 64.0, 0.5]), (2, [-0.5, 64.0, 0.5])];
         assert_eq!(find_assembly_start(&ends, center, [1.0, 0.0, 0.0]), Some(1));
-        assert_eq!(find_assembly_start(&ends, center, [-1.0, 0.0, 0.0]), Some(2));
+        assert_eq!(
+            find_assembly_start(&ends, center, [-1.0, 0.0, 0.0]),
+            Some(2)
+        );
         assert_eq!(find_assembly_start(&ends, center, [0.0, 0.0, 1.0]), None);
     }
 
@@ -423,20 +602,51 @@ mod tests {
         let xs: Vec<f64> = (-5..=45).map(f64::from).collect();
         let g = line(&mut rw.nets, &xs);
         let station = rw.nets.new_uuid();
-        rw.nets.add_point(g, TrackEdgePoint::new_station(station, [loc(0.0, 0.0), loc(1.0, 0.0)], 0.5));
-        let scan = scan_assembly(30, 20, |i| i < 20, |i, ud| if !ud && (i == 0 || i == 5) { Some((BogeyType::small(), false)) } else { None });
+        rw.nets.add_point(
+            g,
+            TrackEdgePoint::new_station(station, [loc(0.0, 0.0), loc(1.0, 0.0)], 0.5),
+        );
+        let scan = scan_assembly(
+            30,
+            20,
+            |i| i < 20,
+            |i, ud| {
+                if !ud && (i == 0 || i == 5) {
+                    Some((BogeyType::small(), false))
+                } else {
+                    None
+                }
+            },
+        );
         assert_eq!(scan.bogey_locations, vec![0, 5]);
-        let offsets = bogey_point_offsets(&scan.bogey_locations, |i| scan.bogey_types[i].wheel_point_spacing).unwrap();
+        let offsets = bogey_point_offsets(&scan.bogey_locations, |i| {
+            scan.bogey_types[i].wheel_point_spacing
+        })
+        .unwrap();
         let graph = &rw.nets.graphs[&g];
-        let points = place_travelling_points(graph, loc(0.0, 0.0), [1.0, 0.0, 0.0], scan.length, &offsets).unwrap();
+        let points =
+            place_travelling_points(graph, loc(0.0, 0.0), [1.0, 0.0, 0.0], scan.length, &offsets)
+                .unwrap();
         assert_eq!(points.len(), 4);
-        let inp = AssemblyInput { scan: &scan, points, graph: g, train_id: 5, player: None, last_disassembled: None, first_carriage_id: 1 };
+        let inp = AssemblyInput {
+            scan: &scan,
+            points,
+            graph: g,
+            train_id: 5,
+            player: None,
+            last_disassembled: None,
+            first_carriage_id: 1,
+        };
         let r = assemble_train(inp, &mut |i, _| Ok(ok(i == 0, false, None)), &mut || 0).unwrap();
         rw.add_assembled_train(r.train, Some(station));
         let t = &rw.trains[&5];
         assert_eq!(t.current_station, Some(station));
         assert!(t.occupied_signal_blocks.contains_key(&g));
-        let gs = rw.nets.graphs[&g].point(EdgePointType::Station, station).unwrap().station().unwrap();
+        let gs = rw.nets.graphs[&g]
+            .point(EdgePointType::Station, station)
+            .unwrap()
+            .station()
+            .unwrap();
         assert_eq!(gs.nearest_train(&rw.trains), Some(5));
         let st = rw.station_train_state(station, &|_: &Carriage| Some((0.0, 0.0)));
         assert!(st.train_present && st.can_disassemble && !st.has_schedule);

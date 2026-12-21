@@ -17,6 +17,22 @@ diambil dari kode Create sendiri. Rencana besarnya ada di [rencana-modpack.md](r
 - Aset Create (`src/main/resources/assets/`) berlisensi All Rights Reserved. Aset itu hanya diambil
   dari Modrinth di perangkat pemain dan tidak pernah masuk repo atau rilis.
 
+## Visual placement helper, 21 Desember 2026
+
+- API `WorldDrawContext::block_previews` baru mengambil model blockstate dari resource pack aktif, memakai seed posisi vanilla, UV atlas dan warna bayangan/tint model. Skala terpusat pada blok dan alpha mengenai semua muka. Pengiriman beberapa model bersifat atomik dan menerima tekstur translucent.
+- Cogwheel, Large Cogwheel dan Shaft mempertahankan bentuk putih khusus PlacementHelper Create berupa pole/gear, dengan sumbu yang sama seperti penempatan server dan outline terang. Bentuk ini memang bukan model blok penuh. Preview Sail menggunakan model blockstate aktif dengan `facing` yang sesuai. Model sail berwarna sudah memuat bingkai dan kanvas, sedangkan `sail_frame` dipakai saat hanya bingkai dipegang. Jalur model tunggal mencegah bingkai tergambar dua kali.
+- Ketika model Sail baked tidak tersedia, preview memakai quad manual dengan sprite bingkai dan kanvas dari atlas.
+
+### Indikator arah di crosshair
+
+Sail, Cogwheel, Large Cogwheel dan Shaft memakai satu penghitung animasi. Arah dihitung dari pusat blok target dalam ruang tampilan kamera, termasuk gerak kamera. Saat indikator muncul atau memudar, arahnya mengikuti target. Setelah 10 tick, HUD menampilkan sudut sebelumnya sebelum setiap langkah peredaman sebesar seperempat jarak sudut terpendek. Untuk selisih tepat 180 derajat, putaran dimulai ke kiri sesuai Catnip `AngleHelper`.
+
+Mode bawaan `TEXTURE` mengikuti `PlacementClient` di Ponder 1.0.82 yang dibundel Create 6.0.10. HUD memilih satu dari 16 frame vertikal, dengan sudut dibulatkan ke kelipatan 22,5 derajat. Gambar berukuran 18 x 18 piksel GUI dan berada di tengah crosshair. Alpha adalah kuadrat progres animasi. Jika sprite hilang, proporsinya salah atau HUD menolak draw, segitiga prosedural tetap menjadi fallback.
+
+Importer mengambil `assets/ponder/textures/gui/placement_indicator.png` dari JAR Ponder pemain dan menambahkannya sebagai `create:gui/ponder/placement_indicator`. Pada instalasi berstempel `.tachyon-create-horizon-v4`, hanya berkas indikator yang hilang yang dilengkapi dari JAR Create lokal. Tekstur kustom tetap dipertahankan dan instalasi tanpa JAR tetap dapat dibuka. Aset Create maupun Ponder tidak ditambahkan ke repo.
+
+Tes importer menggunakan JAR Create 6.0.10 memastikan `HudAtlas` membaca tekstur utuh sebesar 16 x 256 piksel. Tes lain memeriksa arah frame, ambang pembulatan, ukuran, alpha, fallback, gerak kamera serta transformasi, alpha dan kapasitas batch preview. Belum ada perbandingan render atau screenshot. Game, LAN dan Android tidak dijalankan.
+
 ## Yang sudah sama
 
 - Aturan putaran (`RotationPropagator`):

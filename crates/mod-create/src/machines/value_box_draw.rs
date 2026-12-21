@@ -13,8 +13,8 @@
 //! - The checkered face highlight of Create's filter box (`AllSpecialTextures.THIN_CHECKERED`) isn't drawn.
 
 use crate::compat::{
-    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, Text,
-    WorldPrimitivesEvent,
+    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind,
+    Text, WorldPrimitivesEvent,
 };
 use create_kinetics::rules::value_box::{self as geo, Pose, Props, Vec3};
 use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
@@ -44,16 +44,29 @@ pub fn looked_at(host: &dyn Host) -> Option<Looked> {
         return None;
     }
     let hit = host.raycast(vb::REACH as f32)?;
-    if !table::has_boxes(&hit.block) {
+    if !table::has_boxes(&hit.block)
+        || (hit.block == table::swivel::BLOCK
+            && host
+                .equipment(crate::compat::EquipmentSlot::MainHand)
+                .is_some_and(|stack| &*stack.item == crate::util::WRENCH))
+    {
         return None;
     }
     let pos = [hit.block_x, hit.block_y, hit.block_z];
     let eye = client.eye_position?;
     let look = geo::view_vector(f64::from(client.yaw), f64::from(client.pitch));
-    let at = [hit.x - f64::from(pos[0]), hit.y - f64::from(pos[1]), hit.z - f64::from(pos[2])];
+    let at = [
+        hit.x - f64::from(pos[0]),
+        hit.y - f64::from(pos[1]),
+        hit.z - f64::from(pos[2]),
+    ];
     let guess = geo::nearest_face(at).normal();
     let hit_side = vb::hit_of(host, eye, look, pos, guess)?;
-    Some(Looked { pos, block: hit.block, hit: hit_side })
+    Some(Looked {
+        pos,
+        block: hit.block,
+        hit: hit_side,
+    })
 }
 
 /// One box of the looked-at block as it is drawn.
@@ -83,18 +96,20 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
             let Some(pose) = def.slot.pose(p, side) else {
                 continue;
             };
-            let nbt = match nbt {
-                Some(tag) => tag,
-                None if matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })) => &empty,
-                None => continue,
+            let data = nbt.or_else(|| {
+                matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })).then_some(&empty)
+            });
+            let Some(values) = vb::read_values(host, p, data, def, side) else {
+                continue;
             };
-            let values = vb::values_of(host, nbt, def, side);
             out.push(Shown {
                 def,
                 pose,
                 hovered: def.slot.test_hit(p, side, looked.hit.local),
                 counts: vb::takes_board(def, p, &values),
-                filter: def.is_filter().then(|| vb::filter_item(nbt, def, side)).flatten(),
+                filter: nbt
+                    .filter(|_| def.is_filter())
+                    .and_then(|tag| vb::filter_item(tag, def, side)),
                 values,
             });
         }
@@ -103,8 +118,9 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
 }
 
 /// A language key in the player's language (the key itself where the package lacks it, as Minecraft shows it).
-fn say(host: &dyn Host, key: &str) -> String {
-    super::goggles::lang(host).translate(key, &[])
+pub(super) fn say(host: &dyn Host, key: &str) -> String {
+    host.translate(key)
+        .unwrap_or_else(|| super::goggles::lang(host).translate(key, &[]))
 }
 
 // --- the world --------------------------------------------------------------------------------------------
@@ -279,7 +295,13 @@ fn filter_count_layout(
     }
 }
 
-fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
+fn corner_lines(
+    primitives: &mut crate::compat::WorldPrimitives,
+    origin: Vec3,
+    corners: [Vec3; 4],
+    width: f32,
+    argb: u32,
+) {
     let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
     for i in 0..4 {
         primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), argb, width);
@@ -295,15 +317,38 @@ impl Hooks for Draw {
         let Some(looked) = looked_at(host) else {
             return;
         };
-        let origin = [f64::from(looked.pos[0]), f64::from(looked.pos[1]), f64::from(looked.pos[2])];
+        let origin = [
+            f64::from(looked.pos[0]),
+            f64::from(looked.pos[1]),
+            f64::from(looked.pos[2]),
+        ];
         for item in shown(host, &looked) {
             // ValueBox and ItemValueBox contents are drawn in block_entity_submit below. Keeping
             // them out of this world-primitive pass avoids a second, camera-facing copy.
             if item.hovered {
-                let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
+                let wide = item.filter.is_some()
+                    || matches!(
+                        item.def.kind,
+                        Kind::Value {
+                            behaviour: Behaviour::Options { .. },
+                            ..
+                        }
+                    );
+                corner_lines(
+                    event.primitives,
+                    origin,
+                    item.pose.corners(0.5, LIFT),
+                    if wide { 3.0 } else { 2.0 },
+                    WHITE,
+                );
             } else {
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), 1.5, PASSIVE);
+                corner_lines(
+                    event.primitives,
+                    origin,
+                    item.pose.corners(0.5, LIFT),
+                    1.5,
+                    PASSIVE,
+                );
             }
         }
     }
@@ -329,7 +374,21 @@ impl Hooks for Draw {
         if matches!(item.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
             lines[0].push_str(&format!("  {} RPM", item.values.scroll));
         }
+        // No block entity submit pass runs for the swivel. Show its mode in the HUD.
+        if item.def.slot == geo::Slot::Swivel
+            && let Some(behaviour) = item.def.behaviour()
+        {
+            lines.push(board::format(
+                behaviour,
+                item.values.max_stack,
+                board::settings_of(behaviour, &item.values),
+                &|key| say(host, key),
+            ));
+        }
         match item.def.kind {
+            Kind::Value { .. } if item.def.slot == geo::Slot::Swivel => {
+                lines.push(say(host, "tachyon_aeronautics.swivel.edit"));
+            }
             Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
             Kind::Filter { .. } => {
                 let tip = if item.filter.is_none() {
@@ -409,14 +468,29 @@ impl Hooks for Draw {
         }
         let mut drawn = false;
         for def in defs.iter().filter(|def| def.is_filter()) {
-            let sides: &[Dir] = if def.slot.sided() { &Dir::ALL } else { &[Dir::Up] };
+            let sides: &[Dir] = if def.slot.sided() {
+                &Dir::ALL
+            } else {
+                &[Dir::Up]
+            };
             for &side in sides {
                 let Some(stack) = vb::filter_item(nbt, def, side) else {
                     continue;
                 };
-                let pose = vb::with_state_nbt(host, event.state, event.pos, event.block, Some(nbt), |p: &Props| {
-                    if (def.active)(p) && def.slot.exists(p, side) { def.slot.pose(p, side) } else { None }
-                });
+                let pose = vb::with_state_nbt(
+                    host,
+                    event.state,
+                    event.pos,
+                    event.block,
+                    Some(nbt),
+                    |p: &Props| {
+                        if (def.active)(p) && def.slot.exists(p, side) {
+                            def.slot.pose(p, side)
+                        } else {
+                            None
+                        }
+                    },
+                );
                 let Some(pose) = pose else {
                     continue;
                 };
@@ -433,14 +507,23 @@ impl Hooks for Draw {
 
 /// `ValueBoxRenderer.renderItemIntoValueBox`: the box's pose, then the item at a flat item's half size (a block item
 /// at the box's size) nudged to the front for the few thin blocks Create names.
-fn draw_filter(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>, pose: &Pose, stack: &ItemStack) {
+fn draw_filter(
+    host: &dyn Host,
+    event: &mut BlockEntitySubmitEvent<'_>,
+    pose: &Pose,
+    stack: &ItemStack,
+) {
     let block_item = host.default_state(&stack.item).is_some();
     let scale = (if block_item { 1.0 } else { 0.5 }) + 1.0 / 64.0;
     let nudge = if nudged(&stack.item) { -0.1 } else { 0.0 };
     let z = (if block_item { 0.0 } else { -0.15 }) + nudge;
     let draw = &mut *event.draw;
     draw.push();
-    draw.translate([pose.offset[0] as f32, pose.offset[1] as f32, pose.offset[2] as f32]);
+    draw.translate([
+        pose.offset[0] as f32,
+        pose.offset[1] as f32,
+        pose.offset[2] as f32,
+    ]);
     for (axis, degrees) in &pose.rotations {
         let vector = match axis {
             Axis::X => [1.0, 0.0, 0.0],

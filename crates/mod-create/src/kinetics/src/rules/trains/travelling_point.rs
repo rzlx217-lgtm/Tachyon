@@ -56,9 +56,16 @@ pub enum TrackSelector<'a> {
     Random(&'a mut dyn FnMut(usize) -> usize),
     /// `follow(other, success)`: the way that leads to where `other` is. `success` is set to whether
     /// one was found (within 20 edges of searching).
-    Follow { node1: Option<NodeId>, node2: Option<NodeId>, success: Option<bool> },
+    Follow {
+        node1: Option<NodeId>,
+        node2: Option<NodeId>,
+        success: Option<bool>,
+    },
     /// `steer(direction, upNormal)`.
-    Steer { direction: SteerDirection, up_normal: Vec3 },
+    Steer {
+        direction: SteerDirection,
+        up_normal: Vec3,
+    },
     /// Anything else.
     Custom(&'a mut dyn FnMut(&TrackGraph, &TravellingPoint, bool, &[Candidate]) -> usize),
 }
@@ -66,20 +73,40 @@ pub enum TrackSelector<'a> {
 impl<'a> TrackSelector<'a> {
     /// `follow(other)`.
     pub fn follow(other: &TravellingPoint) -> TrackSelector<'a> {
-        TrackSelector::Follow { node1: other.node1, node2: other.node2, success: None }
+        TrackSelector::Follow {
+            node1: other.node1,
+            node2: other.node2,
+            success: None,
+        }
     }
 
     /// `steer(direction, upNormal)`.
     pub fn steer(direction: SteerDirection, up_normal: Vec3) -> TrackSelector<'a> {
-        TrackSelector::Steer { direction, up_normal }
+        TrackSelector::Steer {
+            direction,
+            up_normal,
+        }
     }
 
-    fn select(&mut self, graph: &TrackGraph, tp: &TravellingPoint, forward: bool, targets: &[Candidate]) -> usize {
+    fn select(
+        &mut self,
+        graph: &TrackGraph,
+        tp: &TravellingPoint,
+        forward: bool,
+        targets: &[Candidate],
+    ) -> usize {
         match self {
             TrackSelector::Random(rng) => rng(targets.len()),
             TrackSelector::Custom(f) => f(graph, tp, forward, targets),
-            TrackSelector::Steer { direction, up_normal } => steer_select(graph, tp, *direction, *up_normal, targets),
-            TrackSelector::Follow { node1, node2, success } => {
+            TrackSelector::Steer {
+                direction,
+                up_normal,
+            } => steer_select(graph, tp, *direction, *up_normal, targets),
+            TrackSelector::Follow {
+                node1,
+                node2,
+                success,
+            } => {
                 let (idx, found) = follow_select(graph, forward, targets, *node1, *node2);
                 *success = Some(found);
                 idx
@@ -88,13 +115,21 @@ impl<'a> TrackSelector<'a> {
     }
 }
 
-pub fn steer_select(graph: &TrackGraph, tp: &TravellingPoint, direction: SteerDirection, up: Vec3, targets: &[Candidate]) -> usize {
+pub fn steer_select(
+    graph: &TrackGraph,
+    tp: &TravellingPoint,
+    direction: SteerDirection,
+    up: Vec3,
+    targets: &[Candidate],
+) -> usize {
     let mut closest = f64::MAX;
     let mut best: Option<usize> = None;
     let Some(edge) = tp.edge(graph) else { return 0 };
     for (i, c) in targets.iter().enumerate() {
         let trajectory = edge.direction(false);
-        let Some(entry) = graph.edge(c.from, c.node) else { continue };
+        let Some(entry) = graph.edge(c.from, c.node) else {
+            continue;
+        };
         let entry_trajectory = entry.direction(true);
         let normal = cross(trajectory, up);
         let dot = dot(normal, entry_trajectory);
@@ -112,7 +147,13 @@ pub fn steer_select(graph: &TrackGraph, tp: &TravellingPoint, direction: SteerDi
 /// `follow`'s search. `node1`/`node2` are the followed point's nodes. A candidate that is one of them
 /// wins at once; otherwise the candidates are searched breadth first in step, up to 20 rounds, for the
 /// one whose way reaches the followed point's leading node.
-fn follow_select(graph: &TrackGraph, forward: bool, targets: &[Candidate], node1: Option<NodeId>, node2: Option<NodeId>) -> (usize, bool) {
+fn follow_select(
+    graph: &TrackGraph,
+    forward: bool,
+    targets: &[Candidate],
+    node1: Option<NodeId>,
+    node2: Option<NodeId>,
+) -> (usize, bool) {
     let target = if forward { node1 } else { node2 };
     let secondary = if forward { node2 } else { node1 };
 
@@ -122,8 +163,12 @@ fn follow_select(graph: &TrackGraph, forward: bool, targets: &[Candidate], node1
         }
     }
 
-    let mut frontiers: Vec<Vec<(NodeId, NodeId)>> = targets.iter().map(|c| vec![(c.from, c.node)]).collect();
-    let mut visiteds: Vec<HashSet<(NodeId, NodeId)>> = targets.iter().map(|c| HashSet::from([(c.from, c.node)])).collect();
+    let mut frontiers: Vec<Vec<(NodeId, NodeId)>> =
+        targets.iter().map(|c| vec![(c.from, c.node)]).collect();
+    let mut visiteds: Vec<HashSet<(NodeId, NodeId)>> = targets
+        .iter()
+        .map(|c| HashSet::from([(c.from, c.node)]))
+        .collect();
 
     for _ in 0..20 {
         for j in 0..targets.len() {
@@ -131,8 +176,12 @@ fn follow_select(graph: &TrackGraph, forward: bool, targets: &[Candidate], node1
                 continue;
             }
             let (cur_from, cur_to) = frontiers[j].remove(0);
-            let Some(cur_edge) = graph.edge(cur_from, cur_to) else { continue };
-            let Some(nexts) = graph.connections_from(cur_to) else { continue };
+            let Some(cur_edge) = graph.edge(cur_from, cur_to) else {
+                continue;
+            };
+            let Some(nexts) = graph.connections_from(cur_to) else {
+                continue;
+            };
             for (next_node, next_edge) in nexts {
                 if !visiteds[j].insert((cur_to, *next_node)) {
                     continue;
@@ -184,11 +233,23 @@ pub struct TravellingPoint {
 impl TravellingPoint {
     /// `new TravellingPoint()`: on nothing.
     pub fn empty() -> TravellingPoint {
-        TravellingPoint { node1: None, node2: None, position: 0.0, blocked: false, upside_down: false }
+        TravellingPoint {
+            node1: None,
+            node2: None,
+            position: 0.0,
+            blocked: false,
+            upside_down: false,
+        }
     }
 
     pub fn new(node1: NodeId, node2: NodeId, position: f64, upside_down: bool) -> TravellingPoint {
-        TravellingPoint { node1: Some(node1), node2: Some(node2), position, blocked: false, upside_down }
+        TravellingPoint {
+            node1: Some(node1),
+            node2: Some(node2),
+            position,
+            blocked: false,
+            upside_down,
+        }
     }
 
     /// `edge`: the edge the point is on.
@@ -198,7 +259,9 @@ impl TravellingPoint {
 
     /// `reverse(graph)`: face the other way on the same edge.
     pub fn reverse(&mut self, graph: &TrackGraph) {
-        let (Some(n1), Some(n2)) = (self.node1, self.node2) else { return };
+        let (Some(n1), Some(n2)) = (self.node1, self.node2) else {
+            return;
+        };
         let length = self.edge(graph).map_or(0.0, |e| e.length());
         self.node1 = Some(n2);
         self.node2 = Some(n1);
@@ -212,20 +275,42 @@ impl TravellingPoint {
 
     /// `getPositionWithOffset(graph, offset, flipUpsideDown)`: the point on the rail, lifted one
     /// block along the edge's normal (down when upside down).
-    pub fn position_with_offset(&self, graph: Option<&TrackGraph>, offset: f64, flip_upside_down: bool) -> Option<Vec3> {
+    pub fn position_with_offset(
+        &self,
+        graph: Option<&TrackGraph>,
+        offset: f64,
+        flip_upside_down: bool,
+    ) -> Option<Vec3> {
         let g = graph?;
         let edge = self.edge(g)?;
         let t = (self.position + offset) / edge.length();
-        let sign = if self.upside_down ^ flip_upside_down { -1.0 } else { 1.0 };
-        Some(add(edge.position(graph, t), scale(edge.normal(graph, t), sign)))
+        let sign = if self.upside_down ^ flip_upside_down {
+            -1.0
+        } else {
+            1.0
+        };
+        Some(add(
+            edge.position(graph, t),
+            scale(edge.normal(graph, t), sign),
+        ))
     }
 
     /// `travel(graph, distance, selector, listeners)`: moves by `distance` (negative is backward) and
     /// returns how far it got, less than asked when blocked: `blocked` says so.
-    pub fn travel(&mut self, graph: &TrackGraph, distance: f64, selector: &mut TrackSelector, listeners: &mut Listeners) -> f64 {
+    pub fn travel(
+        &mut self,
+        graph: &TrackGraph,
+        distance: f64,
+        selector: &mut TrackSelector,
+        listeners: &mut Listeners,
+    ) -> f64 {
         self.blocked = false;
-        let (Some(mut n1), Some(mut n2)) = (self.node1, self.node2) else { return 0.0 };
-        let Some(edge0) = graph.edge(n1, n2) else { return 0.0 };
+        let (Some(mut n1), Some(mut n2)) = (self.node1, self.node2) else {
+            return 0.0;
+        };
+        let Some(edge0) = graph.edge(n1, n2) else {
+            return 0.0;
+        };
         let mut edge_length = edge0.length();
         if equal(distance, 0.0) {
             return 0.0;
@@ -233,15 +318,29 @@ impl TravellingPoint {
 
         let prev_pos = self.position;
         let mut traveled = distance;
-        let current_t = if edge_length == 0.0 { 0.0 } else { self.position / edge_length };
+        let current_t = if edge_length == 0.0 {
+            0.0
+        } else {
+            self.position / edge_length
+        };
         let increment_t = edge0.increment_t(current_t, distance);
         self.position = increment_t * edge_length;
 
         let forward = distance > 0.0;
-        let mut collected_distance = if forward { -prev_pos } else { -edge_length + prev_pos };
+        let mut collected_distance = if forward {
+            -prev_pos
+        } else {
+            -edge_length + prev_pos
+        };
 
-        let blocked_location =
-            self.edge_traversed_from(graph, (n1, n2), forward, listeners, prev_pos, collected_distance);
+        let blocked_location = self.edge_traversed_from(
+            graph,
+            (n1, n2),
+            forward,
+            listeners,
+            prev_pos,
+            collected_distance,
+        );
         if let Some(loc) = blocked_location {
             self.position = loc;
             traveled = self.position - prev_pos;
@@ -251,7 +350,9 @@ impl TravellingPoint {
         if forward {
             // Moving forward
             while self.position > edge_length {
-                let Some(edge) = graph.edge(n1, n2) else { break };
+                let Some(edge) = graph.edge(n1, n2) else {
+                    break;
+                };
                 let mut valid: Vec<Candidate> = Vec::new();
                 if let Some(conns) = graph.connections_from(n2) {
                     for (new_node, new_edge) in conns {
@@ -261,7 +362,10 @@ impl TravellingPoint {
                         if !edge.can_travel_to(new_edge) {
                             continue;
                         }
-                        valid.push(Candidate { from: n2, node: *new_node });
+                        valid.push(Candidate {
+                            from: n2,
+                            node: *new_node,
+                        });
                     }
                 }
 
@@ -275,10 +379,16 @@ impl TravellingPoint {
                 let choice = if valid.len() == 1 {
                     valid[0]
                 } else {
-                    let tp = TravellingPoint { node1: Some(n1), node2: Some(n2), ..self.clone() };
+                    let tp = TravellingPoint {
+                        node1: Some(n1),
+                        node2: Some(n2),
+                        ..self.clone()
+                    };
                     valid[selector.select(graph, &tp, true, &valid)]
                 };
-                let Some(entry_edge) = graph.edge(choice.from, choice.node) else { break };
+                let Some(entry_edge) = graph.edge(choice.from, choice.node) else {
+                    break;
+                };
 
                 if entry_edge.length() == 0.0 {
                     if let (Some(a), Some(b)) = (graph.get_node(n2), graph.get_node(choice.node)) {
@@ -306,7 +416,14 @@ impl TravellingPoint {
                     }
                 }
 
-                let blocked_location = self.edge_traversed_from(graph, (n1, n2), forward, listeners, 0.0, collected_distance);
+                let blocked_location = self.edge_traversed_from(
+                    graph,
+                    (n1, n2),
+                    forward,
+                    listeners,
+                    0.0,
+                    collected_distance,
+                );
                 if let Some(loc) = blocked_location {
                     traveled -= self.position;
                     self.position = loc;
@@ -319,18 +436,25 @@ impl TravellingPoint {
         } else {
             // Moving backwards
             while self.position < 0.0 {
-                let Some(edge) = graph.edge(n1, n2) else { break };
+                let Some(edge) = graph.edge(n1, n2) else {
+                    break;
+                };
                 let mut valid: Vec<Candidate> = Vec::new();
                 if let Some(conns) = graph.connections_from(n1) {
                     for (new_node, _entry) in conns {
                         if *new_node == n2 {
                             continue;
                         }
-                        let Some(back) = graph.edge(*new_node, n1) else { continue };
+                        let Some(back) = graph.edge(*new_node, n1) else {
+                            continue;
+                        };
                         if !back.can_travel_to(edge) {
                             continue;
                         }
-                        valid.push(Candidate { from: n1, node: *new_node });
+                        valid.push(Candidate {
+                            from: n1,
+                            node: *new_node,
+                        });
                     }
                 }
 
@@ -344,10 +468,16 @@ impl TravellingPoint {
                 let choice = if valid.len() == 1 {
                     valid[0]
                 } else {
-                    let tp = TravellingPoint { node1: Some(n1), node2: Some(n2), ..self.clone() };
+                    let tp = TravellingPoint {
+                        node1: Some(n1),
+                        node2: Some(n2),
+                        ..self.clone()
+                    };
                     valid[selector.select(graph, &tp, false, &valid)]
                 };
-                let Some(entry_edge) = graph.edge(choice.from, choice.node) else { break };
+                let Some(entry_edge) = graph.edge(choice.from, choice.node) else {
+                    break;
+                };
 
                 if entry_edge.length() == 0.0 {
                     if let (Some(a), Some(b)) = (graph.get_node(choice.node), graph.get_node(n1)) {
@@ -366,13 +496,21 @@ impl TravellingPoint {
                 n1 = choice.node;
                 self.node1 = Some(n1);
                 self.node2 = Some(n2);
-                let Some(new_edge) = graph.edge(n1, n2) else { break };
+                let Some(new_edge) = graph.edge(n1, n2) else {
+                    break;
+                };
                 collected_distance += edge_length;
                 edge_length = new_edge.length();
                 self.position += edge_length;
 
-                let blocked_location =
-                    self.edge_traversed_from(graph, (n1, n2), forward, listeners, edge_length, collected_distance);
+                let blocked_location = self.edge_traversed_from(
+                    graph,
+                    (n1, n2),
+                    forward,
+                    listeners,
+                    edge_length,
+                    collected_distance,
+                );
                 if let Some(loc) = blocked_location {
                     traveled -= self.position;
                     self.position = loc;
@@ -412,13 +550,27 @@ impl TravellingPoint {
             let index = if forward { i } else { points.len() - i - 1 };
             let r = points[index];
             let location_on = r.location_on;
-            let distance = if forward { location_on } else { length - location_on };
-            let skip = if forward { location_on < from || location_on >= to } else { location_on <= from || location_on > to };
+            let distance = if forward {
+                location_on
+            } else {
+                length - location_on
+            };
+            let skip = if forward {
+                location_on < from || location_on >= to
+            } else {
+                location_on <= from || location_on > to
+            };
             if skip {
                 continue;
             }
-            let Some(point) = graph.edge_points.get(r.ty, r.id) else { continue };
-            let nodes = if forward { edge_nodes } else { (edge_nodes.1, edge_nodes.0) };
+            let Some(point) = graph.edge_points.get(r.ty, r.id) else {
+                continue;
+            };
+            let nodes = if forward {
+                edge_nodes
+            } else {
+                (edge_nodes.1, edge_nodes.0)
+            };
             if let Some(listener) = listeners.edge_point.as_deref_mut() {
                 if listener(total_distance + distance, &EdgePointHit { point, nodes }) {
                     return Some(location_on);
@@ -459,10 +611,21 @@ mod tests {
         let g = nets.new_graph();
         let gid = g.id;
         nets.put_graph_with_default_group(g);
-        for (x, z) in [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (30.0, 4.0)] {
+        for (x, z) in [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (20.0, 0.0),
+            (30.0, 0.0),
+            (30.0, 4.0),
+        ] {
             nets.create_node_if_absent(gid, &disc(x, z));
         }
-        for (a, b) in [((0.0, 0.0), (10.0, 0.0)), ((10.0, 0.0), (20.0, 0.0)), ((20.0, 0.0), (30.0, 0.0)), ((20.0, 0.0), (30.0, 4.0))] {
+        for (a, b) in [
+            ((0.0, 0.0), (10.0, 0.0)),
+            ((10.0, 0.0), (20.0, 0.0)),
+            ((20.0, 0.0), (30.0, 0.0)),
+            ((20.0, 0.0), (30.0, 4.0)),
+        ] {
             nets.connect_nodes(gid, &disc(a.0, a.1), &disc(b.0, b.1), None);
         }
         (nets, gid)
@@ -476,7 +639,11 @@ mod tests {
     fn travels_along_an_edge_and_over_a_node() {
         let (nets, g) = fork();
         let graph = &nets.graphs[&g];
-        let (a, b, c) = (id(&nets, g, 0.0, 0.0), id(&nets, g, 10.0, 0.0), id(&nets, g, 20.0, 0.0));
+        let (a, b, c) = (
+            id(&nets, g, 0.0, 0.0),
+            id(&nets, g, 10.0, 0.0),
+            id(&nets, g, 20.0, 0.0),
+        );
         let mut tp = TravellingPoint::new(a, b, 2.0, false);
         let mut sel = TrackSelector::Custom(&mut |_, _, _, _| 0);
         let got = tp.travel(graph, 5.0, &mut sel, &mut no_listeners());
@@ -520,8 +687,12 @@ mod tests {
     fn a_junction_asks_the_selector() {
         let (nets, g) = fork();
         let graph = &nets.graphs[&g];
-        let (b, c, straight, bent) =
-            (id(&nets, g, 10.0, 0.0), id(&nets, g, 20.0, 0.0), id(&nets, g, 30.0, 0.0), id(&nets, g, 30.0, 4.0));
+        let (b, c, straight, bent) = (
+            id(&nets, g, 10.0, 0.0),
+            id(&nets, g, 20.0, 0.0),
+            id(&nets, g, 30.0, 0.0),
+            id(&nets, g, 30.0, 4.0),
+        );
         let at = || TravellingPoint::new(b, c, 8.0, false);
 
         let mut asked = 0;
@@ -538,13 +709,28 @@ mod tests {
 
         // Steering: the straight edge leaves at dot 0 against the point's normal, the bend off to a side.
         let mut tp = at();
-        tp.travel(graph, 4.0, &mut TrackSelector::steer(SteerDirection::None, [0.0, 1.0, 0.0]), &mut no_listeners());
+        tp.travel(
+            graph,
+            4.0,
+            &mut TrackSelector::steer(SteerDirection::None, [0.0, 1.0, 0.0]),
+            &mut no_listeners(),
+        );
         assert_eq!(tp.node2, Some(straight));
         let mut tp = at();
-        tp.travel(graph, 4.0, &mut TrackSelector::steer(SteerDirection::Right, [0.0, 1.0, 0.0]), &mut no_listeners());
+        tp.travel(
+            graph,
+            4.0,
+            &mut TrackSelector::steer(SteerDirection::Right, [0.0, 1.0, 0.0]),
+            &mut no_listeners(),
+        );
         let right = tp.node2.unwrap();
         let mut tp = at();
-        tp.travel(graph, 4.0, &mut TrackSelector::steer(SteerDirection::Left, [0.0, 1.0, 0.0]), &mut no_listeners());
+        tp.travel(
+            graph,
+            4.0,
+            &mut TrackSelector::steer(SteerDirection::Left, [0.0, 1.0, 0.0]),
+            &mut no_listeners(),
+        );
         let left = tp.node2.unwrap();
         assert_ne!(left, right);
         assert!(left == bent || right == bent);
@@ -555,14 +741,28 @@ mod tests {
         let mut follow = TrackSelector::follow(&leader);
         tp.travel(graph, 4.0, &mut follow, &mut no_listeners());
         assert_eq!(tp.node2, Some(bent));
-        assert!(matches!(follow, TrackSelector::Follow { success: Some(true), .. }));
+        assert!(matches!(
+            follow,
+            TrackSelector::Follow {
+                success: Some(true),
+                ..
+            }
+        ));
     }
 
     #[test]
     fn edge_points_are_reported_and_can_stop_the_point() {
         let (mut nets, g) = fork();
         let uuid = nets.new_uuid();
-        nets.add_point(g, TrackEdgePoint::new_plain(EdgePointType::Station, uuid, [loc(0.0, 0.0), loc(10.0, 0.0)], 6.0));
+        nets.add_point(
+            g,
+            TrackEdgePoint::new_plain(
+                EdgePointType::Station,
+                uuid,
+                [loc(0.0, 0.0), loc(10.0, 0.0)],
+                6.0,
+            ),
+        );
         // `position` 6 is measured from the second location's side: on a -> b it is 6 along.
         let graph = &nets.graphs[&g];
         let (a, b) = (id(&nets, g, 0.0, 0.0), id(&nets, g, 10.0, 0.0));
@@ -574,7 +774,10 @@ mod tests {
             seen.push((d, hit.nodes));
             false
         };
-        let mut l = Listeners { edge_point: Some(&mut listener), ..Default::default() };
+        let mut l = Listeners {
+            edge_point: Some(&mut listener),
+            ..Default::default()
+        };
         tp.travel(graph, 8.0, &mut sel, &mut l);
         assert_eq!(seen, vec![(5.0, (a, b))]);
         // The point moved the full 8.
@@ -583,7 +786,10 @@ mod tests {
         // Stopping there: the point halts on it, having travelled 5.
         let mut tp = TravellingPoint::new(a, b, 1.0, false);
         let mut stop = |_: f64, _: &EdgePointHit| true;
-        let mut l = Listeners { edge_point: Some(&mut stop), ..Default::default() };
+        let mut l = Listeners {
+            edge_point: Some(&mut stop),
+            ..Default::default()
+        };
         let got = tp.travel(graph, 8.0, &mut sel, &mut l);
         assert_eq!(tp.position, 6.0);
         assert!((got - 5.0).abs() < 1e-9, "{got}");
@@ -595,7 +801,10 @@ mod tests {
             seen2.push(d);
             false
         };
-        let mut l = Listeners { edge_point: Some(&mut listener2), ..Default::default() };
+        let mut l = Listeners {
+            edge_point: Some(&mut listener2),
+            ..Default::default()
+        };
         tp.travel(graph, 8.0, &mut sel, &mut l);
         assert_eq!(seen2, vec![3.0]);
     }
@@ -610,7 +819,10 @@ mod tests {
         assert_eq!((tp.node1, tp.node2, tp.position), (Some(b), Some(a), 7.0));
         // The rail point is one block above the track along the edge normal.
         let p = tp.get_position(Some(graph), false).unwrap();
-        assert!((p[0] - 3.0).abs() < 1e-6 && (p[1] - 65.0).abs() < 1e-9, "{p:?}");
+        assert!(
+            (p[0] - 3.0).abs() < 1e-6 && (p[1] - 65.0).abs() < 1e-9,
+            "{p:?}"
+        );
         let p = tp.get_position(Some(graph), true).unwrap();
         assert!((p[1] - 63.0).abs() < 1e-9, "{p:?}");
     }

@@ -21,15 +21,15 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
+    Compound, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, ServerTickEvent, ServerTickPhase,
+    StateForPlacementEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::elevator;
 use create_kinetics::rules::redstone_contact::{self as rules, Front};
 use create_kinetics::{Dir, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId, Compound,
-    Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, ServerTickEvent, ServerTickPhase, StateForPlacementEvent,
-    UseItemOnEvent,
-};
 
 use super::diodes_signal as signal;
 use crate::util;
@@ -42,7 +42,8 @@ const FACINGS: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
 static NOW: AtomicI64 = AtomicI64::new(0);
 
 /// Whether each ticking contact is powered, which way it faces and when it last ticked.
-static SIGNALS: LazyLock<Mutex<HashMap<(u8, Pos), (bool, Dir, i64)>>> = LazyLock::new(Default::default);
+static SIGNALS: LazyLock<Mutex<HashMap<(u8, Pos), (bool, Dir, i64)>>> =
+    LazyLock::new(Default::default);
 
 /// The contacts a moving contact holds powered.
 static HELD: LazyLock<Mutex<HashSet<(u8, Pos)>>> = LazyLock::new(Default::default);
@@ -83,11 +84,22 @@ fn front_of(host: &dyn Host, pos: Pos, facing: Dir) -> Front {
     let at = util::add(pos, facing.normal());
     let block = host.block(at);
     let is_contact = block == rules::ID || block == rules::ELEVATOR_ID;
-    Front { is_contact, facing: if is_contact { util::facing(host, at, "facing") } else { None } }
+    Front {
+        is_contact,
+        facing: if is_contact {
+            util::facing(host, at, "facing")
+        } else {
+            None
+        },
+    }
 }
 
 impl Hooks for Contacts {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
@@ -103,11 +115,17 @@ impl Hooks for Contacts {
             return;
         }
         let pos = event.pos;
-        let Some(facing) = util::facing(&*host, pos, "facing") else { return };
+        let Some(facing) = util::facing(&*host, pos, "facing") else {
+            return;
+        };
         let level = signal::host_level(&*host);
         let powered = host.block_property(pos, "powered").as_deref() == Some("true");
-        let valid = rules::has_valid_contact(front_of(&*host, pos, facing), facing) || is_held(level, pos);
-        let known = SIGNALS.lock().ok().is_some_and(|table| table.contains_key(&(level, pos)));
+        let valid =
+            rules::has_valid_contact(front_of(&*host, pos, facing), facing) || is_held(level, pos);
+        let known = SIGNALS
+            .lock()
+            .ok()
+            .is_some_and(|table| table.contains_key(&(level, pos)));
         publish(level, pos, valid, facing);
         if valid != powered {
             host.set_block_property(pos, "powered", if valid { "true" } else { "false" });
@@ -121,7 +139,10 @@ impl Hooks for Contacts {
 
     /// Prunes the contacts that stopped ticking (their chunk unloaded, or the block went).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = SIGNALS.lock() {
                 table.retain(|_, (_, _, seen)| now - *seen < MAX_AGE);
@@ -147,7 +168,9 @@ impl Hooks for Contacts {
             // must face back at the new contact.
             let is_contact = signal::boolean(level, front, "powered").is_some()
                 && signal::choice(level, front, "facing", &FACINGS).is_some();
-            let faces_back = level.state_with_property(front, "facing", direction.opposite().name()) == Some(front);
+            let faces_back =
+                level.state_with_property(front, "facing", direction.opposite().name())
+                    == Some(front);
             is_contact && faces_back
         };
         let (facing, powered) = rules::placement(
@@ -165,12 +188,23 @@ impl Hooks for Contacts {
     /// `RedstoneContactBlock.getSignal`: 15 on the sides it doesn't face through, never as a direct
     /// (strong) signal.
     fn block_signal(&self, _level: &dyn LevelHost, event: &mut BlockSignalEvent) {
-        let key = (signal::level_index(event.dimension), [event.pos.x, event.pos.y, event.pos.z]);
-        let known = SIGNALS.lock().ok().and_then(|table| table.get(&key).map(|&(powered, facing, _)| (powered, facing)));
+        let key = (
+            signal::level_index(event.dimension),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+        let known = SIGNALS.lock().ok().and_then(|table| {
+            table
+                .get(&key)
+                .map(|&(powered, facing, _)| (powered, facing))
+        });
         if let Some((powered, facing)) = known {
             // `event.face` is the side that touches the reader: Java's side is its opposite.
             let side = util::dir(event.face).opposite();
-            event.signal = if event.direct { 0 } else { rules::signal(powered, facing, side) };
+            event.signal = if event.direct {
+                0
+            } else {
+                rules::signal(powered, facing, side)
+            };
         }
         signal::mask(event);
     }

@@ -2,7 +2,9 @@
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::touch_input::{Engine, Mapping, Source, TouchInput, button_mapping, request_key};
+    use super::super::super::touch_input::{
+        Engine, Mapping, Source, TouchInput, button_mapping, request_key,
+    };
     use horizon_client::{
         gamepad::Button,
         keymapping::{KeyAction, ToggleKeys},
@@ -14,8 +16,13 @@ mod tests {
     const PLAYING: TouchScreen = TouchScreen::Playing;
     const SHIFT: Mapping = Ok(KeyCode::ShiftLeft);
 
-    fn edge(input: &mut TouchInput, source: Source, mapping: Mapping, down: bool, tick: u64)
-        -> Vec<(Mapping, TouchScreen)> {
+    fn edge(
+        input: &mut TouchInput,
+        source: Source,
+        mapping: Mapping,
+        down: bool,
+        tick: u64,
+    ) -> Vec<(Mapping, TouchScreen)> {
         input.edge(source, vec![mapping], PLAYING, down, false, tick)
     }
 
@@ -69,7 +76,10 @@ mod tests {
             (Button::Start, Ok(KeyCode::Escape)),
         ];
         for button in Button::ALL {
-            assert_eq!(button_mapping(button), mappings.iter().find(|(b, _)| *b == button).map(|(_, m)| *m));
+            assert_eq!(
+                button_mapping(button),
+                mappings.iter().find(|(b, _)| *b == button).map(|(_, m)| *m)
+            );
         }
         assert_eq!(request_key(TouchRequest::Chat), Some(KeyCode::KeyT));
         assert_eq!(request_key(TouchRequest::Perspective), Some(KeyCode::F5));
@@ -85,14 +95,31 @@ mod tests {
         let keyboard = Source::Keyboard(KeyCode::KeyJ);
         let pad = Source::Pad(Button::South);
         let touch = Source::Touch(Button::South);
-        assert_eq!(edge(&mut input, keyboard, space, true, 1), [(space, PLAYING)]);
+        assert_eq!(
+            edge(&mut input, keyboard, space, true, 1),
+            [(space, PLAYING)]
+        );
         assert!(edge(&mut input, pad, space, true, 1).is_empty());
         assert_eq!(edge(&mut input, touch, space, true, 1), [(space, PLAYING)]);
         assert_eq!(input.destination(keyboard), Some(PLAYING));
-        assert!(input.edge(keyboard, vec![Ok(KeyCode::KeyG)], TouchScreen::Menu, false, false, 2).is_empty());
+        assert!(
+            input
+                .edge(
+                    keyboard,
+                    vec![Ok(KeyCode::KeyG)],
+                    TouchScreen::Menu,
+                    false,
+                    false,
+                    2
+                )
+                .is_empty()
+        );
         assert_eq!(edge(&mut input, touch, space, false, 2), [(space, PLAYING)]);
         assert!(input.held(space, false) && !input.held(space, true));
-        assert_eq!(input.edge(pad, Vec::new(), TouchScreen::Inventory, false, false, 2), [(space, PLAYING)]);
+        assert_eq!(
+            input.edge(pad, Vec::new(), TouchScreen::Inventory, false, false, 2),
+            [(space, PLAYING)]
+        );
         assert!(!input.held(space, false));
         assert_eq!(input.destination(pad), None);
         assert!(edge(&mut input, touch, space, false, 2).is_empty());
@@ -115,7 +142,10 @@ mod tests {
         assert_eq!(input.clear(), [SHIFT]);
         assert!(input.joined(SHIFT, toggles.is_down(0)));
         toggles.0[0].reset();
-        assert!(input.joined(SHIFT, false), "direct mouse binding still holds crouch");
+        assert!(
+            input.joined(SHIFT, false),
+            "direct mouse binding still holds crouch"
+        );
         edge(&mut input, direct, SHIFT, false, 2);
         assert!(!input.joined(SHIFT, false));
     }
@@ -158,7 +188,10 @@ mod tests {
             assert!(input.expire(7).is_empty() && input.held(mapping, true));
             assert!(edge(&mut input, source, mapping, true, 7).is_empty());
             assert!(input.expire(8).is_empty() && input.held(mapping, true));
-            assert_eq!(edge(&mut input, source, mapping, false, 8), [(mapping, PLAYING)]);
+            assert_eq!(
+                edge(&mut input, source, mapping, false, 8),
+                [(mapping, PLAYING)]
+            );
             edge(&mut input, source, mapping, true, 8);
             edge(&mut input, source, mapping, false, 8);
             assert_eq!(input.expire(9), [mapping]);
@@ -201,14 +234,21 @@ mod tests {
         input.queue(touch, attack);
         assert_eq!(input.take_clicks(), [attack]);
         edge(&mut input, touch, attack, false, 3);
-        assert_eq!(input.clear(), [attack], "consumed use/mining still needs cleanup after up");
+        assert_eq!(
+            input.clear(),
+            [attack],
+            "consumed use/mining still needs cleanup after up"
+        );
         assert!(input.clear().is_empty() && input.held(attack, false));
         input.queue(Source::ZalithAction(KeyCode::KeyQ), Ok(KeyCode::KeyQ));
         input.queue(touch, attack);
         input.clear();
         assert_eq!(input.take_clicks(), [Ok(KeyCode::KeyQ)]);
-        for source in [Source::ZalithMouse(MouseButton::Right), Source::ZalithGesture(3, MouseButton::Right),
-            Source::ZalithPointer(MouseButton::Left)] {
+        for source in [
+            Source::ZalithMouse(MouseButton::Right),
+            Source::ZalithGesture(3, MouseButton::Right),
+            Source::ZalithPointer(MouseButton::Left),
+        ] {
             input.queue(source, attack);
         }
         input.clear_zalith();
@@ -240,9 +280,18 @@ mod tests {
         input.clear();
         assert_eq!(input.sneak_edge(true, true), Some(true));
         for context in [
-            TouchContext { vertical_movement: true, ..TouchContext::default() },
-            TouchContext { swimming: true, ..TouchContext::default() },
-            TouchContext { mounted: true, ..TouchContext::default() },
+            TouchContext {
+                vertical_movement: true,
+                ..TouchContext::default()
+            },
+            TouchContext {
+                swimming: true,
+                ..TouchContext::default()
+            },
+            TouchContext {
+                mounted: true,
+                ..TouchContext::default()
+            },
         ] {
             touch.clear();
             touch.context = context;
@@ -268,7 +317,13 @@ mod tests {
 
         let mut touch = TouchInput::default();
         assert!(!touch.held(SHIFT, true));
-        edge(&mut touch, Source::Touch(Button::RightStick), SHIFT, true, 1);
+        edge(
+            &mut touch,
+            Source::Touch(Button::RightStick),
+            SHIFT,
+            true,
+            1,
+        );
         assert!(touch.held(SHIFT, true));
         assert!(!touch.held(SHIFT, false));
     }

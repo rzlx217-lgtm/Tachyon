@@ -13,9 +13,13 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::trains::curve_interaction::{self as rules, CurveBreakStage, CurveDestroy};
+use crate::compat::{
+    Hooks, Host, ItemStack, NativeServerPlayer, NetFromClientEvent, PlayerTickEvent,
+};
+use create_kinetics::rules::trains::curve_interaction::{
+    self as rules, CurveBreakStage, CurveDestroy,
+};
 use create_kinetics::rules::trains::track_block::{self, TRACK};
-use crate::compat::{Hooks, Host, ItemStack, NativeServerPlayer, NetFromClientEvent, PlayerTickEvent};
 
 use super::track as world;
 use crate::util;
@@ -42,19 +46,35 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn eye(player: &NativeServerPlayer) -> [f64; 3] {
-    [player.position[0], player.position[1] + rules::EYE_HEIGHT, player.position[2]]
+    [
+        player.position[0],
+        player.position[1] + rules::EYE_HEIGHT,
+        player.position[2],
+    ]
 }
 
 fn stack(item: &str, count: u32) -> ItemStack {
-    ItemStack { item: item.into(), count, damage: 0, extra: None }
+    ItemStack {
+        item: item.into(),
+        count,
+        damage: 0,
+        extra: None,
+    }
 }
 
 /// `CurvedTrackDestroyPacket.applySettings`.
 fn destroy(host: &mut dyn Host, player: &NativeServerPlayer, msg: CurveDestroy) {
-    if !rules::may_destroy(player.game_mode, eye(player), msg.block) || host.block(msg.block) != TRACK {
+    if !rules::may_destroy(player.game_mode, eye(player), msg.block)
+        || host.block(msg.block) != TRACK
+    {
         return;
     }
-    let Some(bc) = world::connections_at(&*host, msg.block).into_iter().find(|c| c.key() == msg.curve) else { return };
+    let Some(bc) = world::connections_at(&*host, msg.block)
+        .into_iter()
+        .find(|c| c.key() == msg.curve)
+    else {
+        return;
+    };
     let dimension = host.dimension();
 
     world::remove_connection(host, msg.block, msg.curve);
@@ -88,14 +108,22 @@ fn destroy(host: &mut dyn Host, player: &NativeServerPlayer, msg: CurveDestroy) 
             }
         }
     }
-    host.play_sound("minecraft:block.metal.break", util::centre(msg.sound_source), BLOCKS, 1.0, 0.8);
+    host.play_sound(
+        "minecraft:block.metal.break",
+        util::centre(msg.sound_source),
+        BLOCKS,
+        1.0,
+        0.8,
+    );
     // The crack that led here is over.
     host.set_break_progress(player.entity_id, msg.block, -1);
 }
 
 /// `destroyBlockProgress(player id, pos, stage)`, as the client's progress asks.
 fn stage(host: &mut dyn Host, player: &NativeServerPlayer, msg: CurveBreakStage) {
-    if !rules::may_show_stage(player.game_mode, eye(player), msg.block) || host.block(msg.block) != TRACK {
+    if !rules::may_show_stage(player.game_mode, eye(player), msg.block)
+        || host.block(msg.block) != TRACK
+    {
         return;
     }
     host.set_break_progress(player.entity_id, msg.block, msg.stage);
@@ -121,10 +149,13 @@ impl Hooks for Curves {
         if SAID_COUNT.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let mine: Vec<Said> = {
             let mut queue = lock(&SAID);
-            let (mine, rest): (Vec<_>, Vec<_>) = queue.drain(..).partition(|(who, _)| *who == player.uuid);
+            let (mine, rest): (Vec<_>, Vec<_>) =
+                queue.drain(..).partition(|(who, _)| *who == player.uuid);
             *queue = rest;
             SAID_COUNT.store(queue.len(), Ordering::Relaxed);
             mine.into_iter().map(|(_, said)| said).collect()

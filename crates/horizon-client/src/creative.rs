@@ -191,10 +191,11 @@ const MOD_TABS_A_PAGE: usize = 10;
 /// Tachyon: a mod's tab title: its own `itemGroup.<mod>...` name (Create's
 /// "Create"), else its namespace in words ("lost_realms": "Lost Realms").
 fn mod_title(root: &Path, namespace: &str) -> String {
-    let lang: HashMap<String, String> = fs::read(root.join(format!("assets/{namespace}/lang/en_us.json")))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let lang: HashMap<String, String> =
+        fs::read(root.join(format!("assets/{namespace}/lang/en_us.json")))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
     let prefix = format!("itemGroup.{namespace}");
     let mut keys: Vec<&String> = lang.keys().filter(|k| k.starts_with(&prefix)).collect();
     keys.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
@@ -204,7 +205,8 @@ fn mod_title(root: &Path, namespace: &str) -> String {
     (namespace.split('_'))
         .map(|word| {
             let mut c = word.chars();
-            c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -218,7 +220,11 @@ fn built_in_namespaces() -> Vec<String> {
     };
     let mut out: Vec<String> = Vec::new();
     for m in fs::read_dir(content).into_iter().flatten().flatten() {
-        for ns in fs::read_dir(m.path().join("data")).into_iter().flatten().flatten() {
+        for ns in fs::read_dir(m.path().join("data"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let name = ns.file_name().to_string_lossy().into_owned();
             if name != "minecraft" && name != "c" && !out.contains(&name) {
                 out.push(name);
@@ -425,7 +431,12 @@ impl Creative {
             !self.exported.iter().any(|e| e.tab.id.starts_with(&prefix))
         });
         // After the pages vanilla's and the declared mods' tabs take.
-        let first_page = self.exported.iter().map(|e| e.tab.page + 1).max().unwrap_or(1);
+        let first_page = self
+            .exported
+            .iter()
+            .map(|e| e.tab.page + 1)
+            .max()
+            .unwrap_or(1);
         let mut tab_index = 0;
         let has_aero_bundle = namespaces.iter().any(|n| *n == "aeronautics");
         let mut aero_emitted = false;
@@ -435,7 +446,11 @@ impl Creative {
                 .map(|(_, id)| ItemStack::new(id, 1))
                 .collect();
             for s in &items {
-                if self.exported_search.iter().any(|(x, _, _)| x.item == s.item) {
+                if self
+                    .exported_search
+                    .iter()
+                    .any(|(x, _, _)| x.item == s.item)
+                {
                     continue;
                 }
                 let (namespace, path) = split_id(&java_lower(&s.item));
@@ -2448,14 +2463,19 @@ mod tests {
 
     #[test]
     fn each_mod_gets_a_tab_ten_to_a_page_after_vanillas() {
-        let dir = std::env::temp_dir().join(format!("tachyon-creative-tabs-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("tachyon-creative-tabs-{}", std::process::id()));
         fs::create_dir_all(dir.join("assets/gears/lang")).unwrap();
         fs::write(
             dir.join("assets/gears/lang/en_us.json"),
             r#"{"itemGroup.gears.palettes": "Gears' Building Blocks", "itemGroup.gears.base": "Gears"}"#,
         )
         .unwrap();
-        let mut ids = vec!["minecraft:stone".to_owned(), "gears:shaft".into(), "gears:cogwheel".into()];
+        let mut ids = vec![
+            "minecraft:stone".to_owned(),
+            "gears:shaft".into(),
+            "gears:cogwheel".into(),
+        ];
         ids.extend((0..10).map(|i| format!("lost_realms_{i}:thing")));
         let entries: serde_json::Map<String, Value> = (ids.iter().enumerate())
             .map(|(i, id)| (id.clone(), serde_json::json!({"protocol_id": i})))
@@ -2482,20 +2502,42 @@ mod tests {
         // one tab, first as its items came first, by its own name and cogwheel;
         // ten tabs on the second page, the eleventh on the third.
         let gears = c.tabs.iter().find(|t| t.id == "gears:tachyon_tab").unwrap();
-        assert_eq!((gears.title.as_str(), gears.icon.as_str()), ("Gears", "gears:cogwheel"));
+        assert_eq!(
+            (gears.title.as_str(), gears.icon.as_str()),
+            ("Gears", "gears:cogwheel")
+        );
         assert_eq!((gears.page, gears.top, gears.column), (1, true, 0));
-        let last = c.tabs.iter().find(|t| t.id == "lost_realms_9:tachyon_tab").unwrap();
+        let last = c
+            .tabs
+            .iter()
+            .find(|t| t.id == "lost_realms_9:tachyon_tab")
+            .unwrap();
         assert_eq!((last.title.as_str(), last.page), ("Lost Realms 9", 2));
-        let tenth = c.tabs.iter().find(|t| t.id == "lost_realms_8:tachyon_tab").unwrap();
+        let tenth = c
+            .tabs
+            .iter()
+            .find(|t| t.id == "lost_realms_8:tachyon_tab")
+            .unwrap();
         assert_eq!((tenth.page, tenth.top, tenth.column), (1, false, 4));
         assert_eq!(c.pages(), 3);
         // The search tab finds the mods' items.
         assert!(c.search_items().iter().any(|s| &*s.item == "gears:shaft"));
         // The first page: vanilla's, and the search and inventory tabs on every page.
         let shown = |c: &Creative| -> Vec<String> {
-            c.tabs.iter().filter(|t| c.on_page(t)).map(|t| t.id.clone()).collect()
+            c.tabs
+                .iter()
+                .filter(|t| c.on_page(t))
+                .map(|t| t.id.clone())
+                .collect()
         };
-        assert_eq!(shown(&c), ["minecraft:building_blocks", "minecraft:search", "minecraft:inventory"]);
+        assert_eq!(
+            shown(&c),
+            [
+                "minecraft:building_blocks",
+                "minecraft:search",
+                "minecraft:inventory"
+            ]
+        );
         // The next page shows its first tab, the search tab still there.
         c.set_page(1);
         assert_eq!((c.page, c.tab().id.as_str()), (1, "gears:tachyon_tab"));
@@ -2575,7 +2617,8 @@ mod tests {
 
     #[test]
     fn aeronautics_bundle_merges_into_one_tab_while_preserving_search() {
-        let dir = std::env::temp_dir().join(format!("tachyon-creative-aero-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("tachyon-creative-aero-{}", std::process::id()));
         fs::create_dir_all(dir.join("assets/aeronautics/lang")).unwrap();
         let ids = [
             "minecraft:stone",
@@ -2609,10 +2652,17 @@ mod tests {
         c.add_mod_tabs(&dir);
         let _ = fs::remove_dir_all(&dir);
 
-        let aero = c.tabs.iter().find(|t| t.id == "aeronautics:tachyon_tab").unwrap();
+        let aero = c
+            .tabs
+            .iter()
+            .find(|t| t.id == "aeronautics:tachyon_tab")
+            .unwrap();
         assert_eq!(aero.title, "Create Aeronautics");
         assert_eq!(&*aero.icon, "aeronautics:wooden_propeller");
-        assert!(!c.tabs.iter().any(|t| matches!(t.id.as_str(), "simulated:tachyon_tab" | "offroad:tachyon_tab")));
+        assert!(!c.tabs.iter().any(|t| matches!(
+            t.id.as_str(),
+            "simulated:tachyon_tab" | "offroad:tachyon_tab"
+        )));
         let aero_items: Vec<&str> = aero.items.iter().map(|s| &*s.item).collect();
         assert_eq!(
             aero_items,
@@ -2625,7 +2675,11 @@ mod tests {
             ]
         );
         for expected in &ids[1..] {
-            assert!(c.exported_search.iter().any(|(s, _, _)| &*s.item == *expected));
+            assert!(
+                c.exported_search
+                    .iter()
+                    .any(|(s, _, _)| &*s.item == *expected)
+            );
         }
     }
 }

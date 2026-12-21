@@ -53,7 +53,11 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
 /// `Vec3.normalize`: a vector shorter than 1e-5 is the zero vector.
 fn normalize(a: Vec3) -> Vec3 {
     let l = len(a);
-    if l < 1.0e-5 { [0.0; 3] } else { [a[0] / l, a[1] / l, a[2] / l] }
+    if l < 1.0e-5 {
+        [0.0; 3]
+    } else {
+        [a[0] / l, a[1] / l, a[2] / l]
+    }
 }
 
 /// `Mth.clampedLerp(a, b, t)`.
@@ -79,7 +83,12 @@ pub struct Lerped {
 
 impl Lerped {
     pub fn new() -> Lerped {
-        Lerped { value: 0.0, target: 0.0, speed: 0.0, max: f32::MAX }
+        Lerped {
+            value: 0.0,
+            target: 0.0,
+            speed: 0.0,
+            max: f32::MAX,
+        }
     }
 
     /// `chase(target, speed, Chaser.exp(max))` (`Chaser.EXP` is a `max` of `f32::MAX`).
@@ -116,7 +125,11 @@ pub struct Loop {
 
 impl Default for Loop {
     fn default() -> Loop {
-        Loop { volume: 0.0001, pitch: 1.0, at: [0.0; 3] }
+        Loop {
+            volume: 0.0001,
+            pitch: 1.0,
+            at: [0.0; 3],
+        }
     }
 }
 
@@ -126,9 +139,19 @@ pub enum Event {
     /// `AllSoundEvents.STEAM.playAt`.
     Steam { volume: f32, pitch: f32, at: Vec3 },
     /// `level.playLocalSound(.., SoundSource.NEUTRAL, ..)` of a vanilla event.
-    Vanilla { event: &'static str, volume: f32, pitch: f32, at: Vec3 },
+    Vanilla {
+        event: &'static str,
+        volume: f32,
+        pitch: f32,
+        at: Vec3,
+    },
     /// `WHISTLE_TRAIN_MANUAL_END` or `_LOW_END` `.playAt`.
-    HonkEnd { low: bool, volume: f32, pitch: f32, at: Vec3 },
+    HonkEnd {
+        low: bool,
+        volume: f32,
+        pitch: f32,
+        at: Vec3,
+    },
 }
 
 /// What a carriage's tick is told.
@@ -271,7 +294,10 @@ pub const IDLE_TICKS: i64 = 10;
 impl TrainSounds {
     /// The carriage that owns the loops: the first one whose entity is there.
     fn main(&self, now: i64) -> Option<i32> {
-        self.seen.iter().find(|(_, at)| now - **at <= PRESENT_TICKS).map(|(index, _)| *index)
+        self.seen
+            .iter()
+            .find(|(_, at)| now - **at <= PRESENT_TICKS)
+            .map(|(index, _)| *index)
     }
 
     /// The main carriage's loops (`esque`, `wheel`, `seated`), if there is a main carriage.
@@ -310,39 +336,73 @@ impl TrainSounds {
         let to_first = sub(i.leading, i.camera);
         let to_second = sub(i.trailing, i.camera);
         let (distance1, distance2) = (len(to_first), len(to_second));
-        let to_carriage = if distance1 > distance2 { to_second } else { to_first };
+        let to_carriage = if distance1 > distance2 {
+            to_second
+        } else {
+            to_first
+        };
         let distance = distance1.min(distance2);
         let at = add(i.camera, to_carriage);
         let dot = dot(normalize(to_carriage), normalize(combined));
 
         me.speed.chase(motion_len as f32, 0.25, 0.05);
-        me.distance.chase(clamped_lerp(100.0, 0.0, (distance - 3.0) / 64.0), 0.25, 50.0);
-        me.approach.chase(clamped_lerp(50.0, 200.0, 0.5 * (dot + 1.0)), 0.25, 10.0);
-        me.seat.chase(if i.seated { 1.0 } else { 0.0 }, 0.1, f32::MAX);
+        me.distance.chase(
+            clamped_lerp(100.0, 0.0, (distance - 3.0) / 64.0),
+            0.25,
+            50.0,
+        );
+        me.approach
+            .chase(clamped_lerp(50.0, 200.0, 0.5 * (dot + 1.0)), 0.25, 10.0);
+        me.seat
+            .chase(if i.seated { 1.0 } else { 0.0 }, 0.1, f32::MAX);
         me.speed.tick();
         me.distance.tick();
         me.approach.tick();
         me.seat.tick();
 
-        let mut volume = (me.speed.value()).min(me.distance.value() / 100.0).min(me.approach.value() / 300.0 + 0.0125);
+        let mut volume = (me.speed.value())
+            .min(me.distance.value() / 100.0)
+            .min(me.approach.value() / 300.0 + 0.0125);
 
         if i.index == 0 {
             let v = volume * (1.0 - me.seat.value() * 0.35) * 0.75;
             if (3 + me.tick) % 4 == 0 {
                 let gain = if (me.tick + 7) % 8 == 0 { 0.75 } else { 0.45 };
-                events.push(Event::Steam { volume: v * gain, pitch: 1.17, at });
+                events.push(Event::Steam {
+                    volume: v * gain,
+                    pitch: 1.17,
+                    at,
+                });
             }
             if me.tick % 16 == 0 {
-                events.push(Event::Steam { volume: v * 1.5, pitch: 0.8, at });
+                events.push(Event::Steam {
+                    volume: v * 1.5,
+                    pitch: 0.8,
+                    at,
+                });
             }
         }
 
         if !me.arrived && me.speed.value() < 0.002 && self.steam_release > 1.0 {
             me.arrived = true;
             let release = self.steam_release / 10.0;
-            events.push(Event::Vanilla { event: "minecraft:block.lava.extinguish", volume: 0.25 * release, pitch: 0.78, at });
-            events.push(Event::Vanilla { event: "minecraft:block.wooden_trapdoor.close", volume: 0.2 * release, pitch: 1.5, at });
-            events.push(Event::Steam { volume: 0.75 * release, pitch: 0.5, at });
+            events.push(Event::Vanilla {
+                event: "minecraft:block.lava.extinguish",
+                volume: 0.25 * release,
+                pitch: 0.78,
+                at,
+            });
+            events.push(Event::Vanilla {
+                event: "minecraft:block.wooden_trapdoor.close",
+                volume: 0.2 * release,
+                pitch: 1.5,
+                at,
+            });
+            events.push(Event::Steam {
+                volume: 0.75 * release,
+                pitch: 0.5,
+                at,
+            });
         }
 
         let pitch_modifier = ((i.id.wrapping_mul(10)) % 13) as f32 / 36.0;
@@ -370,18 +430,37 @@ impl TrainSounds {
             return events;
         }
         self.honk.ticks -= 1;
-        let Some(low) = self.honk.low else { return events };
+        let Some(low) = self.honk.low else {
+            return events;
+        };
         let pitch = 2.0_f32.powf(self.honk.pitch as f32 / 12.0);
         let ticks = self.honk.ticks;
         if ticks == 5 {
-            events.push(Event::HonkEnd { low, volume: 1.0, pitch, at });
+            events.push(Event::HonkEnd {
+                low,
+                volume: 1.0,
+                pitch,
+                at,
+            });
         }
         if ticks == 19 {
-            events.push(Event::HonkEnd { low, volume: 0.5, pitch, at });
+            events.push(Event::HonkEnd {
+                low,
+                volume: 0.5,
+                pitch,
+                at,
+            });
         }
         let fade_out = ((3 - ticks) as f32 / 3.0).clamp(0.0, 1.0);
         let fade_in = ((ticks - 17) as f32 / 3.0).clamp(0.0, 1.0);
-        self.honk_loop = Some(HonkLoop { low, sound: Loop { volume: 1.0 - fade_out - fade_in, pitch, at } });
+        self.honk_loop = Some(HonkLoop {
+            low,
+            sound: Loop {
+                volume: 1.0 - fade_out - fade_in,
+                pitch,
+                at,
+            },
+        });
         events
     }
 }
@@ -416,9 +495,16 @@ impl HonkNews {
         let is_honk = *data.get(16)? != 0;
         let whistle = match *data.get(17)? {
             0 => None,
-            kind => Some((kind == 2, i32::from_be_bytes(data.get(18..22)?.try_into().ok()?))),
+            kind => Some((
+                kind == 2,
+                i32::from_be_bytes(data.get(18..22)?.try_into().ok()?),
+            )),
         };
-        Some(HonkNews { train, is_honk, whistle })
+        Some(HonkNews {
+            train,
+            is_honk,
+            whistle,
+        })
     }
 }
 
@@ -439,7 +525,10 @@ pub enum HonkSend {
 
 impl HonkKey {
     pub const fn new() -> HonkKey {
-        HonkKey { cooldown: 0, used: false }
+        HonkKey {
+            cooldown: 0,
+            used: false,
+        }
     }
 
     /// `isSprintKeyPressed && honkPacketCooldown-- <= 0` sends a honk and waits 5 ticks; letting go after a honk sends the end.
@@ -497,7 +586,11 @@ pub enum Playable {
 }
 
 /// The playable a block is, from its name, a state property reader and (for a whistle) its saved `Pitch`.
-pub fn playable_of(name: &str, property: &dyn Fn(&str) -> Option<String>, pitch: i32) -> Option<Playable> {
+pub fn playable_of(
+    name: &str,
+    property: &dyn Fn(&str) -> Option<String>,
+    pitch: i32,
+) -> Option<Playable> {
     match name {
         "minecraft:bell" | "create:peculiar_bell" => Some(Playable::Bell { haunted: false }),
         "create:haunted_bell" => Some(Playable::Bell { haunted: true }),
@@ -505,7 +598,10 @@ pub fn playable_of(name: &str, property: &dyn Fn(&str) -> Option<String>, pitch:
             instrument: property("instrument")?,
             note: property("note")?.parse().ok()?,
         }),
-        "create:steam_whistle" => Some(Playable::Whistle { size: WhistleSize::from_name(&property("size")?)?, pitch }),
+        "create:steam_whistle" => Some(Playable::Whistle {
+            size: WhistleSize::from_name(&property("size")?)?,
+            pitch,
+        }),
         _ => None,
     }
 }
@@ -513,9 +609,12 @@ pub fn playable_of(name: &str, property: &dyn Fn(&str) -> Option<String>, pitch:
 /// The event a vanilla note block instrument plays (`NoteBlockInstrument.getSoundEvent`); none for a custom head.
 pub fn instrument_event(instrument: &str) -> Option<String> {
     Some(match instrument {
-        "harp" | "basedrum" | "snare" | "hat" | "bass" | "flute" | "bell" | "guitar" | "chime" | "xylophone" | "iron_xylophone"
-        | "cow_bell" | "didgeridoo" | "bit" | "banjo" | "pling" => format!("minecraft:block.note_block.{instrument}"),
-        "zombie" | "skeleton" | "creeper" | "wither_skeleton" | "piglin" => format!("minecraft:block.note_block.imitate.{instrument}"),
+        "harp" | "basedrum" | "snare" | "hat" | "bass" | "flute" | "bell" | "guitar" | "chime"
+        | "xylophone" | "iron_xylophone" | "cow_bell" | "didgeridoo" | "bit" | "banjo"
+        | "pling" => format!("minecraft:block.note_block.{instrument}"),
+        "zombie" | "skeleton" | "creeper" | "wither_skeleton" | "piglin" => {
+            format!("minecraft:block.note_block.imitate.{instrument}")
+        }
         "dragon" => "minecraft:block.note_block.imitate.ender_dragon".to_owned(),
         _ => return None,
     })
@@ -527,12 +626,22 @@ pub fn sound_of(playable: &Playable) -> Option<(String, f32, f32)> {
     Some(match playable {
         Playable::Bell { haunted: true } => ("create:haunted_bell_use".to_owned(), 1.0, 1.0),
         Playable::Bell { haunted: false } => ("minecraft:block.bell.use".to_owned(), 1.0, 1.0),
-        Playable::Note { instrument, note } => {
-            (instrument_event(instrument)?, 1.0, 2.0_f32.powf((*note - 12) as f32 / 12.0))
-        }
+        Playable::Note { instrument, note } => (
+            instrument_event(instrument)?,
+            1.0,
+            2.0_f32.powf((*note - 12) as f32 / 12.0),
+        ),
         Playable::Whistle { size, pitch } => {
-            let event = if *size == WhistleSize::Large { "create:whistle_train_low" } else { "create:whistle_train" };
-            (event.to_owned(), 1.0, 2.0_f32.powf(size.semitones(*pitch) as f32 / 12.0))
+            let event = if *size == WhistleSize::Large {
+                "create:whistle_train_low"
+            } else {
+                "create:whistle_train"
+            };
+            (
+                event.to_owned(),
+                1.0,
+                2.0_f32.powf(size.semitones(*pitch) as f32 / 12.0),
+            )
         }
     })
 }
@@ -568,10 +677,21 @@ impl Queue {
     pub fn tick(&self, tick: i32, backwards: bool) -> (Vec<&Playable>, bool) {
         let tick = tick - self.offset;
         let keep = match (self.min(), self.max()) {
-            (Some(min), Some(max)) => if backwards { tick > min } else { tick < max },
+            (Some(min), Some(max)) => {
+                if backwards {
+                    tick > min
+                } else {
+                    tick < max
+                }
+            }
             _ => false,
         };
-        let due = self.sources.iter().filter(|(t, _)| *t == tick).map(|(_, p)| p).collect();
+        let due = self
+            .sources
+            .iter()
+            .filter(|(t, _)| *t == tick)
+            .map(|(_, p)| p)
+            .collect();
         (due, keep)
     }
 
@@ -611,8 +731,19 @@ pub struct Arrival {
 impl Arrival {
     /// `CarriageContraptionEntity.tick`, server: the train announces its arrival within 60 blocks of its destination, from
     /// the carriage at the front of its travel. Answers whether the announcement is used up (`announceArrival = false`).
-    pub fn announce(&mut self, announce: bool, distance_to_destination: f64, index: usize, count: usize, speed: f64) -> bool {
-        let front = if speed < 0.0 { count.saturating_sub(1) } else { 0 };
+    pub fn announce(
+        &mut self,
+        announce: bool,
+        distance_to_destination: f64,
+        index: usize,
+        count: usize,
+        speed: f64,
+    ) -> bool {
+        let front = if speed < 0.0 {
+            count.saturating_sub(1)
+        } else {
+            0
+        };
         if announce && distance_to_destination.abs() < 60.0 && index == front {
             self.playing = true;
             self.reversed = speed < 0.0;
@@ -635,8 +766,16 @@ impl Arrival {
                 let count = queues.len();
                 let mut found = None;
                 for step in 0..count {
-                    let i = if self.reversed { count - 1 - step } else { step };
-                    let tick = if self.reversed { queues[i].last_tick() } else { queues[i].first_tick() };
+                    let i = if self.reversed {
+                        count - 1 - step
+                    } else {
+                        step
+                    };
+                    let tick = if self.reversed {
+                        queues[i].last_tick()
+                    } else {
+                        queues[i].first_tick()
+                    };
                     if tick.is_some() {
                         found = tick;
                         break;
@@ -676,15 +815,29 @@ impl Arrival {
 /// (`alignEntity`'s angles inverted) and the distance between its bogeys: half of it either way along the carriage.
 pub fn bogey_anchors(position: Vec3, yaw: f32, pitch: f32, spacing: f64) -> (Vec3, Vec3) {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    let along = [-yaw.cos() * pitch.cos(), -pitch.sin(), -yaw.sin() * pitch.cos()];
+    let along = [
+        -yaw.cos() * pitch.cos(),
+        -pitch.sin(),
+        -yaw.sin() * pitch.cos(),
+    ];
     let half = spacing / 2.0;
-    let at = |s: f64| [position[0] + along[0] * s, position[1] + along[1] * s, position[2] + along[2] * s];
+    let at = |s: f64| {
+        [
+            position[0] + along[0] * s,
+            position[1] + along[1] * s,
+            position[2] + along[2] * s,
+        ]
+    };
     (at(half), at(-half))
 }
 
 /// The carriage that starts the arrival walk: the one at the front of the train's travel.
 pub fn front_carriage(count: usize, speed: f64) -> usize {
-    if speed < 0.0 { count.saturating_sub(1) } else { 0 }
+    if speed < 0.0 {
+        count.saturating_sub(1)
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]
@@ -694,13 +847,20 @@ mod tests {
     #[test]
     fn the_anchors_are_where_the_pose_was_made_from() {
         use super::super::carriage_pose::align;
-        for (lead, trail) in [([10.0, 5.0, 3.0], [6.0, 5.0, 3.0]), ([0.0, 6.0, 8.0], [0.0, 4.0, 4.0]), ([-5.0, 2.0, -9.0], [-2.0, 2.0, -5.0])] {
+        for (lead, trail) in [
+            ([10.0, 5.0, 3.0], [6.0, 5.0, 3.0]),
+            ([0.0, 6.0, 8.0], [0.0, 4.0, 4.0]),
+            ([-5.0, 2.0, -9.0], [-2.0, 2.0, -5.0]),
+        ] {
             let mid = [0, 1, 2].map(|k| (lead[k] + trail[k]) / 2.0);
             let pose = align(mid, [lead, trail]);
             let spacing = len(sub(lead, trail));
             let (a, b) = bogey_anchors(pose.position, pose.yaw, pose.pitch, spacing);
             for k in 0..3 {
-                assert!((a[k] - lead[k]).abs() < 1e-3 && (b[k] - trail[k]).abs() < 1e-3, "{a:?} {b:?} for {lead:?} {trail:?}");
+                assert!(
+                    (a[k] - lead[k]).abs() < 1e-3 && (b[k] - trail[k]).abs() < 1e-3,
+                    "{a:?} {b:?} for {lead:?} {trail:?}"
+                );
             }
         }
     }
@@ -832,7 +992,11 @@ mod tests {
         for now in 0..80 {
             let mut i = input(0);
             i.motion = [0.5, 0.0, 0.0];
-            steam += t.tick(now, &i).iter().filter(|e| matches!(e, Event::Steam { .. })).count();
+            steam += t
+                .tick(now, &i)
+                .iter()
+                .filter(|e| matches!(e, Event::Steam { .. }))
+                .count();
         }
         assert!(steam >= 20, "{steam}");
         // It stops: one release of three sounds, once.
@@ -840,7 +1004,10 @@ mod tests {
         for now in 80..200 {
             released.extend(t.tick(now, &input(0)));
         }
-        let vanilla = released.iter().filter(|e| matches!(e, Event::Vanilla { .. })).count();
+        let vanilla = released
+            .iter()
+            .filter(|e| matches!(e, Event::Vanilla { .. }))
+            .count();
         assert_eq!(vanilla, 2);
         // Only the leading carriage puffs.
         let mut other = TrainSounds::default();
@@ -872,7 +1039,10 @@ mod tests {
                 volumes.push(l.sound.volume);
             }
         }
-        assert_eq!(ends.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(), vec![(19, 0.5), (5, 1.0)]);
+        assert_eq!(
+            ends.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(),
+            vec![(19, 0.5), (5, 1.0)]
+        );
         assert!((ends[0].2 - 2.0_f32.powf(0.25)).abs() < 1e-5);
         assert_eq!(volumes.len(), 20);
         // Quiet at both ends, full in the middle.
@@ -914,9 +1084,21 @@ mod tests {
     #[test]
     fn honk_news_round_trip() {
         for news in [
-            HonkNews { train: 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef, is_honk: true, whistle: Some((true, -7)) },
-            HonkNews { train: 1, is_honk: false, whistle: Some((false, 12)) },
-            HonkNews { train: 2, is_honk: true, whistle: None },
+            HonkNews {
+                train: 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef,
+                is_honk: true,
+                whistle: Some((true, -7)),
+            },
+            HonkNews {
+                train: 1,
+                is_honk: false,
+                whistle: Some((false, 12)),
+            },
+            HonkNews {
+                train: 2,
+                is_honk: true,
+                whistle: None,
+            },
         ] {
             assert_eq!(HonkNews::decode(&news.encode()), Some(news));
         }
@@ -927,7 +1109,12 @@ mod tests {
     fn the_honk_key_sends_every_five_ticks_and_the_end_once() {
         let mut key = HonkKey::default();
         let sent: Vec<HonkSend> = (0..12).map(|_| key.tick(true)).collect();
-        let presses: Vec<usize> = sent.iter().enumerate().filter(|(_, s)| **s == HonkSend::Press).map(|(i, _)| i).collect();
+        let presses: Vec<usize> = sent
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| **s == HonkSend::Press)
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(presses, vec![0, 6]);
         assert_eq!(key.tick(false), HonkSend::Release);
         assert_eq!(key.tick(false), HonkSend::Nothing);
@@ -943,23 +1130,39 @@ mod tests {
     fn a_whistle_is_found_in_walk_order_and_its_pitch_follows_the_size() {
         let queue = Queue {
             offset: 1,
-            sources: vec![(3, whistle(WhistleSize::Small, 4)), (-2, whistle(WhistleSize::Large, 6)), (0, Playable::Bell { haunted: false })],
+            sources: vec![
+                (3, whistle(WhistleSize::Small, 4)),
+                (-2, whistle(WhistleSize::Large, 6)),
+                (0, Playable::Bell { haunted: false }),
+            ],
         };
         // The walk reaches the one at -2 first: a large whistle, 0 - 6.
         assert_eq!(queue.first_whistle(), Some((true, -6)));
-        let small = Queue { offset: 0, sources: vec![(1, whistle(WhistleSize::Small, 4))] };
+        let small = Queue {
+            offset: 0,
+            sources: vec![(1, whistle(WhistleSize::Small, 4))],
+        };
         assert_eq!(small.first_whistle(), Some((false, 8)));
         assert_eq!(Queue::default().first_whistle(), None);
         // Several carriages: the last one with a whistle decides.
-        assert_eq!(determine_honk(&[queue.clone(), Queue::default(), small]), Some((false, 8)));
+        assert_eq!(
+            determine_honk(&[queue.clone(), Queue::default(), small]),
+            Some((false, 8))
+        );
         assert_eq!(determine_honk(&[Queue::default()]), None);
     }
 
     #[test]
     fn playables_are_read_from_blocks() {
         let none = |_: &str| None;
-        assert_eq!(playable_of("minecraft:bell", &none, 0), Some(Playable::Bell { haunted: false }));
-        assert_eq!(playable_of("create:haunted_bell", &none, 0), Some(Playable::Bell { haunted: true }));
+        assert_eq!(
+            playable_of("minecraft:bell", &none, 0),
+            Some(Playable::Bell { haunted: false })
+        );
+        assert_eq!(
+            playable_of("create:haunted_bell", &none, 0),
+            Some(Playable::Bell { haunted: true })
+        );
         assert_eq!(playable_of("minecraft:stone", &none, 0), None);
         let note = |k: &str| match k {
             "instrument" => Some("harp".to_owned()),
@@ -968,7 +1171,10 @@ mod tests {
         };
         let p = playable_of("minecraft:note_block", &note, 0).unwrap();
         let (event, volume, pitch) = sound_of(&p).unwrap();
-        assert_eq!((event.as_str(), volume, pitch), ("minecraft:block.note_block.harp", 1.0, 2.0));
+        assert_eq!(
+            (event.as_str(), volume, pitch),
+            ("minecraft:block.note_block.harp", 1.0, 2.0)
+        );
         let size = |k: &str| (k == "size").then(|| "large".to_owned());
         let w = playable_of("create:steam_whistle", &size, 0).unwrap();
         assert_eq!(sound_of(&w).unwrap().0, "create:whistle_train_low");
@@ -978,11 +1184,20 @@ mod tests {
         assert_eq!(event, "create:whistle_train");
         assert!((pitch - 2.0).abs() < 1e-6);
         assert_eq!(instrument_event("custom_head"), None);
-        assert_eq!(instrument_event("dragon").unwrap(), "minecraft:block.note_block.imitate.ender_dragon");
+        assert_eq!(
+            instrument_event("dragon").unwrap(),
+            "minecraft:block.note_block.imitate.ender_dragon"
+        );
     }
 
     fn rings(n: i32) -> Queue {
-        Queue { offset: n, sources: vec![(0, Playable::Bell { haunted: false }), (2, Playable::Bell { haunted: true })] }
+        Queue {
+            offset: n,
+            sources: vec![
+                (0, Playable::Bell { haunted: false }),
+                (2, Playable::Bell { haunted: true }),
+            ],
+        }
     }
 
     #[test]
@@ -1000,7 +1215,10 @@ mod tests {
             }
         }
         // Keys 0, 2 on carriage 0 and 4, 6 on carriage 1: on the odd game ticks, one walk step each.
-        assert_eq!(played.iter().map(|p| p.1).collect::<Vec<_>>(), vec![0, 0, 1, 1]);
+        assert_eq!(
+            played.iter().map(|p| p.1).collect::<Vec<_>>(),
+            vec![0, 0, 1, 1]
+        );
         assert!(played.iter().all(|p| p.0 % 2 == 1));
         assert!(!walk.playing);
     }

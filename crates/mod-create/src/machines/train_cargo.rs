@@ -41,7 +41,12 @@ impl Hooks for Cargo {}
 pub const EVERY: i64 = 20;
 
 fn block_name(moving: &Moving, local: Pos) -> String {
-    moving.blocks.iter().find(|b| b.local == local).map(|b| b.state.name.clone()).unwrap_or_default()
+    moving
+        .blocks
+        .iter()
+        .find(|b| b.local == local)
+        .map(|b| b.state.name.clone())
+        .unwrap_or_default()
 }
 
 /// A carriage's item storages as one inventory: the chests, barrels, shulker boxes and vaults, and the Depot, Toolbox and
@@ -56,15 +61,25 @@ fn storages(host: &dyn Host, moving: &Moving) -> Vec<Storage> {
     let mut out: Vec<Storage> = Vec::new();
     for slot in &items.inventory.slots {
         if out.last().is_none_or(|s| s.local != slot.block) {
-            out.push(Storage { block: block_name(moving, slot.block), local: slot.block, slots: Vec::new() });
+            out.push(Storage {
+                block: block_name(moving, slot.block),
+                local: slot.block,
+                slots: Vec::new(),
+            });
         }
-        let item = slot.stack.as_ref().and_then(|stack| items.to_stack(stack)).map(|stack: ItemStack| SlotItem {
-            max_stack: slot.stack.as_ref().map_or(64, |s| s.max),
-            burn_time: super::burner::furnace_burn_time(host, &stack).unwrap_or(0).max(0),
-            package_address: super::package::address_of(&stack),
-            count: stack.count as i32,
-            id: stack.item.to_string(),
-        });
+        let item = slot
+            .stack
+            .as_ref()
+            .and_then(|stack| items.to_stack(stack))
+            .map(|stack: ItemStack| SlotItem {
+                max_stack: slot.stack.as_ref().map_or(64, |s| s.max),
+                burn_time: super::burner::furnace_burn_time(host, &stack)
+                    .unwrap_or(0)
+                    .max(0),
+                package_address: super::package::address_of(&stack),
+                count: stack.count as i32,
+                id: stack.item.to_string(),
+            });
         if let Some(storage) = out.last_mut() {
             storage.slots.push(item);
         }
@@ -74,14 +89,28 @@ fn storages(host: &dyn Host, moving: &Moving) -> Vec<Storage> {
 
 /// The carriage's contents as the rules sort them.
 pub fn contents(host: &dyn Host, moving: &Moving) -> rules::Contents {
-    let tanks: Vec<Tank> =
-        tanks_of(moving).tanks.into_iter().map(|t| Tank { fluid: t.fluid, amount: t.amount }).collect();
+    let tanks: Vec<Tank> = tanks_of(moving)
+        .tanks
+        .into_iter()
+        .map(|t| Tank {
+            fluid: t.fluid,
+            amount: t.amount,
+        })
+        .collect();
     rules::contents(&storages(host, moving), &tanks)
 }
 
 /// Makes `storage` match the carriage's blocks, if `EVERY` ticks passed since it last did (or `force`). `silent` says a
 /// change in them was already counted (the train's own `burnFuel`). Returns whether the picture was refreshed.
-pub fn sync(host: &dyn Host, moving: &Moving, storage: &mut CargoState, last: &mut i64, now: i64, force: bool, silent: bool) -> bool {
+pub fn sync(
+    host: &dyn Host,
+    moving: &Moving,
+    storage: &mut CargoState,
+    last: &mut i64,
+    now: i64,
+    force: bool,
+    silent: bool,
+) -> bool {
     if !force && now - *last < EVERY {
         return false;
     }
@@ -103,15 +132,25 @@ pub fn burn(host: &dyn Host, moving: &mut Moving, slot: usize) -> bool {
         .filter(|(_, s)| rules::can_use_for_fuel(&block_name(moving, s.block)))
         .map(|(i, _)| i)
         .collect();
-    let Some(&at) = fuel_pos.get(slot) else { return false };
-    let Some(have) = items.inventory.slots[at].stack.clone() else { return false };
+    let Some(&at) = fuel_pos.get(slot) else {
+        return false;
+    };
+    let Some(have) = items.inventory.slots[at].stack.clone() else {
+        return false;
+    };
     let leaves: Option<Stack> = items
         .to_stack(&have)
         .and_then(|stack| super::burner::fuel_remainder(&stack.item))
         .map(|id| items.from_stack(host, &ItemStack::new(id, 1)));
     let fuel_block = |local: Pos| rules::can_use_for_fuel(&block_name(moving, local));
     let bottomless = |local: Pos| rules::is_bottomless(&block_name(moving, local));
-    if !rules::consume_fuel(&mut items.inventory, &fuel_block, &bottomless, slot, leaves.as_ref()) {
+    if !rules::consume_fuel(
+        &mut items.inventory,
+        &fuel_block,
+        &bottomless,
+        slot,
+        leaves.as_ref(),
+    ) {
         return false;
     }
     apply_items_with(moving, &items, &rules::items_path);

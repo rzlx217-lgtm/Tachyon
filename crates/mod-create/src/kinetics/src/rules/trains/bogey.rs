@@ -16,9 +16,15 @@ pub struct BogeySize {
 }
 
 /// `BogeySizes.SMALL`.
-pub const SMALL: BogeySize = BogeySize { id: "create:small", wheel_radius: 6.5 / 16.0 };
+pub const SMALL: BogeySize = BogeySize {
+    id: "create:small",
+    wheel_radius: 6.5 / 16.0,
+};
 /// `BogeySizes.LARGE`.
-pub const LARGE: BogeySize = BogeySize { id: "create:large", wheel_radius: 12.5 / 16.0 };
+pub const LARGE: BogeySize = BogeySize {
+    id: "create:large",
+    wheel_radius: 12.5 / 16.0,
+};
 
 /// `BogeySizes.allSortedIncreasing()` with the two Create registers.
 pub const SIZES_INCREASING: [BogeySize; 2] = [SMALL, LARGE];
@@ -26,7 +32,10 @@ pub const SIZES_INCREASING: [BogeySize; 2] = [SMALL, LARGE];
 impl BogeySize {
     /// `nextBySize()`: the next larger size, wrapping round.
     pub fn next_by_size(&self) -> BogeySize {
-        let i = SIZES_INCREASING.iter().position(|s| s.id == self.id).unwrap_or(0);
+        let i = SIZES_INCREASING
+            .iter()
+            .position(|s| s.id == self.id)
+            .unwrap_or(0);
         SIZES_INCREASING[(i + 1) % SIZES_INCREASING.len()]
     }
 }
@@ -99,7 +108,10 @@ mod tests {
         assert_eq!(s.wheel_radius, 6.5 / 16.0);
         assert_eq!(l.wheel_radius, 12.5 / 16.0);
         assert_eq!(s.connector_anchor_offset[2], 1.0);
-        assert_eq!(s.valid_pathfinding_types(), vec!["create:standard".to_string()]);
+        assert_eq!(
+            s.valid_pathfinding_types(),
+            vec!["create:standard".to_string()]
+        );
     }
 
     #[test]

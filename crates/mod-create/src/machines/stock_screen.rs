@@ -24,19 +24,21 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    Flow, Hooks, Host, InteractEntityEvent, ItemStack, LevelTickPostEvent, NativeInventoryKind,
+    NetFromClientEvent, RightClickBlockEvent, Tag, Text, UseItemOnEvent,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::filter_items::ITEM_TAGS;
 use create_kinetics::rules::logistics_network::Freq;
 use create_kinetics::rules::package::Context;
-use create_kinetics::rules::stock_categories::{self as categories_rules, CategoryEntry, Edit, InvSlot};
+use create_kinetics::rules::stock_categories::{
+    self as categories_rules, CategoryEntry, Edit, InvSlot,
+};
 use create_kinetics::rules::stock_screen::{
-    self as rules, Chunk, Down, Open, Up, WireEntry, DOWN_CHANNEL, MAX_KINDS, REACH, UP_CHANNEL,
+    self as rules, Chunk, DOWN_CHANNEL, Down, MAX_KINDS, Open, REACH, UP_CHANNEL, Up, WireEntry,
 };
 use create_kinetics::rules::stock_ticker::{self as ticker_rules, OrderList, OrderRequest};
-use create_kinetics::Pos;
-use crate::compat::{
-    Flow, Hooks, Host, InteractEntityEvent, ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromClientEvent, RightClickBlockEvent,
-    Tag, Text, UseItemOnEvent,
-};
 
 use super::logistics as network;
 use super::stock_ticker as ticker;
@@ -86,7 +88,9 @@ fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
 
 /// The ticker's categories' filters, in order (`categories`): `None` for an empty slot.
 fn categories_of(host: &dyn Host, pos: Pos) -> Vec<Option<ItemStack>> {
-    let Some(entity) = host.mod_block_entity(pos) else { return Vec::new() };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return Vec::new();
+    };
     match util::get(&entity.nbt, CATEGORIES) {
         Some(Tag::List(entries)) => entries.iter().map(util::stack_of).collect(),
         _ => Vec::new(),
@@ -105,7 +109,10 @@ fn categories_tag(list: &[Option<ItemStack>]) -> Tag {
 }
 
 fn custom_name(stack: &ItemStack) -> Option<String> {
-    stack.data().and_then(|data| data.custom_name_plain()).filter(|name| !name.is_empty())
+    stack
+        .data()
+        .and_then(|data| data.custom_name_plain())
+        .filter(|name| !name.is_empty())
 }
 
 /// A filter's hover name.
@@ -114,11 +121,16 @@ fn hover_name(stack: &ItemStack) -> String {
 }
 
 fn hidden_of(host: &dyn Host, pos: Pos, uuid: u128) -> Vec<i32> {
-    let Some(entity) = host.mod_block_entity(pos) else { return Vec::new() };
-    let Some(Tag::List(entries)) = util::get(&entity.nbt, HIDDEN) else { return Vec::new() };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return Vec::new();
+    };
+    let Some(Tag::List(entries)) = util::get(&entity.nbt, HIDDEN) else {
+        return Vec::new();
+    };
     let id = format!("{uuid:032x}");
     for entry in entries {
-        if let (Some(Tag::String(who)), Some(Tag::IntArray(indices))) = (entry.get("Id"), entry.get("Indices"))
+        if let (Some(Tag::String(who)), Some(Tag::IntArray(indices))) =
+            (entry.get("Id"), entry.get("Indices"))
             && who.to_string_lossy() == id
         {
             return indices.clone();
@@ -152,10 +164,12 @@ fn save_hidden(host: &mut dyn Host, pos: Pos, uuid: u128, hidden: &[i32]) {
 /// `StockTickerBlockEntity.previouslyUsedAddress`.
 fn previous_address(host: &dyn Host, pos: Pos) -> String {
     host.mod_block_entity(pos)
-        .map(|entity| match util::get(&entity.nbt, ticker::PREVIOUS_ADDRESS) {
-            Some(Tag::String(text)) => text.to_string_lossy(),
-            _ => String::new(),
-        })
+        .map(
+            |entity| match util::get(&entity.nbt, ticker::PREVIOUS_ADDRESS) {
+                Some(Tag::String(text)) => text.to_string_lossy(),
+                _ => String::new(),
+            },
+        )
         .unwrap_or_default()
 }
 
@@ -171,7 +185,9 @@ fn send_down(host: &mut dyn Host, uuid: u128, message: &Down) {
 
 /// Whether the player's hand holds something the order can be written onto (`RedstoneRequesterBlock.programRequester`).
 fn programs(host: &dyn Host, uuid: u128) -> bool {
-    host.held_stack(uuid).is_some_and(|held| &*held.item == network::REDSTONE_REQUESTER || table_cloth::is_cloth(&held.item))
+    host.held_stack(uuid).is_some_and(|held| {
+        &*held.item == network::REDSTONE_REQUESTER || table_cloth::is_cloth(&held.item)
+    })
 }
 
 /// `StockTickerBlock`'s refusals shared by both screens: the ticker has a network, the player may use it, and (when it matters) a
@@ -189,21 +205,33 @@ fn may_open(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keeper: bool) -> Op
         return None;
     }
     if needs_keeper && !ticker::keeper_present(&*host, pos) {
-        say(host, uuid, "Seat a mob or blaze burner next to this block to use it");
+        say(
+            host,
+            uuid,
+            "Seat a mob or blaze burner next to this block to use it",
+        );
         return None;
     }
     Some(freq)
 }
 
 fn distance(from: [f64; 3], pos: Pos) -> f64 {
-    (0..3).map(|i| (f64::from(pos[i]) + 0.5 - from[i]).powi(2)).sum::<f64>().sqrt()
+    (0..3)
+        .map(|i| (f64::from(pos[i]) + 0.5 - from[i]).powi(2))
+        .sum::<f64>()
+        .sqrt()
 }
 
 /// Opens the request screen for `uuid` at the ticker `pos` (`StockKeeperRequestMenu`). Whether it opened.
 pub(super) fn open_request(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keeper: bool) -> bool {
-    let Some(freq) = may_open(host, uuid, pos, needs_keeper) else { return false };
+    let Some(freq) = may_open(host, uuid, pos, needs_keeper) else {
+        return false;
+    };
     let cats = categories_of(&*host, pos);
-    let names = cats.iter().map(|c| c.as_ref().map(hover_name).unwrap_or_default()).collect();
+    let names = cats
+        .iter()
+        .map(|c| c.as_ref().map(hover_name).unwrap_or_default())
+        .collect();
     let admin = network::may_administrate(freq, uuid) && network::is_lockable(freq);
     let open = Open {
         ticker: pos,
@@ -215,22 +243,42 @@ pub(super) fn open_request(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keep
         names,
     };
     let dimension = host.dimension().to_owned();
-    lock(&SESSIONS).insert(uuid, Session { mode: Mode::Request, ticker: pos, dimension, needs_keeper, keys: Vec::new() });
+    lock(&SESSIONS).insert(
+        uuid,
+        Session {
+            mode: Mode::Request,
+            ticker: pos,
+            dimension,
+            needs_keeper,
+            keys: Vec::new(),
+        },
+    );
     lock(&INBOX).remove(&uuid);
     send_down(host, uuid, &Down::Open(open));
     true
 }
 
 /// Opens the category screen (`StockKeeperCategoryMenu`).
-pub(super) fn open_categories(host: &mut dyn Host, uuid: u128, pos: Pos, needs_keeper: bool) -> bool {
+pub(super) fn open_categories(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    needs_keeper: bool,
+) -> bool {
     if may_open(host, uuid, pos, needs_keeper).is_none() {
         return false;
     }
     let entries = categories_of(&*host, pos)
         .iter()
         .map(|slot| match slot {
-            Some(stack) => CategoryEntry { name: hover_name(stack), id: (&*stack.item).to_owned() },
-            None => CategoryEntry { name: String::new(), id: String::new() },
+            Some(stack) => CategoryEntry {
+                name: hover_name(stack),
+                id: (&*stack.item).to_owned(),
+            },
+            None => CategoryEntry {
+                name: String::new(),
+                id: String::new(),
+            },
         })
         .collect();
     let inventory = host
@@ -238,12 +286,35 @@ pub(super) fn open_categories(host: &mut dyn Host, uuid: u128, pos: Pos, needs_k
         .unwrap_or_default()
         .iter()
         .take(categories_rules::INVENTORY_SLOTS)
-        .map(|slot| slot.as_ref().map(|s| InvSlot { id: (&*s.item).to_owned(), count: s.count, name: custom_name(s).unwrap_or_default() }))
+        .map(|slot| {
+            slot.as_ref().map(|s| InvSlot {
+                id: (&*s.item).to_owned(),
+                count: s.count,
+                name: custom_name(s).unwrap_or_default(),
+            })
+        })
         .collect();
     let dimension = host.dimension().to_owned();
-    lock(&SESSIONS).insert(uuid, Session { mode: Mode::Categories, ticker: pos, dimension, needs_keeper, keys: Vec::new() });
+    lock(&SESSIONS).insert(
+        uuid,
+        Session {
+            mode: Mode::Categories,
+            ticker: pos,
+            dimension,
+            needs_keeper,
+            keys: Vec::new(),
+        },
+    );
     lock(&INBOX).remove(&uuid);
-    send_down(host, uuid, &Down::Categories(categories_rules::Open { ticker: pos, entries, inventory }));
+    send_down(
+        host,
+        uuid,
+        &Down::Categories(categories_rules::Open {
+            ticker: pos,
+            entries,
+            inventory,
+        }),
+    );
     true
 }
 
@@ -267,13 +338,20 @@ fn send_stock(host: &mut dyn Host, uuid: u128, session: &mut Session, freq: Freq
     let cats = categories_of(&*host, session.ticker);
     let lists = {
         let view: &dyn Host = &*host;
-        ticker_rules::categorize(&stock.stacks_by_count(), &cats, |filter_stack, key| filter::matches(view, filter_stack, key))
+        ticker_rules::categorize(&stock.stacks_by_count(), &cats, |filter_stack, key| {
+            filter::matches(view, filter_stack, key)
+        })
     };
     let mut entries = Vec::new();
     for (list, stacks) in lists.iter().enumerate() {
         for (key, count) in stacks {
             if let Some(kid) = kid_of(session, key) {
-                entries.push(WireEntry { list: list as u32, kid, id: (&*key.item).to_owned(), count: *count });
+                entries.push(WireEntry {
+                    list: list as u32,
+                    kid,
+                    id: (&*key.item).to_owned(),
+                    count: *count,
+                });
             }
         }
     }
@@ -284,7 +362,12 @@ fn send_stock(host: &mut dyn Host, uuid: u128, session: &mut Session, freq: Freq
     }
     let last = chunks.len() - 1;
     for (index, part) in chunks.into_iter().enumerate() {
-        let chunk = Chunk { index: index as u32, last: index == last, links: stock.contributing_links, entries: part.to_vec() };
+        let chunk = Chunk {
+            index: index as u32,
+            last: index == last,
+            links: stock.contributing_links,
+            entries: part.to_vec(),
+        };
         send_down(host, uuid, &Down::Stock(chunk));
     }
 }
@@ -292,7 +375,11 @@ fn send_stock(host: &mut dyn Host, uuid: u128, session: &mut Session, freq: Freq
 /// The `#` search: the kinds the session named whose item has a tag that contains `query`.
 fn tag_matches(host: &dyn Host, session: &Session, query: &str) -> Vec<u32> {
     let query = query.to_lowercase();
-    let tags: Vec<&str> = ITEM_TAGS.iter().copied().filter(|tag| tag.to_lowercase().contains(&query)).collect();
+    let tags: Vec<&str> = ITEM_TAGS
+        .iter()
+        .copied()
+        .filter(|tag| tag.to_lowercase().contains(&query))
+        .collect();
     if tags.is_empty() {
         return Vec::new();
     }
@@ -300,21 +387,35 @@ fn tag_matches(host: &dyn Host, session: &Session, query: &str) -> Vec<u32> {
         .keys
         .iter()
         .enumerate()
-        .filter(|(_, key)| tags.iter().any(|tag| host.server_item_in_tag(key, tag).unwrap_or(false)))
+        .filter(|(_, key)| {
+            tags.iter()
+                .any(|tag| host.server_item_in_tag(key, tag).unwrap_or(false))
+        })
         .map(|(kid, _)| kid as u32)
         .collect()
 }
 
 /// `PackageOrderRequestPacket.applySettings`: the order is looked up, brought down to what the stock holds, and sent or written onto
 /// the requester in the hand.
-fn order(host: &mut dyn Host, uuid: u128, session: &Session, freq: Freq, program: bool, address: String, items: Vec<(u32, u32)>) {
+fn order(
+    host: &mut dyn Host,
+    uuid: u128,
+    session: &Session,
+    freq: Freq,
+    program: bool,
+    address: String,
+    items: Vec<(u32, u32)>,
+) {
     let mut list = OrderList::<ItemStack>::default();
     for (kid, count) in items.into_iter().take(ticker_rules::ORDER_ENTRIES) {
-        let Some(key) = session.keys.get(kid as usize) else { continue };
+        let Some(key) = session.keys.get(kid as usize) else {
+            continue;
+        };
         if count == 0 || list.items.iter().any(|(k, _)| k == key) {
             continue;
         }
-        list.items.push((key.clone(), count.min(i32::MAX as u32) as i32));
+        list.items
+            .push((key.clone(), count.min(i32::MAX as u32) as i32));
     }
     // `LogisticsManager` wants it accurate.
     let stock = network::summary(host, freq, true);
@@ -324,19 +425,31 @@ fn order(host: &mut dyn Host, uuid: u128, session: &Session, freq: Freq, program
     if context.is_empty() {
         // An empty order only keeps the address (`removed()`).
         host.change_mod_block_entity(session.ticker, &mut |entity| {
-            util::put(&mut entity.nbt, ticker::PREVIOUS_ADDRESS, Tag::String(address.as_str().into()));
+            util::put(
+                &mut entity.nbt,
+                ticker::PREVIOUS_ADDRESS,
+                Tag::String(address.as_str().into()),
+            );
         });
         return;
     }
     match ticker_rules::apply_order_packet(context, address, program) {
         OrderRequest::Program { order, address } => {
             if !ticker::program_order(host, uuid, session.ticker, freq, order, address) {
-                say(host, uuid, "Hold a Redstone Requester or a Table Cloth to program it");
+                say(
+                    host,
+                    uuid,
+                    "Hold a Redstone Requester or a Table Cloth to program it",
+                );
             }
         }
         OrderRequest::Broadcast { order, address } => {
             if !ticker::send_order(host, session.ticker, freq, &order, &address) {
-                say(host, uuid, "The order was not sent (nothing in stock for it, or a Packager has too many boxes waiting)");
+                say(
+                    host,
+                    uuid,
+                    "The order was not sent (nothing in stock for it, or a Packager has too many boxes waiting)",
+                );
             }
         }
     }
@@ -361,8 +474,12 @@ fn edit_categories(host: &mut dyn Host, uuid: u128, session: &Session, edits: &[
             }
             Edit::Take { slot, rename } => {
                 let slot = *slot as usize;
-                let Some(Some(held)) = inventory.get(slot) else { continue };
-                if !categories_rules::is_category_filter(&held.item) || held.count <= taken.get(&slot).copied().unwrap_or(0) {
+                let Some(Some(held)) = inventory.get(slot) else {
+                    continue;
+                };
+                if !categories_rules::is_category_filter(&held.item)
+                    || held.count <= taken.get(&slot).copied().unwrap_or(0)
+                {
                     continue;
                 }
                 *taken.entry(slot).or_insert(0) += 1;
@@ -383,10 +500,24 @@ fn edit_categories(host: &mut dyn Host, uuid: u128, session: &Session, edits: &[
     }
     // What leaves the inventory.
     for (slot, count) in &taken {
-        let Some(Some(held)) = inventory.get(*slot).cloned() else { continue };
+        let Some(Some(held)) = inventory.get(*slot).cloned() else {
+            continue;
+        };
         let left = held.count.saturating_sub(*count);
-        let new = (left > 0).then(|| ItemStack { count: left, ..held.clone() });
-        if host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, *slot, Some(&held), new.clone()).is_ok() {
+        let new = (left > 0).then(|| ItemStack {
+            count: left,
+            ..held.clone()
+        });
+        if host
+            .set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                *slot,
+                Some(&held),
+                new.clone(),
+            )
+            .is_ok()
+        {
             inventory[*slot] = new;
         }
     }
@@ -397,7 +528,11 @@ fn edit_categories(host: &mut dyn Host, uuid: u128, session: &Session, edits: &[
         }
         if let Some(stack) = stack {
             if let Some(rest) = host.give_stack(uuid, stack.clone()) {
-                let at = host.server_players().iter().find(|p| p.uuid == uuid).map_or(util::centre(session.ticker), |p| p.position);
+                let at = host
+                    .server_players()
+                    .iter()
+                    .find(|p| p.uuid == uuid)
+                    .map_or(util::centre(session.ticker), |p| p.position);
                 util::spawn_item(host, at, &rest, [0.0; 3], 0);
             }
         }
@@ -410,15 +545,22 @@ fn edit_categories(host: &mut dyn Host, uuid: u128, session: &Session, edits: &[
         if let Some(Tag::List(entries)) = util::get(&entity.nbt, HIDDEN).cloned() {
             let fixed = entries
                 .into_iter()
-                .map(|entry| match (entry.get("Id").cloned(), entry.get("Indices")) {
-                    (Some(id), Some(Tag::IntArray(indices))) => {
-                        let mut compound = crate::compat::Compound::new();
-                        compound.insert("Id".into(), id);
-                        compound.insert("Indices".into(), Tag::IntArray(indices.iter().copied().filter(|i| *i < count).collect()));
-                        Tag::Compound(compound)
-                    }
-                    _ => entry,
-                })
+                .map(
+                    |entry| match (entry.get("Id").cloned(), entry.get("Indices")) {
+                        (Some(id), Some(Tag::IntArray(indices))) => {
+                            let mut compound = crate::compat::Compound::new();
+                            compound.insert("Id".into(), id);
+                            compound.insert(
+                                "Indices".into(),
+                                Tag::IntArray(
+                                    indices.iter().copied().filter(|i| *i < count).collect(),
+                                ),
+                            );
+                            Tag::Compound(compound)
+                        }
+                        _ => entry,
+                    },
+                )
                 .collect();
             util::put(&mut entity.nbt, HIDDEN, Tag::List(fixed));
         }
@@ -433,7 +575,14 @@ fn handle(host: &mut dyn Host, uuid: u128, session: &mut Session, freq: Freq, me
             let kids = tag_matches(&*host, session, &query);
             send_down(host, uuid, &Down::Tags { query, kids });
         }
-        (Mode::Request, Up::Order { program, address, items }) => order(host, uuid, session, freq, program, address, items),
+        (
+            Mode::Request,
+            Up::Order {
+                program,
+                address,
+                items,
+            },
+        ) => order(host, uuid, session, freq, program, address, items),
         (Mode::Request, Up::Lock(on)) => {
             // `StockKeeperLockPacket`: only the owner, and only a network that can be locked.
             if network::may_administrate(freq, uuid) && network::is_lockable(freq) {
@@ -444,10 +593,17 @@ fn handle(host: &mut dyn Host, uuid: u128, session: &mut Session, freq: Freq, me
             let address: String = address.chars().take(rules::ADDRESS_LENGTH).collect();
             let at = session.ticker;
             host.change_mod_block_entity(at, &mut |entity| {
-                util::put(&mut entity.nbt, ticker::PREVIOUS_ADDRESS, Tag::String(address.as_str().into()));
+                util::put(
+                    &mut entity.nbt,
+                    ticker::PREVIOUS_ADDRESS,
+                    Tag::String(address.as_str().into()),
+                );
             });
             let count = categories_of(&*host, at).len() as i32;
-            let hidden: Vec<i32> = hidden.into_iter().filter(|h| *h >= 0 && *h < count).collect();
+            let hidden: Vec<i32> = hidden
+                .into_iter()
+                .filter(|h| *h >= 0 && *h < count)
+                .collect();
             save_hidden(host, at, uuid, &hidden);
             return false;
         }
@@ -489,10 +645,16 @@ fn ticker_of_keeper(host: &mut dyn Host, entity: u32) -> Option<Pos> {
     host.living(entity)?;
     let at = host.entity_position(entity)?;
     let uuid = host.entity_uuid(entity)?;
-    let block = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let block = [
+        at[0].floor() as i32,
+        at[1].floor() as i32,
+        at[2].floor() as i32,
+    ];
     let dimension = host.dimension().to_owned();
     // The mob rides a Seat block: the one it stands in, or the one under it.
-    let seated = [block, [block[0], block[1] - 1, block[2]]].iter().any(|seat_at| seat::riders_at(&*host, &dimension, *seat_at).contains(&uuid));
+    let seated = [block, [block[0], block[1] - 1, block[2]]]
+        .iter()
+        .any(|seat_at| seat::riders_at(&*host, &dimension, *seat_at).contains(&uuid));
     if !seated {
         return None;
     }
@@ -523,12 +685,18 @@ impl Hooks for Screens {
         if host.window() || !event.main_hand {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
-        let Some(pos) = ticker_of_keeper(host, id) else { return Flow::Continue };
+        let Ok(id) = u32::try_from(event.entity) else {
+            return Flow::Continue;
+        };
+        let Some(pos) = ticker_of_keeper(host, id) else {
+            return Flow::Continue;
+        };
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
@@ -541,9 +709,16 @@ impl Hooks for Screens {
         if host.window() {
             return Flow::Continue;
         }
-        let Some(pos) = ticker_of_burner(&*host, event.pos) else { return Flow::Continue };
-        let Some(player) = host.acting_player() else { return Flow::Continue };
-        if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        let Some(pos) = ticker_of_burner(&*host, event.pos) else {
+            return Flow::Continue;
+        };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        if player.sneaking
+            || player.game_mode == util::SPECTATOR
+            || host.held_stack(player.uuid).is_some()
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, event.pos) {
@@ -558,9 +733,16 @@ impl Hooks for Screens {
         if host.window() {
             return Flow::Continue;
         }
-        let Some(pos) = ticker_of_burner(&*host, event.pos) else { return Flow::Continue };
-        let Some(player) = host.acting_player() else { return Flow::Continue };
-        if player.sneaking || player.game_mode == util::SPECTATOR || &*event.stack.item == util::WRENCH {
+        let Some(pos) = ticker_of_burner(&*host, event.pos) else {
+            return Flow::Continue;
+        };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        if player.sneaking
+            || player.game_mode == util::SPECTATOR
+            || &*event.stack.item == util::WRENCH
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, event.pos) {
@@ -576,7 +758,9 @@ impl Hooks for Screens {
         if event.channel != UP_CHANNEL || !lock(&SESSIONS).contains_key(&event.player) {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Up::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Up::decode) else {
+            return;
+        };
         let mut inbox = lock(&INBOX);
         let queue = inbox.entry(event.player).or_default();
         // A refresh the screen already asked for in this tick says the same.
@@ -594,9 +778,15 @@ impl Hooks for Screens {
         }
         // Each level answers the sessions of its own dimension.
         let here = host.dimension();
-        let players: Vec<u128> = lock(&SESSIONS).iter().filter(|(_, s)| s.dimension == here).map(|(uuid, _)| *uuid).collect();
+        let players: Vec<u128> = lock(&SESSIONS)
+            .iter()
+            .filter(|(_, s)| s.dimension == here)
+            .map(|(uuid, _)| *uuid)
+            .collect();
         for uuid in players {
-            let Some(mut session) = lock(&SESSIONS).remove(&uuid) else { continue };
+            let Some(mut session) = lock(&SESSIONS).remove(&uuid) else {
+                continue;
+            };
             let messages = lock(&INBOX).remove(&uuid).unwrap_or_default();
             // The player left the game.
             if host.server_players().iter().all(|p| p.uuid != uuid) {

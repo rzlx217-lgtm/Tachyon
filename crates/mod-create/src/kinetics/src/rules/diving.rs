@@ -26,12 +26,19 @@ pub fn is_diving_boots(id: &str) -> bool {
 /// every netherite piece (and Create's).
 pub fn is_netherite_armor(id: &str) -> bool {
     (id.starts_with("minecraft:netherite_") || id.starts_with("create:netherite_"))
-        && ["_helmet", "_chestplate", "_leggings", "_boots", "_backtank"].iter().any(|s| id.ends_with(s))
+        && ["_helmet", "_chestplate", "_leggings", "_boots", "_backtank"]
+            .iter()
+            .any(|s| id.ends_with(s))
 }
 
 /// `NetheriteDivingHandler`'s four bits: a netherite diving helmet, a netherite backtank with air, and
 /// netherite leggings and boots. `chest` is the worn chest item and its air.
-pub fn full_netherite_set(helmet: Option<&str>, chest: Option<(&str, i32)>, legs: Option<&str>, feet: Option<&str>) -> bool {
+pub fn full_netherite_set(
+    helmet: Option<&str>,
+    chest: Option<(&str, i32)>,
+    legs: Option<&str>,
+    feet: Option<&str>,
+) -> bool {
     helmet == Some(NETHERITE_HELMET)
         && chest.is_some_and(|(id, air)| id == NETHERITE_BACKTANK && air > 0)
         && legs.is_some_and(is_netherite_armor)
@@ -61,14 +68,27 @@ pub struct Breath {
 /// breathing for this player.
 pub fn breathe(can_breathe: bool, helmet: bool, tank_air: i32, counter: u32) -> Breath {
     if !helmet || can_breathe || tank_air <= 0 {
-        return Breath { can_breathe, refill: None, uses_air: false };
+        return Breath {
+            can_breathe,
+            refill: None,
+            uses_air: false,
+        };
     }
-    Breath { can_breathe: true, refill: Some(MAX_AIR_SUPPLY), uses_air: counter % CONSUME_PERIOD == 0 }
+    Breath {
+        can_breathe: true,
+        refill: Some(MAX_AIR_SUPPLY),
+        uses_air: counter % CONSUME_PERIOD == 0,
+    }
 }
 
 /// `breatheUnderwater` in lava: a netherite helmet and a netherite tank with air drain one air a
 /// second (nothing refills).
-pub fn lava_drain(helmet: Option<&str>, chest: Option<(&str, i32)>, in_lava: bool, counter: u32) -> bool {
+pub fn lava_drain(
+    helmet: Option<&str>,
+    chest: Option<(&str, i32)>,
+    in_lava: bool,
+    counter: u32,
+) -> bool {
     in_lava
         && helmet == Some(NETHERITE_HELMET)
         && chest.is_some_and(|(id, air)| id == NETHERITE_BACKTANK && air > 0)
@@ -98,7 +118,14 @@ mod tests {
     fn nothing_changes_without_a_helmet_or_air_or_when_the_player_can_breathe() {
         for (can, helmet, air) in [(false, false, 100), (false, true, 0), (true, true, 100)] {
             let b = breathe(can, helmet, air, 0);
-            assert_eq!(b, Breath { can_breathe: can, refill: None, uses_air: false });
+            assert_eq!(
+                b,
+                Breath {
+                    can_breathe: can,
+                    refill: None,
+                    uses_air: false
+                }
+            );
         }
     }
 
@@ -116,10 +143,30 @@ mod tests {
         assert!(!full(0));
         let boots = Some("minecraft:netherite_boots");
         let legs = Some("minecraft:netherite_leggings");
-        assert!(!full_netherite_set(Some(COPPER_HELMET), Some((NETHERITE_BACKTANK, 5)), legs, boots));
-        assert!(!full_netherite_set(Some(NETHERITE_HELMET), Some(("create:copper_backtank", 5)), legs, boots));
-        assert!(!full_netherite_set(Some(NETHERITE_HELMET), Some((NETHERITE_BACKTANK, 5)), Some("minecraft:diamond_leggings"), boots));
-        assert!(!full_netherite_set(Some(NETHERITE_HELMET), Some((NETHERITE_BACKTANK, 5)), None, boots));
+        assert!(!full_netherite_set(
+            Some(COPPER_HELMET),
+            Some((NETHERITE_BACKTANK, 5)),
+            legs,
+            boots
+        ));
+        assert!(!full_netherite_set(
+            Some(NETHERITE_HELMET),
+            Some(("create:copper_backtank", 5)),
+            legs,
+            boots
+        ));
+        assert!(!full_netherite_set(
+            Some(NETHERITE_HELMET),
+            Some((NETHERITE_BACKTANK, 5)),
+            Some("minecraft:diamond_leggings"),
+            boots
+        ));
+        assert!(!full_netherite_set(
+            Some(NETHERITE_HELMET),
+            Some((NETHERITE_BACKTANK, 5)),
+            None,
+            boots
+        ));
     }
 
     #[test]
@@ -144,7 +191,12 @@ mod tests {
         assert!(!lava_drain(Some(NETHERITE_HELMET), tank, true, 7));
         assert!(!lava_drain(Some(NETHERITE_HELMET), tank, false, 20));
         assert!(!lava_drain(Some(COPPER_HELMET), tank, true, 20));
-        assert!(!lava_drain(Some(NETHERITE_HELMET), Some(("create:copper_backtank", 10)), true, 20));
+        assert!(!lava_drain(
+            Some(NETHERITE_HELMET),
+            Some(("create:copper_backtank", 10)),
+            true,
+            20
+        ));
     }
 
     #[test]

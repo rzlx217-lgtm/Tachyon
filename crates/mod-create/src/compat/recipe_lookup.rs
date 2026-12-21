@@ -9,7 +9,11 @@ pub enum Input<'a> {
     /// `SingleRecipeInput`: cooking and stonecutting.
     Single(&'a ItemStack),
     /// `CraftingInput`: `width` x `height` slots, row by row, `None` for an empty slot.
-    Crafting { width: usize, height: usize, slots: &'a [Option<ItemStack>] },
+    Crafting {
+        width: usize,
+        height: usize,
+        slots: &'a [Option<ItemStack>],
+    },
 }
 
 /// A match: `RecipeMatch` with the old stacks.
@@ -65,9 +69,13 @@ pub fn lookup(
         Err(why)
     };
     let new = host.new_host();
-    let Some(level) = host.level(dimension) else { return fail(Unavailable::Level) };
+    let Some(level) = host.level(dimension) else {
+        return fail(Unavailable::Level);
+    };
     let Ok(kind) = Identifier::parse(recipe_type) else {
-        return fail(Unavailable::Engine(mod_api::RecipeLookupError::InvalidRecipe));
+        return fail(Unavailable::Engine(
+            mod_api::RecipeLookupError::InvalidRecipe,
+        ));
     };
     let wire = match input {
         Input::Single(stack) => {
@@ -76,14 +84,26 @@ pub fn lookup(
             }
             let mut one = (*stack).clone();
             one.count = 1;
-            let Some(stack) = events::stack_new(new, &one) else { return fail(Unavailable::Input) };
+            let Some(stack) = events::stack_new(new, &one) else {
+                return fail(Unavailable::Input);
+            };
             RecipeInput::Single(stack)
         }
-        Input::Crafting { width, height, slots } => {
+        Input::Crafting {
+            width,
+            height,
+            slots,
+        } => {
             let (Ok(width), Ok(height)) = (u32::try_from(*width), u32::try_from(*height)) else {
-                return fail(Unavailable::Engine(mod_api::RecipeLookupError::InvalidInput));
+                return fail(Unavailable::Engine(
+                    mod_api::RecipeLookupError::InvalidInput,
+                ));
             };
-            RecipeInput::Crafting { width, height, slots: events::items_new(new, slots) }
+            RecipeInput::Crafting {
+                width,
+                height,
+                slots: events::items_new(new, slots),
+            }
         }
     };
     let found = match level.recipe_for(new, &kind, &wire) {
@@ -91,7 +111,9 @@ pub fn lookup(
         Err(error) => return fail(Unavailable::Engine(error)),
     };
     let Some(found) = found else { return Ok(None) };
-    let Some(output) = events::stack_old(new, &found.output) else { return fail(Unavailable::Output) };
+    let Some(output) = events::stack_old(new, &found.output) else {
+        return fail(Unavailable::Output);
+    };
     Ok(Some(Found {
         id: found.recipe.to_string(),
         output,
@@ -104,5 +126,7 @@ pub fn lookup(
 /// `lookup` in the level in place, with "could not say" read as "no recipe": for the callers
 /// that only offer something when a recipe is found (crafter, attribute filter).
 pub fn recipe_for(host: &dyn Host, recipe_type: &str, input: &Input) -> Option<Found> {
-    lookup(host, host.dimension(), recipe_type, input).ok().flatten()
+    lookup(host, host.dimension(), recipe_type, input)
+        .ok()
+        .flatten()
 }

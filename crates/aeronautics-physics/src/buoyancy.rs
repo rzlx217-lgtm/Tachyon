@@ -85,7 +85,10 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
         }
         let bpos = cell.local;
         let seed = [bpos[0], bpos[1] + 1, bpos[2]];
-        if by_pos.contains_key(&seed) || !has_envelope_overhead(seed) || global_claimed.contains(&seed) {
+        if by_pos.contains_key(&seed)
+            || !has_envelope_overhead(seed)
+            || global_claimed.contains(&seed)
+        {
             continue;
         }
 
@@ -134,13 +137,20 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
         if !visited.is_empty() {
             let count = visited.len() as f64;
             let has_adjacent_levitite = visited.iter().any(|p| {
-                [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-                    .iter()
-                    .any(|d| {
-                        by_pos
-                            .get(&[p[0] + d[0], p[1] + d[1], p[2] + d[2]])
-                            .is_some_and(|c| catalog::classify(&c.id).role == BlockRole::Levitite)
-                    })
+                [
+                    [1, 0, 0],
+                    [-1, 0, 0],
+                    [0, 1, 0],
+                    [0, -1, 0],
+                    [0, 0, 1],
+                    [0, 0, -1],
+                ]
+                .iter()
+                .any(|d| {
+                    by_pos
+                        .get(&[p[0] + d[0], p[1] + d[1], p[2] + d[2]])
+                        .is_some_and(|c| catalog::classify(&c.id).role == BlockRole::Levitite)
+                })
             });
             let gas_type = if heat_role == BlockRole::SteamVent {
                 LiftingGasType::Steam
@@ -154,7 +164,11 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
             } else {
                 cell.heat.max(4)
             };
-            let gas_fill = if cell.heat > 0 || cell.powered { 0.85 } else { 0.35 };
+            let gas_fill = if cell.heat > 0 || cell.powered {
+                0.85
+            } else {
+                0.35
+            };
             pockets.push(BalloonPocket {
                 volume: visited.len() as u32,
                 center_local: [sum[0] / count, sum[1] / count, sum[2] / count],
@@ -272,7 +286,11 @@ mod tests {
                 for x in -1_i32..=1 {
                     for z in -1_i32..=1 {
                         if x.abs() == 1 || z.abs() == 1 || y == 3 {
-                            b.push(BlockCell::new([x, y, z], "aeronautics:white_envelope", Facing::North));
+                            b.push(BlockCell::new(
+                                [x, y, z],
+                                "aeronautics:white_envelope",
+                                Facing::North,
+                            ));
                         }
                     }
                 }

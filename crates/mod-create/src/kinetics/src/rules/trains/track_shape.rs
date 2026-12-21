@@ -252,7 +252,12 @@ mod tests {
 
     #[test]
     fn slope_normals_are_unit_and_tilted() {
-        for s in [TrackShape::An, TrackShape::As, TrackShape::Ae, TrackShape::Aw] {
+        for s in [
+            TrackShape::An,
+            TrackShape::As,
+            TrackShape::Ae,
+            TrackShape::Aw,
+        ] {
             let n = s.normal();
             assert!((super::super::vec::length(n) - 1.0).abs() < 1e-12);
             assert!(n[1] > 0.0 && n[1] < 1.0);
@@ -274,8 +279,14 @@ mod tests {
             assert_eq!(s.rotate(Rotation::None), s);
         }
         assert_eq!(TrackShape::Ae.rotate(Rotation::Clockwise90), TrackShape::As);
-        assert_eq!(TrackShape::Xo.rotate(Rotation::Clockwise180), TrackShape::Xo);
-        assert_eq!(TrackShape::Pd.rotate(Rotation::CounterClockwise90), TrackShape::Nd);
+        assert_eq!(
+            TrackShape::Xo.rotate(Rotation::Clockwise180),
+            TrackShape::Xo
+        );
+        assert_eq!(
+            TrackShape::Pd.rotate(Rotation::CounterClockwise90),
+            TrackShape::Nd
+        );
     }
 
     #[test]

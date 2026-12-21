@@ -19,7 +19,9 @@
 //! Java quirk kept: `onSignalRemoved` calls `signal.sidesToUpdate.map($ -> false)` and throws the
 //! result away, so the removed signal's own pending sides still skip their walk.
 
-use super::graph::{EdgeData, EdgePointType, NodeId, PASSIVE_GROUP, TrackEdgePoint, TrackNodeLocation, Uuid};
+use super::graph::{
+    EdgeData, EdgePointType, NodeId, PASSIVE_GROUP, TrackEdgePoint, TrackNodeLocation, Uuid,
+};
 use super::network::{RailEvent, RailNetworks};
 use crate::Pos;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -99,7 +101,11 @@ impl EdgeGroupColor {
 
     /// `strikeFrom(mask)`: white is never struck.
     pub fn strike_from(self, mask: u32) -> u32 {
-        if self == EdgeGroupColor::White { mask } else { mask | (1 << self as u32) }
+        if self == EdgeGroupColor::White {
+            mask
+        } else {
+            mask | (1 << self as u32)
+        }
     }
 
     /// `findNextAvailable(mask)`: the first colour whose bit is free, else white.
@@ -171,7 +177,13 @@ impl SignalBoundary {
     }
 
     /// `blockEntityAdded(blockEntity, front)`: the first signal on a side sets the side's type.
-    pub fn block_entity_added(&mut self, pos: Pos, front: bool, signal_type: Option<SignalType>, reported_power: bool) {
+    pub fn block_entity_added(
+        &mut self,
+        pos: Pos,
+        front: bool,
+        signal_type: Option<SignalType>,
+        reported_power: bool,
+    ) {
         let side = &mut self.block_entities[idx(front)];
         if side.is_empty() {
             if let Some(t) = signal_type {
@@ -205,7 +217,11 @@ impl SignalBoundary {
             let set = &self.block_entities[idx(first)];
             if let Some(p) = set.keys().next() {
                 if *p == pos {
-                    return if self.block_entities[idx(!first)].is_empty() { OverlayState::Render } else { OverlayState::Dual };
+                    return if self.block_entities[idx(!first)].is_empty() {
+                        OverlayState::Render
+                    } else {
+                        OverlayState::Dual
+                    };
                 }
                 return OverlayState::Skip;
             }
@@ -273,7 +289,9 @@ impl SignalEdgeGroup {
 
     /// `isThisOccupiedUnless(train)`.
     fn is_this_occupied_unless_train(&self, train: Uuid) -> bool {
-        self.reserved.is_some() || self.trains.len() > 1 || (!self.trains.contains(&train) && !self.trains.is_empty())
+        self.reserved.is_some()
+            || self.trains.len() > 1
+            || (!self.trains.contains(&train) && !self.trains.is_empty())
     }
 
     /// `isThisOccupiedUnless(boundary)`.
@@ -348,7 +366,10 @@ impl RailNetworks {
 
     /// `removeIntersection(intersectionId)`.
     pub fn remove_group_intersection(&mut self, group: Uuid, intersection_id: Uuid) {
-        let removed = self.signal_edge_groups.get_mut(&group).and_then(|g| g.intersecting.remove(&intersection_id));
+        let removed = self
+            .signal_edge_groups
+            .get_mut(&group)
+            .and_then(|g| g.intersecting.remove(&intersection_id));
         if let Some(r) = removed {
             if let Some(other) = self.signal_edge_groups.get_mut(&r) {
                 other.intersecting.remove(&intersection_id);
@@ -362,7 +383,9 @@ impl RailNetworks {
         let resolved = self.walk_intersecting(group);
         let mut mask = 0_u32;
         for g in &resolved {
-            let Some(grp) = self.signal_edge_groups.get(g) else { continue };
+            let Some(grp) = self.signal_edge_groups.get(g) else {
+                continue;
+            };
             for adj in &grp.adjacent {
                 if resolved.contains(adj) {
                     continue;
@@ -373,14 +396,19 @@ impl RailNetworks {
             }
         }
         let new_colour = EdgeGroupColor::find_next_available(mask);
-        let Some(current) = self.signal_edge_groups.get(&group).map(|g| g.color) else { return };
+        let Some(current) = self.signal_edge_groups.get(&group).map(|g| g.color) else {
+            return;
+        };
         if new_colour == current {
             return;
         }
         for g in resolved {
             if let Some(grp) = self.signal_edge_groups.get_mut(&g) {
                 grp.color = new_colour;
-                self.events.push(RailEvent::GroupCreated { id: g, color: new_colour });
+                self.events.push(RailEvent::GroupCreated {
+                    id: g,
+                    color: new_colour,
+                });
             }
         }
         self.mark_tracks_dirty();
@@ -397,17 +425,33 @@ impl RailNetworks {
     // --- boundaries ---------------------------------------------------------------------------
 
     fn signal_mut(&mut self, graph: Uuid, id: Uuid) -> Option<&mut SignalBoundary> {
-        self.graphs.get_mut(&graph)?.edge_points.get_mut(EdgePointType::Signal, id)?.signal_mut()
+        self.graphs
+            .get_mut(&graph)?
+            .edge_points
+            .get_mut(EdgePointType::Signal, id)?
+            .signal_mut()
     }
 
     fn signal(&self, graph: Uuid, id: Uuid) -> Option<&SignalBoundary> {
-        self.graphs.get(&graph)?.edge_points.get(EdgePointType::Signal, id)?.signal()
+        self.graphs
+            .get(&graph)?
+            .edge_points
+            .get(EdgePointType::Signal, id)?
+            .signal()
     }
 
     /// `SignalBoundary.setGroup(primary, groupId)`: also keeps the groups' `adjacent` sets.
-    pub fn signal_set_group(&mut self, graph: Uuid, id: Uuid, primary: bool, group_id: Option<Uuid>) {
+    pub fn signal_set_group(
+        &mut self,
+        graph: Uuid,
+        id: Uuid,
+        primary: bool,
+        group_id: Option<Uuid>,
+    ) {
         let (previous, opposite) = {
-            let Some(s) = self.signal_mut(graph, id) else { return };
+            let Some(s) = self.signal_mut(graph, id) else {
+                return;
+            };
             let previous = s.groups[idx(primary)];
             s.groups[idx(primary)] = group_id;
             (previous, s.groups[idx(!primary)])
@@ -432,8 +476,18 @@ impl RailNetworks {
     }
 
     /// `setGroupAndUpdate(side, groupId)`.
-    fn signal_set_group_and_update(&mut self, graph: Uuid, id: Uuid, side: &TrackNodeLocation, group_id: Uuid) {
-        let Some(primary) = self.graphs.get(&graph).and_then(|g| g.point(EdgePointType::Signal, id)).map(|p| p.is_primary(side))
+    fn signal_set_group_and_update(
+        &mut self,
+        graph: Uuid,
+        id: Uuid,
+        side: &TrackNodeLocation,
+        group_id: Uuid,
+    ) {
+        let Some(primary) = self
+            .graphs
+            .get(&graph)
+            .and_then(|g| g.point(EdgePointType::Signal, id))
+            .map(|p| p.is_primary(side))
         else {
             return;
         };
@@ -482,32 +536,71 @@ impl RailNetworks {
         let group = SignalEdgeGroup::new(group_id);
         self.signal_edge_groups.insert(group_id, group);
         self.signal_set_group(graph, signal_id, front, Some(group_id));
-        self.events.push(RailEvent::PointAdded { graph, ty: EdgePointType::Signal, id: signal_id });
+        self.events.push(RailEvent::PointAdded {
+            graph,
+            ty: EdgePointType::Signal,
+            id: signal_id,
+        });
 
-        let Some(signal) = self.graphs.get(&graph).and_then(|g| g.point(EdgePointType::Signal, signal_id)).cloned() else {
+        let Some(signal) = self
+            .graphs
+            .get(&graph)
+            .and_then(|g| g.point(EdgePointType::Signal, signal_id))
+            .cloned()
+        else {
             return;
         };
         self.walk_signals(graph, &signal, front, &mut Walk::Assign(group_id), false);
 
         self.resolve_group_color(group_id);
-        let color = self.signal_edge_groups.get(&group_id).map(|g| g.color).unwrap_or_else(EdgeGroupColor::default_color);
-        self.events.push(RailEvent::GroupCreated { id: group_id, color });
+        let color = self
+            .signal_edge_groups
+            .get(&group_id)
+            .map(|g| g.color)
+            .unwrap_or_else(EdgeGroupColor::default_color);
+        self.events.push(RailEvent::GroupCreated {
+            id: group_id,
+            color,
+        });
     }
 
     /// `SignalPropagator.collectChainedSignals(graph, signal, front)`: the boundaries a cross signal
     /// waits on, each with the side that faces it.
-    pub fn collect_chained_signals(&mut self, graph: Uuid, signal_id: Uuid, front: bool) -> BTreeMap<Uuid, bool> {
+    pub fn collect_chained_signals(
+        &mut self,
+        graph: Uuid,
+        signal_id: Uuid,
+        front: bool,
+    ) -> BTreeMap<Uuid, bool> {
         let mut map = BTreeMap::new();
-        if let Some(signal) = self.graphs.get(&graph).and_then(|g| g.point(EdgePointType::Signal, signal_id)).cloned() {
+        if let Some(signal) = self
+            .graphs
+            .get(&graph)
+            .and_then(|g| g.point(EdgePointType::Signal, signal_id))
+            .cloned()
+        {
             self.walk_signals(graph, &signal, front, &mut Walk::Collect(&mut map), true);
         }
         map
     }
 
-    fn walk_signals(&mut self, graph: Uuid, signal: &TrackEdgePoint, front: bool, mode: &mut Walk, for_collection: bool) {
+    fn walk_signals(
+        &mut self,
+        graph: Uuid,
+        signal: &TrackEdgePoint,
+        front: bool,
+        mode: &mut Walk,
+        for_collection: bool,
+    ) {
         let (start_nodes, start_edge_nodes) = {
-            let Some(g) = self.graphs.get(&graph) else { return };
-            let n: Vec<Option<NodeId>> = signal.edge_location.iter().map(|l| g.locate_node(l).map(|n| n.net_id)).collect();
+            let Some(g) = self.graphs.get(&graph) else {
+                return;
+            };
+            let n: Vec<Option<NodeId>> = signal
+                .edge_location
+                .iter()
+                .map(|l| g.locate_node(l).map(|n| n.net_id))
+                .collect();
             let [Some(a), Some(b)] = n[..] else { return };
             ([a, b], [(a, b), (b, a)])
         };
@@ -517,8 +610,12 @@ impl RailNetworks {
         let (oe_from, oe_to) = start_edge_nodes[idx(!front)];
 
         let immediate = {
-            let Some(g) = self.graphs.get(&graph) else { return };
-            let Some(start_edge) = g.edge(se_from, se_to) else { return };
+            let Some(g) = self.graphs.get(&graph) else {
+                return;
+            };
+            let Some(start_edge) = g.edge(se_from, se_to) else {
+                return;
+            };
             let loc_on = signal.location_on(start_edge);
             start_edge.edge_data.next_of(EdgePointType::Signal, loc_on)
         };
@@ -526,7 +623,11 @@ impl RailNetworks {
         if !for_collection {
             self.notify_trains(graph, &[(se_from, se_to), (oe_from, oe_to)]);
             self.edge_refresh_intersecting_signal_groups(graph, se_from, se_to);
-            self.events.push(RailEvent::EdgeDataChanged { graph, from: node1, to: node2 });
+            self.events.push(RailEvent::EdgeDataChanged {
+                graph,
+                from: node1,
+                to: node2,
+            });
         }
 
         // Check for signal on the same edge
@@ -552,7 +653,11 @@ impl RailNetworks {
     ) {
         let mut visited: BTreeSet<(NodeId, NodeId)> = BTreeSet::new();
         while let Some((current, prev)) = frontier.pop_front() {
-            let nexts: Vec<NodeId> = match self.graphs.get(&graph).and_then(|g| g.connections_from(current)) {
+            let nexts: Vec<NodeId> = match self
+                .graphs
+                .get(&graph)
+                .and_then(|g| g.connections_from(current))
+            {
                 Some(m) => m.keys().copied().collect(),
                 None => Vec::new(),
             };
@@ -566,9 +671,13 @@ impl RailNetworks {
                 }
                 // chain signal: check if reachable
                 if for_collection {
-                    let Some(g) = self.graphs.get(&graph) else { return };
+                    let Some(g) = self.graphs.get(&graph) else {
+                        return;
+                    };
                     if let Some(p) = prev {
-                        let (Some(from_prev), Some(edge)) = (g.edge(p, current), g.edge(current, next)) else {
+                        let (Some(from_prev), Some(edge)) =
+                            (g.edge(p, current), g.edge(current, next))
+                        else {
                             continue;
                         };
                         if !from_prev.can_travel_to(edge) {
@@ -579,9 +688,15 @@ impl RailNetworks {
                 visited.insert((next, current));
 
                 for flip in [false, true] {
-                    let (from, to) = if flip { (next, current) } else { (current, next) };
+                    let (from, to) = if flip {
+                        (next, current)
+                    } else {
+                        (current, next)
+                    };
                     let (has_boundaries, first_boundary) = {
-                        let Some(g) = self.graphs.get(&graph) else { return };
+                        let Some(g) = self.graphs.get(&graph) else {
+                            return;
+                        };
                         let Some(e) = g.edge(from, to) else { continue };
                         (
                             e.edge_data.has_signal_boundaries(),
@@ -593,7 +708,11 @@ impl RailNetworks {
                     if !has_boundaries {
                         if self.walk_non_boundary_cb(graph, mode, from, to) {
                             self.notify_trains(graph, &[(from, to)]);
-                            self.events.push(RailEvent::EdgeDataChanged { graph, from: current, to: next });
+                            self.events.push(RailEvent::EdgeDataChanged {
+                                graph,
+                                from: current,
+                                to: next,
+                            });
                         }
                         continue;
                     }
@@ -603,7 +722,11 @@ impl RailNetworks {
                     if self.walk_boundary_cb(graph, mode, current, b.id) {
                         self.notify_trains(graph, &[(current, next), (next, current)]);
                         self.edge_refresh_intersecting_signal_groups(graph, from, to);
-                        self.events.push(RailEvent::EdgeDataChanged { graph, from: current, to: next });
+                        self.events.push(RailEvent::EdgeDataChanged {
+                            graph,
+                            from: current,
+                            to: next,
+                        });
                     }
                     continue 'edge_walk;
                 }
@@ -615,10 +738,20 @@ impl RailNetworks {
 
     /// The boundary callback of each walk, for the boundary `id` reached from `node1`.
     fn walk_boundary_cb(&mut self, graph: Uuid, mode: &mut Walk, node1: NodeId, id: Uuid) -> bool {
-        let Some(point) = self.graphs.get(&graph).and_then(|g| g.point(EdgePointType::Signal, id)).cloned() else {
+        let Some(point) = self
+            .graphs
+            .get(&graph)
+            .and_then(|g| g.point(EdgePointType::Signal, id))
+            .cloned()
+        else {
             return false;
         };
-        let Some(node_loc) = self.graphs.get(&graph).and_then(|g| g.get_node(node1)).map(|n| n.location) else {
+        let Some(node_loc) = self
+            .graphs
+            .get(&graph)
+            .and_then(|g| g.get_node(node1))
+            .map(|n| n.location)
+        else {
             return false;
         };
         let primary = point.is_primary(&node_loc);
@@ -635,7 +768,11 @@ impl RailNetworks {
                     self.remove_group_with_event(current);
                 }
                 self.signal_set_group_and_update(graph, id, &node_loc, group_id);
-                self.events.push(RailEvent::PointAdded { graph, ty: EdgePointType::Signal, id });
+                self.events.push(RailEvent::PointAdded {
+                    graph,
+                    ty: EdgePointType::Signal,
+                    id,
+                });
                 true
             }
             Walk::Collect(map) => {
@@ -646,10 +783,20 @@ impl RailNetworks {
     }
 
     /// The non-boundary callback: an edge with no boundary on it.
-    fn walk_non_boundary_cb(&mut self, graph: Uuid, mode: &mut Walk, from: NodeId, to: NodeId) -> bool {
+    fn walk_non_boundary_cb(
+        &mut self,
+        graph: Uuid,
+        mode: &mut Walk,
+        from: NodeId,
+        to: NodeId,
+    ) -> bool {
         match mode {
             Walk::Requeue => {
-                let has = self.graphs.get(&graph).and_then(|g| g.edge(from, to)).is_some_and(|e| e.edge_data.has_signal_boundaries());
+                let has = self
+                    .graphs
+                    .get(&graph)
+                    .and_then(|g| g.edge(from, to))
+                    .is_some_and(|e| e.edge_data.has_signal_boundaries());
                 if !has {
                     self.edge_set_single_signal_group(graph, from, to, Some(PASSIVE_GROUP));
                     return true;
@@ -658,7 +805,11 @@ impl RailNetworks {
             }
             Walk::Assign(group_id) => {
                 let group_id = *group_id;
-                let single = self.graphs.get(&graph).and_then(|g| g.edge(from, to)).and_then(|e| e.edge_data.single_signal_group);
+                let single = self
+                    .graphs
+                    .get(&graph)
+                    .and_then(|g| g.edge(from, to))
+                    .and_then(|e| e.edge_data.single_signal_group);
                 if let Some(s) = single {
                     self.remove_group_with_event(s);
                 }
@@ -671,7 +822,10 @@ impl RailNetworks {
 
     /// `SignalPropagator.notifyTrains(graph, edges)`.
     fn notify_trains(&mut self, graph: Uuid, edges: &[(NodeId, NodeId)]) {
-        self.events.push(RailEvent::SignalBlocksStale { graph, edges: edges.to_vec() });
+        self.events.push(RailEvent::SignalBlocksStale {
+            graph,
+            edges: edges.to_vec(),
+        });
     }
 
     // --- ticking ------------------------------------------------------------------------------
@@ -685,7 +839,11 @@ impl RailNetworks {
         // `TrackObserver.tick` ignores `preTrains`: it runs in both phases.
         if let Some(g) = self.graphs.get_mut(&graph) {
             for oid in g.edge_points.ids(EdgePointType::Observer) {
-                if let Some(o) = g.edge_points.get_mut(EdgePointType::Observer, oid).and_then(|p| p.observer_mut()) {
+                if let Some(o) = g
+                    .edge_points
+                    .get_mut(EdgePointType::Observer, oid)
+                    .and_then(|p| p.observer_mut())
+                {
                     o.tick();
                 }
             }
@@ -696,7 +854,9 @@ impl RailNetworks {
                 continue;
             }
             for front in [true, false] {
-                let pending = self.signal(graph, id).is_some_and(|s| s.sides_to_update[idx(front)]);
+                let pending = self
+                    .signal(graph, id)
+                    .is_some_and(|s| s.sides_to_update[idx(front)]);
                 if !pending {
                     continue;
                 }
@@ -724,7 +884,9 @@ impl RailNetworks {
 
     /// `SignalBoundary.tickState(graph)`.
     fn tick_signal_state(&mut self, graph: Uuid, id: Uuid) {
-        let Some(sb) = self.signal(graph, id).cloned() else { return };
+        let Some(sb) = self.signal(graph, id).cloned() else {
+            return;
+        };
         for current in [true, false] {
             let i = idx(current);
             if sb.block_entities[i].is_empty() {
@@ -741,7 +903,11 @@ impl RailNetworks {
                 continue;
             };
             let occupied = forced_red || self.is_group_occupied_unless_boundary(group, id);
-            let state = if occupied { SignalState::Red } else { self.resolve_signal_chain(graph, id, current) };
+            let state = if occupied {
+                SignalState::Red
+            } else {
+                self.resolve_signal_chain(graph, id, current)
+            };
             self.set_cached_state(graph, id, current, state);
         }
     }
@@ -755,17 +921,25 @@ impl RailNetworks {
     /// `resolveSignalChain(graph, side)`.
     fn resolve_signal_chain(&mut self, graph: Uuid, id: Uuid, side: bool) -> SignalState {
         let i = idx(side);
-        let Some(ty) = self.signal(graph, id).map(|s| s.types[i]) else { return SignalState::Invalid };
+        let Some(ty) = self.signal(graph, id).map(|s| s.types[i]) else {
+            return SignalState::Invalid;
+        };
         if ty != SignalType::CrossSignal {
             return SignalState::Green;
         }
-        if self.signal(graph, id).is_some_and(|s| s.chained_signals[i].is_none()) {
+        if self
+            .signal(graph, id)
+            .is_some_and(|s| s.chained_signals[i].is_none())
+        {
             let collected = self.collect_chained_signals(graph, id, side);
             if let Some(s) = self.signal_mut(graph, id) {
                 s.chained_signals[i] = Some(collected);
             }
         }
-        let chained = self.signal(graph, id).and_then(|s| s.chained_signals[i].clone()).unwrap_or_default();
+        let chained = self
+            .signal(graph, id)
+            .and_then(|s| s.chained_signals[i].clone())
+            .unwrap_or_default();
 
         let mut all_paths_free = true;
         let mut no_paths_free = true;
@@ -779,7 +953,8 @@ impl RailNetworks {
                 continue;
             }
             let other_state = other.cached_states[idx(side_of_other)];
-            all_paths_free &= other_state == SignalState::Green || other_state == SignalState::Invalid;
+            all_paths_free &=
+                other_state == SignalState::Green || other_state == SignalState::Invalid;
             no_paths_free &= other_state == SignalState::Red;
         }
         if invalid {
@@ -831,7 +1006,13 @@ impl RailNetworks {
     }
 
     /// `EdgeData`'s view for tests and the glue: an edge's current effective group.
-    pub fn edge_group_at(&self, graph: Uuid, from: NodeId, to: NodeId, position: f64) -> Option<Uuid> {
+    pub fn edge_group_at(
+        &self,
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+        position: f64,
+    ) -> Option<Uuid> {
         let g = self.graphs.get(&graph)?;
         let e = g.edge(from, to)?;
         let data: &EdgeData = &e.edge_data;
@@ -849,12 +1030,24 @@ mod tests {
     }
 
     /// Places a signal boundary at `position` from `loc(from)` toward `loc(to)` and pumps the ticks.
-    fn place_signal(nets: &mut RailNetworks, g: Uuid, from: f64, to: f64, position: f64, front: bool) -> Uuid {
+    fn place_signal(
+        nets: &mut RailNetworks,
+        g: Uuid,
+        from: f64,
+        to: f64,
+        position: f64,
+        front: bool,
+    ) -> Uuid {
         // `TrackTargetingBehaviour`: a point on edge (a -> b) at `position` along it, stored as
         // edge location [a, b] when `front`, else swapped with the position from the other end.
         let len = (to - from).abs();
-        let (edge, pos) = if front { ([loc(from, 0.0), loc(to, 0.0)], position) } else { ([loc(to, 0.0), loc(from, 0.0)], len - position) };
-        let p = nets.new_signal_boundary(edge, pos, [0, 65, 0], front, SignalType::EntrySignal, false);
+        let (edge, pos) = if front {
+            ([loc(from, 0.0), loc(to, 0.0)], position)
+        } else {
+            ([loc(to, 0.0), loc(from, 0.0)], len - position)
+        };
+        let p =
+            nets.new_signal_boundary(edge, pos, [0, 65, 0], front, SignalType::EntrySignal, false);
         let id = p.id;
         nets.add_point(g, p);
         id
@@ -869,11 +1062,20 @@ mod tests {
 
     #[test]
     fn colour_mask_picks_the_first_free_colour() {
-        assert_eq!(EdgeGroupColor::find_next_available(0), EdgeGroupColor::Yellow);
+        assert_eq!(
+            EdgeGroupColor::find_next_available(0),
+            EdgeGroupColor::Yellow
+        );
         let m = EdgeGroupColor::Yellow.strike_from(0);
-        assert_eq!(EdgeGroupColor::find_next_available(m), EdgeGroupColor::Green);
+        assert_eq!(
+            EdgeGroupColor::find_next_available(m),
+            EdgeGroupColor::Green
+        );
         assert_eq!(EdgeGroupColor::White.strike_from(m), m);
-        assert_eq!(EdgeGroupColor::find_next_available(0xFF), EdgeGroupColor::White);
+        assert_eq!(
+            EdgeGroupColor::find_next_available(0xFF),
+            EdgeGroupColor::White
+        );
         assert_eq!(EdgeGroupColor::Blue.rgb(), 0x5391E1);
     }
 
@@ -881,23 +1083,48 @@ mod tests {
     fn a_signal_splits_the_track_into_two_blocks() {
         let mut nets = RailNetworks::new();
         let g = line(&mut nets, &[0.0, 10.0, 20.0]);
-        let (a, b, c) = (node(&nets, g, 0.0), node(&nets, g, 10.0), node(&nets, g, 20.0));
-        let before = nets.graphs[&g].edge(a, b).unwrap().edge_data.effective_edge_group_id(g);
+        let (a, b, c) = (
+            node(&nets, g, 0.0),
+            node(&nets, g, 10.0),
+            node(&nets, g, 20.0),
+        );
+        let before = nets.graphs[&g]
+            .edge(a, b)
+            .unwrap()
+            .edge_data
+            .effective_edge_group_id(g);
         assert_eq!(before, Some(g));
 
         // A signal 4 along the first edge, facing forward.
         let s = place_signal(&mut nets, g, 0.0, 10.0, 4.0, true);
-        assert!(nets.graphs[&g].edge(a, b).unwrap().edge_data.has_signal_boundaries());
+        assert!(
+            nets.graphs[&g]
+                .edge(a, b)
+                .unwrap()
+                .edge_data
+                .has_signal_boundaries()
+        );
         settle(&mut nets);
 
-        let sb = nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().clone();
+        let sb = nets.graphs[&g]
+            .point(EdgePointType::Signal, s)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .clone();
         let (front, back) = (sb.groups[0].unwrap(), sb.groups[1].unwrap());
         assert_ne!(front, back);
-        assert!(nets.signal_edge_groups.contains_key(&front) && nets.signal_edge_groups.contains_key(&back));
+        assert!(
+            nets.signal_edge_groups.contains_key(&front)
+                && nets.signal_edge_groups.contains_key(&back)
+        );
         // The two blocks are neighbours, and so differently coloured.
         assert!(nets.signal_edge_groups[&front].adjacent.contains(&back));
         assert!(nets.signal_edge_groups[&back].adjacent.contains(&front));
-        assert_ne!(nets.signal_edge_groups[&front].color, nets.signal_edge_groups[&back].color);
+        assert_ne!(
+            nets.signal_edge_groups[&front].color,
+            nets.signal_edge_groups[&back].color
+        );
 
         // Before the signal (position 2 on a->b) is one block, after it (7) and past the node another.
         let at = |nets: &RailNetworks, f, t, pos| nets.edge_group_at(g, f, t, pos);
@@ -908,7 +1135,11 @@ mod tests {
         // Whichever side the signal faces forward is the group of the stretch after it.
         assert!(near == Some(front) || near == Some(back));
         // The stale-block event went out for the trains.
-        assert!(nets.events.iter().any(|e| matches!(e, RailEvent::SignalBlocksStale { .. })));
+        assert!(
+            nets.events
+                .iter()
+                .any(|e| matches!(e, RailEvent::SignalBlocksStale { .. }))
+        );
     }
 
     #[test]
@@ -918,33 +1149,88 @@ mod tests {
         let s = place_signal(&mut nets, g, 0.0, 10.0, 4.0, true);
         settle(&mut nets);
         // A signal block entity on the front side makes it show something.
-        let sb = nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().clone();
+        let sb = nets.graphs[&g]
+            .point(EdgePointType::Signal, s)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .clone();
         nets.tick_all_points(false);
-        let st = nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().cached_states;
+        let st = nets.graphs[&g]
+            .point(EdgePointType::Signal, s)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .cached_states;
         // The front side has the block entity; its block is free.
         assert_eq!(st[0], SignalState::Green);
         assert_eq!(st[1], SignalState::Invalid);
 
         // A train sitting in the block ahead of the signal (the group its front side faces) turns it red.
         let guarded = sb.groups[0].unwrap();
-        nets.signal_edge_groups.get_mut(&guarded).unwrap().trains.insert(77);
+        nets.signal_edge_groups
+            .get_mut(&guarded)
+            .unwrap()
+            .trains
+            .insert(77);
         nets.tick_all_points(false);
-        let st = nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().cached_states;
+        let st = nets.graphs[&g]
+            .point(EdgePointType::Signal, s)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .cached_states;
         assert_eq!(st[0], SignalState::Red);
         // A reservation by the signal itself does not.
-        nets.signal_edge_groups.get_mut(&guarded).unwrap().trains.clear();
+        nets.signal_edge_groups
+            .get_mut(&guarded)
+            .unwrap()
+            .trains
+            .clear();
         nets.signal_edge_groups.get_mut(&guarded).unwrap().reserved = Some(s);
         nets.tick_all_points(false);
-        assert_eq!(nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().cached_states[0], SignalState::Green);
+        assert_eq!(
+            nets.graphs[&g]
+                .point(EdgePointType::Signal, s)
+                .unwrap()
+                .signal()
+                .unwrap()
+                .cached_states[0],
+            SignalState::Green
+        );
         // Someone else's does.
         nets.signal_edge_groups.get_mut(&guarded).unwrap().reserved = Some(s + 1);
         nets.tick_all_points(false);
-        assert_eq!(nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().cached_states[0], SignalState::Red);
+        assert_eq!(
+            nets.graphs[&g]
+                .point(EdgePointType::Signal, s)
+                .unwrap()
+                .signal()
+                .unwrap()
+                .cached_states[0],
+            SignalState::Red
+        );
         // A lever forcing red does too.
         nets.signal_edge_groups.get_mut(&guarded).unwrap().reserved = None;
-        nets.graphs.get_mut(&g).unwrap().edge_points.get_mut(EdgePointType::Signal, s).unwrap().signal_mut().unwrap().update_block_entity_power([0, 65, 0], true);
+        nets.graphs
+            .get_mut(&g)
+            .unwrap()
+            .edge_points
+            .get_mut(EdgePointType::Signal, s)
+            .unwrap()
+            .signal_mut()
+            .unwrap()
+            .update_block_entity_power([0, 65, 0], true);
         nets.tick_all_points(false);
-        assert_eq!(nets.graphs[&g].point(EdgePointType::Signal, s).unwrap().signal().unwrap().cached_states[0], SignalState::Red);
+        assert_eq!(
+            nets.graphs[&g]
+                .point(EdgePointType::Signal, s)
+                .unwrap()
+                .signal()
+                .unwrap()
+                .cached_states[0],
+            SignalState::Red
+        );
     }
 
     #[test]
@@ -970,8 +1256,16 @@ mod tests {
         nets.signal_edge_groups.insert(2, SignalEdgeGroup::new(2));
         nets.signal_edge_groups.insert(3, SignalEdgeGroup::new(3));
         // 3 is next to 1; 1 and 2 cross.
-        nets.signal_edge_groups.get_mut(&1).unwrap().adjacent.insert(3);
-        nets.signal_edge_groups.get_mut(&3).unwrap().adjacent.insert(1);
+        nets.signal_edge_groups
+            .get_mut(&1)
+            .unwrap()
+            .adjacent
+            .insert(3);
+        nets.signal_edge_groups
+            .get_mut(&3)
+            .unwrap()
+            .adjacent
+            .insert(1);
         nets.put_group_intersection(1, 100, 2);
         nets.put_group_intersection(2, 100, 1);
         // Group 1's colour is yellow, as is 3's: they are adjacent, so 1 (and its crossing, 2) move on.
@@ -979,7 +1273,11 @@ mod tests {
         assert_eq!(nets.signal_edge_groups[&1].color, EdgeGroupColor::Green);
         assert_eq!(nets.signal_edge_groups[&2].color, EdgeGroupColor::Green);
         // A train on 2 occupies 1 too, unless it is that train.
-        nets.signal_edge_groups.get_mut(&2).unwrap().trains.insert(42);
+        nets.signal_edge_groups
+            .get_mut(&2)
+            .unwrap()
+            .trains
+            .insert(42);
         assert!(nets.is_group_occupied_unless_train(1, 7));
         assert!(!nets.is_group_occupied_unless_train(1, 42));
         assert!(nets.is_group_occupied_unless_boundary(1, 5));
@@ -996,7 +1294,13 @@ mod tests {
         let (a, b) = (node(&nets, g, 0.0), node(&nets, g, 10.0));
         let s = place_signal(&mut nets, g, 0.0, 10.0, 4.0, true);
         settle(&mut nets);
-        assert!(nets.graphs[&g].edge(a, b).unwrap().edge_data.has_signal_boundaries());
+        assert!(
+            nets.graphs[&g]
+                .edge(a, b)
+                .unwrap()
+                .edge_data
+                .has_signal_boundaries()
+        );
         let removed = nets.remove_point(g, EdgePointType::Signal, s);
         assert!(removed.is_some());
         let e = nets.graphs[&g].edge(a, b).unwrap();
@@ -1013,14 +1317,39 @@ mod tests {
         let s2 = place_signal(&mut nets, g, 20.0, 30.0, 4.0, true);
         settle(&mut nets);
         // The first becomes a cross signal.
-        nets.graphs.get_mut(&g).unwrap().edge_points.get_mut(EdgePointType::Signal, s1).unwrap().signal_mut().unwrap().types[0] = SignalType::CrossSignal;
+        nets.graphs
+            .get_mut(&g)
+            .unwrap()
+            .edge_points
+            .get_mut(EdgePointType::Signal, s1)
+            .unwrap()
+            .signal_mut()
+            .unwrap()
+            .types[0] = SignalType::CrossSignal;
         nets.tick_all_points(false);
         nets.tick_all_points(false);
-        let state = |nets: &RailNetworks, id| nets.graphs[&g].point(EdgePointType::Signal, id).unwrap().signal().unwrap().cached_states[0];
+        let state = |nets: &RailNetworks, id| {
+            nets.graphs[&g]
+                .point(EdgePointType::Signal, id)
+                .unwrap()
+                .signal()
+                .unwrap()
+                .cached_states[0]
+        };
         assert_eq!(state(&nets, s1), SignalState::Green);
         // The only signal ahead (s2) guards a block: occupy it and the cross signal waits.
-        let guarded = nets.graphs[&g].point(EdgePointType::Signal, s2).unwrap().signal().unwrap().groups[0].unwrap();
-        nets.signal_edge_groups.get_mut(&guarded).unwrap().trains.insert(5);
+        let guarded = nets.graphs[&g]
+            .point(EdgePointType::Signal, s2)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .groups[0]
+            .unwrap();
+        nets.signal_edge_groups
+            .get_mut(&guarded)
+            .unwrap()
+            .trains
+            .insert(5);
         nets.tick_all_points(false);
         nets.tick_all_points(false);
         assert_eq!(state(&nets, s2), SignalState::Red);

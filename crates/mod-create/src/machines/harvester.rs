@@ -11,11 +11,11 @@
 //! - The stationary Harvester's blade stands still (`getAnimatedSpeed` is a Ponder detail: a scene sets it, see
 //!   `ponder::ANIMATED_SPEED`).
 
-use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::Dir;
 
 use crate::util;
 
@@ -52,7 +52,10 @@ impl Hooks for Harvesters {
         if event.block != HARVESTER {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         // `HarvesterRenderer.transform`: `(renderTime / 20 * speed) % 360` degrees, as a rate; a scene sets the speed.
@@ -82,7 +85,9 @@ impl Hooks for Harvesters {
         } else {
             clicked
         };
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `IWrenchable.onWrenched` fails for these; sneaking still picks them up.

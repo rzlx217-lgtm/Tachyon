@@ -7,11 +7,11 @@
 //! `canHaveWindow`, `canSurvive`), `BeltTunnelBlockEntity` (`updateTunnelConnections`, `flaps`,
 //! `sides`) and `BrassTunnelBlockEntity` (`getAdjacent`, `determineIfConnected`, the sided filter).
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 use create_kinetics::rules::chute::filter_passes;
 use create_kinetics::rules::tunnel::{self as rules, Beside, Occluder, Shape};
 use create_kinetics::rules::tunnel_brass::{Mode, Output, State};
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 
 use crate::{belt, int, util};
 
@@ -148,8 +148,11 @@ pub fn swing_of(nbt: &Compound, side: Dir) -> Option<(bool, i64)> {
         return None;
     };
     list.iter().find_map(|tag| {
-        let Tag::Compound(swing) = tag else { return None };
-        (int(swing, "Side") == dir_id(side)).then(|| (int(swing, "In") != 0, util::long(swing, "Tick")))
+        let Tag::Compound(swing) = tag else {
+            return None;
+        };
+        (int(swing, "Side") == dir_id(side))
+            .then(|| (int(swing, "In") != 0, util::long(swing, "Tick")))
     })
 }
 
@@ -276,8 +279,14 @@ pub fn write_state(nbt: &mut Compound, state: &State, stack: Option<&ItemStack>)
     nbt.insert(PROGRESS.into(), Tag::Int(state.progress));
     nbt.insert(PREVIOUS_INDEX.into(), Tag::Int(state.previous_index as i32));
     nbt.insert(NEW_ITEM.into(), Tag::Byte(i8::from(state.new_item_arrived)));
-    nbt.insert(SYNCED.into(), Tag::Byte(i8::from(state.synced_output_active)));
-    for (key, list) in [(FILTERED_TARGETS, &state.targets[0]), (TARGETS, &state.targets[1])] {
+    nbt.insert(
+        SYNCED.into(),
+        Tag::Byte(i8::from(state.synced_output_active)),
+    );
+    for (key, list) in [
+        (FILTERED_TARGETS, &state.targets[0]),
+        (TARGETS, &state.targets[1]),
+    ] {
         nbt.insert(
             key.into(),
             Tag::List(list.iter().map(|o| pos_tag(o.tunnel, o.side)).collect()),
@@ -320,7 +329,8 @@ fn has_valid_output(host: &dyn Host, belt_pos: Pos, side: Dir) -> bool {
 /// `BeltTunnelBlock.canSurvive`: a horizontal belt below, with a casing.
 pub fn can_survive(host: &dyn Host, pos: Pos) -> bool {
     let under = below(pos);
-    belt::below(host, under).is_some() && host.block_property(under, "casing").as_deref() == Some("true")
+    belt::below(host, under).is_some()
+        && host.block_property(under, "casing").as_deref() == Some("true")
 }
 
 /// `BeltTunnelBlock.getTunnelState` (with `settle` for the wrench): the axis and shape the tunnel
@@ -333,20 +343,36 @@ pub fn wanted(host: &dyn Host, pos: Pos, current: &View) -> Option<(Axis, Shape)
     let on_left = has_valid_output(host, under, left);
     let on_right = has_valid_output(host, under, left.opposite());
     let forward = rules::positive(axis);
-    let window = rules::can_have_window(beside(host, pos, forward), beside(host, pos, forward.opposite()));
-    Some(rules::settle(current.axis, current.shape, (axis, rules::shape_for(on_left, on_right, window))))
+    let window = rules::can_have_window(
+        beside(host, pos, forward),
+        beside(host, pos, forward.opposite()),
+    );
+    Some(rules::settle(
+        current.axis,
+        current.shape,
+        (axis, rules::shape_for(on_left, on_right, window)),
+    ))
 }
 
 /// `BrassTunnelBlockEntity.getAdjacent`: the Brass Tunnel beside this one on the left (the
 /// counter-clockwise side of the axis) or the right, over a belt of the same axis.
 pub fn adjacent(host: &dyn Host, pos: Pos, axis: Axis, left: bool) -> Option<Pos> {
     let base = rules::positive(axis);
-    let dir = if left { counter_clockwise(base) } else { base.clockwise_about(Axis::Y) };
+    let dir = if left {
+        counter_clockwise(base)
+    } else {
+        base.clockwise_about(Axis::Y)
+    };
     let at = add(pos, dir);
     if host.block(at) != BRASS {
         return None;
     }
-    if host.block_property(at, "axis").as_deref().and_then(Axis::from_name) != Some(axis) {
+    if host
+        .block_property(at, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
+        != Some(axis)
+    {
         return None;
     }
     host.mod_block_entity(at)?;
@@ -382,7 +408,13 @@ pub struct Connections {
 /// `BeltTunnelBlockEntity.updateTunnelConnections` and `BrassTunnelBlockEntity`'s: the sides and
 /// flaps for a tunnel of this axis and shape, and whether a Brass Tunnel beside it (with flaps of
 /// its own) is connected.
-pub fn connections(host: &dyn Host, pos: Pos, brass: bool, axis: Axis, shape: Shape) -> Connections {
+pub fn connections(
+    host: &dyn Host,
+    pos: Pos,
+    brass: bool,
+    axis: Axis,
+    shape: Shape,
+) -> Connections {
     let sides = rules::sides(axis, shape);
     let flaps = rules::flaps(&sides, |d| {
         if beside(host, pos, d) == Beside::Other {
@@ -398,7 +430,12 @@ pub fn connections(host: &dyn Host, pos: Pos, brass: bool, axis: Axis, shape: Sh
                 .and_then(|at| host.mod_block_entity(at))
                 .is_some_and(|e| !dirs_of(&e.nbt, FLAPS).is_empty())
     };
-    Connections { left: connected(true), right: connected(false), sides, flaps }
+    Connections {
+        left: connected(true),
+        right: connected(false),
+        sides,
+        flaps,
+    }
 }
 
 /// `BrassTunnelBlockEntity.hasDistributionBehaviour` for the tunnel with this saved data.
@@ -441,7 +478,9 @@ mod tests {
         assert_eq!(swing_of(&nbt, Dir::North), Some((false, 20)));
         assert_eq!(swing_of(&nbt, Dir::West), Some((false, 12)));
         assert_eq!(swing_of(&nbt, Dir::South), None);
-        let Some(Tag::List(list)) = util::get(&nbt, SWINGS) else { panic!() };
+        let Some(Tag::List(list)) = util::get(&nbt, SWINGS) else {
+            panic!()
+        };
         assert_eq!(list.len(), 2);
     }
 
@@ -468,7 +507,12 @@ mod tests {
     #[test]
     fn the_distribution_state_round_trips() {
         let pos = [3, 70, 9];
-        let stack = ItemStack { item: "minecraft:coal".into(), count: 7, damage: 0, extra: Default::default() };
+        let stack = ItemStack {
+            item: "minecraft:coal".into(),
+            count: 7,
+            damage: 0,
+            extra: Default::default(),
+        };
         let mut state = State::new(pos);
         state.count = 7;
         state.entered_from = Some(Dir::North);
@@ -477,8 +521,20 @@ mod tests {
         state.new_item_arrived = true;
         state.synced_output_active = true;
         state.targets = [
-            vec![Output { tunnel: [3, 70, 10], side: Dir::East }],
-            vec![Output { tunnel: pos, side: Dir::South }, Output { tunnel: [4, 70, 9], side: Dir::West }],
+            vec![Output {
+                tunnel: [3, 70, 10],
+                side: Dir::East,
+            }],
+            vec![
+                Output {
+                    tunnel: pos,
+                    side: Dir::South,
+                },
+                Output {
+                    tunnel: [4, 70, 9],
+                    side: Dir::West,
+                },
+            ],
         ];
         let mut nbt = Compound::new();
         write_state(&mut nbt, &state, Some(&stack));

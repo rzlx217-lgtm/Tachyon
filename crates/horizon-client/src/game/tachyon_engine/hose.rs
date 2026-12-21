@@ -63,7 +63,10 @@ pub(super) struct Hose {
 /// `n` under the pulley may take it; stopped, it settles on a whole block.
 pub(super) fn step(hose: Hose, speed: f32, open: impl Fn(i32) -> bool) -> Hose {
     if speed == 0.0 {
-        return Hose { offset: hose.offset.round(), moving: false };
+        return Hose {
+            offset: hose.offset.round(),
+            moving: false,
+        };
     }
     let mut offset = hose.offset + speed / 512.0;
     let mut moving = true;
@@ -109,7 +112,10 @@ fn distance(a: [i32; 3], b: [i32; 3]) -> i64 {
 /// FluidDrainingBehaviour: the fluid of the body at `root` and the source to take from it, its
 /// highest and of those the farthest from the hose; no source to take when the body is bottomless
 /// (`is_bottomless`, water or lava of at least `THRESHOLD` blocks). None with no fluid there.
-pub(super) fn drain(root: [i32; 3], cell: impl Fn([i32; 3]) -> Cell) -> Option<(&'static str, Option<[i32; 3]>)> {
+pub(super) fn drain(
+    root: [i32; 3],
+    cell: impl Fn([i32; 3]) -> Cell,
+) -> Option<(&'static str, Option<[i32; 3]>)> {
     let fluid = cell(root).fluid()?;
     let mut seen = HashSet::from([root]);
     let mut queue = VecDeque::from([root]);
@@ -143,7 +149,11 @@ pub(super) fn drain(root: [i32; 3], cell: impl Fn([i32; 3]) -> Cell) -> Option<(
 
 /// FluidFillingBehaviour: where a bucket of `fluid` poured at `root` goes: the lowest free place
 /// reached through free places and the same fluid, no higher than `root`, the nearest of them.
-pub(super) fn fill(root: [i32; 3], fluid: &str, cell: impl Fn([i32; 3]) -> Cell) -> Option<[i32; 3]> {
+pub(super) fn fill(
+    root: [i32; 3],
+    fluid: &str,
+    cell: impl Fn([i32; 3]) -> Cell,
+) -> Option<[i32; 3]> {
     let passes = |c: Cell| c == Cell::Free || c.fluid() == Some(fluid);
     let takes = |c: Cell| c == Cell::Free || c == Cell::Flowing(fluid_static(fluid));
     if !passes(cell(root)) {
@@ -153,7 +163,9 @@ pub(super) fn fill(root: [i32; 3], fluid: &str, cell: impl Fn([i32; 3]) -> Cell)
     let mut queue = VecDeque::from([root]);
     let mut best: Option<[i32; 3]> = None;
     while let Some(p) = queue.pop_front() {
-        if takes(cell(p)) && best.is_none_or(|b| (p[1], distance(p, root)) < (b[1], distance(b, root))) {
+        if takes(cell(p))
+            && best.is_none_or(|b| (p[1], distance(p, root)) < (b[1], distance(b, root)))
+        {
             best = Some(p);
         }
         if seen.len() >= THRESHOLD {
@@ -197,7 +209,11 @@ impl super::super::Game<'_> {
             _ if self.res.facts().get(state).replaceable => return Cell::Free,
             _ => return Cell::Blocked,
         };
-        if source { Cell::Source(fluid) } else { Cell::Flowing(fluid) }
+        if source {
+            Cell::Source(fluid)
+        } else {
+            Cell::Flowing(fluid)
+        }
     }
 
     /// The owner's hoses a tick, each pulley's by its speed.
@@ -207,9 +223,12 @@ impl super::super::Game<'_> {
         }
         let dimension = self.native_dimension();
         let pulleys: Vec<([i32; 3], f32, Hose)> = super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return Vec::new() };
+            let Some(o) = owners.get_mut(dimension) else {
+                return Vec::new();
+            };
             let parts = &o.index.parts;
-            o.hoses.retain(|p, _| matches!(parts.get(p), Some(Part::HosePulley(_))));
+            o.hoses
+                .retain(|p, _| matches!(parts.get(p), Some(Part::HosePulley(_))));
             (parts.iter())
                 .filter(|(_, part)| matches!(part, Part::HosePulley(_)))
                 .map(|(p, _)| {
@@ -219,7 +238,9 @@ impl super::super::Game<'_> {
                 .collect()
         });
         for (p, speed, hose) in pulleys {
-            let next = step(hose, speed, |n| n > 0 && self.tachyon_cell([p[0], p[1] - n, p[2]]) != Cell::Blocked);
+            let next = step(hose, speed, |n| {
+                n > 0 && self.tachyon_cell([p[0], p[1] - n, p[2]]) != Cell::Blocked
+            });
             if next != hose {
                 super::OWNERS.with_borrow_mut(|owners| {
                     if let Some(o) = owners.get_mut(dimension) {
@@ -234,7 +255,8 @@ impl super::super::Game<'_> {
     /// Where a stopped hose of the pulley at `p` reaches, if it is down.
     pub(super) fn tachyon_hose_root(&self, p: [i32; 3]) -> Option<[i32; 3]> {
         let dimension = self.native_dimension();
-        let hose = super::OWNERS.with_borrow(|owners| owners.get(dimension).and_then(|o| o.hoses.get(&p)).copied())?;
+        let hose = super::OWNERS
+            .with_borrow(|owners| owners.get(dimension).and_then(|o| o.hoses.get(&p)).copied())?;
         let down = hose.offset.ceil() as i32;
         (!hose.moving && down >= 1).then_some([p[0], p[1] - down, p[2]])
     }
@@ -243,7 +265,11 @@ impl super::super::Game<'_> {
     pub(super) fn tachyon_hose_peek(&mut self, p: [i32; 3]) -> Option<(String, u32)> {
         let dimension = self.native_dimension();
         let held = super::OWNERS.with_borrow(|owners| {
-            owners.get(dimension).and_then(|o| o.open_ends.get(&p)).filter(|t| t.amount > 0).cloned()
+            owners
+                .get(dimension)
+                .and_then(|o| o.open_ends.get(&p))
+                .filter(|t| t.amount > 0)
+                .cloned()
         });
         if let Some(t) = held {
             return Some((t.fluid, t.amount));
@@ -258,7 +284,13 @@ impl super::super::Game<'_> {
         }
         super::OWNERS.with_borrow_mut(|owners| {
             let o = owners.get_mut(dimension)?;
-            o.open_ends.insert(p, Tank { fluid: fluid.to_owned(), amount: BUCKET });
+            o.open_ends.insert(
+                p,
+                Tank {
+                    fluid: fluid.to_owned(),
+                    amount: BUCKET,
+                },
+            );
             Some((fluid.to_owned(), BUCKET))
         })
     }
@@ -269,13 +301,23 @@ impl super::super::Game<'_> {
         if !matches!(fluid, "minecraft:water" | "minecraft:lava") {
             return 0;
         }
-        let Some(root) = self.tachyon_hose_root(p) else { return 0 };
+        let Some(root) = self.tachyon_hose_root(p) else {
+            return 0;
+        };
         let n = super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return 0 };
-            o.open_ends.entry(p).or_default().fill(fluid, amount, BUCKET)
+            let Some(o) = owners.get_mut(dimension) else {
+                return 0;
+            };
+            o.open_ends
+                .entry(p)
+                .or_default()
+                .fill(fluid, amount, BUCKET)
         });
         let full = super::OWNERS.with_borrow(|owners| {
-            owners.get(dimension).and_then(|o| o.open_ends.get(&p)).is_some_and(|t| t.amount >= BUCKET && t.fluid == fluid)
+            owners
+                .get(dimension)
+                .and_then(|o| o.open_ends.get(&p))
+                .is_some_and(|t| t.amount >= BUCKET && t.fluid == fluid)
         });
         if full
             && let Some(at) = fill(root, fluid, |q| self.tachyon_cell(q))
@@ -304,11 +346,46 @@ mod tests {
         for _ in 0..20 {
             h = step(h, 256.0, open);
         }
-        assert_eq!(h, Hose { offset: 3.0, moving: false });
+        assert_eq!(
+            h,
+            Hose {
+                offset: 3.0,
+                moving: false
+            }
+        );
         let up = step(h, -256.0, open);
-        assert_eq!(up, Hose { offset: 2.5, moving: true });
-        assert_eq!(step(Hose { offset: 0.2, moving: true }, -256.0, open), Hose::default());
-        assert_eq!(step(Hose { offset: 1.6, moving: true }, 0.0, open), Hose { offset: 2.0, moving: false });
+        assert_eq!(
+            up,
+            Hose {
+                offset: 2.5,
+                moving: true
+            }
+        );
+        assert_eq!(
+            step(
+                Hose {
+                    offset: 0.2,
+                    moving: true
+                },
+                -256.0,
+                open
+            ),
+            Hose::default()
+        );
+        assert_eq!(
+            step(
+                Hose {
+                    offset: 1.6,
+                    moving: true
+                },
+                0.0,
+                open
+            ),
+            Hose {
+                offset: 2.0,
+                moving: false
+            }
+        );
         assert_eq!(clockwise(Dir::North), Dir::East);
         assert_eq!(counter_clockwise(Dir::North), Dir::West);
         assert_eq!(horizontal(0.0), Dir::South);
@@ -340,7 +417,10 @@ mod tests {
         assert_eq!(fill([0, 2, 0], "minecraft:water", cell), Some([0, 0, 0]));
         pit.insert([0, 0, 0], Cell::Source("minecraft:water"));
         let cell = |p: [i32; 3]| pit.get(&p).copied().unwrap_or(Cell::Blocked);
-        assert!(matches!(fill([0, 2, 0], "minecraft:water", cell), Some([-1 | 1, 0, 0])));
+        assert!(matches!(
+            fill([0, 2, 0], "minecraft:water", cell),
+            Some([-1 | 1, 0, 0])
+        ));
         assert_eq!(fill([0, 2, 0], "minecraft:water", |_| Cell::Blocked), None);
     }
 
@@ -354,24 +434,42 @@ mod tests {
         assert!(!is_bottomless("create:honey", THRESHOLD));
 
         // 25 x 20 x 20 = 10,000 blocks, all within RANGE (128).
-        let in_box = |p: [i32; 3]| (-12..=12).contains(&p[0]) && (0..20).contains(&p[1]) && (-10..10).contains(&p[2]);
+        let in_box = |p: [i32; 3]| {
+            (-12..=12).contains(&p[0]) && (0..20).contains(&p[1]) && (-10..10).contains(&p[2])
+        };
         assert_eq!(
-            drain([0, 19, 0], |p| if in_box(p) { Cell::Source("minecraft:lava") } else { Cell::Blocked }),
+            drain([0, 19, 0], |p| if in_box(p) {
+                Cell::Source("minecraft:lava")
+            } else {
+                Cell::Blocked
+            }),
             Some(("minecraft:lava", None))
         );
         assert_eq!(
-            drain([0, 19, 0], |p| if in_box(p) { Cell::Source("minecraft:water") } else { Cell::Blocked }),
+            drain([0, 19, 0], |p| if in_box(p) {
+                Cell::Source("minecraft:water")
+            } else {
+                Cell::Blocked
+            }),
             Some(("minecraft:water", None))
         );
         // One block shy of THRESHOLD (9,999): drains a concrete source block.
         let (_, taken) = drain([0, 19, 0], |p| {
-            if in_box(p) && p != [12, 0, 9] { Cell::Source("minecraft:lava") } else { Cell::Blocked }
+            if in_box(p) && p != [12, 0, 9] {
+                Cell::Source("minecraft:lava")
+            } else {
+                Cell::Blocked
+            }
         })
         .unwrap();
         assert!(taken.is_some());
         // Non-bottomless fluid at >= THRESHOLD still drains a source block.
         let (_, honey) = drain([0, 19, 0], |p| {
-            if in_box(p) { Cell::Source("create:honey") } else { Cell::Blocked }
+            if in_box(p) {
+                Cell::Source("create:honey")
+            } else {
+                Cell::Blocked
+            }
         })
         .unwrap();
         assert!(honey.is_some());

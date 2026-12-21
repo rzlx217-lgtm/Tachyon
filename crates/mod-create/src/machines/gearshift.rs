@@ -5,13 +5,13 @@
 //! The rules are `create_kinetics::rules::gearshift` and `Kind::gearshift`/`Kind::clutch`; the
 //! header of the rules file lists the known differences.
 
-use create_kinetics::rules::gearshift::{Split, clutch_input, ends, half_speed, powered};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::gearshift::{Split, clutch_input, ends, half_speed, powered};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -115,7 +115,10 @@ impl Hooks for SplitShaft {
             };
             if input != before {
                 let name = input.map_or("", Dir::name);
-                event.entity.nbt.insert(INPUT.into(), Tag::String(name.into()));
+                event
+                    .entity
+                    .nbt
+                    .insert(INPUT.into(), Tag::String(name.into()));
                 changed = true;
             }
         }
@@ -155,7 +158,13 @@ impl Hooks for SplitShaft {
         // `SplitShaftRenderer`: each half at the speed times the face's modifier.
         for face in ends(axis) {
             let speed = half_speed(self.split, powered, rpm, face, input);
-            encased::draw_half(host, &mut *event.draw, face, speed, encased::shaft_phase(axis, event.pos));
+            encased::draw_half(
+                host,
+                &mut *event.draw,
+                face,
+                speed,
+                encased::shaft_phase(axis, event.pos),
+            );
         }
         event.draw.keep();
     }

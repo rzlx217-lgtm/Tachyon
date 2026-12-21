@@ -162,7 +162,9 @@ fn deserialize_layouts<'de, D: serde::Deserializer<'de>>(
 fn deserialize_visibility<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 14], D::Error> {
     let old = Vec::<u8>::deserialize(d)?;
     if !matches!(old.len(), 12 | 14) {
-        return Err(serde::de::Error::custom("expected 12 or 14 visibility values"));
+        return Err(serde::de::Error::custom(
+            "expected 12 or 14 visibility values",
+        ));
     }
     let mut values = [0; 14];
     values[..old.len()].copy_from_slice(&old);

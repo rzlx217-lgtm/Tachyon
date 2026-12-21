@@ -26,7 +26,8 @@ pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String
 
 /// Writes `value` as the JSON file at `path`, making its folder.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(value).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text =
+        serde_json::to_string_pretty(value).map_err(|e| format!("{}: {e}", path.display()))?;
     write_atomic(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -49,13 +50,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Where team `team`'s progress is kept under the mod's folder `dir`. None
 /// when the team's id cannot be a file name.
 pub fn progress_path(dir: &Path, team: &str) -> Option<PathBuf> {
-    let safe = (1..=64).contains(&team.len()) && team.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let safe = (1..=64).contains(&team.len())
+        && team
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     safe.then(|| dir.join("progress").join(format!("{team}.json")))
 }
 
 /// Team `team`'s progress: empty when it has no file yet.
 pub fn load_progress(dir: &Path, team: &str) -> Result<Progress, String> {
-    let path = progress_path(dir, team).ok_or_else(|| format!("`{team}` cannot name a progress file"))?;
+    let path =
+        progress_path(dir, team).ok_or_else(|| format!("`{team}` cannot name a progress file"))?;
     let mut progress: Progress = read_json(&path)?;
     if progress.version > FORMAT_VERSION {
         return Err(format!(
@@ -70,7 +75,8 @@ pub fn load_progress(dir: &Path, team: &str) -> Result<Progress, String> {
 }
 
 pub fn save_progress(dir: &Path, team: &str, progress: &Progress) -> Result<(), String> {
-    let path = progress_path(dir, team).ok_or_else(|| format!("`{team}` cannot name a progress file"))?;
+    let path =
+        progress_path(dir, team).ok_or_else(|| format!("`{team}` cannot name a progress file"))?;
     save_json(&path, progress)
 }
 
@@ -106,21 +112,45 @@ pub const PACK_FOLDER: &str = "quests";
 /// are removed, so a deleted chapter does not come back on the next load.
 pub fn save_pack(dir: &Path, file: &QuestFile) -> Result<(), String> {
     save_json(&dir.join("quests.json"), &file.settings)?;
-    let chapters = file.chapters.iter().enumerate().map(|(i, chapter)| (format!("{:02}_{}.json", i + 1, file_name(&chapter.id)), chapter));
+    let chapters = file.chapters.iter().enumerate().map(|(i, chapter)| {
+        (
+            format!("{:02}_{}.json", i + 1, file_name(&chapter.id)),
+            chapter,
+        )
+    });
     save_folder(&dir.join("chapters"), chapters)?;
-    let tables = file.reward_tables.iter().map(|table| (format!("{}.json", file_name(&table.id)), table));
+    let tables = file
+        .reward_tables
+        .iter()
+        .map(|table| (format!("{}.json", file_name(&table.id)), table));
     save_folder(&dir.join("reward_tables"), tables)
 }
 
 /// `id` as a file name: anything but letters, digits, `_` and `-` as `_`.
 fn file_name(id: &str) -> String {
-    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-    if safe.is_empty() { "unnamed".to_owned() } else { safe }
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if safe.is_empty() {
+        "unnamed".to_owned()
+    } else {
+        safe
+    }
 }
 
 /// Writes each (file name, value) in `folder`, then removes the folder's
 /// other `.json` files.
-fn save_folder<'a, T: Serialize + 'a>(folder: &Path, files: impl Iterator<Item = (String, &'a T)>) -> Result<(), String> {
+fn save_folder<'a, T: Serialize + 'a>(
+    folder: &Path,
+    files: impl Iterator<Item = (String, &'a T)>,
+) -> Result<(), String> {
     let mut written = Vec::new();
     for (name, value) in files {
         save_json(&folder.join(&name), value)?;
@@ -129,8 +159,15 @@ fn save_folder<'a, T: Serialize + 'a>(folder: &Path, files: impl Iterator<Item =
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Ok(());
     };
-    for path in entries.filter_map(|entry| entry.ok()).map(|entry| entry.path()) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    for path in entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+    {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         if name.ends_with(".json") && !written.contains(&name) {
             std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
@@ -142,7 +179,14 @@ fn save_folder<'a, T: Serialize + 'a>(folder: &Path, files: impl Iterator<Item =
 /// `069a79f4-44e9-4726-a5be-fca90e38aaf5`.
 pub fn uuid_string(uuid: u128) -> String {
     let hex = format!("{uuid:032x}");
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 #[cfg(test)]
@@ -165,7 +209,11 @@ mod tests {
         let mut progress = Progress::default();
         progress.tasks.insert("a/q/t".into(), 3);
         progress.completed.insert("a/done".into(), 20);
-        progress.claimed.entry("a/done/r".into()).or_default().insert(team.into());
+        progress
+            .claimed
+            .entry("a/done/r".into())
+            .or_default()
+            .insert(team.into());
         save_progress(&dir, team, &progress).unwrap();
         assert_eq!(load_progress(&dir, team), Ok(progress.clone()));
 
@@ -173,7 +221,10 @@ mod tests {
         progress.tasks.insert("a/q/t".into(), 4);
         save_progress(&dir, team, &progress).unwrap();
         assert_eq!(load_progress(&dir, team), Ok(progress));
-        let files: Vec<_> = std::fs::read_dir(dir.join("progress")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let files: Vec<_> = std::fs::read_dir(dir.join("progress"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(files, [std::ffi::OsString::from(format!("{team}.json"))]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -193,19 +244,40 @@ mod tests {
         assert!(err.contains("newer Horizon Quests (version 99"), "{err}");
 
         // An older or unmarked file loads as the current version.
-        std::fs::write(&path, "\u{feff}{ \"version\": 0, \"tasks\": { \"a/q/t\": 2 } }").unwrap();
+        std::fs::write(
+            &path,
+            "\u{feff}{ \"version\": 0, \"tasks\": { \"a/q/t\": 2 } }",
+        )
+        .unwrap();
         let progress = load_progress(&dir, "steve").unwrap();
-        assert_eq!((progress.version, progress.task("a/q/t")), (FORMAT_VERSION, 2));
+        assert_eq!(
+            (progress.version, progress.task("a/q/t")),
+            (FORMAT_VERSION, 2)
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn team_ids_must_be_file_names() {
         let dir = Path::new("world");
-        assert_eq!(progress_path(dir, "team_1"), Some(dir.join("progress").join("team_1.json")));
-        for bad in ["", "../steve", "a/b", "a\\b", "a.b", "con:", &"x".repeat(65)] {
+        assert_eq!(
+            progress_path(dir, "team_1"),
+            Some(dir.join("progress").join("team_1.json"))
+        );
+        for bad in [
+            "",
+            "../steve",
+            "a/b",
+            "a\\b",
+            "a.b",
+            "con:",
+            &"x".repeat(65),
+        ] {
             assert_eq!(progress_path(dir, bad), None, "{bad}");
-            assert!(load_progress(dir, bad).is_err() && save_progress(dir, bad, &Progress::default()).is_err());
+            assert!(
+                load_progress(dir, bad).is_err()
+                    && save_progress(dir, bad, &Progress::default()).is_err()
+            );
         }
     }
 
@@ -214,11 +286,17 @@ mod tests {
         let dir = folder("teams");
         assert_eq!(load_teams(&dir), Ok(Teams::default()));
         let mut teams = Teams::default();
-        teams.create("steve", "Steve", "Miners", 1, &mut || 3).unwrap();
+        teams
+            .create("steve", "Steve", "Miners", 1, &mut || 3)
+            .unwrap();
         save_teams(&dir, &teams).unwrap();
         assert_eq!(load_teams(&dir), Ok(teams));
         std::fs::write(dir.join(TEAMS_FILE), r#"{ "version": 99 }"#).unwrap();
-        assert!(load_teams(&dir).unwrap_err().contains("newer Horizon Quests"));
+        assert!(
+            load_teams(&dir)
+                .unwrap_err()
+                .contains("newer Horizon Quests")
+        );
         std::fs::write(dir.join(TEAMS_FILE), "{ broken").unwrap();
         assert!(load_teams(&dir).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -232,9 +310,21 @@ mod tests {
         std::fs::create_dir_all(dir.join("chapters")).unwrap();
         std::fs::write(dir.join("chapters").join("old.json"), "{}").unwrap();
         std::fs::write(dir.join("chapters").join("notes.txt"), "kept").unwrap();
-        let quest = Quest { id: "q".into(), title: "Q".into(), ..Quest::default() };
-        let chapter = |id: &str| Chapter { id: id.into(), title: id.into(), quests: vec![quest.clone()], ..Chapter::default() };
-        let file = QuestFile { chapters: vec![chapter("zeta"), chapter("alpha")], ..QuestFile::default() };
+        let quest = Quest {
+            id: "q".into(),
+            title: "Q".into(),
+            ..Quest::default()
+        };
+        let chapter = |id: &str| Chapter {
+            id: id.into(),
+            title: id.into(),
+            quests: vec![quest.clone()],
+            ..Chapter::default()
+        };
+        let file = QuestFile {
+            chapters: vec![chapter("zeta"), chapter("alpha")],
+            ..QuestFile::default()
+        };
         save_pack(&dir, &file).unwrap();
         let loaded = validate::load_dir(&dir);
         assert_eq!(loaded.errors(), 0, "{:?}", loaded.problems);
@@ -250,7 +340,10 @@ mod tests {
         let uuid = 0x069a79f4_44e9_4726_a5be_fca90e38aaf5_u128;
         assert_eq!(uuid_string(uuid), "069a79f4-44e9-4726-a5be-fca90e38aaf5");
         assert_eq!(uuid_string(1), "00000000-0000-0000-0000-000000000001");
-        assert_eq!(uuid_string(u128::MAX), "ffffffff-ffff-ffff-ffff-ffffffffffff");
+        assert_eq!(
+            uuid_string(u128::MAX),
+            "ffffffff-ffff-ffff-ffff-ffffffffffff"
+        );
         assert!(progress_path(Path::new("w"), &uuid_string(uuid)).is_some());
     }
 }

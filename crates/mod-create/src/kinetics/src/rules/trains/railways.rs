@@ -50,7 +50,13 @@ pub struct Railways {
 
 impl Railways {
     pub fn new() -> Railways {
-        Railways { nets: RailNetworks::new(), trains: BTreeMap::new(), moving: Vec::new(), waiting: Vec::new(), events: Vec::new() }
+        Railways {
+            nets: RailNetworks::new(),
+            trains: BTreeMap::new(),
+            moving: Vec::new(),
+            waiting: Vec::new(),
+            events: Vec::new(),
+        }
     }
 
     /// `addTrain(train)`: it starts on the moving list.
@@ -76,7 +82,11 @@ impl Railways {
 
     /// The trains in tick order: waiting first, then moving.
     pub fn tick_order(&self) -> Vec<Uuid> {
-        self.waiting.iter().chain(self.moving.iter()).copied().collect()
+        self.waiting
+            .iter()
+            .chain(self.moving.iter())
+            .copied()
+            .collect()
     }
 
     pub fn is_waiting(&self, id: Uuid) -> bool {
@@ -98,7 +108,9 @@ impl Railways {
             self.with_train(*id, |t, nets, _others, _events| t.early_tick(nets, world));
         }
         for id in &order {
-            self.with_train(*id, |t, nets, others, events| t.tick(nets, others, world, events));
+            self.with_train(*id, |t, nets, others, events| {
+                t.tick(nets, others, world, events)
+            });
         }
 
         let mut i = 0;
@@ -145,9 +157,20 @@ impl Railways {
     }
 
     /// Lends one train, taken out of the map, with the networks and the others.
-    fn with_train(&mut self, id: Uuid, f: impl FnOnce(&mut Train, &mut RailNetworks, &mut BTreeMap<Uuid, Train>, &mut Vec<TrainEvent>)) {
-        let Some(mut train) = self.trains.remove(&id) else { return };
-        f(&mut train, &mut self.nets, &mut self.trains, &mut self.events);
+    fn with_train(
+        &mut self,
+        id: Uuid,
+        f: impl FnOnce(&mut Train, &mut RailNetworks, &mut BTreeMap<Uuid, Train>, &mut Vec<TrainEvent>),
+    ) {
+        let Some(mut train) = self.trains.remove(&id) else {
+            return;
+        };
+        f(
+            &mut train,
+            &mut self.nets,
+            &mut self.trains,
+            &mut self.events,
+        );
         self.trains.insert(id, train);
     }
 
@@ -198,7 +221,10 @@ impl Railways {
                             if t.graph != Some(*graph) || t.update_signal_blocks {
                                 continue;
                             }
-                            if t.travelling_points().iter().any(|tp| tp.node1 == Some(*from) && tp.node2 == Some(*to)) {
+                            if t.travelling_points()
+                                .iter()
+                                .any(|tp| tp.node1 == Some(*from) && tp.node2 == Some(*to))
+                            {
                                 t.update_signal_blocks = true;
                             }
                         }
@@ -224,12 +250,35 @@ impl Railways {
         if !train.can_disassemble(entity_of) {
             return None;
         }
-        let placements = train.disassembly_positions(direction, pos).into_iter().map(|(i, p)| (i, train.carriages[i].id, p)).collect();
+        let placements = train
+            .disassembly_positions(direction, pos)
+            .into_iter()
+            .map(|(i, p)| (i, train.carriages[i].id, p))
+            .collect();
         let station = train.current_station_in(&self.nets).map(|p| p.id);
-        let schedule = if train.runtime.is_auto_schedule { None } else { train.runtime.schedule.clone() };
-        let plan = DisassemblyPlan { placements, station, train_name: train.name.clone(), map_color_index: train.map_color_index, schedule };
+        let schedule = if train.runtime.is_auto_schedule {
+            None
+        } else {
+            train.runtime.schedule.clone()
+        };
+        let plan = DisassemblyPlan {
+            placements,
+            station,
+            train_name: train.name.clone(),
+            map_color_index: train.map_color_index,
+            schedule,
+        };
         if let (Some(s), Some(g)) = (station, train.graph) {
-            if let Some(st) = self.nets.graphs.get_mut(&g).and_then(|g| g.edge_points.get_mut(super::graph::EdgePointType::Station, s)).and_then(|p| p.station_mut()) {
+            if let Some(st) = self
+                .nets
+                .graphs
+                .get_mut(&g)
+                .and_then(|g| {
+                    g.edge_points
+                        .get_mut(super::graph::EdgePointType::Station, s)
+                })
+                .and_then(|p| p.station_mut())
+            {
                 st.cancel_reservation(id);
             }
         }

@@ -1,7 +1,9 @@
 //! Create's continuous OBB collider, with the vessel's full rotation about its centre of mass.
 use crate::net::VesselSnapshot;
 use crate::solid::{to_local, to_world};
-use aeronautics_physics::math::{Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_dot, v_len, v_scale, v_sub};
+use aeronautics_physics::math::{
+    Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_dot, v_len, v_scale, v_sub,
+};
 use create_kinetics::rules::collider::{
     EntityBody, StructurePose, can_collide_with, save_client_player_from_clipping,
 };
@@ -127,8 +129,12 @@ pub(crate) fn collide(
     // Sample the old deck before testing the new pose. At 40 blocks/s a rider
     // can be standing on a block that has moved entirely beyond their feet.
     let mut carried = None;
-    if v_dot(carry, carry) > 1e-12 && actor.motion[1] <= 0.
-        && hull.world_bounds(previous, com).inflate(0.1).intersects(&actor.bounding_box)
+    if v_dot(carry, carry) > 1e-12
+        && actor.motion[1] <= 0.
+        && hull
+            .world_bounds(previous, com)
+            .inflate(0.1)
+            .intersects(&actor.bounding_box)
     {
         let up = quat_rotate_inv(previous.1, [0., 0.1, 0.]);
         let from = v_add(old_local, up);
@@ -145,8 +151,11 @@ pub(crate) fn collide(
             carry = [0.; 3];
         }
     }
-    if !hull.world_bounds(current, com).inflate(0.5)
-        .intersects(&actor.bounding_box.expand_towards(actor.motion)) {
+    if !hull
+        .world_bounds(current, com)
+        .inflate(0.5)
+        .intersects(&actor.bounding_box.expand_towards(actor.motion))
+    {
         return carried;
     }
     let mut obb = OrientedBB::from_aabb(&actor.bounding_box.inflate(1e-7));
@@ -231,7 +240,8 @@ pub(crate) fn server_pass_with_hull(
     let area = Aabb::new(
         [0, 1, 2].map(|i| current.min[i].min(old.min[i])),
         [0, 1, 2].map(|i| current.max[i].max(old.max[i])),
-    ).inflate(2.);
+    )
+    .inflate(2.);
     let Some(entities) = level.entities_in(&*host, area.min, area.max) else {
         return;
     };

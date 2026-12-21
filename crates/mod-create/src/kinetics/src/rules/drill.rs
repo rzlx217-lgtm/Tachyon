@@ -281,10 +281,7 @@ mod tests {
         let mut breaker = Breaker::default();
         breaker.lazy_tick();
         // `ticksUntilNextProgress` starts at 0: the first tick evaluates.
-        assert_eq!(
-            breaker.tick(32.0, stone),
-            Step::Cracking { stage: 1 }
-        );
+        assert_eq!(breaker.tick(32.0, stone), Step::Cracking { stage: 1 });
     }
 
     #[test]

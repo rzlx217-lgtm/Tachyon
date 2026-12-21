@@ -31,7 +31,11 @@ pub fn speed_dial(rpm: f32) -> f32 {
     } else if speed < MEDIUM_SPEED {
         lerp(speed / MEDIUM_SPEED, 0.0, 0.45)
     } else if speed < FAST_SPEED {
-        lerp((speed - MEDIUM_SPEED) / (FAST_SPEED - MEDIUM_SPEED), 0.45, 0.75)
+        lerp(
+            (speed - MEDIUM_SPEED) / (FAST_SPEED - MEDIUM_SPEED),
+            0.45,
+            0.75,
+        )
     } else {
         lerp((speed - FAST_SPEED) / (MAX_SPEED - FAST_SPEED), 0.75, 1.125)
     }
@@ -128,11 +132,7 @@ pub struct Context {
 /// `GaugeBlock.getStateForPlacement`. `on_shaft` is whether the block clicked has a shaft end
 /// through the face clicked; `shaft_beside(d)` whether the block on side `d` of the gauge has
 /// one pointing at it (`prefersConnectionTo`).
-pub fn placement(
-    context: Context,
-    on_shaft: bool,
-    shaft_beside: impl Fn(Dir) -> bool,
-) -> Placing {
+pub fn placement(context: Context, on_shaft: bool, shaft_beside: impl Fn(Dir) -> bool) -> Placing {
     let Context {
         face,
         horizontal,
@@ -142,7 +142,11 @@ pub fn placement(
         let look_positive = looking.sign() > 0;
         return match face.axis() {
             Axis::X => Placing {
-                facing: if look_positive { Dir::North } else { Dir::South },
+                facing: if look_positive {
+                    Dir::North
+                } else {
+                    Dir::South
+                },
                 along_first: true,
             },
             Axis::Y => Placing {
@@ -311,11 +315,9 @@ mod tests {
     #[test]
     fn a_gauge_lines_its_shaft_up_with_the_shafts_beside_it() {
         // A shaft above or below a wall gauge: its shaft goes vertical.
-        let placed = placement(
-            context(Dir::North, Dir::North, Dir::North),
-            false,
-            |side| side == Dir::Up,
-        );
+        let placed = placement(context(Dir::North, Dir::North, Dir::North), false, |side| {
+            side == Dir::Up
+        });
         assert_eq!(rotation_axis(placed.facing, placed.along_first), Axis::Y);
         // On the floor with a shaft to the east: the shaft lies along x.
         let placed = placement(context(Dir::Up, Dir::South, Dir::Down), false, |side| {
@@ -373,7 +375,10 @@ mod tests {
     fn a_wrench_click_on_the_x_faces_turns_up_to_south_as_vanilla_does() {
         // `IWrenchable.getRotatedBlockState` -> `Direction.getClockWise(X)` = `getClockWiseX`:
         // up, south, down, north.
-        let up = Placing { facing: Dir::Up, along_first: true };
+        let up = Placing {
+            facing: Dir::Up,
+            along_first: true,
+        };
         assert_eq!(wrenched(up, Axis::X).facing, Dir::South);
         let mut d = Dir::Up;
         let seen: Vec<Dir> = (0..4)
@@ -386,9 +391,15 @@ mod tests {
         // The same table as the drill's, the wheel's and the fan's.
         for facing in Dir::ALL {
             for axis in Axis::ALL {
-                assert_eq!(clockwise(facing, axis), crate::rules::drill::clockwise(facing, axis));
+                assert_eq!(
+                    clockwise(facing, axis),
+                    crate::rules::drill::clockwise(facing, axis)
+                );
                 if facing.axis() != axis {
-                    assert_eq!(clockwise(facing, axis), crate::rules::large_water_wheel::clockwise(facing, axis));
+                    assert_eq!(
+                        clockwise(facing, axis),
+                        crate::rules::large_water_wheel::clockwise(facing, axis)
+                    );
                 }
             }
         }

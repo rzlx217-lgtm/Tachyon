@@ -26,8 +26,8 @@
 use super::hu_blocks::{HU_BLOCKS, HuBlock};
 use super::sh_land::{self, Class};
 use super::{Act, Blocks, Plan, Rng, Target, mh, pk_load_rows, sound_from, vnoise};
-use crate::sdk::atlas;
 use crate::lasers::Laser;
+use crate::sdk::atlas;
 use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -56,7 +56,15 @@ const HU_DIG1: f64 = 105.0;
 pub(super) const HU_V: f64 = 40.0;
 const HU_SPIN: f64 = -1.0;
 /// How hard the wind blows (0 to 1) through the strike, at these times, straight between them.
-const SPIN_K: [(f64, f64); 7] = [(0.0, 0.04), (8.0, 0.15), (26.0, 1.0), (44.0, 1.0), (50.0, 0.35), (58.0, 0.08), (64.0, 0.0)];
+const SPIN_K: [(f64, f64); 7] = [
+    (0.0, 0.04),
+    (8.0, 0.15),
+    (26.0, 1.0),
+    (44.0, 1.0),
+    (50.0, 0.35),
+    (58.0, 0.08),
+    (64.0, 0.0),
+];
 
 pub(crate) fn spin(t: f64) -> f64 {
     for w in SPIN_K.windows(2) {
@@ -83,7 +91,11 @@ pub(super) fn spin_int(t: f64) -> f64 {
 }
 /// The wind's shape out from the middle (a Rankine vortex, softened): rising to the eyewall, falling off past it.
 pub(super) fn wind_shape(r: f64) -> f64 {
-    if r < HU_R_W { r / HU_R_W } else { (HU_R_W / r).powf(0.55) }
+    if r < HU_R_W {
+        r / HU_R_W
+    } else {
+        (HU_R_W / r).powf(0.55)
+    }
 }
 /// How fast the wind turns round the middle at r at full strength (radians a second).
 pub(crate) fn omega(r: f64) -> f64 {
@@ -196,15 +208,30 @@ fn c565(c: [u8; 3]) -> u32 {
 /// Block `name`'s place in HU_BLOCKS (none for a block the table doesn't know: a mod's, left alone).
 pub(super) fn hu_block(name: &str) -> Option<u16> {
     let n = name.split('[').next().unwrap_or(name);
-    HU_BLOCKS.binary_search_by(|b| b.name.cmp(n)).ok().map(|i| i as u16)
+    HU_BLOCKS
+        .binary_search_by(|b| b.name.cmp(n))
+        .ok()
+        .map(|i| i as u16)
 }
 /// Block `b`'s faces' colours (top, sides, bottom), tinted as the game tints it with `grass` and `foliage` (0xRRGGBB;
 /// 0 the default's).
 pub(super) fn bk_rgb(b: u16, grass: u32, foliage: u32) -> [[u8; 3]; 3] {
     let k: &HuBlock = &HU_BLOCKS[b as usize];
     let t = match k.tint {
-        1 => if grass == 0 { 0x91BD59 } else { grass },
-        2 => if foliage == 0 { 0x77AB2F } else { foliage },
+        1 => {
+            if grass == 0 {
+                0x91BD59
+            } else {
+                grass
+            }
+        }
+        2 => {
+            if foliage == 0 {
+                0x77AB2F
+            } else {
+                foliage
+            }
+        }
         _ => 0xFFFFFF,
     };
     let tint = |c: [u8; 3]| -> [u8; 3] {
@@ -229,11 +256,21 @@ pub(super) fn bk_words(b: u16, grass: u32, foliage: u32) -> [u32; HU_BKW] {
     w[0] = c565(t) | c565(s) << 16;
     w[1] = c565(d) | u32::from(b) << 16;
     // (its tints, to pack it again from the table alone: `hu_repack`)
-    let q = |c: u32| if c == 0 { 0 } else { c565([(c >> 16) as u8, (c >> 8) as u8, c as u8]).max(1) };
+    let q = |c: u32| {
+        if c == 0 {
+            0
+        } else {
+            c565([(c >> 16) as u8, (c >> 8) as u8, c as u8]).max(1)
+        }
+    };
     w[HU_BKW - 1] = q(grass) | q(foliage) << 16;
     if let Some(f) = sprites_of(b) {
         for (k, side) in [1usize, 0, 2].into_iter().enumerate() {
-            w[2 + 3 * k..5 + 3 * k].copy_from_slice(&face_words(f.sides.get(side).map_or(&[][..], |v| &v[..]), grass, foliage));
+            w[2 + 3 * k..5 + 3 * k].copy_from_slice(&face_words(
+                f.sides.get(side).map_or(&[][..], |v| &v[..]),
+                grass,
+                foliage,
+            ));
         }
     }
     w
@@ -247,8 +284,20 @@ fn face_words(faces: &[atlas::Face], grass: u32, foliage: u32) -> [u32; 3] {
     let tint = |t: &atlas::Tint| -> u32 {
         let c = match t {
             atlas::Tint::None => return 0xFFFF,
-            atlas::Tint::Grass => if grass == 0 { 0x91BD59 } else { grass },
-            atlas::Tint::Foliage | atlas::Tint::DryFoliage => if foliage == 0 { 0x77AB2F } else { foliage },
+            atlas::Tint::Grass => {
+                if grass == 0 {
+                    0x91BD59
+                } else {
+                    grass
+                }
+            }
+            atlas::Tint::Foliage | atlas::Tint::DryFoliage => {
+                if foliage == 0 {
+                    0x77AB2F
+                } else {
+                    foliage
+                }
+            }
             atlas::Tint::Water => 0x3F76E4,
             atlas::Tint::Fixed(c) => *c,
         };
@@ -258,7 +307,10 @@ fn face_words(faces: &[atlas::Face], grass: u32, foliage: u32) -> [u32; 3] {
         if f.sprite.array != 0 || f.sprite.layer >= 1 << 13 {
             return 0;
         }
-        1 | u32::from(f.sprite.cutout) << 1 | f.sprite.layer << 2 | u32::from(f.translucent) << 15 | tint(&f.tint) << 16
+        1 | u32::from(f.sprite.cutout) << 1
+            | f.sprite.layer << 2
+            | u32::from(f.translucent) << 15
+            | tint(&f.tint) << 16
     };
     let mut w = [0u32; 3];
     let flat: Vec<&atlas::Face> = faces.iter().filter(|f| f.inset < 0.01).collect();
@@ -288,7 +340,10 @@ fn sprites_of(b: u16) -> Option<std::rc::Rc<atlas::BlockFaces>> {
         s.1.entry(b)
             .or_insert_with(|| {
                 crate::meter::spend(40_000);
-                atlas::block_sprites(&[HU_BLOCKS[b as usize].name.to_string()]).pop().flatten().map(std::rc::Rc::new)
+                atlas::block_sprites(&[HU_BLOCKS[b as usize].name.to_string()])
+                    .pop()
+                    .flatten()
+                    .map(std::rc::Rc::new)
             })
             .clone()
     })
@@ -319,7 +374,13 @@ pub(crate) fn hu_repack(data: &mut [u32]) {
 /// leaves, an oak log, coarse dirt.
 fn default_kinds() -> Kinds {
     let mut k = Kinds::default();
-    for n in ["minecraft:grass_block", "minecraft:dirt", "minecraft:oak_leaves", "minecraft:oak_log", "minecraft:coarse_dirt"] {
+    for n in [
+        "minecraft:grass_block",
+        "minecraft:dirt",
+        "minecraft:oak_leaves",
+        "minecraft:oak_log",
+        "minecraft:coarse_dirt",
+    ] {
         if let Some(b) = hu_block(n) {
             k.of(b, 0, 0);
         }
@@ -387,14 +448,25 @@ impl TreeRec {
         w[1] = (self.z as f32).to_bits();
         w[2] = (self.gdy as f32).to_bits();
         w[3] = (self.t_up as f32).to_bits();
-        let hi = self.spans.iter().filter(|s| s.0 <= s.1).map(|s| s.1).max().unwrap_or(0).max(self.trunk);
+        let hi = self
+            .spans
+            .iter()
+            .filter(|s| s.0 <= s.1)
+            .map(|s| s.1)
+            .max()
+            .unwrap_or(0)
+            .max(self.trunk);
         w[4] = u32::from(self.trunk.min(31)) | u32::from(hi.min(31)) << 5;
         w[5] = u32::from(self.wood_bk) | u32::from(self.leaf_bk) << 16;
         w[6] = (self.t_break as f32).to_bits();
         // (how far the wind has turned things by the time it is torn up: its path's angle counts from it)
         w[7] = (spin_int(self.t_up) as f32).to_bits();
         for (c, s) in self.spans.iter().enumerate() {
-            let v = if s.0 <= s.1 { u32::from(s.0.min(31)) | u32::from(s.1.min(31)) << 5 } else { 31 };
+            let v = if s.0 <= s.1 {
+                u32::from(s.0.min(31)) | u32::from(s.1.min(31)) << 5
+            } else {
+                31
+            };
             w[8 + c / 3] |= v << (10 * (c % 3));
         }
         w[25] = (self.t_land as f32).to_bits();
@@ -413,7 +485,10 @@ pub(super) struct TreeAt {
     pub up: bool,
 }
 pub(super) fn tree_orbit(i: u32, seed: u32) -> (f64, f64) {
-    (70.0 + 50.0 * mh(i, seed, 0xa1), 25.0 + 115.0 * mh(i, seed, 0xa2).powf(1.4))
+    (
+        70.0 + 50.0 * mh(i, seed, 0xa1),
+        25.0 + 115.0 * mh(i, seed, 0xa2).powf(1.4),
+    )
 }
 fn tree_lifted(tr: &TreeRec, i: u32, seed: u32, t: f64) -> [f64; 3] {
     let (r_orb, y_orb) = tree_orbit(i, seed);
@@ -440,7 +515,12 @@ pub(super) struct Landing {
     pub m: [f64; 2],
     pub d: [f64; 2],
 }
-pub(super) fn tree_landing(tr: &TreeRec, i: u32, seed: u32, ground: &dyn Fn(f64, f64) -> f64) -> Option<Landing> {
+pub(super) fn tree_landing(
+    tr: &TreeRec,
+    i: u32,
+    seed: u32,
+    ground: &dyn Fn(f64, f64) -> f64,
+) -> Option<Landing> {
     if tr.t_up >= HU_FLING || tr.t_break < 1e8 {
         return None;
     }
@@ -454,7 +534,13 @@ pub(super) fn tree_landing(tr: &TreeRec, i: u32, seed: u32, ground: &dyn Fn(f64,
     let s = solve(yl);
     let h = v[0].hypot(v[2]).max(1e-9);
     let d = [v[0] / h, v[2] / h];
-    Some(Landing { t: HU_FLING + s, yl, yaw: d[1].atan2(d[0]), m: [pf[0] + v[0] * s, pf[2] + v[2] * s], d })
+    Some(Landing {
+        t: HU_FLING + s,
+        yl,
+        yaw: d[1].atan2(d[0]),
+        m: [pf[0] + v[0] * s, pf[2] + v[2] * s],
+        d,
+    })
 }
 /// Its landing, set on the record (for the pass's words).
 fn set_landing(tr: &mut TreeRec, i: u32, seed: u32, ground: &dyn Fn(f64, f64) -> f64) {
@@ -476,7 +562,11 @@ pub(super) fn tree_cells(tr: &TreeRec, l: &Landing, cap: usize) -> Vec<([i32; 3]
     let at = |i: i32, y: i32, j: i32| -> [i32; 3] {
         let (u, w, h) = (f64::from(i - 3), f64::from(y) + 0.5, f64::from(j - 3));
         // (the target's middle half a block into its block)
-        [(0.5 + foot[0] + a[0] * u + d[0] * w).floor() as i32, (foot[1] + h).floor() as i32, (0.5 + foot[2] + a[1] * u + d[1] * w).floor() as i32]
+        [
+            (0.5 + foot[0] + a[0] * u + d[0] * w).floor() as i32,
+            (foot[1] + h).floor() as i32,
+            (0.5 + foot[2] + a[1] * u + d[1] * w).floor() as i32,
+        ]
     };
     let floor = l.yl.floor() as i32;
     let mut out: Vec<([i32; 3], bool)> = Vec::new();
@@ -518,16 +608,32 @@ fn tree_fling(tr: &TreeRec, i: u32, seed: u32) -> ([f64; 3], [f64; 3]) {
     let vu = 3.0 + 4.0 * mh(i, seed, 0xa4);
     (pf, [tx * vt + ox * vo, vu, tz * vt + oz * vo])
 }
-pub(super) fn tree_at(tr: &TreeRec, i: u32, seed: u32, t: f64, ground: &dyn Fn(f64, f64) -> f64) -> TreeAt {
+pub(super) fn tree_at(
+    tr: &TreeRec,
+    i: u32,
+    seed: u32,
+    t: f64,
+    ground: &dyn Fn(f64, f64) -> f64,
+) -> TreeAt {
     if t < tr.t_up {
-        return TreeAt { p: [tr.x, tr.gdy, tr.z], up: false };
+        return TreeAt {
+            p: [tr.x, tr.gdy, tr.z],
+            up: false,
+        };
     }
     if t <= HU_FLING || tr.t_up >= HU_FLING {
-        return TreeAt { p: tree_lifted(tr, i, seed, t), up: true };
+        return TreeAt {
+            p: tree_lifted(tr, i, seed, t),
+            up: true,
+        };
     }
     let (pf, v) = tree_fling(tr, i, seed);
     let s = t - HU_FLING;
-    let p = [pf[0] + v[0] * s, pf[1] + v[1] * s - 7.0 * s * s, pf[2] + v[2] * s];
+    let p = [
+        pf[0] + v[0] * s,
+        pf[1] + v[1] * s - 7.0 * s * s,
+        pf[2] + v[2] * s,
+    ];
     let down = tree_landing(tr, i, seed, ground).map_or(f64::INFINITY, |l| l.t);
     TreeAt { p, up: t < down }
 }
@@ -576,7 +682,25 @@ struct Col {
 }
 impl Default for Col {
     fn default() -> Self {
-        Col { known: false, fluid: false, g: 0, top: 0, ground: NONE, under: NONE, natural: false, trunk: 0, wood: NONE, leaf: NONE, leaf_lo: 0, leaf_hi: 0, seg: 0, segs: 0, grass: 0, foliage: 0, done: false }
+        Col {
+            known: false,
+            fluid: false,
+            g: 0,
+            top: 0,
+            ground: NONE,
+            under: NONE,
+            natural: false,
+            trunk: 0,
+            wood: NONE,
+            leaf: NONE,
+            leaf_lo: 0,
+            leaf_hi: 0,
+            seg: 0,
+            segs: 0,
+            grass: 0,
+            foliage: 0,
+            done: false,
+        }
     }
 }
 const NONE: u16 = u16::MAX;
@@ -607,7 +731,9 @@ impl Land {
     }
     fn at(&self, bx: i32, bz: i32, x: i32, z: i32) -> Option<&Col> {
         crate::meter::spend(30);
-        Land::idx(bx, bz, x, z).and_then(|i| self.cols.get(i)).filter(|c| c.known)
+        Land::idx(bx, bz, x, z)
+            .and_then(|i| self.cols.get(i))
+            .filter(|c| c.known)
     }
 }
 
@@ -617,7 +743,11 @@ fn read_reach(part: i32) -> f64 {
 /// The columns of read part `part`: its ring's.
 fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
     let r1 = read_reach(part);
-    let q0 = if part == 0 { -1.0 } else { read_reach(part - 1).powi(2) };
+    let q0 = if part == 0 {
+        -1.0
+    } else {
+        read_reach(part - 1).powi(2)
+    };
     let q1 = r1 * r1;
     let n = r1.ceil() as i32;
     let mut out = Vec::new();
@@ -627,15 +757,28 @@ fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
             continue;
         }
         let wo = (q1 - d).sqrt().floor() as i32;
-        let wi = if q0 >= d { (q0 - d).sqrt().floor() as i32 } else { -1 };
+        let wi = if q0 >= d {
+            (q0 - d).sqrt().floor() as i32
+        } else {
+            -1
+        };
         let keep = |dx: i32| {
             let e = d + f64::from(dx * dx);
             e > q0 && e <= q1
         };
         if wi < 0 {
-            out.extend((-wo..=wo).filter(|&dx| keep(dx)).map(|dx| (bx + dx, bz + dz)));
+            out.extend(
+                (-wo..=wo)
+                    .filter(|&dx| keep(dx))
+                    .map(|dx| (bx + dx, bz + dz)),
+            );
         } else {
-            out.extend((-wo..-wi).chain(wi + 1..=wo).filter(|&dx| keep(dx)).map(|dx| (bx + dx, bz + dz)));
+            out.extend(
+                (-wo..-wi)
+                    .chain(wi + 1..=wo)
+                    .filter(|&dx| keep(dx))
+                    .map(|dx| (bx + dx, bz + dz)),
+            );
         }
     }
     crate::meter::spend(60 * out.len() as u64 + 200 * (2 * n + 1) as u64);
@@ -648,11 +791,40 @@ fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
 fn stays(name: &str) -> bool {
     let n = name.trim_start_matches("minecraft:");
     const EXACT: [&str; 34] = [
-        "bedrock", "barrier", "end_portal_frame", "end_portal", "end_gateway", "command_block", "chain_command_block",
-        "repeating_command_block", "structure_block", "structure_void", "jigsaw", "light", "reinforced_deepslate",
-        "spawner", "trial_spawner", "vault", "moving_piston", "nether_portal", "chest", "trapped_chest", "ender_chest",
-        "barrel", "furnace", "blast_furnace", "smoker", "hopper", "dispenser", "dropper", "brewing_stand", "lectern",
-        "chiseled_bookshelf", "decorated_pot", "crafter", "jukebox",
+        "bedrock",
+        "barrier",
+        "end_portal_frame",
+        "end_portal",
+        "end_gateway",
+        "command_block",
+        "chain_command_block",
+        "repeating_command_block",
+        "structure_block",
+        "structure_void",
+        "jigsaw",
+        "light",
+        "reinforced_deepslate",
+        "spawner",
+        "trial_spawner",
+        "vault",
+        "moving_piston",
+        "nether_portal",
+        "chest",
+        "trapped_chest",
+        "ender_chest",
+        "barrel",
+        "furnace",
+        "blast_furnace",
+        "smoker",
+        "hopper",
+        "dispenser",
+        "dropper",
+        "brewing_stand",
+        "lectern",
+        "chiseled_bookshelf",
+        "decorated_pot",
+        "crafter",
+        "jukebox",
     ];
     EXACT.contains(&n)
         || n.ends_with("shulker_box")
@@ -672,7 +844,15 @@ fn stays(name: &str) -> bool {
 /// things, buildings: everything people build is torn at as the land's own blocks are, by how hard the wind blows and
 /// how exposed it is, `hu_column`), down to the land's own ground, or to a block that stays (`stays`, and any block
 /// the table doesn't know, a mod's: left as it is, and nothing under it touched).
-fn take_in(land: &mut Land, a: &crate::columns::Answer, bx: i32, bz: i32, part: usize, gy: i32, late: bool) {
+fn take_in(
+    land: &mut Land,
+    a: &crate::columns::Answer,
+    bx: i32,
+    bz: i32,
+    part: usize,
+    gy: i32,
+    late: bool,
+) {
     // (each name's block and class: known blocks by the table, the rest by what the sinkhole makes of them)
     let kinds: Vec<(u16, u8)> = a
         .palette
@@ -699,7 +879,10 @@ fn take_in(land: &mut Land, a: &crate::columns::Answer, bx: i32, bz: i32, part: 
         };
         crate::meter::spend(260 + 16 * blocks.len() as u64);
         let base = surface - a.below;
-        let mut c = Col { known: true, ..Default::default() };
+        let mut c = Col {
+            known: true,
+            ..Default::default()
+        };
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         let mut ground = None;
         let mut top = None;
@@ -727,7 +910,12 @@ fn take_in(land: &mut Land, a: &crate::columns::Answer, bx: i32, bz: i32, part: 
                     let more = land.segs.len() > seg0;
                     match land.segs.last_mut() {
                         Some(s) if more && s.b == b && s.y0 == y + 1 => s.y0 = y,
-                        _ => land.segs.push(Seg { y0: y, y1: y, b, class }),
+                        _ => land.segs.push(Seg {
+                            y0: y,
+                            y1: y,
+                            b,
+                            class,
+                        }),
                     }
                 }
             }
@@ -739,7 +927,13 @@ fn take_in(land: &mut Land, a: &crate::columns::Answer, bx: i32, bz: i32, part: 
         };
         c.g = base + gj as i32;
         c.top = top.unwrap_or(c.g);
-        c.under = if gj >= 1 { kinds.get(blocks[gj - 1] as usize).map_or(c.ground, |k| if k.1 == 2 { k.0 } else { c.ground }) } else { c.ground };
+        c.under = if gj >= 1 {
+            kinds
+                .get(blocks[gj - 1] as usize)
+                .map_or(c.ground, |k| if k.1 == 2 { k.0 } else { c.ground })
+        } else {
+            c.ground
+        };
         let mut n = 0;
         while gj + 1 + n < blocks.len() {
             match kinds.get(blocks[gj + 1 + n] as usize) {
@@ -788,7 +982,11 @@ impl Pal {
             self.keep.push((key, word, name));
             return;
         }
-        let (lo, _) = self.keep.iter().enumerate().fold((0, f64::MAX), |b, (i, e)| if e.0 < b.1 { (i, e.0) } else { b });
+        let (lo, _) =
+            self.keep.iter().enumerate().fold(
+                (0, f64::MAX),
+                |b, (i, e)| if e.0 < b.1 { (i, e.0) } else { b },
+            );
         if key > self.keep[lo].0 {
             self.keep[lo] = (key, word, name);
         }
@@ -809,12 +1007,19 @@ fn dig_at(r: f64, x: i32, z: i32, seed: u32) -> i32 {
     ((0.5 + 2.8 * bell * (0.6 + 0.8 * n)) * e).floor() as i32
 }
 fn chance(x: i32, z: i32, seed: u32, k: u32) -> f64 {
-    mh((x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663), seed, k)
+    mh(
+        (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663),
+        seed,
+        k,
+    )
 }
 /// When a column's chunk is torn at: as the front reaches the chunk's middle (every edit to a chunk on one tick, so the
 /// game redraws its sections once). None in the eye.
 fn chunk_t(bx: i32, bz: i32, x: i32, z: i32) -> Option<f64> {
-    let (mx, mz) = (f64::from((x >> 4) * 16) + 8.0, f64::from((z >> 4) * 16) + 8.0);
+    let (mx, mz) = (
+        f64::from((x >> 4) * 16) + 8.0,
+        f64::from((z >> 4) * 16) + 8.0,
+    );
     let r = (mx - f64::from(bx) - 0.5).hypot(mz - f64::from(bz) - 0.5);
     let rc = (f64::from(x - bx)).hypot(f64::from(z - bz));
     // (a column the wind tears at in a chunk whose middle it doesn't: the chunk's time from the nearest the front's)
@@ -893,14 +1098,20 @@ fn sector_cells(bx: i32, bz: i32, (r0, r1, a0, da): (f64, f64, f64, f64)) -> Vec
             continue;
         }
         let xo = (q1 - z2).sqrt().ceil() as i32;
-        let xi = if q0 > z2 { ((q0 - z2).sqrt().floor() as i32 - 1).max(0) } else { -1 };
+        let xi = if q0 > z2 {
+            ((q0 - z2).sqrt().floor() as i32 - 1).max(0)
+        } else {
+            -1
+        };
         let mut span = |a: i32, b: i32| {
             for dx in a..=b {
                 let q = f64::from(dx * dx) + z2;
                 if q < q0 || q >= q1 {
                     continue;
                 }
-                if da < TAU - 1e-9 && (f64::from(dz).atan2(f64::from(dx)) - a0).rem_euclid(TAU) >= da {
+                if da < TAU - 1e-9
+                    && (f64::from(dz).atan2(f64::from(dx)) - a0).rem_euclid(TAU) >= da
+                {
                     continue;
                 }
                 out.push((bx + dx, bz + dz));
@@ -923,15 +1134,28 @@ impl Work {
         if self.taken == self.tags.len() && self.unloaded() == 0 && self.retry.is_none() {
             return f64::INFINITY;
         }
-        let r = if self.taken == 0 { 0.0 } else { read_reach(self.taken as i32 - 1) };
-        let mut first = self.land.missing.iter().position(|m| !m.is_empty()).unwrap_or(usize::MAX);
+        let r = if self.taken == 0 {
+            0.0
+        } else {
+            read_reach(self.taken as i32 - 1)
+        };
+        let mut first = self
+            .land
+            .missing
+            .iter()
+            .position(|m| !m.is_empty())
+            .unwrap_or(usize::MAX);
         if let Some((_, part, _)) = &self.retry {
             first = first.min(*part);
         }
         if first == usize::MAX {
             return r;
         }
-        r.min(if first == 0 { 0.0 } else { read_reach(first as i32 - 1) - 1.0 })
+        r.min(if first == 0 {
+            0.0
+        } else {
+            read_reach(first as i32 - 1) - 1.0
+        })
     }
     fn unloaded(&self) -> usize {
         self.land.missing.iter().map(Vec::len).sum()
@@ -941,7 +1165,10 @@ impl Work {
 /// How long after a column's roof its walls go (`hu_column`): a second near the eyewall, four at the trees' reach, by
 /// the distance of its chunk's middle (so a chunk's walls go on one tick).
 fn wall_delay(bx: i32, bz: i32, x: i32, z: i32) -> f64 {
-    let (mx, mz) = (f64::from((x >> 4) * 16) + 8.0, f64::from((z >> 4) * 16) + 8.0);
+    let (mx, mz) = (
+        f64::from((x >> 4) * 16) + 8.0,
+        f64::from((z >> 4) * 16) + 8.0,
+    );
     let r = (mx - f64::from(bx) - 0.5).hypot(mz - f64::from(bz) - 0.5);
     1.0 + 3.0 * smooth(HU_R_W, HU_R_LIFT, r)
 }
@@ -961,9 +1188,18 @@ fn torn(r: f64, h: i32, roof: bool, u: f64) -> bool {
 /// A block a piece of a building can be made of: a whole block (not a door, a pane, a bed or the like, which can't fall
 /// as one).
 fn whole(b: u16) -> bool {
-    let Some(k) = HU_BLOCKS.get(b as usize) else { return false };
+    let Some(k) = HU_BLOCKS.get(b as usize) else {
+        return false;
+    };
     let n = k.name;
-    k.class == 7 && !["door", "pane", "bars", "bed", "sign", "banner", "button", "lever", "torch", "lantern", "chain", "rail", "carpet", "pot", "ladder", "fence", "wall", "candle", "head", "skull", "plate", "rod", "glass"].iter().any(|s| n.contains(s))
+    k.class == 7
+        && ![
+            "door", "pane", "bars", "bed", "sign", "banner", "button", "lever", "torch", "lantern",
+            "chain", "rail", "carpet", "pot", "ladder", "fence", "wall", "candle", "head", "skull",
+            "plate", "rod", "glass",
+        ]
+        .iter()
+        .any(|s| n.contains(s))
 }
 
 /// The real ground's top at (xo, zo) off the target's middle, as the strike leaves it (over the middle's ground, as
@@ -974,8 +1210,15 @@ fn whole(b: u16) -> bool {
 fn left_top(w: &Work, bx: i32, bz: i32, xo: f64, zo: f64) -> Option<(f64, bool)> {
     let r0 = xo.hypot(zo);
     for k in 0..30 {
-        let f = if r0 > 1e-9 { (r0 - 2.0 * f64::from(k)).max(0.0) / r0 } else { 0.0 };
-        let (x, z) = ((f64::from(bx) + 0.5 + xo * f).floor() as i32, (f64::from(bz) + 0.5 + zo * f).floor() as i32);
+        let f = if r0 > 1e-9 {
+            (r0 - 2.0 * f64::from(k)).max(0.0) / r0
+        } else {
+            0.0
+        };
+        let (x, z) = (
+            (f64::from(bx) + 0.5 + xo * f).floor() as i32,
+            (f64::from(bz) + 0.5 + zo * f).floor() as i32,
+        );
         if let Some(c) = w.land.at(bx, bz, x, z) {
             return Some((f64::from(col_top(w, c, bx, bz, x, z) + 1 - w.gy), c.fluid));
         }
@@ -999,7 +1242,8 @@ fn col_top(w: &Work, c: &Col, bx: i32, bz: i32, x: i32, z: i32) -> i32 {
     let g = c.g;
     let u = chance(x, z, seed, 0x70);
     let leaves_all = HU_R_LIFT + 8.0;
-    let strip = chance(x, z, seed, 0x52) < 0.6 * (1.0 - (r - leaves_all) / (HU_R_PLANTS - leaves_all));
+    let strip =
+        chance(x, z, seed, 0x52) < 0.6 * (1.0 - (r - leaves_all) / (HU_R_PLANTS - leaves_all));
     let mut top = i32::MIN;
     let mut n7 = 0;
     let mut built_left = false;
@@ -1021,7 +1265,11 @@ fn col_top(w: &Work, c: &Col, bx: i32, bz: i32, x: i32, z: i32) -> i32 {
             top = top.max(sg.y1);
         }
     }
-    let dig = if !c.natural || built_left { 0 } else { dig_at(r, x, z, seed) };
+    let dig = if !c.natural || built_left {
+        0
+    } else {
+        dig_at(r, x, z, seed)
+    };
     top.max(g - dig)
 }
 
@@ -1041,8 +1289,19 @@ fn col_top(w: &Work, c: &Col, bx: i32, bz: i32, x: i32, z: i32) -> i32 {
 /// left alone; the ground is torn up (its top one to three blocks) only where it is the land's own (`Col::natural`)
 /// and nothing built on it is left standing.
 #[allow(clippy::too_many_arguments)]
-fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x: i32, z: i32, t: f64) {
-    let Some(c) = w.land.at(bx, bz, x, z).copied() else { return };
+fn hu_column(
+    w: &mut Work,
+    b: &mut Blocks,
+    b2: &mut Blocks,
+    bx: i32,
+    bz: i32,
+    x: i32,
+    z: i32,
+    t: f64,
+) {
+    let Some(c) = w.land.at(bx, bz, x, z).copied() else {
+        return;
+    };
     crate::meter::spend(900 + 120 * u64::from(c.segs));
     let (dx, dz) = (f64::from(x - bx), f64::from(z - bz));
     let r = dx.hypot(dz);
@@ -1075,10 +1334,18 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
         }
     }
     let ring = ring_of(r);
-    let dig = if c.fluid || !c.natural || built_left { 0 } else { dig_at(r, x, z, seed) };
+    let dig = if c.fluid || !c.natural || built_left {
+        0
+    } else {
+        dig_at(r, x, z, seed)
+    };
     // (what it adds to its ring's blocks: the ground torn up, the trunk, the leaves, what was built)
     if let Some(k) = ring {
-        let key = |w8: f64, j: u32| chance(x, z, seed, 0x100 + j).max(1e-9).powf(1.0 / w8.max(1e-3));
+        let key = |w8: f64, j: u32| {
+            chance(x, z, seed, 0x100 + j)
+                .max(1e-9)
+                .powf(1.0 / w8.max(1e-3))
+        };
         let add = |w: &mut Work, wt: f64, j: u32, blk: u16| {
             if blk != NONE {
                 let kind = w.kinds.of(blk, c.grass, c.foliage);
@@ -1096,7 +1363,12 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
             add(w, f64::from(c.trunk) * 0.4, 2, c.wood);
         }
         if c.leaf != NONE && r < HU_R_LIFT + 10.0 {
-            add(w, f64::from(c.leaf_hi.saturating_sub(c.leaf_lo) + 1) * 0.5, 3, c.leaf);
+            add(
+                w,
+                f64::from(c.leaf_hi.saturating_sub(c.leaf_lo) + 1) * 0.5,
+                3,
+                c.leaf,
+            );
         }
         if built > 0 {
             let mut n = 0u32;
@@ -1117,18 +1389,39 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
     // uprooted whole (the bigger, nearer the eyewall, the likelier), some snapped at the trunk (the crown and the upper
     // trunk carried off whole, a jagged stump of 1-4 logs left standing as real blocks), some lifted whole to break
     // apart in the air
-    let fate = if r < HU_R_LIFT && c.trunk >= 3 && c.wood != NONE && w.trees.len() < HU_NT && chance(x, z, seed, 0x51) < if r < 105.0 { 0.16 } else { 0.1 } && !w.trees.iter().any(|t| (t.x - dx).abs() < 6.0 && (t.z - dz).abs() < 6.0) {
+    let fate = if r < HU_R_LIFT
+        && c.trunk >= 3
+        && c.wood != NONE
+        && w.trees.len() < HU_NT
+        && chance(x, z, seed, 0x51) < if r < 105.0 { 0.16 } else { 0.1 }
+        && !w
+            .trees
+            .iter()
+            .any(|t| (t.x - dx).abs() < 6.0 && (t.z - dz).abs() < 6.0)
+    {
         let size = (f64::from(c.trunk) + f64::from(c.leaf_hi)) / 16.0;
         let f = chance(x, z, seed, 0x59);
-        let whole = (0.12 + 0.3 * wind_shape(r) * size.min(1.2)) * if w.whole < HU_WHOLE { 1.0 } else { 0.0 };
-        Some(if f < whole { 0 } else if f < whole + 0.45 { 1 } else { 2 })
+        let whole = (0.12 + 0.3 * wind_shape(r) * size.min(1.2))
+            * if w.whole < HU_WHOLE { 1.0 } else { 0.0 };
+        Some(if f < whole {
+            0
+        } else if f < whole + 0.45 {
+            1
+        } else {
+            2
+        })
     } else {
         None
     };
-    let stump = if fate == Some(1) { (1 + (chance(x, z, seed, 0x5a) * 4.0) as i32).min(i32::from(c.trunk) - 2) } else { 0 };
+    let stump = if fate == Some(1) {
+        (1 + (chance(x, z, seed, 0x5a) * 4.0) as i32).min(i32::from(c.trunk) - 2)
+    } else {
+        0
+    };
     // what stands on it, block by block, as far out as the wind takes each kind
     let leaves_all = HU_R_LIFT + 8.0;
-    let strip = chance(x, z, seed, 0x52) < 0.6 * (1.0 - (r - leaves_all) / (HU_R_PLANTS - leaves_all));
+    let strip =
+        chance(x, z, seed, 0x52) < 0.6 * (1.0 - (r - leaves_all) / (HU_R_PLANTS - leaves_all));
     let mut n7 = 0u32;
     for i in c.seg..c.seg + u32::from(c.segs) {
         let sg = w.land.segs[i as usize];
@@ -1144,9 +1437,21 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
             _ => (false, false),
         };
         // (a snapped tree's stump left standing)
-        let y0 = if sg.class == 3 && stump > 0 { sg.y0.max(g + 1 + stump) } else { sg.y0 };
+        let y0 = if sg.class == 3 && stump > 0 {
+            sg.y0.max(g + 1 + stump)
+        } else {
+            sg.y0
+        };
         if take && y0 <= sg.y1 {
-            (if late { &mut *b2 } else { &mut *b }).put(x, z, y0, sg.y1, "minecraft:air", Some(HU_BLOCKS[sg.b as usize].name), false);
+            (if late { &mut *b2 } else { &mut *b }).put(
+                x,
+                z,
+                y0,
+                sg.y1,
+                "minecraft:air",
+                Some(HU_BLOCKS[sg.b as usize].name),
+                false,
+            );
             w.gone[sg.class as usize] += (sg.y1 - y0 + 1) as u64;
         }
     }
@@ -1170,9 +1475,31 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
                     }
                 }
             }
-            let leaf = if leaf == NONE { hu_block("minecraft:oak_leaves").unwrap_or(0) } else { leaf };
-            let (wood_bk, leaf_bk) = (w.kinds.of(c.wood, c.grass, c.foliage), w.kinds.of(leaf, c.grass, c.foliage));
-            let mut tr = TreeRec { x: dx, z: dz, gdy: f64::from(g + 1 - w.gy), t_up: t, trunk: c.trunk, wood_bk, leaf_bk, wood: c.wood, leaf, spans, t_land: 1e9, yl: 0.0, yaw: 0.0, t_break: 1e9 };
+            let leaf = if leaf == NONE {
+                hu_block("minecraft:oak_leaves").unwrap_or(0)
+            } else {
+                leaf
+            };
+            let (wood_bk, leaf_bk) = (
+                w.kinds.of(c.wood, c.grass, c.foliage),
+                w.kinds.of(leaf, c.grass, c.foliage),
+            );
+            let mut tr = TreeRec {
+                x: dx,
+                z: dz,
+                gdy: f64::from(g + 1 - w.gy),
+                t_up: t,
+                trunk: c.trunk,
+                wood_bk,
+                leaf_bk,
+                wood: c.wood,
+                leaf,
+                spans,
+                t_land: 1e9,
+                yl: 0.0,
+                yaw: 0.0,
+                t_break: 1e9,
+            };
             match fate {
                 0 => w.whole += 1,
                 // (snapped: what is over the stump, its foot the stump's top)
@@ -1181,19 +1508,41 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
                     tr.trunk -= st;
                     tr.gdy += f64::from(stump);
                     for sp in &mut tr.spans {
-                        *sp = if sp.0 > sp.1 || sp.1 < st { (31, 0) } else { (sp.0.saturating_sub(st), sp.1 - st) };
+                        *sp = if sp.0 > sp.1 || sp.1 < st {
+                            (31, 0)
+                        } else {
+                            (sp.0.saturating_sub(st), sp.1 - st)
+                        };
                     }
                 }
                 // (to break apart in the air some seconds after it is lifted, before the fling)
-                _ => tr.t_break = (t + 2.5 + 4.5 * chance(x, z, seed, 0x5b)).min(HU_FLING - 1.0).max(t + 1.5),
+                _ => {
+                    tr.t_break = (t + 2.5 + 4.5 * chance(x, z, seed, 0x5b))
+                        .min(HU_FLING - 1.0)
+                        .max(t + 1.5)
+                }
             }
             land_it(w, &mut tr, bx, bz);
             w.trees.push(tr);
             let d = (f64::from(x) + 0.5 - w.me[0]).hypot(f64::from(z) + 0.5 - w.me[2]);
             if d < 230.0 {
-                w.cracks.push((t, [f64::from(x) + 0.5, f64::from(g) + 3.0, f64::from(z) + 0.5]));
+                w.cracks.push((
+                    t,
+                    [f64::from(x) + 0.5, f64::from(g) + 3.0, f64::from(z) + 0.5],
+                ));
             }
-        } else if built > 0 && built_top >= 3 && !built_left && r < 110.0 && w.trees.len() < HU_NT && w.pieces < HU_PIECES && chance(x, z, seed, 0x58) < 0.22 && !w.trees.iter().any(|t| (t.x - dx).abs() < 7.0 && (t.z - dz).abs() < 7.0) {
+        } else if built > 0
+            && built_top >= 3
+            && !built_left
+            && r < 110.0
+            && w.trees.len() < HU_NT
+            && w.pieces < HU_PIECES
+            && chance(x, z, seed, 0x58) < 0.22
+            && !w
+                .trees
+                .iter()
+                .any(|t| (t.x - dx).abs() < 7.0 && (t.z - dz).abs() < 7.0)
+        {
             house_piece(w, bx, bz, x, z, c, t + wall_delay(bx, bz, x, z));
         }
     }
@@ -1205,13 +1554,29 @@ fn hu_column(w: &mut Work, b: &mut Blocks, b2: &mut Blocks, bx: i32, bz: i32, x:
         w.gone[2] += dig as u64;
         let n = chance(x, z, seed, 0x53);
         if n < 0.3 {
-            b.run_only(x, z, g - dig, g - dig, "minecraft:coarse_dirt", "minecraft:dirt");
+            b.run_only(
+                x,
+                z,
+                g - dig,
+                g - dig,
+                "minecraft:coarse_dirt",
+                "minecraft:dirt",
+            );
         } else if n < 0.38 {
             b.run_only(x, z, g - dig, g - dig, "minecraft:gravel", "minecraft:dirt");
         }
-    } else if !c.fluid && c.natural && built == 0 && r < HU_R_LIFT + 10.0 && chance(x, z, seed, 0x55) < 0.65 * (1.0 - smooth(HU_DIG1, HU_R_LIFT + 10.0, r)) {
+    } else if !c.fluid
+        && c.natural
+        && built == 0
+        && r < HU_R_LIFT + 10.0
+        && chance(x, z, seed, 0x55) < 0.65 * (1.0 - smooth(HU_DIG1, HU_R_LIFT + 10.0, r))
+    {
         // past the torn band the grass scoured off in streaks
-        let to = if chance(x, z, seed, 0x56) < 0.5 { "minecraft:coarse_dirt" } else { "minecraft:dirt" };
+        let to = if chance(x, z, seed, 0x56) < 0.5 {
+            "minecraft:coarse_dirt"
+        } else {
+            "minecraft:dirt"
+        };
         b.run_only(x, z, g, g, to, "minecraft:grass_block");
     }
 }
@@ -1231,11 +1596,21 @@ fn house_piece(w: &mut Work, bx: i32, bz: i32, x: i32, z: i32, c: Col, t_up: f64
     let mut any = 0;
     for j in 0..7 {
         for i in 0..7 {
-            let Some(n) = w.land.at(bx, bz, x + i - 3, z + j - 3).copied() else { continue };
+            let Some(n) = w.land.at(bx, bz, x + i - 3, z + j - 3).copied() else {
+                continue;
+            };
             crate::meter::spend(40 + 60 * u64::from(n.segs));
-            let runs: Vec<Seg> = w.land.segs[n.seg as usize..(n.seg + u32::from(n.segs)) as usize].iter().filter(|s| s.class == 7).copied().collect();
+            let runs: Vec<Seg> = w.land.segs[n.seg as usize..(n.seg + u32::from(n.segs)) as usize]
+                .iter()
+                .filter(|s| s.class == 7)
+                .copied()
+                .collect();
             // (under its roof, if it has more than the one run)
-            let walls = if runs.len() > 1 { &runs[1..] } else { &runs[..] };
+            let walls = if runs.len() > 1 {
+                &runs[1..]
+            } else {
+                &runs[..]
+            };
             if walls.is_empty() {
                 continue;
             }
@@ -1258,13 +1633,30 @@ fn house_piece(w: &mut Work, bx: i32, bz: i32, x: i32, z: i32, c: Col, t_up: f64
             }
         }
     }
-    let Some(&(mat, _)) = count.iter().max_by_key(|e| e.1) else { return };
+    let Some(&(mat, _)) = count.iter().max_by_key(|e| e.1) else {
+        return;
+    };
     if any < 6 {
         return;
     }
     let bk = w.kinds.of(mat, c.grass, c.foliage);
     let (dx, dz) = (f64::from(x - bx), f64::from(z - bz));
-    let mut tr = TreeRec { x: dx, z: dz, gdy: f64::from(g + 1 - w.gy), t_up, trunk: 0, wood_bk: bk, leaf_bk: bk, wood: mat, leaf: mat, spans, t_land: 1e9, yl: 0.0, yaw: 0.0, t_break: 1e9 };
+    let mut tr = TreeRec {
+        x: dx,
+        z: dz,
+        gdy: f64::from(g + 1 - w.gy),
+        t_up,
+        trunk: 0,
+        wood_bk: bk,
+        leaf_bk: bk,
+        wood: mat,
+        leaf: mat,
+        spans,
+        t_land: 1e9,
+        yl: 0.0,
+        yaw: 0.0,
+        t_break: 1e9,
+    };
     land_it(w, &mut tr, bx, bz);
     w.trees.push(tr);
     w.pieces += 1;
@@ -1274,11 +1666,21 @@ fn house_piece(w: &mut Work, bx: i32, bz: i32, x: i32, z: i32, c: Col, t_up: f64
 fn land_it(w: &Work, tr: &mut TreeRec, bx: i32, bz: i32) {
     let i = w.trees.len() as u32;
     let g0 = tr.gdy;
-    set_landing(tr, i, w.seed, &|x, z| left_top(w, bx, bz, x, z).map_or(g0, |v| v.0));
+    set_landing(tr, i, w.seed, &|x, z| {
+        left_top(w, bx, bz, x, z).map_or(g0, |v| v.0)
+    });
 }
 
 impl Blocks {
-    fn run_only(&mut self, x: i32, z: i32, y0: i32, y1: i32, block: &'static str, only: &'static str) {
+    fn run_only(
+        &mut self,
+        x: i32,
+        z: i32,
+        y0: i32,
+        y1: i32,
+        block: &'static str,
+        only: &'static str,
+    ) {
         self.put(x, z, y0, y1, block, Some(only), false);
     }
 }
@@ -1287,14 +1689,32 @@ impl Blocks {
 fn table_words(q: &mut Plan, w: &mut Work, now: f32) {
     // (the middle's ground, as read: the designator may have hit a treetop)
     if w.gdy_told != Some(w.land.gdy0) {
-        q.ev.push((now, Act::Data { index: 1, value: w.land.gdy0 as f32 }));
+        q.ev.push((
+            now,
+            Act::Data {
+                index: 1,
+                value: w.land.gdy0 as f32,
+            },
+        ));
         w.gdy_told = Some(w.land.gdy0);
     }
     if w.trees.len() > w.told {
         let words: Vec<u32> = w.trees[w.told..].iter().flat_map(|t| t.words()).collect();
         crate::meter::spend(200 * words.len() as u64);
-        q.ev.push((now, Act::Words { index: (HU_T + HU_TW * w.told) as u32, words }));
-        q.ev.push((now, Act::Data { index: 0, value: w.trees.len() as f32 }));
+        q.ev.push((
+            now,
+            Act::Words {
+                index: (HU_T + HU_TW * w.told) as u32,
+                words,
+            },
+        ));
+        q.ev.push((
+            now,
+            Act::Data {
+                index: 0,
+                value: w.trees.len() as f32,
+            },
+        ));
         w.told = w.trees.len();
     }
     if w.pal_dirty {
@@ -1303,24 +1723,69 @@ fn table_words(q: &mut Plan, w: &mut Work, now: f32) {
             for j in 0..HU_PN {
                 // (a ring with few blocks of its own sampled borrows its inner neighbour's)
                 let e = p.keep.get(j % p.keep.len().max(1)).map(|e| e.1);
-                let e = e.or_else(|| (0..k).rev().find_map(|kk| w.pal[kk].keep.get(j % w.pal[kk].keep.len().max(1)).map(|e| e.1)));
+                let e = e.or_else(|| {
+                    (0..k).rev().find_map(|kk| {
+                        w.pal[kk]
+                            .keep
+                            .get(j % w.pal[kk].keep.len().max(1))
+                            .map(|e| e.1)
+                    })
+                });
                 words[k * HU_PN + j] = e.unwrap_or(0);
             }
         }
         crate::meter::spend(100 * words.len() as u64);
-        q.ev.push((now, Act::Words { index: HU_PAL as u32, words }));
+        q.ev.push((
+            now,
+            Act::Words {
+                index: HU_PAL as u32,
+                words,
+            },
+        ));
         w.pal_dirty = false;
     }
     if w.kinds.list.len() > w.kinds.told {
         let from = w.kinds.told;
-        let words: Vec<u32> = w.kinds.list[from..].iter().flat_map(|&(b, g, f)| bk_words(b, g, f)).collect();
-        q.ev.push((now, Act::Words { index: (HU_BK + HU_BKW * from) as u32, words }));
+        let words: Vec<u32> = w.kinds.list[from..]
+            .iter()
+            .flat_map(|&(b, g, f)| bk_words(b, g, f))
+            .collect();
+        q.ev.push((
+            now,
+            Act::Words {
+                index: (HU_BK + HU_BKW * from) as u32,
+                words,
+            },
+        ));
         w.kinds.told = w.kinds.list.len();
-        q.ev.push((now, Act::Words { index: 3, words: vec![w.kinds.told as u32] }));
+        q.ev.push((
+            now,
+            Act::Words {
+                index: 3,
+                words: vec![w.kinds.told as u32],
+            },
+        ));
     }
     if w.grid_dirty {
-        let words: Vec<u32> = w.grid.iter().map(|&(s, n)| (if n == 0 { f32::NAN } else { (s / f64::from(n)) as f32 }).to_bits()).collect();
-        q.ev.push((now, Act::Words { index: HU_G as u32, words }));
+        let words: Vec<u32> = w
+            .grid
+            .iter()
+            .map(|&(s, n)| {
+                (if n == 0 {
+                    f32::NAN
+                } else {
+                    (s / f64::from(n)) as f32
+                })
+                .to_bits()
+            })
+            .collect();
+        q.ev.push((
+            now,
+            Act::Words {
+                index: HU_G as u32,
+                words,
+            },
+        ));
         w.grid_dirty = false;
     }
 }
@@ -1338,7 +1803,15 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
         for _ in 0..2 {
             if wk.asked < wk.tags.len() {
                 let part = wk.asked;
-                q.ev.push((now as f32, Act::Read { tag: wk.tags[part], columns: read_columns(bx, bz, part as i32), below: HU_BELOW, above: HU_ABOVE }));
+                q.ev.push((
+                    now as f32,
+                    Act::Read {
+                        tag: wk.tags[part],
+                        columns: read_columns(bx, bz, part as i32),
+                        below: HU_BELOW,
+                        above: HU_ABOVE,
+                    },
+                ));
                 wk.asked += 1;
             }
         }
@@ -1365,17 +1838,33 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
             }
             let left = wk.unloaded();
             if left > 0 && now > HU_LAND_BY {
-                crate::sdk::log::write(crate::sdk::log::Level::Info, &format!("hurricane: {left} columns of the land never loaded; left alone there"));
+                crate::sdk::log::write(
+                    crate::sdk::log::Level::Info,
+                    &format!(
+                        "hurricane: {left} columns of the land never loaded; left alone there"
+                    ),
+                );
                 for m in &mut wk.land.missing {
                     m.clear();
                 }
             } else if left > 0 && wk.retry.is_none() && now >= wk.rat {
                 let n = wk.land.missing.len();
-                if let Some(part) = (0..n).map(|j| (wk.rnext + j) % n).find(|&j| !wk.land.missing[j].is_empty()) {
+                if let Some(part) = (0..n)
+                    .map(|j| (wk.rnext + j) % n)
+                    .find(|&j| !wk.land.missing[j].is_empty())
+                {
                     let cols = std::mem::take(&mut wk.land.missing[part]);
                     crate::meter::spend(40 * cols.len() as u64);
                     let tag = crate::columns::new_tag();
-                    q.ev.push((now as f32, Act::Read { tag, columns: cols, below: HU_BELOW, above: HU_ABOVE }));
+                    q.ev.push((
+                        now as f32,
+                        Act::Read {
+                            tag,
+                            columns: cols,
+                            below: HU_BELOW,
+                            above: HU_ABOVE,
+                        },
+                    ));
                     wk.retry = Some((tag, part, now));
                     wk.rnext = part + 1;
                     wk.rat = now + 0.25;
@@ -1388,7 +1877,9 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
         let mut budget = 900.0;
         let ready = wk.ready();
         while budget > 0.0 && crate::meter::spent() < HU_STAGE {
-            let Some(&sec) = wk.sectors.front() else { break };
+            let Some(&sec) = wk.sectors.front() else {
+                break;
+            };
             let due = front_t(sec.0.max(HU_R_IN)).unwrap_or(HU_F0) - 1.5;
             if ready < sec.1 + 4.0 && !(wk.taken == wk.tags.len() && now >= due) {
                 break;
@@ -1401,7 +1892,9 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
             let mut b2 = Blocks::default();
             let mut when: Vec<(i32, i32, f64)> = Vec::with_capacity(cells.len());
             for (x, z) in cells {
-                let Some(t) = chunk_t(bx, bz, x, z) else { continue };
+                let Some(t) = chunk_t(bx, bz, x, z) else {
+                    continue;
+                };
                 let t = t.max(now + 0.1);
                 let (before, before2) = (b.runs.len(), b2.runs.len());
                 hu_column(wk, &mut b, &mut b2, bx, bz, x, z, t);
@@ -1412,12 +1905,16 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
                     when.push((x, z, t));
                 }
             }
-            let at: crate::ground::FxMap<(i32, i32), f64> = when.into_iter().map(|(x, z, t)| ((x, z), t)).collect();
+            let at: crate::ground::FxMap<(i32, i32), f64> =
+                when.into_iter().map(|(x, z, t)| ((x, z), t)).collect();
             for (t, e) in b.split_by(|x, z| at.get(&(x, z)).copied().unwrap_or(now + 0.1) as f32) {
                 q.ev.push((t, Act::Blocks(Box::new(e))));
             }
             if !b2.runs.is_empty() {
-                for (t, e) in b2.split_by(|x, z| (at.get(&(x, z)).copied().unwrap_or(now + 0.1) + wall_delay(bx, bz, x, z)) as f32) {
+                for (t, e) in b2.split_by(|x, z| {
+                    (at.get(&(x, z)).copied().unwrap_or(now + 0.1) + wall_delay(bx, bz, x, z))
+                        as f32
+                }) {
                     q.ev.push((t, Act::Blocks(Box::new(e))));
                 }
             }
@@ -1450,12 +1947,26 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
                         k = k % 4 + 1;
                     }
                     wk.crack_take = k;
-                    q.ev.push((t as f32, Act::Sound { event: format!("orbital:hurricane.crack{k}"), at: Some(at), volume: 0.8, pitch: 0.9 + 0.2 * mh((t * 10.0) as u32, wk.seed, 0x5b) as f32 }));
+                    q.ev.push((
+                        t as f32,
+                        Act::Sound {
+                            event: format!("orbital:hurricane.crack{k}"),
+                            at: Some(at),
+                            volume: 0.8,
+                            pitch: 0.9 + 0.2 * mh((t * 10.0) as u32, wk.seed, 0x5b) as f32,
+                        },
+                    ));
                     wk.crack_last = t;
                 }
             }
         }
-        if wk.sectors.is_empty() && wk.taken == wk.tags.len() && wk.unloaded() == 0 && wk.retry.is_none() && wk.land.late.is_empty() && !wk.done {
+        if wk.sectors.is_empty()
+            && wk.taken == wk.tags.len()
+            && wk.unloaded() == 0
+            && wk.retry.is_none()
+            && wk.land.late.is_empty()
+            && !wk.done
+        {
             wk.done = true;
         }
         !wk.done && now < HU_LAND_BY + 8.0
@@ -1464,7 +1975,9 @@ fn hu_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f64) {
         q.later((now + 0.05) as f32, move |q| hu_work(q, w, now + 0.05));
     } else {
         // where everything it flings comes down: the trees and the pieces of buildings, and the rubble
-        q.later((now + 0.05) as f32, move |q| hu_landings(q, w, 0, 0, now + 0.05));
+        q.later((now + 0.05) as f32, move |q| {
+            hu_landings(q, w, 0, 0, now + 0.05)
+        });
     }
 }
 
@@ -1473,23 +1986,41 @@ fn interned(name: String) -> &'static str {
     thread_local! {
         static NAMES: RefCell<std::collections::HashMap<String, &'static str>> = RefCell::new(Default::default());
     }
-    NAMES.with(|m| *m.borrow_mut().entry(name.clone()).or_insert_with(|| Box::leak(name.into_boxed_str())))
+    NAMES.with(|m| {
+        *m.borrow_mut()
+            .entry(name.clone())
+            .or_insert_with(|| Box::leak(name.into_boxed_str()))
+    })
 }
 /// A trunk's block lying along x or z (a log's, wood's, stem's or hyphae's axis; as it is otherwise).
 fn lying(b: u16, along_x: bool) -> &'static str {
     let n = HU_BLOCKS[b as usize].name;
-    let axis = n.ends_with("_log") || n.ends_with("_wood") || (n.ends_with("_stem") && !n.contains("mushroom")) || n.ends_with("_hyphae") || n.ends_with("bamboo_block");
-    if axis { interned(format!("{n}[axis={}]", if along_x { "x" } else { "z" })) } else { n }
+    let axis = n.ends_with("_log")
+        || n.ends_with("_wood")
+        || (n.ends_with("_stem") && !n.contains("mushroom"))
+        || n.ends_with("_hyphae")
+        || n.ends_with("bamboo_block");
+    if axis {
+        interned(format!("{n}[axis={}]", if along_x { "x" } else { "z" }))
+    } else {
+        n
+    }
 }
 /// A block as it is laid down: leaves that don't decay.
 fn laid(b: u16) -> &'static str {
     let n = HU_BLOCKS[b as usize].name;
-    if n.ends_with("_leaves") { interned(format!("{n}[persistent=true]")) } else { n }
+    if n.ends_with("_leaves") {
+        interned(format!("{n}[persistent=true]"))
+    } else {
+        n
+    }
 }
 /// Whether a block torn up can come back down as rubble: the land's own ground, wood, leaves, a building's whole
 /// blocks (no panes, doors, glass and the like: `whole`).
 fn rubble_ok(b: u16) -> bool {
-    HU_BLOCKS.get(b as usize).is_some_and(|k| matches!(k.class, 2..=4) || whole(b))
+    HU_BLOCKS
+        .get(b as usize)
+        .is_some_and(|k| matches!(k.class, 2..=4) || whole(b))
 }
 /// How far out the pass's flung blocks have come down from their ring's middle, those that were `y0` up as they were
 /// flung, `s` seconds after: out along the eyewall's slope as they climbed (the pass's hu_flare at the storm's height),
@@ -1526,21 +2057,46 @@ fn hu_landings(q: &mut Plan, w: Rc<RefCell<Work>>, mut i: usize, mut k: usize, n
             let g0 = tr.gdy;
             let l = {
                 let wr: &Work = wk;
-                tree_landing(&tr, i as u32, seed, &|x, z| left_top(wr, bx, bz, x, z).map_or(g0, |v| v.0))
+                tree_landing(&tr, i as u32, seed, &|x, z| {
+                    left_top(wr, bx, bz, x, z).map_or(g0, |v| v.0)
+                })
             };
             if let Some(l) = l {
-                if (l.t - tr.t_land).abs() > 1e-6 || (l.yl - tr.yl).abs() > 1e-6 || (l.yaw - tr.yaw).abs() > 1e-6 {
+                if (l.t - tr.t_land).abs() > 1e-6
+                    || (l.yl - tr.yl).abs() > 1e-6
+                    || (l.yaw - tr.yaw).abs() > 1e-6
+                {
                     (tr.t_land, tr.yl, tr.yaw) = (l.t, l.yl, l.yaw);
                     let words = tr.words();
-                    q.ev.push((now as f32, Act::Words { index: (HU_T + HU_TW * i + 25) as u32, words: words[25..28].to_vec() }));
+                    q.ev.push((
+                        now as f32,
+                        Act::Words {
+                            index: (HU_T + HU_TW * i + 25) as u32,
+                            words: words[25..28].to_vec(),
+                        },
+                    ));
                     wk.trees[i] = tr.clone();
                 }
-                if wk.terrain && HU_BLOCKS.get(tr.wood as usize).is_some() && HU_BLOCKS.get(tr.leaf as usize).is_some() {
+                if wk.terrain
+                    && HU_BLOCKS.get(tr.wood as usize).is_some()
+                    && HU_BLOCKS.get(tr.leaf as usize).is_some()
+                {
                     let along_x = l.d[0].abs() >= l.d[1].abs();
                     let (log, leaf) = (lying(tr.wood, along_x), laid(tr.leaf));
-                    let mut b = Blocks { clear_of_player: true, ..Default::default() };
+                    let mut b = Blocks {
+                        clear_of_player: true,
+                        ..Default::default()
+                    };
                     for (p, trunk) in tree_cells(&tr, &l, HU_TREE_CAP) {
-                        b.put(bx + p[0], bz + p[2], gy + p[1], gy + p[1], if trunk { log } else { leaf }, Some("minecraft:air"), false);
+                        b.put(
+                            bx + p[0],
+                            bz + p[2],
+                            gy + p[1],
+                            gy + p[1],
+                            if trunk { log } else { leaf },
+                            Some("minecraft:air"),
+                            false,
+                        );
                     }
                     wk.landed[0] += b.runs.len();
                     made += 1_000 * b.runs.len() as u64;
@@ -1556,7 +2112,11 @@ fn hu_landings(q: &mut Plan, w: Rc<RefCell<Work>>, mut i: usize, mut k: usize, n
             let wt: Vec<f64> = (0..HU_NR)
                 .map(|n| {
                     let r = ring_r(n);
-                    if wk.pal[n].keep.is_empty() { 0.0 } else { (TAU * r / HU_CELL).floor() * ring_h(r) / HU_CELL * ring_dens(r) }
+                    if wk.pal[n].keep.is_empty() {
+                        0.0
+                    } else {
+                        (TAU * r / HU_CELL).floor() * ring_h(r) / HU_CELL * ring_dens(r)
+                    }
                 })
                 .collect();
             let sum: f64 = wt.iter().sum();
@@ -1564,7 +2124,10 @@ fn hu_landings(q: &mut Plan, w: Rc<RefCell<Work>>, mut i: usize, mut k: usize, n
                 // (nothing was torn up to come down)
                 k = HU_RUBBLE;
             }
-            let mut b = Blocks { clear_of_player: true, ..Default::default() };
+            let mut b = Blocks {
+                clear_of_player: true,
+                ..Default::default()
+            };
             let mut when: crate::ground::FxMap<(i32, i32), f64> = Default::default();
             while k < HU_RUBBLE && sum > 0.0 && crate::meter::spent() + made < HU_STAGE {
                 let n = k as u32;
@@ -1581,14 +2144,24 @@ fn hu_landings(q: &mut Plan, w: Rc<RefCell<Work>>, mut i: usize, mut k: usize, n
                 let s = flung_down(y0);
                 let r = ring_r(ring) + flung_out(y0, s);
                 let (xo, zo) = (r * a.cos(), r * a.sin());
-                let Some((yl, water)) = left_top(wk, bx, bz, xo, zo) else { continue };
-                let (x, z) = ((f64::from(bx) + 0.5 + xo).floor() as i32, (f64::from(bz) + 0.5 + zo).floor() as i32);
+                let Some((yl, water)) = left_top(wk, bx, bz, xo, zo) else {
+                    continue;
+                };
+                let (x, z) = (
+                    (f64::from(bx) + 0.5 + xo).floor() as i32,
+                    (f64::from(bz) + 0.5 + zo).floor() as i32,
+                );
                 if water || wk.rubble_at.contains_key(&(x, z)) {
                     continue;
                 }
                 let keep = &wk.pal[ring].keep;
                 let j0 = (mh(n, seed, 0x84) * keep.len() as f64) as usize;
-                let Some(blk) = (0..keep.len()).map(|j| keep[(j0 + j) % keep.len()].2).find(|&b| rubble_ok(b)) else { continue };
+                let Some(blk) = (0..keep.len())
+                    .map(|j| keep[(j0 + j) % keep.len()].2)
+                    .find(|&b| rubble_ok(b))
+                else {
+                    continue;
+                };
                 wk.rubble_at.insert((x, z), ());
                 let y = gy + yl.round() as i32;
                 b.put(x, z, y, y, laid(blk), Some("minecraft:air"), false);
@@ -1600,19 +2173,35 @@ fn hu_landings(q: &mut Plan, w: Rc<RefCell<Work>>, mut i: usize, mut k: usize, n
                 q.ev.push((t, Act::Blocks(Box::new(e))));
             }
         }
-        let done = (i >= wk.trees.len() && (k >= HU_RUBBLE || !wk.terrain)) || now > f64::from(HU_LEN);
+        let done =
+            (i >= wk.trees.len() && (k >= HU_RUBBLE || !wk.terrain)) || now > f64::from(HU_LEN);
         if done {
-            crate::sdk::log::write(crate::sdk::log::Level::Info, &format!("hurricane: {} blocks of trees and buildings and {} of rubble land", wk.landed[0], wk.landed[1]));
+            crate::sdk::log::write(
+                crate::sdk::log::Level::Info,
+                &format!(
+                    "hurricane: {} blocks of trees and buildings and {} of rubble land",
+                    wk.landed[0], wk.landed[1]
+                ),
+            );
         }
         !done
     };
     if more {
-        q.later((now + 0.05) as f32, move |q| hu_landings(q, w, i, k, now + 0.05));
+        q.later((now + 0.05) as f32, move |q| {
+            hu_landings(q, w, i, k, now + 0.05)
+        });
     }
 }
 // ---- the mobs ----------------------------------------------------------------------------------------------------------
 /// The bands of land the mobs are carried round in (each its own speeds), out to the last.
-const MOB_BANDS: [(f64, f64); 6] = [(30.0, 50.0), (50.0, 70.0), (70.0, 92.0), (92.0, 118.0), (118.0, 145.0), (145.0, 176.0)];
+const MOB_BANDS: [(f64, f64); 6] = [
+    (30.0, 50.0),
+    (50.0, 70.0),
+    (70.0, 92.0),
+    (92.0, 118.0),
+    (118.0, 145.0),
+    (145.0, 176.0),
+];
 /// One second's carrying of the mobs (and the items lying about) from `t0`: each tick each band's moved round the
 /// middle the way the wind blows, drawn in towards the eyewall and lifted (`tp` along the way they face it from,
 /// `^` local steps), their own motion stopped so the game's gravity doesn't pile up on them; once their band is in the
@@ -1627,7 +2216,9 @@ fn mob_second(q: &mut Plan, t0: f64, cx: f64, y0: f64, cz: f64) {
         let s = spin(t);
         let mut out = 0.0f64;
         for &(a, b) in &MOB_BANDS {
-            let Some(f) = front_t(a.max(HU_R_IN)) else { continue };
+            let Some(f) = front_t(a.max(HU_R_IN)) else {
+                continue;
+            };
             if t < f + 0.5 {
                 continue;
             }
@@ -1660,7 +2251,18 @@ struct HuFlash {
 }
 const HU_SLOT: f64 = 0.2;
 fn hu_flash_rate(t: f64) -> f64 {
-    const K: [(f64, f64); 10] = [(11.0, 0.0), (15.0, 1.0), (18.0, 4.0), (27.0, 3.2), (32.0, 1.3), (41.0, 1.5), (44.5, 3.6), (47.0, 1.2), (52.0, 0.4), (55.0, 0.0)];
+    const K: [(f64, f64); 10] = [
+        (11.0, 0.0),
+        (15.0, 1.0),
+        (18.0, 4.0),
+        (27.0, 3.2),
+        (32.0, 1.3),
+        (41.0, 1.5),
+        (44.5, 3.6),
+        (47.0, 1.2),
+        (52.0, 0.4),
+        (55.0, 0.0),
+    ];
     if t <= K[0].0 {
         return 0.0;
     }
@@ -1673,7 +2275,8 @@ fn hu_flash_rate(t: f64) -> f64 {
 }
 fn hu_wall_in(y: f64, t: f64) -> f64 {
     let inten = smooth(9.0, 30.0, t) * (1.0 - 0.45 * smooth(HU_FLING, HU_CLEAR + 4.0, t));
-    let widen = (0.55 + 0.45 * inten) * (1.0 + 0.2 * smooth(36.0, 43.0, t) * (1.0 - smooth(HU_FLING, HU_FLING + 6.0, t)));
+    let widen = (0.55 + 0.45 * inten)
+        * (1.0 + 0.2 * smooth(36.0, 43.0, t) * (1.0 - smooth(HU_FLING, HU_FLING + 6.0, t)));
     let yy = y.max(0.0);
     HU_R_EYE + 3.0 + (0.08 * yy + 0.00045 * yy * yy) * widen
 }
@@ -1704,17 +2307,32 @@ fn hu_flash_list(seed: u32) -> Vec<HuFlash> {
         let dir = [ang.cos(), ang.sin()];
         if u[1] < 0.2 {
             let r = 280.0 + 900.0 * u[2];
-            out.push(HuFlash { t, p: [dir[0] * r, 110.0 + 80.0 * u[3], dir[1] * r], foot: None, band: true });
+            out.push(HuFlash {
+                t,
+                p: [dir[0] * r, 110.0 + 80.0 * u[3], dir[1] * r],
+                foot: None,
+                band: true,
+            });
         } else if w[0] < 0.36 {
             let y = 70.0 + 90.0 * u[2];
             let r = hu_wall_out(y, t) - 6.0;
             let fa = ang + HU_SPIN * 0.15 * (w[1] - 0.3);
             let fr = hu_wall_out(0.0, t) + 6.0 + 55.0 * (w[0] * 2.77 + w[1]).fract();
-            out.push(HuFlash { t, p: [dir[0] * r, y, dir[1] * r], foot: Some([fa.cos() * fr, fa.sin() * fr]), band: false });
+            out.push(HuFlash {
+                t,
+                p: [dir[0] * r, y, dir[1] * r],
+                foot: Some([fa.cos() * fr, fa.sin() * fr]),
+                band: false,
+            });
         } else {
             let y = 90.0 + 250.0 * u[2];
             let r = hu_wall_in(y, t) + 12.0 + 26.0 * u[3];
-            out.push(HuFlash { t, p: [dir[0] * r, y, dir[1] * r], foot: None, band: false });
+            out.push(HuFlash {
+                t,
+                p: [dir[0] * r, y, dir[1] * r],
+                foot: None,
+                band: false,
+            });
         }
     }
     out
@@ -1745,7 +2363,8 @@ fn hu_thunder(s: u32, c: [f64; 3], me: [f64; 3]) -> Vec<(f32, String, f32, f32)>
         order.push((f.t + f64::from(late), d, bolt, i));
     }
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let power = |d: f64, bolt: bool| 10f64.powf((hu_thunder_db(d) - if bolt { 0.0 } else { 6.0 }) / 10.0);
+    let power =
+        |d: f64, bolt: bool| 10f64.powf((hu_thunder_db(d) - if bolt { 0.0 } else { 6.0 }) / 10.0);
     // (the claps: when, the nearest's distance, a bolt's or not, which, their power together)
     let mut claps: Vec<(f64, f64, bool, u32, f64)> = Vec::new();
     for (at, d, bolt, i) in order {
@@ -1772,24 +2391,53 @@ fn hu_thunder(s: u32, c: [f64; 3], me: [f64; 3]) -> Vec<(f32, String, f32, f32)>
         };
         let db = 10.0 * pw.log10();
         let loud = 10f64.powf(db / 20.0);
-        let busy: f64 = rolling.iter().map(|(t, l)| l * (-(at - t).max(0.0) / 1.2).exp()).sum();
+        let busy: f64 = rolling
+            .iter()
+            .map(|(t, l)| l * (-(at - t).max(0.0) / 1.2).exp())
+            .sum();
         let duck = (1.0 / (1.0 + 0.6 * busy / loud)).max(0.6);
         rolling.push((at, loud * duck));
-        let last2: Vec<u32> = recent.iter().rev().filter(|(k, _)| *k == kind).take(2).map(|(_, v)| *v).collect();
+        let last2: Vec<u32> = recent
+            .iter()
+            .rev()
+            .filter(|(k, _)| *k == kind)
+            .take(2)
+            .map(|(_, v)| *v)
+            .collect();
         let free: Vec<u32> = (1..=4).filter(|v| !last2.contains(v)).collect();
         let take = free[((mh(i, s, 0xe2) * free.len() as f64) as usize).min(free.len() - 1)];
         recent.push((kind, take));
         let volume = (10f64.powf((db - level) / 20.0).min(1.0) * duck) as f32;
-        out.push((at as f32, format!("{kind}{take}"), volume, 0.9 + 0.16 * mh(i, s, 0xe3) as f32));
+        out.push((
+            at as f32,
+            format!("{kind}{take}"),
+            volume,
+            0.9 + 0.16 * mh(i, s, 0xe3) as f32,
+        ));
     }
     out
 }
 
 // ---- the plan ------------------------------------------------------------------------------------------------------------
-pub(super) fn hurricane_plan(laser: &'static Laser, target: &Target, terrain: bool, _dimension: &str, shader_seed: f32, me: [f64; 3]) -> Vec<(f32, Act)> {
+pub(super) fn hurricane_plan(
+    laser: &'static Laser,
+    target: &Target,
+    terrain: bool,
+    _dimension: &str,
+    shader_seed: f32,
+    me: [f64; 3],
+) -> Vec<(f32, Act)> {
     let [bx, by, bz] = target.block;
-    let seed = (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
-    let mut p = Plan { laser, ev: Vec::new(), rng: Rng::new(seed as u64), bx, by, bz };
+    let seed =
+        (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
+    let mut p = Plan {
+        laser,
+        ev: Vec::new(),
+        rng: Rng::new(seed as u64),
+        bx,
+        by,
+        bz,
+    };
     let s = shader_seed as u32;
     let (cx, cz) = (f64::from(bx) + 0.5, f64::from(bz) + 0.5);
     let gy = f64::from(by) + 1.0;
@@ -1798,7 +2446,13 @@ pub(super) fn hurricane_plan(laser: &'static Laser, target: &Target, terrain: bo
     // ---- the pass's table (empty of trees and colours until the land is read), and the land's work ---------------------
     p.ev.push((0.05, Act::Table(hu_table_empty(terrain))));
     let work = Rc::new(RefCell::new(Work {
-        land: Land { cols: vec![Col::default(); (HU_GW * HU_GW) as usize], segs: Vec::new(), missing: vec![Vec::new(); HU_PARTS as usize], late: Vec::new(), gdy0: 0 },
+        land: Land {
+            cols: vec![Col::default(); (HU_GW * HU_GW) as usize],
+            segs: Vec::new(),
+            missing: vec![Vec::new(); HU_PARTS as usize],
+            late: Vec::new(),
+            gdy0: 0,
+        },
         tags: (0..HU_PARTS).map(|_| crate::columns::new_tag()).collect(),
         asked: 0,
         taken: 0,
@@ -1839,7 +2493,12 @@ pub(super) fn hurricane_plan(laser: &'static Laser, target: &Target, terrain: bo
     // (from the eyewall: all of it within 60 of it, a third at 400 off)
     let near = (1.0 / (1.0 + (dist - HU_R_W).max(0.0) / 170.0)) as f32;
     p.csound(0.0, "wind", 10.0 * (0.55 + 0.45 * near), 1.0);
-    p.csound(0.0, if dist > 330.0 { "roar_far" } else { "roar" }, 10.0 * (0.3 + 0.7 * near).min(1.0), 1.0);
+    p.csound(
+        0.0,
+        if dist > 330.0 { "roar_far" } else { "roar" },
+        10.0 * (0.3 + 0.7 * near).min(1.0),
+        1.0,
+    );
     p.csound(0.0, "rain", 10.0 * (0.5 + 0.5 * near), 1.0);
     let mut t = HU_F0 + 4.0;
     let mut n = 0u32;
@@ -1851,7 +2510,15 @@ pub(super) fn hurricane_plan(laser: &'static Laser, target: &Target, terrain: bo
             k = k % 4 + 1;
         }
         last = k;
-        p.ev.push((t as f32, Act::Sound { event: format!("orbital:hurricane.debris{k}"), at: None, volume: (0.25 + 0.45 * spin(t)) as f32 * near, pitch: 0.92 + 0.16 * mh(n, s, 0x72) as f32 }));
+        p.ev.push((
+            t as f32,
+            Act::Sound {
+                event: format!("orbital:hurricane.debris{k}"),
+                at: None,
+                volume: (0.25 + 0.45 * spin(t)) as f32 * near,
+                pitch: 0.92 + 0.16 * mh(n, s, 0x72) as f32,
+            },
+        ));
         t += 2.6 + 2.2 * mh(n, s, 0x73);
         n += 1;
     }
@@ -1904,7 +2571,10 @@ pub(super) fn hurricane_plan(laser: &'static Laser, target: &Target, terrain: bo
             p.at(0.0, format!("forceload add {x0} {z0} {x1} {z1}"));
         }
         for [x0, z0, x1, z1] in &load {
-            p.ev.push((len - 0.5, Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}"))));
+            p.ev.push((
+                len - 0.5,
+                Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}")),
+            ));
         }
     }
     p.ev.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1934,21 +2604,39 @@ fn hu_table_empty(terrain: bool) -> Vec<u32> {
 /// The land for the tests and the preview: rolling hills `hills` high (as tools/preview's `hills_h`, the target's ground
 /// at `ty`) wooded as the preview's `trees=1` wood is (its trees where its trees are), a lake east of it now and then.
 #[cfg(test)]
-pub(super) fn synth_column(x: i32, z: i32, below: u32, above: u32, ty: i32, hills: f32, forest: bool) -> Option<(i32, Vec<&'static str>)> {
+pub(super) fn synth_column(
+    x: i32,
+    z: i32,
+    below: u32,
+    above: u32,
+    ty: i32,
+    hills: f32,
+    forest: bool,
+) -> Option<(i32, Vec<&'static str>)> {
     let hash = |x: i32, z: i32| -> f32 {
         let mut h = (x as u32).wrapping_mul(374_761_393) ^ (z as u32).wrapping_mul(668_265_263);
         h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
         ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65535.0
     };
     let (fx, fz) = (x as f32 + 0.5, z as f32 + 0.5);
-    let hill = |x: f32, z: f32| hills * (0.5 * (x * 0.045 + 0.7).sin() * (z * 0.038).cos() + 0.5 * (x * 0.013 - z * 0.017).sin());
+    let hill = |x: f32, z: f32| {
+        hills
+            * (0.5 * (x * 0.045 + 0.7).sin() * (z * 0.038).cos()
+                + 0.5 * (x * 0.013 - z * 0.017).sin())
+    };
     let g = ty + (hill(fx, fz) - hill(0.5, 0.5)).round() as i32 - 1;
     // (a tree: as the preview's, in cells of 7, its crown a diamond 2-3 out, 7-13 high)
     let (cx, cz) = (x.div_euclid(7), z.div_euclid(7));
     let mut trunk = 0;
     let mut crown: Option<(i32, i32)> = None;
     if forest {
-        for (ccx, ccz) in [(cx, cz), (cx - 1, cz), (cx + 1, cz), (cx, cz - 1), (cx, cz + 1)] {
+        for (ccx, ccz) in [
+            (cx, cz),
+            (cx - 1, cz),
+            (cx + 1, cz),
+            (cx, cz - 1),
+            (cx, cz + 1),
+        ] {
             if hash(ccx, ccz + 911) < 0.62 {
                 continue;
             }
@@ -2004,9 +2692,15 @@ pub(super) fn synth_column(x: i32, z: i32, below: u32, above: u32, ty: i32, hill
 fn hu_write_sounds() {
     let z: f64 = std::env::var("HU_ME").map_or(150.0, |v| v.parse().unwrap());
     let carry = std::env::var("HU_CARRY").is_ok_and(|v| v == "1");
-    let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
+    let target = Target {
+        block: [0, 64, 0],
+        point: [0.5, 65.0, 0.5],
+    };
     let me = [0.5, 66.0, 0.5 + z];
-    let laser = crate::lasers::LASERS.iter().find(|l| l.key == "hurricane").unwrap();
+    let laser = crate::lasers::LASERS
+        .iter()
+        .find(|l| l.key == "hurricane")
+        .unwrap();
     let ev = crate::strike::plan(laser, &target, true, "minecraft:overworld", 37.0, me, 0);
     let mut out = String::new();
     let mut ev = ev;
@@ -2014,9 +2708,23 @@ fn hu_write_sounds() {
     ev.sort_by(|a, b| b.0.total_cmp(&a.0));
     while let Some((t, a)) = ev.pop() {
         match a {
-            Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| synth_column(x, z, below, above, 65, 0.0, true)),
-            Act::Sound { event, at, volume, pitch } => {
-                let v = at.map_or(volume, |p| volume * (1.0 - ((p[0] - me[0]).hypot(p[2] - me[2]) / 256.0).min(1.0)) as f32);
+            Act::Read {
+                tag,
+                columns,
+                below,
+                above,
+            } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                synth_column(x, z, below, above, 65, 0.0, true)
+            }),
+            Act::Sound {
+                event,
+                at,
+                volume,
+                pitch,
+            } => {
+                let v = at.map_or(volume, |p| {
+                    volume * (1.0 - ((p[0] - me[0]).hypot(p[2] - me[2]) / 256.0).min(1.0)) as f32
+                });
                 out += &format!("{t:.3} {event} {v:.3} {pitch:.3}\n");
             }
             Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
@@ -2055,9 +2763,23 @@ mod table {
         let seed: f32 = std::env::var("CB_SEED").map_or(37.0, |v| v.parse().unwrap());
         let hills: f32 = std::env::var("PL_HILLS").map_or(0.0, |v| v.parse().unwrap());
         let forest = std::env::var("HU_FOREST").map_or(true, |v| v != "0");
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let laser = crate::lasers::LASERS.iter().find(|l| l.key == "hurricane").unwrap();
-        let ev = crate::strike::plan(laser, &target, true, "minecraft:overworld", seed, [0.5, 66.0, 300.5], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let laser = crate::lasers::LASERS
+            .iter()
+            .find(|l| l.key == "hurricane")
+            .unwrap();
+        let ev = crate::strike::plan(
+            laser,
+            &target,
+            true,
+            "minecraft:overworld",
+            seed,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let mut data: Vec<u32> = Vec::new();
         // (HU_GLASS=1: some of the land's top blocks glass, stained glass and ice, to see the pass draw them through)
         let glass = std::env::var("HU_GLASS").is_ok_and(|v| v == "1");
@@ -2065,7 +2787,12 @@ mod table {
             let mut c = synth_column(x, z, b, a, 65, hills, forest);
             let h = (x as u32).wrapping_mul(2_654_435_761) ^ (z as u32).wrapping_mul(40_503);
             if glass && (h >> 7) % 5 < 2 {
-                const GLASS: [&str; 4] = ["minecraft:glass", "minecraft:red_stained_glass", "minecraft:light_blue_stained_glass", "minecraft:ice"];
+                const GLASS: [&str; 4] = [
+                    "minecraft:glass",
+                    "minecraft:red_stained_glass",
+                    "minecraft:light_blue_stained_glass",
+                    "minecraft:ice",
+                ];
                 if let Some((_, v)) = c.as_mut() {
                     for s in v.iter_mut().filter(|s| **s == "minecraft:grass_block") {
                         *s = GLASS[((h >> 13) % 4) as usize];
@@ -2079,7 +2806,14 @@ mod table {
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((_, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| answer(x, z, below, above)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    answer(x, z, below, above)
+                }),
                 Act::Table(w) => {
                     if data.len() < w.len() {
                         data.resize(w.len(), 0);
@@ -2106,7 +2840,11 @@ mod table {
                 _ => {}
             }
         }
-        let text: String = data.iter().enumerate().map(|(i, v)| format!("{i} {v}u\n")).collect();
+        let text: String = data
+            .iter()
+            .enumerate()
+            .map(|(i, v)| format!("{i} {v}u\n"))
+            .collect();
         std::fs::write(std::env::var("CB_OUT").unwrap(), text).unwrap();
     }
     /// The preview's village: six houses 40 to 160 out from the target at the preview's 0 64 0 (its ground's top at 64),
@@ -2114,7 +2852,12 @@ mod table {
     /// chest and torches inside; a wood west of x -60 (the preview's synthetic trees, `synth_column`), open grass
     /// elsewhere. A column as `test_answer` takes it: its top block's height + 1, and its blocks from `below` under
     /// that to `above` over it.
-    pub(super) fn village_column(x: i32, z: i32, below: u32, above: u32) -> Option<(i32, Vec<&'static str>)> {
+    pub(super) fn village_column(
+        x: i32,
+        z: i32,
+        below: u32,
+        above: u32,
+    ) -> Option<(i32, Vec<&'static str>)> {
         // (x0, z0, width, depth, wall)
         const HOUSES: [(i32, i32, i32, i32, &str); 6] = [
             (48, 6, 7, 9, "minecraft:oak_planks"),
@@ -2134,9 +2877,20 @@ mod table {
             ground = "minecraft:dirt";
             let edge = i == 0 || j == 0 || i == w - 1 || j == d - 1;
             let corner = (i == 0 || i == w - 1) && (j == 0 || j == d - 1);
-            let roof = if edge { "minecraft:oak_stairs" } else { "minecraft:oak_slab" };
+            let roof = if edge {
+                "minecraft:oak_stairs"
+            } else {
+                "minecraft:oak_slab"
+            };
             top = if !edge {
-                let mut v = vec!["minecraft:oak_planks", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:air", roof];
+                let mut v = vec![
+                    "minecraft:oak_planks",
+                    "minecraft:air",
+                    "minecraft:air",
+                    "minecraft:air",
+                    "minecraft:air",
+                    roof,
+                ];
                 if (i, j) == (1, 1) {
                     v[1] = "minecraft:chest";
                 } else if (i, j) == (w - 2, d - 2) {
@@ -2146,11 +2900,32 @@ mod table {
                 }
                 v
             } else if corner {
-                vec!["minecraft:cobblestone", "minecraft:oak_log", "minecraft:oak_log", "minecraft:oak_log", "minecraft:oak_log", roof]
+                vec![
+                    "minecraft:cobblestone",
+                    "minecraft:oak_log",
+                    "minecraft:oak_log",
+                    "minecraft:oak_log",
+                    "minecraft:oak_log",
+                    roof,
+                ]
             } else if j == 0 && i == w / 2 {
-                vec!["minecraft:cobblestone", "minecraft:oak_door", "minecraft:oak_door", wall, wall, roof]
+                vec![
+                    "minecraft:cobblestone",
+                    "minecraft:oak_door",
+                    "minecraft:oak_door",
+                    wall,
+                    wall,
+                    roof,
+                ]
             } else if (i + j) % 2 == 0 {
-                vec!["minecraft:cobblestone", wall, "minecraft:glass_pane", wall, wall, roof]
+                vec![
+                    "minecraft:cobblestone",
+                    wall,
+                    "minecraft:glass_pane",
+                    wall,
+                    wall,
+                    roof,
+                ]
             } else {
                 vec!["minecraft:cobblestone", wall, wall, wall, wall, roof]
             };
@@ -2165,7 +2940,9 @@ mod table {
             .map(|k| {
                 let y = y0 + k;
                 if y > 64 {
-                    top.get((y - 65) as usize).copied().unwrap_or("minecraft:air")
+                    top.get((y - 65) as usize)
+                        .copied()
+                        .unwrap_or("minecraft:air")
                 } else if y == 64 {
                     ground
                 } else if y > 60 {
@@ -2188,17 +2965,43 @@ mod table {
     fn hu_write_village() {
         use super::*;
         let seed: f32 = std::env::var("CB_SEED").map_or(37.0, |v| v.parse().unwrap());
-        let times: Vec<f32> = std::env::var("HU_VOX_TIMES").map_or(vec![], |v| v.split(',').filter(|s| !s.is_empty()).map(|s| s.trim().parse().unwrap()).collect());
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let laser = crate::lasers::LASERS.iter().find(|l| l.key == "hurricane").unwrap();
-        let mut ev = crate::strike::plan(laser, &target, true, "minecraft:overworld", seed, [0.5, 66.0, 300.5], 0);
+        let times: Vec<f32> = std::env::var("HU_VOX_TIMES").map_or(vec![], |v| {
+            v.split(',')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim().parse().unwrap())
+                .collect()
+        });
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let laser = crate::lasers::LASERS
+            .iter()
+            .find(|l| l.key == "hurricane")
+            .unwrap();
+        let mut ev = crate::strike::plan(
+            laser,
+            &target,
+            true,
+            "minecraft:overworld",
+            seed,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let mut data: Vec<u32> = Vec::new();
         let mut edits: Vec<(f32, Blocks)> = Vec::new();
         crate::columns::clear();
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((t, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| village_column(x, z, below, above)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    village_column(x, z, below, above)
+                }),
                 Act::Table(w) => {
                     if data.len() < w.len() {
                         data.resize(w.len(), 0);
@@ -2227,21 +3030,28 @@ mod table {
             }
         }
         if let Ok(out) = std::env::var("CB_OUT") {
-            let text: String = data.iter().enumerate().map(|(i, v)| format!("{i} {v}u\n")).collect();
+            let text: String = data
+                .iter()
+                .enumerate()
+                .map(|(i, v)| format!("{i} {v}u\n"))
+                .collect();
             std::fs::write(out, text).unwrap();
         }
         if times.is_empty() {
             return;
         }
         // the world over the ground: the village as built, out to where the strike reads it
-        let mut world: std::collections::HashMap<(i32, i32, i32), &'static str> = Default::default();
+        let mut world: std::collections::HashMap<(i32, i32, i32), &'static str> =
+            Default::default();
         let n = HU_READ + 2;
         for z in -n..=n {
             for x in -n..=n {
                 if x * x + z * z > n * n {
                     continue;
                 }
-                let Some((surface, v)) = village_column(x, z, HU_BELOW, 1) else { continue };
+                let Some((surface, v)) = village_column(x, z, HU_BELOW, 1) else {
+                    continue;
+                };
                 let y0 = surface - HU_BELOW as i32;
                 for (k, b) in v.iter().enumerate() {
                     let y = y0 + k as i32;
@@ -2267,7 +3077,10 @@ mod table {
                     let block = b.palette[r.block as usize];
                     let only = r.only.map(|f| b.filters[f as usize]);
                     for y in r.y..r.y + r.height as i32 {
-                        let here = world.get(&(r.x, y, r.z)).copied().unwrap_or("minecraft:air");
+                        let here = world
+                            .get(&(r.x, y, r.z))
+                            .copied()
+                            .unwrap_or("minecraft:air");
                         if only.is_some_and(|f| bare(f) != bare(here)) {
                             continue;
                         }
@@ -2282,7 +3095,9 @@ mod table {
             }
             let mut text = String::new();
             for (&(x, y, z), &n) in &world {
-                let Some(k) = hu_block(&bare(n)).map(|b| &HU_BLOCKS[b as usize]) else { continue };
+                let Some(k) = hu_block(&bare(n)).map(|b| &HU_BLOCKS[b as usize]) else {
+                    continue;
+                };
                 // (grass and leaves tinted as the plains tint them)
                 let tint: [u8; 3] = match k.tint {
                     1 => [0x91, 0xBD, 0x59],
@@ -2297,7 +3112,6 @@ mod table {
             std::fs::write(path, text).unwrap();
         }
     }
-
 }
 
 #[cfg(test)]
@@ -2306,20 +3120,44 @@ mod tests {
     use crate::strike::plan;
 
     fn the_laser() -> &'static Laser {
-        crate::lasers::LASERS.iter().find(|l| l.key == "hurricane").expect("the hurricane")
+        crate::lasers::LASERS
+            .iter()
+            .find(|l| l.key == "hurricane")
+            .expect("the hurricane")
     }
     /// The plan played as the mod plays it, a stage a tick, the land answered as `hills` and `forest` say.
     fn played(terrain: bool, me: [f64; 3], hills: f32, forest: bool) -> crate::strike::sim::Played {
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let ev = plan(the_laser(), &target, terrain, "minecraft:overworld", 37.0, me, 0);
-        crate::strike::sim::play(ev, HU_LEN, &move |x, z, b, a| synth_column(x - 10, z + 3, b, a, 65, hills, forest))
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let ev = plan(
+            the_laser(),
+            &target,
+            terrain,
+            "minecraft:overworld",
+            37.0,
+            me,
+            0,
+        );
+        crate::strike::sim::play(ev, HU_LEN, &move |x, z, b, a| {
+            synth_column(x - 10, z + 3, b, a, 65, hills, forest)
+        })
     }
 
     #[test]
     fn hurricane_spins_up_peaks_and_dies_away() {
-        assert!(spin(0.0) < 0.1 && spin(26.0) > 0.99 && spin(40.0) > 0.99 && spin(f64::from(HU_LEN)) < 0.01);
+        assert!(
+            spin(0.0) < 0.1
+                && spin(26.0) > 0.99
+                && spin(40.0) > 0.99
+                && spin(f64::from(HU_LEN)) < 0.01
+        );
         // (its sum rising all the way, faster at its height)
-        let (a, b) = (spin_int(20.0) - spin_int(10.0), spin_int(40.0) - spin_int(30.0));
+        let (a, b) = (
+            spin_int(20.0) - spin_int(10.0),
+            spin_int(40.0) - spin_int(30.0),
+        );
         assert!(b > 2.0 * a && (spin_int(64.0) - spin_int(63.0)) < 0.05);
         assert!((spin_int(30.0) - spin_int(29.0) - 1.0).abs() < 1e-9);
         // (the front: at the eyewall first, in to the eye's edge and out to the trees' reach on time)
@@ -2339,15 +3177,50 @@ mod tests {
         // none before the front, none once it has rained back down)
         let peak = hu_in_air(42.0);
         let seen = hu_in_sight(42.0);
-        eprintln!("in the air at 42 s: {peak:.0} ({seen:.0} under the cloud); at 20 s {:.0}; at 30 s {:.0}", hu_in_air(20.0), hu_in_air(30.0));
-        assert!(seen > 3000.0 && peak > seen && peak < 60_000.0, "{peak} {seen}");
-        assert!(hu_in_air(HU_F0 - 1.0) < 1.0 && hu_in_air(HU_FLING + 8.5) < 1.0 && hu_in_air(HU_F0 + 0.5) < 400.0);
+        eprintln!(
+            "in the air at 42 s: {peak:.0} ({seen:.0} under the cloud); at 20 s {:.0}; at 30 s {:.0}",
+            hu_in_air(20.0),
+            hu_in_air(30.0)
+        );
+        assert!(
+            seen > 3000.0 && peak > seen && peak < 60_000.0,
+            "{peak} {seen}"
+        );
+        assert!(
+            hu_in_air(HU_F0 - 1.0) < 1.0
+                && hu_in_air(HU_FLING + 8.5) < 1.0
+                && hu_in_air(HU_F0 + 0.5) < 400.0
+        );
         assert!(hu_in_air(20.0) < hu_in_air(30.0) && hu_in_air(30.0) <= hu_in_air(40.0) + 1.0);
         // (the table: everything where the pass reads it, under the game's limit)
-        assert!(HU_PAL + HU_NR * HU_PN <= HU_T && HU_T + HU_TW * HU_NT == HU_G && HU_WORDS <= 1 << 18);
-        let tr = TreeRec { x: 1.0, z: 2.0, gdy: 0.0, t_up: 20.0, trunk: 6, wood_bk: 0, leaf_bk: 2, wood: 0, leaf: 0, spans: [(4, 8); 49], t_land: 50.5, yl: -2.0, yaw: 1.25, t_break: 1e9 };
+        assert!(
+            HU_PAL + HU_NR * HU_PN <= HU_T && HU_T + HU_TW * HU_NT == HU_G && HU_WORDS <= 1 << 18
+        );
+        let tr = TreeRec {
+            x: 1.0,
+            z: 2.0,
+            gdy: 0.0,
+            t_up: 20.0,
+            trunk: 6,
+            wood_bk: 0,
+            leaf_bk: 2,
+            wood: 0,
+            leaf: 0,
+            spans: [(4, 8); 49],
+            t_land: 50.5,
+            yl: -2.0,
+            yaw: 1.25,
+            t_break: 1e9,
+        };
         let w = tr.words();
-        assert_eq!((f32::from_bits(w[25]), f32::from_bits(w[26]), f32::from_bits(w[27])), (50.5, -2.0, 1.25));
+        assert_eq!(
+            (
+                f32::from_bits(w[25]),
+                f32::from_bits(w[26]),
+                f32::from_bits(w[27])
+            ),
+            (50.5, -2.0, 1.25)
+        );
         assert_eq!(w[4] & 31, 6);
         assert_eq!((w[8 + 48 / 3] >> (10 * (48 % 3))) & 1023, 4 | 8 << 5);
     }
@@ -2361,12 +3234,21 @@ mod tests {
         // (what it tears up: what comes down as it lands is its own test's)
         for (t, due, b) in p.edits.iter().filter(|e| !e.2.clear_of_player) {
             for f in b.as_fills() {
-                let w: Vec<f64> = f.split_whitespace().skip(1).take(6).map(|v| v.parse().unwrap_or(0.0)).collect();
+                let w: Vec<f64> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(6)
+                    .map(|v| v.parse().unwrap_or(0.0))
+                    .collect();
                 let r = (w[0] + 0.5 - cx).hypot(w[2] + 0.5 - cz);
                 // (nothing in the eye, nothing past the plants' reach; nothing before the front reaches its chunk)
                 assert!(r > HU_R_IN - 12.0 && r < HU_R_PLANTS + 12.0, "{f}");
                 assert!(*due >= HU_F0 as f32 - 4.0, "{due} {f}");
-                assert!(*t - *due < 0.3, "an edit {:.2} s late (due {due:.2}): {f}", t - due);
+                assert!(
+                    *t - *due < 0.3,
+                    "an edit {:.2} s late (due {due:.2}): {f}",
+                    t - due
+                );
                 if f.contains("replace minecraft:oak_log") {
                     assert!(r < HU_R_LIFT + 1.0, "{f}");
                     logs += 1;
@@ -2379,12 +3261,38 @@ mod tests {
         assert!(logs > 300 && dug > 10_000, "{logs} trunks, {dug} dug");
         // (the stages light, the mobs carried and the blocks thrown back down)
         let worst = p.stages.iter().map(|s| s.2).fold(0.0, f64::max);
-        eprintln!("{} stages, heaviest {worst:.2} ms; {} edits", p.stages.len(), p.edits.len());
-        assert!(p.cmds.iter().filter(|(_, c)| c.contains("run tp @s ^")).count() > 2000);
+        eprintln!(
+            "{} stages, heaviest {worst:.2} ms; {} edits",
+            p.stages.len(),
+            p.edits.len()
+        );
+        assert!(
+            p.cmds
+                .iter()
+                .filter(|(_, c)| c.contains("run tp @s ^"))
+                .count()
+                > 2000
+        );
         // (flung, given their own motion, never killed at the end; the trees and the rubble laid down where they land)
-        assert!(p.cmds.iter().filter(|(t, c)| (*t - HU_FLING as f32).abs() < 0.1 && c.contains("data merge entity @s {Motion:[")).count() > 50);
-        assert!(!p.cmds.iter().any(|(_, c)| c.contains(" kill ") || c.contains("summon minecraft:falling_block")));
-        let laid: usize = p.edits.iter().filter(|e| e.2.clear_of_player).map(|e| e.2.runs.len()).sum();
+        assert!(
+            p.cmds
+                .iter()
+                .filter(|(t, c)| (*t - HU_FLING as f32).abs() < 0.1
+                    && c.contains("data merge entity @s {Motion:["))
+                .count()
+                > 50
+        );
+        assert!(
+            !p.cmds
+                .iter()
+                .any(|(_, c)| c.contains(" kill ") || c.contains("summon minecraft:falling_block"))
+        );
+        let laid: usize = p
+            .edits
+            .iter()
+            .filter(|e| e.2.clear_of_player)
+            .map(|e| e.2.runs.len())
+            .sum();
         eprintln!("{laid} runs laid down as it all lands");
         assert!(laid > 3000, "{laid}");
     }
@@ -2392,17 +3300,37 @@ mod tests {
     #[test]
     fn hurricane_leaves_the_land_alone_with_the_terrain_off() {
         let p = played(false, [10.5, 66.0, 297.5], 0.0, true);
-        assert!(p.edits.iter().all(|e| e.2.runs.is_empty()), "an edit with the terrain off");
+        assert!(
+            p.edits.iter().all(|e| e.2.runs.is_empty()),
+            "an edit with the terrain off"
+        );
         for (_, c) in &p.cmds {
-            assert!(!c.contains("forceload") && !c.contains("summon") && !c.contains("tp @s") && !c.contains("kill"), "{c}");
+            assert!(
+                !c.contains("forceload")
+                    && !c.contains("summon")
+                    && !c.contains("tp @s")
+                    && !c.contains("kill"),
+                "{c}"
+            );
         }
     }
 
     #[test]
     fn hurricane_lifts_real_trees_whole_within_the_tables_room() {
         // (the trees the pass draws whole are the land's own, where they stood, torn up as the front reaches them)
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let mut trees = 0.0f32;
         let mut words: Vec<(u32, Vec<u32>)> = Vec::new();
         let mut ev = ev;
@@ -2410,7 +3338,14 @@ mod tests {
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((_, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| synth_column(x, z, below, above, 65, 0.0, true)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    synth_column(x, z, below, above, 65, 0.0, true)
+                }),
                 Act::Data { index: 0, value } => trees = value,
                 Act::Words { index, words: w } => words.push((index, w)),
                 Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
@@ -2420,19 +3355,51 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(trees as usize > 60 && trees as usize <= HU_NT, "{trees} trees");
-        let first = words.iter().find(|(i, _)| *i == HU_T as u32).expect("the trees' words");
-        let (x, z, t_up) = (f32::from_bits(first.1[0]), f32::from_bits(first.1[1]), f32::from_bits(first.1[3]));
+        assert!(
+            trees as usize > 60 && trees as usize <= HU_NT,
+            "{trees} trees"
+        );
+        let first = words
+            .iter()
+            .find(|(i, _)| *i == HU_T as u32)
+            .expect("the trees' words");
+        let (x, z, t_up) = (
+            f32::from_bits(first.1[0]),
+            f32::from_bits(first.1[1]),
+            f32::from_bits(first.1[3]),
+        );
         let r = f64::from(x).hypot(f64::from(z));
         assert!(r > HU_R_IN - 1.0 && r < HU_R_LIFT, "{r}");
         let f = front_t(r).unwrap();
-        assert!((f64::from(t_up) - f).abs() < 6.0, "torn up at {t_up}, its front at {f}");
+        assert!(
+            (f64::from(t_up) - f).abs() < 6.0,
+            "torn up at {t_up}, its front at {f}"
+        );
         assert!(first.1[4] & 31 >= 3, "a trunk");
         // (and its path: up off the land, round the eyewall, flung out and back down before the end)
-        let tr = TreeRec { x: f64::from(x), z: f64::from(z), gdy: 0.0, t_up: f64::from(t_up), trunk: 6, wood_bk: 0, leaf_bk: 2, wood: 0, leaf: 0, spans: [(4, 8); 49], t_land: 1e9, yl: 0.0, yaw: 0.0, t_break: 1e9 };
+        let tr = TreeRec {
+            x: f64::from(x),
+            z: f64::from(z),
+            gdy: 0.0,
+            t_up: f64::from(t_up),
+            trunk: 6,
+            wood_bk: 0,
+            leaf_bk: 2,
+            wood: 0,
+            leaf: 0,
+            spans: [(4, 8); 49],
+            t_land: 1e9,
+            yl: 0.0,
+            yaw: 0.0,
+            t_break: 1e9,
+        };
         let g = |_: f64, _: f64| 0.0;
         let mid = tree_at(&tr, 0, 37, 40.0, &g);
-        assert!(mid.up && mid.p[1] > 20.0 && mid.p[0].hypot(mid.p[2]) > 50.0, "{:?}", mid.p);
+        assert!(
+            mid.up && mid.p[1] > 20.0 && mid.p[0].hypot(mid.p[2]) > 50.0,
+            "{:?}",
+            mid.p
+        );
         assert!(!tree_at(&tr, 0, 37, f64::from(HU_LEN) - 1.0, &g).up);
     }
 
@@ -2445,19 +3412,51 @@ mod tests {
             assert_eq!(hu_block(b.name), Some(i as u16), "{}", b.name);
         }
         let mut names: Vec<&str> = vec![
-            "minecraft:grass_block", "minecraft:dirt", "minecraft:stone", "minecraft:oak_log", "minecraft:oak_leaves", "minecraft:short_grass",
-            "minecraft:water", "minecraft:lava", "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:coarse_dirt",
-            "minecraft:snow", "minecraft:spruce_log", "minecraft:spruce_leaves", "minecraft:vine", "minecraft:hanging_roots", "minecraft:moss_block",
-            "minecraft:tuff", "minecraft:deepslate", "minecraft:cobblestone", "minecraft:mossy_cobblestone", "minecraft:blackstone", "minecraft:magma_block",
+            "minecraft:grass_block",
+            "minecraft:dirt",
+            "minecraft:stone",
+            "minecraft:oak_log",
+            "minecraft:oak_leaves",
+            "minecraft:short_grass",
+            "minecraft:water",
+            "minecraft:lava",
+            "minecraft:sand",
+            "minecraft:red_sand",
+            "minecraft:gravel",
+            "minecraft:coarse_dirt",
+            "minecraft:snow",
+            "minecraft:spruce_log",
+            "minecraft:spruce_leaves",
+            "minecraft:vine",
+            "minecraft:hanging_roots",
+            "minecraft:moss_block",
+            "minecraft:tuff",
+            "minecraft:deepslate",
+            "minecraft:cobblestone",
+            "minecraft:mossy_cobblestone",
+            "minecraft:blackstone",
+            "minecraft:magma_block",
         ];
-        for w in ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"] {
+        for w in [
+            "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+            "pale_oak",
+        ] {
             for suffix in ["_log", "_wood", "_leaves"] {
                 names.push(Box::leak(format!("minecraft:{w}{suffix}").into_boxed_str()));
-                names.push(Box::leak(format!("minecraft:stripped_{w}{suffix}").into_boxed_str()));
+                names.push(Box::leak(
+                    format!("minecraft:stripped_{w}{suffix}").into_boxed_str(),
+                ));
             }
         }
         names.retain(|n| !n.contains("stripped") || !n.ends_with("_leaves"));
-        names.extend(["minecraft:crimson_stem", "minecraft:warped_stem", "minecraft:mushroom_stem", "minecraft:bamboo_block", "minecraft:azalea_leaves", "minecraft:flowering_azalea_leaves"]);
+        names.extend([
+            "minecraft:crimson_stem",
+            "minecraft:warped_stem",
+            "minecraft:mushroom_stem",
+            "minecraft:bamboo_block",
+            "minecraft:azalea_leaves",
+            "minecraft:flowering_azalea_leaves",
+        ]);
         for n in &names {
             let b = hu_block(n).unwrap_or_else(|| panic!("{n} not known"));
             let k = &HU_BLOCKS[b as usize];
@@ -2470,27 +3469,55 @@ mod tests {
             }
         }
         // (what the old lookup, the sinkhole's 63 materials, made of the trees' blocks, where it was far off their own)
-        let far = |a: [u8; 3], b: [u8; 3]| (0..3).map(|i| (i32::from(a[i]) - i32::from(b[i])).abs()).sum::<i32>() > 60;
+        let far = |a: [u8; 3], b: [u8; 3]| {
+            (0..3)
+                .map(|i| (i32::from(a[i]) - i32::from(b[i])).abs())
+                .sum::<i32>()
+                > 60
+        };
         let mut off = Vec::new();
         for k in HU_BLOCKS.iter().filter(|k| k.class == 3 || k.class == 4) {
             let (m, _) = sh_land::material(k.name);
             let (top, side, _, kind) = sh_land::MATS[m as usize];
             let side = if kind & 7 == 1 { top } else { side };
             if k.tint == 0 && far(side, k.side) {
-                off.push(format!("{} (was {:?}, is {:?})", k.name.trim_start_matches("minecraft:"), side, k.side));
+                off.push(format!(
+                    "{} (was {:?}, is {:?})",
+                    k.name.trim_start_matches("minecraft:"),
+                    side,
+                    k.side
+                ));
             }
         }
-        eprintln!("the trees' blocks the old lookup coloured wrong ({}): {}", off.len(), off.join(", "));
+        eprintln!(
+            "the trees' blocks the old lookup coloured wrong ({}): {}",
+            off.len(),
+            off.join(", ")
+        );
     }
 
     /// The fills a strike over the target at the middle makes, the land answered from `stacks` where it has them
     /// (each a column bottom up, its top block at 64), the rest flat and bare; and the trees' and pieces' records.
-    fn played_over(stacks: Vec<((i32, i32), Vec<&'static str>)>) -> (Vec<String>, Vec<(f32, Vec<String>)>) {
+    fn played_over(
+        stacks: Vec<((i32, i32), Vec<&'static str>)>,
+    ) -> (Vec<String>, Vec<(f32, Vec<String>)>) {
         let below = HU_BELOW;
-        let kept: std::collections::HashMap<(i32, i32), Vec<&'static str>> = stacks.into_iter().collect();
+        let kept: std::collections::HashMap<(i32, i32), Vec<&'static str>> =
+            stacks.into_iter().collect();
         crate::columns::clear();
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let answer = move |x: i32, z: i32, b: u32, _a: u32| -> Option<(i32, Vec<&'static str>)> {
             assert_eq!(b, below);
             match kept.get(&(x, z)) {
@@ -2512,9 +3539,23 @@ mod tests {
         }
         let edge = i == 0 || i == 6 || j == 0 || j == 6;
         let top: Vec<&'static str> = if edge {
-            vec!["minecraft:cobblestone", "minecraft:spruce_planks", "minecraft:spruce_planks", "minecraft:spruce_planks", "minecraft:spruce_planks", "minecraft:spruce_stairs"]
+            vec![
+                "minecraft:cobblestone",
+                "minecraft:spruce_planks",
+                "minecraft:spruce_planks",
+                "minecraft:spruce_planks",
+                "minecraft:spruce_planks",
+                "minecraft:spruce_stairs",
+            ]
         } else {
-            vec!["minecraft:spruce_planks", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:spruce_slab"]
+            vec![
+                "minecraft:spruce_planks",
+                "minecraft:air",
+                "minecraft:air",
+                "minecraft:air",
+                "minecraft:air",
+                "minecraft:spruce_slab",
+            ]
         };
         Some((65, stack(&top, "minecraft:dirt")))
     }
@@ -2529,7 +3570,10 @@ mod tests {
     /// The fills of column (x, z).
     fn at<'a>(fills: &'a [String], x: i32, z: i32) -> Vec<&'a String> {
         let p = format!("fill {x} ");
-        fills.iter().filter(|f| f.starts_with(&p) && f.split_whitespace().nth(3) == Some(&z.to_string())).collect()
+        fills
+            .iter()
+            .filter(|f| f.starts_with(&p) && f.split_whitespace().nth(3) == Some(&z.to_string()))
+            .collect()
     }
 
     #[test]
@@ -2538,14 +3582,23 @@ mod tests {
         // pond's water
         let mut stacks: Vec<((i32, i32), Vec<&'static str>)> = Vec::new();
         let things = [
-            &["minecraft:sugar_cane", "minecraft:sugar_cane", "minecraft:sugar_cane"][..],
+            &[
+                "minecraft:sugar_cane",
+                "minecraft:sugar_cane",
+                "minecraft:sugar_cane",
+            ][..],
             &["minecraft:oak_fence"],
             &["minecraft:oak_sapling"],
             &["minecraft:poppy"],
             &["minecraft:red_mushroom"],
             &["minecraft:snow"],
             &["minecraft:sweet_berry_bush"],
-            &["minecraft:bamboo", "minecraft:bamboo", "minecraft:bamboo", "minecraft:bamboo"],
+            &[
+                "minecraft:bamboo",
+                "minecraft:bamboo",
+                "minecraft:bamboo",
+                "minecraft:bamboo",
+            ],
             &["minecraft:cactus", "minecraft:cactus"],
             &["minecraft:moss_carpet"],
             &["minecraft:tall_grass", "minecraft:tall_grass"],
@@ -2554,34 +3607,90 @@ mod tests {
             &["minecraft:torch"],
             &["minecraft:white_carpet"],
             &["minecraft:pink_petals"],
-            &["minecraft:oak_log", "minecraft:oak_log", "minecraft:oak_log", "minecraft:bee_nest", "minecraft:oak_leaves", "minecraft:snow"],
-            &["minecraft:mangrove_roots", "minecraft:mangrove_log", "minecraft:mangrove_leaves", "minecraft:vine"],
-            &["minecraft:cherry_log", "minecraft:cherry_log", "minecraft:cherry_leaves", "minecraft:cherry_leaves"],
-            &["minecraft:pale_oak_log", "minecraft:pale_oak_leaves", "minecraft:pale_hanging_moss"],
+            &[
+                "minecraft:oak_log",
+                "minecraft:oak_log",
+                "minecraft:oak_log",
+                "minecraft:bee_nest",
+                "minecraft:oak_leaves",
+                "minecraft:snow",
+            ],
+            &[
+                "minecraft:mangrove_roots",
+                "minecraft:mangrove_log",
+                "minecraft:mangrove_leaves",
+                "minecraft:vine",
+            ],
+            &[
+                "minecraft:cherry_log",
+                "minecraft:cherry_log",
+                "minecraft:cherry_leaves",
+                "minecraft:cherry_leaves",
+            ],
+            &[
+                "minecraft:pale_oak_log",
+                "minecraft:pale_oak_leaves",
+                "minecraft:pale_hanging_moss",
+            ],
         ];
         for (i, t) in things.iter().enumerate() {
             stacks.push(((60 + i as i32, 0), stack(t, "minecraft:grass_block")));
         }
-        stacks.push(((60, 5), stack(&["minecraft:water", "minecraft:seagrass", "minecraft:water", "minecraft:lily_pad"], "minecraft:sand")));
+        stacks.push((
+            (60, 5),
+            stack(
+                &[
+                    "minecraft:water",
+                    "minecraft:seagrass",
+                    "minecraft:water",
+                    "minecraft:lily_pad",
+                ],
+                "minecraft:sand",
+            ),
+        ));
         let (fills, _) = played_over(stacks);
-        let fills: Vec<String> = fills.into_iter().filter(|f| {
-            let w: Vec<i32> = f.split_whitespace().skip(1).take(6).map(|v| v.parse().unwrap_or(0)).collect();
-            w.len() == 6 && w[2] >= 0 && w[2] <= 5 && w[0] >= 60 && w[0] < 60 + things.len() as i32
-        }).collect();
+        let fills: Vec<String> = fills
+            .into_iter()
+            .filter(|f| {
+                let w: Vec<i32> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(6)
+                    .map(|v| v.parse().unwrap_or(0))
+                    .collect();
+                w.len() == 6
+                    && w[2] >= 0
+                    && w[2] <= 5
+                    && w[0] >= 60
+                    && w[0] < 60 + things.len() as i32
+            })
+            .collect();
         // (every one of them taken, block by block: nothing left standing)
         for (i, t) in things.iter().enumerate() {
             let x = 60 + i as i32;
             for name in t.iter().filter(|n| !n.ends_with("mangrove_roots")) {
-                assert!(fills.iter().any(|f| f.starts_with(&format!("fill {x} ")) && f.contains(&format!("replace {name} strict"))), "{name} at {x} left: {fills:?}");
+                assert!(
+                    fills.iter().any(|f| f.starts_with(&format!("fill {x} "))
+                        && f.contains(&format!("replace {name} strict"))),
+                    "{name} at {x} left: {fills:?}"
+                );
             }
         }
         // (the water and the seagrass in it left, the lily pad on the pond taken)
         for f in &fills {
             for kept in ["water", "seagrass", "replaceable_by"] {
-                assert!(!f.contains(&format!("replace minecraft:{kept}")) && !f.contains(&format!("replace #minecraft:{kept}")), "{f}");
+                assert!(
+                    !f.contains(&format!("replace minecraft:{kept}"))
+                        && !f.contains(&format!("replace #minecraft:{kept}")),
+                    "{f}"
+                );
             }
         }
-        assert!(fills.iter().any(|f| f.contains("replace minecraft:lily_pad")));
+        assert!(
+            fills
+                .iter()
+                .any(|f| f.contains("replace minecraft:lily_pad"))
+        );
     }
 
     #[test]
@@ -2597,20 +3706,69 @@ mod tests {
                 let edge = i == 0 || i == 6 || j == 0 || j == 6;
                 let top: Vec<&'static str> = if edge {
                     if i == 0 && j == 3 {
-                        vec!["minecraft:cobblestone", "minecraft:oak_door", "minecraft:oak_door", "minecraft:oak_planks", "minecraft:oak_planks", "minecraft:oak_stairs"]
+                        vec![
+                            "minecraft:cobblestone",
+                            "minecraft:oak_door",
+                            "minecraft:oak_door",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_stairs",
+                        ]
                     } else if j == 0 && (i == 2 || i == 4) {
-                        vec!["minecraft:cobblestone", "minecraft:oak_planks", "minecraft:glass", "minecraft:glass_pane", "minecraft:oak_planks", "minecraft:oak_stairs"]
+                        vec![
+                            "minecraft:cobblestone",
+                            "minecraft:oak_planks",
+                            "minecraft:glass",
+                            "minecraft:glass_pane",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_stairs",
+                        ]
                     } else {
-                        vec!["minecraft:cobblestone", "minecraft:oak_planks", "minecraft:oak_planks", "minecraft:oak_planks", "minecraft:oak_planks", "minecraft:oak_stairs"]
+                        vec![
+                            "minecraft:cobblestone",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_planks",
+                            "minecraft:oak_stairs",
+                        ]
                     }
                 } else if (i, j) == (3, 3) {
-                    vec!["minecraft:oak_planks", "minecraft:chest", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:oak_slab"]
+                    vec![
+                        "minecraft:oak_planks",
+                        "minecraft:chest",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:oak_slab",
+                    ]
                 } else if (i, j) == (2, 4) {
-                    vec!["minecraft:oak_planks", "minecraft:torch", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:oak_slab"]
+                    vec![
+                        "minecraft:oak_planks",
+                        "minecraft:torch",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:oak_slab",
+                    ]
                 } else if (i, j) == (1, 2) {
-                    vec!["minecraft:oak_planks", "minecraft:air", "minecraft:air", "minecraft:wall_torch", "minecraft:air", "minecraft:oak_slab"]
+                    vec![
+                        "minecraft:oak_planks",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:wall_torch",
+                        "minecraft:air",
+                        "minecraft:oak_slab",
+                    ]
                 } else {
-                    vec!["minecraft:oak_planks", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:air", "minecraft:oak_slab"]
+                    vec![
+                        "minecraft:oak_planks",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:air",
+                        "minecraft:oak_slab",
+                    ]
                 };
                 stacks.push(((x, z), stack(&top, "minecraft:dirt")));
             }
@@ -2632,30 +3790,100 @@ mod tests {
         }
         let (fills, timed) = played_over(stacks);
         // (every block of it torn out, by its name: walls, glass, door, roof, floor and torches)
-        let house: Vec<&String> = (0..7).flat_map(|i| (0..7).map(move |j| (x0 + i, z0 + j))).flat_map(|(x, z)| at(&fills, x, z)).collect();
-        for name in ["oak_planks", "glass", "glass_pane", "oak_door", "oak_stairs", "oak_slab", "cobblestone", "torch", "wall_torch"] {
-            assert!(house.iter().any(|f| f.ends_with(&format!("replace minecraft:{name} strict"))), "the house's {name} left standing: {house:?}");
+        let house: Vec<&String> = (0..7)
+            .flat_map(|i| (0..7).map(move |j| (x0 + i, z0 + j)))
+            .flat_map(|(x, z)| at(&fills, x, z))
+            .collect();
+        for name in [
+            "oak_planks",
+            "glass",
+            "glass_pane",
+            "oak_door",
+            "oak_stairs",
+            "oak_slab",
+            "cobblestone",
+            "torch",
+            "wall_torch",
+        ] {
+            assert!(
+                house
+                    .iter()
+                    .any(|f| f.ends_with(&format!("replace minecraft:{name} strict"))),
+                "the house's {name} left standing: {house:?}"
+            );
         }
         // (every wall column stripped to its floor; the roof as the front reaches it, the walls after)
         for i in 0..7 {
-            assert!(at(&fills, x0 + i, z0).iter().any(|f| f.contains("replace minecraft:oak_planks")), "wall at {}", x0 + i);
+            assert!(
+                at(&fills, x0 + i, z0)
+                    .iter()
+                    .any(|f| f.contains("replace minecraft:oak_planks")),
+                "wall at {}",
+                x0 + i
+            );
         }
-        eprintln!("the house: {} fills; the roof's stairs at {:.2} s", house.len(), timed.iter().filter(|(_, f)| f.iter().any(|f| f.contains("oak_stairs"))).map(|e| e.0).fold(f32::MAX, f32::min));
-        let when = |name: &str| timed.iter().filter(|(_, f)| f.iter().any(|f| f.contains(&format!(" {} ", z0)) && f.ends_with(&format!("replace minecraft:{name} strict")))).map(|e| e.0).fold(f32::MAX, f32::min);
-        assert!(when("oak_stairs") + 0.5 < when("oak_planks"), "the roof at {} and the walls at {}", when("oak_stairs"), when("oak_planks"));
+        eprintln!(
+            "the house: {} fills; the roof's stairs at {:.2} s",
+            house.len(),
+            timed
+                .iter()
+                .filter(|(_, f)| f.iter().any(|f| f.contains("oak_stairs")))
+                .map(|e| e.0)
+                .fold(f32::MAX, f32::min)
+        );
+        let when = |name: &str| {
+            timed
+                .iter()
+                .filter(|(_, f)| {
+                    f.iter().any(|f| {
+                        f.contains(&format!(" {} ", z0))
+                            && f.ends_with(&format!("replace minecraft:{name} strict"))
+                    })
+                })
+                .map(|e| e.0)
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(
+            when("oak_stairs") + 0.5 < when("oak_planks"),
+            "the roof at {} and the walls at {}",
+            when("oak_stairs"),
+            when("oak_planks")
+        );
         // (the chest left with what is in it, and nothing under it touched)
-        assert!(at(&fills, x0 + 3, z0 + 3).iter().all(|f| f.contains("replace minecraft:oak_slab")), "{:?}", at(&fills, x0 + 3, z0 + 3));
+        assert!(
+            at(&fills, x0 + 3, z0 + 3)
+                .iter()
+                .all(|f| f.contains("replace minecraft:oak_slab")),
+            "{:?}",
+            at(&fills, x0 + 3, z0 + 3)
+        );
         assert!(!fills.iter().any(|f| f.contains("chest")));
         // (what stays stays; what stood on it goes)
         for f in &fills {
-            for kept in ["bedrock", "barrier", "command_block", "end_portal_frame", "barrel", "shulker_box", "strange_block"] {
+            for kept in [
+                "bedrock",
+                "barrier",
+                "command_block",
+                "end_portal_frame",
+                "barrel",
+                "shulker_box",
+                "strange_block",
+            ] {
                 assert!(!f.contains(kept), "{f}");
             }
         }
         for k in 0..stay.len() as i32 - 1 {
-            assert!(at(&fills, 60 + k, 10).is_empty(), "{:?}", at(&fills, 60 + k, 10));
+            assert!(
+                at(&fills, 60 + k, 10).is_empty(),
+                "{:?}",
+                at(&fills, 60 + k, 10)
+            );
         }
-        assert!(at(&fills, 60 + stay.len() as i32 - 1, 10).iter().any(|f| f.contains("replace minecraft:oak_planks")));
+        assert!(
+            at(&fills, 60 + stay.len() as i32 - 1, 10)
+                .iter()
+                .any(|f| f.contains("replace minecraft:oak_planks"))
+        );
     }
 
     #[test]
@@ -2663,15 +3891,31 @@ mod tests {
         // (a village's worth of houses round the eyewall: some torn off whole, as rigid groups, of a block that can
         // fall as one, lifted with their walls)
         crate::columns::clear();
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let mut ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let mut ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let house = |x: i32, z: i32| houses_everywhere(x, z);
         let mut words: Vec<(u32, Vec<u32>)> = Vec::new();
         let mut n = 0.0f32;
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((_, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &house),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &house),
                 Act::Data { index: 0, value } => n = value,
                 Act::Words { index, words: w } => words.push((index, w)),
                 Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
@@ -2694,22 +3938,47 @@ mod tests {
         let kinds = table[3] as usize;
         for k in 0..n {
             let w = &table[HU_T + HU_TW * k..HU_T + HU_TW * (k + 1)];
-            let (x, z, t_up) = (f32::from_bits(w[0]), f32::from_bits(w[1]), f32::from_bits(w[3]));
+            let (x, z, t_up) = (
+                f32::from_bits(w[0]),
+                f32::from_bits(w[1]),
+                f32::from_bits(w[3]),
+            );
             let r = f64::from(x).hypot(f64::from(z));
-            assert!(r < 110.0 && w[4] & 31 == 0 && (w[4] >> 5) & 31 >= 3, "piece {k}: {r} {:x}", w[4]);
+            assert!(
+                r < 110.0 && w[4] & 31 == 0 && (w[4] >> 5) & 31 >= 3,
+                "piece {k}: {r} {:x}",
+                w[4]
+            );
             let (wood, leaf) = ((w[5] & 0xFFFF) as usize, (w[5] >> 16) as usize);
-            assert!(wood < kinds && leaf < kinds, "piece {k}: kinds {wood} {leaf} of {kinds}");
+            assert!(
+                wood < kinds && leaf < kinds,
+                "piece {k}: kinds {wood} {leaf} of {kinds}"
+            );
             // (lifted with its walls, after the front reaches it)
-            assert!(f64::from(t_up) >= front_t(r.max(HU_R_IN)).unwrap() - 2.0, "{t_up} at {r}");
+            assert!(
+                f64::from(t_up) >= front_t(r.max(HU_R_IN)).unwrap() - 2.0,
+                "{t_up} at {r}"
+            );
         }
         // (and played as the mod plays it, a village everywhere: the edits on time; its stages timed in
         // hurricane_no_stage_too_heavy_anywhere)
         crate::columns::clear();
-        let ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let p = crate::strike::sim::play(ev, HU_LEN, &|x, z, _, _| house(x, z));
         let late = p.edits.iter().map(|e| e.0 - e.1).fold(0.0f32, f32::max);
         let runs: usize = p.edits.iter().map(|e| e.2.runs.len()).sum();
-        eprintln!("a village: {} edits, {runs} runs, the latest {late:.2} s late", p.edits.len());
+        eprintln!(
+            "a village: {} edits, {runs} runs, the latest {late:.2} s late",
+            p.edits.len()
+        );
         assert!(late < 0.3, "an edit {late:.2} s late");
     }
 
@@ -2732,32 +4001,79 @@ mod tests {
             }
             if f(6) < 1e8 {
                 broken += 1;
-                assert!(f(6) > f(3) && f(6) < HU_FLING as f32 && f(25) > 1e8, "tree {i}: breaks at {} (up at {})", f(6), f(3));
+                assert!(
+                    f(6) > f(3) && f(6) < HU_FLING as f32 && f(25) > 1e8,
+                    "tree {i}: breaks at {} (up at {})",
+                    f(6),
+                    f(3)
+                );
             } else if f(2) >= 1.0 {
                 snapped += 1;
                 // (its trunk's logs taken only over the stump)
                 let (x, z, stump) = (f(0).floor() as i32, f(1).floor() as i32, f(2) as i32);
-                let logs: Vec<&String> = fills.iter().filter(|e| e.starts_with(&format!("fill {x} ")) && e.contains(&format!(" {z} {x} ")) && e.contains("minecraft:air replace") && e.contains("_log")).collect();
-                assert!(logs.iter().all(|e| e.split_whitespace().nth(2).unwrap().parse::<i32>().unwrap() >= 65 + stump), "tree {i}: its stump taken: {logs:?}");
+                let logs: Vec<&String> = fills
+                    .iter()
+                    .filter(|e| {
+                        e.starts_with(&format!("fill {x} "))
+                            && e.contains(&format!(" {z} {x} "))
+                            && e.contains("minecraft:air replace")
+                            && e.contains("_log")
+                    })
+                    .collect();
+                assert!(
+                    logs.iter().all(|e| e
+                        .split_whitespace()
+                        .nth(2)
+                        .unwrap()
+                        .parse::<i32>()
+                        .unwrap()
+                        >= 65 + stump),
+                    "tree {i}: its stump taken: {logs:?}"
+                );
             } else {
                 whole += 1;
             }
         }
-        eprintln!("{n} records: {whole} uprooted whole, {snapped} snapped, {broken} to break apart in the air");
-        assert!(whole > 0 && snapped > 0 && broken > 0, "{whole} {snapped} {broken}");
+        eprintln!(
+            "{n} records: {whole} uprooted whole, {snapped} snapped, {broken} to break apart in the air"
+        );
+        assert!(
+            whole > 0 && snapped > 0 && broken > 0,
+            "{whole} {snapped} {broken}"
+        );
         assert!(whole <= HU_WHOLE as usize && whole < snapped + broken);
     }
 
-    fn table_and_edits(answer: &dyn Fn(i32, i32, u32, u32) -> Option<(i32, Vec<&'static str>)>) -> (Vec<u32>, Vec<(f32, Blocks)>) {
+    fn table_and_edits(
+        answer: &dyn Fn(i32, i32, u32, u32) -> Option<(i32, Vec<&'static str>)>,
+    ) -> (Vec<u32>, Vec<(f32, Blocks)>) {
         crate::columns::clear();
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let mut ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let mut ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let mut table = vec![0u32; HU_WORDS];
         let mut edits = Vec::new();
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((t, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| answer(x, z, below, above)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    answer(x, z, below, above)
+                }),
                 Act::Words { index, words } => {
                     let i = index as usize;
                     table[i..i + words.len()].copy_from_slice(&words);
@@ -2792,7 +4108,22 @@ mod tests {
                 let v = (w[8 + c / 3] >> (10 * (c % 3))) & 1023;
                 *sp = ((v & 31) as u8, (v >> 5) as u8);
             }
-            let tr = TreeRec { x: f(0), z: f(1), gdy: f(2), t_up: f(3), trunk: (w[4] & 31) as u8, wood_bk: 0, leaf_bk: 0, wood: 0, leaf: 0, spans, t_land: f(25), yl: f(26), yaw: f(27), t_break: f(6) };
+            let tr = TreeRec {
+                x: f(0),
+                z: f(1),
+                gdy: f(2),
+                t_up: f(3),
+                trunk: (w[4] & 31) as u8,
+                wood_bk: 0,
+                leaf_bk: 0,
+                wood: 0,
+                leaf: 0,
+                spans,
+                t_land: f(25),
+                yl: f(26),
+                yaw: f(27),
+                t_break: f(6),
+            };
             if tr.t_up >= HU_FLING || tr.t_break < 1e8 {
                 assert!(tr.t_land > 1e8);
                 continue;
@@ -2800,27 +4131,73 @@ mod tests {
             // (its fall: from where the pass flings it, its middle down to yl + 0.5 at t_land)
             let (pf, v) = tree_fling(&tr, i as u32, 37);
             let s = tr.t_land - HU_FLING;
-            assert!((pf[1] + v[1] * s - 7.0 * s * s - (tr.yl + 0.5)).abs() < 2e-3, "tree {i}: lands at {} not {}", pf[1] + v[1] * s - 7.0 * s * s, tr.yl + 0.5);
+            assert!(
+                (pf[1] + v[1] * s - 7.0 * s * s - (tr.yl + 0.5)).abs() < 2e-3,
+                "tree {i}: lands at {} not {}",
+                pf[1] + v[1] * s - 7.0 * s * s,
+                tr.yl + 0.5
+            );
             let d = [tr.yaw.cos(), tr.yaw.sin()];
             let h = v[0].hypot(v[2]);
-            assert!((d[0] - v[0] / h).abs() < 1e-3 && (d[1] - v[2] / h).abs() < 1e-3, "tree {i}: yaw");
+            assert!(
+                (d[0] - v[0] / h).abs() < 1e-3 && (d[1] - v[2] / h).abs() < 1e-3,
+                "tree {i}: yaw"
+            );
             // (flat land at 65, the ground the strike leaves: dug at most three, or over what it leaves standing (a stump, a
             // tree past the wind's reach) where it comes down on it)
-            assert!(tr.yl <= 16.0 && tr.yl >= -3.0 && tr.yl.fract() == 0.0, "tree {i}: yl {}", tr.yl);
+            assert!(
+                tr.yl <= 16.0 && tr.yl >= -3.0 && tr.yl.fract() == 0.0,
+                "tree {i}: yl {}",
+                tr.yl
+            );
             // (its trunk's foot: the block at foot + d * 0.5)
             let cm = 0.6 * f64::from(tr.trunk.max(3));
             let m = [pf[0] + v[0] * s, pf[2] + v[2] * s];
             let foot = [m[0] - d[0] * cm, tr.yl + 0.5, m[1] - d[1] * cm];
-            let b0 = [(0.5 + foot[0] + d[0] * 0.5).floor() as i32, 65 + foot[1].floor() as i32, (0.5 + foot[2] + d[1] * 0.5).floor() as i32];
-            let axis = if d[0].abs() >= d[1].abs() { "[axis=x]" } else { "[axis=z]" };
-            let at_land: Vec<String> = laid.iter().filter(|e| (e.0 - tr.t_land as f32).abs() < 0.06).flat_map(|e| e.1.as_fills()).collect();
-            let want = format!("fill {} {} {} {} {} {} minecraft:oak_log{axis} replace minecraft:air strict", b0[0], b0[1], b0[2], b0[0], b0[1], b0[2]);
+            let b0 = [
+                (0.5 + foot[0] + d[0] * 0.5).floor() as i32,
+                65 + foot[1].floor() as i32,
+                (0.5 + foot[2] + d[1] * 0.5).floor() as i32,
+            ];
+            let axis = if d[0].abs() >= d[1].abs() {
+                "[axis=x]"
+            } else {
+                "[axis=z]"
+            };
+            let at_land: Vec<String> = laid
+                .iter()
+                .filter(|e| (e.0 - tr.t_land as f32).abs() < 0.06)
+                .flat_map(|e| e.1.as_fills())
+                .collect();
+            let want = format!(
+                "fill {} {} {} {} {} {} minecraft:oak_log{axis} replace minecraft:air strict",
+                b0[0], b0[1], b0[2], b0[0], b0[1], b0[2]
+            );
             let near = |f: &String| {
-                let p: Vec<i32> = f.split_whitespace().skip(1).take(3).map(|v| v.parse().unwrap_or(0)).collect();
+                let p: Vec<i32> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(3)
+                    .map(|v| v.parse().unwrap_or(0))
+                    .collect();
                 f.contains("oak_log") && (p[0] - b0[0]).abs() <= 1 && (p[2] - b0[2]).abs() <= 1
             };
-            assert!(at_land.iter().any(|f| *f == want || (f.starts_with(&format!("fill {} {} {} ", b0[0], b0[1], b0[2])) && f.contains(&format!("oak_log{axis}")))), "tree {i}: no {want} at {:.2} s: {:?}", tr.t_land, at_land.iter().filter(|f| near(f)).collect::<Vec<_>>());
-            assert!(at_land.iter().filter(|f| f.contains("oak_leaves[persistent=true]")).count() > 3, "tree {i}: its leaves");
+            assert!(
+                at_land.iter().any(|f| *f == want
+                    || (f.starts_with(&format!("fill {} {} {} ", b0[0], b0[1], b0[2]))
+                        && f.contains(&format!("oak_log{axis}")))),
+                "tree {i}: no {want} at {:.2} s: {:?}",
+                tr.t_land,
+                at_land.iter().filter(|f| near(f)).collect::<Vec<_>>()
+            );
+            assert!(
+                at_land
+                    .iter()
+                    .filter(|f| f.contains("oak_leaves[persistent=true]"))
+                    .count()
+                    > 3,
+                "tree {i}: its leaves"
+            );
             checked += 1;
         }
         eprintln!("{checked} trees laid down where they land");
@@ -2841,17 +4218,35 @@ mod tests {
         let (_, edits) = table_and_edits(&|x, z, b, a| {
             if pond(x, z) {
                 let mut v = vec!["minecraft:sand"; b as usize - 3];
-                v.extend_from_slice(&["minecraft:water", "minecraft:water", "minecraft:water", "minecraft:air"]);
+                v.extend_from_slice(&[
+                    "minecraft:water",
+                    "minecraft:water",
+                    "minecraft:water",
+                    "minecraft:air",
+                ]);
                 return Some((65, v));
             }
             synth_column(x, z, b, a, 65, 0.0, false)
         });
-        let rubble: Vec<(f32, String)> = edits.iter().filter(|e| e.1.clear_of_player).flat_map(|e| e.1.as_fills().into_iter().map(move |f| (e.0, f))).collect();
+        let rubble: Vec<(f32, String)> = edits
+            .iter()
+            .filter(|e| e.1.clear_of_player)
+            .flat_map(|e| e.1.as_fills().into_iter().map(move |f| (e.0, f)))
+            .collect();
         eprintln!("{} blocks of rubble", rubble.len());
-        assert!(rubble.len() > 1500 && rubble.len() <= HU_RUBBLE, "{}", rubble.len());
+        assert!(
+            rubble.len() > 1500 && rubble.len() <= HU_RUBBLE,
+            "{}",
+            rubble.len()
+        );
         let mut cols = std::collections::HashSet::new();
         for (t, f) in &rubble {
-            let p: Vec<i32> = f.split_whitespace().skip(1).take(6).map(|v| v.parse().unwrap_or(0)).collect();
+            let p: Vec<i32> = f
+                .split_whitespace()
+                .skip(1)
+                .take(6)
+                .map(|v| v.parse().unwrap_or(0))
+                .collect();
             assert!(cols.insert((p[0], p[2])), "two in one column: {f}");
             assert!(!pond(p[0], p[2]), "into the pond: {f}");
             // (on bare flat land, its top at 64: dug at most three, laid on what is left)
@@ -2862,13 +4257,24 @@ mod tests {
             assert!(r > HU_RING0 && r < 260.0, "{r}");
         }
         // (and none ever where the player is: the runs in their body left out as the edit is made)
-        let b = &edits.iter().find(|e| e.1.clear_of_player && !e.1.runs.is_empty()).unwrap().1;
+        let b = &edits
+            .iter()
+            .find(|e| e.1.clear_of_player && !e.1.runs.is_empty())
+            .unwrap()
+            .1;
         let r = &b.runs[0];
-        let feet = [f64::from(r.x) + 0.5, f64::from(r.y) - 1.0, f64::from(r.z) + 0.5];
+        let feet = [
+            f64::from(r.x) + 0.5,
+            f64::from(r.y) - 1.0,
+            f64::from(r.z) + 0.5,
+        ];
         assert!(crate::strike::in_player(r.x, r.z, r.y, r.y, feet));
         assert_eq!(b.edit_clear_of(feet).runs.len() + 1, b.runs.len());
         assert_eq!(b.edit_clear_of([1e6, 0.0, 1e6]).runs.len(), b.runs.len());
-        assert!(!crate::strike::in_player(r.x + 1, r.z, r.y, r.y, feet) && !crate::strike::in_player(r.x, r.z, r.y + 2, r.y + 2, feet));
+        assert!(
+            !crate::strike::in_player(r.x + 1, r.z, r.y, r.y, feet)
+                && !crate::strike::in_player(r.x, r.z, r.y + 2, r.y + 2, feet)
+        );
     }
 
     #[test]
@@ -2876,16 +4282,43 @@ mod tests {
         // (each stage's work, on the meter, well under a tick's, on wooded hills: the tests' stages reset it as on a
         // tick of their own)
         crate::columns::clear();
-        let target = Target { block: [-1041, 64, 860], point: [-1040.5, 65.0, 860.5] };
-        let mut ev = plan(the_laser(), &target, true, "minecraft:overworld", 19.0, [-1040.5, 70.0, 1160.5], 0);
+        let target = Target {
+            block: [-1041, 64, 860],
+            point: [-1040.5, 65.0, 860.5],
+        };
+        let mut ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            19.0,
+            [-1040.5, 70.0, 1160.5],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut worst = (0u64, 0.0f32, 0usize);
         while let Some((t, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| synth_column(x + 1041, z - 860, below, above, 65, 30.0, true)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    synth_column(x + 1041, z - 860, below, above, 65, 30.0, true)
+                }),
                 Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
                     let more = job();
-                    let made: u64 = more.iter().map(|(_, a)| if let Act::Blocks(b) = a { 1_000 * b.runs.len() as u64 } else { 1_000 }).sum();
+                    let made: u64 = more
+                        .iter()
+                        .map(|(_, a)| {
+                            if let Act::Blocks(b) = a {
+                                1_000 * b.runs.len() as u64
+                            } else {
+                                1_000
+                            }
+                        })
+                        .sum();
                     let spent = crate::meter::spent() + made;
                     if spent > worst.0 {
                         worst = (spent, t, more.len());
@@ -2896,8 +4329,18 @@ mod tests {
                 _ => {}
             }
         }
-        eprintln!("heaviest stage: {:.2}M at {:.2} s ({} acts)", worst.0 as f64 / 1e6, worst.1, worst.2);
-        assert!(worst.0 < crate::meter::SOFT * 3 / 4, "a stage of {:.2}M at {:.2} s", worst.0 as f64 / 1e6, worst.1);
+        eprintln!(
+            "heaviest stage: {:.2}M at {:.2} s ({} acts)",
+            worst.0 as f64 / 1e6,
+            worst.1,
+            worst.2
+        );
+        assert!(
+            worst.0 < crate::meter::SOFT * 3 / 4,
+            "a stage of {:.2}M at {:.2} s",
+            worst.0 as f64 / 1e6,
+            worst.1
+        );
     }
 
     /// (timed: run it on its own, as the Nuke's, `cargo test --release hurricane_no_stage -- --ignored`)
@@ -2913,21 +4356,43 @@ mod tests {
             for _ in 0..2 {
                 let p = played(true, [10.5, 66.0, 497.5], hills, forest);
                 let ms: Vec<f64> = p.stages.iter().map(|s| s.2).collect();
-                best = if best.is_empty() { ms } else { best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect() };
+                best = if best.is_empty() {
+                    ms
+                } else {
+                    best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect()
+                };
             }
             let worst = best.iter().copied().fold(0.0, f64::max);
-            eprintln!("hills {hills} forest {forest}: {} stages, heaviest {worst:.2} ms", best.len());
+            eprintln!(
+                "hills {hills} forest {forest}: {} stages, heaviest {worst:.2} ms",
+                best.len()
+            );
             assert!(worst < 1.3, "hills {hills}: a stage took {worst:.2} ms");
         }
         // (and over a village everywhere: buildings torn apart, pieces of them lifted whole and laid down)
         let mut best: Vec<f64> = Vec::new();
         for _ in 0..2 {
             crate::columns::clear();
-            let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-            let ev = plan(the_laser(), &target, true, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+            let target = Target {
+                block: [0, 64, 0],
+                point: [0.5, 65.0, 0.5],
+            };
+            let ev = plan(
+                the_laser(),
+                &target,
+                true,
+                "minecraft:overworld",
+                37.0,
+                [0.5, 66.0, 300.5],
+                0,
+            );
             let p = crate::strike::sim::play(ev, HU_LEN, &|x, z, _, _| houses_everywhere(x, z));
             let ms: Vec<f64> = p.stages.iter().map(|s| s.2).collect();
-            best = if best.is_empty() || best.len() != ms.len() { ms } else { best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect() };
+            best = if best.is_empty() || best.len() != ms.len() {
+                ms
+            } else {
+                best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect()
+            };
         }
         let worst = best.iter().copied().fold(0.0, f64::max);
         eprintln!("a village: {} stages, heaviest {worst:.2} ms", best.len());
@@ -2939,13 +4404,35 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn hu_fire_cost() {
-    let laser = crate::lasers::LASERS.iter().find(|l| l.key == "hurricane").unwrap();
-    let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
+    let laser = crate::lasers::LASERS
+        .iter()
+        .find(|l| l.key == "hurricane")
+        .unwrap();
+    let target = Target {
+        block: [0, 64, 0],
+        point: [0.5, 65.0, 0.5],
+    };
     for terrain in [false, true] {
         crate::meter::reset();
-        let ev = crate::strike::plan(laser, &target, terrain, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let ev = crate::strike::plan(
+            laser,
+            &target,
+            terrain,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let spent = crate::meter::spent();
-        eprintln!("terrain {terrain}: plan {:.2}M on the meter, {} acts", spent as f64 / 1e6, ev.len());
-        assert!(spent < 2_000_000, "the plan took {:.2}M", spent as f64 / 1e6);
+        eprintln!(
+            "terrain {terrain}: plan {:.2}M on the meter, {} acts",
+            spent as f64 / 1e6,
+            ev.len()
+        );
+        assert!(
+            spent < 2_000_000,
+            "the plan took {:.2}M",
+            spent as f64 / 1e6
+        );
     }
 }

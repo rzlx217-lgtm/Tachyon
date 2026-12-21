@@ -29,16 +29,16 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::redstone_link::{
-    Frequency, Key, Links, first_slot_hit, front_hit, horizontal_angle, slot_centre, view_vector,
-};
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, DisplayContext, Flow,
     Hooks, Host, IsSignalSourceEvent, ItemStack, LevelHost, ModBlockEntity, RightClickBlockEvent,
     ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::redstone_link::{
+    Frequency, Key, Links, first_slot_hit, front_hit, horizontal_angle, slot_centre, view_vector,
+};
+use create_kinetics::{Dir, Pos};
 
 use super::diodes_signal as signal;
 use super::panel_support;
@@ -84,13 +84,19 @@ pub fn hooks() -> Box<dyn Hooks> {
 fn frequency_of(stack: &ItemStack) -> Frequency {
     let colour = match util::stack_tag(stack) {
         Tag::Compound(tag) => match util::get(&tag, "components") {
-            Some(Tag::Compound(components)) => match util::get(components, "minecraft:dyed_color") {
-                Some(Tag::Int(rgb)) => *rgb,
-                Some(Tag::Compound(dyed)) => {
-                    if util::has(dyed, "rgb") { int(dyed, "rgb") } else { -1 }
+            Some(Tag::Compound(components)) => {
+                match util::get(components, "minecraft:dyed_color") {
+                    Some(Tag::Int(rgb)) => *rgb,
+                    Some(Tag::Compound(dyed)) => {
+                        if util::has(dyed, "rgb") {
+                            int(dyed, "rgb")
+                        } else {
+                            -1
+                        }
+                    }
+                    _ => -1,
                 }
-                _ => -1,
-            },
+            }
             _ => -1,
         },
         _ => -1,
@@ -126,7 +132,9 @@ fn slot_tag(stack: Option<&ItemStack>) -> Tag {
 
 /// `BlockPos.asLong`.
 fn pack(pos: Pos) -> i64 {
-    (i64::from(pos[0]) & 0x3FF_FFFF) << 38 | (i64::from(pos[2]) & 0x3FF_FFFF) << 12 | (i64::from(pos[1]) & 0xFFF)
+    (i64::from(pos[0]) & 0x3FF_FFFF) << 38
+        | (i64::from(pos[2]) & 0x3FF_FFFF) << 12
+        | (i64::from(pos[1]) & 0xFFF)
 }
 
 // --- the block as a level hook sees it ----------------------------------------------------------
@@ -157,7 +165,11 @@ fn decode(level: &dyn LevelHost, state: BlockStateId) -> Option<Decoded> {
             &["north", "south", "west", "east", "up", "down"],
         )
         .and_then(Dir::from_name)?;
-        Some(Decoded { receiver, powered, facing })
+        Some(Decoded {
+            receiver,
+            powered,
+            facing,
+        })
     })();
     if let Ok(mut cache) = DECODED.lock() {
         cache.insert(state.0, decoded);
@@ -241,9 +253,16 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         // `FactoryPanelSupportBehaviour.shouldBePoweredTristate`: a satisfied linked panel sends 15; while one is in an unloaded chunk the
         // update is suppressed and the link keeps what it sent.
         let from_panels = panel_support::powered_by_panels(&*host, &mut entity.nbt);
-        if let Some(power) = create_kinetics::rules::factory_gauge::transmitted_power(neighbour, from_panels) {
+        if let Some(power) =
+            create_kinetics::rules::factory_gauge::transmitted_power(neighbour, from_panels)
+        {
             if (power > 0) != powered {
-                host.set_block_property_with(pos, "powered", if power > 0 { "true" } else { "false" }, UPDATE_CLIENTS);
+                host.set_block_property_with(
+                    pos,
+                    "powered",
+                    if power > 0 { "true" } else { "false" },
+                    UPDATE_CLIENTS,
+                );
             }
             if power != saved_transmit {
                 stored.push((TRANSMIT, Tag::Int(power)));
@@ -311,7 +330,10 @@ impl Hooks for RedstoneLink {
 
     /// Prunes the links that stopped ticking.
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut state) = STATE.lock() {
                 for gone in state.links.prune(now, MAX_AGE) {
@@ -322,13 +344,19 @@ impl Hooks for RedstoneLink {
     }
 
     /// `LinkBehaviour.write` to the client: the two frequencies, for the items on the block.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let mut tag = Compound::new();
         for key in [FREQUENCY_FIRST, FREQUENCY_LAST] {
-            tag.insert(key.into(), slot_tag(slot_stack(&event.entity.nbt, key).as_ref()));
+            tag.insert(
+                key.into(),
+                slot_tag(slot_stack(&event.entity.nbt, key).as_ref()),
+            );
         }
         Some(tag)
     }
@@ -499,7 +527,11 @@ fn toggle_mode(host: &mut dyn Host, pos: Pos) {
 /// `LinkBehaviour.setFrequency`: puts `stack` (one of it) in a slot, or empties it; the link joins
 /// the network of its new pair of items on its next tick.
 fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemStack>) {
-    let key = if first { FREQUENCY_FIRST } else { FREQUENCY_LAST };
+    let key = if first {
+        FREQUENCY_FIRST
+    } else {
+        FREQUENCY_LAST
+    };
     let mut changed = false;
     let wanted = slot_tag(stack.as_ref());
     host.change_mod_block_entity(pos, &mut |entity| {
@@ -518,7 +550,11 @@ fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemS
         host.block_entity_sync(pos);
     }
     signal::sound(host, "minecraft:entity.item_frame.add_item", pos, 0.25, 0.1);
-    let which = if first { "Frequency #1" } else { "Frequency #2" };
+    let which = if first {
+        "Frequency #1"
+    } else {
+        "Frequency #2"
+    };
     let line = match &stack {
         Some(stack) => format!("{which}: {}", stack.item),
         None => format!("{which}: cleared"),
@@ -580,7 +616,10 @@ pub fn manual_entry_remove(level: u8, first: &str, second: &str, pos: Pos) {
 
 /// `LinkedControllerBindPacket`: the two frequency items a link is set to.
 pub(crate) fn link_stacks(nbt: &Compound) -> [Option<ItemStack>; 2] {
-    [slot_stack(nbt, FREQUENCY_FIRST), slot_stack(nbt, FREQUENCY_LAST)]
+    [
+        slot_stack(nbt, FREQUENCY_FIRST),
+        slot_stack(nbt, FREQUENCY_LAST),
+    ]
 }
 
 #[cfg(test)]
@@ -603,26 +642,48 @@ mod tests {
             ("powered", BOOL),
             ("powering", BOOL),
         ]);
-        let link = level.find(&[("facing", "down"), ("powered", "true"), ("receiver", "true")]);
+        let link = level.find(&[
+            ("facing", "down"),
+            ("powered", "true"),
+            ("receiver", "true"),
+        ]);
         let d = decode(&level, link).expect("a link");
         assert_eq!((d.receiver, d.powered, d.facing), (true, true, Dir::Down));
-        let diode = level.find(&[("facing", "north"), ("powered", "true"), ("powering", "true")]);
+        let diode = level.find(&[
+            ("facing", "north"),
+            ("powered", "true"),
+            ("powering", "true"),
+        ]);
         assert!(decode(&level, diode).is_none());
     }
 
     #[test]
     fn frequencies_are_the_item_and_its_dye() {
-        let plain = ItemStack { item: "minecraft:redstone".into(), count: 3, damage: 0, extra: None };
-        assert_eq!(frequency_of(&plain), Frequency::of("minecraft:redstone", -1));
+        let plain = ItemStack {
+            item: "minecraft:redstone".into(),
+            count: 3,
+            damage: 0,
+            extra: None,
+        };
+        assert_eq!(
+            frequency_of(&plain),
+            Frequency::of("minecraft:redstone", -1)
+        );
         assert!(slot_frequency(&Compound::new(), FREQUENCY_FIRST).is_empty());
         let mut nbt = Compound::new();
         nbt.insert(FREQUENCY_FIRST.into(), slot_tag(Some(&plain)));
-        assert_eq!(slot_frequency(&nbt, FREQUENCY_FIRST), Frequency::of("minecraft:redstone", -1));
+        assert_eq!(
+            slot_frequency(&nbt, FREQUENCY_FIRST),
+            Frequency::of("minecraft:redstone", -1)
+        );
         assert_eq!(
             key_of(&nbt),
             Key::new(Frequency::of("minecraft:redstone", -1), Frequency::empty())
         );
         assert_eq!(pack([1, 2, 3]), (1i64 << 38) | (3i64 << 12) | 2);
-        assert_eq!(pack([-1, 0, -1]), (0x3FF_FFFFi64 << 38) | (0x3FF_FFFFi64 << 12));
+        assert_eq!(
+            pack([-1, 0, -1]),
+            (0x3FF_FFFFi64 << 38) | (0x3FF_FFFFi64 << 12)
+        );
     }
 }

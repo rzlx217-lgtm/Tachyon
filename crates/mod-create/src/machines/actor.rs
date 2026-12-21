@@ -32,11 +32,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, RandomSource, Tag};
 use create_kinetics::rules::actor::{self as rules, Carrier, Context, Kind, Structure, Vec3};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::portable_interface::Stack;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, RandomSource, Tag};
 
 use super::actor_tools as tools;
 use super::contraption::{self as engine, CONTRAPTION, Live, Moving};
@@ -83,14 +83,18 @@ type Key = (String, Pos);
 static RUNS: Mutex<Option<HashMap<Key, Run>>> = Mutex::new(None);
 
 fn with_runs<R>(f: impl FnOnce(&mut HashMap<Key, Run>) -> R) -> R {
-    let mut guard = RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = RUNS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
 static ARRIVALS: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
 
 fn with_arrivals<R>(f: impl FnOnce(&mut HashMap<Key, bool>) -> R) -> R {
-    let mut guard = ARRIVALS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = ARRIVALS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
@@ -125,7 +129,8 @@ impl Run {
     /// disabled (`disableActorOnStart`, `setActorsActive(filter, false)`).
     fn start(moving: &Moving, now: i64, controller: Pos, structure: Structure) -> Run {
         let controls = controls_of(moving);
-        let refs: Vec<(bool, Option<&str>)> = controls.iter().map(|(d, f)| (*d, f.as_deref())).collect();
+        let refs: Vec<(bool, Option<&str>)> =
+            controls.iter().map(|(d, f)| (*d, f.as_deref())).collect();
         // `ElevatorContraption.disableActorOnStart` does nothing.
         // A list the structure saved (a click on the Controls, `Contraption.disabledActors`) wins.
         let disabled = if let Some(saved) = &moving.disabled {
@@ -137,7 +142,9 @@ impl Run {
         };
         let mut actors = Vec::new();
         for block in &moving.blocks {
-            let Some(kind) = rules::kind_of(&block.state.name) else { continue };
+            let Some(kind) = rules::kind_of(&block.state.name) else {
+                continue;
+            };
             let mut ctx = Context::default();
             ctx.disabled = rules::is_disabled(&disabled, &block.state.name);
             let id_at = [
@@ -156,7 +163,12 @@ impl Run {
                 extra: tools::Extra::default(),
             });
         }
-        Run { actors, disabled, blocks: moving.blocks.len(), seen: now }
+        Run {
+            actors,
+            disabled,
+            blocks: moving.blocks.len(),
+            seen: now,
+        }
     }
 }
 
@@ -173,12 +185,18 @@ pub(super) struct Store {
 
 impl Store {
     fn new(live: Arc<Live>) -> Store {
-        Store { live, moving: None, items: None, dirty: false }
+        Store {
+            live,
+            moving: None,
+            items: None,
+            dirty: false,
+        }
     }
 
     fn items(&mut self, host: &dyn Host) -> &mut storage::Items {
         let live = &self.live;
-        self.items.get_or_insert_with(|| storage::items_of(host, &live.moving))
+        self.items
+            .get_or_insert_with(|| storage::items_of(host, &live.moving))
     }
 
     pub fn moving_mut(&mut self) -> &mut Moving {
@@ -227,7 +245,9 @@ impl Store {
                 Some(key) if stack.key != key => continue,
                 Some(_) => {}
                 None => {
-                    let Some(game) = items.to_stack(stack) else { continue };
+                    let Some(game) = items.to_stack(stack) else {
+                        continue;
+                    };
                     if !test(&game) {
                         continue;
                     }
@@ -258,7 +278,9 @@ impl Store {
                     continue;
                 }
             } else {
-                let Some(game) = items.to_stack(stack) else { continue };
+                let Some(game) = items.to_stack(stack) else {
+                    continue;
+                };
                 if !test(&game) {
                     continue;
                 }
@@ -276,7 +298,10 @@ impl Store {
             if need <= 0 {
                 break;
             }
-            let matches = items.inventory.slots[at].stack.as_ref().is_some_and(|s| s.key == key);
+            let matches = items.inventory.slots[at]
+                .stack
+                .as_ref()
+                .is_some_and(|s| s.key == key);
             if !matches {
                 continue;
             }
@@ -316,7 +341,9 @@ impl Store {
         if let Some(items) = &self.items {
             storage::apply_items(&mut moving, items);
         }
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+        entity
+            .nbt
+            .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
         engine::set_live(dimension, controller, moving);
     }
 }
@@ -414,15 +441,32 @@ pub fn tick(
         let offset = rules::active_area_offset(actor.kind, facing, actor.state.flag("extracting"));
         let centre = pose.centre(t, actor.local);
         let turned = pose.rotate(t, offset);
-        let position = [centre[0] + turned[0], centre[1] + turned[1], centre[2] + turned[2]];
+        let position = [
+            centre[0] + turned[0],
+            centre[1] + turned[1],
+            centre[2] + turned[2],
+        ];
         let old_motion = actor.ctx.motion;
         let visited = actor.ctx.arrive(position, &|v| pose.unrotate(t, v), false);
-        if !rules::is_active(actor.kind, actor.ctx.disabled, facing, actor.ctx.relative_motion, structure.is_pulley())
-            && !rules::must_tick_while_disabled(actor.kind)
+        if !rules::is_active(
+            actor.kind,
+            actor.ctx.disabled,
+            facing,
+            actor.ctx.relative_motion,
+            structure.is_pulley(),
+        ) && !rules::must_tick_while_disabled(actor.kind)
         {
             continue;
         }
-        let mut cx = Cx { host: &mut *host, store: &mut store, pose, now, carrier, controller, elevator_arrived };
+        let mut cx = Cx {
+            host: &mut *host,
+            store: &mut store,
+            pose,
+            now,
+            carrier,
+            controller,
+            elevator_arrived,
+        };
         if let Some(cell) = visited
             && !actor.ctx.stall
         {
@@ -448,9 +492,16 @@ pub fn tick(
 /// `ItemHelper.extract(fuelItems, FUEL_ITEMS, 1, false)` on the structure of `controller`: one item whose id is in
 /// `items` taken from its storage, written back into `entity` and the cached structure. Whether one was found
 /// (a furnace cart's fuel, `OrientedContraptionEntity.powerFurnaceCartWithFuelFromStorage`).
-pub fn take_one(host: &mut dyn Host, controller: Pos, entity: &mut ModBlockEntity, items: &[&str]) -> bool {
+pub fn take_one(
+    host: &mut dyn Host,
+    controller: Pos,
+    entity: &mut ModBlockEntity,
+    items: &[&str],
+) -> bool {
     let dimension = host.dimension();
-    let Some(live) = engine::live(dimension, controller, &entity.nbt) else { return false };
+    let Some(live) = engine::live(dimension, controller, &entity.nbt) else {
+        return false;
+    };
     let mut store = Store::new(live);
     let test = |stack: &ItemStack| items.contains(&&*stack.item);
     let taken = store.extract(&*host, &test, 1, true).is_some();
@@ -478,15 +529,26 @@ pub fn restart(host: &mut dyn Host, controller: Pos, nbt: &Compound) {
 fn stop_moving(host: &mut dyn Host, controller: Pos, nbt: &Compound, keep: bool) {
     let dimension = host.dimension();
     let key: Key = (dimension.to_owned(), controller);
-    let Some(mut run) = with_runs(|runs| runs.remove(&key)) else { return };
-    let Some(live) = engine::live(dimension, controller, nbt) else { return };
+    let Some(mut run) = with_runs(|runs| runs.remove(&key)) else {
+        return;
+    };
+    let Some(live) = engine::live(dimension, controller, nbt) else {
+        return;
+    };
     let mut store = Store::new(live);
     // `stopMoving` reads no pose.
     let origin = |_: f64| [0.0; 3];
     let pose = Pose::Translating { origin: &origin };
     for actor in &mut run.actors {
-        let mut cx =
-            Cx { host: &mut *host, store: &mut store, pose: &pose, now: 0, carrier: Carrier::Controlled, controller, elevator_arrived: None };
+        let mut cx = Cx {
+            host: &mut *host,
+            store: &mut store,
+            pose: &pose,
+            now: 0,
+            carrier: Carrier::Controlled,
+            controller,
+            elevator_arrived: None,
+        };
         tools::stop(&mut cx, actor);
         actor.ctx.stop();
     }
@@ -505,7 +567,12 @@ pub(super) fn nearest(v: Vec3) -> Dir {
 // --- clicks on the structure's blocks (`MovingInteractionBehaviour`) -------------------------------------
 
 /// The actor at `local` of the structure of `controller`, for a click on it (`Contraption.getActorAt`).
-pub(super) fn with_actor<R>(dimension: &str, controller: Pos, local: Pos, f: impl FnOnce(&mut Actor) -> R) -> Option<R> {
+pub(super) fn with_actor<R>(
+    dimension: &str,
+    controller: Pos,
+    local: Pos,
+    f: impl FnOnce(&mut Actor) -> R,
+) -> Option<R> {
     with_runs(|runs| {
         let run = runs.get_mut(&(dimension.to_owned(), controller))?;
         run.actors.iter_mut().find(|a| a.local == local).map(f)
@@ -515,7 +582,11 @@ pub(super) fn with_actor<R>(dimension: &str, controller: Pos, local: Pos, f: imp
 /// `ContraptionControlsMovingInteraction`'s change of `Contraption.disabledActors` and
 /// `setActorsActive`: the Controls' `filter` (a block name, "" for none) clicked. Returns whether the
 /// click disabled the filter; `None` when no actor runs (the structure has no actors).
-pub(super) fn toggle_controls(dimension: &str, controller: Pos, filter: &str) -> Option<(bool, Vec<String>)> {
+pub(super) fn toggle_controls(
+    dimension: &str,
+    controller: Pos,
+    filter: &str,
+) -> Option<(bool, Vec<String>)> {
     with_runs(|runs| {
         let run = runs.get_mut(&(dimension.to_owned(), controller))?;
         let names: Vec<String> = run
@@ -525,9 +596,14 @@ pub(super) fn toggle_controls(dimension: &str, controller: Pos, filter: &str) ->
             .map(|a| a.state.name.clone())
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        let disable = create_kinetics::rules::contraption_click::toggle_controls(&mut run.disabled, filter, &refs);
+        let disable = create_kinetics::rules::contraption_click::toggle_controls(
+            &mut run.disabled,
+            filter,
+            &refs,
+        );
         for actor in &mut run.actors {
-            actor.ctx.disabled = actor.state.name != rules::CONTROLS && rules::is_disabled(&run.disabled, &actor.state.name);
+            actor.ctx.disabled = actor.state.name != rules::CONTROLS
+                && rules::is_disabled(&run.disabled, &actor.state.name);
         }
         Some((disable, run.disabled.clone()))
     })

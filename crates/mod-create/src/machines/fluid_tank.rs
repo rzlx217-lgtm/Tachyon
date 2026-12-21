@@ -23,8 +23,6 @@
 //! - The wrench toggles the windows of the whole tank, as Create's; the click point is not
 //!   needed.
 
-use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Part, Region};
-use create_kinetics::rules::fluids as fluid_rules;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound,
@@ -33,6 +31,8 @@ use crate::compat::{
     NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView,
     RightClickBlockEvent, Tag, UseItemEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::fluid_tank::{self as rules, CAPACITY, Part, Region};
+use create_kinetics::rules::fluids as fluid_rules;
 
 use super::fluids::{CREATIVE_FLUID_TANK, FLUID_TANK};
 use crate::util;
@@ -117,8 +117,14 @@ fn read_content(nbt: &Compound) -> (Option<String>, i32) {
 
 fn content_tag(fluid: &Option<String>, amount: i32) -> Tag {
     let mut tag = Compound::new();
-    tag.insert("id".into(), Tag::String(fluid.as_deref().unwrap_or("minecraft:empty").into()));
-    tag.insert("amount".into(), Tag::Int(if fluid.is_some() { amount } else { 0 }));
+    tag.insert(
+        "id".into(),
+        Tag::String(fluid.as_deref().unwrap_or("minecraft:empty").into()),
+    );
+    tag.insert(
+        "amount".into(),
+        Tag::Int(if fluid.is_some() { amount } else { 0 }),
+    );
     Tag::Compound(tag)
 }
 
@@ -127,12 +133,20 @@ fn read_part(nbt: &Compound, pos: Pos, creative: bool) -> Part {
     let width = util::int(nbt, SIZE).max(1);
     let height = util::int(nbt, HEIGHT).max(1);
     let (fluid, amount) = read_content(nbt);
-    let capacity = if controller == pos { width * width * height * CAPACITY } else { CAPACITY };
+    let capacity = if controller == pos {
+        width * width * height * CAPACITY
+    } else {
+        CAPACITY
+    };
     Part {
         controller,
         width,
         height,
-        amount: if creative && fluid.is_some() { capacity } else { amount },
+        amount: if creative && fluid.is_some() {
+            capacity
+        } else {
+            amount
+        },
         fluid,
         capacity,
         window: !util::has(nbt, WINDOW) || util::boolean(nbt, WINDOW),
@@ -152,7 +166,10 @@ fn part_tags(pos: Pos, part: &Part) -> Vec<(&'static str, Option<Tag>)> {
         (HEIGHT, Some(Tag::Int(part.height))),
         (WINDOW, Some(Tag::Byte(i8::from(part.window)))),
         (CONTENT, Some(content_tag(&part.fluid, part.amount))),
-        (UNINITIALIZED, part.update_connectivity.then_some(Tag::Byte(1))),
+        (
+            UNINITIALIZED,
+            part.update_connectivity.then_some(Tag::Byte(1)),
+        ),
     ]
 }
 
@@ -257,8 +274,13 @@ fn solve<'a>(
 
 /// `notifyMultiUpdated` / `setWindows` / `removeController`: the block's `top`, `bottom` and `shape`.
 fn set_states(host: &mut dyn Host, pos: Pos, controller_pos: Pos, controller: &Part) {
-    let (bottom, top, shape) =
-        rules::block_state(pos, controller_pos, controller.width, controller.height, controller.window);
+    let (bottom, top, shape) = rules::block_state(
+        pos,
+        controller_pos,
+        controller.width,
+        controller.height,
+        controller.window,
+    );
     for (key, value) in [
         ("bottom", if bottom { "true" } else { "false" }),
         ("top", if top { "true" } else { "false" }),
@@ -271,11 +293,7 @@ fn set_states(host: &mut dyn Host, pos: Pos, controller_pos: Pos, controller: &P
 }
 
 /// Writes what `solve` found: each block's saved state and block state, and tells clients.
-fn apply(
-    host: &mut dyn Host,
-    mut own: Option<(Pos, &mut ModBlockEntity)>,
-    changes: Vec<Change>,
-) {
+fn apply(host: &mut dyn Host, mut own: Option<(Pos, &mut ModBlockEntity)>, changes: Vec<Change>) {
     for (pos, part, controller) in changes {
         let tags = part_tags(pos, &part);
         match &mut own {
@@ -309,11 +327,15 @@ fn controller_of(host: &dyn Host, kind: &str, pos: Pos) -> Option<(Pos, Part)> {
 fn view(part: &Part) -> NativeFluidTankView {
     NativeFluidTankView {
         tank: 0,
-        content: part.fluid.clone().filter(|_| part.amount_held() > 0).map(|fluid| NativeFluidStack {
-            fluid,
-            amount: part.amount_held(),
-            components: Compound::new(),
-        }),
+        content: part
+            .fluid
+            .clone()
+            .filter(|_| part.amount_held() > 0)
+            .map(|fluid| NativeFluidStack {
+                fluid,
+                amount: part.amount_held(),
+                components: Compound::new(),
+            }),
         capacity: part.capacity,
         can_fill: true,
         can_drain: true,
@@ -386,9 +408,17 @@ fn verify(
     if !part.is_controller(pos) {
         let covered = load_part(host, kind, part.controller).is_some_and(|c| {
             c.controller == part.controller
-                && (0..c.width).any(|x| (0..c.width).any(|z| (0..c.height).any(|y| {
-                    [part.controller[0] + x, part.controller[1] + y, part.controller[2] + z] == pos
-                })))
+                && (0..c.width).any(|x| {
+                    (0..c.width).any(|z| {
+                        (0..c.height).any(|y| {
+                            [
+                                part.controller[0] + x,
+                                part.controller[1] + y,
+                                part.controller[2] + z,
+                            ] == pos
+                        })
+                    })
+                })
         });
         if covered {
             return false;
@@ -410,7 +440,10 @@ fn verify(
                     continue;
                 }
                 // A block is missing: the tank comes apart, keeping what fluid fits.
-                let missing = Part { controller: pos, ..part.clone() };
+                let missing = Part {
+                    controller: pos,
+                    ..part.clone()
+                };
                 let changes = solve(&*host, kind, Some((pos, part.clone())), |region| {
                     rules::split_removed(region, at, missing);
                 });
@@ -424,7 +457,12 @@ fn verify(
 
 /// `FluidTankBlockEntity.setWindows` for the controller ticking now (`entity`, which the world
 /// can't read while it ticks): for the boiler, which takes its windows away.
-pub(crate) fn set_windows(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, window: bool) {
+pub(crate) fn set_windows(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    window: bool,
+) {
     let kind = entity.id.clone();
     let part = read_part(&entity.nbt, pos, kind == CREATIVE_FLUID_TANK);
     if !part.is_controller(pos) {
@@ -497,7 +535,13 @@ fn use_container(
         }
         store_content(host, controller, &after);
         let pitch = fluid_rules::tank_pitch(part.amount_held(), CAPACITY, jitter());
-        host.play_sound(fluid_rules::empty_sound(container.fluid), centre, 4, 0.5, pitch);
+        host.play_sound(
+            fluid_rules::empty_sound(container.fluid),
+            centre,
+            4,
+            0.5,
+            pitch,
+        );
         host.block_entity_sync(controller);
         return true;
     }
@@ -581,7 +625,11 @@ impl Hooks for Tanks {
         if !is_tank(event.block) {
             return;
         }
-        let part = read_part(&event.entity.nbt, event.pos, event.block == CREATIVE_FLUID_TANK);
+        let part = read_part(
+            &event.entity.nbt,
+            event.pos,
+            event.block == CREATIVE_FLUID_TANK,
+        );
         if part.is_controller(event.pos) {
             event.bounds[3] = event.bounds[3].max(part.width as f32);
             event.bounds[4] = event.bounds[4].max(part.height as f32);
@@ -594,17 +642,29 @@ impl Hooks for Tanks {
         if !is_tank(event.block) {
             return;
         }
-        let part = read_part(&event.entity.nbt, event.pos, event.block == CREATIVE_FLUID_TANK);
+        let part = read_part(
+            &event.entity.nbt,
+            event.pos,
+            event.block == CREATIVE_FLUID_TANK,
+        );
         if !part.is_controller(event.pos) || !part.window {
             return;
         }
         let Some(fluid) = part.fluid.clone() else {
             return;
         };
-        let Some(bounds) = rules::fluid_bounds(part.width, part.height, part.fill_state(), false) else {
+        let Some(bounds) = rules::fluid_bounds(part.width, part.height, part.fill_state(), false)
+        else {
             return;
         };
-        super::fluids::draw_fluid(host, &mut *event.draw, &fluid, part.amount_held(), bounds, false);
+        super::fluids::draw_fluid(
+            host,
+            &mut *event.draw,
+            &fluid,
+            part.amount_held(),
+            bounds,
+            false,
+        );
         // Nothing here reads the partial tick or the game time.
         event.draw.keep();
     }
@@ -660,7 +720,13 @@ impl Hooks for Tanks {
         };
         if let Some(api) = boiler(&*host, controller) {
             let execute = event.action == NativeFluidAction::Execute;
-            return Some((api.fill)(host, controller, &resource.fluid, resource.amount, execute));
+            return Some((api.fill)(
+                host,
+                controller,
+                &resource.fluid,
+                resource.amount,
+                execute,
+            ));
         }
         let mut after = part.clone();
         let accepted = after.fill(&resource.fluid, resource.amount);
@@ -687,7 +753,9 @@ impl Hooks for Tanks {
         let max = match event.request {
             NativeFluidDrain::Any(max) => *max,
             NativeFluidDrain::Exact(stack) => {
-                if !stack.components.is_empty() || part.fluid.as_deref() != Some(stack.fluid.as_str()) {
+                if !stack.components.is_empty()
+                    || part.fluid.as_deref() != Some(stack.fluid.as_str())
+                {
                     return None;
                 }
                 stack.amount

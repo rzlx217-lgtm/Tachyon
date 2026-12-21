@@ -56,7 +56,11 @@ const COOLDOWN: i64 = 5;
 static COOLDOWNS: LazyLock<Mutex<HashMap<u128, i64>>> = LazyLock::new(Mutex::default);
 
 fn on_cooldown(who: u128, now: i64) -> bool {
-    COOLDOWNS.lock().ok().and_then(|m| m.get(&who).copied()).is_some_and(|end| now < end)
+    COOLDOWNS
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&who).copied())
+        .is_some_and(|end| now < end)
 }
 
 fn start_cooldown(who: u128, now: i64) {
@@ -74,7 +78,13 @@ fn cue(host: &mut dyn Host, at: [f64; 3], cue: Cue) {
         Cue::Deny => util::create_sound(host, "deny", at, 1.0, 1.0),
         // `AllSoundEvents.playItemPickup`: `ITEM_PICKUP`, .2, 1 + random.
         Cue::ItemPickup => {
-            host.play_sound("minecraft:entity.item.pickup", at, PLAYERS, 0.2, 1.0 + (util::random() % 1000) as f32 / 1000.0);
+            host.play_sound(
+                "minecraft:entity.item.pickup",
+                at,
+                PLAYERS,
+                0.2,
+                1.0 + (util::random() % 1000) as f32 / 1000.0,
+            );
         }
     };
 }
@@ -86,8 +96,16 @@ fn say(host: &mut dyn Host, who: u128, message: Message) {
 // --- applying what the rules decided ----------------------------------------------------------------------------------
 
 /// `train.runtime.setSchedule(schedule, false)` with the held Schedule, the item shrunk by one.
-fn apply_schedule(host: &mut dyn Host, who: u128, at: [f64; 3], train: create_kinetics::rules::trains::graph::Uuid, stack: &ItemStack) {
-    let Some(schedule) = schedule::schedule_of(stack) else { return };
+fn apply_schedule(
+    host: &mut dyn Host,
+    who: u128,
+    at: [f64; 3],
+    train: create_kinetics::rules::trains::graph::Uuid,
+    stack: &ItemStack,
+) {
+    let Some(schedule) = schedule::schedule_of(stack) else {
+        return;
+    };
     if !trains::give_schedule(host, train, schedule, false) {
         return;
     }
@@ -97,11 +115,21 @@ fn apply_schedule(host: &mut dyn Host, who: u128, at: [f64; 3], train: create_ki
 }
 
 /// `player.getInventory().placeItemBackInInventory(train.runtime.returnSchedule(..))`. An Auto-Schedule gives nothing back.
-fn return_schedule(host: &mut dyn Host, who: u128, at: [f64; 3], train: create_kinetics::rules::trains::graph::Uuid, auto: bool) {
+fn return_schedule(
+    host: &mut dyn Host,
+    who: u128,
+    at: [f64; 3],
+    train: create_kinetics::rules::trains::graph::Uuid,
+    auto: bool,
+) {
     cue(host, at, Cue::ItemPickup);
     say(host, who, rules::returned_message(auto));
-    let Some(schedule) = trains::take_schedule(host, train) else { return };
-    let Some(stack) = schedule::stack_with(&*host, &schedule) else { return };
+    let Some(schedule) = trains::take_schedule(host, train) else {
+        return;
+    };
+    let Some(stack) = schedule::stack_with(&*host, &schedule) else {
+        return;
+    };
     if host.give_stack(who, stack.clone()).is_some() {
         util::spawn_item(host, at, &stack, [0.0; 3], 10);
     }
@@ -121,20 +149,32 @@ impl Hooks for Riders {
         if host.window() {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
-        let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
-        let Some(entity) = host.entity(id) else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        let Ok(id) = u32::try_from(event.entity) else {
+            return Flow::Continue;
+        };
+        let Some(entity) = host.entity(id) else {
+            return Flow::Continue;
+        };
         let living = host.living(entity).is_some();
-        let Some(uuid) = host.entity_uuid(entity) else { return Flow::Continue };
+        let Some(uuid) = host.entity_uuid(entity) else {
+            return Flow::Continue;
+        };
         let dimension = host.dimension().to_owned();
-        let Some((train, carriage, seat)) = trains::carriage_of_rider(&*host, &dimension, uuid) else { return Flow::Continue };
+        let Some((train, carriage, seat)) = trains::carriage_of_rider(&*host, &dimension, uuid)
+        else {
+            return Flow::Continue;
+        };
         let now = util::game_time(&*host);
         let target = Target {
             on_carriage: true,
             train: trains::runtime_view(&dimension, train),
             // It sits on a seat of the carriage (it is a passenger there), in front of controls or not.
             seated: true,
-            conductor_seat: trains::carriage_info(&dimension, train, carriage, Some(seat)).is_some_and(|c| c.conductor_seat),
+            conductor_seat: trains::carriage_info(&dimension, train, carriage, Some(seat))
+                .is_some_and(|c| c.conductor_seat),
         };
         let click = EntityClick {
             spectator: player.game_mode == util::SPECTATOR,
@@ -196,15 +236,30 @@ impl Hooks for Riders {
 /// `controller`. True when the click was taken.
 pub fn burner_click(host: &mut dyn Host, controller: Pos, local: Pos, who: u128) -> bool {
     let dimension = host.dimension().to_owned();
-    let Some((train, carriage)) = trains::carriage_of_anchor(&*host, controller) else { return false };
-    let Some(info) = trains::carriage_info(&dimension, train, carriage, None) else { return false };
-    let Some(state) = info.blocks.iter().find(|(p, _)| *p == local).map(|(_, s)| s.clone()) else { return false };
+    let Some((train, carriage)) = trains::carriage_of_anchor(&*host, controller) else {
+        return false;
+    };
+    let Some(info) = trains::carriage_info(&dimension, train, carriage, None) else {
+        return false;
+    };
+    let Some(state) = info
+        .blocks
+        .iter()
+        .find(|(p, _)| *p == local)
+        .map(|(_, s)| s.clone())
+    else {
+        return false;
+    };
     let in_control = Dir::ALL
         .into_iter()
         .filter(|d| d.axis() == info.direction.axis())
         .any(|d| cc::in_control(&info.blocks, local, d));
     let held = host.held_stack(who);
-    let at = host.server_players().into_iter().find(|p| p.uuid == who).map_or([0.0; 3], |p| p.position);
+    let at = host
+        .server_players()
+        .into_iter()
+        .find(|p| p.uuid == who)
+        .map_or([0.0; 3], |p| p.position);
     let click = BlockClick {
         main_hand: true,
         valid: cc::is_valid_conductor(&state),
@@ -257,7 +312,10 @@ pub fn sweep(host: &mut dyn Host, key: Pos, anchor: Pos, points: &[(Pos, [f64; 3
     let lift = seat_rules::carried_lift();
     for (local, at) in points {
         // A seat with a rider (a mob never takes a seat from anyone: `addSittingPassenger`).
-        let occupant = sitting.iter().find(|(l, _, _)| l == local).map(|(_, _, player)| *player);
+        let occupant = sitting
+            .iter()
+            .find(|(l, _, _)| l == local)
+            .map(|(_, _, player)| *player);
         if passengers::add_sitting_passenger(occupant, false) != (Seating::Sit { eject: false }) {
             continue;
         }
@@ -265,19 +323,38 @@ pub fn sweep(host: &mut dyn Host, key: Pos, anchor: Pos, points: &[(Pos, [f64; 3
         let lo = [centre[0] - 1.0, centre[1] - 1.5, centre[2] - 1.0];
         let hi = [centre[0] + 1.0, centre[1] + 1.5, centre[2] + 1.0];
         for id in host.entities_in(&dimension, lo, hi) {
-            let Some(entity) = host.entity(id) else { continue };
-            let Some(kind) = host.entity_kind(entity) else { continue };
-            let candidate = Candidate { kind: &kind, player: kind == "minecraft:player", living: host.living(entity).is_some(), ignored: false };
+            let Some(entity) = host.entity(id) else {
+                continue;
+            };
+            let Some(kind) = host.entity_kind(entity) else {
+                continue;
+            };
+            let candidate = Candidate {
+                kind: &kind,
+                player: kind == "minecraft:player",
+                living: host.living(entity).is_some(),
+                ignored: false,
+            };
             if !passengers::can_be_picked_up(&candidate) {
                 continue;
             }
-            let Some(feet) = host.entity_position(entity) else { continue };
+            let Some(feet) = host.entity_position(entity) else {
+                continue;
+            };
             if !passengers::touches_seat(centre, feet) {
                 continue;
             }
-            let Some(uuid) = host.entity_uuid(entity) else { continue };
-            let cell = [anchor[0] + local[0], anchor[1] + local[1], anchor[2] + local[2]];
-            if super::seat::sit_mob_on_structure(&*host, &dimension, key, *local, cell, id, uuid, *at) {
+            let Some(uuid) = host.entity_uuid(entity) else {
+                continue;
+            };
+            let cell = [
+                anchor[0] + local[0],
+                anchor[1] + local[1],
+                anchor[2] + local[2],
+            ];
+            if super::seat::sit_mob_on_structure(
+                &*host, &dimension, key, *local, cell, id, uuid, *at,
+            ) {
                 break;
             }
         }

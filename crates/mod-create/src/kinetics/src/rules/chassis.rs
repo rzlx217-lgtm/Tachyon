@@ -41,7 +41,11 @@ pub fn is_linear(name: &str) -> bool {
 /// The Wrench's stand-in for the value box: the range one more, 16 wrapping round to 1
 /// (`range.between(1, max)`).
 pub fn step_range(range: i32) -> i32 {
-    if range >= MAX_CHASSIS_RANGE || range < 1 { 1 } else { range + 1 }
+    if range >= MAX_CHASSIS_RANGE || range < 1 {
+        1
+    } else {
+        range + 1
+    }
 }
 
 /// `getGlueableSide`: the `sticky_*` property that says whether `face` of a chassis turned about
@@ -52,7 +56,11 @@ pub fn glueable_side(radial: bool, axis: Axis, face: Dir) -> Option<&'static str
         if face.axis() != axis {
             return None;
         }
-        return Some(if face.sign() > 0 { "sticky_top" } else { "sticky_bottom" });
+        return Some(if face.sign() > 0 {
+            "sticky_top"
+        } else {
+            "sticky_bottom"
+        });
     }
     // `RadialChassisBlock`: four properties, laid out by the axis.
     match (axis, face) {
@@ -74,7 +82,10 @@ pub fn glueable_side(radial: bool, axis: Axis, face: Dir) -> Option<&'static str
 
 /// The chassis state's `axis` property (Y when it has none).
 pub fn axis_of(state: &State) -> Axis {
-    state.get("axis").and_then(Axis::from_name).unwrap_or(Axis::Y)
+    state
+        .get("axis")
+        .and_then(Axis::from_name)
+        .unwrap_or(Axis::Y)
 }
 
 /// Whether `face` of the chassis `state` is sticky.
@@ -111,7 +122,9 @@ pub fn use_item(
         // A sticky side clicked with a slime ball: every other side that can take glue gets it.
         let mut changes = Vec::new();
         for other in Dir::ALL {
-            let Some(key) = glueable_side(radial, axis, other) else { continue };
+            let Some(key) = glueable_side(radial, axis, other) else {
+                continue;
+            };
             if !state.flag(key) && allowed(other) {
                 changes.push((key, true));
             }
@@ -133,7 +146,13 @@ pub fn use_item(
 /// `LinearChassisBlock.getStateForPlacement` and the radial chassis' plain pillar placement: the
 /// axis. `placed_on` is the axis of the chassis the block is placed against, if it is one,
 /// `nearest` the direction the player looks most along, `face` the face clicked.
-pub fn placement_axis(radial: bool, placed_on: Option<Axis>, nearest: Dir, face: Dir, sneaking: bool) -> Axis {
+pub fn placement_axis(
+    radial: bool,
+    placed_on: Option<Axis>,
+    nearest: Dir,
+    face: Dir,
+    sneaking: bool,
+) -> Axis {
     if radial || sneaking {
         // `RotatedPillarBlock.getStateForPlacement`.
         return face.axis();
@@ -221,7 +240,10 @@ mod tests {
     #[test]
     fn a_linear_chassis_is_sticky_at_its_ends_only() {
         assert_eq!(glueable_side(false, Axis::X, Dir::East), Some("sticky_top"));
-        assert_eq!(glueable_side(false, Axis::X, Dir::West), Some("sticky_bottom"));
+        assert_eq!(
+            glueable_side(false, Axis::X, Dir::West),
+            Some("sticky_bottom")
+        );
         assert_eq!(glueable_side(false, Axis::Y, Dir::Up), Some("sticky_top"));
         assert_eq!(glueable_side(false, Axis::Y, Dir::North), None);
     }
@@ -231,8 +253,14 @@ mod tests {
         // `RadialChassisBlock.getGlueableSide`.
         assert_eq!(glueable_side(true, Axis::Y, Dir::East), Some("sticky_east"));
         assert_eq!(glueable_side(true, Axis::Y, Dir::Up), None);
-        assert_eq!(glueable_side(true, Axis::X, Dir::North), Some("sticky_west"));
-        assert_eq!(glueable_side(true, Axis::X, Dir::Down), Some("sticky_south"));
+        assert_eq!(
+            glueable_side(true, Axis::X, Dir::North),
+            Some("sticky_west")
+        );
+        assert_eq!(
+            glueable_side(true, Axis::X, Dir::Down),
+            Some("sticky_south")
+        );
         assert_eq!(glueable_side(true, Axis::Z, Dir::Up), Some("sticky_north"));
         assert_eq!(glueable_side(true, Axis::Z, Dir::South), None);
         // Every axis gives each of its four sides a different property.
@@ -276,7 +304,8 @@ mod tests {
         assert_eq!(changes.len(), 3);
         assert!(changes.iter().all(|(_, on)| *on));
         // A side that may not take glue is left out.
-        let changes = use_item(&sticky, Dir::North, true, false, false, &|d| d != Dir::East).unwrap();
+        let changes =
+            use_item(&sticky, Dir::North, true, false, false, &|d| d != Dir::East).unwrap();
         assert_eq!(changes.len(), 2);
     }
 
@@ -296,23 +325,53 @@ mod tests {
     #[test]
     fn placement_follows_the_neighbour_the_look_or_the_face() {
         // Not sneaking against a chassis: its axis. Otherwise the look's.
-        assert_eq!(placement_axis(false, Some(Axis::X), Dir::Up, Dir::Up, false), Axis::X);
-        assert_eq!(placement_axis(false, None, Dir::East, Dir::Up, false), Axis::X);
+        assert_eq!(
+            placement_axis(false, Some(Axis::X), Dir::Up, Dir::Up, false),
+            Axis::X
+        );
+        assert_eq!(
+            placement_axis(false, None, Dir::East, Dir::Up, false),
+            Axis::X
+        );
         // Sneaking, and the radial chassis: the face clicked.
-        assert_eq!(placement_axis(false, Some(Axis::X), Dir::East, Dir::Up, true), Axis::Y);
-        assert_eq!(placement_axis(true, Some(Axis::X), Dir::East, Dir::South, false), Axis::Z);
+        assert_eq!(
+            placement_axis(false, Some(Axis::X), Dir::East, Dir::Up, true),
+            Axis::Y
+        );
+        assert_eq!(
+            placement_axis(true, Some(Axis::X), Dir::East, Dir::South, false),
+            Axis::Z
+        );
     }
 
     #[test]
     fn joining_a_neighbour_clears_the_glue_between_them() {
         let own = linear("y", true, true);
-        assert_eq!(update_shape(&own, Dir::Up, Some((LINEAR, Axis::Y))), Some("sticky_top"));
-        assert_eq!(update_shape(&own, Dir::Down, Some((LINEAR, Axis::Y))), Some("sticky_bottom"));
-        assert_eq!(update_shape(&own, Dir::Up, Some((SECONDARY, Axis::Y))), None);
+        assert_eq!(
+            update_shape(&own, Dir::Up, Some((LINEAR, Axis::Y))),
+            Some("sticky_top")
+        );
+        assert_eq!(
+            update_shape(&own, Dir::Down, Some((LINEAR, Axis::Y))),
+            Some("sticky_bottom")
+        );
+        assert_eq!(
+            update_shape(&own, Dir::Up, Some((SECONDARY, Axis::Y))),
+            None
+        );
         assert_eq!(update_shape(&own, Dir::Up, Some((LINEAR, Axis::X))), None);
-        assert_eq!(update_shape(&own, Dir::North, Some((LINEAR, Axis::Y))), None);
-        assert_eq!(update_shape(&linear("y", false, true), Dir::Up, Some((LINEAR, Axis::Y))), None);
-        assert_eq!(update_shape(&radial("y"), Dir::East, Some((RADIAL, Axis::Y))), None);
+        assert_eq!(
+            update_shape(&own, Dir::North, Some((LINEAR, Axis::Y))),
+            None
+        );
+        assert_eq!(
+            update_shape(&linear("y", false, true), Dir::Up, Some((LINEAR, Axis::Y))),
+            None
+        );
+        assert_eq!(
+            update_shape(&radial("y"), Dir::East, Some((RADIAL, Axis::Y))),
+            None
+        );
     }
 
     #[test]
@@ -332,7 +391,10 @@ mod tests {
         let turned = rotate(&side, Axis::Y, 1);
         let east_went_to = rotate_dir(Dir::East, Axis::Y, 1);
         assert!(is_sticky(&turned, east_went_to));
-        assert_eq!((0..6).filter(|i| is_sticky(&turned, Dir::ALL[*i])).count(), 1);
+        assert_eq!(
+            (0..6).filter(|i| is_sticky(&turned, Dir::ALL[*i])).count(),
+            1
+        );
         // Not a chassis, not turned.
         let stone = State::new("minecraft:stone");
         assert_eq!(rotate(&stone, Axis::Y, 1), stone);

@@ -28,7 +28,11 @@ pub(super) trait PlacementValidator {
     fn has_binding(&self, item: &str) -> bool;
     fn is_scaffolding(&self, item: &str) -> bool;
     fn placement_state(&mut self, ctx: &PlaceContext) -> Option<(BlockPos, BlockStateId)>;
-    fn state_for_placement(&mut self, default: BlockStateId, ctx: &PlaceContext) -> Option<BlockStateId>;
+    fn state_for_placement(
+        &mut self,
+        default: BlockStateId,
+        ctx: &PlaceContext,
+    ) -> Option<BlockStateId>;
     fn can_survive(&mut self, pos: BlockPos, state: BlockStateId) -> bool;
     fn is_unobstructed(&self, pos: BlockPos, state: BlockStateId) -> bool;
 }
@@ -42,7 +46,8 @@ struct BehavioursPlacement<'a, L: LevelAccess + ?Sized> {
 
 impl<L: LevelAccess + ?Sized> PlacementValidator for BehavioursPlacement<'_, L> {
     fn directional_can_place(&mut self, ctx: &PlaceContext) -> bool {
-        self.behaviours.directional_can_place(self.level, self.ticks, ctx)
+        self.behaviours
+            .directional_can_place(self.level, self.ticks, ctx)
     }
 
     fn has_binding(&self, item: &str) -> bool {
@@ -65,7 +70,9 @@ impl<L: LevelAccess + ?Sized> PlacementValidator for BehavioursPlacement<'_, L> 
                 ctx,
             );
         }
-        let preview = self.behaviours.placement_preview(self.level, self.ticks, ctx)?;
+        let preview = self
+            .behaviours
+            .placement_preview(self.level, self.ticks, ctx)?;
         Some((preview.pos, preview.state))
     }
 
@@ -80,7 +87,8 @@ impl<L: LevelAccess + ?Sized> PlacementValidator for BehavioursPlacement<'_, L> 
     }
 
     fn can_survive(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
-        self.behaviours.can_survive(self.level, self.ticks, pos, state)
+        self.behaviours
+            .can_survive(self.level, self.ticks, pos, state)
     }
 
     fn is_unobstructed(&self, pos: BlockPos, state: BlockStateId) -> bool {
@@ -123,9 +131,14 @@ pub(super) fn validate_block_placement<V: PlacementValidator>(
     }
     if water_present
         && let Some(mut parsed) = registry.state(final_state).cloned()
-        && parsed.properties.get("waterlogged").is_some_and(|v| v == "false")
+        && parsed
+            .properties
+            .get("waterlogged")
+            .is_some_and(|v| v == "false")
     {
-        parsed.properties.insert("waterlogged".into(), "true".into());
+        parsed
+            .properties
+            .insert("waterlogged".into(), "true".into());
         final_state = registry.id(&parsed)?;
     }
     if !has_binding || final_state != computed {
@@ -295,7 +308,13 @@ impl Deployer {
 
 /// `DeployerBlockEntity.getHandOffset`: how far the hand is out, in blocks, for a stroke
 /// in `state` with `timer` left, `partial` of a tick on at `speed`, holding or not.
-pub(super) fn hand_offset(state: State, timer: i32, partial: f32, speed: f32, holding: bool) -> f32 {
+pub(super) fn hand_offset(
+    state: State,
+    timer: i32,
+    partial: f32,
+    speed: f32,
+    holding: bool,
+) -> f32 {
     let step = timer_speed(speed) as f32;
     let progress = match state {
         State::Expanding => 1.0 - (timer as f32 - partial * step) / 1000.0,
@@ -401,11 +420,16 @@ impl super::super::Game<'_> {
             let o = facing.offset();
             let target = [pos[0] + o[0] * 2, pos[1] + o[1] * 2, pos[2] + o[2] * 2];
             let mut d = super::OWNERS.with_borrow_mut(|owners| {
-                owners.get_mut(dimension).and_then(|o| o.deployers.remove(&pos)).unwrap_or_default()
+                owners
+                    .get_mut(dimension)
+                    .and_then(|o| o.deployers.remove(&pos))
+                    .unwrap_or_default()
             });
             let before = d.clone();
             // Asked only when its wait is over, as `tick` would.
-            let ready = d.state == State::Waiting && d.timer <= 0 && self.tachyon_deployer_ready(&d, facing, target);
+            let ready = d.state == State::Waiting
+                && d.timer <= 0
+                && self.tachyon_deployer_ready(&d, facing, target);
             let works = d.tick(speed, || ready);
             if works {
                 self.tachyon_deployer_work(&mut d, facing, target);
@@ -415,7 +439,8 @@ impl super::super::Game<'_> {
                     if d.has_state() {
                         o.deployers.insert(pos, d.clone());
                     }
-                    if d.held != before.held || d.punch != before.punch || d.filter != before.filter {
+                    if d.held != before.held || d.punch != before.punch || d.filter != before.filter
+                    {
                         o.mills_changed = true;
                     }
                 }
@@ -424,7 +449,11 @@ impl super::super::Game<'_> {
     }
 
     /// The recipe for the depot's item at `target` with the held item, if it has one.
-    fn tachyon_deployer_recipe(&mut self, held: &Held, target: [i32; 3]) -> Option<(String, Vec<(String, u32, f32)>, bool)> {
+    fn tachyon_deployer_recipe(
+        &mut self,
+        held: &Held,
+        target: [i32; 3],
+    ) -> Option<(String, Vec<(String, u32, f32)>, bool)> {
         let dimension = self.native_dimension();
         let item = super::OWNERS.with_borrow(|owners| {
             let o = owners.get(dimension)?;
@@ -461,10 +490,11 @@ impl super::super::Game<'_> {
     ) -> Option<(BlockPos, BlockStateId, bool)> {
         let default_state = self.res.items().get(&ctx.item).and_then(|i| i.block)?;
         let registry = self.pack.assets.registry;
-        let before = self.world.block(ctx.clicked_pos.x, ctx.clicked_pos.y, ctx.clicked_pos.z);
+        let before = self
+            .world
+            .block(ctx.clicked_pos.x, ctx.clicked_pos.y, ctx.clicked_pos.z);
         let water_present = registry.state(before).is_some_and(|s| {
-            (s.name == "minecraft:water"
-                && s.properties.get("level").is_none_or(|l| l == "0"))
+            (s.name == "minecraft:water" && s.properties.get("level").is_none_or(|l| l == "0"))
                 || s.properties.get("waterlogged").is_some_and(|v| v == "true")
         });
         self.with_level(|b, level, ticks| {
@@ -547,7 +577,11 @@ impl super::super::Game<'_> {
         {
             return true;
         }
-        if !d.punch && self.tachyon_deployer_block(&held.item, facing, target).is_some() {
+        if !d.punch
+            && self
+                .tachyon_deployer_block(&held.item, facing, target)
+                .is_some()
+        {
             return true;
         }
         false
@@ -560,7 +594,11 @@ impl super::super::Game<'_> {
         facing: Dir,
         target: [i32; 3],
     ) -> Option<(PlaceContext, BlockStateId)> {
-        if !self.world.chunks.contains_key(&(target[0] >> 4, target[2] >> 4)) {
+        if !self
+            .world
+            .chunks
+            .contains_key(&(target[0] >> 4, target[2] >> 4))
+        {
             return None;
         }
         let block_state = self.res.items().get(item).and_then(|i| i.block)?;
@@ -643,22 +681,37 @@ impl super::super::Game<'_> {
             }
             let at = target.map(|c| f64::from(c) + 0.5);
             if let Some(level) = self.native_level(dimension) {
-                self.native_level_play_sound(level, "minecraft:entity.item.pickup", at, 4, 0.25, 0.75);
+                self.native_level_play_sound(
+                    level,
+                    "minecraft:entity.item.pickup",
+                    at,
+                    4,
+                    0.25,
+                    0.75,
+                );
             }
             return;
         }
         if let Some((input, outs, keep)) = self.tachyon_deployer_recipe(&held, target) {
             let mut made: Vec<Held> = Vec::new();
             for (item, count, chance) in outs {
-                let n = (0..count).filter(|_| chance >= 1.0 || self.world.random.next_float() <= chance).count() as u32;
+                let n = (0..count)
+                    .filter(|_| chance >= 1.0 || self.world.random.next_float() <= chance)
+                    .count() as u32;
                 if n > 0 {
                     made.push(Held { item, count: n });
                 }
             }
             super::OWNERS.with_borrow_mut(|owners| {
-                let Some(o) = owners.get_mut(dimension) else { return };
-                let Some(mill) = o.mills.get_mut(&target) else { return };
-                let Some(h) = mill.input.as_mut().filter(|h| h.item == input) else { return };
+                let Some(o) = owners.get_mut(dimension) else {
+                    return;
+                };
+                let Some(mill) = o.mills.get_mut(&target) else {
+                    return;
+                };
+                let Some(h) = mill.input.as_mut().filter(|h| h.item == input) else {
+                    return;
+                };
                 h.count -= 1;
                 if h.count == 0 {
                     mill.input = None;
@@ -677,7 +730,14 @@ impl super::super::Game<'_> {
             }
             let at = target.map(|c| f64::from(c) + 0.5);
             if let Some(level) = self.native_level(dimension) {
-                self.native_level_play_sound(level, "minecraft:entity.item.pickup", at, 4, 0.25, 0.75);
+                self.native_level_play_sound(
+                    level,
+                    "minecraft:entity.item.pickup",
+                    at,
+                    4,
+                    0.25,
+                    0.75,
+                );
             }
             return;
         }
@@ -696,9 +756,16 @@ impl super::super::Game<'_> {
         let dimension = self.native_dimension();
         let sneaking = self.tachyon_sneaking();
         let mut d = super::OWNERS.with_borrow_mut(|owners| {
-            owners.get_mut(dimension).and_then(|o| o.deployers.remove(&pos)).unwrap_or_default()
+            owners
+                .get_mut(dimension)
+                .and_then(|o| o.deployers.remove(&pos))
+                .unwrap_or_default()
         });
-        if self.held().is_some_and(|s| &*s.item == super::wrench::WRENCH) && !sneaking {
+        if self
+            .held()
+            .is_some_and(|s| &*s.item == super::wrench::WRENCH)
+            && !sneaking
+        {
             d.toggle_punch();
             super::OWNERS.with_borrow_mut(|owners| {
                 if let Some(o) = owners.get_mut(dimension) {
@@ -708,10 +775,15 @@ impl super::super::Game<'_> {
             });
             return true;
         }
-        let given = self
-            .held()
-            .filter(|s| s.count > 0)
-            .map(|s| (Held { item: s.item.to_string(), count: s.count }, s.damage.max(0) as u32));
+        let given = self.held().filter(|s| s.count > 0).map(|s| {
+            (
+                Held {
+                    item: s.item.to_string(),
+                    count: s.count,
+                },
+                s.damage.max(0) as u32,
+            )
+        });
         if given.is_none() && sneaking && d.filter.is_some() {
             d.set_filter(None);
             super::OWNERS.with_borrow_mut(|owners| {
@@ -728,7 +800,9 @@ impl super::super::Game<'_> {
             && !d.matches_filter(&g.item)
         {
             super::OWNERS.with_borrow_mut(|owners| {
-                if let Some(o) = owners.get_mut(dimension) && d.has_state() {
+                if let Some(o) = owners.get_mut(dimension)
+                    && d.has_state()
+                {
                     o.deployers.insert(pos, d);
                 }
             });
@@ -736,7 +810,9 @@ impl super::super::Game<'_> {
         }
         if given.is_none() && d.held.is_none() {
             super::OWNERS.with_borrow_mut(|owners| {
-                if let Some(o) = owners.get_mut(dimension) && d.has_state() {
+                if let Some(o) = owners.get_mut(dimension)
+                    && d.has_state()
+                {
                     o.deployers.insert(pos, d);
                 }
             });
@@ -802,7 +878,10 @@ mod tests {
     fn its_hand_comes_out_with_the_stroke_and_its_shaft_runs_across() {
         assert_eq!(hand_offset(State::Waiting, 0, 0.0, 32.0, false), 0.0);
         assert!((hand_offset(State::Expanding, 500, 0.0, 32.0, false) - 0.625).abs() < 1e-6);
-        assert_eq!(hand_offset(State::Expanding, 0, 0.0, 32.0, true), 21.0 / 16.0);
+        assert_eq!(
+            hand_offset(State::Expanding, 0, 0.0, 32.0, true),
+            21.0 / 16.0
+        );
         assert_eq!(shaft_axis(Dir::Down, true), Axis::X);
         assert_eq!(shaft_axis(Dir::North, false), Axis::Y);
         assert_eq!(timer_speed(-300.0), 512);
@@ -831,7 +910,10 @@ mod tests {
         defaults.insert(JavaString::from("minecraft:wheat"), Tag::Int(2));
         defaults.insert(JavaString::from("create:shaft"), Tag::Int(3));
         let mut root = Compound::new();
-        root.insert(JavaString::from("DataVersion"), Tag::Int(horizon_world::DATA_VERSION));
+        root.insert(
+            JavaString::from("DataVersion"),
+            Tag::Int(horizon_world::DATA_VERSION),
+        );
         root.insert(
             JavaString::from("states"),
             Tag::List(vec![
@@ -899,9 +981,21 @@ mod tests {
         };
 
         // 1. Replaceability guard blocks solid or identical targets.
-        assert!(deployer_target_replaceable("minecraft:air", true, "create:shaft"));
-        assert!(!deployer_target_replaceable("minecraft:stone", false, "create:shaft"));
-        assert!(!deployer_target_replaceable("minecraft:water", true, "minecraft:water"));
+        assert!(deployer_target_replaceable(
+            "minecraft:air",
+            true,
+            "create:shaft"
+        ));
+        assert!(!deployer_target_replaceable(
+            "minecraft:stone",
+            false,
+            "create:shaft"
+        ));
+        assert!(!deployer_target_replaceable(
+            "minecraft:water",
+            true,
+            "minecraft:water"
+        ));
 
         // 2. Assist placement applies forced axis + waterlogged=true and checks survival/obstruction.
         let mut ok = FakeValidator {
@@ -924,7 +1018,14 @@ mod tests {
             ..FakeValidator::default()
         };
         assert_eq!(
-            validate_block_placement(&mut cannot_survive, &registry, BlockStateId(2), &ctx, None, false),
+            validate_block_placement(
+                &mut cannot_survive,
+                &registry,
+                BlockStateId(2),
+                &ctx,
+                None,
+                false
+            ),
             None
         );
         let mut blocked = FakeValidator {
@@ -958,7 +1059,14 @@ mod tests {
             ..FakeValidator::default()
         };
         assert_eq!(
-            validate_block_placement(&mut denied_dir, &registry, BlockStateId(3), &ctx, None, false),
+            validate_block_placement(
+                &mut denied_dir,
+                &registry,
+                BlockStateId(3),
+                &ctx,
+                None,
+                false
+            ),
             None
         );
     }
@@ -981,7 +1089,10 @@ mod tests {
         assert!(d.matches_filter("minecraft:iron_ingot"));
         assert!(!d.matches_filter("minecraft:gold_ingot"));
 
-        d.held = Some(Held { item: "create:sand_paper".into(), count: 1 });
+        d.held = Some(Held {
+            item: "create:sand_paper".into(),
+            count: 1,
+        });
         assert!(d.consume_or_damage(3));
         assert_eq!(d.damage, 1);
         assert!(d.held.is_some());
@@ -991,7 +1102,10 @@ mod tests {
         assert_eq!(d.damage, 0);
         assert_eq!(d.held, None);
 
-        d.held = Some(Held { item: "create:andesite_alloy".into(), count: 2 });
+        d.held = Some(Held {
+            item: "create:andesite_alloy".into(),
+            count: 2,
+        });
         assert!(d.consume_or_damage(0));
         assert_eq!(d.held.as_ref().unwrap().count, 1);
         assert!(d.consume_or_damage(0));

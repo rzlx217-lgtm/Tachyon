@@ -46,7 +46,12 @@ pub struct Pace {
 
 impl Default for Pace {
     fn default() -> Self {
-        Self { frame: 1.0 / 60.0, calm: 1.0 / 60.0, budget: None, busy: false }
+        Self {
+            frame: 1.0 / 60.0,
+            calm: 1.0 / 60.0,
+            budget: None,
+            busy: false,
+        }
     }
 }
 
@@ -164,9 +169,25 @@ mod tests {
     #[test]
     fn an_edit_costs_its_chunks_and_its_blocks() {
         use horizon_mod_sdk::world::BlockRun;
-        let run = |x, z, height| BlockRun { x, z, y: 0, height, surface: None, block: 0, only: None };
+        let run = |x, z, height| BlockRun {
+            x,
+            z,
+            y: 0,
+            height,
+            surface: None,
+            block: 0,
+            only: None,
+        };
         assert_eq!(cost(&[]), 0);
-        assert_eq!(cost(&[run(0, 0, 10), run(15, 15, 10), run(16, 0, 10), run(-1, 0, 10)]), 3);
+        assert_eq!(
+            cost(&[
+                run(0, 0, 10),
+                run(15, 15, 10),
+                run(16, 0, 10),
+                run(-1, 0, 10)
+            ]),
+            3
+        );
         assert_eq!(cost(&[run(0, 0, 4096)]), 3);
     }
 }

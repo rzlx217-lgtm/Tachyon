@@ -508,7 +508,14 @@ impl ModPost {
         atlas: bool,
         wait: bool,
     ) -> bool {
-        self.prepare_at(device, version, source, atlas, wait || cfg!(target_os = "macos"), Instant::now())
+        self.prepare_at(
+            device,
+            version,
+            source,
+            atlas,
+            wait || cfg!(target_os = "macos"),
+            Instant::now(),
+        )
     }
 
     fn prepare_at(
@@ -531,8 +538,11 @@ impl ModPost {
             self.built_atlas = atlas;
         }
         self.finish_builds(version, wait, now);
-        if Built::due(self.built.as_ref().filter(|b| b.version == version), version, now)
-            && !self.kept.contains_key(&version)
+        if Built::due(
+            self.built.as_ref().filter(|b| b.version == version),
+            version,
+            now,
+        ) && !self.kept.contains_key(&version)
             && !self.builds.iter().any(|b| b.version == version)
         {
             self.start_build(device, version, source, atlas);
@@ -627,7 +637,10 @@ impl ModPost {
         let fail = self.fail_builds > 0;
         self.fail_builds = self.fail_builds.saturating_sub(1);
         let layouts = &self.layouts[usize::from(atlas)];
-        let (whole, join) = (layouts.pipeline_layout.clone(), layouts.join_pipeline_layout.clone());
+        let (whole, join) = (
+            layouts.pipeline_layout.clone(),
+            layouts.join_pipeline_layout.clone(),
+        );
         let (device, format, full) = (device.clone(), self.format, format!("{PRELUDE}\n{source}"));
         let (send, done) = mpsc::channel();
         // (naga walks a big pass deeply: the render thread's stack is no guide)
@@ -637,7 +650,9 @@ impl ModPost {
             .spawn(move || {
                 let result = validate(&full)
                     .map_err(Failure::Invalid)
-                    .and_then(|stages| Self::pipelines(&device, &whole, &join, format, &full, stages, fail));
+                    .and_then(|stages| {
+                        Self::pipelines(&device, &whole, &join, format, &full, stages, fail)
+                    });
                 let _ = send.send(result);
             });
         match thread {
@@ -697,22 +712,14 @@ impl ModPost {
             })
         };
         let pipelines = match stages {
-            Stages::Whole => Pipelines::Whole(pipeline(
-                whole,
-                "fs_main",
-                &[target(format)],
-            )),
+            Stages::Whole => Pipelines::Whole(pipeline(whole, "fs_main", &[target(format)])),
             Stages::Split { extra } => Pipelines::Split {
                 half: pipeline(
                     whole,
                     "fs_half",
                     &[target(HALF_FORMAT), target(HALF_FORMAT).filter(|_| extra)],
                 ),
-                join: pipeline(
-                    join,
-                    "fs_join",
-                    &[target(format)],
-                ),
+                join: pipeline(join, "fs_join", &[target(format)]),
                 extra,
             },
         };
@@ -1054,9 +1061,19 @@ pub fn capture(frame: &crate::gfx::Frame<'_>) {
     let fog_color = if let Some(f) = &frame.fog {
         f.color
     } else if frame.underwater {
-        [frame.water_fog[0], frame.water_fog[1], frame.water_fog[2], 1.0]
+        [
+            frame.water_fog[0],
+            frame.water_fog[1],
+            frame.water_fog[2],
+            1.0,
+        ]
     } else {
-        [frame.sky.fog_color[0], frame.sky.fog_color[1], frame.sky.fog_color[2], 1.0]
+        [
+            frame.sky.fog_color[0],
+            frame.sky.fog_color[1],
+            frame.sky.fog_color[2],
+            1.0,
+        ]
     };
     let captured = Captured {
         yaw: frame.yaw,
@@ -1103,7 +1120,10 @@ pub fn draw(world: &mut crate::render_slots::WorldDrawn<'_>) {
     let Ok(mut drawer) = DRAWER.lock() else {
         return;
     };
-    if drawer.as_ref().is_none_or(|d| d.format != world.color_format) {
+    if drawer
+        .as_ref()
+        .is_none_or(|d| d.format != world.color_format)
+    {
         *drawer = Some(Drawer {
             format: world.color_format,
             post: ModPost::new(world.device, world.color_format),
@@ -1117,13 +1137,18 @@ pub fn draw(world: &mut crate::render_slots::WorldDrawn<'_>) {
     drawer.post.set_atlas(sprites.views, sprites.nearest);
     // (a strike's frame waits for its pass; the frame that builds it ahead, its parameters all nothing, doesn't)
     let strike = pass.params.iter().any(|&p| p != 0.0);
-    if !drawer.post.prepare(world.device, pass.version, &pass.source, true, strike) {
+    if !drawer
+        .post
+        .prepare(world.device, pass.version, &pass.source, true, strike)
+    {
         return;
     }
     let size = world.size;
     // Tachyon: a world drawn smaller than the window (a phone's resolution scale) has its depth brought up to the
     // picture's size first, since the passes read it at the picture's pixels.
-    let mut depth_up = DEPTH_UP.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut depth_up = DEPTH_UP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let depth: &wgpu::TextureView = if world.depth_size != size {
         let up = depth_up.get_or_insert_with(|| DepthUp::new(world.device));
         up.run(world.device, world.encoder, world.depth, size)
@@ -1166,15 +1191,19 @@ pub fn draw(world: &mut crate::render_slots::WorldDrawn<'_>) {
     let aspect = size[0] as f32 / size[1].max(1) as f32;
     let turn = glam::Mat4::from_mat3(glam::Mat3::from_mat4(frame.bob));
     let view = turn * crate::camera::view_matrix(frame.yaw, frame.pitch);
-    let projection =
-        glam::Mat4::perspective_rh(frame.fov_degrees.to_radians(), aspect, frame.depth_far, 0.05)
-            * frame.spin;
-    let eye = view.inverse().transform_point3(-frame.bob.w_axis.truncate());
+    let projection = glam::Mat4::perspective_rh(
+        frame.fov_degrees.to_radians(),
+        aspect,
+        frame.depth_far,
+        0.05,
+    ) * frame.spin;
+    let eye = view
+        .inverse()
+        .transform_point3(-frame.bob.w_axis.truncate());
     let sun_angle = frame.sun_angle.to_radians();
     let sun = glam::Vec3::new(0.0, sun_angle.cos(), -sun_angle.sin());
     let sky = frame.sky_color;
-    let day_fraction =
-        ((pass.day_time % 24_000) as f32 + frame.partial_tick) / 24_000.0;
+    let day_fraction = ((pass.day_time % 24_000) as f32 + frame.partial_tick) / 24_000.0;
     let mut uniform = FrameUniform {
         view: view.to_cols_array_2d(),
         projection: projection.to_cols_array_2d(),
@@ -1318,7 +1347,12 @@ impl DepthUp {
             label: Some("Orbital Laser depth up"),
             ..Default::default()
         });
-        Self { pipeline, layout, sampler, target: None }
+        Self {
+            pipeline,
+            layout,
+            sampler,
+            target: None,
+        }
     }
 
     /// `depth` drawn up to `size`, into a texture kept while the size stays.
@@ -1341,7 +1375,8 @@ impl DepthUp {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             self.target = Some((size, texture.create_view(&Default::default())));
@@ -1381,4 +1416,3 @@ impl DepthUp {
         target
     }
 }
-

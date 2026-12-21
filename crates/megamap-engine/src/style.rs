@@ -26,8 +26,20 @@ pub struct FrameColors {
 
 /// The frame colours. The arguments are what could tint it and deliberately do not: the minimap opacity
 /// (percent), the day time, the rain and thunder strength and the UI theme (0 auto, 1 dark, 2 light).
-pub fn frame_colors(_opacity: u32, _day_time: u32, _rain: f32, _thunder: f32, _ui_theme: u8) -> FrameColors {
-    FrameColors { edge: FRAME_EDGE, light: FRAME_LIGHT, dark: FRAME_DARK, mid: FRAME_MID, shadow: FRAME_SHADOW }
+pub fn frame_colors(
+    _opacity: u32,
+    _day_time: u32,
+    _rain: f32,
+    _thunder: f32,
+    _ui_theme: u8,
+) -> FrameColors {
+    FrameColors {
+        edge: FRAME_EDGE,
+        light: FRAME_LIGHT,
+        dark: FRAME_DARK,
+        mid: FRAME_MID,
+        shadow: FRAME_SHADOW,
+    }
 }
 
 /// Whether the interface uses its light theme. `ui_theme` 1 dark, 2 light; 0 auto follows the time of day, unless
@@ -71,10 +83,26 @@ pub fn button_look(hover: bool, active: bool, dark: bool, accent: u32) -> Button
     let hi = if dark { 0xF03A_404A } else { 0xFFFF_FFFF };
     let ink = if dark { 0xFFE6_E9EE } else { 0xFF2A_2F37 };
     match (hover, active) {
-        (false, false) => ButtonLook { fill: base, border: FRAME_MID, icon: ink },
-        (true, false) => ButtonLook { fill: hi, border: FRAME_LIGHT, icon: ink },
-        (false, true) => ButtonLook { fill: base, border: accent, icon: accent },
-        (true, true) => ButtonLook { fill: hi, border: accent, icon: accent },
+        (false, false) => ButtonLook {
+            fill: base,
+            border: FRAME_MID,
+            icon: ink,
+        },
+        (true, false) => ButtonLook {
+            fill: hi,
+            border: FRAME_LIGHT,
+            icon: ink,
+        },
+        (false, true) => ButtonLook {
+            fill: base,
+            border: accent,
+            icon: accent,
+        },
+        (true, true) => ButtonLook {
+            fill: hi,
+            border: accent,
+            icon: accent,
+        },
     }
 }
 

@@ -491,7 +491,10 @@ mod tests {
         for mode in [Mode::World, Mode::Belt, Mode::Basin] {
             assert_eq!(Mode::from_id(mode.id()), mode);
         }
-        assert_eq!([Mode::World.id(), Mode::Belt.id(), Mode::Basin.id()], [0, 1, 2]);
+        assert_eq!(
+            [Mode::World.id(), Mode::Belt.id(), Mode::Basin.id()],
+            [0, 1, 2]
+        );
         assert_eq!(Mode::from_id(7), Mode::World);
     }
 

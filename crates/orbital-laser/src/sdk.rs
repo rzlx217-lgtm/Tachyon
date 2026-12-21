@@ -1,10 +1,10 @@
 //! The game's mod interfaces the strike's playback calls: the SDK's own in the mod, and in the tests (which run
 //! natively, where the SDK's calls into the game don't exist) a stand-in world that records what is asked of it and
 //! answers the reads when a test says (`fake`), so the tests can play strikes through lib.rs's own playback.
-#[cfg(not(test))]
-pub use horizon_mod_sdk::{atlas, chat, game, log, render, storage, world};
 #[cfg(test)]
 pub use fake::{atlas, chat, game, log, render, storage, world};
+#[cfg(not(test))]
+pub use horizon_mod_sdk::{atlas, chat, game, log, render, storage, world};
 
 #[cfg(test)]
 pub mod fake {
@@ -52,7 +52,12 @@ pub mod fake {
             super::with(|w| w.player.clone())
         }
         pub fn get_clock() -> Option<Clock> {
-            super::with(|w| Some(Clock { game_time: w.clock, day_time: 6000 }))
+            super::with(|w| {
+                Some(Clock {
+                    game_time: w.clock,
+                    day_time: 6000,
+                })
+            })
         }
         pub fn player_flying() -> bool {
             false
@@ -104,7 +109,9 @@ pub mod fake {
             static TABLE: std::cell::RefCell<Option<HashMap<String, BlockFaces>>> = const { std::cell::RefCell::new(None) };
         }
         fn load() -> HashMap<String, BlockFaces> {
-            let Ok(path) = std::env::var("HU_ATLAS_JSON") else { return HashMap::new() };
+            let Ok(path) = std::env::var("HU_ATLAS_JSON") else {
+                return HashMap::new();
+            };
             let text = std::fs::read_to_string(path).expect("HU_ATLAS_JSON");
             // (a line a block: name, then six sides each `|`-separated faces `layer,cutout,tint,u0,v0,duu,duv,dvu,dvv`
             // joined by `;`)
@@ -123,12 +130,19 @@ pub mod fake {
                                     "grass" => Tint::Grass,
                                     "foliage" => Tint::Foliage,
                                     "water" => Tint::Water,
-                                    t if t.starts_with('#') => Tint::Fixed(u32::from_str_radix(&t[1..], 16).unwrap_or(0xFFFFFF)),
+                                    t if t.starts_with('#') => Tint::Fixed(
+                                        u32::from_str_radix(&t[1..], 16).unwrap_or(0xFFFFFF),
+                                    ),
                                     _ => Tint::None,
                                 };
                                 Face {
                                     // (`1` cut out, `2` translucent)
-                                    sprite: Sprite { array: 0, layer: v[0].parse().unwrap_or(0), animated: false, cutout: v[1] == "1" },
+                                    sprite: Sprite {
+                                        array: 0,
+                                        layer: v[0].parse().unwrap_or(0),
+                                        animated: false,
+                                        cutout: v[1] == "1",
+                                    },
                                     rect: (0.0, 0.0, 1.0, 1.0),
                                     inset: 0.0,
                                     uv: (n(3), n(4), n(5), n(6), n(7), n(8)),
@@ -139,7 +153,14 @@ pub mod fake {
                             .collect()
                     })
                     .collect();
-                out.insert(name.to_string(), BlockFaces { sides, particle: None, cube: true });
+                out.insert(
+                    name.to_string(),
+                    BlockFaces {
+                        sides,
+                        particle: None,
+                        cube: true,
+                    },
+                );
             }
             out
         }
@@ -162,7 +183,12 @@ pub mod fake {
         pub fn run_commands(commands: &[String]) {
             super::with(|w| {
                 w.commands += commands.len() as u64;
-                w.forceloads.extend(commands.iter().filter(|c| c.starts_with("forceload")).cloned());
+                w.forceloads.extend(
+                    commands
+                        .iter()
+                        .filter(|c| c.starts_with("forceload"))
+                        .cloned(),
+                );
                 if w.keep_commands {
                     w.ran.extend(commands.iter().cloned());
                 }
@@ -188,7 +214,13 @@ pub mod fake {
         pub fn poll_surface_heights() -> Vec<SurfaceHeights> {
             super::with(|w| std::mem::take(&mut w.heights))
         }
-        pub fn read_columns(tag: u32, columns: &[(i32, i32)], _heightmap: Heightmap, below: u32, above: u32) {
+        pub fn read_columns(
+            tag: u32,
+            columns: &[(i32, i32)],
+            _heightmap: Heightmap,
+            below: u32,
+            above: u32,
+        ) {
             super::with(|w| w.reads.push((tag, columns.to_vec(), below, above)));
         }
         pub fn poll_columns() -> Vec<ColumnBlocks> {

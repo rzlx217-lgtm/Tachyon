@@ -30,9 +30,11 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::portable_interface::{self as rules, Actor, KEEP_ALIVE, Stationary, TIMEOUT};
-use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{BlockEntityDraw, Compound, Hooks, Host, ModBlockEntity, Tag};
+use create_kinetics::rules::portable_interface::{
+    self as rules, Actor, KEEP_ALIVE, Stationary, TIMEOUT,
+};
+use create_kinetics::{Axis, Dir, Pos};
 
 use create_kinetics::rules::contraption::State;
 
@@ -83,11 +85,18 @@ pub enum Pose<'a> {
     Translating { origin: &'a dyn Fn(f64) -> [f64; 3] },
     /// A structure that turns right-handed about the axis through the anchor cell's centre by
     /// `angle(t)` degrees.
-    Turning { anchor: Pos, axis: Axis, angle: &'a dyn Fn(f64) -> f64 },
+    Turning {
+        anchor: Pos,
+        axis: Axis,
+        angle: &'a dyn Fn(f64) -> f64,
+    },
     /// A structure on a minecart (`OrientedContraptionEntity`): the world position of the anchor cell's
     /// minimum corner at `t`, turned about Y through the anchor cell's centre by `angle(t)` degrees
     /// (`initialYaw - yaw`).
-    Oriented { origin: &'a dyn Fn(f64) -> [f64; 3], angle: &'a dyn Fn(f64) -> f64 },
+    Oriented {
+        origin: &'a dyn Fn(f64) -> [f64; 3],
+        angle: &'a dyn Fn(f64) -> f64,
+    },
 }
 
 impl Pose<'_> {
@@ -99,7 +108,11 @@ impl Pose<'_> {
                 let o = origin(t);
                 [o[0] + l[0] + 0.5, o[1] + l[1] + 0.5, o[2] + l[2] + 0.5]
             }
-            Pose::Turning { anchor, axis, angle } => {
+            Pose::Turning {
+                anchor,
+                axis,
+                angle,
+            } => {
                 let turned = rules::rotate_vec(l, *axis, angle(t));
                 let a = rules::centre(*anchor);
                 [a[0] + turned[0], a[1] + turned[1], a[2] + turned[2]]
@@ -107,7 +120,11 @@ impl Pose<'_> {
             Pose::Oriented { origin, angle } => {
                 let turned = rules::rotate_vec(l, Axis::Y, angle(t));
                 let o = origin(t);
-                [o[0] + 0.5 + turned[0], o[1] + 0.5 + turned[1], o[2] + 0.5 + turned[2]]
+                [
+                    o[0] + 0.5 + turned[0],
+                    o[1] + 0.5 + turned[1],
+                    o[2] + 0.5 + turned[2],
+                ]
             }
         }
     }
@@ -146,7 +163,9 @@ type Key = (String, Pos, Pos);
 static ACTORS: Mutex<Option<HashMap<Key, Memory>>> = Mutex::new(None);
 
 fn with_actors<R>(f: impl FnOnce(&mut HashMap<Key, Memory>) -> R) -> R {
-    let mut guard = ACTORS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = ACTORS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
@@ -158,7 +177,10 @@ fn stationary_at(host: &dyn Host, pos: Pos, block: &str) -> Option<Stationary> {
     if host.block(pos) != block {
         return None;
     }
-    let facing = host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)?;
+    let facing = host
+        .block_property(pos, "facing")
+        .as_deref()
+        .and_then(Dir::from_name)?;
     let powered = stationary::peek(host.dimension(), pos).is_some_and(|link| link.powered);
     Some(Stationary { facing, powered })
 }
@@ -169,7 +191,13 @@ fn floor(v: [f64; 3]) -> Pos {
 
 /// One tick of every interface on the structure of the controller at `controller`, `now` being
 /// the game time. Answers whether the structure is to be held still.
-pub fn tick(host: &mut dyn Host, controller: Pos, moving: &Moving, pose: &Pose<'_>, now: i64) -> bool {
+pub fn tick(
+    host: &mut dyn Host,
+    controller: Pos,
+    moving: &Moving,
+    pose: &Pose<'_>,
+    now: i64,
+) -> bool {
     let dimension = host.dimension();
     let mut any = false;
     let mut stalled = false;
@@ -178,8 +206,19 @@ pub fn tick(host: &mut dyn Host, controller: Pos, moving: &Moving, pose: &Pose<'
             continue;
         }
         any = true;
-        let Some(facing) = block.state.dir("facing") else { continue };
-        stalled |= tick_one(host, dimension, controller, pose, now, block.local, &block.state, facing);
+        let Some(facing) = block.state.dir("facing") else {
+            continue;
+        };
+        stalled |= tick_one(
+            host,
+            dimension,
+            controller,
+            pose,
+            now,
+            block.local,
+            &block.state,
+            facing,
+        );
     }
     if any && now.rem_euclid(200) == 0 {
         with_actors(|actors| actors.retain(|_, memory| now - memory.seen < STALE));
@@ -205,11 +244,19 @@ fn tick_one(
     let probe_at = |time: f64| {
         let centre = pose.centre(time, local);
         let offset = pose.rotate(time, reach);
-        [centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2]]
+        [
+            centre[0] + offset[0],
+            centre[1] + offset[1],
+            centre[2] + offset[2],
+        ]
     };
     let position = probe_at(t);
     let ahead = probe_at(t + 1.0);
-    let motion = [ahead[0] - position[0], ahead[1] - position[1], ahead[2] - position[2]];
+    let motion = [
+        ahead[0] - position[0],
+        ahead[1] - position[1],
+        ahead[2] - position[2],
+    ];
     let current = rules::current_facing(pose.rotate(t, normal));
 
     let key: Key = (dimension.to_owned(), controller, local);

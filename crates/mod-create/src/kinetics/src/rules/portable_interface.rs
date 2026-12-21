@@ -75,7 +75,13 @@ pub struct Step {
 
 impl Default for Link {
     fn default() -> Self {
-        Link { timer: 0, keep_alive: 0, powered: false, controller: None, distance: 0.0 }
+        Link {
+            timer: 0,
+            keep_alive: 0,
+            powered: false,
+            controller: None,
+            distance: 0.0,
+        }
     }
 }
 
@@ -167,7 +173,11 @@ impl Link {
 pub fn timer_at(timer: i32, since: i64, hold: bool, now: i64) -> i32 {
     let elapsed = (now - since).clamp(0, i64::from(i32::MAX)) as i32;
     if hold {
-        if timer > ANIMATION { (timer - elapsed).max(ANIMATION) } else { timer }
+        if timer > ANIMATION {
+            (timer - elapsed).max(ANIMATION)
+        } else {
+            timer
+        }
     } else {
         (timer - elapsed).max(0)
     }
@@ -209,7 +219,11 @@ pub fn analog_output(connected: bool) -> i32 {
 /// `PortableStorageInterfaceBlock.getStateForPlacement`: `facing` is the opposite of the direction
 /// the player looks (`getNearestLookingDirection`, reversed when sneaking).
 pub fn placement_facing(nearest_looking: Dir, sneaking: bool) -> Dir {
-    let direction = if sneaking { nearest_looking.opposite() } else { nearest_looking };
+    let direction = if sneaking {
+        nearest_looking.opposite()
+    } else {
+        nearest_looking
+    };
     direction.opposite()
 }
 
@@ -219,7 +233,14 @@ pub fn placement_facing(nearest_looking: Dir, sneaking: bool) -> Dir {
 pub fn nearest_direction(v: [f64; 3]) -> Dir {
     let mut best = Dir::North;
     let mut best_dot = f64::NEG_INFINITY;
-    for dir in [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East] {
+    for dir in [
+        Dir::Down,
+        Dir::Up,
+        Dir::North,
+        Dir::South,
+        Dir::West,
+        Dir::East,
+    ] {
         let n = dir.normal();
         let dot = v[0] * f64::from(n[0]) + v[1] * f64::from(n[1]) + v[2] * f64::from(n[2]);
         if dot > best_dot {
@@ -236,7 +257,10 @@ pub fn nearest_direction(v: [f64; 3]) -> Dir {
 pub fn current_facing(rotated: [f64; 3]) -> Option<Dir> {
     let nearest = nearest_direction(rotated);
     let n = nearest.normal();
-    let d = (0..3).map(|i| (rotated[i] - f64::from(n[i])).powi(2)).sum::<f64>().sqrt();
+    let d = (0..3)
+        .map(|i| (rotated[i] - f64::from(n[i])).powi(2))
+        .sum::<f64>()
+        .sqrt();
     (d <= 0.5).then_some(nearest)
 }
 
@@ -273,13 +297,23 @@ pub fn links_with(stationary: Option<Stationary>, facing: Dir) -> bool {
 
 /// `findStationaryInterface`: the first of the cell and the one beyond it (in `facing`'s
 /// direction) holding an interface the moving one can link with.
-pub fn find_interface(cell: Pos, facing: Dir, at: &dyn Fn(Pos) -> Option<Stationary>) -> Option<Pos> {
-    (0..2).map(|i| offset(cell, facing, i)).find(|pos| links_with(at(*pos), facing))
+pub fn find_interface(
+    cell: Pos,
+    facing: Dir,
+    at: &dyn Fn(Pos) -> Option<Stationary>,
+) -> Option<Pos> {
+    (0..2)
+        .map(|i| offset(cell, facing, i))
+        .find(|pos| links_with(at(*pos), facing))
 }
 
 /// `VecHelper.getCenterOf`.
 pub fn centre(pos: Pos) -> [f64; 3] {
-    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5]
+    [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + 0.5,
+        f64::from(pos[2]) + 0.5,
+    ]
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -291,14 +325,20 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 pub fn link_distance(stationary: Pos, position: [f64; 3], facing: Dir) -> f32 {
     let n = facing.normal();
     let diff = centre(stationary);
-    let along: f64 = (0..3).map(|i| (diff[i] - position[i]) * f64::from(n[i]).abs()).sum::<f64>();
+    let along: f64 = (0..3)
+        .map(|i| (diff[i] - position[i]) * f64::from(n[i]).abs())
+        .sum::<f64>();
     (along.abs() + ACTIVE_AREA - 1.0) as f32
 }
 
 /// `position.closerThan(target, target.distanceTo(position + motion))`: the structure is at its
 /// closest to the target, and about to move away.
 pub fn at_closest(position: [f64; 3], motion: [f64; 3], target: [f64; 3]) -> bool {
-    let next = [position[0] + motion[0], position[1] + motion[1], position[2] + motion[2]];
+    let next = [
+        position[0] + motion[0],
+        position[1] + motion[1],
+        position[2] + motion[2],
+    ];
     distance(position, target) < distance(next, target)
 }
 
@@ -360,7 +400,9 @@ pub struct Stack {
 /// (`create:chest_mounted_storage`, `create:simple_mounted_storage`, `ItemVaultMountedStorageType`).
 pub fn item_slots(block: &str) -> Option<usize> {
     let path = block.strip_prefix("minecraft:")?;
-    if matches!(path, "chest" | "trapped_chest" | "barrel") || path == "shulker_box" || path.ends_with("_shulker_box")
+    if matches!(path, "chest" | "trapped_chest" | "barrel")
+        || path == "shulker_box"
+        || path.ends_with("_shulker_box")
     {
         return Some(27);
     }
@@ -372,7 +414,11 @@ pub const VAULT_SLOTS: usize = 20;
 
 /// The slots a block of this name contributes to the combined inventory.
 pub fn slots_of_block(block: &str) -> Option<usize> {
-    if block == "create:item_vault" { Some(VAULT_SLOTS) } else { item_slots(block) }
+    if block == "create:item_vault" {
+        Some(VAULT_SLOTS)
+    } else {
+        item_slots(block)
+    }
 }
 
 /// One slot of a structure's combined inventory.
@@ -416,7 +462,11 @@ impl Inventory {
             None => {
                 let moved = Self::limit(stack).min(left);
                 if !simulate && moved > 0 {
-                    slot.stack = Some(Stack { key: stack.key.clone(), count: moved, max: stack.max });
+                    slot.stack = Some(Stack {
+                        key: stack.key.clone(),
+                        count: moved,
+                        max: stack.max,
+                    });
                 }
                 left - moved
             }
@@ -432,7 +482,11 @@ impl Inventory {
         }
         if stack.max > 1 {
             for i in 0..self.slots.len() {
-                if self.slots[i].stack.as_ref().is_some_and(|have| have.key == stack.key) {
+                if self.slots[i]
+                    .stack
+                    .as_ref()
+                    .is_some_and(|have| have.key == stack.key)
+                {
                     left = self.insert_slot(i, stack, left, simulate);
                     if left <= 0 {
                         return 0;
@@ -459,7 +513,11 @@ impl Inventory {
         if taken <= 0 {
             return None;
         }
-        let out = Stack { key: have.key.clone(), count: taken, max: have.max };
+        let out = Stack {
+            key: have.key.clone(),
+            count: taken,
+            max: have.max,
+        };
         if !simulate {
             have.count -= taken;
             if have.count <= 0 {
@@ -471,7 +529,10 @@ impl Inventory {
 
     /// The slots that hold something, in order: for the funnels' and chutes' own extraction.
     pub fn filled(&self) -> impl Iterator<Item = (usize, &Stack)> + '_ {
-        self.slots.iter().enumerate().filter_map(|(i, s)| s.stack.as_ref().map(|stack| (i, stack)))
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.stack.as_ref().map(|stack| (i, stack)))
     }
 }
 
@@ -536,7 +597,10 @@ impl Tanks {
         let mut fitting_found = false;
         'outer: for search_pass in [true, false] {
             for i in 0..self.tanks.len() {
-                if search_pass && self.tanks[i].fluid.as_deref() == Some(fluid) && self.tanks[i].amount > 0 {
+                if search_pass
+                    && self.tanks[i].fluid.as_deref() == Some(fluid)
+                    && self.tanks[i].amount > 0
+                {
                     fitting_found = true;
                 }
                 if search_pass && !fitting_found {
@@ -558,7 +622,12 @@ impl Tanks {
 
     /// `CombinedTankWrapper.drain`: from each tank in turn (only of `fluid` if one is named), the
     /// first fluid found. The fluid and how much.
-    pub fn drain(&mut self, fluid: Option<&str>, max: i32, simulate: bool) -> Option<(String, i32)> {
+    pub fn drain(
+        &mut self,
+        fluid: Option<&str>,
+        max: i32,
+        simulate: bool,
+    ) -> Option<(String, i32)> {
         let mut left = max;
         let mut out: Option<(String, i32)> = None;
         for tank in &mut self.tanks {
@@ -585,7 +654,15 @@ impl Tanks {
     pub fn view(&self) -> Vec<(Option<(String, i32)>, i32)> {
         self.tanks
             .iter()
-            .map(|t| (t.fluid.clone().filter(|_| t.amount > 0).map(|f| (f, t.amount)), t.capacity))
+            .map(|t| {
+                (
+                    t.fluid
+                        .clone()
+                        .filter(|_| t.amount > 0)
+                        .map(|f| (f, t.amount)),
+                    t.capacity,
+                )
+            })
             .collect()
     }
 }
@@ -601,12 +678,22 @@ mod tests {
     use super::*;
 
     fn stack(key: &str, count: i32, max: i32) -> Stack {
-        Stack { key: key.to_owned(), count, max }
+        Stack {
+            key: key.to_owned(),
+            count,
+            max,
+        }
     }
 
     fn inventory(slots: usize) -> Inventory {
         Inventory {
-            slots: (0..slots).map(|i| Slot { block: [0, 0, 0], index: i, stack: None }).collect(),
+            slots: (0..slots)
+                .map(|i| Slot {
+                    block: [0, 0, 0],
+                    index: i,
+                    stack: None,
+                })
+                .collect(),
         }
     }
 
@@ -727,7 +814,8 @@ mod tests {
     }
 
     #[test]
-    fn the_nearest_direction_takes_the_largest_component_and_a_turned_interface_needs_a_right_angle() {
+    fn the_nearest_direction_takes_the_largest_component_and_a_turned_interface_needs_a_right_angle()
+     {
         assert_eq!(nearest_direction([0.1, 0.9, 0.2]), Dir::Up);
         assert_eq!(nearest_direction([-0.9, 0.1, 0.0]), Dir::West);
         assert_eq!(current_facing([0.0, 1.0, 0.0]), Some(Dir::Up));
@@ -744,7 +832,11 @@ mod tests {
             for local in [[1, 0, 0], [0, 1, 0], [0, 0, 1], [2, -1, 3]] {
                 for quarters in 0..4 {
                     let turned = rotate_vec(
-                        [f64::from(local[0]), f64::from(local[1]), f64::from(local[2])],
+                        [
+                            f64::from(local[0]),
+                            f64::from(local[1]),
+                            f64::from(local[2]),
+                        ],
                         axis,
                         f64::from(90 * quarters),
                     );
@@ -762,15 +854,30 @@ mod tests {
 
     #[test]
     fn a_moving_interface_finds_a_stationary_one_facing_it_in_its_cell_or_the_next() {
-        let at = |pos: Pos| (pos == [5, 0, 0]).then_some(Stationary { facing: Dir::West, powered: false });
+        let at = |pos: Pos| {
+            (pos == [5, 0, 0]).then_some(Stationary {
+                facing: Dir::West,
+                powered: false,
+            })
+        };
         // The moving one faces east: it looks at its cell and the one east of it.
         assert_eq!(find_interface([4, 0, 0], Dir::East, &at), Some([5, 0, 0]));
         assert_eq!(find_interface([5, 0, 0], Dir::East, &at), Some([5, 0, 0]));
         assert_eq!(find_interface([3, 0, 0], Dir::East, &at), None);
         // Facing the same way as the stationary one, or powered, it doesn't link.
-        let same = |pos: Pos| (pos == [5, 0, 0]).then_some(Stationary { facing: Dir::East, powered: false });
+        let same = |pos: Pos| {
+            (pos == [5, 0, 0]).then_some(Stationary {
+                facing: Dir::East,
+                powered: false,
+            })
+        };
         assert_eq!(find_interface([4, 0, 0], Dir::East, &same), None);
-        let powered = |pos: Pos| (pos == [5, 0, 0]).then_some(Stationary { facing: Dir::West, powered: true });
+        let powered = |pos: Pos| {
+            (pos == [5, 0, 0]).then_some(Stationary {
+                facing: Dir::West,
+                powered: true,
+            })
+        };
         assert_eq!(find_interface([4, 0, 0], Dir::East, &powered), None);
     }
 
@@ -835,7 +942,10 @@ mod tests {
         assert_eq!(inventory.slots[2].stack.as_ref().map(|s| s.count), Some(64));
         assert_eq!(inventory.slots[0].stack.as_ref().map(|s| s.count), Some(6));
         // A different item goes to an empty slot, and what can't fit is returned.
-        assert_eq!(inventory.insert_stacked(&stack("b", 300, 64), false), 300 - 64 * 2);
+        assert_eq!(
+            inventory.insert_stacked(&stack("b", 300, 64), false),
+            300 - 64 * 2
+        );
         // Full now: a simulation says so and changes nothing.
         let before = inventory.clone();
         assert_eq!(inventory.insert_stacked(&stack("c", 5, 64), true), 5);
@@ -855,7 +965,10 @@ mod tests {
         assert_eq!(inventory.insert_stacked(&stack("sword", 1, 1), false), 1);
         // A slot's limit is 64 whatever the item allows.
         let mut big = inventory_of_one();
-        assert_eq!(big.insert_stacked(&stack("plate", 200, 99), false), 200 - 64);
+        assert_eq!(
+            big.insert_stacked(&stack("plate", 200, 99), false),
+            200 - 64
+        );
     }
 
     fn inventory_of_one() -> Inventory {
@@ -875,7 +988,12 @@ mod tests {
     }
 
     fn tank(block: Pos, capacity: i32, fluid: Option<&str>, amount: i32) -> StorageTank {
-        StorageTank { block, capacity, fluid: fluid.map(str::to_owned), amount }
+        StorageTank {
+            block,
+            capacity,
+            fluid: fluid.map(str::to_owned),
+            amount,
+        }
     }
 
     #[test]
@@ -915,11 +1033,17 @@ mod tests {
             ],
         };
         // The first fluid found, from every tank holding it.
-        assert_eq!(tanks.drain(None, 500, false), Some(("minecraft:lava".to_owned(), 500)));
+        assert_eq!(
+            tanks.drain(None, 500, false),
+            Some(("minecraft:lava".to_owned(), 500))
+        );
         assert_eq!(tanks.tanks[0].fluid, None);
         assert_eq!(tanks.tanks[2].amount, 200);
         // A named fluid skips the others.
-        assert_eq!(tanks.drain(Some("minecraft:water"), 400, false), Some(("minecraft:water".to_owned(), 400)));
+        assert_eq!(
+            tanks.drain(Some("minecraft:water"), 400, false),
+            Some(("minecraft:water".to_owned(), 400))
+        );
         assert_eq!(tanks.drain(Some("minecraft:honey"), 400, true), None);
         assert_eq!(tanks.view().len(), 3);
     }

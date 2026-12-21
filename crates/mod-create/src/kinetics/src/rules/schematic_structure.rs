@@ -49,7 +49,11 @@ pub struct Template {
 
 fn pos_of(tag: Option<&Nbt>) -> Option<Pos> {
     let list = tag?.as_list()?;
-    Some([list.first()?.as_int()?, list.get(1)?.as_int()?, list.get(2)?.as_int()?])
+    Some([
+        list.first()?.as_int()?,
+        list.get(1)?.as_int()?,
+        list.get(2)?.as_int()?,
+    ])
 }
 
 fn state_of(tag: &Nbt) -> Option<State> {
@@ -81,7 +85,10 @@ impl Template {
         let mut blocks = Vec::new();
         for tag in root.get("blocks").and_then(Nbt::as_list).unwrap_or(&[]) {
             let pos = pos_of(tag.get("pos")).ok_or("a block has no position")?;
-            let state = tag.get("state").and_then(Nbt::as_int).ok_or("a block has no state")?;
+            let state = tag
+                .get("state")
+                .and_then(Nbt::as_int)
+                .ok_or("a block has no state")?;
             let state = usize::try_from(state).ok().filter(|s| *s < palette.len());
             let state = state.ok_or("a block names a state outside the palette")?;
             let nbt = tag.get("nbt").cloned();
@@ -93,11 +100,21 @@ impl Template {
                 continue;
             };
             let coords: Vec<f64> = list.iter().filter_map(Nbt::as_f64).collect();
-            let (Some(nbt), [x, y, z]) = (tag.get("nbt"), coords[..].try_into().unwrap_or([0.0; 3])) else {
+            let (Some(nbt), [x, y, z]) =
+                (tag.get("nbt"), coords[..].try_into().unwrap_or([0.0; 3]))
+            else {
                 continue;
             };
-            let block_pos = pos_of(tag.get("blockPos")).unwrap_or([x.floor() as i32, y.floor() as i32, z.floor() as i32]);
-            entities.push(Entity { pos: [x, y, z], block_pos, nbt: nbt.clone() });
+            let block_pos = pos_of(tag.get("blockPos")).unwrap_or([
+                x.floor() as i32,
+                y.floor() as i32,
+                z.floor() as i32,
+            ]);
+            entities.push(Entity {
+                pos: [x, y, z],
+                block_pos,
+                nbt: nbt.clone(),
+            });
         }
         Ok(Template {
             size,
@@ -155,7 +172,14 @@ impl Template {
         root.put("palette", Nbt::List(palette));
         root.put("blocks", Nbt::List(blocks));
         root.put("entities", Nbt::List(entities));
-        root.put("DataVersion", Nbt::Int(if self.data_version == 0 { DATA_VERSION } else { self.data_version }));
+        root.put(
+            "DataVersion",
+            Nbt::Int(if self.data_version == 0 {
+                DATA_VERSION
+            } else {
+                self.data_version
+            }),
+        );
         root
     }
 
@@ -198,7 +222,11 @@ pub fn fill_from_world(size: Pos, read: &mut dyn FnMut(Pos) -> Option<WorldBlock
             }
         }
     }
-    let mut template = Template { size, data_version: DATA_VERSION, ..Template::default() };
+    let mut template = Template {
+        size,
+        data_version: DATA_VERSION,
+        ..Template::default()
+    };
     for (pos, block) in found {
         let index = match template.palette.iter().position(|s| *s == block.state) {
             Some(i) => i,
@@ -207,7 +235,11 @@ pub fn fill_from_world(size: Pos, read: &mut dyn FnMut(Pos) -> Option<WorldBlock
                 template.palette.len() - 1
             }
         };
-        template.blocks.push(Block { pos, state: index, nbt: block.nbt });
+        template.blocks.push(Block {
+            pos,
+            state: index,
+            nbt: block.nbt,
+        });
     }
     template
 }
@@ -242,7 +274,11 @@ pub fn file_name(name: &str, overwrite: bool, taken: &dyn Fn(&str) -> bool) -> S
     if !overwrite {
         let mut index = 0;
         loop {
-            file = if index == 0 { format!("{}.nbt", slug(name)) } else { format!("{}_{index}.nbt", slug(name)) };
+            file = if index == 0 {
+                format!("{}.nbt", slug(name))
+            } else {
+                format!("{}_{index}.nbt", slug(name))
+            };
             index += 1;
             if !taken(&file) {
                 break;
@@ -261,7 +297,9 @@ mod tests {
     use crate::rules::schematic_nbt;
 
     fn stairs() -> State {
-        State::new("minecraft:oak_stairs").with("facing", "east").with("half", "bottom")
+        State::new("minecraft:oak_stairs")
+            .with("facing", "east")
+            .with("half", "bottom")
     }
 
     #[test]
@@ -270,20 +308,49 @@ mod tests {
         chest.put("id", Nbt::string("minecraft:chest"));
         let world = |pos: Pos| -> Option<WorldBlock> {
             Some(match pos {
-                [0, 0, 0] => WorldBlock { state: State::new("minecraft:stone"), nbt: None },
-                [1, 0, 0] => WorldBlock { state: stairs(), nbt: None },
-                [0, 1, 0] => WorldBlock { state: State::new("minecraft:chest"), nbt: Some(chest.clone()) },
-                [1, 1, 0] => WorldBlock { state: State::new("minecraft:structure_void"), nbt: None },
-                [0, 0, 1] => WorldBlock { state: State::new("minecraft:stone"), nbt: None },
-                _ => WorldBlock { state: State::new("minecraft:air"), nbt: None },
+                [0, 0, 0] => WorldBlock {
+                    state: State::new("minecraft:stone"),
+                    nbt: None,
+                },
+                [1, 0, 0] => WorldBlock {
+                    state: stairs(),
+                    nbt: None,
+                },
+                [0, 1, 0] => WorldBlock {
+                    state: State::new("minecraft:chest"),
+                    nbt: Some(chest.clone()),
+                },
+                [1, 1, 0] => WorldBlock {
+                    state: State::new("minecraft:structure_void"),
+                    nbt: None,
+                },
+                [0, 0, 1] => WorldBlock {
+                    state: State::new("minecraft:stone"),
+                    nbt: None,
+                },
+                _ => WorldBlock {
+                    state: State::new("minecraft:air"),
+                    nbt: None,
+                },
             })
         };
         let template = fill_from_world([2, 2, 2], &mut { world });
         // Air is left out, the void is air, by y then x then z.
         let order: Vec<Pos> = template.blocks.iter().map(|b| b.pos).collect();
-        assert_eq!(order, [[0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0], [1, 1, 0]]);
+        assert_eq!(
+            order,
+            [[0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
+        );
         let names: Vec<&str> = template.palette.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["minecraft:stone", "minecraft:oak_stairs", "minecraft:chest", "minecraft:air"]);
+        assert_eq!(
+            names,
+            [
+                "minecraft:stone",
+                "minecraft:oak_stairs",
+                "minecraft:chest",
+                "minecraft:air"
+            ]
+        );
         assert_eq!(template.blocks[0].state, template.blocks[1].state);
         assert_eq!(template.blocks[3].nbt, Some(chest));
         assert_eq!(template.blocks[4].nbt, None);

@@ -224,7 +224,8 @@ pub fn mouth_offset(value: f32, on: bool, time: f32, size: Size) -> f32 {
     let mut offset = value;
     if on && value > 0.5 {
         let progress = time / 8.0;
-        offset -= (progress * (2.0 * std::f32::consts::PI) * (4 - size.ordinal()) as f32).sin() / 16.0;
+        offset -=
+            (progress * (2.0 * std::f32::consts::PI) * (4 - size.ordinal()) as f32).sin() / 16.0;
     }
     offset * 4.0 / 16.0
 }
@@ -248,7 +249,12 @@ mod tests {
 
     // `above(0)` is the first block above for `pitch`; `grow` counts from 1.
     fn grow_column(blocks: &'static [Above]) -> impl FnMut(i32) -> Above {
-        move |i| blocks.get(i as usize - 1).copied().unwrap_or(Above::Blocked)
+        move |i| {
+            blocks
+                .get(i as usize - 1)
+                .copied()
+                .unwrap_or(Above::Blocked)
+        }
     }
 
     const SINGLE: Above = Above::Extension(Shape::Single);
@@ -265,7 +271,10 @@ mod tests {
         assert_eq!(Size::Small.sound(), "create:whistle_high");
         assert_eq!(Size::Medium.sound(), "create:whistle");
         assert_eq!(Size::Large.sound(), "create:whistle_low");
-        assert_eq!(Shape::from_name("double_connected"), Some(Shape::DoubleConnected));
+        assert_eq!(
+            Shape::from_name("double_connected"),
+            Some(Shape::DoubleConnected)
+        );
     }
 
     #[test]
@@ -310,9 +319,20 @@ mod tests {
         assert_eq!(grow(grow_column(&[SINGLE])), Grow::Double(1));
         assert_eq!(grow(grow_column(&[DOUBLE, Above::Free])), Grow::Place(2));
         assert_eq!(grow(grow_column(&[CONNECTED, SINGLE])), Grow::Double(2));
-        assert_eq!(grow(grow_column(&[DOUBLE, DOUBLE, DOUBLE, Above::Free])), Grow::Place(4));
+        assert_eq!(
+            grow(grow_column(&[DOUBLE, DOUBLE, DOUBLE, Above::Free])),
+            Grow::Place(4)
+        );
         // Six doubles fill the search.
-        static FULL: [Above; 7] = [CONNECTED, CONNECTED, CONNECTED, CONNECTED, CONNECTED, CONNECTED, Above::Free];
+        static FULL: [Above; 7] = [
+            CONNECTED,
+            CONNECTED,
+            CONNECTED,
+            CONNECTED,
+            CONNECTED,
+            CONNECTED,
+            Above::Free,
+        ];
         assert_eq!(grow(grow_column(&FULL)), Grow::Nothing);
         assert_eq!(grow_pitch(Grow::Nothing), None);
         assert!((grow_pitch(Grow::Place(1)).unwrap() - 2.0f32.powf(-1.0 / 12.0)).abs() < 1e-6);
@@ -332,7 +352,10 @@ mod tests {
     fn doubles_join_the_extension_above() {
         assert_eq!(next_shape(Shape::Double, true), Shape::DoubleConnected);
         assert_eq!(next_shape(Shape::DoubleConnected, false), Shape::Double);
-        assert_eq!(next_shape(Shape::DoubleConnected, true), Shape::DoubleConnected);
+        assert_eq!(
+            next_shape(Shape::DoubleConnected, true),
+            Shape::DoubleConnected
+        );
         assert_eq!(next_shape(Shape::Double, false), Shape::Double);
         assert_eq!(next_shape(Shape::Single, false), Shape::Single);
     }

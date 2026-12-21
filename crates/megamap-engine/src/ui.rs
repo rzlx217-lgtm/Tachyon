@@ -3,8 +3,8 @@
 
 use super::color;
 use super::entities::Category;
-use super::settings::{self, Row, CATEGORIES, INFO_FIRST};
-use super::waypoints::{Waypoint, Waypoints, ICONS};
+use super::settings::{self, CATEGORIES, INFO_FIRST, Row};
+use super::waypoints::{ICONS, Waypoint, Waypoints};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -91,8 +91,21 @@ pub enum MenuItem {
     WpDelete,
 }
 
-pub const MENU_MAP: [MenuItem; 5] = [MenuItem::WpHere, MenuItem::CoordsChat, MenuItem::SharePos, MenuItem::Teleport, MenuItem::Center];
-pub const MENU_WAYPOINT: [MenuItem; 6] = [MenuItem::WpEdit, MenuItem::WpToggle, MenuItem::WpCenter, MenuItem::WpShare, MenuItem::WpTeleport, MenuItem::WpDelete];
+pub const MENU_MAP: [MenuItem; 5] = [
+    MenuItem::WpHere,
+    MenuItem::CoordsChat,
+    MenuItem::SharePos,
+    MenuItem::Teleport,
+    MenuItem::Center,
+];
+pub const MENU_WAYPOINT: [MenuItem; 6] = [
+    MenuItem::WpEdit,
+    MenuItem::WpToggle,
+    MenuItem::WpCenter,
+    MenuItem::WpShare,
+    MenuItem::WpTeleport,
+    MenuItem::WpDelete,
+];
 
 impl MenuItem {
     /// The lang key (`visible`: the waypoint's state, for the show / hide entry).
@@ -193,11 +206,23 @@ pub const ROW_GAP: f32 = 6.0;
 pub fn row_text(name: &str, value: &str, avail: f32, width: &dyn Fn(&str) -> f32) -> RowText {
     if value.is_empty() {
         let (name, cut) = fit(name, avail, width);
-        return RowText { name, value: String::new(), cut };
+        return RowText {
+            name,
+            value: String::new(),
+            cut,
+        };
     }
-    let (value, vcut) = fit(value, (avail * 0.6).max(avail - width(name) - ROW_GAP), width);
+    let (value, vcut) = fit(
+        value,
+        (avail * 0.6).max(avail - width(name) - ROW_GAP),
+        width,
+    );
     let (name, ncut) = fit(name, avail - width(&value) - ROW_GAP, width);
-    RowText { name, value, cut: vcut || ncut }
+    RowText {
+        name,
+        value,
+        cut: vcut || ncut,
+    }
 }
 
 /// Settings window layout.
@@ -228,8 +253,14 @@ pub enum PanelKind {
 }
 
 /// Rows of the entity detail view, in order.
-pub const ENTITY_FIELDS: [EntityField; 6] =
-    [EntityField::Mini, EntityField::Map, EntityField::Color, EntityField::Icon, EntityField::Size, EntityField::Reset];
+pub const ENTITY_FIELDS: [EntityField; 6] = [
+    EntityField::Mini,
+    EntityField::Map,
+    EntityField::Color,
+    EntityField::Icon,
+    EntityField::Size,
+    EntityField::Reset,
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -262,7 +293,9 @@ impl Panel {
     }
     /// The entity category filter.
     pub fn category(&self) -> Option<Category> {
-        self.tab.checked_sub(1).and_then(|i| Category::ALL.get(i).copied())
+        self.tab
+            .checked_sub(1)
+            .and_then(|i| Category::ALL.get(i).copied())
     }
     /// Number of header tabs.
     pub fn tabs(&self) -> usize {
@@ -290,7 +323,11 @@ pub struct Menu {
 
 impl Menu {
     pub fn items(&self) -> &'static [MenuItem] {
-        if self.wp.is_some() { &MENU_WAYPOINT } else { &MENU_MAP }
+        if self.wp.is_some() {
+            &MENU_WAYPOINT
+        } else {
+            &MENU_MAP
+        }
     }
     /// Rows above the entries (the waypoint's name).
     pub fn header_rows(&self) -> usize {
@@ -298,7 +335,12 @@ impl Menu {
     }
 }
 
-pub const EDIT_BUTTONS: [&str; 4] = ["megamap.edit.save", "megamap.edit.delete", "megamap.edit.share", "megamap.edit.cancel"];
+pub const EDIT_BUTTONS: [&str; 4] = [
+    "megamap.edit.save",
+    "megamap.edit.delete",
+    "megamap.edit.share",
+    "megamap.edit.cancel",
+];
 pub const ROW: f32 = 12.0;
 pub const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 /// Width of the row labels in the waypoint dialog (the swatches start after it).
@@ -391,15 +433,28 @@ impl MapUi {
     /// Rebuilds the settings content rows from the current labels (search matches labels).
     pub fn refresh_settings_rows(&mut self, labels: &[String]) {
         let mut rows = std::mem::take(&mut self.settings_rows);
-        match self.panel.as_ref().filter(|p| p.kind == PanelKind::Settings) {
-            Some(p) => settings::rows(p.cat, &p.search, labels, &self.tr, &self.collapsed, &mut rows),
+        match self
+            .panel
+            .as_ref()
+            .filter(|p| p.kind == PanelKind::Settings)
+        {
+            Some(p) => settings::rows(
+                p.cat,
+                &p.search,
+                labels,
+                &self.tr,
+                &self.collapsed,
+                &mut rows,
+            ),
             None => rows.clear(),
         }
         self.settings_rows = rows;
     }
 
     pub fn is_settings(&self) -> bool {
-        self.panel.as_ref().is_some_and(|p| p.kind == PanelKind::Settings)
+        self.panel
+            .as_ref()
+            .is_some_and(|p| p.kind == PanelKind::Settings)
     }
 
     /// Opened from the key: centred on the player, panels closed (the list open when `list`).
@@ -438,10 +493,19 @@ impl MapUi {
     // ---- panel layout ----
 
     pub fn panel_rect(&self) -> Rect {
-        let (want, hmax): (f32, f32) = if self.is_settings() { (SETTINGS_W, 300.0) } else { (250.0, 260.0) };
+        let (want, hmax): (f32, f32) = if self.is_settings() {
+            (SETTINGS_W, 300.0)
+        } else {
+            (250.0, 260.0)
+        };
         let w = want.min(self.screen.w - 40.0).max(120.0);
         let h = (self.screen.h - 40.0).clamp(80.0, hmax);
-        Rect::new(self.screen.x + self.screen.w - 28.0 - w, self.screen.y + 18.0, w, h)
+        Rect::new(
+            self.screen.x + self.screen.w - 28.0 - w,
+            self.screen.y + 18.0,
+            w,
+            h,
+        )
     }
     pub fn panel_close_rect(&self) -> Rect {
         let r = self.panel_rect();
@@ -458,9 +522,13 @@ impl MapUi {
         let p = self.panel.as_ref()?;
         let r = self.panel_rect();
         match p.kind {
-            PanelKind::Entities if p.selected.is_none() => Some(Rect::new(r.x + 2.0, r.y + 16.0, r.w - 4.0, 12.0)),
+            PanelKind::Entities if p.selected.is_none() => {
+                Some(Rect::new(r.x + 2.0, r.y + 16.0, r.w - 4.0, 12.0))
+            }
             PanelKind::Settings => {
-                let right = self.settings_preview_rect().map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
+                let right = self
+                    .settings_preview_rect()
+                    .map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
                 Some(Rect::new(r.x + 2.0, r.y + 16.0, right - r.x - 2.0, 12.0))
             }
             _ => None,
@@ -468,7 +536,11 @@ impl MapUi {
     }
     fn panel_top(&self) -> f32 {
         let r = self.panel_rect();
-        r.y + if self.panel_search_rect().is_some() { 30.0 } else { 16.0 }
+        r.y + if self.panel_search_rect().is_some() {
+            30.0
+        } else {
+            16.0
+        }
     }
     /// Settings: the bottom line that shows the hovered setting's hint.
     pub fn settings_hint_rect(&self) -> Option<Rect> {
@@ -476,8 +548,15 @@ impl MapUi {
             return None;
         }
         let r = self.panel_rect();
-        let right = self.settings_preview_rect().map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
-        Some(Rect::new(r.x + 2.0, r.y + r.h - 14.0, right - r.x - 2.0, 12.0))
+        let right = self
+            .settings_preview_rect()
+            .map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
+        Some(Rect::new(
+            r.x + 2.0,
+            r.y + r.h - 14.0,
+            right - r.x - 2.0,
+            12.0,
+        ))
     }
     /// Settings: the right column with the live preview (only when the window is wide enough).
     pub fn settings_preview_rect(&self) -> Option<Rect> {
@@ -485,19 +564,32 @@ impl MapUi {
             return None;
         }
         let r = self.panel_rect();
-        (r.w >= 380.0).then(|| Rect::new(r.x + r.w - 2.0 - PREVIEW_W, r.y + 16.0, PREVIEW_W, r.h - 18.0))
+        (r.w >= 380.0).then(|| {
+            Rect::new(
+                r.x + r.w - 2.0 - PREVIEW_W,
+                r.y + 16.0,
+                PREVIEW_W,
+                r.h - 18.0,
+            )
+        })
     }
     /// The preview image inside the preview column.
     pub fn settings_preview_image(&self) -> Option<Rect> {
         let c = self.settings_preview_rect()?;
-        Some(Rect::new(c.x + (c.w - PREVIEW_IMG) / 2.0, c.y + 2.0, PREVIEW_IMG, PREVIEW_IMG))
+        Some(Rect::new(
+            c.x + (c.w - PREVIEW_IMG) / 2.0,
+            c.y + 2.0,
+            PREVIEW_IMG,
+            PREVIEW_IMG,
+        ))
     }
     /// The preview weather button `k` (two columns under the image).
     pub fn settings_weather_rect(&self, k: usize) -> Option<Rect> {
         let c = self.settings_preview_rect()?;
         let w = (c.w - 6.0) / 2.0;
         let y = c.y + PREVIEW_IMG + 6.0 + (k / 2) as f32 * 13.0;
-        (y + 12.0 <= c.y + c.h).then(|| Rect::new(c.x + 2.0 + (k % 2) as f32 * (w + 2.0), y, w, 12.0))
+        (y + 12.0 <= c.y + c.h)
+            .then(|| Rect::new(c.x + 2.0 + (k % 2) as f32 * (w + 2.0), y, w, 12.0))
     }
     /// Settings: the left navigation entry `k` of the current tab.
     pub fn settings_nav_rect(&self, k: usize) -> Option<Rect> {
@@ -505,8 +597,17 @@ impl MapUi {
             return None;
         }
         let r = self.panel_rect();
-        let nav_w = if r.w >= 500.0 { NAV_W + 16.0 } else { NAV_W.min(r.w * 0.3) };
-        Some(Rect::new(r.x + 2.0, self.panel_top() + k as f32 * NAV_ROW, nav_w, NAV_ROW - 1.0))
+        let nav_w = if r.w >= 500.0 {
+            NAV_W + 16.0
+        } else {
+            NAV_W.min(r.w * 0.3)
+        };
+        Some(Rect::new(
+            r.x + 2.0,
+            self.panel_top() + k as f32 * NAV_ROW,
+            nav_w,
+            NAV_ROW - 1.0,
+        ))
     }
     /// The global category index of the settings nav entry `k`.
     pub fn settings_nav_cat(&self, k: usize) -> Option<usize> {
@@ -515,8 +616,12 @@ impl MapUi {
     }
     /// The settings item under the cursor (content row), for the hint and the preview highlight.
     pub fn settings_hover(&self) -> Option<usize> {
-        let p = self.panel.as_ref().filter(|p| p.kind == PanelKind::Settings)?;
-        let slot = (0..self.panel_slots()).find(|&s| self.panel_row_rect(s).contains(self.cursor))?;
+        let p = self
+            .panel
+            .as_ref()
+            .filter(|p| p.kind == PanelKind::Settings)?;
+        let slot =
+            (0..self.panel_slots()).find(|&s| self.panel_row_rect(s).contains(self.cursor))?;
         match self.settings_rows.get(p.scroll + slot)? {
             Row::Item(i) => Some(*i),
             _ => None,
@@ -525,15 +630,21 @@ impl MapUi {
     /// Rows that fit in the panel.
     pub fn panel_slots(&self) -> usize {
         let r = self.panel_rect();
-        let bottom = self.settings_hint_rect().map_or(r.y + r.h - 2.0, |h| h.y - 1.0);
+        let bottom = self
+            .settings_hint_rect()
+            .map_or(r.y + r.h - 2.0, |h| h.y - 1.0);
         ((bottom - self.panel_top()) / ROW).max(1.0) as usize
     }
     pub fn panel_row_rect(&self, slot: usize) -> Rect {
         let r = self.panel_rect();
         let y = self.panel_top() + slot as f32 * ROW;
         if self.is_settings() {
-            let x = self.settings_nav_rect(0).map_or(r.x + 2.0, |n| n.x + n.w + 3.0);
-            let right = self.settings_preview_rect().map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
+            let x = self
+                .settings_nav_rect(0)
+                .map_or(r.x + 2.0, |n| n.x + n.w + 3.0);
+            let right = self
+                .settings_preview_rect()
+                .map_or(r.x + r.w - 2.0, |q| q.x - 3.0);
             return Rect::new(x, y, right - x, ROW);
         }
         Rect::new(r.x + 2.0, y, r.w - 4.0, ROW)
@@ -547,18 +658,30 @@ impl MapUi {
     }
     pub fn panel_row_box(&self, slot: usize, k: usize) -> Rect {
         let r = self.panel_row_rect(slot);
-        Rect::new(r.x + r.w - 24.0 + k as f32 * 12.0, r.y + 1.0, 11.0, ROW - 2.0)
+        Rect::new(
+            r.x + r.w - 24.0 + k as f32 * 12.0,
+            r.y + 1.0,
+            11.0,
+            ROW - 2.0,
+        )
     }
     /// The entities window's 3D preview square (under the detail rows), when a kind is selected and it fits.
     pub fn entity_preview_rect(&self) -> Option<Rect> {
-        self.panel.as_ref().filter(|p| p.kind == PanelKind::Entities && p.selected.is_some())?;
+        self.panel
+            .as_ref()
+            .filter(|p| p.kind == PanelKind::Entities && p.selected.is_some())?;
         let r = self.panel_rect();
         let top = self.panel_row_rect(ENTITY_FIELDS.len() + 1).y + 2.0;
         let side = ENT_PREVIEW_SIDE;
         if r.y + r.h - 14.0 - top < side {
             return None;
         }
-        Some(Rect::new((r.x + (r.w - side) / 2.0).round(), top.round(), side, side))
+        Some(Rect::new(
+            (r.x + (r.w - side) / 2.0).round(),
+            top.round(),
+            side,
+            side,
+        ))
     }
     /// Number of rows the open panel has.
     pub fn panel_len(&self) -> usize {
@@ -586,17 +709,23 @@ impl MapUi {
         let slots = self.panel_slots();
         let hit = (0..slots).find(|&s| self.panel_row_rect(s).contains(p));
         let boxes = hit.map(|s| (0..2).find(|&k| self.panel_row_box(s, k).contains(p)));
-        let slider_f = hit.map(|s| self.panel_slider_rect(s)).filter(|r| r.contains(p)).map(|r| (p[0] - r.x) / r.w.max(1.0));
+        let slider_f = hit
+            .map(|s| self.panel_slider_rect(s))
+            .filter(|r| r.contains(p))
+            .map(|r| (p[0] - r.x) / r.w.max(1.0));
         let len = self.panel_len();
         let nav_hit = (0..CATEGORIES.len())
             .find(|&k| self.settings_nav_rect(k).is_some_and(|r| r.contains(p)))
             .and_then(|k| self.settings_nav_cat(k));
-        let weather_hit = (0..PREVIEW_WEATHERS.len()).find(|&k| self.settings_weather_rect(k).is_some_and(|r| r.contains(p)));
+        let weather_hit = (0..PREVIEW_WEATHERS.len())
+            .find(|&k| self.settings_weather_rect(k).is_some_and(|r| r.contains(p)));
         if self.entity_preview_rect().is_some_and(|r| r.contains(p)) {
             self.spin_drag = true;
             return Action::None;
         }
-        let Some(panel) = self.panel.as_mut() else { return Action::None };
+        let Some(panel) = self.panel.as_mut() else {
+            return Action::None;
+        };
         panel.search_focus = search.is_some_and(|r| r.contains(p));
         if let Some(t) = tab_hit {
             if panel.tab != t {
@@ -692,10 +821,20 @@ impl MapUi {
     // ---- layout ----
 
     pub fn button_rect(&self, i: usize) -> Rect {
-        Rect::new(self.screen.x + self.screen.w - 22.0, self.screen.y + 20.0 + i as f32 * 20.0, 18.0, 18.0)
+        Rect::new(
+            self.screen.x + self.screen.w - 22.0,
+            self.screen.y + 20.0 + i as f32 * 20.0,
+            18.0,
+            18.0,
+        )
     }
     pub fn list_rect(&self) -> Rect {
-        Rect::new(self.screen.x + 4.0, self.screen.y + 18.0, 170.0, (self.screen.h - 40.0).max(60.0))
+        Rect::new(
+            self.screen.x + 4.0,
+            self.screen.y + 18.0,
+            170.0,
+            (self.screen.h - 40.0).max(60.0),
+        )
     }
     pub fn search_rect(&self) -> Rect {
         let l = self.list_rect();
@@ -719,14 +858,22 @@ impl MapUi {
         Rect::new(r.x + r.w - 11.0, r.y + 1.0, 10.0, ROW - 2.0)
     }
     pub fn menu_rect(&self, m: &Menu) -> Rect {
-        let (w, h) = (128.0, (m.items().len() + m.header_rows()) as f32 * ROW + 4.0);
+        let (w, h) = (
+            128.0,
+            (m.items().len() + m.header_rows()) as f32 * ROW + 4.0,
+        );
         let x = m.at[0].min(self.screen.x + self.screen.w - w - 2.0);
         let y = m.at[1].min(self.screen.y + self.screen.h - h - 2.0);
         Rect::new(x, y, w, h)
     }
     pub fn menu_item_rect(&self, m: &Menu, i: usize) -> Rect {
         let r = self.menu_rect(m);
-        Rect::new(r.x + 2.0, r.y + 2.0 + (i + m.header_rows()) as f32 * ROW, r.w - 4.0, ROW)
+        Rect::new(
+            r.x + 2.0,
+            r.y + 2.0 + (i + m.header_rows()) as f32 * ROW,
+            r.w - 4.0,
+            ROW,
+        )
     }
     /// The visible waypoint of the shown dimension whose mark is nearest to `p`, within `WP_PICK_PX`.
     pub fn waypoint_at(&self, p: [f32; 2], wps: &Waypoints) -> Option<usize> {
@@ -745,7 +892,12 @@ impl MapUi {
     pub fn dialog_rect(&self) -> Rect {
         // 252 wide: four buttons of 57 px, so the longest label ("Сохранить", 54 px) stays inside its button.
         let (w, h) = (252.0, 122.0);
-        Rect::new(self.screen.x + (self.screen.w - w) / 2.0, self.screen.y + (self.screen.h - h) / 2.0, w, h)
+        Rect::new(
+            self.screen.x + (self.screen.w - w) / 2.0,
+            self.screen.y + (self.screen.h - h) / 2.0,
+            w,
+            h,
+        )
     }
     /// Dialog rows: 0 name field, 1 colours, 2 icons, 3 the "show on the map" box.
     pub fn dialog_field(&self, i: usize) -> Rect {
@@ -755,11 +907,21 @@ impl MapUi {
     /// Colour `i` of the palette in the colour row, and icon `i` in the icon row: picked with one click.
     pub fn dialog_swatch(&self, i: usize) -> Rect {
         let f = self.dialog_field(1);
-        Rect::new(f.x + DIALOG_LABEL_W + i as f32 * 17.0, f.y + 1.0, 14.0, 14.0)
+        Rect::new(
+            f.x + DIALOG_LABEL_W + i as f32 * 17.0,
+            f.y + 1.0,
+            14.0,
+            14.0,
+        )
     }
     pub fn dialog_icon(&self, i: usize) -> Rect {
         let f = self.dialog_field(2);
-        Rect::new(f.x + DIALOG_LABEL_W + i as f32 * 17.0, f.y + 1.0, 14.0, 14.0)
+        Rect::new(
+            f.x + DIALOG_LABEL_W + i as f32 * 17.0,
+            f.y + 1.0,
+            14.0,
+            14.0,
+        )
     }
     pub fn dialog_button(&self, i: usize) -> Rect {
         let d = self.dialog_rect();
@@ -770,12 +932,24 @@ impl MapUi {
     // ---- coordinates ----
 
     pub fn world_at(&self, p: [f32; 2]) -> [f64; 2] {
-        let (cx, cy) = (self.screen.x + self.screen.w / 2.0, self.screen.y + self.screen.h / 2.0);
-        [self.center[0] + (p[0] - cx) as f64 * self.bpp, self.center[1] + (p[1] - cy) as f64 * self.bpp]
+        let (cx, cy) = (
+            self.screen.x + self.screen.w / 2.0,
+            self.screen.y + self.screen.h / 2.0,
+        );
+        [
+            self.center[0] + (p[0] - cx) as f64 * self.bpp,
+            self.center[1] + (p[1] - cy) as f64 * self.bpp,
+        ]
     }
     pub fn screen_of(&self, x: f64, z: f64) -> [f32; 2] {
-        let (cx, cy) = (self.screen.x + self.screen.w / 2.0, self.screen.y + self.screen.h / 2.0);
-        [cx + ((x - self.center[0]) / self.bpp) as f32, cy + ((z - self.center[1]) / self.bpp) as f32]
+        let (cx, cy) = (
+            self.screen.x + self.screen.w / 2.0,
+            self.screen.y + self.screen.h / 2.0,
+        );
+        [
+            cx + ((x - self.center[0]) / self.bpp) as f32,
+            cy + ((z - self.center[1]) / self.bpp) as f32,
+        ]
     }
     pub fn cursor_block(&self) -> [i32; 2] {
         let w = self.world_at(self.cursor);
@@ -817,8 +991,18 @@ impl MapUi {
     pub fn press(&mut self, p: [f32; 2], button: i32, wps: &Waypoints) -> Action {
         self.cursor = p;
         let d = self.dialog_rect();
-        let fields = [self.dialog_field(0), self.dialog_field(1), self.dialog_field(2), self.dialog_field(3)];
-        let buttons = [self.dialog_button(0), self.dialog_button(1), self.dialog_button(2), self.dialog_button(3)];
+        let fields = [
+            self.dialog_field(0),
+            self.dialog_field(1),
+            self.dialog_field(2),
+            self.dialog_field(3),
+        ];
+        let buttons = [
+            self.dialog_button(0),
+            self.dialog_button(1),
+            self.dialog_button(2),
+            self.dialog_button(3),
+        ];
         let (sw0, ic0) = (self.dialog_swatch(0), self.dialog_icon(0));
         let swatches = |row: usize, i: usize| {
             let o = if row == 1 { sw0 } else { ic0 };
@@ -866,7 +1050,10 @@ impl MapUi {
                             Action::None
                         }
                         (MenuItem::CoordsChat, _) => Action::ChatPrefill(format!("{x} ~ {z}")),
-                        (MenuItem::SharePos, _) => Action::ChatPrefill(format!("[megamap] here @ {x} {y} {z} ({})", super::waypoints::short_dim(&self.dimension))),
+                        (MenuItem::SharePos, _) => Action::ChatPrefill(format!(
+                            "[megamap] here @ {x} {y} {z} ({})",
+                            super::waypoints::short_dim(&self.dimension)
+                        )),
                         (MenuItem::Teleport, _) => Action::ChatPrefill(format!("/tp {x} ~ {z}")),
                         (MenuItem::Center, _) => {
                             self.center = [x as f64 + 0.5, z as f64 + 0.5];
@@ -874,17 +1061,28 @@ impl MapUi {
                             Action::None
                         }
                         (MenuItem::WpEdit, Some((i, w))) => {
-                            self.edit = Some(Edit { index: Some(i), draft: w.clone() });
+                            self.edit = Some(Edit {
+                                index: Some(i),
+                                draft: w.clone(),
+                            });
                             Action::None
                         }
-                        (MenuItem::WpToggle, Some((i, w))) => Action::SaveWaypoint(Some(i), Waypoint { visible: !w.visible, ..w.clone() }),
+                        (MenuItem::WpToggle, Some((i, w))) => Action::SaveWaypoint(
+                            Some(i),
+                            Waypoint {
+                                visible: !w.visible,
+                                ..w.clone()
+                            },
+                        ),
                         (MenuItem::WpCenter, Some((_, w))) => {
                             self.center = [w.x as f64 + 0.5, w.z as f64 + 0.5];
                             self.view_generation += 1;
                             Action::None
                         }
                         (MenuItem::WpShare, Some((i, _))) => Action::ShareWaypoint(i),
-                        (MenuItem::WpTeleport, Some((_, w))) => Action::ChatPrefill(format!("/tp {} {} {}", w.x, w.y, w.z)),
+                        (MenuItem::WpTeleport, Some((_, w))) => {
+                            Action::ChatPrefill(format!("/tp {} {} {}", w.x, w.y, w.z))
+                        }
                         (MenuItem::WpDelete, Some((i, _))) => Action::DeleteWaypoint(i),
                         _ => Action::None,
                     };
@@ -901,7 +1099,10 @@ impl MapUi {
         }
         for (i, (b, _, _)) in BUTTONS.iter().enumerate() {
             if button == 0 && self.button_rect(i).contains(p) {
-                let mid = [self.screen.x + self.screen.w / 2.0, self.screen.y + self.screen.h / 2.0];
+                let mid = [
+                    self.screen.x + self.screen.w / 2.0,
+                    self.screen.y + self.screen.h / 2.0,
+                ];
                 match b {
                     Button::ZoomIn => self.zoom_at(mid, 0.5),
                     Button::ZoomOut => self.zoom_at(mid, 2.0),
@@ -931,24 +1132,41 @@ impl MapUi {
         if self.list_open && self.list_rect().contains(p) {
             self.search_focus = self.search_rect().contains(p);
             if button == 0 && self.new_button_rect().contains(p) {
-                let pos = [self.player[0].floor() as i32, self.player[1].floor() as i32, self.player[2].floor() as i32];
+                let pos = [
+                    self.player[0].floor() as i32,
+                    self.player[1].floor() as i32,
+                    self.player[2].floor() as i32,
+                ];
                 self.new_waypoint(wps, pos);
                 return Action::None;
             }
             let rows = self.filtered(wps);
             for slot in 0..self.list_rows() {
-                let Some(&i) = rows.get(self.scroll + slot) else { break };
+                let Some(&i) = rows.get(self.scroll + slot) else {
+                    break;
+                };
                 if !self.row_rect(slot).contains(p) {
                     continue;
                 }
                 let w = &wps.list[i];
                 if button == 1 {
                     // The waypoint's menu (0.3.10; a right click opened the editor).
-                    self.menu = Some(Menu { at: p, world: [w.x, w.z], wp: Some(i) });
-                } else if self.row_edit_rect(slot).contains(p) || self.last_row_click.is_some_and(|(k, t)| k == i && t.elapsed() < DOUBLE_CLICK) {
+                    self.menu = Some(Menu {
+                        at: p,
+                        world: [w.x, w.z],
+                        wp: Some(i),
+                    });
+                } else if self.row_edit_rect(slot).contains(p)
+                    || self
+                        .last_row_click
+                        .is_some_and(|(k, t)| k == i && t.elapsed() < DOUBLE_CLICK)
+                {
                     // The pencil, or a second click on the row.
                     self.last_row_click = None;
-                    self.edit = Some(Edit { index: Some(i), draft: w.clone() });
+                    self.edit = Some(Edit {
+                        index: Some(i),
+                        draft: w.clone(),
+                    });
                 } else {
                     self.last_row_click = Some((i, std::time::Instant::now()));
                     self.center = [w.x as f64 + 0.5, w.z as f64 + 0.5];
@@ -963,7 +1181,11 @@ impl MapUi {
             0 => self.dragging = true,
             1 => {
                 let w = self.cursor_block();
-                self.menu = Some(Menu { at: p, world: w, wp: self.waypoint_at(p, wps) });
+                self.menu = Some(Menu {
+                    at: p,
+                    world: w,
+                    wp: self.waypoint_at(p, wps),
+                });
             }
             _ => {}
         }
@@ -993,20 +1215,29 @@ impl MapUi {
             return;
         }
         if self.entity_preview_rect().is_some_and(|r| r.contains(p)) {
-            self.spin_zoom = (self.spin_zoom * if dy > 0.0 { 1.2 } else { 1.0 / 1.2 }).clamp(SPIN_ZOOM_MIN, SPIN_ZOOM_MAX);
+            self.spin_zoom = (self.spin_zoom * if dy > 0.0 { 1.2 } else { 1.0 / 1.2 })
+                .clamp(SPIN_ZOOM_MIN, SPIN_ZOOM_MAX);
             return;
         }
         if self.panel.is_some() && self.panel_rect().contains(p) {
             let max = self.panel_len().saturating_sub(self.panel_slots());
             if let Some(q) = self.panel.as_mut() {
-                q.scroll = if dy > 0.0 { q.scroll.saturating_sub(1) } else { (q.scroll + 1).min(max) };
+                q.scroll = if dy > 0.0 {
+                    q.scroll.saturating_sub(1)
+                } else {
+                    (q.scroll + 1).min(max)
+                };
             }
             return;
         }
         if self.list_open && self.list_rect().contains(p) {
             let n = self.filtered(wps).len();
             let max = n.saturating_sub(self.list_rows());
-            self.scroll = if dy > 0.0 { self.scroll.saturating_sub(1) } else { (self.scroll + 1).min(max) };
+            self.scroll = if dy > 0.0 {
+                self.scroll.saturating_sub(1)
+            } else {
+                (self.scroll + 1).min(max)
+            };
             return;
         }
         if !self.blocks_map(p) {
@@ -1095,12 +1326,17 @@ impl MapUi {
     pub fn new_waypoint(&mut self, wps: &Waypoints, pos: [i32; 3]) {
         let mut w = Waypoint::new(&wps.next_name(&self.wp_name), pos, &self.dimension);
         w.color = wps.list.len() % color::PALETTE.len();
-        self.edit = Some(Edit { index: None, draft: w });
+        self.edit = Some(Edit {
+            index: None,
+            draft: w,
+        });
     }
 
     /// Whether a key typed into a text field should stay away from the game's own bindings.
     pub fn typing(&self) -> bool {
-        self.edit.is_some() || self.search_focus || self.panel.as_ref().is_some_and(|q| q.search_focus)
+        self.edit.is_some()
+            || self.search_focus
+            || self.panel.as_ref().is_some_and(|q| q.search_focus)
     }
 }
 

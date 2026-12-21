@@ -164,6 +164,8 @@ pub enum Slot {
     Saw,
     /// `DeployerFilterSlot`.
     Deployer,
+    /// `SwivelBearingBlockEntity.SelectionModeValueBox` on the fixed base.
+    Swivel,
     /// `CreativeMotorBlockEntity.MotorValueBox`.
     Motor,
     /// `SpeedControllerBlockEntity.ControllerValueBoxTransform`.
@@ -207,7 +209,10 @@ fn sided_rotation(side: Dir) -> Vec<(Axis, f64)> {
 impl Slot {
     /// Whether the box depends on the face of the block that was looked at (`ValueBoxTransform.Sided`).
     pub fn sided(self) -> bool {
-        !matches!(self, Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver)
+        !matches!(
+            self,
+            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver
+        )
     }
 
     /// `ValueBoxTransform.getScale`.
@@ -215,6 +220,7 @@ impl Slot {
         match self {
             // `SmartPipeFilterSlot.getScale`: `super.getScale() * 1.02f`.
             Slot::SmartPipe => SCALE * 1.02,
+            Slot::Swivel => 0.35,
             _ => SCALE,
         }
     }
@@ -241,6 +247,7 @@ impl Slot {
     pub fn side_active(self, p: &Props, side: Dir) -> bool {
         match self {
             Slot::SmartChute => is_horizontal(side),
+            Slot::Swivel => p.dir("facing").is_some_and(|f| f.axis() != side.axis()),
             Slot::Funnel => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -292,7 +299,8 @@ impl Slot {
                 let Some(facing) = p.dir("facing") else {
                     return false;
                 };
-                let target = target_direction(p.text("target").as_deref().unwrap_or("wall"), facing);
+                let target =
+                    target_direction(p.text("target").as_deref().unwrap_or("wall"), facing);
                 let mut side = side;
                 if side == target {
                     return false;
@@ -324,10 +332,16 @@ impl Slot {
     /// whose state has no box. `side` is the face looked at, for the slots that depend on it.
     pub fn offset(self, p: &Props, side: Dir) -> Option<Vec3> {
         match self {
-            Slot::SmartChute => Some(rotate_centered(voxel_space(8.0, 11.0, 15.5), horizontal_angle(side), Axis::Y)),
+            Slot::SmartChute => Some(rotate_centered(
+                voxel_space(8.0, 11.0, 15.5),
+                horizontal_angle(side),
+                Axis::Y,
+            )),
             Slot::Funnel => funnel_offset(p, side),
             Slot::BrassTunnelFilter => Some(sided_offset(voxel_space(8.0, 13.0, 15.5), side)),
-            Slot::BrassTunnelMode | Slot::Centered(_) => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
+            Slot::BrassTunnelMode | Slot::Centered(_) => {
+                Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side))
+            }
             Slot::Saw => {
                 if p.dir("facing") != Some(Dir::Up) {
                     return None;
@@ -343,7 +357,11 @@ impl Slot {
                 at = rotate_centered(at, horizontal_angle(side), Axis::Y);
                 at = rotate_centered(at, vertical_angle(side), Axis::X);
                 let n = normal(facing);
-                Some([at[0] - n[0] * 2.0 / 16.0, at[1] - n[1] * 2.0 / 16.0, at[2] - n[2] * 2.0 / 16.0])
+                Some([
+                    at[0] - n[0] * 2.0 / 16.0,
+                    at[1] - n[1] * 2.0 / 16.0,
+                    at[2] - n[2] * 2.0 / 16.0,
+                ])
             }
             Slot::Motor => {
                 let facing = p.dir("facing")?;
@@ -356,18 +374,31 @@ impl Slot {
                     at[2] - n[2] / 16.0,
                 ])
             }
+            Slot::Swivel => {
+                let at = sided_offset(voxel_space(8.0, 8.0, 15.75), side);
+                let n = normal(p.dir("facing")?);
+                Some([0, 1, 2].map(|i| at[i] - n[i] * 5.0 / 16.0))
+            }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
             // `getSouthLocation`: `voxelSpace(8, 7, 17.5)`, half a block out of the face.
             Slot::CartAssembler => Some(sided_offset(voxel_space(8.0, 7.0, 17.5), side)),
             Slot::Arm => {
                 let y = if p.flag("ceiling") { 16.0 - 3.0 } else { 3.0 };
-                Some(rotate_centered(voxel_space(8.0, y, 15.5), horizontal_angle(side), Axis::Y))
+                Some(rotate_centered(
+                    voxel_space(8.0, y, 15.5),
+                    horizontal_angle(side),
+                    Axis::Y,
+                ))
             }
             Slot::FilteredDetector { .. } => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
             Slot::TrackObserver => Some(voxel_space(8.0, 15.5, 8.0)),
             Slot::Roller { h_offset } => {
                 let angle = horizontal_angle(p.dir("facing")?) + 180.0;
-                Some(rotate_centered(voxel_space(8.0 + f64::from(h_offset), 15.5, 11.0), angle, Axis::Y))
+                Some(rotate_centered(
+                    voxel_space(8.0 + f64::from(h_offset), 15.5, 11.0),
+                    angle,
+                    Axis::Y,
+                ))
             }
             Slot::SmartPipe => {
                 let face = p.text("face").unwrap_or_else(|| "floor".into());
@@ -376,7 +407,11 @@ impl Slot {
                     "wall" => (11.4, 0.55),
                     _ => (15.45, 4.625),
                 };
-                Some(rotate_centered(voxel_space(8.0, y, z), smart_pipe_angle_y(p), Axis::Y))
+                Some(rotate_centered(
+                    voxel_space(8.0, y, z),
+                    smart_pipe_angle_y(p),
+                    Axis::Y,
+                ))
             }
         }
     }
@@ -387,7 +422,11 @@ impl Slot {
         match self {
             Slot::Funnel => funnel_rotation(p, side),
             Slot::Saw => {
-                let y = if p.flag("axis_along_first") { 90.0 } else { 0.0 } + if p.flag("flipped") { 0.0 } else { 180.0 };
+                let y = if p.flag("axis_along_first") {
+                    90.0
+                } else {
+                    0.0
+                } + if p.flag("flipped") { 0.0 } else { 180.0 };
                 vec![(Axis::Y, y), (Axis::X, 90.0)]
             }
             Slot::Deployer => {
@@ -435,7 +474,11 @@ impl Slot {
     /// The whole pose: where the box is, how it is turned and how big it is
     /// (`ValueBoxTransform.transform`).
     pub fn pose(self, p: &Props, side: Dir) -> Option<Pose> {
-        Some(Pose { offset: self.offset(p, side)?, rotations: self.rotations(p, side), scale: self.scale() })
+        Some(Pose {
+            offset: self.offset(p, side)?,
+            rotations: self.rotations(p, side),
+            scale: self.scale(),
+        })
     }
 
     /// `ValueBoxTransform.testHit`: whether `local_hit` (where the player's eye ray met the block, from the
@@ -484,7 +527,9 @@ fn funnel_offset(p: &Props, side: Dir) -> Option<Vec3> {
         let shape = p.text("shape").unwrap_or_else(|| "retracted".into());
         return Some(match shape.as_str() {
             "extended" => rotate_centered(voxel_space(8.0, 15.5, 13.0), state_angle, Axis::Y),
-            "pulling" | "pushing" => rotate_centered(voxel_space(8.0, 12.0, 8.675), h_angle, Axis::Y),
+            "pulling" | "pushing" => {
+                rotate_centered(voxel_space(8.0, 12.0, 8.675), h_angle, Axis::Y)
+            }
             _ => rotate_centered(voxel_space(8.0, 13.0, 7.5), h_angle, Axis::Y),
         });
     }
@@ -492,7 +537,11 @@ fn funnel_offset(p: &Props, side: Dir) -> Option<Vec3> {
         let y = if facing == Dir::Down { 14.0 } else { 2.0 };
         return Some(rotate_centered(voxel_space(8.0, y, 15.5), h_angle, Axis::Y));
     }
-    Some(rotate_centered(voxel_space(8.0, 12.2, 8.55), h_angle, Axis::Y))
+    Some(rotate_centered(
+        voxel_space(8.0, 12.2, 8.55),
+        h_angle,
+        Axis::Y,
+    ))
 }
 
 /// `FunnelFilterSlotPositioning.rotate`.
@@ -535,11 +584,19 @@ impl Pose {
     /// A point of the box's own frame (the square is -0.5 to 0.5 across and 0 deep, its face towards -z)
     /// in the block's: scaled, then turned last turn first, then moved to `offset`.
     pub fn apply(&self, local: Vec3) -> Vec3 {
-        let mut v = [local[0] * self.scale, local[1] * self.scale, local[2] * self.scale];
+        let mut v = [
+            local[0] * self.scale,
+            local[1] * self.scale,
+            local[2] * self.scale,
+        ];
         for (axis, degrees) in self.rotations.iter().rev() {
             v = rotate(v, *degrees, *axis);
         }
-        [v[0] + self.offset[0], v[1] + self.offset[1], v[2] + self.offset[2]]
+        [
+            v[0] + self.offset[0],
+            v[1] + self.offset[1],
+            v[2] + self.offset[2],
+        ]
     }
 
     /// The four corners of the box's outline, in order round it, nudged `lift` of the box's own units
@@ -582,7 +639,10 @@ pub fn ray_boxes(boxes: &[[f64; 6]], origin: Vec3, dir: Vec3, reach: f64) -> Opt
                 }
                 continue;
             }
-            let (mut t0, mut t1) = ((lo - origin[axis]) / dir[axis], (hi - origin[axis]) / dir[axis]);
+            let (mut t0, mut t1) = (
+                (lo - origin[axis]) / dir[axis],
+                (hi - origin[axis]) / dir[axis],
+            );
             // Moving the positive way enters through the low face, which looks the negative way.
             let mut entered = low_face(axis);
             if t0 > t1 {
@@ -610,7 +670,16 @@ pub fn ray_boxes(boxes: &[[f64; 6]], origin: Vec3, dir: Vec3, reach: f64) -> Opt
             best = Some((t_near, face));
         }
     }
-    best.map(|(t, face)| ([origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t], face))
+    best.map(|(t, face)| {
+        (
+            [
+                origin[0] + dir[0] * t,
+                origin[1] + dir[1] * t,
+                origin[2] + dir[2] * t,
+            ],
+            face,
+        )
+    })
 }
 
 fn low_face(axis: usize) -> Dir {
@@ -621,7 +690,11 @@ fn low_face(axis: usize) -> Dir {
 /// with no collision boxes), the face of the cube the point is on.
 pub fn nearest_face(local: Vec3) -> Dir {
     let mut best = (f64::INFINITY, Dir::Up);
-    for (axis, low, high) in [(0, Dir::West, Dir::East), (1, Dir::Down, Dir::Up), (2, Dir::North, Dir::South)] {
+    for (axis, low, high) in [
+        (0, Dir::West, Dir::East),
+        (1, Dir::Down, Dir::Up),
+        (2, Dir::North, Dir::South),
+    ] {
         for (face, plane) in [(low, 0.0), (high, 1.0)] {
             let d = (local[axis] - plane).abs();
             if d < best.0 {
@@ -635,7 +708,11 @@ pub fn nearest_face(local: Vec3) -> Dir {
 /// `Entity.calculateViewVector`: the direction of the eye for `yaw` and `pitch` in degrees.
 pub fn view_vector(yaw: f64, pitch: f64) -> Vec3 {
     let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 #[cfg(test)]
@@ -664,10 +741,19 @@ mod tests {
     fn a_smart_chute_box_sits_on_each_horizontal_side() {
         let get = |_: &str| None;
         let p = props("create:smart_chute", &get);
-        assert!(near(Slot::SmartChute.offset(&p, Dir::South).unwrap(), [0.5, 11.0 / 16.0, 15.5 / 16.0]));
+        assert!(near(
+            Slot::SmartChute.offset(&p, Dir::South).unwrap(),
+            [0.5, 11.0 / 16.0, 15.5 / 16.0]
+        ));
         // `rotateCentered` east: the south face's box moves to the east face.
-        assert!(near(Slot::SmartChute.offset(&p, Dir::East).unwrap(), [15.5 / 16.0, 11.0 / 16.0, 0.5]));
-        assert!(near(Slot::SmartChute.offset(&p, Dir::North).unwrap(), [0.5, 11.0 / 16.0, 0.5 / 16.0]));
+        assert!(near(
+            Slot::SmartChute.offset(&p, Dir::East).unwrap(),
+            [15.5 / 16.0, 11.0 / 16.0, 0.5]
+        ));
+        assert!(near(
+            Slot::SmartChute.offset(&p, Dir::North).unwrap(),
+            [0.5, 11.0 / 16.0, 0.5 / 16.0]
+        ));
         assert!(Slot::SmartChute.side_active(&p, Dir::West));
         assert!(!Slot::SmartChute.side_active(&p, Dir::Up));
         assert!(!Slot::SmartChute.side_active(&p, Dir::Down));
@@ -680,7 +766,11 @@ mod tests {
         let centre = [0.5, 11.0 / 16.0, 15.5 / 16.0];
         assert!(Slot::SmartChute.test_hit(&p, Dir::South, centre));
         assert!(Slot::SmartChute.test_hit(&p, Dir::South, [centre[0] + 0.2, centre[1], centre[2]]));
-        assert!(!Slot::SmartChute.test_hit(&p, Dir::South, [centre[0] + 0.26, centre[1], centre[2]]));
+        assert!(!Slot::SmartChute.test_hit(
+            &p,
+            Dir::South,
+            [centre[0] + 0.26, centre[1], centre[2]]
+        ));
         // On the top there is no box, however near.
         assert!(!Slot::SmartChute.test_hit(&p, Dir::Up, [0.5, 1.0, 0.5]));
     }
@@ -701,15 +791,38 @@ mod tests {
             let b = pose.front(1.0);
             let moved = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let length = pose.scale;
-            assert!(near(moved, [outward[0] * length, outward[1] * length, outward[2] * length]), "{side:?}: {moved:?}");
+            assert!(
+                near(
+                    moved,
+                    [
+                        outward[0] * length,
+                        outward[1] * length,
+                        outward[2] * length
+                    ]
+                ),
+                "{side:?}: {moved:?}"
+            );
         }
         // The corners are a square half a block across, centred on the offset.
         let pose = Slot::SmartChute.pose(&p, Dir::South).unwrap();
         let [a, b, c, d] = pose.corners(0.5, 0.0);
-        assert!(((b[0] - a[0]).abs() - 0.5).abs() < 1e-9 || ((b[2] - a[2]).abs() - 0.5).abs() < 1e-9);
-        let centre = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0, (a[2] + c[2]) / 2.0];
+        assert!(
+            ((b[0] - a[0]).abs() - 0.5).abs() < 1e-9 || ((b[2] - a[2]).abs() - 0.5).abs() < 1e-9
+        );
+        let centre = [
+            (a[0] + c[0]) / 2.0,
+            (a[1] + c[1]) / 2.0,
+            (a[2] + c[2]) / 2.0,
+        ];
         assert!(near(centre, pose.offset));
-        assert!(near([(b[0] + d[0]) / 2.0, (b[1] + d[1]) / 2.0, (b[2] + d[2]) / 2.0], pose.offset));
+        assert!(near(
+            [
+                (b[0] + d[0]) / 2.0,
+                (b[1] + d[1]) / 2.0,
+                (b[2] + d[2]) / 2.0
+            ],
+            pose.offset
+        ));
     }
 
     #[test]
@@ -766,24 +879,40 @@ mod tests {
         assert!(Slot::SpeedController.side_active(&p, Dir::South));
         assert!(!Slot::SpeedController.side_active(&p, Dir::East));
         assert!(!Slot::SpeedController.side_active(&p, Dir::Up));
-        assert!(near(Slot::SpeedController.offset(&p, Dir::South).unwrap(), [0.5, 11.0 / 16.0, 15.5 / 16.0]));
+        assert!(near(
+            Slot::SpeedController.offset(&p, Dir::South).unwrap(),
+            [0.5, 11.0 / 16.0, 15.5 / 16.0]
+        ));
     }
 
     #[test]
     fn the_roller_has_two_boxes_on_top_turned_with_its_facing() {
-        let facing = |name: &'static str| move |key: &str| (key == "facing").then(|| name.to_owned());
+        let facing =
+            |name: &'static str| move |key: &str| (key == "facing").then(|| name.to_owned());
         let filter = Slot::Roller { h_offset: 3 };
         let mode = Slot::Roller { h_offset: -3 };
         // North: `horizontalAngle + 180` is a full turn, so the boxes sit as written: x 11 and 5 px, z 11 px.
         let get = facing("north");
         let p = props("create:mechanical_roller", &get);
-        assert!(near(filter.offset(&p, Dir::Up).unwrap(), [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]));
-        assert!(near(mode.offset(&p, Dir::Up).unwrap(), [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]));
-        assert_eq!(filter.rotations(&p, Dir::Up), vec![(Axis::Y, 360.0), (Axis::X, 90.0)]);
+        assert!(near(
+            filter.offset(&p, Dir::Up).unwrap(),
+            [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]
+        ));
+        assert!(near(
+            mode.offset(&p, Dir::Up).unwrap(),
+            [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]
+        ));
+        assert_eq!(
+            filter.rotations(&p, Dir::Up),
+            vec![(Axis::Y, 360.0), (Axis::X, 90.0)]
+        );
         // South: half a turn about the block's centre.
         let get = facing("south");
         let p = props("create:mechanical_roller", &get);
-        assert!(near(filter.offset(&p, Dir::Up).unwrap(), [5.0 / 16.0, 15.5 / 16.0, 5.0 / 16.0]));
+        assert!(near(
+            filter.offset(&p, Dir::Up).unwrap(),
+            [5.0 / 16.0, 15.5 / 16.0, 5.0 / 16.0]
+        ));
         // Not sided: it answers whatever face the ray met, and counts a hit within a sixth of a block
         // (`scale / 3`), not a quarter.
         assert!(!filter.sided());
@@ -806,10 +935,16 @@ mod tests {
         };
         let get = state("up", false, false);
         let p = props("create:mechanical_saw", &get);
-        assert!(near(Slot::Saw.offset(&p, Dir::Up).unwrap(), [0.5, 12.5 / 16.0, 11.0 / 16.0]));
+        assert!(near(
+            Slot::Saw.offset(&p, Dir::Up).unwrap(),
+            [0.5, 12.5 / 16.0, 11.0 / 16.0]
+        ));
         let get = state("up", true, true);
         let p = props("create:mechanical_saw", &get);
-        assert!(near(Slot::Saw.offset(&p, Dir::Up).unwrap(), [5.0 / 16.0, 12.5 / 16.0, 0.5]));
+        assert!(near(
+            Slot::Saw.offset(&p, Dir::Up).unwrap(),
+            [5.0 / 16.0, 12.5 / 16.0, 0.5]
+        ));
         let get = state("north", false, false);
         let p = props("create:mechanical_saw", &get);
         assert!(Slot::Saw.offset(&p, Dir::Up).is_none());
@@ -833,13 +968,19 @@ mod tests {
         let p = props("create:brass_funnel", &get);
         assert!(Slot::Funnel.side_active(&p, Dir::East));
         assert!(!Slot::Funnel.side_active(&p, Dir::Up));
-        assert!(near(Slot::Funnel.offset(&p, Dir::South).unwrap(), [0.5, 14.0 / 16.0, 15.5 / 16.0]));
+        assert!(near(
+            Slot::Funnel.offset(&p, Dir::South).unwrap(),
+            [0.5, 14.0 / 16.0, 15.5 / 16.0]
+        ));
         let get = state("north", "extended");
         let p = props("create:brass_belt_funnel", &get);
         assert!(Slot::Funnel.side_active(&p, Dir::Up));
         assert!(!Slot::Funnel.side_active(&p, Dir::North));
         // North turned about the centre by 180: (8, 15.5, 13) becomes (8, 15.5, 3).
-        assert!(near(Slot::Funnel.offset(&p, Dir::Up).unwrap(), [0.5, 15.5 / 16.0, 3.0 / 16.0]));
+        assert!(near(
+            Slot::Funnel.offset(&p, Dir::Up).unwrap(),
+            [0.5, 15.5 / 16.0, 3.0 / 16.0]
+        ));
         let get = state("north", "pushing");
         let p = props("create:brass_belt_funnel", &get);
         let turns = Slot::Funnel.rotations(&p, Dir::North);
@@ -867,11 +1008,25 @@ mod tests {
             let across = (at[0] - 0.5) * n[2].abs() + (at[2] - 0.5) * n[0].abs();
             assert!(across.abs() < 1e-9, "{name}: {at:?}");
             // Only the open face has a box; the turn puts the box's face on it, tilted back 22.5 degrees.
-            for side in [Dir::North, Dir::East, Dir::South, Dir::West, Dir::Up, Dir::Down] {
-                assert_eq!(Slot::Funnel.exists(&plain, side), side == facing, "{name} {side:?}");
+            for side in [
+                Dir::North,
+                Dir::East,
+                Dir::South,
+                Dir::West,
+                Dir::Up,
+                Dir::Down,
+            ] {
+                assert_eq!(
+                    Slot::Funnel.exists(&plain, side),
+                    side == facing,
+                    "{name} {side:?}"
+                );
             }
             let turns = Slot::Funnel.rotations(&plain, facing);
-            assert_eq!(turns.first(), Some(&(Axis::Y, horizontal_angle(facing) + 180.0)));
+            assert_eq!(
+                turns.first(),
+                Some(&(Axis::Y, horizontal_angle(facing) + 180.0))
+            );
             assert_eq!(turns.last(), Some(&(Axis::X, -22.5)));
             // A retracted brass belt funnel: 3 texels above the plain one's depth, no tilt.
             let belt = props("create:brass_belt_funnel", &get);
@@ -879,7 +1034,10 @@ mod tests {
             assert!((at[1] - 13.0 / 16.0).abs() < 1e-9, "{name}: {at:?}");
             let along = (at[0] - 0.5) * n[0] + (at[2] - 0.5) * n[2];
             assert!((along - -0.5 / 16.0).abs() < 1e-9, "{name}: {at:?}");
-            assert_eq!(Slot::Funnel.rotations(&belt, facing).last(), Some(&(Axis::X, 0.0)));
+            assert_eq!(
+                Slot::Funnel.rotations(&belt, facing).last(),
+                Some(&(Axis::X, 0.0))
+            );
         }
     }
 
@@ -906,10 +1064,16 @@ mod tests {
     fn the_arm_box_hangs_low_on_a_floor_arm_and_high_on_a_ceiling_one() {
         let floor = |_: &str| None;
         let p = props("create:mechanical_arm", &floor);
-        assert!(near(Slot::Arm.offset(&p, Dir::South).unwrap(), [0.5, 3.0 / 16.0, 15.5 / 16.0]));
+        assert!(near(
+            Slot::Arm.offset(&p, Dir::South).unwrap(),
+            [0.5, 3.0 / 16.0, 15.5 / 16.0]
+        ));
         let ceiling = |key: &str| (key == "ceiling").then(|| "true".to_owned());
         let p = props("create:mechanical_arm", &ceiling);
-        assert!(near(Slot::Arm.offset(&p, Dir::South).unwrap(), [0.5, 13.0 / 16.0, 15.5 / 16.0]));
+        assert!(near(
+            Slot::Arm.offset(&p, Dir::South).unwrap(),
+            [0.5, 13.0 / 16.0, 15.5 / 16.0]
+        ));
         assert!(!Slot::Arm.side_active(&p, Dir::Up));
     }
 
@@ -955,8 +1119,14 @@ mod tests {
         };
         let get = state("floor");
         let p = props("create:smart_fluid_pipe", &get);
-        assert!(near(Slot::SmartPipe.offset(&p, Dir::Up).unwrap(), [0.5, 15.45 / 16.0, 4.625 / 16.0]));
-        assert_eq!(Slot::SmartPipe.rotations(&p, Dir::Up), vec![(Axis::Y, 0.0), (Axis::X, 45.0)]);
+        assert!(near(
+            Slot::SmartPipe.offset(&p, Dir::Up).unwrap(),
+            [0.5, 15.45 / 16.0, 4.625 / 16.0]
+        ));
+        assert_eq!(
+            Slot::SmartPipe.rotations(&p, Dir::Up),
+            vec![(Axis::Y, 0.0), (Axis::X, 45.0)]
+        );
         let get = state("wall");
         let p = props("create:smart_fluid_pipe", &get);
         assert_eq!(Slot::SmartPipe.rotations(&p, Dir::Up)[0], (Axis::Y, 180.0));
@@ -983,7 +1153,10 @@ mod tests {
         assert!(ray_boxes(&full, [3.0, 0.5, 0.5], [0.0, 0.0, -1.0], 6.0).is_none());
         assert!(ray_boxes(&full, [0.5, 0.5, 9.0], [0.0, 0.0, -1.0], 6.0).is_none());
         // A thin plate in front: the nearer box wins.
-        let two = [[0.0, 0.0, 0.0, 1.0, 1.0, 0.2], [0.0, 0.0, 0.8, 1.0, 1.0, 1.0]];
+        let two = [
+            [0.0, 0.0, 0.0, 1.0, 1.0, 0.2],
+            [0.0, 0.0, 0.8, 1.0, 1.0, 1.0],
+        ];
         let (hit, face) = ray_boxes(&two, [0.5, 0.5, 3.0], [0.0, 0.0, -1.0], 6.0).unwrap();
         assert_eq!(face, Dir::South);
         assert!(near(hit, [0.5, 0.5, 1.0]));
@@ -1000,7 +1173,10 @@ mod tests {
     fn the_view_vector_is_the_games() {
         assert!(near(view_vector(0.0, 0.0), [0.0, 0.0, 1.0]));
         let east = view_vector(270.0, 0.0);
-        assert!(near([east[0].round(), east[1], east[2].round()], [1.0, 0.0, 0.0]));
+        assert!(near(
+            [east[0].round(), east[1], east[2].round()],
+            [1.0, 0.0, 0.0]
+        ));
         let down = view_vector(0.0, 90.0);
         assert!(down[1] < -0.999);
     }
@@ -1025,7 +1201,14 @@ mod tests {
             .iter()
             .map(|b| {
                 let (ax, az, bx, bz) = (-(b[2] - 0.5), b[0] - 0.5, -(b[5] - 0.5), b[3] - 0.5);
-                [ax.min(bx) + 0.5, b[1], az.min(bz) + 0.5, ax.max(bx) + 0.5, b[4], az.max(bz) + 0.5]
+                [
+                    ax.min(bx) + 0.5,
+                    b[1],
+                    az.min(bz) + 0.5,
+                    ax.max(bx) + 0.5,
+                    b[4],
+                    az.max(bz) + 0.5,
+                ]
             })
             .collect()
     }
@@ -1045,7 +1228,8 @@ mod tests {
         for iy in 1..20 {
             for iz in 1..20 {
                 let (y, z) = (f64::from(iy) / 20.0, f64::from(iz) / 20.0);
-                let Some((local, side)) = ray_boxes(&boxes, [3.0, y, z], [-1.0, 0.0, 0.0], 6.0) else {
+                let Some((local, side)) = ray_boxes(&boxes, [3.0, y, z], [-1.0, 0.0, 0.0], 6.0)
+                else {
                     continue;
                 };
                 seen += 1;
@@ -1055,6 +1239,9 @@ mod tests {
             }
         }
         assert!(seen > 100, "the funnel is hit by {seen} aims");
-        assert!(hovered > 20, "the box is hovered by {hovered} of {seen} aims");
+        assert!(
+            hovered > 20,
+            "the box is hovered by {hovered} of {seen} aims"
+        );
     }
 }

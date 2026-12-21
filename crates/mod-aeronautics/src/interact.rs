@@ -3,7 +3,7 @@
 use aeronautics_physics::math::{Pos, Vec3, v_add, v_scale, v_sub};
 use aeronautics_physics::{RigidContraption, TireKind, is_seat};
 use create_kinetics::rules::nixie_tube::look_vector;
-use mod_api::{PlayerRef, ServerHost};
+use mod_api::{Host, PlayerRef};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct VesselHit {
@@ -27,23 +27,68 @@ pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VesselInteraction {
-    Crank { vessel_id: u64, block_index: usize },
-    OpenDiagram { vessel_id: u64, block_index: usize },
-    OpenAltitudeSensor { vessel_id: u64, block_index: usize },
-    OpenLinkedTypewriter { vessel_id: u64, block_index: usize },
-    OpenNameplate { vessel_id: u64, block_index: usize },
-    TogglePilot { vessel_id: u64, seat: Pos },
-    CycleBurner { vessel_id: u64 },
-    MountTire { vessel_id: u64, block_index: usize, tire: TireKind },
-    GrabToggle { vessel_id: u64, hit_point_local: Vec3, distance: f64 },
-    ToggleBlock { vessel_id: u64, block_index: usize },
-    OpenContainer { vessel_id: u64, block_index: usize },
-    OpenValueBox { vessel_id: u64, block_index: usize, kind: u8 },
-    Disassemble { vessel_id: u64 },
+    Crank {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenDiagram {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenAltitudeSensor {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenLinkedTypewriter {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenNameplate {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    TogglePilot {
+        vessel_id: u64,
+        seat: Pos,
+    },
+    CycleBurner {
+        vessel_id: u64,
+    },
+    MountTire {
+        vessel_id: u64,
+        block_index: usize,
+        tire: TireKind,
+    },
+    GrabToggle {
+        vessel_id: u64,
+        hit_point_local: Vec3,
+        distance: f64,
+    },
+    ToggleBlock {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenContainer {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    OpenValueBox {
+        vessel_id: u64,
+        block_index: usize,
+        kind: u8,
+    },
+    Disassemble {
+        vessel_id: u64,
+    },
 }
 
 pub(crate) fn reversible_propeller(id: &str) -> bool {
-    matches!(id, "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" | "aeronautics:smart_propeller")
+    matches!(
+        id,
+        "aeronautics:wooden_propeller"
+            | "aeronautics:andesite_propeller"
+            | "aeronautics:smart_propeller"
+    )
 }
 
 pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
@@ -62,7 +107,13 @@ pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
         || block_id.ends_with("_fence_gate")
 }
 
-fn ray_aabb(origin: Vec3, dir: Vec3, max_t: f64, box_min: Vec3, box_max: Vec3) -> Option<f64> {
+pub(crate) fn ray_aabb(
+    origin: Vec3,
+    dir: Vec3,
+    max_t: f64,
+    box_min: Vec3,
+    box_max: Vec3,
+) -> Option<f64> {
     let mut t_min = 0.0_f64;
     let mut t_max = max_t;
     for i in 0..3 {
@@ -99,33 +150,54 @@ pub(crate) fn raycast_vessel_blocks(
     for &(vessel_id, body) in vessels {
         let local_eye = body.world_to_local(eye);
         let local_far = body.world_to_local(far);
-        let local_dir = v_sub(local_far, local_eye);
-        for (block_index, cell) in body.blocks.iter().enumerate() {
-            let boxes = cell
-                .shape
-                .as_deref()
-                .unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]);
-            for b in boxes {
-                let bmin = [0, 1, 2].map(|i| f64::from(cell.local[i]) + f64::from(b[i]));
-                let bmax = [0, 1, 2].map(|i| f64::from(cell.local[i]) + f64::from(b[i + 3]));
-                if let Some(frac) = ray_aabb(local_eye, local_dir, 1.0, bmin, bmax) {
-                    let distance = frac * max_dist;
-                    if best.as_ref().is_none_or(|b| distance < b.distance) {
-                        let local_point = v_add(local_eye, v_scale(local_dir, frac));
-                        best = Some(VesselHit {
-                            vessel_id,
-                            block_index,
-                            local: cell.local,
-                            local_point,
-                            block_id: cell.id.clone(),
-                            distance,
-                        });
-                    }
+        let blocks = body
+            .blocks
+            .iter()
+            .map(|b| (b.local, b.id.as_str(), b.shape.as_deref()));
+        raycast_grid(&mut best, vessel_id, local_eye, local_far, max_dist, blocks);
+    }
+    best
+}
+
+/// Same local-space hit test for current server bodies and interpolated client meshes.
+pub(crate) fn raycast_grid<'a>(
+    best: &mut Option<VesselHit>,
+    vessel_id: u64,
+    eye: Vec3,
+    far: Vec3,
+    reach: f64,
+    blocks: impl Iterator<Item = (Pos, &'a str, Option<&'a [[f32; 6]]>)>,
+) {
+    let dir = v_sub(far, eye);
+    for (block_index, (local, id, shape)) in blocks.enumerate() {
+        for b in shape.unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]) {
+            let min = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i]));
+            let max = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i + 3]));
+            if let Some(frac) = ray_aabb(eye, dir, 1.0, min, max) {
+                let distance = frac * reach;
+                if best.as_ref().is_none_or(|b| distance < b.distance) {
+                    *best = Some(VesselHit {
+                        vessel_id,
+                        block_index,
+                        local,
+                        local_point: v_add(eye, v_scale(dir, frac)),
+                        block_id: id.to_owned(),
+                        distance,
+                    });
                 }
             }
         }
     }
-    best
+}
+
+impl VesselHit {
+    pub(crate) fn cube_face(&self) -> Option<create_kinetics::Dir> {
+        let rel = v_sub(self.local_point, self.local.map(|v| f64::from(v) + 0.5));
+        create_kinetics::Dir::ALL.into_iter().find(|dir| {
+            let n = dir.normal().map(f64::from);
+            (aeronautics_physics::math::v_dot(n, rel) - 0.5).abs() < 1e-6
+        })
+    }
 }
 
 pub(crate) fn classify_hit(
@@ -156,13 +228,21 @@ pub(crate) fn classify_hit(
         });
     }
     match hit.block_id.as_str() {
-        "create:hand_crank" => return Some(VesselInteraction::Crank {
-            vessel_id: hit.vessel_id, block_index: hit.block_index,
-        }),
+        "create:hand_crank" => {
+            return Some(VesselInteraction::Crank {
+                vessel_id: hit.vessel_id,
+                block_index: hit.block_index,
+            });
+        }
         "create:creative_motor" | "create:rotation_speed_controller" | "create:analog_lever" => {
             return Some(VesselInteraction::OpenValueBox {
-                vessel_id: hit.vessel_id, block_index: hit.block_index,
-                kind: if hit.block_id == "create:analog_lever" { VALUE_SIGNAL } else { VALUE_RPM },
+                vessel_id: hit.vessel_id,
+                block_index: hit.block_index,
+                kind: if hit.block_id == "create:analog_lever" {
+                    VALUE_SIGNAL
+                } else {
+                    VALUE_RPM
+                },
             });
         }
         _ => {}
@@ -234,8 +314,11 @@ pub(crate) fn classify_hit(
             kind: VALUE_VELOCITY_MAX,
         });
     }
-    if is_seat(&hit.block_id) && !configuring && !held_id.ends_with("_dye")
-        && !matches!(held_id, "simulated:honey_glue" | "create:super_glue") {
+    if is_seat(&hit.block_id)
+        && !configuring
+        && !held_id.ends_with("_dye")
+        && !matches!(held_id, "simulated:honey_glue" | "create:super_glue")
+    {
         return Some(VesselInteraction::TogglePilot {
             vessel_id: hit.vessel_id,
             seat: hit.local,
@@ -258,7 +341,7 @@ pub(crate) fn classify_hit(
     None
 }
 
-pub(crate) fn player_eye_and_look(host: &dyn ServerHost, player: PlayerRef) -> Option<(Vec3, Vec3)> {
+pub(crate) fn player_eye_and_look(host: &dyn Host, player: PlayerRef) -> Option<(Vec3, Vec3)> {
     let entity = player.entity();
     let pos = entity.position(host)?;
     let eye_h = entity.eye_height(host).unwrap_or(1.62);
@@ -274,26 +357,34 @@ mod tests {
 
     #[test]
     fn diagram_inspects_the_first_visible_vessel_without_activating_its_assembler() {
-        let vessel = |id, z| RigidContraption::from_blocks(
-            id,
-            [0.0, 70.0, z],
-            vec![
-                BlockCell::new([1, 0, 0], "minecraft:stone", Facing::North),
-                BlockCell::new([0, 0, 0], "simulated:physics_assembler", Facing::North),
-            ],
-        );
+        let vessel = |id, z| {
+            RigidContraption::from_blocks(
+                id,
+                [0.0, 70.0, z],
+                vec![
+                    BlockCell::new([1, 0, 0], "minecraft:stone", Facing::North),
+                    BlockCell::new([0, 0, 0], "simulated:physics_assembler", Facing::North),
+                ],
+            )
+        };
         let far = vessel(2, 3.0);
         let near = vessel(9, 1.0);
         let candidates = [(2, &far), (9, &near)];
-        let cast = |reach| raycast_vessel_blocks(
-            &candidates, [0.5, 70.5, -1.0], [0.0, 0.0, 1.0], reach,
-        );
+        let cast =
+            |reach| raycast_vessel_blocks(&candidates, [0.5, 70.5, -1.0], [0.0, 0.0, 1.0], reach);
         assert!(cast(1.5).is_none());
         let hit = cast(5.0).unwrap();
-        assert_eq!(classify_hit(&hit, DIAGRAM_ITEM, true),
-            Some(VesselInteraction::OpenDiagram { vessel_id: 9, block_index: 1 }));
-        assert_eq!(classify_hit(&hit, "", false),
-            Some(VesselInteraction::Disassemble { vessel_id: 9 }));
+        assert_eq!(
+            classify_hit(&hit, DIAGRAM_ITEM, true),
+            Some(VesselInteraction::OpenDiagram {
+                vessel_id: 9,
+                block_index: 1
+            })
+        );
+        assert_eq!(
+            classify_hit(&hit, "", false),
+            Some(VesselInteraction::Disassemble { vessel_id: 9 })
+        );
     }
 
     #[test]
@@ -349,15 +440,33 @@ mod tests {
 
     #[test]
     fn wrench_reverses_propellers_without_changing_the_mount() {
-        for id in ["aeronautics:wooden_propeller", "aeronautics:andesite_propeller", "aeronautics:smart_propeller"] {
+        for id in [
+            "aeronautics:wooden_propeller",
+            "aeronautics:andesite_propeller",
+            "aeronautics:smart_propeller",
+        ] {
             let hit = VesselHit {
-                vessel_id: 4, block_index: 2, local: [0, 0, 0],
-                local_point: [0.5; 3], block_id: id.into(), distance: 2.,
+                vessel_id: 4,
+                block_index: 2,
+                local: [0, 0, 0],
+                local_point: [0.5; 3],
+                block_id: id.into(),
+                distance: 2.,
             };
             assert_eq!(classify_hit(&hit, "", false), None);
-            assert!(matches!(classify_hit(&hit, "create:wrench", false), Some(VesselInteraction::ToggleBlock { .. })));
-            assert!(matches!(classify_hit(&hit, "create:wrench", true), Some(VesselInteraction::Disassemble { .. })));
-            let props = if id.ends_with("smart_propeller") { "axis=x,ceiling=true" } else { "facing=west" };
+            assert!(matches!(
+                classify_hit(&hit, "create:wrench", false),
+                Some(VesselInteraction::ToggleBlock { .. })
+            ));
+            assert!(matches!(
+                classify_hit(&hit, "create:wrench", true),
+                Some(VesselInteraction::Disassemble { .. })
+            ));
+            let props = if id.ends_with("smart_propeller") {
+                "axis=x,ceiling=true"
+            } else {
+                "facing=west"
+            };
             let state = format!("{id}[{props},reversed=false]");
             let (new, active, ..) = crate::server::toggle_onboard_block_state(id, &state).unwrap();
             assert!(active && new.contains("reversed=true"));
@@ -445,11 +554,17 @@ mod tests {
         };
         assert_eq!(
             classify_hit(&alt_hit, "minecraft:air", false),
-            Some(VesselInteraction::OpenAltitudeSensor { vessel_id: 5, block_index: 1 })
+            Some(VesselInteraction::OpenAltitudeSensor {
+                vessel_id: 5,
+                block_index: 1
+            })
         );
         assert_eq!(
             classify_hit(&alt_hit, "minecraft:air", true),
-            Some(VesselInteraction::OpenAltitudeSensor { vessel_id: 5, block_index: 1 })
+            Some(VesselInteraction::OpenAltitudeSensor {
+                vessel_id: 5,
+                block_index: 1
+            })
         );
 
         let typewriter_hit = VesselHit {
@@ -458,15 +573,31 @@ mod tests {
         };
         assert_eq!(
             classify_hit(&typewriter_hit, "minecraft:air", false),
-            Some(VesselInteraction::OpenLinkedTypewriter { vessel_id: 5, block_index: 1 })
+            Some(VesselInteraction::OpenLinkedTypewriter {
+                vessel_id: 5,
+                block_index: 1
+            })
         );
 
-        for id in ["simulated:white_nameplate", "simulated:light_blue_nameplate"] {
-            let hit = VesselHit { block_id: id.into(), ..wheel_hit.clone() };
-            assert_eq!(classify_hit(&hit, "minecraft:air", false),
-                Some(VesselInteraction::OpenNameplate { vessel_id: 5, block_index: 1 }));
-            assert!(matches!(classify_hit(&hit, DIAGRAM_ITEM, false),
-                Some(VesselInteraction::OpenDiagram { .. })));
+        for id in [
+            "simulated:white_nameplate",
+            "simulated:light_blue_nameplate",
+        ] {
+            let hit = VesselHit {
+                block_id: id.into(),
+                ..wheel_hit.clone()
+            };
+            assert_eq!(
+                classify_hit(&hit, "minecraft:air", false),
+                Some(VesselInteraction::OpenNameplate {
+                    vessel_id: 5,
+                    block_index: 1
+                })
+            );
+            assert!(matches!(
+                classify_hit(&hit, DIAGRAM_ITEM, false),
+                Some(VesselInteraction::OpenDiagram { .. })
+            ));
         }
 
         let vel_hit = VesselHit {

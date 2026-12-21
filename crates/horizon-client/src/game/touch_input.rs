@@ -2,9 +2,9 @@
 //! `game/android_input.rs` (MIT, THIRD_PARTY_NOTICES.md). Fixed touch actions do
 //! not use controller bindings or keyboard toggles. World gestures come later.
 use super::{Game, Screen};
-use horizon_client::{Result, gamepad::Button, tachyon_touch::TouchScreen};
 #[cfg(any(target_os = "android", test))]
 use horizon_client::tachyon_touch::{TouchContext, TouchFrame, TouchRequest};
+use horizon_client::{Result, gamepad::Button, tachyon_touch::TouchScreen};
 use winit::{event::MouseButton, keyboard::KeyCode};
 
 #[cfg(any(target_os = "android", test))]
@@ -99,8 +99,11 @@ impl Source {
     fn zalith(self) -> bool {
         match self {
             #[cfg(any(target_os = "android", test))]
-            Self::ZalithKey(_) | Self::ZalithMouse(_) | Self::ZalithPointer(_) | Self::ZalithGesture(..)
-                | Self::ZalithAction(_) => true,
+            Self::ZalithKey(_)
+            | Self::ZalithMouse(_)
+            | Self::ZalithPointer(_)
+            | Self::ZalithGesture(..)
+            | Self::ZalithAction(_) => true,
             _ => false,
         }
     }
@@ -117,7 +120,11 @@ impl Source {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Family { Bound, Direct, Fixed }
+enum Family {
+    Bound,
+    Direct,
+    Fixed,
+}
 
 struct Press {
     source: Source,
@@ -160,7 +167,9 @@ impl TouchInput {
 
     /// Mouse-to-key rebinding historically bypasses keyboard toggles.
     pub(super) fn direct_held(&self, key: KeyCode) -> bool {
-        self.presses.iter().any(|p| matches!(p.source, Source::Mouse(_)) && p.mapping == Ok(key))
+        self.presses
+            .iter()
+            .any(|p| matches!(p.source, Source::Mouse(_)) && p.mapping == Ok(key))
     }
 
     /// Join holds without feeding fixed touch or mouse-to-key input into toggles.
@@ -169,11 +178,16 @@ impl TouchInput {
     }
 
     fn family_held(&self, mapping: Mapping, family: Family) -> bool {
-        self.presses.iter().any(|p| p.mapping == mapping && p.source.family(mapping) == family)
+        self.presses
+            .iter()
+            .any(|p| p.mapping == mapping && p.source.family(mapping) == family)
     }
 
     pub(super) fn destination(&self, source: Source) -> Option<TouchScreen> {
-        self.presses.iter().find(|p| p.source == source).map(|p| p.screen)
+        self.presses
+            .iter()
+            .find(|p| p.source == source)
+            .map(|p| p.screen)
     }
 
     /// Release the mapping and destination saved at press, even after rebinding.
@@ -188,13 +202,20 @@ impl TouchInput {
         tick: u64,
     ) -> Vec<(Mapping, TouchScreen)> {
         if self.presses.iter().any(|p| p.source == source) && down {
-            for p in self.presses.iter_mut().filter(|p| p.source == source && p.releasing) {
+            for p in self
+                .presses
+                .iter_mut()
+                .filter(|p| p.source == source && p.releasing)
+            {
                 p.releasing = false;
                 p.tick = tick;
             }
             return if repeat {
-                self.presses.iter().filter(|p| p.source == source)
-                    .map(|p| (p.mapping, p.screen)).collect()
+                self.presses
+                    .iter()
+                    .filter(|p| p.source == source)
+                    .map(|p| (p.mapping, p.screen))
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -202,11 +223,21 @@ impl TouchInput {
         let mut edges = Vec::new();
         if down {
             for mapping in mappings {
-                if !self.presses.iter().any(|p| p.source == source && p.mapping == mapping) {
+                if !self
+                    .presses
+                    .iter()
+                    .any(|p| p.source == source && p.mapping == mapping)
+                {
                     if !self.family_held(mapping, source.family(mapping)) {
                         edges.push((mapping, screen));
                     }
-                    self.presses.push(Press { source, mapping, screen, tick, releasing: false });
+                    self.presses.push(Press {
+                        source,
+                        mapping,
+                        screen,
+                        tick,
+                        releasing: false,
+                    });
                     let active = (mapping, source.fixed());
                     if (source.fixed() || source.zalith()) && !self.active.contains(&active) {
                         self.active.push(active);
@@ -219,8 +250,12 @@ impl TouchInput {
                     p.releasing = true;
                 }
             }
-            let removed: Vec<_> = self.presses.extract_if(.., |p| p.source == source
-                && (!source.fixed() || p.tick != tick || !sampled(p.mapping))).collect();
+            let removed: Vec<_> = self
+                .presses
+                .extract_if(.., |p| {
+                    p.source == source && (!source.fixed() || p.tick != tick || !sampled(p.mapping))
+                })
+                .collect();
             for p in removed {
                 if !self.family_held(p.mapping, source.family(p.mapping)) {
                     edges.push((p.mapping, p.screen));
@@ -228,9 +263,12 @@ impl TouchInput {
             }
             for (slot, owner) in self.latched.iter_mut().enumerate() {
                 if *owner == Some(source)
-                    && let Some(p) = self.presses.iter().find(|p| p.source != source
-                        && toggle_slot(p.mapping) == Some(slot)
-                        && p.source.family(p.mapping) == Family::Bound) {
+                    && let Some(p) = self.presses.iter().find(|p| {
+                        p.source != source
+                            && toggle_slot(p.mapping) == Some(slot)
+                            && p.source.family(p.mapping) == Family::Bound
+                    })
+                {
                     *owner = Some(p.source);
                 }
             }
@@ -239,8 +277,10 @@ impl TouchInput {
     }
 
     pub(super) fn expire(&mut self, tick: u64) -> Vec<Mapping> {
-        let removed: Vec<_> = self.presses.extract_if(.., |p| p.source.fixed()
-            && p.releasing && p.tick != tick).collect();
+        let removed: Vec<_> = self
+            .presses
+            .extract_if(.., |p| p.source.fixed() && p.releasing && p.tick != tick)
+            .collect();
         let mut released = Vec::new();
         for p in removed {
             if !self.family_held(p.mapping, Family::Fixed) && !released.contains(&p.mapping) {
@@ -259,7 +299,10 @@ impl TouchInput {
             self.sneak_toggle = false;
         }
         self.presses.retain(|p| !p.source.fixed());
-        self.active.extract_if(.., |(_, fixed)| *fixed).map(|(mapping, _)| mapping).collect()
+        self.active
+            .extract_if(.., |(_, fixed)| *fixed)
+            .map(|(mapping, _)| mapping)
+            .collect()
     }
 
     pub(super) fn queue(&mut self, source: Source, mapping: Mapping) {
@@ -267,11 +310,23 @@ impl TouchInput {
     }
 
     pub(super) fn take_clicks(&mut self) -> Vec<Mapping> {
-        std::mem::take(&mut self.pending).into_iter().map(|(_, mapping)| mapping).collect()
+        std::mem::take(&mut self.pending)
+            .into_iter()
+            .map(|(_, mapping)| mapping)
+            .collect()
     }
 
-    pub(super) fn toggle_changed(&mut self, source: Source, mapping: Mapping, before: bool, after: bool) {
-        if !source.fixed() && before != after && let Some(slot) = toggle_slot(mapping) {
+    pub(super) fn toggle_changed(
+        &mut self,
+        source: Source,
+        mapping: Mapping,
+        before: bool,
+        after: bool,
+    ) {
+        if !source.fixed()
+            && before != after
+            && let Some(slot) = toggle_slot(mapping)
+        {
             self.latched[slot] = after.then_some(source);
         }
     }
@@ -279,10 +334,17 @@ impl TouchInput {
     /// A virtual toggle is cancelled, unless a bound physical owner remains.
     #[cfg(any(target_os = "android", test))]
     pub(super) fn cancel_zalith_toggle(&mut self, mapping: Mapping) -> bool {
-        let Some(slot) = toggle_slot(mapping) else { return false };
-        if !self.latched[slot].is_some_and(Source::zalith) { return false; }
-        self.latched[slot] = self.presses.iter().find(|p| p.mapping == mapping
-            && p.source.family(mapping) == Family::Bound).map(|p| p.source);
+        let Some(slot) = toggle_slot(mapping) else {
+            return false;
+        };
+        if !self.latched[slot].is_some_and(Source::zalith) {
+            return false;
+        }
+        self.latched[slot] = self
+            .presses
+            .iter()
+            .find(|p| p.mapping == mapping && p.source.family(mapping) == Family::Bound)
+            .map(|p| p.source);
         self.latched[slot].is_none()
     }
 
@@ -290,7 +352,10 @@ impl TouchInput {
     pub(super) fn clear_zalith(&mut self) -> Vec<Mapping> {
         self.pending.retain(|(source, _)| !source.zalith());
         self.presses.retain(|p| !p.source.zalith());
-        self.active.extract_if(.., |(_, fixed)| !*fixed).map(|(mapping, _)| mapping).collect()
+        self.active
+            .extract_if(.., |(_, fixed)| !*fixed)
+            .map(|(mapping, _)| mapping)
+            .collect()
     }
 
     #[cfg(any(target_os = "android", test))]
@@ -318,7 +383,10 @@ impl TouchInput {
 }
 
 fn sampled(mapping: Mapping) -> bool {
-    matches!(mapping, Ok(KeyCode::Space | KeyCode::ShiftLeft | KeyCode::ControlLeft))
+    matches!(
+        mapping,
+        Ok(KeyCode::Space | KeyCode::ShiftLeft | KeyCode::ControlLeft)
+    )
 }
 
 fn toggle_slot(mapping: Mapping) -> Option<usize> {
@@ -357,13 +425,19 @@ pub(super) fn request_key(request: TouchRequest) -> Option<KeyCode> {
 
 impl Game<'_> {
     pub(super) fn touch_playing(&self) -> bool {
-        self.options.execution_role.is_client() && self.focused
-            && self.screen == Screen::Playing && self.title.is_none() && self.player.is_some()
-            && !self.screen_over_playing() && self.pending_entry.is_none()
+        self.options.execution_role.is_client()
+            && self.focused
+            && self.screen == Screen::Playing
+            && self.title.is_none()
+            && self.player.is_some()
+            && !self.screen_over_playing()
+            && self.pending_entry.is_none()
             && self.startup_loading.is_none()
-             && self.integrated_starting.is_none() && !self.remote_loading()
-             && self.remote_touch_ready()
-            && self.pending_save.is_none() && self.pack_reload.is_none()
+            && self.integrated_starting.is_none()
+            && !self.remote_loading()
+            && self.remote_touch_ready()
+            && self.pending_save.is_none()
+            && self.pack_reload.is_none()
     }
 
     #[cfg(any(target_os = "android", test))]
@@ -383,7 +457,10 @@ impl Game<'_> {
             swimming: self.player.as_ref().is_some_and(|p| p.swimming),
             mounted: self.riding.is_some(),
             sneaking: self.keys.held(super::Mapping::Sneak),
-            shield_available: self.held().into_iter().chain(self.offhand.as_ref())
+            shield_available: self
+                .held()
+                .into_iter()
+                .chain(self.offhand.as_ref())
                 .any(|s| self.blocks_attacks(s).is_some()),
             ..TouchContext::default()
         }
@@ -395,13 +472,20 @@ impl Game<'_> {
     #[cfg(any(target_os = "android", test))]
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(super) fn touch_hold_uses(&self) -> bool {
-        let Some(stack) = self.held() else { return false };
-        let Some(info) = self.items().get(&stack.item) else { return false };
+        let Some(stack) = self.held() else {
+            return false;
+        };
+        let Some(info) = self.items().get(&stack.item) else {
+            return false;
+        };
         let id = info.id.trim_start_matches("minecraft:");
         info.consumable.is_some()
             || info.blocks_attacks.is_some()
             || id.ends_with("_spear")
-            || matches!(id, "bow" | "crossbow" | "trident" | "spyglass" | "goat_horn" | "brush")
+            || matches!(
+                id,
+                "bow" | "crossbow" | "trident" | "spyglass" | "goat_horn" | "brush"
+            )
     }
 
     #[cfg(any(target_os = "android", test))]
@@ -417,19 +501,25 @@ impl Game<'_> {
         down: bool,
         repeat: bool,
     ) -> Result<()> {
-        let screen = if self.screen == Screen::Playing && self.title.is_none()
-            && !self.screen_over_playing() {
+        let screen = if self.screen == Screen::Playing
+            && self.title.is_none()
+            && !self.screen_over_playing()
+        {
             TouchScreen::Playing
         } else {
             TouchScreen::Menu
         };
-        let edges = self.touch_input.edge(source, mappings, screen, down, repeat, self.ticks);
+        let edges = self
+            .touch_input
+            .edge(source, mappings, screen, down, repeat, self.ticks);
         for (mapping, destination) in edges {
             if source.fixed() {
                 self.sync_touch_mapping(mapping);
                 if down && destination == TouchScreen::Playing && self.touch_playing() {
                     match mapping {
-                        Err(_) | Ok(KeyCode::KeyE | KeyCode::KeyF) => self.touch_input.queue(source, mapping),
+                        Err(_) | Ok(KeyCode::KeyE | KeyCode::KeyF) => {
+                            self.touch_input.queue(source, mapping)
+                        }
                         Ok(KeyCode::Escape) => self.pad_back()?,
                         Ok(key) => self.key_pressed(key, key)?,
                     }
@@ -440,16 +530,23 @@ impl Game<'_> {
                     Err(button) if destination == TouchScreen::Playing => {
                         // A repeat belongs to the current screen, but release
                         // always cleans up the mapping saved at press.
-                        let action = if !down { super::KeyAction::Release }
-                            else if repeat { super::KeyAction::Repeat }
-                            else { super::KeyAction::Press };
-                        let playing = self.screen == Screen::Playing && self.title.is_none()
+                        let action = if !down {
+                            super::KeyAction::Release
+                        } else if repeat {
+                            super::KeyAction::Repeat
+                        } else {
+                            super::KeyAction::Press
+                        };
+                        let playing = self.screen == Screen::Playing
+                            && self.title.is_none()
                             && !self.screen_over_playing();
                         if let Some(pressed) = super::keyboard_button(!down || playing, action) {
                             if source.zalith() {
                                 if self.sleeping.is_none() || !pressed {
                                     self.set_mouse_input(button, pressed);
-                                    if pressed { self.touch_input.queue(source, mapping); }
+                                    if pressed {
+                                        self.touch_input.queue(source, mapping);
+                                    }
                                 }
                             } else {
                                 self.play_mouse(button, pressed)?;
@@ -457,12 +554,29 @@ impl Game<'_> {
                         }
                     }
                     Err(_) => {}
-                    Ok(KeyCode::ShiftLeft) if matches!(source, Source::Pad(_))
-                        && self.settings.controller.toggle_sneak && !self.settings.toggle_crouch => {
+                    Ok(KeyCode::ShiftLeft)
+                        if matches!(source, Source::Pad(_))
+                            && self.settings.controller.toggle_sneak
+                            && !self.settings.toggle_crouch =>
+                    {
                         if down {
-                            self.mapped_key(KeyCode::ShiftLeft, !self.toggles.is_down(0), false, KeyCode::ShiftLeft, source.held())?;
-                        } else if !self.touch_input.latched[0].is_some_and(|s| matches!(s, Source::Pad(_))) {
-                            self.mapped_key(KeyCode::ShiftLeft, false, false, KeyCode::ShiftLeft, source.held())?;
+                            self.mapped_key(
+                                KeyCode::ShiftLeft,
+                                !self.toggles.is_down(0),
+                                false,
+                                KeyCode::ShiftLeft,
+                                source.held(),
+                            )?;
+                        } else if !self.touch_input.latched[0]
+                            .is_some_and(|s| matches!(s, Source::Pad(_)))
+                        {
+                            self.mapped_key(
+                                KeyCode::ShiftLeft,
+                                false,
+                                false,
+                                KeyCode::ShiftLeft,
+                                source.held(),
+                            )?;
                         }
                     }
                     Ok(key) if matches!(source, Source::Mouse(_)) => {
@@ -474,14 +588,20 @@ impl Game<'_> {
                         }
                     }
                     Ok(key @ (KeyCode::KeyE | KeyCode::KeyF | KeyCode::KeyQ))
-                        if source.zalith() && down && self.touch_playing() => {
+                        if source.zalith() && down && self.touch_playing() =>
+                    {
                         self.keys.insert(key);
                         self.touch_input.queue(source, mapping);
                     }
                     Ok(key) => self.mapped_key(key, down, repeat, key, source.held())?,
                 }
                 if let Some((slot, was_down)) = toggle {
-                    self.touch_input.toggle_changed(source, mapping, was_down, self.toggles.is_down(slot));
+                    self.touch_input.toggle_changed(
+                        source,
+                        mapping,
+                        was_down,
+                        self.toggles.is_down(slot),
+                    );
                 }
             }
         }
@@ -495,24 +615,37 @@ impl Game<'_> {
             Ok(key) => {
                 if self.touch_input.held(mapping, true) || self.touch_input.held(mapping, false) {
                     self.keys.insert(key);
-                } else { self.keys.remove(&key); }
+                } else {
+                    self.keys.remove(&key);
+                }
             }
-            Err(MouseButton::Left) => self.left = self.touch_input.joined(mapping, self.toggles.is_down(2)),
-            Err(MouseButton::Right) => self.right = self.touch_input.joined(mapping, self.toggles.is_down(3)),
+            Err(MouseButton::Left) => {
+                self.left = self.touch_input.joined(mapping, self.toggles.is_down(2))
+            }
+            Err(MouseButton::Right) => {
+                self.right = self.touch_input.joined(mapping, self.toggles.is_down(3))
+            }
             Err(_) => {}
         }
     }
 
     pub(super) fn cancel_touch_input(&mut self) {
         let released = self.touch_input.clear();
-        for mapping in &released { self.sync_touch_mapping(*mapping); }
+        for mapping in &released {
+            self.sync_touch_mapping(*mapping);
+        }
         self.finish_touch_cancel(&released);
     }
 
     #[cfg(any(target_os = "android", test))]
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(super) fn cancel_zalith_input(&mut self) {
-        for source in self.touch_input.sources().into_iter().filter(|s| s.zalith()) {
+        for source in self
+            .touch_input
+            .sources()
+            .into_iter()
+            .filter(|s| s.zalith())
+        {
             if let Err(e) = self.input_from(source, Vec::new(), false, false) {
                 log::warn!("Tachyon: touch release: {e}");
             }
@@ -520,7 +653,8 @@ impl Game<'_> {
         let released = self.touch_input.clear_zalith();
         for mapping in &released {
             if self.touch_input.cancel_zalith_toggle(*mapping)
-                && let Some(slot) = toggle_slot(*mapping) {
+                && let Some(slot) = toggle_slot(*mapping)
+            {
                 self.toggles.0[slot].should_restore_state_on_screen_closed(false);
                 self.toggles.0[slot].reset();
             }
@@ -536,23 +670,35 @@ impl Game<'_> {
             self.attack_clicks = clicks;
             self.stop_remote_mining();
         }
-        if released.contains(&Err(MouseButton::Right)) && !self.right && self.using.is_some()
-            && self.remote.is_some() { self.remote_release_using(); }
+        if released.contains(&Err(MouseButton::Right))
+            && !self.right
+            && self.using.is_some()
+            && self.remote.is_some()
+        {
+            self.remote_release_using();
+        }
     }
 
     /// Called outside the overlay borrow, before the game requests its next tick.
     #[cfg(any(target_os = "android", test))]
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(super) fn apply_touch_frame(&mut self, frame: TouchFrame) -> Result<bool> {
-        if !self.touch_playing() { self.cancel_touch_input(); return Ok(false); }
+        if !self.touch_playing() {
+            self.cancel_touch_input();
+            return Ok(false);
+        }
         self.touch_input.movement = frame.movement;
         if frame.movement.is_some() || !frame.edges.is_empty() || !frame.requests.is_empty() {
             self.last_input = std::time::Instant::now();
         }
         for (button, mut down) in frame.edges {
-            if !self.touch_playing() { break; }
+            if !self.touch_playing() {
+                break;
+            }
             if button == Button::RightStick {
-                let Some(held) = self.touch_input.sneak_edge(down, frame.sneak_toggle) else { continue };
+                let Some(held) = self.touch_input.sneak_edge(down, frame.sneak_toggle) else {
+                    continue;
+                };
                 down = held;
             }
             if let Some(mapping) = button_mapping(button) {
@@ -560,28 +706,45 @@ impl Game<'_> {
             }
         }
         for request in frame.requests {
-            if !self.touch_playing() { break; }
+            if !self.touch_playing() {
+                break;
+            }
             match request {
-                TouchRequest::Settings => { self.cancel_touch_input(); return Ok(true); }
+                TouchRequest::Settings => {
+                    self.cancel_touch_input();
+                    return Ok(true);
+                }
                 TouchRequest::Debug => {
                     self.debug = !self.debug;
                     continue;
                 }
                 _ => {}
             }
-            let Some(key) = request_key(request) else { continue };
+            let Some(key) = request_key(request) else {
+                continue;
+            };
             self.input_from(Source::Request(request), vec![Ok(key)], true, false)?;
             self.input_from(Source::Request(request), Vec::new(), false, false)?;
         }
-        if !self.touch_playing() { self.cancel_touch_input(); }
+        if !self.touch_playing() {
+            self.cancel_touch_input();
+        }
         Ok(false)
     }
 
     pub(super) fn tick_touch_input(&mut self) -> Result<()> {
-        if !self.touch_playing() { self.cancel_touch_input(); return Ok(()); }
-        for mapping in self.touch_input.expire(self.ticks) { self.sync_touch_mapping(mapping); }
+        if !self.touch_playing() {
+            self.cancel_touch_input();
+            return Ok(());
+        }
+        for mapping in self.touch_input.expire(self.ticks) {
+            self.sync_touch_mapping(mapping);
+        }
         for mapping in self.touch_input.take_clicks() {
-            if !self.touch_playing() { self.cancel_touch_input(); break; }
+            if !self.touch_playing() {
+                self.cancel_touch_input();
+                break;
+            }
             match mapping {
                 Err(button) => self.click_mouse(button, true)?,
                 Ok(key) => self.key_pressed(key, key)?,

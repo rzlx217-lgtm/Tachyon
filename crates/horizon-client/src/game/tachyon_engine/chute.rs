@@ -128,7 +128,13 @@ impl Chute {
         }
         let count = stack.count.min(most.max(1));
         let position = if self.air.motion() < 0.0 { 1.0 } else { 0.0 };
-        self.accept(ItemStack { count, ..stack.clone() }, position);
+        self.accept(
+            ItemStack {
+                count,
+                ..stack.clone()
+            },
+            position,
+        );
         stack.count -= count;
         (stack.count > 0).then_some(stack)
     }
@@ -140,7 +146,10 @@ impl Chute {
         }
         let current = self.item.as_mut()?;
         let count = current.count.min(most);
-        let out = ItemStack { count, ..current.clone() };
+        let out = ItemStack {
+            count,
+            ..current.clone()
+        };
         current.count -= count;
         if current.count == 0 {
             self.item = None;
@@ -203,7 +212,9 @@ impl Chute {
 /// `ChuteBlockEntity.read` starts interpolation at the saved height. Read
 /// the owner's rows separately: one bad stack must not empty every chute.
 pub(super) fn read(value: &serde_json::Value) -> HashMap<[i32; 3], Chute> {
-    let Some(rows) = value.as_array() else { return HashMap::new() };
+    let Some(rows) = value.as_array() else {
+        return HashMap::new();
+    };
     rows.iter()
         .filter_map(|row| {
             let (pos, mut chute) = serde_json::from_value::<([i32; 3], Chute)>(row.clone()).ok()?;
@@ -256,7 +267,11 @@ fn open(facing: Dir, shape: ChuteShape) -> bool {
 /// block below and opposite its facing, not the block directly below.
 fn target(pos: [i32; 3], facing: Dir) -> [i32; 3] {
     let below = add(pos, Dir::Down.offset());
-    if facing.axis() == Axis::Y { below } else { add(below, facing.opposite().offset()) }
+    if facing.axis() == Axis::Y {
+        below
+    } else {
+        add(below, facing.opposite().offset())
+    }
 }
 
 // getInputChute reverses Iterate.directions, skipping its first (down).
@@ -264,7 +279,11 @@ const INPUT_FACINGS: [Dir; 5] = [Dir::Down, Dir::South, Dir::North, Dir::East, D
 
 fn input_pos(pos: [i32; 3], facing: Dir) -> [i32; 3] {
     let above = add(pos, Dir::Up.offset());
-    if facing == Dir::Down { above } else { add(above, facing.offset()) }
+    if facing == Dir::Down {
+        above
+    } else {
+        add(above, facing.offset())
+    }
 }
 
 fn neighbours(pos: [i32; 3], facing: Dir) -> impl Iterator<Item = [i32; 3]> {
@@ -305,7 +324,10 @@ pub(super) fn airflow(
     order.sort_by_key(|p| (p[1], p[0], p[2]));
     for &pos in order.iter().rev() {
         let pull = pulls.get(&pos).copied().unwrap_or_else(|| {
-            inputs(parts, pos).iter().map(|p| air.get(p).map_or(0.0, |a| a.pull)).sum()
+            inputs(parts, pos)
+                .iter()
+                .map(|p| air.get(p).map_or(0.0, |a| a.pull))
+                .sum()
         });
         air.entry(pos).or_default().pull = pull;
     }
@@ -317,7 +339,8 @@ pub(super) fn airflow(
         };
         let below = target(pos, facing);
         let push = pushes.get(&pos).copied().unwrap_or_else(|| {
-            air.get(&below).map_or(0.0, |a| a.push / inputs(parts, below).len().max(1) as f32)
+            air.get(&below)
+                .map_or(0.0, |a| a.push / inputs(parts, below).len().max(1) as f32)
         });
         air.entry(pos).or_default().push = push;
     }
@@ -332,7 +355,9 @@ fn kind(registry: &BlockRegistry, state: BlockStateId) -> Option<Part> {
 /// `ChuteBlock.updateChuteState`: exposed ends are intersections;
 /// straight diagonal runs are normal, or keep their iron casing.
 fn updated(pos: [i32; 3], part: Part, at: impl Fn([i32; 3]) -> Option<Part>) -> Part {
-    let Part::Chute(facing, shape) = part else { return part };
+    let Part::Chute(facing, shape) = part else {
+        return part;
+    };
     if facing != Dir::Down && !matches!(at(target(pos, facing)), Some(Part::Chute(_, _))) {
         return Part::Chute(Dir::Down, ChuteShape::Normal);
     }
@@ -354,7 +379,11 @@ fn updated(pos: [i32; 3], part: Part, at: impl Fn([i32; 3]) -> Option<Part>) -> 
             Some(Part::Chute(Dir::Down, _) | Part::Funnel(Dir::Down))
         )
     {
-        if shape == ChuteShape::Encased { shape } else { ChuteShape::Normal }
+        if shape == ChuteShape::Encased {
+            shape
+        } else {
+            ChuteShape::Normal
+        }
     } else {
         ChuteShape::Intersection
     };
@@ -362,22 +391,37 @@ fn updated(pos: [i32; 3], part: Part, at: impl Fn([i32; 3]) -> Option<Part>) -> 
 }
 
 fn with_part(registry: &BlockRegistry, state: BlockStateId, part: Part) -> BlockStateId {
-    let Some(current) = registry.state(state) else { return state };
-    let Part::Chute(facing, shape) = part else { return state };
+    let Some(current) = registry.state(state) else {
+        return state;
+    };
+    let Part::Chute(facing, shape) = part else {
+        return state;
+    };
     let mut next = current.clone();
-    next.properties
-        .insert("half".into(), if facing == Dir::Down { "bottom" } else { "top" }.into());
+    next.properties.insert(
+        "half".into(),
+        if facing == Dir::Down { "bottom" } else { "top" }.into(),
+    );
     if facing != Dir::Down {
-        next.properties.insert("facing".into(), facing.name().into());
+        next.properties
+            .insert("facing".into(), facing.name().into());
     }
-    next.properties.insert("shape".into(), shape.property().into());
+    next.properties
+        .insert("shape".into(), shape.property().into());
     registry.id(&next).unwrap_or(state)
 }
 
 fn chute_facing_for(ctx: &PlaceContext) -> Dir {
     let o = ctx.face.normal();
-    let face = Dir::ALL.into_iter().find(|d| d.offset() == o).unwrap_or(Dir::Down);
-    if !ctx.sneaking && face.axis() != Axis::Y { face } else { Dir::Down }
+    let face = Dir::ALL
+        .into_iter()
+        .find(|d| d.offset() == o)
+        .unwrap_or(Dir::Down);
+    if !ctx.sneaking && face.axis() != Axis::Y {
+        face
+    } else {
+        Dir::Down
+    }
 }
 
 fn resolved_chute_state<L: LevelAccess + ?Sized>(
@@ -394,8 +438,13 @@ fn resolved_chute_state<L: LevelAccess + ?Sized>(
     });
     let mut placed = with_part(registry, state, part);
     if let Some(old) = registry.state(before)
-        && (matches!(old.name.as_str(), "minecraft:water" | "minecraft:bubble_column")
-            || old.properties.get("waterlogged").is_some_and(|v| v == "true"))
+        && (matches!(
+            old.name.as_str(),
+            "minecraft:water" | "minecraft:bubble_column"
+        ) || old
+            .properties
+            .get("waterlogged")
+            .is_some_and(|v| v == "true"))
         && let Some(current) = registry.state(placed)
     {
         let mut wet = current.clone();
@@ -429,7 +478,10 @@ pub(super) fn preview_place<L: LevelAccess + ?Sized>(
         return None;
     }
     let before = level.block_state(proposed);
-    Some((proposed, resolved_chute_state(registry, level, proposed, state, before, facing)))
+    Some((
+        proposed,
+        resolved_chute_state(registry, level, proposed, state, before, facing),
+    ))
 }
 
 /// `ChuteBlock.getStateForPlacement`, using stair properties only as
@@ -450,7 +502,9 @@ pub(in crate::game) fn place<L: LevelAccess + ?Sized>(
     let facing = chute_facing_for(ctx);
     let before = level.block_state(proposed);
     let outcome = b.place_block(level, ticks, ctx);
-    let PlaceOutcome::Placed { pos, state } = outcome else { return outcome };
+    let PlaceOutcome::Placed { pos, state } = outcome else {
+        return outcome;
+    };
     let placed = resolved_chute_state(registry, level, pos, state, before, facing);
     if placed != state {
         b.set_block(level, ticks, pos, placed, flags::UPDATE_ALL);
@@ -462,7 +516,10 @@ pub(in crate::game) fn place<L: LevelAccess + ?Sized>(
 fn ejection(pos: [i32; 3], up: bool, motion: f32) -> ([f64; 3], [f64; 3]) {
     let [x, y, z] = pos.map(f64::from);
     if up {
-        ([x + 0.5, y + 1.0, z + 0.5], [0.0, f64::from(motion) * 2.0, 0.0])
+        (
+            [x + 0.5, y + 1.0, z + 0.5],
+            [0.0, f64::from(motion) * 2.0, 0.0],
+        )
     } else {
         ([x + 0.5, y - 0.25, z + 0.5], [0.0, -0.25, 0.0])
     }
@@ -473,8 +530,11 @@ fn ejection(pos: [i32; 3], up: bool, motion: f32) -> ([f64; 3], [f64; 3]) {
 fn search_area(pos: [i32; 3], reach: f32) -> Aabb {
     let [x, y, z] = pos.map(f64::from);
     let radius = f64::from(0.45f32);
-    Aabb::new(Vec3::new(x + 0.5, y - f64::from(reach), z + 0.5), Vec3::new(x + 0.5, y, z + 0.5))
-        .inflate(Vec3::new(radius, radius, radius))
+    Aabb::new(
+        Vec3::new(x + 0.5, y - f64::from(reach), z + 0.5),
+        Vec3::new(x + 0.5, y, z + 0.5),
+    )
+    .inflate(Vec3::new(radius, radius, radius))
 }
 
 /// `AbstractChuteBlock.updateEntityAfterFallOn`: the open mouth's centre.
@@ -505,7 +565,10 @@ struct Ends<'g, 'r> {
 
 impl Ends<'_, '_> {
     fn loaded(&self, pos: [i32; 3]) -> bool {
-        self.game.world.chunks.contains_key(&(pos[0] >> 4, pos[2] >> 4))
+        self.game
+            .world
+            .chunks
+            .contains_key(&(pos[0] >> 4, pos[2] >> 4))
     }
     fn empty(&self, pos: [i32; 3]) -> bool {
         if !self.loaded(pos) {
@@ -531,7 +594,11 @@ impl Ends<'_, '_> {
         if !simulate {
             OWNERS.with_borrow_mut(|owners| {
                 let owner = owners.entry(self.game.dim.id()).or_default();
-                owner.chutes.entry(pos).or_default().accept(item.clone(), position);
+                owner
+                    .chutes
+                    .entry(pos)
+                    .or_default()
+                    .accept(item.clone(), position);
             });
         }
         None
@@ -549,7 +616,9 @@ impl Transfer for Ends<'_, '_> {
         let face = if up { Direction::Up } else { Direction::Down };
         let at = (pos[0], pos[1], pos[2]);
         match filter {
-            Some(want) => self.game.tachyon_container_take_filtered(at, face, most, want),
+            Some(want) => self
+                .game
+                .tachyon_container_take_filtered(at, face, most, want),
             None => self.game.tachyon_container_take(at, face, most),
         }
     }
@@ -611,7 +680,10 @@ impl Transfer for Ends<'_, '_> {
                 return Some(item.clone());
             }
             // Missing chunks may contain a branch; they aren't open air.
-            if INPUT_FACINGS.into_iter().any(|d| !self.loaded(input_pos(self.pos, d))) {
+            if INPUT_FACINGS
+                .into_iter()
+                .any(|d| !self.loaded(input_pos(self.pos, d)))
+            {
                 return Some(item.clone());
             }
         }
@@ -640,7 +712,9 @@ impl Transfer for Ends<'_, '_> {
 
 impl Game<'_> {
     pub(in crate::game) fn tachyon_chute(&self, pos: [i32; 3]) -> Option<(Dir, ChuteShape)> {
-        let part = self.tachyon_kinds()?.part(self.world.block(pos[0], pos[1], pos[2]).0)?;
+        let part = self
+            .tachyon_kinds()?
+            .part(self.world.block(pos[0], pos[1], pos[2]).0)?;
         match part {
             Part::Chute(d, shape) => Some((d, shape)),
             Part::SmartChute => Some((Dir::Down, ChuteShape::Normal)),
@@ -648,12 +722,16 @@ impl Game<'_> {
         }
     }
     fn tachyon_chute_limit(&self, stack: &ItemStack) -> u32 {
-        if let Some(horizon_core::nbt::Tag::Int(n)) =
-            stack.data().and_then(|d| d.other("minecraft:max_stack_size"))
+        if let Some(horizon_core::nbt::Tag::Int(n)) = stack
+            .data()
+            .and_then(|d| d.other("minecraft:max_stack_size"))
         {
             return (*n).max(1) as u32;
         }
-        self.items().get(&stack.item).map_or(64, |i| i.max_stack).max(1)
+        self.items()
+            .get(&stack.item)
+            .map_or(64, |i| i.max_stack)
+            .max(1)
     }
     pub(in crate::game) fn tachyon_chute_put(
         &mut self,
@@ -713,7 +791,10 @@ impl Game<'_> {
     ) -> Option<ItemStack> {
         OWNERS.with_borrow(|owners| {
             let item = owners.get(self.dim.id())?.chutes.get(&pos)?.item.as_ref()?;
-            (most > 0).then(|| ItemStack { count: item.count.min(most), ..item.clone() })
+            (most > 0).then(|| ItemStack {
+                count: item.count.min(most),
+                ..item.clone()
+            })
         })
     }
     /// A hopper puts back only what it just took and couldn't insert.
@@ -733,10 +814,15 @@ impl Game<'_> {
     /// Neighbour updates belong to Create, not to the template's stairs.
     pub(super) fn tachyon_chute_shapes(&mut self) {
         let parts = OWNERS.with_borrow(|owners| {
-            owners.get(self.dim.id()).map(|o| o.index.parts.clone()).unwrap_or_default()
+            owners
+                .get(self.dim.id())
+                .map(|o| o.index.parts.clone())
+                .unwrap_or_default()
         });
         for (&pos, &part) in &parts {
-            let Part::Chute(facing, _) = part else { continue };
+            let Part::Chute(facing, _) = part else {
+                continue;
+            };
             if neighbours(pos, facing)
                 .any(|p| !self.world.chunks.contains_key(&(p[0] >> 4, p[2] >> 4)))
             {
@@ -764,7 +850,10 @@ impl Game<'_> {
         let mut reach = air.bottom_reach();
         for i in 1..=reach.ceil() as i32 {
             let below = [pos[0], pos[1] - i, pos[2]];
-            if !self.world.chunks.contains_key(&(below[0] >> 4, below[2] >> 4))
+            if !self
+                .world
+                .chunks
+                .contains_key(&(below[0] >> 4, below[2] >> 4))
                 || self
                     .res
                     .facts()
@@ -784,7 +873,11 @@ impl Game<'_> {
         let root = self.save.root.clone();
         let (parts, flows, powered_set) = OWNERS.with_borrow(|owners| {
             let Some(owner) = owners.get(dimension) else {
-                return (HashMap::new(), HashMap::new(), std::collections::HashSet::new());
+                return (
+                    HashMap::new(),
+                    HashMap::new(),
+                    std::collections::HashSet::new(),
+                );
             };
             let parts: HashMap<[i32; 3], Part> = owner
                 .index
@@ -812,7 +905,11 @@ impl Game<'_> {
             }
             let air = flows.get(&pos).copied().unwrap_or_default();
             let mut chute = OWNERS.with_borrow(|owners| {
-                owners.get(dimension).and_then(|o| o.chutes.get(&pos)).cloned().unwrap_or_default()
+                owners
+                    .get(dimension)
+                    .and_then(|o| o.chutes.get(&pos))
+                    .cloned()
+                    .unwrap_or_default()
             });
             let before = chute.clone();
             let mut received = false;
@@ -821,7 +918,10 @@ impl Game<'_> {
             if !powered && chute.search_due() {
                 let area = search_area(pos, chute.bottom_pull_distance);
                 let i = self.dropped.iter().position(|d| {
-                    d.health > 0 && d.stack.count > 0 && d.bounds().intersects(area) && chute.matches_filter(&d.stack.item)
+                    d.health > 0
+                        && d.stack.count > 0
+                        && d.bounds().intersects(area)
+                        && chute.matches_filter(&d.stack.item)
                 });
                 if let Some(i) = i {
                     let item = self.dropped.remove(i);
@@ -861,15 +961,19 @@ impl Game<'_> {
                     }
                 }
             }
-            chute.tick_with(&mut Ends {
-                game: self,
-                pos,
-                facing,
-                shape,
-                air,
-                parts: &parts,
-                flows: &flows,
-            }, smart, powered);
+            chute.tick_with(
+                &mut Ends {
+                    game: self,
+                    pos,
+                    facing,
+                    shape,
+                    air,
+                    parts: &parts,
+                    flows: &flows,
+                },
+                smart,
+                powered,
+            );
             // Fast upward air can receive and pass a stack this tick,
             // leaving both snapshots empty but changing a neighbour.
             let transferred = received || chute.item != before.item;
@@ -900,7 +1004,9 @@ impl Game<'_> {
                 .chutes
                 .iter()
                 .filter_map(|(pos, offsets)| {
-                    let Part::Chute(Dir::Down, shape) = index.parts.get(pos)? else { return None };
+                    let Part::Chute(Dir::Down, shape) = index.parts.get(pos)? else {
+                        return None;
+                    };
                     let height = offsets[0] + (offsets[1] - offsets[0]) * alpha as f32;
                     if *shape != ChuteShape::Window && (offsets[2] == 0.0 || height > 0.5) {
                         return None;
@@ -953,7 +1059,10 @@ mod tests {
             if filter.is_some_and(|f| &*stack.item != f) {
                 return None;
             }
-            let out = ItemStack { count: stack.count.min(most), ..stack.clone() };
+            let out = ItemStack {
+                count: stack.count.min(most),
+                ..stack.clone()
+            };
             stack.count -= out.count;
             if stack.count == 0 {
                 *cell = None;
@@ -980,27 +1089,83 @@ mod tests {
                 self.given += count;
                 match cell {
                     Some(stack) => stack.count += count,
-                    None => *cell = Some(ItemStack { count, ..item.clone() }),
+                    None => {
+                        *cell = Some(ItemStack {
+                            count,
+                            ..item.clone()
+                        })
+                    }
                 }
             }
-            (count < item.count).then(|| ItemStack { count: item.count - count, ..item.clone() })
+            (count < item.count).then(|| ItemStack {
+                count: item.count - count,
+                ..item.clone()
+            })
         }
     }
 
     #[test]
     fn a_chute_falls_without_air_and_rises_only_with_positive_air() {
         assert_eq!(Air::default().motion(), -0.2);
-        assert_eq!(Air { push: 128.0, pull: 0.0 }.motion(), 0.1);
-        assert_eq!(Air { push: 0.0, pull: 256.0 }.motion(), 0.2);
-        assert_eq!(Air { push: -128.0, pull: 0.0 }.motion(), -0.3);
-        assert_eq!(Air { push: 128.0, pull: -128.0 }.motion(), -0.2);
-        assert_eq!(Air { push: 4096.0, pull: 0.0 }.motion(), 1.0);
-        assert_eq!(Air { push: -4096.0, pull: 0.0 }.motion(), -1.2);
+        assert_eq!(
+            Air {
+                push: 128.0,
+                pull: 0.0
+            }
+            .motion(),
+            0.1
+        );
+        assert_eq!(
+            Air {
+                push: 0.0,
+                pull: 256.0
+            }
+            .motion(),
+            0.2
+        );
+        assert_eq!(
+            Air {
+                push: -128.0,
+                pull: 0.0
+            }
+            .motion(),
+            -0.3
+        );
+        assert_eq!(
+            Air {
+                push: 128.0,
+                pull: -128.0
+            }
+            .motion(),
+            -0.2
+        );
+        assert_eq!(
+            Air {
+                push: 4096.0,
+                pull: 0.0
+            }
+            .motion(),
+            1.0
+        );
+        assert_eq!(
+            Air {
+                push: -4096.0,
+                pull: 0.0
+            }
+            .motion(),
+            -1.2
+        );
     }
 
     #[test]
     fn an_empty_upward_chute_searches_even_without_bottom_reach_then_waits_five_ticks() {
-        let mut chute = Chute { air: Air { push: 256.0, pull: 0.0 }, ..Chute::default() };
+        let mut chute = Chute {
+            air: Air {
+                push: 256.0,
+                pull: 0.0,
+            },
+            ..Chute::default()
+        };
         assert_eq!(chute.air.bottom_reach(), 0.0);
         assert!(chute.search_due());
         for _ in 0..5 {
@@ -1013,10 +1178,38 @@ mod tests {
         assert!(!search_area([0, 10, 0], 0.0).intersects(far));
         assert!(search_area([0, 10, 0], 2.0).intersects(far));
         assert!(!Chute::default().search_due());
-        assert_eq!(Air { push: 0.0, pull: 16.0 }.bottom_reach(), 0.5);
-        assert_eq!(Air { push: 0.0, pull: 32.0 }.bottom_reach(), 1.0);
-        assert_eq!(Air { push: 0.0, pull: 64.0 }.bottom_reach(), 2.0);
-        assert_eq!(Air { push: 0.0, pull: 128.0 }.bottom_reach(), 3.0);
+        assert_eq!(
+            Air {
+                push: 0.0,
+                pull: 16.0
+            }
+            .bottom_reach(),
+            0.5
+        );
+        assert_eq!(
+            Air {
+                push: 0.0,
+                pull: 32.0
+            }
+            .bottom_reach(),
+            1.0
+        );
+        assert_eq!(
+            Air {
+                push: 0.0,
+                pull: 64.0
+            }
+            .bottom_reach(),
+            2.0
+        );
+        assert_eq!(
+            Air {
+                push: 0.0,
+                pull: 128.0
+            }
+            .bottom_reach(),
+            3.0
+        );
     }
 
     #[test]
@@ -1024,15 +1217,27 @@ mod tests {
         let item = Aabb::of_size(Vec3::new(0.5, 11.0, 0.5), Vec3::new(0.25, 0.25, 0.25));
         assert!(falling_at_top([0, 10, 0], item, 11.1, -0.1));
         assert!(!falling_at_top([0, 10, 0], item, 10.9, 0.1));
-        assert!(!falling_at_top([0, 10, 0], item.move_by(Vec3::new(1.0, 0.0, 0.0)), 11.1, -0.1));
-        assert!(falling_at_top([0, 10, 0], item.move_by(Vec3::new(0.0, -1.0, 0.0)), 11.1, -1.0));
+        assert!(!falling_at_top(
+            [0, 10, 0],
+            item.move_by(Vec3::new(1.0, 0.0, 0.0)),
+            11.1,
+            -0.1
+        ));
+        assert!(falling_at_top(
+            [0, 10, 0],
+            item.move_by(Vec3::new(0.0, -1.0, 0.0)),
+            11.1,
+            -1.0
+        ));
     }
 
     #[test]
     fn an_empty_chute_takes_16_from_above_and_waits_that_tick() {
         let mut chute = Chute::default();
-        let mut ends =
-            TestEnds { above: Some(ItemStack::new("minecraft:stone", 32)), ..TestEnds::default() };
+        let mut ends = TestEnds {
+            above: Some(ItemStack::new("minecraft:stone", 32)),
+            ..TestEnds::default()
+        };
         chute.tick(&mut ends);
         assert_eq!(chute.item, Some(ItemStack::new("minecraft:stone", 16)));
         assert_eq!(chute.position, 1.0);
@@ -1060,8 +1265,10 @@ mod tests {
     fn a_full_inventory_holds_the_stack_halfway_and_partial_output_keeps_the_rest() {
         let mut chute = Chute::default();
         chute.accept(ItemStack::new("minecraft:stone", 16), 1.0);
-        let mut ends =
-            TestEnds { below: Some(ItemStack::new("minecraft:stone", 64)), ..TestEnds::default() };
+        let mut ends = TestEnds {
+            below: Some(ItemStack::new("minecraft:stone", 64)),
+            ..TestEnds::default()
+        };
         for _ in 0..10 {
             chute.tick(&mut ends);
         }
@@ -1081,19 +1288,34 @@ mod tests {
     fn a_bottom_chute_drops_its_stack_and_an_upper_end_ejects_with_its_motion() {
         let mut chute = Chute::default();
         chute.accept(ItemStack::new("minecraft:stone", 8), 1.0);
-        let mut ends = TestEnds { drop: true, ..TestEnds::default() };
+        let mut ends = TestEnds {
+            drop: true,
+            ..TestEnds::default()
+        };
         for _ in 0..7 {
             chute.tick(&mut ends);
         }
         assert_eq!(ends.dropped, [ItemStack::new("minecraft:stone", 8)]);
         assert!(chute.item.is_none());
-        assert_eq!(ejection([2, 10, -3], false, -0.2), ([2.5, 9.75, -2.5], [0.0, -0.25, 0.0]));
+        assert_eq!(
+            ejection([2, 10, -3], false, -0.2),
+            ([2.5, 9.75, -2.5], [0.0, -0.25, 0.0])
+        );
         let (at, velocity) = ejection([2, 10, -3], true, 0.1);
         assert_eq!(at, [2.5, 11.0, -2.5]);
         assert!((velocity[1] - 0.2).abs() < 1e-7);
-        let mut chute = Chute { air: Air { push: 256.0, pull: 0.0 }, ..Chute::default() };
+        let mut chute = Chute {
+            air: Air {
+                push: 256.0,
+                pull: 0.0,
+            },
+            ..Chute::default()
+        };
         chute.accept(ItemStack::new("minecraft:stone", 8), 0.0);
-        let mut ends = TestEnds { drop: true, ..TestEnds::default() };
+        let mut ends = TestEnds {
+            drop: true,
+            ..TestEnds::default()
+        };
         for _ in 0..6 {
             chute.tick(&mut ends);
         }
@@ -1103,9 +1325,17 @@ mod tests {
 
     #[test]
     fn upward_air_takes_below_and_gives_above() {
-        let mut chute = Chute { air: Air { push: 256.0, pull: 0.0 }, ..Chute::default() };
-        let mut ends =
-            TestEnds { below: Some(ItemStack::new("minecraft:stone", 16)), ..TestEnds::default() };
+        let mut chute = Chute {
+            air: Air {
+                push: 256.0,
+                pull: 0.0,
+            },
+            ..Chute::default()
+        };
+        let mut ends = TestEnds {
+            below: Some(ItemStack::new("minecraft:stone", 16)),
+            ..TestEnds::default()
+        };
         chute.tick(&mut ends);
         assert_eq!(chute.position, 0.0);
         assert!(ends.below.is_none());
@@ -1118,7 +1348,13 @@ mod tests {
 
     #[test]
     fn fast_upward_air_can_pass_a_newly_received_entity_in_the_same_tick() {
-        let mut chute = Chute { air: Air { push: 1280.0, pull: 0.0 }, ..Chute::default() };
+        let mut chute = Chute {
+            air: Air {
+                push: 1280.0,
+                pull: 0.0,
+            },
+            ..Chute::default()
+        };
         let mut ends = TestEnds::default();
         assert!(chute.accept(ItemStack::new("minecraft:stone", 8), 0.4));
         chute.tick(&mut ends);
@@ -1129,8 +1365,20 @@ mod tests {
     #[test]
     fn a_chute_never_merges_a_second_stack_and_keeps_oversized_remainders() {
         let mut chute = Chute::default();
-        assert_eq!(chute.insert(ItemStack::new("minecraft:stone", 80), 64).unwrap().count, 16);
-        assert_eq!(chute.insert(ItemStack::new("minecraft:stone", 8), 64).unwrap().count, 8);
+        assert_eq!(
+            chute
+                .insert(ItemStack::new("minecraft:stone", 80), 64)
+                .unwrap()
+                .count,
+            16
+        );
+        assert_eq!(
+            chute
+                .insert(ItemStack::new("minecraft:stone", 8), 64)
+                .unwrap()
+                .count,
+            8
+        );
         assert_eq!(chute.item.unwrap().count, 64);
     }
 
@@ -1159,7 +1407,11 @@ mod tests {
         ]);
         let air = airflow(
             &parts,
-            &[([0, 0, 0], false, 256.0), ([0, 2, 0], true, 64.0), ([1, 1, 0], true, 32.0)],
+            &[
+                ([0, 0, 0], false, 256.0),
+                ([0, 2, 0], true, 64.0),
+                ([1, 1, 0], true, 32.0),
+            ],
         );
         assert_eq!(air[&[0, 1, 0]].push, 128.0);
         assert_eq!(air[&[1, 1, 0]].push, 128.0);
@@ -1229,7 +1481,10 @@ mod tests {
         let mut first = Chute::default();
         first.accept(ItemStack::new("minecraft:stone", 8), 0.51);
         let mut second = Chute {
-            air: Air { push: 0.0, pull: 128.0 },
+            air: Air {
+                push: 0.0,
+                pull: 128.0,
+            },
             bottom_pull_distance: 3.0,
             ..Chute::default()
         };
@@ -1267,7 +1522,11 @@ mod tests {
         smart.tick_with(&mut ends, true, false);
         assert!(smart.item.is_none());
         assert_eq!(ends.above.as_ref().unwrap().count, 64);
-        assert!(smart.insert(ItemStack::new("minecraft:stone", 8), 64).is_some());
+        assert!(
+            smart
+                .insert(ItemStack::new("minecraft:stone", 8), 64)
+                .is_some()
+        );
 
         ends.above = Some(ItemStack::new("minecraft:iron_ingot", 64));
         // Redstone power pauses both extraction and movement.
@@ -1288,14 +1547,21 @@ mod tests {
         // Interact: item sets filter on smart chute, empty sneak clears filter, empty hand takes stack.
         let mut c = Chute::default();
         assert_eq!(
-            c.interact(true, Some(&ItemStack::new("minecraft:gold_ingot", 1)), false),
+            c.interact(
+                true,
+                Some(&ItemStack::new("minecraft:gold_ingot", 1)),
+                false
+            ),
             ChuteInteract::SetFilter("minecraft:gold_ingot".into())
         );
         assert_eq!(c.filter.as_deref(), Some("minecraft:gold_ingot"));
         assert_eq!(c.interact(true, None, true), ChuteInteract::ClearFilter);
         assert!(c.filter.is_none());
         c.accept(ItemStack::new("minecraft:diamond", 5), 0.5);
-        assert_eq!(c.interact(false, None, false), ChuteInteract::Take(ItemStack::new("minecraft:diamond", 5)));
+        assert_eq!(
+            c.interact(false, None, false),
+            ChuteInteract::Take(ItemStack::new("minecraft:diamond", 5))
+        );
         assert!(c.item.is_none());
     }
 }

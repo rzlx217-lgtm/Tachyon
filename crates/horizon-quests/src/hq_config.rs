@@ -68,8 +68,14 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    pub const DEFAULT: Self =
-        Self { example_chapter: true, quest_book: true, parties: true, party_size: 8, detection_delay: 0, completion_messages: true };
+    pub const DEFAULT: Self = Self {
+        example_chapter: true,
+        quest_book: true,
+        parties: true,
+        party_size: 8,
+        detection_delay: 0,
+        completion_messages: true,
+    };
 }
 
 impl Default for ServerConfig {
@@ -86,7 +92,10 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
-    pub const DEFAULT: Self = Self { toasts: true, toast_seconds: 5 };
+    pub const DEFAULT: Self = Self {
+        toasts: true,
+        toast_seconds: 5,
+    };
 
     /// How long a toast stays, in window ticks (20 a second).
     pub fn toast_ticks(self) -> u32 {
@@ -109,18 +118,34 @@ impl Reader<'_> {
     fn bool(&mut self, key: &str, value: &toml::Value, into: &mut bool) {
         match value.as_bool() {
             Some(on) => *into = on,
-            None => self.problems.push(format!("`{key}` must be true or false, not {value}")),
+            None => self
+                .problems
+                .push(format!("`{key}` must be true or false, not {value}")),
         }
     }
 
     /// A whole number in `range`, or `zero_ok` for 0.
-    fn number(&mut self, key: &str, value: &toml::Value, range: std::ops::RangeInclusive<u32>, zero_ok: bool, into: &mut u32) {
-        let found = value.as_integer().and_then(|n| u32::try_from(n).ok()).filter(|n| range.contains(n) || (zero_ok && *n == 0));
+    fn number(
+        &mut self,
+        key: &str,
+        value: &toml::Value,
+        range: std::ops::RangeInclusive<u32>,
+        zero_ok: bool,
+        into: &mut u32,
+    ) {
+        let found = value
+            .as_integer()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| range.contains(n) || (zero_ok && *n == 0));
         match found {
             Some(n) => *into = n,
             None => {
                 let zero = if zero_ok { " or 0" } else { "" };
-                self.problems.push(format!("`{key}` must be a whole number from {} to {}{zero}, not {value}", range.start(), range.end()));
+                self.problems.push(format!(
+                    "`{key}` must be a whole number from {} to {}{zero}, not {value}",
+                    range.start(),
+                    range.end()
+                ));
             }
         }
     }
@@ -131,7 +156,10 @@ fn table(text: &str, problems: &mut Vec<String>) -> Option<toml::Table> {
     match text.trim_start_matches('\u{feff}').parse::<toml::Table>() {
         Ok(table) => Some(table),
         Err(e) => {
-            problems.push(format!("not valid TOML, every setting stays at its default: {}", e.message()));
+            problems.push(format!(
+                "not valid TOML, every setting stays at its default: {}",
+                e.message()
+            ));
             None
         }
     }
@@ -145,16 +173,22 @@ pub fn parse(text: &str) -> (ServerConfig, Vec<String>) {
     let Some(table) = table(text, &mut problems) else {
         return (config, problems);
     };
-    let mut read = Reader { problems: &mut problems };
+    let mut read = Reader {
+        problems: &mut problems,
+    };
     for (key, value) in &table {
         match key.as_str() {
             "example_chapter" => read.bool(key, value, &mut config.example_chapter),
             "quest_book" => read.bool(key, value, &mut config.quest_book),
             "parties" => read.bool(key, value, &mut config.parties),
             "party_size" => read.number(key, value, 2..=100, true, &mut config.party_size),
-            "detection_delay" => read.number(key, value, 1..=1200, true, &mut config.detection_delay),
+            "detection_delay" => {
+                read.number(key, value, 1..=1200, true, &mut config.detection_delay)
+            }
             "completion_messages" => read.bool(key, value, &mut config.completion_messages),
-            other => read.problems.push(format!("unknown setting `{other}`, ignored")),
+            other => read
+                .problems
+                .push(format!("unknown setting `{other}`, ignored")),
         }
     }
     (config, problems)
@@ -167,12 +201,16 @@ pub fn parse_client(text: &str) -> (ClientConfig, Vec<String>) {
     let Some(table) = table(text, &mut problems) else {
         return (config, problems);
     };
-    let mut read = Reader { problems: &mut problems };
+    let mut read = Reader {
+        problems: &mut problems,
+    };
     for (key, value) in &table {
         match key.as_str() {
             "toasts" => read.bool(key, value, &mut config.toasts),
             "toast_seconds" => read.number(key, value, 1..=30, false, &mut config.toast_seconds),
-            other => read.problems.push(format!("unknown setting `{other}`, ignored")),
+            other => read
+                .problems
+                .push(format!("unknown setting `{other}`, ignored")),
         }
     }
     (config, problems)
@@ -186,7 +224,10 @@ mod tests {
     fn the_default_texts_read_as_the_defaults() {
         assert_eq!(parse(DEFAULT_TEXT), (ServerConfig::default(), Vec::new()));
         assert_eq!(parse(""), (ServerConfig::default(), Vec::new()));
-        assert_eq!(parse_client(CLIENT_TEXT), (ClientConfig::default(), Vec::new()));
+        assert_eq!(
+            parse_client(CLIENT_TEXT),
+            (ClientConfig::default(), Vec::new())
+        );
         assert_eq!(parse_client(""), (ClientConfig::default(), Vec::new()));
         assert_eq!(ClientConfig::default().toast_ticks(), 100);
     }
@@ -203,40 +244,81 @@ mod tests {
     #[test]
     fn the_quest_book_can_be_turned_off() {
         let (config, problems) = parse("quest_book = false\n");
-        assert_eq!(config, ServerConfig { quest_book: false, ..ServerConfig::DEFAULT });
+        assert_eq!(
+            config,
+            ServerConfig {
+                quest_book: false,
+                ..ServerConfig::DEFAULT
+            }
+        );
         assert!(problems.is_empty());
         assert!(parse("quest_book = 1").1[0].contains("true or false"));
     }
 
     #[test]
     fn parties_messages_and_the_delay() {
-        let text = "parties = false\nparty_size = 3\ndetection_delay = 100\ncompletion_messages = false\n";
+        let text =
+            "parties = false\nparty_size = 3\ndetection_delay = 100\ncompletion_messages = false\n";
         let (config, problems) = parse(text);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
             config,
-            ServerConfig { parties: false, party_size: 3, detection_delay: 100, completion_messages: false, ..ServerConfig::DEFAULT }
+            ServerConfig {
+                parties: false,
+                party_size: 3,
+                detection_delay: 100,
+                completion_messages: false,
+                ..ServerConfig::DEFAULT
+            }
         );
         // 0 means no limit, or the pack's delay.
-        assert_eq!(parse("party_size = 0\ndetection_delay = 0").0, ServerConfig { party_size: 0, ..ServerConfig::DEFAULT });
-        for bad in ["party_size = 1", "party_size = 101", "party_size = -2", "party_size = 2.5", "detection_delay = 1201"] {
+        assert_eq!(
+            parse("party_size = 0\ndetection_delay = 0").0,
+            ServerConfig {
+                party_size: 0,
+                ..ServerConfig::DEFAULT
+            }
+        );
+        for bad in [
+            "party_size = 1",
+            "party_size = 101",
+            "party_size = -2",
+            "party_size = 2.5",
+            "detection_delay = 1201",
+        ] {
             let (config, problems) = parse(bad);
             assert_eq!(config, ServerConfig::DEFAULT, "{bad}");
-            assert!(problems[0].contains("whole number from"), "{bad}: {problems:?}");
+            assert!(
+                problems[0].contains("whole number from"),
+                "{bad}: {problems:?}"
+            );
         }
-        assert_eq!(parse("party_size = 1").1[0], "`party_size` must be a whole number from 2 to 100 or 0, not 1");
+        assert_eq!(
+            parse("party_size = 1").1[0],
+            "`party_size` must be a whole number from 2 to 100 or 0, not 1"
+        );
     }
 
     #[test]
     fn toasts_can_be_turned_off_or_kept_longer() {
         let (config, problems) = parse_client("toasts = false\ntoast_seconds = 12\n");
         assert!(problems.is_empty());
-        assert_eq!(config, ClientConfig { toasts: false, toast_seconds: 12 });
+        assert_eq!(
+            config,
+            ClientConfig {
+                toasts: false,
+                toast_seconds: 12
+            }
+        );
         assert_eq!(config.toast_ticks(), 240);
         let (config, problems) = parse_client("toast_seconds = 0\ncolour = 1\n");
         assert_eq!(config, ClientConfig::DEFAULT);
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems.iter().any(|p| p == "`toast_seconds` must be a whole number from 1 to 30, not 0"));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p == "`toast_seconds` must be a whole number from 1 to 30, not 0")
+        );
         assert!(parse_client("toasts = ").1[0].starts_with("not valid TOML"));
     }
 
@@ -246,7 +328,11 @@ mod tests {
         assert!(config.example_chapter);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].contains("true or false") || problems[1].contains("true or false"));
-        assert!(problems.iter().any(|p| p.contains("unknown setting `exmaple`")));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("unknown setting `exmaple`"))
+        );
 
         let (config, problems) = parse("example_chapter = fals");
         assert!(config.example_chapter);

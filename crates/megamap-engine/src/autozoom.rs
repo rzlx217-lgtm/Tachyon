@@ -31,7 +31,12 @@ pub struct AutoZoom {
 
 impl Default for AutoZoom {
     fn default() -> Self {
-        AutoZoom { level: 0, bpp: 1.0, since: f64::INFINITY, started: false }
+        AutoZoom {
+            level: 0,
+            bpp: 1.0,
+            since: f64::INFINITY,
+            started: false,
+        }
     }
 }
 
@@ -52,8 +57,20 @@ fn bpp_of(level: f64) -> f64 {
 impl AutoZoom {
     /// One frame: `known_radius` in blocks, `px` the minimap side, `near` / `far` the bpp limits (near < far),
     /// `mult` the manual multiplier, `dt` seconds. Returns the bpp to draw with.
-    pub fn update(&mut self, known_radius: f64, px: u32, near: f64, far: f64, mult: f64, dt: f64) -> f64 {
-        let (near, far) = if near <= far { (near, far) } else { (far, near) };
+    pub fn update(
+        &mut self,
+        known_radius: f64,
+        px: u32,
+        near: f64,
+        far: f64,
+        mult: f64,
+        dt: f64,
+    ) -> f64 {
+        let (near, far) = if near <= far {
+            (near, far)
+        } else {
+            (far, near)
+        };
         let t = (target_bpp(known_radius, px) * mult).clamp(near, far);
         let tl = level_of(t);
         let (lo, hi) = (level_of(near).ceil() as i32, level_of(far).floor() as i32);
@@ -67,7 +84,8 @@ impl AutoZoom {
         self.since += dt.clamp(0.0, 1.0);
         let cur = self.level as f64;
         // At a limit the target cannot pass the boundary by the margin, so reaching the limit is enough.
-        let at_limit = (tl <= lo as f64 + 1e-9 || tl >= hi as f64 - 1e-9) && tl.round() as i32 != self.level;
+        let at_limit =
+            (tl <= lo as f64 + 1e-9 || tl >= hi as f64 - 1e-9) && tl.round() as i32 != self.level;
         if ((tl - cur).abs() > 0.5 + MARGIN || at_limit) && self.since >= DWELL {
             self.level = tl.round() as i32;
             self.since = 0.0;
@@ -77,7 +95,11 @@ impl AutoZoom {
         let k = 1.0 - (-dt.max(0.0) / TAU).exp();
         let d = level_of(goal) - level_of(self.bpp);
         // Settle exactly once close, so the image key stops changing.
-        self.bpp = if d.abs() < 2e-3 { goal } else { bpp_of(level_of(self.bpp) + d * k) };
+        self.bpp = if d.abs() < 2e-3 {
+            goal
+        } else {
+            bpp_of(level_of(self.bpp) + d * k)
+        };
         self.bpp
     }
 

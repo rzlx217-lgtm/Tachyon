@@ -13,7 +13,9 @@ pub const IDENTITY_QUAT: Quat = [1.0, 0.0, 0.0, 0.0];
 pub const GRAVITY: f64 = 9.81;
 
 /// Cardinal / vertical block orientation matching Minecraft/Horizon facings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Facing {
     #[default]
     North,
@@ -127,7 +129,11 @@ pub fn v_len(v: Vec3) -> f64 {
 #[inline]
 pub fn v_norm(v: Vec3) -> Vec3 {
     let l = v_len(v);
-    if l > 1e-12 { v_scale(v, 1.0 / l) } else { [0.0, 0.0, 0.0] }
+    if l > 1e-12 {
+        v_scale(v, 1.0 / l)
+    } else {
+        [0.0, 0.0, 0.0]
+    }
 }
 
 /// Normalizes a quaternion, returning [`IDENTITY_QUAT`] for degenerate inputs.
@@ -146,8 +152,7 @@ pub fn quat_canonical(q: Quat) -> Quat {
     let q = quat_normalize(q);
     let flip = q[0] < 0.0
         || (q[0] == 0.0
-            && (q[1] < 0.0
-                || (q[1] == 0.0 && (q[2] < 0.0 || (q[2] == 0.0 && q[3] < 0.0)))));
+            && (q[1] < 0.0 || (q[1] == 0.0 && (q[2] < 0.0 || (q[2] == 0.0 && q[3] < 0.0)))));
     if flip {
         [-q[0], -q[1], -q[2], -q[3]]
     } else {

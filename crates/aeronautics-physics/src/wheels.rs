@@ -47,7 +47,11 @@ pub fn step_wheels(
         input,
         0.05,
         &[],
-        &crate::onboard::evaluate_onboard(blocks, body_pos[1] + mass.center_of_mass[1], crate::math::v_len(body_vel)),
+        &crate::onboard::evaluate_onboard(
+            blocks,
+            body_pos[1] + mass.center_of_mass[1],
+            crate::math::v_len(body_vel),
+        ),
         |origin, down, length| raycast_ground(origin, down, length, is_solid),
     )
 }
@@ -109,7 +113,11 @@ pub(crate) fn step_with_raycast(
         let rest_len = tire.rest_length();
 
         let is_front = !has_front_back_split || r_local[2] < -0.05;
-        let steer_rad = if is_front { input.yaw * max_steer_rad } else { 0.0 };
+        let steer_rad = if is_front {
+            input.yaw * max_steer_rad
+        } else {
+            0.0
+        };
         let prev_spin = prev_visuals
             .iter()
             .find(|w| w.local == cell.local)
@@ -120,9 +128,16 @@ pub(crate) fn step_with_raycast(
         let vel_local = quat_rotate_inv(orientation, patch_vel);
 
         let rpm = net.drives.get(&cell.local).copied();
-        let driven_spin = rpm.map(|r| if input.brake || net.redstone_brake { 0.0 } else { r * tau / 60.0 });
+        let driven_spin = rpm.map(|r| {
+            if input.brake || net.redstone_brake {
+                0.0
+            } else {
+                r * tau / 60.0
+            }
+        });
         let Some(hit_dist) = cast(hub_world, down_world, rest_len) else {
-            let air_spin_rate = driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32 * 0.25);
+            let air_spin_rate =
+                driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32 * 0.25);
             let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
             wheel_states.push(WheelVisualState {
                 local: cell.local,
@@ -161,7 +176,11 @@ pub(crate) fn step_with_raycast(
 
         // Longitudinal traction along contraption facing (`-Z` forward or cell's horizontal forward).
         let braking = input.brake || net.redstone_brake;
-        let drive = if braking { 0.0 } else { rpm.map_or(input.throttle, |r| r / 64.0) };
+        let drive = if braking {
+            0.0
+        } else {
+            rpm.map_or(input.throttle, |r| r / 64.0)
+        };
         let drive_force = f64::from(drive) * tire.max_drive_force() * drive_scale;
         let rolling_drag = -vel_local[2] * if braking { 2_400.0 } else { 140.0 };
         let forward_f = -drive_force + rolling_drag;
@@ -175,7 +194,14 @@ pub(crate) fn step_with_raycast(
 
         // Suspension pitch/roll torque around CoM; damp excessive drive pitch-up.
         let raw_torque = v_cross(r_local, wheel_force_local);
-        torque_local = v_add(torque_local, [raw_torque[0] * 0.45, raw_torque[1] * 0.15, raw_torque[2] * 0.45]);
+        torque_local = v_add(
+            torque_local,
+            [
+                raw_torque[0] * 0.45,
+                raw_torque[1] * 0.15,
+                raw_torque[2] * 0.45,
+            ],
+        );
     }
 
     // Grounded Ackerman-style steering yaw torque proportional to pilot yaw input and wheel limit.
@@ -183,7 +209,8 @@ pub(crate) fn step_with_raycast(
         let vel_local = quat_rotate_inv(orientation, body_vel);
         let speed_factor = (0.45 + v_dot(vel_local, vel_local).sqrt() * 0.12).clamp(0.45, 1.5);
         let steer_authority = f64::from(max_steer_rad / 0.45);
-        torque_local[1] += f64::from(input.yaw) * mass.inertia_diag[1] * 2.2 * speed_factor * steer_authority;
+        torque_local[1] +=
+            f64::from(input.yaw) * mass.inertia_diag[1] * 2.2 * speed_factor * steer_authority;
     }
 
     WheelSummary {
@@ -198,7 +225,10 @@ pub(crate) fn step_with_raycast(
 /// First intersection along a suspension ray. Each axis clips the same distance
 /// interval; this also catches a contact thinner than a wheel's sampling stride.
 pub(crate) fn raycast_shapes<S: AsRef<[[f64; 6]]>>(
-    origin: Vec3, down: Vec3, length: f64, shapes: &impl Fn(Pos) -> S,
+    origin: Vec3,
+    down: Vec3,
+    length: f64,
+    shapes: &impl Fn(Pos) -> S,
 ) -> Option<f64> {
     let end = v_add(origin, v_scale(down, length));
     let lo = [0, 1, 2].map(|i| origin[i].min(end[i]).floor() as i32);
@@ -225,19 +255,28 @@ fn ray_box(start: Vec3, direction: Vec3, mut exit: f64, b: &[f64; 6]) -> Option<
     let mut entry = 0.0_f64;
     for i in 0..3 {
         if direction[i].abs() < 1e-12 {
-            if start[i] < b[i] || start[i] >= b[i + 3] { return None; }
+            if start[i] < b[i] || start[i] >= b[i + 3] {
+                return None;
+            }
         } else {
             let a = (b[i] - start[i]) / direction[i];
             let b = (b[i + 3] - start[i]) / direction[i];
             entry = entry.max(a.min(b));
             exit = exit.min(a.max(b));
-            if entry > exit { return None; }
+            if entry > exit {
+                return None;
+            }
         }
     }
     Some(entry)
 }
 
-fn raycast_ground(origin: Vec3, down: Vec3, max_dist: f64, is_solid: &dyn Fn(Vec3) -> bool) -> Option<f64> {
+fn raycast_ground(
+    origin: Vec3,
+    down: Vec3,
+    max_dist: f64,
+    is_solid: &dyn Fn(Vec3) -> bool,
+) -> Option<f64> {
     let steps = 16;
     let step_len = max_dist / f64::from(steps);
     for i in 1..=steps {
@@ -268,12 +307,30 @@ mod tests {
         let ground = |_: Vec3, _: Vec3, len: f64| Some(len * 0.5);
 
         let res_soft = step_with_raycast(
-            [0.0; 3], [0.0; 3], [1.0, 0.0, 0.0, 0.0], [0.0; 3],
-            &mass_soft, &[soft], PilotInput::default(), 0.05, &[], &Default::default(), ground,
+            [0.0; 3],
+            [0.0; 3],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0; 3],
+            &mass_soft,
+            &[soft],
+            PilotInput::default(),
+            0.05,
+            &[],
+            &Default::default(),
+            ground,
         );
         let res_stiff = step_with_raycast(
-            [0.0; 3], [0.0; 3], [1.0, 0.0, 0.0, 0.0], [0.0; 3],
-            &mass_stiff, &[stiff], PilotInput::default(), 0.05, &[], &Default::default(), ground,
+            [0.0; 3],
+            [0.0; 3],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0; 3],
+            &mass_stiff,
+            &[stiff],
+            PilotInput::default(),
+            0.05,
+            &[],
+            &Default::default(),
+            ground,
         );
         assert!(res_stiff.force_world[1] > res_soft.force_world[1] * 3.0);
     }

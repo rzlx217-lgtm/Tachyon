@@ -22,14 +22,17 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use create_kinetics::rules::gui_textures::Gui;
-use create_kinetics::rules::toolbox::{self as boxes, can_share, is_toolbox, colour_of, within_range, Stack};
-use create_kinetics::rules::toolbox_radial::{
-    self as rules, BoxView, Cell, Compartment, Equip, Menu, Radial, Tip, DEPOSIT, UNEQUIP,
-};
 use crate::compat::{
-    ClientTickPostEvent, EquipmentSlot, Hooks, Host, HudEvent, ItemStack, KeyCode, LevelTickPostEvent, NativeInventoryKind,
-    NativeServerPlayer, NetFromClientEvent, NetFromServerEvent,
+    ClientTickPostEvent, EquipmentSlot, Hooks, Host, HudEvent, ItemStack, KeyCode,
+    LevelTickPostEvent, NativeInventoryKind, NativeServerPlayer, NetFromClientEvent,
+    NetFromServerEvent,
+};
+use create_kinetics::rules::gui_textures::Gui;
+use create_kinetics::rules::toolbox::{
+    self as boxes, Stack, can_share, colour_of, is_toolbox, within_range,
+};
+use create_kinetics::rules::toolbox_radial::{
+    self as rules, BoxView, Cell, Compartment, DEPOSIT, Equip, Menu, Radial, Tip, UNEQUIP,
 };
 
 use super::gui_draw::blit;
@@ -77,15 +80,25 @@ fn view(host: &dyn Host, pos: [i32; 3]) -> Option<BoxView> {
             filled: toolbox.slots[c * boxes::STACKS_PER_COMPARTMENT].is_some(),
         })
         .collect();
-    Some(BoxView { pos, colour: colour.to_owned(), compartments })
+    Some(BoxView {
+        pos,
+        colour: colour.to_owned(),
+        compartments,
+    })
 }
 
 /// `ToolboxHandlerClient.onKeyInput`'s decision, with the contents.
 fn menu_for(host: &dyn Host, player: &NativeServerPlayer) -> Option<Menu> {
     let hotbar = usize::from(player.selected_slot).min(rules::HOTBAR - 1);
     let dimension = host.dimension();
-    let found: Vec<[i32; 3]> = rules::reachable(player.position).into_iter().filter(|pos| is_box(host, *pos)).collect();
-    let found: Vec<BoxView> = rules::nearest(player.position, &found).into_iter().filter_map(|pos| view(host, pos)).collect();
+    let found: Vec<[i32; 3]> = rules::reachable(player.position)
+        .into_iter()
+        .filter(|pos| is_box(host, *pos))
+        .collect();
+    let found: Vec<BoxView> = rules::nearest(player.position, &found)
+        .into_iter()
+        .filter_map(|pos| view(host, pos))
+        .collect();
     let link = toolbox_state::state()
         .links
         .get(&player.uuid)
@@ -94,14 +107,28 @@ fn menu_for(host: &dyn Host, player: &NativeServerPlayer) -> Option<Menu> {
         .map(|link| (link.pos, link.compartment));
     let linked = link.map(|(pos, compartment)| {
         // `canReachToolbox` and the block entity there.
-        let reachable = within_range(player.position, pos).then(|| view(host, pos)).flatten();
+        let reachable = within_range(player.position, pos)
+            .then(|| view(host, pos))
+            .flatten();
         (compartment, reachable)
     });
     Menu::choose(hotbar, linked, found)
 }
 
-fn set_slot(host: &mut dyn Host, stacks: &mut [Option<ItemStack>], uuid: u128, slot: usize, new: Option<ItemStack>) -> bool {
-    let wrote = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, stacks[slot].as_ref(), new.clone());
+fn set_slot(
+    host: &mut dyn Host,
+    stacks: &mut [Option<ItemStack>],
+    uuid: u128,
+    slot: usize,
+    new: Option<ItemStack>,
+) -> bool {
+    let wrote = host.set_inventory_slot_typed(
+        uuid,
+        NativeInventoryKind::Player,
+        slot,
+        stacks[slot].as_ref(),
+        new.clone(),
+    );
     if wrote.is_ok() {
         stacks[slot] = new;
     }
@@ -113,13 +140,20 @@ fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
 }
 
 /// `ItemHandlerHelper.insertItemStacked` over `ItemReturnInvWrapper`: the main inventory, never the hotbar. What did not fit.
-fn return_to_main(host: &mut dyn Host, stacks: &mut [Option<ItemStack>], uuid: u128, mut rest: ItemStack) -> Option<ItemStack> {
+fn return_to_main(
+    host: &mut dyn Host,
+    stacks: &mut [Option<ItemStack>],
+    uuid: u128,
+    mut rest: ItemStack,
+) -> Option<ItemStack> {
     let max = host.max_stack_size(&rest.item).unwrap_or(64).max(1);
     for slot in 9..36 {
         if rest.count == 0 {
             break;
         }
-        let Some(have) = stacks[slot].clone() else { continue };
+        let Some(have) = stacks[slot].clone() else {
+            continue;
+        };
         if !same_item(&have, &rest) || have.count >= max {
             continue;
         }
@@ -149,13 +183,34 @@ fn return_to_main(host: &mut dyn Host, stacks: &mut [Option<ItemStack>], uuid: u
 
 /// `ToolboxHandler.unequip`: the slot's link ends; unless `keep`, or the box is out of reach, its stack goes back into the
 /// compartment (`ToolboxBlockEntity.unequip`).
-fn unequip(host: &mut dyn Host, uuid: u128, position: [f64; 3], stacks: &mut [Option<ItemStack>], hotbar: usize, keep: bool) {
-    let Some(link) = toolbox_state::state().links.get_mut(&uuid).and_then(|links| links.remove(&hotbar)) else { return };
-    if keep || link.dimension != host.dimension() || !within_range(position, link.pos) || !is_box(&*host, link.pos) {
+fn unequip(
+    host: &mut dyn Host,
+    uuid: u128,
+    position: [f64; 3],
+    stacks: &mut [Option<ItemStack>],
+    hotbar: usize,
+    keep: bool,
+) {
+    let Some(link) = toolbox_state::state()
+        .links
+        .get_mut(&uuid)
+        .and_then(|links| links.remove(&hotbar))
+    else {
+        return;
+    };
+    if keep
+        || link.dimension != host.dimension()
+        || !within_range(position, link.pos)
+        || !is_box(&*host, link.pos)
+    {
         return;
     }
-    let Some(stack) = stacks[hotbar].clone() else { return };
-    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, link.pos) else { return };
+    let Some(stack) = stacks[hotbar].clone() else {
+        return;
+    };
+    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, link.pos) else {
+        return;
+    };
     let put = toolbox_state::to_rules(&*host, &mut palette, &stack);
     let rest = toolbox.distribute_to_compartment(put, link.compartment, false, false);
     let rest_count = rest.map_or(0, |r| r.count);
@@ -173,7 +228,9 @@ fn unequip(host: &mut dyn Host, uuid: u128, position: [f64; 3], stacks: &mut [Op
 fn equip(host: &mut dyn Host, player: &NativeServerPlayer, e: &Equip) {
     let uuid = player.uuid;
     let hotbar = e.hotbar;
-    let Some(mut stacks) = host.player_stacks(uuid) else { return };
+    let Some(mut stacks) = host.player_stacks(uuid) else {
+        return;
+    };
     let Some(pos) = e.pos else {
         unequip(host, uuid, player.position, &mut stacks, hotbar, false);
         return;
@@ -186,14 +243,19 @@ fn equip(host: &mut dyn Host, player: &NativeServerPlayer, e: &Equip) {
         return;
     }
     let compartment = e.slot as usize;
-    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, pos) else { return };
-    let Some(filter) = toolbox.filters[compartment].clone() else { return };
+    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, pos) else {
+        return;
+    };
+    let Some(filter) = toolbox.filters[compartment].clone() else {
+        return;
+    };
     // What the slot holds and does not belong in the compartment goes into the box (in limited mode), the rest to the inventory.
     if let Some(stack) = stacks[hotbar].clone() {
         let held = toolbox_state::to_rules(&*host, &mut palette, &stack);
         if !can_share(&held.item, &filter) {
             let rest = toolbox.insert_stacked(held, true);
-            let mut leftover: Option<ItemStack> = rest.and_then(|r: Stack| toolbox_state::to_real(&palette, &r));
+            let mut leftover: Option<ItemStack> =
+                rest.and_then(|r: Stack| toolbox_state::to_real(&palette, &r));
             if let Some(rest) = leftover.take() {
                 leftover = return_to_main(host, &mut stacks, uuid, rest);
             }
@@ -212,11 +274,30 @@ fn equip(host: &mut dyn Host, player: &NativeServerPlayer, e: &Equip) {
     // `ToolboxBlockEntity.connectPlayer`: the same compartment of the same box follows one slot of a player.
     let previous: Vec<usize> = links
         .iter()
-        .filter(|(slot, link)| **slot != hotbar && link.pos == pos && link.dimension == dimension && link.compartment == compartment)
+        .filter(|(slot, link)| {
+            **slot != hotbar
+                && link.pos == pos
+                && link.dimension == dimension
+                && link.compartment == compartment
+        })
         .map(|(slot, _)| *slot)
         .collect();
-    links.insert(hotbar, toolbox_state::Link { dimension, pos, compartment });
-    state.seen.insert(uuid, toolbox_state::Seen { dimension, position: player.position, tick });
+    links.insert(
+        hotbar,
+        toolbox_state::Link {
+            dimension,
+            pos,
+            compartment,
+        },
+    );
+    state.seen.insert(
+        uuid,
+        toolbox_state::Seen {
+            dimension,
+            position: player.position,
+            tick,
+        },
+    );
     drop(state);
     for slot in previous {
         unequip(host, uuid, player.position, &mut stacks, slot, false);
@@ -229,9 +310,13 @@ fn dispose(host: &mut dyn Host, player: &NativeServerPlayer, pos: [i32; 3]) {
     if !rules::packet_in_reach(player.position, pos) || !is_box(&*host, pos) {
         return;
     }
-    let Some(mut stacks) = host.player_stacks(uuid) else { return };
+    let Some(mut stacks) = host.player_stacks(uuid) else {
+        return;
+    };
     let dimension = host.dimension();
-    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, pos) else { return };
+    let Some((mut toolbox, mut palette)) = toolbox_state::read_box(&*host, pos) else {
+        return;
+    };
     for slot in 0..36 {
         if slot < rules::HOTBAR {
             let linked_here = toolbox_state::state()
@@ -243,14 +328,22 @@ fn dispose(host: &mut dyn Host, player: &NativeServerPlayer, pos: [i32; 3]) {
                 unequip(host, uuid, player.position, &mut stacks, slot, true);
             }
         }
-        let Some(stack) = stacks[slot].clone() else { continue };
+        let Some(stack) = stacks[slot].clone() else {
+            continue;
+        };
         let put = toolbox_state::to_rules(&*host, &mut palette, &stack);
         let rest = toolbox.insert_stacked(put, true);
         let rest_count = rest.map_or(0, |r| r.count);
         if rest_count != stack.count {
             let mut left = stack;
             left.count = rest_count;
-            set_slot(host, &mut stacks, uuid, slot, (rest_count > 0).then_some(left));
+            set_slot(
+                host,
+                &mut stacks,
+                uuid,
+                slot,
+                (rest_count > 0).then_some(left),
+            );
         }
     }
     toolbox_state::write_box(host, pos, &toolbox, &palette);
@@ -266,7 +359,10 @@ fn links_text(host: &dyn Host, player: &NativeServerPlayer) -> Option<String> {
         .filter(|(_, link)| link.dimension == dimension)
         .map(|(slot, link)| (*slot, within_range(player.position, link.pos)))
         .collect();
-    Some(rules::encode_links(usize::from(player.selected_slot).min(rules::HOTBAR - 1), &list))
+    Some(rules::encode_links(
+        usize::from(player.selected_slot).min(rules::HOTBAR - 1),
+        &list,
+    ))
 }
 
 fn sync_links(host: &mut dyn Host, player: &NativeServerPlayer) {
@@ -283,7 +379,11 @@ fn sync_links(host: &mut dyn Host, player: &NativeServerPlayer) {
             empty
         }
     };
-    if last.as_ref() != Some(&text) && host.net_send_to_player(player.uuid, rules::LINKS_CHANNEL, text.as_bytes()).is_ok() {
+    if last.as_ref() != Some(&text)
+        && host
+            .net_send_to_player(player.uuid, rules::LINKS_CHANNEL, text.as_bytes())
+            .is_ok()
+    {
         lock(&SENT).insert(player.uuid, text);
     }
 }
@@ -298,7 +398,12 @@ struct Client {
     links: Vec<(usize, bool)>,
 }
 
-static CLIENT: Mutex<Client> = Mutex::new(Client { was_down: false, cooldown: 0, selected: 0, links: Vec::new() });
+static CLIENT: Mutex<Client> = Mutex::new(Client {
+    was_down: false,
+    cooldown: 0,
+    selected: 0,
+    links: Vec::new(),
+});
 
 /// The screen: `RadialToolboxMenu`.
 struct Menus {
@@ -338,7 +443,13 @@ fn piece(c: &mut Ctx<'_>, g: &Gui, x: f32, y: f32, flat: u32) {
 
 fn centred(c: &mut Ctx<'_>, tip: &Tip, at: [i32; 2]) {
     let width = c.text_width(&tip.text) as i32;
-    c.text(&tip.text, at[0] - width / 2, at[1], if tip.gold { rules::GOLD } else { rules::WHITE }, false);
+    c.text(
+        &tip.text,
+        at[0] - width / 2,
+        at[1],
+        if tip.gold { rules::GOLD } else { rules::WHITE },
+        false,
+    );
 }
 
 impl ModScreen for Menus {
@@ -354,14 +465,26 @@ impl ModScreen for Menus {
 
         if self.radial.state == rules::State::Detach {
             let inactive = [cx - 12.0, cy - 12.0];
-            piece(c, &rules::TOOLBELT_INACTIVE_SLOT, inactive[0], inactive[1], 0xFF_6E6E6E);
+            piece(
+                c,
+                &rules::TOOLBELT_INACTIVE_SLOT,
+                inactive[0],
+                inactive[1],
+                0xFF_6E6E6E,
+            );
             c.item("create:brown_toolbox", (cx - 9.0) as i32, (cy - 9.0) as i32);
             let at = rules::detach_corner(fade);
             let (x, y) = (cx + at[0], cy + at[1]);
             piece(c, &rules::TOOLBELT_SLOT, x, y, 0xFF_8B8B8B);
             piece(c, &rules::I_DISABLE, x + 3.0, y + 3.0, 0xFF_C04040);
             if !scroll && hovered == UNEQUIP {
-                piece(c, &rules::TOOLBELT_SLOT_HIGHLIGHT, x - 1.0, y - 1.0, 0xFF_FFAA00);
+                piece(
+                    c,
+                    &rules::TOOLBELT_SLOT_HIGHLIGHT,
+                    x - 1.0,
+                    y - 1.0,
+                    0xFF_FFAA00,
+                );
             }
         } else {
             let at = rules::deposit_corner(fade);
@@ -369,37 +492,81 @@ impl ModScreen for Menus {
             piece(c, &rules::TOOLBELT_SLOT, x, y, 0xFF_8B8B8B);
             piece(c, &rules::I_TOOLBOX, x + 3.0, y + 3.0, 0xFF_B08040);
             if !scroll && hovered == DEPOSIT {
-                piece(c, &rules::TOOLBELT_SLOT_HIGHLIGHT, x - 1.0, y - 1.0, 0xFF_FFAA00);
+                piece(
+                    c,
+                    &rules::TOOLBELT_SLOT_HIGHLIGHT,
+                    x - 1.0,
+                    y - 1.0,
+                    0xFF_FFAA00,
+                );
             }
             for slot in 0..boxes::COMPARTMENTS {
-                let Some(cell) = self.radial.cell(slot) else { continue };
+                let Some(cell) = self.radial.cell(slot) else {
+                    continue;
+                };
                 let at = rules::ring_corner(slot, fade);
                 let (x, y) = (cx + at[0], cy + at[1]);
                 match cell {
                     Cell::Empty => piece(c, &rules::TOOLBELT_EMPTY_SLOT, x, y, 0xFF_555555),
-                    Cell::Item { id, inactive, highlight } => {
-                        let back = if inactive { &rules::TOOLBELT_INACTIVE_SLOT } else { &rules::TOOLBELT_SLOT };
-                        piece(c, back, x, y, if inactive { 0xFF_6E6E6E } else { 0xFF_8B8B8B });
+                    Cell::Item {
+                        id,
+                        inactive,
+                        highlight,
+                    } => {
+                        let back = if inactive {
+                            &rules::TOOLBELT_INACTIVE_SLOT
+                        } else {
+                            &rules::TOOLBELT_SLOT
+                        };
+                        piece(
+                            c,
+                            back,
+                            x,
+                            y,
+                            if inactive { 0xFF_6E6E6E } else { 0xFF_8B8B8B },
+                        );
                         c.item(&id, (x + 3.0).round() as i32, (y + 3.0).round() as i32);
                         if highlight {
-                            piece(c, &rules::TOOLBELT_SLOT_HIGHLIGHT, x - 1.0, y - 1.0, 0xFF_FFAA00);
+                            piece(
+                                c,
+                                &rules::TOOLBELT_SLOT_HIGHLIGHT,
+                                x - 1.0,
+                                y - 1.0,
+                                0xFF_FFAA00,
+                            );
                         }
                     }
                     Cell::Box { item, highlight } => {
                         piece(c, &rules::TOOLBELT_SLOT, x, y, 0xFF_8B8B8B);
                         c.item(&item, (x + 3.0).round() as i32, (y + 3.0).round() as i32);
                         if highlight {
-                            piece(c, &rules::TOOLBELT_SLOT_HIGHLIGHT, x - 1.0, y - 1.0, 0xFF_FFAA00);
+                            piece(
+                                c,
+                                &rules::TOOLBELT_SLOT_HIGHLIGHT,
+                                x - 1.0,
+                                y - 1.0,
+                                0xFF_FFAA00,
+                            );
                         }
                     }
                 }
             }
             if self.radial.centre_slot() {
                 piece(c, &rules::TOOLBELT_SLOT, cx - 12.0, cy - 12.0, 0xFF_8B8B8B);
-                let icon = if scroll { &rules::I_REFRESH } else { &rules::I_FLIP };
+                let icon = if scroll {
+                    &rules::I_REFRESH
+                } else {
+                    &rules::I_FLIP
+                };
                 piece(c, icon, cx - 9.0, cy - 9.0, 0xFF_B0B0B0);
                 if !scroll && hovered == UNEQUIP {
-                    piece(c, &rules::TOOLBELT_SLOT_HIGHLIGHT, cx - 13.0, cy - 13.0, 0xFF_FFAA00);
+                    piece(
+                        c,
+                        &rules::TOOLBELT_SLOT_HIGHLIGHT,
+                        cx - 13.0,
+                        cy - 13.0,
+                        0xFF_FFAA00,
+                    );
                 }
             }
         }
@@ -430,7 +597,12 @@ impl ModScreen for Menus {
     }
 
     fn key(&mut self, _: &dyn Host, key: &str, _: u32) -> bool {
-        let Some(digit) = key.strip_prefix("key.keyboard.").and_then(|d| d.parse::<usize>().ok()) else { return false };
+        let Some(digit) = key
+            .strip_prefix("key.keyboard.")
+            .and_then(|d| d.parse::<usize>().ok())
+        else {
+            return false;
+        };
         if !(1..=8).contains(&digit) {
             return false;
         }
@@ -464,11 +636,18 @@ impl Hooks for Radials {
         let request = match event.channel {
             rules::REQUEST_CHANNEL => Request::Open,
             rules::EQUIP_CHANNEL => {
-                let Some(e) = std::str::from_utf8(event.data).ok().and_then(Equip::decode) else { return };
+                let Some(e) = std::str::from_utf8(event.data).ok().and_then(Equip::decode) else {
+                    return;
+                };
                 Request::Equip(e)
             }
             rules::DISPOSE_CHANNEL => {
-                let Some(pos) = std::str::from_utf8(event.data).ok().and_then(rules::decode_pos) else { return };
+                let Some(pos) = std::str::from_utf8(event.data)
+                    .ok()
+                    .and_then(rules::decode_pos)
+                else {
+                    return;
+                };
                 Request::Dispose(pos)
             }
             _ => return,
@@ -485,7 +664,11 @@ impl Hooks for Radials {
             return;
         }
         let dimension = host.dimension();
-        let players: Vec<NativeServerPlayer> = host.server_players().into_iter().filter(|p| p.dimension == dimension).collect();
+        let players: Vec<NativeServerPlayer> = host
+            .server_players()
+            .into_iter()
+            .filter(|p| p.dimension == dimension)
+            .collect();
         for player in &players {
             let requests = lock(&INBOX).remove(&player.uuid).unwrap_or_default();
             for request in requests {
@@ -495,7 +678,11 @@ impl Hooks for Radials {
                 match request {
                     Request::Open => {
                         if let Some(menu) = menu_for(&*host, player) {
-                            let _ = host.net_send_to_player(player.uuid, rules::MENU_CHANNEL, menu.encode().as_bytes());
+                            let _ = host.net_send_to_player(
+                                player.uuid,
+                                rules::MENU_CHANNEL,
+                                menu.encode().as_bytes(),
+                            );
                         }
                     }
                     Request::Equip(e) => {
@@ -534,15 +721,23 @@ impl Hooks for Radials {
     }
 
     fn net_from_server(&self, host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
-        let Ok(text) = std::str::from_utf8(event.data) else { return };
+        let Ok(text) = std::str::from_utf8(event.data) else {
+            return;
+        };
         match event.channel {
             rules::MENU_CHANNEL => {
-                let Some(menu) = Menu::decode(text) else { return };
+                let Some(menu) = Menu::decode(text) else {
+                    return;
+                };
                 // The key was let go while the answer came: nothing opens.
                 if !host.is_key_down(TOOLBELT_KEY) || kit::is_open() || !host.playing() {
                     return;
                 }
-                let screen = Menus { radial: Radial::new(menu), opened: Instant::now(), close: false };
+                let screen = Menus {
+                    radial: Radial::new(menu),
+                    opened: Instant::now(),
+                    close: false,
+                };
                 kit::open(host, Box::new(screen));
             }
             rules::LINKS_CHANNEL => {
@@ -565,7 +760,9 @@ impl Hooks for Radials {
             }
             (client.selected, client.links.clone())
         };
-        let Some(state) = host.client_state() else { return };
+        let Some(state) = host.client_state() else {
+            return;
+        };
         if state.gui_hidden {
             return;
         }

@@ -31,7 +31,10 @@ pub struct Material {
 
 impl Material {
     pub fn base() -> Material {
-        Material { block: BASE.to_owned(), props: Vec::new() }
+        Material {
+            block: BASE.to_owned(),
+            props: Vec::new(),
+        }
     }
 
     /// `!COPYCAT_BASE.has(material)`.
@@ -40,7 +43,10 @@ impl Material {
     }
 
     pub fn prop(&self, key: &str) -> Option<&str> {
-        self.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.props
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn with(mut self, key: &str, value: &str) -> Material {
@@ -73,7 +79,10 @@ pub fn accepted(block: &str, face: Option<Dir>, panel: bool) -> Option<Material>
     if !regardless && !listed(facts::ACCEPTED, block) {
         return None;
     }
-    let mut material = Material { block: block.to_owned(), props: Vec::new() };
+    let mut material = Material {
+        block: block.to_owned(),
+        props: Vec::new(),
+    };
     if let Some(face) = face {
         let axis = face.axis();
         if listed(facts::FACING, block) {
@@ -94,7 +103,12 @@ pub fn accepted(block: &str, face: Option<Dir>, panel: bool) -> Option<Material>
 
 /// `CopycatPanelBlock.prepareMaterial`: a trapdoor takes the panel's place. `hit_y` is the click's
 /// height in the block (0 to 1) and `player` the horizontal direction the player faces.
-pub fn prepare_material(material: Material, panel_facing: Dir, hit_y: f64, player: Dir) -> Material {
+pub fn prepare_material(
+    material: Material,
+    panel_facing: Dir,
+    hit_y: f64,
+    player: Dir,
+) -> Material {
     if !is_trapdoor(&material.block) {
         return material;
     }
@@ -120,29 +134,56 @@ fn next<'a>(order: &[&'a str], current: &str) -> &'a str {
 /// `CopycatBlockEntity.cycleMaterial`: the material turned one step, if it has a step to turn.
 pub fn cycle(material: &Material) -> Option<Material> {
     let block = material.block.as_str();
-    if is_trapdoor(block) && material.prop("open") == Some("true") && material.prop("half").is_some() {
-        let half = if material.prop("half") == Some("top") { "bottom" } else { "top" };
+    if is_trapdoor(block)
+        && material.prop("open") == Some("true")
+        && material.prop("half").is_some()
+    {
+        let half = if material.prop("half") == Some("top") {
+            "bottom"
+        } else {
+            "top"
+        };
         return Some(material.clone().with("half", half));
     }
     let value = |key: &str, default: &'static str| material.prop(key).unwrap_or(default).to_owned();
     if listed(facts::FACING, block) {
         // `Direction.values()`' order.
         let order = ["down", "up", "north", "south", "west", "east"];
-        return Some(material.clone().with("facing", next(&order, &value("facing", "north"))));
+        return Some(
+            material
+                .clone()
+                .with("facing", next(&order, &value("facing", "north"))),
+        );
     }
     if listed(facts::HORIZONTAL_FACING, block) {
         // `getClockWise()`.
         let order = ["north", "east", "south", "west"];
-        return Some(material.clone().with("facing", next(&order, &value("facing", "north"))));
+        return Some(
+            material
+                .clone()
+                .with("facing", next(&order, &value("facing", "north"))),
+        );
     }
     if listed(facts::AXIS, block) {
-        return Some(material.clone().with("axis", next(&["x", "y", "z"], &value("axis", "y"))));
+        return Some(
+            material
+                .clone()
+                .with("axis", next(&["x", "y", "z"], &value("axis", "y"))),
+        );
     }
     if listed(facts::HORIZONTAL_AXIS, block) {
-        return Some(material.clone().with("axis", next(&["x", "z"], &value("axis", "x"))));
+        return Some(
+            material
+                .clone()
+                .with("axis", next(&["x", "z"], &value("axis", "x"))),
+        );
     }
     if listed(facts::LIT, block) {
-        return Some(material.clone().with("lit", next(&["true", "false"], &value("lit", "false"))));
+        return Some(
+            material
+                .clone()
+                .with("lit", next(&["true", "false"], &value("lit", "false"))),
+        );
     }
     None
 }
@@ -259,7 +300,11 @@ pub fn draw_plan(panel_facing: Option<Dir>, shape: [f64; 6], material: &Material
         block: material.block.clone(),
         props: material.props.clone(),
         translate: [shape[0] as f32, shape[1] as f32, shape[2] as f32],
-        scale: [(shape[3] - shape[0]) as f32, (shape[4] - shape[1]) as f32, (shape[5] - shape[2]) as f32],
+        scale: [
+            (shape[3] - shape[0]) as f32,
+            (shape[4] - shape[1]) as f32,
+            (shape[5] - shape[2]) as f32,
+        ],
     }]
 }
 
@@ -308,14 +353,23 @@ mod tests {
         assert_eq!(wall.prop("open"), Some("true"));
         assert_eq!(wall.prop("half"), Some("top"));
         assert_eq!(wall.prop("facing"), Some("north"));
-        assert_eq!(prepare_material(door.clone(), Dir::North, 0.2, Dir::East).prop("half"), Some("bottom"));
+        assert_eq!(
+            prepare_material(door.clone(), Dir::North, 0.2, Dir::East).prop("half"),
+            Some("bottom")
+        );
         // A floor or ceiling panel: closed, facing the player; a ceiling one on the top half.
         let floor = prepare_material(door.clone(), Dir::Up, 0.9, Dir::East);
         assert_eq!(floor.prop("open"), Some("false"));
         assert_eq!(floor.prop("facing"), Some("east"));
-        assert_eq!(prepare_material(door, Dir::Down, 0.0, Dir::East).prop("half"), Some("top"));
+        assert_eq!(
+            prepare_material(door, Dir::Down, 0.0, Dir::East).prop("half"),
+            Some("top")
+        );
         // Anything else is left alone.
-        assert_eq!(prepare_material(stone(), Dir::North, 0.8, Dir::East), stone());
+        assert_eq!(
+            prepare_material(stone(), Dir::North, 0.8, Dir::East),
+            stone()
+        );
     }
 
     #[test]
@@ -329,9 +383,13 @@ mod tests {
         assert_eq!(click(&stone(), Some(stone())), Click::Pass);
         // A log turns through x, y, z.
         let log = accepted("minecraft:oak_log", Some(Dir::Up), false).unwrap();
-        let Click::Cycle(turned) = click(&log, Some(log.clone())) else { panic!() };
+        let Click::Cycle(turned) = click(&log, Some(log.clone())) else {
+            panic!()
+        };
         assert_eq!(turned.prop("axis"), Some("z"));
-        let Click::Cycle(turned) = click(&turned, Some(log)) else { panic!() };
+        let Click::Cycle(turned) = click(&turned, Some(log)) else {
+            panic!()
+        };
         assert_eq!(turned.prop("axis"), Some("x"));
     }
 
@@ -352,7 +410,10 @@ mod tests {
         let door = accepted("minecraft:oak_trapdoor", None, true).unwrap();
         let open = prepare_material(door, Dir::North, 0.2, Dir::East);
         assert_eq!(cycle(&open).unwrap().prop("half"), Some("top"));
-        assert_eq!(cycle(&cycle(&open).unwrap()).unwrap().prop("half"), Some("bottom"));
+        assert_eq!(
+            cycle(&cycle(&open).unwrap()).unwrap().prop("half"),
+            Some("bottom")
+        );
         // A closed one has nothing to turn.
         assert_eq!(cycle(&open.with("open", "false")), None);
     }
@@ -363,10 +424,22 @@ mod tests {
         assert_eq!(horizontal_of_yaw(90.0), Dir::West);
         assert_eq!(horizontal_of_yaw(180.0), Dir::North);
         assert_eq!(horizontal_of_yaw(-90.0), Dir::East);
-        assert_eq!(step_placement(Dir::South, Dir::Up, 1.0), (false, Dir::South));
-        assert_eq!(step_placement(Dir::South, Dir::Down, 0.0), (true, Dir::South));
-        assert_eq!(step_placement(Dir::South, Dir::North, 0.7), (true, Dir::South));
-        assert_eq!(step_placement(Dir::South, Dir::North, 0.3), (false, Dir::South));
+        assert_eq!(
+            step_placement(Dir::South, Dir::Up, 1.0),
+            (false, Dir::South)
+        );
+        assert_eq!(
+            step_placement(Dir::South, Dir::Down, 0.0),
+            (true, Dir::South)
+        );
+        assert_eq!(
+            step_placement(Dir::South, Dir::North, 0.7),
+            (true, Dir::South)
+        );
+        assert_eq!(
+            step_placement(Dir::South, Dir::North, 0.3),
+            (false, Dir::South)
+        );
         assert_eq!(panel_placement(Dir::Down), Dir::Up);
     }
 
@@ -394,9 +467,15 @@ mod tests {
         let bars = accepted("minecraft:iron_bars", None, true).unwrap();
         let drawn = draw_plan(Some(Dir::East), panel_box(Dir::East), &bars);
         assert_eq!(drawn[0].block, BARS_MODEL);
-        assert_eq!(drawn[0].props, vec![("facing".to_owned(), "east".to_owned())]);
+        assert_eq!(
+            drawn[0].props,
+            vec![("facing".to_owned(), "east".to_owned())]
+        );
         let door = accepted("minecraft:oak_trapdoor", None, true).unwrap();
-        assert_eq!(draw_plan(Some(Dir::Up), panel_box(Dir::Up), &door)[0].scale, [1.0; 3]);
+        assert_eq!(
+            draw_plan(Some(Dir::Up), panel_box(Dir::Up), &door)[0].scale,
+            [1.0; 3]
+        );
         // The base shows as the base block.
         assert_eq!(draw_plan(None, shape, &Material::base())[0].block, BASE);
     }

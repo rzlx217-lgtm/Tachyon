@@ -85,7 +85,9 @@ pub struct Spout {
 
 impl Default for Spout {
     fn default() -> Self {
-        Spout { processing_ticks: -1 }
+        Spout {
+            processing_ticks: -1,
+        }
     }
 }
 
@@ -138,15 +140,26 @@ mod tests {
     use super::*;
 
     fn item(can: bool, empty: bool, required: Option<i32>, amount: i32) -> Item {
-        Item { can_be_filled: can, tank_empty: empty, required, amount }
+        Item {
+            can_be_filled: can,
+            tank_empty: empty,
+            required,
+            amount,
+        }
     }
 
     #[test]
     fn an_item_that_cannot_be_filled_passes_and_one_that_can_waits_for_fluid() {
-        assert_eq!(received(&item(false, false, Some(250), 1000)), Processing::Pass);
+        assert_eq!(
+            received(&item(false, false, Some(250), 1000)),
+            Processing::Pass
+        );
         assert_eq!(received(&item(true, true, None, 0)), Processing::Hold);
         assert_eq!(received(&item(true, false, None, 500)), Processing::Pass);
-        assert_eq!(received(&item(true, false, Some(1000), 500)), Processing::Hold);
+        assert_eq!(
+            received(&item(true, false, Some(1000), 500)),
+            Processing::Hold
+        );
     }
 
     #[test]

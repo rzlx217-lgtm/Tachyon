@@ -40,18 +40,18 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::belt::Item;
-use create_kinetics::rules::weighted_ejector::{self as rules, Launcher, State};
-use create_kinetics::{Dir, Kind, Node, looking};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
-    BlockStateId, Compound, ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext, EquipmentSlot,
-    Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, NativeInventoryKind,
-    NativeServerPlayer, PlaceBlockEvent, RightClickBlockEvent,
+    BlockStateId, Compound, ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext,
+    EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
+    NativeInventoryKind, NativeServerPlayer, PlaceBlockEvent, RightClickBlockEvent,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::belt::Item;
+use create_kinetics::rules::weighted_ejector::{self as rules, Launcher, State};
+use create_kinetics::{Dir, Kind, Node, looking};
 
 use super::fan;
 use crate::{belt, kinetic, util};
@@ -110,7 +110,9 @@ pub fn hooks() -> Box<dyn Hooks> {
 static SELECTED: LazyLock<Mutex<HashMap<u128, Pos>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn selected() -> std::sync::MutexGuard<'static, HashMap<u128, Pos>> {
-    SELECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    SELECTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// What is not saved: when the last obstacle scan of a launch was, and which launched item (by its start tick) is
@@ -121,10 +123,13 @@ struct Scan {
     tracked: Option<i64>,
 }
 
-static SCANS: LazyLock<Mutex<HashMap<(String, Pos), Scan>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SCANS: LazyLock<Mutex<HashMap<(String, Pos), Scan>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn scans() -> std::sync::MutexGuard<'static, HashMap<(String, Pos), Scan>> {
-    SCANS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    SCANS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The saved fields of an ejector.
@@ -141,7 +146,9 @@ struct Data {
 
 fn read(nbt: &Compound) -> Data {
     let state = match util::get(nbt, STATE) {
-        Some(Tag::String(name)) => State::from_name(&name.to_string_lossy()).unwrap_or(State::Retracting),
+        Some(Tag::String(name)) => {
+            State::from_name(&name.to_string_lossy()).unwrap_or(State::Retracting)
+        }
         _ => State::Retracting,
     };
     Data {
@@ -162,7 +169,8 @@ fn launcher(data: &Data) -> Launcher {
 }
 
 fn state_of(host: &dyn Host, pos: Pos) -> State {
-    host.mod_block_entity(pos).map_or(State::Retracting, |e| read(&e.nbt).state)
+    host.mod_block_entity(pos)
+        .map_or(State::Retracting, |e| read(&e.nbt).state)
 }
 
 /// `EjectorBlock.getRotationAxis`: the shaft runs across the facing.
@@ -186,7 +194,15 @@ fn facing_of(host: &dyn Host, pos: Pos) -> Dir {
 
 /// The lid at game time `now` (0 shut and charged, 1 open), from the state's start.
 fn lid_at(data: &Data, now: i64, rpm: f32) -> f32 {
-    rules::lid_at(data.state, data.lid0, data.start, now, rpm, data.horizontal, data.vertical)
+    rules::lid_at(
+        data.state,
+        data.lid0,
+        data.start,
+        now,
+        rpm,
+        data.horizontal,
+        data.vertical,
+    )
 }
 
 fn set_state(nbt: &mut Compound, state: State, lid0: f32, now: i64) {
@@ -211,7 +227,14 @@ struct Transport {
 impl Transport {
     fn new(angle: i32, from: Dir, pos: f32) -> Self {
         let offset = (angle - 180) as f32 / (360.0 * 3.0);
-        Transport { pos, prev_pos: pos, offset, prev_offset: offset, angle, from }
+        Transport {
+            pos,
+            prev_pos: pos,
+            offset,
+            prev_offset: offset,
+            angle,
+            from,
+        }
     }
 
     /// `DepotBehaviour.tick`'s slide: a quarter of the way to the middle each tick.
@@ -288,7 +311,12 @@ fn stack_of(tag: &Tag) -> Option<ItemStack> {
         _ => 1,
     };
     let (damage, extra) = decode_components(tag.get("components"));
-    Some(ItemStack { item: id.as_str().into(), count, damage, extra })
+    Some(ItemStack {
+        item: id.as_str().into(),
+        count,
+        damage,
+        extra,
+    })
 }
 
 /// How many more items the ejector takes (`DepotBehaviour.getRemainingSpace`).
@@ -334,7 +362,11 @@ fn insert(
     }
     let angle = angle.unwrap_or_else(|| (util::random() % 360) as i32);
     // `tryInsertingFromSide`: from the side the item starts at the edge, from above in the middle.
-    let at = if side.axis() == create_kinetics::Axis::Y { 0.5 } else { 0.0 };
+    let at = if side.axis() == create_kinetics::Axis::Y {
+        0.5
+    } else {
+        0.0
+    };
     let mut put = stack.clone();
     put.count = taken;
     host.change_mod_block_entity(pos, &mut |entity| {
@@ -346,15 +378,29 @@ fn insert(
             None => {
                 entity.items[0] = Some(put.clone());
                 let transport = Transport::new(angle, side, at);
-                entity.nbt.insert(HELD.into(), Tag::Compound(transport.write()));
+                entity
+                    .nbt
+                    .insert(HELD.into(), Tag::Compound(transport.write()));
             }
         }
     });
     // AllSoundEvents.DEPOT_SLIDE or DEPOT_PLOP.
     if side.axis() == create_kinetics::Axis::Y {
-        host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 1.25);
+        host.play_sound(
+            "minecraft:entity.item_frame.add_item",
+            util::centre(pos),
+            BLOCKS,
+            0.25,
+            1.25,
+        );
     } else {
-        host.play_sound("minecraft:block.sand.break", util::centre(pos), BLOCKS, 0.125, 1.5);
+        host.play_sound(
+            "minecraft:block.sand.break",
+            util::centre(pos),
+            BLOCKS,
+            0.125,
+            1.5,
+        );
     }
     host.block_entity_sync(pos);
     rest
@@ -385,7 +431,11 @@ fn ignored(kind: &str) -> bool {
 fn standing(host: &mut dyn Host, pos: Pos) -> Vec<u32> {
     let [x, y, z] = pos.map(f64::from);
     let dimension = host.dimension();
-    let ids = host.entities_in(dimension, [x + 1.0 / 16.0, y, z + 1.0 / 16.0], [x + 15.0 / 16.0, y + 1.0, z + 15.0 / 16.0]);
+    let ids = host.entities_in(
+        dimension,
+        [x + 1.0 / 16.0, y, z + 1.0 / 16.0],
+        [x + 15.0 / 16.0, y + 1.0, z + 15.0 / 16.0],
+    );
     ids.into_iter()
         .filter(|id| {
             host.entity(*id)
@@ -433,11 +483,25 @@ fn activate(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64
     entity.nbt.insert(LAUNCHED.into(), Tag::List(list));
     util::remove(&mut entity.nbt, EARLY_TARGET);
     util::remove(&mut entity.nbt, EARLY_POS);
-    entity.nbt.insert(EARLY_TIME.into(), Tag::Float(0.0_f32.to_bits()));
+    entity
+        .nbt
+        .insert(EARLY_TIME.into(), Tag::Float(0.0_f32.to_bits()));
 
     set_state(&mut entity.nbt, State::Launching, 0.0, now);
-    host.play_sound("minecraft:block.wooden_trapdoor.close", util::centre(pos), BLOCKS, 0.35, 1.0);
-    host.play_sound("minecraft:block.chest.open", util::centre(pos), BLOCKS, 0.1, 1.4);
+    host.play_sound(
+        "minecraft:block.wooden_trapdoor.close",
+        util::centre(pos),
+        BLOCKS,
+        0.35,
+        1.0,
+    );
+    host.play_sound(
+        "minecraft:block.chest.open",
+        util::centre(pos),
+        BLOCKS,
+        0.1,
+        1.4,
+    );
     host.block_entity_sync(pos);
 }
 
@@ -461,12 +525,23 @@ fn early_target(nbt: &Compound) -> Option<([f64; 3], Pos, f32)> {
         Tag::Double(bits) => f64::from_bits(*bits),
         _ => 0.0,
     };
-    Some(([double(&at[0]), double(&at[1]), double(&at[2])], [block[0], block[1], block[2]], util::float(nbt, EARLY_TIME).unwrap_or(0.0)))
+    Some((
+        [double(&at[0]), double(&at[1]), double(&at[2])],
+        [block[0], block[1], block[2]],
+        util::float(nbt, EARLY_TIME).unwrap_or(0.0),
+    ))
 }
 
 /// `EjectorBlockEntity.scanTrajectoryForObstacles`: whether the traced item meets a block between
 /// `time` and the next tick; if so remembers where, to land there.
-fn scan_trajectory(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, facing: Dir, data: &Data, time: i32) -> bool {
+fn scan_trajectory(
+    host: &mut dyn Host,
+    entity: &mut ModBlockEntity,
+    pos: Pos,
+    facing: Dir,
+    data: &Data,
+    time: i32,
+) -> bool {
     if time <= 2 {
         return false;
     }
@@ -480,11 +555,17 @@ fn scan_trajectory(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, f
         {
             util::remove(&mut entity.nbt, EARLY_TARGET);
             util::remove(&mut entity.nbt, EARLY_POS);
-            entity.nbt.insert(EARLY_TIME.into(), Tag::Float(0.0_f32.to_bits()));
+            entity
+                .nbt
+                .insert(EARLY_TIME.into(), Tag::Float(0.0_f32.to_bits()));
         }
         return false;
     }
-    let dir = [target[0] - source[0], target[1] - source[1], target[2] - source[2]];
+    let dir = [
+        target[0] - source[0],
+        target[1] - source[1],
+        target[2] - source[2],
+    ];
     let length = dir.iter().map(|v| v * v).sum::<f64>().sqrt();
     let Some(hit) = host.pick_block(source, dir, length, false) else {
         return false;
@@ -508,22 +589,38 @@ fn scan_trajectory(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, f
             normal[axis] = 1.0;
         }
     }
-    let early = [at[0] + normal[0] * 0.25, at[1] + normal[1] * 0.25, at[2] + normal[2] * 0.25];
+    let early = [
+        at[0] + normal[0] * 0.25,
+        at[1] + normal[1] * 0.25,
+        at[2] + normal[2] * 0.25,
+    ];
     let dist = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
     let early_time = f64::from(time) + dist(source, at) / dist(source, target).max(1e-9);
     entity.nbt.insert(
         EARLY_TARGET.into(),
         Tag::List(early.iter().map(|v| Tag::Double(v.to_bits())).collect()),
     );
-    entity.nbt.insert(EARLY_POS.into(), Tag::IntArray(block.to_vec()));
-    entity.nbt.insert(EARLY_TIME.into(), Tag::Float((early_time as f32).to_bits()));
+    entity
+        .nbt
+        .insert(EARLY_POS.into(), Tag::IntArray(block.to_vec()));
+    entity
+        .nbt
+        .insert(EARLY_TIME.into(), Tag::Float((early_time as f32).to_bits()));
     host.block_entity_sync(pos);
     true
 }
 
 /// `EjectorBlockEntity.placeItemAtTarget`: the item lands. A belt, depot or the like at the target
 /// takes it; otherwise (or for what it didn't take) it drops as an item entity.
-fn place_item_at_target(host: &mut dyn Host, entity: &ModBlockEntity, pos: Pos, data: &Data, facing: Dir, stack: ItemStack, max_time: f32) {
+fn place_item_at_target(
+    host: &mut dyn Host,
+    entity: &ModBlockEntity,
+    pos: Pos,
+    data: &Data,
+    facing: Dir,
+    stack: ItemStack,
+    max_time: f32,
+) {
     let early = early_target(&entity.nbt);
     let target = target_pos(data, pos, facing, early.map(|e| e.1));
     let item = Item::dropped(stack.clone(), 0, (util::random() % 360) as i32, true);
@@ -535,12 +632,21 @@ fn place_item_at_target(host: &mut dyn Host, entity: &ModBlockEntity, pos: Pos, 
     let at = early
         .map(|e| e.0)
         .unwrap_or_else(|| launcher.global_pos(f64::from(max_time), facing, pos));
-    let motion = launcher.global_velocity(f64::from(max_time), facing).map(|v| v * 0.5);
+    let motion = launcher
+        .global_velocity(f64::from(max_time), facing)
+        .map(|v| v * 0.5);
     util::spawn_item(host, at, &rest, motion, 10);
 }
 
 /// The per-tick flight of what was thrown: items land after their flight or on a block in their way.
-fn fly(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, data: &Data, facing: Dir, now: i64) -> bool {
+fn fly(
+    host: &mut dyn Host,
+    entity: &mut ModBlockEntity,
+    pos: Pos,
+    data: &Data,
+    facing: Dir,
+    now: i64,
+) -> bool {
     let Some(Tag::List(list)) = util::get(&entity.nbt, LAUNCHED) else {
         return false;
     };
@@ -554,10 +660,13 @@ fn fly(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, data: &Data, 
     let mut keep = Vec::with_capacity(list.len());
     let mut landed = Vec::new();
     for tag in list {
-        let start = util::long(match &tag {
-            Tag::Compound(c) => c,
-            _ => continue,
-        }, START);
+        let start = util::long(
+            match &tag {
+                Tag::Compound(c) => c,
+                _ => continue,
+            },
+            START,
+        );
         let Some(stack) = tag.get(SECOND).and_then(stack_of) else {
             continue;
         };
@@ -585,7 +694,13 @@ fn fly(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, data: &Data, 
 }
 
 /// `EjectorBlockEntity.ejectIfTriggered`.
-fn eject_if_triggered(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos, data: &Data, facing: Dir) -> bool {
+fn eject_if_triggered(
+    host: &mut dyn Host,
+    entity: &mut ModBlockEntity,
+    pos: Pos,
+    data: &Data,
+    facing: Dir,
+) -> bool {
     if data.powered {
         return false;
     }
@@ -617,8 +732,14 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     let now = util::game_time(host);
     let facing = facing_of(&*host, pos);
     let prev_rpm = kinetic::speed(entity);
-    let ends: Vec<Dir> = Dir::ALL.into_iter().filter(|d| d.axis() == shaft_axis(facing)).collect();
-    let node = Node { impact: rules::IMPACT, ..Node::passive(Kind::shafts(&ends)) };
+    let ends: Vec<Dir> = Dir::ALL
+        .into_iter()
+        .filter(|d| d.axis() == shaft_axis(facing))
+        .collect();
+    let node = Node {
+        impact: rules::IMPACT,
+        ..Node::passive(Kind::shafts(&ends))
+    };
     let Some((rpm, changed)) = kinetic::tick(host, pos, entity, node) else {
         return; // The network jammed and the block broke.
     };
@@ -638,7 +759,9 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         // `EjectorBlock.neighborChanged`: the signal the neighbour event left (`signals`).
         let powered = crate::signals::read(host, &mut entity.nbt, pos) > 0;
         if powered != data.powered {
-            entity.nbt.insert(POWERED.into(), Tag::Byte(i8::from(powered)));
+            entity
+                .nbt
+                .insert(POWERED.into(), Tag::Byte(i8::from(powered)));
             data.powered = powered;
             sync = true;
         }
@@ -666,7 +789,13 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
                 if wind > 0.0 {
                     let rate = (1.0 / (wind * 5.0)) as i64 + 1;
                     if now.rem_euclid(rate) == 0 {
-                        host.play_sound("minecraft:block.wooden_button.click_off", util::centre(pos), BLOCKS, 0.125, 1.5 - lid);
+                        host.play_sound(
+                            "minecraft:block.wooden_button.click_off",
+                            util::centre(pos),
+                            BLOCKS,
+                            0.125,
+                            1.5 - lid,
+                        );
                     }
                 }
             }
@@ -675,7 +804,8 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
             if (now + salt).rem_euclid(POLL) == 0 {
                 catch_stray_items(host, entity, pos, &data);
             }
-            let launching = eject_if_triggered(host, entity, pos, &data, facing) || step_on(host, pos, &data);
+            let launching =
+                eject_if_triggered(host, entity, pos, &data, facing) || step_on(host, pos, &data);
             if launching {
                 activate(host, pos, entity, now);
                 sync = false;
@@ -689,14 +819,18 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         (true, Some(mut transport)) => {
             transport.tick();
             if Some(transport) != saved {
-                entity.nbt.insert(HELD.into(), Tag::Compound(transport.write()));
+                entity
+                    .nbt
+                    .insert(HELD.into(), Tag::Compound(transport.write()));
                 sync = true;
             }
         }
         // A stack that arrived without its state (a hopper's) sits in the middle.
         (true, None) => {
             let transport = Transport::new((util::random() % 360) as i32, Dir::Up, 0.5);
-            entity.nbt.insert(HELD.into(), Tag::Compound(transport.write()));
+            entity
+                .nbt
+                .insert(HELD.into(), Tag::Compound(transport.write()));
             sync = true;
         }
         (false, Some(_)) => {
@@ -727,7 +861,10 @@ fn step_on(host: &mut dyn Host, pos: Pos, data: &Data) -> bool {
         if !host.entity_on_ground(body.entity).unwrap_or(false) {
             continue;
         }
-        let diff = (0..3).map(|i| (centre[i] - body.position[i]).powi(2)).sum::<f64>().sqrt();
+        let diff = (0..3)
+            .map(|i| (centre[i] - body.position[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
         if diff > 4.0 / 16.0 {
             // `setPos(midpoint)`: eased halfway to the middle.
             let half = [
@@ -749,10 +886,15 @@ fn catch_stray_items(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos,
     let dimension = host.dimension();
     for item in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = item.position;
-        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
+        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py)
+        {
             continue;
         }
-        if !host.entity(item.id).and_then(|e| host.entity_on_ground(e)).unwrap_or(false) {
+        if !host
+            .entity(item.id)
+            .and_then(|e| host.entity_on_ground(e))
+            .unwrap_or(false)
+        {
             continue;
         }
         let room = space(&*host, data, entity, &item.stack);
@@ -773,10 +915,18 @@ fn catch_stray_items(host: &mut dyn Host, entity: &mut ModBlockEntity, pos: Pos,
                 put.count = taken;
                 entity.items[0] = Some(put);
                 let transport = Transport::new((util::random() % 360) as i32, Dir::Down, 0.5);
-                entity.nbt.insert(HELD.into(), Tag::Compound(transport.write()));
+                entity
+                    .nbt
+                    .insert(HELD.into(), Tag::Compound(transport.write()));
             }
         }
-        host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 1.25);
+        host.play_sound(
+            "minecraft:entity.item_frame.add_item",
+            util::centre(pos),
+            BLOCKS,
+            0.25,
+            1.25,
+        );
         host.block_entity_sync(pos);
         return;
     }
@@ -814,7 +964,12 @@ impl JavaRandom {
 
 /// `DepotRenderer.renderItem`: a block lies in a small heap, any other item flat in a fan, one copy
 /// more for each fourfold of the count.
-fn draw_stack(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stack: &ItemStack, angle: i32) {
+fn draw_stack(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    stack: &ItemStack,
+    angle: i32,
+) {
     let mut r = JavaRandom::new(0);
     let copies = stack.count.max(1).ilog2() / 2;
     let block = host.default_state(&stack.item).is_some();
@@ -843,8 +998,17 @@ fn draw_stack(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stack:
     draw.pop();
 }
 
-fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: BlockStateId, pos: Pos, entity: &ModBlockEntity) {
-    let facing = host.block_state_property(state, "facing").and_then(Dir::from_name).unwrap_or(Dir::North);
+fn draw(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    state: BlockStateId,
+    pos: Pos,
+    entity: &ModBlockEntity,
+) {
+    let facing = host
+        .block_state_property(state, "facing")
+        .and_then(Dir::from_name)
+        .unwrap_or(Dir::North);
     let data = read(&entity.nbt);
     let rpm = kinetic::speed(entity);
     let now = draw.game_time;
@@ -857,7 +1021,8 @@ fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: Block
     // launched the ejector (`LaunchedAt`).
     let lid = match crate::float(&entity.nbt, crate::ponder::TICK) {
         Some(tick) => {
-            let launched = util::has(&entity.nbt, "LaunchedAt").then(|| util::long(&entity.nbt, "LaunchedAt"));
+            let launched =
+                util::has(&entity.nbt, "LaunchedAt").then(|| util::long(&entity.nbt, "LaunchedAt"));
             let t = |n: i64| rules::scene_lid(launched, n, rpm, data.horizontal, data.vertical);
             let now = tick.floor() as i64;
             t(now) + (t(now + 1) - t(now)) * (tick - tick.floor())
@@ -876,7 +1041,12 @@ fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: Block
     draw.pop();
 
     // What lies on the lid.
-    let held = match (Transport::read(&entity.nbt), util::get(&entity.nbt, HELD).and_then(|h| h.get(ITEM)).and_then(stack_of)) {
+    let held = match (
+        Transport::read(&entity.nbt),
+        util::get(&entity.nbt, HELD)
+            .and_then(|h| h.get(ITEM))
+            .and_then(stack_of),
+    ) {
         (Some(transport), Some(stack)) => Some((transport, stack)),
         _ => None,
     };
@@ -891,10 +1061,18 @@ fn draw(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, state: Block
         let along = transport.prev_pos + (transport.pos - transport.prev_pos) * partial;
         let side = transport.prev_offset + (transport.offset - transport.prev_offset) * partial;
         if transport.from.axis() != create_kinetics::Axis::Y {
-            let normal = transport.from.opposite().normal().map(|v| v as f32 * (0.5 - along));
+            let normal = transport
+                .from
+                .opposite()
+                .normal()
+                .map(|v| v as f32 * (0.5 - along));
             draw.translate(normal);
             let along_x = clockwise(transport.from).axis() == create_kinetics::Axis::X;
-            draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, -side] });
+            draw.translate(if along_x {
+                [side, 0.0, 0.0]
+            } else {
+                [0.0, 0.0, -side]
+            });
         }
         draw_stack(host, draw, &stack, transport.angle);
         draw.pop();
@@ -959,14 +1137,26 @@ fn nudge() -> [f32; 3] {
 fn flush_target(host: &mut dyn Host, pos: Pos, player: &NativeServerPlayer) {
     let selection = selected().remove(&player.uuid);
     let Some(target) = selection else {
-        say(host, player, "Ejecting to the adjacent block (no target was selected)");
+        say(
+            host,
+            player,
+            "Ejecting to the adjacent block (no target was selected)",
+        );
         return;
     };
     let Some(facing) = rules::valid_direction(pos, target, rules::MAX_DISTANCE) else {
-        say(host, player, "Ejecting to the adjacent block (target was not valid)");
+        say(
+            host,
+            player,
+            "Ejecting to the adjacent block (target was not valid)",
+        );
         return;
     };
-    say(host, player, &format!("Ejecting to [{}, {}, {}]", target[0], target[1], target[2]));
+    say(
+        host,
+        player,
+        &format!("Ejecting to [{}, {}, {}]", target[0], target[1], target[2]),
+    );
     let (h, v) = rules::distances(pos, target);
     let (h, v) = rules::target_distances(h, v);
     host.change_mod_block_entity(pos, &mut |entity| {
@@ -1016,22 +1206,43 @@ impl Hooks for Ejector {
     }
 
     /// `EjectorBlockEntity.write` for clients (`clientPacket`).
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = kinetic::update_tag(event.entity);
-        for key in [HORIZONTAL, VERTICAL, POWERED, STATE, LID, STATE_START, EARLY_TIME] {
+        for key in [
+            HORIZONTAL,
+            VERTICAL,
+            POWERED,
+            STATE,
+            LID,
+            STATE_START,
+            EARLY_TIME,
+        ] {
             if let Some(value) = util::get(nbt, key) {
                 tag.insert(key.into(), value.clone());
             }
         }
         // Always sent, empty when there is none, so a client drops what it had.
         for key in [LAUNCHED, EARLY_TARGET] {
-            tag.insert(key.into(), util::get(nbt, key).cloned().unwrap_or(Tag::List(Vec::new())));
+            tag.insert(
+                key.into(),
+                util::get(nbt, key)
+                    .cloned()
+                    .unwrap_or(Tag::List(Vec::new())),
+            );
         }
-        tag.insert(EARLY_POS.into(), util::get(nbt, EARLY_POS).cloned().unwrap_or(Tag::IntArray(Vec::new())));
+        tag.insert(
+            EARLY_POS.into(),
+            util::get(nbt, EARLY_POS)
+                .cloned()
+                .unwrap_or(Tag::IntArray(Vec::new())),
+        );
         // The held stack goes with its stack in it, since a client has no item slots.
         let held = match (held_stack(event.entity), Transport::read(nbt)) {
             (Some(stack), Some(transport)) => {
@@ -1068,7 +1279,11 @@ impl Hooks for Ejector {
     }
 
     /// The hopper side of `DepotItemHandler`: one slot, from every side.
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         (event.block == ID).then(|| ModContainer {
             slots: 1,
             faces: [(); 6].map(|()| vec![0]),
@@ -1100,7 +1315,9 @@ impl Hooks for Ejector {
             return None;
         }
         let facing = looking(event.context.yaw, 0.0).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `EjectorItem.useOn`: sneaking with the item selects a target instead of placing.
@@ -1156,7 +1373,10 @@ impl Hooks for Ejector {
             return Flow::Continue;
         }
         if player.sneaking
-            && (main.is_some() || host.player_equipment(uuid, EquipmentSlot::OffHand).is_some())
+            && (main.is_some()
+                || host
+                    .player_equipment(uuid, EquipmentSlot::OffHand)
+                    .is_some())
         {
             return Flow::Continue;
         }
@@ -1186,23 +1406,41 @@ impl Hooks for Ejector {
         }
         if took {
             let pitch = 1.0 + (util::random() % 1_000_000) as f32 / 1_000_000.0;
-            host.play_sound("minecraft:entity.item.pickup", util::centre(pos), PLAYERS, 0.2, pitch);
+            host.play_sound(
+                "minecraft:entity.item.pickup",
+                util::centre(pos),
+                PLAYERS,
+                0.2,
+                pitch,
+            );
         }
         if main.is_some()
             && let Some(stack) = host.player_equipment(uuid, EquipmentSlot::MainHand)
             && &*stack.item != MECHANICAL_ARM
             && empty_main_hand(host, &player, &stack)
         {
-            let transport = Transport::new((util::random() % 360) as i32, looking(player.yaw, 0.0), 0.25);
+            let transport = Transport::new(
+                (util::random() % 360) as i32,
+                looking(player.yaw, 0.0),
+                0.25,
+            );
             let mut put = Some(stack);
             host.change_mod_block_entity(pos, &mut |entity| {
                 if entity.items.is_empty() {
                     entity.items.push(None);
                 }
                 entity.items[0] = put.take();
-                entity.nbt.insert(HELD.into(), Tag::Compound(transport.write()));
+                entity
+                    .nbt
+                    .insert(HELD.into(), Tag::Compound(transport.write()));
             });
-            host.play_sound("minecraft:block.sand.break", util::centre(pos), BLOCKS, 0.125, 1.5);
+            host.play_sound(
+                "minecraft:block.sand.break",
+                util::centre(pos),
+                BLOCKS,
+                0.125,
+                1.5,
+            );
         }
         host.block_entity_sync(pos);
         Flow::Cancel
@@ -1223,7 +1461,8 @@ impl Hooks for Ejector {
         let now = util::game_time(&*host);
         if let Some(Tag::List(list)) = util::get(&entity.nbt, LAUNCHED) {
             for tag in list {
-                let (Some(stack), Tag::Compound(c)) = (tag.get(SECOND).and_then(stack_of), tag) else {
+                let (Some(stack), Tag::Compound(c)) = (tag.get(SECOND).and_then(stack_of), tag)
+                else {
                     continue;
                 };
                 let time = f64::from((now - util::long(c, START)).max(0) as i32);
@@ -1281,11 +1520,17 @@ mod tests {
         nbt.insert(SCROLL.into(), Tag::Int(16));
         set_state(&mut nbt, State::Charged, 0.0, 77);
         let data = read(&nbt);
-        assert_eq!((data.horizontal, data.vertical, data.powered, data.setting), (7, -3, true, 16));
+        assert_eq!(
+            (data.horizontal, data.vertical, data.powered, data.setting),
+            (7, -3, true, 16)
+        );
         assert_eq!((data.state, data.start), (State::Charged, 77));
         // A bare entity is Create's new one: aimed one block ahead, retracting.
         let data = read(&Compound::new());
-        assert_eq!((data.horizontal, data.vertical, data.state), (1, 0, State::Retracting));
+        assert_eq!(
+            (data.horizontal, data.vertical, data.state),
+            (1, 0, State::Retracting)
+        );
     }
 
     #[test]

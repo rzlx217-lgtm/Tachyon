@@ -104,7 +104,11 @@ pub fn drop_at(pos: [i32; 3], facing: &str) -> [f64; 3] {
         "east" => (1.0, 0.0),
         _ => (0.0, 0.0),
     };
-    [f64::from(pos[0]) + 0.5 + 0.25 * dx, f64::from(pos[1]) + 1.0, f64::from(pos[2]) + 0.5 + 0.25 * dz]
+    [
+        f64::from(pos[0]) + 0.5 + 0.25 * dx,
+        f64::from(pos[1]) + 1.0,
+        f64::from(pos[2]) + 0.5 + 0.25 * dz,
+    ]
 }
 
 /// `LinkedControllerItem.onItemUseFirst`: a controller goes on a lectern that has no book.
@@ -146,7 +150,10 @@ mod tests {
     fn a_free_lectern_starts_for_a_near_player_only() {
         let mut s = Session::default();
         assert!(!s.try_start(ME, false, false));
-        assert!(!s.try_start(ME, true, true), "a player using another lectern can't start this one");
+        assert!(
+            !s.try_start(ME, true, true),
+            "a player using another lectern can't start this one"
+        );
         assert!(s.try_start(ME, true, false));
         assert!(s.is_used_by(ME) && s.has_user());
         assert!(!s.try_start(YOU, true, false), "it has a user");
@@ -170,13 +177,31 @@ mod tests {
     fn a_tick_lets_a_user_go_who_left() {
         let mut s = Session::default();
         s.try_start(ME, true, false);
-        assert_eq!(s.tick(User::Present { in_range: true, using: true }), None);
+        assert_eq!(
+            s.tick(User::Present {
+                in_range: true,
+                using: true
+            }),
+            None
+        );
         assert!(s.has_user());
-        assert_eq!(s.tick(User::Present { in_range: false, using: true }), Some(ME));
+        assert_eq!(
+            s.tick(User::Present {
+                in_range: false,
+                using: true
+            }),
+            Some(ME)
+        );
         assert!(!s.has_user());
         s.tick(User::Gone);
         s.try_start(ME, true, false);
-        assert_eq!(s.tick(User::Present { in_range: true, using: false }), Some(ME));
+        assert_eq!(
+            s.tick(User::Present {
+                in_range: true,
+                using: false
+            }),
+            Some(ME)
+        );
         s.tick(User::Gone);
         s.try_start(ME, true, false);
         assert_eq!(s.tick(User::Gone), Some(ME));
@@ -203,6 +228,9 @@ mod tests {
             controller_state("east", false),
             "create:lectern_controller[facing=east,has_book=true,powered=false]"
         );
-        assert_eq!(lectern_state("west", true), "minecraft:lectern[facing=west,powered=true]");
+        assert_eq!(
+            lectern_state("west", true),
+            "minecraft:lectern[facing=west,powered=true]"
+        );
     }
 }

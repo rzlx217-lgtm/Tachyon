@@ -29,7 +29,13 @@ pub enum Brush {
 }
 
 impl Brush {
-    pub const ALL: [Brush; 5] = [Self::Cuboid, Self::Sphere, Self::Cylinder, Self::Surface, Self::Cluster];
+    pub const ALL: [Brush; 5] = [
+        Self::Cuboid,
+        Self::Sphere,
+        Self::Cylinder,
+        Self::Surface,
+        Self::Cluster,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -65,7 +71,13 @@ impl Brush {
         match self {
             Self::Surface => &[Tool::Overlay, Tool::Replace, Tool::Clear],
             Self::Cluster => &[Tool::Replace, Tool::Clear],
-            _ => &[Tool::Fill, Tool::Place, Tool::Replace, Tool::Clear, Tool::Overlay],
+            _ => &[
+                Tool::Fill,
+                Tool::Place,
+                Tool::Replace,
+                Tool::Clear,
+                Tool::Overlay,
+            ],
         }
     }
 
@@ -76,7 +88,11 @@ impl Brush {
 
     /// `DynamicBrush.redirectTool`: the Surface brush's overlay is a place.
     pub fn redirect(self, tool: Tool) -> Tool {
-        if self == Self::Surface && tool == Tool::Overlay { Tool::Place } else { tool }
+        if self == Self::Surface && tool == Tool::Overlay {
+            Tool::Place
+        } else {
+            tool
+        }
     }
 
     /// The brush's three parameters for a size (`Brush.set`): the cuboid's width, height and
@@ -116,9 +132,15 @@ impl Tool {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Fill, Self::Place, Self::Replace, Self::Clear, Self::Overlay]
-            .into_iter()
-            .find(|t| t.name() == name)
+        [
+            Self::Fill,
+            Self::Place,
+            Self::Replace,
+            Self::Clear,
+            Self::Overlay,
+        ]
+        .into_iter()
+        .find(|t| t.name() == name)
     }
 
     /// `TerrainTools.requiresSelectedBlock`.
@@ -154,7 +176,9 @@ impl Placement {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Merged, Self::Attached, Self::Inserted].into_iter().find(|p| p.name() == name)
+        [Self::Merged, Self::Attached, Self::Inserted]
+            .into_iter()
+            .find(|p| p.name() == name)
     }
 
     pub fn next(self) -> Self {
@@ -239,7 +263,11 @@ pub fn offset(brush: Brush, params: [i32; 3], face: Dir, placement: Placement) -
     let negative = face.sign() < 0;
     match brush {
         Brush::Cuboid => {
-            let offset = if attached { if negative { 2 } else { 1 } } else { 0 };
+            let offset = if attached {
+                if negative { 2 } else { 1 }
+            } else {
+                0
+            };
             let part = |p: i32| (p + if p == 0 { 0 } else { offset }) / 2;
             let along = match face.axis() {
                 crate::Axis::X => part(params[0]),
@@ -263,7 +291,10 @@ pub fn offset(brush: Brush, params: [i32; 3], face: Dir, placement: Placement) -
             };
             let r = params[0] + 1 + offset;
             let y = (params[1] + if params[1] == 0 { 0 } else { y_offset }) / 2;
-            relative(face, (if face.axis() == crate::Axis::Y { y } else { r }) * sign)
+            relative(
+                face,
+                (if face.axis() == crate::Axis::Y { y } else { r }) * sign,
+            )
         }
         Brush::Surface | Brush::Cluster => [0; 3],
     }
@@ -312,7 +343,11 @@ pub fn dynamic_positions(
             }
         }
     }
-    let start = if replace { target } else { add(target, relative(face, 1)) };
+    let start = if replace {
+        target
+    } else {
+        add(target, relative(face, 1))
+    };
     let mut visited: Vec<Pos> = Vec::new();
     let mut frontier = std::collections::VecDeque::from([start]);
     let mut affected = Vec::new();
@@ -321,7 +356,11 @@ pub fn dynamic_positions(
             continue;
         }
         visited.push(current);
-        let d = [current[0] - start[0], current[1] - start[1], current[2] - start[2]];
+        let d = [
+            current[0] - start[0],
+            current[1] - start[1],
+            current[2] - start[2],
+        ];
         if f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >= range * range {
             continue;
         }
@@ -361,7 +400,12 @@ pub enum Edit {
 }
 
 /// `TerrainTools.run`: the edits for the positions a brush found.
-pub fn run(terrain: &dyn Terrain, tool: Tool, positions: &[Pos], painted_is_same: &dyn Fn(Pos) -> bool) -> Vec<Edit> {
+pub fn run(
+    terrain: &dyn Terrain,
+    tool: Tool,
+    positions: &[Pos],
+    painted_is_same: &dyn Fn(Pos) -> bool,
+) -> Vec<Edit> {
     let mut edits = Vec::new();
     for &p in positions {
         match tool {
@@ -408,23 +452,42 @@ pub const UNBREAKABLE: &[&str] = &[
 
 /// The first solid block along a ray (`Level.clip` with `Block.OUTLINE`, no fluids) and the face
 /// it was entered through, for `solid(pos)`. `dir` need not be a unit vector.
-pub fn raycast(origin: [f64; 3], dir: [f64; 3], range: f64, solid: &dyn Fn(Pos) -> bool) -> Option<(Pos, Dir)> {
+pub fn raycast(
+    origin: [f64; 3],
+    dir: [f64; 3],
+    range: f64,
+    solid: &dyn Fn(Pos) -> bool,
+) -> Option<(Pos, Dir)> {
     let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
     if len == 0.0 {
         return None;
     }
     let d = [dir[0] / len, dir[1] / len, dir[2] / len];
-    let mut cell = [origin[0].floor() as i32, origin[1].floor() as i32, origin[2].floor() as i32];
+    let mut cell = [
+        origin[0].floor() as i32,
+        origin[1].floor() as i32,
+        origin[2].floor() as i32,
+    ];
     let step: [i32; 3] = std::array::from_fn(|i| if d[i] > 0.0 { 1 } else { -1 });
     let mut t_max: [f64; 3] = std::array::from_fn(|i| {
         if d[i] == 0.0 {
             f64::INFINITY
         } else {
-            let edge = if d[i] > 0.0 { f64::from(cell[i]) + 1.0 } else { f64::from(cell[i]) };
+            let edge = if d[i] > 0.0 {
+                f64::from(cell[i]) + 1.0
+            } else {
+                f64::from(cell[i])
+            };
             (edge - origin[i]) / d[i]
         }
     });
-    let t_delta: [f64; 3] = std::array::from_fn(|i| if d[i] == 0.0 { f64::INFINITY } else { 1.0 / d[i].abs() });
+    let t_delta: [f64; 3] = std::array::from_fn(|i| {
+        if d[i] == 0.0 {
+            f64::INFINITY
+        } else {
+            1.0 / d[i].abs()
+        }
+    });
     let mut face = None;
     loop {
         if face.is_some() && solid(cell) {
@@ -481,14 +544,29 @@ mod tests {
     #[test]
     fn the_placement_options_move_the_brush_off_the_face() {
         let params = Brush::Sphere.params(2);
-        assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Merged), [0, 0, 0]);
+        assert_eq!(
+            offset(Brush::Sphere, params, Dir::Up, Placement::Merged),
+            [0, 0, 0]
+        );
         // Attached: the sphere sits on the face, radius + 1 blocks out.
-        assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Attached), [0, 3, 0]);
+        assert_eq!(
+            offset(Brush::Sphere, params, Dir::Up, Placement::Attached),
+            [0, 3, 0]
+        );
         // Inserted: it is pushed into the block instead.
-        assert_eq!(offset(Brush::Sphere, params, Dir::Up, Placement::Inserted), [0, -2, 0]);
+        assert_eq!(
+            offset(Brush::Sphere, params, Dir::Up, Placement::Inserted),
+            [0, -2, 0]
+        );
         let cube = Brush::Cuboid.params(3);
-        assert_eq!(offset(Brush::Cuboid, cube, Dir::East, Placement::Attached), [2, 0, 0]);
-        assert_eq!(offset(Brush::Cuboid, cube, Dir::West, Placement::Attached), [-2, 0, 0]);
+        assert_eq!(
+            offset(Brush::Cuboid, cube, Dir::East, Placement::Attached),
+            [2, 0, 0]
+        );
+        assert_eq!(
+            offset(Brush::Cuboid, cube, Dir::West, Placement::Attached),
+            [-2, 0, 0]
+        );
     }
 
     #[test]
@@ -527,12 +605,24 @@ mod tests {
         let spots = [[0, 0, 0], [0, 1, 0]];
         let same = |_: Pos| false;
         // Fill only touches replaceable blocks, Replace only the others, Place everything.
-        assert_eq!(run(&Floor, Tool::Fill, &spots, &same), vec![Edit::Set([0, 1, 0])]);
-        assert_eq!(run(&Floor, Tool::Replace, &spots, &same), vec![Edit::Set([0, 0, 0])]);
+        assert_eq!(
+            run(&Floor, Tool::Fill, &spots, &same),
+            vec![Edit::Set([0, 1, 0])]
+        );
+        assert_eq!(
+            run(&Floor, Tool::Replace, &spots, &same),
+            vec![Edit::Set([0, 0, 0])]
+        );
         assert_eq!(run(&Floor, Tool::Place, &spots, &same).len(), 2);
-        assert_eq!(run(&Floor, Tool::Clear, &spots, &same), vec![Edit::Air([0, 0, 0]), Edit::Air([0, 1, 0])]);
+        assert_eq!(
+            run(&Floor, Tool::Clear, &spots, &same),
+            vec![Edit::Air([0, 0, 0]), Edit::Air([0, 1, 0])]
+        );
         // Overlay lays the block on top of the solid ones, unless they are the block already.
-        assert_eq!(run(&Floor, Tool::Overlay, &spots, &same), vec![Edit::Set([0, 1, 0])]);
+        assert_eq!(
+            run(&Floor, Tool::Overlay, &spots, &same),
+            vec![Edit::Set([0, 1, 0])]
+        );
         assert!(run(&Floor, Tool::Overlay, &spots, &|_| true).is_empty());
     }
 
@@ -555,8 +645,17 @@ mod tests {
         assert_eq!(hit, Some(([0, 0, 0], Dir::Up)));
         // Looking along the floor at a wall.
         let wall = |p: Pos| p[0] >= 5;
-        assert_eq!(raycast([0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 20.0, &wall), Some(([5, 0, 0], Dir::West)));
-        assert_eq!(raycast([0.5, 0.5, 0.5], [-1.0, 0.0, 0.0], 20.0, &wall), None);
-        assert_eq!(raycast([0.5, 5.5, 0.5], [0.0, -1.0, 0.0], 3.0, &solid), None);
+        assert_eq!(
+            raycast([0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 20.0, &wall),
+            Some(([5, 0, 0], Dir::West))
+        );
+        assert_eq!(
+            raycast([0.5, 0.5, 0.5], [-1.0, 0.0, 0.0], 20.0, &wall),
+            None
+        );
+        assert_eq!(
+            raycast([0.5, 5.5, 0.5], [0.0, -1.0, 0.0], 3.0, &solid),
+            None
+        );
     }
 }

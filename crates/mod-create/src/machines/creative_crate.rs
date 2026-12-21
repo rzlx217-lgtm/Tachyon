@@ -23,15 +23,14 @@
 //! - Create's crate also feeds the Schematicannon beside it; there is no Schematicannon here.
 //! - No tooltip text, and no advancement.
 
-use create_kinetics::rules::chute::Amount;
-use create_kinetics::rules::creative_crate as rules;
-use create_kinetics::{Dir, looking};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockStateId, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModContainer, RightClickBlockEvent, StateForPlacementEvent,
-    UseItemOnEvent,
+    LevelHost, ModContainer, RightClickBlockEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::chute::Amount;
+use create_kinetics::rules::creative_crate as rules;
+use create_kinetics::{Dir, looking};
 
 use super::chute_inv::{self as inv, Filter};
 use crate::util;
@@ -71,7 +70,13 @@ fn wanted(host: &dyn Host, filter: &Filter) -> Vec<Option<ItemStack>> {
 
 fn new_entity() -> Compound {
     let mut nbt = Compound::new();
-    inv::write_filter(&mut nbt, &Filter { item: None, amount: Amount::default() });
+    inv::write_filter(
+        &mut nbt,
+        &Filter {
+            item: None,
+            amount: Amount::default(),
+        },
+    );
     nbt
 }
 
@@ -80,7 +85,10 @@ fn set_filter(host: &mut dyn Host, pos: [i32; 3], item: Option<ItemStack>) -> bo
     let Some(entity) = host.mod_block_entity(pos) else {
         return false;
     };
-    let filter = Filter { item, amount: Amount::default() };
+    let filter = Filter {
+        item,
+        amount: Amount::default(),
+    };
     if inv::filter_of(&entity.nbt) != filter {
         let items = wanted(&*host, &filter);
         host.change_mod_block_entity(pos, &mut |e| {
@@ -179,7 +187,9 @@ impl Hooks for Crates {
             None => {
                 // An item in the off hand is that hand's click: the main hand's turn is only
                 // seen as empty.
-                if host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some()
+                if host
+                    .player_equipment(player.uuid, EquipmentSlot::OffHand)
+                    .is_some()
                     && player.sneaking
                 {
                     return Flow::Continue;
@@ -200,7 +210,8 @@ impl Hooks for Crates {
         }
         let clicked = Dir::from_normal(event.face).map(Dir::axis);
         util::wrench(host, pos, |host| {
-            let (Some(facing), Some(clicked)) = (util::facing(&*host, pos, "facing"), clicked) else {
+            let (Some(facing), Some(clicked)) = (util::facing(&*host, pos, "facing"), clicked)
+            else {
                 return;
             };
             let next = rules::wrenched(facing, clicked);
@@ -221,6 +232,8 @@ impl Hooks for Crates {
             return None;
         }
         let facing = rules::placement_facing(looking(context.yaw, context.pitch));
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 }

@@ -10,11 +10,18 @@ use std::sync::{
 };
 
 /// Base statically linked `horizon-mod-api` mods bundled into Tachyon.
-const BUILTIN_BASE: &[mod_api::__private::native::BuiltMod] =
-    &[horizon_quests::BUILT, mod_aeronautics::BUILT, jei_horizon::BUILT];
+const BUILTIN_BASE: &[mod_api::__private::native::BuiltMod] = &[
+    horizon_quests::BUILT,
+    mod_aeronautics::BUILT,
+    jei_horizon::BUILT,
+];
 /// Statically linked `horizon-mod-api` mods when Create (`mod-create`) is staged.
-const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] =
-    &[horizon_quests::BUILT, mod_aeronautics::BUILT, jei_horizon::BUILT, mod_create::BUILT];
+const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] = &[
+    horizon_quests::BUILT,
+    mod_aeronautics::BUILT,
+    jei_horizon::BUILT,
+    mod_create::BUILT,
+];
 
 /// Statically linked `horizon-mod-api` mods known to Tachyon.
 pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = BUILTIN_WITH_CREATE;
@@ -213,7 +220,8 @@ mod tests {
 
     #[test]
     fn create_decl_loads_via_horizon_mod_package_and_matches_mod_create() {
-        let decl_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content/_create_decl");
+        let decl_dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content/_create_decl");
         assert!(
             decl_dir.is_dir(),
             "missing _create_decl dir at {}",
@@ -224,9 +232,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tmp = TempDir(
-            std::env::temp_dir().join(format!("tachyon-create-decl-test-{}-{nonce}", std::process::id())),
-        );
+        let tmp = TempDir(std::env::temp_dir().join(format!(
+            "tachyon-create-decl-test-{}-{nonce}",
+            std::process::id()
+        )));
         fs::create_dir_all(&tmp.0).unwrap();
 
         fs::copy(

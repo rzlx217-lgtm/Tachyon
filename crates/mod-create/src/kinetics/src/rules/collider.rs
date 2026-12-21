@@ -32,8 +32,9 @@
 
 use super::actor::Vec3;
 use super::collider_obb::{
-    Aabb, CollisionList, Matrix3d, OrientedBB, block_containing, collide_many, is_zero_vec, mth_cos, mth_sin,
-    vadd, vcross, vdot, vhorizontal_sqr, vlength, vlength_sqr, vmul, vnormalize, vscale, vsub,
+    Aabb, CollisionList, Matrix3d, OrientedBB, block_containing, collide_many, is_zero_vec,
+    mth_cos, mth_sin, vadd, vcross, vdot, vhorizontal_sqr, vlength, vlength_sqr, vmul, vnormalize,
+    vscale, vsub,
 };
 use crate::{Axis, Pos};
 
@@ -92,7 +93,12 @@ pub struct RotationState {
 
 impl RotationState {
     /// `ContraptionRotationState.NONE`.
-    pub const NONE: RotationState = RotationState { x_rotation: 0.0, y_rotation: 0.0, z_rotation: 0.0, second_y_rotation: 0.0 };
+    pub const NONE: RotationState = RotationState {
+        x_rotation: 0.0,
+        y_rotation: 0.0,
+        z_rotation: 0.0,
+        second_y_rotation: 0.0,
+    };
 
     /// `ContraptionRotationState.asMatrix`.
     pub fn as_matrix(&self) -> Matrix3d {
@@ -126,11 +132,21 @@ pub enum Rotation {
     /// `ControlledContraptionEntity`: pistons, bearings, pulleys, gantries. A turn of `angle`
     /// degrees about `axis` (`None` for a structure that only translates), `prev_angle` last tick
     /// (`prevAngle`, which Create sets to `angle` at the start of the entity's tick).
-    Controlled { axis: Option<Axis>, angle: f32, prev_angle: f32 },
+    Controlled {
+        axis: Option<Axis>,
+        angle: f32,
+        prev_angle: f32,
+    },
     /// `OrientedContraptionEntity`: carts and trains. `initial_yaw` is `getInitialYaw`
     /// (the initial orientation's `toYRot`), `yaw` and `pitch` the turn in degrees and
     /// `prev_yaw` / `prev_pitch` last tick's.
-    Oriented { initial_yaw: f32, pitch: f32, yaw: f32, prev_pitch: f32, prev_yaw: f32 },
+    Oriented {
+        initial_yaw: f32,
+        pitch: f32,
+        yaw: f32,
+        prev_pitch: f32,
+        prev_yaw: f32,
+    },
 }
 
 /// `AbstractContraptionEntity`'s state the collider reads.
@@ -158,7 +174,11 @@ impl StructurePose {
             prev_position,
             prev_pos_invalid: false,
             delta_movement,
-            rotation: Rotation::Controlled { axis: None, angle: 0.0, prev_angle: 0.0 },
+            rotation: Rotation::Controlled {
+                axis: None,
+                angle: 0.0,
+                prev_angle: 0.0,
+            },
             translating: true,
         }
     }
@@ -170,14 +190,22 @@ impl StructurePose {
             prev_position: position,
             prev_pos_invalid: false,
             delta_movement: [0.0; 3],
-            rotation: Rotation::Controlled { axis: Some(axis), angle, prev_angle },
+            rotation: Rotation::Controlled {
+                axis: Some(axis),
+                angle,
+                prev_angle,
+            },
             translating: false,
         }
     }
 
     /// `getPrevPositionVec`.
     pub fn prev_position_vec(&self) -> Vec3 {
-        if self.prev_pos_invalid { self.position } else { self.prev_position }
+        if self.prev_pos_invalid {
+            self.position
+        } else {
+            self.prev_position
+        }
     }
 
     /// `getAnchorVec`: the position, less half a block in X and Z for an oriented structure.
@@ -220,7 +248,12 @@ impl StructurePose {
                 }
                 crs
             }
-            Rotation::Oriented { initial_yaw, pitch, yaw, .. } => {
+            Rotation::Oriented {
+                initial_yaw,
+                pitch,
+                yaw,
+                ..
+            } => {
                 let mut crs = RotationState::NONE;
                 let yaw_offset = initial_yaw;
                 crs.z_rotation = pitch;
@@ -236,29 +269,61 @@ impl StructurePose {
 
     /// `ControlledContraptionEntity.getAngle(partialTicks)`.
     fn controlled_angle(angle: f32, prev_angle: f32, partial_ticks: f32) -> f32 {
-        if partial_ticks == 1.0 { angle } else { angle_lerp(partial_ticks, prev_angle, angle) }
+        if partial_ticks == 1.0 {
+            angle
+        } else {
+            angle_lerp(partial_ticks, prev_angle, angle)
+        }
     }
 
     /// `OrientedContraptionEntity.getViewYRot`.
     fn view_y_rot(yaw: f32, prev_yaw: f32, partial_ticks: f32) -> f32 {
-        -(if partial_ticks == 1.0 { yaw } else { angle_lerp(partial_ticks, prev_yaw, yaw) })
+        -(if partial_ticks == 1.0 {
+            yaw
+        } else {
+            angle_lerp(partial_ticks, prev_yaw, yaw)
+        })
     }
 
     /// `OrientedContraptionEntity.getViewXRot`.
     fn view_x_rot(pitch: f32, prev_pitch: f32, partial_ticks: f32) -> f32 {
-        if partial_ticks == 1.0 { pitch } else { angle_lerp(partial_ticks, prev_pitch, pitch) }
+        if partial_ticks == 1.0 {
+            pitch
+        } else {
+            angle_lerp(partial_ticks, prev_pitch, pitch)
+        }
     }
 
     /// `applyRotation(localPos, partialTicks)`.
     pub fn apply_rotation(&self, local: Vec3, partial_ticks: f32) -> Vec3 {
         match self.rotation {
-            Rotation::Controlled { axis, angle, prev_angle } => {
-                rotate(local, f64::from(Self::controlled_angle(angle, prev_angle, partial_ticks)), axis)
-            }
-            Rotation::Oriented { initial_yaw, pitch, yaw, prev_pitch, prev_yaw } => {
+            Rotation::Controlled {
+                axis,
+                angle,
+                prev_angle,
+            } => rotate(
+                local,
+                f64::from(Self::controlled_angle(angle, prev_angle, partial_ticks)),
+                axis,
+            ),
+            Rotation::Oriented {
+                initial_yaw,
+                pitch,
+                yaw,
+                prev_pitch,
+                prev_yaw,
+            } => {
                 let mut v = rotate(local, f64::from(initial_yaw), Some(Axis::Y));
-                v = rotate(v, f64::from(Self::view_x_rot(pitch, prev_pitch, partial_ticks)), Some(Axis::Z));
-                rotate(v, f64::from(Self::view_y_rot(yaw, prev_yaw, partial_ticks)), Some(Axis::Y))
+                v = rotate(
+                    v,
+                    f64::from(Self::view_x_rot(pitch, prev_pitch, partial_ticks)),
+                    Some(Axis::Z),
+                );
+                rotate(
+                    v,
+                    f64::from(Self::view_y_rot(yaw, prev_yaw, partial_ticks)),
+                    Some(Axis::Y),
+                )
             }
         }
     }
@@ -266,12 +331,32 @@ impl StructurePose {
     /// `reverseRotation(localPos, partialTicks)`.
     pub fn reverse_rotation(&self, local: Vec3, partial_ticks: f32) -> Vec3 {
         match self.rotation {
-            Rotation::Controlled { axis, angle, prev_angle } => {
-                rotate(local, f64::from(-Self::controlled_angle(angle, prev_angle, partial_ticks)), axis)
-            }
-            Rotation::Oriented { initial_yaw, pitch, yaw, prev_pitch, prev_yaw } => {
-                let mut v = rotate(local, f64::from(-Self::view_y_rot(yaw, prev_yaw, partial_ticks)), Some(Axis::Y));
-                v = rotate(v, f64::from(-Self::view_x_rot(pitch, prev_pitch, partial_ticks)), Some(Axis::Z));
+            Rotation::Controlled {
+                axis,
+                angle,
+                prev_angle,
+            } => rotate(
+                local,
+                f64::from(-Self::controlled_angle(angle, prev_angle, partial_ticks)),
+                axis,
+            ),
+            Rotation::Oriented {
+                initial_yaw,
+                pitch,
+                yaw,
+                prev_pitch,
+                prev_yaw,
+            } => {
+                let mut v = rotate(
+                    local,
+                    f64::from(-Self::view_y_rot(yaw, prev_yaw, partial_ticks)),
+                    Some(Axis::Y),
+                );
+                v = rotate(
+                    v,
+                    f64::from(-Self::view_x_rot(pitch, prev_pitch, partial_ticks)),
+                    Some(Axis::Z),
+                );
                 rotate(v, f64::from(-initial_yaw), Some(Axis::Y))
             }
         }
@@ -280,7 +365,11 @@ impl StructurePose {
     /// `toGlobalVector(localVec, partialTicks, prevAnchor)`: a point in the structure's local
     /// space to world space. `partial_ticks` is 0 for last tick's turn, 1 for this tick's.
     pub fn to_global_vector(&self, local: Vec3, partial_ticks: f32, prev_anchor: bool) -> Vec3 {
-        let anchor = if prev_anchor { self.prev_anchor_vec() } else { self.anchor_vec() };
+        let anchor = if prev_anchor {
+            self.prev_anchor_vec()
+        } else {
+            self.anchor_vec()
+        };
         let rotation_offset = CENTER_OF_ORIGIN;
         let v = vsub(local, rotation_offset);
         let v = self.apply_rotation(v, partial_ticks);
@@ -290,7 +379,11 @@ impl StructurePose {
     /// `toLocalVector(globalVec, partialTicks, prevAnchor)`: a world point in the structure's
     /// local space.
     pub fn to_local_vector(&self, global: Vec3, partial_ticks: f32, prev_anchor: bool) -> Vec3 {
-        let anchor = if prev_anchor { self.prev_anchor_vec() } else { self.anchor_vec() };
+        let anchor = if prev_anchor {
+            self.prev_anchor_vec()
+        } else {
+            self.anchor_vec()
+        };
         let rotation_offset = CENTER_OF_ORIGIN;
         let v = vsub(vsub(global, anchor), rotation_offset);
         let v = self.reverse_rotation(v, partial_ticks);
@@ -308,7 +401,11 @@ impl StructurePose {
         if self.prev_pos_invalid {
             return [0.0; 3];
         }
-        let contact_point = self.to_global_vector(self.to_local_vector(global_contact_point, 0.0, true), 1.0, true);
+        let contact_point = self.to_global_vector(
+            self.to_local_vector(global_contact_point, 0.0, true),
+            1.0,
+            true,
+        );
         let contraption_local_movement = vsub(contact_point, global_contact_point);
         let contraption_anchor_movement = vsub(self.position, self.prev_position_vec());
         vadd(contraption_local_movement, contraption_anchor_movement)
@@ -344,7 +441,12 @@ impl ColliderFrame {
 }
 
 /// `ContraptionCollider.worldToLocalPos(worldPos, anchorVec, rotationMatrix, yawOffset)`.
-pub fn world_to_local_pos(world_pos: Vec3, anchor_vec: Vec3, rotation_matrix: &Matrix3d, yaw_offset: f32) -> Vec3 {
+pub fn world_to_local_pos(
+    world_pos: Vec3,
+    anchor_vec: Vec3,
+    rotation_matrix: &Matrix3d,
+    yaw_offset: f32,
+) -> Vec3 {
     let mut local = world_pos;
     local = vsub(local, anchor_vec);
     local = vsub(local, CENTER_OF_ORIGIN);
@@ -483,12 +585,27 @@ pub enum Colliders<'a> {
 
 /// `ContraptionCollider.getPotentiallyCollidedShapes`: the boxes of the blocks around `local_bb`
 /// (already grown by the motion), in local space.
-pub fn potentially_collided_shapes(shape_at: &dyn Fn(Pos) -> Vec<Aabb>, local_bb: &Aabb) -> CollisionList {
+pub fn potentially_collided_shapes(
+    shape_at: &dyn Fn(Pos) -> Vec<Aabb>,
+    local_bb: &Aabb,
+) -> CollisionList {
     let height = local_bb.y_size();
     let width = local_bb.x_size();
-    let horizontal_factor = if height > width && width != 0.0 { height / width } else { 1.0 };
-    let vertical_factor = if width > height && height != 0.0 { width / height } else { 1.0 };
-    let block_scan_bb = local_bb.inflate(f64::from(0.5f32)).inflate_xyz(horizontal_factor, vertical_factor, horizontal_factor);
+    let horizontal_factor = if height > width && width != 0.0 {
+        height / width
+    } else {
+        1.0
+    };
+    let vertical_factor = if width > height && height != 0.0 {
+        width / height
+    } else {
+        1.0
+    };
+    let block_scan_bb = local_bb.inflate(f64::from(0.5f32)).inflate_xyz(
+        horizontal_factor,
+        vertical_factor,
+        horizontal_factor,
+    );
 
     let min = block_containing(block_scan_bb.min);
     let max = block_containing(block_scan_bb.max);
@@ -557,25 +674,43 @@ pub struct ClientMotion {
 /// `ContraptionCollider.collide(motion, entity)`: `Entity.collide`'s copy, with step-up. `collide_bb`
 /// is `Entity.collideBoundingBox(entity, motion, box, level, list)`: how far a box can move by a
 /// vector before the world's blocks and entity shapes stop it. Returns the move that is allowed.
-pub fn collide(movement: Vec3, max_up_step: f32, aabb: &Aabb, collide_bb: &mut dyn FnMut(Vec3, &Aabb) -> Vec3) -> Vec3 {
+pub fn collide(
+    movement: Vec3,
+    max_up_step: f32,
+    aabb: &Aabb,
+    collide_bb: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
+) -> Vec3 {
     let max_step = f64::from(max_up_step);
-    let vec3 = if vlength_sqr(movement) == 0.0 { movement } else { collide_bb(movement, aabb) };
+    let vec3 = if vlength_sqr(movement) == 0.0 {
+        movement
+    } else {
+        collide_bb(movement, aabb)
+    };
     let flag = movement[0] != vec3[0];
     let flag1 = movement[1] != vec3[1];
     let flag2 = movement[2] != vec3[2];
     let flag3 = flag1 && movement[1] < 0.0;
     if max_up_step > 0.0 && flag3 && (flag || flag2) {
         let mut vec31 = collide_bb([movement[0], max_step, movement[2]], aabb);
-        let vec32 = collide_bb([0.0, max_step, 0.0], &aabb.expand_towards([movement[0], 0.0, movement[2]]));
+        let vec32 = collide_bb(
+            [0.0, max_step, 0.0],
+            &aabb.expand_towards([movement[0], 0.0, movement[2]]),
+        );
         if vec32[1] < max_step {
-            let vec33 = vadd(collide_bb([movement[0], 0.0, movement[2]], &aabb.moved(vec32)), vec32);
+            let vec33 = vadd(
+                collide_bb([movement[0], 0.0, movement[2]], &aabb.moved(vec32)),
+                vec32,
+            );
             if vhorizontal_sqr(vec33) > vhorizontal_sqr(vec31) {
                 vec31 = vec33;
             }
         }
 
         if vhorizontal_sqr(vec31) > vhorizontal_sqr(vec3) {
-            return vadd(vec31, collide_bb([0.0, -vec31[1] + movement[1], 0.0], &aabb.moved(vec31)));
+            return vadd(
+                vec31,
+                collide_bb([0.0, -vec31[1] + movement[1], 0.0], &aabb.moved(vec31)),
+            );
         }
     }
 
@@ -584,7 +719,12 @@ pub fn collide(movement: Vec3, max_up_step: f32, aabb: &Aabb, collide_bb: &mut d
 
 /// `ContraptionCollider.bounceEntity`: bounce the entity off a bouncy block (the normal points out
 /// of the block). Changes the entity's motion and returns whether it bounced.
-pub fn bounce_entity(entity: &mut EntityBody, normal: Vec3, pose: &StructurePose, factor: f64) -> bool {
+pub fn bounce_entity(
+    entity: &mut EntityBody,
+    normal: Vec3,
+    pose: &StructurePose,
+    factor: f64,
+) -> bool {
     if factor == 0.0 {
         return false;
     }
@@ -662,7 +802,9 @@ pub fn can_collide_with(e: &CollideFacts, structure_is_mounted: bool) -> bool {
 /// (`bounds.inflate(2).expandTowards(0, 32, 0)`, `bounds` being the structure's bounding box,
 /// `StructurePose::bounding_box`).
 pub fn broad_phase_area(structure_bounds: &Aabb) -> Aabb {
-    structure_bounds.inflate(2.0).expand_towards([0.0, 32.0, 0.0])
+    structure_bounds
+        .inflate(2.0)
+        .expand_towards([0.0, 32.0, 0.0])
 }
 
 /// Whether an entity's box is within `broad_phase_area` (`getEntitiesOfClass`'s box test), so the
@@ -715,7 +857,13 @@ pub fn collide_entity(
     let mut entity_bounds = entity.bounding_box;
     let mut motion = entity.motion;
     let yaw_offset = rotation.yaw_offset();
-    let position = get_world_to_local_translation(entity.position, &entity.bounding_box, frame.anchor_vec, rotation_matrix, yaw_offset);
+    let position = get_world_to_local_translation(
+        entity.position,
+        &entity.bounding_box,
+        frame.anchor_vec,
+        rotation_matrix,
+        yaw_offset,
+    );
 
     // Make player 'shorter' to make it less likely to become stuck
     if player_type == PlayerType::Client && entity_bounds.y_size() > 1.0 {
@@ -742,7 +890,14 @@ pub fn collide_entity(
         }
     };
 
-    let collision_result = collide_many(collidable_bbs, scratch, &obb, motion, entity.max_up_step, !rotation.has_vertical_rotation());
+    let collision_result = collide_many(
+        collidable_bbs,
+        scratch,
+        &obb,
+        motion,
+        entity.max_up_step,
+        !rotation.has_vertical_rotation(),
+    );
 
     // Resolve collision
     let mut entity_motion = entity.motion;
@@ -756,10 +911,16 @@ pub fn collide_entity(
     let mut motion_response = if !temporal_collision {
         motion
     } else {
-        vscale(vnormalize(motion), vlength(motion) * collision_result.temporal_response)
+        vscale(
+            vnormalize(motion),
+            vlength(motion) * collision_result.temporal_response,
+        )
     };
 
-    motion_response = vadd(rotation_matrix.transform_transposed(motion_response), contraption_motion);
+    motion_response = vadd(
+        rotation_matrix.transform_transposed(motion_response),
+        contraption_motion,
+    );
     total_response = rotation_matrix.transform_transposed(total_response);
     total_response = rotate(total_response, f64::from(yaw_offset), Some(Axis::Y));
     collision_normal = rotation_matrix.transform_transposed(collision_normal);
@@ -774,7 +935,10 @@ pub fn collide_entity(
     if !is_zero_vec(collision_location) {
         collision_location = vadd(
             collision_location,
-            vscale(vadd(entity.position, entity.bounding_box.center()), f64::from(0.5f32)),
+            vscale(
+                vadd(entity.position, entity.bounding_box.center()),
+                f64::from(0.5f32),
+            ),
         );
         if temporal_collision {
             collision_location = vadd(collision_location, [0.0, motion_response[1], 0.0]);
@@ -803,7 +967,11 @@ pub fn collide_entity(
     let has_normal = !is_zero_vec(collision_normal);
     let any_collision = hard_collision || temporal_collision;
 
-    if bounce > 0.0 && has_normal && any_collision && bounce_entity(entity, collision_normal, pose, bounce) {
+    if bounce > 0.0
+        && has_normal
+        && any_collision
+        && bounce_entity(entity, collision_normal, pose, bounce)
+    {
         out.bounced = true;
         return out;
     }
@@ -811,7 +979,10 @@ pub fn collide_entity(
     if temporal_collision {
         let ideal_vertical_motion = motion_response[1];
         if ideal_vertical_motion != entity_motion[1] {
-            entity.motion = vadd(vmul(entity_motion, [1.0, 0.0, 1.0]), [0.0, ideal_vertical_motion, 0.0]);
+            entity.motion = vadd(
+                vmul(entity_motion, [1.0, 0.0, 1.0]),
+                [0.0, ideal_vertical_motion, 0.0],
+            );
             entity_motion = entity.motion;
         }
     }
@@ -825,26 +996,53 @@ pub fn collide_entity(
         let intersect_z = total_response[2];
 
         let horizonal_epsilon = f64::from(1.0f32 / 128.0f32);
-        if motion_x != 0.0 && intersect_x.abs() > horizonal_epsilon && (motion_x > 0.0) == (intersect_x < 0.0) {
+        if motion_x != 0.0
+            && intersect_x.abs() > horizonal_epsilon
+            && (motion_x > 0.0) == (intersect_x < 0.0)
+        {
             entity_motion = vmul(entity_motion, [0.0, 1.0, 1.0]);
         }
         if motion_y != 0.0 && intersect_y != 0.0 && (motion_y > 0.0) == (intersect_y < 0.0) {
-            entity_motion = vadd(vmul(entity_motion, [1.0, 0.0, 1.0]), [0.0, contraption_motion[1], 0.0]);
+            entity_motion = vadd(
+                vmul(entity_motion, [1.0, 0.0, 1.0]),
+                [0.0, contraption_motion[1], 0.0],
+            );
         }
-        if motion_z != 0.0 && intersect_z.abs() > horizonal_epsilon && (motion_z > 0.0) == (intersect_z < 0.0) {
+        if motion_z != 0.0
+            && intersect_z.abs() > horizonal_epsilon
+            && (motion_z > 0.0) == (intersect_z < 0.0)
+        {
             entity_motion = vmul(entity_motion, [1.0, 1.0, 0.0]);
         }
     }
 
-    if bounce == 0.0 && slide > 0.0 && has_normal && any_collision && rotation.has_vertical_rotation() {
+    if bounce == 0.0
+        && slide > 0.0
+        && has_normal
+        && any_collision
+        && rotation.has_vertical_rotation()
+    {
         let slide_factor = vlength(vmul(collision_normal, [1.0, 0.0, 1.0])) * f64::from(1.25f32);
-        let motion_in = vadd(vmul(entity_motion_no_temporal, [0.0, 0.9, 0.0]), [0.0, f64::from(-0.01f32), 0.0]);
-        let slide_normal = vnormalize(vcross(collision_normal, vcross(motion_in, collision_normal)));
+        let motion_in = vadd(
+            vmul(entity_motion_no_temporal, [0.0, 0.9, 0.0]),
+            [0.0, f64::from(-0.01f32), 0.0],
+        );
+        let slide_normal = vnormalize(vcross(
+            collision_normal,
+            vcross(motion_in, collision_normal),
+        ));
         let new_motion = vadd(
             vmul(entity_motion, [0.85, 0.0, 0.85]),
             vadd(
-                vscale(slide_normal, (f64::from(0.2f32) + slide) * vlength(motion_in) * slide_factor),
-                [0.0, f64::from(-0.1f32) - collision_normal[1] * f64::from(0.125f32), 0.0],
+                vscale(
+                    slide_normal,
+                    (f64::from(0.2f32) + slide) * vlength(motion_in) * slide_factor,
+                ),
+                [
+                    0.0,
+                    f64::from(-0.1f32) - collision_normal[1] * f64::from(0.125f32),
+                    0.0,
+                ],
             ),
         );
         entity.motion = new_motion;
@@ -856,7 +1054,12 @@ pub fn collide_entity(
     }
     out.collided = true;
 
-    let mut allowed_movement = collide(total_response, entity.max_up_step, &entity.bounding_box, world_collide);
+    let mut allowed_movement = collide(
+        total_response,
+        entity.max_up_step,
+        &entity.bounding_box,
+        world_collide,
+    );
     entity.set_pos([
         entity_position[0] + allowed_movement[0],
         entity_position[1] + allowed_movement[1],
@@ -889,7 +1092,12 @@ pub fn collide_entity(
             }
         }
         contact_point_motion = pose.contact_point_motion(entity_position);
-        allowed_movement = collide(contact_point_motion, entity.max_up_step, &entity.bounding_box, world_collide);
+        allowed_movement = collide(
+            contact_point_motion,
+            entity.max_up_step,
+            &entity.bounding_box,
+            world_collide,
+        );
         entity.set_pos([
             entity_position[0] + allowed_movement[0],
             entity_position[1],
@@ -911,7 +1119,10 @@ pub fn collide_entity(
     if limb_swing > 1.0 {
         limb_swing = 1.0;
     }
-    out.client_motion = Some(ClientMotion { motion: entity_motion, limb_swing });
+    out.client_motion = Some(ClientMotion {
+        motion: entity_motion,
+        limb_swing,
+    });
 
     if entity.on_ground && pose.translating {
         out.safety_lock = Some(entity.position[1] - pose.position[1]);
@@ -937,13 +1148,23 @@ pub fn collide_entities(
     for (index, entity) in entities.iter_mut().enumerate() {
         if entity.player_type == PlayerType::Client {
             if skip_client_player {
-                outcomes.push(EntityOutcome { skipped: true, ..EntityOutcome::default() });
+                outcomes.push(EntityOutcome {
+                    skipped: true,
+                    ..EntityOutcome::default()
+                });
                 continue;
             }
             skip_client_player = true;
         }
         let mut collide_bb = |motion: Vec3, bb: &Aabb| world_collide(index, motion, bb);
-        outcomes.push(collide_entity(frame, colliders, scratch, blocks, entity, &mut collide_bb));
+        outcomes.push(collide_entity(
+            frame,
+            colliders,
+            scratch,
+            blocks,
+            entity,
+            &mut collide_bb,
+        ));
     }
     outcomes
 }
@@ -971,13 +1192,23 @@ pub fn save_player_from_clipping(
 
     for ray_index in 0..4 {
         let start = [
-            if ray_index / 2 == 0 { bb.min[0] } else { bb.max[0] },
+            if ray_index / 2 == 0 {
+                bb.min[0]
+            } else {
+                bb.max[0]
+            },
             y_start,
-            if ray_index % 2 == 0 { bb.min[2] } else { bb.max[2] },
+            if ray_index % 2 == 0 {
+                bb.min[2]
+            } else {
+                bb.max[2]
+            },
         ];
         let end = vadd(start, [0.0, -ray_length, 0.0]);
 
-        let Some(hit_local) = ray_trace(start, end) else { continue };
+        let Some(hit_local) = ray_trace(start, end) else {
+            continue;
+        };
 
         let hit = pose.to_global_vector(hit_local, 1.0, false);
         let hit_diff = start[1] - hit[1];
@@ -1056,7 +1287,14 @@ pub fn save_client_player_from_clipping(
         return out;
     }
 
-    match save_player_from_clipping(player_box, player_position[1], player_max_up_step, pose, prev_diff, ray_trace) {
+    match save_player_from_clipping(
+        player_box,
+        player_position[1],
+        player_max_up_step,
+        pose,
+        prev_diff,
+        ray_trace,
+    ) {
         Some(y) => out.new_y = Some(y),
         None => out.clear_lock = true,
     }
@@ -1097,7 +1335,14 @@ mod tests {
     fn run(pose: &StructurePose, list: &CollisionList, entity: &mut EntityBody) -> EntityOutcome {
         let frame = ColliderFrame::new(pose);
         let mut scratch = CollisionList::new();
-        collide_entity(&frame, &Colliders::Simplified(list), &mut scratch, &no_blocks, entity, &mut |m, b| open_world(m, b))
+        collide_entity(
+            &frame,
+            &Colliders::Simplified(list),
+            &mut scratch,
+            &no_blocks,
+            entity,
+            &mut |m, b| open_world(m, b),
+        )
     }
 
     // The inflation Create gives the entity's box before colliding.
@@ -1126,7 +1371,11 @@ mod tests {
         assert!(out.registered_colliding && out.set_on_ground && out.fall_distance_reset);
         assert!(e.on_ground && e.hurt_marked);
         assert!(near(e.motion[1], -0.2 + EPS, 1e-9), "{:?}", e.motion);
-        assert_eq!(e.position, [0.5, 1.2, 0.5], "it lands on the next tick, nothing to push yet");
+        assert_eq!(
+            e.position,
+            [0.5, 1.2, 0.5],
+            "it lands on the next tick, nothing to push yet"
+        );
         assert_eq!(out.contact_point_motion, [0.0; 3]);
     }
 
@@ -1169,7 +1418,11 @@ mod tests {
         let out = run(&pose, &list, &mut e);
 
         assert!(out.collided && e.on_ground);
-        assert!(near(e.position[1], 1.0 + 0.1 + EPS + NUDGE, 1e-9), "{:?}", e.position);
+        assert!(
+            near(e.position[1], 1.0 + 0.1 + EPS + NUDGE, 1e-9),
+            "{:?}",
+            e.position
+        );
         assert!(near(e.motion[1], 0.1 - NUDGE, 1e-9), "{:?}", e.motion);
         assert_eq!(out.contact_point_motion, [0.0, 0.1, 0.0]);
         // Horizontal position isn't changed by an upward carry.
@@ -1209,8 +1462,15 @@ mod tests {
 
         let push = 0.15 + EPS + NUDGE;
         assert!(out.collided);
-        assert!(!out.registered_colliding && !e.on_ground, "pushed sideways, not standing");
-        assert!(near3(out.position_correction, [push, 0.0, 0.0], 1e-9), "{:?}", out.position_correction);
+        assert!(
+            !out.registered_colliding && !e.on_ground,
+            "pushed sideways, not standing"
+        );
+        assert!(
+            near3(out.position_correction, [push, 0.0, 0.0], 1e-9),
+            "{:?}",
+            out.position_correction
+        );
         assert!(near(e.position[0], 1.25 + push, 1e-9));
         assert!(e.hurt_marked);
     }
@@ -1246,11 +1506,24 @@ mod tests {
         let (s, c) = 10.0f64.to_radians().sin_cos();
         let want = [c - 1.0, 0.0, -s];
         assert!(e.on_ground && out.registered_colliding);
-        assert!(near3(out.contact_point_motion, want, 5e-4), "{:?} vs {want:?}", out.contact_point_motion);
+        assert!(
+            near3(out.contact_point_motion, want, 5e-4),
+            "{:?} vs {want:?}",
+            out.contact_point_motion
+        );
         // The carry moves the entity by it, horizontally.
-        assert!(near(e.position[0], start[0] + want[0], 5e-4) && near(e.position[2], start[2] + want[2], 5e-4), "{:?}", e.position);
+        assert!(
+            near(e.position[0], start[0] + want[0], 5e-4)
+                && near(e.position[2], start[2] + want[2], 5e-4),
+            "{:?}",
+            e.position
+        );
         // The turn tilts nothing: the entity keeps standing at the top (plus the nudge).
-        assert!(near(e.position[1], 1.0 + EPS + NUDGE, 1e-3), "{:?}", e.position);
+        assert!(
+            near(e.position[1], 1.0 + EPS + NUDGE, 1e-3),
+            "{:?}",
+            e.position
+        );
         assert_eq!(out.client_motion, None);
     }
 
@@ -1318,7 +1591,11 @@ mod tests {
         let mut e = player([1.8, 0.0, 0.5]);
         let out = run(&pose, &list, &mut e);
         assert!(out.collided);
-        assert!(near(e.position[0], 1.8 - (0.1 + EPS + NUDGE), 1e-9), "{:?}", e.position);
+        assert!(
+            near(e.position[0], 1.8 - (0.1 + EPS + NUDGE), 1e-9),
+            "{:?}",
+            e.position
+        );
         assert!(!e.on_ground);
     }
 
@@ -1339,9 +1616,17 @@ mod tests {
         let lift = 0.5 + EPS + NUDGE;
         assert!(out.collided);
         assert!(near(e.position[1], lift, 1e-9), "{:?}", e.position);
-        assert!(near(e.position[0], 1.05, 1e-9), "stepped up, not pushed: {:?}", e.position);
+        assert!(
+            near(e.position[0], 1.05, 1e-9),
+            "stepped up, not pushed: {:?}",
+            e.position
+        );
         assert!(e.on_ground);
-        assert!(near(e.motion[0], 0.1, 1e-12), "keeps walking: {:?}", e.motion);
+        assert!(
+            near(e.motion[0], 0.1, 1e-12),
+            "keeps walking: {:?}",
+            e.motion
+        );
         assert_eq!(e.motion[1], 0.0);
     }
 
@@ -1356,7 +1641,11 @@ mod tests {
         let mut e = player([1.05, 0.0, 0.5]);
         e.motion = [0.1, 0.0, 0.0];
         run(&pose, &list, &mut e);
-        assert!(near(e.position[0], 1.05 - (0.35 + EPS + NUDGE), 1e-9), "{:?}", e.position);
+        assert!(
+            near(e.position[0], 1.05 - (0.35 + EPS + NUDGE), 1e-9),
+            "{:?}",
+            e.position
+        );
         assert_eq!(e.motion[0], 0.0);
         assert!(e.position[1] == 0.0);
     }
@@ -1415,13 +1704,26 @@ mod tests {
         let pose = StructurePose::translating([0.0; 3], [0.0; 3], [0.0; 3]);
         let mut list = CollisionList::new();
         cube(&mut list, 0, 0, 0);
-        let slime = |p: Pos| (p == [0, 0, 0]).then_some(BlockProps { bounce: bounce_multiplier(true, false), friction: 0.8, ..BlockProps::default() });
+        let slime = |p: Pos| {
+            (p == [0, 0, 0]).then_some(BlockProps {
+                bounce: bounce_multiplier(true, false),
+                friction: 0.8,
+                ..BlockProps::default()
+            })
+        };
         // Landing (feet 0.2 over the top, falling fast): the contact location is in the block.
         let mut e = player([0.5, 1.0, 0.5]);
         e.motion = [0.0, -1.0, 0.0];
         let frame = ColliderFrame::new(&pose);
         let mut scratch = CollisionList::new();
-        let out = collide_entity(&frame, &Colliders::Simplified(&list), &mut scratch, &slime, &mut e, &mut |m, b| open_world(m, b));
+        let out = collide_entity(
+            &frame,
+            &Colliders::Simplified(&list),
+            &mut scratch,
+            &slime,
+            &mut e,
+            &mut |m, b| open_world(m, b),
+        );
         assert!(out.bounced, "{out:?}");
         assert!(e.motion[1] > 0.0, "thrown back up: {:?}", e.motion);
     }
@@ -1432,14 +1734,31 @@ mod tests {
         let pose = StructurePose::translating([0.0; 3], [0.0; 3], [0.0; 3]);
         let mut list = CollisionList::new();
         cube(&mut list, 0, 0, 0);
-        let ladder = |p: Pos| (p == [0, 0, 0] || p == [0, 1, 0]).then_some(BlockProps { climbable: true, friction: 0.6, ..BlockProps::default() });
+        let ladder = |p: Pos| {
+            (p == [0, 0, 0] || p == [0, 1, 0]).then_some(BlockProps {
+                climbable: true,
+                friction: 0.6,
+                ..BlockProps::default()
+            })
+        };
         let mut e = player([0.5, 1.0, 0.5]);
         e.motion = [0.0, -0.0784, 0.0];
         let frame = ColliderFrame::new(&pose);
         let mut scratch = CollisionList::new();
-        collide_entity(&frame, &Colliders::Simplified(&list), &mut scratch, &ladder, &mut e, &mut |m, b| open_world(m, b));
+        collide_entity(
+            &frame,
+            &Colliders::Simplified(&list),
+            &mut scratch,
+            &ladder,
+            &mut e,
+            &mut |m, b| open_world(m, b),
+        );
         // 1e-7 + 1e-4 for the touch, plus the climbable's float 0.1.
-        assert!(near(e.position[1], 1.0 + EPS + NUDGE + f64::from(0.1f32), 1e-9), "{:?}", e.position);
+        assert!(
+            near(e.position[1], 1.0 + EPS + NUDGE + f64::from(0.1f32), 1e-9),
+            "{:?}",
+            e.position
+        );
     }
 
     #[test]
@@ -1457,7 +1776,14 @@ mod tests {
             let room = 1.6 - b.max[0];
             [if m[0] > room { room } else { m[0] }, m[1], m[2]]
         };
-        collide_entity(&frame, &Colliders::Simplified(&list), &mut scratch, &no_blocks, &mut e, &mut wall);
+        collide_entity(
+            &frame,
+            &Colliders::Simplified(&list),
+            &mut scratch,
+            &no_blocks,
+            &mut e,
+            &mut wall,
+        );
         assert!(near(e.position[0], 1.3, 1e-9), "{:?}", e.position);
     }
 
@@ -1475,7 +1801,9 @@ mod tests {
             let mut bb = *bb;
             for axis in [1usize, 0, 2] {
                 for b in &boxes {
-                    let overlap = (0..3).filter(|o| *o != axis).all(|o| bb.max[o] > b.min[o] && bb.min[o] < b.max[o]);
+                    let overlap = (0..3)
+                        .filter(|o| *o != axis)
+                        .all(|o| bb.max[o] > b.min[o] && bb.min[o] < b.max[o]);
                     if !overlap {
                         continue;
                     }
@@ -1511,9 +1839,18 @@ mod tests {
         assert_eq!(bounds, Aabb::new([10.0, 64.0, 10.0], [13.0, 66.0, 13.0]));
         let area = broad_phase_area(&bounds);
         assert_eq!(area, Aabb::new([8.0, 62.0, 8.0], [15.0, 100.0, 15.0]));
-        assert!(broad_phase(&bounds, &Aabb::new([11.0, 90.0, 11.0], [11.6, 91.8, 11.6])), "32 up still counts");
-        assert!(!broad_phase(&bounds, &Aabb::new([11.0, 101.0, 11.0], [11.6, 102.8, 11.6])));
-        assert!(!broad_phase(&bounds, &Aabb::new([20.0, 64.0, 11.0], [20.6, 65.8, 11.6])));
+        assert!(
+            broad_phase(&bounds, &Aabb::new([11.0, 90.0, 11.0], [11.6, 91.8, 11.6])),
+            "32 up still counts"
+        );
+        assert!(!broad_phase(
+            &bounds,
+            &Aabb::new([11.0, 101.0, 11.0], [11.6, 102.8, 11.6])
+        ));
+        assert!(!broad_phase(
+            &bounds,
+            &Aabb::new([20.0, 64.0, 11.0], [20.6, 65.8, 11.6])
+        ));
     }
 
     #[test]
@@ -1523,25 +1860,53 @@ mod tests {
             prev_position: [4.0, 70.0, 5.0],
             prev_pos_invalid: false,
             delta_movement: [1.0, 0.0, 0.0],
-            rotation: Rotation::Oriented { initial_yaw: 0.0, pitch: 0.0, yaw: 0.0, prev_pitch: 0.0, prev_yaw: 0.0 },
+            rotation: Rotation::Oriented {
+                initial_yaw: 0.0,
+                pitch: 0.0,
+                yaw: 0.0,
+                prev_pitch: 0.0,
+                prev_yaw: 0.0,
+            },
             translating: false,
         };
         assert_eq!(pose.anchor_vec(), [4.5, 70.0, 4.5]);
         assert_eq!(pose.prev_anchor_vec(), [3.5, 70.0, 4.5]);
         // A cart moving 1 in x carries things at rest by 1 in x (the anchor's movement).
-        assert!(near3(pose.contact_point_motion([5.0, 71.0, 5.0]), [1.0, 0.0, 0.0], 1e-9));
+        assert!(near3(
+            pose.contact_point_motion([5.0, 71.0, 5.0]),
+            [1.0, 0.0, 0.0],
+            1e-9
+        ));
     }
 
     #[test]
     fn rotation_state_of_a_cart() {
         let mut pose = StructurePose::translating([0.0; 3], [0.0; 3], [0.0; 3]);
-        pose.rotation = Rotation::Oriented { initial_yaw: 90.0, pitch: 0.0, yaw: 30.0, prev_pitch: 0.0, prev_yaw: 0.0 };
+        pose.rotation = Rotation::Oriented {
+            initial_yaw: 90.0,
+            pitch: 0.0,
+            yaw: 30.0,
+            prev_pitch: 0.0,
+            prev_yaw: 0.0,
+        };
         let r = pose.rotation_state();
-        assert_eq!((r.y_rotation, r.z_rotation, r.second_y_rotation), (60.0, 0.0, 0.0));
+        assert_eq!(
+            (r.y_rotation, r.z_rotation, r.second_y_rotation),
+            (60.0, 0.0, 0.0)
+        );
         assert!(!r.has_vertical_rotation());
-        pose.rotation = Rotation::Oriented { initial_yaw: 90.0, pitch: 10.0, yaw: 30.0, prev_pitch: 0.0, prev_yaw: 0.0 };
+        pose.rotation = Rotation::Oriented {
+            initial_yaw: 90.0,
+            pitch: 10.0,
+            yaw: 30.0,
+            prev_pitch: 0.0,
+            prev_yaw: 0.0,
+        };
         let r = pose.rotation_state();
-        assert_eq!((r.y_rotation, r.z_rotation, r.second_y_rotation), (90.0, 10.0, -30.0));
+        assert_eq!(
+            (r.y_rotation, r.z_rotation, r.second_y_rotation),
+            (90.0, 10.0, -30.0)
+        );
         assert!(r.has_vertical_rotation());
         assert_eq!(r.yaw_offset(), -30.0);
     }
@@ -1562,17 +1927,70 @@ mod tests {
 
     #[test]
     fn can_collide_with_follows_create() {
-        let base = CollideFacts { push_reaction_normal: true, ..CollideFacts::default() };
+        let base = CollideFacts {
+            push_reaction_normal: true,
+            ..CollideFacts::default()
+        };
         assert!(can_collide_with(&base, false));
-        assert!(!can_collide_with(&CollideFacts { is_player: true, is_spectator: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { no_physics: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { is_hanging: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { is_projectile: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { has_vehicle: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { is_vehicle_of_structure: true, ..base }, false));
-        assert!(!can_collide_with(&CollideFacts { push_reaction_normal: false, ..base }, false));
-        let cart = CollideFacts { is_minecart: true, push_reaction_normal: false, ..base };
-        assert!(can_collide_with(&cart, false), "a minecart collides with all but a mounted structure");
+        assert!(!can_collide_with(
+            &CollideFacts {
+                is_player: true,
+                is_spectator: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                no_physics: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                is_hanging: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                is_projectile: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                has_vehicle: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                is_vehicle_of_structure: true,
+                ..base
+            },
+            false
+        ));
+        assert!(!can_collide_with(
+            &CollideFacts {
+                push_reaction_normal: false,
+                ..base
+            },
+            false
+        ));
+        let cart = CollideFacts {
+            is_minecart: true,
+            push_reaction_normal: false,
+            ..base
+        };
+        assert!(
+            can_collide_with(&cart, false),
+            "a minecart collides with all but a mounted structure"
+        );
         assert!(!can_collide_with(&cart, true));
     }
 
@@ -1582,14 +2000,34 @@ mod tests {
         let pose = StructurePose::translating([0.0; 3], [0.0; 3], [0.0; 3]);
         let mut list = CollisionList::new();
         cube(&mut list, 0, 0, 0);
-        let shape_at = |p: Pos| if p == [0, 0, 0] { vec![Aabb::new([0.0; 3], [1.0; 3])] } else { vec![] };
+        let shape_at = |p: Pos| {
+            if p == [0, 0, 0] {
+                vec![Aabb::new([0.0; 3], [1.0; 3])]
+            } else {
+                vec![]
+            }
+        };
         let frame = ColliderFrame::new(&pose);
         let mut scratch = CollisionList::new();
         let mut a = player([0.5, 1.0, 0.5]);
         a.motion = [0.0, -0.0784, 0.0];
         let mut b = a;
-        collide_entity(&frame, &Colliders::Simplified(&list), &mut scratch, &no_blocks, &mut a, &mut |m, bb| open_world(m, bb));
-        collide_entity(&frame, &Colliders::Nearby(&shape_at), &mut scratch, &no_blocks, &mut b, &mut |m, bb| open_world(m, bb));
+        collide_entity(
+            &frame,
+            &Colliders::Simplified(&list),
+            &mut scratch,
+            &no_blocks,
+            &mut a,
+            &mut |m, bb| open_world(m, bb),
+        );
+        collide_entity(
+            &frame,
+            &Colliders::Nearby(&shape_at),
+            &mut scratch,
+            &no_blocks,
+            &mut b,
+            &mut |m, bb| open_world(m, bb),
+        );
         assert_eq!(a, b);
     }
 
@@ -1605,7 +2043,14 @@ mod tests {
         a.motion = [0.0, -0.0784, 0.0];
         let mut entities = [a, a, player([0.5, 1.0, 0.5])];
         entities[2].motion = [0.0, -0.0784, 0.0];
-        let outs = collide_entities(&frame, &Colliders::Simplified(&list), &mut scratch, &no_blocks, &mut entities, &mut |_, m, b| open_world(m, b));
+        let outs = collide_entities(
+            &frame,
+            &Colliders::Simplified(&list),
+            &mut scratch,
+            &no_blocks,
+            &mut entities,
+            &mut |_, m, b| open_world(m, b),
+        );
         assert!(outs[0].collided && !outs[0].skipped);
         assert!(outs[1].skipped, "the second reference to the local player");
         assert_eq!(entities[1], a, "and it is left alone");
@@ -1625,6 +2070,9 @@ mod tests {
         };
         let y = save_player_from_clipping(&bb, 10.4, 0.6, &pose, 1.0, &mut ray).unwrap();
         assert!(near(y, 11.0, 1e-9), "{y}");
-        assert_eq!(save_player_from_clipping(&bb, 10.4, 0.6, &pose, 1.0, &mut |_, _| None), None);
+        assert_eq!(
+            save_player_from_clipping(&bb, 10.4, 0.6, &pose, 1.0, &mut |_, _| None),
+            None
+        );
     }
 }

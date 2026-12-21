@@ -7,11 +7,11 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use aeronautics_physics::math::{
     Quat, Vec3, quat_canonical, quat_rotate, quat_rotate_inv, quat_slerp, v_add, v_len, v_sub,
 };
-use aeronautics_physics::{StepTelemetry, WheelVisualState};
 pub use aeronautics_physics::{Facing, TireKind};
+use aeronautics_physics::{StepTelemetry, WheelVisualState};
 
-use crate::net::{RenderBlock, VesselPoseUpdate, VesselSnapshot};
 use crate::entity_collision::{self, Hull};
+use crate::net::{RenderBlock, VesselPoseUpdate, VesselSnapshot};
 use create_kinetics::rules::collider::EntityBody;
 use std::sync::Arc;
 
@@ -65,7 +65,11 @@ pub struct RenderVessel {
 fn lerp_angle(prev: f32, next: f32, t: f32) -> f32 {
     let tau = std::f32::consts::TAU;
     let delta = (next - prev).rem_euclid(tau);
-    let shortest = if delta > std::f32::consts::PI { delta - tau } else { delta };
+    let shortest = if delta > std::f32::consts::PI {
+        delta - tau
+    } else {
+        delta
+    };
     (prev + shortest * t).rem_euclid(tau)
 }
 
@@ -139,9 +143,11 @@ fn switch_pilot(id: u64) {
 }
 
 pub(crate) fn set_local_pilot_vessel(id: u64, player: Option<u128>) {
-    if id == 0 || vessels().get(&id).is_some_and(|v| {
-        v.snapshot.pilot_uuid == player && helm_local_pos(&v.snapshot).is_some()
-    }) {
+    if id == 0
+        || vessels().get(&id).is_some_and(|v| {
+            v.snapshot.pilot_uuid == player && helm_local_pos(&v.snapshot).is_some()
+        })
+    {
         switch_pilot(id);
     }
 }
@@ -182,7 +188,10 @@ pub(crate) fn set_drives(id: u64, sequence: u64, readings: Vec<crate::net::Drive
     let mut map = vessels();
     if let Some(v) = map.get_mut(&id)
         && (sequence > v.drive_sequence || (sequence == 0 && v.drive_sequence == 0))
-        && readings.iter().all(|r| usize::from(r.index) < v.blocks.len()) {
+        && readings
+            .iter()
+            .all(|r| usize::from(r.index) < v.blocks.len())
+    {
         v.drive_sequence = sequence;
         v.drives = Arc::new(readings);
     }
@@ -204,10 +213,15 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let mut map = vessels();
     if local_pilot_vessel_id() == Some(snap.id) {
         if helm_local_pos(&snap).is_none()
-            || map.get(&snap.id).is_none_or(|v| v.snapshot.pilot_uuid != snap.pilot_uuid)
+            || map
+                .get(&snap.id)
+                .is_none_or(|v| v.snapshot.pilot_uuid != snap.pilot_uuid)
         {
             switch_pilot(0);
-        } else if map.get(&snap.id).is_some_and(|v| v.snapshot.pilot_seat != snap.pilot_seat) {
+        } else if map
+            .get(&snap.id)
+            .is_some_and(|v| v.snapshot.pilot_seat != snap.pilot_seat)
+        {
             crate::reset_pilot_inputs();
         }
     }
@@ -234,7 +248,8 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
         carry_from,
     ) = match map.get(&snap.id) {
         Some(old) => {
-            let snap_far = v_len(v_sub(snap.position, old.render_position)) > TELEPORT_SNAP_DISTANCE;
+            let snap_far =
+                v_len(v_sub(snap.position, old.render_position)) > TELEPORT_SNAP_DISTANCE;
             let supported = old.supported_at;
             let carry = old
                 .carry_from
@@ -289,9 +304,14 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let target_propeller_angle = snap.propeller_angle;
     let target_wheel_visuals = snap.wheel_visuals.clone();
     // Name updates are separate. A new block or pilot snapshot keeps the current label.
-    let name = map.get(&snap.id).map(|v| Arc::clone(&v.name)).unwrap_or_default();
+    let name = map
+        .get(&snap.id)
+        .map(|v| Arc::clone(&v.name))
+        .unwrap_or_default();
     let drive_sequence = map.get(&snap.id).map_or(0, |v| v.drive_sequence);
-    let drives = unchanged_blocks.map(|v| Arc::clone(&v.drives)).unwrap_or_default();
+    let drives = unchanged_blocks
+        .map(|v| Arc::clone(&v.drives))
+        .unwrap_or_default();
     map.insert(
         snap.id,
         ClientVessel {
@@ -333,7 +353,9 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
         LOCAL_GRAB_VESSEL.store(0, Ordering::Relaxed);
     }
     let mut map = vessels();
-    let Some(v) = map.get_mut(&upd.id) else { return };
+    let Some(v) = map.get_mut(&upd.id) else {
+        return;
+    };
     if v.supported_at.is_some() {
         v.carry_from
             .get_or_insert((v.snapshot.position, v.snapshot.orientation));
@@ -376,7 +398,8 @@ pub fn client_tick() {
     let mut map = vessels();
     for v in map.values_mut() {
         for r in Arc::make_mut(&mut v.drives) {
-            r.angle = (r.angle + r.rpm * std::f32::consts::TAU / 1200.).rem_euclid(std::f32::consts::TAU);
+            r.angle =
+                (r.angle + r.rpm * std::f32::consts::TAU / 1200.).rem_euclid(std::f32::consts::TAU);
         }
         v.prev_position = v.render_position;
         v.prev_orientation = v.render_orientation;
@@ -431,16 +454,26 @@ pub fn clear() {
 }
 
 pub fn has_vessels_in(dimension: &str) -> bool {
-    vessels().values().any(|v| v.snapshot.dimension == dimension)
+    vessels()
+        .values()
+        .any(|v| v.snapshot.dimension == dimension)
 }
 
 /// Copy only the instrument readings. The diagram shares the existing render geometry.
-pub(crate) fn diagram_data(id: u64, dimension: &str, target: usize) -> Option<crate::ui::DiagramData> {
+pub(crate) fn diagram_data(
+    id: u64,
+    dimension: &str,
+    target: usize,
+) -> Option<crate::ui::DiagramData> {
     let map = vessels();
     let v = map.get(&id)?;
     let snap = &v.snapshot;
     (snap.dimension == dimension).then(|| crate::ui::DiagramData {
-        drive: v.drives.iter().find(|r| usize::from(r.index) == target).copied(),
+        drive: v
+            .drives
+            .iter()
+            .find(|r| usize::from(r.index) == target)
+            .copied(),
         blocks: Arc::clone(&v.blocks),
         center: snap.center_of_mass,
         altitude: snap.position[1] + snap.center_of_mass[1],
@@ -475,19 +508,39 @@ pub(crate) fn to_local(pos: Vec3, ori: Quat, com: Vec3, world: Vec3) -> Vec3 {
 fn helm_local_pos(snap: &VesselSnapshot) -> Option<Vec3> {
     snap.pilot_uuid?;
     let pos = snap.pilot_seat?;
-    let b = snap.blocks.iter().find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
-    let y = if aeronautics_physics::is_seat(&b.block_id) { 0.56 } else { 1.02 };
-    Some([f64::from(pos[0]) + 0.5, f64::from(pos[1]) + y, f64::from(pos[2]) + 0.5])
+    let b = snap
+        .blocks
+        .iter()
+        .find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
+    let y = if aeronautics_physics::is_seat(&b.block_id) {
+        0.56
+    } else {
+        1.02
+    };
+    Some([
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + y,
+        f64::from(pos[2]) + 0.5,
+    ])
 }
 
 pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
     vessels().values().any(|v| {
         let s = &v.snapshot;
-        s.dimension == dimension && s.pilot_uuid.is_none() && s.blocks.iter().any(|b| {
-            crate::pilot_station(&b.block_id) && v_len(v_sub(
-                to_world(s.position, s.orientation, s.center_of_mass, b.local.map(|n| f64::from(n) + 0.5)), eye,
-            )) <= reach
-        })
+        s.dimension == dimension
+            && s.pilot_uuid.is_none()
+            && s.blocks.iter().any(|b| {
+                crate::pilot_station(&b.block_id)
+                    && v_len(v_sub(
+                        to_world(
+                            s.position,
+                            s.orientation,
+                            s.center_of_mass,
+                            b.local.map(|n| f64::from(n) + 0.5),
+                        ),
+                        eye,
+                    )) <= reach
+            })
     })
 }
 
@@ -503,24 +556,47 @@ pub(crate) fn instruments(id: u64, dimension: &str) -> Option<Instruments> {
     let map = vessels();
     let v = map.get(&id)?;
     let s = &v.snapshot;
-    if s.dimension != dimension { return None; }
-    let drive = v.drives.iter().max_by_key(|r| {
-        let block = &v.blocks[usize::from(r.index)].block_id;
-        (r.stalled, crate::rotor_id(block) || block == "offroad:wheel_mount", r.rpm != 0.0)
-    }).copied();
-    Some(Instruments { telemetry: s.telemetry, heat: s.burner_heat, engine_rpm: s.engine_rpm, drive })
+    if s.dimension != dimension {
+        return None;
+    }
+    let drive = v
+        .drives
+        .iter()
+        .max_by_key(|r| {
+            let block = &v.blocks[usize::from(r.index)].block_id;
+            (
+                r.stalled,
+                crate::rotor_id(block) || block == "offroad:wheel_mount",
+                r.rpm != 0.0,
+            )
+        })
+        .copied();
+    Some(Instruments {
+        telemetry: s.telemetry,
+        heat: s.burner_heat,
+        engine_rpm: s.engine_rpm,
+        drive,
+    })
 }
 
 /// Keeps the local player riding cleanly on the helm seat when piloting or standing on a vessel deck.
 pub fn local_player_pass(player: &mut LocalPlayer) -> bool {
-    player_pass(None, player, &mut |motion,_| motion)
+    player_pass(None, player, &mut |motion, _| motion)
 }
 
-pub fn local_player_pass_in(dimension: &str, player: &mut LocalPlayer, allowed: &mut dyn FnMut(Vec3, [Vec3;2]) -> Vec3) -> bool {
+pub fn local_player_pass_in(
+    dimension: &str,
+    player: &mut LocalPlayer,
+    allowed: &mut dyn FnMut(Vec3, [Vec3; 2]) -> Vec3,
+) -> bool {
     player_pass(Some(dimension), player, allowed)
 }
 
-fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut dyn FnMut(Vec3, [Vec3;2]) -> Vec3) -> bool {
+fn player_pass(
+    dimension: Option<&str>,
+    player: &mut LocalPlayer,
+    allowed: &mut dyn FnMut(Vec3, [Vec3; 2]) -> Vec3,
+) -> bool {
     if player.passenger {
         return false;
     }
@@ -549,22 +625,37 @@ fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut 
         return true;
     }
 
-    let mut body = EntityBody::new(player.position,player.width,player.height);
+    let mut body = EntityBody::new(player.position, player.width, player.height);
     body.motion = player.velocity;
     body.on_ground = player.on_ground;
     body.fall_distance = player.fall_distance;
     body.max_up_step = player.max_up_step;
     let mut changed = false;
-    for vessel in map.values_mut().filter(|v| dimension.is_none_or(|d| d == v.snapshot.dimension)) {
+    for vessel in map
+        .values_mut()
+        .filter(|v| dimension.is_none_or(|d| d == v.snapshot.dimension))
+    {
         let snap = &vessel.snapshot;
-        let previous = vessel.carry_from.take().unwrap_or((snap.position, snap.orientation));
-        let mut clip = |motion, bb: &create_kinetics::rules::collider_obb::Aabb| allowed(motion, [bb.min, bb.max]);
+        let previous = vessel
+            .carry_from
+            .take()
+            .unwrap_or((snap.position, snap.orientation));
+        let mut clip = |motion, bb: &create_kinetics::rules::collider_obb::Aabb| {
+            allowed(motion, [bb.min, bb.max])
+        };
         if let Some(foot) = vessel.supported_at.take() {
-            changed |= vessel.hull.rescue(snap, previous, foot, &mut body, &mut clip);
+            changed |= vessel
+                .hull
+                .rescue(snap, previous, foot, &mut body, &mut clip);
         }
         let contact = entity_collision::collide(&vessel.hull, snap, previous, &mut body, &mut clip);
         if contact == Some(entity_collision::Contact::Support) {
-            vessel.supported_at = Some(to_local(snap.position, snap.orientation, snap.center_of_mass, body.position));
+            vessel.supported_at = Some(to_local(
+                snap.position,
+                snap.orientation,
+                snap.center_of_mass,
+                body.position,
+            ));
         }
         changed |= contact.is_some();
     }
@@ -580,49 +671,64 @@ fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut 
 }
 
 #[cfg(test)]
+pub(crate) static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::net::{RenderBlock, encode_role};
     use aeronautics_physics::{BlockRole, Facing, IDENTITY_QUAT, StepTelemetry};
 
-    static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
-
     #[test]
     fn only_the_assigned_pilot_attaches_to_a_real_station() {
         use aeronautics_physics::{BlockCell, RigidContraption};
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let dim = "minecraft:overworld";
-        let body = RigidContraption::from_blocks(9, [10., 60., 1.], vec![
-            BlockCell::new([0; 3], "minecraft:stone", Facing::North),
-            BlockCell::new([0,1,0], "create:red_seat", Facing::North),
-            BlockCell::new([2,1,0], "simulated:steering_wheel", Facing::North),
-        ]);
+        let body = RigidContraption::from_blocks(
+            9,
+            [10., 60., 1.],
+            vec![
+                BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+                BlockCell::new([0, 1, 0], "create:red_seat", Facing::North),
+                BlockCell::new([2, 1, 0], "simulated:steering_wheel", Facing::North),
+            ],
+        );
         let mut s = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
         apply_snapshot(s.clone());
-        assert!(near_station(dim, [10.5,61.5,1.5], 4.5));
-        assert!(!near_station("nether", [10.5,61.5,1.5], 4.5));
-        assert!(!near_station(dim, [0.;3], 4.5));
+        assert!(near_station(dim, [10.5, 61.5, 1.5], 4.5));
+        assert!(!near_station("nether", [10.5, 61.5, 1.5], 4.5));
+        assert!(!near_station(dim, [0.; 3], 4.5));
         s.pilot_uuid = Some(42);
-        for invalid in [None, Some([0;3]), Some([200;3])] {
+        for invalid in [None, Some([0; 3]), Some([200; 3])] {
             s.pilot_seat = invalid;
             apply_snapshot(s.clone());
             set_local_pilot_vessel(9, Some(42));
             assert_eq!(local_pilot_vessel_id(), None);
         }
-        for (pos, y) in [([0,1,0], 1.56), ([2,1,0], 2.02)] {
+        for (pos, y) in [([0, 1, 0], 1.56), ([2, 1, 0], 2.02)] {
             s.pilot_seat = Some(pos);
             apply_snapshot(s.clone());
-            assert!(!near_station(dim, [10.5,61.5,1.5], 4.5));
+            assert!(!near_station(dim, [10.5, 61.5, 1.5], 4.5));
             set_local_pilot_vessel(9, Some(41));
             assert_eq!(local_pilot_vessel_id(), None);
             set_local_pilot_vessel(9, Some(42));
             assert_eq!(local_pilot_vessel_id(), Some(9));
-            let mut player = LocalPlayer { position: [0.;3], velocity: [1.;3], width: 0.6,
-                height: 1.8, max_up_step: 0.6, on_ground: false, fall_distance: 3., passenger: false };
+            let mut player = LocalPlayer {
+                position: [0.; 3],
+                velocity: [1.; 3],
+                width: 0.6,
+                height: 1.8,
+                max_up_step: 0.6,
+                on_ground: false,
+                fall_distance: 3.,
+                passenger: false,
+            };
             assert!(local_player_pass(&mut player));
             assert_eq!(player.position, [10.5 + f64::from(pos[0]), 60. + y, 1.5]);
-            assert_eq!(player.velocity, [0.;3]);
+            assert_eq!(player.velocity, [0.; 3]);
             let mut taken = s.clone();
             taken.pilot_uuid = Some(43);
             apply_snapshot(taken);
@@ -635,25 +741,48 @@ mod tests {
     fn instruments_show_manual_rpm_and_prioritize_rotors_unless_a_network_stalls() {
         use crate::net::DriveReading;
         use aeronautics_physics::{BlockCell, RigidContraption};
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let dim = "minecraft:overworld";
-        let body = RigidContraption::from_blocks(10, [0.; 3], vec![
-            BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::South),
-            BlockCell::new([0, 0, 1], "create:creative_motor", Facing::North),
-        ]);
+        let body = RigidContraption::from_blocks(
+            10,
+            [0.; 3],
+            vec![
+                BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::South),
+                BlockCell::new([0, 0, 1], "create:creative_motor", Facing::North),
+            ],
+        );
         let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
         snap.engine_rpm = 32.;
         snap.burner_heat = 8;
         apply_snapshot(snap);
         assert!(instruments(10, "minecraft:the_nether").is_none());
         let manual = instruments(10, dim).unwrap();
-        assert_eq!((manual.drive, manual.engine_rpm, manual.heat), (None, 32., 8));
-        let rotor = DriveReading { rpm: -64., stress: 16., capacity: 32., ..Default::default() };
-        let motor = DriveReading { index: 1, rpm: 64., ..rotor };
+        assert_eq!(
+            (manual.drive, manual.engine_rpm, manual.heat),
+            (None, 32., 8)
+        );
+        let rotor = DriveReading {
+            rpm: -64.,
+            stress: 16.,
+            capacity: 32.,
+            ..Default::default()
+        };
+        let motor = DriveReading {
+            index: 1,
+            rpm: 64.,
+            ..rotor
+        };
         set_drives(10, 1, vec![rotor, motor]);
         assert_eq!(instruments(10, dim).unwrap().drive, Some(rotor));
-        let stalled = DriveReading { stalled: true, rpm: 0., stress: 48., ..motor };
+        let stalled = DriveReading {
+            stalled: true,
+            rpm: 0.,
+            stress: 48.,
+            ..motor
+        };
         set_drives(10, 2, vec![stalled, rotor]);
         assert_eq!(instruments(10, dim).unwrap().drive, Some(stalled));
         remove_vessel(10);
@@ -663,23 +792,55 @@ mod tests {
     #[test]
     fn received_stroke_advances_in_reverse_and_rejects_late_or_invalid_readings() {
         use crate::net::{DriveReading, ServerMsg};
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let dim = "minecraft:overworld";
-        let body = aeronautics_physics::RigidContraption::from_blocks(8, [0.0; 3], vec![
-            aeronautics_physics::BlockCell::new([0; 3], "create:mechanical_press", Facing::North),
-        ]);
+        let body = aeronautics_physics::RigidContraption::from_blocks(
+            8,
+            [0.0; 3],
+            vec![aeronautics_physics::BlockCell::new(
+                [0; 3],
+                "create:mechanical_press",
+                Facing::North,
+            )],
+        );
         let snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
         apply_snapshot(snap.clone());
-        let reading = DriveReading { rpm: -60.0, angle: 2.0, stroke: Some((120, 1)), ..Default::default() };
-        let bytes = ServerMsg::Drives { vessel_id: 8, sequence: 2, readings: vec![reading] }.encode();
-        assert!(ServerMsg::decode(&bytes[..bytes.len()-1]).is_none());
-        let Some(ServerMsg::Drives { vessel_id, sequence, readings }) = ServerMsg::decode(&bytes) else { panic!() };
+        let reading = DriveReading {
+            rpm: -60.0,
+            angle: 2.0,
+            stroke: Some((120, 1)),
+            ..Default::default()
+        };
+        let bytes = ServerMsg::Drives {
+            vessel_id: 8,
+            sequence: 2,
+            readings: vec![reading],
+        }
+        .encode();
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+        let Some(ServerMsg::Drives {
+            vessel_id,
+            sequence,
+            readings,
+        }) = ServerMsg::decode(&bytes)
+        else {
+            panic!()
+        };
         set_drives(vessel_id, sequence, readings);
         client_tick();
         apply_snapshot(snap);
         set_drives(8, 1, vec![]);
-        set_drives(8, 3, vec![DriveReading { index: 1, ..reading }]);
+        set_drives(
+            8,
+            3,
+            vec![DriveReading {
+                index: 1,
+                ..reading
+            }],
+        );
         let r = render_vessels(dim, 0.5)[0].drives[0];
         assert!((r.rotation(0.5) - (2.0 - 0.15 * std::f32::consts::PI)).abs() < 0.0001);
         assert!(r.press_offset(0.0) > 0.0);
@@ -690,12 +851,20 @@ mod tests {
 
     #[test]
     fn vessel_label_follows_snapshot_updates_and_clears_on_removal() {
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let dim = "minecraft:overworld";
-        let body = aeronautics_physics::RigidContraption::from_blocks(7, [0.0; 3], vec![
-            aeronautics_physics::BlockCell::new([0; 3], "simulated:white_nameplate", Facing::North),
-        ]);
+        let body = aeronautics_physics::RigidContraption::from_blocks(
+            7,
+            [0.0; 3],
+            vec![aeronautics_physics::BlockCell::new(
+                [0; 3],
+                "simulated:white_nameplate",
+                Facing::North,
+            )],
+        );
         let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
         apply_snapshot(snap.clone());
         set_name(7, "Angkasa".into());
@@ -715,7 +884,9 @@ mod tests {
 
     #[test]
     fn standing_on_vessel_deck_carries_player_with_vessel() {
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let snap1 = VesselSnapshot {
             id: 1,
@@ -773,7 +944,11 @@ mod tests {
         }
         player.velocity[1] = -0.08;
         assert!(local_player_pass(&mut player));
-        assert!((player.position[0] - 1.4).abs() < 1e-6, "lost deck motion: {:?}", player.position);
+        assert!(
+            (player.position[0] - 1.4).abs() < 1e-6,
+            "lost deck motion: {:?}",
+            player.position
+        );
         // At 40 blocks/s a single-block deck moves past its entire previous footprint.
         snap2.position[0] += 2.;
         apply_snapshot(snap2);
@@ -785,7 +960,9 @@ mod tests {
 
     #[test]
     fn pose_update_preserves_blocks_arc_and_rejects_non_finite() {
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let snap = VesselSnapshot {
             id: 5,
@@ -855,13 +1032,18 @@ mod tests {
             telemetry: StepTelemetry::default(),
         });
         client_tick();
-        assert_eq!(render_vessels("minecraft:overworld", 1.0)[0].position, [3.0, 66.0, 4.0]);
+        assert_eq!(
+            render_vessels("minecraft:overworld", 1.0)[0].position,
+            [3.0, 66.0, 4.0]
+        );
         clear();
     }
 
     #[test]
     fn resting_vessel_never_jumps_backward_when_updates_stop() {
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let make_snap = |x: f64| VesselSnapshot {
             id: 9,
@@ -919,7 +1101,9 @@ mod tests {
 
     #[test]
     fn multiple_packets_in_one_tick_never_jump_backward() {
-        let _guard = SOLID_TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         clear();
         let mut snap = VesselSnapshot {
             id: 11,
@@ -956,7 +1140,10 @@ mod tests {
                 telemetry: StepTelemetry::default(),
             });
             // Before client_tick(), mid-tick arrival must never regress partial=1.0 back toward 0.4.
-            assert_eq!(render_vessels("minecraft:overworld", 1.0)[0].position[0], 0.0);
+            assert_eq!(
+                render_vessels("minecraft:overworld", 1.0)[0].position[0],
+                0.0
+            );
         }
         client_tick();
         assert!((render_vessels("minecraft:overworld", 1.0)[0].position[0] - 0.9).abs() < 1e-6);

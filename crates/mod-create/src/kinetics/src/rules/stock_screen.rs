@@ -24,10 +24,10 @@ use super::filter::display_name;
 use super::gui_textures::{Blit, Gui};
 use super::gui_textures_logistics as art;
 use super::package::INF;
-use super::stock_grid::{Bar, Grid, Scroll, COLS, COL_WIDTH, ROW_HEIGHT};
+use super::stock_grid::{Bar, COL_WIDTH, COLS, Grid, ROW_HEIGHT, Scroll};
 use super::stock_ticker::{Change, OrderList};
 use super::trains::station_screen::TextField;
-use super::ui_sounds::{UiSound, SCROLL_VALUE};
+use super::ui_sounds::{SCROLL_VALUE, UiSound};
 
 /// The server's messages to the screen and the screen's to the server, one channel each (a text, see [`Down`] and [`Up`]).
 pub const DOWN_CHANNEL: &str = "create:stock_down";
@@ -73,14 +73,31 @@ pub enum Cue {
 
 impl Cue {
     pub fn sounds(self) -> Vec<UiSound> {
-        let ui = |event, volume, pitch| UiSound { event, volume, pitch };
+        let ui = |event, volume, pitch| UiSound {
+            event,
+            volume,
+            pitch,
+        };
         match self {
-            Cue::Open => vec![ui("minecraft:block.wood.hit", 0.5, 1.5), ui("minecraft:item.book.page_turn", 1.0, 1.0)],
+            Cue::Open => vec![
+                ui("minecraft:block.wood.hit", 0.5, 1.5),
+                ui("minecraft:item.book.page_turn", 1.0, 1.0),
+            ],
             Cue::Click => vec![ui("minecraft:ui.button.click", 1.0, 1.0)],
-            Cue::Added => vec![ui("minecraft:block.wool.step", 0.75, 1.2), ui("minecraft:block.bamboo_wood.step", 0.75, 0.8)],
-            Cue::Removed => vec![ui("minecraft:block.wool.step", 0.75, 1.8), ui("minecraft:block.bamboo_wood.step", 0.75, 1.8)],
+            Cue::Added => vec![
+                ui("minecraft:block.wool.step", 0.75, 1.2),
+                ui("minecraft:block.bamboo_wood.step", 0.75, 0.8),
+            ],
+            Cue::Removed => vec![
+                ui("minecraft:block.wool.step", 0.75, 1.8),
+                ui("minecraft:block.bamboo_wood.step", 0.75, 1.8),
+            ],
             Cue::Counted => vec![ui(SCROLL_VALUE, 0.25, 1.2)],
-            Cue::Fold(hide) => vec![ui("minecraft:entity.item_frame.rotate_item", 1.0, if hide { 1.5 } else { 0.675 })],
+            Cue::Fold(hide) => vec![ui(
+                "minecraft:entity.item_frame.rotate_item",
+                1.0,
+                if hide { 1.5 } else { 0.675 },
+            )],
         }
     }
 }
@@ -132,7 +149,10 @@ pub enum Down {
     Open(Open),
     Stock(Chunk),
     /// The items of the last stock that have a tag matching the query.
-    Tags { query: String, kids: Vec<u32> },
+    Tags {
+        query: String,
+        kids: Vec<u32>,
+    },
     Categories(super::stock_categories::Open),
     /// The screen closes (the ticker or the keeper is gone, the player is too far).
     Close,
@@ -144,18 +164,33 @@ pub enum Up {
     /// `LogisticalStockRequestPacket`.
     Refresh,
     /// `PackageOrderRequestPacket`: `(kid, count)` of each kind.
-    Order { program: bool, address: String, items: Vec<(u32, u32)> },
+    Order {
+        program: bool,
+        address: String,
+        items: Vec<(u32, u32)>,
+    },
     /// `StockKeeperLockPacket`.
     Lock(bool),
     /// `removed()`: the address to remember (an empty `PackageOrderRequestPacket`) and `StockKeeperCategoryHidingPacket`.
-    Leave { address: String, hidden: Vec<i32> },
+    Leave {
+        address: String,
+        hidden: Vec<i32>,
+    },
     Tags(String),
     /// `StockKeeperCategoryEditPacket` (with what `StockKeeperCategoryRefundPacket` gave back).
     Categories(Vec<super::stock_categories::Edit>),
 }
 
 fn clean(text: &str) -> String {
-    text.chars().map(|c| if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() { ' ' } else { c }).collect()
+    text.chars()
+        .map(|c| {
+            if matches!(c, SEP | LIST_SEP | PART_SEP) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn join<I: IntoIterator<Item = String>>(items: I, sep: char) -> String {
@@ -163,7 +198,11 @@ fn join<I: IntoIterator<Item = String>>(items: I, sep: char) -> String {
 }
 
 fn split(text: &str, sep: char) -> Vec<&str> {
-    if text.is_empty() { Vec::new() } else { text.split(sep).collect() }
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        text.split(sep).collect()
+    }
 }
 
 fn flag(text: &str) -> Option<bool> {
@@ -212,11 +251,23 @@ impl Down {
                 bit(c.last).into(),
                 c.links.to_string(),
                 join(
-                    c.entries.iter().map(|e| format!("{}{PART_SEP}{}{PART_SEP}{}{PART_SEP}{}", e.list, e.kid, clean(&e.id), e.count)),
+                    c.entries.iter().map(|e| {
+                        format!(
+                            "{}{PART_SEP}{}{PART_SEP}{}{PART_SEP}{}",
+                            e.list,
+                            e.kid,
+                            clean(&e.id),
+                            e.count
+                        )
+                    }),
                     LIST_SEP,
                 ),
             ]),
-            Down::Tags { query, kids } => f(vec!["tags".into(), clean(query), join(kids.iter().map(|k| k.to_string()), LIST_SEP)]),
+            Down::Tags { query, kids } => f(vec![
+                "tags".into(),
+                clean(query),
+                join(kids.iter().map(|k| k.to_string()), LIST_SEP),
+            ]),
             Down::Categories(o) => f(vec!["cats".into(), o.encode()]),
             Down::Close => "close".to_owned(),
         }
@@ -227,7 +278,10 @@ impl Down {
         match *p.first()? {
             "open" if p.len() >= 11 => {
                 let n: usize = p[9].parse().ok()?;
-                let mut names: Vec<String> = split(p[10], LIST_SEP).into_iter().map(str::to_owned).collect();
+                let mut names: Vec<String> = split(p[10], LIST_SEP)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect();
                 if n == 0 {
                     names.clear();
                 } else {
@@ -239,7 +293,10 @@ impl Down {
                     locked: flag(p[5])?,
                     program: flag(p[6])?,
                     address: p[7].to_owned(),
-                    hidden: split(p[8], LIST_SEP).into_iter().filter_map(|h| h.parse().ok()).collect(),
+                    hidden: split(p[8], LIST_SEP)
+                        .into_iter()
+                        .filter_map(|h| h.parse().ok())
+                        .collect(),
                     names,
                 }))
             }
@@ -250,14 +307,30 @@ impl Down {
                     if e.len() != 4 {
                         return None;
                     }
-                    entries.push(WireEntry { list: e[0].parse().ok()?, kid: e[1].parse().ok()?, id: e[2].to_owned(), count: e[3].parse().ok()? });
+                    entries.push(WireEntry {
+                        list: e[0].parse().ok()?,
+                        kid: e[1].parse().ok()?,
+                        id: e[2].to_owned(),
+                        count: e[3].parse().ok()?,
+                    });
                 }
-                Some(Down::Stock(Chunk { index: p[1].parse().ok()?, last: flag(p[2])?, links: p[3].parse().ok()?, entries }))
+                Some(Down::Stock(Chunk {
+                    index: p[1].parse().ok()?,
+                    last: flag(p[2])?,
+                    links: p[3].parse().ok()?,
+                    entries,
+                }))
             }
-            "tags" if p.len() >= 3 => {
-                Some(Down::Tags { query: p[1].to_owned(), kids: split(p[2], LIST_SEP).into_iter().filter_map(|k| k.parse().ok()).collect() })
-            }
-            "cats" if p.len() >= 2 => Some(Down::Categories(super::stock_categories::Open::decode(&p[1..].join(&SEP.to_string()))?)),
+            "tags" if p.len() >= 3 => Some(Down::Tags {
+                query: p[1].to_owned(),
+                kids: split(p[2], LIST_SEP)
+                    .into_iter()
+                    .filter_map(|k| k.parse().ok())
+                    .collect(),
+            }),
+            "cats" if p.len() >= 2 => Some(Down::Categories(
+                super::stock_categories::Open::decode(&p[1..].join(&SEP.to_string()))?,
+            )),
             "close" => Some(Down::Close),
             _ => None,
         }
@@ -269,16 +342,30 @@ impl Up {
         let f = |parts: Vec<String>| parts.join(&SEP.to_string());
         match self {
             Up::Refresh => "refresh".to_owned(),
-            Up::Order { program, address, items } => f(vec![
+            Up::Order {
+                program,
+                address,
+                items,
+            } => f(vec![
                 "order".into(),
                 bit(*program).into(),
                 clean(address),
-                join(items.iter().map(|(k, c)| format!("{k}{PART_SEP}{c}")), LIST_SEP),
+                join(
+                    items.iter().map(|(k, c)| format!("{k}{PART_SEP}{c}")),
+                    LIST_SEP,
+                ),
             ]),
             Up::Lock(on) => f(vec!["lock".into(), bit(*on).into()]),
-            Up::Leave { address, hidden } => f(vec!["leave".into(), clean(address), join(hidden.iter().map(|h| h.to_string()), LIST_SEP)]),
+            Up::Leave { address, hidden } => f(vec![
+                "leave".into(),
+                clean(address),
+                join(hidden.iter().map(|h| h.to_string()), LIST_SEP),
+            ]),
             Up::Tags(query) => f(vec!["tags".into(), clean(query)]),
-            Up::Categories(edits) => f(vec!["cats".into(), join(edits.iter().map(|e| e.encode()), LIST_SEP)]),
+            Up::Categories(edits) => f(vec![
+                "cats".into(),
+                join(edits.iter().map(|e| e.encode()), LIST_SEP),
+            ]),
         }
     }
 
@@ -292,12 +379,20 @@ impl Up {
                     let (k, c) = entry.split_once(PART_SEP)?;
                     items.push((k.parse().ok()?, c.parse().ok()?));
                 }
-                Some(Up::Order { program: flag(p[1])?, address: p[2].to_owned(), items })
+                Some(Up::Order {
+                    program: flag(p[1])?,
+                    address: p[2].to_owned(),
+                    items,
+                })
             }
             "lock" if p.len() >= 2 => Some(Up::Lock(flag(p[1])?)),
-            "leave" if p.len() >= 3 => {
-                Some(Up::Leave { address: p[1].to_owned(), hidden: split(p[2], LIST_SEP).into_iter().filter_map(|h| h.parse().ok()).collect() })
-            }
+            "leave" if p.len() >= 3 => Some(Up::Leave {
+                address: p[1].to_owned(),
+                hidden: split(p[2], LIST_SEP)
+                    .into_iter()
+                    .filter_map(|h| h.parse().ok())
+                    .collect(),
+            }),
             "tags" if p.len() >= 2 => Some(Up::Tags(p[1].to_owned())),
             "cats" if p.len() >= 2 => {
                 let mut edits = Vec::new();
@@ -336,7 +431,10 @@ pub struct Area {
 
 impl Area {
     pub fn has(&self, p: [f32; 2]) -> bool {
-        p[0] >= self.x as f32 && p[0] < (self.x + self.w) as f32 && p[1] >= self.y as f32 && p[1] < (self.y + self.h) as f32
+        p[0] >= self.x as f32
+            && p[0] < (self.x + self.w) as f32
+            && p[1] >= self.y as f32
+            && p[1] < (self.y + self.h) as f32
     }
 }
 
@@ -360,7 +458,11 @@ pub enum Hover {
 impl Layout {
     pub fn new(screen: [i32; 2]) -> Layout {
         let h = window_height(screen[1]);
-        Layout { x: (screen[0] - WINDOW_WIDTH) / 2, y: (screen[1] - h) / 2, h }
+        Layout {
+            x: (screen[0] - WINDOW_WIDTH) / 2,
+            y: (screen[1] - h) / 2,
+            h,
+        }
     }
 
     pub fn items_x(&self) -> i32 {
@@ -379,14 +481,29 @@ impl Layout {
         self.y + 18
     }
     pub fn search(&self) -> Area {
-        Area { x: self.x + 71, y: self.y + 22, w: 100, h: 9 }
+        Area {
+            x: self.x + 71,
+            y: self.y + 22,
+            w: 100,
+            h: 9,
+        }
     }
     pub fn address(&self) -> Area {
-        Area { x: self.x + 27, y: self.y + self.h - 36, w: 92, h: 10 }
+        Area {
+            x: self.x + 27,
+            y: self.y + self.h - 36,
+            w: 92,
+            h: 10,
+        }
     }
     /// `isConfirmHovered`.
     pub fn confirm(&self) -> Area {
-        Area { x: self.x + 143, y: self.y + self.h - 39, w: 78, h: 18 }
+        Area {
+            x: self.x + 143,
+            y: self.y + self.h - 39,
+            w: 78,
+            h: 18,
+        }
     }
     /// Where the hover sprite of the Send button goes.
     pub fn send_hover_at(&self) -> (i32, i32) {
@@ -455,7 +572,14 @@ impl Layout {
         if !browser.scroll.settled() {
             return None;
         }
-        browser.grid.hover((x - self.items_x()) / COL_WIDTH, my - self.items_y(), browser.scroll.target).map(|(l, i)| Hover::Item(l, i))
+        browser
+            .grid
+            .hover(
+                (x - self.items_x()) / COL_WIDTH,
+                my - self.items_y(),
+                browser.scroll.target,
+            )
+            .map(|(l, i)| Hover::Item(l, i))
     }
 }
 
@@ -479,7 +603,11 @@ pub struct Stock {
 impl Stock {
     /// `getLastClientsideStockSnapshotAsSummary().getCountOf`.
     pub fn count_of(&self, kid: u32) -> u32 {
-        self.lists.iter().flatten().find(|e| e.kid == kid).map_or(0, |e| e.count)
+        self.lists
+            .iter()
+            .flatten()
+            .find(|e| e.kid == kid)
+            .map_or(0, |e| e.count)
     }
 
     pub fn entry(&self, list: usize, index: usize) -> Option<&Entry> {
@@ -518,10 +646,17 @@ impl Search {
     pub fn passes(&self, id: &str, tags: &dyn Fn() -> bool) -> bool {
         match self {
             Search::All => true,
-            Search::Mod(value) => id.split(':').next().is_some_and(|ns| ns.contains(value.as_str())),
+            Search::Mod(value) => id
+                .split(':')
+                .next()
+                .is_some_and(|ns| ns.contains(value.as_str())),
             Search::Tag(_) => tags(),
             Search::Name(value) => {
-                display_name(id).to_lowercase().contains(value.as_str()) || id.rsplit(':').next().is_some_and(|path| path.contains(value.as_str()))
+                display_name(id).to_lowercase().contains(value.as_str())
+                    || id
+                        .rsplit(':')
+                        .next()
+                        .is_some_and(|path| path.contains(value.as_str()))
             }
         }
     }
@@ -629,7 +764,11 @@ impl Browser {
 
     /// The ticker's category a list stands for (`targetBECategory`; `-1` for the unsorted list).
     fn target_of(&self, list: usize) -> i32 {
-        if list < self.open.names.len() { list as i32 } else { -1 }
+        if list < self.open.names.len() {
+            list as i32
+        } else {
+            -1
+        }
     }
 
     pub fn is_hidden_list(&self, list: usize) -> bool {
@@ -654,13 +793,20 @@ impl Browser {
         }
         for e in chunk.entries {
             let list = (e.list as usize).min(self.assembling.len() - 1);
-            self.assembling[list].push(Entry { kid: e.kid, id: e.id, count: e.count });
+            self.assembling[list].push(Entry {
+                kid: e.kid,
+                id: e.id,
+                count: e.count,
+            });
         }
         self.assembling_links = chunk.links;
         if !chunk.last {
             return;
         }
-        let stock = Stock { links: self.assembling_links, lists: std::mem::take(&mut self.assembling) };
+        let stock = Stock {
+            links: self.assembling_links,
+            lists: std::mem::take(&mut self.assembling),
+        };
         self.stock = Some(stock);
         self.stock_generation += 1;
         self.refresh(false);
@@ -684,12 +830,18 @@ impl Browser {
 
     /// The query to ask the server about when the search is a `#` one that no answer covers (once for each query and stock).
     pub fn tags_wanted(&mut self) -> Option<String> {
-        let Search::Tag(query) = Search::parse(&self.search.value()) else { return None };
+        let Search::Tag(query) = Search::parse(&self.search.value()) else {
+            return None;
+        };
         if query.is_empty() || self.stock.is_none() {
             return None;
         }
-        let covered = self.tags.as_ref().is_some_and(|(q, _)| *q == query) && self.tags_generation == self.stock_generation;
-        let asked = self.tags_asked.as_ref().is_some_and(|(q, g)| *q == query && *g == self.stock_generation);
+        let covered = self.tags.as_ref().is_some_and(|(q, _)| *q == query)
+            && self.tags_generation == self.stock_generation;
+        let asked = self
+            .tags_asked
+            .as_ref()
+            .is_some_and(|(q, g)| *q == query && *g == self.stock_generation);
         if covered || asked {
             return None;
         }
@@ -709,19 +861,27 @@ impl Browser {
             return;
         };
         let search = Search::parse(&self.search.value());
-        let tag_kids = self.tags.as_ref().filter(|(q, _)| matches!(&search, Search::Tag(s) if s == q)).map(|(_, k)| k);
+        let tag_kids = self
+            .tags
+            .as_ref()
+            .filter(|(q, _)| matches!(&search, Search::Tag(s) if s == q))
+            .map(|(_, k)| k);
         self.shown = stock
             .lists
             .iter()
             .map(|list| {
                 list.iter()
                     .enumerate()
-                    .filter(|(_, e)| search.passes(&e.id, &|| tag_kids.is_some_and(|k| k.contains(&e.kid))))
+                    .filter(|(_, e)| {
+                        search.passes(&e.id, &|| tag_kids.is_some_and(|k| k.contains(&e.kid)))
+                    })
                     .map(|(i, _)| i)
                     .collect()
             })
             .collect();
-        let hidden: Vec<bool> = (0..self.shown.len()).map(|l| self.is_hidden_list(l)).collect();
+        let hidden: Vec<bool> = (0..self.shown.len())
+            .map(|l| self.is_hidden_list(l))
+            .collect();
         self.grid = Grid::new(self.shown.iter().map(Vec::len).collect(), hidden);
         self.scroll.clamp(self.max_scroll());
     }
@@ -758,7 +918,14 @@ impl Browser {
     /// The entry of an order list's place, with the id it shows.
     pub fn ordered(&self, index: usize) -> Option<(&str, i32)> {
         let (kid, count) = self.order.items.get(index)?;
-        let id = self.stock.as_ref()?.lists.iter().flatten().find(|e| e.kid == *kid).map(|e| e.id.as_str())?;
+        let id = self
+            .stock
+            .as_ref()?
+            .lists
+            .iter()
+            .flatten()
+            .find(|e| e.kid == *kid)
+            .map(|e| e.id.as_str())?;
         Some((id, *count))
     }
 
@@ -823,8 +990,19 @@ impl Browser {
 
     /// `mouseClicked`.
     #[allow(clippy::too_many_arguments)]
-    pub fn click(&mut self, layout: &Layout, mouse: [f32; 2], button: i32, shift: bool, control: bool, max_stack: &dyn Fn(&str) -> u32) -> Outcome {
-        let mut out = Outcome { handled: true, ..Outcome::default() };
+    pub fn click(
+        &mut self,
+        layout: &Layout,
+        mouse: [f32; 2],
+        button: i32,
+        shift: bool,
+        control: bool,
+        max_stack: &dyn Fn(&str) -> u32,
+    ) -> Outcome {
+        let mut out = Outcome {
+            handled: true,
+            ..Outcome::default()
+        };
         let (lmb, rmb) = (button == 0, button == 1);
         let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
         let over_search = layout.search().has(mouse);
@@ -853,13 +1031,23 @@ impl Browser {
 
         // The scroll bar's handle.
         let bar_x = layout.bar_x() - 1;
-        if self.max_scroll() > 0 && lmb && mx > bar_x && mx <= bar_x + 8 && my > layout.y + 15 && my < layout.y + self.window_h - 82 {
+        if self.max_scroll() > 0
+            && lmb
+            && mx > bar_x
+            && mx <= bar_x + 8
+            && my > layout.y + 15
+            && my < layout.y + self.window_h - 82
+        {
             out.drag = true;
             return out;
         }
 
         // The lock, beside the search box (only at the top).
-        if self.scroll.target == 0.0 && lmb && my > layout.beside_search_y() && my <= layout.beside_search_y() + 15 && self.open.admin
+        if self.scroll.target == 0.0
+            && lmb
+            && my > layout.beside_search_y()
+            && my <= layout.beside_search_y() + 15
+            && self.open.admin
             && mx > layout.lock_x()
             && mx <= layout.lock_x() + 15
         {
@@ -917,7 +1105,11 @@ impl Browser {
         // An item of the stock or of the order.
         let (kid, stock_count, from_order) = match hovered {
             Hover::Order(i) => match self.order.items.get(i) {
-                Some((kid, _)) => (*kid, self.stock.as_ref().map_or(0, |s| s.count_of(*kid)), true),
+                Some((kid, _)) => (
+                    *kid,
+                    self.stock.as_ref().map_or(0, |s| s.count_of(*kid)),
+                    true,
+                ),
                 None => return out,
             },
             Hover::Item(list, i) => match self.entry(list, i) {
@@ -927,7 +1119,10 @@ impl Browser {
         };
         let id = self.id_of(kid).unwrap_or_default();
         let transfer = OrderList::<u32>::click_transfer(shift, control, max_stack(&id));
-        match self.order.click(&kid, stock_count, rmb, from_order, transfer) {
+        match self
+            .order
+            .click(&kid, stock_count, rmb, from_order, transfer)
+        {
             Change::Added => out.cues.push(Cue::Added),
             Change::Removed => out.cues.push(Cue::Removed),
             Change::Counted | Change::None => {}
@@ -936,12 +1131,28 @@ impl Browser {
     }
 
     fn id_of(&self, kid: u32) -> Option<String> {
-        self.stock.as_ref()?.lists.iter().flatten().find(|e| e.kid == kid).map(|e| e.id.clone())
+        self.stock
+            .as_ref()?
+            .lists
+            .iter()
+            .flatten()
+            .find(|e| e.kid == kid)
+            .map(|e| e.id.clone())
     }
 
     /// `mouseScrolled`.
-    pub fn wheel(&mut self, layout: &Layout, mouse: [f32; 2], scroll_y: f64, shift: bool, control: bool) -> Outcome {
-        let mut out = Outcome { handled: true, ..Outcome::default() };
+    pub fn wheel(
+        &mut self,
+        layout: &Layout,
+        mouse: [f32; 2],
+        scroll_y: f64,
+        shift: bool,
+        control: bool,
+    ) -> Outcome {
+        let mut out = Outcome {
+            handled: true,
+            ..Outcome::default()
+        };
         let hovered = layout.hover(self, mouse);
         let max = self.max_scroll();
         let scrolls_list = match hovered {
@@ -1068,19 +1279,32 @@ impl Browser {
                 if have >= INF {
                     continue;
                 }
-                self.forced.insert(*kid, have.saturating_sub((*count).max(0) as u32));
+                self.forced
+                    .insert(*kid, have.saturating_sub((*count).max(0) as u32));
             }
         }
-        let items = self.order.items.iter().map(|(k, c)| (*k, (*c).max(0) as u32)).collect();
+        let items = self
+            .order
+            .items
+            .iter()
+            .map(|(k, c)| (*k, (*c).max(0) as u32))
+            .collect();
         self.order.items.clear();
         self.ticks_since_update = 10;
         self.success_ticks = 1;
-        Some(Up::Order { program: self.open.program, address: self.address.value(), items })
+        Some(Up::Order {
+            program: self.open.program,
+            address: self.address.value(),
+            items,
+        })
     }
 
     /// `removed()`: the address is kept and the folded categories saved.
     pub fn leave(&self) -> Up {
-        Up::Leave { address: self.address.value(), hidden: self.hidden.iter().copied().collect() }
+        Up::Leave {
+            address: self.address.value(),
+            hidden: self.hidden.iter().copied().collect(),
+        }
     }
 }
 
@@ -1122,7 +1346,15 @@ mod tests {
             index,
             last,
             links: 2,
-            entries: entries.iter().map(|(list, kid, id, count)| WireEntry { list: *list, kid: *kid, id: (*id).into(), count: *count }).collect(),
+            entries: entries
+                .iter()
+                .map(|(list, kid, id, count)| WireEntry {
+                    list: *list,
+                    kid: *kid,
+                    id: (*id).into(),
+                    count: *count,
+                })
+                .collect(),
         }
     }
 
@@ -1159,35 +1391,85 @@ mod tests {
         assert_eq!((l.x, l.y, l.h), (127, 12, 276));
         assert_eq!(l.items_x(), 127 + 24);
         assert_eq!(l.order_y(), 12 + 276 - 72);
-        assert_eq!(l.confirm(), Area { x: 127 + 143, y: 12 + 276 - 39, w: 78, h: 18 });
+        assert_eq!(
+            l.confirm(),
+            Area {
+                x: 127 + 143,
+                y: 12 + 276 - 39,
+                w: 78,
+                h: 18
+            }
+        );
     }
 
     #[test]
     fn messages_survive_the_wire() {
         let down = [
             Down::Open(open()),
-            Down::Open(Open { names: vec![], hidden: vec![-1, 0], ..open() }),
-            Down::Open(Open { names: vec![String::new()], ..open() }),
-            Down::Stock(chunk(&[(0, 1, "minecraft:iron_ingot", 500), (1, 9, "create:cogwheel", 7)], 3, false)),
+            Down::Open(Open {
+                names: vec![],
+                hidden: vec![-1, 0],
+                ..open()
+            }),
+            Down::Open(Open {
+                names: vec![String::new()],
+                ..open()
+            }),
+            Down::Stock(chunk(
+                &[
+                    (0, 1, "minecraft:iron_ingot", 500),
+                    (1, 9, "create:cogwheel", 7),
+                ],
+                3,
+                false,
+            )),
             Down::Stock(chunk(&[], 0, true)),
-            Down::Tags { query: "logs".into(), kids: vec![1, 5] },
-            Down::Tags { query: "x".into(), kids: vec![] },
+            Down::Tags {
+                query: "logs".into(),
+                kids: vec![1, 5],
+            },
+            Down::Tags {
+                query: "x".into(),
+                kids: vec![],
+            },
             Down::Close,
         ];
         for message in down {
-            assert_eq!(Down::decode(&message.encode()), Some(message.clone()), "{message:?}");
+            assert_eq!(
+                Down::decode(&message.encode()),
+                Some(message.clone()),
+                "{message:?}"
+            );
         }
         let up = [
             Up::Refresh,
-            Up::Order { program: true, address: "Home Base".into(), items: vec![(1, 20), (7, 3)] },
-            Up::Order { program: false, address: String::new(), items: vec![] },
+            Up::Order {
+                program: true,
+                address: "Home Base".into(),
+                items: vec![(1, 20), (7, 3)],
+            },
+            Up::Order {
+                program: false,
+                address: String::new(),
+                items: vec![],
+            },
             Up::Lock(true),
-            Up::Leave { address: "x".into(), hidden: vec![-1, 2] },
-            Up::Leave { address: String::new(), hidden: vec![] },
+            Up::Leave {
+                address: "x".into(),
+                hidden: vec![-1, 2],
+            },
+            Up::Leave {
+                address: String::new(),
+                hidden: vec![],
+            },
             Up::Tags("tools".into()),
         ];
         for message in up {
-            assert_eq!(Up::decode(&message.encode()), Some(message.clone()), "{message:?}");
+            assert_eq!(
+                Up::decode(&message.encode()),
+                Some(message.clone()),
+                "{message:?}"
+            );
         }
         assert_eq!(Up::decode("order"), None);
         assert_eq!(Down::decode("stock\u{1f}x"), None);
@@ -1214,19 +1496,34 @@ mod tests {
     #[test]
     fn the_search_filters_by_name_path_namespace_and_tag() {
         let mut b = stocked();
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![1, 1, 2]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1, 1, 2]
+        );
         b.search.set("PLANK");
         b.refresh(true);
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![0, 1, 0]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 1, 0]
+        );
         b.search.set("cog");
         b.refresh(true);
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![0, 0, 1]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 0, 1]
+        );
         b.search.set("@create");
         b.refresh(true);
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![0, 0, 1]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 0, 1]
+        );
         b.search.set("@mine");
         b.refresh(true);
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![1, 1, 1]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1, 1, 1]
+        );
         // A tag search shows nothing until the server answers, then the items it names.
         b.search.set("#planks");
         b.refresh(true);
@@ -1234,10 +1531,16 @@ mod tests {
         assert_eq!(b.tags_wanted(), Some("planks".to_owned()));
         assert_eq!(b.tags_wanted(), None);
         b.receive_tags("planks".into(), vec![2]);
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![0, 1, 0]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 1, 0]
+        );
         // A new stock asks again, and the old answer still shows meanwhile.
         b.receive(chunk(&[(1, 2, "minecraft:oak_planks", 60)], 0, true));
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![0, 1, 0]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 1, 0]
+        );
         assert_eq!(b.tags_wanted(), Some("planks".to_owned()));
     }
 
@@ -1252,7 +1555,10 @@ mod tests {
         assert!(b.char_typed('r'));
         assert_eq!(b.search.value(), "ir");
         b.tick();
-        assert_eq!(b.shown.iter().map(Vec::len).collect::<Vec<_>>(), vec![1, 0, 0]);
+        assert_eq!(
+            b.shown.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1, 0, 0]
+        );
         assert!(b.key("key.keyboard.enter", false).handled);
         assert!(!b.search.focused);
         // Escape is the game's.
@@ -1297,14 +1603,22 @@ mod tests {
         }
         let out = b.click(&l, iron, 0, false, false, &max64);
         assert!(out.cues.is_empty());
-        assert_eq!(b.order.items.len(), super::super::stock_ticker::ORDER_ENTRIES);
+        assert_eq!(
+            b.order.items.len(),
+            super::super::stock_ticker::ORDER_ENTRIES
+        );
     }
 
     #[test]
     fn the_wheel_scrolls_the_list_or_changes_the_order() {
         let mut b = Browser::new(open(), 300);
-        let many: Vec<(u32, u32, String, u32)> = (0..60).map(|i| (2, i + 1, format!("minecraft:item_{i}"), 10)).collect();
-        let refs: Vec<(u32, u32, &str, u32)> = many.iter().map(|(a, b, c, d)| (*a, *b, c.as_str(), *d)).collect();
+        let many: Vec<(u32, u32, String, u32)> = (0..60)
+            .map(|i| (2, i + 1, format!("minecraft:item_{i}"), 10))
+            .collect();
+        let refs: Vec<(u32, u32, &str, u32)> = many
+            .iter()
+            .map(|(a, b, c, d)| (*a, *b, c.as_str(), *d))
+            .collect();
         b.receive(chunk(&refs, 0, true));
         b.tick();
         let l = layout();
@@ -1318,7 +1632,10 @@ mod tests {
         }
         // Over an item with Shift: the order changes by a step (control: ten).
         let (cx, cy) = b.grid.cell(2, 0);
-        let cell = [(l.items_x() + cx + 4) as f32, (l.items_y() + cy + 4 - 20) as f32];
+        let cell = [
+            (l.items_x() + cx + 4) as f32,
+            (l.items_y() + cy + 4 - 20) as f32,
+        ];
         let hovered = l.hover(&b, cell);
         assert!(matches!(hovered, Some(Hover::Item(2, _))), "{hovered:?}");
         let before = b.scroll.target;
@@ -1343,11 +1660,20 @@ mod tests {
         assert!(b.grid.is_hidden(0));
         // The unsorted list folds too, by `-1`.
         let (unsorted_y, _) = (b.grid.header_y(2), 0);
-        let unsorted = [(l.items_x() + 4) as f32, (l.items_y() + unsorted_y + 4) as f32];
+        let unsorted = [
+            (l.items_x() + 4) as f32,
+            (l.items_y() + unsorted_y + 4) as f32,
+        ];
         let out = b.click(&l, unsorted, 0, false, false, &max64);
         assert_eq!(out.cues, vec![Cue::Fold(true)]);
         assert!(b.hidden.contains(&-1));
-        assert_eq!(b.leave(), Up::Leave { address: "Mine".into(), hidden: vec![-1, 0] });
+        assert_eq!(
+            b.leave(),
+            Up::Leave {
+                address: "Mine".into(),
+                hidden: vec![-1, 0]
+            }
+        );
         // Clicked again it opens.
         let out = b.click(&l, header, 0, false, false, &max64);
         assert_eq!(out.cues, vec![Cue::Fold(false)]);
@@ -1359,7 +1685,14 @@ mod tests {
         b.tick();
         b.order.items = vec![(1, 100), (3, 5)];
         let up = b.send_it();
-        assert_eq!(up, Some(Up::Order { program: false, address: "Mine".into(), items: vec![(1, 100), (3, 5)] }));
+        assert_eq!(
+            up,
+            Some(Up::Order {
+                program: false,
+                address: "Mine".into(),
+                items: vec![(1, 100), (3, 5)]
+            })
+        );
         assert!(b.order.items.is_empty());
         assert!(b.just_sent());
         // 500 - 100 shown until the stock catches up.
@@ -1367,7 +1700,14 @@ mod tests {
         assert_eq!(b.shown_count(&iron), 400);
         b.tick();
         assert_eq!(b.shown_count(&iron), 400);
-        b.receive(chunk(&[(0, 1, "minecraft:iron_ingot", 400), (2, 3, "create:cogwheel", 2)], 0, true));
+        b.receive(chunk(
+            &[
+                (0, 1, "minecraft:iron_ingot", 400),
+                (2, 3, "create:cogwheel", 2),
+            ],
+            0,
+            true,
+        ));
         b.tick();
         let iron = b.entry(0, 0).unwrap().clone();
         assert_eq!(b.shown_count(&iron), 400);
@@ -1388,7 +1728,12 @@ mod tests {
     fn the_screen_asks_for_the_stock_every_sixteen_ticks_and_after_sending() {
         let mut b = stocked();
         let asked: Vec<bool> = (0..40).map(|_| b.tick().contains(&Up::Refresh)).collect();
-        let at: Vec<usize> = asked.iter().enumerate().filter(|(_, a)| **a).map(|(i, _)| i).collect();
+        let at: Vec<usize> = asked
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| **a)
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(at, vec![0, 16, 32]);
         b.order.items = vec![(1, 1)];
         b.send_it();
@@ -1410,7 +1755,13 @@ mod tests {
         assert_eq!(out.up, vec![Up::Lock(false)]);
         b.scroll.start_with(1.0);
         assert!(b.click(&l, lock, 0, false, false, &max64).up.is_empty());
-        let mut guest = Browser::new(Open { admin: false, ..open() }, 300);
+        let mut guest = Browser::new(
+            Open {
+                admin: false,
+                ..open()
+            },
+            300,
+        );
         guest.tick();
         assert!(guest.click(&l, lock, 0, false, false, &max64).up.is_empty());
     }
@@ -1419,9 +1770,19 @@ mod tests {
     fn what_an_empty_grid_says_depends_on_what_is_known() {
         let mut b = Browser::new(open(), 300);
         assert_eq!(b.trouble(), "Checking stocks...");
-        b.receive(Chunk { index: 0, last: true, links: 0, entries: vec![] });
+        b.receive(Chunk {
+            index: 0,
+            last: true,
+            links: 0,
+            entries: vec![],
+        });
         assert_eq!(b.trouble(), "No Packagers Linked");
-        b.receive(Chunk { index: 0, last: true, links: 3, entries: vec![] });
+        b.receive(Chunk {
+            index: 0,
+            last: true,
+            links: 3,
+            entries: vec![],
+        });
         assert_eq!(b.trouble(), "No matching items found");
     }
 

@@ -37,9 +37,18 @@ pub struct Speed {
 pub fn speed(level: u8) -> Option<Speed> {
     match level {
         0 => None,
-        1 => Some(Speed { base: 1.5, tau: 3.5 }),
-        2 => Some(Speed { base: 3.0, tau: 2.2 }),
-        _ => Some(Speed { base: 6.0, tau: 1.2 }),
+        1 => Some(Speed {
+            base: 1.5,
+            tau: 3.5,
+        }),
+        2 => Some(Speed {
+            base: 3.0,
+            tau: 2.2,
+        }),
+        _ => Some(Speed {
+            base: 6.0,
+            tau: 1.2,
+        }),
     }
 }
 
@@ -116,15 +125,29 @@ impl Front {
 
     /// The farthest the front still has to go (0 when idle).
     pub fn backlog(&self) -> f32 {
-        self.chunks.values().map(|f| f.max).fold(f32::NEG_INFINITY, f32::max).max(self.r) - self.r
+        self.chunks
+            .values()
+            .map(|f| f.max)
+            .fold(f32::NEG_INFINITY, f32::max)
+            .max(self.r)
+            - self.r
     }
 
     /// Advances the front by `dt` seconds with the player at `player` (blocks); `explored(cx, cz)` tells the
     /// ground seen before; `soft` the widest ramp a view uses (a chunk is let go once the front is that far past
     /// it). Returns whether anything is still coming out of the fog (the map then redraws).
-    pub fn step(&mut self, dt: f32, player: [f64; 2], sp: Speed, soft: f32, explored: impl Fn(i32, i32) -> bool) -> bool {
+    pub fn step(
+        &mut self,
+        dt: f32,
+        player: [f64; 2],
+        sp: Speed,
+        soft: f32,
+        explored: impl Fn(i32, i32) -> bool,
+    ) -> bool {
         self.wait += dt.max(0.0);
-        if !self.pending.is_empty() && (self.wait >= REBUILD_SECS || self.chunks.len() < REBUILD_BIG) {
+        if !self.pending.is_empty()
+            && (self.wait >= REBUILD_SECS || self.chunks.len() < REBUILD_BIG)
+        {
             self.wait = 0.0;
             self.rebuild(player, &explored);
         }
@@ -158,7 +181,10 @@ impl Front {
         for (cx, cz) in self.pending.drain() {
             let mut d = Box::new([0f32; 256]);
             for (i, v) in d.iter_mut().enumerate() {
-                let (x, z) = ((cx * 16 + (i & 15) as i32) as f32 + 0.5, (cz * 16 + (i >> 4) as i32) as f32 + 0.5);
+                let (x, z) = (
+                    (cx * 16 + (i & 15) as i32) as f32 + 0.5,
+                    (cz * 16 + (i >> 4) as i32) as f32 + 0.5,
+                );
                 *v = ((x - px).powi(2) + (z - pz).powi(2)).sqrt();
             }
             self.chunks.insert((cx, cz), Fresh { d, max: 0.0 });
@@ -166,7 +192,8 @@ impl Front {
         // The place a teleport left behind: out at once.
         let (pcx, pcz) = ((px / 16.0).floor() as i32, (pz / 16.0).floor() as i32);
         let lim = (DROP_DIST / 16.0) as i32;
-        self.chunks.retain(|&(cx, cz), _| (cx - pcx).abs() <= lim && (cz - pcz).abs() <= lim);
+        self.chunks
+            .retain(|&(cx, cz), _| (cx - pcx).abs() <= lim && (cz - pcz).abs() <= lim);
         if self.chunks.is_empty() {
             return;
         }

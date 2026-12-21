@@ -39,76 +39,552 @@ pub struct HatInfo {
 }
 
 /// `TrainHatInfoReloadListener.DEFAULT`.
-pub const DEFAULT: HatInfo = HatInfo { part: "", cube_index: 0, offset: [0.0; 3], scale: 1.0 };
+pub const DEFAULT: HatInfo = HatInfo {
+    part: "",
+    cube_index: 0,
+    offset: [0.0; 3],
+    scale: 1.0,
+};
 
 /// `getHatInfoFor`'s override for a snow golem with a pumpkin.
-pub const SNOW_GOLEM_PUMPKIN: HatInfo = HatInfo { part: "", cube_index: 0, offset: [0.0, -3.0, 0.0], scale: 1.18 };
+pub const SNOW_GOLEM_PUMPKIN: HatInfo = HatInfo {
+    part: "",
+    cube_index: 0,
+    offset: [0.0, -3.0, 0.0],
+    scale: 1.18,
+};
 
 /// `VanillaHatOffsetGenerator.createOffsets`, in its order.
 pub const INFO: [(&str, HatInfo); 58] = [
-    ("minecraft:armadillo", HatInfo { part: "body/head/head_cube", cube_index: 0, offset: [0.0, 4.0, 0.0], scale: 0.92 }),
-    ("minecraft:axolotl", HatInfo { part: "head", cube_index: 0, offset: [0.0, 1.0, -2.0], scale: 0.75 }),
-    ("minecraft:bat", HatInfo { part: "head", cube_index: 0, offset: [0.0, -0.2, 0.0], scale: 0.8 }),
-    ("minecraft:bee", HatInfo { part: "body", cube_index: 0, offset: [0.0, 2.0, -2.0], scale: 0.5 }),
-    ("minecraft:blaze", HatInfo { part: "", cube_index: 0, offset: [0.0, 4.0, 0.0], scale: 1.0 }),
-    ("minecraft:breeze", HatInfo { part: "body/head", cube_index: 0, offset: [0.0, -5.0, -0.1], scale: 0.8 }),
-    ("minecraft:camel", HatInfo { part: "body/head", cube_index: 1, offset: [0.0, -8.0, -11.5], scale: 1.0 }),
-    ("minecraft:cat", HatInfo { part: "", cube_index: 0, offset: [0.0, 1.0, -0.25], scale: 1.0 }),
-    ("minecraft:cave_spider", HatInfo { part: "", cube_index: 0, offset: [0.0, 2.0, -3.5], scale: 1.0 }),
-    ("minecraft:chicken", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, -0.25], scale: 1.0 }),
-    ("minecraft:cod", HatInfo { part: "", cube_index: 0, offset: [0.0, 10.0, 0.0], scale: 1.0 }),
-    ("minecraft:cow", HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, -3.0], scale: 0.87 }),
-    ("minecraft:dolphin", HatInfo { part: "body/head", cube_index: 0, offset: [0.0, 3.0, 0.0], scale: 0.75 }),
-    ("minecraft:donkey", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.8, 2.0], scale: 1.0 }),
-    ("minecraft:elder_guardian", HatInfo { part: "", cube_index: 0, offset: [0.0, 20.0, 0.0], scale: 0.95 }),
-    ("minecraft:endermite", HatInfo { part: "segment0", cube_index: 0, offset: [0.0, 2.5, 0.5], scale: 0.75 }),
-    ("minecraft:fox", HatInfo { part: "", cube_index: 0, offset: [1.0, 2.5, -2.0], scale: 0.9 }),
-    ("minecraft:frog", HatInfo { part: "body/head", cube_index: 0, offset: [0.0, -4.0, -2.5], scale: 0.75 }),
-    ("minecraft:ghast", HatInfo { part: "body", cube_index: 0, offset: [0.0, 6.0, 0.0], scale: 0.92 }),
-    ("minecraft:glow_squid", HatInfo { part: "body", cube_index: 0, offset: [0.0, 7.0, 0.0], scale: 0.92 }),
-    ("minecraft:goat", HatInfo { part: "head", cube_index: 0, offset: [-0.5, -8.5, -9.0], scale: 2.0 }),
-    ("minecraft:guardian", HatInfo { part: "", cube_index: 0, offset: [0.0, 20.0, 0.0], scale: 0.9 }),
-    ("minecraft:hoglin", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, -4.5], scale: 0.5 }),
-    ("minecraft:horse", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.8, 2.0], scale: 1.0 }),
-    ("minecraft:iron_golem", HatInfo { part: "", cube_index: 0, offset: [0.0, -2.0, -1.5], scale: 1.0 }),
-    ("minecraft:magma_cube", HatInfo { part: "cube7", cube_index: 0, offset: [0.0, 16.0, 0.0], scale: 1.0 }),
-    ("minecraft:mooshroom", HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, -3.0], scale: 0.87 }),
-    ("minecraft:mule", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.8, 2.0], scale: 1.0 }),
-    ("minecraft:ocelot", HatInfo { part: "", cube_index: 0, offset: [0.0, 1.0, -0.25], scale: 1.0 }),
-    ("minecraft:panda", HatInfo { part: "", cube_index: 0, offset: [0.0, 4.0, 0.5], scale: 0.75 }),
-    ("minecraft:parrot", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, -1.5], scale: 1.0 }),
-    ("minecraft:phantom", HatInfo { part: "body/head", cube_index: 0, offset: [0.0, 0.0, -1.0], scale: 1.0 }),
-    ("minecraft:pig", HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, -4.0], scale: 1.0 }),
-    ("minecraft:piglin", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, 0.0], scale: 0.92 }),
-    ("minecraft:piglin_brute", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, 0.0], scale: 0.92 }),
-    ("minecraft:polar_bear", HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, 0.0], scale: 1.0 }),
-    ("minecraft:pufferfish", HatInfo { part: "body", cube_index: 0, offset: [0.0, -0.5, 0.0], scale: 0.75 }),
-    ("minecraft:ravager", HatInfo { part: "neck/head", cube_index: 0, offset: [0.0, 0.0, -5.5], scale: 1.0 }),
-    ("minecraft:salmon", HatInfo { part: "", cube_index: 0, offset: [0.0, 1.0, 0.0], scale: 1.0 }),
-    ("minecraft:sheep", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.4, -1.0], scale: 0.87 }),
-    ("minecraft:silverfish", HatInfo { part: "segment1", cube_index: 0, offset: [0.0, 3.0, 0.0], scale: 1.0 }),
-    ("minecraft:skeleton_horse", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.8, 2.0], scale: 1.0 }),
-    ("minecraft:slime", HatInfo { part: "cube", cube_index: 0, offset: [0.0, 21.0, 0.0], scale: 1.25 }),
-    ("minecraft:sniffer", HatInfo { part: "bone/body/head", cube_index: 0, offset: [0.0, 8.0, -5.0], scale: 1.0 }),
-    ("minecraft:snow_golem", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.2, 0.0], scale: 0.82 }),
-    ("minecraft:spider", HatInfo { part: "", cube_index: 0, offset: [0.0, 2.0, -3.5], scale: 1.0 }),
-    ("minecraft:squid", HatInfo { part: "body", cube_index: 0, offset: [0.0, 7.0, 0.0], scale: 0.92 }),
-    ("minecraft:strider", HatInfo { part: "body", cube_index: 0, offset: [0.0, 8.0, 0.0], scale: 0.95 }),
-    ("minecraft:tadpole", HatInfo { part: "body", cube_index: 0, offset: [0.0, 1.0, 1.5], scale: 1.0 }),
-    ("minecraft:tropical_fish", HatInfo { part: "body", cube_index: 0, offset: [0.0, 1.0, -2.0], scale: 0.5 }),
-    ("minecraft:turtle", HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, 0.0], scale: 1.0 }),
-    ("minecraft:warden", HatInfo { part: "bone/body/head", cube_index: 0, offset: [0.0, 0.0, 0.5], scale: 0.9 }),
-    ("minecraft:witch", HatInfo { part: "", cube_index: 0, offset: [0.0, -1.8, 0.0], scale: 1.0 }),
-    ("minecraft:wither", HatInfo { part: "center_head", cube_index: 0, offset: [0.0, 3.0, 0.0], scale: 1.0 }),
-    ("minecraft:wolf", HatInfo { part: "real_head", cube_index: 0, offset: [1.0, 2.5, 1.0], scale: 1.0 }),
-    ("minecraft:zoglin", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, -4.5], scale: 0.5 }),
-    ("minecraft:zombie_horse", HatInfo { part: "", cube_index: 0, offset: [0.0, -0.8, 2.0], scale: 1.0 }),
-    ("minecraft:zombified_piglin", HatInfo { part: "", cube_index: 0, offset: [0.0, 0.0, 0.0], scale: 0.92 }),
+    (
+        "minecraft:armadillo",
+        HatInfo {
+            part: "body/head/head_cube",
+            cube_index: 0,
+            offset: [0.0, 4.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:axolotl",
+        HatInfo {
+            part: "head",
+            cube_index: 0,
+            offset: [0.0, 1.0, -2.0],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:bat",
+        HatInfo {
+            part: "head",
+            cube_index: 0,
+            offset: [0.0, -0.2, 0.0],
+            scale: 0.8,
+        },
+    ),
+    (
+        "minecraft:bee",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 2.0, -2.0],
+            scale: 0.5,
+        },
+    ),
+    (
+        "minecraft:blaze",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 4.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:breeze",
+        HatInfo {
+            part: "body/head",
+            cube_index: 0,
+            offset: [0.0, -5.0, -0.1],
+            scale: 0.8,
+        },
+    ),
+    (
+        "minecraft:camel",
+        HatInfo {
+            part: "body/head",
+            cube_index: 1,
+            offset: [0.0, -8.0, -11.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:cat",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 1.0, -0.25],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:cave_spider",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 2.0, -3.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:chicken",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, -0.25],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:cod",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 10.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:cow",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 3.0, -3.0],
+            scale: 0.87,
+        },
+    ),
+    (
+        "minecraft:dolphin",
+        HatInfo {
+            part: "body/head",
+            cube_index: 0,
+            offset: [0.0, 3.0, 0.0],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:donkey",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.8, 2.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:elder_guardian",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 20.0, 0.0],
+            scale: 0.95,
+        },
+    ),
+    (
+        "minecraft:endermite",
+        HatInfo {
+            part: "segment0",
+            cube_index: 0,
+            offset: [0.0, 2.5, 0.5],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:fox",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [1.0, 2.5, -2.0],
+            scale: 0.9,
+        },
+    ),
+    (
+        "minecraft:frog",
+        HatInfo {
+            part: "body/head",
+            cube_index: 0,
+            offset: [0.0, -4.0, -2.5],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:ghast",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 6.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:glow_squid",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 7.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:goat",
+        HatInfo {
+            part: "head",
+            cube_index: 0,
+            offset: [-0.5, -8.5, -9.0],
+            scale: 2.0,
+        },
+    ),
+    (
+        "minecraft:guardian",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 20.0, 0.0],
+            scale: 0.9,
+        },
+    ),
+    (
+        "minecraft:hoglin",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, -4.5],
+            scale: 0.5,
+        },
+    ),
+    (
+        "minecraft:horse",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.8, 2.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:iron_golem",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -2.0, -1.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:magma_cube",
+        HatInfo {
+            part: "cube7",
+            cube_index: 0,
+            offset: [0.0, 16.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:mooshroom",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 3.0, -3.0],
+            scale: 0.87,
+        },
+    ),
+    (
+        "minecraft:mule",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.8, 2.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:ocelot",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 1.0, -0.25],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:panda",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 4.0, 0.5],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:parrot",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, -1.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:phantom",
+        HatInfo {
+            part: "body/head",
+            cube_index: 0,
+            offset: [0.0, 0.0, -1.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:pig",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 3.0, -4.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:piglin",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:piglin_brute",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:polar_bear",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 3.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:pufferfish",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, -0.5, 0.0],
+            scale: 0.75,
+        },
+    ),
+    (
+        "minecraft:ravager",
+        HatInfo {
+            part: "neck/head",
+            cube_index: 0,
+            offset: [0.0, 0.0, -5.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:salmon",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 1.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:sheep",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.4, -1.0],
+            scale: 0.87,
+        },
+    ),
+    (
+        "minecraft:silverfish",
+        HatInfo {
+            part: "segment1",
+            cube_index: 0,
+            offset: [0.0, 3.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:skeleton_horse",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.8, 2.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:slime",
+        HatInfo {
+            part: "cube",
+            cube_index: 0,
+            offset: [0.0, 21.0, 0.0],
+            scale: 1.25,
+        },
+    ),
+    (
+        "minecraft:sniffer",
+        HatInfo {
+            part: "bone/body/head",
+            cube_index: 0,
+            offset: [0.0, 8.0, -5.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:snow_golem",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.2, 0.0],
+            scale: 0.82,
+        },
+    ),
+    (
+        "minecraft:spider",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 2.0, -3.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:squid",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 7.0, 0.0],
+            scale: 0.92,
+        },
+    ),
+    (
+        "minecraft:strider",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 8.0, 0.0],
+            scale: 0.95,
+        },
+    ),
+    (
+        "minecraft:tadpole",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 1.0, 1.5],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:tropical_fish",
+        HatInfo {
+            part: "body",
+            cube_index: 0,
+            offset: [0.0, 1.0, -2.0],
+            scale: 0.5,
+        },
+    ),
+    (
+        "minecraft:turtle",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 3.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:warden",
+        HatInfo {
+            part: "bone/body/head",
+            cube_index: 0,
+            offset: [0.0, 0.0, 0.5],
+            scale: 0.9,
+        },
+    ),
+    (
+        "minecraft:witch",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -1.8, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:wither",
+        HatInfo {
+            part: "center_head",
+            cube_index: 0,
+            offset: [0.0, 3.0, 0.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:wolf",
+        HatInfo {
+            part: "real_head",
+            cube_index: 0,
+            offset: [1.0, 2.5, 1.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:zoglin",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, -4.5],
+            scale: 0.5,
+        },
+    ),
+    (
+        "minecraft:zombie_horse",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, -0.8, 2.0],
+            scale: 1.0,
+        },
+    ),
+    (
+        "minecraft:zombified_piglin",
+        HatInfo {
+            part: "",
+            cube_index: 0,
+            offset: [0.0, 0.0, 0.0],
+            scale: 0.92,
+        },
+    ),
 ];
 
 /// `getHatInfoFor` without the pumpkin: the type's info, else the default.
 pub fn info_for(entity_type: &str) -> HatInfo {
-    INFO.iter().find(|(name, _)| *name == entity_type).map_or(DEFAULT, |(_, info)| *info)
+    INFO.iter()
+        .find(|(name, _)| *name == entity_type)
+        .map_or(DEFAULT, |(_, info)| *info)
 }
 
 /// Whether Create has data for the type.
@@ -123,13 +599,20 @@ pub fn types() -> impl Iterator<Item = &'static str> {
 
 /// The types with a humanoid head (a `HumanoidModel`): Horizon poses it, as it does for zombies.
 pub fn is_humanoid(entity_type: &str) -> bool {
-    matches!(entity_type, "minecraft:piglin" | "minecraft:piglin_brute" | "minecraft:zombified_piglin")
+    matches!(
+        entity_type,
+        "minecraft:piglin" | "minecraft:piglin_brute" | "minecraft:zombified_piglin"
+    )
 }
 
 /// The model's name of the horse family's head part (`AbstractEquineModel.headParts`).
 fn default_part(entity_type: &str) -> &'static str {
     match entity_type {
-        "minecraft:horse" | "minecraft:donkey" | "minecraft:mule" | "minecraft:skeleton_horse" | "minecraft:zombie_horse" => "head_parts",
+        "minecraft:horse"
+        | "minecraft:donkey"
+        | "minecraft:mule"
+        | "minecraft:skeleton_horse"
+        | "minecraft:zombie_horse" => "head_parts",
         _ => "head",
     }
 }
@@ -214,7 +697,8 @@ fn find_path<'a>(root: &'a ModelNode, path: &[&str]) -> Option<Vec<&'a ModelNode
         return Some(chain);
     }
     let first = path.first()?;
-    let mut queue: std::collections::VecDeque<(&ModelNode, Vec<&ModelNode>)> = root.children.iter().map(|c| (c, vec![c])).collect();
+    let mut queue: std::collections::VecDeque<(&ModelNode, Vec<&ModelNode>)> =
+        root.children.iter().map(|c| (c, vec![c])).collect();
     while let Some((node, chain)) = queue.pop_front() {
         if node.name == *first
             && let Some(rest) = descend(node, &path[1..])
@@ -236,7 +720,11 @@ fn find_path<'a>(root: &'a ModelNode, path: &[&str]) -> Option<Vec<&'a ModelNode
 /// info names (the head by default), and the head's box. None when the model has no such part.
 pub fn resolve(root: &ModelNode, entity_type: &str, info: &HatInfo) -> Option<ModelMount> {
     let default = default_part(entity_type);
-    let path: Vec<&str> = if info.part.is_empty() { vec![default] } else { info.part.split('/').collect() };
+    let path: Vec<&str> = if info.part.is_empty() {
+        vec![default]
+    } else {
+        info.part.split('/').collect()
+    };
     let found = find_path(root, &path)?;
     let mut nodes: Vec<&ModelNode> = vec![root];
     nodes.extend(found);
@@ -257,26 +745,56 @@ pub fn resolve(root: &ModelNode, entity_type: &str, info: &HatInfo) -> Option<Mo
         })
         .collect();
     let last = nodes.last()?;
-    let cube = if last.cubes.is_empty() { None } else { Some(last.cubes[info.cube_index.min(last.cubes.len() - 1)]) };
-    Some(ModelMount { steps, cube, offset: info.offset, scale: info.scale })
+    let cube = if last.cubes.is_empty() {
+        None
+    } else {
+        Some(last.cubes[info.cube_index.min(last.cubes.len() - 1)])
+    };
+    Some(ModelMount {
+        steps,
+        cube,
+        offset: info.offset,
+        scale: info.scale,
+    })
 }
 
 /// `ModelPart.translateAndRotate`: translate, then `rotationZYX(zRot, yRot, xRot)` (a turn about x first, then y, then z, in the
 /// frame the translation made), then the scale when it isn't 1.
 pub fn part_ops(pose: &[f32; 9]) -> Vec<Op> {
-    let mut ops = vec![Op::Translate([f64::from(pose[0]) / 16.0, f64::from(pose[1]) / 16.0, f64::from(pose[2]) / 16.0])];
-    ops.extend(rotation_ops([f64::from(pose[3]), f64::from(pose[4]), f64::from(pose[5])]));
+    let mut ops = vec![Op::Translate([
+        f64::from(pose[0]) / 16.0,
+        f64::from(pose[1]) / 16.0,
+        f64::from(pose[2]) / 16.0,
+    ])];
+    ops.extend(rotation_ops([
+        f64::from(pose[3]),
+        f64::from(pose[4]),
+        f64::from(pose[5]),
+    ]));
     if pose[6..9].iter().any(|s| *s != 1.0) {
-        ops.push(Op::Scale([f64::from(pose[6]), f64::from(pose[7]), f64::from(pose[8])]));
+        ops.push(Op::Scale([
+            f64::from(pose[6]),
+            f64::from(pose[7]),
+            f64::from(pose[8]),
+        ]));
     }
     ops
 }
 
 /// The ops that put the hat model on the head, from the entity's frame (feet at the origin, facing +z). `head` is the entity's head
 /// turn in radians (pitch, then yaw), `posed` Horizon's pose of a humanoid head, and `entity_scale` the state's own scale.
-pub fn mount_ops(mount: &ModelMount, head: [f64; 2], posed: Option<&HeadPose>, entity_scale: f32) -> Vec<Op> {
+pub fn mount_ops(
+    mount: &ModelMount,
+    head: [f64; 2],
+    posed: Option<&HeadPose>,
+    entity_scale: f32,
+) -> Vec<Op> {
     let s = f64::from(entity_scale);
-    let mut ops = vec![Op::Scale([s, s, s]), Op::Scale([1.0, -1.0, -1.0]), Op::Translate([0.0, -MODEL_ORIGIN, 0.0])];
+    let mut ops = vec![
+        Op::Scale([s, s, s]),
+        Op::Scale([1.0, -1.0, -1.0]),
+        Op::Translate([0.0, -MODEL_ORIGIN, 0.0]),
+    ];
     for step in &mount.steps {
         let mut pose = step.pose;
         match (step.turn, posed) {
@@ -298,7 +816,11 @@ pub fn mount_ops(mount: &ModelMount, head: [f64; 2], posed: Option<&HeadPose>, e
     if let Some(cube) = mount.cube {
         let (min_y, max_y) = (f64::from(cube[1]), f64::from(cube[4]));
         let off = mount.offset;
-        ops.push(Op::Translate([off[0] / 16.0, (min_y - max_y + off[1]) / 16.0, off[2] / 16.0]));
+        ops.push(Op::Translate([
+            off[0] / 16.0,
+            (min_y - max_y + off[1]) / 16.0,
+            off[2] / 16.0,
+        ]));
         let size = f64::from((cube[3] - cube[0]).max(cube[5] - cube[2]) / 8.0 * mount.scale);
         ops.push(Op::Scale([size, size, size]));
     }
@@ -315,8 +837,18 @@ mod tests {
 
     const REST: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
-    fn node(name: &str, pose: [f32; 9], cubes: Vec<[f32; 6]>, children: Vec<ModelNode>) -> ModelNode {
-        ModelNode { name: name.to_owned(), pose, cubes, children }
+    fn node(
+        name: &str,
+        pose: [f32; 9],
+        cubes: Vec<[f32; 6]>,
+        children: Vec<ModelNode>,
+    ) -> ModelNode {
+        ModelNode {
+            name: name.to_owned(),
+            pose,
+            cubes,
+            children,
+        }
     }
 
     fn at(x: f32, y: f32, z: f32) -> [f32; 9] {
@@ -330,8 +862,21 @@ mod tests {
             REST,
             vec![],
             vec![
-                node("head", at(0.0, 4.0, -8.0), vec![[-4.0, -4.0, -6.0, 4.0, 4.0, 0.0], [-3.0, 1.0, -7.0, 3.0, 4.0, -6.0]], vec![]),
-                node("body", at(0.0, 5.0, 2.0), vec![[-6.0, -10.0, -7.0, 6.0, 8.0, 5.0]], vec![]),
+                node(
+                    "head",
+                    at(0.0, 4.0, -8.0),
+                    vec![
+                        [-4.0, -4.0, -6.0, 4.0, 4.0, 0.0],
+                        [-3.0, 1.0, -7.0, 3.0, 4.0, -6.0],
+                    ],
+                    vec![],
+                ),
+                node(
+                    "body",
+                    at(0.0, 5.0, 2.0),
+                    vec![[-6.0, -10.0, -7.0, 6.0, 8.0, 5.0]],
+                    vec![],
+                ),
             ],
         )
     }
@@ -345,8 +890,24 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), INFO.len());
-        assert_eq!(info_for("minecraft:cow"), HatInfo { part: "", cube_index: 0, offset: [0.0, 3.0, -3.0], scale: 0.87 });
-        assert_eq!(info_for("minecraft:camel"), HatInfo { part: "body/head", cube_index: 1, offset: [0.0, -8.0, -11.5], scale: 1.0 });
+        assert_eq!(
+            info_for("minecraft:cow"),
+            HatInfo {
+                part: "",
+                cube_index: 0,
+                offset: [0.0, 3.0, -3.0],
+                scale: 0.87
+            }
+        );
+        assert_eq!(
+            info_for("minecraft:camel"),
+            HatInfo {
+                part: "body/head",
+                cube_index: 1,
+                offset: [0.0, -8.0, -11.5],
+                scale: 1.0
+            }
+        );
         assert_eq!(info_for("minecraft:goat").offset, [-0.5, -8.5, -9.0]);
         assert_eq!(info_for("minecraft:wolf").part, "real_head");
         assert_eq!(info_for("minecraft:slime").scale, 1.25);
@@ -360,7 +921,8 @@ mod tests {
     #[test]
     fn six_faces_make_a_box() {
         // Two boxes: a 2 by 2 by 2 at the origin and a 4 by 1 by 1 beside it, each as six faces (all that matters is the corners).
-        let face = |lo: [f32; 3], hi: [f32; 3]| [lo, [hi[0], lo[1], lo[2]], [hi[0], hi[1], lo[2]], hi];
+        let face =
+            |lo: [f32; 3], hi: [f32; 3]| [lo, [hi[0], lo[1], lo[2]], [hi[0], hi[1], lo[2]], hi];
         let a = ([0.0, 0.0, 0.0], [2.0, 2.0, 2.0]);
         let b = ([5.0, 0.0, 0.0], [9.0, 1.0, 1.0]);
         let mut faces = Vec::new();
@@ -369,7 +931,13 @@ mod tests {
                 faces.push(face(lo, hi));
             }
         }
-        assert_eq!(cubes_of(&faces), vec![[0.0, 0.0, 0.0, 2.0, 2.0, 2.0], [5.0, 0.0, 0.0, 9.0, 1.0, 1.0]]);
+        assert_eq!(
+            cubes_of(&faces),
+            vec![
+                [0.0, 0.0, 0.0, 2.0, 2.0, 2.0],
+                [5.0, 0.0, 0.0, 9.0, 1.0, 1.0]
+            ]
+        );
         assert!(cubes_of(&[]).is_empty());
         // Five faces: one box.
         assert_eq!(cubes_of(&faces[..5]).len(), 1);
@@ -396,8 +964,24 @@ mod tests {
         // A 6 wide head gets 3/4 of the hat of an 8 wide head.
         let mut root = cow();
         root.children[0].cubes = vec![[-3.0, -3.0, -3.0, 3.0, 3.0, 3.0]];
-        let small = resolve(&root, "minecraft:cow", &HatInfo { scale: 1.0, ..info_for("minecraft:cow") }).unwrap();
-        let big = resolve(&cow(), "minecraft:cow", &HatInfo { scale: 1.0, ..info_for("minecraft:cow") }).unwrap();
+        let small = resolve(
+            &root,
+            "minecraft:cow",
+            &HatInfo {
+                scale: 1.0,
+                ..info_for("minecraft:cow")
+            },
+        )
+        .unwrap();
+        let big = resolve(
+            &cow(),
+            "minecraft:cow",
+            &HatInfo {
+                scale: 1.0,
+                ..info_for("minecraft:cow")
+            },
+        )
+        .unwrap();
         let width = |m: &ModelMount| {
             let a = compose(&mount_ops(m, [0.0, 0.0], None, 1.0));
             let (p, q) = (a.apply([0.0; 3]), a.apply([1.0, 0.0, 0.0]));
@@ -413,14 +997,48 @@ mod tests {
             "root",
             REST,
             vec![],
-            vec![node("head", at(-1.0, 13.5, -7.0), vec![], vec![node("real_head", REST, vec![[-3.0, -3.0, -4.0, 3.0, 3.0, 0.0]], vec![])])],
+            vec![node(
+                "head",
+                at(-1.0, 13.5, -7.0),
+                vec![],
+                vec![node(
+                    "real_head",
+                    REST,
+                    vec![[-3.0, -3.0, -4.0, 3.0, 3.0, 0.0]],
+                    vec![],
+                )],
+            )],
         );
         let mount = resolve(&wolf, "minecraft:wolf", &info_for("minecraft:wolf")).unwrap();
         assert_eq!(mount.steps.len(), 3);
         // The `head` of the chain is the turned one, not `real_head`.
-        assert_eq!(mount.steps.iter().map(|s| s.turn).collect::<Vec<_>>(), vec![Turn::Rest, Turn::Head, Turn::Rest]);
-        let bee = node("root", REST, vec![], vec![node("bone", at(0.0, 19.0, 0.0), vec![], vec![node("body", REST, vec![[-3.5, -4.0, -5.0, 3.5, 3.0, 5.0]], vec![])])]);
-        assert_eq!(resolve(&bee, "minecraft:bee", &info_for("minecraft:bee")).unwrap().steps.len(), 3);
+        assert_eq!(
+            mount.steps.iter().map(|s| s.turn).collect::<Vec<_>>(),
+            vec![Turn::Rest, Turn::Head, Turn::Rest]
+        );
+        let bee = node(
+            "root",
+            REST,
+            vec![],
+            vec![node(
+                "bone",
+                at(0.0, 19.0, 0.0),
+                vec![],
+                vec![node(
+                    "body",
+                    REST,
+                    vec![[-3.5, -4.0, -5.0, 3.5, 3.0, 5.0]],
+                    vec![],
+                )],
+            )],
+        );
+        assert_eq!(
+            resolve(&bee, "minecraft:bee", &info_for("minecraft:bee"))
+                .unwrap()
+                .steps
+                .len(),
+            3
+        );
         // A model with no such part gets no hat.
         assert!(resolve(&bee, "minecraft:cow", &info_for("minecraft:cow")).is_none());
         assert!(resolve(&bee, "minecraft:zombie", &DEFAULT).is_none());
@@ -428,7 +1046,22 @@ mod tests {
 
     #[test]
     fn a_path_is_followed_from_the_root_first() {
-        let tree = node("root", REST, vec![], vec![node("body", at(0.0, 20.0, 0.0), vec![], vec![node("head", at(0.0, 0.0, -9.0), vec![[-4.0, -4.0, -4.0, 4.0, 4.0, 4.0]], vec![])])]);
+        let tree = node(
+            "root",
+            REST,
+            vec![],
+            vec![node(
+                "body",
+                at(0.0, 20.0, 0.0),
+                vec![],
+                vec![node(
+                    "head",
+                    at(0.0, 0.0, -9.0),
+                    vec![[-4.0, -4.0, -4.0, 4.0, 4.0, 4.0]],
+                    vec![],
+                )],
+            )],
+        );
         let breeze = resolve(&tree, "minecraft:breeze", &info_for("minecraft:breeze")).unwrap();
         assert_eq!(breeze.steps.len(), 3);
         assert_eq!(breeze.cube, Some([-4.0, -4.0, -4.0, 4.0, 4.0, 4.0]));
@@ -440,7 +1073,17 @@ mod tests {
             "root",
             [0.0, -2.4, 0.0, 0.0, 0.0, 0.0, 1.1, 1.1, 1.1],
             vec![],
-            vec![node("head_parts", [0.0, 4.0, -12.0, 0.52, 0.0, 0.0, 1.0, 1.0, 1.0], vec![[-2.0, -11.0, -2.0, 2.0, 1.0, 2.0]], vec![node("head", REST, vec![[-3.0, -6.0, -2.0, 3.0, 0.0, 6.0]], vec![])])],
+            vec![node(
+                "head_parts",
+                [0.0, 4.0, -12.0, 0.52, 0.0, 0.0, 1.0, 1.0, 1.0],
+                vec![[-2.0, -11.0, -2.0, 2.0, 1.0, 2.0]],
+                vec![node(
+                    "head",
+                    REST,
+                    vec![[-3.0, -6.0, -2.0, 3.0, 0.0, 6.0]],
+                    vec![],
+                )],
+            )],
         );
         let mount = resolve(&horse, "minecraft:horse", &info_for("minecraft:horse")).unwrap();
         assert_eq!(mount.steps.len(), 2);
@@ -453,29 +1096,63 @@ mod tests {
     #[test]
     fn a_part_without_boxes_takes_no_offset_or_scale() {
         // `if (!lastChild.isEmpty())`.
-        let tree = node("root", REST, vec![], vec![node("head", at(0.0, 4.0, 0.0), vec![], vec![])]);
+        let tree = node(
+            "root",
+            REST,
+            vec![],
+            vec![node("head", at(0.0, 4.0, 0.0), vec![], vec![])],
+        );
         let mount = resolve(&tree, "minecraft:pig", &info_for("minecraft:pig")).unwrap();
         assert_eq!(mount.cube, None);
         let ops = mount_ops(&mount, [0.0, 0.0], None, 1.0);
-        let big = ops.iter().filter(|o| matches!(o, Op::Scale(v) if v[0] == v[1] && v[1] == v[2] && v[0] != 1.0)).count();
+        let big = ops
+            .iter()
+            .filter(|o| matches!(o, Op::Scale(v) if v[0] == v[1] && v[1] == v[2] && v[0] != 1.0))
+            .count();
         assert_eq!(big, 0);
     }
 
     #[test]
     fn a_box_index_past_the_end_takes_the_last() {
-        let tree = node("root", REST, vec![], vec![node("head", REST, vec![[0.0; 6], [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]], vec![])]);
-        let info = HatInfo { cube_index: 7, ..DEFAULT };
-        assert_eq!(resolve(&tree, "minecraft:pig", &info).unwrap().cube, Some([1.0, 1.0, 1.0, 2.0, 2.0, 2.0]));
+        let tree = node(
+            "root",
+            REST,
+            vec![],
+            vec![node(
+                "head",
+                REST,
+                vec![[0.0; 6], [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]],
+                vec![],
+            )],
+        );
+        let info = HatInfo {
+            cube_index: 7,
+            ..DEFAULT
+        };
+        assert_eq!(
+            resolve(&tree, "minecraft:pig", &info).unwrap().cube,
+            Some([1.0, 1.0, 1.0, 2.0, 2.0, 2.0])
+        );
     }
 
     #[test]
     fn the_head_turns_the_hat_with_pitch_then_yaw() {
         let mount = resolve(&cow(), "minecraft:cow", &info_for("minecraft:cow")).unwrap();
         let rest = compose(&mount_ops(&mount, [0.0, 0.0], None, 1.0)).apply([0.0, 1.0, 0.0]);
-        let turned = compose(&mount_ops(&mount, [0.0, std::f64::consts::FRAC_PI_2], None, 1.0)).apply([0.0, 1.0, 0.0]);
+        let turned = compose(&mount_ops(
+            &mount,
+            [0.0, std::f64::consts::FRAC_PI_2],
+            None,
+            1.0,
+        ))
+        .apply([0.0, 1.0, 0.0]);
         // A quarter turn of the head moves the hat's front sideways.
-        let front = |m: &ModelMount, yaw: f64| compose(&mount_ops(m, [0.0, yaw], None, 1.0)).apply([0.0, 0.0, 1.0]);
-        assert!((front(&mount, 0.0)[0] - front(&mount, std::f64::consts::FRAC_PI_2)[0]).abs() > 0.1);
+        let front = |m: &ModelMount, yaw: f64| {
+            compose(&mount_ops(m, [0.0, yaw], None, 1.0)).apply([0.0, 0.0, 1.0])
+        };
+        assert!(
+            (front(&mount, 0.0)[0] - front(&mount, std::f64::consts::FRAC_PI_2)[0]).abs() > 0.1
+        );
         // The foot of the hat stays above the head either way.
         assert!(rest[1] > 1.0 && turned[1] > 1.0);
     }
@@ -496,10 +1173,23 @@ mod tests {
 
     #[test]
     fn a_humanoid_head_takes_the_game_s_pose() {
-        let tree = node("root", REST, vec![], vec![node("head", REST, vec![[-4.0, -8.0, -4.0, 4.0, 0.0, 4.0]], vec![])]);
+        let tree = node(
+            "root",
+            REST,
+            vec![],
+            vec![node(
+                "head",
+                REST,
+                vec![[-4.0, -8.0, -4.0, 4.0, 0.0, 4.0]],
+                vec![],
+            )],
+        );
         let mount = resolve(&tree, "minecraft:piglin", &info_for("minecraft:piglin")).unwrap();
         assert_eq!(mount.steps[1].turn, Turn::Posed);
-        let posed = HeadPose { position: [0.0, 2.0, 0.0], angles: [0.0; 3] };
+        let posed = HeadPose {
+            position: [0.0, 2.0, 0.0],
+            angles: [0.0; 3],
+        };
         let high = compose(&mount_ops(&mount, [0.0, 0.0], Some(&posed), 1.0)).apply([0.0; 3]);
         let rest = compose(&mount_ops(&mount, [0.0, 0.0], None, 1.0)).apply([0.0; 3]);
         // The head 2 texels lower in the model is 2 texels lower in the world.

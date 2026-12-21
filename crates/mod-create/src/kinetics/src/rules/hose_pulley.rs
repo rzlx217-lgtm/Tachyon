@@ -55,7 +55,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { range: 128, max_blocks: 10_000, fill_infinite: false, place_sources: true }
+        Config {
+            range: 128,
+            max_blocks: 10_000,
+            fill_infinite: false,
+            place_sources: true,
+        }
     }
 }
 
@@ -71,7 +76,10 @@ pub fn bottomless(fluid: &str) -> bool {
 
 /// `FluidHelper.hasBlockState`: the fluids that have a block to place (not tea or potions).
 pub fn has_block_state(fluid: &str) -> bool {
-    matches!(fluid, "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate")
+    matches!(
+        fluid,
+        "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate"
+    )
 }
 
 impl Config {
@@ -107,7 +115,11 @@ pub struct Motion {
 
 impl Motion {
     pub fn new() -> Self {
-        Motion { offset: 0.0, time: 0, moving: true }
+        Motion {
+            offset: 0.0,
+            time: 0,
+            moving: true,
+        }
     }
 
     /// The offset `now`, as a client follows it between snapshots: a hose that isn't moving
@@ -164,7 +176,11 @@ pub fn tick(
 
 /// `HosePulleyBlockEntity.onSpeedChanged`: the offset and `isMoving` after the speed changed to
 /// `rpm`. A hose that moves again starts its searches afresh (`reset`: the second result).
-pub fn speed_changed(offset: f32, rpm: f32, replaceable: &dyn Fn(i32) -> bool) -> (f32, bool, bool) {
+pub fn speed_changed(
+    offset: f32,
+    rpm: f32,
+    replaceable: &dyn Fn(i32) -> bool,
+) -> (f32, bool, bool) {
     let mut offset = offset;
     let mut moving = true;
     if rpm == 0.0 {
@@ -258,7 +274,14 @@ pub trait Edit: Level {
     fn evaporates(&mut self, pos: Pos);
 }
 
-pub const DIRECTIONS: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
+pub const DIRECTIONS: [Dir; 6] = [
+    Dir::Down,
+    Dir::Up,
+    Dir::North,
+    Dir::South,
+    Dir::West,
+    Dir::East,
+];
 
 pub fn relative(pos: Pos, side: Dir) -> Pos {
     let n = side.normal();
@@ -292,10 +315,13 @@ pub fn search(
     let mut i = 0;
     while i < SEARCHED_PER_TICK
         && !frontier.is_empty()
-        && (visited.len() as i64 <= i64::from(cfg.max_blocks) || !cfg.can_drain_infinitely(fluid.as_deref()))
+        && (visited.len() as i64 <= i64::from(cfg.max_blocks)
+            || !cfg.can_drain_infinitely(fluid.as_deref()))
     {
         i += 1;
-        let Some((current, distance)) = frontier.pop_front() else { break };
+        let Some((current, distance)) = frontier.pop_front() else {
+            break;
+        };
         if visited.contains(&current) {
             continue;
         }
@@ -304,7 +330,9 @@ pub fn search(
             return Err(NotLoaded);
         }
         let cell = level.cell(current);
-        let Some((current_fluid, _)) = cell.fluid_state() else { continue };
+        let Some((current_fluid, _)) = cell.fluid_state() else {
+            continue;
+        };
         let current_fluid = current_fluid.to_owned();
         if fluid.is_none() {
             fluid = Some(current_fluid.clone());
@@ -328,7 +356,9 @@ pub fn search(
                 continue;
             }
             let next = level.cell(offset);
-            let Some((_, source)) = next.fluid_state() else { continue };
+            let Some((_, source)) = next.fluid_state() else {
+                continue;
+            };
             // A flowing fluid above is only followed straight up the hose's own column
             // (`nextFluid == convertToFlowing(nextFluid) && side == UP && !onSameAxis`).
             if !source && side == Dir::Up && !(offset[0] == root[0] && offset[2] == root[2]) {
@@ -351,11 +381,17 @@ pub struct Ranked {
 
 impl Ranked {
     pub fn drain_order() -> Self {
-        Ranked { set: BTreeSet::new(), reversed: false }
+        Ranked {
+            set: BTreeSet::new(),
+            reversed: false,
+        }
     }
 
     pub fn fill_order() -> Self {
-        Ranked { set: BTreeSet::new(), reversed: true }
+        Ranked {
+            set: BTreeSet::new(),
+            reversed: true,
+        }
     }
 
     fn key(&self, pos: Pos, distance: i32, root: Pos) -> (i32, i32, i64, Pos) {
@@ -395,7 +431,9 @@ impl Ranked {
     /// The entries in order: cell and search distance.
     pub fn iter(&self) -> impl Iterator<Item = (Pos, i32)> + '_ {
         let reversed = self.reversed;
-        self.set.iter().map(move |key| (key.3, if reversed { key.1 } else { -key.1 }))
+        self.set
+            .iter()
+            .map(move |key| (key.3, if reversed { key.1 } else { -key.1 }))
     }
 
     pub fn len(&self) -> usize {
@@ -449,7 +487,11 @@ fn can_pull_from(cell: &Cell) -> Pull {
     match cell {
         Cell::Waterlogged(true) => Pull::Source,
         Cell::Liquid { level, .. } => {
-            if *level == 0 { Pull::Source } else { Pull::Flowing }
+            if *level == 0 {
+                Pull::Source
+            } else {
+                Pull::Flowing
+            }
         }
         Cell::Wet { .. } => Pull::Source,
         _ => Pull::None,
@@ -689,7 +731,13 @@ impl Drainer {
     }
 
     /// `pullNext`: takes (or, `simulate`, checks that it could take) the next bucket of the body.
-    pub fn pull_next(&mut self, level: &mut dyn Edit, cfg: &Config, root: Pos, simulate: bool) -> bool {
+    pub fn pull_next(
+        &mut self,
+        level: &mut dyn Edit,
+        cfg: &Config,
+        root: Pos,
+        simulate: bool,
+    ) -> bool {
         if !self.base.frontier.is_empty() {
             return false;
         }
@@ -706,7 +754,11 @@ impl Drainer {
             self.rebuild_context(cfg, root);
             return false;
         }
-        if self.validation_frontier.is_empty() && !self.queue.is_empty() && !simulate && self.base.revalidate_in == 0 {
+        if self.validation_frontier.is_empty()
+            && !self.queue.is_empty()
+            && !simulate
+            && self.base.revalidate_in == 0
+        {
             self.revalidate(cfg, root);
         }
         if self.base.infinite {
@@ -735,7 +787,10 @@ impl Drainer {
                     emptied = Change::Unwaterlog;
                     fluid = Some("minecraft:water".to_owned());
                 }
-                Cell::Liquid { fluid: held, level: height } => {
+                Cell::Liquid {
+                    fluid: held,
+                    level: height,
+                } => {
                     if *height == 0 {
                         fluid = Some(held.clone());
                     } else {
@@ -826,23 +881,41 @@ fn space_of(cell: &Cell, to_fill: &str) -> Space {
     match cell {
         Cell::Waterlogged(logged) => {
             if to_fill == "minecraft:water" {
-                if *logged { Space::Filled } else { Space::Fillable }
+                if *logged {
+                    Space::Filled
+                } else {
+                    Space::Fillable
+                }
             } else {
                 Space::Blocking
             }
         }
         Cell::Liquid { fluid, level } => {
             if *level == 0 {
-                if fluid == to_fill { Space::Filled } else { Space::Blocking }
+                if fluid == to_fill {
+                    Space::Filled
+                } else {
+                    Space::Blocking
+                }
             } else {
                 Space::Fillable
             }
         }
         Cell::Wet { fluid } => {
-            if fluid == to_fill { Space::Filled } else { Space::Blocking }
+            if fluid == to_fill {
+                Space::Filled
+            } else {
+                Space::Blocking
+            }
         }
-        Cell::Other { replaceable_by_fluid } => {
-            if *replaceable_by_fluid { Space::Fillable } else { Space::Blocking }
+        Cell::Other {
+            replaceable_by_fluid,
+        } => {
+            if *replaceable_by_fluid {
+                Space::Fillable
+            } else {
+                Space::Blocking
+            }
         }
     }
 }
@@ -953,7 +1026,14 @@ impl Filler {
 
     /// `tryDeposit`: places a bucket of `fluid` in the space at `root` (or, `simulate`, checks that
     /// it could).
-    pub fn try_deposit(&mut self, level: &mut dyn Edit, cfg: &Config, fluid: &str, root: Pos, simulate: bool) -> bool {
+    pub fn try_deposit(
+        &mut self,
+        level: &mut dyn Edit,
+        cfg: &Config,
+        fluid: &str,
+        root: Pos,
+        simulate: bool,
+    ) -> bool {
         if self.base.root != Some(root) {
             self.reset(cfg);
             self.base.root = Some(root);
@@ -978,7 +1058,10 @@ impl Filler {
         let can_place_sources = cfg.place_sources;
 
         if (!cfg.fill_infinite && self.base.infinite) || evaporate || !can_place_sources {
-            let equivalent = level.cell(root).fluid_state().is_some_and(|(held, _)| held == fluid);
+            let equivalent = level
+                .cell(root)
+                .fluid_state()
+                .is_some_and(|(held, _)| held == fluid);
             if !equivalent && !evaporate && can_place_sources {
                 return false;
             }
@@ -996,7 +1079,9 @@ impl Filler {
         let mut i = 0;
         while !success && !self.queue.is_empty() && i < SEARCHED_PER_TICK {
             i += 1;
-            let Some((current, distance)) = self.queue.first() else { break };
+            let Some((current, distance)) = self.queue.first() else {
+                break;
+            };
             if self.base.visited.contains(&current) {
                 self.queue.dequeue();
                 continue;
@@ -1021,11 +1106,12 @@ impl Filler {
                 success = true;
                 if !simulate {
                     level.effect(current, fluid, false);
-                    let change = if matches!(cell, Cell::Waterlogged(_)) && fluid == "minecraft:water" {
-                        Change::Waterlog
-                    } else {
-                        Change::Source(fluid.to_owned())
-                    };
+                    let change =
+                        if matches!(cell, Cell::Waterlogged(_)) && fluid == "minecraft:water" {
+                            Change::Waterlog
+                        } else {
+                            Change::Source(fluid.to_owned())
+                        };
                     level.set(current, change);
                 }
             }
@@ -1077,7 +1163,11 @@ impl Tank {
         let taken = amount.min(room).max(0);
         if execute && taken > 0 {
             self.fluid = Some(fluid.to_owned());
-            self.amount = if self.is_empty() { taken } else { self.amount + taken };
+            self.amount = if self.is_empty() {
+                taken
+            } else {
+                self.amount + taken
+            };
         }
         taken
     }
@@ -1131,7 +1221,11 @@ pub fn handler_fill(
         deposited = true;
     }
     if !execute {
-        return if diff <= 0 { amount } else { tank.fill(fluid, remaining, false) };
+        return if diff <= 0 {
+            amount
+        } else {
+            tank.fill(fluid, remaining, false)
+        };
     }
     if diff <= 0 {
         tank.drain(-diff, true);
@@ -1184,7 +1278,10 @@ pub fn handler_drain(
     let drained = max.min(available);
     let leftover = available - drained;
     if execute && leftover > 0 {
-        *tank = Tank { fluid: Some(returned.clone()), amount: leftover };
+        *tank = Tank {
+            fluid: Some(returned.clone()),
+            amount: leftover,
+        };
     } else if execute {
         *tank = Tank::default();
     }
@@ -1215,11 +1312,20 @@ mod tests {
 
     impl Grid {
         fn water_box(min: Pos, max: Pos) -> Grid {
-            let mut grid = Grid { floor: min[1] - 1, ..Default::default() };
+            let mut grid = Grid {
+                floor: min[1] - 1,
+                ..Default::default()
+            };
             for x in min[0]..=max[0] {
                 for y in min[1]..=max[1] {
                     for z in min[2]..=max[2] {
-                        grid.cells.insert([x, y, z], Cell::Liquid { fluid: "minecraft:water".into(), level: 0 });
+                        grid.cells.insert(
+                            [x, y, z],
+                            Cell::Liquid {
+                                fluid: "minecraft:water".into(),
+                                level: 0,
+                            },
+                        );
                     }
                 }
             }
@@ -1235,7 +1341,9 @@ mod tests {
             if let Some(cell) = self.cells.get(&pos) {
                 return cell.clone();
             }
-            Cell::Other { replaceable_by_fluid: pos[1] > self.floor }
+            Cell::Other {
+                replaceable_by_fluid: pos[1] > self.floor,
+            }
         }
         fn ultra_warm(&self) -> bool {
             self.hot
@@ -1255,7 +1363,13 @@ mod tests {
                     self.cells.insert(pos, Cell::Waterlogged(true));
                 }
                 Change::Source(fluid) => {
-                    self.cells.insert(pos, Cell::Liquid { fluid: fluid.clone(), level: 0 });
+                    self.cells.insert(
+                        pos,
+                        Cell::Liquid {
+                            fluid: fluid.clone(),
+                            level: 0,
+                        },
+                    );
                 }
             }
             self.edits.push((pos, change));
@@ -1285,7 +1399,13 @@ mod tests {
 
     /// Takes buckets until none comes, lowering the hose's end as the fluid goes (the root is
     /// where the hose hangs): how many were taken.
-    fn pull_all(drainer: &mut Drainer, grid: &mut Grid, cfg: &Config, root: Pos, most: usize) -> usize {
+    fn pull_all(
+        drainer: &mut Drainer,
+        grid: &mut Grid,
+        cfg: &Config,
+        root: Pos,
+        most: usize,
+    ) -> usize {
         let mut root = root;
         let mut taken = 0;
         let mut idle = 0;
@@ -1344,10 +1464,17 @@ mod tests {
 
     #[test]
     fn the_client_follows_a_moving_hose_from_a_snapshot() {
-        let motion = Motion { offset: 1.0, time: 100, moving: true };
+        let motion = Motion {
+            offset: 1.0,
+            time: 100,
+            moving: true,
+        };
         assert!((motion.offset_at(512.0, 110.0) - 11.0).abs() < 1e-4);
         assert_eq!(motion.offset_at(-512.0, 110.0), 0.0);
-        let still = Motion { moving: false, ..motion };
+        let still = Motion {
+            moving: false,
+            ..motion
+        };
         assert_eq!(still.offset_at(512.0, 500.0), 1.0);
         assert_eq!(drawn_offset(0.0), MIN_DRAWN_OFFSET);
         assert_eq!(drawn_offset(2.5), 2.5);
@@ -1357,7 +1484,12 @@ mod tests {
     fn the_queue_takes_the_highest_then_the_farthest_cell_for_a_drain_and_the_reverse_for_a_fill() {
         let mut drain = Ranked::drain_order();
         let mut fill = Ranked::fill_order();
-        for (pos, distance) in [([0, 1, 0], 0), ([0, 2, 0], 1), ([3, 2, 0], 4), ([1, 2, 0], 2)] {
+        for (pos, distance) in [
+            ([0, 1, 0], 0),
+            ([0, 2, 0], 1),
+            ([3, 2, 0], 4),
+            ([1, 2, 0], 2),
+        ] {
             drain.enqueue(pos, distance, [0, 1, 0]);
             fill.enqueue(pos, distance, [0, 1, 0]);
         }
@@ -1389,7 +1521,10 @@ mod tests {
     fn a_body_of_the_threshold_size_is_infinite_and_never_removed() {
         // The search goes up and sideways from the hose's end, so it is the layer at the end that
         // counts: 7 x 7 = 49 cells at a threshold of 40.
-        let cfg = Config { max_blocks: 40, ..Config::default() };
+        let cfg = Config {
+            max_blocks: 40,
+            ..Config::default()
+        };
         let mut grid = Grid::water_box([-3, 1, -3], [3, 4, 3]);
         let mut drainer = Drainer::new(OWN, &cfg);
         warm(&mut drainer, &mut grid, &cfg, ROOT);
@@ -1404,10 +1539,16 @@ mod tests {
 
     #[test]
     fn a_fluid_that_isnt_bottomless_is_drained_however_big_the_body() {
-        let cfg = Config { max_blocks: 10, ..Config::default() };
+        let cfg = Config {
+            max_blocks: 10,
+            ..Config::default()
+        };
         let mut grid = Grid::water_box([-2, 1, -2], [2, 2, 2]);
         for cell in grid.cells.values_mut() {
-            *cell = Cell::Liquid { fluid: "create:honey".into(), level: 0 };
+            *cell = Cell::Liquid {
+                fluid: "create:honey".into(),
+                level: 0,
+            };
         }
         let mut drainer = Drainer::new(OWN, &cfg);
         warm(&mut drainer, &mut grid, &cfg, [0, 2, 0]);
@@ -1418,7 +1559,10 @@ mod tests {
 
     #[test]
     fn a_threshold_of_minus_one_turns_the_infinite_source_off() {
-        let cfg = Config { max_blocks: -1, ..Config::default() };
+        let cfg = Config {
+            max_blocks: -1,
+            ..Config::default()
+        };
         assert!(!cfg.can_drain_infinitely(Some("minecraft:water")));
         assert!(Config::default().can_drain_infinitely(Some("minecraft:lava")));
         assert!(!Config::default().can_drain_infinitely(Some("create:honey")));
@@ -1429,9 +1573,21 @@ mod tests {
     fn flowing_water_goes_without_a_bucket_and_a_waterlogged_block_gives_water() {
         let cfg = Config::default();
         let mut grid = Grid::default();
-        grid.cells.insert([0, 4, 0], Cell::Liquid { fluid: "minecraft:water".into(), level: 3 });
+        grid.cells.insert(
+            [0, 4, 0],
+            Cell::Liquid {
+                fluid: "minecraft:water".into(),
+                level: 3,
+            },
+        );
         grid.cells.insert([0, 3, 0], Cell::Waterlogged(true));
-        grid.cells.insert([1, 3, 0], Cell::Liquid { fluid: "minecraft:water".into(), level: 0 });
+        grid.cells.insert(
+            [1, 3, 0],
+            Cell::Liquid {
+                fluid: "minecraft:water".into(),
+                level: 0,
+            },
+        );
         let mut drainer = Drainer::new(OWN, &cfg);
         let root = [0, 3, 0];
         warm(&mut drainer, &mut grid, &cfg, root);
@@ -1440,8 +1596,15 @@ mod tests {
         assert!(drainer.pull_next(&mut grid, &cfg, root, false));
         assert_eq!(grid.edits[0], ([0, 4, 0], Change::Air));
         assert!(drainer.pull_next(&mut grid, &cfg, root, false));
-        assert!(grid.edits.iter().any(|(pos, change)| *pos == [0, 3, 0] && *change == Change::Unwaterlog)
-            || grid.edits.iter().any(|(pos, change)| *pos == [1, 3, 0] && *change == Change::Air));
+        assert!(
+            grid.edits
+                .iter()
+                .any(|(pos, change)| *pos == [0, 3, 0] && *change == Change::Unwaterlog)
+                || grid
+                    .edits
+                    .iter()
+                    .any(|(pos, change)| *pos == [1, 3, 0] && *change == Change::Air)
+        );
     }
 
     #[test]
@@ -1478,27 +1641,69 @@ mod tests {
 
     #[test]
     fn the_search_stays_in_range_and_follows_flowing_fluid_up_only_in_the_hoses_column() {
-        let cfg = Config { range: 3, ..Config::default() };
+        let cfg = Config {
+            range: 3,
+            ..Config::default()
+        };
         let mut grid = Grid::water_box([-10, 1, -10], [10, 1, 10]);
         let mut frontier = VecDeque::from([([0, 1, 0], 0)]);
         let mut visited = HashSet::new();
         let mut found = Vec::new();
-        let _ = search(&grid, &cfg, [0, 1, 0], None, &mut frontier, &mut visited, &mut |p, _, _| found.push(p), false);
+        let _ = search(
+            &grid,
+            &cfg,
+            [0, 1, 0],
+            None,
+            &mut frontier,
+            &mut visited,
+            &mut |p, _, _| found.push(p),
+            false,
+        );
         // Within 3 blocks of the root: the disc of radius 3 has 29 cells.
         assert_eq!(found.len(), 29);
         // Flowing water above: not followed off the column.
-        grid.cells.insert([1, 2, 0], Cell::Liquid { fluid: "minecraft:water".into(), level: 2 });
+        grid.cells.insert(
+            [1, 2, 0],
+            Cell::Liquid {
+                fluid: "minecraft:water".into(),
+                level: 2,
+            },
+        );
         let mut frontier = VecDeque::from([([0, 1, 0], 0)]);
         let mut visited = HashSet::new();
         let mut found = Vec::new();
-        let _ = search(&grid, &cfg, [0, 1, 0], None, &mut frontier, &mut visited, &mut |p, _, _| found.push(p), false);
+        let _ = search(
+            &grid,
+            &cfg,
+            [0, 1, 0],
+            None,
+            &mut frontier,
+            &mut visited,
+            &mut |p, _, _| found.push(p),
+            false,
+        );
         // Flowing water above a neighbour of the column is not followed.
         assert!(!found.contains(&[1, 2, 0]));
-        grid.cells.insert([0, 2, 0], Cell::Liquid { fluid: "minecraft:water".into(), level: 2 });
+        grid.cells.insert(
+            [0, 2, 0],
+            Cell::Liquid {
+                fluid: "minecraft:water".into(),
+                level: 2,
+            },
+        );
         let mut frontier = VecDeque::from([([0, 1, 0], 0)]);
         let mut visited = HashSet::new();
         let mut found = Vec::new();
-        let _ = search(&grid, &cfg, [0, 1, 0], None, &mut frontier, &mut visited, &mut |p, _, _| found.push(p), false);
+        let _ = search(
+            &grid,
+            &cfg,
+            [0, 1, 0],
+            None,
+            &mut frontier,
+            &mut visited,
+            &mut |p, _, _| found.push(p),
+            false,
+        );
         // Straight up the hose's own column it is.
         assert!(found.contains(&[0, 2, 0]));
     }
@@ -1506,7 +1711,10 @@ mod tests {
     #[test]
     fn a_fill_places_a_source_in_the_lowest_free_cell_beside_the_hose_and_spreads() {
         let cfg = Config::default();
-        let mut grid = Grid { floor: 0, ..Default::default() };
+        let mut grid = Grid {
+            floor: 0,
+            ..Default::default()
+        };
         let mut filler = Filler::new(&cfg);
         // First call: sets the root up.
         assert!(!filler.try_deposit(&mut grid, &cfg, "minecraft:water", [0, 1, 0], false));
@@ -1523,18 +1731,57 @@ mod tests {
 
     #[test]
     fn a_fill_of_another_fluid_is_blocked_by_a_source_and_a_waterlogged_block_takes_only_water() {
-        assert_eq!(space_of(&Cell::Liquid { fluid: "minecraft:lava".into(), level: 0 }, "minecraft:water"), Space::Blocking);
-        assert_eq!(space_of(&Cell::Liquid { fluid: "minecraft:lava".into(), level: 4 }, "minecraft:water"), Space::Fillable);
-        assert_eq!(space_of(&Cell::Waterlogged(false), "minecraft:water"), Space::Fillable);
-        assert_eq!(space_of(&Cell::Waterlogged(false), "minecraft:lava"), Space::Blocking);
-        assert_eq!(space_of(&Cell::Waterlogged(true), "minecraft:water"), Space::Filled);
-        assert_eq!(space_of(&Cell::Other { replaceable_by_fluid: false }, "minecraft:water"), Space::Blocking);
+        assert_eq!(
+            space_of(
+                &Cell::Liquid {
+                    fluid: "minecraft:lava".into(),
+                    level: 0
+                },
+                "minecraft:water"
+            ),
+            Space::Blocking
+        );
+        assert_eq!(
+            space_of(
+                &Cell::Liquid {
+                    fluid: "minecraft:lava".into(),
+                    level: 4
+                },
+                "minecraft:water"
+            ),
+            Space::Fillable
+        );
+        assert_eq!(
+            space_of(&Cell::Waterlogged(false), "minecraft:water"),
+            Space::Fillable
+        );
+        assert_eq!(
+            space_of(&Cell::Waterlogged(false), "minecraft:lava"),
+            Space::Blocking
+        );
+        assert_eq!(
+            space_of(&Cell::Waterlogged(true), "minecraft:water"),
+            Space::Filled
+        );
+        assert_eq!(
+            space_of(
+                &Cell::Other {
+                    replaceable_by_fluid: false
+                },
+                "minecraft:water"
+            ),
+            Space::Blocking
+        );
     }
 
     #[test]
     fn in_the_nether_water_evaporates_instead_of_being_placed() {
         let cfg = Config::default();
-        let mut grid = Grid { floor: 0, hot: true, ..Default::default() };
+        let mut grid = Grid {
+            floor: 0,
+            hot: true,
+            ..Default::default()
+        };
         let mut filler = Filler::new(&cfg);
         filler.try_deposit(&mut grid, &cfg, "minecraft:water", [0, 1, 0], false);
         assert!(filler.try_deposit(&mut grid, &cfg, "minecraft:water", [0, 1, 0], false));
@@ -1543,7 +1790,10 @@ mod tests {
 
     #[test]
     fn without_source_placement_a_fill_only_succeeds_into_the_same_fluid() {
-        let cfg = Config { place_sources: false, ..Config::default() };
+        let cfg = Config {
+            place_sources: false,
+            ..Config::default()
+        };
         let mut grid = Grid::water_box([0, 1, 0], [0, 1, 0]);
         let mut filler = Filler::new(&cfg);
         filler.try_deposit(&mut grid, &cfg, "minecraft:water", [0, 1, 0], false);
@@ -1553,7 +1803,10 @@ mod tests {
 
     #[test]
     fn a_fill_into_a_body_of_the_threshold_size_is_voided_unless_fill_infinite_is_on() {
-        let cfg = Config { max_blocks: 30, ..Config::default() };
+        let cfg = Config {
+            max_blocks: 30,
+            ..Config::default()
+        };
         let mut grid = Grid::water_box([-3, 1, -3], [3, 2, 3]); // 98 sources
         let mut filler = Filler::new(&cfg);
         filler.try_deposit(&mut grid, &cfg, "minecraft:water", [0, 2, 0], false);
@@ -1572,36 +1825,89 @@ mod tests {
     #[test]
     fn the_handler_deposits_a_bucket_once_a_bucket_is_in_and_keeps_the_rest_in_its_tank() {
         let cfg = Config::default();
-        let mut grid = Grid { floor: 0, ..Default::default() };
+        let mut grid = Grid {
+            floor: 0,
+            ..Default::default()
+        };
         let mut tank = Tank::default();
         let mut drainer = Drainer::new(OWN, &cfg);
         let mut filler = Filler::new(&cfg);
-        let mut fill = |tank: &mut Tank, drainer: &mut Drainer, filler: &mut Filler, grid: &mut Grid, amount, execute| {
-            handler_fill(tank, drainer, filler, grid, &cfg, [0, 1, 0], false, "minecraft:water", amount, execute)
+        let mut fill = |tank: &mut Tank,
+                        drainer: &mut Drainer,
+                        filler: &mut Filler,
+                        grid: &mut Grid,
+                        amount,
+                        execute| {
+            handler_fill(
+                tank,
+                drainer,
+                filler,
+                grid,
+                &cfg,
+                [0, 1, 0],
+                false,
+                "minecraft:water",
+                amount,
+                execute,
+            )
         };
         // Under a bucket in all: kept in the tank.
-        assert_eq!(fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, true), 600);
+        assert_eq!(
+            fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, true),
+            600
+        );
         assert_eq!(tank.amount, 600);
         // 1200 in all asks for a deposit, whose first try only sets the filler's root up.
-        assert_eq!(fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, true), 600);
+        assert_eq!(
+            fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, true),
+            600
+        );
         assert_eq!(tank.amount, 1200);
         assert!(grid.edits.is_empty());
         // Now 1500 in all: a bucket is deposited and the tank keeps what is over.
-        assert_eq!(fill(&mut tank, &mut drainer, &mut filler, &mut grid, 300, true), 300);
+        assert_eq!(
+            fill(&mut tank, &mut drainer, &mut filler, &mut grid, 300, true),
+            300
+        );
         assert_eq!(tank.amount, 500);
         assert_eq!(grid.edits.len(), 1);
         // A simulation promises the same and changes nothing.
-        assert_eq!(fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, false), 600);
+        assert_eq!(
+            fill(&mut tank, &mut drainer, &mut filler, &mut grid, 600, false),
+            600
+        );
         assert_eq!((tank.amount, grid.edits.len()), (500, 1));
         // Another fluid is refused while the tank holds water.
         assert_eq!(
-            handler_fill(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, [0, 1, 0], false, "minecraft:lava", 100, true),
+            handler_fill(
+                &mut tank,
+                &mut drainer,
+                &mut filler,
+                &mut grid,
+                &cfg,
+                [0, 1, 0],
+                false,
+                "minecraft:lava",
+                100,
+                true
+            ),
             0
         );
         // A fluid with no block (tea) is refused.
         let mut empty = Tank::default();
         assert_eq!(
-            handler_fill(&mut empty, &mut drainer, &mut filler, &mut grid, &cfg, [0, 1, 0], false, "create:tea", 1000, true),
+            handler_fill(
+                &mut empty,
+                &mut drainer,
+                &mut filler,
+                &mut grid,
+                &cfg,
+                [0, 1, 0],
+                false,
+                "create:tea",
+                1000,
+                true
+            ),
             0
         );
     }
@@ -1609,11 +1915,25 @@ mod tests {
     #[test]
     fn a_moving_hose_deposits_and_pulls_nothing() {
         let cfg = Config::default();
-        let mut grid = Grid { floor: 0, ..Default::default() };
+        let mut grid = Grid {
+            floor: 0,
+            ..Default::default()
+        };
         let mut tank = Tank::default();
         let mut drainer = Drainer::new(OWN, &cfg);
         let mut filler = Filler::new(&cfg);
-        let took = handler_fill(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, [0, 1, 0], true, "minecraft:water", 1000, true);
+        let took = handler_fill(
+            &mut tank,
+            &mut drainer,
+            &mut filler,
+            &mut grid,
+            &cfg,
+            [0, 1, 0],
+            true,
+            "minecraft:water",
+            1000,
+            true,
+        );
         assert_eq!(took, 1000);
         assert_eq!(tank.amount, 1000);
         assert!(grid.edits.is_empty());
@@ -1628,23 +1948,70 @@ mod tests {
         let mut filler = Filler::new(&cfg);
         let root = [0, 3, 0];
         warm(&mut drainer, &mut grid, &cfg, root);
-        assert_eq!(drainer.drainable(&grid, &cfg, root).as_deref(), Some("minecraft:water"));
+        assert_eq!(
+            drainer.drainable(&grid, &cfg, root).as_deref(),
+            Some("minecraft:water")
+        );
         // A simulation takes nothing out of the world.
-        let looked = handler_drain(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, root, false, 400, None, false);
+        let looked = handler_drain(
+            &mut tank,
+            &mut drainer,
+            &mut filler,
+            &mut grid,
+            &cfg,
+            root,
+            false,
+            400,
+            None,
+            false,
+        );
         assert_eq!(looked, Some(("minecraft:water".to_owned(), 400)));
         assert!(grid.edits.is_empty());
-        let got = handler_drain(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, root, false, 400, None, true);
+        let got = handler_drain(
+            &mut tank,
+            &mut drainer,
+            &mut filler,
+            &mut grid,
+            &cfg,
+            root,
+            false,
+            400,
+            None,
+            true,
+        );
         assert_eq!(got, Some(("minecraft:water".to_owned(), 400)));
         // The bucket's remainder stays in the tank.
         assert_eq!(tank.amount, 600);
         assert_eq!(grid.edits.len(), 1);
         // Asking for another fluid gets nothing.
         assert_eq!(
-            handler_drain(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, root, false, 100, Some("minecraft:lava"), true),
+            handler_drain(
+                &mut tank,
+                &mut drainer,
+                &mut filler,
+                &mut grid,
+                &cfg,
+                root,
+                false,
+                100,
+                Some("minecraft:lava"),
+                true
+            ),
             None
         );
         // A moving hose gives only what its tank holds.
-        let moving = handler_drain(&mut tank, &mut drainer, &mut filler, &mut grid, &cfg, root, true, 5000, None, true);
+        let moving = handler_drain(
+            &mut tank,
+            &mut drainer,
+            &mut filler,
+            &mut grid,
+            &cfg,
+            root,
+            true,
+            5000,
+            None,
+            true,
+        );
         assert_eq!(moving, Some(("minecraft:water".to_owned(), 600)));
         assert_eq!(grid.edits.len(), 1);
     }
@@ -1652,16 +2019,39 @@ mod tests {
     #[test]
     fn what_the_capability_shows_is_the_tank_or_a_bucket_of_what_could_be_drained() {
         assert_eq!(shown(&Tank::default(), None), None);
-        assert_eq!(shown(&Tank::default(), Some("minecraft:lava".into())), Some(("minecraft:lava".into(), BUCKET)));
-        let held = Tank { fluid: Some("minecraft:water".into()), amount: 250 };
-        assert_eq!(shown(&held, Some("minecraft:lava".into())), Some(("minecraft:water".into(), 250)));
+        assert_eq!(
+            shown(&Tank::default(), Some("minecraft:lava".into())),
+            Some(("minecraft:lava".into(), BUCKET))
+        );
+        let held = Tank {
+            fluid: Some("minecraft:water".into()),
+            amount: 250,
+        };
+        assert_eq!(
+            shown(&held, Some("minecraft:lava".into())),
+            Some(("minecraft:water".into(), 250))
+        );
     }
 
     #[test]
     fn the_validation_timer_waits_for_the_threshold_to_be_reachable() {
         assert_eq!(Config::default().validation_timer(), 160);
-        assert_eq!(Config { max_blocks: 1_000_000, ..Config::default() }.validation_timer(), 977);
-        assert_eq!(Config { max_blocks: -1, ..Config::default() }.validation_timer(), 160);
+        assert_eq!(
+            Config {
+                max_blocks: 1_000_000,
+                ..Config::default()
+            }
+            .validation_timer(),
+            977
+        );
+        assert_eq!(
+            Config {
+                max_blocks: -1,
+                ..Config::default()
+            }
+            .validation_timer(),
+            160
+        );
     }
 
     #[test]
@@ -1671,7 +2061,10 @@ mod tests {
         assert_eq!(tank.fill("minecraft:lava", 10, true), 0);
         assert_eq!(tank.drain(500, true), Some(("minecraft:water".into(), 500)));
         assert_eq!(tank.amount, 1000);
-        assert_eq!(tank.drain(5000, true), Some(("minecraft:water".into(), 1000)));
+        assert_eq!(
+            tank.drain(5000, true),
+            Some(("minecraft:water".into(), 1000))
+        );
         assert!(tank.is_empty());
     }
 }

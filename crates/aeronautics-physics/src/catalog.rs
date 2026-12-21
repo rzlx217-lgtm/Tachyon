@@ -242,7 +242,13 @@ pub fn classify(id: &str) -> BlockMass {
             buoyant_lift_n: 0.0,
             role: BlockRole::Helm,
         },
-        "offroad:wheel_mount" | "offroad:borehead_bearing" => BlockMass {
+        "offroad:borehead_bearing" => BlockMass {
+            mass_kg: 130.0,
+            drag_area: 0.65,
+            buoyant_lift_n: 0.0,
+            role: BlockRole::Hull,
+        },
+        "offroad:wheel_mount" => BlockMass {
             mass_kg: 130.0,
             drag_area: 0.65,
             buoyant_lift_n: 0.0,
@@ -278,13 +284,28 @@ pub fn classify(id: &str) -> BlockMass {
 fn default_mass_kg(id: &str) -> f64 {
     if id.contains("netherite") || id.contains("anvil") || id.contains("iron_block") {
         450.0
-    } else if id.contains("copper") || id.contains("brass") || id.contains("zinc") || id.contains("steel") {
+    } else if id.contains("copper")
+        || id.contains("brass")
+        || id.contains("zinc")
+        || id.contains("steel")
+    {
         220.0
-    } else if id.contains("stone") || id.contains("andesite") || id.contains("brick") || id.contains("deepslate") {
+    } else if id.contains("stone")
+        || id.contains("andesite")
+        || id.contains("brick")
+        || id.contains("deepslate")
+    {
         160.0
     } else if id.contains("glass") || id.contains("window") {
         50.0
-    } else if id.contains("wool") || id.contains("carpet") || id.contains("plank") || id.contains("wood") || id.contains("oak") || id.contains("spruce") || id.contains("birch") {
+    } else if id.contains("wool")
+        || id.contains("carpet")
+        || id.contains("plank")
+        || id.contains("wood")
+        || id.contains("oak")
+        || id.contains("spruce")
+        || id.contains("birch")
+    {
         45.0
     } else {
         80.0

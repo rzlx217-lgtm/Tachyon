@@ -20,13 +20,23 @@ impl Sticker {
         if self.powered == signal {
             return None;
         }
-        let extended = if signal { !self.extended } else { self.extended };
-        Some(Sticker { powered: signal, extended })
+        let extended = if signal {
+            !self.extended
+        } else {
+            self.extended
+        };
+        Some(Sticker {
+            powered: signal,
+            extended,
+        })
     }
 
     /// `getStateForPlacement`: powered by the signal it is placed in, not extended.
     pub fn placed(signal: bool) -> Sticker {
-        Sticker { powered: signal, extended: false }
+        Sticker {
+            powered: signal,
+            extended: false,
+        }
     }
 }
 
@@ -34,7 +44,11 @@ impl Sticker {
 /// the state changed, from `from` towards `target` (0 or 1).
 pub fn head_value(from: f32, target: f32, ticks: f32) -> f32 {
     let step = 0.4 * ticks.max(0.0);
-    if target > from { (from + step).min(target) } else { (from - step).max(target) }
+    if target > from {
+        (from + step).min(target)
+    } else {
+        (from - step).max(target)
+    }
 }
 
 /// `StickerRenderer`: the head moves `value^2 * 4 / 16` blocks out of the block.
@@ -59,17 +73,41 @@ mod tests {
     fn each_rise_toggles_and_a_fall_only_unpowers() {
         let s = Sticker::placed(false);
         let up = s.power_update(true).expect("rises");
-        assert_eq!(up, Sticker { powered: true, extended: true });
+        assert_eq!(
+            up,
+            Sticker {
+                powered: true,
+                extended: true
+            }
+        );
         assert_eq!(up.power_update(true), None);
         let down = up.power_update(false).expect("falls");
-        assert_eq!(down, Sticker { powered: false, extended: true });
+        assert_eq!(
+            down,
+            Sticker {
+                powered: false,
+                extended: true
+            }
+        );
         let again = down.power_update(true).expect("rises");
-        assert_eq!(again, Sticker { powered: true, extended: false });
+        assert_eq!(
+            again,
+            Sticker {
+                powered: true,
+                extended: false
+            }
+        );
     }
 
     #[test]
     fn placed_powered_it_is_not_extended() {
-        assert_eq!(Sticker::placed(true), Sticker { powered: true, extended: false });
+        assert_eq!(
+            Sticker::placed(true),
+            Sticker {
+                powered: true,
+                extended: false
+            }
+        );
     }
 
     #[test]

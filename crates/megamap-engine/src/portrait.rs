@@ -17,7 +17,12 @@ pub struct Tex {
 impl Tex {
     fn texel(&self, x: usize, y: usize) -> [u8; 4] {
         let i = (y.min(self.h - 1) * self.w + x.min(self.w - 1)) * 4;
-        [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+        [
+            self.rgba[i],
+            self.rgba[i + 1],
+            self.rgba[i + 2],
+            self.rgba[i + 3],
+        ]
     }
     fn ok(&self) -> bool {
         self.w > 0 && self.h > 0 && self.rgba.len() >= self.w * self.h * 4
@@ -47,7 +52,10 @@ pub fn crop_face(t: &Tex, uv: [f32; 4]) -> Option<Face> {
         for x in 0..8 {
             let u = u0 + (u1 - u0) * ((x as f32 + 0.5) / 8.0);
             let v = v0 + (v1 - v0) * ((y as f32 + 0.5) / 8.0);
-            let p = t.texel((u * t.w as f32).max(0.0) as usize, (v * t.h as f32).max(0.0) as usize);
+            let p = t.texel(
+                (u * t.w as f32).max(0.0) as usize,
+                (v * t.h as f32).max(0.0) as usize,
+            );
             any |= p[3] > 0;
             f[y * 8 + x] = argb(p);
         }
@@ -144,14 +152,27 @@ fn rot(p: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
 /// turned by `yaw_deg` about Y and tilted by `pitch_deg` (positive looks down on it), fitted to the image with a
 /// small margin, 2x2 supersampled. The camera sits on +Z looking at -Z. Cut-out alpha (texels under half alpha
 /// are holes). Returns the image and the number of pixels covered.
-pub fn raster(verts: &[RVert], texs: &[Tex], n: usize, yaw_deg: f32, pitch_deg: f32) -> (Vec<u8>, usize) {
+pub fn raster(
+    verts: &[RVert],
+    texs: &[Tex],
+    n: usize,
+    yaw_deg: f32,
+    pitch_deg: f32,
+) -> (Vec<u8>, usize) {
     raster_fit(verts, texs, n, yaw_deg, pitch_deg, None)
 }
 
 /// `raster` with a fixed frame (`zoom`: `Some`): the model's bounding sphere fills the image at zoom 1 whatever
 /// the angle, so a turning model keeps its size and place instead of being refitted to its outline every frame;
 /// a larger zoom magnifies about the sphere's centre.
-pub fn raster_fit(verts: &[RVert], texs: &[Tex], n: usize, yaw_deg: f32, pitch_deg: f32, zoom: Option<f32>) -> (Vec<u8>, usize) {
+pub fn raster_fit(
+    verts: &[RVert],
+    texs: &[Tex],
+    n: usize,
+    yaw_deg: f32,
+    pitch_deg: f32,
+    zoom: Option<f32>,
+) -> (Vec<u8>, usize) {
     const SS: usize = 2;
     let m = n * SS;
     let mut img = vec![0u8; n * n * 4];
@@ -178,14 +199,28 @@ pub fn raster_fit(verts: &[RVert], texs: &[Tex], n: usize, yaw_deg: f32, pitch_d
                 hi[k] = hi[k].max(v.pos[k]);
             }
         }
-        let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
-        let r = verts.iter().map(|v| (0..3).map(|k| (v.pos[k] - c[k]).powi(2)).sum::<f32>()).fold(0.0f32, f32::max).sqrt();
+        let c = [
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        ];
+        let r = verts
+            .iter()
+            .map(|v| (0..3).map(|k| (v.pos[k] - c[k]).powi(2)).sum::<f32>())
+            .fold(0.0f32, f32::max)
+            .sqrt();
         let rc = rot(c, yaw, pitch);
         (cx, cy) = (rc[0], rc[1]);
         span = (2.0 * r).max(1e-4) / z.clamp(0.25, 8.0);
     }
     let scale = m as f32 * 0.88 / span;
-    let scr = |p: [f32; 3]| [(p[0] - cx) * scale + m as f32 / 2.0, -(p[1] - cy) * scale + m as f32 / 2.0, p[2]];
+    let scr = |p: [f32; 3]| {
+        [
+            (p[0] - cx) * scale + m as f32 / 2.0,
+            -(p[1] - cy) * scale + m as f32 / 2.0,
+            p[2],
+        ]
+    };
     let mut color = vec![[0f32; 4]; m * m];
     let mut depth = vec![f32::MIN; m * m];
     let light = {
@@ -196,12 +231,22 @@ pub fn raster_fit(verts: &[RVert], texs: &[Tex], n: usize, yaw_deg: f32, pitch_d
     for (qi, q) in verts.chunks_exact(4).enumerate() {
         let cu = q.iter().map(|v| v.uv[0]).sum::<f32>() / 4.0;
         let ti = cu.floor().max(0.0) as usize;
-        let Some(tex) = texs.get(ti).filter(|t| t.ok()) else { continue };
+        let Some(tex) = texs.get(ti).filter(|t| t.ok()) else {
+            continue;
+        };
         let nm = q[0].normal;
         let shade = if nm[3] == 0 {
             1.0
         } else {
-            let nn = rot([nm[0] as f32 / 127.0, nm[1] as f32 / 127.0, nm[2] as f32 / 127.0], yaw, pitch);
+            let nn = rot(
+                [
+                    nm[0] as f32 / 127.0,
+                    nm[1] as f32 / 127.0,
+                    nm[2] as f32 / 127.0,
+                ],
+                yaw,
+                pitch,
+            );
             let d = nn[0] * light[0] + nn[1] * light[1] + nn[2] * light[2];
             // Two-sided: a face seen from behind is lit by its flipped normal.
             let d = if nn[2] < 0.0 { -d } else { d };
@@ -286,7 +331,17 @@ pub fn raster_fit(verts: &[RVert], texs: &[Tex], n: usize, yaw_deg: f32, pitch_d
 /// The six faces of a Minecraft model box (`ModelPart.Cube`): origin and size in model pixels (y down, as the
 /// model files), texture origin `(u, v)` on a `tw` x `th` texture; pushes quads into texture slot `slot`.
 #[allow(clippy::too_many_arguments)]
-pub fn push_box(out: &mut Vec<RVert>, o: [f32; 3], s: [f32; 3], u: f32, v: f32, tw: f32, th: f32, slot: usize, grow: f32) {
+pub fn push_box(
+    out: &mut Vec<RVert>,
+    o: [f32; 3],
+    s: [f32; 3],
+    u: f32,
+    v: f32,
+    tw: f32,
+    th: f32,
+    slot: usize,
+    grow: f32,
+) {
     let (x0, y0, z0) = (o[0] - grow, o[1] - grow, o[2] - grow);
     let (x1, y1, z1) = (o[0] + s[0] + grow, o[1] + s[1] + grow, o[2] + s[2] + grow);
     let (w, h, d) = (s[0], s[1], s[2]);
@@ -308,15 +363,39 @@ pub fn push_box(out: &mut Vec<RVert>, o: [f32; 3], s: [f32; 3], u: f32, v: f32, 
         }
     };
     // Front (model -Z): texture (u+d, v+d) w x h, its left edge on screen left (model x0).
-    face([p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)], uvr(u + d, v + d, u + d + w, v + d + h), [0, 0, 127]);
+    face(
+        [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
+        uvr(u + d, v + d, u + d + w, v + d + h),
+        [0, 0, 127],
+    );
     // Back: seen from behind, its left is model x1.
-    face([p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)], uvr(u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h), [0, 0, -127]);
+    face(
+        [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
+        uvr(u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h),
+        [0, 0, -127],
+    );
     // The model's right side (-x), then its left (+x); each with the front edge toward the front rect.
-    face([p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)], uvr(u, v + d, u + d, v + d + h), [-127, 0, 0]);
-    face([p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)], uvr(u + d + w, v + d, u + 2.0 * d + w, v + d + h), [127, 0, 0]);
+    face(
+        [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
+        uvr(u, v + d, u + d, v + d + h),
+        [-127, 0, 0],
+    );
+    face(
+        [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
+        uvr(u + d + w, v + d, u + 2.0 * d + w, v + d + h),
+        [127, 0, 0],
+    );
     // Top (model -y): the rect's bottom edge is the front edge. Bottom likewise.
-    face([p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)], uvr(u + d, v, u + d + w, v + d), [0, 127, 0]);
-    face([p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0)], uvr(u + d + w, v, u + d + 2.0 * w, v + d), [0, -127, 0]);
+    face(
+        [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
+        uvr(u + d, v, u + d + w, v + d),
+        [0, 127, 0],
+    );
+    face(
+        [p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0)],
+        uvr(u + d + w, v, u + d + 2.0 * w, v + d),
+        [0, -127, 0],
+    );
 }
 
 /// The player model as boxes on a 64 x 64 skin (texture slot 0), standing, arms down: head, body, arms, legs
@@ -326,23 +405,67 @@ pub fn player_model(slim: bool, legacy: bool) -> Vec<RVert> {
     let mut v = Vec::with_capacity(6 * 4 * 12);
     let th = if legacy { 32.0 } else { 64.0 };
     let aw = if slim { 3.0 } else { 4.0 };
-    let b = |v: &mut Vec<RVert>, o: [f32; 3], s: [f32; 3], u: f32, vv: f32, g: f32| push_box(v, o, s, u, vv, 64.0, th, 0, g);
+    let b = |v: &mut Vec<RVert>, o: [f32; 3], s: [f32; 3], u: f32, vv: f32, g: f32| {
+        push_box(v, o, s, u, vv, 64.0, th, 0, g)
+    };
     // Head and hat.
     b(&mut v, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.0, 0.0, 0.0);
     b(&mut v, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 32.0, 0.0, 0.5);
     // Body.
     b(&mut v, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 16.0, 16.0, 0.0);
     // Right arm (model -x, screen left), left arm.
-    b(&mut v, [-4.0 - aw, 0.0, -2.0], [aw, 12.0, 4.0], 40.0, 16.0, 0.0);
-    b(&mut v, [4.0, 0.0, -2.0], [aw, 12.0, 4.0], if legacy { 40.0 } else { 32.0 }, if legacy { 16.0 } else { 48.0 }, 0.0);
+    b(
+        &mut v,
+        [-4.0 - aw, 0.0, -2.0],
+        [aw, 12.0, 4.0],
+        40.0,
+        16.0,
+        0.0,
+    );
+    b(
+        &mut v,
+        [4.0, 0.0, -2.0],
+        [aw, 12.0, 4.0],
+        if legacy { 40.0 } else { 32.0 },
+        if legacy { 16.0 } else { 48.0 },
+        0.0,
+    );
     // Legs.
     b(&mut v, [-4.0, 12.0, -2.0], [4.0, 12.0, 4.0], 0.0, 16.0, 0.0);
-    b(&mut v, [0.0, 12.0, -2.0], [4.0, 12.0, 4.0], if legacy { 0.0 } else { 16.0 }, if legacy { 16.0 } else { 48.0 }, 0.0);
+    b(
+        &mut v,
+        [0.0, 12.0, -2.0],
+        [4.0, 12.0, 4.0],
+        if legacy { 0.0 } else { 16.0 },
+        if legacy { 16.0 } else { 48.0 },
+        0.0,
+    );
     if !legacy {
-        b(&mut v, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 16.0, 32.0, 0.25);
-        b(&mut v, [-4.0 - aw, 0.0, -2.0], [aw, 12.0, 4.0], 40.0, 32.0, 0.25);
+        b(
+            &mut v,
+            [-4.0, 0.0, -2.0],
+            [8.0, 12.0, 4.0],
+            16.0,
+            32.0,
+            0.25,
+        );
+        b(
+            &mut v,
+            [-4.0 - aw, 0.0, -2.0],
+            [aw, 12.0, 4.0],
+            40.0,
+            32.0,
+            0.25,
+        );
         b(&mut v, [4.0, 0.0, -2.0], [aw, 12.0, 4.0], 48.0, 48.0, 0.25);
-        b(&mut v, [-4.0, 12.0, -2.0], [4.0, 12.0, 4.0], 0.0, 32.0, 0.25);
+        b(
+            &mut v,
+            [-4.0, 12.0, -2.0],
+            [4.0, 12.0, 4.0],
+            0.0,
+            32.0,
+            0.25,
+        );
         b(&mut v, [0.0, 12.0, -2.0], [4.0, 12.0, 4.0], 0.0, 48.0, 0.25);
     }
     v
@@ -351,22 +474,88 @@ pub fn player_model(slim: bool, legacy: bool) -> Vec<RVert> {
 /// A block-model element (`from` / `to` in block pixels, 0..16, y up) centred on the block's bottom middle, each
 /// face textured from texture slot `slots[face]` the way a block model's default UVs are (from the face's position
 /// in the block), tinted `color` (0xAABBGGRR). Faces: north (-z), south, west (-x), east, up, down.
-pub fn block_box(out: &mut Vec<RVert>, from: [f32; 3], to: [f32; 3], slots: [usize; 6], color: u32) {
+pub fn block_box(
+    out: &mut Vec<RVert>,
+    from: [f32; 3],
+    to: [f32; 3],
+    slots: [usize; 6],
+    color: u32,
+) {
     let [x0, y0, z0] = from;
     let [x1, y1, z1] = to;
     let p = |x: f32, y: f32, z: f32| [(x - 8.0) / 16.0, y / 16.0, (z - 8.0) / 16.0];
     let mut face = |slot: usize, c: [[f32; 3]; 4], uv: [[f32; 2]; 4], n: [i8; 3]| {
         for k in 0..4 {
-            out.push(RVert { pos: c[k], uv: [slot as f32 + uv[k][0] / 16.0, uv[k][1] / 16.0], color, normal: [n[0], n[1], n[2], -127] });
+            out.push(RVert {
+                pos: c[k],
+                uv: [slot as f32 + uv[k][0] / 16.0, uv[k][1] / 16.0],
+                color,
+                normal: [n[0], n[1], n[2], -127],
+            });
         }
     };
     // Corners listed top-left, top-right, bottom-right, bottom-left as seen from outside the face.
-    face(slots[0], [p(x1, y1, z0), p(x0, y1, z0), p(x0, y0, z0), p(x1, y0, z0)], [[16.0 - x1, 16.0 - y1], [16.0 - x0, 16.0 - y1], [16.0 - x0, 16.0 - y0], [16.0 - x1, 16.0 - y0]], [0, 0, -127]);
-    face(slots[1], [p(x0, y1, z1), p(x1, y1, z1), p(x1, y0, z1), p(x0, y0, z1)], [[x0, 16.0 - y1], [x1, 16.0 - y1], [x1, 16.0 - y0], [x0, 16.0 - y0]], [0, 0, 127]);
-    face(slots[2], [p(x0, y1, z0), p(x0, y1, z1), p(x0, y0, z1), p(x0, y0, z0)], [[z0, 16.0 - y1], [z1, 16.0 - y1], [z1, 16.0 - y0], [z0, 16.0 - y0]], [-127, 0, 0]);
-    face(slots[3], [p(x1, y1, z1), p(x1, y1, z0), p(x1, y0, z0), p(x1, y0, z1)], [[16.0 - z1, 16.0 - y1], [16.0 - z0, 16.0 - y1], [16.0 - z0, 16.0 - y0], [16.0 - z1, 16.0 - y0]], [127, 0, 0]);
-    face(slots[4], [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)], [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], [0, 127, 0]);
-    face(slots[5], [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)], [[x0, 16.0 - z1], [x1, 16.0 - z1], [x1, 16.0 - z0], [x0, 16.0 - z0]], [0, -127, 0]);
+    face(
+        slots[0],
+        [p(x1, y1, z0), p(x0, y1, z0), p(x0, y0, z0), p(x1, y0, z0)],
+        [
+            [16.0 - x1, 16.0 - y1],
+            [16.0 - x0, 16.0 - y1],
+            [16.0 - x0, 16.0 - y0],
+            [16.0 - x1, 16.0 - y0],
+        ],
+        [0, 0, -127],
+    );
+    face(
+        slots[1],
+        [p(x0, y1, z1), p(x1, y1, z1), p(x1, y0, z1), p(x0, y0, z1)],
+        [
+            [x0, 16.0 - y1],
+            [x1, 16.0 - y1],
+            [x1, 16.0 - y0],
+            [x0, 16.0 - y0],
+        ],
+        [0, 0, 127],
+    );
+    face(
+        slots[2],
+        [p(x0, y1, z0), p(x0, y1, z1), p(x0, y0, z1), p(x0, y0, z0)],
+        [
+            [z0, 16.0 - y1],
+            [z1, 16.0 - y1],
+            [z1, 16.0 - y0],
+            [z0, 16.0 - y0],
+        ],
+        [-127, 0, 0],
+    );
+    face(
+        slots[3],
+        [p(x1, y1, z1), p(x1, y1, z0), p(x1, y0, z0), p(x1, y0, z1)],
+        [
+            [16.0 - z1, 16.0 - y1],
+            [16.0 - z0, 16.0 - y1],
+            [16.0 - z0, 16.0 - y0],
+            [16.0 - z1, 16.0 - y0],
+        ],
+        [127, 0, 0],
+    );
+    face(
+        slots[4],
+        [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
+        [[x0, z0], [x1, z0], [x1, z1], [x0, z1]],
+        [0, 127, 0],
+    );
+    face(
+        slots[5],
+        [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
+        [
+            [x0, 16.0 - z1],
+            [x1, 16.0 - z1],
+            [x1, 16.0 - z0],
+            [x0, 16.0 - z0],
+        ],
+        [0, -127, 0],
+    );
 }
 
 /// A flat item-like card: one quad facing the camera with the whole of texture slot 0 (items and other
@@ -375,10 +564,30 @@ pub fn flat_card() -> Vec<RVert> {
     let n = [0, 0, 127, 0];
     let c = 0xFFFF_FFFF;
     vec![
-        RVert { pos: [-0.5, 0.5, 0.0], uv: [0.0, 0.0], color: c, normal: n },
-        RVert { pos: [0.5, 0.5, 0.0], uv: [1.0, 0.0], color: c, normal: n },
-        RVert { pos: [0.5, -0.5, 0.0], uv: [1.0, 1.0], color: c, normal: n },
-        RVert { pos: [-0.5, -0.5, 0.0], uv: [0.0, 1.0], color: c, normal: n },
+        RVert {
+            pos: [-0.5, 0.5, 0.0],
+            uv: [0.0, 0.0],
+            color: c,
+            normal: n,
+        },
+        RVert {
+            pos: [0.5, 0.5, 0.0],
+            uv: [1.0, 0.0],
+            color: c,
+            normal: n,
+        },
+        RVert {
+            pos: [0.5, -0.5, 0.0],
+            uv: [1.0, 1.0],
+            color: c,
+            normal: n,
+        },
+        RVert {
+            pos: [-0.5, -0.5, 0.0],
+            uv: [0.0, 1.0],
+            color: c,
+            normal: n,
+        },
     ]
 }
 

@@ -39,11 +39,18 @@ pub const SERVER_MAX_PARTS: u16 = 1;
 pub enum ToServer {
     /// First message on joining: the server answers `Welcome`, then the
     /// book and the player's progress, or `Incompatible`.
-    Hello { protocol: u32, version: String },
+    Hello {
+        protocol: u32,
+        version: String,
+    },
     /// Tick checkmark task `task`.
-    Check { task: String },
+    Check {
+        task: String,
+    },
     /// Hand in the items of task `task`.
-    Submit { task: String },
+    Submit {
+        task: String,
+    },
     /// Claim reward `reward`; `choice` is the table entry picked, for a
     /// choice reward.
     Claim {
@@ -53,10 +60,15 @@ pub enum ToServer {
     },
     ClaimAll,
     /// An operator's change to the pack, from the book's edit mode.
-    Edit { edit: Edit },
+    Edit {
+        edit: Edit,
+    },
     /// An operator marks task or reward `id` (full id) done / claimed, or
     /// not, for their own team, from the book's edit mode.
-    Mark { id: String, done: bool },
+    Mark {
+        id: String,
+        done: bool,
+    },
     /// Copy the pack in use to the modpack's folder, for every world that
     /// has no quests of its own.
     SaveToModpack,
@@ -69,16 +81,29 @@ pub enum ToServer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToClient {
-    Welcome { protocol: u32, version: String },
+    Welcome {
+        protocol: u32,
+        version: String,
+    },
     /// The server speaks another protocol: the book says so and stays shut.
-    Incompatible { protocol: u32, version: String },
+    Incompatible {
+        protocol: u32,
+        version: String,
+    },
     /// The quest pack, on joining and after a reload.
-    Book { file: QuestFile },
+    Book {
+        file: QuestFile,
+    },
     /// The progress of the player's team, whole, and the name claims are
     /// recorded under for this player.
-    Progress { player: String, progress: Progress },
+    Progress {
+        player: String,
+        progress: Progress,
+    },
     /// A line for the book to show: why a request was refused.
-    Notice { text: String },
+    Notice {
+        text: String,
+    },
     /// A toast for the player's screen: a quest completed, a reward. `icon`
     /// is an item id.
     Toast {
@@ -89,7 +114,9 @@ pub enum ToClient {
     },
     /// The player's party, for the book's header: on joining and whenever
     /// it changes. None: they play on their own.
-    Party { name: Option<String> },
+    Party {
+        name: Option<String>,
+    },
     /// Whether this player may edit the quests (an operator), and where the
     /// pack in use comes from, for the book's edit mode.
     /// `advancements`: the server's advancements a task may name (id, icon
@@ -106,9 +133,15 @@ pub enum ToClient {
 pub fn greet(protocol: u32, version: &str) -> ToClient {
     let version = version.to_owned();
     if protocol == PROTOCOL {
-        ToClient::Welcome { protocol: PROTOCOL, version }
+        ToClient::Welcome {
+            protocol: PROTOCOL,
+            version,
+        }
     } else {
-        ToClient::Incompatible { protocol: PROTOCOL, version }
+        ToClient::Incompatible {
+            protocol: PROTOCOL,
+            version,
+        }
     }
 }
 
@@ -117,7 +150,10 @@ pub fn greet(protocol: u32, version: &str) -> ToClient {
 pub fn request_event(message: &ToServer) -> Option<QuestEvent> {
     match message {
         ToServer::Check { task } => Some(QuestEvent::Check { task: task.clone() }),
-        ToServer::Claim { reward, choice } => Some(QuestEvent::Claim { reward: reward.clone(), choice: *choice }),
+        ToServer::Claim { reward, choice } => Some(QuestEvent::Claim {
+            reward: reward.clone(),
+            choice: *choice,
+        }),
         ToServer::ClaimAll => Some(QuestEvent::ClaimAll),
         ToServer::Hello { .. }
         | ToServer::Submit { .. }
@@ -212,7 +248,6 @@ impl Sender {
     pub fn waiting(&self) -> usize {
         self.queue.len()
     }
-
 }
 
 /// One side's incoming frames from one peer, put back together. Frames come
@@ -230,7 +265,13 @@ pub struct Receiver {
 
 impl Receiver {
     pub fn new(max_parts: u16) -> Self {
-        Self { max_parts, transfer: 0, count: 0, next: 0, bytes: Vec::new() }
+        Self {
+            max_parts,
+            transfer: 0,
+            count: 0,
+            next: 0,
+            bytes: Vec::new(),
+        }
     }
 
     /// Takes one frame. Some(message) when it was the last part of one.
@@ -238,7 +279,9 @@ impl Receiver {
     pub fn push<T: DeserializeOwned>(&mut self, frame: &[u8]) -> Result<Option<T>, NetError> {
         let whole = self.push_bytes(frame).inspect_err(|_| self.reset())?;
         match whole {
-            Some(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|_| NetError::NotAMessage),
+            Some(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| NetError::NotAMessage),
             None => Ok(None),
         }
     }
@@ -286,7 +329,10 @@ mod tests {
     use super::*;
 
     /// Sends `message` through a sender and a receiver, tick after tick.
-    fn carry<T: Serialize + DeserializeOwned>(message: &T, max_parts: u16) -> (Result<Option<T>, NetError>, usize) {
+    fn carry<T: Serialize + DeserializeOwned>(
+        message: &T,
+        max_parts: u16,
+    ) -> (Result<Option<T>, NetError>, usize) {
         let mut sender = Sender::default();
         sender.send(message).unwrap();
         let mut receiver = Receiver::new(max_parts);
@@ -307,16 +353,38 @@ mod tests {
     #[test]
     fn requests_round_trip_in_one_frame() {
         for message in [
-            ToServer::Hello { protocol: PROTOCOL, version: "0.1.0".into() },
-            ToServer::Check { task: "a/q/t".into() },
-            ToServer::Submit { task: "a/q/t".into() },
-            ToServer::Claim { reward: "a/q/r".into(), choice: None },
-            ToServer::Claim { reward: "a/q/r".into(), choice: Some(2) },
+            ToServer::Hello {
+                protocol: PROTOCOL,
+                version: "0.1.0".into(),
+            },
+            ToServer::Check {
+                task: "a/q/t".into(),
+            },
+            ToServer::Submit {
+                task: "a/q/t".into(),
+            },
+            ToServer::Claim {
+                reward: "a/q/r".into(),
+                choice: None,
+            },
+            ToServer::Claim {
+                reward: "a/q/r".into(),
+                choice: Some(2),
+            },
             ToServer::ClaimAll,
         ] {
-            assert_eq!(carry(&message, SERVER_MAX_PARTS), (Ok(Some(message.clone())), 1));
+            assert_eq!(
+                carry(&message, SERVER_MAX_PARTS),
+                (Ok(Some(message.clone())), 1)
+            );
         }
-        let text = String::from_utf8(serde_json::to_vec(&ToServer::Check { task: "a/q/t".into() }).unwrap()).unwrap();
+        let text = String::from_utf8(
+            serde_json::to_vec(&ToServer::Check {
+                task: "a/q/t".into(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(text, r#"{"type":"check","task":"a/q/t"}"#);
     }
 
@@ -325,7 +393,10 @@ mod tests {
         // A pack far bigger than one frame: 40 chapters of long text.
         let mut file = QuestFile::default();
         for c in 0..40 {
-            let mut chapter = super::super::hq_model::Chapter { id: format!("chapter_{c}"), ..Default::default() };
+            let mut chapter = super::super::hq_model::Chapter {
+                id: format!("chapter_{c}"),
+                ..Default::default()
+            };
             for q in 0..50 {
                 chapter.quests.push(super::super::hq_model::Quest {
                     id: format!("quest_{q}"),
@@ -343,30 +414,54 @@ mod tests {
         assert_eq!(received, Ok(Some(message.clone())));
         assert_eq!(ticks, size.div_ceil(MAX_BYTES).div_ceil(FRAMES_PER_TICK));
         // The server never accepts that much from a book.
-        assert_eq!(carry(&message, SERVER_MAX_PARTS).0, Err(NetError::TooManyParts));
+        assert_eq!(
+            carry(&message, SERVER_MAX_PARTS).0,
+            Err(NetError::TooManyParts)
+        );
     }
 
     #[test]
     fn progress_and_notices_round_trip() {
         let mut progress = Progress::default();
         progress.tasks.insert("a/q/t".into(), 3);
-        progress.claimed.entry("a/q/r".into()).or_default().insert("steve".into());
+        progress
+            .claimed
+            .entry("a/q/r".into())
+            .or_default()
+            .insert("steve".into());
         for message in [
-            ToClient::Progress { player: "steve".into(), progress },
-            ToClient::Notice { text: "There is nothing to claim.".into() },
-            ToClient::Toast { title: "Quest completed".into(), text: "Timber".into(), icon: Some("minecraft:oak_log".into()) },
-            ToClient::Party { name: Some("Miners".into()) },
+            ToClient::Progress {
+                player: "steve".into(),
+                progress,
+            },
+            ToClient::Notice {
+                text: "There is nothing to claim.".into(),
+            },
+            ToClient::Toast {
+                title: "Quest completed".into(),
+                text: "Timber".into(),
+                icon: Some("minecraft:oak_log".into()),
+            },
+            ToClient::Party {
+                name: Some("Miners".into()),
+            },
             ToClient::Party { name: None },
             greet(PROTOCOL, "0.1.0"),
         ] {
-            assert_eq!(carry(&message, CLIENT_MAX_PARTS).0, Ok(Some(message.clone())));
+            assert_eq!(
+                carry(&message, CLIENT_MAX_PARTS).0,
+                Ok(Some(message.clone()))
+            );
         }
     }
 
     #[test]
     fn frames_are_cut_at_the_limit() {
         let count = |len: usize| frames(7, &vec![1; len]).unwrap().len();
-        assert_eq!((count(0), count(1), count(MAX_BYTES), count(MAX_BYTES + 1)), (1, 1, 1, 2));
+        assert_eq!(
+            (count(0), count(1), count(MAX_BYTES), count(MAX_BYTES + 1)),
+            (1, 1, 1, 2)
+        );
         let cut = frames(7, &vec![1; MAX_BYTES + 5]).unwrap();
         assert_eq!((cut[0].len(), cut[1].len()), (MAX_FRAME, HEADER + 5));
         assert_eq!(cut[1][..HEADER], [7, 0, 0, 0, 1, 0, 2, 0]);
@@ -377,22 +472,70 @@ mod tests {
 
     #[test]
     fn greetings() {
-        assert_eq!(greet(PROTOCOL, "1.0"), ToClient::Welcome { protocol: PROTOCOL, version: "1.0".into() });
-        assert_eq!(greet(PROTOCOL + 1, "1.0"), ToClient::Incompatible { protocol: PROTOCOL, version: "1.0".into() });
+        assert_eq!(
+            greet(PROTOCOL, "1.0"),
+            ToClient::Welcome {
+                protocol: PROTOCOL,
+                version: "1.0".into()
+            }
+        );
+        assert_eq!(
+            greet(PROTOCOL + 1, "1.0"),
+            ToClient::Incompatible {
+                protocol: PROTOCOL,
+                version: "1.0".into()
+            }
+        );
     }
 
     #[test]
     fn requests_become_events() {
-        let check = ToServer::Check { task: "a/q/t".into() };
-        assert_eq!(request_event(&check), Some(QuestEvent::Check { task: "a/q/t".into() }));
-        let claim = ToServer::Claim { reward: "a/q/r".into(), choice: Some(1) };
-        assert_eq!(request_event(&claim), Some(QuestEvent::Claim { reward: "a/q/r".into(), choice: Some(1) }));
+        let check = ToServer::Check {
+            task: "a/q/t".into(),
+        };
+        assert_eq!(
+            request_event(&check),
+            Some(QuestEvent::Check {
+                task: "a/q/t".into()
+            })
+        );
+        let claim = ToServer::Claim {
+            reward: "a/q/r".into(),
+            choice: Some(1),
+        };
+        assert_eq!(
+            request_event(&claim),
+            Some(QuestEvent::Claim {
+                reward: "a/q/r".into(),
+                choice: Some(1)
+            })
+        );
         // A claim that says nothing of a choice has none.
         let plain: ToServer = serde_json::from_str(r#"{"type":"claim","reward":"a/q/r"}"#).unwrap();
-        assert_eq!(plain, ToServer::Claim { reward: "a/q/r".into(), choice: None });
-        assert_eq!(request_event(&ToServer::ClaimAll), Some(QuestEvent::ClaimAll));
-        assert_eq!(request_event(&ToServer::Submit { task: "a/q/t".into() }), None);
-        assert_eq!(request_event(&ToServer::Hello { protocol: 1, version: String::new() }), None);
+        assert_eq!(
+            plain,
+            ToServer::Claim {
+                reward: "a/q/r".into(),
+                choice: None
+            }
+        );
+        assert_eq!(
+            request_event(&ToServer::ClaimAll),
+            Some(QuestEvent::ClaimAll)
+        );
+        assert_eq!(
+            request_event(&ToServer::Submit {
+                task: "a/q/t".into()
+            }),
+            None
+        );
+        assert_eq!(
+            request_event(&ToServer::Hello {
+                protocol: 1,
+                version: String::new()
+            }),
+            None
+        );
     }
 
     #[test]
@@ -401,14 +544,32 @@ mod tests {
         let push = |receiver: &mut Receiver, frame: &[u8]| receiver.push::<ToServer>(frame);
         assert_eq!(push(&mut receiver, b""), Err(NetError::BadSize));
         assert_eq!(push(&mut receiver, b"ping:1"), Err(NetError::BadSize));
-        assert_eq!(push(&mut receiver, &vec![0; MAX_FRAME + 1]), Err(NetError::BadSize));
+        assert_eq!(
+            push(&mut receiver, &vec![0; MAX_FRAME + 1]),
+            Err(NetError::BadSize)
+        );
         // count 0, index past count, too many parts, a part with no start.
-        assert_eq!(push(&mut receiver, &[0, 0, 0, 0, 0, 0, 0, 0]), Err(NetError::OutOfOrder));
-        assert_eq!(push(&mut receiver, &[0, 0, 0, 0, 2, 0, 2, 0]), Err(NetError::OutOfOrder));
-        assert_eq!(push(&mut receiver, &[0, 0, 0, 0, 0, 0, 5, 0]), Err(NetError::TooManyParts));
-        assert_eq!(push(&mut receiver, &[0, 0, 0, 0, 1, 0, 2, 0]), Err(NetError::OutOfOrder));
+        assert_eq!(
+            push(&mut receiver, &[0, 0, 0, 0, 0, 0, 0, 0]),
+            Err(NetError::OutOfOrder)
+        );
+        assert_eq!(
+            push(&mut receiver, &[0, 0, 0, 0, 2, 0, 2, 0]),
+            Err(NetError::OutOfOrder)
+        );
+        assert_eq!(
+            push(&mut receiver, &[0, 0, 0, 0, 0, 0, 5, 0]),
+            Err(NetError::TooManyParts)
+        );
+        assert_eq!(
+            push(&mut receiver, &[0, 0, 0, 0, 1, 0, 2, 0]),
+            Err(NetError::OutOfOrder)
+        );
         // One whole frame that is not a message.
-        assert_eq!(push(&mut receiver, &[0, 0, 0, 0, 0, 0, 1, 0, b'?']), Err(NetError::NotAMessage));
+        assert_eq!(
+            push(&mut receiver, &[0, 0, 0, 0, 0, 0, 1, 0, b'?']),
+            Err(NetError::NotAMessage)
+        );
         let unknown = frames(3, br#"{"type":"dance"}"#).unwrap();
         assert_eq!(push(&mut receiver, &unknown[0]), Err(NetError::NotAMessage));
 

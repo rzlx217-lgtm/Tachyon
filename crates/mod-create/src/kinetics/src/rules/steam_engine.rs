@@ -140,8 +140,10 @@ impl Boiler {
 
     /// `getActualHeat`.
     pub fn actual_heat(&self, size: i32) -> i32 {
-        self.active_heat
-            .min(self.max_level_for_water().min(Self::max_level_for_size(size)))
+        self.active_heat.min(
+            self.max_level_for_water()
+                .min(Self::max_level_for_size(size)),
+        )
     }
 
     /// `getEngineEfficiency`: the share of full power each engine gets, 0 to 1.
@@ -167,8 +169,10 @@ impl Boiler {
 
     /// The level the goggles show (`getHeatLevelTextComponent`): the least of heat, water and size.
     pub fn level(&self, size: i32) -> i32 {
-        self.active_heat
-            .min(self.max_level_for_water().min(Self::max_level_for_size(size)))
+        self.active_heat.min(
+            self.max_level_for_water()
+                .min(Self::max_level_for_size(size)),
+        )
     }
 
     /// The gauge's target, 0 to 1 (`BoilerData.read`): an eighth when passive.
@@ -290,7 +294,11 @@ pub fn added_capacity(efficiency: f32, engine_capacity: f32) -> f32 {
 /// `PoweredShaftBlockEntity.getRotationAngleOffset`: half a turn where the coordinate along the
 /// axis is even (a Java `%`, so negative odd coordinates count as odd).
 pub fn rotation_angle_offset(pos: Pos, axis: Axis) -> f32 {
-    if pos[axis.index()] % 2 == 0 { 180.0 } else { 0.0 }
+    if pos[axis.index()] % 2 == 0 {
+        180.0
+    } else {
+        0.0
+    }
 }
 
 /// `KineticBlockEntityVisual.rotationOffset` for a shaft: 22.5 degrees where the other two
@@ -434,14 +442,16 @@ pub fn vertical_angle(facing: Dir) -> f32 {
 /// `SteamEngineRenderer`'s `roll90`.
 pub fn roll90(facing: Dir, shaft_axis: Axis) -> bool {
     let facing_axis = facing.axis();
-    (facing_axis != Axis::Y && shaft_axis == Axis::Y) || (facing_axis == Axis::Y && shaft_axis == Axis::Z)
+    (facing_axis != Axis::Y && shaft_axis == Axis::Y)
+        || (facing_axis == Axis::Y && shaft_axis == Axis::Z)
 }
 
 /// The piston's offset and the linkage's turn (radians) at `angle`, as `SteamEngineRenderer`
 /// computes them from the crank's radius 6/16 and the rod's length 14/16.
 pub fn piston_pose(angle: f32) -> (f32, f32) {
     let (sin, cos) = (angle.sin(), angle.cos());
-    let piston = (6.0 / 16.0) * sin - ((14.0f32 / 16.0).powi(2) - (6.0f32 / 16.0).powi(2) * cos * cos).sqrt();
+    let piston = (6.0 / 16.0) * sin
+        - ((14.0f32 / 16.0).powi(2) - (6.0f32 / 16.0).powi(2) * cos * cos).sqrt();
     let distance = (piston - 6.0 / 16.0 * sin).powi(2).sqrt();
     let angle2 = (distance / (14.0 / 16.0)).acos() * if cos >= 0.0 { 1.0 } else { -1.0 };
     (piston, angle2)
@@ -497,7 +507,12 @@ pub fn from_yaw(yaw: f32) -> Dir {
 
 /// `BlockPlaceContext.getNearestLookingDirections`: the nearest-first order, with the face's
 /// opposite moved to the front unless the click replaces the block clicked.
-pub fn nearest_looking_directions(yaw: f32, pitch: f32, face: Dir, replace_clicked: bool) -> [Dir; 6] {
+pub fn nearest_looking_directions(
+    yaw: f32,
+    pitch: f32,
+    face: Dir,
+    replace_clicked: bool,
+) -> [Dir; 6] {
     let mut directions = ordered_by_nearest(yaw, pitch);
     if replace_clicked {
         return directions;
@@ -526,7 +541,10 @@ pub fn placement(
 ) -> Option<(&'static str, Dir)> {
     for look in nearest_looking_directions(yaw, pitch, face, replace_clicked) {
         let (attach, facing) = if look.axis() == Axis::Y {
-            (if look == Dir::Up { "ceiling" } else { "floor" }, from_yaw(yaw))
+            (
+                if look == Dir::Up { "ceiling" } else { "floor" },
+                from_yaw(yaw),
+            )
         } else {
             ("wall", look.opposite())
         };
@@ -659,8 +677,14 @@ mod tests {
         p.passive_heat = true;
         assert_eq!(p.gauge_target(4), 0.125);
         // 16 su a RPM times the larger of level and engines, over 1024 capacity.
-        assert_eq!(boiler(2, 20.0, 1).total_stress(8), 1.0 * 16.0 * 2.0 * 1024.0);
-        assert_eq!(boiler(1, 10.0, 4).total_stress(8), 0.25 * 16.0 * 4.0 * 1024.0);
+        assert_eq!(
+            boiler(2, 20.0, 1).total_stress(8),
+            1.0 * 16.0 * 2.0 * 1024.0
+        );
+        assert_eq!(
+            boiler(1, 10.0, 4).total_stress(8),
+            0.25 * 16.0 * 4.0 * 1024.0
+        );
     }
 
     #[test]
@@ -763,7 +787,10 @@ mod tests {
         for efficiency in [1.0f32, 0.75, 0.5, 0.25, 0.125] {
             let total = added_capacity(efficiency, ENGINE_CAPACITY)
                 * generated_speed(1, efficiency, ENGINE_CAPACITY).abs();
-            assert!((total - efficiency * 16.0 * ENGINE_CAPACITY).abs() < 1e-2, "{efficiency}");
+            assert!(
+                (total - efficiency * 16.0 * ENGINE_CAPACITY).abs() < 1e-2,
+                "{efficiency}"
+            );
         }
     }
 
@@ -952,20 +979,32 @@ mod tests {
     fn an_engine_is_placed_against_the_tank_the_player_looks_at() {
         // A tank below, looking down: a floor engine facing the way the player faces.
         let tank_below = |behind: Dir| behind == Dir::Down;
-        assert_eq!(placement(0.0, 70.0, Dir::Up, false, tank_below), Some(("floor", Dir::South)));
+        assert_eq!(
+            placement(0.0, 70.0, Dir::Up, false, tank_below),
+            Some(("floor", Dir::South))
+        );
         // A tank above: a ceiling engine.
         let tank_above = |behind: Dir| behind == Dir::Up;
-        assert_eq!(placement(180.0, -70.0, Dir::Down, false, tank_above), Some(("ceiling", Dir::North)));
+        assert_eq!(
+            placement(180.0, -70.0, Dir::Down, false, tank_above),
+            Some(("ceiling", Dir::North))
+        );
         // A tank to the east, the click on its west face (the player faces east): a wall engine
         // pointing away from the tank, so west... no: east of the engine is the tank, so the engine
         // faces west.
         let tank_east = |behind: Dir| behind == Dir::East;
-        assert_eq!(placement(-90.0, 0.0, Dir::West, false, tank_east), Some(("wall", Dir::West)));
+        assert_eq!(
+            placement(-90.0, 0.0, Dir::West, false, tank_east),
+            Some(("wall", Dir::West))
+        );
         // No tank in reach: refused.
         assert_eq!(placement(0.0, 0.0, Dir::North, false, |_| false), None);
         // Looking down but the only tank is at the side: it still attaches to the wall.
         let tank_north = |behind: Dir| behind == Dir::North;
-        assert_eq!(placement(0.0, 50.0, Dir::Up, false, tank_north), Some(("wall", Dir::South)));
+        assert_eq!(
+            placement(0.0, 50.0, Dir::Up, false, tank_north),
+            Some(("wall", Dir::South))
+        );
     }
 
     #[test]

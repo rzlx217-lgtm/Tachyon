@@ -30,7 +30,9 @@ impl Face {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Face::Floor, Face::Wall, Face::Ceiling].into_iter().find(|f| f.name() == name)
+        [Face::Floor, Face::Wall, Face::Ceiling]
+            .into_iter()
+            .find(|f| f.name() == name)
     }
 }
 
@@ -81,7 +83,14 @@ pub fn horizontal_direction(yaw: f32) -> Dir {
 pub fn placement(order: &[Dir; 6], horizontal: Dir) -> (Face, Dir) {
     let look = order[0];
     if look.axis() == Axis::Y {
-        (if look == Dir::Up { Face::Ceiling } else { Face::Floor }, horizontal)
+        (
+            if look == Dir::Up {
+                Face::Ceiling
+            } else {
+                Face::Floor
+            },
+            horizontal,
+        )
     } else {
         (Face::Wall, look.opposite())
     }
@@ -169,7 +178,10 @@ mod tests {
 
     #[test]
     fn a_click_sets_the_item_and_an_empty_hand_clears() {
-        assert_eq!(short_interact(Some(&"minecraft:lava_bucket")), Some("minecraft:lava_bucket"));
+        assert_eq!(
+            short_interact(Some(&"minecraft:lava_bucket")),
+            Some("minecraft:lava_bucket")
+        );
         assert_eq!(short_interact::<&str>(None), None);
         // Setting what is already set is the same filter, not an undo.
         let first = short_interact(Some(&"minecraft:lava_bucket"));
@@ -183,7 +195,14 @@ mod tests {
     fn looking_south_level_gives_the_vanilla_order() {
         assert_eq!(
             nearest_looking(0.0, 0.0),
-            [Dir::South, Dir::Down, Dir::West, Dir::East, Dir::Up, Dir::North]
+            [
+                Dir::South,
+                Dir::Down,
+                Dir::West,
+                Dir::East,
+                Dir::Up,
+                Dir::North
+            ]
         );
         // Straight down.
         assert_eq!(nearest_looking(0.0, 90.0)[0], Dir::Down);
@@ -221,21 +240,38 @@ mod tests {
         assert_eq!(preferred_axis(|_| false), None);
         // A vertical neighbour makes it a wall pipe turned round.
         assert_eq!(
-            adjust(Face::Floor, Dir::South, Some(Axis::Y), &nearest_looking(0.0, 60.0)),
+            adjust(
+                Face::Floor,
+                Dir::South,
+                Some(Axis::Y),
+                &nearest_looking(0.0, 60.0)
+            ),
             (Face::Wall, Dir::North)
         );
         // A horizontal one lies on the floor along the axis, facing as the player looks along it.
         let order = nearest_looking(-90.0, 0.0);
-        assert_eq!(adjust(Face::Wall, Dir::West, Some(Axis::X), &order), (Face::Floor, Dir::East));
-        assert_eq!(adjust(Face::Floor, Dir::West, None, &order), (Face::Floor, Dir::West));
+        assert_eq!(
+            adjust(Face::Wall, Dir::West, Some(Axis::X), &order),
+            (Face::Floor, Dir::East)
+        );
+        assert_eq!(
+            adjust(Face::Floor, Dir::West, None, &order),
+            (Face::Floor, Dir::West)
+        );
     }
 
     #[test]
     fn the_filter_lets_through_its_own_fluid_only() {
         assert!(passes(&Filter::Off, Some("minecraft:water")));
         assert!(passes(&Filter::Fluid("minecraft:lava".into()), None));
-        assert!(!passes(&Filter::Fluid("minecraft:lava".into()), Some("minecraft:water")));
-        assert!(passes(&Filter::Fluid("minecraft:water".into()), Some("minecraft:water")));
+        assert!(!passes(
+            &Filter::Fluid("minecraft:lava".into()),
+            Some("minecraft:water")
+        ));
+        assert!(passes(
+            &Filter::Fluid("minecraft:water".into()),
+            Some("minecraft:water")
+        ));
         assert!(!passes(&Filter::NoFluid, Some("minecraft:water")));
     }
 }

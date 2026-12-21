@@ -35,23 +35,55 @@ impl Adapter<'_> {
     }
 
     /// The old `text` took an opaque `rgb`.
-    pub(crate) fn hud_text(&self, batch: &mut HudBatch, text: &str, at: [f32; 2], rgb: u32, shadow: bool) {
+    pub(crate) fn hud_text(
+        &self,
+        batch: &mut HudBatch,
+        text: &str,
+        at: [f32; 2],
+        rgb: u32,
+        shadow: bool,
+    ) {
         if let Some(draw) = batch.draw() {
             draw.text(text, at, 0xFF00_0000 | (rgb & 0x00FF_FFFF), shadow);
         }
     }
 
-    pub(crate) fn hud_sprite(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4]) -> bool {
+    pub(crate) fn hud_sprite(
+        &self,
+        batch: &mut HudBatch,
+        name: &str,
+        src: [f32; 4],
+        dst: [f32; 4],
+    ) -> bool {
         self.hud_sprite_tinted(batch, name, src, dst, None)
     }
 
-    pub(crate) fn hud_sprite_tinted(&self, batch: &mut HudBatch, name: &str, src: [f32; 4], dst: [f32; 4], tint: Option<u32>) -> bool {
-        batch.draw().is_some_and(|draw| draw.sprite(name, src, dst, tint))
+    pub(crate) fn hud_sprite_tinted(
+        &self,
+        batch: &mut HudBatch,
+        name: &str,
+        src: [f32; 4],
+        dst: [f32; 4],
+        tint: Option<u32>,
+    ) -> bool {
+        batch
+            .draw()
+            .is_some_and(|draw| draw.sprite(name, src, dst, tint))
     }
 
-    pub(crate) fn hud_item(&self, batch: &mut HudBatch, item: &str, at: [f32; 2], size: f32) -> bool {
-        let Ok(id) = Identifier::parse(item) else { return false };
-        let Some(key) = self.new_host().item_key(&id) else { return false };
+    pub(crate) fn hud_item(
+        &self,
+        batch: &mut HudBatch,
+        item: &str,
+        at: [f32; 2],
+        size: f32,
+    ) -> bool {
+        let Ok(id) = Identifier::parse(item) else {
+            return false;
+        };
+        let Some(key) = self.new_host().item_key(&id) else {
+            return false;
+        };
         batch.draw().is_some_and(|draw| draw.item(key, at, size))
     }
 
@@ -92,7 +124,11 @@ impl Adapter<'_> {
                     )),
                     None => None,
                 };
-                Some(mod_api::SceneBlock::new(block.pos, block.state.state()?, entity))
+                Some(mod_api::SceneBlock::new(
+                    block.pos,
+                    block.state.state()?,
+                    entity,
+                ))
             })
             .collect();
         let view = mod_api::SceneView::new(view.center, view.yaw, view.pitch, view.scale);
@@ -102,13 +138,20 @@ impl Adapter<'_> {
             let entities = entities
                 .into_iter()
                 .map(|entity| {
-                    mod_api::SceneEntity::new(mod_api::GuiEntity::with_data(entity.kind, entity.data), entity.pos)
-                        .turned(entity.yaw, entity.yaw + entity.head_yaw, entity.head_pitch)
+                    mod_api::SceneEntity::new(
+                        mod_api::GuiEntity::with_data(entity.kind, entity.data),
+                        entity.pos,
+                    )
+                    .turned(
+                        entity.yaw,
+                        entity.yaw + entity.head_yaw,
+                        entity.head_pitch,
+                    )
                 })
                 .collect();
-            scene = scene
-                .with_entities(entities)
-                .with_clock(mod_api::SceneClock::new(clock.id, clock.tick, clock.partial).animate_blocks(false));
+            scene = scene.with_entities(entities).with_clock(
+                mod_api::SceneClock::new(clock.id, clock.tick, clock.partial).animate_blocks(false),
+            );
         }
         let _ = draw.draw_scene(rect, &scene, view);
     }
@@ -116,12 +159,15 @@ impl Adapter<'_> {
     // --- modifiers and keys ----------------------------------------------------------------------------------
 
     pub(crate) fn modifiers_down(&self) -> ClientModifiers {
-        self.client_host().map_or_else(ClientModifiers::default, |host| host.modifiers())
+        self.client_host()
+            .map_or_else(ClientModifiers::default, |host| host.modifiers())
     }
 
     /// The old `KeyCode` was a GLFW code; the new host names keys as vanilla does (`key.keyboard.w`).
     pub(crate) fn key_down(&self, key: KeyCode) -> bool {
-        let Some(host) = self.client_host() else { return false };
+        let Some(host) = self.client_host() else {
+            return false;
+        };
         match key_name(key) {
             Some(name) => host.is_key_down(&name),
             None => false,
@@ -133,7 +179,10 @@ impl Adapter<'_> {
 pub fn key_name(key: KeyCode) -> Option<String> {
     let code = key.0;
     match code {
-        0x41..=0x5A | 0x30..=0x39 => Some(format!("key.keyboard.{}", (code as u8 as char).to_ascii_lowercase())),
+        0x41..=0x5A | 0x30..=0x39 => Some(format!(
+            "key.keyboard.{}",
+            (code as u8 as char).to_ascii_lowercase()
+        )),
         0x20 => Some("key.keyboard.space".to_owned()),
         0x100 => Some("key.keyboard.escape".to_owned()),
         // The Toolbox key's default (`AllKeys.TOOLBELT`).
@@ -172,15 +221,23 @@ pub fn render_gui_post(host: &dyn ClientHost, event: &mut mod_api::RenderGuiPost
     // SAFETY: `batch` is dropped at the end of this function, inside the borrow of `event.draw`.
     let mut batch = unsafe { HudBatch::new(&mut *event.draw) };
     let mut corners = Corners::default();
-    let mut old = HudEvent { batch: &mut batch, corners: &mut corners };
+    let mut old = HudEvent {
+        batch: &mut batch,
+        corners: &mut corners,
+    };
     create().hud(&mut Adapter::Client(host), &mut old);
 }
 
 // --- tooltips --------------------------------------------------------------------------------------------------
 
 /// `Hooks::render_tooltip_pre`: the old `tooltip_render_pre`, which could cancel the tooltip.
-pub fn render_tooltip_pre(host: &dyn ClientHost, event: &mut mod_api::RenderTooltipPreEvent<'_>) -> mod_api::Flow {
-    let Some(stack) = event.stack.and_then(|stack| stack_old(host, stack)) else { return mod_api::Flow::Continue };
+pub fn render_tooltip_pre(
+    host: &dyn ClientHost,
+    event: &mut mod_api::RenderTooltipPreEvent<'_>,
+) -> mod_api::Flow {
+    let Some(stack) = event.stack.and_then(|stack| stack_old(host, stack)) else {
+        return mod_api::Flow::Continue;
+    };
     // SAFETY: see `render_gui_post`.
     let mut batch = unsafe { HudBatch::new(&mut *event.draw) };
     let mut old = TooltipRenderPreEvent {
@@ -201,20 +258,30 @@ pub fn input_key(host: &mut dyn ClientHost, event: &mut mod_api::InputKeyEvent<'
         mod_api::KeyAction::Release => false,
         _ => return,
     };
-    let mut old = KeyEvent { key: event.key, pressed };
+    let mut old = KeyEvent {
+        key: event.key,
+        pressed,
+    };
     create().key(&mut Adapter::ClientMut(host), &mut old);
 }
 
 /// `Hooks::mouse_button_post`: the old `key` for a mouse button (`key.mouse.right`).
 pub fn mouse_button_post(host: &mut dyn ClientHost, event: &mut mod_api::MouseButtonPostEvent) {
     let name = mouse_name(event.button);
-    let mut old = KeyEvent { key: &name, pressed: event.pressed };
+    let mut old = KeyEvent {
+        key: &name,
+        pressed: event.pressed,
+    };
     create().key(&mut Adapter::ClientMut(host), &mut old);
 }
 
 pub fn movement_input(host: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {
-    let mut old =
-        MovementInputEvent { forward: event.forward, strafe: event.strafe, jump: event.jump, sneak: event.sneak };
+    let mut old = MovementInputEvent {
+        forward: event.forward,
+        strafe: event.strafe,
+        jump: event.jump,
+        sneak: event.sneak,
+    };
     create().movement_input(&Adapter::Client(host), &mut old);
     event.forward = old.forward;
     event.strafe = old.strafe;
@@ -228,7 +295,10 @@ pub fn screen_render_post(host: &dyn ClientHost, event: &mut mod_api::ScreenRend
     let screen = screen_old(event.screen);
     // SAFETY: see `render_gui_post`.
     let mut batch = unsafe { HudBatch::new(&mut *event.draw) };
-    let mut old = ScreenRenderPostEvent { batch: &mut batch, screen: &screen };
+    let mut old = ScreenRenderPostEvent {
+        batch: &mut batch,
+        screen: &screen,
+    };
     create().screen_render_post(&Adapter::Client(host), &mut old);
 }
 
@@ -238,17 +308,31 @@ pub fn screen_closing(host: &dyn ClientHost, event: &mut mod_api::ScreenClosingE
     create().screen_closing(&Adapter::Client(host), &mut old);
 }
 
-pub fn screen_key_pressed_pre(host: &dyn ClientHost, event: &mut mod_api::ScreenKeyPressedPreEvent<'_>) -> mod_api::Flow {
+pub fn screen_key_pressed_pre(
+    host: &dyn ClientHost,
+    event: &mut mod_api::ScreenKeyPressedPreEvent<'_>,
+) -> mod_api::Flow {
     let screen = screen_old(event.screen);
-    let mut old =
-        ScreenKeyPressedPreEvent { screen: &screen, key: event.key, repeat: event.repeat, modifiers: event.modifiers };
+    let mut old = ScreenKeyPressedPreEvent {
+        screen: &screen,
+        key: event.key,
+        repeat: event.repeat,
+        modifiers: event.modifiers,
+    };
     // The old hook returned nothing: it cancelled by `Flow` in later versions; here it is answered by the module.
     create().screen_key_pressed_pre(&Adapter::Client(host), &mut old)
 }
 
-pub fn screen_char_typed_pre(host: &dyn ClientHost, event: &mut mod_api::ScreenCharTypedPreEvent<'_>) -> mod_api::Flow {
+pub fn screen_char_typed_pre(
+    host: &dyn ClientHost,
+    event: &mut mod_api::ScreenCharTypedPreEvent<'_>,
+) -> mod_api::Flow {
     let screen = screen_old(event.screen);
-    let mut old = ScreenCharTypedPreEvent { screen: &screen, c: event.c, modifiers: event.modifiers };
+    let mut old = ScreenCharTypedPreEvent {
+        screen: &screen,
+        c: event.c,
+        modifiers: event.modifiers,
+    };
     create().screen_char_typed_pre(&Adapter::Client(host), &mut old)
 }
 
@@ -257,7 +341,11 @@ pub fn screen_mouse_button_pressed_pre(
     event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>,
 ) -> mod_api::Flow {
     let screen = screen_old(event.screen);
-    let mut old = ScreenMouseButtonPressedPreEvent { screen: &screen, button: event.button, modifiers: event.modifiers };
+    let mut old = ScreenMouseButtonPressedPreEvent {
+        screen: &screen,
+        button: event.button,
+        modifiers: event.modifiers,
+    };
     create().screen_mouse_button_pressed_pre(&Adapter::Client(host), &mut old)
 }
 
@@ -266,7 +354,11 @@ pub fn screen_mouse_button_released_pre(
     event: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>,
 ) -> mod_api::Flow {
     let screen = screen_old(event.screen);
-    let mut old = ScreenMouseButtonReleasedPreEvent { screen: &screen, button: event.button, modifiers: event.modifiers };
+    let mut old = ScreenMouseButtonReleasedPreEvent {
+        screen: &screen,
+        button: event.button,
+        modifiers: event.modifiers,
+    };
     create().screen_mouse_button_released_pre(&Adapter::Client(host), &mut old)
 }
 
@@ -275,7 +367,11 @@ pub fn screen_mouse_scrolled_pre(
     event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>,
 ) -> mod_api::Flow {
     let screen = screen_old(event.screen);
-    let mut old = ScreenMouseScrolledPreEvent { screen: &screen, scroll: event.scroll, modifiers: event.modifiers };
+    let mut old = ScreenMouseScrolledPreEvent {
+        screen: &screen,
+        scroll: event.scroll,
+        modifiers: event.modifiers,
+    };
     create().screen_mouse_scrolled_pre(&Adapter::Client(host), &mut old)
 }
 
@@ -287,8 +383,11 @@ pub fn render_level_stage(host: &dyn ClientHost, event: &mut mod_api::RenderLeve
         return;
     }
     let mut primitives = WorldPrimitives::default();
-    let mut old =
-        WorldPrimitivesEvent { partial: event.view.partial_tick, camera: event.view.camera, primitives: &mut primitives };
+    let mut old = WorldPrimitivesEvent {
+        partial: event.view.partial_tick,
+        camera: event.view.camera,
+        primitives: &mut primitives,
+    };
     create().world_primitives(&Adapter::Client(host), &mut old);
     if !primitives.lines.is_empty() {
         let _ = event.draw.lines(&primitives.lines);

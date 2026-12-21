@@ -41,7 +41,8 @@ pub fn redirect() {
         .spawn(move || {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
-                let warn = line.contains("WARN") || line.contains("ERROR") || line.contains("panicked");
+                let warn =
+                    line.contains("WARN") || line.contains("ERROR") || line.contains("panicked");
                 write(warn, &line);
             }
         });

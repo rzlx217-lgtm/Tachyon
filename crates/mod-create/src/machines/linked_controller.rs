@@ -26,13 +26,15 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::linked_controller::{self as rules, Client, Effect, Message, Mode, Server};
-use create_kinetics::rules::redstone_link::Key;
 use crate::compat::{
-    Compound, ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, HudEvent, InventoryTickEvent,
+    ComponentTypesEvent, Compound, EquipmentSlot, Flow, Hooks, Host, HudEvent, InventoryTickEvent,
     ItemStack, KeyEvent, MovementInputEvent, NativeScreenKind, NetFromClientEvent, PlayerTickEvent,
     Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::rules::linked_controller::{
+    self as rules, Client, Effect, Message, Mode, Server,
+};
+use create_kinetics::rules::redstone_link::Key;
 
 use super::diodes_signal as signal;
 use super::lectern_controller;
@@ -126,10 +128,19 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 }
 
 /// `LinkedControllerServerHandler.receivePressed` for a player's keys, by the controller's frequency items.
-fn receive(uuid: u128, level: u8, pos: [i32; 3], items: &[Option<ItemStack>], keys: &[usize], pressed: bool) -> Vec<Effect<Key>> {
+fn receive(
+    uuid: u128,
+    level: u8,
+    pos: [i32; 3],
+    items: &[Option<ItemStack>],
+    keys: &[usize],
+    pressed: bool,
+) -> Vec<Effect<Key>> {
     let keyed: Vec<(usize, Key)> = keys.iter().map(|k| (*k, key_of(items, *k))).collect();
     let mut servers = lock(&SERVERS);
-    let entry = servers.entry(uuid).or_insert_with(|| (Server::default(), level));
+    let entry = servers
+        .entry(uuid)
+        .or_insert_with(|| (Server::default(), level));
     entry.1 = level;
     entry.0.receive(pos, &keyed, pressed)
 }
@@ -154,11 +165,15 @@ pub(super) fn lectern_off(host: &mut dyn Host) {
 fn holds_controller(host: &dyn Host) -> bool {
     [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
         .into_iter()
-        .any(|slot| host.equipment(slot).is_some_and(|stack| is_controller(&stack)))
+        .any(|slot| {
+            host.equipment(slot)
+                .is_some_and(|stack| is_controller(&stack))
+        })
 }
 
 fn playing(host: &dyn Host) -> bool {
-    host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
+    host.client_state()
+        .is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
 fn apply(host: &mut dyn Host, level: u8, effects: Vec<Effect<Key>>) {
@@ -196,13 +211,19 @@ impl Hooks for Controller {
         if event.key != "key.mouse.right" || !event.pressed || !playing(&*host) || host.sneaking() {
             return;
         }
-        if !host.equipment(EquipmentSlot::MainHand).is_some_and(|stack| is_controller(&stack)) {
+        if !host
+            .equipment(EquipmentSlot::MainHand)
+            .is_some_and(|stack| is_controller(&stack))
+        {
             return;
         }
         // On a Redstone Link it is bind mode; on a lectern the controller goes there (or is used there), not toggled;
         // anywhere else it toggles the controller.
         let hit = host.raycast(REACH);
-        if hit.as_ref().is_some_and(|hit| hit.block == LECTERN || hit.block == LECTERN_CONTROLLER) {
+        if hit
+            .as_ref()
+            .is_some_and(|hit| hit.block == LECTERN || hit.block == LECTERN_CONTROLLER)
+        {
             return;
         }
         let at_link = hit
@@ -246,10 +267,19 @@ impl Hooks for Controller {
         if client.screen != NativeScreenKind::Playing || client.gui_hidden {
             return;
         }
-        let line = format!("Bind mode: press {} to bind this link's frequency", rules::KEY_LABELS.join(", "));
+        let line = format!(
+            "Bind mode: press {} to bind this link's frequency",
+            rules::KEY_LABELS.join(", ")
+        );
         let width = host.text_width(&line);
         let (w, h) = (client.gui_size[0] as f32, client.gui_size[1] as f32);
-        host.text(event.batch, &line, [(w - width) / 2.0, h - 60.0], 0xFF_AA00, true);
+        host.text(
+            event.batch,
+            &line,
+            [(w - width) / 2.0, h - 60.0],
+            0xFF_AA00,
+            true,
+        );
     }
 
     // ---- the server --------------------------------------------------------------------------------
@@ -286,10 +316,13 @@ impl Hooks for Controller {
             player.position[1].floor() as i32,
             player.position[2].floor() as i32,
         ];
-        let held = [host.held_stack(uuid), host.player_equipment(uuid, EquipmentSlot::OffHand)]
-            .into_iter()
-            .flatten()
-            .find(is_controller);
+        let held = [
+            host.held_stack(uuid),
+            host.player_equipment(uuid, EquipmentSlot::OffHand),
+        ]
+        .into_iter()
+        .flatten()
+        .find(is_controller);
         let mut effects = Vec::new();
         for message in messages {
             match message {
@@ -303,7 +336,11 @@ impl Hooks for Controller {
                     effects.extend(receive(uuid, level, pos, &items_of(held), &keys, pressed));
                 }
                 // `LinkedControllerInputPacket.handleLectern`: the controller on the lectern, if this player uses it.
-                Message::LecternInput { lectern, keys, pressed } => {
+                Message::LecternInput {
+                    lectern,
+                    keys,
+                    pressed,
+                } => {
                     if player.game_mode == util::SPECTATOR && pressed {
                         continue;
                     }
@@ -321,7 +358,9 @@ impl Hooks for Controller {
                     };
                     effects.extend(receive(uuid, level, pos, &items, &keys, pressed));
                 }
-                Message::StopLectern { lectern } => lectern_controller::try_stop(host, uuid, lectern),
+                Message::StopLectern { lectern } => {
+                    lectern_controller::try_stop(host, uuid, lectern)
+                }
                 Message::Bind { key, pos: at } => {
                     if player.game_mode == util::SPECTATOR || held.is_none() {
                         continue;
@@ -335,7 +374,10 @@ impl Hooks for Controller {
                     let stacks = link::link_stacks(&entity.nbt);
                     lock(&BINDS).insert(uuid, (key, stacks));
                     BIND_COUNT.store(lock(&BINDS).len(), Ordering::Relaxed);
-                    host.action_bar(uuid, Text::literal(format!("Frequency bound to {}", rules::KEY_LABELS[key])));
+                    host.action_bar(
+                        uuid,
+                        Text::literal(format!("Frequency bound to {}", rules::KEY_LABELS[key])),
+                    );
                 }
             }
         }
@@ -374,7 +416,11 @@ impl Hooks for Controller {
         let mut items = items_of(&stack);
         items[rules::frequency_slot(key, true)] = stacks[0].clone();
         items[rules::frequency_slot(key, false)] = stacks[1].clone();
-        let _ = host.set_component(&mut stack, rules::COMPONENT, Tag::Compound(tag_of_items(&items)));
+        let _ = host.set_component(
+            &mut stack,
+            rules::COMPONENT,
+            Tag::Compound(tag_of_items(&items)),
+        );
         if let Some(slot) = host.carried_stack(event.slot) {
             *slot = stack;
         }

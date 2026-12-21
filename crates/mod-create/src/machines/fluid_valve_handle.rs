@@ -12,14 +12,14 @@
 //! - A handle doesn't take food (`HandCrankBlock.useItemOn` does for the plain crank; the valve
 //!   handle's `clicked` doesn't), and has no waterlogging or ponder.
 
-use create_kinetics::generators::crank_speed;
-use create_kinetics::rules::fluid_valve::{self as rules, Handle};
-use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, Hooks, Host, LevelHost,
     RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::generators::crank_speed;
+use create_kinetics::rules::fluid_valve::{self as rules, Handle};
+use create_kinetics::{Dir, Kind, Node};
 
 use crate::{int, kinetic, util};
 
@@ -39,8 +39,22 @@ const SURVIVE: i64 = 10;
 
 /// `DyeColor`, in order.
 pub const COLOURS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
-    "cyan", "purple", "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 struct Handles;
@@ -51,7 +65,9 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// The colour of a valve handle block (`None` for the copper one), or `None` for another block.
 fn colour_of(block: &str) -> Option<Option<&str>> {
-    let name = block.strip_prefix("create:")?.strip_suffix("_valve_handle")?;
+    let name = block
+        .strip_prefix("create:")?
+        .strip_suffix("_valve_handle")?;
     if name == "copper" {
         return Some(None);
     }
@@ -69,7 +85,11 @@ fn dye_colour(item: &str) -> Option<&'static str> {
 }
 
 fn read(nbt: &Compound) -> Handle {
-    let angle = if util::has(nbt, ANGLE) { int(nbt, ANGLE) } else { rules::DEFAULT_ANGLE };
+    let angle = if util::has(nbt, ANGLE) {
+        int(nbt, ANGLE)
+    } else {
+        rules::DEFAULT_ANGLE
+    };
     Handle {
         angle,
         in_use: int(nbt, IN_USE),
@@ -109,8 +129,12 @@ fn new_entity() -> Compound {
 static COOLDOWNS: std::sync::Mutex<Option<std::collections::HashMap<(String, [i32; 3]), i32>>> =
     std::sync::Mutex::new(None);
 
-fn with_cooldowns<R>(f: impl FnOnce(&mut std::collections::HashMap<(String, [i32; 3]), i32>) -> R) -> R {
-    let mut guard = COOLDOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+fn with_cooldowns<R>(
+    f: impl FnOnce(&mut std::collections::HashMap<(String, [i32; 3]), i32>) -> R,
+) -> R {
+    let mut guard = COOLDOWNS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(std::collections::HashMap::new))
 }
 
@@ -201,7 +225,9 @@ impl Hooks for Handles {
             host.block_entity_sync(pos);
         }
         // `HandCrankBlock.neighborChanged`: the block it is attached to went.
-        if (util::game_time(&*host) + i64::from(pos[0]) + i64::from(pos[2])).rem_euclid(SURVIVE) == 0 {
+        if (util::game_time(&*host) + i64::from(pos[0]) + i64::from(pos[2])).rem_euclid(SURVIVE)
+            == 0
+        {
             let behind = util::add(pos, facing.opposite().normal());
             let dimension = host.dimension().to_owned();
             if host.chunk_is_loaded(&dimension, [behind[0] >> 4, behind[2] >> 4])
@@ -212,13 +238,23 @@ impl Hooks for Handles {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_handle(&event.entity.id) {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = kinetic::update_tag(event.entity);
-        for key in [IN_USE, BACKWARDS, TOTAL_USE_TICKS, START_ANGLE, TARGET_ANGLE, ANGLE] {
+        for key in [
+            IN_USE,
+            BACKWARDS,
+            TOTAL_USE_TICKS,
+            START_ANGLE,
+            TARGET_ANGLE,
+            ANGLE,
+        ] {
             if let Some(value) = util::get(nbt, key) {
                 tag.insert(key.into(), value.clone());
             }
@@ -233,7 +269,10 @@ impl Hooks for Handles {
         if !is_handle(event.block) {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let handle = read(&event.entity.nbt);
@@ -261,7 +300,9 @@ impl Hooks for Handles {
             return None;
         }
         let facing = util::dir(event.context.face);
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `ValveHandleBlock.onBlockActivated`: any click on the handle turns it (or dyes it), whatever is
@@ -310,10 +351,17 @@ impl Hooks for Handles {
             });
             host.block_entity_sync(pos);
             if let Some(player) = host.acting_player() {
-                let direction = if angle < 0 { "counterclockwise" } else { "clockwise" };
+                let direction = if angle < 0 {
+                    "counterclockwise"
+                } else {
+                    "clockwise"
+                };
                 host.action_bar(
                     player.uuid,
-                    Text::literal(format!("Rotation when used: {}\u{b0} {direction}", angle.abs())),
+                    Text::literal(format!(
+                        "Rotation when used: {}\u{b0} {direction}",
+                        angle.abs()
+                    )),
                 );
             }
         })
@@ -327,7 +375,10 @@ mod tests {
     #[test]
     fn handle_blocks_are_recognised_by_name() {
         assert_eq!(colour_of("create:copper_valve_handle"), Some(None));
-        assert_eq!(colour_of("create:light_blue_valve_handle"), Some(Some("light_blue")));
+        assert_eq!(
+            colour_of("create:light_blue_valve_handle"),
+            Some(Some("light_blue"))
+        );
         assert_eq!(colour_of("create:hand_crank"), None);
         assert_eq!(colour_of("create:chartreuse_valve_handle"), None);
         assert!(is_handle("create:black_valve_handle"));
@@ -348,7 +399,10 @@ mod tests {
         handle.activate(0.0, true);
         assert!(write(&mut nbt, &handle));
         let back = read(&nbt);
-        assert_eq!((back.angle, back.in_use, back.backwards), (-90, handle.in_use, true));
+        assert_eq!(
+            (back.angle, back.in_use, back.backwards),
+            (-90, handle.in_use, true)
+        );
         assert_eq!(back.target_angle, handle.target_angle);
         // Nothing to write the second time.
         assert!(!write(&mut nbt, &handle));

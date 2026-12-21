@@ -61,14 +61,20 @@ pub struct ClothView<K> {
 impl ShoppingList {
     /// `getPurchases(clothPos)`.
     pub fn purchases_from(&self, cloth: Pos) -> i32 {
-        self.purchases.iter().find(|p| p.cloth == cloth).map_or(0, |p| p.count)
+        self.purchases
+            .iter()
+            .find(|p| p.cloth == cloth)
+            .map_or(0, |p| p.count)
     }
 
     /// `Mutable.addPurchases`.
     pub fn add_purchases(&mut self, cloth: Pos, amount: i32) {
         match self.purchases.iter_mut().find(|p| p.cloth == cloth) {
             Some(p) => p.count += amount,
-            None => self.purchases.push(Purchase { cloth, count: amount }),
+            None => self.purchases.push(Purchase {
+                cloth,
+                count: amount,
+            }),
         }
     }
 
@@ -90,7 +96,10 @@ impl ShoppingList {
                 continue;
             };
             if let Some(item) = &cloth.payment_item {
-                input.add(item, i64::from(cloth.payment_amount) * i64::from(purchase.count));
+                input.add(
+                    item,
+                    i64::from(cloth.payment_amount) * i64::from(purchase.count),
+                );
             }
             for (key, count) in &cloth.goods {
                 output.add(key, i64::from(*count) * i64::from(purchase.count));
@@ -151,12 +160,18 @@ pub fn block_use(
         return BlockUse::PassToDefault;
     }
     if held_is_cloth {
-        return if sneaking { BlockUse::PassToDefault } else { BlockUse::PlaceNext };
+        return if sneaking {
+            BlockUse::PassToDefault
+        } else {
+            BlockUse::PlaceNext
+        };
     }
     if (sneaking || held_empty) && !has_block_entity {
         return BlockUse::PassToDefault;
     }
-    BlockUse::Use { gives_block_entity: !has_block_entity }
+    BlockUse::Use {
+        gives_block_entity: !has_block_entity,
+    }
 }
 
 /// `TableClothFilteringBehaviour.mayInteract`: the owner (or anyone, when there is none) sets the
@@ -219,7 +234,11 @@ impl<K: PartialEq + Clone> Cloth<K> {
 
     /// `getPaymentAmount`: 1 without a price item.
     pub fn payment_amount(&self) -> i32 {
-        if self.price_item.is_none() { 1 } else { self.price_count }
+        if self.price_item.is_none() {
+            1
+        } else {
+            self.price_count
+        }
     }
 
     /// `getPaymentItem`, `getPaymentAmount` and the goods, as a list's baking reads them.
@@ -234,7 +253,12 @@ impl<K: PartialEq + Clone> Cloth<K> {
     /// `TableClothBlockEntity.setPlacedBy` through `TableClothBlock.setPlacedBy`: a cloth placed
     /// from a programmed item is a shop owned by the placer, facing back at them.
     pub fn placed(data: AutoRequestData<K>, player: u128, player_facing: Dir) -> Self {
-        Self { request_data: data, owner: Some(player), facing: player_facing.opposite(), ..Self::default() }
+        Self {
+            request_data: data,
+            owner: Some(player),
+            facing: player_facing.opposite(),
+            ..Self::default()
+        }
     }
 
     /// `TableClothFilteringBehaviour.setFilter`: the price item changes, the count stays.
@@ -255,13 +279,21 @@ impl<K: PartialEq + Clone> Cloth<K> {
     /// `TableClothBlockEntity.use` on a cloth that isn't a shop: an empty hand takes the last
     /// item, a held item is added (up to four) and the cloth turns to face away from the
     /// player's direction (`player.getDirection().getOpposite()`).
-    pub fn use_display(&mut self, held: Option<&K>, player_facing: Dir, computer_attached: bool) -> DisplayUse<K> {
+    pub fn use_display(
+        &mut self,
+        held: Option<&K>,
+        player_facing: Dir,
+        computer_attached: bool,
+    ) -> DisplayUse<K> {
         let Some(held) = held else {
             let Some(item) = self.manually_added_items.pop() else {
                 return DisplayUse::Nothing;
             };
             let remove = self.manually_added_items.is_empty() && !computer_attached;
-            return DisplayUse::Took { item, remove_block_entity: remove };
+            return DisplayUse::Took {
+                item,
+                remove_block_entity: remove,
+            };
         };
         if self.manually_added_items.len() >= MANUAL_ITEMS {
             return DisplayUse::Nothing;
@@ -341,10 +373,22 @@ pub fn use_shop<K: PartialEq + Clone>(click: &ShopClick<'_, K>) -> (Vec<usize>, 
     }
 
     if click.held.is_some() && !add_onto_list {
-        return (cleared, ShopUse::Refused { why: Refusal::HoldingOtherItem, give_back: None });
+        return (
+            cleared,
+            ShopUse::Refused {
+                why: Refusal::HoldingOtherItem,
+                give_back: None,
+            },
+        );
     }
     if click.cloth.price_item.is_none() {
-        return (cleared, ShopUse::Refused { why: Refusal::NoPriceSet, give_back: None });
+        return (
+            cleared,
+            ShopUse::Refused {
+                why: Refusal::NoPriceSet,
+                give_back: None,
+            },
+        );
     }
 
     let other_purchases = previous.map(|l| l.bake_entries(Some(click.cloth_pos), click.cloth_at).0);
@@ -355,15 +399,31 @@ pub fn use_shop<K: PartialEq + Clone>(click: &ShopClick<'_, K>) -> (Vec<usize>, 
     );
 
     let Some(ticker) = click.keeper_network else {
-        return (cleared, ShopUse::Refused { why: Refusal::KeeperMissing, give_back: None });
+        return (
+            cleared,
+            ShopUse::Refused {
+                why: Refusal::KeeperMissing,
+                give_back: None,
+            },
+        );
     };
     let owner = click.cloth.owner.unwrap_or_default();
 
     if stock_level == 0 {
-        return (cleared, ShopUse::Refused { why: Refusal::OutOfStock, give_back: previous.cloned() });
+        return (
+            cleared,
+            ShopUse::Refused {
+                why: Refusal::OutOfStock,
+                give_back: previous.cloned(),
+            },
+        );
     }
 
-    let mut list = ShoppingList { purchases: Vec::new(), shop_owner: owner, shop_network: ticker };
+    let mut list = ShoppingList {
+        purchases: Vec::new(),
+        shop_owner: owner,
+        shop_network: ticker,
+    };
     if add_onto_list {
         let previous = previous.expect("a previous list");
         if click.cloth.owner == Some(previous.shop_owner) && ticker == previous.shop_network {
@@ -388,7 +448,15 @@ pub fn use_shop<K: PartialEq + Clone>(click: &ShopClick<'_, K>) -> (Vec<usize>, 
     }
 
     let address = click.cloth.request_data.encoded_target_address.clone();
-    (cleared, ShopUse::Listed { list, address, limited_stock, started_new_list })
+    (
+        cleared,
+        ShopUse::Listed {
+            list,
+            address,
+            limited_stock,
+            started_new_list,
+        },
+    )
 }
 
 /// `ShoppingListItem.use` and `useOn`: sneaking with the list in the main hand throws it away.
@@ -416,7 +484,10 @@ mod tests {
     /// A cloth selling 3 cogwheels for 5 gold nuggets.
     fn cog_shop() -> Cloth<&'static str> {
         let data = AutoRequestData {
-            encoded_request: Context { stacks: vec![("cog", 3)], crafts: Vec::new() },
+            encoded_request: Context {
+                stacks: vec![("cog", 3)],
+                crafts: Vec::new(),
+            },
             encoded_target_address: "Shipping".into(),
             ..AutoRequestData::default()
         };
@@ -455,7 +526,9 @@ mod tests {
         assert!(may_set_price(cloth.owner, SHOP_OWNER));
         assert!(!may_set_price(cloth.owner, 2));
         assert!(may_set_price(None, 2));
-        assert!(!may_be_price(true, false) && !may_be_price(false, true) && may_be_price(false, false));
+        assert!(
+            !may_be_price(true, false) && !may_be_price(false, true) && may_be_price(false, false)
+        );
         // The price counts from 1, and changing the item keeps the count.
         let mut c = cog_shop();
         assert!(!c.set_price_count(5));
@@ -468,13 +541,38 @@ mod tests {
         c.set_price_item(None);
         assert_eq!(c.payment_amount(), 1);
         // The block's use.
-        assert_eq!(block_use(true, true, false, false, false, true), BlockUse::PassToDefault);
-        assert_eq!(block_use(false, false, false, false, false, true), BlockUse::PassToDefault);
-        assert_eq!(block_use(false, true, true, false, false, true), BlockUse::PlaceNext);
-        assert_eq!(block_use(false, true, true, true, false, true), BlockUse::PassToDefault);
-        assert_eq!(block_use(false, true, false, false, true, false), BlockUse::PassToDefault);
-        assert_eq!(block_use(false, true, false, false, false, false), BlockUse::Use { gives_block_entity: true });
-        assert_eq!(block_use(false, true, false, true, false, true), BlockUse::Use { gives_block_entity: false });
+        assert_eq!(
+            block_use(true, true, false, false, false, true),
+            BlockUse::PassToDefault
+        );
+        assert_eq!(
+            block_use(false, false, false, false, false, true),
+            BlockUse::PassToDefault
+        );
+        assert_eq!(
+            block_use(false, true, true, false, false, true),
+            BlockUse::PlaceNext
+        );
+        assert_eq!(
+            block_use(false, true, true, true, false, true),
+            BlockUse::PassToDefault
+        );
+        assert_eq!(
+            block_use(false, true, false, false, true, false),
+            BlockUse::PassToDefault
+        );
+        assert_eq!(
+            block_use(false, true, false, false, false, false),
+            BlockUse::Use {
+                gives_block_entity: true
+            }
+        );
+        assert_eq!(
+            block_use(false, true, false, true, false, true),
+            BlockUse::Use {
+                gives_block_entity: false
+            }
+        );
     }
 
     #[test]
@@ -486,19 +584,47 @@ mod tests {
         // First click, empty hand: a new list with one order.
         let (cleared, first) = use_shop(&click(pos, &cloth, None, &[], &stock, &none));
         assert!(cleared.is_empty());
-        let ShopUse::Listed { list, address, limited_stock, started_new_list } = first else { panic!("{first:?}") };
-        assert_eq!(list.purchases, vec![Purchase { cloth: pos, count: 1 }]);
+        let ShopUse::Listed {
+            list,
+            address,
+            limited_stock,
+            started_new_list,
+        } = first
+        else {
+            panic!("{first:?}")
+        };
+        assert_eq!(
+            list.purchases,
+            vec![Purchase {
+                cloth: pos,
+                count: 1
+            }]
+        );
         assert_eq!((list.shop_owner, list.shop_network), (SHOP_OWNER, TICKER));
         assert_eq!(address, "Shipping");
         assert!(!limited_stock && started_new_list);
         // Second click, list in hand: 2 orders (6 of the 7 cogs).
         let (_, second) = use_shop(&click(pos, &cloth, Some(Some(&list)), &[], &stock, &none));
-        let ShopUse::Listed { list: list2, started_new_list, .. } = second else { panic!() };
+        let ShopUse::Listed {
+            list: list2,
+            started_new_list,
+            ..
+        } = second
+        else {
+            panic!()
+        };
         assert_eq!(list2.purchases_from(pos), 2);
         assert!(!started_new_list);
         // Third click: 7 cogs hold only 2 orders of 3, so the list is held at 2: limited stock.
         let (_, third) = use_shop(&click(pos, &cloth, Some(Some(&list2)), &[], &stock, &none));
-        let ShopUse::Listed { list: list3, limited_stock, .. } = third else { panic!() };
+        let ShopUse::Listed {
+            list: list3,
+            limited_stock,
+            ..
+        } = third
+        else {
+            panic!()
+        };
         assert_eq!(list3.purchases_from(pos), 2);
         assert!(limited_stock);
     }
@@ -509,21 +635,55 @@ mod tests {
         let pos = [10, 64, 10];
         let stock = summary(&[("cog", 30)]);
         let none = |_: Pos| None;
-        let mine = ShoppingList { purchases: vec![Purchase { cloth: pos, count: 2 }], shop_owner: SHOP_OWNER, shop_network: TICKER };
+        let mine = ShoppingList {
+            purchases: vec![Purchase {
+                cloth: pos,
+                count: 2,
+            }],
+            shop_owner: SHOP_OWNER,
+            shop_network: TICKER,
+        };
         // A list in hotbar slot 4: it is taken out and added onto (a hand holding nothing).
         let hotbar = [(4usize, mine.clone())];
         let (cleared, used) = use_shop(&click(pos, &cloth, None, &hotbar, &stock, &none));
         assert_eq!(cleared, vec![4]);
-        let ShopUse::Listed { list, started_new_list, .. } = used else { panic!() };
+        let ShopUse::Listed {
+            list,
+            started_new_list,
+            ..
+        } = used
+        else {
+            panic!()
+        };
         assert_eq!(list.purchases_from(pos), 3);
         assert!(!started_new_list);
         // A list from another shop is taken out and not carried over: a fresh list of one.
-        let theirs = ShoppingList { purchases: vec![Purchase { cloth: [0, 0, 0], count: 5 }], shop_owner: 9, shop_network: 99 };
+        let theirs = ShoppingList {
+            purchases: vec![Purchase {
+                cloth: [0, 0, 0],
+                count: 5,
+            }],
+            shop_owner: 9,
+            shop_network: 99,
+        };
         let hotbar = [(1usize, theirs)];
         let (cleared, used) = use_shop(&click(pos, &cloth, None, &hotbar, &stock, &none));
         assert_eq!(cleared, vec![1]);
-        let ShopUse::Listed { list, started_new_list, .. } = used else { panic!() };
-        assert_eq!(list.purchases, vec![Purchase { cloth: pos, count: 1 }]);
+        let ShopUse::Listed {
+            list,
+            started_new_list,
+            ..
+        } = used
+        else {
+            panic!()
+        };
+        assert_eq!(
+            list.purchases,
+            vec![Purchase {
+                cloth: pos,
+                count: 1
+            }]
+        );
         assert!(started_new_list);
     }
 
@@ -537,24 +697,73 @@ mod tests {
         other.request_data.encoded_request.stacks = vec![("cog", 4)];
         let other_view = other.view();
         let cloth_at = move |p: Pos| (p == other_pos).then(|| other_view.clone());
-        let list = ShoppingList { purchases: vec![Purchase { cloth: other_pos, count: 1 }], shop_owner: SHOP_OWNER, shop_network: TICKER };
+        let list = ShoppingList {
+            purchases: vec![Purchase {
+                cloth: other_pos,
+                count: 1,
+            }],
+            shop_owner: SHOP_OWNER,
+            shop_network: TICKER,
+        };
         // 10 cogs, 4 taken: (10 - 4) / 3 = 2 orders here.
         let stock = summary(&[("cog", 10)]);
-        let (_, a) = use_shop(&click(pos, &cloth, Some(Some(&list)), &[], &stock, &cloth_at));
-        let ShopUse::Listed { list: a_list, .. } = a else { panic!() };
+        let (_, a) = use_shop(&click(
+            pos,
+            &cloth,
+            Some(Some(&list)),
+            &[],
+            &stock,
+            &cloth_at,
+        ));
+        let ShopUse::Listed { list: a_list, .. } = a else {
+            panic!()
+        };
         assert_eq!(a_list.purchases_from(pos), 1);
-        let (_, b) = use_shop(&click(pos, &cloth, Some(Some(&a_list)), &[], &stock, &cloth_at));
-        let ShopUse::Listed { list: b_list, .. } = b else { panic!() };
-        let (_, c) = use_shop(&click(pos, &cloth, Some(Some(&b_list)), &[], &stock, &cloth_at));
-        let ShopUse::Listed { list: c_list, limited_stock, .. } = c else { panic!() };
+        let (_, b) = use_shop(&click(
+            pos,
+            &cloth,
+            Some(Some(&a_list)),
+            &[],
+            &stock,
+            &cloth_at,
+        ));
+        let ShopUse::Listed { list: b_list, .. } = b else {
+            panic!()
+        };
+        let (_, c) = use_shop(&click(
+            pos,
+            &cloth,
+            Some(Some(&b_list)),
+            &[],
+            &stock,
+            &cloth_at,
+        ));
+        let ShopUse::Listed {
+            list: c_list,
+            limited_stock,
+            ..
+        } = c
+        else {
+            panic!()
+        };
         assert_eq!(c_list.purchases_from(pos), 2);
         assert!(limited_stock);
         // `stock_level_for_trade` directly: 7 cogs, 3 per order, 4 spoken for: 1 order.
         let taken = summary(&[("cog", 4)]);
-        assert_eq!(stock_level_for_trade(&[("cog", 3)], Some(&summary(&[("cog", 7)])), Some(&taken)), 1);
+        assert_eq!(
+            stock_level_for_trade(&[("cog", 3)], Some(&summary(&[("cog", 7)])), Some(&taken)),
+            1
+        );
         assert_eq!(stock_level_for_trade(&[("cog", 3)], None, None), 0);
         // Selling two goods takes the smaller quotient.
-        assert_eq!(stock_level_for_trade(&[("cog", 3), ("shaft", 1)], Some(&summary(&[("cog", 30), ("shaft", 2)])), None), 2);
+        assert_eq!(
+            stock_level_for_trade(
+                &[("cog", 3), ("shaft", 1)],
+                Some(&summary(&[("cog", 30), ("shaft", 2)])),
+                None
+            ),
+            2
+        );
     }
 
     #[test]
@@ -565,25 +774,59 @@ mod tests {
         // Holding another item.
         let cloth = cog_shop();
         let (_, r) = use_shop(&click(pos, &cloth, Some(None), &[], &stock, &none));
-        assert_eq!(r, ShopUse::Refused { why: Refusal::HoldingOtherItem, give_back: None });
+        assert_eq!(
+            r,
+            ShopUse::Refused {
+                why: Refusal::HoldingOtherItem,
+                give_back: None
+            }
+        );
         // No price.
         let mut unpriced = cog_shop();
         unpriced.set_price_item(None);
         let (_, r) = use_shop(&click(pos, &unpriced, None, &[], &stock, &none));
-        assert_eq!(r, ShopUse::Refused { why: Refusal::NoPriceSet, give_back: None });
+        assert_eq!(
+            r,
+            ShopUse::Refused {
+                why: Refusal::NoPriceSet,
+                give_back: None
+            }
+        );
         // No shopkeeper.
         let mut no_keeper = click(pos, &cloth, None, &[], &stock, &none);
         no_keeper.keeper_network = None;
-        assert_eq!(use_shop(&no_keeper).1, ShopUse::Refused { why: Refusal::KeeperMissing, give_back: None });
+        assert_eq!(
+            use_shop(&no_keeper).1,
+            ShopUse::Refused {
+                why: Refusal::KeeperMissing,
+                give_back: None
+            }
+        );
         // Out of stock: the list in hand is given back.
         let empty = summary(&[("cog", 2)]);
-        let list = ShoppingList { purchases: vec![], shop_owner: SHOP_OWNER, shop_network: TICKER };
+        let list = ShoppingList {
+            purchases: vec![],
+            shop_owner: SHOP_OWNER,
+            shop_network: TICKER,
+        };
         let (_, r) = use_shop(&click(pos, &cloth, Some(Some(&list)), &[], &empty, &none));
-        assert_eq!(r, ShopUse::Refused { why: Refusal::OutOfStock, give_back: Some(list) });
+        assert_eq!(
+            r,
+            ShopUse::Refused {
+                why: Refusal::OutOfStock,
+                give_back: Some(list)
+            }
+        );
         // A ticker without a summary is out of stock too.
         let mut no_summary = click(pos, &cloth, None, &[], &stock, &none);
         no_summary.summary = None;
-        assert_eq!(use_shop(&no_summary).1, ShopUse::Refused { why: Refusal::OutOfStock, give_back: None });
+        assert_eq!(
+            use_shop(&no_summary).1,
+            ShopUse::Refused {
+                why: Refusal::OutOfStock,
+                give_back: None
+            }
+        );
     }
 
     #[test]
@@ -595,7 +838,11 @@ mod tests {
         let stock = summary(&[("cog", 20)]);
         let view = cloth.view();
         let cloth_at = move |p: Pos| (p == pos).then(|| view.clone());
-        let mut list = ShoppingList { purchases: vec![], shop_owner: SHOP_OWNER, shop_network: TICKER };
+        let mut list = ShoppingList {
+            purchases: vec![],
+            shop_owner: SHOP_OWNER,
+            shop_network: TICKER,
+        };
         list.add_purchases(pos, 1);
         list.add_purchases(pos, 1);
         let (goods, payment) = list.bake_entries(None, &cloth_at);
@@ -604,9 +851,21 @@ mod tests {
         let mut inventory: Vec<Option<Big<&'static str>>> = (0..36).map(|_| None).collect();
         inventory[3] = Some(("nugget", 12));
         let register: Vec<Option<Big<&'static str>>> = (0..27).map(|_| None).collect();
-        let sale = sell(TICKER, list.shop_network, (&goods, &payment), &stock, &register, &inventory, &|_| 64);
+        let sale = sell(
+            TICKER,
+            list.shop_network,
+            (&goods, &payment),
+            &stock,
+            &register,
+            &inventory,
+            &|_| 64,
+        );
         match sale {
-            Sale::Sold { removed, received, order } => {
+            Sale::Sold {
+                removed,
+                received,
+                order,
+            } => {
                 assert_eq!(removed, vec![(3, 10)], "the price: 10 nuggets");
                 assert_eq!(received[0], Some(("nugget", 10)));
                 assert_eq!(order.stacks, vec![("cog", 6)], "the goods");
@@ -620,23 +879,52 @@ mod tests {
         // And a cloth ignored is left out of the baking.
         let (goods, _) = list.bake_entries(Some(pos), &cloth_at);
         assert!(goods.is_empty());
-        assert!(discards_list(true, true) && !discards_list(false, true) && !discards_list(true, false));
+        assert!(
+            discards_list(true, true) && !discards_list(false, true) && !discards_list(true, false)
+        );
     }
 
     #[test]
     fn a_plain_cloth_holds_four_items() {
         let mut cloth: Cloth<&'static str> = Cloth::default();
         assert!(!cloth.is_shop());
-        assert_eq!(cloth.use_display(None, Dir::East, false), DisplayUse::Nothing);
+        assert_eq!(
+            cloth.use_display(None, Dir::East, false),
+            DisplayUse::Nothing
+        );
         for item in ["a", "b", "c", "d"] {
-            assert_eq!(cloth.use_display(Some(&item), Dir::East, false), DisplayUse::Put);
+            assert_eq!(
+                cloth.use_display(Some(&item), Dir::East, false),
+                DisplayUse::Put
+            );
         }
         assert_eq!(cloth.facing, Dir::West);
-        assert_eq!(cloth.use_display(Some(&"e"), Dir::East, false), DisplayUse::Nothing);
-        assert_eq!(cloth.use_display(None, Dir::East, false), DisplayUse::Took { item: "d", remove_block_entity: false });
+        assert_eq!(
+            cloth.use_display(Some(&"e"), Dir::East, false),
+            DisplayUse::Nothing
+        );
+        assert_eq!(
+            cloth.use_display(None, Dir::East, false),
+            DisplayUse::Took {
+                item: "d",
+                remove_block_entity: false
+            }
+        );
         cloth.manually_added_items = vec!["z"];
-        assert_eq!(cloth.use_display(None, Dir::East, true), DisplayUse::Took { item: "z", remove_block_entity: false });
+        assert_eq!(
+            cloth.use_display(None, Dir::East, true),
+            DisplayUse::Took {
+                item: "z",
+                remove_block_entity: false
+            }
+        );
         cloth.manually_added_items = vec!["z"];
-        assert_eq!(cloth.use_display(None, Dir::East, false), DisplayUse::Took { item: "z", remove_block_entity: true });
+        assert_eq!(
+            cloth.use_display(None, Dir::East, false),
+            DisplayUse::Took {
+                item: "z",
+                remove_block_entity: true
+            }
+        );
     }
 }

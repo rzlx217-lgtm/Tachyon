@@ -17,16 +17,16 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::cart_assembler::{self as rules, Action, Mode, RailType};
-use create_kinetics::rules::contraption::State;
-use create_kinetics::rules::controller_rail::{self as controller, Shape};
-use create_kinetics::rules::controller_rail::Rotation;
-use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::TextExt;
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host,
-    ServerTickEvent, ServerTickPhase, Tag, Text, UseItemOnEvent,
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    Compound, Flow, Hooks, Host, ServerTickEvent, ServerTickPhase, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::rules::cart_assembler::{self as rules, Action, Mode, RailType};
+use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::controller_rail::Rotation;
+use create_kinetics::rules::controller_rail::{self as controller, Shape};
+use create_kinetics::{Axis, Dir, Pos};
 
 use super::contraption as engine;
 use super::minecart_contraption as carts;
@@ -67,7 +67,11 @@ fn conducts(host: &dyn Host, pos: Pos) -> bool {
 
 fn motion_direction(motion: [f64; 3]) -> Dir {
     if motion[0].abs() >= motion[2].abs() {
-        if motion[0] >= 0.0 { Dir::East } else { Dir::West }
+        if motion[0] >= 0.0 {
+            Dir::East
+        } else {
+            Dir::West
+        }
     } else if motion[2] >= 0.0 {
         Dir::South
     } else {
@@ -88,23 +92,41 @@ fn state_of(host: &dyn Host, pos: Pos) -> Option<(String, bool, RailType, bool)>
 }
 
 /// `CartAssemblerBlockEntity.tryAssemble` for one cart.
-fn try_assemble(host: &mut dyn Host, pos: Pos, cart: u32, nbt: &Compound) -> Result<(), create_kinetics::rules::contraption::Fail> {
-    let Some((shape, backwards, rail, powered)) = state_of(&*host, pos) else { return Ok(()) };
+fn try_assemble(
+    host: &mut dyn Host,
+    pos: Pos,
+    cart: u32,
+    nbt: &Compound,
+) -> Result<(), create_kinetics::rules::contraption::Fail> {
+    let Some((shape, backwards, rail, powered)) = state_of(&*host, pos) else {
+        return Ok(());
+    };
     let has_passengers = !carts::passengers(host, cart).is_empty();
     let action = rules::action_for_cart(rail, powered, has_passengers);
     if action.should_assemble() && !has_passengers {
         carts::assemble(host, pos, cart, &shape, backwards, mode_of(nbt))?;
     }
     if action.should_disassemble() {
-        carts::disassemble(host, pos, cart, rules::horizontal_direction(&shape, backwards));
+        carts::disassemble(
+            host,
+            pos,
+            cart,
+            rules::horizontal_direction(&shape, backwards),
+        );
     }
-    let Some(entity) = host.entity(cart) else { return Ok(()) };
+    let Some(entity) = host.entity(cart) else {
+        return Ok(());
+    };
     let speed = controller::MAX_CART_SPEED;
     match action {
         Action::AssembleAccelerate => {
             let motion = host.entity_velocity(entity).unwrap_or([0.0; 3]);
             if rules::is_moving(motion) {
-                let axis = if shape == "east_west" { Axis::X } else { Axis::Z };
+                let axis = if shape == "east_west" {
+                    Axis::X
+                } else {
+                    Axis::Z
+                };
                 let facing = rules::accelerate_direction(motion_direction(motion), axis, &|d| {
                     conducts(&*host, util::add(pos, d.normal()))
                 });
@@ -116,14 +138,21 @@ fn try_assemble(host: &mut dyn Host, pos: Pos, cart: u32, nbt: &Compound) -> Res
                 let v = controller::acceleration_vector(s, backwards);
                 host.entity_set_velocity(
                     entity,
-                    [f64::from(v[0]) * speed, f64::from(v[1]) * speed, f64::from(v[2]) * speed],
+                    [
+                        f64::from(v[0]) * speed,
+                        f64::from(v[1]) * speed,
+                        f64::from(v[2]) * speed,
+                    ],
                 );
             }
         }
         Action::DisassembleBrake => {
             if let Some(at) = host.entity_position(entity) {
                 let c = util::centre(pos);
-                host.entity_set_velocity(entity, rules::brake([c[0] - at[0], c[1] - at[1], c[2] - at[2]]));
+                host.entity_set_velocity(
+                    entity,
+                    rules::brake([c[0] - at[0], c[1] - at[1], c[2] - at[2]]),
+                );
             }
         }
         _ => {}
@@ -134,12 +163,20 @@ fn try_assemble(host: &mut dyn Host, pos: Pos, cart: u32, nbt: &Compound) -> Res
 /// `CartAssemblerBlockEntity.disassemble`'s check on the other cart of a coupled structure: it stands on a Cart
 /// Assembler whose action for it disassembles (`getActionForCart(..).shouldDisassemble()`).
 pub(crate) fn cart_on_disassembler(host: &mut dyn Host, cart: u32) -> bool {
-    let Some(at) = host.entity(cart).and_then(|e| host.entity_position(e)) else { return false };
-    let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let Some(at) = host.entity(cart).and_then(|e| host.entity_position(e)) else {
+        return false;
+    };
+    let cell = [
+        at[0].floor() as i32,
+        at[1].floor() as i32,
+        at[2].floor() as i32,
+    ];
     if host.block(cell) != ID {
         return false;
     }
-    let Some((_, _, rail, powered)) = state_of(&*host, cell) else { return false };
+    let Some((_, _, rail, powered)) = state_of(&*host, cell) else {
+        return false;
+    };
     let has_passengers = !carts::passengers(host, cart).is_empty();
     rules::action_for_cart(rail, powered, has_passengers).should_disassemble()
 }
@@ -148,10 +185,19 @@ pub(crate) fn cart_on_disassembler(host: &mut dyn Host, cart: u32) -> bool {
 fn place_on_rail(host: &mut dyn Host, pos: Pos, player: u128, facing: Dir, creative: bool) -> bool {
     let block = host.block(pos);
     let Some(kind) = RailType::of_block(&block) else {
-        host.action_bar(player, Text::translate_with_fallback("create.block.cart_assembler.invalid", "Place a Cart Assembler on a rail", &[]));
+        host.action_bar(
+            player,
+            Text::translate_with_fallback(
+                "create.block.cart_assembler.invalid",
+                "Place a Cart Assembler on a rail",
+                &[],
+            ),
+        );
         return false;
     };
-    let Some(shape) = host.block_property(pos, "shape") else { return false };
+    let Some(shape) = host.block_property(pos, "shape") else {
+        return false;
+    };
     if !rules::is_assembler_shape(&shape) {
         return false;
     }
@@ -173,12 +219,19 @@ fn place_on_rail(host: &mut dyn Host, pos: Pos, player: u128, facing: Dir, creat
 }
 
 impl Hooks for Assemblers {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
     /// An empty tag: the value boxes add the saved `ScrollValue` to every block's tag (`value_box::decorate`).
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(Compound::new)
     }
 
@@ -189,7 +242,10 @@ impl Hooks for Assemblers {
     }
 
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if now % 1200 == 0 {
                 if let Ok(mut last) = LAST.lock() {
@@ -215,8 +271,12 @@ impl Hooks for Assemblers {
         let (x, y, z) = (f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
         let mut cart = None;
         for id in host.entities_in(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
-            let Some(entity) = host.entity(id) else { continue };
-            let Some(kind) = host.entity_kind(entity) else { continue };
+            let Some(entity) = host.entity(id) else {
+                continue;
+            };
+            let Some(kind) = host.entity_kind(entity) else {
+                continue;
+            };
             if is_minecart(&kind) && rules::can_assemble_to(&kind, kind == "minecraft:minecart") {
                 cart = Some(id);
                 break;
@@ -227,7 +287,10 @@ impl Hooks for Assemblers {
         let key = (dimension.to_owned(), pos);
         {
             let Ok(mut last) = LAST.lock() else { return };
-            if last.get(&key).is_some_and(|seen| now - seen < i64::from(rules::ASSEMBLY_COOLDOWN)) {
+            if last
+                .get(&key)
+                .is_some_and(|seen| now - seen < i64::from(rules::ASSEMBLY_COOLDOWN))
+            {
                 return;
             }
             last.insert(key, now);
@@ -244,13 +307,21 @@ impl Hooks for Assemblers {
         let pos = event.pos;
         let item: &str = &event.stack.item;
         if item == ID {
-            let Some(player) = host.acting_player() else { return Flow::Cancel };
+            let Some(player) = host.acting_player() else {
+                return Flow::Cancel;
+            };
             if util::click_repeated_anywhere(host, player.uuid) {
                 return Flow::Cancel;
             }
             util::click_taken(host, player.uuid, pos);
             let facing = rules::dir_of_yaw(player.yaw);
-            if place_on_rail(host, pos, player.uuid, facing, player.game_mode == util::CREATIVE) {
+            if place_on_rail(
+                host,
+                pos,
+                player.uuid,
+                facing,
+                player.game_mode == util::CREATIVE,
+            ) {
                 util::create_sound_at(host, "wrench_rotate", pos, 0.5, 1.0);
             }
             return Flow::Cancel;
@@ -262,12 +333,18 @@ impl Hooks for Assemblers {
             return wrench(host, pos);
         }
         // `useItemOn`: another rail replaces the one the assembler stands for.
-        let Some(held) = RailType::of_block(item) else { return Flow::Continue };
-        let Some((_, _, current, _)) = state_of(&*host, pos) else { return Flow::Continue };
+        let Some(held) = RailType::of_block(item) else {
+            return Flow::Continue;
+        };
+        let Some((_, _, current, _)) = state_of(&*host, pos) else {
+            return Flow::Continue;
+        };
         if held == current {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
@@ -283,7 +360,13 @@ impl Hooks for Assemblers {
 
 /// `onWrenched`: a quarter turn of the assembler (shape and `backwards`).
 fn rotate(host: &mut dyn Host, pos: Pos) {
-    let Some(shape) = host.block_property(pos, "shape").as_deref().and_then(Shape::from_name) else { return };
+    let Some(shape) = host
+        .block_property(pos, "shape")
+        .as_deref()
+        .and_then(Shape::from_name)
+    else {
+        return;
+    };
     let backwards = host.block_property(pos, "backwards").as_deref() == Some("true");
     let (next, back) = controller::rotate(shape, backwards, Rotation::Clockwise90);
     host.set_block_property(pos, "shape", next.name());
@@ -294,7 +377,9 @@ fn rotate(host: &mut dyn Host, pos: Pos) {
 
 /// `onSneakWrenched`: back to the plain rail, the assembler item returned to a survival player.
 fn pick_up(host: &mut dyn Host, pos: Pos) {
-    let Some((shape, backwards, rail, _)) = state_of(&*host, pos) else { return };
+    let Some((shape, backwards, rail, _)) = state_of(&*host, pos) else {
+        return;
+    };
     if let Some(player) = host.acting_player() {
         if player.game_mode != util::CREATIVE {
             host.give_items(ID, 1);

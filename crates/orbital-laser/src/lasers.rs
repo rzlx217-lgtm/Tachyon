@@ -78,7 +78,10 @@ pub const PLASMA: Laser = Laser {
         ("minecraft:smooth_basalt", 0.10),
     ],
     bowl_floor: ("minecraft:magma_block", 0.2, "minecraft:obsidian"),
-    bottom: &[(3, 0, 0, "minecraft:magma_block"), (2, 1, 3, "minecraft:lava")],
+    bottom: &[
+        (3, 0, 0, "minecraft:magma_block"),
+        (2, 1, 3, "minecraft:lava"),
+    ],
     particle_a: "particle minecraft:flame {x} {y} {z} {r} 3 {r} 0.25 60 force",
     particle_b: "particle minecraft:lava {x} {y} {z} {r} 1 {r} 0 25 force",
 };
@@ -188,7 +191,10 @@ pub const METEOR: Laser = Laser {
         ("minecraft:tuff", 0.1),
     ],
     bowl_floor: ("minecraft:magma_block", 0.25, "minecraft:blackstone"),
-    bottom: &[(6, 0, 0, "minecraft:magma_block"), (5, 1, 4, "minecraft:lava")],
+    bottom: &[
+        (6, 0, 0, "minecraft:magma_block"),
+        (5, 1, 4, "minecraft:lava"),
+    ],
     particle_a: "particle minecraft:lava {x} {y} {z} {r} 2 {r} 0 50 force",
     particle_b: "particle minecraft:flame {x} {y} {z} {r} 2 {r} 0.1 60 force",
 };
@@ -224,7 +230,10 @@ pub const MOTHERSHIP: Laser = Laser {
         ("minecraft:cyan_stained_glass", 0.1),
     ],
     bowl_floor: ("minecraft:magma_block", 0.25, "minecraft:obsidian"),
-    bottom: &[(4, 0, 0, "minecraft:magma_block"), (3, 1, 3, "minecraft:lava")],
+    bottom: &[
+        (4, 0, 0, "minecraft:magma_block"),
+        (3, 1, 3, "minecraft:lava"),
+    ],
     particle_a: "particle minecraft:flame {x} {y} {z} {r} 3 {r} 0.2 50 force",
     particle_b: "particle minecraft:lava {x} {y} {z} {r} 1 {r} 0 20 force",
 };
@@ -261,7 +270,10 @@ pub const DOWNFALL: Laser = Laser {
         ("minecraft:cobbled_deepslate", 0.1),
     ],
     bowl_floor: ("minecraft:crying_obsidian", 0.1, "minecraft:obsidian"),
-    bottom: &[(4, 0, 0, "minecraft:crying_obsidian"), (2, 1, 2, "minecraft:obsidian")],
+    bottom: &[
+        (4, 0, 0, "minecraft:crying_obsidian"),
+        (2, 1, 2, "minecraft:obsidian"),
+    ],
     particle_a: "particle minecraft:portal {x} {y} {z} {r} 3 {r} 3 120 force",
     particle_b: "particle minecraft:reverse_portal {x} {y} {z} {r} 2 {r} 0.2 40 force",
 };
@@ -300,7 +312,10 @@ pub const PLANET_KILLER: Laser = Laser {
         ("minecraft:smooth_basalt", 0.1),
     ],
     bowl_floor: ("minecraft:magma_block", 0.2, "minecraft:obsidian"),
-    bottom: &[(10, 0, 0, "minecraft:magma_block"), (9, 1, 5, "minecraft:lava")],
+    bottom: &[
+        (10, 0, 0, "minecraft:magma_block"),
+        (9, 1, 5, "minecraft:lava"),
+    ],
     particle_a: "particle minecraft:soul_fire_flame {x} {y} {z} {r} 3 {r} 0.2 60 force",
     particle_b: "particle minecraft:lava {x} {y} {z} {r} 1 {r} 0 25 force",
 };
@@ -526,7 +541,23 @@ pub const TSUNAMI: Laser = Laser {
     particle_b: "particle minecraft:cloud {x} {y} {z} {r} 2 {r} 0.2 20 force",
 };
 
-pub const LASERS: [&Laser; 15] = [&PLASMA, &GODLY, &BLACK_HOLE, &METEOR, &MOTHERSHIP, &DOWNFALL, &PLANET_KILLER, &CRYSTAL_BLOOM, &SINKHOLE, &PAYLOAD, &NUKE, &ROD, &SUPERCELL, &HURRICANE, &TSUNAMI];
+pub const LASERS: [&Laser; 15] = [
+    &PLASMA,
+    &GODLY,
+    &BLACK_HOLE,
+    &METEOR,
+    &MOTHERSHIP,
+    &DOWNFALL,
+    &PLANET_KILLER,
+    &CRYSTAL_BLOOM,
+    &SINKHOLE,
+    &PAYLOAD,
+    &NUKE,
+    &ROD,
+    &SUPERCELL,
+    &HURRICANE,
+    &TSUNAMI,
+];
 
 /// The ship lasers: they share the mothership's arrival and its approach and arrival choices.
 pub fn is_ship(l: &Laser) -> bool {

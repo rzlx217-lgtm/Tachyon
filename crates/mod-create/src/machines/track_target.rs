@@ -21,17 +21,19 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeServerPlayer,
+    NetFromClientEvent, PlaceBlockEvent, PlayerTickEvent, Tag, UseItemOnEvent,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::trains::edge_blocks as rules;
 use create_kinetics::rules::trains::graph::EdgePointType;
-use create_kinetics::rules::trains::graph_helper::{OverlapResult, TrackQuery, with_graph_location};
+use create_kinetics::rules::trains::graph_helper::{
+    OverlapResult, TrackQuery, with_graph_location,
+};
 use create_kinetics::rules::trains::targeting::BezierTrackPointLocation;
 use create_kinetics::rules::trains::track_block::nearest_track_axis;
 use create_kinetics::rules::trains::track_overlay::{self as overlay, CurveClick, CurveUse};
-use create_kinetics::Pos;
-use crate::compat::{
-    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeServerPlayer, NetFromClientEvent, PlaceBlockEvent,
-    PlayerTickEvent, Tag, UseItemOnEvent,
-};
 
 use super::track as world;
 use super::train_net as net;
@@ -54,7 +56,8 @@ pub(super) struct Selection {
 
 /// What each player's selection should be on the held stack (`Some(None)` clears it), and the item that holds it. Written by the
 /// next inventory tick and read first by every click.
-static PENDING: LazyLock<Mutex<HashMap<u128, (String, Option<Selection>)>>> = LazyLock::new(Mutex::default);
+static PENDING: LazyLock<Mutex<HashMap<u128, (String, Option<Selection>)>>> =
+    LazyLock::new(Mutex::default);
 static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 struct Targets;
@@ -106,7 +109,10 @@ fn from_tag(tag: &Tag) -> Option<Selection> {
             Some(Tag::Int(s)) => *s,
             _ => return None,
         };
-        Some(BezierTrackPointLocation { curve_target: key, segment })
+        Some(BezierTrackPointLocation {
+            curve_target: key,
+            segment,
+        })
     });
     Some(Selection { pos, front, bezier })
 }
@@ -135,7 +141,13 @@ fn deny(host: &mut dyn Host, pos: Pos, volume: f32) {
 }
 
 /// `useOn` on a track block: the first click.
-fn pick(host: &mut dyn Host, player: &NativeServerPlayer, item: &str, ty: EdgePointType, pos: Pos) -> Flow {
+fn pick(
+    host: &mut dyn Host,
+    player: &NativeServerPlayer,
+    item: &str,
+    ty: EdgePointType,
+    pos: Pos,
+) -> Flow {
     if !util::first_click(&*host, player.uuid, pos) {
         return Flow::Cancel;
     }
@@ -145,13 +157,24 @@ fn pick(host: &mut dyn Host, player: &NativeServerPlayer, item: &str, ty: EdgePo
     let axes = query.axes(pos);
     let look = world::look_of(player.yaw, player.pitch);
     let (_, front) = nearest_track_axis(&axes, look);
-    let result = net::with_nets(&*host, |nets| with_graph_location(&query, nets, pos, front, None, ty).0).unwrap_or(OverlapResult::NoTrack);
+    let result = net::with_nets(&*host, |nets| {
+        with_graph_location(&query, nets, pos, front, None, ty).0
+    })
+    .unwrap_or(OverlapResult::NoTrack);
     if let Some(key) = result.feedback() {
         net::say(host, player.uuid, key, &[]);
         deny(host, pos, 0.5);
         return Flow::Cancel;
     }
-    set_pending(player.uuid, item, Some(Selection { pos, front, bezier: None }));
+    set_pending(
+        player.uuid,
+        item,
+        Some(Selection {
+            pos,
+            front,
+            bezier: None,
+        }),
+    );
     net::say(host, player.uuid, "create.track_target.set", &[]);
     click_sound(host, pos, 1.0, 1.0);
     Flow::Cancel
@@ -159,11 +182,17 @@ fn pick(host: &mut dyn Host, player: &NativeServerPlayer, item: &str, ty: EdgePo
 
 /// `CurvedTrackSelectionPacket.applySettings`: a click on a segment of a curve with the item in hand.
 fn select_curve(host: &mut dyn Host, player: &NativeServerPlayer, click: CurveClick) {
-    let Some(stack) = host.held_stack(player.uuid) else { return };
+    let Some(stack) = host.held_stack(player.uuid) else {
+        return;
+    };
     let item = stack.item.to_string();
     let Some(ty) = type_of(&item) else { return };
     // `maxRange()`: `maxTrackPlacementLength + 16` blocks from the player to the block entity that holds the curve.
-    let eye = [player.position[0], player.position[1] + if player.sneaking { 1.27 } else { 1.62 }, player.position[2]];
+    let eye = [
+        player.position[0],
+        player.position[1] + if player.sneaking { 1.27 } else { 1.62 },
+        player.position[2],
+    ];
     if !overlay_reach(eye, click.block) || world::shape_at(&*host, click.block).is_none() {
         return;
     }
@@ -174,23 +203,40 @@ fn select_curve(host: &mut dyn Host, player: &NativeServerPlayer, click: CurveCl
         click_sound(host, pos, 1.0, 0.5);
         return;
     }
-    let bezier = BezierTrackPointLocation { curve_target: click.curve, segment: click.segment };
+    let bezier = BezierTrackPointLocation {
+        curve_target: click.curve,
+        segment: click.segment,
+    };
     world::register_now(&*host, pos);
     let query = net::query(&*host);
-    let result = net::with_nets(&*host, |nets| with_graph_location(&query, nets, pos, click.front, Some(bezier), ty).0).unwrap_or(OverlapResult::NoTrack);
+    let result = net::with_nets(&*host, |nets| {
+        with_graph_location(&query, nets, pos, click.front, Some(bezier), ty).0
+    })
+    .unwrap_or(OverlapResult::NoTrack);
     if let Some(key) = result.feedback() {
         net::say(host, player.uuid, key, &[]);
         deny(host, pos, 0.5);
         return;
     }
-    set_pending(player.uuid, &item, Some(Selection { pos, front: click.front, bezier: Some(bezier) }));
+    set_pending(
+        player.uuid,
+        &item,
+        Some(Selection {
+            pos,
+            front: click.front,
+            bezier: Some(bezier),
+        }),
+    );
     net::say(host, player.uuid, "create.track_target.set", &[]);
     click_sound(host, pos, 1.0, 1.0);
 }
 
 fn overlay_reach(eye: [f64; 3], block: Pos) -> bool {
     let range = f64::from(MAX_LENGTH + 16);
-    (0..3).map(|i| (f64::from(block[i]) + 0.5 - eye[i]).powi(2)).sum::<f64>() <= range * range
+    (0..3)
+        .map(|i| (f64::from(block[i]) + 0.5 - eye[i]).powi(2))
+        .sum::<f64>()
+        <= range * range
 }
 
 /// The curve clicks the clients sent, to answer in the sender's own turn.
@@ -206,8 +252,12 @@ impl Hooks for Targets {
     /// `TrackTargetingBlockItem.useOn`.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         let item = &*event.stack.item;
-        let Some(ty) = type_of(item) else { return Flow::Continue };
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(ty) = type_of(item) else {
+            return Flow::Continue;
+        };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
@@ -231,8 +281,16 @@ impl Hooks for Targets {
             return Flow::Cancel;
         };
         // `placedPos`: the clicked block itself when it can be replaced, otherwise the one beside it.
-        let placed = if world::can_replace(&*host, pos) { pos } else { util::add(pos, event.face) };
-        if !rules::closer_than(selected.pos, placed, rules::targeting_reach(selected.bezier.is_some(), MAX_LENGTH)) {
+        let placed = if world::can_replace(&*host, pos) {
+            pos
+        } else {
+            util::add(pos, event.face)
+        };
+        if !rules::closer_than(
+            selected.pos,
+            placed,
+            rules::targeting_reach(selected.bezier.is_some(), MAX_LENGTH),
+        ) {
             if util::first_click(&*host, player.uuid, pos) {
                 net::say(host, player.uuid, "create.track_target.too_far", &[]);
             }
@@ -248,7 +306,9 @@ impl Hooks for Targets {
         if type_of(item).is_none() || host.block(event.pos) != item {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         // The selection is spent by a placement whether or not it could be read (Create clears it before it tries); the next
         // inventory tick takes it off the stack, so the next click on a track is a new first point.
         let selected = selection(player.uuid, event.stack);
@@ -287,10 +347,13 @@ impl Hooks for Targets {
         if net::lock(&CLICKS).is_empty() {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let mine: Vec<CurveClick> = {
             let mut clicks = net::lock(&CLICKS);
-            let (mine, rest): (Vec<_>, Vec<_>) = clicks.drain(..).partition(|(who, _)| *who == player.uuid);
+            let (mine, rest): (Vec<_>, Vec<_>) =
+                clicks.drain(..).partition(|(who, _)| *who == player.uuid);
             *clicks = rest;
             mine.into_iter().map(|(_, click)| click).collect()
         };
@@ -305,9 +368,15 @@ impl Hooks for Targets {
         if !event.selected || PENDING_COUNT.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
-        let Some((item, value)) = net::lock(&PENDING).get(&player.uuid).cloned() else { return };
-        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
+        let Some((item, value)) = net::lock(&PENDING).get(&player.uuid).cloned() else {
+            return;
+        };
+        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else {
+            return;
+        };
         if *stack.item != *item {
             return;
         }

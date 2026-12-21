@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use crate::compat::{
-    Flow, Hooks, Host, ItemStack, LeftClickBlockEvent, LevelTickPostEvent, LivingIncomingDamageV3Event, PlayerTickEvent,
+    Flow, Hooks, Host, ItemStack, LeftClickBlockEvent, LevelTickPostEvent,
+    LivingIncomingDamageV3Event, PlayerTickEvent,
 };
 
 use crate::util;
@@ -23,7 +24,11 @@ static HOLDERS: Mutex<Vec<(u128, f32, [f64; 3])>> = Mutex::new(Vec::new());
 static PENDING: Mutex<Vec<(u32, f32, f32, [f64; 3])>> = Mutex::new(Vec::new());
 /// `EntityTypeTags.ARTHROPOD`.
 static ARTHROPODS: [&str; 5] = [
-    "minecraft:spider", "minecraft:cave_spider", "minecraft:bee", "minecraft:silverfish", "minecraft:endermite",
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:bee",
+    "minecraft:silverfish",
+    "minecraft:endermite",
 ];
 
 struct Sword;
@@ -48,8 +53,12 @@ impl Hooks for Sword {
         let Some(player) = host.acting_player() else {
             return;
         };
-        let holds = host.held_stack(player.uuid).is_some_and(|stack: ItemStack| &*stack.item == ID);
-        let mut holders = HOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let holds = host
+            .held_stack(player.uuid)
+            .is_some_and(|stack: ItemStack| &*stack.item == ID);
+        let mut holders = HOLDERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         holders.retain(|(uuid, _, _)| *uuid != player.uuid);
         if holds {
             holders.push((player.uuid, player.yaw, player.position));
@@ -73,7 +82,10 @@ impl Hooks for Sword {
         let Some((yaw, position)) = holder else {
             return Flow::Continue;
         };
-        PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((event.victim, yaw, 2.0, position));
+        PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((event.victim, yaw, 2.0, position));
         Flow::Cancel
     }
 
@@ -82,22 +94,34 @@ impl Hooks for Sword {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if host.held_stack(player.uuid).is_some_and(|stack: ItemStack| &*stack.item == ID) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack: ItemStack| &*stack.item == ID)
+        {
             util::create_sound_at(host, "cardboard_bonk", event.pos, 0.5, 1.85);
         }
         Flow::Continue
     }
 
     fn level_tick_post(&self, host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
-        let jobs: Vec<(u32, f32, f32, [f64; 3])> =
-            std::mem::take(&mut *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let jobs: Vec<(u32, f32, f32, [f64; 3])> = std::mem::take(
+            &mut *PENDING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         let mut seen = BTreeSet::new();
         for (id, yaw, strength, position) in jobs {
             if !seen.insert(id) {
                 continue;
             }
             // `CARDBOARD_SWORD.playFrom(attacker, 0.75f, 1.85f)`: at the attacker's block.
-            util::create_sound(host, "cardboard_bonk", position.map(|v| v.floor() + 0.5), 0.75, 1.85);
+            util::create_sound(
+                host,
+                "cardboard_bonk",
+                position.map(|v| v.floor() + 0.5),
+                0.75,
+                1.85,
+            );
             if let Some(entity) = host.entity(id) {
                 entity.push(host.new_server(), push_for(yaw, strength));
                 let _ = util::game_time(&*host);

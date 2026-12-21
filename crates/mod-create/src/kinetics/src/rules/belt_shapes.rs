@@ -15,8 +15,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::belt::{Part, Slope};
 use crate::Dir;
+use crate::belt::{Part, Slope};
 
 /// A set of voxels `(x, y, z)`, each one pixel: x and z 0 to 15, y -5 to 20.
 type Voxels = BTreeSet<(i32, i32, i32)>;
@@ -149,7 +149,14 @@ fn belt_shape(facing: Dir, slope: Slope, part: Part) -> Voxels {
                 return turned(&full, facing);
             }
             // The start's closed end is behind it, at the north when facing south.
-            turned(&if start { compose(&full, &end) } else { compose(&end, &full) }, facing)
+            turned(
+                &if start {
+                    compose(&full, &end)
+                } else {
+                    compose(&end, &full)
+                },
+                facing,
+            )
         }
         Slope::Upward | Slope::Downward => {
             let part_shape = slope_part(slope == Slope::Upward);
@@ -158,7 +165,11 @@ fn belt_shape(facing: Dir, slope: Slope, part: Part) -> Voxels {
             }
             let end = flat_end();
             turned(
-                &if start { compose(&part_shape, &end) } else { compose(&end, &part_shape) },
+                &if start {
+                    compose(&part_shape, &end)
+                } else {
+                    compose(&end, &part_shape)
+                },
                 facing,
             )
         }
@@ -229,7 +240,10 @@ fn grid_of(voxels: &Voxels) -> Grid {
 /// the axes of `extend_order` in turn as far as the voxels stay filled.
 fn cut(voxels: &Voxels, origin_order: [usize; 3], extend_order: [usize; 3]) -> Vec<Box16> {
     let mut left = grid_of(voxels);
-    let mut cells: Vec<[usize; 3]> = voxels.iter().map(|v| [v.0 as usize, (v.1 + 5) as usize, v.2 as usize]).collect();
+    let mut cells: Vec<[usize; 3]> = voxels
+        .iter()
+        .map(|v| [v.0 as usize, (v.1 + 5) as usize, v.2 as usize])
+        .collect();
     cells.sort_by_key(|c| origin_order.map(|axis| c[axis]));
     let mut boxes = Vec::new();
     for origin in cells {
@@ -281,7 +295,14 @@ fn cut(voxels: &Voxels, origin_order: [usize; 3], extend_order: [usize; 3]) -> V
 
 /// Cuts a voxel set into boxes, with the fewest of the tries over every order of axes.
 fn boxes_of(voxels: &Voxels) -> Vec<Box16> {
-    let orders: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let orders: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
     let mut best: Option<Vec<Box16>> = None;
     for origin in orders {
         for extend in orders {
@@ -336,7 +357,12 @@ pub fn collision(facing: Dir, slope: Slope, part: Part, casing: bool) -> Vec<Box
 
 /// The key of a state in a shape table whose properties are `facing, slope, part, casing`.
 pub fn key(facing: Dir, slope: Slope, part: Part, casing: bool) -> String {
-    format!("{},{},{},{casing}", facing.name(), slope.name(), part.name())
+    format!(
+        "{},{},{},{casing}",
+        facing.name(),
+        slope.name(),
+        part.name()
+    )
 }
 
 pub const FACINGS: [Dir; 4] = [Dir::North, Dir::South, Dir::East, Dir::West];
@@ -352,7 +378,9 @@ pub fn table_json() -> String {
                     let show = |boxes: Vec<Box16>| {
                         let inner: Vec<String> = boxes
                             .iter()
-                            .map(|b| format!("[{},{},{},{},{},{}]", b[0], b[1], b[2], b[3], b[4], b[5]))
+                            .map(|b| {
+                                format!("[{},{},{},{},{},{}]", b[0], b[1], b[2], b[3], b[4], b[5])
+                            })
                             .collect();
                         format!("[{}]", inner.join(","))
                     };
@@ -380,10 +408,22 @@ mod tests {
     #[test]
     fn a_flat_middle_block_is_the_full_box_along_the_belt() {
         // `FLAT_FULL_PART`: box(1, 3, 0, 15, 13, 16) for a belt along z, turned for x.
-        assert_eq!(outline(Dir::South, Slope::Horizontal, Part::Middle, false), vec![[1, 3, 0, 15, 13, 16]]);
-        assert_eq!(outline(Dir::North, Slope::Horizontal, Part::Pulley, false), vec![[1, 3, 0, 15, 13, 16]]);
-        assert_eq!(outline(Dir::East, Slope::Horizontal, Part::Middle, false), vec![[0, 3, 1, 16, 13, 15]]);
-        assert_eq!(collision(Dir::West, Slope::Horizontal, Part::Middle, false), vec![[0, 3, 1, 16, 13, 15]]);
+        assert_eq!(
+            outline(Dir::South, Slope::Horizontal, Part::Middle, false),
+            vec![[1, 3, 0, 15, 13, 16]]
+        );
+        assert_eq!(
+            outline(Dir::North, Slope::Horizontal, Part::Pulley, false),
+            vec![[1, 3, 0, 15, 13, 16]]
+        );
+        assert_eq!(
+            outline(Dir::East, Slope::Horizontal, Part::Middle, false),
+            vec![[0, 3, 1, 16, 13, 15]]
+        );
+        assert_eq!(
+            collision(Dir::West, Slope::Horizontal, Part::Middle, false),
+            vec![[0, 3, 1, 16, 13, 15]]
+        );
     }
 
     #[test]
@@ -391,7 +431,9 @@ mod tests {
         // Facing south, the start's closed end is the north half: its rounded edge is at z 0.
         let start = outline(Dir::South, Slope::Horizontal, Part::Start, false);
         let covers = |boxes: &[Box16], x: i32, y: i32, z: i32| {
-            boxes.iter().any(|b| b[0] <= x && x < b[3] && b[1] <= y && y < b[4] && b[2] <= z && z < b[5])
+            boxes
+                .iter()
+                .any(|b| b[0] <= x && x < b[3] && b[1] <= y && y < b[4] && b[2] <= z && z < b[5])
         };
         // The corner pixel of the rounded end is missing, the south half is full.
         assert!(!covers(&start, 1, 3, 0));
@@ -413,14 +455,22 @@ mod tests {
         // for each pixel north: the slice at z 15 - i reaches i + 6.
         let down = collision(Dir::South, Slope::Downward, Part::Middle, false);
         let height_at = |boxes: &[Box16], z: i32| {
-            boxes.iter().filter(|b| b[2] <= z && z < b[5]).map(|b| b[4]).max().unwrap_or(0)
+            boxes
+                .iter()
+                .filter(|b| b[2] <= z && z < b[5])
+                .map(|b| b[4])
+                .max()
+                .unwrap_or(0)
         };
         for i in 0..13 {
             assert_eq!(height_at(&down, 15 - i), i + 6, "slice {i}");
         }
         // The mask stops collision at 19 pixels, the outline goes on to 21.
         assert_eq!(top(&down), 19);
-        assert_eq!(top(&outline(Dir::South, Slope::Downward, Part::Middle, false)), 21);
+        assert_eq!(
+            top(&outline(Dir::South, Slope::Downward, Part::Middle, false)),
+            21
+        );
         // Ascending is the same the other way along z.
         let up = collision(Dir::South, Slope::Upward, Part::Middle, false);
         for z in 0..14 {
@@ -436,7 +486,13 @@ mod tests {
     fn a_sloped_end_is_flat_on_the_end_half() {
         // Descending south, the end block's south half is the flat end (the belt ends there).
         let end = collision(Dir::South, Slope::Downward, Part::End, false);
-        let height_at = |z: i32| end.iter().filter(|b| b[2] <= z && z < b[5]).map(|b| b[4]).max().unwrap_or(0);
+        let height_at = |z: i32| {
+            end.iter()
+                .filter(|b| b[2] <= z && z < b[5])
+                .map(|b| b[4])
+                .max()
+                .unwrap_or(0)
+        };
         // The flat end is 12 pixels thick at its very edge and 13 inside it; the sloped half climbs.
         assert_eq!(height_at(12), 13);
         assert_eq!(height_at(15), 12);
@@ -447,7 +503,11 @@ mod tests {
     fn a_casing_fills_the_block_under_the_belt() {
         // A flat cased belt block is solid to 11 pixels under the belt.
         let boxes = outline(Dir::South, Slope::Horizontal, Part::Middle, true);
-        assert!(boxes.iter().any(|b| b[0] == 0 && b[3] == 16 && b[1] == 0 && b[4] >= 11));
+        assert!(
+            boxes
+                .iter()
+                .any(|b| b[0] == 0 && b[3] == 16 && b[1] == 0 && b[4] >= 11)
+        );
         assert_eq!(top(&boxes), 13);
         // Vertical and sideways belts have no casing shape of their own.
         assert_eq!(
@@ -463,12 +523,18 @@ mod tests {
     #[test]
     fn a_vertical_belt_stands_on_its_end_with_its_start_at_the_bottom() {
         let covers = |boxes: &[Box16], x: i32, y: i32, z: i32| {
-            boxes.iter().any(|b| b[0] <= x && x < b[3] && b[1] <= y && y < b[4] && b[2] <= z && z < b[5])
+            boxes
+                .iter()
+                .any(|b| b[0] <= x && x < b[3] && b[1] <= y && y < b[4] && b[2] <= z && z < b[5])
         };
         // Facing south (a positive way): the belt is 10 pixels thick in z, 14 wide in x.
         let middle = outline(Dir::South, Slope::Vertical, Part::Middle, false);
-        assert!(covers(&middle, 8, 8, 8) && covers(&middle, 1, 0, 3) && covers(&middle, 14, 15, 12));
-        assert!(!covers(&middle, 0, 8, 8) && !covers(&middle, 8, 8, 2) && !covers(&middle, 8, 8, 13));
+        assert!(
+            covers(&middle, 8, 8, 8) && covers(&middle, 1, 0, 3) && covers(&middle, 14, 15, 12)
+        );
+        assert!(
+            !covers(&middle, 0, 8, 8) && !covers(&middle, 8, 8, 2) && !covers(&middle, 8, 8, 13)
+        );
         // Across x for a belt facing east.
         let east = outline(Dir::East, Slope::Vertical, Part::Middle, false);
         assert!(covers(&east, 8, 8, 1) && !covers(&east, 2, 8, 8) && covers(&east, 3, 8, 8));
@@ -485,14 +551,21 @@ mod tests {
             for slope in Slope::ALL {
                 for part in Part::ALL {
                     for casing in [false, true] {
-                        for boxes in [outline(facing, slope, part, casing), collision(facing, slope, part, casing)] {
+                        for boxes in [
+                            outline(facing, slope, part, casing),
+                            collision(facing, slope, part, casing),
+                        ] {
                             assert!(!boxes.is_empty(), "{facing:?} {slope:?} {part:?}");
                             assert!(
                                 boxes.len() <= MAX_BOXES,
                                 "{facing:?} {slope:?} {part:?} {casing}: {} boxes",
                                 boxes.len()
                             );
-                            assert!(boxes.iter().all(|b| b[0] >= 0 && b[3] <= 16 && b[2] >= 0 && b[5] <= 16 && b[1] >= 0));
+                            assert!(boxes.iter().all(|b| b[0] >= 0
+                                && b[3] <= 16
+                                && b[2] >= 0
+                                && b[5] <= 16
+                                && b[1] >= 0));
                         }
                     }
                 }
@@ -502,7 +575,8 @@ mod tests {
 
     #[test]
     fn the_checked_in_table_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/content/_belt_shapes_gen.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/content/_belt_shapes_gen.json");
         let current = table_json();
         // `tools/check_module.sh` tests a copy of `native/` with no `tools/` beside it.
         if !path.parent().is_some_and(|dir| dir.exists()) {
@@ -511,7 +585,9 @@ mod tests {
         if std::env::var_os("BELT_SHAPES_WRITE").is_some() {
             std::fs::write(&path, &current).unwrap();
         }
-        let saved = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+        let saved = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             saved == current,
             "tools/content/_belt_shapes_gen.json is stale: BELT_SHAPES_WRITE=1 cargo test belt_shapes"

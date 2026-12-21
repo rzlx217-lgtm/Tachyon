@@ -73,10 +73,21 @@ impl Networks {
 
     /// [`Networks::report`] for a Chain Conveyor, which also names the conveyors its chains
     /// reach (`links`, world positions).
-    pub fn report_linked(&mut self, dimension: &'static str, pos: Pos, node: Node, links: &[Pos]) -> (f32, bool) {
+    pub fn report_linked(
+        &mut self,
+        dimension: &'static str,
+        pos: Pos,
+        node: Node,
+        links: &[Pos],
+    ) -> (f32, bool) {
         let tick = self.tick;
         let known = self.links.entry(dimension).or_default();
-        if known.insert(pos, (links.to_vec(), tick)).map(|(old, _)| old).as_deref() != Some(links) {
+        if known
+            .insert(pos, (links.to_vec(), tick))
+            .map(|(old, _)| old)
+            .as_deref()
+            != Some(links)
+        {
             self.dirty = true;
         }
         self.report(dimension, pos, node)
@@ -133,7 +144,12 @@ impl Networks {
             let links: BTreeMap<Pos, Vec<Pos>> = self
                 .links
                 .get(dimension)
-                .map(|known| known.iter().map(|(pos, (to, _))| (*pos, to.clone())).collect())
+                .map(|known| {
+                    known
+                        .iter()
+                        .map(|(pos, (to, _))| (*pos, to.clone()))
+                        .collect()
+                })
                 .unwrap_or_default();
             let solution = solve_with_links(&nodes, &links);
             self.breaks
@@ -206,7 +222,10 @@ mod tests {
         networks.report(dimension, [2, 0, 0], shaft);
         assert_eq!(networks.network_at(dimension, [2, 0, 0]), None);
         networks.advance();
-        assert_eq!(networks.kind_at(dimension, [1, 0, 0]), Some(Kind::Shaft(Axis::X)));
+        assert_eq!(
+            networks.kind_at(dimension, [1, 0, 0]),
+            Some(Kind::Shaft(Axis::X))
+        );
         assert_eq!(networks.kind_at(dimension, [5, 0, 0]), None);
         let network = networks.network_at(dimension, [2, 0, 0]).unwrap();
         assert_eq!(network.capacity, MOTOR_CAPACITY * 16.0);
@@ -221,19 +240,43 @@ mod tests {
         let conveyor = Node::passive(Kind::chain_conveyor());
         let mut networks = Networks::default();
         networks.advance();
-        networks.report(dimension, [0, -1, 0], Node { kind: Kind::Motor(Dir::Up), ..motor() });
+        networks.report(
+            dimension,
+            [0, -1, 0],
+            Node {
+                kind: Kind::Motor(Dir::Up),
+                ..motor()
+            },
+        );
         networks.report_linked(dimension, [0, 0, 0], conveyor, &[[6, 0, 0]]);
         networks.report_linked(dimension, [6, 0, 0], conveyor, &[[0, 0, 0]]);
         networks.advance();
-        assert_eq!(networks.report_linked(dimension, [6, 0, 0], conveyor, &[[0, 0, 0]]).0, 16.0);
+        assert_eq!(
+            networks
+                .report_linked(dimension, [6, 0, 0], conveyor, &[[0, 0, 0]])
+                .0,
+            16.0
+        );
         // The chain is taken off (the first conveyor reports none, the other still lists it, as
         // Create's `removeInvalidConnections` takes a moment to drop it): the link goes with the
         // report, and the far conveyor stops once nothing reports the chain.
-        networks.report(dimension, [0, -1, 0], Node { kind: Kind::Motor(Dir::Up), ..motor() });
+        networks.report(
+            dimension,
+            [0, -1, 0],
+            Node {
+                kind: Kind::Motor(Dir::Up),
+                ..motor()
+            },
+        );
         networks.report_linked(dimension, [0, 0, 0], conveyor, &[]);
         networks.advance();
         networks.advance();
-        assert_eq!(networks.report_linked(dimension, [6, 0, 0], conveyor, &[]).0, 0.0);
+        assert_eq!(
+            networks
+                .report_linked(dimension, [6, 0, 0], conveyor, &[])
+                .0,
+            0.0
+        );
     }
 
     #[test]

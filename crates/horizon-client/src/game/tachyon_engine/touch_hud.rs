@@ -4,7 +4,9 @@ mod tests {
     use horizon_client::gamepad::{Button as PadButton, PadState};
     use horizon_client::hud::{HudAtlas, HudBatch, Rect};
     use horizon_client::tachyon_touch::hud::{self, Button, Control, Marker, State};
-    use horizon_client::tachyon_touch::{Mode, TouchContext, TouchControls, TouchFeedback, TouchRequest};
+    use horizon_client::tachyon_touch::{
+        Mode, TouchContext, TouchControls, TouchFeedback, TouchRequest,
+    };
     use std::time::Duration;
 
     #[test]
@@ -18,7 +20,13 @@ mod tests {
                 for scale in [0.75, 1.0, 1.5, 2.0] {
                     pad.settings.button_scale = scale;
                     let mut last: Option<f32> = None;
-                    for key in [Key::Debug, Key::Chat, Key::Pause, Key::Settings, Key::Perspective] {
+                    for key in [
+                        Key::Debug,
+                        Key::Chat,
+                        Key::Pause,
+                        Key::Settings,
+                        Key::Perspective,
+                    ] {
                         let p = pad.placement(key);
                         let [x, y, width, height] = p.rect(pad.aspect());
                         assert!(x >= 0. && y >= 0. && x + width <= 1. && y + height <= 1.);
@@ -30,7 +38,10 @@ mod tests {
                     }
                 }
                 pad.settings.layouts[0][Key::Chat as usize].center = [0.3, 0.2];
-                assert_eq!(pad.placement(Key::Chat).center, [if left { 0.7 } else { 0.3 }, 0.2]);
+                assert_eq!(
+                    pad.placement(Key::Chat).center,
+                    [if left { 0.7 } else { 0.3 }, 0.2]
+                );
             }
         }
     }
@@ -153,7 +164,9 @@ mod tests {
 
     #[test]
     fn starling_without_optional_textures_has_distinct_icons_and_feedback() {
-        use horizon_client::touch::{Control as Key, TouchControls as Pad, draw_single_mcpe_control};
+        use horizon_client::touch::{
+            Control as Key, TouchControls as Pad, draw_single_mcpe_control,
+        };
         let pad = Pad::default();
         let mut atlas = HudAtlas::loading();
         atlas.sprites.clear();
@@ -171,7 +184,10 @@ mod tests {
                 let normal: Vec<_> = b.vertices.iter().map(|v| v.color).collect();
                 b.vertices.clear();
                 draw_single_mcpe_control(&pad, &mut b, &atlas, key, bounds, 0xA6FFFFFF, true);
-                assert_ne!(normal, b.vertices.iter().map(|v| v.color).collect::<Vec<_>>());
+                assert_ne!(
+                    normal,
+                    b.vertices.iter().map(|v| v.color).collect::<Vec<_>>()
+                );
             }
         }
     }
@@ -234,10 +250,12 @@ mod tests {
             let mut control = button(c);
             let normal = paint(&a, &[control], &State::default(), 2.0, 0.5);
             assert!(!normal.vertices.is_empty(), "{c:?}");
-            assert!(normal
-                .vertices
-                .iter()
-                .all(|v| v.pos.iter().chain(&v.uv).all(|v| v.is_finite())));
+            assert!(
+                normal
+                    .vertices
+                    .iter()
+                    .all(|v| v.pos.iter().chain(&v.uv).all(|v| v.is_finite()))
+            );
             assert!(normal.vertices.iter().all(|v| v.color >> 24 <= 83));
             control.pressed = true;
             let pressed = paint(&a, &[control], &State::default(), 2.0, 0.5);
@@ -252,7 +270,11 @@ mod tests {
         let state = stick(Mode::Dpad, [1.0, 1.0]);
         let b = paint(&a, &[button(Control::Move)], &state, 2.0, 1.0);
         assert!(!b.vertices.is_empty());
-        assert!(b.vertices.iter().all(|v| v.pos.iter().all(|v| v.is_finite())));
+        assert!(
+            b.vertices
+                .iter()
+                .all(|v| v.pos.iter().all(|v| v.is_finite()))
+        );
     }
 
     #[test]
@@ -337,13 +359,41 @@ mod tests {
     fn contextual_icons_keep_swim_fly_mount_and_dpad_priority() {
         let mut a = HudAtlas::loading();
         let cases = [
-            (Control::Jump, [true, true, true, true], "controls/waterascend"),
-            (Control::Sneak, [true, true, true, true], "controls/waterdescend"),
-            (Control::Jump, [true, false, true, true], "controls/flyingascend"),
-            (Control::Sneak, [true, false, true, true], "controls/flyingdescend"),
-            (Control::Sneak, [true, false, false, true], "controls/dismount"),
-            (Control::Jump, [true, false, false, false], "controls/jump_dpad"),
-            (Control::Sneak, [true, false, false, false], "controls/sneak_dpad"),
+            (
+                Control::Jump,
+                [true, true, true, true],
+                "controls/waterascend",
+            ),
+            (
+                Control::Sneak,
+                [true, true, true, true],
+                "controls/waterdescend",
+            ),
+            (
+                Control::Jump,
+                [true, false, true, true],
+                "controls/flyingascend",
+            ),
+            (
+                Control::Sneak,
+                [true, false, true, true],
+                "controls/flyingdescend",
+            ),
+            (
+                Control::Sneak,
+                [true, false, false, true],
+                "controls/dismount",
+            ),
+            (
+                Control::Jump,
+                [true, false, false, false],
+                "controls/jump_dpad",
+            ),
+            (
+                Control::Sneak,
+                [true, false, false, false],
+                "controls/sneak_dpad",
+            ),
             (Control::Jump, [false; 4], "ui/jump"),
             (Control::Sneak, [false; 4], "ui/sneak"),
         ];
@@ -376,7 +426,10 @@ mod tests {
             };
             let b = paint(&a, &[control], &state, 1.0, 1.0);
             assert_eq!(b.vertices.len(), 6);
-            near(b.vertices[0].uv[0], 0.5 + i as f32 * 0.02 + 0.5 / a.width as f32);
+            near(
+                b.vertices[0].uv[0],
+                0.5 + i as f32 * 0.02 + 0.5 / a.width as f32,
+            );
         }
         a.sprites.remove("gui/bedrock/ui/jump_pressed");
         let control = Button {
@@ -392,7 +445,14 @@ mod tests {
     fn dpad_draws_diagonals_only_along_the_active_vertical_row() {
         let mut a = HudAtlas::loading();
         let names = [
-            "up", "left", "right", "down", "up_left", "up_right", "down_left", "down_right",
+            "up",
+            "left",
+            "right",
+            "down",
+            "up_left",
+            "up_right",
+            "down_left",
+            "down_right",
         ];
         for (i, name) in names.iter().enumerate() {
             a.sprites.insert(
@@ -495,7 +555,10 @@ mod tests {
                         .into_iter()
                         .filter(|c| t.visible(*c))
                         .collect::<Vec<_>>();
-                    assert_eq!(buttons.iter().map(|b| b.control).collect::<Vec<_>>(), expected);
+                    assert_eq!(
+                        buttons.iter().map(|b| b.control).collect::<Vec<_>>(),
+                        expected
+                    );
                     assert!(
                         !buttons
                             .iter()
@@ -601,7 +664,13 @@ mod tests {
         assert!(t.down(2, chat, Duration::ZERO));
         let buttons = t.hud_buttons();
         for control in [Control::Jump, Control::Chat] {
-            assert!(buttons.iter().find(|b| b.control == control).unwrap().pressed);
+            assert!(
+                buttons
+                    .iter()
+                    .find(|b| b.control == control)
+                    .unwrap()
+                    .pressed
+            );
         }
         let feedback = TouchFeedback {
             break_progress: 0.5,

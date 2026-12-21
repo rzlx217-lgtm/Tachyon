@@ -16,18 +16,18 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::analog_lever::{
-    self, CHANGE_DELAY, SETTLED_AFTER, change_state, click_pitch, eased, handle_angle,
-    indicator_colour, tick_timer,
-};
-use create_kinetics::rules::redstone_link::horizontal_angle;
-use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, CubeFace, Flow, Hooks,
     Host, IsSignalSourceEvent, LevelHost, ModBlockEntity, RightClickBlockEvent, ServerTickEvent,
     ServerTickPhase, StandaloneModelsEvent, StateForPlacementEvent, Tag,
 };
+use create_kinetics::rules::analog_lever::{
+    self, CHANGE_DELAY, SETTLED_AFTER, change_state, click_pitch, eased, handle_angle,
+    indicator_colour, tick_timer,
+};
+use create_kinetics::rules::redstone_link::horizontal_angle;
+use create_kinetics::{Dir, Pos, looking};
 
 use super::diodes_signal as signal;
 use crate::{int, util};
@@ -136,7 +136,10 @@ impl Hooks for AnalogLever {
 
     /// Prunes the levers that stopped ticking (their chunk unloaded, or the block went).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = SIGNALS.lock() {
                 table.retain(|_, (_, seen)| now - *seen < MAX_AGE);
@@ -144,7 +147,10 @@ impl Hooks for AnalogLever {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
@@ -162,7 +168,9 @@ impl Hooks for AnalogLever {
         if event.block != ID {
             return;
         }
-        let face = host.block_state_property(event.state, "face").unwrap_or("floor");
+        let face = host
+            .block_state_property(event.state, "face")
+            .unwrap_or("floor");
         let facing = host
             .block_state_property(event.state, "facing")
             .and_then(Dir::from_name)
@@ -190,7 +198,12 @@ impl Hooks for AnalogLever {
         draw.push();
         draw.rotate_about(UP, y_turn, CENTRE);
         draw.rotate_about(EAST, x_turn, CENTRE);
-        let strip = |uv: [f32; 4]| Some(CubeFace { sprite: INDICATOR_SPRITE, uv: Some(uv) });
+        let strip = |uv: [f32; 4]| {
+            Some(CubeFace {
+                sprite: INDICATOR_SPRITE,
+                uv: Some(uv),
+            })
+        };
         host.draw_cube(
             draw,
             [4.99, 1.0, 3.99],
@@ -251,7 +264,11 @@ impl Hooks for AnalogLever {
             } else {
                 let connected = analog_lever::connected_direction(face, facing.name());
                 let towards_support = Dir::from_name(connected).map(Dir::opposite);
-                if Some(util::dir(event.face)) == towards_support { state } else { 0 }
+                if Some(util::dir(event.face)) == towards_support {
+                    state
+                } else {
+                    0
+                }
             };
         }
         signal::mask(event);
@@ -295,7 +312,9 @@ impl Hooks for AnalogLever {
                 let since = util::long(nbt, SINCE);
                 let shown = eased(from, state as f32, (now - since) as f32);
                 entity.nbt.insert(STATE.into(), Tag::Int(next));
-                entity.nbt.insert(CHANGE_TIMER.into(), Tag::Int(CHANGE_DELAY));
+                entity
+                    .nbt
+                    .insert(CHANGE_TIMER.into(), Tag::Int(CHANGE_DELAY));
                 util::set_float(&mut entity.nbt, FROM, shown);
                 entity.nbt.insert(SINCE.into(), Tag::Long(now));
             }
@@ -354,7 +373,11 @@ mod tests {
         // The analog lever, a vanilla lever or button (with `powered`) and a block with a `face`
         // but no `facing`.
         level.block(&[("face", FACES), ("facing", FACING)]);
-        level.block(&[("face", FACES), ("facing", FACING), ("powered", &["false", "true"])]);
+        level.block(&[
+            ("face", FACES),
+            ("facing", FACING),
+            ("powered", &["false", "true"]),
+        ]);
         level.block(&[("face", FACES)]);
 
         let ours = level.find(&[("face", "ceiling"), ("facing", "east")]);

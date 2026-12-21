@@ -34,7 +34,13 @@ pub type Measure<'a> = &'a dyn Fn(&str) -> f32;
 
 // --- names ------------------------------------------------------------------------------------------------------------
 
-pub const INSTRUCTION_NAMES: [&str; 5] = ["Travel to Station", "Deliver Packages", "Fetch Packages", "Update Schedule Title", "Limit Max Speed"];
+pub const INSTRUCTION_NAMES: [&str; 5] = [
+    "Travel to Station",
+    "Deliver Packages",
+    "Fetch Packages",
+    "Update Schedule Title",
+    "Limit Max Speed",
+];
 pub const CONDITION_NAMES: [&str; 9] = [
     "Delay",
     "Time of Day",
@@ -48,11 +54,17 @@ pub const CONDITION_NAMES: [&str; 9] = [
 ];
 
 pub fn instruction_type(i: &ScheduleInstruction) -> usize {
-    super::schedule::INSTRUCTION_TYPES.iter().position(|t| *t == i.id()).unwrap_or(0)
+    super::schedule::INSTRUCTION_TYPES
+        .iter()
+        .position(|t| *t == i.id())
+        .unwrap_or(0)
 }
 
 pub fn condition_type(c: &WaitCondition) -> usize {
-    super::schedule::CONDITION_TYPES.iter().position(|t| *t == c.id()).unwrap_or(0)
+    super::schedule::CONDITION_TYPES
+        .iter()
+        .position(|t| *t == c.id())
+        .unwrap_or(0)
 }
 
 /// What a card or a condition shows (`getSummary`): an item icon and its text.
@@ -65,25 +77,41 @@ pub struct Summary {
 pub fn instruction_summary(i: &ScheduleInstruction) -> Summary {
     let item = match i {
         ScheduleInstruction::Destination { .. } => "create:track_station",
-        ScheduleInstruction::PackageDelivery | ScheduleInstruction::PackageRetrieval { .. } => "create:cardboard_package_12x12",
+        ScheduleInstruction::PackageDelivery | ScheduleInstruction::PackageRetrieval { .. } => {
+            "create:cardboard_package_12x12"
+        }
         ScheduleInstruction::Rename { .. } => "minecraft:name_tag",
         ScheduleInstruction::Throttle { .. } => "create:train_controls",
     };
-    Summary { item: Some(item.to_owned()), text: describe_instruction(i) }
+    Summary {
+        item: Some(item.to_owned()),
+        text: describe_instruction(i),
+    }
 }
 
 pub fn condition_summary(c: &WaitCondition) -> Summary {
     let item = match c {
         WaitCondition::Delay(_) | WaitCondition::TimeOfDay(_) => Some("minecraft:clock".to_owned()),
         WaitCondition::Idle(_) => Some("minecraft:hopper".to_owned()),
-        WaitCondition::FluidThreshold(t) => Some(t.filter.clone().unwrap_or_else(|| "minecraft:bucket".to_owned())),
+        WaitCondition::FluidThreshold(t) => Some(
+            t.filter
+                .clone()
+                .unwrap_or_else(|| "minecraft:bucket".to_owned()),
+        ),
         WaitCondition::ItemThreshold(t) => t.filter.clone(),
-        WaitCondition::RedstoneLink { frequency, .. } => frequency.iter().find(|f| !f.is_empty()).cloned().or(Some("create:redstone_link".to_owned())),
+        WaitCondition::RedstoneLink { frequency, .. } => frequency
+            .iter()
+            .find(|f| !f.is_empty())
+            .cloned()
+            .or(Some("create:redstone_link".to_owned())),
         WaitCondition::PlayerCount { .. } => Some("create:seat".to_owned()),
         WaitCondition::Unloaded => Some("minecraft:barrier".to_owned()),
         WaitCondition::Powered => Some("minecraft:redstone".to_owned()),
     };
-    Summary { item, text: describe_condition(c) }
+    Summary {
+        item,
+        text: describe_condition(c),
+    }
 }
 
 // --- the cards' geometry ----------------------------------------------------------------------------------------------
@@ -93,7 +121,12 @@ pub fn max_rows(entry: &ScheduleEntry) -> usize {
 }
 
 pub fn card_height(entry: &ScheduleEntry) -> i32 {
-    CARD_HEADER + if entry.instruction.supports_conditions() { 24 + max_rows(entry) as i32 * 18 } else { 4 }
+    CARD_HEADER
+        + if entry.instruction.supports_conditions() {
+            24 + max_rows(entry) as i32 * 18
+        } else {
+            4
+        }
 }
 
 /// `getFieldSize`.
@@ -102,11 +135,20 @@ pub fn field_size(min: i32, s: &Summary, measure: Measure<'_>) -> i32 {
 }
 
 pub fn column_width(column: &[WaitCondition], measure: Measure<'_>) -> i32 {
-    column.iter().map(|c| field_size(32, &condition_summary(c), measure)).max().unwrap_or(0)
+    column
+        .iter()
+        .map(|c| field_size(32, &condition_summary(c), measure))
+        .max()
+        .unwrap_or(0)
 }
 
 pub fn scrollable(entry: &ScheduleEntry, measure: Measure<'_>) -> bool {
-    let x: i32 = 26 + entry.conditions.iter().map(|c| column_width(c, measure) + 10).sum::<i32>();
+    let x: i32 = 26
+        + entry
+            .conditions
+            .iter()
+            .map(|c| column_width(c, measure) + 10)
+            .sum::<i32>();
     x + 16 > CARD_WIDTH - 26
 }
 
@@ -155,12 +197,20 @@ pub struct Chase {
 
 impl Chase {
     pub fn new(speed: f32) -> Chase {
-        Chase { value: 0.0, target: 0.0, speed }
+        Chase {
+            value: 0.0,
+            target: 0.0,
+            speed,
+        }
     }
 
     pub fn tick(&mut self) {
         let d = self.target - self.value;
-        self.value = if d.abs() < 1e-3 { self.target } else { self.value + d * self.speed };
+        self.value = if d.abs() < 1e-3 {
+            self.target
+        } else {
+            self.value + d * self.speed
+        };
     }
 }
 
@@ -175,15 +225,28 @@ pub enum Hit {
     MoveDown(usize),
     ScrollLeft(usize),
     ScrollRight(usize),
-    EditCondition { entry: usize, column: usize, row: usize },
-    AddCondition { entry: usize, column: usize },
+    EditCondition {
+        entry: usize,
+        column: usize,
+        row: usize,
+    },
+    AddCondition {
+        entry: usize,
+        column: usize,
+    },
     AddAlternative(usize),
     AddEntry,
 }
 
 /// `ScheduleScreen.action`: what is under the pointer (`rel` from the window's corner), with the list scrolled by `scroll` and each
 /// card's conditions by `hscroll` (target columns).
-pub fn hit(schedule: &Schedule, rel: (i32, i32), scroll: f32, hscroll: &[f32], measure: Measure<'_>) -> Option<Hit> {
+pub fn hit(
+    schedule: &Schedule,
+    rel: (i32, i32),
+    scroll: f32,
+    hscroll: &[f32],
+    measure: Measure<'_>,
+) -> Option<Hit> {
     let mut x = rel.0 - 25;
     let mut y = rel.1 - 25;
     if !(0..205).contains(&x) || !(0..173).contains(&y) {
@@ -250,10 +313,21 @@ pub fn hit(schedule: &Schedule, rel: (i32, i32), scroll: f32, hscroll: &[f32], m
             }
             let row = y / 18;
             if (row as usize) < column.len() {
-                return Some(Hit::EditCondition { entry: i, column: j, row: row as usize });
+                return Some(Hit::EditCondition {
+                    entry: i,
+                    column: j,
+                    row: row as usize,
+                });
             }
-            if y > 18 * column.len() as i32 && y <= 18 * column.len() as i32 + 10 && x >= w / 2 - 5 && x < w / 2 + 5 {
-                return Some(Hit::AddCondition { entry: i, column: j });
+            if y > 18 * column.len() as i32
+                && y <= 18 * column.len() as i32 + 10
+                && x >= w / 2 - 5
+                && x < w / 2 + 5
+            {
+                return Some(Hit::AddCondition {
+                    entry: i,
+                    column: j,
+                });
             }
             return None;
         }
@@ -278,7 +352,10 @@ pub fn tooltip(schedule: &Schedule, hit: &Hit) -> Vec<String> {
     let click = "Click to edit".to_owned();
     match hit {
         Hit::EditInstruction(i) => {
-            let name = schedule.entries.get(*i).map_or("", |e| INSTRUCTION_NAMES[instruction_type(&e.instruction)]);
+            let name = schedule
+                .entries
+                .get(*i)
+                .map_or("", |e| INSTRUCTION_NAMES[instruction_type(&e.instruction)]);
             vec![name.to_owned(), String::new(), click]
         }
         Hit::RemoveEntry(_) => vec!["Remove this entry".into()],
@@ -288,12 +365,21 @@ pub fn tooltip(schedule: &Schedule, hit: &Hit) -> Vec<String> {
         Hit::ScrollLeft(_) | Hit::ScrollRight(_) => Vec::new(),
         Hit::EditCondition { entry, column, row } => {
             let mut lines = vec!["Condition type".to_owned()];
-            if let Some(c) = schedule.entries.get(*entry).and_then(|e| e.conditions.get(*column)).and_then(|c| c.get(*row)) {
+            if let Some(c) = schedule
+                .entries
+                .get(*entry)
+                .and_then(|e| e.conditions.get(*column))
+                .and_then(|c| c.get(*row))
+            {
                 lines.push(CONDITION_NAMES[condition_type(c)].to_owned());
             }
             lines.push(String::new());
             lines.push(click);
-            if schedule.entries.get(*entry).is_some_and(|e| can_remove(e, *column)) {
+            if schedule
+                .entries
+                .get(*entry)
+                .is_some_and(|e| can_remove(e, *column))
+            {
                 lines.push("Right-click to remove".to_owned());
             }
             lines
@@ -321,7 +407,11 @@ pub fn duplicate_entry(s: &mut Schedule, i: usize) {
 }
 
 pub fn move_entry(s: &mut Schedule, i: usize, up: bool) -> bool {
-    let j = if up { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < s.entries.len()) };
+    let j = if up {
+        i.checked_sub(1)
+    } else {
+        Some(i + 1).filter(|j| *j < s.entries.len())
+    };
     match j {
         Some(j) if i < s.entries.len() => {
             s.entries.swap(i, j);
@@ -333,11 +423,15 @@ pub fn move_entry(s: &mut Schedule, i: usize, up: bool) -> bool {
 
 /// Right click on a condition: it goes, and an emptied column with it.
 pub fn remove_condition(s: &mut Schedule, entry: usize, column: usize, row: usize) -> bool {
-    let Some(e) = s.entries.get_mut(entry) else { return false };
+    let Some(e) = s.entries.get_mut(entry) else {
+        return false;
+    };
     if !can_remove(e, column) {
         return false;
     }
-    let Some(c) = e.conditions.get_mut(column) else { return false };
+    let Some(c) = e.conditions.get_mut(column) else {
+        return false;
+    };
     if row < c.len() {
         c.remove(row);
     }
@@ -349,7 +443,11 @@ pub fn remove_condition(s: &mut Schedule, entry: usize, column: usize, row: usiz
 
 /// `containerTick`: the saved progress stays within the stops.
 pub fn clamp_progress(s: &mut Schedule) {
-    s.saved_progress = if s.entries.is_empty() { 0 } else { s.saved_progress.clamp(0, s.entries.len() as i32 - 1) };
+    s.saved_progress = if s.entries.is_empty() {
+        0
+    } else {
+        s.saved_progress.clamp(0, s.entries.len() as i32 - 1)
+    };
 }
 
 pub fn skip_progress(s: &mut Schedule) {
@@ -364,8 +462,15 @@ pub fn skip_progress(s: &mut Schedule) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Slot {
     Entry(usize),
-    Condition { entry: usize, column: usize, row: usize },
-    NewCondition { entry: usize, column: usize },
+    Condition {
+        entry: usize,
+        column: usize,
+        row: usize,
+    },
+    NewCondition {
+        entry: usize,
+        column: usize,
+    },
     NewAlternative(usize),
     NewEntry,
 }
@@ -379,7 +484,13 @@ pub enum Input {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     /// `ScrollInput`: `min..max_excl` stepped by `step` (`shift_step` with shift).
-    Scroll { min: i32, max_excl: i32, step: i32, shift_step: i32, suffix: &'static str },
+    Scroll {
+        min: i32,
+        max_excl: i32,
+        step: i32,
+        shift_step: i32,
+        suffix: &'static str,
+    },
     /// `SelectionScrollInput`.
     Select { options: Vec<String> },
     /// An `EditBox`, digits only when `numeric`.
@@ -396,12 +507,40 @@ pub struct FieldSpec {
     pub title: &'static str,
 }
 
-fn scroll(key: &'static str, x: i32, w: i32, min: i32, max_excl: i32, shift_step: i32, title: &'static str) -> FieldSpec {
-    FieldSpec { key, x, w, kind: FieldKind::Scroll { min, max_excl, step: 1, shift_step, suffix: "" }, title }
+fn scroll(
+    key: &'static str,
+    x: i32,
+    w: i32,
+    min: i32,
+    max_excl: i32,
+    shift_step: i32,
+    title: &'static str,
+) -> FieldSpec {
+    FieldSpec {
+        key,
+        x,
+        w,
+        kind: FieldKind::Scroll {
+            min,
+            max_excl,
+            step: 1,
+            shift_step,
+            suffix: "",
+        },
+        title,
+    }
 }
 
 fn select(key: &'static str, x: i32, w: i32, options: &[&str], title: &'static str) -> FieldSpec {
-    FieldSpec { key, x, w, kind: FieldKind::Select { options: options.iter().map(|s| (*s).to_owned()).collect() }, title }
+    FieldSpec {
+        key,
+        x,
+        w,
+        kind: FieldKind::Select {
+            options: options.iter().map(|s| (*s).to_owned()).collect(),
+        },
+        title,
+    }
 }
 
 /// `initConfigurationWidgets` of the input.
@@ -409,14 +548,31 @@ pub fn fields(input: &Input) -> Vec<FieldSpec> {
     use WaitCondition as C;
     match input {
         Input::Instruction(i) => match i {
-            ScheduleInstruction::Destination { .. } | ScheduleInstruction::PackageRetrieval { .. } | ScheduleInstruction::Rename { .. } => {
-                vec![FieldSpec { key: "Text", x: 0, w: 121, kind: FieldKind::Text { max: 64, numeric: false }, title: "" }]
+            ScheduleInstruction::Destination { .. }
+            | ScheduleInstruction::PackageRetrieval { .. }
+            | ScheduleInstruction::Rename { .. } => {
+                vec![FieldSpec {
+                    key: "Text",
+                    x: 0,
+                    w: 121,
+                    kind: FieldKind::Text {
+                        max: 64,
+                        numeric: false,
+                    },
+                    title: "",
+                }]
             }
             ScheduleInstruction::Throttle { .. } => vec![FieldSpec {
                 key: "Value",
                 x: 0,
                 w: 50,
-                kind: FieldKind::Scroll { min: 5, max_excl: 101, step: 5, shift_step: 25, suffix: "%" },
+                kind: FieldKind::Scroll {
+                    min: 5,
+                    max_excl: 101,
+                    step: 5,
+                    shift_step: 25,
+                    suffix: "%",
+                },
                 title: "Max Speed",
             }],
             ScheduleInstruction::PackageDelivery => Vec::new(),
@@ -424,7 +580,13 @@ pub fn fields(input: &Input) -> Vec<FieldSpec> {
         Input::Condition(c) => match c {
             C::Delay(_) | C::Idle(_) => vec![
                 scroll("Value", 0, 31, 0, 121, 15, "Duration"),
-                select("TimeUnit", 36, 85, &["Ticks", "Seconds", "Minutes"], "Time Unit"),
+                select(
+                    "TimeUnit",
+                    36,
+                    85,
+                    &["Ticks", "Seconds", "Minutes"],
+                    "Time Unit",
+                ),
             ],
             C::TimeOfDay(_) => vec![
                 scroll("Hour", 0, 16, 0, 24, 6, "Hour"),
@@ -433,19 +595,49 @@ pub fn fields(input: &Input) -> Vec<FieldSpec> {
                     "Rotation",
                     52,
                     62,
-                    &["Every 24 hours", "Every 12 hours", "Every 6 hours", "Every 4 hours", "Every 3 hours", "Every 2 hours", "Every hour", "Every 45 minutes", "Every 30 minutes", "Every 15 minutes"],
+                    &[
+                        "Every 24 hours",
+                        "Every 12 hours",
+                        "Every 6 hours",
+                        "Every 4 hours",
+                        "Every 3 hours",
+                        "Every 2 hours",
+                        "Every hour",
+                        "Every 45 minutes",
+                        "Every 30 minutes",
+                        "Every 15 minutes",
+                    ],
                     "Rotation",
                 ),
             ],
             C::FluidThreshold(_) | C::ItemThreshold(_) => {
-                let measure: &[&str] = if matches!(c, C::FluidThreshold(_)) { &["Buckets"] } else { &["Items", "Stacks"] };
+                let measure: &[&str] = if matches!(c, C::FluidThreshold(_)) {
+                    &["Buckets"]
+                } else {
+                    &["Items", "Stacks"]
+                };
                 vec![
                     select("Operator", 0, 24, &[">", "<", "="], "Train holds"),
-                    FieldSpec { key: "Threshold", x: 29, w: 41, kind: FieldKind::Text { max: 9, numeric: true }, title: "" },
+                    FieldSpec {
+                        key: "Threshold",
+                        x: 29,
+                        w: 41,
+                        kind: FieldKind::Text {
+                            max: 9,
+                            numeric: true,
+                        },
+                        title: "",
+                    },
                     select("Measure", 71, 50, measure, "Measure"),
                 ]
             }
-            C::RedstoneLink { .. } => vec![select("Inverted", 20, 101, &["Powered", "Unpowered"], "Frequency state")],
+            C::RedstoneLink { .. } => vec![select(
+                "Inverted",
+                20,
+                101,
+                &["Powered", "Unpowered"],
+                "Frequency state",
+            )],
             C::PlayerCount { .. } => vec![
                 scroll("Count", 0, 31, 0, 21, 5, "Players"),
                 select("Exact", 36, 85, &["Exactly", "Or Above"], "Condition"),
@@ -482,7 +674,9 @@ pub fn set_int(input: &mut Input, key: &str, v: i32) {
         (Input::Condition(C::TimeOfDay(t)), "Hour") => t.hour = v,
         (Input::Condition(C::TimeOfDay(t)), "Minute") => t.minute = v,
         (Input::Condition(C::TimeOfDay(t)), "Rotation") => t.rotation = v,
-        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Operator") => t.operator = v,
+        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Operator") => {
+            t.operator = v
+        }
         (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Measure") => t.measure = v,
         (Input::Condition(C::RedstoneLink { inverted, .. }), "Inverted") => *inverted = v,
         (Input::Condition(C::PlayerCount { count, .. }), "Count") => *count = v,
@@ -496,11 +690,15 @@ pub fn text_value(input: &Input, key: &str) -> String {
     match (input, key) {
         (
             Input::Instruction(
-                ScheduleInstruction::Destination { text } | ScheduleInstruction::PackageRetrieval { text } | ScheduleInstruction::Rename { text },
+                ScheduleInstruction::Destination { text }
+                | ScheduleInstruction::PackageRetrieval { text }
+                | ScheduleInstruction::Rename { text },
             ),
             "Text",
         ) => text.clone(),
-        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Threshold") => t.threshold.clone(),
+        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Threshold") => {
+            t.threshold.clone()
+        }
         _ => String::new(),
     }
 }
@@ -510,11 +708,15 @@ pub fn set_text(input: &mut Input, key: &str, v: &str) {
     match (input, key) {
         (
             Input::Instruction(
-                ScheduleInstruction::Destination { text } | ScheduleInstruction::PackageRetrieval { text } | ScheduleInstruction::Rename { text },
+                ScheduleInstruction::Destination { text }
+                | ScheduleInstruction::PackageRetrieval { text }
+                | ScheduleInstruction::Rename { text },
             ),
             "Text",
         ) => *text = v.to_owned(),
-        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Threshold") => t.threshold = v.to_owned(),
+        (Input::Condition(C::FluidThreshold(t) | C::ItemThreshold(t)), "Threshold") => {
+            t.threshold = v.to_owned()
+        }
         _ => {}
     }
 }
@@ -530,15 +732,25 @@ pub fn slot_count(input: &Input) -> usize {
 
 pub fn slot_item(input: &Input, i: usize) -> Option<String> {
     match input {
-        Input::Condition(WaitCondition::FluidThreshold(t) | WaitCondition::ItemThreshold(t)) if i == 0 => t.filter.clone(),
-        Input::Condition(WaitCondition::RedstoneLink { frequency, .. }) => frequency.get(i).filter(|f| !f.is_empty()).cloned(),
+        Input::Condition(WaitCondition::FluidThreshold(t) | WaitCondition::ItemThreshold(t))
+            if i == 0 =>
+        {
+            t.filter.clone()
+        }
+        Input::Condition(WaitCondition::RedstoneLink { frequency, .. }) => {
+            frequency.get(i).filter(|f| !f.is_empty()).cloned()
+        }
         _ => None,
     }
 }
 
 pub fn set_slot_item(input: &mut Input, i: usize, item: Option<String>) {
     match input {
-        Input::Condition(WaitCondition::FluidThreshold(t) | WaitCondition::ItemThreshold(t)) if i == 0 => t.filter = item,
+        Input::Condition(WaitCondition::FluidThreshold(t) | WaitCondition::ItemThreshold(t))
+            if i == 0 =>
+        {
+            t.filter = item
+        }
         Input::Condition(WaitCondition::RedstoneLink { frequency, .. }) => {
             if let Some(f) = frequency.get_mut(i) {
                 *f = item.unwrap_or_default();
@@ -557,7 +769,11 @@ pub fn picker_items(all: &[String], fluid: bool) -> Vec<String> {
         }
     }
     if fluid {
-        let containers: Vec<String> = out.iter().filter(|i| i.ends_with("bucket") || i.ends_with("bottle") || i.ends_with("potion")).cloned().collect();
+        let containers: Vec<String> = out
+            .iter()
+            .filter(|i| i.ends_with("bucket") || i.ends_with("bottle") || i.ends_with("potion"))
+            .cloned()
+            .collect();
         if !containers.is_empty() {
             out = containers;
         }
@@ -584,7 +800,12 @@ pub fn slot_rect(i: usize) -> Rect {
 /// The inventory grid's cell `i` (`addPlayerSlots(46, 140)`: three rows, then the hotbar row apart).
 pub fn picker_rect(i: usize) -> Rect {
     let (col, row) = ((i % 9) as i32, (i / 9) as i32);
-    Rect::new(46 + col * 18, if row == 3 { 198 } else { 140 + row * 18 }, 18, 18)
+    Rect::new(
+        46 + col * 18,
+        if row == 3 { 198 } else { 140 + row * 18 },
+        18,
+        18,
+    )
 }
 
 /// Create's digital clock (`getDigitalDisplay`, 24 hour).
@@ -616,7 +837,14 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(slot: Slot, input: Input, allow_delete: bool) -> Editor {
-        let mut e = Editor { slot, input, allow_delete, fields: Vec::new(), text: None, slot_focus: 0 };
+        let mut e = Editor {
+            slot,
+            input,
+            allow_delete,
+            fields: Vec::new(),
+            text: None,
+            slot_focus: 0,
+        };
         e.rebuild();
         e
     }
@@ -662,8 +890,13 @@ impl Editor {
             return;
         }
         self.input = match &self.input {
-            Input::Instruction(_) => Input::Instruction(ScheduleInstruction::from_id(super::schedule::INSTRUCTION_TYPES[index])),
-            Input::Condition(_) => Input::Condition(WaitCondition::from_id(super::schedule::CONDITION_TYPES[index]).unwrap_or(WaitCondition::Unloaded)),
+            Input::Instruction(_) => Input::Instruction(ScheduleInstruction::from_id(
+                super::schedule::INSTRUCTION_TYPES[index],
+            )),
+            Input::Condition(_) => Input::Condition(
+                WaitCondition::from_id(super::schedule::CONDITION_TYPES[index])
+                    .unwrap_or(WaitCondition::Unloaded),
+            ),
         };
         self.rebuild();
     }
@@ -675,15 +908,31 @@ impl Editor {
 
     /// Steps field `i` (a click or the wheel): `delta` is +1 or -1; scroll fields clamp, selections wrap.
     pub fn step_field(&mut self, i: usize, delta: i32, shift: bool) {
-        let Some(spec) = self.fields.get(i).cloned() else { return };
+        let Some(spec) = self.fields.get(i).cloned() else {
+            return;
+        };
         let v = int_value(&self.input, spec.key);
         match &spec.kind {
-            FieldKind::Scroll { min, max_excl, step, shift_step, .. } => {
+            FieldKind::Scroll {
+                min,
+                max_excl,
+                step,
+                shift_step,
+                ..
+            } => {
                 let by = if shift { *shift_step } else { *step };
-                set_int(&mut self.input, spec.key, (v + delta * by).clamp(*min, *max_excl - 1));
+                set_int(
+                    &mut self.input,
+                    spec.key,
+                    (v + delta * by).clamp(*min, *max_excl - 1),
+                );
             }
             FieldKind::Select { options } => {
-                set_int(&mut self.input, spec.key, (v + delta).rem_euclid(options.len() as i32));
+                set_int(
+                    &mut self.input,
+                    spec.key,
+                    (v + delta).rem_euclid(options.len() as i32),
+                );
             }
             FieldKind::Text { .. } => {}
         }
@@ -691,7 +940,9 @@ impl Editor {
 
     /// What a field shows (its label).
     pub fn field_label(&self, i: usize) -> String {
-        let Some(spec) = self.fields.get(i) else { return String::new() };
+        let Some(spec) = self.fields.get(i) else {
+            return String::new();
+        };
         let v = int_value(&self.input, spec.key);
         match &spec.kind {
             FieldKind::Scroll { suffix, .. } => {
@@ -703,7 +954,10 @@ impl Editor {
                     format!("{v}{suffix}")
                 }
             }
-            FieldKind::Select { options } => options.get(v.rem_euclid(options.len() as i32) as usize).cloned().unwrap_or_default(),
+            FieldKind::Select { options } => options
+                .get(v.rem_euclid(options.len() as i32) as usize)
+                .cloned()
+                .unwrap_or_default(),
             FieldKind::Text { .. } => String::new(),
         }
     }
@@ -731,13 +985,21 @@ impl Editor {
                 return Some(EditorHit::Slot(i));
             }
         }
-        (0..picker_len).find(|i| at(picker_rect(*i))).map(EditorHit::Picker)
+        (0..picker_len)
+            .find(|i| at(picker_rect(*i)))
+            .map(EditorHit::Picker)
     }
 
     /// Writes the text box into the input (every edit).
     pub fn sync_text(&mut self) {
         let Some(t) = &self.text else { return };
-        let Some(spec) = self.fields.iter().find(|f| matches!(f.kind, FieldKind::Text { .. })) else { return };
+        let Some(spec) = self
+            .fields
+            .iter()
+            .find(|f| matches!(f.kind, FieldKind::Text { .. }))
+        else {
+            return;
+        };
         let value = t.value();
         set_text(&mut self.input, spec.key, &value);
     }
@@ -756,14 +1018,22 @@ impl Editor {
                 }
             }
             (Slot::Condition { entry, column, row }, Input::Condition(c)) => {
-                if let Some(col) = s.entries.get_mut(entry).and_then(|e| e.conditions.get_mut(column)) {
+                if let Some(col) = s
+                    .entries
+                    .get_mut(entry)
+                    .and_then(|e| e.conditions.get_mut(column))
+                {
                     if row < col.len() {
                         col[row] = c;
                     }
                 }
             }
             (Slot::NewCondition { entry, column }, Input::Condition(c)) => {
-                if let Some(col) = s.entries.get_mut(entry).and_then(|e| e.conditions.get_mut(column)) {
+                if let Some(col) = s
+                    .entries
+                    .get_mut(entry)
+                    .and_then(|e| e.conditions.get_mut(column))
+                {
                     col.push(c);
                 }
             }
@@ -790,15 +1060,38 @@ pub fn start_editing(s: &Schedule, hit: &Hit) -> Option<Editor> {
     use WaitCondition::Delay;
     let delay = || Input::Condition(Delay(Default::default()));
     Some(match hit {
-        Hit::EditInstruction(i) => Editor::new(Slot::Entry(*i), Input::Instruction(s.entries.get(*i)?.instruction.clone()), false),
+        Hit::EditInstruction(i) => Editor::new(
+            Slot::Entry(*i),
+            Input::Instruction(s.entries.get(*i)?.instruction.clone()),
+            false,
+        ),
         Hit::EditCondition { entry, column, row } => {
             let e = s.entries.get(*entry)?;
             let c = e.conditions.get(*column)?.get(*row)?.clone();
-            Editor::new(Slot::Condition { entry: *entry, column: *column, row: *row }, Input::Condition(c), can_remove(e, *column))
+            Editor::new(
+                Slot::Condition {
+                    entry: *entry,
+                    column: *column,
+                    row: *row,
+                },
+                Input::Condition(c),
+                can_remove(e, *column),
+            )
         }
-        Hit::AddCondition { entry, column } => Editor::new(Slot::NewCondition { entry: *entry, column: *column }, delay(), true),
+        Hit::AddCondition { entry, column } => Editor::new(
+            Slot::NewCondition {
+                entry: *entry,
+                column: *column,
+            },
+            delay(),
+            true,
+        ),
         Hit::AddAlternative(entry) => Editor::new(Slot::NewAlternative(*entry), delay(), true),
-        Hit::AddEntry => Editor::new(Slot::NewEntry, Input::Instruction(ScheduleInstruction::from_id("destination")), true),
+        Hit::AddEntry => Editor::new(
+            Slot::NewEntry,
+            Input::Instruction(ScheduleInstruction::from_id("destination")),
+            true,
+        ),
         _ => return None,
     })
 }
@@ -821,13 +1114,20 @@ pub struct ScheduleScreen {
 
 impl ScheduleScreen {
     pub fn new(schedule: Schedule, items: Vec<String>) -> ScheduleScreen {
-        let mut s = ScheduleScreen { schedule, items, scroll: Chase::new(0.3), hscroll: Vec::new(), editor: None };
+        let mut s = ScheduleScreen {
+            schedule,
+            items,
+            scroll: Chase::new(0.3),
+            hscroll: Vec::new(),
+            editor: None,
+        };
         s.sync();
         s
     }
 
     fn sync(&mut self) {
-        self.hscroll.resize(self.schedule.entries.len(), Chase::new(0.5));
+        self.hscroll
+            .resize(self.schedule.entries.len(), Chase::new(0.5));
         for (c, e) in self.hscroll.iter_mut().zip(&self.schedule.entries) {
             c.target = c.target.min((e.conditions.len() as f32 - 1.0).max(0.0));
         }
@@ -851,7 +1151,10 @@ impl ScheduleScreen {
     /// The picker's items for the open editor.
     pub fn picker(&self) -> Vec<String> {
         match &self.editor {
-            Some(e) if slot_count(&e.input) > 0 => picker_items(&self.items, matches!(e.input, Input::Condition(WaitCondition::FluidThreshold(_)))),
+            Some(e) if slot_count(&e.input) > 0 => picker_items(
+                &self.items,
+                matches!(e.input, Input::Condition(WaitCondition::FluidThreshold(_))),
+            ),
             _ => Vec::new(),
         }
     }
@@ -860,11 +1163,23 @@ impl ScheduleScreen {
         if self.editor.is_some() {
             return None;
         }
-        hit(&self.schedule, rel, self.scroll.value, &self.targets(), measure)
+        hit(
+            &self.schedule,
+            rel,
+            self.scroll.value,
+            &self.targets(),
+            measure,
+        )
     }
 
     /// A click at `rel` (from the window's corner): button 0 left, 1 right.
-    pub fn click(&mut self, rel: (i32, i32), button: i32, shift: bool, measure: Measure<'_>) -> Vec<Out> {
+    pub fn click(
+        &mut self,
+        rel: (i32, i32),
+        button: i32,
+        shift: bool,
+        measure: Measure<'_>,
+    ) -> Vec<Out> {
         let mut out = Vec::new();
         if self.editor.is_some() {
             self.click_editor(rel, button, shift);
@@ -888,7 +1203,15 @@ impl ScheduleScreen {
             skip_progress(&mut self.schedule);
             return out;
         }
-        let Some(h) = hit(&self.schedule, rel, self.scroll.value, &self.targets(), measure) else { return out };
+        let Some(h) = hit(
+            &self.schedule,
+            rel,
+            self.scroll.value,
+            &self.targets(),
+            measure,
+        ) else {
+            return out;
+        };
         match (&h, button) {
             (Hit::RemoveEntry(i), 0) => remove_entry(&mut self.schedule, *i),
             (Hit::Duplicate(i), 0) => duplicate_entry(&mut self.schedule, *i),
@@ -904,7 +1227,11 @@ impl ScheduleScreen {
                 }
             }
             (Hit::ScrollRight(i), 0) => {
-                let n = self.schedule.entries.get(*i).map_or(1, |e| e.conditions.len());
+                let n = self
+                    .schedule
+                    .entries
+                    .get(*i)
+                    .map_or(1, |e| e.conditions.len());
                 if let Some(c) = self.hscroll.get_mut(*i) {
                     c.target = (c.target + 1.0).min(n as f32 - 1.0);
                 }
@@ -921,7 +1248,9 @@ impl ScheduleScreen {
 
     fn click_editor(&mut self, rel: (i32, i32), button: i32, shift: bool) {
         let picker = self.picker();
-        let Some(editor) = &mut self.editor else { return };
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
         if let Some(t) = &mut editor.text {
             t.focus(false);
         }
@@ -1002,13 +1331,22 @@ impl ScheduleScreen {
             }
         }
         let max = max_scroll(&self.schedule);
-        self.scroll.target = if max > 0.0 { (self.scroll.target - dy * 12.0).clamp(0.0, max).trunc() } else { 0.0 };
+        self.scroll.target = if max > 0.0 {
+            (self.scroll.target - dy * 12.0).clamp(0.0, max).trunc()
+        } else {
+            0.0
+        };
     }
 
     /// A typed character, for the editor's text box.
     pub fn typed(&mut self, c: char) -> bool {
-        let Some(e) = &mut self.editor else { return false };
-        let numeric = e.fields.iter().any(|f| matches!(f.kind, FieldKind::Text { numeric: true, .. }));
+        let Some(e) = &mut self.editor else {
+            return false;
+        };
+        let numeric = e
+            .fields
+            .iter()
+            .any(|f| matches!(f.kind, FieldKind::Text { numeric: true, .. }));
         let Some(t) = &mut e.text else { return false };
         if !t.focused {
             return false;
@@ -1022,7 +1360,9 @@ impl ScheduleScreen {
 
     /// A key (vanilla's name). True when the screen took it (Enter confirms the editor, as `keyPressed` does).
     pub fn key(&mut self, key: &str) -> bool {
-        let Some(e) = &mut self.editor else { return false };
+        let Some(e) = &mut self.editor else {
+            return false;
+        };
         if !e.text_focused() {
             return false;
         }
@@ -1073,8 +1413,18 @@ pub fn to_snbt(v: &Value) -> String {
         Value::Float(n) => format!("{n}f"),
         Value::Double(n) => format!("{n}d"),
         Value::Str(s) => quote(s),
-        Value::List(items) => format!("[{}]", items.iter().map(to_snbt).collect::<Vec<_>>().join(",")),
-        Value::Compound(fields) => format!("{{{}}}", fields.iter().map(|(k, v)| format!("{}:{}", quote(k), to_snbt(v))).collect::<Vec<_>>().join(",")),
+        Value::List(items) => format!(
+            "[{}]",
+            items.iter().map(to_snbt).collect::<Vec<_>>().join(",")
+        ),
+        Value::Compound(fields) => format!(
+            "{{{}}}",
+            fields
+                .iter()
+                .map(|(k, v)| format!("{}:{}", quote(k), to_snbt(v)))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
         _ => "0".to_owned(),
     }
 }
@@ -1086,7 +1436,9 @@ pub fn encode_schedule(s: &Schedule) -> String {
 /// Reads a schedule from a message, cut down to the limits.
 pub fn decode_schedule(text: &str) -> Option<Schedule> {
     let (value, _) = snbt::parse(text).ok()?;
-    let Value::Compound(fields) = value else { return None };
+    let Value::Compound(fields) = value else {
+        return None;
+    };
     let mut s = read_schedule(&fields);
     s.entries.truncate(MAX_ENTRIES);
     for e in &mut s.entries {
@@ -1107,7 +1459,11 @@ pub fn encode_open(s: &Schedule, items: &[String]) -> String {
 
 pub fn decode_open(text: &str) -> Option<(Schedule, Vec<String>)> {
     let (schedule, items) = text.split_once(SEP)?;
-    let items = items.split(',').filter(|i| !i.is_empty()).map(str::to_owned).collect();
+    let items = items
+        .split(',')
+        .filter(|i| !i.is_empty())
+        .map(str::to_owned)
+        .collect();
     Some((decode_schedule(schedule)?, items))
 }
 
@@ -1133,8 +1489,12 @@ mod tests {
 
     fn two_stops() -> Schedule {
         let mut s = Schedule::default();
-        s.entries.push(new_stop(ScheduleInstruction::Destination { text: "A".into() }));
-        s.entries.push(new_stop(ScheduleInstruction::Destination { text: "B".into() }));
+        s.entries.push(new_stop(ScheduleInstruction::Destination {
+            text: "A".into(),
+        }));
+        s.entries.push(new_stop(ScheduleInstruction::Destination {
+            text: "B".into(),
+        }));
         s
     }
 
@@ -1144,7 +1504,8 @@ mod tests {
         assert_eq!(card_height(&s.entries[0]), 22 + 24 + 18);
         s.entries[0].conditions[0].push(WaitCondition::Powered);
         assert_eq!(card_height(&s.entries[0]), 22 + 24 + 36);
-        s.entries.push(new_stop(ScheduleInstruction::Throttle { value: 50 }));
+        s.entries
+            .push(new_stop(ScheduleInstruction::Throttle { value: 50 }));
         assert_eq!(card_height(&s.entries[2]), 26);
     }
 
@@ -1158,7 +1519,14 @@ mod tests {
         assert_eq!(h(25 + 186, 25 + 60), Some(Hit::Duplicate(0)));
         assert_eq!(h(25 + 196, 25 + 25), Some(Hit::MoveDown(0)));
         assert_eq!(h(25 + 196, 25 + 12), None);
-        assert!(matches!(h(25 + 40, 25 + 32), Some(Hit::EditCondition { entry: 0, column: 0, row: 0 })));
+        assert!(matches!(
+            h(25 + 40, 25 + 32),
+            Some(Hit::EditCondition {
+                entry: 0,
+                column: 0,
+                row: 0
+            })
+        ));
         assert_eq!(h(25 + 100, 25 + 100), None);
     }
 
@@ -1166,14 +1534,23 @@ mod tests {
     fn the_second_card_moves_up_and_the_first_down() {
         let s = two_stops();
         let top = 25 + card_height(&s.entries[0]) + 10;
-        assert_eq!(hit(&s, (25 + 196, top + 12), 0.0, &[0.0; 2], &measure), Some(Hit::MoveUp(1)));
-        assert_eq!(hit(&s, (25 + 196, 25 + 25), 0.0, &[0.0; 2], &measure), Some(Hit::MoveDown(0)));
+        assert_eq!(
+            hit(&s, (25 + 196, top + 12), 0.0, &[0.0; 2], &measure),
+            Some(Hit::MoveUp(1))
+        );
+        assert_eq!(
+            hit(&s, (25 + 196, 25 + 25), 0.0, &[0.0; 2], &measure),
+            Some(Hit::MoveDown(0))
+        );
     }
 
     #[test]
     fn the_plus_after_the_last_card_adds_an_entry() {
         let s = Schedule::default();
-        assert_eq!(hit(&s, (25 + 20, 25 + 5), 0.0, &[], &measure), Some(Hit::AddEntry));
+        assert_eq!(
+            hit(&s, (25 + 20, 25 + 5), 0.0, &[], &measure),
+            Some(Hit::AddEntry)
+        );
         assert_eq!(hit(&s, (25 + 100, 25 + 5), 0.0, &[], &measure), None);
         assert_eq!(hit(&s, (5, 5), 0.0, &[], &measure), None);
     }
@@ -1219,14 +1596,26 @@ mod tests {
         }
         assert!(screen.key("key.keyboard.enter"));
         assert!(screen.editor.is_none());
-        assert_eq!(screen.schedule.entries[0].instruction, ScheduleInstruction::Destination { text: "Mine".into() });
+        assert_eq!(
+            screen.schedule.entries[0].instruction,
+            ScheduleInstruction::Destination {
+                text: "Mine".into()
+            }
+        );
         assert_eq!(screen.schedule.entries[0].conditions.len(), 1);
     }
 
     #[test]
     fn changing_the_type_makes_a_fresh_input_with_its_fields() {
-        let mut e = Editor::new(Slot::NewAlternative(0), Input::Condition(WaitCondition::Delay(TimedWait::default())), true);
-        assert_eq!(e.fields.iter().map(|f| f.key).collect::<Vec<_>>(), vec!["Value", "TimeUnit"]);
+        let mut e = Editor::new(
+            Slot::NewAlternative(0),
+            Input::Condition(WaitCondition::Delay(TimedWait::default())),
+            true,
+        );
+        assert_eq!(
+            e.fields.iter().map(|f| f.key).collect::<Vec<_>>(),
+            vec!["Value", "TimeUnit"]
+        );
         e.step_field(0, 1, true);
         assert_eq!(int_value(&e.input, "Value"), 20);
         e.step_field(1, 1, false);
@@ -1237,20 +1626,31 @@ mod tests {
         assert_eq!(e.type_name(), "Item Cargo Threshold");
         assert_eq!(slot_count(&e.input), 1);
         assert!(e.text.is_some());
-        assert_eq!(e.fields.iter().map(|f| f.key).collect::<Vec<_>>(), vec!["Operator", "Threshold", "Measure"]);
+        assert_eq!(
+            e.fields.iter().map(|f| f.key).collect::<Vec<_>>(),
+            vec!["Operator", "Threshold", "Measure"]
+        );
         e.step_type(-1);
         assert_eq!(e.type_name(), "Fluid Cargo Threshold");
     }
 
     #[test]
     fn scroll_fields_clamp_and_selections_wrap() {
-        let mut e = Editor::new(Slot::NewEntry, Input::Instruction(ScheduleInstruction::Throttle { value: 100 }), true);
+        let mut e = Editor::new(
+            Slot::NewEntry,
+            Input::Instruction(ScheduleInstruction::Throttle { value: 100 }),
+            true,
+        );
         e.step_field(0, 1, false);
         assert_eq!(int_value(&e.input, "Value"), 100);
         e.step_field(0, -1, true);
         assert_eq!(int_value(&e.input, "Value"), 75);
         assert_eq!(e.field_label(0), "75%");
-        let mut c = Editor::new(Slot::NewEntry, Input::Condition(WaitCondition::TimeOfDay(Default::default())), true);
+        let mut c = Editor::new(
+            Slot::NewEntry,
+            Input::Condition(WaitCondition::TimeOfDay(Default::default())),
+            true,
+        );
         c.step_field(0, 1, true);
         assert_eq!(c.field_label(0), "14:00");
         c.step_field(2, -1, false);
@@ -1260,31 +1660,60 @@ mod tests {
     #[test]
     fn a_ghost_slot_takes_the_picked_item_and_a_right_click_clears_it() {
         let mut s = Schedule::default();
-        s.entries.push(new_stop(ScheduleInstruction::Destination { text: "A".into() }));
+        s.entries.push(new_stop(ScheduleInstruction::Destination {
+            text: "A".into(),
+        }));
         s.entries[0].conditions[0][0] = WaitCondition::ItemThreshold(Threshold::default());
-        let mut screen = ScheduleScreen::new(s, vec!["minecraft:iron_ingot".into(), "minecraft:bucket".into()]);
-        let edit = Hit::EditCondition { entry: 0, column: 0, row: 0 };
+        let mut screen = ScheduleScreen::new(
+            s,
+            vec!["minecraft:iron_ingot".into(), "minecraft:bucket".into()],
+        );
+        let edit = Hit::EditCondition {
+            entry: 0,
+            column: 0,
+            row: 0,
+        };
         screen.editor = start_editing(&screen.schedule, &edit);
         assert_eq!(screen.picker().len(), 2);
         let cell = picker_rect(1);
         screen.click((cell.x + 2, cell.y + 2), 0, false, &measure);
-        assert_eq!(slot_item(&screen.editor.as_ref().unwrap().input, 0).as_deref(), Some("minecraft:bucket"));
+        assert_eq!(
+            slot_item(&screen.editor.as_ref().unwrap().input, 0).as_deref(),
+            Some("minecraft:bucket")
+        );
         let slot = slot_rect(0);
         screen.click((slot.x + 2, slot.y + 2), 1, false, &measure);
         assert_eq!(slot_item(&screen.editor.as_ref().unwrap().input, 0), None);
         let cell = picker_rect(0);
         screen.click((cell.x + 2, cell.y + 2), 0, false, &measure);
-        screen.click((EDITOR_CONFIRM.x + 2, EDITOR_CONFIRM.y + 2), 0, false, &measure);
+        screen.click(
+            (EDITOR_CONFIRM.x + 2, EDITOR_CONFIRM.y + 2),
+            0,
+            false,
+            &measure,
+        );
         match &screen.schedule.entries[0].conditions[0][0] {
-            WaitCondition::ItemThreshold(t) => assert_eq!(t.filter.as_deref(), Some("minecraft:iron_ingot")),
+            WaitCondition::ItemThreshold(t) => {
+                assert_eq!(t.filter.as_deref(), Some("minecraft:iron_ingot"))
+            }
             other => panic!("{other:?}"),
         }
     }
 
     #[test]
     fn a_fluid_filter_offers_containers_and_the_grid_takes_36() {
-        let items: Vec<String> = ["minecraft:stone", "minecraft:water_bucket", "minecraft:stone"].iter().map(|s| (*s).to_owned()).collect();
-        assert_eq!(picker_items(&items, false), vec!["minecraft:stone", "minecraft:water_bucket"]);
+        let items: Vec<String> = [
+            "minecraft:stone",
+            "minecraft:water_bucket",
+            "minecraft:stone",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(
+            picker_items(&items, false),
+            vec!["minecraft:stone", "minecraft:water_bucket"]
+        );
         assert_eq!(picker_items(&items, true), vec!["minecraft:water_bucket"]);
         let many: Vec<String> = (0..50).map(|i| format!("a:{i}")).collect();
         assert_eq!(picker_items(&many, false).len(), 36);
@@ -1308,7 +1737,9 @@ mod tests {
     fn the_wheel_scrolls_the_list_within_its_length() {
         let mut s = Schedule::default();
         for _ in 0..6 {
-            s.entries.push(new_stop(ScheduleInstruction::Destination { text: "A".into() }));
+            s.entries.push(new_stop(ScheduleInstruction::Destination {
+                text: "A".into(),
+            }));
         }
         let mut screen = ScheduleScreen::new(s, Vec::new());
         screen.scrolled((100, 100), -1.0, false, &measure);
@@ -1323,8 +1754,13 @@ mod tests {
     #[test]
     fn a_schedule_travels_as_snbt_and_is_cut_to_limits() {
         let mut s = two_stops();
-        s.entries[0].conditions[0].push(WaitCondition::ItemThreshold(Threshold { filter: Some("minecraft:coal".into()), ..Threshold::default() }));
-        s.entries.push(new_stop(ScheduleInstruction::Rename { text: "say \"hi\"".into() }));
+        s.entries[0].conditions[0].push(WaitCondition::ItemThreshold(Threshold {
+            filter: Some("minecraft:coal".into()),
+            ..Threshold::default()
+        }));
+        s.entries.push(new_stop(ScheduleInstruction::Rename {
+            text: "say \"hi\"".into(),
+        }));
         s.cyclic = false;
         s.saved_progress = 1;
         let text = encode_schedule(&s);
@@ -1335,9 +1771,16 @@ mod tests {
         assert_eq!(decode_schedule("nonsense"), None);
         let mut big = Schedule::default();
         for _ in 0..(MAX_ENTRIES + 5) {
-            big.entries.push(new_stop(ScheduleInstruction::PackageDelivery));
+            big.entries
+                .push(new_stop(ScheduleInstruction::PackageDelivery));
         }
-        assert_eq!(decode_schedule(&encode_schedule(&big)).unwrap().entries.len(), MAX_ENTRIES);
+        assert_eq!(
+            decode_schedule(&encode_schedule(&big))
+                .unwrap()
+                .entries
+                .len(),
+            MAX_ENTRIES
+        );
     }
 
     #[test]
@@ -1351,7 +1794,11 @@ mod tests {
 
     #[test]
     fn items_are_listed_once_without_schedules() {
-        let stacks = vec![("a:b".to_owned(), 3), ("create:schedule".to_owned(), 1), ("a:b".to_owned(), 5)];
+        let stacks = vec![
+            ("a:b".to_owned(), 3),
+            ("create:schedule".to_owned(), 1),
+            ("a:b".to_owned(), 5),
+        ];
         assert_eq!(item_ids(&stacks), vec!["a:b"]);
     }
 }

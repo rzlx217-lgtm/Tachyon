@@ -12,13 +12,13 @@
 //!   uses up an item of the structure's storage (`tryFill` with air as the block to place and an empty filter
 //!   that passes anything).
 
+use crate::compat::{Hooks, Host, ItemStack, RandomSource};
+use create_kinetics::Pos;
 use create_kinetics::rules::actor as actor_rules;
+use create_kinetics::rules::actor::Kind;
 use create_kinetics::rules::contraption::{self as contraption_rules, State};
 use create_kinetics::rules::drill as drill_rules;
-use create_kinetics::rules::actor::Kind;
 use create_kinetics::rules::roller::{self as rules, Existing, Fill, Mode, Paving};
-use create_kinetics::Pos;
-use crate::compat::{Hooks, Host, ItemStack, RandomSource};
 
 use super::actor::{Actor, Cx};
 use super::actor_tools as tools;
@@ -67,10 +67,18 @@ impl Material {
 
 /// The block an item stands for, if it is a block item: its own id where the block of that name exists.
 fn material_of(host: &dyn Host, filter: &Filter) -> Material {
-    let none = Material { state: None, slab: None, falling: false };
-    let Some(item) = &filter.item else { return none };
+    let none = Material {
+        state: None,
+        slab: None,
+        falling: false,
+    };
+    let Some(item) = &filter.item else {
+        return none;
+    };
     let id = &*item.item;
-    let Some(default) = host.default_state(id) else { return none };
+    let Some(default) = host.default_state(id) else {
+        return none;
+    };
     // `defaultBlockState.hasProperty(SlabBlock.TYPE)`: a double slab to pave with, a bottom one for the spots a
     // slab goes.
     if rules::is_slab_default(host.block_state_property(default, "type")) {
@@ -86,7 +94,11 @@ fn material_of(host: &dyn Host, filter: &Filter) -> Material {
         .map(|candidate| format!("{namespace}:{candidate}"))
         .find(|candidate| host.default_state(candidate).is_some())
         .map(|candidate| State::new(&candidate));
-    Material { state: Some(State::new(id)), slab, falling: actor_rules::is_falling(id) }
+    Material {
+        state: Some(State::new(id)),
+        slab,
+        falling: actor_rules::is_falling(id),
+    }
 }
 
 fn mode_of(actor: &Actor) -> Mode {
@@ -106,7 +118,9 @@ fn state_at(host: &dyn Host, pos: Pos) -> State {
 /// `random.nextBoolean()`.
 fn coin(host: &mut dyn Host) -> bool {
     let dimension = host.dimension();
-    host.level_random(dimension).map_or(0.5, |random| f64::from(random.next_float())) >= 0.5
+    host.level_random(dimension)
+        .map_or(0.5, |random| f64::from(random.next_float()))
+        >= 0.5
 }
 
 // --- breaking -------------------------------------------------------------------------------------------
@@ -142,7 +156,11 @@ fn positions_to_break(cx: &mut Cx<'_>, actor: &Actor, visited: Pos) -> Vec<Pos> 
 /// `visitNewPosition`.
 pub(super) fn visit(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
     // `!stateVisited.isRedstoneConductor`: a full block has nobody inside it.
-    let solid = cx.host.block_collision(pos).iter().any(|b| *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let solid = cx
+        .host
+        .block_collision(pos)
+        .iter()
+        .any(|b| *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     if !solid {
         tools::damage_entities(cx, actor, pos);
     }
@@ -151,8 +169,10 @@ pub(super) fn visit(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
         trigger_paver(cx, actor, pos);
         return;
     }
-    let hardness: Vec<(Pos, f32)> =
-        positions.iter().map(|at| (*at, drill_rules::hardness(&cx.host.block(*at)))).collect();
+    let hardness: Vec<(Pos, f32)> = positions
+        .iter()
+        .map(|at| (*at, drill_rules::hardness(&cx.host.block(*at))))
+        .collect();
     let Some(hardest) = rules::hardest(&hardness) else {
         trigger_paver(cx, actor, pos);
         return;
@@ -165,10 +185,16 @@ pub(super) fn visit(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
 /// `destroyBlock`: the block goes with half of what it drops, none of it if it needs an iron, stone or diamond tool.
 pub(super) fn destroy(cx: &mut Cx<'_>, actor: &Actor, pos: Pos) {
     let block = cx.host.block(pos);
-    let needs_tool = ["minecraft:needs_iron_tool", "minecraft:needs_stone_tool", "minecraft:needs_diamond_tool"]
-        .iter()
-        .any(|tag| in_tag(&*cx.host, &block, tag));
-    let Some(drops) = cx.host.destroy_block(pos, None, true) else { return };
+    let needs_tool = [
+        "minecraft:needs_iron_tool",
+        "minecraft:needs_stone_tool",
+        "minecraft:needs_diamond_tool",
+    ]
+    .iter()
+    .any(|tag| in_tag(&*cx.host, &block, tag));
+    let Some(drops) = cx.host.destroy_block(pos, None, true) else {
+        return;
+    };
     for stack in drops {
         let toss = coin(&mut *cx.host);
         if rules::keeps_drop(needs_tool, toss) {
@@ -183,7 +209,9 @@ pub(super) fn on_broken(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos, broken: &s
     if actor_rules::is_falling(broken) {
         actor.breaker.wait(&mut actor.ctx, tools::FALLING_WAIT, pos);
     }
-    let Some(reference) = actor.breaker.reference else { return };
+    let Some(reference) = actor.breaker.reference else {
+        return;
+    };
     for other in positions_to_break(cx, actor, reference) {
         if other != pos {
             destroy(cx, actor, other);
@@ -220,7 +248,11 @@ fn try_fill(cx: &mut Cx<'_>, filter: &Filter, target: Pos, place: &State) -> Fil
     if taken.is_none() {
         return Fill::Fail;
     }
-    if engine::place_state(cx.host, target, place) { Fill::Success } else { Fill::Fail }
+    if engine::place_state(cx.host, target, place) {
+        Fill::Success
+    } else {
+        Fill::Fail
+    }
 }
 
 /// `triggerPaver`: paves or fills under the visited cell, and holds the structure for two ticks if a block went down.
@@ -239,12 +271,14 @@ fn trigger_paver(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
     };
     let main = material.place();
     let slab = material.slab.clone();
-    let placed = rules::pave(&paving, &[(pos, false)], &mut |target, as_slab| {
-        match (&slab, as_slab) {
+    let placed = rules::pave(
+        &paving,
+        &[(pos, false)],
+        &mut |target, as_slab| match (&slab, as_slab) {
             (Some(slab), true) => try_fill(cx, &filter, target, slab),
             _ => try_fill(cx, &filter, target, &main),
-        }
-    });
+        },
+    );
     if placed {
         actor.breaker.wait(&mut actor.ctx, PAVE_WAIT, pos);
     }

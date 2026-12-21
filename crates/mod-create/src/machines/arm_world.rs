@@ -15,12 +15,12 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{Direction, Hooks, Host, ItemStack, NativeUseTarget, Tag};
 use create_kinetics::rules::arm::{Angles, Arm, Env};
 use create_kinetics::rules::arm_items as items;
 use create_kinetics::rules::arm_points::{self as points, Block, Fed, Point, PointType};
 use create_kinetics::rules::{basin, millstone};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Direction, Hooks, Host, ItemStack, NativeUseTarget, Tag};
 
 use super::burner;
 use super::chute_inv as inv;
@@ -49,7 +49,8 @@ const DEPOT_SLOTS: usize = 9;
 static KEEP: LazyLock<Mutex<HashMap<Pos, i64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn keep() -> std::sync::MutexGuard<'static, HashMap<Pos, i64>> {
-    KEEP.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    KEEP.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The belt's question: is an arm reaching for the item at this belt block?
@@ -68,10 +69,20 @@ pub(super) fn classify_at(host: &dyn Host, pos: Pos) -> Option<PointType> {
     let name = host.block(pos);
     let above = host.block([pos[0], pos[1] + 1, pos[2]]);
     let property = |key: &str| host.block_property(pos, key);
-    let campfire = host.block_name_in_tag(&name, "minecraft:campfires").unwrap_or(false);
+    let campfire = host
+        .block_name_in_tag(&name, "minecraft:campfires")
+        .unwrap_or(false);
     let moving = name == "create:mechanical_saw"
-        && host.mod_block_entity(pos).is_some_and(|e| crate::kinetic::speed(&e) != 0.0);
-    points::classify(&Block { name: &name, property: &property, above: &above, campfire, moving })
+        && host
+            .mod_block_entity(pos)
+            .is_some_and(|e| crate::kinetic::speed(&e) != 0.0);
+    points::classify(&Block {
+        name: &name,
+        property: &property,
+        above: &above,
+        campfire,
+        moving,
+    })
 }
 
 fn stack_of_count(stack: &ItemStack, count: u32) -> ItemStack {
@@ -93,7 +104,10 @@ fn key_of(stack: &ItemStack) -> ItemStack {
 
 /// The slots of a container as `insert_into_slots` reads them.
 fn slot_keys(slots: &[Option<ItemStack>]) -> Vec<Option<(ItemStack, u32)>> {
-    slots.iter().map(|s| s.as_ref().map(|s| (key_of(s), s.count))).collect()
+    slots
+        .iter()
+        .map(|s| s.as_ref().map(|s| (key_of(s), s.count)))
+        .collect()
 }
 
 fn max_stack(host: &dyn Host, stack: &ItemStack) -> u32 {
@@ -130,15 +144,21 @@ impl<'a> ArmWorld<'a> {
     /// `ArmInteractionPoint.isValid`.
     pub fn valid(&mut self, point: &Point) -> bool {
         let host = &*self.host;
-        let kind = *self.kinds.entry(point.pos).or_insert_with(|| classify_at(host, point.pos));
+        let kind = *self
+            .kinds
+            .entry(point.pos)
+            .or_insert_with(|| classify_at(host, point.pos));
         kind == Some(point.ty)
     }
 
     /// `getTargetAngles` of a point, reading the facing the Deployer and the funnels turn it by.
     pub fn angles(&self, point: &Point) -> Angles {
-        let facing = matches!(point.ty, PointType::Deployer | PointType::Funnel | PointType::Crafter)
-            .then(|| util::facing(&*self.host, point.pos, "facing"))
-            .flatten();
+        let facing = matches!(
+            point.ty,
+            PointType::Deployer | PointType::Funnel | PointType::Crafter
+        )
+        .then(|| util::facing(&*self.host, point.pos, "facing"))
+        .flatten();
         points::point_angles(point.ty, point.pos, facing, self.arm, self.ceiling)
     }
 
@@ -183,7 +203,13 @@ impl Env<ItemStack> for ArmWorld<'_> {
         slots(&*self.host, &point).end
     }
 
-    fn extract(&mut self, index: usize, slot: usize, amount: u32, simulate: bool) -> Option<ItemStack> {
+    fn extract(
+        &mut self,
+        index: usize,
+        slot: usize,
+        amount: u32,
+        simulate: bool,
+    ) -> Option<ItemStack> {
         let point = self.input(index);
         extract(self.host, &point, slot, amount, simulate).filter(|s| s.count > 0)
     }
@@ -234,7 +260,9 @@ fn slots(host: &dyn Host, point: &Point) -> std::ops::Range<usize> {
         // `CombinedInvWrapper(inputInventory, outputInventory)`: all of it can be taken.
         PointType::Basin => 0..basin::SLOTS,
         // `MillstoneInventoryHandler.extractItem`: not from the input.
-        PointType::Millstone => millstone::INPUT_SLOTS..millstone::INPUT_SLOTS + millstone::OUTPUT_SLOTS,
+        PointType::Millstone => {
+            millstone::INPUT_SLOTS..millstone::INPUT_SLOTS + millstone::OUTPUT_SLOTS
+        }
         PointType::Depot => {
             if host.block(point.pos) == DEPOT {
                 0..DEPOT_SLOTS
@@ -244,9 +272,12 @@ fn slots(host: &dyn Host, point: &Point) -> std::ops::Range<usize> {
         }
         // `1 + overflowItems.size()`: the held stack and what did not fit.
         PointType::Deployer => {
-            let used = host
-                .mod_block_entity(point.pos)
-                .map_or(0, |e| e.items.iter().rposition(Option::is_some).map_or(0, |i| i + 1));
+            let used = host.mod_block_entity(point.pos).map_or(0, |e| {
+                e.items
+                    .iter()
+                    .rposition(Option::is_some)
+                    .map_or(0, |i| i + 1)
+            });
             0..used.max(1)
         }
         // `getSlotCount`: one slot to each crafter of the grid.
@@ -278,7 +309,13 @@ fn extract(
             if !simulate {
                 // `ComposterBlock.extractProduce`: the level drops to 0.
                 host.set_block_property(pos, "level", "0");
-                host.play_sound("minecraft:block.composter.empty", util::centre(pos), BLOCKS, 1.0, 1.0);
+                host.play_sound(
+                    "minecraft:block.composter.empty",
+                    util::centre(pos),
+                    BLOCKS,
+                    1.0,
+                    1.0,
+                );
             }
             Some(ItemStack::new(item, 1))
         }
@@ -315,7 +352,11 @@ fn extract(
 
 /// The first slot of the container an arm can take from.
 fn container_start(ty: PointType) -> usize {
-    if ty == PointType::Millstone { millstone::INPUT_SLOTS } else { 0 }
+    if ty == PointType::Millstone {
+        millstone::INPUT_SLOTS
+    } else {
+        0
+    }
 }
 
 /// `ItemHandlerBeltSegment.extractItem(0, amount, simulate)`: from the first stack on the belt
@@ -359,7 +400,10 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
     }
     match point.ty {
         PointType::Basin => {
-            let mut held = host.mod_block_entity(pos).map(|e| e.items.clone()).unwrap_or_default();
+            let mut held = host
+                .mod_block_entity(pos)
+                .map(|e| e.items.clone())
+                .unwrap_or_default();
             held.resize(basin::SLOTS, None);
             let inputs = &held[..basin::INPUT_SLOTS];
             let empty: Vec<bool> = inputs.iter().map(Option::is_none).collect();
@@ -383,7 +427,10 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
             if recipes::for_stack(&*host, MILLING, &stack).is_none() {
                 return stack;
             }
-            let mut held = host.mod_block_entity(pos).map(|e| e.items.clone()).unwrap_or_default();
+            let mut held = host
+                .mod_block_entity(pos)
+                .map(|e| e.items.clone())
+                .unwrap_or_default();
             held.resize(millstone::INPUT_SLOTS, None);
             let limit = max_stack(&*host, &stack).min(millstone::SLOT_LIMIT);
             let left = points::insert_into_slots(
@@ -416,7 +463,9 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
         }
         PointType::CrushingWheels => {
             // `isItemValid`: slot 0, when empty.
-            let held = host.mod_block_entity(pos).map(|e| e.items.first().cloned().flatten());
+            let held = host
+                .mod_block_entity(pos)
+                .map(|e| e.items.first().cloned().flatten());
             if held != Some(None) {
                 return stack;
             }
@@ -466,7 +515,13 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
             };
             if !simulate {
                 host.set_block_property(pos, "charges", &next.to_string());
-                host.play_sound("minecraft:block.respawn_anchor.charge", util::centre(pos), BLOCKS, 1.0, 1.0);
+                host.play_sound(
+                    "minecraft:block.respawn_anchor.charge",
+                    util::centre(pos),
+                    BLOCKS,
+                    1.0,
+                    1.0,
+                );
             }
             minus(stack, 1)
         }
@@ -476,7 +531,13 @@ fn insert(host: &mut dyn Host, point: &Point, stack: ItemStack, simulate: bool) 
 /// An item handed to a block that takes belt input from above (the Weighted Ejector, a chute):
 /// `DepotItemHandler` and `ChuteItemHandler` through the belt's table of inputs. `needs_room` asks
 /// `canInsertFromSide` first (the ejector takes nothing while it isn't charged).
-fn hand_over(host: &mut dyn Host, pos: Pos, stack: ItemStack, simulate: bool, needs_room: bool) -> ItemStack {
+fn hand_over(
+    host: &mut dyn Host,
+    pos: Pos,
+    stack: ItemStack,
+    simulate: bool,
+    needs_room: bool,
+) -> ItemStack {
     if needs_room && belt::can_insert_from_side(&*host, pos, Dir::Up) != Some(true) {
         return stack;
     }
@@ -497,7 +558,13 @@ fn blaze_burner(host: &mut dyn Host, pos: Pos, stack: ItemStack, simulate: bool)
         }
         Fed::Took { left, .. } => {
             if !simulate && let Some(id) = container {
-                util::spawn_item(host, util::centre(pos), &ItemStack::new(id, 1), [0.0; 3], 10);
+                util::spawn_item(
+                    host,
+                    util::centre(pos),
+                    &ItemStack::new(id, 1),
+                    [0.0; 3],
+                    10,
+                );
             }
             stack_of_count(&stack, left)
         }
@@ -541,7 +608,9 @@ fn container_room(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> u32 {
     let name = host.block(pos);
     let size = match host.mod_block_entity(pos) {
         Some(entity) => entity.items.len(),
-        None => points::vanilla_container_size(&name).map_or(0, |n| n * inv::parts(&*host, pos).len()),
+        None => {
+            points::vanilla_container_size(&name).map_or(0, |n| n * inv::parts(&*host, pos).len())
+        }
     };
     let mut slots: Vec<Option<(ItemStack, u32)>> = vec![None; size];
     for (slot, have) in inv::items_of(host, pos).unwrap_or_default() {
@@ -550,7 +619,8 @@ fn container_room(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> u32 {
         }
     }
     let limit = max_stack(&*host, stack);
-    let left = points::insert_into_slots(&slots, &key_of(stack), stack.count, &|_| limit, &|_| true);
+    let left =
+        points::insert_into_slots(&slots, &key_of(stack), stack.count, &|_| limit, &|_| true);
     stack.count - left
 }
 
@@ -564,7 +634,12 @@ fn campfire(host: &mut dyn Host, pos: Pos, stack: ItemStack, simulate: bool) -> 
         },
         _ => return stack,
     };
-    if points::campfire_takes(items::cooking_time(&stack.item), 4usize.saturating_sub(busy)).is_none() {
+    if points::campfire_takes(
+        items::cooking_time(&stack.item),
+        4usize.saturating_sub(busy),
+    )
+    .is_none()
+    {
         return stack;
     }
     if simulate {

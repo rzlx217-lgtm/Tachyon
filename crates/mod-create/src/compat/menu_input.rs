@@ -48,7 +48,11 @@ struct Palette(Vec<(ItemResource, Item)>);
 
 impl Palette {
     fn to_rules(&mut self, host: &dyn mod_api::Host, stack: &mod_api::ItemStack) -> Stack {
-        let known = self.0.iter().find(|(resource, _)| resource.matches(stack)).map(|(_, item)| item.clone());
+        let known = self
+            .0
+            .iter()
+            .find(|(resource, _)| resource.matches(stack))
+            .map(|(_, item)| item.clone());
         let item = known.unwrap_or_else(|| {
             let item = Item {
                 id: format!("#{}", self.0.len()),
@@ -81,7 +85,10 @@ pub fn open(
     let size = usize::from(rows.clamp(1, 6)) * 9;
     let mut view = items_new(&*host, &items);
     view.resize(size, None);
-    let window = host.open_menu(uuid, rows, title, view.clone(), MenuReplace::CloseFirst).ok().flatten()?;
+    let window = host
+        .open_menu(uuid, rows, title, view.clone(), MenuReplace::CloseFirst)
+        .ok()
+        .flatten()?;
     open_views().insert(window, Open { size, input, view });
     Some(window)
 }
@@ -92,27 +99,39 @@ pub fn clicked(host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent)
         Some(open) => (open.size, open.input.clone()),
         None => return false,
     };
-    let Some(menu) = host.menu(event.uuid, event.window) else { return true };
+    let Some(menu) = host.menu(event.uuid, event.window) else {
+        return true;
+    };
     let total = size + rules::PLAYER_SLOTS;
     if menu.slot_count(&*host) != Some(total) {
         return true;
     }
     let mut real: Vec<Option<mod_api::ItemStack>> = Vec::with_capacity(total);
     for index in 0..total {
-        let Some(stack) = menu.slot(&*host, index) else { return true };
+        let Some(stack) = menu.slot(&*host, index) else {
+            return true;
+        };
         real.push(stack);
     }
-    let Some(carried) = menu.carried(&*host) else { return true };
+    let Some(carried) = menu.carried(&*host) else {
+        return true;
+    };
 
     let mut palette = Palette::default();
-    let before: Vec<Option<Stack>> =
-        real.iter().map(|slot| slot.as_ref().map(|stack| palette.to_rules(&*host, stack))).collect();
-    let cursor_before = carried.as_ref().map(|stack| palette.to_rules(&*host, stack));
+    let before: Vec<Option<Stack>> = real
+        .iter()
+        .map(|slot| slot.as_ref().map(|stack| palette.to_rules(&*host, stack)))
+        .collect();
+    let cursor_before = carried
+        .as_ref()
+        .map(|stack| palette.to_rules(&*host, stack));
     let mut state = rules::Menu::new(before[..size].to_vec(), before[size..].to_vec(), input);
     state.cursor = cursor_before.clone();
     state.click(event.slot, event.button, event.mode);
 
-    let changed: Vec<usize> = (0..total).filter(|&index| state.slots[index] != before[index]).collect();
+    let changed: Vec<usize> = (0..total)
+        .filter(|&index| state.slots[index] != before[index])
+        .collect();
     let cursor_changed = state.cursor != cursor_before;
     if changed.is_empty() && !cursor_changed {
         return true;
@@ -127,7 +146,13 @@ pub fn clicked(host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent)
         let mut places: Vec<(ItemPlace, Option<mod_api::ItemStack>, Option<Stack>)> = changed
             .iter()
             .filter(|&&index| index >= size)
-            .map(|&index| (ItemPlace::MenuSlot { menu, slot: index }, real[index].clone(), state.slots[index].clone()))
+            .map(|&index| {
+                (
+                    ItemPlace::MenuSlot { menu, slot: index },
+                    real[index].clone(),
+                    state.slots[index].clone(),
+                )
+            })
             .collect();
         if cursor_changed {
             places.push((menu.cursor(), carried.clone(), state.cursor.clone()));
@@ -142,7 +167,9 @@ pub fn clicked(host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent)
         }
         for (place, _, new) in &places {
             if let Some(new) = new {
-                let stack = palette.to_real(new).ok_or_else(|| "a stack with no real item".to_owned())?;
+                let stack = palette
+                    .to_real(new)
+                    .ok_or_else(|| "a stack with no real item".to_owned())?;
                 let put = place.insert(host, tx, &ItemResource::of(&stack), stack.count());
                 if put != stack.count() {
                     return Err(format!("put {put} of {} into {place:?}", stack.count()));
@@ -152,7 +179,11 @@ pub fn clicked(host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent)
         Ok(())
     });
     let view: Vec<Option<mod_api::ItemStack>> = match &written {
-        Ok(()) => state.view().iter().map(|slot| slot.as_ref().and_then(|stack| palette.to_real(stack))).collect(),
+        Ok(()) => state
+            .view()
+            .iter()
+            .map(|slot| slot.as_ref().and_then(|stack| palette.to_real(stack)))
+            .collect(),
         Err(refused) => {
             eprintln!("create: Toolbox view click refused: {refused:?}");
             real[..size].to_vec()
@@ -161,7 +192,9 @@ pub fn clicked(host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent)
     if let Err(refusal) = host.menu_set_items(event.uuid, event.window, view.clone()) {
         eprintln!("create: Toolbox view not sent: {refusal:?}");
     }
-    if written.is_ok() && let Some(open) = open_views().get_mut(&event.window) {
+    if written.is_ok()
+        && let Some(open) = open_views().get_mut(&event.window)
+    {
         open.view = view;
     }
     true
@@ -173,11 +206,21 @@ pub fn closed(window: i32) -> Option<Vec<Option<mod_api::ItemStack>>> {
 }
 
 /// `Hooks::menu_input_closed` for a closed window of this layer, then the rest of the slots to the player.
-pub fn closed_to_modules(host: &mut dyn ServerHost, event: &mod_api::MenuClosedEvent, view: Vec<Option<mod_api::ItemStack>>) {
+pub fn closed_to_modules(
+    host: &mut dyn ServerHost,
+    event: &mod_api::MenuClosedEvent,
+    view: Vec<Option<mod_api::ItemStack>>,
+) {
     let mut slots = items_old(&*host, &view);
-    let mut old = MenuInputClosedEvent { uuid: event.uuid, window: event.window, slots: &mut slots };
+    let mut old = MenuInputClosedEvent {
+        uuid: event.uuid,
+        window: event.window,
+        slots: &mut slots,
+    };
     crate::create().menu_input_closed(&mut Adapter::Server(&mut *host), &mut old);
-    let Some(player) = host.player(event.uuid) else { return };
+    let Some(player) = host.player(event.uuid) else {
+        return;
+    };
     for stack in items_new(&*host, &slots).into_iter().flatten() {
         let _ = player.give_stack(host, stack);
     }

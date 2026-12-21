@@ -37,11 +37,17 @@ pub struct Frequency {
 impl Frequency {
     /// `Frequency.EMPTY`.
     pub fn empty() -> Self {
-        Frequency { item: String::new(), color: -1 }
+        Frequency {
+            item: String::new(),
+            color: -1,
+        }
     }
 
     pub fn of(item: &str, color: i32) -> Self {
-        Frequency { item: item.to_owned(), color }
+        Frequency {
+            item: item.to_owned(),
+            color,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -111,7 +117,15 @@ impl Links {
 
     /// `RedstoneLinkNetworkHandler.addToNetwork`: puts a link in its network (once: the network
     /// is a `LinkedHashSet`) and updates the network.
-    pub fn add(&mut self, level: u8, key: &Key, pos: Pos, listening: bool, transmit: i32, now: i64) {
+    pub fn add(
+        &mut self,
+        level: u8,
+        key: &Key,
+        pos: Pos,
+        listening: bool,
+        transmit: i32,
+        now: i64,
+    ) {
         let network = self.networks.entry((level, key.clone())).or_default();
         match network.iter_mut().find(|e| e.pos == pos) {
             Some(entry) => {
@@ -129,7 +143,10 @@ impl Links {
         }
         self.index.insert(
             (level, pos),
-            Registration { key: key.clone(), listening },
+            Registration {
+                key: key.clone(),
+                listening,
+            },
         );
         self.update_network_of(level, key, pos);
     }
@@ -202,7 +219,10 @@ impl Links {
         for (level, key, pos) in &stale {
             self.remove(*level, key, *pos);
         }
-        stale.into_iter().map(|(level, _, pos)| (level, pos)).collect()
+        stale
+            .into_iter()
+            .map(|(level, _, pos)| (level, pos))
+            .collect()
     }
 
     /// `RedstoneLinkNetworkHandler.updateNetworkOf`: the strongest transmitter within range of
@@ -288,7 +308,12 @@ pub fn first_slot_hit(facing: [i32; 3], local_hit: [f64; 3]) -> bool {
 /// Where the eye ray `origin` + t * `dir` crosses the plane of the link's front, in the block's
 /// own coordinates (`block` is its position), or `None` when it doesn't reach it. The front is
 /// 3/16 from the side the link sits on (`AllShapes.REDSTONE_BRIDGE` is 3 texels deep).
-pub fn front_hit(facing: [i32; 3], block: Pos, origin: [f64; 3], dir: [f64; 3]) -> Option<[f64; 3]> {
+pub fn front_hit(
+    facing: [i32; 3],
+    block: Pos,
+    origin: [f64; 3],
+    dir: [f64; 3],
+) -> Option<[f64; 3]> {
     let axis = (0..3).find(|&i| facing[i] != 0)?;
     if dir[axis].abs() < 1e-9 {
         return None;
@@ -310,7 +335,11 @@ pub fn front_hit(facing: [i32; 3], block: Pos, origin: [f64; 3], dir: [f64; 3]) 
 /// degrees.
 pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 // --- the shape ----------------------------------------------------------------------------------
@@ -337,7 +366,13 @@ mod tests {
     use super::*;
 
     fn key(a: &str, b: &str) -> Key {
-        let f = |n: &str| if n.is_empty() { Frequency::empty() } else { Frequency::of(n, -1) };
+        let f = |n: &str| {
+            if n.is_empty() {
+                Frequency::empty()
+            } else {
+                Frequency::of(n, -1)
+            }
+        };
         Key::new(f(a), f(b))
     }
 
@@ -484,7 +519,10 @@ mod tests {
         let up = slot_centre([0, 1, 0], true);
         assert!((up[1] - 3.01 / 16.0).abs() < 1e-9 && (up[2] - 0.65625).abs() < 1e-9);
         let down = slot_centre([0, -1, 0], true);
-        assert!((down[1] - (1.0 - 3.01 / 16.0)).abs() < 1e-9 && (down[2] - (1.0 - 0.65625)).abs() < 1e-9);
+        assert!(
+            (down[1] - (1.0 - 3.01 / 16.0)).abs() < 1e-9
+                && (down[2] - (1.0 - 0.65625)).abs() < 1e-9
+        );
     }
 
     #[test]

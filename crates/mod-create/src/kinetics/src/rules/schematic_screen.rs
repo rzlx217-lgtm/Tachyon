@@ -23,7 +23,10 @@ pub const TABLE_WINDOW_HEIGHT: i32 = 85 + 4 + 108;
 
 /// The table's window corner for a GUI of this size (`leftPos`, `topPos`).
 pub fn table_corner(width: i32, height: i32) -> (i32, i32) {
-    ((width - TABLE_SIZE.0) / 2 - 11, (height - TABLE_WINDOW_HEIGHT) / 2 + 8)
+    (
+        (width - TABLE_SIZE.0) / 2 - 11,
+        (height - TABLE_WINDOW_HEIGHT) / 2 + 8,
+    )
 }
 
 /// Positions in the table's window, from its corner (`y + 2` already added).
@@ -89,7 +92,12 @@ pub enum Action {
 pub fn encode_view(pos: [i32; 3], view: &View) -> String {
     let at = format!("{} {} {}", pos[0], pos[1], pos[2]);
     match view {
-        View::Table(t) => format!("table{FS}{at}{FS}{}{FS}{}{FS}{}", u8::from(t.can_write), u8::from(t.finished), t.files.join(&GS.to_string())),
+        View::Table(t) => format!(
+            "table{FS}{at}{FS}{}{FS}{}{FS}{}",
+            u8::from(t.can_write),
+            u8::from(t.finished),
+            t.files.join(&GS.to_string())
+        ),
         View::Cannon(c) => format!(
             "cannon{FS}{at}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}{FS}{}",
             c.state,
@@ -123,7 +131,11 @@ pub fn decode_view(text: &str) -> Option<([i32; 3], View)> {
                 View::Table(TableView {
                     can_write: *parts.get(2)? == "1",
                     finished: *parts.get(3)? == "1",
-                    files: files.split(GS).filter(|f| !f.is_empty()).map(str::to_owned).collect(),
+                    files: files
+                        .split(GS)
+                        .filter(|f| !f.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
                 }),
             ))
         }
@@ -142,7 +154,10 @@ pub fn decode_view(text: &str) -> Option<([i32; 3], View)> {
                     replace_mode: num(9)?.clamp(0, 3),
                     skip_missing: parts[10] == "1",
                     replace_block_entities: parts[11] == "1",
-                    missing_item: parts.get(12).filter(|m| !m.is_empty()).map(|m| (*m).to_owned()),
+                    missing_item: parts
+                        .get(12)
+                        .filter(|m| !m.is_empty())
+                        .map(|m| (*m).to_owned()),
                 }),
             ))
         }
@@ -168,7 +183,9 @@ pub fn decode_action(text: &str) -> Option<([i32; 3], Action)> {
     let pos = parse_pos(pos)?;
     let flag = |v: &str| v == "1";
     let action = match word.split_once(':') {
-        Some(("upload", file)) if !file.is_empty() && !file.chars().any(char::is_control) => Action::Upload(file.to_owned()),
+        Some(("upload", file)) if !file.is_empty() && !file.chars().any(char::is_control) => {
+            Action::Upload(file.to_owned())
+        }
         Some(("replace", n)) => Action::Replace(n.parse::<i32>().ok()?.clamp(0, 3)),
         Some(("skip", v)) => Action::SkipMissing(flag(v)),
         Some(("blockentities", v)) => Action::ReplaceBlockEntities(flag(v)),
@@ -197,7 +214,10 @@ impl Picker {
 
     /// After a refresh the file picked stays picked when it is still there.
     pub fn keep(&mut self, was: Option<&str>, files: &[String]) {
-        self.index = was.and_then(|w| files.iter().position(|f| f == w)).unwrap_or(0).min(files.len().saturating_sub(1));
+        self.index = was
+            .and_then(|w| files.iter().position(|f| f == w))
+            .unwrap_or(0)
+            .min(files.len().saturating_sub(1));
     }
 
     pub fn file<'a>(&self, files: &'a [String]) -> Option<&'a str> {
@@ -211,7 +231,10 @@ pub const CANNON_TOP: (i32, i32) = (213, 42);
 pub const CANNON_BOTTOM: (i32, i32) = (213, 99);
 /// The window of 213 x (42 + 99 + 2 + 108) shifted by `(-11, 0)`.
 pub fn cannon_corner(width: i32, height: i32) -> (i32, i32) {
-    ((width - CANNON_TOP.0) / 2 - 11, (height - (CANNON_TOP.1 + CANNON_BOTTOM.1 + 2 + 108)) / 2)
+    (
+        (width - CANNON_TOP.0) / 2 - 11,
+        (height - (CANNON_TOP.1 + CANNON_BOTTOM.1 + 2 + 108)) / 2,
+    )
 }
 
 /// Positions in the cannon's window, from its corner.
@@ -248,11 +271,19 @@ pub fn bar_width(full: i32, share: f32) -> i32 {
 
 /// The fuel bar's share: the shots left over a gunpowder's worth.
 pub fn fuel_share(fuel: i32, shots_per_gunpowder: i32) -> f32 {
-    if shots_per_gunpowder <= 0 { 0.0 } else { fuel.max(0) as f32 / shots_per_gunpowder as f32 }
+    if shots_per_gunpowder <= 0 {
+        0.0
+    } else {
+        fuel.max(0) as f32 / shots_per_gunpowder as f32
+    }
 }
 
 pub fn progress_share(placed: i32, total: i32) -> f32 {
-    if total <= 0 { 0.0 } else { (placed as f32 / total as f32).min(1.0) }
+    if total <= 0 {
+        0.0
+    } else {
+        (placed as f32 / total as f32).min(1.0)
+    }
 }
 
 /// `Schematicannon` replace button names (`gui.schematicannon.option.*`).
@@ -276,12 +307,19 @@ mod tests {
 
     #[test]
     fn a_table_view_round_trips() {
-        let view = View::Table(TableView { files: vec!["castle.nbt".into(), "a house.nbt".into()], can_write: true, finished: false });
+        let view = View::Table(TableView {
+            files: vec!["castle.nbt".into(), "a house.nbt".into()],
+            can_write: true,
+            finished: false,
+        });
         let (pos, back) = decode_view(&encode_view([1, -2, 3], &view)).unwrap();
         assert_eq!(pos, [1, -2, 3]);
         assert_eq!(back, view);
         let empty = View::Table(TableView::default());
-        assert_eq!(decode_view(&encode_view([0, 0, 0], &empty)).unwrap().1, empty);
+        assert_eq!(
+            decode_view(&encode_view([0, 0, 0], &empty)).unwrap().1,
+            empty
+        );
     }
 
     #[test]
@@ -300,7 +338,10 @@ mod tests {
             missing_item: Some("minecraft:stone".into()),
         });
         assert_eq!(decode_view(&encode_view([5, 6, 7], &view)).unwrap().1, view);
-        let none = View::Cannon(CannonView { state: "STOPPED".into(), ..CannonView::default() });
+        let none = View::Cannon(CannonView {
+            state: "STOPPED".into(),
+            ..CannonView::default()
+        });
         assert_eq!(decode_view(&encode_view([0, 0, 0], &none)).unwrap().1, none);
         assert!(decode_view("cannon").is_none());
         assert!(decode_view("nothing\u{1c}1 2 3").is_none());
@@ -323,7 +364,10 @@ mod tests {
         assert!(decode_action("1 2 3\u{1c}explode").is_none());
         assert!(decode_action("1 2\u{1c}play").is_none());
         assert!(decode_action("1 2 3\u{1c}upload:").is_none());
-        assert_eq!(decode_action("1 2 3\u{1c}replace:9").unwrap().1, Action::Replace(3));
+        assert_eq!(
+            decode_action("1 2 3\u{1c}replace:9").unwrap().1,
+            Action::Replace(3)
+        );
     }
 
     #[test]
@@ -363,8 +407,14 @@ mod tests {
 
     #[test]
     fn windows_are_centred_with_their_offsets() {
-        assert_eq!(table_corner(640, 360), ((640 - 214) / 2 - 11, (360 - 197) / 2 + 8));
-        assert_eq!(cannon_corner(640, 360), ((640 - 213) / 2 - 11, (360 - 251) / 2));
+        assert_eq!(
+            table_corner(640, 360),
+            ((640 - 214) / 2 - 11, (360 - 197) / 2 + 8)
+        );
+        assert_eq!(
+            cannon_corner(640, 360),
+            ((640 - 213) / 2 - 11, (360 - 251) / 2)
+        );
     }
 
     #[test]

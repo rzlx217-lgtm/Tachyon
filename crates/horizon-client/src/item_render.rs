@@ -872,7 +872,9 @@ impl ItemRenderer {
     /// Attach a pack-supplied part in the base layer's model space. A pack
     /// without this optional part keeps its original item intact.
     pub fn append_part(&self, state: &mut ItemRenderState, model: &str, local: Mat4) {
-        let Some(base) = state.layers.first() else { return };
+        let Some(base) = state.layers.first() else {
+            return;
+        };
         if !self.library.resolves(model) {
             return;
         }

@@ -10,9 +10,9 @@
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 
-use create_kinetics::{Dir, Pos};
 use crate::compat::item_data::{decode_components, encode_components};
 use crate::compat::{Compound, Direction, Flow, Host, ItemStack, Tag};
+use create_kinetics::{Dir, Pos};
 
 pub(crate) use crate::{float, int, set_float};
 
@@ -196,7 +196,9 @@ static TAKEN_CLICKS: std::sync::Mutex<BTreeMap<u128, create_kinetics::rules::cli
     std::sync::Mutex::new(BTreeMap::new());
 
 fn last_click(who: u128) -> Option<create_kinetics::rules::click::Click> {
-    let taken = TAKEN_CLICKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let taken = TAKEN_CLICKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     taken.get(&who).copied()
 }
 
@@ -219,8 +221,14 @@ pub fn click_repeated_anywhere(host: &dyn Host, who: u128) -> bool {
 /// Records that the click of `who` on `pos` is taken, so [`click_repeated`] knows its repeat.
 /// Only for a handler that goes on to return `Flow::Cancel`.
 pub fn click_taken(host: &dyn Host, who: u128, pos: Pos) {
-    let click = create_kinetics::rules::click::Click { tick: game_time(host), pos };
-    TAKEN_CLICKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(who, click);
+    let click = create_kinetics::rules::click::Click {
+        tick: game_time(host),
+        pos,
+    };
+    TAKEN_CLICKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(who, click);
 }
 
 /// True for a new click, which it records as taken; false for the repeat of one (answer
@@ -249,7 +257,11 @@ pub fn spawn_item(
     let id = [true, false].into_iter().find_map(|with_components| {
         plain = !with_components;
         let mut nbt = Compound::new();
-        let item = if with_components { stack_tag(stack) } else { plain_stack_tag(stack) };
+        let item = if with_components {
+            stack_tag(stack)
+        } else {
+            plain_stack_tag(stack)
+        };
         nbt.insert("Item".into(), item);
         nbt.insert(
             "Motion".into(),
@@ -307,10 +319,19 @@ pub fn wrench(host: &mut dyn Host, pos: Pos, turn: impl FnOnce(&mut dyn Host)) -
 
 /// The properties a Wrench turns, to tell whether a click changed the block (`level.getBlockState(pos) != state`).
 fn wrench_look(host: &dyn Host, pos: Pos) -> Vec<Option<String>> {
-    ["axis", "facing", "axis_along_first", "horizontal_axis", "face", "half", "shape", "type"]
-        .iter()
-        .map(|key| host.block_property(pos, key))
-        .collect()
+    [
+        "axis",
+        "facing",
+        "axis_along_first",
+        "horizontal_axis",
+        "face",
+        "half",
+        "shape",
+        "type",
+    ]
+    .iter()
+    .map(|key| host.block_property(pos, key))
+    .collect()
 }
 
 /// `IWrenchable.playRemoveSound`: `WRENCH_REMOVE` at volume 1, pitch `random * .5 + .5`.

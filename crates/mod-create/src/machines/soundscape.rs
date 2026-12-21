@@ -16,10 +16,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::Hooks;
+use crate::util;
 use create_kinetics::rules::soundscape::{self as rules, Action, Group, PitchGroup, Scapes};
 use create_kinetics::rules::ui_sounds::UiSound;
-use crate::compat::{Hooks};
-use crate::util;
 
 /// A module of shared client code: no old-API hooks of its own.
 struct Shared;
@@ -90,7 +90,12 @@ pub(crate) fn observe(event: &mod_api::BlockEntityClientTickEvent<'_>) {
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let sounds = std::mem::take(&mut *UI.lock().unwrap_or_else(PoisonError::into_inner));
     for sound in sounds {
-        host.play_local_sound(&mod_api::SoundPlay::ui(sound.event).with_volume(sound.volume).with_pitch(sound.pitch), 0);
+        host.play_local_sound(
+            &mod_api::SoundPlay::ui(sound.event)
+                .with_volume(sound.volume)
+                .with_pitch(sound.pitch),
+            0,
+        );
     }
     let camera = host
         .camera_entity()
@@ -103,7 +108,9 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
         };
         state.camera = Some(camera);
         state.ticks += 1;
-        state.scapes.tick(state.ticks, camera, true, rules::DEFAULT_VOLUME_CAP)
+        state
+            .scapes
+            .tick(state.ticks, camera, true, rules::DEFAULT_VOLUME_CAP)
     });
     for action in actions {
         carry_out(host, action);
@@ -115,12 +122,29 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
 }
 
 fn play_of(event: &str, volume: f32, pitch: f32, at: [f64; 3]) -> mod_api::SoundPlay {
-    mod_api::SoundPlay::at(event, mod_api::SoundSource::Ambient, at).with_volume(volume).with_pitch(pitch)
+    mod_api::SoundPlay::at(event, mod_api::SoundSource::Ambient, at)
+        .with_volume(volume)
+        .with_pitch(pitch)
 }
 
 fn carry_out(host: &dyn mod_api::ClientHost, action: Action) {
     match action {
-        Action::StartLoop { key, index, event, volume, pitch, at } | Action::MoveLoop { key, index, event, volume, pitch, at } => {
+        Action::StartLoop {
+            key,
+            index,
+            event,
+            volume,
+            pitch,
+            at,
+        }
+        | Action::MoveLoop {
+            key,
+            index,
+            event,
+            volume,
+            pitch,
+            at,
+        } => {
             let loop_key = (key.0, key.1, index);
             // A loop is stopped before another starts in its place.
             if let Some(old) = with(|state| state.loops.remove(&loop_key)) {
@@ -141,7 +165,12 @@ fn carry_out(host: &dyn mod_api::ClientHost, action: Action) {
                 handle.stop(host);
             }
         }
-        Action::Once { event, volume, pitch, at } => {
+        Action::Once {
+            event,
+            volume,
+            pitch,
+            at,
+        } => {
             host.play_local_sound(&play_of(event, volume, pitch, at), 0);
         }
     }

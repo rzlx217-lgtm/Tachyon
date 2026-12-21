@@ -42,16 +42,29 @@ pub fn load(nbt: &Compound) -> Support {
         Some(Tag::List(list)) => list.iter().filter_map(factory_gauge::pos_of).collect(),
         _ => Vec::new(),
     };
-    Support { linked_panels, changed: false }
+    Support {
+        linked_panels,
+        changed: false,
+    }
 }
 
 pub fn store(nbt: &mut Compound, support: &Support) {
-    nbt.insert(LINKED_GAUGES.into(), Tag::List(support.linked_panels.iter().map(factory_gauge::pos_tag).collect()));
+    nbt.insert(
+        LINKED_GAUGES.into(),
+        Tag::List(
+            support
+                .linked_panels
+                .iter()
+                .map(factory_gauge::pos_tag)
+                .collect(),
+        ),
+    );
 }
 
 /// The panels attached to the link at `pos`.
 pub fn linked_panels(host: &mut dyn Host, pos: Pos) -> Vec<PanelPosition> {
-    host.mod_block_entity(pos).map_or_else(Vec::new, |entity| load(&entity.nbt).linked_panels)
+    host.mod_block_entity(pos)
+        .map_or_else(Vec::new, |entity| load(&entity.nbt).linked_panels)
 }
 
 /// Changes the saved list of the link at `pos`; whether the link is there.
@@ -89,15 +102,23 @@ pub fn read_link(host: &mut dyn Host, pos: Pos) -> LinkRead {
     }
     let block = host.block(pos);
     if block == display_link::ID {
-        return LinkRead::Link { is_output: false, powers_panel: false };
+        return LinkRead::Link {
+            is_output: false,
+            powers_panel: false,
+        };
     }
     if block != redstone_link::ID {
         return LinkRead::Missing;
     }
     // `isOutput`: the link listens. `receivedSignal > 0`.
     let output = host.block_property(pos, "receiver").as_deref() == Some("true");
-    let received = host.mod_block_entity(pos).map_or(0, |entity| util::int(&entity.nbt, "Receive"));
-    LinkRead::Link { is_output: output, powers_panel: output && received > 0 }
+    let received = host
+        .mod_block_entity(pos)
+        .map_or(0, |entity| util::int(&entity.nbt, "Receive"));
+    LinkRead::Link {
+        is_output: output,
+        powers_panel: output && received > 0,
+    }
 }
 
 /// `shouldBePoweredTristate` of the link whose saved form is `nbt` (the one being ticked): whether a linked panel is satisfied; `None`

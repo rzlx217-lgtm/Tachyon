@@ -50,7 +50,13 @@ fn grid3() -> Vec<[f32; 2]> {
 pub fn layout(r: &Recipe) -> Layout {
     let cooking = matches!(
         r.category,
-        Category::Smelting | Category::Blasting | Category::Smoking | Category::Campfire | Category::Fuel | Category::Brewing | Category::LootTable
+        Category::Smelting
+            | Category::Blasting
+            | Category::Smoking
+            | Category::Campfire
+            | Category::Fuel
+            | Category::Brewing
+            | Category::LootTable
     );
     let mut l = match &r.shape {
         Shape::Shaped { width, cells, .. } => {
@@ -182,12 +188,20 @@ pub fn geometry(win: Rect, tab_count: usize, list: &[&Recipe], page: usize) -> G
         .collect();
     let layouts: Vec<Layout> = list.iter().map(|r| layout(r)).collect();
     let has_note = list.iter().any(|r| {
-        r.cook_ticks.is_some() || matches!(
-            r.category,
-            Category::Smelting | Category::Blasting | Category::Smoking | Category::Campfire | Category::Fuel | Category::Brewing | Category::LootTable
-        )
+        r.cook_ticks.is_some()
+            || matches!(
+                r.category,
+                Category::Smelting
+                    | Category::Blasting
+                    | Category::Smoking
+                    | Category::Campfire
+                    | Category::Fuel
+                    | Category::Brewing
+                    | Category::LootTable
+            )
     });
-    let block = layouts.iter().map(|l| l.size[1]).fold(SLOT, f32::max) + if has_note { NOTE } else { 0.0 };
+    let block =
+        layouts.iter().map(|l| l.size[1]).fold(SLOT, f32::max) + if has_note { NOTE } else { 0.0 };
     let area = win[3] - HEADER - GAP;
     let per_page = ((area + GAP) / (block + GAP)).floor().max(1.0) as usize;
     let pages = list.len().div_ceil(per_page).max(1);
@@ -231,14 +245,8 @@ pub enum Hit {
     Next,
     Back,
     Plus(usize),
-    Input {
-        recipe: usize,
-        input: usize,
-    },
-    Output {
-        recipe: usize,
-        output: usize,
-    },
+    Input { recipe: usize, input: usize },
+    Output { recipe: usize, output: usize },
     Window,
     Outside,
 }

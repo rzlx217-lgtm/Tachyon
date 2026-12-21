@@ -47,8 +47,13 @@ fn is_redstone_wire_or_gate(id: &str) -> bool {
 
 fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
     match cell.id.as_str() {
-        "minecraft:redstone_block" | "minecraft:redstone_torch" | "minecraft:redstone_wall_torch" => 15,
-        "create:analog_lever" => cell.machine.as_ref().map_or(u8::from(cell.powered) * 15, |m| m.signal),
+        "minecraft:redstone_block"
+        | "minecraft:redstone_torch"
+        | "minecraft:redstone_wall_torch" => 15,
+        "create:analog_lever" => cell
+            .machine
+            .as_ref()
+            .map_or(u8::from(cell.powered) * 15, |m| m.signal),
         "minecraft:lever" | "simulated:throttle_lever" if cell.powered => 15,
         id if id.ends_with("_button") && cell.powered => 15,
         "simulated:altitude_sensor" => {
@@ -96,8 +101,19 @@ fn is_potential_redstone_source(id: &str) -> bool {
 }
 
 fn mechanical(id: &str) -> bool {
-    id.starts_with("create:") || catalog::is_engine(id) || id.ends_with("_encased_shaft")
-        || matches!(id, "simulated:directional_gearshift" | "simulated:analog_transmission")
+    id.starts_with("create:")
+        || catalog::is_engine(id)
+        || id.ends_with("_encased_shaft")
+        || matches!(
+            id,
+            "simulated:rope_winch"
+                | "offroad:borehead_bearing"
+                | "aeronautics:mounted_potato_cannon"
+        )
+        || matches!(
+            id,
+            "simulated:directional_gearshift" | "simulated:analog_transmission"
+        )
 }
 
 /// Fast static structure check (independent of toggle state) for caching in `RigidContraption`.
@@ -110,6 +126,7 @@ pub fn has_onboard_sources(blocks: &[BlockCell]) -> bool {
 fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     if is_potential_redstone_source(&cell.id)
         || mechanical(&cell.id)
+        || cell.id == crate::docking::CONNECTOR
         || is_redstone_wire_or_gate(&cell.id)
     {
         return true;
@@ -129,11 +146,7 @@ fn is_onboard_active_cell(cell: &BlockCell) -> bool {
 }
 
 /// Propagates onboard redstone (15-block Manhattan/conductor BFS) and Create shafts/engines.
-pub fn evaluate_onboard(
-    blocks: &[BlockCell],
-    world_y: f64,
-    speed_mps: f64,
-) -> OnboardNetworkState {
+pub fn evaluate_onboard(blocks: &[BlockCell], world_y: f64, speed_mps: f64) -> OnboardNetworkState {
     evaluate_with_bearing(blocks, world_y, speed_mps, None)
 }
 
@@ -317,7 +330,8 @@ mod tests {
 
     #[test]
     fn held_typewriter_key_powers_the_block_until_released() {
-        let mut typewriter = BlockCell::new([0, 0, 0], "simulated:linked_typewriter", Facing::North);
+        let mut typewriter =
+            BlockCell::new([0, 0, 0], "simulated:linked_typewriter", Facing::North);
         let vent = BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North);
         assert!(has_onboard_sources(&[typewriter.clone()]));
         assert_eq!(source_redstone_power(&typewriter, 64.0, 0.0), 0);

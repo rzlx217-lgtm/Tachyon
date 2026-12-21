@@ -28,7 +28,10 @@ pub struct Answer {
 impl Answer {
     /// Column i's grass and foliage tints (0 where not known).
     pub fn tints(&self, i: usize) -> (u32, u32) {
-        (self.tints.get(3 * i).copied().unwrap_or(0), self.tints.get(3 * i + 1).copied().unwrap_or(0))
+        (
+            self.tints.get(3 * i).copied().unwrap_or(0),
+            self.tints.get(3 * i + 1).copied().unwrap_or(0),
+        )
     }
     /// Column i's blocks, bottom first (from its top less `below`), and its top; none where it is not loaded.
     pub fn column(&self, i: usize) -> Option<(i32, &[u16])> {
@@ -77,12 +80,32 @@ pub fn poll() {
     }
     STORE.with(|s| {
         let mut s = s.borrow_mut();
-        for ColumnBlocks { tag, palette, bases, blocks, tints } in answers {
+        for ColumnBlocks {
+            tag,
+            palette,
+            bases,
+            blocks,
+            tints,
+        } in answers
+        {
             // (each column's answer handed over and lifted out of it: `meter`)
             crate::meter::spend(60 * bases.len() as u64 + blocks.len() as u64 / 4 + 2_000);
-            let Some((columns, below, above)) = s.asked.remove(&tag) else { continue };
+            let Some((columns, below, above)) = s.asked.remove(&tag) else {
+                continue;
+            };
             let per = (below + above) as usize;
-            s.got.insert(tag, Rc::new(Answer { columns, palette, bases, blocks, tints, per, below: below as i32 }));
+            s.got.insert(
+                tag,
+                Rc::new(Answer {
+                    columns,
+                    palette,
+                    bases,
+                    blocks,
+                    tints,
+                    per,
+                    below: below as i32,
+                }),
+            );
         }
     });
 }
@@ -110,7 +133,13 @@ pub fn clear() {
 /// In the tests, where nothing plays the plan out against a world: query `tag` answered at once, each column's top and
 /// its blocks (bottom first, `below` + `above` of them) from `f`, as names.
 #[cfg(test)]
-pub fn test_answer(tag: u32, columns: &[(i32, i32)], below: u32, above: u32, f: &dyn Fn(i32, i32) -> Option<(i32, Vec<&'static str>)>) {
+pub fn test_answer(
+    tag: u32,
+    columns: &[(i32, i32)],
+    below: u32,
+    above: u32,
+    f: &dyn Fn(i32, i32) -> Option<(i32, Vec<&'static str>)>,
+) {
     let per = (below + above) as usize;
     let mut palette: Vec<String> = vec!["minecraft:air".into()];
     let mut bases = Vec::new();
@@ -135,7 +164,24 @@ pub fn test_answer(tag: u32, columns: &[(i32, i32)], below: u32, above: u32, f: 
         }
     }
     // (the tints of a dappled forest east of x 40, the default's elsewhere)
-    let tints = columns.iter().flat_map(|&(x, _)| if x > 40 { [0xDF6827, 0xE68E30, 0x375154] } else { [0x91BD59, 0x77AB2F, 0x3F76E4] }).collect();
-    let a = Answer { columns: columns.to_vec(), palette, bases, blocks, tints, per, below: below as i32 };
+    let tints = columns
+        .iter()
+        .flat_map(|&(x, _)| {
+            if x > 40 {
+                [0xDF6827, 0xE68E30, 0x375154]
+            } else {
+                [0x91BD59, 0x77AB2F, 0x3F76E4]
+            }
+        })
+        .collect();
+    let a = Answer {
+        columns: columns.to_vec(),
+        palette,
+        bases,
+        blocks,
+        tints,
+        per,
+        below: below as i32,
+    };
     STORE.with(|s| s.borrow_mut().got.insert(tag, Rc::new(a)));
 }

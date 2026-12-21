@@ -733,7 +733,9 @@ impl<'a> Ui<'a> {
                         break;
                     };
                     let (glyph_face, id) = fonts.resolve(face, ch);
-                    let f = fonts.face(glyph_face).as_scaled(fonts.scale(glyph_face, px));
+                    let f = fonts
+                        .face(glyph_face)
+                        .as_scaled(fonts.scale(glyph_face, px));
                     let kern = match prev {
                         Some((pf, p)) if pf == glyph_face => f.kern(p, id),
                         _ => 0.0,

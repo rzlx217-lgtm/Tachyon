@@ -41,7 +41,11 @@ pub struct ColumnCoords {
 impl ColumnCoords {
     /// `ColumnCoords.relative(anchor)`.
     pub fn relative(self, anchor: Pos) -> ColumnCoords {
-        ColumnCoords { x: self.x + anchor[0], z: self.z + anchor[2], side: self.side }
+        ColumnCoords {
+            x: self.x + anchor[0],
+            z: self.z + anchor[2],
+            side: self.side,
+        }
     }
 
     /// `ElevatorColumn.contactAt`.
@@ -52,7 +56,11 @@ impl ColumnCoords {
 
 /// `ElevatorContactBlock.getColumnCoords`: the column a contact at `pos` facing `facing` is in.
 pub fn column_of(pos: Pos, facing: Dir) -> ColumnCoords {
-    ColumnCoords { x: pos[0], z: pos[2], side: facing }
+    ColumnCoords {
+        x: pos[0],
+        z: pos[2],
+        side: facing,
+    }
 }
 
 /// `ElevatorColumn`: the floors (the heights of the contacts) of one column, which the cabin
@@ -156,7 +164,11 @@ pub fn step(rpm: f32, target: i32, offset: f32, speed: f32) -> (f32, f32, bool) 
     if arrived {
         // The contraption is moved by a quarter of what is left each tick, and the rest at the end.
         let diff = target as f32 - next;
-        next += if diff.abs() > 1.0 / 128.0 { diff * 0.25 } else { diff };
+        next += if diff.abs() > 1.0 / 128.0 {
+            diff * 0.25
+        } else {
+            diff
+        };
     }
     (next, next_speed, arrived)
 }
@@ -186,7 +198,11 @@ pub fn replay_held(snapshot: Snapshot, rpm: f32, ticks: i64) -> (f32, f32, bool)
 
 /// [`replay`], or [`replay_held`] while the cabin is held still.
 pub fn replay_as(snapshot: Snapshot, rpm: f32, ticks: i64, held: bool) -> (f32, f32, bool) {
-    if held { replay_held(snapshot, rpm, ticks) } else { replay(snapshot, rpm, ticks) }
+    if held {
+        replay_held(snapshot, rpm, ticks)
+    } else {
+        replay(snapshot, rpm, ticks)
+    }
 }
 
 /// What `ElevatorContactBlock.neighborChanged` does when the redstone signal on a contact
@@ -201,10 +217,16 @@ pub struct Reaction {
 
 pub fn neighbour_changed(powered: bool, has_signal: bool, calling: bool) -> Reaction {
     if powered == has_signal {
-        return Reaction { powered: None, call: false };
+        return Reaction {
+            powered: None,
+            call: false,
+        };
     }
     // The contact toggles; only a new signal calls, and not while it already is.
-    Reaction { powered: Some(!powered), call: !powered && !calling }
+    Reaction {
+        powered: Some(!powered),
+        call: !powered && !calling,
+    }
 }
 
 /// `callToContactAndUpdate`: calling the cabin to the contact at `y` clears the others' `calling`
@@ -217,7 +239,11 @@ pub fn call(column: &mut Column, y: i32) -> Vec<i32> {
 
 /// `ElevatorContactBlock.getSignal`: 15 from a powering contact, none into another contact.
 pub fn signal(powering: bool, reader_is_contact: bool) -> u8 {
-    if reader_is_contact || !powering { 0 } else { 15 }
+    if reader_is_contact || !powering {
+        0
+    } else {
+        15
+    }
 }
 
 /// `ElevatorContraption.capture` and `assemble`: the cabin's contacts must be exactly one,
@@ -225,12 +251,22 @@ pub fn signal(powering: bool, reader_is_contact: bool) -> u8 {
 /// facing). Returns the column (relative to the anchor) and the contact's height above the
 /// anchor.
 pub fn cabin_column(contacts: &[(Pos, Dir)]) -> Result<(ColumnCoords, i32), Fail> {
-    let horizontal: Vec<&(Pos, Dir)> = contacts.iter().filter(|(_, f)| f.axis() != crate::Axis::Y).collect();
+    let horizontal: Vec<&(Pos, Dir)> = contacts
+        .iter()
+        .filter(|(_, f)| f.axis() != crate::Axis::Y)
+        .collect();
     match horizontal.as_slice() {
         [] => Err(Fail::NoContacts),
         [(pos, facing)] => {
             let front = relative(*pos, *facing, 1);
-            Ok((ColumnCoords { x: front[0], z: front[2], side: facing.opposite() }, front[1]))
+            Ok((
+                ColumnCoords {
+                    x: front[0],
+                    z: front[2],
+                    side: facing.opposite(),
+                },
+                front[1],
+            ))
         }
         _ => Err(Fail::TooManyContacts),
     }
@@ -239,7 +275,10 @@ pub fn cabin_column(contacts: &[(Pos, Dir)]) -> Result<(ColumnCoords, i32), Fail
 /// Whether a block in a cabin is the contact `cabin_column` reads: a horizontal Redstone Contact
 /// (`ElevatorContraption.capture` counts `AllBlocks.REDSTONE_CONTACT`; the floors are Elevator Contacts).
 pub fn is_contact(state: &State) -> bool {
-    state.is(crate::rules::redstone_contact::ID) && state.dir("facing").is_some_and(|f| f.axis() != crate::Axis::Y)
+    state.is(crate::rules::redstone_contact::ID)
+        && state
+            .dir("facing")
+            .is_some_and(|f| f.axis() != crate::Axis::Y)
 }
 
 /// `ElevatorColumn.initNames`: the contacts with no name of their own are numbered by the ones
@@ -318,13 +357,43 @@ mod tests {
     #[test]
     fn redstone_on_a_contact_calls_once_and_toggles_it() {
         // A new signal: powered, and a call unless it is calling already.
-        assert_eq!(neighbour_changed(false, true, false), Reaction { powered: Some(true), call: true });
-        assert_eq!(neighbour_changed(false, true, true), Reaction { powered: Some(true), call: false });
+        assert_eq!(
+            neighbour_changed(false, true, false),
+            Reaction {
+                powered: Some(true),
+                call: true
+            }
+        );
+        assert_eq!(
+            neighbour_changed(false, true, true),
+            Reaction {
+                powered: Some(true),
+                call: false
+            }
+        );
         // The signal going: powered off, no call.
-        assert_eq!(neighbour_changed(true, false, false), Reaction { powered: Some(false), call: false });
+        assert_eq!(
+            neighbour_changed(true, false, false),
+            Reaction {
+                powered: Some(false),
+                call: false
+            }
+        );
         // Nothing changed.
-        assert_eq!(neighbour_changed(true, true, false), Reaction { powered: None, call: false });
-        assert_eq!(neighbour_changed(false, false, true), Reaction { powered: None, call: false });
+        assert_eq!(
+            neighbour_changed(true, true, false),
+            Reaction {
+                powered: None,
+                call: false
+            }
+        );
+        assert_eq!(
+            neighbour_changed(false, false, true),
+            Reaction {
+                powered: None,
+                call: false
+            }
+        );
     }
 
     #[test]
@@ -338,10 +407,25 @@ mod tests {
     fn the_cabin_sets_its_column_and_its_height() {
         // A contact one up and to the side of the anchor, facing east: the column is the cell
         // east of it, and the floors' contacts face back west at the cabin.
-        let (column, height) = cabin_column(&[([0, 1, 0], Dir::East), ([1, 0, 0], Dir::Up)]).unwrap();
-        assert_eq!(column, ColumnCoords { x: 1, z: 0, side: Dir::West });
+        let (column, height) =
+            cabin_column(&[([0, 1, 0], Dir::East), ([1, 0, 0], Dir::Up)]).unwrap();
+        assert_eq!(
+            column,
+            ColumnCoords {
+                x: 1,
+                z: 0,
+                side: Dir::West
+            }
+        );
         assert_eq!(height, 1);
-        assert_eq!(column.relative([10, 64, 5]), ColumnCoords { x: 11, z: 5, side: Dir::West });
+        assert_eq!(
+            column.relative([10, 64, 5]),
+            ColumnCoords {
+                x: 11,
+                z: 5,
+                side: Dir::West
+            }
+        );
         assert_eq!(column.contact_at(70), [1, 70, 0]);
         // No contact, a vertical one only, or two: it can't be assembled.
         assert_eq!(cabin_column(&[]), Err(Fail::NoContacts));
@@ -350,10 +434,16 @@ mod tests {
             cabin_column(&[([0, 0, 0], Dir::East), ([0, 1, 0], Dir::West)]),
             Err(Fail::TooManyContacts)
         );
-        assert!(is_contact(&State::parse("create:redstone_contact[facing=north]")));
-        assert!(!is_contact(&State::parse("create:redstone_contact[facing=up]")));
+        assert!(is_contact(&State::parse(
+            "create:redstone_contact[facing=north]"
+        )));
+        assert!(!is_contact(&State::parse(
+            "create:redstone_contact[facing=up]"
+        )));
         // The floors' own block is not the cabin's contact.
-        assert!(!is_contact(&State::parse("create:elevator_contact[facing=north]")));
+        assert!(!is_contact(&State::parse(
+            "create:elevator_contact[facing=north]"
+        )));
     }
 
     #[test]
@@ -361,7 +451,11 @@ mod tests {
         // A pulley at y 100, a floor at 70, the cabin's contact 3 above its anchor: the anchor
         // is 100 - 70 + 3 - 1 = 32 below the pulley.
         assert_eq!(target_offset(100, 70, 3), 32);
-        assert!(target_unreachable(60, 64, 90) && target_unreachable(91, 64, 90) && !target_unreachable(64, 64, 90));
+        assert!(
+            target_unreachable(60, 64, 90)
+                && target_unreachable(91, 64, 90)
+                && !target_unreachable(64, 64, 90)
+        );
     }
 
     #[test]
@@ -382,8 +476,14 @@ mod tests {
                 break;
             }
         }
-        assert!(fastest <= 0.25 + 1e-6, "no faster than rpm / 256 ({fastest})");
-        assert!((20.0 - offset).abs() < 0.05, "it reached the floor ({offset})");
+        assert!(
+            fastest <= 0.25 + 1e-6,
+            "no faster than rpm / 256 ({fastest})"
+        );
+        assert!(
+            (20.0 - offset).abs() < 0.05,
+            "it reached the floor ({offset})"
+        );
         // Arrived within half a block; going the other way is negative; no rotation, no way.
         assert!(movement_speed(64.0, 20, 19.7, 0.01).1);
         assert!(movement_speed(64.0, 0, 5.0, 0.0).0 < 0.0);
@@ -392,7 +492,12 @@ mod tests {
 
     #[test]
     fn a_replayed_cabin_ends_on_its_floor_and_the_same_every_time() {
-        let snapshot = Snapshot { offset: 2.0, speed: 0.0, time: 100, target: 12 };
+        let snapshot = Snapshot {
+            offset: 2.0,
+            speed: 0.0,
+            time: 100,
+            target: 12,
+        };
         let (offset, _, arrived) = replay(snapshot, 64.0, 600);
         assert!(arrived && (offset - 12.0).abs() < 0.01, "{offset}");
         // Part way, it is between, and the first tick is the first step.
@@ -408,7 +513,12 @@ mod tests {
 
     #[test]
     fn a_held_cabin_keeps_its_offset_and_sets_off_at_the_speed_it_built_up() {
-        let snapshot = Snapshot { offset: 5.0, speed: 0.0, time: 10, target: 40 };
+        let snapshot = Snapshot {
+            offset: 5.0,
+            speed: 0.0,
+            time: 10,
+            target: 40,
+        };
         // Held for 30 ticks: it hasn't moved, but its speed went on climbing as `prevSpeed` does.
         let (offset, speed, arrived) = replay_held(snapshot, 64.0, 30);
         assert_eq!(offset, 5.0);
@@ -421,15 +531,31 @@ mod tests {
         let (_, top, _) = replay_held(snapshot, 64.0, 2000);
         assert!((top - 0.25).abs() < 1e-6, "{top}");
         // The speed it is let go at carries on from there.
-        let released = Snapshot { offset, speed, time: 40, target: 40 };
+        let released = Snapshot {
+            offset,
+            speed,
+            time: 40,
+            target: 40,
+        };
         let (moved, _, _) = replay(released, 64.0, 5);
         assert!(moved > 5.0 + 5.0 * speed - 1e-3);
         // Held at a floor it has reached, it is arrived and stays at rest.
-        let there = Snapshot { offset: 40.0, speed: 0.0, time: 0, target: 40 };
+        let there = Snapshot {
+            offset: 40.0,
+            speed: 0.0,
+            time: 0,
+            target: 40,
+        };
         assert_eq!(replay_held(there, 64.0, 50), (40.0, 0.0, true));
         // Not held: `replay_as` is `replay`.
-        assert_eq!(replay_as(snapshot, 64.0, 30, false), replay(snapshot, 64.0, 30));
-        assert_eq!(replay_as(snapshot, 64.0, 30, true), replay_held(snapshot, 64.0, 30));
+        assert_eq!(
+            replay_as(snapshot, 64.0, 30, false),
+            replay(snapshot, 64.0, 30)
+        );
+        assert_eq!(
+            replay_as(snapshot, 64.0, 30, true),
+            replay_held(snapshot, 64.0, 30)
+        );
         // Nothing before the snapshot.
         assert_eq!(replay_held(snapshot, 64.0, -3), (5.0, 0.0, false));
     }
@@ -441,9 +567,15 @@ mod tests {
     #[test]
     fn floors_without_a_number_are_numbered_from_their_neighbours() {
         // Nothing named: 0, 1, 2 (the first with nothing after it is 0).
-        assert_eq!(number_floors(&names(&["", "", ""])), names(&["0", "1", "2"]));
+        assert_eq!(
+            number_floors(&names(&["", "", ""])),
+            names(&["0", "1", "2"])
+        );
         // A named floor sets the count for those after it, and the ones before count up to it.
-        assert_eq!(number_floors(&names(&["", "5", "", ""])), names(&["4", "5", "6", "7"]));
+        assert_eq!(
+            number_floors(&names(&["", "5", "", ""])),
+            names(&["4", "5", "6", "7"])
+        );
         // A name that isn't a number stays.
         assert_eq!(number_floors(&names(&["1", "Roof"])), names(&["1", "Roof"]));
     }

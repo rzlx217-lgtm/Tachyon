@@ -5,8 +5,8 @@
 //! Starling is the default. Screens accept direct taps unless the player
 //! enables the virtual mouse or chooses Zalith. All three share
 //! the floating menu, hotbar and long-press handling.
-use super::*;
 use super::touch_input::{Engine, Source};
+use super::*;
 use horizon_client::controls::editor::{Editor, Outcome};
 use horizon_client::controls::menu::{
     Choice, Menu, Profile, Settings as TouchSettings, next_scheme,
@@ -16,9 +16,9 @@ use horizon_client::controls::{
 };
 use horizon_client::gamepad::{Button as PadButton, PadState};
 use horizon_client::osk;
-use mod_aeronautics::touch as flight_pad;
 use horizon_client::tachyon_touch::{TouchContext, TouchControls, TouchFeedback, TouchScreen};
 use horizon_client::ui_theme::{preference, set_preference};
+use mod_aeronautics::touch as flight_pad;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -172,7 +172,9 @@ pub(crate) fn gamepad() -> PadState {
 /// Whether Starling's touch controls drive the pad now, which the pad reads
 /// even with controllers off in the options.
 pub(crate) fn touch_pad() -> bool {
-    if flight_pad::piloting() { return false; }
+    if flight_pad::piloting() {
+        return false;
+    }
     STARLING_PAD.with(Cell::get) != PadState::default()
         || with_overlay(|o| o.engine == Engine::Starling && o.in_game).unwrap_or(false)
 }
@@ -197,14 +199,17 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
         if !o.settings.controls_hidden && !(o.in_game && flight_pad::piloting()) {
             match o.engine {
                 Engine::Bedrock if o.in_game => {
-                    o.bedrock.draw(batch, atlas, None, o.feedback, o.settings.opacity);
+                    o.bedrock
+                        .draw(batch, atlas, None, o.feedback, o.settings.opacity);
                 }
                 Engine::Starling if o.in_game => {
                     o.starling.hud_opacity_scale = o.settings.opacity.clamp(0.0, 1.0);
                     o.starling.draw(batch, atlas);
                 }
-                Engine::Zalith => o.controls
-                    .draw(batch, atlas, o.in_game, o.screen, o.settings.opacity),
+                Engine::Zalith => {
+                    o.controls
+                        .draw(batch, atlas, o.in_game, o.screen, o.settings.opacity)
+                }
                 _ => {}
             }
         }
@@ -215,9 +220,11 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
         };
         o.menu.draw(batch, atlas, o.screen, o.settings, profile);
         if let Some(at) = o.pointer
-            && !o
-                .engine
-                .direct_touch(if o.engine == Engine::Bedrock { o.bedrock.settings.virtual_mouse } else { o.starling.settings.virtual_mouse_enabled })
+            && !o.engine.direct_touch(if o.engine == Engine::Bedrock {
+                o.bedrock.settings.virtual_mouse
+            } else {
+                o.starling.settings.virtual_mouse_enabled
+            })
         {
             controls::draw_pointer(batch, atlas, at, 24.0 * o.screen.density);
         }
@@ -301,7 +308,15 @@ pub struct AndroidGame {
 /// `framerate_limit` takes it.
 pub(crate) static THERMAL_CAP: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 /// The thermal statuses' names, 0 to 6.
-const HEAT: [&str; 7] = ["none", "light", "moderate", "severe", "critical", "emergency", "shutdown"];
+const HEAT: [&str; 7] = [
+    "none",
+    "light",
+    "moderate",
+    "severe",
+    "critical",
+    "emergency",
+    "shutdown",
+];
 
 /// The frame cap for a thermal status: moderate 45, severe and above 30.
 fn thermal_cap(status: i32) -> i32 {
@@ -327,7 +342,10 @@ fn performance(game: &Game, mark: &mut [usize; 3]) -> Option<String> {
     let phases = stats.phase_millis();
     let new = |all: &[f32], from: usize| all.get(from..).unwrap_or_default().to_vec();
     let (f, c, g) = (new(frames, mark[0]), new(cpu, mark[1]), new(gpu, mark[2]));
-    let p: Vec<[f32; 4]> = phases.get(mark[1].min(phases.len())..).unwrap_or_default().to_vec();
+    let p: Vec<[f32; 4]> = phases
+        .get(mark[1].min(phases.len())..)
+        .unwrap_or_default()
+        .to_vec();
     *mark = [frames.len(), cpu.len(), gpu.len()];
     if f.is_empty() {
         return None;
@@ -650,7 +668,10 @@ impl AndroidGame {
             App::Ready(game) => game.touch_playing(),
             App::Loading(_) => false,
         };
-        self.surface.active() && playing && !with_overlay(|o| o.menu.open || o.editor.is_some() || o.layout.is_some()).unwrap_or(false)
+        self.surface.active()
+            && playing
+            && !with_overlay(|o| o.menu.open || o.editor.is_some() || o.layout.is_some())
+                .unwrap_or(false)
     }
 
     fn startup_loading(&self) -> bool {
@@ -669,7 +690,9 @@ impl AndroidGame {
             App::Ready(game) => game.touch_context(),
             App::Loading(_) => TouchContext::default(),
         };
-        if !self.surface.active() { context.screen = TouchScreen::Inactive; }
+        if !self.surface.active() {
+            context.screen = TouchScreen::Inactive;
+        }
         if context.screen == TouchScreen::Playing && !self.in_game() {
             context.screen = TouchScreen::Menu;
         }
@@ -681,8 +704,14 @@ impl AndroidGame {
     fn cancel_touch(&mut self) {
         flight_pad::cancel();
         STARLING_PAD.with(|p| p.set(PadState::default()));
-        let pointer_held = self.contacts.values().any(|c| matches!(c.role, Role::Pointer { held: true, .. }))
-            || self.buttons.iter().any(|(button, playing)| *button == MouseButton::Left && !playing);
+        let pointer_held = self
+            .contacts
+            .values()
+            .any(|c| matches!(c.role, Role::Pointer { held: true, .. }))
+            || self
+                .buttons
+                .iter()
+                .any(|(button, playing)| *button == MouseButton::Left && !playing);
         self.contacts.clear();
         self.buttons.clear();
         self.releases.clear();
@@ -696,8 +725,12 @@ impl AndroidGame {
             o.controls.cancel();
             o.controls.take_events();
             o.menu.cancel();
-            if let Some(editor) = &mut o.editor { editor.cancel_input(); }
-            if let Some(layout) = &mut o.layout { layout.release(); }
+            if let Some(editor) = &mut o.editor {
+                editor.cancel_input();
+            }
+            if let Some(layout) = &mut o.layout {
+                layout.release();
+            }
         });
         if let App::Ready(game) = &mut self.app {
             game.set_touch_aim(None);
@@ -735,13 +768,18 @@ impl AndroidGame {
         let in_game = self.in_game();
         let resized = with_overlay(|o| o.screen != screen).unwrap_or(false);
         let piloting = in_game && flight_pad::piloting();
-        if in_game != self.was_in_game || game_screen != self.was_screen || resized
+        if in_game != self.was_in_game
+            || game_screen != self.was_screen
+            || resized
             || piloting != self.was_piloting
         {
             self.cancel_touch();
         }
-        flight_pad::set_visible(self.enabled && in_game
-            && with_overlay(|o| o.shown && !o.settings.controls_hidden).unwrap_or(false));
+        flight_pad::set_visible(
+            self.enabled
+                && in_game
+                && with_overlay(|o| o.shown && !o.settings.controls_hidden).unwrap_or(false),
+        );
         self.was_piloting = piloting;
         self.was_in_game = in_game;
         self.was_screen = game_screen;
@@ -758,12 +796,16 @@ impl AndroidGame {
             App::Loading(_) => None,
         };
         with_overlay(|o| {
-            if resized { o.settings.fitted = 0.0; }
+            if resized {
+                o.settings.fitted = 0.0;
+            }
             o.screen = screen;
             o.in_game = in_game;
-            o.bedrock.viewport(screen.width as u32, screen.height as u32);
+            o.bedrock
+                .viewport(screen.width as u32, screen.height as u32);
             o.bedrock.context = context;
-            o.starling.viewport(screen.width as u32, screen.height as u32);
+            o.starling
+                .viewport(screen.width as u32, screen.height as u32);
             if let Some(height) = hud_height {
                 o.bedrock.set_hud_height(height);
                 o.starling.set_hud_height(height);
@@ -777,7 +819,10 @@ impl AndroidGame {
     fn poll_touch(&mut self) {
         self.poll_starling();
         let frame = with_overlay(|o| {
-            if o.engine == Engine::Bedrock && o.shown && o.in_game && !o.settings.controls_hidden
+            if o.engine == Engine::Bedrock
+                && o.shown
+                && o.in_game
+                && !o.settings.controls_hidden
                 && !flight_pad::piloting()
             {
                 Some(o.bedrock.poll_frame())
@@ -785,7 +830,8 @@ impl AndroidGame {
                 o.bedrock.clear();
                 None
             }
-        }).flatten();
+        })
+        .flatten();
         let mut settings = false;
         if let App::Ready(game) = &mut self.app {
             if let Some(frame) = frame {
@@ -810,7 +856,10 @@ impl AndroidGame {
     /// uses it, and its buttons for chat, settings, debug and the camera act.
     fn poll_starling(&mut self) {
         let polled = with_overlay(|o| {
-            if o.engine != Engine::Starling || !o.shown || !o.in_game || o.settings.controls_hidden
+            if o.engine != Engine::Starling
+                || !o.shown
+                || !o.in_game
+                || o.settings.controls_hidden
                 || flight_pad::piloting()
             {
                 o.starling.clear();
@@ -824,7 +873,14 @@ impl AndroidGame {
                 std::mem::take(&mut st.debug_requested),
                 std::mem::take(&mut st.perspective_requested),
             ];
-            Some((state, st.aim, st.take_tap(), st.holding, st.holding_use, requests))
+            Some((
+                state,
+                st.aim,
+                st.take_tap(),
+                st.holding,
+                st.holding_use,
+                requests,
+            ))
         })
         .flatten();
         let Some((mut state, aim, tap, holding, holding_use, requests)) = polled else {
@@ -882,7 +938,13 @@ impl AndroidGame {
                 // The menu ball took it: the ordinary path follows it from here.
                 self.contacts.insert(
                     finger.id,
-                    Contact { role: Role::Control, start: at, at, since: Instant::now(), moved: false },
+                    Contact {
+                        role: Role::Control,
+                        start: at,
+                        at,
+                        since: Instant::now(),
+                        moved: false,
+                    },
                 );
                 return true;
             }
@@ -945,7 +1007,11 @@ impl AndroidGame {
             return;
         }
         renderer.resize(size.width, size.height);
-        log::info!("Tachyon: Android surface restored at {}x{}", size.width, size.height);
+        log::info!(
+            "Tachyon: Android surface restored at {}x{}",
+            size.width,
+            size.height
+        );
         window.request_redraw();
     }
 
@@ -983,13 +1049,11 @@ impl AndroidGame {
         }
     }
 
-    pub fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        id: WindowId,
-        event: WindowEvent,
-    ) {
-        if matches!(&event, WindowEvent::Focused(false) | WindowEvent::Resized(_)) {
+    pub fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if matches!(
+            &event,
+            WindowEvent::Focused(false) | WindowEvent::Resized(_)
+        ) {
             self.cancel_touch();
         }
         match event {
@@ -1033,12 +1097,7 @@ impl AndroidGame {
         self.sync_touch_lifecycle();
     }
 
-    pub fn device_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        id: DeviceId,
-        event: DeviceEvent,
-    ) {
+    pub fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::Motion { axis, value } = event {
             // Android's axis numbers (MotionEvent.AXIS_*); sticks point up as minus.
             let v = value as f32;
@@ -1150,11 +1209,19 @@ impl AndroidGame {
                         match o.engine {
                             Engine::Bedrock => {
                                 let centre = |c| o.bedrock.placement(c).center;
-                                Some((o.engine.name(), centre(Control::Move), centre(Control::Jump)))
+                                Some((
+                                    o.engine.name(),
+                                    centre(Control::Move),
+                                    centre(Control::Jump),
+                                ))
                             }
                             Engine::Starling => {
                                 let centre = |c| o.starling.placement(c).center;
-                                Some((o.engine.name(), centre(StarlingControl::Move), centre(StarlingControl::Jump)))
+                                Some((
+                                    o.engine.name(),
+                                    centre(StarlingControl::Move),
+                                    centre(StarlingControl::Jump),
+                                ))
                             }
                             Engine::Zalith => None,
                         }
@@ -1183,7 +1250,8 @@ impl AndroidGame {
                     if let Some(perf) = perf.filter(|_| state == "world") {
                         let fps = perf.split(" FPS").next().unwrap_or("?").to_owned();
                         let first = self.first_fps.get_or_insert(fps);
-                        let memory = resident_mb().map_or_else(|| "?".to_owned(), |m| format!("{m} MB"));
+                        let memory =
+                            resident_mb().map_or_else(|| "?".to_owned(), |m| format!("{m} MB"));
                         let heat = HEAT.get(heat.clamp(0, 6) as usize).copied().unwrap_or("?");
                         let minutes = game.started.elapsed().as_secs() / 60;
                         let perf = format!(
@@ -1234,13 +1302,25 @@ impl AndroidGame {
         self.timers(event_loop, now);
         for (owner, button, _) in self.releases.extract_if(.., |(_, _, at)| now >= *at) {
             if let App::Ready(game) = &mut self.app {
-                let _ = game.input_from(Source::ZalithGesture(owner, button), Vec::new(), false, false);
+                let _ = game.input_from(
+                    Source::ZalithGesture(owner, button),
+                    Vec::new(),
+                    false,
+                    false,
+                );
             }
         }
         if self.aim_clear.is_some_and(|at| now >= at) {
             self.aim_clear = None;
-            let aiming = (self.contacts.values())
-                .any(|c| matches!(c.role, Role::Look { bedrock: Some(true), .. }));
+            let aiming = (self.contacts.values()).any(|c| {
+                matches!(
+                    c.role,
+                    Role::Look {
+                        bedrock: Some(true),
+                        ..
+                    }
+                )
+            });
             if !aiming && let App::Ready(game) = &mut self.app {
                 game.set_touch_aim(None);
             }
@@ -1268,9 +1348,10 @@ impl AndroidGame {
             if !typing {
                 self.keyboard_dismissed = false;
             }
-            let want = self.surface.active() && ((typing && !self.keyboard_dismissed)
-                || self.forced_keyboard
-                || (editing && self.keyboard));
+            let want = self.surface.active()
+                && ((typing && !self.keyboard_dismissed)
+                    || self.forced_keyboard
+                    || (editing && self.keyboard));
             if want != self.keyboard {
                 self.ask_keyboard(want);
             }
@@ -1424,8 +1505,12 @@ impl AndroidGame {
                 jni::vibrate(15);
             }
             for (owner, button) in gestures {
-                let _ = game.input_from(Source::ZalithGesture(owner, button),
-                    vec![Err(button)], true, false);
+                let _ = game.input_from(
+                    Source::ZalithGesture(owner, button),
+                    vec![Err(button)],
+                    true,
+                    false,
+                );
             }
         }
     }
@@ -1453,7 +1538,9 @@ impl AndroidGame {
             },
         );
         if let App::Ready(game) = &mut self.app {
-            if !pressed && game.physical_buttons.contains(&button) { return; }
+            if !pressed && game.physical_buttons.contains(&button) {
+                return;
+            }
             game.touch_input.window_mouse = Some(Source::ZalithPointer(button));
         }
         self.app.window_event(
@@ -1525,13 +1612,23 @@ impl AndroidGame {
             self.buttons.push((button, in_game));
             Some(in_game)
         } else {
-            self.buttons.extract_if(.., |(b, _)| *b == button).next().map(|(_, playing)| playing)
+            self.buttons
+                .extract_if(.., |(b, _)| *b == button)
+                .next()
+                .map(|(_, playing)| playing)
         };
         if destination == Some(true) {
             if let App::Ready(game) = &mut self.app {
-                let _ = game.input_from(Source::ZalithMouse(button), vec![Err(button)], pressed, false);
+                let _ = game.input_from(
+                    Source::ZalithMouse(button),
+                    vec![Err(button)],
+                    pressed,
+                    false,
+                );
             }
-        } else if destination == Some(false) && let Some(id) = self.window().map(|w| w.id()) {
+        } else if destination == Some(false)
+            && let Some(id) = self.window().map(|w| w.id())
+        {
             self.menu_mouse(event_loop, id, button, pressed);
         }
     }
@@ -1588,7 +1685,12 @@ impl AndroidGame {
                         } else {
                             // Zalith's GLFW tokens stay canonical, without the
                             // keyboard rebinding that future raw custom keys use.
-                            let _ = game.input_from(Source::ZalithKey(key), vec![Ok(key)], pressed, false);
+                            let _ = game.input_from(
+                                Source::ZalithKey(key),
+                                vec![Ok(key)],
+                                pressed,
+                                false,
+                            );
                         }
                     }
                 }
@@ -1620,8 +1722,11 @@ impl AndroidGame {
 
     /// A choice from the game menu.
     fn choose(&mut self, choice: Choice) {
-        if matches!(choice, Choice::EditControls | Choice::Gestures | Choice::Size)
-            && with_overlay(|o| o.engine != Engine::Zalith).unwrap_or(false) {
+        if matches!(
+            choice,
+            Choice::EditControls | Choice::Gestures | Choice::Size
+        ) && with_overlay(|o| o.engine != Engine::Zalith).unwrap_or(false)
+        {
             return;
         }
         self.cancel_touch();
@@ -1661,7 +1766,9 @@ impl AndroidGame {
                             let result = s.save_to(&path);
                             (path, result)
                         }
-                        Engine::Bedrock if matches!(choice, Choice::Scheme | Choice::BedrockMouse) => {
+                        Engine::Bedrock
+                            if matches!(choice, Choice::Scheme | Choice::BedrockMouse) =>
+                        {
                             let s = &mut o.bedrock.settings;
                             if choice == Choice::BedrockMouse {
                                 s.virtual_mouse = !s.virtual_mouse;
@@ -1826,15 +1933,26 @@ impl AndroidGame {
         let elapsed = now.saturating_duration_since(self.touch_epoch);
         if self.enabled && self.editing() {
             if with_overlay(|o| {
-                let Some(layout) = &mut o.layout else { return false };
+                let Some(layout) = &mut o.layout else {
+                    return false;
+                };
                 if finger.phase == TouchPhase::Cancelled {
                     layout.release();
-                } else if layout.touch(&mut o.bedrock, screen, finger.id, at,
-                    finger.phase == TouchPhase::Started, finger.phase == TouchPhase::Ended, &self.home) {
+                } else if layout.touch(
+                    &mut o.bedrock,
+                    screen,
+                    finger.id,
+                    at,
+                    finger.phase == TouchPhase::Started,
+                    finger.phase == TouchPhase::Ended,
+                    &self.home,
+                ) {
                     o.layout = None;
                 }
                 true
-            }).unwrap_or(false) {
+            })
+            .unwrap_or(false)
+            {
                 return;
             }
             self.edit_touch(finger.id, finger.phase, at, screen);
@@ -1843,18 +1961,23 @@ impl AndroidGame {
         let in_game = self.in_game();
         // Share the HUD's hit regions between touch schemes. Keep a finger's
         // original owner until release, even when it crosses another button.
-        if in_game && self.enabled && match finger.phase {
-            TouchPhase::Started => flight_pad::start(finger.id, point),
-            TouchPhase::Moved => flight_pad::moved(finger.id, point),
-            TouchPhase::Ended => flight_pad::end(finger.id, point),
-            TouchPhase::Cancelled => false,
-        } {
+        if in_game
+            && self.enabled
+            && match finger.phase {
+                TouchPhase::Started => flight_pad::start(finger.id, point),
+                TouchPhase::Moved => flight_pad::moved(finger.id, point),
+                TouchPhase::Ended => flight_pad::end(finger.id, point),
+                TouchPhase::Cancelled => false,
+            }
+        {
             return;
         }
         let piloting = in_game && flight_pad::piloting();
         if in_game
-            && self.enabled && !piloting
-            && with_overlay(|o| o.engine == Engine::Starling && !o.settings.controls_hidden).unwrap_or(false)
+            && self.enabled
+            && !piloting
+            && with_overlay(|o| o.engine == Engine::Starling && !o.settings.controls_hidden)
+                .unwrap_or(false)
             && !self.contacts.contains_key(&finger.id)
             && self.starling_touch(&finger, at, point)
         {
@@ -1880,8 +2003,9 @@ impl AndroidGame {
                     }
                     match o.engine {
                         Engine::Zalith => o.controls.down(finger.id, at, in_game, screen),
-                        Engine::Bedrock if in_game
-                            && o.bedrock.down(finger.id, point, elapsed) => Claim::Taken,
+                        Engine::Bedrock if in_game && o.bedrock.down(finger.id, point, elapsed) => {
+                            Claim::Taken
+                        }
                         _ => Claim::None,
                     }
                 })
@@ -1895,7 +2019,8 @@ impl AndroidGame {
                 })
                 .flatten();
                 let gestures = bedrock.is_some()
-                    || with_overlay(|o| o.engine == Engine::Zalith && o.settings.gestures).unwrap_or(false);
+                    || with_overlay(|o| o.engine == Engine::Zalith && o.settings.gestures)
+                        .unwrap_or(false);
                 let role = match claim {
                     Claim::Taken => Role::Control,
                     Claim::MoveOnly if in_game => Role::Look {
@@ -1934,8 +2059,11 @@ impl AndroidGame {
                     }
                 ) && enabled
                     && with_overlay(|o| {
-                        o.engine
-                            .direct_touch(if o.engine == Engine::Bedrock { o.bedrock.settings.virtual_mouse } else { o.starling.settings.virtual_mouse_enabled })
+                        o.engine.direct_touch(if o.engine == Engine::Bedrock {
+                            o.bedrock.settings.virtual_mouse
+                        } else {
+                            o.starling.settings.virtual_mouse_enabled
+                        })
                     })
                     .unwrap_or(false)
                 {
@@ -1949,8 +2077,13 @@ impl AndroidGame {
                     }
                     self.move_pointer(event_loop, id, (0.0, 0.0), Some(at));
                 }
-                if matches!(role, Role::Look { bedrock: Some(true), .. })
-                    && let App::Ready(game) = &mut self.app
+                if matches!(
+                    role,
+                    Role::Look {
+                        bedrock: Some(true),
+                        ..
+                    }
+                ) && let App::Ready(game) = &mut self.app
                 {
                     game.set_touch_aim(Some(point));
                     self.aim_clear = None;
@@ -2067,7 +2200,11 @@ impl AndroidGame {
                             self.menu_mouse(event_loop, id, MouseButton::Left, false);
                         }
                     }
-                    Role::Look { gestures, held, bedrock } => {
+                    Role::Look {
+                        gestures,
+                        held,
+                        bedrock,
+                    } => {
                         let tap_minimap = quick
                             && held.is_none()
                             && self.on_minimap(contact.start)
@@ -2076,7 +2213,12 @@ impl AndroidGame {
                             super::tachyon_mods::megamap_glue::open_world_map();
                         } else if let App::Ready(game) = &mut self.app {
                             if let Some(button) = held {
-                                let _ = game.input_from(Source::ZalithGesture(finger.id, button), Vec::new(), false, false);
+                                let _ = game.input_from(
+                                    Source::ZalithGesture(finger.id, button),
+                                    Vec::new(),
+                                    false,
+                                    false,
+                                );
                             } else if gestures && quick {
                                 // Zalith's gesture tap is the right button. Bedrock's
                                 // attacks the entity it lands on, or else uses the
@@ -2088,9 +2230,17 @@ impl AndroidGame {
                                     Some(_) => Some(MouseButton::Right),
                                 };
                                 if let Some(button) = button {
-                                    let _ = game.input_from(Source::ZalithGesture(finger.id, button),
-                                        vec![Err(button)], true, false);
-                                    self.releases.push((finger.id, button, now + Duration::from_millis(60)));
+                                    let _ = game.input_from(
+                                        Source::ZalithGesture(finger.id, button),
+                                        vec![Err(button)],
+                                        true,
+                                        false,
+                                    );
+                                    self.releases.push((
+                                        finger.id,
+                                        button,
+                                        now + Duration::from_millis(60),
+                                    ));
                                 }
                             }
                         }

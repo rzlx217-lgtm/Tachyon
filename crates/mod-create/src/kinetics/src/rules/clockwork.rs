@@ -57,9 +57,18 @@ impl Hands {
     /// `create.contraptions.clockwork.*` and its English.
     pub const fn label(self) -> (&'static str, &'static str) {
         match self {
-            Hands::HourFirst => ("create.contraptions.clockwork.hour_first", "Hour hand first"),
-            Hands::MinuteFirst => ("create.contraptions.clockwork.minute_first", "Minute hand first"),
-            Hands::HourFirst24 => ("create.contraptions.clockwork.hour_first_24", "24-Hour hand first"),
+            Hands::HourFirst => (
+                "create.contraptions.clockwork.hour_first",
+                "Hour hand first",
+            ),
+            Hands::MinuteFirst => (
+                "create.contraptions.clockwork.minute_first",
+                "Minute hand first",
+            ),
+            Hands::HourFirst24 => (
+                "create.contraptions.clockwork.hour_first_24",
+                "24-Hour hand first",
+            ),
         }
     }
 }
@@ -103,7 +112,11 @@ impl Clock {
 
     fn chase(speed: f32, angle: f32, target: f32) -> f32 {
         let diff = shortest_angle_diff(angle, target);
-        if diff < 0.0 { speed.max(diff) } else { (-speed).min(diff) }
+        if diff < 0.0 {
+            speed.max(diff)
+        } else {
+            (-speed).min(diff)
+        }
     }
 
     /// `getHourArmSpeed`, degrees this tick.
@@ -184,7 +197,12 @@ pub struct Arms {
     pub minute: Option<(Arm, i32)>,
 }
 
-fn search_arm(world: &dyn World, bearing: Pos, start: Pos, ignore: &HashSet<Pos>) -> Result<Found, Fail> {
+fn search_arm(
+    world: &dyn World,
+    bearing: Pos,
+    start: Pos,
+    ignore: &HashSet<Pos>,
+) -> Result<Found, Fail> {
     let anchoring = move |p: Pos| p == bearing || ignore.contains(&p);
     let mut frontier = Vec::new();
     // `searchMovedStructure`: the first cell starts the search unless it is brittle.
@@ -193,7 +211,13 @@ fn search_arm(world: &dyn World, bearing: Pos, start: Pos, ignore: &HashSet<Pos>
             frontier.push(start);
         }
     }
-    let config = Config { forced: None, anchoring: &anchoring, frontier, preexisting: 0, known: HashSet::new() };
+    let config = Config {
+        forced: None,
+        anchoring: &anchoring,
+        frontier,
+        preexisting: 0,
+        known: HashSet::new(),
+    };
     contraption::search(world, &config)
 }
 
@@ -205,7 +229,13 @@ pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<Arms, Fail> 
     let taken: HashSet<Pos> = hour.blocks.iter().map(|(p, _)| *p).collect();
     let normal = facing.normal();
     let length = hour_arm_length(
-        &|local| taken.contains(&[anchor[0] + local[0], anchor[1] + local[1], anchor[2] + local[2]]),
+        &|local| {
+            taken.contains(&[
+                anchor[0] + local[0],
+                anchor[1] + local[1],
+                anchor[2] + local[2],
+            ])
+        },
         normal,
     );
     let mut minute = None;
@@ -213,10 +243,22 @@ pub fn assemble(world: &dyn World, pos: Pos, facing: Dir) -> Result<Arms, Fail> 
         let start = relative(pos, facing, length + 1);
         let found = search_arm(world, pos, start, &taken)?;
         if !found.blocks.is_empty() {
-            minute = Some((Arm { anchor: start, found }, length));
+            minute = Some((
+                Arm {
+                    anchor: start,
+                    found,
+                },
+                length,
+            ));
         }
     }
-    Ok(Arms { hour: Arm { anchor, found: hour }, minute })
+    Ok(Arms {
+        hour: Arm {
+            anchor,
+            found: hour,
+        },
+        minute,
+    })
 }
 
 #[cfg(test)]
@@ -224,7 +266,13 @@ mod tests {
     use super::*;
 
     fn clock(rpm: f32) -> Clock {
-        Clock { rpm, hands: Hands::HourFirst, step: 1, natural: true, day_offset: 0 }
+        Clock {
+            rpm,
+            hands: Hands::HourFirst,
+            step: 1,
+            natural: true,
+            day_offset: 0,
+        }
     }
 
     #[test]
@@ -235,7 +283,10 @@ mod tests {
         // 24-hour: a quarter.
         assert_eq!(clock(16.0).hour_target(0, true), -90.0);
         // A facing the other way turns the other way.
-        let back = Clock { step: -1, ..clock(16.0) };
+        let back = Clock {
+            step: -1,
+            ..clock(16.0)
+        };
         assert_eq!(back.hour_target(0, false), 180.0);
     }
 
@@ -251,10 +302,16 @@ mod tests {
 
     #[test]
     fn the_other_dimensions_run_their_days_twenty_four_times_faster() {
-        let nether = Clock { natural: false, ..clock(16.0) };
+        let nether = Clock {
+            natural: false,
+            ..clock(16.0)
+        };
         // One tick is 24 ticks of the day: 24 / 1000 of an hour: no minute yet (24 * 60 / 1000 = 1).
         assert_eq!(nether.minute_target(1), -6.0);
-        assert_eq!(nether.hour_target(1000, false), clock(16.0).hour_target(24_000 % 24_000 + 0, false));
+        assert_eq!(
+            nether.hour_target(1000, false),
+            clock(16.0).hour_target(24_000 % 24_000 + 0, false)
+        );
     }
 
     #[test]
@@ -277,7 +334,10 @@ mod tests {
 
     #[test]
     fn minute_first_swaps_what_the_hands_follow() {
-        let c = Clock { hands: Hands::MinuteFirst, ..clock(256.0) };
+        let c = Clock {
+            hands: Hands::MinuteFirst,
+            ..clock(256.0)
+        };
         // The first hand follows the minute target, the second the hour's.
         let (h, m) = c.angles_at((0.0, 0.0), 0, 50);
         assert!((shortest_angle_diff(h, c.minute_target(50))).abs() < 0.5);
@@ -311,7 +371,12 @@ mod tests {
         struct Grid(HashMap<Pos, State>);
         impl World for Grid {
             fn state(&self, pos: Pos) -> Option<State> {
-                Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+                Some(
+                    self.0
+                        .get(&pos)
+                        .cloned()
+                        .unwrap_or_else(|| State::new("minecraft:air")),
+                )
             }
             fn collision_empty(&self, pos: Pos) -> bool {
                 self.0.get(&pos).is_none_or(State::is_air)
@@ -322,9 +387,11 @@ mod tests {
         // beside it, not stuck to it (stone sticks to nothing), the minute hand: a stone with slime
         // after it.
         grid.0.insert([1, 0, 0], State::new("minecraft:stone"));
-        grid.0.insert([1, 1, 0], State::new("minecraft:slime_block"));
+        grid.0
+            .insert([1, 1, 0], State::new("minecraft:slime_block"));
         grid.0.insert([2, 0, 0], State::new("minecraft:stone"));
-        grid.0.insert([3, 0, 0], State::new("minecraft:slime_block"));
+        grid.0
+            .insert([3, 0, 0], State::new("minecraft:slime_block"));
         let arms = assemble(&grid, [0, 0, 0], Dir::East).expect("assembles");
         assert_eq!(arms.hour.anchor, [1, 0, 0]);
         let hour: HashSet<Pos> = arms.hour.found.blocks.iter().map(|(p, _)| *p).collect();
@@ -341,6 +408,9 @@ mod tests {
     #[test]
     fn the_modes_cycle() {
         assert_eq!(Hands::HourFirst.next().next().next(), Hands::HourFirst);
-        assert_eq!(Hands::from_value(Hands::MinuteFirst.value()), Hands::MinuteFirst);
+        assert_eq!(
+            Hands::from_value(Hands::MinuteFirst.value()),
+            Hands::MinuteFirst
+        );
     }
 }

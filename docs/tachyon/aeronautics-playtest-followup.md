@@ -1,5 +1,170 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Borehead Bearing and Mounted Potato Cannon on 20 December 2026
+
+The Borehead correction assigns 8 SU/RPM to each connected cutter. Mining progress remains attached to the same block for up to 20 ticks after the rotating wheel leaves its footprint. The Mounted Potato Cannon now joins an onboard kinetic shaft, keeps signed RPM, consumes the reference 2 SU/RPM, receives onboard redstone state and transforms its facing and shaft axis with vessel pitch and roll. The server now runs the same firing cycle on a vessel and on a world block. Each powered shaft adds `abs(RPM) / (64 * reload_ticks)` per tick. A fully charged cannon can fire after the shaft stops. The trigger samples redstone when it enters `FIRING`.
+
+| Isolated playtest | Expected result |
+| --- | --- |
+| Drive a Borehead with one cutter and then a wider cutter face. Check the Create stressometer. | One cutter contributes 8 SU/RPM. A multi-cutter head adds that impact per connected cutter. |
+| Move the wheel off a breakable block and bring it back within 20 server ticks. Then let it miss for more than 20 ticks. | The first return resumes only that block's saved progress. After expiry, mining starts fresh. Another block never inherits the progress. |
+| Drive a Mounted Potato Cannon shaft in both directions and disconnect the axle. | A connected cannon follows the signed shaft RPM and contributes 2 SU/RPM. A disconnected mount is stopped. Redstone state is visible to the onboard network. |
+| Load 20 potatoes from the selected slot into an empty cannon. Supply 64 RPM for 15 ticks, stop, then pulse redstone for one tick. | Four remain in hand. The cannon latches on the pulse and fires three ticks later. It returns to charging with 15 potatoes. No repeated shot at zero RPM. |
+| Put stone in front of a charged cannon, first on the hull and then in the world. Replace the obstacle with a mangrove trapdoor that crosses the barrel. | Stone prevents triggering. A mangrove trapdoor allows firing with a shortened muzzle. A clear barrel spawns the shot 1.2 blocks from the block centre. |
+| Pitch and roll a vessel with a cannon off the centre of mass. Fire a potato and then one sweet berry. | The barrel follows the hull. A potato travels along the barrel at 2.5 blocks/tick and applies 10 raw damage on an entity hit. One berry produces three shots. The vessel moves back and turns. |
+| Save after a short trigger pulse, reopen, let the round fire, then land and lift again. Join from a second client. | The saved firing timer resumes once. Verify remaining ammo, barrel state, sound and projectile visibility on both clients. Check that ordinary snowballs still use vanilla impacts. |
+
+The server uses the existing Create snowball adapter and impact listener. The shot carries one ammo item and its components. The mounted damage multiplier is 2. A rejected summon rolls back the spray. On a vessel the next physics step applies an opposite impulse of `0.1 * split` at the cannon centre, then halves the impulse each tick. Saved cargo includes the charge and trigger state. Recoil and in-flight impact IDs are transient. The mangrove muzzle uses distance along the clip ray to avoid an origin-dependent length. Flight uses Horizon snowball physics. Custom Create flight, barrel animation and visual parity remain unverified.
+
+Local verification recorded on 20 December 2026 and aligned on 21 December passed 71 `aeronautics-physics`, 2,627 `create-kinetics`, 144 `mod-aeronautics` and 184 `mod-create` library tests. The shared corpus is **3,026 library passes with two ignored tests**. The focused Cannon filter passed nine tests already included in that corpus. The separate Swivel world integration passed one test and the local 1.3.3 importer passed 11. Four-crate Cargo checks passed with existing warnings. The importer baked all 48 cannon variants. `git diff --check` and `tools/check_public_tree.py` passed. Direct rustfmt passed for 29 of 54 checked files; 25 had pre-existing formatting differences, with no new differences in the available baseline comparison. No fresh desktop client build or check was run at this checkpoint.
+
+No rendered game, live LAN or Android run was done, and no fresh desktop client build was made. The scenarios above remain manual checks.
+
+### Anchor audit for bundle 1.3.3
+
+The three nested JARs contain 43 Aeronautics, 3 Offroad and 95 Simulated blockstates. None declares `anchor` or `void_anchor`. No matching item, recipe, model, translation or entry in `SimBlocks`, `SimItems` or `SimBlockEntityTypes` was found. The only matching class names are `VoidAnchorBlockEntity` and `VoidAnchorRenderer`. The entity has only a constructor. The renderer passes the projected block centre to `EndSeaShadowRenderer.addVoidAnchor` outside the shadow pass. There is no verified vessel constraint or redstone action to port. Keep this as a reference finding and revisit it if a registered block appears. Existing rope and spring endpoints are separate.
+
+### Next source-backed slice, 21 December 2026
+
+The local bundle `create-aeronautics-bundled-1.21.1-1.3.3.jar` contains `MountedPotatoCannonRenderer` and `MountedPotatoCannonVisual`. Their bytecode shows barrel extension and blocked retraction, opposing bellow movement, kinetic cog rotation, and an animated rendered ammo item. The current repo maps static cannon partial models in `crates/horizon-client/src/tachyon/aeronautics_port.rs` and publishes blocked and powered state from `crates/mod-aeronautics/src/server/cannon.rs`. Trace the existing world-block and vessel draw hooks before implementing a renderer slice. These observations come from the local reference archive and source inspection. They do not count as visual verification. Keep the Anchor audit evidence-only until a registered reference feature is found.
+
+## Plunger Launcher on 19 December 2026
+
+Use a fresh test world with the stamp `12` import. A launcher now occupies one slot and lasts 100 shots in survival. Split older stacks before firing. The server handles main-hand use, with a four-tick cooldown after the first shot and sixteen ticks after the second.
+
+| Isolated playtest | Expected result |
+| --- | --- |
+| Aim over a bottom slab at a stone wall. Fire once, then change slots. | The cup sticks to the wall. Switching away releases an unpaired shot. |
+| Shoot a vessel and the pier. Switch slots, rotate the vessel and let another player join. | Both players see a tether following the moving socket. The offset pull can turn the hull. The paired shots survive a slot change. |
+| Save with a pair, reload and land a vessel at a quarter turn. Mine the support. | The cup follows the rotated block. It falls when its support becomes air. Unloaded supports suspend the pair. |
+| Give both players a pair. Sneak-use one launcher, then move the other pair more than 64 blocks apart. | Only the first owner's cups clear on use. The other pair separates at the range limit. |
+
+Local verification totals 3,015 passes, zero failures and two ignored. The library counts are 69 physics, 2,625 kinetics, 126 Aeronautics and 183 Create. Swivel integration adds one and the importer adds eleven. Both Cargo checks passed with warnings. The tests use a simulated server and CPU geometry. No live LAN, rendered game or Android run. The line-drawn cups and tether, air drag and damped pull approximate the reference. Backtank power, underwater drag, sounds and spool animation remain open. Logout clears the player's shots. Reload requires the owner to be present on the first simulation tick.
+
+## Docking Connector on 19 December 2026
+
+On the local branch above `5f5e65df44`, the connector faces the player by default. Sneak to reverse it. A powered base extends one block into air. The paired head faces its base and has no inventory item. The importer now uses stamp `11`. A moving head is an extra render block in the vessel snapshot. It contributes no extra cargo or mass.
+
+| Isolated playtest | Expected result |
+| --- | --- |
+| Place opposing bases three cells apart. Obstruct one front cell and power both. Clear the obstruction. | The obstacle stays intact and the base retries. Two heads meet. A comparator at the base reads 15. |
+| Power one connector on a vessel using an onboard redstone block and approach a powered pier. | A magnet within four blocks pulls the vessel into alignment. Comparator values 0 through 14 indicate approach. The fixed joint engages below half a block of tip error and 20 degrees of angular error relative to a quarter turn. |
+| Dock two moving vessels. Bring up a third connector and let another player join. | The original pair stays together with independent cargo. The new player sees both extended pistons. |
+| Save and reload. Cut power on either side. Lift and land one base. | Loaded powered endpoints recover the joint. Power loss releases it. Only the base travels as cargo. The pier retains its own tip until retracted. |
+
+The local suites passed 67 physics, 2,625 kinetics, 118 Aeronautics, 183 Create, one Swivel world integration and 10 importer tests. Total **3,004 passed, zero failed, two ignored**. This includes six docking physics tests, four server fixture tests, one placement test and model baking for 24 base and six head variants. The fixture covers a failed save during lift and landing and a decoded late join snapshot. Both Cargo checks passed with existing warnings. Of 42 changed Rust files, 19 pass rustfmt directly. The other 23 have pre-existing formatting differences with no new differing lines. The public tree check, translation key comparison (109 per language) and whitespace check passed.
+
+The checklist above still needs a rendered world, live LAN and Android. The motors use tuned damping. Moving heads are visual only and the implementation does not yet bridge storage, fluid or energy capabilities, play custom sounds or animate intermediate piston travel. Unloaded endpoints skip the solve and must qualify again on return. Existing world bases from before registration may need replacement to enter the server index.
+
+## RopeWinch on 19 December 2026
+
+The local worktree above `5f5e65df44` supports two holders in the same dimension. Place both blocks on their supports before assembly. Use a Rope Coupling in the main hand on the first holder and then on the second. A winch can connect to a connector in either order. Two connectors keep a fixed length. Each holder accepts one rope. The server rejects pairs of winches, repeated holders and an initial distance of 40 blocks or more. It measures the physical attachment points, including the connector inset of 3/16 block.
+
+### Manual checks for a future isolated build
+
+| Action | Expected result |
+| --- | --- |
+| Select a holder, move away, then sneak and use | Only the selecting player sees the line to the hand. Red warns of distance. Cancellation clears the line without spending an item. |
+| Connect in Survival with the connector selected first | One coupling is spent and the winch controls the rope. Attempting a second link on either holder spends nothing. |
+| Drive the axle at -64 RPM and then +64 RPM | The length decreases and then increases by 0.125 blocks per tick within the limits. A slack line sags, and tension pulls a movable support. |
+| Lift a support with its holder, then lift the other support separately | Each holder follows its own support. The far end stays on its own grid. A motor on the vessel should still drive the winch after saving and reopening. |
+| Join with a second client, rotate the vessel, land and rejoin | Both players see a single cable between the current endpoints. Check the shaft direction and ensure that switching dimensions hides unrelated ropes. |
+| Cut at either holder with vanilla shears | Both blocks remain. Survival returns one coupling. Creative leaves the inventory unchanged. |
+| Break both holders with block drops enabled | One coupling drops for the pair. Reloading produces no duplicate. |
+
+The server uses the previous onboard kinetic solution or the solved Create shaft in the world. Motion is limited to 0.49 blocks per tick and a paid-out length of 1 to 40 blocks. More than 25% stretch blocks retraction. Payout stops when the span exceeds 40 blocks. The server suspends the link while either endpoint is unloaded. Transactions publish changes after a successful save. The first selection is private and transient. Failed confirmations keep it for a retry. Server tag `19` carries rope changes independently of the Spring updates on tag `18`.
+
+### Local verification
+
+| Suite | Passed | Ignored |
+| --- | ---: | ---: |
+| `create-kinetics` | 2,625 | 0 |
+| `aeronautics-physics` | 61 | 1 |
+| `mod-create` | 183 | 1 |
+| `mod-aeronautics` | 113 | 0 |
+| `mod-create --test swivel_world` | 1 | 0 |
+| Local 1.3.3 importer | 10 | 0 |
+| **Total** | **2,993** | **2** |
+
+No tests failed. The ignored tests are the existing 2,048-block benchmark and the block entity file generator. The four libraries include 21 new tests since the Spring checkpoint. They cover signed motion, the shaft through rotation, placement, server transfers, client replication and cable geometry. The support regression first lifted just one block. It now carries the mounted pair from either starting block and leaves adjacent blocks and the distant holder behind. A saved Creative Motor set to -64 RPM drove a vessel toward a fixed connector after reload in a Rapier step. The test host also checked failed saves during connection, shearing, breakage and transfer, and decoded private and late-join messages for two simulated players.
+
+The importer baked 12 winch and 12 connector variants, checked the winch shaft and coil, and verified the coupling declaration and texture. Both translations have 109 matching keys. Local `cargo check` passed with warnings for the four crates and the Windows `tachyon-desktop` binary. All Cargo runs used `RUSTFLAGS=-C debuginfo=0`, `CARGO_INCREMENTAL=0` and `--locked --offline -j 1`. The lockfile is unchanged. Targeted `rustfmt --check` passed on all 15 new Rust files and `server/swivel.rs`. The 22 other modified Rust files retain existing formatting differences with no new differing lines against the recorded baselines. Whitespace and public tree checks passed.
+
+The physics model uses a single tension constraint with torque at the attachment points. The client draws a depth-tested parabolic line with a 1/4-block visual inset at a connector. It can fall back to a straight line when the remaining geometry budget is small. The hand preview estimates range. It does not predict target validation. Obstacle wrapping, segmented collisions, ziplines, threshold switch readings, drum animation and reference sounds remain open. Only connected world winches report to the kinetic network. No new executable was built for this checkpoint. In-game rendering, live LAN and physical Android input still need the manual checks above.
+
+## Retired Windows SpringLab playtest build on 19 December 2026
+
+The previous private Windows x64 package tested Spring and Swivel on the worktree above `5f5e65df44`. The executable and matching desktop build outputs were removed to recover about 778 MB. `Play-Spring.cmd` can no longer launch the game. The local resources, generated mods and cache remain private. The results below predate RopeWinch.
+
+The desktop build passed offline with warnings. Importing the verified local Create 6.0.10 and Aeronautics 1.3.3 archives enabled Create, Simulated, Aeronautics and Offroad. The package check found all 18 Spring variants and the Swivel Bearing declaration. An isolated offscreen run on Intel UHD Graphics with Vulkan completed 120 in-world frames, reported 140 frames overall, 117 chunks and 1,871 meshed sections, wrote `level.dat` and exited with code 0. The smoke report had no fatal error. The log still lists skipped Create recipes with unresolved ingredients or NeoForge conditions, missing Offroad placement tags and an unresolved laser lens ingredient.
+
+The smoke run used an unoptimized development build. Interactive placement, the Spring preview and forces, driven Swivel behaviour, and persistence after reopening still need the manual checks below.
+
+## Spring on 19 December 2026
+
+The client, server and physics implementation is in the working tree above `5f5e65df44`. Use a main-hand Spring on a support, then on a second support. The first click records a selection for that player. Sneak and use to cancel. On confirmation the server checks both supports and both target cells, then charges one item for the pair in survival. The two attachment centres must be distinct and at most 9 blocks apart. This follows the 1.3.3 client limit. The reference server allows an extra block of tolerance. Direct placement on a moving vessel currently requires a full cube.
+
+| Action | Expected result |
+| --- | --- |
+| Aim at an open face while holding a Spring, then select it | A local marker shows the proposed mount. Only the selecting player sees the gold first marker. Sneak and use to clear it. |
+| Aim at another face while a selection is active | A green coil previews an available pair. Red marks known obstructions or invalid spacing. Beyond 9 blocks the preview changes to a warning line up to 64 blocks. Face sturdiness and build permissions still need server confirmation. |
+| Move the selected support before confirming | The pending marker follows the support through assembly and landing. A refused save leaves the selection available for retry. |
+| Join after assembly, change size, then land and detach | Both players should see one coil per pair in the current dimension. Verify no old coil remains in the air or after reconnect. |
+| Place opposing ends four blocks apart | Both start at medium size with a target length of 5 blocks. |
+| Use a Spring on either end with no pending selection | Length increases by 0.25 blocks. Sneak and use to shorten it. The server enforces length and stretch limits. |
+| Use a wrench on either end | Both cycle through medium, large, small and back to medium. |
+| Assemble one support, then the other | Each end travels with its own support. The pair can pull two separate vessels together. A fixed pair or two ends on one vessel apply no impulse. |
+| Land after a quarter turn, save and reopen | The displaced end and its facing follow the landing transform. The settings survive. |
+| Remove a support or replace one end | The partner is cleared when both ends are loaded. A replacement block stays in place. |
+| Keep the pair beyond the snap threshold | At 20 TPS the pair detaches on the sixteenth consecutive tick. Freezing ticks stops simulation. |
+
+Local verification used `RUSTFLAGS=-C debuginfo=0`, `CARGO_INCREMENTAL=0` and `--locked --offline -j 1`. Cargo checks passed for all four mod crates and the Windows `tachyon-desktop` binary with warnings. The desktop check used the same local directory source as Swivel. The lockfile hash stayed unchanged.
+
+| Suite | Passed | Ignored |
+| --- | ---: | ---: |
+| `create-kinetics` | 2,624 | 0 |
+| `aeronautics-physics` | 57 | 1 |
+| `mod-create` | 182 | 1 |
+| `mod-aeronautics` | 98 | 0 |
+| `mod-create --test swivel_world` | 1 | 0 |
+| Local 1.3.3 importer | 10 | 0 |
+| **Total** | **2,972** | **2** |
+
+The library totals include 12 Spring solver tests, 12 server tests and 7 client tests. These exercise the inventory journal, save refusal and retry, stale or duplicate links, unloaded vessels, rotated grids, cleanup and a real Rapier step through `level_tick`. The two ignored tests are the 2,048-block benchmark and the block entity file generator. The importer baked all 18 Spring endpoints and retained the Swivel checks. Both language files have 101 matching keys. All six new Spring files passed rustfmt. Across the worktree, 18 older files retain formatting differences with no new differing lines relative to the saved baselines. `git diff --check` and the public tree check passed.
+
+The simulated host captured payloads for two player IDs. Tests decoded the actual bytes for a private selection, failed confirmation, late login, size and length changes, lift, landing, rollback and removal. The client tests cover malformed messages, dimension changes, disconnect, the placement limit, occlusion, rotation, interpolation on two moving vessels and shared geometry limits. A regression for rotating the winding with its support failed before the fix and passed after the radial direction moved into the support grid.
+
+A CPU projection exercised all three sizes, a bent pair and both preview colours. Close coils use untextured strips, distant coils use lines, and a depleted geometry budget can reduce a coil to a single line. The current renderer skips spans longer than 64 blocks and coils with both ends beyond 96 blocks from the camera. The winding and stress colours are visual approximations. Check self-overlap and occlusion in a rendered scratch world. Live LAN with a late joiner, physical Android touch, drops after manual breakage, non-cubic supports and sustained load still need playtesting.
+
+## Local checkpoint on 18-19 December 2026
+
+The working tree on `tachyon-aeronautics-kinetics` extends `5f5e65df44`. The swivel base uses the existing Create ValueBox. Aim at the rear band of any face perpendicular to the axle. Tap Use to select and confirm, or hold the right mouse button and release to apply. A wrench still assembles or lands the rotor. The HUD shows the selected mode in the active language. The panel uses text in place of the reference icons.
+
+| Base property `locking` | No redstone | Signal 1–15 |
+| --- | --- | --- |
+| `always_locked` | Locked | Locked |
+| `locked_default` (default) | Locked | Free |
+| `unlocked_default` | Free | Locked |
+| `always_unlocked` | Free | Free |
+
+The base `powered` flag records the resulting lock. A locked hinge follows the cog or holds at zero RPM. The rear shaft powers onboard machinery independently. The stationary block retains the setting during transfer. Import stamp `10` adds the setting to the block declaration and supplies the default for older palettes.
+
+Local Cargo checks passed for the four mod crates with warnings. Library tests passed for `create-kinetics` (2,624), `aeronautics-physics` (45), `mod-create` (182) and `mod-aeronautics` (79). Two tests were ignored, a benchmark and a file generator. Regression tests cover geometry in six orientations, option edits, invalid messages, wrench targeting, changes on a mounted rotor, landing, reassembly and reloading vessel data in a test world. The standalone importer suite passed all 10 tests with the original 1.3.3 bundle. All 96 combinations bind to the expected 24 visual variants and all six link orientations bake successfully.
+
+With the cog stopped, the server regression gives the mounted rotor an initial speed of 1 rad/s. After a 50 ms Rapier step, the rotor stops when locked and keeps turning when free. Each mode runs through redstone levels 0, 1, 15 and 0. A separate client test opens the panel through mapped Use, selects the next mode using its drawn button position and checks the outgoing messages. X followed by OK in the same tick sends nothing. Two taps on OK send exactly one edit. Both language files have the same 92 keys, including seven for the swivel.
+
+Local `cargo check` passed for `tachyon-desktop` on Windows with warnings. The offline registry lacked archives, so this run used a temporary directory of locally unpacked sources. The 398 packages in the desktop dependency tree include no metadata-only entries. The workspace lockfile is unchanged.
+
+### Driven swivel and manual landing on 19 December
+
+A wrench landing used to undo itself after reload with the motor still running. The first tick treated an unsolved Create network as a stopped cog and cleared the saved latch. The server now waits for a solved zero on the rim before it allows automatic assembly again. Create clears its kinetic table at server start. A swivel replacing a 64 RPM motor also waits for its own first result. The separate `mod-create` integration test `swivel_world` passed. It invokes the registered server start and tick hooks, then starts a second world and verifies that the previous zero RPM reading has expired at the same coordinates.
+
+The server test in `swivel_drive_tests.rs` reproduced the failure before the fix. It reloads serialized vessel data in a test world with a fresh Create network. The landed block stays in place at 16 RPM. After a solved stop and restart at -16 RPM, exactly one rotor assembles. The rear motor keeps running throughout.
+
+A second test feeds the Create network into Rapier in 50 ms steps. One cog mesh drives the locked rotor to -16 RPM. Switching to `always_unlocked` lets it coast in the same direction as the motor reverses. Switching to `always_locked` brings it to +24 RPM. The propeller receives 32 RPM from the rear shaft at every step. The test edits the base state directly. The client panel has separate coverage.
+
+For the rendered playtest, repeat both sequences in a scratch world using the ValueBox. Land while the motor runs, save, reopen and confirm the block stays put until the rim stops and restarts. A second LAN client and physical Android touch are still pending. The earlier builds below predate these changes.
+
 ## Checkpoint on 15 December 2026
 
 The seven follow-up groups are implemented through `56dc429916`. APK #34 targets `77e6607f2b`, including the release title update. Swivel Bearing landed separately in `7f779df0ad`. Use the matching executable and bundle when reproducing a result.
@@ -88,4 +253,4 @@ Implement in this order:
 - Run `git diff --check` and `python tools/check_public_tree.py`.
 - For client/render/importer changes, run the 1.3.3 model regression and CPU-only geometry checks before packaging.
 - Test an ordinary Create world, small and large vessels, seat, steering wheel, propeller directions, gearbox plus Creative Motor, all three sail axes, the four missing model cases, smart glue, landing, save/load, and two-client LAN.
-- After source stabilizes, commit, push, run check/Android/Windows Actions, and verify checksums, startup, and artifacts. Do not claim visual fidelity, physical Android, or LAN success from unit tests alone.
+- Keep the current verification local while GitHub Actions is unavailable. Record rendered visuals, physical Android and LAN results only after testing those environments.

@@ -37,19 +37,19 @@
 
 use std::collections::HashMap;
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost,
+    ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::saw::{self as rules, Cut, SLOTS, Step, TOP_SCAN};
 use create_kinetics::rules::saw_tree::{self as tree, Class, World};
 use create_kinetics::rules::sequenced::Machine;
 use create_kinetics::rules::vanilla_recipes;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId,
-    Compound, ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::drill::{self, Tool};
 use super::sequenced;
@@ -269,7 +269,9 @@ fn write_cut(entity: &mut ModBlockEntity, before: Cut, after: Cut, now: i64) {
         util::set_float(&mut entity.nbt, RECIPE_TIME, after.duration);
     }
     if after.applied != before.applied {
-        entity.nbt.insert(APPLIED.into(), Tag::Byte(i8::from(after.applied)));
+        entity
+            .nbt
+            .insert(APPLIED.into(), Tag::Byte(i8::from(after.applied)));
     }
     if after != before && util::long(&entity.nbt, SINCE) != now {
         entity.nbt.insert(SINCE.into(), Tag::Long(now));
@@ -296,17 +298,33 @@ struct Candidate {
 /// The recipes that cut `input`, in the order the game holds them (`getRecipes`): `create:cutting`
 /// recipes whose first ingredient takes it, left out when not for automation and when an item
 /// they make is not in the game.
-fn recipes_for(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Filter) -> Vec<Candidate> {
+fn recipes_for(
+    host: &dyn Host,
+    input: &ItemStack,
+    filter: &super::chute_inv::Filter,
+) -> Vec<Candidate> {
     // `SequencedAssemblyRecipe.getRecipe(level, item, CUTTING, CuttingRecipe.class)`: when the
     // item is in an assembly whose next step is a cut, that is the only recipe.
     if let Some(step) = sequenced::find(host, input, Machine::Cutting, &|_| true)
-        && step.recipe.results.first().is_none_or(|out| filter.test(host, &out.stack))
+        && step
+            .recipe
+            .results
+            .first()
+            .is_none_or(|out| filter.test(host, &out.stack))
     {
-        return vec![Candidate { processing: step.recipe.clone(), step: Some(step) }];
+        return vec![Candidate {
+            processing: step.recipe.clone(),
+            step: Some(step),
+        }];
     }
     let mut found = Vec::new();
     for recipe in host.recipes_of_type(RECIPE_TYPE) {
-        if recipe.json.get("ignore_in_automation").and_then(|v| v.as_bool()) == Some(true) {
+        if recipe
+            .json
+            .get("ignore_in_automation")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
             continue;
         }
         let Some(first) = recipe.json.get("ingredients").and_then(|i| i.get(0)) else {
@@ -335,15 +353,25 @@ fn recipes_for(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Fi
         }
         // `RecipeConditions.outputMatchesFilter`: the recipe filter slot (a value box) picks the recipe by what
         // it makes.
-        if !parsed.results.first().is_none_or(|out| filter.test(host, &out.stack)) {
+        if !parsed
+            .results
+            .first()
+            .is_none_or(|out| filter.test(host, &out.stack))
+        {
             continue;
         }
-        found.push(Candidate { processing: parsed, step: None });
+        found.push(Candidate {
+            processing: parsed,
+            step: None,
+        });
     }
     if vanilla_recipes::ALLOW_STONECUTTING_ON_SAW {
         for recipe in host.recipes_of_type(STONECUTTING) {
             if let Some(processing) = stonecutting(host, &recipe.id, &recipe.json, input, filter) {
-                found.push(Candidate { processing, step: None });
+                found.push(Candidate {
+                    processing,
+                    step: None,
+                });
             }
         }
     }
@@ -368,7 +396,8 @@ fn stonecutting(
     if !vanilla_recipes::can_be_automated(id) {
         return None;
     }
-    let ingredient = host.recipe_ingredient(&recipes::modern_ingredient(json.get("ingredient")?))?;
+    let ingredient =
+        host.recipe_ingredient(&recipes::modern_ingredient(json.get("ingredient")?))?;
     if !ingredient.test(input) {
         return None;
     }
@@ -388,7 +417,13 @@ fn stonecutting(
 }
 
 /// `SawBlockEntity.start`: a cut begins for the item in slot 0.
-fn start(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Filter, cut: &mut Cut, index: &mut usize) {
+fn start(
+    host: &dyn Host,
+    input: &ItemStack,
+    filter: &super::chute_inv::Filter,
+    cut: &mut Cut,
+    index: &mut usize,
+) {
     let found = recipes_for(host, input, filter);
     if found.is_empty() {
         cut.begin(rules::NO_RECIPE_TIME);
@@ -401,7 +436,12 @@ fn start(host: &dyn Host, input: &ItemStack, filter: &super::chute_inv::Filter, 
 
 /// `SawBlockEntity.applyRecipe`: the input is replaced by the recipe's results, one roll for each
 /// item of the stack.
-fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::chute_inv::Filter, index: &mut usize) {
+fn apply(
+    host: &mut dyn Host,
+    slots: &mut [Option<ItemStack>],
+    filter: &super::chute_inv::Filter,
+    index: &mut usize,
+) {
     let Some(input) = slots[0].clone() else {
         return;
     };
@@ -435,7 +475,12 @@ fn apply(host: &mut dyn Host, slots: &mut [Option<ItemStack>], filter: &super::c
 /// The end of `SawBlockEntity.tick`: the results go on to the next belt or depot, or, with none,
 /// leave over the far edge. Answers whether the cut is over (everything left); false waits for
 /// room, as Create's does.
-fn leave(host: &mut dyn Host, pos: Pos, slots: &mut [Option<ItemStack>], movement: [i32; 3]) -> bool {
+fn leave(
+    host: &mut dyn Host,
+    pos: Pos,
+    slots: &mut [Option<ItemStack>],
+    movement: [i32; 3],
+) -> bool {
     let face = rules::movement_face(movement);
     let next = util::add(pos, movement);
     // `DirectBeltInputBehaviour` at the next block.
@@ -534,7 +579,13 @@ fn take_from_top(host: &mut dyn Host, pos: Pos, slots: &mut [Option<ItemStack>])
 }
 
 /// One server tick of an upright saw: `SawBlockEntity.tick` from `canProcess` on.
-fn process(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32, along_first: bool) -> bool {
+fn process(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    rpm: f32,
+    along_first: bool,
+) -> bool {
     let now = util::game_time(host);
     let mut slots = slots_of(entity);
     let mut sync = false;
@@ -587,7 +638,9 @@ fn process(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32,
         entity.nbt.insert(SINCE.into(), Tag::Long(now));
     }
     if index != index_before {
-        entity.nbt.insert(RECIPE_INDEX.into(), Tag::Int(index as i32));
+        entity
+            .nbt
+            .insert(RECIPE_INDEX.into(), Tag::Int(index as i32));
     }
     sync
 }
@@ -682,13 +735,21 @@ impl Hooks for Saw {
         let stacks = |slots: &[Option<ItemStack>]| {
             Tag::List(slots.iter().flatten().map(util::stack_tag).collect())
         };
-        let first = entity.items.first().cloned().into_iter().collect::<Vec<_>>();
+        let first = entity
+            .items
+            .first()
+            .cloned()
+            .into_iter()
+            .collect::<Vec<_>>();
         tag.insert(INPUT.into(), stacks(&first));
         tag.insert(OUTPUT.into(), stacks(entity.items.get(1..).unwrap_or(&[])));
         for key in [PROCESSING_TIME, RECIPE_TIME] {
             util::set_float(&mut tag, key, util::float(&entity.nbt, key).unwrap_or(0.0));
         }
-        tag.insert(APPLIED.into(), Tag::Byte(i8::from(util::boolean(&entity.nbt, APPLIED))));
+        tag.insert(
+            APPLIED.into(),
+            Tag::Byte(i8::from(util::boolean(&entity.nbt, APPLIED))),
+        );
         tag.insert(SINCE.into(), Tag::Long(util::long(&entity.nbt, SINCE)));
         Some(tag)
     }
@@ -704,7 +765,8 @@ impl Hooks for Saw {
         else {
             return;
         };
-        let along_first = host.block_state_property(event.state, "axis_along_first") == Some("true");
+        let along_first =
+            host.block_state_property(event.state, "axis_along_first") == Some("true");
         let rpm = kinetic::speed(event.entity);
         let draw = &mut *event.draw;
 
@@ -730,10 +792,17 @@ impl Hooks for Saw {
         if horizontal {
             kinetic::draw_shaft_half(host, draw, facing.opposite(), rpm, event.pos);
         } else {
-            kinetic::draw_shaft(host, draw, rules::rotation_axis(facing, along_first), rpm, event.pos);
+            kinetic::draw_shaft(
+                host,
+                draw,
+                rules::rotation_axis(facing, along_first),
+                rpm,
+                event.pos,
+            );
         }
 
-        let drew_items = facing == Dir::Up && draw_items(host, draw, along_first, rpm, event.entity);
+        let drew_items =
+            facing == Dir::Up && draw_items(host, draw, along_first, rpm, event.entity);
         // The blade and the shaft turn or stand by themselves, as the speed's sign and the
         // update tag say; the items move with the frame.
         if !drew_items {
@@ -756,8 +825,7 @@ impl Hooks for Saw {
         let horizontal = rules::horizontal_direction(context.yaw);
         let (facing, along_first, flipped) = rules::placement(look, horizontal, context.sneaking);
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        let state =
-            level.state_with_property(state, "axis_along_first", bool_name(along_first))?;
+        let state = level.state_with_property(state, "axis_along_first", bool_name(along_first))?;
         level
             .state_with_property(state, "flipped", bool_name(flipped))
             .map(Some)
@@ -801,11 +869,18 @@ impl Hooks for Saw {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        if host.player_equipment(uuid, EquipmentSlot::MainHand).is_some() {
+        if host
+            .player_equipment(uuid, EquipmentSlot::MainHand)
+            .is_some()
+        {
             return Flow::Continue;
         }
         // Sneaking with anything in a hand skips the block's own use.
-        if player.sneaking && host.player_equipment(uuid, EquipmentSlot::OffHand).is_some() {
+        if player.sneaking
+            && host
+                .player_equipment(uuid, EquipmentSlot::OffHand)
+                .is_some()
+        {
             return Flow::Continue;
         }
         // The client may send the off hand's click for the same use: once is enough.
@@ -895,4 +970,3 @@ fn draw_items(
     draw.pop();
     true
 }
-

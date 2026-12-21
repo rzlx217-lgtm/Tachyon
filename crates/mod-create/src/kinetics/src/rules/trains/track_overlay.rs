@@ -25,7 +25,10 @@ pub struct Affine {
 }
 
 impl Affine {
-    pub const IDENTITY: Affine = Affine { m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], t: [0.0; 3] };
+    pub const IDENTITY: Affine = Affine {
+        m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        t: [0.0; 3],
+    };
 
     fn times(&self, v: Vec3) -> Vec3 {
         [0, 1, 2].map(|r| self.m[r][0] * v[0] + self.m[r][1] * v[1] + self.m[r][2] * v[2])
@@ -44,7 +47,10 @@ impl Affine {
     /// `translate(x, y, z)`.
     pub fn translate(self, by: Vec3) -> Affine {
         let moved = self.times(by);
-        Affine { m: self.m, t: add(self.t, moved) }
+        Affine {
+            m: self.m,
+            t: add(self.t, moved),
+        }
     }
 
     /// `scale(s)`.
@@ -217,7 +223,12 @@ impl OverlayType {
         }
     }
 
-    pub const ALL: [OverlayType; 4] = [OverlayType::Station, OverlayType::Signal, OverlayType::DualSignal, OverlayType::Observer];
+    pub const ALL: [OverlayType; 4] = [
+        OverlayType::Station,
+        OverlayType::Signal,
+        OverlayType::DualSignal,
+        OverlayType::Observer,
+    ];
 
     /// `TrackTargetingClient.render`'s choice by the held item's type.
     pub fn of_item(item: &str) -> Option<OverlayType> {
@@ -236,13 +247,21 @@ pub enum OverlaySpot<'a> {
     /// The block's first axis (`getAxes().get(0)`) and its up (`getUpNormal`).
     Straight { axis: Vec3, up: Vec3 },
     /// `BezierTrackPointLocation`: the curve as the block entity at the block holds it, and the segment.
-    Curve { curve: &'a BezierConnection, segment: i32 },
+    Curve {
+        curve: &'a BezierConnection,
+        segment: i32,
+    },
 }
 
 /// `TrackBlock.prepareTrackOverlay` and the placing `TrackTargetingBehaviour.render` does after it (`translate(.5, 0, .5).scale(scale)
 /// .translate(-.5, 0, -.5)`): the pose of the overlay model in the frame of the track block at `track`, `positive` being
 /// `AxisDirection.POSITIVE`. `None` for a curve the block doesn't hold (`prepareTrackOverlay` returns null).
-pub fn overlay_chain(spot: OverlaySpot<'_>, track: Pos, positive: bool, scale: f64) -> Option<Chain> {
+pub fn overlay_chain(
+    spot: OverlaySpot<'_>,
+    track: Pos,
+    positive: bool,
+    scale: f64,
+) -> Option<Chain> {
     let step = if positive { 1.0 } else { -1.0 };
     let mut affine = Chain::new();
     let (angles, vertical_axis) = match spot {
@@ -255,8 +274,15 @@ pub fn overlay_chain(spot: OverlaySpot<'_>, track: Pos, positive: bool, scale: f
             let normal = curve.normal(t);
             let diff = normalize(sub(curve.position(tpost), curve.position(tpre)));
             // `translate(offset.subtract(Vec3.atBottomCenterOf(pos)))` and `translate(0, -4 / 16f, 0)`.
-            let bottom_centre = [f64::from(track[0]) + 0.5, f64::from(track[1]), f64::from(track[2]) + 0.5];
-            affine = affine.translate(sub(offset, bottom_centre)).translate([0.0, -4.0 / 16.0, 0.0]);
+            let bottom_centre = [
+                f64::from(track[0]) + 0.5,
+                f64::from(track[1]),
+                f64::from(track[2]) + 0.5,
+            ];
+            affine =
+                affine
+                    .translate(sub(offset, bottom_centre))
+                    .translate([0.0, -4.0 / 16.0, 0.0]);
             (model_angles(normal, diff), None)
         }
         OverlaySpot::Straight { axis, up } => {
@@ -265,7 +291,11 @@ pub fn overlay_chain(spot: OverlaySpot<'_>, track: Pos, positive: bool, scale: f
         }
     };
     // `affine.center().rotateY(angles.y).rotateX(angles.x).uncenter()`.
-    affine = affine.center().rotate_y(f64::from(angles[1] as f32)).rotate_x(f64::from(angles[0] as f32)).uncenter();
+    affine = affine
+        .center()
+        .rotate_y(f64::from(angles[1] as f32))
+        .rotate_x(f64::from(angles[0] as f32))
+        .uncenter();
     match vertical_axis {
         Some(axis) => {
             // `translate(0, axis.y != 0 ? 7 / 16f : 0, axis.y != 0 ? direction.getStep() * 2.5f / 16f : 0)`.
@@ -280,11 +310,21 @@ pub fn overlay_chain(spot: OverlaySpot<'_>, track: Pos, positive: bool, scale: f
             }
         }
     }
-    Some(affine.translate([0.5, 0.0, 0.5]).scale(scale).translate([-0.5, 0.0, -0.5]))
+    Some(
+        affine
+            .translate([0.5, 0.0, 0.5])
+            .scale(scale)
+            .translate([-0.5, 0.0, -0.5]),
+    )
 }
 
 /// [`overlay_chain`] as a matrix, for a model instance.
-pub fn overlay_pose(spot: OverlaySpot<'_>, track: Pos, positive: bool, scale: f64) -> Option<Affine> {
+pub fn overlay_pose(
+    spot: OverlaySpot<'_>,
+    track: Pos,
+    positive: bool,
+    scale: f64,
+) -> Option<Affine> {
     overlay_chain(spot, track, positive, scale).map(|c| c.affine())
 }
 
@@ -316,10 +356,18 @@ pub struct AssemblySpot {
 
 /// `StationRenderer`'s loop over `assemblyLength`: a spot where a bogey could go (`isValidBogeyOffset`, blue) or where one is
 /// (green), nothing elsewhere.
-pub fn assembly_spots(length: i32, bogey_locations: &[i32], valid_offset: impl Fn(i32) -> bool) -> Vec<AssemblySpot> {
+pub fn assembly_spots(
+    length: i32,
+    bogey_locations: &[i32],
+    valid_offset: impl Fn(i32) -> bool,
+) -> Vec<AssemblySpot> {
     let mut out = Vec::new();
     for i in 0..length.max(0) {
-        let mut colour = if valid_offset(i) { Some(COLOUR_VALID) } else { None };
+        let mut colour = if valid_offset(i) {
+            Some(COLOUR_VALID)
+        } else {
+            None
+        };
         if bogey_locations.contains(&i) {
             colour = Some(COLOUR_CARRIAGE);
         }
@@ -333,7 +381,9 @@ pub fn assembly_spots(length: i32, bogey_locations: &[i32], valid_offset: impl F
 /// `prepareAssemblyOverlay` then the loop's `translate(0, 0, 1)` per block, in the frame of the station's target track block: the
 /// pose of the spot at `step`.
 pub fn assembly_chain(direction: [i32; 3], step: i32) -> Chain {
-    Chain::new().rotate_centered_y(horizontal_angle(direction).to_radians()).translate([0.0, 0.0, f64::from(step + 1)])
+    Chain::new()
+        .rotate_centered_y(horizontal_angle(direction).to_radians())
+        .translate([0.0, 0.0, f64::from(step + 1)])
 }
 
 /// The four boxes of `block/track_overlay/assembling` (`from`, `to` in texels, the faces' `[u0, v0, u1, v1]` for north, south,
@@ -399,7 +449,11 @@ pub const FLAG_SPEED: f32 = 0.1;
 
 impl Flag {
     pub const fn lowered() -> Flag {
-        Flag { from: 0.0, target: 0.0, since: 0.0 }
+        Flag {
+            from: 0.0,
+            target: 0.0,
+            since: 0.0,
+        }
     }
 
     /// `getValue()` at game time `time`.
@@ -418,7 +472,11 @@ impl Flag {
     pub fn follow(self, wanted: bool, time: f64) -> Flag {
         let target = if wanted { 1.0 } else { 0.0 };
         if (self.target == 0.0 || self.settled_at(time)) && target != self.target {
-            return Flag { from: self.value_at(time), target, since: time };
+            return Flag {
+                from: self.value_at(time),
+                target,
+                since: time,
+            };
         }
         self
     }
@@ -452,7 +510,11 @@ impl FlagModel {
 /// assembling one.
 pub fn flag_model(assembling: bool, train_present: bool, value: f32) -> FlagModel {
     if !assembling || train_present {
-        if value > 0.75 { FlagModel::On } else { FlagModel::Off }
+        if value > 0.75 {
+            FlagModel::On
+        } else {
+            FlagModel::Off
+        }
     } else {
         FlagModel::Assemble
     }
@@ -463,7 +525,8 @@ pub fn flag_progress(value: f32, chase_target: f32, settled: bool) -> f32 {
     let mut progress = (value * 5.0).min(1.0).powi(2);
     if chase_target > 0.0 && !settled && progress == 1.0 {
         let wiggle = (value - 0.2) / 0.8;
-        progress += ((wiggle * (2.0 * std::f32::consts::PI) * 4.0).sin() / 8.0) / (8.0 * wiggle).max(1.0);
+        progress +=
+            ((wiggle * (2.0 * std::f32::consts::PI) * 4.0).sin() / 8.0) / (8.0 * wiggle).max(1.0);
     }
     progress
 }
@@ -473,8 +536,12 @@ pub fn flag_progress(value: f32, chase_target: f32, settled: bool) -> f32 {
 pub fn flag_angle(axis: Vec3, to_track: [i32; 3]) -> (i32, bool) {
     // `Direction.getNearest(axis.x, 0, axis.z)`: the first of down, up, north, south, west, east with the greatest dot (strictly
     // greater wins). Its `toYRot()` (south 0, west 90, north 180, east 270) and its `getClockWise()` normal.
-    let candidates: [([f64; 2], i32, [i32; 2]); 4] =
-        [([0.0, -1.0], 180, [1, 0]), ([0.0, 1.0], 0, [-1, 0]), ([-1.0, 0.0], 90, [0, -1]), ([1.0, 0.0], 270, [0, 1])];
+    let candidates: [([f64; 2], i32, [i32; 2]); 4] = [
+        ([0.0, -1.0], 180, [1, 0]),
+        ([0.0, 1.0], 0, [-1, 0]),
+        ([-1.0, 0.0], 90, [0, -1]),
+        ([1.0, 0.0], 270, [0, 1]),
+    ];
     let mut best = candidates[0];
     let mut best_dot = f64::NEG_INFINITY;
     for c in candidates {
@@ -499,7 +566,15 @@ pub fn flag_chain(y_rot: i32, flipped: bool, progress: f32) -> Chain {
     Chain::new()
         .center()
         .rotate_y(f64::from(y_rot).to_radians())
-        .translate([nudge, 9.5 / 16.0, if flipped { 14.0 / 16.0 - nudge } else { 2.0 / 16.0 + nudge }])
+        .translate([
+            nudge,
+            9.5 / 16.0,
+            if flipped {
+                14.0 / 16.0 - nudge
+            } else {
+                2.0 / 16.0 + nudge
+            },
+        ])
         .uncenter()
         .rotate_x(angle.to_radians())
         .translate([0.5 / 16.0, 0.0, 0.0])
@@ -571,7 +646,12 @@ pub struct CurvePick {
 
 /// The nearest of `pick_curve`s over the curves: `max_range_sqr` is `maxRange` (the squared distance to the aimed block, or large),
 /// `origin` and `target` the eye and the end of the trace.
-pub fn pick_curves(curves: &[(Pos, &BezierConnection)], origin: Vec3, target: Vec3, mut max_range_sqr: f64) -> Option<CurvePick> {
+pub fn pick_curves(
+    curves: &[(Pos, &BezierConnection)],
+    origin: Vec3,
+    target: Vec3,
+    mut max_range_sqr: f64,
+) -> Option<CurvePick> {
     let mut result = None;
     for (block, bc) in curves {
         if !bc.is_primary() {
@@ -599,7 +679,14 @@ pub fn pick_curves(curves: &[(Pos, &BezierConnection)], origin: Vec3, target: Ve
                 *v = turn_x(*v, -angles[0].to_degrees());
                 *v = turn_y(*v, -angles[1].to_degrees());
             }
-            let Some(clip) = clip_box(SEGMENT_BOUNDS[0], SEGMENT_BOUNDS[1], local_origin, add(local_origin, local_dir)) else { continue };
+            let Some(clip) = clip_box(
+                SEGMENT_BOUNDS[0],
+                SEGMENT_BOUNDS[1],
+                local_origin,
+                add(local_origin, local_dir),
+            ) else {
+                continue;
+            };
             let from_middle = distance_sqr(clip, [0.0, f64::from(0.25_f32), 0.0]);
             if best.is_some_and(|(_, d)| d < from_middle) {
                 continue;
@@ -610,7 +697,14 @@ pub fn pick_curves(curves: &[(Pos, &BezierConnection)], origin: Vec3, target: Ve
             }
             new_max = distance;
             best = Some((
-                CurvePick { block: *block, curve: bc.key(), segment: i as i32, anchor, angles, direction: normalize(diff) },
+                CurvePick {
+                    block: *block,
+                    curve: bc.key(),
+                    segment: i as i32,
+                    anchor,
+                    angles,
+                    direction: normalize(diff),
+                },
                 from_middle,
             ));
         }
@@ -637,9 +731,31 @@ pub fn curve_outline(pick: &CurvePick) -> Vec<[Vec3; 2]> {
         .rotate_y(pick.angles[1])
         .rotate_x(pick.angles[0])
         .translate([-0.5, -0.125, -0.5]);
-    let corner = |i: usize| pose.apply([if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }]);
-    const EDGES: [[usize; 2]; 12] = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-    EDGES.iter().map(|[a, b]| [corner(*a), corner(*b)]).collect()
+    let corner = |i: usize| {
+        pose.apply([
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        ])
+    };
+    const EDGES: [[usize; 2]; 12] = [
+        [0, 1],
+        [2, 3],
+        [4, 5],
+        [6, 7],
+        [0, 2],
+        [1, 3],
+        [4, 6],
+        [5, 7],
+        [0, 4],
+        [1, 5],
+        [2, 6],
+        [3, 7],
+    ];
+    EDGES
+        .iter()
+        .map(|[a, b]| [corner(*a), corner(*b)])
+        .collect()
 }
 
 /// `renderShape`'s colour: black at `.4` alpha for a plain hover, the reddish `(1, .25, .125)` while holding track (`valid` false).
@@ -663,13 +779,24 @@ pub const PREVIEW_GOOD: u32 = 0x95CD41;
 pub const PREVIEW_BAD: u32 = 0xEA5C2B;
 
 pub fn preview_lines(points: &[Vec3], valid: bool, upside_down: bool) -> Vec<PreviewLine> {
-    let offset = if upside_down { [0.0, -0.5, 0.0] } else { [0.0; 3] };
+    let offset = if upside_down {
+        [0.0, -0.5, 0.0]
+    } else {
+        [0.0; 3]
+    };
     let n = points.len();
     (0..n.saturating_sub(1))
         .map(|i| PreviewLine {
             from: add(add(points[i], offset), [0.0, f64::from(-0.925_f32), 0.0]),
-            to: add(add(points[i + 1], offset), [0.0, f64::from(-0.925_f32), 0.0]),
-            colour: if valid || i != n - 2 { PREVIEW_GOOD } else { PREVIEW_BAD },
+            to: add(
+                add(points[i + 1], offset),
+                [0.0, f64::from(-0.925_f32), 0.0],
+            ),
+            colour: if valid || i != n - 2 {
+                PREVIEW_GOOD
+            } else {
+                PREVIEW_BAD
+            },
             width: if i % 2 == 1 { 1.0 / 6.0 } else { 1.0 / 4.0 },
         })
         .collect()
@@ -752,8 +879,17 @@ impl Hover {
         if look.iter().any(|v| !v.is_finite()) {
             return None;
         }
-        let bezier = if flags & 2 != 0 { Some((r.pos()?, r.i32()?)) } else { None };
-        Some(Hover { pos, look, front: flags & 1 != 0, bezier })
+        let bezier = if flags & 2 != 0 {
+            Some((r.pos()?, r.i32()?))
+        } else {
+            None
+        };
+        Some(Hover {
+            pos,
+            look,
+            front: flags & 1 != 0,
+            bezier,
+        })
     }
 }
 
@@ -797,7 +933,11 @@ impl Preview {
             }
             points.push(p);
         }
-        Some(Preview { valid: flags & 1 != 0, upside_down: flags & 2 != 0, points })
+        Some(Preview {
+            valid: flags & 1 != 0,
+            upside_down: flags & 2 != 0,
+            points,
+        })
     }
 }
 
@@ -823,7 +963,8 @@ pub struct CurveClick {
 
 impl CurveClick {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![u8::from(self.front) | (u8::from(self.purpose == CurveUse::Relocate) << 1)];
+        let mut out =
+            vec![u8::from(self.front) | (u8::from(self.purpose == CurveUse::Relocate) << 1)];
         put_pos(&mut out, self.block);
         put_pos(&mut out, self.curve);
         out.extend_from_slice(&self.segment.to_be_bytes());
@@ -834,7 +975,11 @@ impl CurveClick {
         let mut r = Reader(data);
         let flags = r.u8()?;
         Some(CurveClick {
-            purpose: if flags & 2 != 0 { CurveUse::Relocate } else { CurveUse::Select },
+            purpose: if flags & 2 != 0 {
+                CurveUse::Relocate
+            } else {
+                CurveUse::Select
+            },
             block: r.pos()?,
             curve: r.pos()?,
             segment: r.i32()?,
@@ -861,7 +1006,9 @@ mod tests {
     #[test]
     fn operations_act_in_the_frame_the_earlier_ones_made() {
         // Turn a quarter about y, then move 1 along the new z: the point ends up along +x.
-        let a = Affine::IDENTITY.rotate_y(std::f64::consts::FRAC_PI_2).translate([0.0, 0.0, 1.0]);
+        let a = Affine::IDENTITY
+            .rotate_y(std::f64::consts::FRAC_PI_2)
+            .translate([0.0, 0.0, 1.0]);
         assert!(close(a.apply([0.0; 3]), [1.0, 0.0, 0.0]));
         let rows = a.rows();
         assert!((rows[3] - 1.0).abs() < 1e-6);
@@ -875,15 +1022,28 @@ mod tests {
         // Along z with up on y there is nothing to turn, and a flat track adds no shift.
         assert!(close(pose.apply([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]));
         // Pointing the other way turns the model a half turn about its own axis (yaw pi), about the block's centre.
-        let back = overlay_pose(OverlaySpot::Straight { axis, up }, [0, 64, 0], false, 1.0).unwrap();
+        let back =
+            overlay_pose(OverlaySpot::Straight { axis, up }, [0, 64, 0], false, 1.0).unwrap();
         let p = back.apply([0.25, 0.0, 0.0]);
-        assert!((p[0] - 0.75).abs() < 1e-6 && (p[2] - 1.0).abs() < 1e-6, "{p:?}");
+        assert!(
+            (p[0] - 0.75).abs() < 1e-6 && (p[2] - 1.0).abs() < 1e-6,
+            "{p:?}"
+        );
     }
 
     #[test]
     fn the_held_overlay_is_a_sixteenth_larger_about_the_middle() {
         let axis = [0.0, 0.0, 1.0];
-        let pose = overlay_pose(OverlaySpot::Straight { axis, up: [0.0, 1.0, 0.0] }, [0, 64, 0], true, HELD_SCALE).unwrap();
+        let pose = overlay_pose(
+            OverlaySpot::Straight {
+                axis,
+                up: [0.0, 1.0, 0.0],
+            },
+            [0, 64, 0],
+            true,
+            HELD_SCALE,
+        )
+        .unwrap();
         // The middle of the bottom stays; the edge moves out by half a sixteenth.
         assert!(close(pose.apply([0.5, 0.0, 0.5]), [0.5, 0.0, 0.5]));
         assert!((pose.apply([1.0, 0.0, 0.5])[0] - (0.5 + 0.5 * HELD_SCALE)).abs() < 1e-5);
@@ -892,8 +1052,26 @@ mod tests {
     #[test]
     fn a_slope_lifts_the_overlay_by_its_axis() {
         let axis = normalize([0.0, 1.0, 1.0]);
-        let flat = overlay_pose(OverlaySpot::Straight { axis: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0] }, [0, 0, 0], true, 1.0).unwrap();
-        let sloped = overlay_pose(OverlaySpot::Straight { axis, up: [0.0, 1.0, 0.0] }, [0, 0, 0], true, 1.0).unwrap();
+        let flat = overlay_pose(
+            OverlaySpot::Straight {
+                axis: [0.0, 0.0, 1.0],
+                up: [0.0, 1.0, 0.0],
+            },
+            [0, 0, 0],
+            true,
+            1.0,
+        )
+        .unwrap();
+        let sloped = overlay_pose(
+            OverlaySpot::Straight {
+                axis,
+                up: [0.0, 1.0, 0.0],
+            },
+            [0, 0, 0],
+            true,
+            1.0,
+        )
+        .unwrap();
         assert_ne!(flat, sloped);
     }
 
@@ -912,8 +1090,26 @@ mod tests {
     #[test]
     fn a_curve_overlay_follows_the_curve() {
         let bc = quarter_curve();
-        let pose = overlay_pose(OverlaySpot::Curve { curve: &bc, segment: 3 }, [0, 64, 0], true, 1.0).unwrap();
-        let other = overlay_pose(OverlaySpot::Curve { curve: &bc, segment: 6 }, [0, 64, 0], true, 1.0).unwrap();
+        let pose = overlay_pose(
+            OverlaySpot::Curve {
+                curve: &bc,
+                segment: 3,
+            },
+            [0, 64, 0],
+            true,
+            1.0,
+        )
+        .unwrap();
+        let other = overlay_pose(
+            OverlaySpot::Curve {
+                curve: &bc,
+                segment: 6,
+            },
+            [0, 64, 0],
+            true,
+            1.0,
+        )
+        .unwrap();
         assert_ne!(pose.t, other.t);
         // The model's origin is a few tenths of a block off the block's, along the curve, and below the track's surface plus 4 / 16.
         assert!(pose.t.iter().all(|v| v.is_finite()));
@@ -921,11 +1117,27 @@ mod tests {
 
     #[test]
     fn assembly_spots_are_blue_where_a_bogey_may_go_and_green_where_one_is() {
-        let spots = assembly_spots(8, &[0, 4], |i| crate::rules::trains::station::is_valid_bogey_offset(i, &[0, 4]));
+        let spots = assembly_spots(8, &[0, 4], |i| {
+            crate::rules::trains::station::is_valid_bogey_offset(i, &[0, 4])
+        });
         // Offset 0 holds a bogey; 1 and 2 are too close to it; 3 is within 2 of the one at 4; 7 is the first free.
-        assert_eq!(spots[0], AssemblySpot { step: 0, colour: COLOUR_CARRIAGE });
-        assert!(spots.iter().any(|s| s.step == 4 && s.colour == COLOUR_CARRIAGE));
-        assert!(spots.iter().any(|s| s.step == 7 && s.colour == COLOUR_VALID));
+        assert_eq!(
+            spots[0],
+            AssemblySpot {
+                step: 0,
+                colour: COLOUR_CARRIAGE
+            }
+        );
+        assert!(
+            spots
+                .iter()
+                .any(|s| s.step == 4 && s.colour == COLOUR_CARRIAGE)
+        );
+        assert!(
+            spots
+                .iter()
+                .any(|s| s.step == 7 && s.colour == COLOUR_VALID)
+        );
         assert!(!spots.iter().any(|s| s.step == 2));
     }
 
@@ -935,7 +1147,11 @@ mod tests {
         assert!(close(south.apply([0.0; 3]), [0.0, 0.0, 1.0]));
         let east = assembly_chain([1, 0, 0], 2).affine();
         // East turns a quarter: local +z becomes +x, so step 2 is three blocks east.
-        assert!((east.apply([0.5, 0.0, 0.5])[0] - 3.5).abs() < 1e-6, "{:?}", east.apply([0.5, 0.0, 0.5]));
+        assert!(
+            (east.apply([0.5, 0.0, 0.5])[0] - 3.5).abs() < 1e-6,
+            "{:?}",
+            east.apply([0.5, 0.0, 0.5])
+        );
     }
 
     #[test]
@@ -1003,7 +1219,11 @@ mod tests {
         let pick = pick_curves(&curves, origin, target, f64::MAX).expect("a segment");
         assert_eq!(pick.block, [0, 64, 0]);
         assert_eq!(pick.curve, bc.key());
-        assert!(distance_sqr(pick.anchor, mid) < 1.5, "{:?} vs {mid:?}", pick.anchor);
+        assert!(
+            distance_sqr(pick.anchor, mid) < 1.5,
+            "{:?} vs {mid:?}",
+            pick.anchor
+        );
         // Something nearer than the curve hides it.
         assert!(pick_curves(&curves, origin, target, 0.5).is_none());
         // Pointing away finds nothing.
@@ -1017,7 +1237,15 @@ mod tests {
         let bc = quarter_curve().secondary();
         let mid = bc.position(0.5);
         let curves = vec![([8, 64, 8], &bc)];
-        assert!(pick_curves(&curves, add(mid, [0.0, 3.0, 0.0]), add(mid, [0.0, -2.0, 0.0]), f64::MAX).is_none());
+        assert!(
+            pick_curves(
+                &curves,
+                add(mid, [0.0, 3.0, 0.0]),
+                add(mid, [0.0, -2.0, 0.0]),
+                f64::MAX
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -1037,29 +1265,64 @@ mod tests {
         assert_eq!((bad[0].width, bad[1].width), (0.25, 1.0 / 6.0));
         assert!((bad[0].from[1] - (64.0 - 0.925)).abs() < 1e-6);
         // Upside down trains hang half a block lower.
-        assert!((preview_lines(&points, true, true)[0].from[1] - (64.0 - 0.925 - 0.5)).abs() < 1e-6);
+        assert!(
+            (preview_lines(&points, true, true)[0].from[1] - (64.0 - 0.925 - 0.5)).abs() < 1e-6
+        );
         assert!(preview_lines(&points[..1], true, false).is_empty());
     }
 
     #[test]
     fn the_messages_survive_the_wire() {
-        let hover = Hover { pos: [3, -64, 12], look: [0.25, -0.5, 0.75], front: true, bezier: None };
+        let hover = Hover {
+            pos: [3, -64, 12],
+            look: [0.25, -0.5, 0.75],
+            front: true,
+            bezier: None,
+        };
         assert_eq!(Hover::decode(&hover.encode()), Some(hover));
-        let on_curve = Hover { bezier: Some(([-9, 70, 4], 17)), front: false, ..hover };
+        let on_curve = Hover {
+            bezier: Some(([-9, 70, 4], 17)),
+            front: false,
+            ..hover
+        };
         assert_eq!(Hover::decode(&on_curve.encode()), Some(on_curve));
         assert_eq!(Hover::decode(&on_curve.encode()[..10]), None);
-        let nan = Hover { look: [f32::NAN, 0.0, 0.0], ..hover };
+        let nan = Hover {
+            look: [f32::NAN, 0.0, 0.0],
+            ..hover
+        };
         assert_eq!(Hover::decode(&nan.encode()), None);
 
-        let preview = Preview { valid: false, upside_down: true, points: vec![[1.5, 64.0, 2.5], [1.5, 64.0, 4.5]] };
+        let preview = Preview {
+            valid: false,
+            upside_down: true,
+            points: vec![[1.5, 64.0, 2.5], [1.5, 64.0, 4.5]],
+        };
         assert_eq!(Preview::decode(&preview.encode()), Some(preview.clone()));
         assert_eq!(Preview::decode(&[0, 255, 255]), None);
-        let long = Preview { valid: true, upside_down: false, points: vec![[0.0; 3]; MAX_PREVIEW_POINTS + 10] };
-        assert_eq!(Preview::decode(&long.encode()).unwrap().points.len(), MAX_PREVIEW_POINTS);
+        let long = Preview {
+            valid: true,
+            upside_down: false,
+            points: vec![[0.0; 3]; MAX_PREVIEW_POINTS + 10],
+        };
+        assert_eq!(
+            Preview::decode(&long.encode()).unwrap().points.len(),
+            MAX_PREVIEW_POINTS
+        );
 
-        let click = CurveClick { purpose: CurveUse::Relocate, block: [1, 2, 3], curve: [40, 2, -9], segment: 11, front: true };
+        let click = CurveClick {
+            purpose: CurveUse::Relocate,
+            block: [1, 2, 3],
+            curve: [40, 2, -9],
+            segment: 11,
+            front: true,
+        };
         assert_eq!(CurveClick::decode(&click.encode()), Some(click));
-        let select = CurveClick { purpose: CurveUse::Select, front: false, ..click };
+        let select = CurveClick {
+            purpose: CurveUse::Select,
+            front: false,
+            ..click
+        };
         assert_eq!(CurveClick::decode(&select.encode()), Some(select));
         assert_eq!(CurveClick::decode(&[]), None);
     }

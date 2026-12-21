@@ -32,7 +32,9 @@ pub fn contained_fluid(lang: &Lang, tanks: &[FluidTank], tooltip: &mut Vec<Line>
     if tanks.is_empty() {
         return false;
     }
-    Builder::new().tr(lang, "gui.goggles.fluid_container", &[]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.goggles.fluid_container", &[])
+        .for_goggles(tooltip);
     let header = tooltip.len() - 1;
     let mut is_empty = true;
     for tank in tanks {
@@ -44,9 +46,19 @@ pub fn contained_fluid(lang: &Lang, tanks: &[FluidTank], tooltip: &mut Vec<Line>
             .style(GRAY)
             .for_goggles_at(tooltip, 1);
         Builder::new()
-            .add(Builder::new().number(f64::from(tank.amount)).add(mb(lang)).style(GOLD))
+            .add(
+                Builder::new()
+                    .number(f64::from(tank.amount))
+                    .add(mb(lang))
+                    .style(GOLD),
+            )
             .text_in(GRAY, " / ")
-            .add(Builder::new().number(f64::from(tank.capacity)).add(mb(lang)).style(DARK_GRAY))
+            .add(
+                Builder::new()
+                    .number(f64::from(tank.capacity))
+                    .add(mb(lang))
+                    .style(DARK_GRAY),
+            )
             .for_goggles_at(tooltip, 1);
         is_empty = false;
     }
@@ -61,7 +73,12 @@ pub fn contained_fluid(lang: &Lang, tanks: &[FluidTank], tooltip: &mut Vec<Line>
     }
     Builder::new()
         .tr(lang, "gui.goggles.fluid_container.capacity", &[])
-        .add(Builder::new().number(f64::from(tanks[0].capacity)).add(mb(lang)).style(GOLD))
+        .add(
+            Builder::new()
+                .number(f64::from(tanks[0].capacity))
+                .add(mb(lang))
+                .style(GOLD),
+        )
         .style(GRAY)
         .for_goggles_at(tooltip, 1);
     true
@@ -80,7 +97,11 @@ struct Levels {
 fn levels(boiler: &Boiler, size: i32) -> Levels {
     let for_size = Boiler::max_level_for_size(size);
     let for_water = boiler.max_level_for_water();
-    let heat = if boiler.passive_heat { 1 } else { boiler.active_heat };
+    let heat = if boiler.passive_heat {
+        1
+    } else {
+        boiler.active_heat
+    };
     Levels {
         for_size,
         for_water,
@@ -92,23 +113,33 @@ fn levels(boiler: &Boiler, size: i32) -> Levels {
 /// `BoilerData.barComponent`: one `|` for each level, green up to what is reached, red for what
 /// the lowest of heat, size and water holds back, gray for the rest of the scale.
 fn bars(level: i32, levels: &Levels) -> Builder {
-    let run = |count: i32, color: u32| {
-        Builder::new().text_in(color, "|".repeat(count.max(0) as usize))
-    };
+    let run =
+        |count: i32, color: u32| Builder::new().text_in(color, "|".repeat(count.max(0) as usize));
     let (min, max) = (levels.min, levels.max);
     Builder::new()
         .add(run((min - 1).max(0), DARK_GREEN))
         .add(run(i32::from(min > 0), GREEN))
         .add(run((level - min).max(0), DARK_GREEN))
         .add(run((max - level).max(0), DARK_RED))
-        .add(run((MAX_LEVEL - max).min((max / 5 + 1) * 5 - max).max(0), DARK_GRAY))
+        .add(run(
+            (MAX_LEVEL - max).min((max / 5 + 1) * 5 - max).max(0),
+            DARK_GRAY,
+        ))
 }
 
 /// `BoilerData.componentHelper` for the goggles: the label, its dots and the bars.
 fn bar_line(lang: &Lang, label: &str, level: i32, levels: &Levels) -> Builder {
     Builder::new()
-        .add(Builder::new().tr(lang, &format!("boiler.{label}"), &[]).style(GRAY))
-        .add(Builder::new().tr(lang, &format!("boiler.{label}_dots"), &[]).style(DARK_GRAY))
+        .add(
+            Builder::new()
+                .tr(lang, &format!("boiler.{label}"), &[])
+                .style(GRAY),
+        )
+        .add(
+            Builder::new()
+                .tr(lang, &format!("boiler.{label}_dots"), &[])
+                .style(DARK_GRAY),
+        )
         .add(bars(level, levels))
 }
 
@@ -134,11 +165,19 @@ pub fn boiler_goggles(lang: &Lang, boiler: &Boiler, size: i32, tooltip: &mut Vec
     }
     let l = levels(boiler, size);
     Builder::new()
-        .tr_styled(lang, "boiler.status", &[(heat_level_text(lang, boiler, size), Some(GREEN))])
+        .tr_styled(
+            lang,
+            "boiler.status",
+            &[(heat_level_text(lang, boiler, size), Some(GREEN))],
+        )
         .for_goggles(tooltip);
     bar_line(lang, "size", l.for_size, &l).for_goggles_at(tooltip, 1);
     bar_line(lang, "water", l.for_water, &l).for_goggles_at(tooltip, 1);
-    let heat = if boiler.passive_heat { 1 } else { boiler.active_heat };
+    let heat = if boiler.passive_heat {
+        1
+    } else {
+        boiler.active_heat
+    };
     bar_line(lang, "heat", heat, &l).for_goggles_at(tooltip, 1);
 
     if boiler.engines == 0 {
@@ -151,7 +190,10 @@ pub fn boiler_goggles(lang: &Lang, boiler: &Boiler, size: i32, tooltip: &mut Vec
         * f64::from(ENGINE_CAPACITY);
     tooltip.push(blank());
     if boiler.engines > 0 && l.for_size > 0 && l.for_water == 0 && heat > 0 {
-        Builder::new().tr(lang, "boiler.water_input_rate", &[]).style(GRAY).for_goggles(tooltip);
+        Builder::new()
+            .tr(lang, "boiler.water_input_rate", &[])
+            .style(GRAY)
+            .for_goggles(tooltip);
         Builder::new()
             .number(f64::from(boiler.water_supply))
             .style(BLUE)
@@ -173,7 +215,10 @@ pub fn boiler_goggles(lang: &Lang, boiler: &Boiler, size: i32, tooltip: &mut Vec
             .for_goggles_at(tooltip, 1);
         return true;
     }
-    Builder::new().tr(lang, "tooltip.capacityProvided", &[]).style(GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.capacityProvided", &[])
+        .style(GRAY)
+        .for_goggles(tooltip);
     let via = if boiler.engines == 1 {
         lang.tr("boiler.via_one_engine", &[])
     } else {
@@ -198,7 +243,9 @@ pub fn basin_goggles(
     fluids: &[(String, i32)],
     tooltip: &mut Vec<Line>,
 ) -> bool {
-    Builder::new().tr(lang, "gui.goggles.basin_contents", &[]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.goggles.basin_contents", &[])
+        .for_goggles(tooltip);
     let header = tooltip.len() - 1;
     let mut is_empty = true;
     for (item, count) in items {
@@ -215,7 +262,12 @@ pub fn basin_goggles(
                     .text(lang.fluid_name(fluid))
                     .add(Builder::new().text(" "))
                     .style(GRAY)
-                    .add(Builder::new().number(f64::from(*amount)).add(mb(lang)).style(BLUE)),
+                    .add(
+                        Builder::new()
+                            .number(f64::from(*amount))
+                            .add(mb(lang))
+                            .style(BLUE),
+                    ),
             )
             .for_goggles_at(tooltip, 1);
         is_empty = false;
@@ -238,23 +290,51 @@ pub fn chute_goggles(
     item: Option<(&str, i32)>,
     tooltip: &mut Vec<Line>,
 ) -> bool {
-    Builder::new().tr(lang, "tooltip.chute.header", &[]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.chute.header", &[])
+        .for_goggles(tooltip);
     if pull == 0.0 && push == 0.0 {
-        Builder::new().tr(lang, "tooltip.chute.no_fans_attached", &[]).style(GRAY).for_goggles(tooltip);
+        Builder::new()
+            .tr(lang, "tooltip.chute.no_fans_attached", &[])
+            .style(GRAY)
+            .for_goggles(tooltip);
     }
     if pull != 0.0 {
-        let key = format!("tooltip.chute.fans_{}", if pull > 0.0 { "pull_up" } else { "push_down" });
-        Builder::new().tr(lang, &key, &[]).style(GRAY).for_goggles(tooltip);
+        let key = format!(
+            "tooltip.chute.fans_{}",
+            if pull > 0.0 { "pull_up" } else { "push_down" }
+        );
+        Builder::new()
+            .tr(lang, &key, &[])
+            .style(GRAY)
+            .for_goggles(tooltip);
     }
     if push != 0.0 {
-        let key = format!("tooltip.chute.fans_{}", if push > 0.0 { "push_up" } else { "pull_down" });
-        Builder::new().tr(lang, &key, &[]).style(GRAY).for_goggles(tooltip);
+        let key = format!(
+            "tooltip.chute.fans_{}",
+            if push > 0.0 { "push_up" } else { "pull_down" }
+        );
+        Builder::new()
+            .tr(lang, &key, &[])
+            .style(GRAY)
+            .for_goggles(tooltip);
     }
-    let motion = format!("tooltip.chute.items_move_{}", if downward { "down" } else { "up" });
-    Builder::new().text("-> ").tr(lang, &motion, &[]).style(YELLOW).for_goggles(tooltip);
+    let motion = format!(
+        "tooltip.chute.items_move_{}",
+        if downward { "down" } else { "up" }
+    );
+    Builder::new()
+        .text("-> ")
+        .tr(lang, &motion, &[])
+        .style(YELLOW)
+        .for_goggles(tooltip);
     if let Some((id, count)) = item {
         Builder::new()
-            .tr(lang, "tooltip.chute.contains", &[lang.item_name(id), count.to_string()])
+            .tr(
+                lang,
+                "tooltip.chute.contains",
+                &[lang.item_name(id), count.to_string()],
+            )
             .style(GREEN)
             .for_goggles(tooltip);
     }
@@ -268,12 +348,24 @@ pub fn deployer_goggles(
     held: Option<(&str, i32)>,
     tooltip: &mut Vec<Line>,
 ) {
-    Builder::new().tr(lang, "tooltip.deployer.header", &[]).for_goggles(tooltip);
-    let mode = format!("tooltip.deployer.{}", if using { "using" } else { "punching" });
-    Builder::new().tr(lang, &mode, &[]).style(YELLOW).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.deployer.header", &[])
+        .for_goggles(tooltip);
+    let mode = format!(
+        "tooltip.deployer.{}",
+        if using { "using" } else { "punching" }
+    );
+    Builder::new()
+        .tr(lang, &mode, &[])
+        .style(YELLOW)
+        .for_goggles(tooltip);
     if let Some((id, count)) = held {
         Builder::new()
-            .tr(lang, "tooltip.deployer.contains", &[lang.item_name(id), count.to_string()])
+            .tr(
+                lang,
+                "tooltip.deployer.contains",
+                &[lang.item_name(id), count.to_string()],
+            )
             .style(GREEN)
             .for_goggles(tooltip);
     }
@@ -281,7 +373,9 @@ pub fn deployer_goggles(
 
 /// `AnalogLeverBlockEntity.addToGoggleTooltip`.
 pub fn analog_lever_goggles(lang: &Lang, state: i32, tooltip: &mut Vec<Line>) -> bool {
-    Builder::new().tr(lang, "tooltip.analogStrength", &[state.to_string()]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.analogStrength", &[state.to_string()])
+        .for_goggles(tooltip);
     true
 }
 
@@ -290,17 +384,26 @@ pub fn whistle_goggles(lang: &Lang, pitch: i32, tooltip: &mut Vec<Line>) -> bool
     let notes = lang.tr("generic.notes", &[]);
     let notes: Vec<&str> = notes.split(';').collect();
     let note = notes[pitch.rem_euclid(notes.len() as i32) as usize];
-    Builder::new().tr(lang, "generic.pitch", &[note.to_owned()]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "generic.pitch", &[note.to_owned()])
+        .for_goggles(tooltip);
     true
 }
 
 /// `BrassTunnelBlockEntity.addToGoggleTooltip`: what the group of tunnels holds, as
 /// `(item id, count)`; nothing held is no tooltip.
-pub fn brass_tunnel_goggles(lang: &Lang, stacks: &[(String, i32)], tooltip: &mut Vec<Line>) -> bool {
+pub fn brass_tunnel_goggles(
+    lang: &Lang,
+    stacks: &[(String, i32)],
+    tooltip: &mut Vec<Line>,
+) -> bool {
     if stacks.is_empty() {
         return false;
     }
-    Builder::new().tr(lang, "tooltip.brass_tunnel.contains", &[]).style(WHITE).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.brass_tunnel.contains", &[])
+        .style(WHITE)
+        .for_goggles(tooltip);
     for (id, count) in stacks {
         Builder::new()
             .tr(
@@ -311,7 +414,10 @@ pub fn brass_tunnel_goggles(lang: &Lang, stacks: &[(String, i32)], tooltip: &mut
             .style(GRAY)
             .for_goggles(tooltip);
     }
-    Builder::new().tr(lang, "tooltip.brass_tunnel.retrieve", &[]).style(DARK_GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.brass_tunnel.retrieve", &[])
+        .style(DARK_GRAY)
+        .for_goggles(tooltip);
     true
 }
 
@@ -319,7 +425,10 @@ pub fn brass_tunnel_goggles(lang: &Lang, stacks: &[(String, i32)], tooltip: &mut
 
 /// `TooltipHelper.addHint`: the hint's title in gold and its text cut into gray and white lines.
 pub fn add_hint(lang: &Lang, key: &str, width: &dyn Fn(&str) -> f32, tooltip: &mut Vec<Line>) {
-    Builder::new().tr(lang, &format!("{key}.title"), &[]).style(GOLD).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, &format!("{key}.title"), &[])
+        .style(GOLD)
+        .for_goggles(tooltip);
     push_for_goggles(tooltip, cut_gray_and_white(&lang.tr(key, &[]), width));
 }
 
@@ -401,7 +510,10 @@ pub fn assembly_exception(
     if !tooltip.is_empty() {
         tooltip.push(blank());
     }
-    Builder::new().tr(lang, "gui.assembly.exception", &[]).style(GOLD).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.assembly.exception", &[])
+        .style(GOLD)
+        .for_goggles(tooltip);
     for line in text.split('\n') {
         push_for_goggles(tooltip, cut_gray_and_white(line, width));
     }
@@ -429,11 +541,17 @@ mod tests {
         let pairs = [
             ("create.generic.unit.millibuckets", "mB"),
             ("create.generic.unit.stress", "su"),
-            ("create.gui.goggles.fluid_container", "Fluid Container Info:"),
+            (
+                "create.gui.goggles.fluid_container",
+                "Fluid Container Info:",
+            ),
             ("create.gui.goggles.fluid_container.capacity", "Capacity: "),
             ("create.gui.goggles.basin_contents", "Basin Contents:"),
             ("create.gui.goggles.pole_length", "Pole Length:"),
-            ("create.gui.assembly.exception", "This Contraption was unable to assemble:"),
+            (
+                "create.gui.assembly.exception",
+                "This Contraption was unable to assemble:",
+            ),
             ("create.boiler.heat", "Heat"),
             ("create.boiler.heat_dots", "...... "),
             ("create.boiler.size", "Size"),
@@ -449,14 +567,26 @@ mod tests {
             ("create.boiler.via_engines", "via %1$s engines"),
             ("create.boiler.via_one_engine", "via 1 engine"),
             ("create.boiler.water_input_rate", "Water input rate"),
-            ("create.tooltip.capacityProvided", "Kinetic Stress Capacity:"),
+            (
+                "create.tooltip.capacityProvided",
+                "Kinetic Stress Capacity:",
+            ),
             ("create.tooltip.chute.header", "Chute Information"),
             ("create.tooltip.chute.no_fans_attached", "No attached fans"),
             ("create.tooltip.chute.fans_pull_up", "Fans pull from Above"),
-            ("create.tooltip.chute.fans_push_down", "Fans push from Above"),
+            (
+                "create.tooltip.chute.fans_push_down",
+                "Fans push from Above",
+            ),
             ("create.tooltip.chute.fans_push_up", "Fans push from Below"),
-            ("create.tooltip.chute.fans_pull_down", "Fans pull from Below"),
-            ("create.tooltip.chute.items_move_down", "Items move Downward"),
+            (
+                "create.tooltip.chute.fans_pull_down",
+                "Fans pull from Below",
+            ),
+            (
+                "create.tooltip.chute.items_move_down",
+                "Items move Downward",
+            ),
             ("create.tooltip.chute.items_move_up", "Items move Upward"),
             ("create.tooltip.chute.contains", "Contains: %1$s x%2$s"),
             ("create.tooltip.deployer.header", "Deployer Information"),
@@ -466,22 +596,45 @@ mod tests {
             ("create.tooltip.analogStrength", "Analog Strength: %1$s/15"),
             ("create.generic.pitch", "Pitch: %1$s"),
             ("create.generic.notes", "F#;F;E;D#;D;C#;C;B;A#;A;G#;G"),
-            ("create.hint.hose_pulley", "The targeted body of fluid is considered infinite."),
+            (
+                "create.hint.hose_pulley",
+                "The targeted body of fluid is considered infinite.",
+            ),
             ("create.hint.hose_pulley.title", "Bottomless Supply"),
-            ("create.tooltip.brass_tunnel.contains", "Currently distributing:"),
+            (
+                "create.tooltip.brass_tunnel.contains",
+                "Currently distributing:",
+            ),
             ("create.tooltip.brass_tunnel.contains_entry", "> %1$s x%2$s"),
-            ("create.tooltip.brass_tunnel.retrieve", "Right-Click to retrieve"),
+            (
+                "create.tooltip.brass_tunnel.retrieve",
+                "Right-Click to retrieve",
+            ),
             ("create.hint.empty_bearing", "_Right-click_ the bearing."),
             ("create.hint.empty_bearing.title", "Update Bearing"),
-            ("create.hint.mechanical_arm_no_targets", "It appears this _Mechanical_ _Arm_ has no _targets._"),
+            (
+                "create.hint.mechanical_arm_no_targets",
+                "It appears this _Mechanical_ _Arm_ has no _targets._",
+            ),
             ("create.hint.mechanical_arm_no_targets.title", "No Targets"),
-            ("create.hint.full_deployer", "It appears this _Deployer_ is full."),
-            ("create.hint.full_deployer.title", "Deployer cannot activate"),
+            (
+                "create.hint.full_deployer",
+                "It appears this _Deployer_ is full.",
+            ),
+            (
+                "create.hint.full_deployer.title",
+                "Deployer cannot activate",
+            ),
             ("block.minecraft.water", "Water"),
             ("block.create.honey", "Honey"),
             ("item.minecraft.iron_ingot", "Iron Ingot"),
         ];
-        Lang::new(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect::<BTreeMap<_, _>>())
+        Lang::new(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect::<BTreeMap<_, _>>(),
+        )
     }
 
     fn six(text: &str) -> f32 {
@@ -494,16 +647,28 @@ mod tests {
     }
 
     fn tank(fluid: Option<&str>, amount: i32, capacity: i32) -> FluidTank {
-        FluidTank { fluid: fluid.map(str::to_owned), amount, capacity }
+        FluidTank {
+            fluid: fluid.map(str::to_owned),
+            amount,
+            capacity,
+        }
     }
 
     #[test]
     fn a_tank_with_fluid_shows_the_fluid_and_how_full() {
         let mut tooltip = Vec::new();
-        assert!(contained_fluid(&lang(), &[tank(Some("minecraft:water"), 1500, 8000)], &mut tooltip));
+        assert!(contained_fluid(
+            &lang(),
+            &[tank(Some("minecraft:water"), 1500, 8000)],
+            &mut tooltip
+        ));
         assert_eq!(
             texts(&tooltip),
-            ["    Fluid Container Info:", "     Water", "     1,500mB / 8,000mB"]
+            [
+                "    Fluid Container Info:",
+                "     Water",
+                "     1,500mB / 8,000mB"
+            ]
         );
         assert_eq!(tooltip[1][1].color, GRAY);
         assert_eq!(tooltip[2][1].color, GOLD);
@@ -514,20 +679,37 @@ mod tests {
     #[test]
     fn an_empty_single_tank_shows_its_capacity() {
         let mut tooltip = Vec::new();
-        assert!(contained_fluid(&lang(), &[tank(None, 0, 1000)], &mut tooltip));
-        assert_eq!(texts(&tooltip), ["    Fluid Container Info:", "     Capacity: 1,000mB"]);
+        assert!(contained_fluid(
+            &lang(),
+            &[tank(None, 0, 1000)],
+            &mut tooltip
+        ));
+        assert_eq!(
+            texts(&tooltip),
+            ["    Fluid Container Info:", "     Capacity: 1,000mB"]
+        );
     }
 
     #[test]
     fn empty_tanks_among_several_leave_no_header() {
         let mut tooltip = Vec::new();
-        assert!(contained_fluid(&lang(), &[tank(None, 0, 1000), tank(None, 0, 1000)], &mut tooltip));
+        assert!(contained_fluid(
+            &lang(),
+            &[tank(None, 0, 1000), tank(None, 0, 1000)],
+            &mut tooltip
+        ));
         assert!(tooltip.is_empty());
         assert!(!contained_fluid(&lang(), &[], &mut tooltip));
     }
 
     fn boiler(active_heat: i32, passive: bool, supply: f32, engines: i32) -> Boiler {
-        Boiler { water_supply: supply, active_heat, passive_heat: passive, engines, whistles: 0 }
+        Boiler {
+            water_supply: supply,
+            active_heat,
+            passive_heat: passive,
+            engines,
+            whistles: 0,
+        }
     }
 
     #[test]
@@ -562,7 +744,12 @@ mod tests {
     #[test]
     fn a_boiler_that_nothing_is_attached_to_says_nothing() {
         let mut tooltip = Vec::new();
-        assert!(!boiler_goggles(&lang(), &boiler(2, false, 40.0, 0), 16, &mut tooltip));
+        assert!(!boiler_goggles(
+            &lang(),
+            &boiler(2, false, 40.0, 0),
+            16,
+            &mut tooltip
+        ));
         assert!(tooltip.is_empty());
     }
 
@@ -580,7 +767,10 @@ mod tests {
     fn a_basin_lists_its_items_then_its_fluids() {
         let mut tooltip = Vec::new();
         let items = [("minecraft:iron_ingot".to_owned(), 3)];
-        let fluids = [("minecraft:water".to_owned(), 250), ("create:honey".to_owned(), 100)];
+        let fluids = [
+            ("minecraft:water".to_owned(), 250),
+            ("create:honey".to_owned(), 100),
+        ];
         assert!(basin_goggles(&lang(), &items, &fluids, &mut tooltip));
         assert_eq!(
             texts(&tooltip),
@@ -605,11 +795,22 @@ mod tests {
         chute_goggles(&lang(), 0.0, 0.0, true, None, &mut tooltip);
         assert_eq!(
             texts(&tooltip),
-            ["    Chute Information", "    No attached fans", "    -> Items move Downward"]
+            [
+                "    Chute Information",
+                "    No attached fans",
+                "    -> Items move Downward"
+            ]
         );
         assert_eq!(tooltip[2][1].color, YELLOW);
         let mut busy = Vec::new();
-        chute_goggles(&lang(), 64.0, -32.0, false, Some(("minecraft:iron_ingot", 5)), &mut busy);
+        chute_goggles(
+            &lang(),
+            64.0,
+            -32.0,
+            false,
+            Some(("minecraft:iron_ingot", 5)),
+            &mut busy,
+        );
         assert_eq!(
             texts(&busy),
             [
@@ -625,10 +826,19 @@ mod tests {
     #[test]
     fn a_deployer_tells_its_mode_and_what_it_holds() {
         let mut tooltip = Vec::new();
-        deployer_goggles(&lang(), false, Some(("minecraft:iron_ingot", 2)), &mut tooltip);
+        deployer_goggles(
+            &lang(),
+            false,
+            Some(("minecraft:iron_ingot", 2)),
+            &mut tooltip,
+        );
         assert_eq!(
             texts(&tooltip),
-            ["    Deployer Information", "    Mode: Attack", "    Item: Iron Ingot x2"]
+            [
+                "    Deployer Information",
+                "    Mode: Attack",
+                "    Item: Iron Ingot x2"
+            ]
         );
         let mut using = Vec::new();
         deployer_goggles(&lang(), true, None, &mut using);
@@ -640,7 +850,10 @@ mod tests {
         let mut tooltip = Vec::new();
         analog_lever_goggles(&lang(), 7, &mut tooltip);
         whistle_goggles(&lang(), 14, &mut tooltip);
-        assert_eq!(texts(&tooltip), ["    Analog Strength: 7/15", "    Pitch: E"]);
+        assert_eq!(
+            texts(&tooltip),
+            ["    Analog Strength: 7/15", "    Pitch: E"]
+        );
         let mut tunnel = Vec::new();
         assert!(!brass_tunnel_goggles(&lang(), &[], &mut tunnel));
         assert!(brass_tunnel_goggles(
@@ -661,15 +874,39 @@ mod tests {
     #[test]
     fn a_hose_pulley_adds_a_hint_only_when_its_fluid_is_infinite() {
         use super::super::goggles_kinetic::{Kinetic, impact};
-        let kinetic = Kinetic { block: "create:hose_pulley".to_owned(), theoretical: 16.0, overstressed: false };
+        let kinetic = Kinetic {
+            block: "create:hose_pulley".to_owned(),
+            theoretical: 16.0,
+            overstressed: false,
+        };
         assert_eq!(impact("create:hose_pulley"), 4.0);
         let mut finite = Vec::new();
-        assert!(hose_pulley_goggles(&lang(), &kinetic, false, &six, &mut finite));
+        assert!(hose_pulley_goggles(
+            &lang(),
+            &kinetic,
+            false,
+            &six,
+            &mut finite
+        ));
         let mut infinite = Vec::new();
-        assert!(hose_pulley_goggles(&lang(), &kinetic, true, &six, &mut infinite));
+        assert!(hose_pulley_goggles(
+            &lang(),
+            &kinetic,
+            true,
+            &six,
+            &mut infinite
+        ));
         assert!(infinite.len() > finite.len());
-        assert!(infinite.iter().any(|line| plain(line).contains("Bottomless Supply")));
-        assert!(!finite.iter().any(|line| plain(line).contains("Bottomless Supply")));
+        assert!(
+            infinite
+                .iter()
+                .any(|line| plain(line).contains("Bottomless Supply"))
+        );
+        assert!(
+            !finite
+                .iter()
+                .any(|line| plain(line).contains("Bottomless Supply"))
+        );
     }
 
     #[test]
@@ -678,7 +915,10 @@ mod tests {
         assert!(arm_hover(&lang(), false, false, &six, &mut tooltip));
         assert_eq!(plain(&tooltip[0]), "    No Targets");
         assert_eq!(tooltip[0][1].color, GOLD);
-        assert_eq!(plain(&tooltip[1]), "    It appears this Mechanical Arm has no targets.");
+        assert_eq!(
+            plain(&tooltip[1]),
+            "    It appears this Mechanical Arm has no targets."
+        );
         // Sneaking, or with targets, no hint.
         assert!(!arm_hover(&lang(), true, false, &six, &mut Vec::new()));
         assert!(!arm_hover(&lang(), false, true, &six, &mut Vec::new()));
@@ -687,12 +927,31 @@ mod tests {
     #[test]
     fn a_bearing_and_a_deployer_hint_only_when_they_have_cause() {
         let mut t = Vec::new();
-        assert!(bearing_hover(&lang(), false, true, false, false, &six, &mut t));
+        assert!(bearing_hover(
+            &lang(),
+            false,
+            true,
+            false,
+            false,
+            &six,
+            &mut t
+        ));
         assert_eq!(plain(&t[0]), "    Update Bearing");
-        for (sneak, turning, running, replaceable) in
-            [(true, true, false, false), (false, false, false, false), (false, true, true, false), (false, true, false, true)]
-        {
-            assert!(!bearing_hover(&lang(), sneak, turning, running, replaceable, &six, &mut Vec::new()));
+        for (sneak, turning, running, replaceable) in [
+            (true, true, false, false),
+            (false, false, false, false),
+            (false, true, true, false),
+            (false, true, false, true),
+        ] {
+            assert!(!bearing_hover(
+                &lang(),
+                sneak,
+                turning,
+                running,
+                replaceable,
+                &six,
+                &mut Vec::new()
+            ));
         }
         assert!(deployer_hover(&lang(), 16.0, true, &six, &mut Vec::new()));
         assert!(!deployer_hover(&lang(), 0.0, true, &six, &mut Vec::new()));
@@ -703,9 +962,20 @@ mod tests {
     fn an_assembly_exception_follows_what_is_already_shown() {
         let mut tooltip = Vec::new();
         assert!(!assembly_exception(&lang(), "", &six, &mut tooltip));
-        assert!(assembly_exception(&lang(), "The Piston is missing some extension Poles", &six, &mut tooltip));
-        assert_eq!(plain(&tooltip[0]), "    This Contraption was unable to assemble:");
-        assert_eq!(plain(&tooltip[1]), "    The Piston is missing some extension Poles");
+        assert!(assembly_exception(
+            &lang(),
+            "The Piston is missing some extension Poles",
+            &six,
+            &mut tooltip
+        ));
+        assert_eq!(
+            plain(&tooltip[0]),
+            "    This Contraption was unable to assemble:"
+        );
+        assert_eq!(
+            plain(&tooltip[1]),
+            "    The Piston is missing some extension Poles"
+        );
         let mut after = vec![vec![]];
         assembly_exception(&lang(), "x", &six, &mut after);
         assert_eq!(after.len(), 4);

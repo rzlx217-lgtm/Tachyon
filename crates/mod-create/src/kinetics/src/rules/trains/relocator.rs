@@ -22,7 +22,9 @@ use std::collections::BTreeMap;
 use super::graph::{NodeId, Uuid};
 use super::network::RailNetworks;
 use super::train::{Train, find_colliding_train};
-use super::travelling_point::{Listeners, SteerDirection, TrackGraphLocation, TrackSelector, TravellingPoint};
+use super::travelling_point::{
+    Listeners, SteerDirection, TrackGraphLocation, TrackSelector, TravellingPoint,
+};
 use super::vec::Vec3;
 use crate::Pos;
 
@@ -100,7 +102,11 @@ pub enum Click {
 }
 
 pub fn click(sneaking: bool, within_session_reach: bool) -> Click {
-    if sneaking || !within_session_reach { Click::Abort } else { Click::Relocate }
+    if sneaking || !within_session_reach {
+        Click::Abort
+    } else {
+        Click::Relocate
+    }
 }
 
 /// Where each wheel lands when the train stands at a spot, front to back as `forEachTravellingPointBackwards` walks them
@@ -114,7 +120,12 @@ struct Walk {
 }
 
 /// The probe of `relocate`: from the graph location, travel the distance each wheel is behind the one before.
-fn walk(train: &Train, nets: &RailNetworks, location: &TrackGraphLocation, up_normal: Vec3) -> Option<Walk> {
+fn walk(
+    train: &Train,
+    nets: &RailNetworks,
+    location: &TrackGraphLocation,
+    up_normal: Vec3,
+) -> Option<Walk> {
     let graph = nets.graphs.get(&location.graph)?;
     let node1 = graph.locate_node(&location.edge[0])?.net_id;
     let node2 = graph.locate_node(&location.edge[1])?.net_id;
@@ -122,7 +133,12 @@ fn walk(train: &Train, nets: &RailNetworks, location: &TrackGraphLocation, up_no
 
     let mut probe = TravellingPoint::new(node1, node2, location.position, false);
     let mut steer = TrackSelector::steer(SteerDirection::None, up_normal);
-    let mut out = Walk { places: Vec::new(), positions: Vec::new(), blocked: false, reached: 0 };
+    let mut out = Walk {
+        places: Vec::new(),
+        positions: Vec::new(),
+        blocked: false,
+        reached: 0,
+    };
     for (_, distance) in train.travelling_points_backwards() {
         if out.blocked {
             continue;
@@ -134,10 +150,15 @@ fn walk(train: &Train, nets: &RailNetworks, location: &TrackGraphLocation, up_no
                 portal = true;
                 true
             };
-            let mut listeners = Listeners { edge_point: None, turn: None, portal: Some(&mut on_portal) };
+            let mut listeners = Listeners {
+                edge_point: None,
+                turn: None,
+                portal: Some(&mut on_portal),
+            };
             probe.travel(graph, distance, &mut steer, &mut listeners);
         }
-        out.places.push((probe.node1?, probe.node2?, probe.position));
+        out.places
+            .push((probe.node1?, probe.node2?, probe.position));
         out.positions.push(probe.get_position(Some(graph), false)?);
         if probe.blocked || portal {
             out.blocked = true;
@@ -161,8 +182,12 @@ pub fn preview(
     dimension: u32,
     max_assembly_length: f64,
 ) -> (bool, Vec<Vec3>) {
-    let Some(found) = walk(train, nets, location, up_normal) else { return (false, Vec::new()) };
-    let Some(graph) = nets.graphs.get(&location.graph) else { return (false, Vec::new()) };
+    let Some(found) = walk(train, nets, location, up_normal) else {
+        return (false, Vec::new());
+    };
+    let Some(graph) = nets.graphs.get(&location.graph) else {
+        return (false, Vec::new());
+    };
     let mut points: Vec<Vec3> = found.positions.first().copied().into_iter().collect();
     for i in 0..found.positions.len().saturating_sub(1) {
         let blocking = i as i32 >= found.reached - 1;
@@ -200,9 +225,13 @@ pub fn relocate(
     max_assembly_length: f64,
     simulate: bool,
 ) -> bool {
-    let Some(found) = walk(train, nets, location, up_normal) else { return false };
+    let Some(found) = walk(train, nets, location, up_normal) else {
+        return false;
+    };
     {
-        let Some(graph) = nets.graphs.get(&location.graph) else { return false };
+        let Some(graph) = nets.graphs.get(&location.graph) else {
+            return false;
+        };
         for i in 0..found.positions.len().saturating_sub(1) {
             let blocking = i as i32 >= found.reached - 1;
             let collided = !found.blocked
@@ -248,9 +277,14 @@ pub fn relocate(
     let mut places = found.places;
     for carriage in &mut train.carriages {
         let (first, second) = (&mut carriage.bogeys.0, &mut carriage.bogeys.1);
-        let points = first.points.iter_mut().chain(second.iter_mut().flat_map(|b| b.points.iter_mut()));
+        let points = first
+            .points
+            .iter_mut()
+            .chain(second.iter_mut().flat_map(|b| b.points.iter_mut()));
         for point in points {
-            let Some((n1, n2, position)) = places.pop() else { break };
+            let Some((n1, n2, position)) = places.pop() else {
+                break;
+            };
             point.node1 = Some(n1);
             point.node2 = Some(n2);
             point.position = position;
@@ -286,12 +320,26 @@ mod tests {
         let (a, b) = (node(nets, g, 0.0), node(nets, g, end));
         let pt = |p: f64| TravellingPoint::new(a, b, p, false);
         let bogey = CarriageBogey::new(BogeyType::small(), false, vec![], pt(x), pt(x - 2.0), 0);
-        Train::new(id, None, Some(g), vec![Carriage::new(1, bogey, None, 0)], vec![], false, "Train", "create:traditional", 0)
+        Train::new(
+            id,
+            None,
+            Some(g),
+            vec![Carriage::new(1, bogey, None, 0)],
+            vec![],
+            false,
+            "Train",
+            "create:traditional",
+            0,
+        )
     }
 
     /// The location `x` blocks along the line, as `getGraphLocationAt` gives it for a forward click.
     fn at(g: Uuid, x: f64, end: f64) -> TrackGraphLocation {
-        TrackGraphLocation { graph: g, edge: [loc(0.0, 0.0), loc(end, 0.0)], position: x }
+        TrackGraphLocation {
+            graph: g,
+            edge: [loc(0.0, 0.0), loc(end, 0.0)],
+            position: x,
+        }
     }
 
     fn setup(end: f64) -> (Railways, Uuid) {
@@ -300,7 +348,12 @@ mod tests {
         (rails, g)
     }
 
-    fn try_relocate(rails: &mut Railways, id: Uuid, location: &TrackGraphLocation, simulate: bool) -> bool {
+    fn try_relocate(
+        rails: &mut Railways,
+        id: Uuid,
+        location: &TrackGraphLocation,
+        simulate: bool,
+    ) -> bool {
         let Railways { nets, trains, .. } = rails;
         let mut train = trains.remove(&id).unwrap();
         let ok = relocate(&mut train, nets, trains, location, UP, 0, 128.0, simulate);
@@ -329,10 +382,20 @@ mod tests {
     #[test]
     fn the_preview_lists_the_wheels_places_and_says_whether_they_fit() {
         let (mut rails, g) = setup(100.0);
-        rails.trains.insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
+        rails
+            .trains
+            .insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
         let (ok, points) = {
             let train = &rails.trains[&1];
-            preview(train, &rails.nets, &BTreeMap::new(), &at(g, 60.0, 100.0), UP, 0, 128.0)
+            preview(
+                train,
+                &rails.nets,
+                &BTreeMap::new(),
+                &at(g, 60.0, 100.0),
+                UP,
+                0,
+                128.0,
+            )
         };
         assert!(ok);
         // Two wheels: the first place, then the second two blocks on.
@@ -341,7 +404,15 @@ mod tests {
         // At the end of the track the probe is blocked: the line is still shown, and it is not valid.
         let (ok, points) = {
             let train = &rails.trains[&1];
-            preview(train, &rails.nets, &BTreeMap::new(), &at(g, 99.5, 100.0), UP, 0, 128.0)
+            preview(
+                train,
+                &rails.nets,
+                &BTreeMap::new(),
+                &at(g, 99.5, 100.0),
+                UP,
+                0,
+                128.0,
+            )
         };
         assert!(!ok);
         assert!(!points.is_empty());
@@ -366,7 +437,9 @@ mod tests {
     #[test]
     fn the_end_of_the_track_refuses() {
         let (mut rails, g) = setup(100.0);
-        rails.trains.insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
+        rails
+            .trains
+            .insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
         // The leading wheel would be 2 blocks past the click: not on the 100 block line.
         assert!(!try_relocate(&mut rails, 1, &at(g, 99.0, 100.0), false));
         assert_eq!(rails.trains[&1].carriages[0].leading_point().position, 12.0);
@@ -378,8 +451,12 @@ mod tests {
     #[test]
     fn a_train_in_the_way_refuses() {
         let (mut rails, g) = setup(100.0);
-        rails.trains.insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
-        rails.trains.insert(2, train_at(&rails.nets, g, 2, 100.0, 61.0));
+        rails
+            .trains
+            .insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
+        rails
+            .trains
+            .insert(2, train_at(&rails.nets, g, 2, 100.0, 61.0));
         assert!(!try_relocate(&mut rails, 1, &at(g, 60.0, 100.0), true));
         assert!(try_relocate(&mut rails, 1, &at(g, 30.0, 100.0), true));
     }
@@ -406,10 +483,20 @@ mod tests {
     #[test]
     fn a_location_off_the_graph_refuses() {
         let (mut rails, g) = setup(100.0);
-        rails.trains.insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
-        let nowhere = TrackGraphLocation { graph: g, edge: [loc(500.0, 0.0), loc(600.0, 0.0)], position: 3.0 };
+        rails
+            .trains
+            .insert(1, train_at(&rails.nets, g, 1, 100.0, 12.0));
+        let nowhere = TrackGraphLocation {
+            graph: g,
+            edge: [loc(500.0, 0.0), loc(600.0, 0.0)],
+            position: 3.0,
+        };
         assert!(!try_relocate(&mut rails, 1, &nowhere, false));
-        let other_graph = TrackGraphLocation { graph: 999, edge: [loc(0.0, 0.0), loc(100.0, 0.0)], position: 3.0 };
+        let other_graph = TrackGraphLocation {
+            graph: 999,
+            edge: [loc(0.0, 0.0), loc(100.0, 0.0)],
+            position: 3.0,
+        };
         assert!(!try_relocate(&mut rails, 1, &other_graph, false));
     }
 
@@ -426,7 +513,10 @@ mod tests {
         assert_eq!(click(false, true), Click::Relocate);
         assert!(is_moving(0.05));
         assert!(!is_moving(0.03));
-        assert_eq!(message_start("Express"), "Click a Track to Relocate Express to. Sneak-Click to abort");
+        assert_eq!(
+            message_start("Express"),
+            "Click a Track to Relocate Express to. Sneak-Click to abort"
+        );
     }
 
     #[test]

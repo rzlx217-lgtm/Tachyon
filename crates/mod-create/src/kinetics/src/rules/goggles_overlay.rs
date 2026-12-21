@@ -11,13 +11,13 @@
 
 use super::goggles::{Lang, Line, blank};
 use super::goggles_blocks::{
-    FluidTank, analog_lever_goggles, arm_hover, assembly_exception, basin_goggles,
-    bearing_hover, boiler_goggles, brass_tunnel_goggles, chute_goggles, contained_fluid,
-    deployer_goggles, deployer_hover, hose_pulley_goggles, pole_length, whistle_goggles,
+    FluidTank, analog_lever_goggles, arm_hover, assembly_exception, basin_goggles, bearing_hover,
+    boiler_goggles, brass_tunnel_goggles, chute_goggles, contained_fluid, deployer_goggles,
+    deployer_hover, hose_pulley_goggles, pole_length, whistle_goggles,
 };
 use super::goggles_kinetic::{
-    Kinetic, capacity, generating_goggles, kinetic_goggles, kinetic_hover, powered_shaft_goggles,
-    speedometer_goggles, stress_impact_stats, stressometer_goggles, impact,
+    Kinetic, capacity, generating_goggles, impact, kinetic_goggles, kinetic_hover,
+    powered_shaft_goggles, speedometer_goggles, stress_impact_stats, stressometer_goggles,
 };
 use super::steam_engine::Boiler;
 
@@ -38,24 +38,55 @@ pub enum Special {
     /// A generator (Creative Motor, wheels, Hand Crank, valve handle): impact and capacity.
     Generator,
     Speedometer,
-    Stressometer { stress: f32, capacity: f32 },
-    PoweredShaft { power: f32, direction: i32 },
+    Stressometer {
+        stress: f32,
+        capacity: f32,
+    },
+    PoweredShaft {
+        power: f32,
+        direction: i32,
+    },
     /// A Steam Engine, with the shaft it turns if it is there.
     SteamEngine(Option<PoweredShaft>),
     /// A Fluid Tank: its controller's boiler and size (`width * width * height`) and fluid.
-    Tank { boiler: Boiler, size: i32, tank: FluidTank, creative: bool },
+    Tank {
+        boiler: Boiler,
+        size: i32,
+        tank: FluidTank,
+        creative: bool,
+    },
     /// A Spout or an Item Drain.
     FluidContainer(FluidTank),
-    Basin { items: Vec<(String, i32)>, fluids: Vec<(String, i32)> },
-    Chute { pull: f32, push: f32, downward: bool, item: Option<(String, i32)> },
-    Deployer { using: bool, held: Option<(String, i32)>, overflow: bool },
+    Basin {
+        items: Vec<(String, i32)>,
+        fluids: Vec<(String, i32)>,
+    },
+    Chute {
+        pull: f32,
+        push: f32,
+        downward: bool,
+        item: Option<(String, i32)>,
+    },
+    Deployer {
+        using: bool,
+        held: Option<(String, i32)>,
+        overflow: bool,
+    },
     AnalogLever(i32),
     Whistle(i32),
     BrassTunnel(Vec<(String, i32)>),
-    Arm { has_targets: bool },
-    Bearing { running: bool, front_replaceable: bool, windmill: bool },
+    Arm {
+        has_targets: bool,
+    },
+    Bearing {
+        running: bool,
+        front_replaceable: bool,
+        windmill: bool,
+    },
     /// A Hose Pulley, and whether the body of fluid it works on is infinite.
-    HosePulley { infinite: bool },
+    HosePulley {
+        infinite: bool,
+    },
     /// A Piston Extension Pole: the poles in its line, if a Mechanical Piston is at either end.
     Pole(Option<usize>),
 }
@@ -72,7 +103,11 @@ pub struct Subject {
 
 impl Subject {
     pub fn plain(special: Special) -> Self {
-        Self { kinetic: None, special, exception: None }
+        Self {
+            kinetic: None,
+            special,
+            exception: None,
+        }
     }
 }
 
@@ -110,13 +145,28 @@ fn goggle_tooltip(
         // `CreativeFluidTankBlockEntity.addToGoggleTooltip` says nothing; the others ask the
         // controller's boiler first, then its fluid.
         (Special::Tank { creative: true, .. }, _) => false,
-        (Special::Tank { boiler, size, tank, .. }, _) => {
+        (
+            Special::Tank {
+                boiler, size, tank, ..
+            },
+            _,
+        ) => {
             boiler_goggles(lang, boiler, *size, tooltip)
                 || contained_fluid(lang, std::slice::from_ref(tank), tooltip)
         }
-        (Special::FluidContainer(tank), _) => contained_fluid(lang, std::slice::from_ref(tank), tooltip),
+        (Special::FluidContainer(tank), _) => {
+            contained_fluid(lang, std::slice::from_ref(tank), tooltip)
+        }
         (Special::Basin { items, fluids }, _) => basin_goggles(lang, items, fluids, tooltip),
-        (Special::Chute { pull, push, downward, item }, _) => chute_goggles(
+        (
+            Special::Chute {
+                pull,
+                push,
+                downward,
+                item,
+            },
+            _,
+        ) => chute_goggles(
             lang,
             *pull,
             *push,
@@ -142,8 +192,12 @@ fn goggle_tooltip(
         (Special::Whistle(pitch), _) => whistle_goggles(lang, *pitch, tooltip),
         (Special::BrassTunnel(stacks), _) => brass_tunnel_goggles(lang, stacks, tooltip),
         // The arm, the bearing and any other rotating block have the plain `KineticBlockEntity`.
-        (Special::Arm { .. } | Special::Bearing { .. }, Some(k)) => kinetic_goggles(lang, k, tooltip),
-        (Special::HosePulley { infinite }, Some(k)) => hose_pulley_goggles(lang, k, *infinite, width, tooltip),
+        (Special::Arm { .. } | Special::Bearing { .. }, Some(k)) => {
+            kinetic_goggles(lang, k, tooltip)
+        }
+        (Special::HosePulley { infinite }, Some(k)) => {
+            hose_pulley_goggles(lang, k, *infinite, width, tooltip)
+        }
         _ => false,
     }
 }
@@ -167,7 +221,11 @@ fn hovering_tooltip(
             deployer_hover(lang, kinetic.speed(), *overflow, width, tooltip)
         }
         Special::Arm { has_targets } => arm_hover(lang, sneaking, *has_targets, width, tooltip),
-        Special::Bearing { running, front_replaceable, windmill } => bearing_hover(
+        Special::Bearing {
+            running,
+            front_replaceable,
+            windmill,
+        } => bearing_hover(
             lang,
             sneaking,
             *windmill || kinetic.speed() != 0.0,
@@ -242,19 +300,33 @@ mod tests {
             ("create.gui.goggles.generator_stats", "Generator Stats:"),
             ("create.gui.goggles.at_current_speed", "at current speed"),
             ("create.gui.goggles.pole_length", "Pole Length:"),
-            ("create.gui.assembly.exception", "This Contraption was unable to assemble:"),
+            (
+                "create.gui.assembly.exception",
+                "This Contraption was unable to assemble:",
+            ),
             ("create.gui.stressometer.overstressed", "Overstressed"),
             ("create.tooltip.stressImpact", "Kinetic Stress Impact:"),
-            ("create.tooltip.capacityProvided", "Kinetic Stress Capacity:"),
+            (
+                "create.tooltip.capacityProvided",
+                "Kinetic Stress Capacity:",
+            ),
             ("create.generic.unit.stress", "su"),
-            ("create.gui.contraptions.network_overstressed", "Add more sources."),
+            (
+                "create.gui.contraptions.network_overstressed",
+                "Add more sources.",
+            ),
             ("create.tooltip.analogStrength", "Analog Strength: %1$s/15"),
             ("create.hint.mechanical_arm_no_targets", "No targets."),
             ("create.hint.mechanical_arm_no_targets.title", "No Targets"),
             ("create.tooltip.deployer.header", "Deployer Information"),
             ("create.tooltip.deployer.using", "Mode: Use"),
         ];
-        Lang::new(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect::<BTreeMap<_, _>>())
+        Lang::new(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect::<BTreeMap<_, _>>(),
+        )
     }
 
     fn six(text: &str) -> f32 {
@@ -284,7 +356,11 @@ mod tests {
         let with = overlay(&lang(), &subject, true, false, &six);
         assert_eq!(
             texts(&with),
-            ["    Kinetic Stats:", "    Kinetic Stress Impact:", "     128su at current speed"]
+            [
+                "    Kinetic Stats:",
+                "    Kinetic Stress Impact:",
+                "     128su at current speed"
+            ]
         );
         assert!(overlay(&lang(), &subject, false, false, &six).is_empty());
     }
@@ -304,7 +380,10 @@ mod tests {
     #[test]
     fn a_lever_shows_its_strength_only_with_goggles() {
         let subject = Subject::plain(Special::AnalogLever(9));
-        assert_eq!(texts(&overlay(&lang(), &subject, true, false, &six)), ["    Analog Strength: 9/15"]);
+        assert_eq!(
+            texts(&overlay(&lang(), &subject, true, false, &six)),
+            ["    Analog Strength: 9/15"]
+        );
         assert!(overlay(&lang(), &subject, false, false, &six).is_empty());
     }
 
@@ -326,7 +405,11 @@ mod tests {
 
     #[test]
     fn a_creative_tank_shows_nothing() {
-        let tank = FluidTank { fluid: Some("minecraft:water".into()), amount: 8000, capacity: 8000 };
+        let tank = FluidTank {
+            fluid: Some("minecraft:water".into()),
+            amount: 8000,
+            capacity: 8000,
+        };
         let subject = Subject::plain(Special::Tank {
             boiler: Boiler::default(),
             size: 1,
@@ -344,7 +427,11 @@ mod tests {
                 theoretical: 8.0,
                 overstressed: false,
             }),
-            special: Special::Deployer { using: true, held: None, overflow: false },
+            special: Special::Deployer {
+                using: true,
+                held: None,
+                overflow: false,
+            },
             exception: None,
         };
         let lines = texts(&overlay(&lang(), &subject, true, false, &six));
@@ -357,19 +444,34 @@ mod tests {
     #[test]
     fn an_arm_with_no_targets_hints_even_without_goggles_unless_sneaking() {
         let subject = Subject {
-            kinetic: Some(Kinetic { block: "create:mechanical_arm".to_owned(), theoretical: 0.0, overstressed: false }),
+            kinetic: Some(Kinetic {
+                block: "create:mechanical_arm".to_owned(),
+                theoretical: 0.0,
+                overstressed: false,
+            }),
             special: Special::Arm { has_targets: false },
             exception: None,
         };
-        assert_eq!(texts(&overlay(&lang(), &subject, false, false, &six))[0], "    No Targets");
+        assert_eq!(
+            texts(&overlay(&lang(), &subject, false, false, &six))[0],
+            "    No Targets"
+        );
         assert!(overlay(&lang(), &subject, false, true, &six).is_empty());
     }
 
     #[test]
     fn an_assembly_exception_shows_with_or_without_goggles() {
         let subject = Subject {
-            kinetic: Some(Kinetic { block: "create:mechanical_piston".to_owned(), theoretical: 0.0, overstressed: false }),
-            special: Special::Bearing { running: true, front_replaceable: false, windmill: false },
+            kinetic: Some(Kinetic {
+                block: "create:mechanical_piston".to_owned(),
+                theoretical: 0.0,
+                overstressed: false,
+            }),
+            special: Special::Bearing {
+                running: true,
+                front_replaceable: false,
+                windmill: false,
+            },
             exception: Some("The Piston is missing some extension Poles".to_owned()),
         };
         let lines = texts(&overlay(&lang(), &subject, false, false, &six));
@@ -380,7 +482,10 @@ mod tests {
     #[test]
     fn a_pole_shows_its_length_to_goggles_when_a_piston_is_at_its_end() {
         let pole = |poles| Subject::plain(Special::Pole(poles));
-        assert_eq!(texts(&overlay(&lang(), &pole(Some(3)), true, false, &six)), ["    Pole Length: 3"]);
+        assert_eq!(
+            texts(&overlay(&lang(), &pole(Some(3)), true, false, &six)),
+            ["    Pole Length: 3"]
+        );
         assert!(overlay(&lang(), &pole(Some(3)), false, false, &six).is_empty());
         assert!(overlay(&lang(), &pole(None), true, false, &six).is_empty());
     }

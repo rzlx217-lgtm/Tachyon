@@ -63,9 +63,14 @@ impl State {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [State::Waiting, State::Expanding, State::Retracting, State::Dumping]
-            .into_iter()
-            .find(|s| s.name() == name)
+        [
+            State::Waiting,
+            State::Expanding,
+            State::Retracting,
+            State::Dumping,
+        ]
+        .into_iter()
+        .find(|s| s.name() == name)
     }
 }
 
@@ -85,7 +90,9 @@ impl Mode {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Mode::Punch, Mode::Use].into_iter().find(|m| m.name() == name)
+        [Mode::Punch, Mode::Use]
+            .into_iter()
+            .find(|m| m.name() == name)
     }
 
     /// `changeMode`.
@@ -119,7 +126,12 @@ pub struct Stroke {
 impl Default for Stroke {
     /// `state = WAITING`, nothing counting.
     fn default() -> Self {
-        Stroke { state: State::Waiting, timer: 0, reach: 0.0, fist_bump: false }
+        Stroke {
+            state: State::Waiting,
+            timer: 0,
+            reach: 0.0,
+            fist_bump: false,
+        }
     }
 }
 
@@ -241,7 +253,13 @@ pub fn reach_of(distance: f32) -> f32 {
 /// the block), turned with `forDirectional(UP)`. Every box is square across, so a turn only
 /// moves its depth onto the facing's axis.
 pub fn interaction_boxes(facing: Dir) -> [[f64; 6]; 2] {
-    [turned([0.0, 0.0, 0.0, 1.0, 12.0 / 16.0, 1.0], facing), turned([5.0 / 16.0, 0.0, 5.0 / 16.0, 11.0 / 16.0, 1.0, 11.0 / 16.0], facing)]
+    [
+        turned([0.0, 0.0, 0.0, 1.0, 12.0 / 16.0, 1.0], facing),
+        turned(
+            [5.0 / 16.0, 0.0, 5.0 / 16.0, 11.0 / 16.0, 1.0, 11.0 / 16.0],
+            facing,
+        ),
+    ]
 }
 
 /// `AllShapes.CASING_12PX` for `facing`: what the Deployer collides with.
@@ -253,7 +271,11 @@ pub fn collision_boxes(facing: Dir) -> [[f64; 6]; 1] {
 /// bounds the box has across).
 fn turned(box_: [f64; 6], facing: Dir) -> [f64; 6] {
     let [x0, y0, _, x1, y1, _] = box_;
-    let (lo, hi) = if facing.sign() > 0 { (y0, y1) } else { (1.0 - y1, 1.0 - y0) };
+    let (lo, hi) = if facing.sign() > 0 {
+        (y0, y1)
+    } else {
+        (1.0 - y1, 1.0 - y0)
+    };
     let mut out = [x0, x0, x0, x1, x1, x1];
     out[facing.axis().index()] = lo;
     out[facing.axis().index() + 3] = hi;
@@ -272,7 +294,10 @@ pub fn ray_box(origin: [f64; 3], direction: [f64; 3], box_: [f64; 6]) -> Option<
             }
             continue;
         }
-        let (a, b) = ((lo - origin[axis]) / direction[axis], (hi - origin[axis]) / direction[axis]);
+        let (a, b) = (
+            (lo - origin[axis]) / direction[axis],
+            (hi - origin[axis]) / direction[axis],
+        );
         near = near.max(a.min(b));
         far = far.min(a.max(b));
     }
@@ -290,7 +315,11 @@ pub fn ray_boxes(origin: [f64; 3], direction: [f64; 3], boxes: &[[f64; 6]]) -> O
 /// The direction a player looks along (`Entity.calculateViewVector`) for `yaw` and `pitch` in degrees.
 pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 /// `DeployerBlock.useItemOn` and `onWrenched`: how far back from the casing's rear face the
@@ -298,7 +327,11 @@ pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
 pub fn along_from_back(facing: Dir, hit: [f64; 3], block: [i32; 3]) -> f64 {
     let axis = facing.axis().index();
     let local = hit[axis] - f64::from(block[axis]);
-    if facing.sign() > 0 { local } else { 1.0 - local }
+    if facing.sign() > 0 {
+        local
+    } else {
+        1.0 - local
+    }
 }
 
 /// `location.length() < .75f` passes to the default interaction; anything else is the hand.
@@ -326,20 +359,38 @@ pub fn front_hit(facing: Dir, boxes: &[[f64; 6]]) -> FrontHit {
     let positive = facing.sign() > 0;
     let mut best: Option<(f64, f64)> = None;
     for b in boxes {
-        let lateral = (0..3).filter(|i| *i != axis).all(|i| b[i] <= 0.5 && b[i + 3] >= 0.5);
+        let lateral = (0..3)
+            .filter(|i| *i != axis)
+            .all(|i| b[i] <= 0.5 && b[i + 3] >= 0.5);
         if !lateral {
             continue;
         }
         // The ray runs from along 0 (or 1 facing the other way) across the cell.
-        let (entry, distance) = if positive { (b[axis], b[axis]) } else { (b[axis + 3], 1.0 - b[axis + 3]) };
-        let reaches = if positive { b[axis + 3] > 0.0 } else { b[axis] < 1.0 };
+        let (entry, distance) = if positive {
+            (b[axis], b[axis])
+        } else {
+            (b[axis + 3], 1.0 - b[axis + 3])
+        };
+        let reaches = if positive {
+            b[axis + 3] > 0.0
+        } else {
+            b[axis] < 1.0
+        };
         if reaches && best.is_none_or(|(d, _)| distance < d) {
             best = Some((distance, entry));
         }
     }
     match best {
-        Some((distance, along)) => FrontHit { hit: true, distance: distance as f32, along },
-        None => FrontHit { hit: false, distance: 1.0, along: if positive { 1.0 } else { 0.0 } },
+        Some((distance, along)) => FrontHit {
+            hit: true,
+            distance: distance as f32,
+            along,
+        },
+        None => FrontHit {
+            hit: false,
+            distance: 1.0,
+            along: if positive { 1.0 } else { 0.0 },
+        },
     }
 }
 
@@ -348,9 +399,27 @@ pub fn front_hit(facing: Dir, boxes: &[[f64; 6]]) -> FrontHit {
 /// `DirectionalAxisKineticBlock.getRotationAxis`: a deployer's shaft runs across its facing.
 pub fn rotation_axis(facing: Dir, along_first: bool) -> Axis {
     match facing.axis() {
-        Axis::X => if along_first { Axis::Y } else { Axis::Z },
-        Axis::Y => if along_first { Axis::X } else { Axis::Z },
-        Axis::Z => if along_first { Axis::X } else { Axis::Y },
+        Axis::X => {
+            if along_first {
+                Axis::Y
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Y => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Z => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Y
+            }
+        }
     }
 }
 
@@ -559,7 +628,9 @@ pub fn attack_damage(held: Option<&str>) -> f32 {
 /// What an attack costs the held item (`Item.hurtEnemy` through `Weapon.itemDamagePerAttack`),
 /// 0 for an item that isn't a weapon.
 pub fn wear_per_attack(held: &str) -> u32 {
-    item(held).filter(|item| item.weapon).map_or(0, |item| item.damage_per_attack)
+    item(held)
+        .filter(|item| item.weapon)
+        .map_or(0, |item| item.damage_per_attack)
 }
 
 /// What breaking a block costs the held item (`ItemStack.mineBlock`: `Tool.damagePerBlock` unless
@@ -568,7 +639,9 @@ pub fn wear_per_block(held: &str, hardness: f32) -> u32 {
     if hardness == 0.0 {
         return 0;
     }
-    item(held).filter(|item| item.tool).map_or(0, |item| item.damage_per_block)
+    item(held)
+        .filter(|item| item.tool)
+        .map_or(0, |item| item.damage_per_block)
 }
 
 /// `ItemStack.getMaxDamage`: 0 for an item that doesn't wear.
@@ -665,7 +738,8 @@ pub fn punch(destroy: f32, before: f32) -> Punch {
     if progress <= 0.0 {
         return Punch::Reset;
     }
-    let stage = ((before * 10.0) as i32 != (progress * 10.0) as i32).then_some((progress * 10.0) as i32);
+    let stage =
+        ((before * 10.0) as i32 != (progress * 10.0) as i32).then_some((progress * 10.0) as i32);
     Punch::Crack { progress, stage }
 }
 
@@ -724,9 +798,14 @@ mod tests {
         assert!((hand_offset(State::Retracting, 1000.0, false, 0.5, pose) - 0.75).abs() < 1e-6);
         assert_eq!(hand_offset(State::Retracting, 0.0, false, 0.5, pose), 0.0);
         // The pointing hand has no length, the punching one 3 texels.
-        assert!((hand_offset(State::Expanding, 0.0, false, 1.25, Pose::Pointing) - 1.25).abs() < 1e-6);
+        assert!(
+            (hand_offset(State::Expanding, 0.0, false, 1.25, Pose::Pointing) - 1.25).abs() < 1e-6
+        );
         // Never past 21/16.
-        assert_eq!(hand_offset(State::Expanding, 0.0, false, 5.0, pose), MAX_OFFSET);
+        assert_eq!(
+            hand_offset(State::Expanding, 0.0, false, 5.0, pose),
+            MAX_OFFSET
+        );
         // A fist bump eases in.
         let plain = hand_offset(State::Expanding, 500.0, false, 1.0, pose);
         let bump = hand_offset(State::Expanding, 500.0, true, 1.0, pose);
@@ -753,7 +832,10 @@ mod tests {
         assert_eq!(east[1], [0.0, 0.3125, 0.3125, 1.0, 0.6875, 0.6875]);
         let north = interaction_boxes(Dir::North);
         assert_eq!(north[0], [0.0, 0.0, 0.25, 1.0, 1.0, 1.0]);
-        assert_eq!(collision_boxes(Dir::West)[0], [0.25, 0.0, 0.0, 1.0, 1.0, 1.0]);
+        assert_eq!(
+            collision_boxes(Dir::West)[0],
+            [0.25, 0.0, 0.0, 1.0, 1.0, 1.0]
+        );
     }
 
     #[test]
@@ -772,17 +854,31 @@ mod tests {
         let hit = [-2.0 + t, 0.4, 0.5];
         assert!(!is_hand(along_from_back(Dir::Up, hit, [0, 0, 0])));
         // Facing down the hand is the low end, and the back is the top.
-        assert!(is_hand(along_from_back(Dir::Down, [0.5, 0.2, 0.5], [0, 0, 0])));
-        assert!(!is_hand(along_from_back(Dir::Down, [0.5, 0.8, 0.5], [0, 0, 0])));
+        assert!(is_hand(along_from_back(
+            Dir::Down,
+            [0.5, 0.2, 0.5],
+            [0, 0, 0]
+        )));
+        assert!(!is_hand(along_from_back(
+            Dir::Down,
+            [0.5, 0.8, 0.5],
+            [0, 0, 0]
+        )));
     }
 
     #[test]
     fn rays_meet_the_nearest_box() {
         let boxes = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
-        assert_eq!(ray_boxes([0.5, 0.5, -2.0], [0.0, 0.0, 1.0], &boxes), Some(2.0));
+        assert_eq!(
+            ray_boxes([0.5, 0.5, -2.0], [0.0, 0.0, 1.0], &boxes),
+            Some(2.0)
+        );
         assert_eq!(ray_boxes([0.5, 0.5, 3.0], [0.0, 0.0, 1.0], &boxes), None);
         assert_eq!(ray_boxes([2.5, 0.5, -2.0], [0.0, 0.0, 1.0], &boxes), None);
-        assert_eq!(ray_boxes([0.5, 0.5, 0.5], [0.0, 0.0, 1.0], &boxes), Some(0.0));
+        assert_eq!(
+            ray_boxes([0.5, 0.5, 0.5], [0.0, 0.0, 1.0], &boxes),
+            Some(0.0)
+        );
     }
 
     #[test]
@@ -875,9 +971,18 @@ mod tests {
 
     #[test]
     fn a_belt_item_starts_a_stroke_when_the_deployer_has_a_recipe() {
-        assert_eq!(on_item_received(&view(State::Waiting), || true), (Processing::Hold, true));
-        assert_eq!(on_item_received(&view(State::Waiting), || false), (Processing::Pass, false));
-        assert_eq!(on_item_received(&view(State::Retracting), || false), (Processing::Hold, false));
+        assert_eq!(
+            on_item_received(&view(State::Waiting), || true),
+            (Processing::Hold, true)
+        );
+        assert_eq!(
+            on_item_received(&view(State::Waiting), || false),
+            (Processing::Pass, false)
+        );
+        assert_eq!(
+            on_item_received(&view(State::Retracting), || false),
+            (Processing::Hold, false)
+        );
         let mut v = view(State::Waiting);
         v.holding_nothing = true;
         assert_eq!(on_item_received(&v, || false), (Processing::Hold, false));
@@ -897,10 +1002,22 @@ mod tests {
 
     #[test]
     fn a_held_belt_item_is_held_through_the_stroke() {
-        assert_eq!(while_item_held(&view(State::Waiting), || true), (Processing::Hold, true));
-        assert_eq!(while_item_held(&view(State::Expanding), || true), (Processing::Hold, false));
-        assert_eq!(while_item_held(&view(State::Retracting), || true), (Processing::Hold, false));
-        assert_eq!(while_item_held(&view(State::Waiting), || false), (Processing::Pass, false));
+        assert_eq!(
+            while_item_held(&view(State::Waiting), || true),
+            (Processing::Hold, true)
+        );
+        assert_eq!(
+            while_item_held(&view(State::Expanding), || true),
+            (Processing::Hold, false)
+        );
+        assert_eq!(
+            while_item_held(&view(State::Retracting), || true),
+            (Processing::Hold, false)
+        );
+        assert_eq!(
+            while_item_held(&view(State::Waiting), || false),
+            (Processing::Pass, false)
+        );
         let mut v = view(State::Waiting);
         v.redstone_locked = true;
         assert_eq!(while_item_held(&v, || true), (Processing::Pass, false));
@@ -916,15 +1033,64 @@ mod tests {
     #[test]
     fn it_doesnt_activate_where_it_would_do_nothing() {
         // A block item on the block it places.
-        assert!(!should_activate(Some("minecraft:stone"), Some("minecraft:stone"), None, "minecraft:stone", Dir::North, false));
-        assert!(should_activate(Some("minecraft:stone"), Some("minecraft:stone"), None, "minecraft:air", Dir::North, false));
+        assert!(!should_activate(
+            Some("minecraft:stone"),
+            Some("minecraft:stone"),
+            None,
+            "minecraft:stone",
+            Dir::North,
+            false
+        ));
+        assert!(should_activate(
+            Some("minecraft:stone"),
+            Some("minecraft:stone"),
+            None,
+            "minecraft:air",
+            Dir::North,
+            false
+        ));
         // A full bucket in its own fluid.
-        assert!(!should_activate(Some("minecraft:water_bucket"), None, bucket_fluid("minecraft:water_bucket"), "minecraft:water", Dir::North, false));
-        assert!(should_activate(Some("minecraft:bucket"), None, bucket_fluid("minecraft:bucket"), "minecraft:water", Dir::North, false));
+        assert!(!should_activate(
+            Some("minecraft:water_bucket"),
+            None,
+            bucket_fluid("minecraft:water_bucket"),
+            "minecraft:water",
+            Dir::North,
+            false
+        ));
+        assert!(should_activate(
+            Some("minecraft:bucket"),
+            None,
+            bucket_fluid("minecraft:bucket"),
+            "minecraft:water",
+            Dir::North,
+            false
+        ));
         // Over a belt or a depot with something in hand: the belt callbacks drive it.
-        assert!(!should_activate(Some("create:andesite_alloy"), None, None, "create:belt", Dir::Down, true));
-        assert!(should_activate(None, None, None, "create:belt", Dir::Down, true));
-        assert!(should_activate(Some("create:andesite_alloy"), None, None, "create:belt", Dir::North, true));
+        assert!(!should_activate(
+            Some("create:andesite_alloy"),
+            None,
+            None,
+            "create:belt",
+            Dir::Down,
+            true
+        ));
+        assert!(should_activate(
+            None,
+            None,
+            None,
+            "create:belt",
+            Dir::Down,
+            true
+        ));
+        assert!(should_activate(
+            Some("create:andesite_alloy"),
+            None,
+            None,
+            "create:belt",
+            Dir::North,
+            true
+        ));
     }
 
     #[test]
@@ -934,7 +1100,14 @@ mod tests {
         assert_eq!(fake_yaw(Dir::North), 180.0);
         assert_eq!(fake_yaw(Dir::East), 270.0);
         assert_eq!(fake_yaw(Dir::Up), 270.0);
-        assert_eq!((fake_pitch(Dir::Up), fake_pitch(Dir::Down), fake_pitch(Dir::North)), (-90.0, 90.0, 0.0));
+        assert_eq!(
+            (
+                fake_pitch(Dir::Up),
+                fake_pitch(Dir::Down),
+                fake_pitch(Dir::North)
+            ),
+            (-90.0, 90.0, 0.0)
+        );
     }
 
     #[test]
@@ -970,17 +1143,40 @@ mod tests {
     #[test]
     fn tools_dig_fast_where_they_are_the_right_tool() {
         let in_tag = |tag: &str| tag == "minecraft:mineable/pickaxe";
-        assert_eq!(mining_speed(Some("minecraft:iron_pickaxe"), "minecraft:stone", in_tag), 6.0);
-        assert_eq!(mining_speed(Some("minecraft:stick"), "minecraft:stone", in_tag), 1.0);
+        assert_eq!(
+            mining_speed(Some("minecraft:iron_pickaxe"), "minecraft:stone", in_tag),
+            6.0
+        );
+        assert_eq!(
+            mining_speed(Some("minecraft:stick"), "minecraft:stone", in_tag),
+            1.0
+        );
         assert_eq!(mining_speed(None, "minecraft:stone", in_tag), 1.0);
         // A pickaxe on dirt: no rule names it, so the default.
-        assert_eq!(mining_speed(Some("minecraft:iron_pickaxe"), "minecraft:dirt", |_| false), 1.0);
-        assert!(correct_for_drops(Some("minecraft:iron_pickaxe"), "minecraft:stone", in_tag));
-        assert!(!correct_for_drops(Some("minecraft:iron_pickaxe"), "minecraft:dirt", |_| false));
+        assert_eq!(
+            mining_speed(Some("minecraft:iron_pickaxe"), "minecraft:dirt", |_| false),
+            1.0
+        );
+        assert!(correct_for_drops(
+            Some("minecraft:iron_pickaxe"),
+            "minecraft:stone",
+            in_tag
+        ));
+        assert!(!correct_for_drops(
+            Some("minecraft:iron_pickaxe"),
+            "minecraft:dirt",
+            |_| false
+        ));
         assert!(!correct_for_drops(None, "minecraft:stone", in_tag));
         // A pickaxe too weak for the block (`incorrect_for_*_tool` comes first).
-        let weak = |tag: &str| tag == "minecraft:incorrect_for_wooden_tool" || tag == "minecraft:mineable/pickaxe";
-        assert!(!correct_for_drops(Some("minecraft:wooden_pickaxe"), "minecraft:diamond_ore", weak));
+        let weak = |tag: &str| {
+            tag == "minecraft:incorrect_for_wooden_tool" || tag == "minecraft:mineable/pickaxe"
+        };
+        assert!(!correct_for_drops(
+            Some("minecraft:wooden_pickaxe"),
+            "minecraft:diamond_ore",
+            weak
+        ));
     }
 
     #[test]
@@ -1004,11 +1200,19 @@ mod tests {
         assert_eq!(punch(per_tick, 0.0), Punch::Break);
         // Obsidian (50) by the same tool: slow, and the crack builds up.
         let slow = destroy_progress(6.0, 50.0, true);
-        let Punch::Crack { progress, stage } = punch(slow, 0.0) else { panic!("a crack") };
+        let Punch::Crack { progress, stage } = punch(slow, 0.0) else {
+            panic!("a crack")
+        };
         assert!((progress - 0.064).abs() < 1e-4);
         assert_eq!(stage, None);
         // A crack that moves from 0.35 to 0.414 shows stage 4.
-        let Punch::Crack { progress: next, stage } = punch(slow, 0.35) else { panic!("a crack") };
+        let Punch::Crack {
+            progress: next,
+            stage,
+        } = punch(slow, 0.35)
+        else {
+            panic!("a crack")
+        };
         assert!((next - 0.414).abs() < 1e-4);
         assert_eq!(stage, Some(4));
         // Nothing to mine with: nothing happens.

@@ -25,24 +25,24 @@
 //! - The piston's own shape while extended or moving is Create's (`AllShapes.MECHANICAL_PISTON*`);
 //!   waterlogging is left out, as elsewhere.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{self as rules, State, Transform, add, relative};
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
-};
 
+use super::actor;
+use super::actor_draw;
 use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, RUNNING, SYNC_TIME,
 };
-use super::actor;
-use super::actor_draw;
 use super::portable_interface_motion as psi_motion;
-use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 use crate::{kinetic, util};
+use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 
 const NORMAL: &str = "create:mechanical_piston";
 const STICKY: &str = "create:sticky_mechanical_piston";
@@ -114,11 +114,21 @@ pub(crate) fn solid_sample(
         return None;
     }
     let (facing, _) = state_of(host, pos)?;
-    let speed = piston_rules::velocity(psi_motion::moving_rpm(entity, kinetic::speed(entity)), facing);
+    let speed = piston_rules::velocity(
+        psi_motion::moving_rpm(entity, kinetic::speed(entity)),
+        facing,
+    );
     let at = |t: f64| {
-        piston_rules::position(anchor, facing, piston_rules::offset_at(state.offset, state.time, speed, t, state.range))
+        piston_rules::position(
+            anchor,
+            facing,
+            piston_rules::offset_at(state.offset, state.time, speed, t, state.range),
+        )
     };
-    Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+    Some(crate::solid::Sample::Slide {
+        now: at(t),
+        prev: at(t - 1.0),
+    })
 }
 
 /// The state of the piston at `pos` as the rules want it.
@@ -153,7 +163,8 @@ fn assemble(
             // Whether the first step is already blocked: `isCollidingWithWorld`. The structure's
             // blocks are keyed by position relative to the anchor, shifted back by the
             // extension the piston already has (`PistonContraption.toLocalPos`).
-            let local = |p: Pos| relative(rules::sub(p, collected.anchor), facing, -collected.initial);
+            let local =
+                |p: Pos| relative(rules::sub(p, collected.anchor), facing, -collected.initial);
             let mut states = std::collections::BTreeMap::new();
             for (p, state) in collected.poles.iter().chain(found.blocks.iter()) {
                 states.insert(local(*p), state.clone());
@@ -188,33 +199,49 @@ fn assemble(
     if resulting <= 0.0 || resulting >= collected.extension_length as f32 {
         return false;
     }
-    let moving = engine::capture(host, collected.anchor, &found.blocks, &collected.poles, &|p| {
-        // `PistonContraption.toLocalPos`: global, minus the anchor, shifted back by the
-        // extension the piston already has.
-        relative(
-            [p[0] - collected.anchor[0], p[1] - collected.anchor[1], p[2] - collected.anchor[2]],
-            facing,
-            -collected.initial,
-        )
-    });
+    let moving = engine::capture(
+        host,
+        collected.anchor,
+        &found.blocks,
+        &collected.poles,
+        &|p| {
+            // `PistonContraption.toLocalPos`: global, minus the anchor, shifted back by the
+            // extension the piston already has.
+            relative(
+                [
+                    p[0] - collected.anchor[0],
+                    p[1] - collected.anchor[1],
+                    p[2] - collected.anchor[2],
+                ],
+                facing,
+                -collected.initial,
+            )
+        },
+    );
     // `removeBlocksFromWorld(level, startPos)`: the blocks are at `local + anchor + k * facing`.
     let origin = relative(collected.anchor, facing, collected.initial);
-    engine::remove_from_world(host, &moving, &|local| add(local, origin), &mut |host, at, _| {
-        // `customBlockRemoval`: the piston's own cell keeps the piston, in its moving state.
-        if at == pos {
-            host.set_block_property(pos, "state", "moving");
-            return true;
-        }
-        false
-    });
+    engine::remove_from_world(
+        host,
+        &moving,
+        &|local| add(local, origin),
+        &mut |host, at, _| {
+            // `customBlockRemoval`: the piston's own cell keeps the piston, in its moving state.
+            if at == pos {
+                host.set_block_property(pos, "state", "moving");
+                return true;
+            }
+            false
+        },
+    );
     engine::set_live(&dimension, pos, moving.clone());
     entity
         .nbt
         .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
     entity.nbt.insert(RUNNING.into(), flag(true));
-    entity
-        .nbt
-        .insert(EXTENSION_LENGTH.into(), Tag::Int(collected.extension_length));
+    entity.nbt.insert(
+        EXTENSION_LENGTH.into(),
+        Tag::Int(collected.extension_length),
+    );
     util::set_float(&mut entity.nbt, OFFSET, collected.initial as f32);
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
     engine::store_exception(entity, None);
@@ -226,7 +253,14 @@ fn assemble(
 
 /// Sets the structure of the piston at `pos` down with its anchor `offset` blocks out along the
 /// facing, as `ControlledContraptionEntity.disassemble` does. Returns the offset it settled at.
-fn set_down(host: &mut dyn Host, pos: Pos, nbt: &Compound, facing: Dir, offset: f32, range: i32) -> Option<i32> {
+fn set_down(
+    host: &mut dyn Host,
+    pos: Pos,
+    nbt: &Compound,
+    facing: Dir,
+    offset: f32,
+    range: i32,
+) -> Option<i32> {
     let dimension = host.dimension().to_owned();
     // `Contraption.stop`: the actors on the structure stop first.
     actor::stop(host, pos, nbt);
@@ -299,7 +333,10 @@ impl Hooks for Piston {
         };
         let node = Node {
             impact: piston_rules::IMPACT,
-            ..Node::passive(Kind::shafts(&piston_rules::shaft_faces(facing, along_first)))
+            ..Node::passive(Kind::shafts(&piston_rules::shaft_faces(
+                facing,
+                along_first,
+            )))
         };
         let previous = kinetic::speed(event.entity);
         let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else {
@@ -320,8 +357,15 @@ impl Hooks for Piston {
                 if speed_reversed(previous, rpm) {
                     actor::restart(host, pos, &entity.nbt);
                 }
-                let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
-                let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+                let velocity =
+                    piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
+                let offset = piston_rules::offset_at(
+                    state.offset,
+                    state.time,
+                    velocity,
+                    now as f64,
+                    state.range,
+                );
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.offset = offset;
@@ -342,9 +386,18 @@ impl Hooks for Piston {
                     state.assemble = false;
                 } else if quiet >= engine::QUIET_TICKS {
                     // The rotation is gone: set the structure down where it is.
-                    let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
-                    let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
-                    if let Some(settled) = set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range) {
+                    let velocity =
+                        piston_rules::velocity(psi_motion::moving_rpm(entity, previous), facing);
+                    let offset = piston_rules::offset_at(
+                        state.offset,
+                        state.time,
+                        velocity,
+                        now as f64,
+                        state.range,
+                    );
+                    if let Some(settled) =
+                        set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range)
+                    {
                         stop(entity, settled, now);
                         host.block_entity_sync(pos);
                     }
@@ -381,15 +434,30 @@ impl Hooks for Piston {
             let speed = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
             let anchor = live.moving.anchor;
             let origin = |t: f64| {
-                let offset = piston_rules::offset_at(state.offset, state.time, speed, t, state.range);
+                let offset =
+                    piston_rules::offset_at(state.offset, state.time, speed, t, state.range);
                 piston_rules::position(anchor, facing, offset)
             };
             let pose = psi_motion::Pose::Translating { origin: &origin };
             // The actors on the structure (drills, saws...) may stall it too (`tickActors`).
-            let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
+            let acted = actor::tick(
+                host,
+                pos,
+                entity,
+                &pose,
+                now,
+                Carrier::Controlled,
+                Structure::Other,
+            );
             let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
             if want != held {
-                let offset = piston_rules::offset_at(state.offset, state.time, speed, now as f64, state.range);
+                let offset = piston_rules::offset_at(
+                    state.offset,
+                    state.time,
+                    speed,
+                    now as f64,
+                    state.range,
+                );
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 psi_motion::set_stalled(entity, want);
@@ -399,17 +467,31 @@ impl Hooks for Piston {
             }
         }
         let velocity = piston_rules::velocity(psi_motion::moving_rpm(entity, rpm), facing);
-        let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
-        let next = piston_rules::offset_at(state.offset, state.time, velocity, (now + 1) as f64, state.range);
-        let at_end = (velocity > 0.0 && next >= state.range as f32) || (velocity < 0.0 && next <= 0.0);
+        let offset =
+            piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+        let next = piston_rules::offset_at(
+            state.offset,
+            state.time,
+            velocity,
+            (now + 1) as f64,
+            state.range,
+        );
+        let at_end =
+            (velocity > 0.0 && next >= state.range as f32) || (velocity < 0.0 && next <= 0.0);
         let mut settle_at = None;
         if velocity != 0.0 {
-            let movement = if velocity > 0.0 { facing } else { facing.opposite() };
+            let movement = if velocity > 0.0 {
+                facing
+            } else {
+                facing.opposite()
+            };
             let position = piston_rules::position(live.moving.anchor, facing, next);
             let cell = piston_rules::collision_anchor(position, movement);
             let colliders = live.colliders(movement);
             let blocked = HostWorld::new(&*host).is_some_and(|world| {
-                colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell)))
+                colliders
+                    .iter()
+                    .any(|c| rules::blocked_by(&world, add(*c, cell)))
             });
             if blocked {
                 // `collided`: back to the grid cell the structure left.
@@ -420,14 +502,19 @@ impl Hooks for Piston {
             settle_at = Some(next);
         }
         if let Some(offset) = settle_at {
-            if let Some(settled) = set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range) {
+            if let Some(settled) =
+                set_down(host, pos, &entity.nbt.clone(), facing, offset, state.range)
+            {
                 stop(entity, settled, now);
                 host.block_entity_sync(pos);
             }
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if !is_piston(&entity.id) {
             return None;
@@ -445,7 +532,10 @@ impl Hooks for Piston {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(
+            psi_motion::STALLED.into(),
+            psi_motion::tag_value(&entity.nbt),
+        );
         Some(tag)
     }
 
@@ -460,10 +550,17 @@ impl Hooks for Piston {
         else {
             return;
         };
-        let along_first = host.block_state_property(event.state, "axis_along_first") == Some("true");
+        let along_first =
+            host.block_state_property(event.state, "axis_along_first") == Some("true");
         let rpm = kinetic::speed(event.entity);
         let draw = &mut *event.draw;
-        kinetic::draw_shaft(host, draw, piston_rules::rotation_axis(facing, along_first), rpm, event.pos);
+        kinetic::draw_shaft(
+            host,
+            draw,
+            piston_rules::rotation_axis(facing, along_first),
+            rpm,
+            event.pos,
+        );
         let state = saved(event.entity);
         let parsed = engine::parsed(event.pos, event.entity);
         let Some(parsed) = parsed else {
@@ -471,14 +568,13 @@ impl Hooks for Piston {
             return;
         };
         let now = draw.game_time as f64 + f64::from(draw.partial);
-        let offset =
-            piston_rules::offset_at(
-                state.offset,
-                state.time,
-                piston_rules::velocity(psi_motion::moving_rpm(event.entity, rpm), facing),
-                now,
-                state.range,
-            );
+        let offset = piston_rules::offset_at(
+            state.offset,
+            state.time,
+            piston_rules::velocity(psi_motion::moving_rpm(event.entity, rpm), facing),
+            now,
+            state.range,
+        );
         // The anchor is the cell in front of the piston; the structure's blocks are at
         // `local + anchor + offset * facing`.
         let n = facing.normal();
@@ -517,7 +613,10 @@ impl Hooks for Piston {
         for i in 0..3 {
             let rel = parsed.moving.anchor[i] - event.pos[i];
             let travel = n[i] * range;
-            let (lo, hi) = (rel + e[i] + travel.min(0), rel + e[i + 3] + 1 + travel.max(0));
+            let (lo, hi) = (
+                rel + e[i] + travel.min(0),
+                rel + e[i + 3] + 1 + travel.max(0),
+            );
             event.bounds[i] = event.bounds[i].min(lo as f32 - 1.0);
             event.bounds[i + 3] = event.bounds[i + 3].max(hi as f32 + 1.0);
         }
@@ -560,7 +659,8 @@ impl Hooks for Piston {
                 if host.block_property(pos, "state").as_deref() != Some("retracted") {
                     return;
                 }
-                let (Some((facing, along_first)), Some(clicked)) = (state_of(host, pos), clicked) else {
+                let (Some((facing, along_first)), Some(clicked)) = (state_of(host, pos), clicked)
+                else {
                     return;
                 };
                 let (next_facing, next_along) = piston_rules::wrench(facing, along_first, clicked);
@@ -568,7 +668,11 @@ impl Hooks for Piston {
                     host.set_block_property(pos, "facing", next_facing.name());
                 }
                 if next_along != along_first {
-                    host.set_block_property(pos, "axis_along_first", if next_along { "true" } else { "false" });
+                    host.set_block_property(
+                        pos,
+                        "axis_along_first",
+                        if next_along { "true" } else { "false" },
+                    );
                 }
             });
         }
@@ -593,7 +697,10 @@ impl Hooks for Piston {
         }
         let sticky = State::new(STICKY)
             .with("facing", facing.name())
-            .with("axis_along_first", if along_first { "true" } else { "false" })
+            .with(
+                "axis_along_first",
+                if along_first { "true" } else { "false" },
+            )
             .with("state", "retracted");
         engine::place_state(host, pos, &sticky);
         // `MechanicalPistonBlock.useItemOn`: `SLIME_ADDED.playOnServer(level, pos, .5f, 1)`.
@@ -613,7 +720,10 @@ impl Hooks for Piston {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
@@ -645,7 +755,8 @@ impl Hooks for Piston {
         let rpm = kinetic::speed(&entity);
         let now = util::game_time(host);
         let velocity = piston_rules::velocity(psi_motion::moving_rpm(&entity, rpm), facing);
-        let offset = piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
+        let offset =
+            piston_rules::offset_at(state.offset, state.time, velocity, now as f64, state.range);
         set_down(host, pos, &entity.nbt, facing, offset, state.range);
         Flow::Continue
     }

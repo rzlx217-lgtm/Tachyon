@@ -263,11 +263,17 @@ mod tests {
     #[test]
     fn a_creative_burner_never_burns_down() {
         let mut b = Burner::default();
-        assert_eq!(b.apply_creative_fuel(HeatLevel::Smouldering), HeatLevel::Kindled);
+        assert_eq!(
+            b.apply_creative_fuel(HeatLevel::Smouldering),
+            HeatLevel::Kindled
+        );
         assert!(b.creative);
         assert_eq!(b.tick(), None);
         assert!(!b.try_update_fuel(FuelType::Normal, 1600, true, false));
-        assert_eq!(b.apply_creative_fuel(HeatLevel::Kindled), HeatLevel::Seething);
+        assert_eq!(
+            b.apply_creative_fuel(HeatLevel::Kindled),
+            HeatLevel::Seething
+        );
     }
 
     #[test]

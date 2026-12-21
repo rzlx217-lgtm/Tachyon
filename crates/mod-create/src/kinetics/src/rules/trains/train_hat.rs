@@ -49,26 +49,56 @@ pub struct Mount {
     pub renderer_scale: f32,
 }
 
-const HUMANOID: Mount =
-    Mount { source: HeadSource::Posed, min_y: -8.0, max_y: 0.0, width: 8.0, offset: DEFAULT_OFFSET, scale: 1.0, renderer_scale: 1.0 };
-const VILLAGER: Mount =
-    Mount { source: HeadSource::Free, min_y: -10.0, max_y: 0.0, width: 8.0, offset: DEFAULT_OFFSET, scale: 1.0, renderer_scale: 0.9375 };
-const ILLAGER: Mount = Mount { renderer_scale: 0.9375, ..VILLAGER };
+const HUMANOID: Mount = Mount {
+    source: HeadSource::Posed,
+    min_y: -8.0,
+    max_y: 0.0,
+    width: 8.0,
+    offset: DEFAULT_OFFSET,
+    scale: 1.0,
+    renderer_scale: 1.0,
+};
+const VILLAGER: Mount = Mount {
+    source: HeadSource::Free,
+    min_y: -10.0,
+    max_y: 0.0,
+    width: 8.0,
+    offset: DEFAULT_OFFSET,
+    scale: 1.0,
+    renderer_scale: 0.9375,
+};
+const ILLAGER: Mount = Mount {
+    renderer_scale: 0.9375,
+    ..VILLAGER
+};
 
 /// The entity types that get a hat, with their head. The players of `register_entity_layers` are separate targets (their head
 /// is the humanoid one and the player renderer scales the model by `0.9375`).
 pub fn mount_for(entity_type: &str) -> Option<Mount> {
     Some(match entity_type {
-        "minecraft:zombie" | "minecraft:husk" | "minecraft:drowned" | "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged"
+        "minecraft:zombie"
+        | "minecraft:husk"
+        | "minecraft:drowned"
+        | "minecraft:skeleton"
+        | "minecraft:stray"
+        | "minecraft:bogged"
         | "minecraft:wither_skeleton" => HUMANOID,
-        "minecraft:villager" | "minecraft:wandering_trader" | "minecraft:zombie_villager" => VILLAGER,
-        "minecraft:pillager" | "minecraft:vindicator" | "minecraft:evoker" | "minecraft:illusioner" => ILLAGER,
+        "minecraft:villager" | "minecraft:wandering_trader" | "minecraft:zombie_villager" => {
+            VILLAGER
+        }
+        "minecraft:pillager"
+        | "minecraft:vindicator"
+        | "minecraft:evoker"
+        | "minecraft:illusioner" => ILLAGER,
         _ => return None,
     })
 }
 
 /// The player's mount: a humanoid head under the player renderer's scale.
-pub const PLAYER: Mount = Mount { renderer_scale: 0.9375, ..HUMANOID };
+pub const PLAYER: Mount = Mount {
+    renderer_scale: 0.9375,
+    ..HUMANOID
+};
 
 /// Every target `register_entity_layers` adds the hat layer to.
 pub const TARGETS: [&str; 14] = [
@@ -99,7 +129,11 @@ pub struct HeadPose {
 /// (an earlier version took them x, y, z, which only differs once a head is both pitched and turned).
 pub fn rotation_ops(angles: Vec3) -> Vec<Op> {
     let mut ops = Vec::new();
-    for (axis, angle) in [([0.0, 0.0, 1.0], angles[2]), ([0.0, 1.0, 0.0], angles[1]), ([1.0, 0.0, 0.0], angles[0])] {
+    for (axis, angle) in [
+        ([0.0, 0.0, 1.0], angles[2]),
+        ([0.0, 1.0, 0.0], angles[1]),
+        ([1.0, 0.0, 0.0], angles[0]),
+    ] {
         if angle != 0.0 {
             ops.push(Op::Rotate(axis, angle.to_degrees() as f32));
         }
@@ -116,11 +150,19 @@ pub fn hat_ops(mount: &Mount, head: &HeadPose, entity_scale: f32) -> Vec<Op> {
         Op::Scale([1.0, -1.0, -1.0]),
         Op::Translate([0.0, -MODEL_ORIGIN, 0.0]),
         // `ModelPart.translateAndRotate`: `translate`, then `rotationZYX(z, y, x)`.
-        Op::Translate([head.position[0] / 16.0, head.position[1] / 16.0, head.position[2] / 16.0]),
+        Op::Translate([
+            head.position[0] / 16.0,
+            head.position[1] / 16.0,
+            head.position[2] / 16.0,
+        ]),
     ];
     ops.extend(rotation_ops(head.angles));
     let (min_y, max_y, off) = (f64::from(mount.min_y), f64::from(mount.max_y), mount.offset);
-    ops.push(Op::Translate([off[0] / 16.0, (min_y - max_y + off[1]) / 16.0, off[2] / 16.0]));
+    ops.push(Op::Translate([
+        off[0] / 16.0,
+        (min_y - max_y + off[1]) / 16.0,
+        off[2] / 16.0,
+    ]));
     let size = f64::from(mount.width / 8.0 * mount.scale);
     ops.push(Op::Scale([size, size, size]));
     ops.push(Op::Scale([1.0, -1.0, -1.0]));
@@ -153,7 +195,10 @@ mod tests {
     fn a_taller_head_carries_the_hat_higher_and_a_scale_shrinks_the_whole() {
         let villager = mount_for("minecraft:villager").unwrap();
         let tall = compose(&hat_ops(&villager, &HeadPose::default(), 1.0)).apply([0.0; 3]);
-        assert!((tall[1] - (1.501 + 10.0 / 16.0 - 2.25 / 16.0) * 0.9375).abs() < 0.05, "{tall:?}");
+        assert!(
+            (tall[1] - (1.501 + 10.0 / 16.0 - 2.25 / 16.0) * 0.9375).abs() < 0.05,
+            "{tall:?}"
+        );
         let baby = compose(&hat_ops(&villager, &HeadPose::default(), 0.5)).apply([0.0; 3]);
         assert!(baby[1] < tall[1]);
     }
@@ -172,7 +217,14 @@ mod tests {
     fn a_turned_head_turns_the_hat() {
         let mount = mount_for("minecraft:villager").unwrap();
         let straight = compose(&hat_ops(&mount, &HeadPose::default(), 1.0));
-        let turned = compose(&hat_ops(&mount, &HeadPose { position: [0.0; 3], angles: [0.0, std::f64::consts::FRAC_PI_2, 0.0] }, 1.0));
+        let turned = compose(&hat_ops(
+            &mount,
+            &HeadPose {
+                position: [0.0; 3],
+                angles: [0.0, std::f64::consts::FRAC_PI_2, 0.0],
+            },
+            1.0,
+        ));
         let front = [0.0, 0.0, -0.25];
         let (a, b) = (straight.apply(front), turned.apply(front));
         assert!((a[0] - b[0]).abs() > 0.1 || (a[2] - b[2]).abs() > 0.1);
@@ -186,6 +238,9 @@ mod tests {
         assert!(mount_for("minecraft:cow").is_none());
         assert!(mount_for("minecraft:witch").is_none());
         assert_eq!(PLAYER.source, HeadSource::Posed);
-        assert_eq!(mount_for("minecraft:pillager").unwrap().renderer_scale, 0.9375);
+        assert_eq!(
+            mount_for("minecraft:pillager").unwrap().renderer_scale,
+            0.9375
+        );
     }
 }

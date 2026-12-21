@@ -44,11 +44,19 @@ pub struct Entry {
 }
 
 const fn custom(name: &'static str, category: Category) -> Entry {
-    Entry { name, category, layers: &[] }
+    Entry {
+        name,
+        category,
+        layers: &[],
+    }
 }
 
 const fn wrapped(name: &'static str, category: Category, layers: &'static [(f32, f32)]) -> Entry {
-    Entry { name, category, layers }
+    Entry {
+        name,
+        category,
+        layers,
+    }
 }
 
 use Category::{Blocks as B, Neutral as N, Players as P, Records as R};
@@ -62,8 +70,16 @@ pub const ENTRIES: &[Entry] = &[
     wrapped("funnel_flap", B, &[(0.125, 1.5), (0.0425, 0.75)]),
     wrapped("packager", B, &[(0.5, 0.75)]),
     wrapped("slime_added", B, &[(1.0, 1.0)]),
-    wrapped("mechanical_press_activation", B, &[(0.125, 1.0), (0.5, 1.0)]),
-    wrapped("mechanical_press_activation_belt", B, &[(0.75, 1.0), (0.15, 0.75)]),
+    wrapped(
+        "mechanical_press_activation",
+        B,
+        &[(0.125, 1.0), (0.5, 1.0)],
+    ),
+    wrapped(
+        "mechanical_press_activation_belt",
+        B,
+        &[(0.75, 1.0), (0.15, 0.75)],
+    ),
     wrapped("mixing", B, &[(0.125, 0.5), (0.125, 0.5)]),
     custom("spout", B),
     wrapped("cranking", B, &[(0.075, 0.5), (0.025, 0.5)]),
@@ -145,10 +161,17 @@ pub struct Play {
 /// event; a wrapped entry is the main event and each `_compounded_<i>` layer at its configured volume and pitch
 /// times the caller's (`event.volume() * volume`, `event.pitch() * pitch`). Empty for a name that isn't an entry.
 pub fn plays(name: &str, volume: f32, pitch: f32) -> Vec<Play> {
-    let Some(entry) = entry(name) else { return Vec::new() };
+    let Some(entry) = entry(name) else {
+        return Vec::new();
+    };
     let source = entry.category.source();
     if entry.layers.is_empty() {
-        return vec![Play { event: format!("create:{}", entry.name), source, volume, pitch }];
+        return vec![Play {
+            event: format!("create:{}", entry.name),
+            source,
+            volume,
+            pitch,
+        }];
     }
     entry
         .layers
@@ -182,7 +205,15 @@ pub fn crank_sound(in_use: i32, ticks: i64) -> Option<(f32, f32)> {
 /// `SawBlockEntity.tickAudio`: a shown item that plays (`playEvent`) rings `SAW_ACTIVATE_WOOD` when the item is
 /// a block of the wood sound type and `SAW_ACTIVATE_STONE` otherwise, both at volume 3 and pitch 1.
 pub fn saw_activation(is_wood: bool) -> (&'static str, f32, f32) {
-    (if is_wood { "saw_activate_wood" } else { "saw_activate_stone" }, 3.0, 1.0)
+    (
+        if is_wood {
+            "saw_activate_wood"
+        } else {
+            "saw_activate_stone"
+        },
+        3.0,
+        1.0,
+    )
 }
 
 /// Whether a block item's block has `SoundType.WOOD` (`SawBlockEntity.tickAudio`: `block.getSoundType(..) ==
@@ -194,13 +225,30 @@ pub fn is_wood_item(item: &str) -> bool {
         return false;
     }
     let name = name.strip_prefix("stripped_").unwrap_or(name);
-    const WOODS: [&str; 8] = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "pale_oak"];
+    const WOODS: [&str; 8] = [
+        "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "pale_oak",
+    ];
     const PARTS: [&str; 12] = [
-        "planks", "log", "wood", "slab", "stairs", "fence", "fence_gate", "door", "trapdoor", "button",
-        "pressure_plate", "sign",
+        "planks",
+        "log",
+        "wood",
+        "slab",
+        "stairs",
+        "fence",
+        "fence_gate",
+        "door",
+        "trapdoor",
+        "button",
+        "pressure_plate",
+        "sign",
     ];
     for wood in WOODS {
-        let Some(rest) = name.strip_prefix(wood).and_then(|rest| rest.strip_prefix('_')) else { continue };
+        let Some(rest) = name
+            .strip_prefix(wood)
+            .and_then(|rest| rest.strip_prefix('_'))
+        else {
+            continue;
+        };
         let rest = rest.strip_prefix("hanging_").unwrap_or(rest);
         if PARTS.contains(&rest) {
             return true;
@@ -208,8 +256,18 @@ pub fn is_wood_item(item: &str) -> bool {
     }
     matches!(
         name,
-        "crafting_table" | "bookshelf" | "chest" | "trapped_chest" | "barrel" | "lectern" | "jukebox" | "note_block" | "loom"
-            | "fletching_table" | "cartography_table" | "smithing_table"
+        "crafting_table"
+            | "bookshelf"
+            | "chest"
+            | "trapped_chest"
+            | "barrel"
+            | "lectern"
+            | "jukebox"
+            | "note_block"
+            | "loom"
+            | "fletching_table"
+            | "cartography_table"
+            | "smithing_table"
     )
 }
 
@@ -232,7 +290,9 @@ pub fn boiler_hiss(engines: i32, dice: f32) -> (f32, f32) {
 /// helmet, boots and Copper Backtank play when worn. `None` for any other item.
 pub fn equip_sound(item: &str) -> Option<&'static str> {
     match item.strip_prefix("create:").unwrap_or(item) {
-        "copper_diving_helmet" | "copper_diving_boots" | "copper_backtank" => Some("create:copper_armor_equip"),
+        "copper_diving_helmet" | "copper_diving_boots" | "copper_backtank" => {
+            Some("create:copper_armor_equip")
+        }
         _ => None,
     }
 }
@@ -281,8 +341,14 @@ mod cue_tests {
 
     #[test]
     fn copper_gear_clinks_when_worn() {
-        assert_eq!(equip_sound("create:copper_diving_helmet"), Some("create:copper_armor_equip"));
-        assert_eq!(equip_sound("create:copper_backtank"), Some("create:copper_armor_equip"));
+        assert_eq!(
+            equip_sound("create:copper_diving_helmet"),
+            Some("create:copper_armor_equip")
+        );
+        assert_eq!(
+            equip_sound("create:copper_backtank"),
+            Some("create:copper_armor_equip")
+        );
         assert_eq!(equip_sound("create:netherite_diving_boots"), None);
         assert!(entry("copper_armor_equip").is_some());
     }
@@ -330,7 +396,15 @@ mod tests {
         assert_eq!(p[0].event, "create:deny");
         assert_eq!((p[0].volume, p[0].pitch), (1.0, 0.5));
         let p = plays("desk_bell", 0.7, 1.2);
-        assert_eq!(p, vec![Play { event: "create:desk_bell".into(), source: 4, volume: 0.7, pitch: 1.2 }]);
+        assert_eq!(
+            p,
+            vec![Play {
+                event: "create:desk_bell".into(),
+                source: 4,
+                volume: 0.7,
+                pitch: 1.2
+            }]
+        );
     }
 
     #[test]
@@ -379,9 +453,17 @@ mod tests {
     fn every_entry_is_listed_once_and_the_compound_ones_have_layers() {
         assert_eq!(ENTRIES.len(), 68);
         for (i, a) in ENTRIES.iter().enumerate() {
-            assert!(ENTRIES[i + 1..].iter().all(|b| b.name != a.name), "{} twice", a.name);
+            assert!(
+                ENTRIES[i + 1..].iter().all(|b| b.name != a.name),
+                "{} twice",
+                a.name
+            );
         }
-        let compound: Vec<_> = ENTRIES.iter().filter(|e| e.layers.len() > 1).map(|e| e.name).collect();
+        let compound: Vec<_> = ENTRIES
+            .iter()
+            .filter(|e| e.layers.len() > 1)
+            .map(|e| e.name)
+            .collect();
         assert_eq!(
             compound,
             [

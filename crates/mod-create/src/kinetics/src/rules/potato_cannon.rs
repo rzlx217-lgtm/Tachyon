@@ -170,12 +170,39 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.1,
         sticky: false,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:regeneration", amplifier: 1, ticks: 400 }, Effect { id: "minecraft:resistance", amplifier: 0, ticks: 6000 }, Effect { id: "minecraft:fire_resistance", amplifier: 0, ticks: 6000 }, Effect { id: "minecraft:absorption", amplifier: 3, ticks: 2400 }],
+        effects: &[
+            Effect {
+                id: "minecraft:regeneration",
+                amplifier: 1,
+                ticks: 400,
+            },
+            Effect {
+                id: "minecraft:resistance",
+                amplifier: 0,
+                ticks: 6000,
+            },
+            Effect {
+                id: "minecraft:fire_resistance",
+                amplifier: 0,
+                ticks: 6000,
+            },
+            Effect {
+                id: "minecraft:absorption",
+                amplifier: 3,
+                ticks: 2400,
+            },
+        ],
         drop: None,
     },
     Type {
         name: "fish",
-        items: &["minecraft:cod", "minecraft:cooked_cod", "minecraft:salmon", "minecraft:cooked_salmon", "minecraft:tropical_fish"],
+        items: &[
+            "minecraft:cod",
+            "minecraft:cooked_cod",
+            "minecraft:salmon",
+            "minecraft:cooked_salmon",
+            "minecraft:tropical_fish",
+        ],
         damage: 4,
         reload_ticks: 10,
         split: 1,
@@ -198,7 +225,11 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.5,
         sticky: false,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:glowing", amplifier: 0, ticks: 100 }],
+        effects: &[Effect {
+            id: "minecraft:glowing",
+            amplifier: 0,
+            ticks: 100,
+        }],
         drop: None,
     },
     Type {
@@ -212,7 +243,11 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.2,
         sticky: false,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:glowing", amplifier: 0, ticks: 200 }],
+        effects: &[Effect {
+            id: "minecraft:glowing",
+            amplifier: 0,
+            ticks: 200,
+        }],
         drop: None,
     },
     Type {
@@ -254,7 +289,11 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.1,
         sticky: false,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:slowness", amplifier: 1, ticks: 160 }],
+        effects: &[Effect {
+            id: "minecraft:slowness",
+            amplifier: 1,
+            ticks: 160,
+        }],
         drop: None,
     },
     Type {
@@ -296,7 +335,11 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.0,
         sticky: false,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:poison", amplifier: 0, ticks: 160 }],
+        effects: &[Effect {
+            id: "minecraft:poison",
+            amplifier: 0,
+            ticks: 160,
+        }],
         drop: None,
     },
     Type {
@@ -324,7 +367,23 @@ pub static TYPES: &[Type] = &[
         sound_pitch: 1.1,
         sticky: true,
         fire_ticks: 0,
-        effects: &[Effect { id: "minecraft:poison", amplifier: 1, ticks: 1200 }, Effect { id: "minecraft:hunger", amplifier: 2, ticks: 300 }, Effect { id: "minecraft:nausea", amplifier: 0, ticks: 300 }],
+        effects: &[
+            Effect {
+                id: "minecraft:poison",
+                amplifier: 1,
+                ticks: 1200,
+            },
+            Effect {
+                id: "minecraft:hunger",
+                amplifier: 2,
+                ticks: 300,
+            },
+            Effect {
+                id: "minecraft:nausea",
+                amplifier: 0,
+                ticks: 300,
+            },
+        ],
         drop: None,
     },
     Type {
@@ -393,7 +452,10 @@ pub fn type_for(item: &str) -> Option<&'static Type> {
 /// Where `Player.getProjectile` looks for ammo: the off hand, then the main inventory in order.
 /// `slots` lists the item ids of the off hand and then the 36 inventory slots (`None` for an empty one).
 pub fn find_ammo(slots: &[Option<&str>]) -> Option<(usize, &'static Type)> {
-    slots.iter().enumerate().find_map(|(i, id)| type_for((*id)?).map(|t| (i, t)))
+    slots
+        .iter()
+        .enumerate()
+        .find_map(|(i, id)| type_for((*id)?).map(|t| (i, t)))
 }
 
 /// The speed a shot leaves at: the lookvector's length (2) times the type's multiplier.
@@ -411,7 +473,9 @@ pub fn spray_angles(split: i32, base_roll: f32, jitter_rolls: &[f32]) -> Vec<f32
     let base = 360.0 * base_roll;
     let step = 360.0 / split as f32;
     (0..split as usize)
-        .map(|i| base + i as f32 * step + 40.0 * (jitter_rolls.get(i).copied().unwrap_or(0.5) - 0.5))
+        .map(|i| {
+            base + i as f32 * step + 40.0 * (jitter_rolls.get(i).copied().unwrap_or(0.5) - 0.5)
+        })
         .collect()
 }
 
@@ -423,7 +487,11 @@ pub fn extra_knockback_push(t: &Type, flight: [f64; 2]) -> Option<[f64; 3]> {
         return None;
     }
     let strength = f64::from(t.knockback) * 0.6;
-    Some([flight[0] / len * strength, (strength).min(0.4), flight[1] / len * strength])
+    Some([
+        flight[0] / len * strength,
+        (strength).min(0.4),
+        flight[1] / len * strength,
+    ])
 }
 
 /// `BacktankUtil.canAbsorbDamage`'s cost of a shot, in air.
@@ -440,18 +508,35 @@ pub enum Wear {
 
 pub fn wear(damage: u32, shots: u32) -> Wear {
     let total = damage.saturating_add(shots);
-    if total >= MAX_DAMAGE { Wear::Broken } else { Wear::Damaged(total) }
+    if total >= MAX_DAMAGE {
+        Wear::Broken
+    } else {
+        Wear::Damaged(total)
+    }
 }
 
 /// A UUID as a command wants it (`8-4-4-4-12` hex).
 pub fn uuid_text(uuid: u128) -> String {
     let h = format!("{uuid:032x}");
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// `effect give <target> <id> <seconds> <amplifier> true` for one of a hit's effects.
 pub fn effect_command(uuid: u128, e: &Effect) -> String {
-    format!("effect give {} {} {} {} true", uuid_text(uuid), e.id, (e.ticks / 20).max(1), e.amplifier)
+    format!(
+        "effect give {} {} {} {} true",
+        uuid_text(uuid),
+        e.id,
+        (e.ticks / 20).max(1),
+        e.amplifier
+    )
 }
 
 #[cfg(test)]
@@ -468,7 +553,11 @@ mod tests {
         // Every item belongs to one type only.
         for t in TYPES {
             for item in t.items {
-                assert_eq!(TYPES.iter().filter(|o| o.items.contains(item)).count(), 1, "{item}");
+                assert_eq!(
+                    TYPES.iter().filter(|o| o.items.contains(item)).count(),
+                    1,
+                    "{item}"
+                );
             }
         }
     }
@@ -507,15 +596,38 @@ mod tests {
         assert_eq!(type_for("minecraft:baked_potato").unwrap().fire_ticks, 60);
         assert_eq!(type_for("create:blaze_cake").unwrap().fire_ticks, 240);
         let poison = type_for("minecraft:poisonous_potato").unwrap();
-        assert_eq!(poison.effects, &[Effect { id: "minecraft:poison", amplifier: 0, ticks: 160 }]);
-        assert_eq!(type_for("minecraft:enchanted_golden_apple").unwrap().effects.len(), 4);
-        assert_eq!(type_for("minecraft:suspicious_stew").unwrap().drop, Some("minecraft:bowl"));
+        assert_eq!(
+            poison.effects,
+            &[Effect {
+                id: "minecraft:poison",
+                amplifier: 0,
+                ticks: 160
+            }]
+        );
+        assert_eq!(
+            type_for("minecraft:enchanted_golden_apple")
+                .unwrap()
+                .effects
+                .len(),
+            4
+        );
+        assert_eq!(
+            type_for("minecraft:suspicious_stew").unwrap().drop,
+            Some("minecraft:bowl")
+        );
     }
 
     #[test]
     fn ammunition_is_found_in_the_off_hand_first_then_in_order() {
-        let slots = [Some("minecraft:stone"), Some("minecraft:carrot"), Some("minecraft:potato")];
-        assert_eq!(find_ammo(&slots).map(|(i, t)| (i, t.name)), Some((1, "carrot")));
+        let slots = [
+            Some("minecraft:stone"),
+            Some("minecraft:carrot"),
+            Some("minecraft:potato"),
+        ];
+        assert_eq!(
+            find_ammo(&slots).map(|(i, t)| (i, t.name)),
+            Some((1, "carrot"))
+        );
         assert!(find_ammo(&[None, Some("minecraft:dirt")]).is_none());
     }
 
@@ -538,7 +650,14 @@ mod tests {
     #[test]
     fn commands_name_the_target_by_uuid() {
         assert_eq!(uuid_text(1), "00000000-0000-0000-0000-000000000001");
-        let e = Effect { id: "minecraft:slowness", amplifier: 1, ticks: 160 };
-        assert_eq!(effect_command(0xab, &e), "effect give 00000000-0000-0000-0000-0000000000ab minecraft:slowness 8 1 true");
+        let e = Effect {
+            id: "minecraft:slowness",
+            amplifier: 1,
+            ticks: 160,
+        };
+        assert_eq!(
+            effect_command(0xab, &e),
+            "effect give 00000000-0000-0000-0000-0000000000ab minecraft:slowness 8 1 true"
+        );
     }
 }

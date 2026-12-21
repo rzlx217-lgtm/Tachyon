@@ -153,7 +153,13 @@ mod tests {
 
     #[test]
     fn the_glass_shows_how_full_it_is() {
-        let at = |current| display_level(Level { min: 0, current, max: 1000 });
+        let at = |current| {
+            display_level(Level {
+                min: 0,
+                current,
+                max: 1000,
+            })
+        };
         assert_eq!(at(0), 0);
         assert_eq!(at(1), 1);
         assert_eq!(at(250), 2);
@@ -161,7 +167,14 @@ mod tests {
         assert_eq!(at(750), 4);
         assert_eq!(at(1000), 5);
         // A target with no room reads as empty, not as a division by zero.
-        assert_eq!(display_level(Level { min: 0, current: 0, max: 0 }), 0);
+        assert_eq!(
+            display_level(Level {
+                min: 0,
+                current: 0,
+                max: 0
+            }),
+            0
+        );
     }
 
     #[test]
@@ -184,7 +197,11 @@ mod tests {
         }
         // Whole stacks for a big inventory (a half rounds down to 13 of 27 stacks).
         assert_eq!(chest[1], (832, 384));
-        assert!(chest[1..].iter().all(|(on, off)| on % 64 == 0 && off % 64 == 0));
+        assert!(
+            chest[1..]
+                .iter()
+                .all(|(on, off)| on % 64 == 0 && off % 64 == 0)
+        );
         assert_eq!(chest[4], (64, 0));
         // A tank of 8 buckets: whole buckets.
         let tank = presets(0, 8000, Kind::Fluids);
@@ -193,7 +210,11 @@ mod tests {
         assert_eq!(tank[4], (1000, 0));
         // A hopper: 5 slots, single items.
         let hopper = presets(0, 5 * 64, Kind::Items);
-        assert!(hopper[1..].iter().all(|(on, off)| on > off && *on <= 5 * 64));
+        assert!(
+            hopper[1..]
+                .iter()
+                .all(|(on, off)| on > off && *on <= 5 * 64)
+        );
         // A target with no room at all still gives well-formed thresholds, each only once.
         let none = presets(0, 0, Kind::Items);
         assert!(none.iter().all(|(on, off)| on > off));

@@ -122,12 +122,15 @@ pub(super) fn body(axis: Axis) -> Vec<([i32; 3], Dir)> {
 /// Whether a block can be built over (`canBeReplaced`): vanilla's air,
 /// fluids and plants; `layers` is a snow layer's height.
 pub(super) fn replaceable(name: &str, layers: Option<&str>) -> bool {
-    let Some(name) = name.strip_prefix("minecraft:") else { return false };
+    let Some(name) = name.strip_prefix("minecraft:") else {
+        return false;
+    };
     match name {
-        "air" | "cave_air" | "void_air" | "water" | "lava" | "short_grass" | "tall_grass" | "fern"
-        | "large_fern" | "seagrass" | "tall_seagrass" | "vine" | "dead_bush" | "fire" | "soul_fire"
-        | "bubble_column" | "glow_lichen" | "hanging_roots" | "light" | "structure_void" | "sculk_vein"
-        | "nether_sprouts" | "crimson_roots" | "warped_roots" | "short_dry_grass" | "tall_dry_grass" => true,
+        "air" | "cave_air" | "void_air" | "water" | "lava" | "short_grass" | "tall_grass"
+        | "fern" | "large_fern" | "seagrass" | "tall_seagrass" | "vine" | "dead_bush" | "fire"
+        | "soul_fire" | "bubble_column" | "glow_lichen" | "hanging_roots" | "light"
+        | "structure_void" | "sculk_vein" | "nether_sprouts" | "crimson_roots" | "warped_roots"
+        | "short_dry_grass" | "tall_dry_grass" => true,
         "snow" => layers == Some("1"),
         _ => false,
     }
@@ -144,8 +147,14 @@ pub(super) enum Body {
 impl Body {
     fn of(name: &str, property: impl Fn(&str) -> Option<String>) -> Body {
         let parsed = match name {
-            LARGE => property("axis").as_deref().and_then(Axis::parse).map(Body::Wheel),
-            STRUCTURE => property("facing").as_deref().and_then(Dir::parse).map(Body::Structure),
+            LARGE => property("axis")
+                .as_deref()
+                .and_then(Axis::parse)
+                .map(Body::Wheel),
+            STRUCTURE => property("facing")
+                .as_deref()
+                .and_then(Dir::parse)
+                .map(Body::Structure),
             _ => None,
         };
         parsed.unwrap_or(Body::Other)
@@ -224,7 +233,10 @@ impl super::super::GameLevel<'_> {
     ) {
         let (old, new) = (self.native_state_block(old), self.native_state_block(new));
         let queue = |task| {
-            QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push((dimension, pos, task));
+            QUEUE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((dimension, pos, task));
         };
         if new == Some(LARGE) && old != Some(LARGE) {
             queue(Task::Build);
@@ -253,15 +265,20 @@ impl super::super::GameLevel<'_> {
         let fits = body(axis).into_iter().all(|(off, _)| {
             let there = self.world.block(p.x + off[0], p.y + off[1], p.z + off[2]);
             let thin = self.native_state_with_property(there, "layers", "1") == Some(there);
-            (self.native_state_block(there)).is_some_and(|name| replaceable(name, thin.then_some("1")))
+            (self.native_state_block(there))
+                .is_some_and(|name| replaceable(name, thin.then_some("1")))
         });
         if !fits {
             *answer = Some(None);
-        } else if let Some(placed) = self.native_state_with_property(state, "axis", match axis {
-            Axis::X => "x",
-            Axis::Y => "y",
-            Axis::Z => "z",
-        }) {
+        } else if let Some(placed) = self.native_state_with_property(
+            state,
+            "axis",
+            match axis {
+                Axis::X => "x",
+                Axis::Y => "y",
+                Axis::Z => "z",
+            },
+        ) {
             *answer = Some(Some(placed));
         }
     }
@@ -320,7 +337,8 @@ impl super::super::Game<'_> {
                         let registry = &self.pack.assets.registry;
                         let placed = registry.state(default).and_then(|state| {
                             let mut next = state.clone();
-                            next.properties.insert("facing".into(), facing.name().into());
+                            next.properties
+                                .insert("facing".into(), facing.name().into());
                             registry.id(&next)
                         });
                         if let Some(id) = placed {
@@ -349,7 +367,9 @@ impl super::super::Game<'_> {
                 }
                 Task::Removed => {
                     let get = |q: [i32; 3]| {
-                        Body::of(&self.native_block(q), |key| self.native_block_property(q, key))
+                        Body::of(&self.native_block(q), |key| {
+                            self.native_block_property(q, key)
+                        })
                     };
                     let stale: Vec<[i32; 3]> = near()
                         .map(|d| add(pos, d))
@@ -415,10 +435,22 @@ mod tests {
 
     #[test]
     fn a_large_wheel_takes_flow_from_its_own_rim_not_the_small_wheels() {
-        let outer = |p| if p == [2, 0, 0] { Vec3::NEG_Y } else { Vec3::ZERO };
+        let outer = |p| {
+            if p == [2, 0, 0] {
+                Vec3::NEG_Y
+            } else {
+                Vec3::ZERO
+            }
+        };
         assert_eq!(speed(Axis::Z, true, outer), -4.0);
         assert_eq!(speed(Axis::Z, false, outer), 0.0);
-        let inner = |p| if p == [1, 0, 0] { Vec3::NEG_Y } else { Vec3::ZERO };
+        let inner = |p| {
+            if p == [1, 0, 0] {
+                Vec3::NEG_Y
+            } else {
+                Vec3::ZERO
+            }
+        };
         assert_eq!(speed(Axis::Z, true, inner), 0.0);
         assert_eq!(speed(Axis::Z, false, inner), -8.0);
     }
@@ -432,7 +464,11 @@ mod tests {
         };
         assert_eq!(speed(Axis::Z, true, flow), 0.0);
         assert_eq!(
-            speed(Axis::Z, true, |p| if p == [0, -2, 0] { Vec3::X } else { flow(p) }),
+            speed(Axis::Z, true, |p| if p == [0, -2, 0] {
+                Vec3::X
+            } else {
+                flow(p)
+            }),
             4.0
         );
     }
@@ -443,7 +479,13 @@ mod tests {
         assert_eq!(speed(Axis::Z, true, radial), 0.0);
         let round = |p| if p == [2, 1, 0] { Vec3::Y } else { Vec3::ZERO };
         assert_eq!(speed(Axis::Z, true, round), 4.0);
-        let shallow = |p| if p == [2, 0, 0] { Vec3::new(2.0, 1.0, 0.0) } else { Vec3::ZERO };
+        let shallow = |p| {
+            if p == [2, 0, 0] {
+                Vec3::new(2.0, 1.0, 0.0)
+            } else {
+                Vec3::ZERO
+            }
+        };
         assert_eq!(speed(Axis::Z, true, shallow), 0.0);
     }
 
@@ -467,7 +509,10 @@ mod tests {
         for axis in [Axis::X, Axis::Y, Axis::Z] {
             let ring = body(axis);
             assert_eq!(ring.len(), 8);
-            assert_eq!(ring.iter().map(|(p, _)| *p).collect::<HashSet<_>>().len(), 8);
+            assert_eq!(
+                ring.iter().map(|(p, _)| *p).collect::<HashSet<_>>().len(),
+                8
+            );
             let wheel = |p: [i32; 3]| {
                 if p == [0; 3] {
                     Body::Wheel(axis)
@@ -490,7 +535,12 @@ mod tests {
 
     #[test]
     fn only_air_fluids_and_plants_make_room_for_the_body() {
-        for free in ["minecraft:air", "minecraft:water", "minecraft:short_grass", "minecraft:vine"] {
+        for free in [
+            "minecraft:air",
+            "minecraft:water",
+            "minecraft:short_grass",
+            "minecraft:vine",
+        ] {
             assert!(replaceable(free, None), "{free}");
         }
         assert!(replaceable("minecraft:snow", Some("1")));

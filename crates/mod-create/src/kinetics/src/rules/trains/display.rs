@@ -73,7 +73,11 @@ impl Prediction {
     pub fn compare(&self, other: &Prediction) -> Ordering {
         self.compare_ticks()
             .cmp(&other.compare_ticks())
-            .then_with(|| self.train_name.encode_utf16().cmp(other.train_name.encode_utf16()))
+            .then_with(|| {
+                self.train_name
+                    .encode_utf16()
+                    .cmp(other.train_name.encode_utf16())
+            })
     }
 }
 
@@ -134,11 +138,20 @@ impl GlobalTrainDisplayData {
         let Railways { nets, trains, .. } = rails;
         let ids: Vec<Uuid> = trains.keys().copied().collect();
         for id in ids {
-            let Some(mut train) = trains.remove(&id) else { continue };
-            if !(train.runtime.paused || train.runtime.schedule().is_none() || train.derailed || train.graph.is_none()) {
+            let Some(mut train) = trains.remove(&id) else {
+                continue;
+            };
+            if !(train.runtime.paused
+                || train.runtime.schedule().is_none()
+                || train.derailed
+                || train.graph.is_none())
+            {
                 let predictions = predictions_of(&mut train, nets, trains);
                 for p in predictions {
-                    self.status_by_destination.entry(p.destination.clone()).or_default().push(p);
+                    self.status_by_destination
+                        .entry(p.destination.clone())
+                        .or_default()
+                        .push(p);
                 }
             }
             trains.insert(id, train);
@@ -161,7 +174,11 @@ impl GlobalTrainDisplayData {
 
     /// Every prediction there is (the table as the display source reads it).
     pub fn all(&self) -> Vec<Prediction> {
-        self.status_by_destination.values().flatten().cloned().collect()
+        self.status_by_destination
+            .values()
+            .flatten()
+            .cloned()
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -172,25 +189,43 @@ impl GlobalTrainDisplayData {
     pub fn from_predictions(predictions: Vec<Prediction>) -> GlobalTrainDisplayData {
         let mut data = GlobalTrainDisplayData::default();
         for p in predictions {
-            data.status_by_destination.entry(p.destination.clone()).or_default().push(p);
+            data.status_by_destination
+                .entry(p.destination.clone())
+                .or_default()
+                .push(p);
         }
         data
     }
 }
 
 /// `train.runtime.submitPredictions()`, as `TrainDeparturePrediction`s of the train.
-fn predictions_of(train: &mut Train, nets: &mut super::network::RailNetworks, others: &BTreeMap<Uuid, Train>) -> Vec<Prediction> {
+fn predictions_of(
+    train: &mut Train,
+    nets: &mut super::network::RailNetworks,
+    others: &BTreeMap<Uuid, Train>,
+) -> Vec<Prediction> {
     let runtime = std::mem::take(&mut train.runtime);
     let mut nav = std::mem::take(&mut train.navigation);
     let found = {
-        let ctx = ScheduleCtx { train: &mut *train, nav: &mut nav, nets, others, world: &NoWorld };
+        let ctx = ScheduleCtx {
+            train: &mut *train,
+            nav: &mut nav,
+            nets,
+            others,
+            world: &NoWorld,
+        };
         runtime.submit_predictions(&ctx)
     };
     train.navigation = nav;
     train.runtime = runtime;
     found
         .into_iter()
-        .map(|p| Prediction { train_name: train.name.clone(), ticks: p.ticks, schedule_title: p.text, destination: p.destination })
+        .map(|p| Prediction {
+            train_name: train.name.clone(),
+            ticks: p.ticks,
+            schedule_title: p.text,
+            destination: p.destination,
+        })
         .collect()
 }
 
@@ -226,7 +261,11 @@ pub fn time_columns(ticks: i32) -> [String; 2] {
 /// `provideFlapDisplayText`: a row for each prediction `data` has for `filter` (up to `rows`), the rest of the board padded with
 /// the empty entries. A row is the texts of the sections of its line: minutes, unit, train, title and, when the filter has a `*`,
 /// the platform.
-pub fn station_summary_rows(data: &GlobalTrainDisplayData, filter: &str, rows: usize) -> Vec<Vec<String>> {
+pub fn station_summary_rows(
+    data: &GlobalTrainDisplayData,
+    filter: &str,
+    rows: usize,
+) -> Vec<Vec<String>> {
     let has_platform = filter.contains('*');
     let mut list: Vec<Vec<String>> = Vec::new();
     for prediction in data.prepare(filter, rows) {
@@ -247,7 +286,12 @@ pub fn station_summary_rows(data: &GlobalTrainDisplayData, filter: &str, rows: u
     }
     let pad = rows.saturating_sub(list.len());
     for _ in 0..pad {
-        let mut entry = vec![WHITESPACE.to_owned(), " . ".to_owned(), WHITESPACE.to_owned(), WHITESPACE.to_owned()];
+        let mut entry = vec![
+            WHITESPACE.to_owned(),
+            " . ".to_owned(),
+            WHITESPACE.to_owned(),
+            WHITESPACE.to_owned(),
+        ];
         if has_platform {
             entry.push(WHITESPACE.to_owned());
         }
@@ -258,7 +302,13 @@ pub fn station_summary_rows(data: &GlobalTrainDisplayData, filter: &str, rows: u
 
 /// `loadFlapDisplayLayout` of the station summary: minutes, the arrival unit, the train, the destination (title) and the
 /// platform column, sized from the board's width in blocks (`x_size`).
-pub fn station_summary_layout(layout: &mut Layout, filter: &str, name_column: i32, platform_column: i32, x_size: i32) {
+pub fn station_summary_layout(
+    layout: &mut Layout,
+    filter: &str,
+    name_column: i32,
+    platform_column: i32,
+    x_size: i32,
+) {
     let has_platform = filter.contains('*');
     let name = format!("StationSummary{name_column}{has_platform}{platform_column}");
     if layout.is_layout(&name) {
@@ -284,9 +334,15 @@ pub fn station_summary_layout(layout: &mut Layout, filter: &str, name_column: i3
     }
 
     let train_name_width = ((name_column as f32 / 100.0) * total_size / MONOSPACE) as i32;
-    let destination_width = ((1.0 - name_column as f32 / 100.0) * total_size / MONOSPACE + 0.5).floor() as i32;
+    let destination_width =
+        ((1.0 - name_column as f32 / 100.0) * total_size / MONOSPACE + 0.5).floor() as i32;
 
-    let train_name = Section::new(train_name_width as f32 * MONOSPACE, "alphabet", false, train_name_width > 0);
+    let train_name = Section::new(
+        train_name_width as f32 * MONOSPACE,
+        "alphabet",
+        false,
+        train_name_width > 0,
+    );
     let destination = Section::new(
         destination_width as f32 * MONOSPACE,
         "alphabet",
@@ -328,25 +384,47 @@ pub fn observed_train_name(train: Option<&Train>) -> Option<String> {
 
 /// `ScheduleRuntime.getWaitingStatus(level)`: the status text of the first column's current condition, empty when there is none.
 pub fn waiting_status(runtime: &ScheduleRuntime, day_time: i64, passengers: i32) -> String {
-    let Some(schedule) = runtime.schedule() else { return String::new() };
-    let Some(entry) = usize::try_from(runtime.current_entry).ok().and_then(|i| schedule.entries.get(i)) else {
+    let Some(schedule) = runtime.schedule() else {
         return String::new();
     };
-    if entry.conditions.is_empty() || runtime.condition_progress.is_empty() || runtime.condition_context.is_empty() {
+    let Some(entry) = usize::try_from(runtime.current_entry)
+        .ok()
+        .and_then(|i| schedule.entries.get(i))
+    else {
+        return String::new();
+    };
+    if entry.conditions.is_empty()
+        || runtime.condition_progress.is_empty()
+        || runtime.condition_context.is_empty()
+    {
         return String::new();
     }
     let list = &entry.conditions[0];
     let progress = runtime.condition_progress[0];
-    let Some(condition) = usize::try_from(progress).ok().and_then(|p| list.get(p)) else { return String::new() };
-    condition_status(condition, &runtime.condition_context[0], day_time, passengers)
+    let Some(condition) = usize::try_from(progress).ok().and_then(|p| list.get(p)) else {
+        return String::new();
+    };
+    condition_status(
+        condition,
+        &runtime.condition_context[0],
+        day_time,
+        passengers,
+    )
 }
 
 /// `getWaitingStatus` of one wait condition.
-pub fn condition_status(condition: &WaitCondition, ctx: &ConditionContext, day_time: i64, passengers: i32) -> String {
+pub fn condition_status(
+    condition: &WaitCondition,
+    ctx: &ConditionContext,
+    day_time: i64,
+    passengers: i32,
+) -> String {
     match condition {
         // `TimedWaitCondition.getWaitingStatus`: `schedule.condition.<id>.status` with "5 Seconds".
         WaitCondition::Delay(t) => format!("Departs in {}", timed_text(t.waiting_status(ctx.time))),
-        WaitCondition::Idle(t) => format!("Cargo Idle for {}", timed_text(t.waiting_status(ctx.time))),
+        WaitCondition::Idle(t) => {
+            format!("Cargo Idle for {}", timed_text(t.waiting_status(ctx.time)))
+        }
         WaitCondition::TimeOfDay(t) => {
             let (hour, minute) = t.next_departure(day_time);
             format!("Departs at {}", digital_display(hour, minute))
@@ -359,7 +437,10 @@ pub fn condition_status(condition: &WaitCondition, ctx: &ConditionContext, day_t
             let in_stacks = t.in_stacks();
             match t.clone().waiting_status(ctx) {
                 Some((shown, threshold)) => {
-                    format!("Cargo: {shown}/{threshold} {}", if in_stacks { "Stacks" } else { "Items" })
+                    format!(
+                        "Cargo: {shown}/{threshold} {}",
+                        if in_stacks { "Stacks" } else { "Items" }
+                    )
                 }
                 None => String::new(),
             }
@@ -392,7 +473,9 @@ pub fn digital_display(hour: i32, minute: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::trains::schedule::{Schedule, ScheduleEntry, ScheduleInstruction, TBD, TimedWait};
+    use crate::rules::trains::schedule::{
+        Schedule, ScheduleEntry, ScheduleInstruction, TBD, TimedWait,
+    };
 
     fn prediction(name: &str, ticks: i32, destination: &str) -> Prediction {
         Prediction {
@@ -416,7 +499,11 @@ mod tests {
             prediction("Dan", -1, "A"),
             prediction("Eve", 300, "A"),
         ]);
-        let names: Vec<String> = d.prepare("A", 10).into_iter().map(|p| p.train_name).collect();
+        let names: Vec<String> = d
+            .prepare("A", 10)
+            .into_iter()
+            .map(|p| p.train_name)
+            .collect();
         // Under 200 ticks all count as 0, so the names order Bob before Zed.
         assert_eq!(names, vec!["Bob", "Zed", "Eve", "Cat", "Dan"]);
         assert_eq!(d.prepare("A", 2).len(), 2);
@@ -456,7 +543,10 @@ mod tests {
 
     #[test]
     fn a_summary_without_a_platform_has_four_sections() {
-        let d = data(vec![prediction("Express", 100, "Central"), prediction("Local", 2400, "Central")]);
+        let d = data(vec![
+            prediction("Express", 100, "Central"),
+            prediction("Local", 2400, "Central"),
+        ]);
         let rows = station_summary_rows(&d, "Central", 4);
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0], vec![" ", "now", "Express", "To Central"]);
@@ -468,7 +558,10 @@ mod tests {
 
     #[test]
     fn a_star_in_the_filter_adds_the_platform() {
-        let d = data(vec![prediction("Express", 100, "Central 3"), prediction("Local", 900, "Central 12")]);
+        let d = data(vec![
+            prediction("Express", 100, "Central 3"),
+            prediction("Local", 900, "Central 12"),
+        ]);
         let rows = station_summary_rows(&d, "Central *", 3);
         assert_eq!(rows[0], vec![" ", "now", "Express", "To Central 3", "3"]);
         assert_eq!(rows[1].last().map(String::as_str), Some("12"));
@@ -508,15 +601,27 @@ mod tests {
 
     #[test]
     fn the_layouts_start_at_the_defaults() {
-        assert_eq!(layout_columns(0), (DEFAULT_NAME_COLUMN, DEFAULT_PLATFORM_COLUMN));
+        assert_eq!(
+            layout_columns(0),
+            (DEFAULT_NAME_COLUMN, DEFAULT_PLATFORM_COLUMN)
+        );
         assert_eq!(layout_columns(LAYOUTS.len() as i32), LAYOUTS[0]);
         assert_eq!(layout_columns(-1), LAYOUTS[LAYOUTS.len() - 1]);
     }
 
-    fn runtime_with(entries: Vec<ScheduleEntry>, cyclic: bool, current: i32, condition: WaitCondition) -> (ScheduleRuntime, ConditionContext) {
+    fn runtime_with(
+        entries: Vec<ScheduleEntry>,
+        cyclic: bool,
+        current: i32,
+        condition: WaitCondition,
+    ) -> (ScheduleRuntime, ConditionContext) {
         let _ = condition;
         let mut rt = ScheduleRuntime::new();
-        rt.schedule = Some(Schedule { entries, cyclic, saved_progress: 0 });
+        rt.schedule = Some(Schedule {
+            entries,
+            cyclic,
+            saved_progress: 0,
+        });
         rt.paused = false;
         rt.current_entry = current;
         rt.state = State::PostTransit;
@@ -525,11 +630,26 @@ mod tests {
     }
 
     fn stop(name: &str, conditions: Vec<Vec<WaitCondition>>) -> ScheduleEntry {
-        ScheduleEntry::new(ScheduleInstruction::Destination { text: name.to_owned() }, conditions)
+        ScheduleEntry::new(
+            ScheduleInstruction::Destination {
+                text: name.to_owned(),
+            },
+            conditions,
+        )
     }
 
     fn train_with(rt: ScheduleRuntime) -> Train {
-        let mut train = Train::new(1, None, Some(9), Vec::new(), Vec::new(), false, "Express", "", 0);
+        let mut train = Train::new(
+            1,
+            None,
+            Some(9),
+            Vec::new(),
+            Vec::new(),
+            false,
+            "Express",
+            "",
+            0,
+        );
         train.runtime = rt;
         train
     }
@@ -539,17 +659,46 @@ mod tests {
         let ctx = ConditionContext::default();
         let delay = WaitCondition::Delay(TimedWait { value: 30, unit: 1 });
         // 30 seconds is 600 ticks; nothing waited yet: 600 / 100 * 5 = 30.
-        assert_eq!(condition_status(&delay, &ctx, 0, 0), "Departs in 30 Seconds");
+        assert_eq!(
+            condition_status(&delay, &ctx, 0, 0),
+            "Departs in 30 Seconds"
+        );
         let one = WaitCondition::Delay(TimedWait { value: 1, unit: 2 });
-        assert_eq!(condition_status(&one, &ConditionContext { time: 0, ..ctx.clone() }, 0, 0), "Departs in 1 Minute");
+        assert_eq!(
+            condition_status(
+                &one,
+                &ConditionContext {
+                    time: 0,
+                    ..ctx.clone()
+                },
+                0,
+                0
+            ),
+            "Departs in 1 Minute"
+        );
         let two = WaitCondition::Delay(TimedWait { value: 2, unit: 2 });
         assert_eq!(condition_status(&two, &ctx, 0, 0), "Departs in 2 Minutes");
         let idle = WaitCondition::Idle(TimedWait { value: 5, unit: 1 });
-        assert_eq!(condition_status(&idle, &ctx, 0, 0), "Cargo Idle for 5 Seconds");
-        assert_eq!(condition_status(&WaitCondition::Powered, &ctx, 0, 0), "Waiting for redstone");
-        assert_eq!(condition_status(&WaitCondition::Unloaded, &ctx, 0, 0), "Waiting for chunk unload");
-        let link = WaitCondition::RedstoneLink { frequency: [String::new(), String::new()], inverted: 0 };
-        assert_eq!(condition_status(&link, &ctx, 0, 0), "Waiting for redstone link");
+        assert_eq!(
+            condition_status(&idle, &ctx, 0, 0),
+            "Cargo Idle for 5 Seconds"
+        );
+        assert_eq!(
+            condition_status(&WaitCondition::Powered, &ctx, 0, 0),
+            "Waiting for redstone"
+        );
+        assert_eq!(
+            condition_status(&WaitCondition::Unloaded, &ctx, 0, 0),
+            "Waiting for chunk unload"
+        );
+        let link = WaitCondition::RedstoneLink {
+            frequency: [String::new(), String::new()],
+            inverted: 0,
+        };
+        assert_eq!(
+            condition_status(&link, &ctx, 0, 0),
+            "Waiting for redstone link"
+        );
         let players = WaitCondition::PlayerCount { count: 3, exact: 0 };
         assert_eq!(condition_status(&players, &ctx, 0, 2), "Passengers: 2/3");
     }
@@ -557,23 +706,60 @@ mod tests {
     #[test]
     fn threshold_status_waits_for_the_first_count() {
         use crate::rules::trains::schedule::Threshold;
-        let items = WaitCondition::ItemThreshold(Threshold { threshold: "10".into(), operator: 0, measure: 0, filter: None });
-        assert_eq!(condition_status(&items, &ConditionContext::default(), 0, 0), "");
-        let counted = ConditionContext { current_display: Some(4), ..Default::default() };
+        let items = WaitCondition::ItemThreshold(Threshold {
+            threshold: "10".into(),
+            operator: 0,
+            measure: 0,
+            filter: None,
+        });
+        assert_eq!(
+            condition_status(&items, &ConditionContext::default(), 0, 0),
+            ""
+        );
+        let counted = ConditionContext {
+            current_display: Some(4),
+            ..Default::default()
+        };
         // Greater: the threshold moves one up.
-        assert_eq!(condition_status(&items, &counted, 0, 0), "Cargo: 4/11 Items");
-        let stacks = WaitCondition::ItemThreshold(Threshold { threshold: "2".into(), operator: 1, measure: 1, filter: None });
-        assert_eq!(condition_status(&stacks, &counted, 0, 0), "Cargo: 4/1 Stacks");
-        let fluids = WaitCondition::FluidThreshold(Threshold { threshold: "2".into(), operator: 2, measure: 0, filter: None });
-        assert_eq!(condition_status(&fluids, &counted, 0, 0), "Cargo: 4/2 Buckets");
+        assert_eq!(
+            condition_status(&items, &counted, 0, 0),
+            "Cargo: 4/11 Items"
+        );
+        let stacks = WaitCondition::ItemThreshold(Threshold {
+            threshold: "2".into(),
+            operator: 1,
+            measure: 1,
+            filter: None,
+        });
+        assert_eq!(
+            condition_status(&stacks, &counted, 0, 0),
+            "Cargo: 4/1 Stacks"
+        );
+        let fluids = WaitCondition::FluidThreshold(Threshold {
+            threshold: "2".into(),
+            operator: 2,
+            measure: 0,
+            filter: None,
+        });
+        assert_eq!(
+            condition_status(&fluids, &counted, 0, 0),
+            "Cargo: 4/2 Buckets"
+        );
     }
 
     #[test]
     fn the_time_of_day_status_names_the_next_departure() {
         use crate::rules::trains::schedule::TimeOfDay;
         // 19:05 on a 24 hour rotation, asked at day time 0 (6:00): the same day at 19:05.
-        let at = WaitCondition::TimeOfDay(TimeOfDay { hour: 19, minute: 5, rotation: 0 });
-        assert_eq!(condition_status(&at, &ConditionContext::default(), 0, 0), "Departs at 7:05 pm");
+        let at = WaitCondition::TimeOfDay(TimeOfDay {
+            hour: 19,
+            minute: 5,
+            rotation: 0,
+        });
+        assert_eq!(
+            condition_status(&at, &ConditionContext::default(), 0, 0),
+            "Departs at 7:05 pm"
+        );
         assert_eq!(digital_display(0, 0), "12:00 am");
         assert_eq!(digital_display(12, 30), "12:30 pm");
         assert_eq!(digital_display(8, 9), "8:09 am");
@@ -587,7 +773,10 @@ mod tests {
         rt.condition_progress = vec![0];
         rt.condition_context = vec![ctx.clone()];
         let train = train_with(rt.clone());
-        assert_eq!(train_status_line(Some(&train), 0, 0).as_deref(), Some("Departs in 30 Seconds"));
+        assert_eq!(
+            train_status_line(Some(&train), 0, 0).as_deref(),
+            Some("Departs in 30 Seconds")
+        );
         assert_eq!(train_status_line(None, 0, 0), None);
 
         // Paused, in transit and no schedule are empty lines.
@@ -597,7 +786,10 @@ mod tests {
         let mut moving = rt.clone();
         moving.state = State::InTransit;
         assert_eq!(train_status_line(Some(&train_with(moving)), 0, 0), None);
-        assert_eq!(train_status_line(Some(&train_with(ScheduleRuntime::new())), 0, 0), None);
+        assert_eq!(
+            train_status_line(Some(&train_with(ScheduleRuntime::new())), 0, 0),
+            None
+        );
 
         // The last stop of a schedule that isn't cyclic.
         let (mut last, ctx) = runtime_with(entries.clone(), false, 1, delay.clone());
@@ -608,13 +800,17 @@ mod tests {
         cyclic.condition_progress = vec![0];
         cyclic.condition_context = vec![ctx];
         // The second stop has no conditions: the status is empty text, not an empty line.
-        assert_eq!(train_status_line(Some(&train_with(cyclic)), 0, 0).as_deref(), Some(""));
+        assert_eq!(
+            train_status_line(Some(&train_with(cyclic)), 0, 0).as_deref(),
+            Some("")
+        );
     }
 
     #[test]
     fn a_finished_column_has_no_status() {
         let delay = WaitCondition::Delay(TimedWait { value: 30, unit: 1 });
-        let (mut rt, ctx) = runtime_with(vec![stop("A", vec![vec![delay.clone()]])], true, 0, delay);
+        let (mut rt, ctx) =
+            runtime_with(vec![stop("A", vec![vec![delay.clone()]])], true, 0, delay);
         rt.condition_progress = vec![1];
         rt.condition_context = vec![ctx];
         assert_eq!(waiting_status(&rt, 0, 0), "");
@@ -623,17 +819,33 @@ mod tests {
     #[test]
     fn the_observed_name_is_the_trains() {
         let train = train_with(ScheduleRuntime::new());
-        assert_eq!(observed_train_name(Some(&train)).as_deref(), Some("Express"));
+        assert_eq!(
+            observed_train_name(Some(&train)).as_deref(),
+            Some("Express")
+        );
         assert_eq!(observed_train_name(None), None);
     }
 
     #[test]
     fn only_trains_with_a_running_schedule_on_a_graph_are_listed() {
         let delay = WaitCondition::Delay(TimedWait { value: 30, unit: 1 });
-        let entries = vec![stop("Central", vec![vec![delay.clone()]]), stop("Harbour", vec![])];
+        let entries = vec![
+            stop("Central", vec![vec![delay.clone()]]),
+            stop("Harbour", vec![]),
+        ];
         let make = |id: Uuid, name: &str, mutate: &dyn Fn(&mut Train)| {
             let (rt, _) = runtime_with(entries.clone(), true, 0, delay.clone());
-            let mut train = Train::new(id, None, Some(9), Vec::new(), Vec::new(), false, name, "", 0);
+            let mut train = Train::new(
+                id,
+                None,
+                Some(9),
+                Vec::new(),
+                Vec::new(),
+                false,
+                name,
+                "",
+                0,
+            );
             train.runtime = rt;
             mutate(&mut train);
             train

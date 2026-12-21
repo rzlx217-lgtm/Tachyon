@@ -83,7 +83,17 @@ pub fn count_pieces(text: &str) -> Vec<Glyph> {
             }
             _ => {}
         }
-        out.push(Glyph { piece: Gui { sheet: numbers.sheet, u: numbers.u + offset, v: numbers.v, w: width, h: numbers.h }, x: 14 + x, y: 10 });
+        out.push(Glyph {
+            piece: Gui {
+                sheet: numbers.sheet,
+                u: numbers.u + offset,
+                v: numbers.v,
+                w: width,
+                h: numbers.h,
+            },
+            x: 14 + x,
+            y: 10,
+        });
         x += width - 1;
     }
     out
@@ -126,9 +136,19 @@ impl Grid {
         }
         if !any {
             // `categories.clear()`
-            return Grid { headers: false, ys: vec![0; n], lens, hidden: vec![false; n] };
+            return Grid {
+                headers: false,
+                ys: vec![0; n],
+                lens,
+                hidden: vec![false; n],
+            };
         }
-        Grid { headers: true, ys, lens, hidden }
+        Grid {
+            headers: true,
+            ys,
+            lens,
+            hidden,
+        }
     }
 
     pub fn lists(&self) -> usize {
@@ -171,14 +191,25 @@ impl Grid {
 
     /// Where item `index` of `list` sits from `(itemsX, itemsY)`.
     pub fn cell(&self, list: usize, index: usize) -> (i32, i32) {
-        let first = if self.headers { HEADER_HEIGHT } else { NO_HEADER_OFFSET };
-        ((index as i32 % COLS) * COL_WIDTH, self.header_y(list) + first + (index as i32 / COLS) * ROW_HEIGHT)
+        let first = if self.headers {
+            HEADER_HEIGHT
+        } else {
+            NO_HEADER_OFFSET
+        };
+        (
+            (index as i32 % COLS) * COL_WIDTH,
+            self.header_y(list) + first + (index as i32 / COLS) * ROW_HEIGHT,
+        )
     }
 
     /// `getHoveredSlot` for the lists: the cell under a point `col` columns over and `local_y` below `itemsY`, with the list
     /// scrolled to `scroll` rows. The first list (in order) that holds the slot wins; a negative slot ends the search.
     pub fn hover(&self, col: i32, local_y: i32, scroll: f32) -> Option<(usize, usize)> {
-        let first = if self.headers { HEADER_HEIGHT } else { NO_HEADER_OFFSET };
+        let first = if self.headers {
+            HEADER_HEIGHT
+        } else {
+            NO_HEADER_OFFSET
+        };
         for list in 0..self.lens.len() {
             if self.headers && self.is_hidden(list) {
                 continue;
@@ -203,7 +234,8 @@ impl Grid {
             return None;
         }
         (0..self.lens.len()).find(|&list| {
-            ((local_y - self.ys[list]) as f32 / ROW_HEIGHT as f32 + scroll).floor() as i32 == 0 && self.lens[list] > 0
+            ((local_y - self.ys[list]) as f32 / ROW_HEIGHT as f32 + scroll).floor() as i32 == 0
+                && self.lens[list] > 0
         })
     }
 }
@@ -222,8 +254,13 @@ impl Bar {
     pub fn new(window_height: i32, max_scroll: i32) -> Bar {
         let window_h = window_height - 92;
         let total_h = max_scroll * ROW_HEIGHT + window_h;
-        let size = ((window_h as f32 / total_h as f32 * (window_h - 2) as f32).floor() as i32).max(5);
-        Bar { window_h, total_h, size }
+        let size =
+            ((window_h as f32 / total_h as f32 * (window_h - 2) as f32).floor() as i32).max(5);
+        Bar {
+            window_h,
+            total_h,
+            size,
+        }
     }
 
     /// Drawn only when the handle is shorter than the track.
@@ -233,19 +270,27 @@ impl Bar {
 
     /// How far down the handle is for a scroll of `scroll` rows.
     pub fn offset(&self, scroll: f32) -> i32 {
-        ((scroll * ROW_HEIGHT as f32) / self.total_h as f32 * (self.window_h - 2) as f32).round() as i32
+        ((scroll * ROW_HEIGHT as f32) / self.total_h as f32 * (self.window_h - 2) as f32).round()
+            as i32
     }
 
     /// `mouseDragged`: the scroll the handle's centre at `mouse_y` (from the window's top) stands for.
     pub fn target_for(&self, mouse_y: f32, max_scroll: i32) -> f32 {
-        let target = (mouse_y - 15.0 - self.size as f32 / 2.0) * self.total_h as f32 / (self.window_h - 2) as f32 / ROW_HEIGHT as f32;
+        let target = (mouse_y - 15.0 - self.size as f32 / 2.0) * self.total_h as f32
+            / (self.window_h - 2) as f32
+            / ROW_HEIGHT as f32;
         target.clamp(0.0, max_scroll as f32)
     }
 
     /// The handle: a stretched pad with the top, the grip (when long enough) and the bottom on it.
     pub fn blits(&self, x: i32, y: i32, scroll: f32) -> Vec<Blit> {
         let y = y + self.offset(scroll);
-        let mut out = vec![art::STOCK_KEEPER_REQUEST_SCROLL_PAD.stretched(x, y, art::STOCK_KEEPER_REQUEST_SCROLL_PAD.w, self.size)];
+        let mut out = vec![art::STOCK_KEEPER_REQUEST_SCROLL_PAD.stretched(
+            x,
+            y,
+            art::STOCK_KEEPER_REQUEST_SCROLL_PAD.w,
+            self.size,
+        )];
         out.push(art::STOCK_KEEPER_REQUEST_SCROLL_TOP.render(x, y));
         if self.size > 16 {
             out.push(art::STOCK_KEEPER_REQUEST_SCROLL_MID.render(x, y + self.size / 2 - 4));
@@ -335,14 +380,37 @@ mod tests {
         // " 5": the space is four wide, then the digit 5 (offset 30), at 14 + floor(-5) + 4 = 13.
         let glyphs = count_pieces(" 5");
         assert_eq!(glyphs.len(), 1);
-        assert_eq!((glyphs[0].piece.u, glyphs[0].piece.w, glyphs[0].x, glyphs[0].y), (48 + 30, 5, 13, 10));
+        assert_eq!(
+            (
+                glyphs[0].piece.u,
+                glyphs[0].piece.w,
+                glyphs[0].x,
+                glyphs[0].y
+            ),
+            (48 + 30, 5, 13, 10)
+        );
         // "1.5k": 14 + floor(-10) = 4, each glyph advances by its width - 1.
         let glyphs = count_pieces("1.5k");
-        let at: Vec<(i32, i32, i32)> = glyphs.iter().map(|g| (g.piece.u - 48, g.piece.w, g.x)).collect();
+        let at: Vec<(i32, i32, i32)> = glyphs
+            .iter()
+            .map(|g| (g.piece.u - 48, g.piece.w, g.x))
+            .collect();
         assert_eq!(at, vec![(6, 5, 4), (60, 3, 8), (30, 5, 10), (64, 5, 14)]);
         // "+" is nine wide, "m" seven.
-        assert_eq!((count_pieces("+")[0].piece.u - 48, count_pieces("+")[0].piece.w), (84, 9));
-        assert_eq!((count_pieces("3m")[1].piece.u - 48, count_pieces("3m")[1].piece.w), (70, 7));
+        assert_eq!(
+            (
+                count_pieces("+")[0].piece.u - 48,
+                count_pieces("+")[0].piece.w
+            ),
+            (84, 9)
+        );
+        assert_eq!(
+            (
+                count_pieces("3m")[1].piece.u - 48,
+                count_pieces("3m")[1].piece.w
+            ),
+            (70, 7)
+        );
     }
 
     #[test]
@@ -403,7 +471,10 @@ mod tests {
         assert_eq!(grid.header_at(5, 0.0), Some(0));
         assert_eq!(grid.header_at(45, 0.0), Some(1));
         assert_eq!(grid.header_at(25, 0.0), None);
-        assert_eq!(Grid::new(vec![0, 4], vec![false; 2]).header_at(5, 0.0), None);
+        assert_eq!(
+            Grid::new(vec![0, 4], vec![false; 2]).header_at(5, 0.0),
+            None
+        );
     }
 
     #[test]

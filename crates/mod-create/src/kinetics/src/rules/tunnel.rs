@@ -278,7 +278,10 @@ pub fn split(
     mut offer: impl FnMut(Dir) -> Offer,
 ) -> Split {
     let mut left = count;
-    let mut out = Split { given: Vec::new(), wait: false };
+    let mut out = Split {
+        given: Vec::new(),
+        wait: false,
+    };
     for d in HORIZONTALS {
         if d.axis() == belt_axis || !flaps.contains(&d) {
             continue;
@@ -365,15 +368,30 @@ mod tests {
     #[test]
     fn a_closed_window_stays_closed_until_something_else_changes() {
         let x = Axis::X;
-        assert_eq!(settle(x, Shape::Closed, (x, Shape::Window)), (x, Shape::Closed));
-        assert_eq!(settle(x, Shape::Closed, (x, Shape::TLeft)), (x, Shape::TLeft));
-        assert_eq!(settle(x, Shape::Closed, (Axis::Z, Shape::Window)), (Axis::Z, Shape::Window));
-        assert_eq!(settle(x, Shape::Window, (x, Shape::Straight)), (x, Shape::Straight));
+        assert_eq!(
+            settle(x, Shape::Closed, (x, Shape::Window)),
+            (x, Shape::Closed)
+        );
+        assert_eq!(
+            settle(x, Shape::Closed, (x, Shape::TLeft)),
+            (x, Shape::TLeft)
+        );
+        assert_eq!(
+            settle(x, Shape::Closed, (Axis::Z, Shape::Window)),
+            (Axis::Z, Shape::Window)
+        );
+        assert_eq!(
+            settle(x, Shape::Window, (x, Shape::Straight)),
+            (x, Shape::Straight)
+        );
     }
 
     #[test]
     fn a_straight_tunnel_opens_on_both_ends_of_its_axis() {
-        assert_eq!(sides(Axis::Z, Shape::Straight), vec![Dir::North, Dir::South]);
+        assert_eq!(
+            sides(Axis::Z, Shape::Straight),
+            vec![Dir::North, Dir::South]
+        );
         assert_eq!(sides(Axis::X, Shape::Window), vec![Dir::West, Dir::East]);
     }
 
@@ -408,7 +426,13 @@ mod tests {
     #[test]
     fn a_covered_side_has_no_flap() {
         let all = sides(Axis::Z, Shape::Cross);
-        let hung = flaps(&all, |d| if d == Dir::North { Occluder::Covered } else { Occluder::None });
+        let hung = flaps(&all, |d| {
+            if d == Dir::North {
+                Occluder::Covered
+            } else {
+                Occluder::None
+            }
+        });
         assert_eq!(hung, vec![Dir::South, Dir::West, Dir::East]);
     }
 
@@ -422,15 +446,50 @@ mod tests {
 
     #[test]
     fn items_stuck_at_a_brass_tunnel_wait_for_the_filter_and_for_room() {
-        let open = BrassAhead { entry_allowed: true, distributes: true, holding: false, can_take: true };
+        let open = BrassAhead {
+            entry_allowed: true,
+            distributes: true,
+            holding: false,
+            can_take: true,
+        };
         assert_eq!(enter_brass(&open), Verdict::Take);
-        assert_eq!(enter_brass(&BrassAhead { entry_allowed: false, ..open }), Verdict::Stuck);
-        assert_eq!(enter_brass(&BrassAhead { holding: true, can_take: false, ..open }), Verdict::Stuck);
-        assert_eq!(enter_brass(&BrassAhead { can_take: false, ..open }), Verdict::Wait);
-        assert_eq!(enter_brass(&BrassAhead { distributes: false, ..open }), Verdict::Pass);
+        assert_eq!(
+            enter_brass(&BrassAhead {
+                entry_allowed: false,
+                ..open
+            }),
+            Verdict::Stuck
+        );
+        assert_eq!(
+            enter_brass(&BrassAhead {
+                holding: true,
+                can_take: false,
+                ..open
+            }),
+            Verdict::Stuck
+        );
+        assert_eq!(
+            enter_brass(&BrassAhead {
+                can_take: false,
+                ..open
+            }),
+            Verdict::Wait
+        );
+        assert_eq!(
+            enter_brass(&BrassAhead {
+                distributes: false,
+                ..open
+            }),
+            Verdict::Pass
+        );
         // Without distribution the stack it holds doesn't matter.
         assert_eq!(
-            enter_brass(&BrassAhead { distributes: false, holding: true, can_take: false, ..open }),
+            enter_brass(&BrassAhead {
+                distributes: false,
+                holding: true,
+                can_take: false,
+                ..open
+            }),
             Verdict::Pass
         );
     }
@@ -485,7 +544,11 @@ mod tests {
     fn a_refused_item_makes_the_stack_wait() {
         let flaps = [Dir::West, Dir::East];
         let out = split(9, Axis::Z, &flaps, |d| {
-            if d == Dir::West { Offer::Gave } else { Offer::Wait }
+            if d == Dir::West {
+                Offer::Gave
+            } else {
+                Offer::Wait
+            }
         });
         assert_eq!(out.given, vec![Dir::West]);
         assert!(out.wait);

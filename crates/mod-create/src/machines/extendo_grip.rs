@@ -21,12 +21,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::backtank as tank;
-use create_kinetics::rules::extendo_grip::{self as rules, Wear};
 use crate::compat::{
     DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack,
     LivingIncomingDamageV3Event, LivingKnockbackEvent, PlaceBlockEvent, PlayerTickEvent,
 };
+use create_kinetics::rules::backtank as tank;
+use create_kinetics::rules::extendo_grip::{self as rules, Wear};
 
 use super::diving;
 use crate::util;
@@ -55,7 +55,11 @@ fn is_grip(stack: &ItemStack) -> bool {
 
 /// `findAndDamageExtendoGrip`: a use of the grip in the player's main hand.
 fn use_up(host: &mut dyn Host, uuid: u128) {
-    let Some(player) = host.server_players().into_iter().find(|p| p.uuid == uuid).or_else(|| host.acting_player().filter(|p| p.uuid == uuid))
+    let Some(player) = host
+        .server_players()
+        .into_iter()
+        .find(|p| p.uuid == uuid)
+        .or_else(|| host.acting_player().filter(|p| p.uuid == uuid))
     else {
         return;
     };
@@ -84,7 +88,9 @@ impl Hooks for Extendo {
         };
         let uuid = player.uuid;
         let main = host.held_stack(uuid).is_some_and(|s| is_grip(&s));
-        let off = host.player_equipment(uuid, EquipmentSlot::OffHand).is_some_and(|s| is_grip(&s));
+        let off = host
+            .player_equipment(uuid, EquipmentSlot::OffHand)
+            .is_some_and(|s| is_grip(&s));
         let grips = rules::grips(main, off);
         {
             let mut holding = lock(&HOLDING);

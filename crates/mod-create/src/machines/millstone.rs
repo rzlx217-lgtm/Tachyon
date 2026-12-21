@@ -11,17 +11,15 @@
 //!   compounds. `Timer` is Create's key.
 //! - No grinding particles or sound, and no `getCraftingRemainingItem` leftovers.
 
-use create_kinetics::rules::millstone::{
-    self as rules, INPUT_SLOTS, OUTPUT_SLOTS, Step, TOP_SCAN,
-};
-use create_kinetics::rules::belt_input::{Held, input_taken};
-use create_kinetics::{Axis, Kind, Node};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
     EquipmentSlot, Flow, Hooks, Host, ItemStack, ModBlockEntity, ModContainer,
     RightClickBlockEvent, StandaloneModelsEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::belt_input::{Held, input_taken};
+use create_kinetics::rules::millstone::{self as rules, INPUT_SLOTS, OUTPUT_SLOTS, Step, TOP_SCAN};
+use create_kinetics::{Axis, Kind, Node};
 
 use crate::{kinetic, recipes, util};
 
@@ -126,12 +124,7 @@ fn insert_input(host: &dyn Host, slots: &mut [Option<ItemStack>], stack: ItemSta
 
 /// `DirectBeltInputBehaviour` of the millstone, on any side: a belt end, chute, funnel, ejector or
 /// tunnel hands the stack to the input slot (`insertItemStacked`; `simulate` only asks).
-fn belt_insert(
-    host: &mut dyn Host,
-    pos: [i32; 3],
-    stack: &ItemStack,
-    simulate: bool,
-) -> ItemStack {
+fn belt_insert(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, simulate: bool) -> ItemStack {
     let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == ID) else {
         return stack.clone();
     };
@@ -249,7 +242,10 @@ impl Hooks for Millstone {
             return;
         }
         let pos = event.pos;
-        let Some((rpm, changed)) = self.0.or_else(|| kinetic::tick(host, pos, event.entity, node())) else {
+        let Some((rpm, changed)) = self
+            .0
+            .or_else(|| kinetic::tick(host, pos, event.entity, node()))
+        else {
             return; // The network jammed and the block broke.
         };
         let mut sync = changed;
@@ -259,9 +255,10 @@ impl Hooks for Millstone {
             sync = true;
         }
 
-        let output_full = slots[INPUT_SLOTS..].iter().flatten().any(|stack| {
-            rules::slot_full(stack.count, max_stack(host, stack))
-        });
+        let output_full = slots[INPUT_SLOTS..]
+            .iter()
+            .flatten()
+            .any(|stack| rules::slot_full(stack.count, max_stack(host, stack)));
         let before = util::int(&event.entity.nbt, TIMER);
         let mut timer = before;
         match rules::step(&mut timer, rpm, output_full, slots[0].is_none()) {
@@ -283,7 +280,10 @@ impl Hooks for Millstone {
         }
         let busy = slots[0].is_some();
         if util::boolean(&event.entity.nbt, BUSY) != busy {
-            event.entity.nbt.insert(BUSY.into(), Tag::Byte(i8::from(busy)));
+            event
+                .entity
+                .nbt
+                .insert(BUSY.into(), Tag::Byte(i8::from(busy)));
             sync = true;
         }
         if store(event.entity, slots) {
@@ -301,7 +301,10 @@ impl Hooks for Millstone {
         (event.entity.id == ID).then(|| {
             let mut tag = kinetic::update_tag(event.entity);
             tag.insert(TIMER.into(), Tag::Int(util::int(&event.entity.nbt, TIMER)));
-            tag.insert(BUSY.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))));
+            tag.insert(
+                BUSY.into(),
+                Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))),
+            );
             tag
         })
     }
@@ -315,7 +318,11 @@ impl Hooks for Millstone {
         // `KineticBlockEntityVisual.rotationOffset`: a cog is turned 22.5 degrees where the
         // other two coordinates add up even, so neighbours mesh.
         let [x, _, z] = event.pos;
-        let phase = if (x + z).rem_euclid(2) == 0 { 22.5 } else { 0.0 };
+        let phase = if (x + z).rem_euclid(2) == 0 {
+            22.5
+        } else {
+            0.0
+        };
         let draw = &mut *event.draw;
         draw.spin(Axis::Y.unit(), CENTRE, rpm * 0.3, phase);
         host.draw_model(draw, INNER, 0xFF_FFFF);
@@ -358,9 +365,15 @@ impl Hooks for Millstone {
         let mut taken: Vec<ItemStack> = Vec::new();
         host.change_mod_block_entity(pos, &mut |entity| {
             let mut slots = slots_of(entity);
-            let outputs: Vec<ItemStack> = slots[INPUT_SLOTS..].iter_mut().filter_map(Option::take).collect();
+            let outputs: Vec<ItemStack> = slots[INPUT_SLOTS..]
+                .iter_mut()
+                .filter_map(Option::take)
+                .collect();
             if outputs.is_empty() {
-                taken = slots[..INPUT_SLOTS].iter_mut().filter_map(Option::take).collect();
+                taken = slots[..INPUT_SLOTS]
+                    .iter_mut()
+                    .filter_map(Option::take)
+                    .collect();
             } else {
                 taken = outputs;
             }
@@ -384,4 +397,3 @@ impl Hooks for Millstone {
         util::wrench(host, event.pos, |_| {})
     }
 }
-

@@ -47,7 +47,10 @@ impl Stack {
         Self { item, count }
     }
     fn with_count(&self, count: u32) -> Self {
-        Self { item: self.item.clone(), count }
+        Self {
+            item: self.item.clone(),
+            count,
+        }
     }
 }
 
@@ -69,14 +72,35 @@ pub fn can_share(a: &Item, b: &Item) -> bool {
 /// (`isDamageableItem`), by the names vanilla gives them.
 pub fn damageable_id(id: &str) -> bool {
     const SUFFIXES: [&str; 13] = [
-        "_pickaxe", "_axe", "_shovel", "_hoe", "_sword", "_helmet", "_chestplate", "_leggings",
-        "_boots", "_spear", "_nautilus_armor", "_horse_armor", "_wolf_armor",
+        "_pickaxe",
+        "_axe",
+        "_shovel",
+        "_hoe",
+        "_sword",
+        "_helmet",
+        "_chestplate",
+        "_leggings",
+        "_boots",
+        "_spear",
+        "_nautilus_armor",
+        "_horse_armor",
+        "_wolf_armor",
     ];
     const NAMES: [&str; 14] = [
-        "minecraft:bow", "minecraft:crossbow", "minecraft:shears", "minecraft:fishing_rod",
-        "minecraft:flint_and_steel", "minecraft:shield", "minecraft:trident", "minecraft:mace",
-        "minecraft:elytra", "minecraft:brush", "minecraft:carrot_on_a_stick",
-        "minecraft:warped_fungus_on_a_stick", "create:sand_paper", "create:red_sand_paper",
+        "minecraft:bow",
+        "minecraft:crossbow",
+        "minecraft:shears",
+        "minecraft:fishing_rod",
+        "minecraft:flint_and_steel",
+        "minecraft:shield",
+        "minecraft:trident",
+        "minecraft:mace",
+        "minecraft:elytra",
+        "minecraft:brush",
+        "minecraft:carrot_on_a_stick",
+        "minecraft:warped_fungus_on_a_stick",
+        "create:sand_paper",
+        "create:red_sand_paper",
     ];
     SUFFIXES.iter().any(|s| id.ends_with(s)) || NAMES.contains(&id)
 }
@@ -95,7 +119,10 @@ pub struct Toolbox {
 
 impl Default for Toolbox {
     fn default() -> Self {
-        Self { filters: Default::default(), slots: std::array::from_fn(|_| None) }
+        Self {
+            filters: Default::default(),
+            slots: std::array::from_fn(|_| None),
+        }
     }
 }
 
@@ -114,7 +141,13 @@ impl Toolbox {
 
     /// `ItemStackHandler.insertItem` with the toolbox's overrides (filters set on first use, the
     /// compartment settled afterwards): what could not be put in.
-    pub fn insert_item(&mut self, slot: usize, stack: Stack, simulate: bool, limited: bool) -> Option<Stack> {
+    pub fn insert_item(
+        &mut self,
+        slot: usize,
+        stack: Stack,
+        simulate: bool,
+        limited: bool,
+    ) -> Option<Stack> {
         if stack.count == 0 || !self.is_item_valid(slot, &stack.item, limited) {
             return Some(stack);
         }
@@ -208,13 +241,24 @@ impl Toolbox {
 
     /// `ToolboxInventory.distributeToCompartment`: puts `stack` into the compartment from its last
     /// slot back; what did not fit. A compartment with no filter takes nothing.
-    pub fn distribute_to_compartment(&mut self, stack: Stack, compartment: usize, simulate: bool, limited: bool) -> Option<Stack> {
+    pub fn distribute_to_compartment(
+        &mut self,
+        stack: Stack,
+        compartment: usize,
+        simulate: bool,
+        limited: bool,
+    ) -> Option<Stack> {
         if stack.count == 0 || self.filters[compartment].is_none() {
             return Some(stack);
         }
         let mut stack = stack;
         for i in (0..STACKS_PER_COMPARTMENT).rev() {
-            match self.insert_item(compartment * STACKS_PER_COMPARTMENT + i, stack, simulate, limited) {
+            match self.insert_item(
+                compartment * STACKS_PER_COMPARTMENT + i,
+                stack,
+                simulate,
+                limited,
+            ) {
                 None => return None,
                 Some(rest) => stack = rest,
             }
@@ -223,14 +267,23 @@ impl Toolbox {
     }
 
     /// `ToolboxInventory.takeFromCompartment`: up to `amount` from the compartment's last slot back.
-    pub fn take_from_compartment(&mut self, amount: u32, compartment: usize, simulate: bool) -> Option<Stack> {
+    pub fn take_from_compartment(
+        &mut self,
+        amount: u32,
+        compartment: usize,
+        simulate: bool,
+    ) -> Option<Stack> {
         if amount == 0 {
             return None;
         }
         let mut remaining = amount;
         let mut last: Option<Stack> = None;
         for i in (0..STACKS_PER_COMPARTMENT).rev() {
-            if let Some(got) = self.extract_item(compartment * STACKS_PER_COMPARTMENT + i, remaining, simulate) {
+            if let Some(got) = self.extract_item(
+                compartment * STACKS_PER_COMPARTMENT + i,
+                remaining,
+                simulate,
+            ) {
                 remaining -= got.count;
                 last = Some(got);
             }
@@ -249,7 +302,10 @@ impl Toolbox {
     pub fn insert_stacked(&mut self, stack: Stack, limited: bool) -> Option<Stack> {
         let mut stack = stack;
         for slot in 0..SLOTS {
-            if self.slots[slot].as_ref().is_some_and(|s| same_stack(&s.item, &stack.item)) {
+            if self.slots[slot]
+                .as_ref()
+                .is_some_and(|s| same_stack(&s.item, &stack.item))
+            {
                 match self.insert_item(slot, stack, false, limited) {
                     None => return None,
                     Some(rest) => stack = rest,
@@ -270,7 +326,11 @@ impl Toolbox {
     /// How many items a compartment holds (`ToolboxMenu.totalCountInCompartment`).
     pub fn total_in_compartment(&self, compartment: usize) -> u32 {
         let base = compartment * STACKS_PER_COMPARTMENT;
-        self.slots[base..base + STACKS_PER_COMPARTMENT].iter().flatten().map(|s| s.count).sum()
+        self.slots[base..base + STACKS_PER_COMPARTMENT]
+            .iter()
+            .flatten()
+            .map(|s| s.count)
+            .sum()
     }
 
     /// The comparator's reading, `ItemHelper.calcRedstoneFromInventory`.
@@ -282,7 +342,11 @@ impl Toolbox {
             used += 1;
         }
         fill /= SLOTS as f32;
-        if used == 0 { 0 } else { ((fill * 14.0).floor() as u8 + 1).min(15) }
+        if used == 0 {
+            0
+        } else {
+            ((fill * 14.0).floor() as u8 + 1).min(15)
+        }
     }
 }
 
@@ -367,7 +431,11 @@ impl Toolbox {
     /// empty keeps its filter only if `keep_empty` says so (a player is equipped on it). Stacks
     /// that don't fit (another item than the compartment's, the unused column, a shulker box) are
     /// returned.
-    pub fn apply_menu(&mut self, view: Vec<Option<Stack>>, keep_empty: [bool; COMPARTMENTS]) -> Vec<Stack> {
+    pub fn apply_menu(
+        &mut self,
+        view: Vec<Option<Stack>>,
+        keep_empty: [bool; COMPARTMENTS],
+    ) -> Vec<Stack> {
         let mut rejected = Vec::new();
         let mut next = Toolbox::default();
         for compartment in 0..COMPARTMENTS {
@@ -375,7 +443,8 @@ impl Toolbox {
                 .filter_map(|i| view.get(i * MENU_COLUMNS + compartment).cloned().flatten())
                 .filter(|s| s.count > 0)
                 .collect();
-            let (fit, unfit): (Vec<Stack>, Vec<Stack>) = column.into_iter().partition(|s| s.item.fits);
+            let (fit, unfit): (Vec<Stack>, Vec<Stack>) =
+                column.into_iter().partition(|s| s.item.fits);
             rejected.extend(unfit);
             let old = &self.filters[compartment];
             let filter = match old {
@@ -383,14 +452,20 @@ impl Toolbox {
                 _ => fit.first().map(|s| s.item.clone()),
             };
             let Some(filter) = filter else {
-                next.filters[compartment] = if keep_empty[compartment] { old.clone() } else { None };
+                next.filters[compartment] = if keep_empty[compartment] {
+                    old.clone()
+                } else {
+                    None
+                };
                 continue;
             };
             next.filters[compartment] = Some(filter.clone());
             for stack in fit {
                 if can_share(&filter, &stack.item) {
                     // Stacks over 64 can't be in a slot already; put it where it fits.
-                    if let Some(rest) = next.distribute_to_compartment(stack, compartment, false, false) {
+                    if let Some(rest) =
+                        next.distribute_to_compartment(stack, compartment, false, false)
+                    {
                         rejected.push(rest);
                     }
                 } else {
@@ -423,13 +498,25 @@ pub enum Click {
 /// The stand-in for the radial menu (`RadialToolboxMenu`): with an item in hand, equips the
 /// compartment it belongs to (or ends the link if that is the one already linked); with an empty
 /// hand, steps to the next compartment that holds something, and past the last one ends the link.
-pub fn sneak_click(filters: &[Option<Item>; COMPARTMENTS], counts: [u32; COMPARTMENTS], held: Option<&Item>, linked: Option<usize>) -> Click {
+pub fn sneak_click(
+    filters: &[Option<Item>; COMPARTMENTS],
+    counts: [u32; COMPARTMENTS],
+    held: Option<&Item>,
+    linked: Option<usize>,
+) -> Click {
     match held {
         Some(item) => {
-            let Some(compartment) = filters.iter().position(|f| f.as_ref().is_some_and(|f| can_share(f, item))) else {
+            let Some(compartment) = filters
+                .iter()
+                .position(|f| f.as_ref().is_some_and(|f| can_share(f, item)))
+            else {
                 return Click::Nothing;
             };
-            if linked == Some(compartment) { Click::Unequip } else { Click::Equip(compartment) }
+            if linked == Some(compartment) {
+                Click::Unequip
+            } else {
+                Click::Equip(compartment)
+            }
         }
         None => {
             let start = linked.map_or(0, |l| l + 1);
@@ -446,8 +533,22 @@ pub fn sneak_click(filters: &[Option<Item>; COMPARTMENTS], counts: [u32; COMPART
 
 /// `DyeColor`'s serialized names, in order: the toolbox of each (`AllBlocks.TOOLBOXES`).
 pub const COLOURS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
-    "cyan", "purple", "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 /// `create:<colour>_toolbox`.
@@ -471,10 +572,22 @@ mod tests {
     use super::*;
 
     fn item(id: &str, max: u32) -> Item {
-        Item { id: id.into(), components: String::new(), max_stack: max, damageable: false, fits: true }
+        Item {
+            id: id.into(),
+            components: String::new(),
+            max_stack: max,
+            damageable: false,
+            fits: true,
+        }
     }
     fn tool(id: &str) -> Item {
-        Item { id: id.into(), components: String::new(), max_stack: 1, damageable: true, fits: true }
+        Item {
+            id: id.into(),
+            components: String::new(),
+            max_stack: 1,
+            damageable: true,
+            fits: true,
+        }
     }
     fn stack(id: &str, max: u32, count: u32) -> Stack {
         Stack::new(item(id, max), count)
@@ -483,13 +596,19 @@ mod tests {
     #[test]
     fn the_first_item_in_sets_the_compartments_filter() {
         let mut t = Toolbox::default();
-        assert!(t.insert_item(0, stack("minecraft:stone", 64, 10), false, false).is_none());
+        assert!(
+            t.insert_item(0, stack("minecraft:stone", 64, 10), false, false)
+                .is_none()
+        );
         assert_eq!(t.filters[0], Some(item("minecraft:stone", 64)));
         // Another item can't go into that compartment.
         let rest = t.insert_item(1, stack("minecraft:dirt", 64, 5), false, false);
         assert_eq!(rest, Some(stack("minecraft:dirt", 64, 5)));
         // But a free compartment takes it.
-        assert!(t.insert_item(4, stack("minecraft:dirt", 64, 5), false, false).is_none());
+        assert!(
+            t.insert_item(4, stack("minecraft:dirt", 64, 5), false, false)
+                .is_none()
+        );
         assert_eq!(t.filters[1], Some(item("minecraft:dirt", 64)));
     }
 
@@ -556,7 +675,10 @@ mod tests {
         // between slots): all a quick-equip refill needs.
         let mut t = Toolbox::default();
         t.insert_item(0, stack("minecraft:stone", 64, 1), false, false);
-        assert!(t.distribute_to_compartment(stack("minecraft:stone", 64, 20), 0, false, false).is_none());
+        assert!(
+            t.distribute_to_compartment(stack("minecraft:stone", 64, 20), 0, false, false)
+                .is_none()
+        );
         assert_eq!(t.total_in_compartment(0), 21);
     }
 
@@ -589,7 +711,10 @@ mod tests {
         let mut worn = tool("minecraft:iron_pickaxe");
         worn.components = "enchanted".into();
         assert!(can_share(&tool("minecraft:iron_pickaxe"), &worn));
-        assert!(!can_share(&tool("minecraft:iron_pickaxe"), &tool("minecraft:iron_axe")));
+        assert!(!can_share(
+            &tool("minecraft:iron_pickaxe"),
+            &tool("minecraft:iron_axe")
+        ));
         // Stackable items need the same components.
         let mut named = item("minecraft:stone", 64);
         named.components = "named".into();
@@ -610,16 +735,31 @@ mod tests {
         assert_eq!(target_amount(1), 1);
         assert_eq!(target_amount(16), 8);
         assert_eq!(tick_link(None, Some(&filter)), Step::Take(32));
-        assert_eq!(tick_link(Some(&stack("minecraft:stone", 64, 10)), Some(&filter)), Step::Take(22));
-        assert_eq!(tick_link(Some(&stack("minecraft:stone", 64, 32)), Some(&filter)), Step::Nothing);
-        assert_eq!(tick_link(Some(&stack("minecraft:stone", 64, 50)), Some(&filter)), Step::Deposit(18));
+        assert_eq!(
+            tick_link(Some(&stack("minecraft:stone", 64, 10)), Some(&filter)),
+            Step::Take(22)
+        );
+        assert_eq!(
+            tick_link(Some(&stack("minecraft:stone", 64, 32)), Some(&filter)),
+            Step::Nothing
+        );
+        assert_eq!(
+            tick_link(Some(&stack("minecraft:stone", 64, 50)), Some(&filter)),
+            Step::Deposit(18)
+        );
     }
 
     #[test]
     fn a_link_ends_when_the_slot_holds_something_else_or_the_filter_goes() {
         let filter = item("minecraft:stone", 64);
-        assert_eq!(tick_link(Some(&stack("minecraft:dirt", 64, 5)), Some(&filter)), Step::Unlink);
-        assert_eq!(tick_link(Some(&stack("minecraft:stone", 64, 5)), None), Step::Unlink);
+        assert_eq!(
+            tick_link(Some(&stack("minecraft:dirt", 64, 5)), Some(&filter)),
+            Step::Unlink
+        );
+        assert_eq!(
+            tick_link(Some(&stack("minecraft:stone", 64, 5)), None),
+            Step::Unlink
+        );
     }
 
     #[test]
@@ -670,7 +810,11 @@ mod tests {
         let mut t = Toolbox::default();
         t.insert_item(0, stack("minecraft:stone", 64, 10), false, false);
         let mut kept = t.clone();
-        kept.apply_menu(vec![None; MENU_SLOTS], { let mut k = [false; COMPARTMENTS]; k[0] = true; k });
+        kept.apply_menu(vec![None; MENU_SLOTS], {
+            let mut k = [false; COMPARTMENTS];
+            k[0] = true;
+            k
+        });
         assert!(kept.filters[0].is_some());
         t.apply_menu(vec![None; MENU_SLOTS], [false; COMPARTMENTS]);
         assert!(t.filters[0].is_none());
@@ -708,7 +852,10 @@ mod tests {
         assert_eq!(t.redstone(), 1);
         let mut t = Toolbox::default();
         for c in 0..COMPARTMENTS {
-            assert!(t.insert_stacked(stack(&format!("minecraft:item_{c}"), 64, 256), false).is_none());
+            assert!(
+                t.insert_stacked(stack(&format!("minecraft:item_{c}"), 64, 256), false)
+                    .is_none()
+            );
         }
         assert_eq!(t.redstone(), 15);
     }
@@ -719,9 +866,18 @@ mod tests {
         filters[2] = Some(item("minecraft:stone", 64));
         let counts = [0, 0, 5, 0, 0, 0, 0, 0];
         let stone = item("minecraft:stone", 64);
-        assert_eq!(sneak_click(&filters, counts, Some(&stone), None), Click::Equip(2));
-        assert_eq!(sneak_click(&filters, counts, Some(&stone), Some(2)), Click::Unequip);
-        assert_eq!(sneak_click(&filters, counts, Some(&item("minecraft:dirt", 64)), None), Click::Nothing);
+        assert_eq!(
+            sneak_click(&filters, counts, Some(&stone), None),
+            Click::Equip(2)
+        );
+        assert_eq!(
+            sneak_click(&filters, counts, Some(&stone), Some(2)),
+            Click::Unequip
+        );
+        assert_eq!(
+            sneak_click(&filters, counts, Some(&item("minecraft:dirt", 64)), None),
+            Click::Nothing
+        );
     }
 
     #[test]
@@ -731,7 +887,10 @@ mod tests {
         filters[5] = Some(item("minecraft:dirt", 64));
         let counts = [0, 3, 0, 0, 0, 9, 0, 0];
         assert_eq!(sneak_click(&filters, counts, None, None), Click::Equip(1));
-        assert_eq!(sneak_click(&filters, counts, None, Some(1)), Click::Equip(5));
+        assert_eq!(
+            sneak_click(&filters, counts, None, Some(1)),
+            Click::Equip(5)
+        );
         assert_eq!(sneak_click(&filters, counts, None, Some(5)), Click::Unequip);
         assert_eq!(sneak_click(&filters, [0; 8], None, None), Click::Nothing);
     }

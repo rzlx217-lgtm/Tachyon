@@ -35,14 +35,14 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::item_vault::{self as rules, Axis, Need, Part, Region, SLOTS};
-use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityContainerEvent, BlockEntityEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, HasAnalogOutputEvent,
     Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, ServerTickEvent,
     ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::item_vault::{self as rules, Axis, Need, Part, Region, SLOTS};
+use create_kinetics::{Dir, Pos, looking};
 
 use super::diodes_signal as signal;
 use crate::util;
@@ -97,7 +97,10 @@ fn part_tags(pos: Pos, part: &Part) -> Vec<(&'static str, Option<Tag>)> {
         ),
         (SIZE, Some(Tag::Int(part.width))),
         (LENGTH, Some(Tag::Int(part.length))),
-        (UNINITIALIZED, part.update_connectivity.then_some(Tag::Byte(1))),
+        (
+            UNINITIALIZED,
+            part.update_connectivity.then_some(Tag::Byte(1)),
+        ),
     ]
 }
 
@@ -151,7 +154,9 @@ fn container() -> ModContainer {
 // --- the multi-block, through the game ----------------------------------------------------------------
 
 fn axis_of(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)
+    host.block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
 }
 
 type Loader<'a> = Box<dyn FnMut(Pos) -> Option<Part> + 'a>;
@@ -263,7 +268,16 @@ fn verify(host: &mut dyn Host, pos: Pos, part: &Part, entity: &mut ModBlockEntit
         if covered {
             return false;
         }
-        let changes = vec![(pos, Part { controller: pos, width: 1, length: 1, update_connectivity: true, ..part.clone() })];
+        let changes = vec![(
+            pos,
+            Part {
+                controller: pos,
+                width: 1,
+                length: 1,
+                update_connectivity: true,
+                ..part.clone()
+            },
+        )];
         apply(host, Some((pos, entity)), changes);
         return true;
     }
@@ -280,7 +294,10 @@ fn verify(host: &mut dyn Host, pos: Pos, part: &Part, entity: &mut ModBlockEntit
             continue;
         }
         // A block is missing: the vault comes apart.
-        let missing = Part { controller: pos, ..part.clone() };
+        let missing = Part {
+            controller: pos,
+            ..part.clone()
+        };
         let changes = solve(&*host, Some((pos, part.clone())), |region| {
             rules::split_removed(region, at, missing);
         });
@@ -302,7 +319,9 @@ fn hopper_needs(host: &dyn Host, pos: Pos) -> (bool, bool) {
         if !matches!(name.as_str(), "minecraft:hopper" | "minecraft:dropper") {
             continue;
         }
-        let facing = host.block_property(beside, "facing").and_then(|f| Dir::from_name(&f));
+        let facing = host
+            .block_property(beside, "facing")
+            .and_then(|f| Dir::from_name(&f));
         if facing == Some(dir.opposite()) {
             room = true;
         }
@@ -314,7 +333,10 @@ fn hopper_needs(host: &dyn Host, pos: Pos) -> (bool, bool) {
 }
 
 fn stacks_in(items: &[Option<ItemStack>]) -> usize {
-    items.iter().filter(|slot| slot.as_ref().is_some_and(|s| s.count > 0)).count()
+    items
+        .iter()
+        .filter(|slot| slot.as_ref().is_some_and(|s| s.count > 0))
+        .count()
 }
 
 /// `rules::serve` for the block at `pos`: see the module's differences from Create.
@@ -443,7 +465,10 @@ fn combined(table: &HashMap<(u8, Pos), Entry>, level: u8, entry: &Entry) -> (i32
             non_empty += e.non_empty;
         }
     }
-    (rules::comparator_signal(fullness, non_empty, members.len() * SLOTS), members)
+    (
+        rules::comparator_signal(fullness, non_empty, members.len() * SLOTS),
+        members,
+    )
 }
 
 fn entry_of(host: &dyn Host, part: &Part, entity: &ModBlockEntity, seen: i64) -> Entry {
@@ -452,7 +477,10 @@ fn entry_of(host: &dyn Host, part: &Part, entity: &ModBlockEntity, seen: i64) ->
         if stack.count == 0 {
             continue;
         }
-        let max = host.max_stack_size(&stack.item).unwrap_or(64).min(SLOT_LIMIT);
+        let max = host
+            .max_stack_size(&stack.item)
+            .unwrap_or(64)
+            .min(SLOT_LIMIT);
         fullness += stack.count as f32 / max as f32;
         non_empty += 1;
     }
@@ -552,12 +580,17 @@ impl Hooks for Vaults {
 
     /// Prunes the blocks that stopped ticking (their chunk unloaded, or the block went).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = TABLE.lock() {
                 table.retain(|_, entry| now - entry.seen < MAX_AGE);
                 if let Ok(mut signals) = SIGNALS.lock() {
-                    signals.retain(|(level, controller), _| table.contains_key(&(*level, *controller)));
+                    signals.retain(|(level, controller), _| {
+                        table.contains_key(&(*level, *controller))
+                    });
                 }
             }
         }
@@ -634,9 +667,15 @@ impl Hooks for Vaults {
             }
         }
         let axis = axis.unwrap_or_else(|| {
-            if matches!(looking(context.yaw, 0.0), Dir::East | Dir::West) { "x" } else { "z" }
+            if matches!(looking(context.yaw, 0.0), Dir::East | Dir::West) {
+                "x"
+            } else {
+                "z"
+            }
         });
-        level.state_with_property(event.state, "axis", axis).map(Some)
+        level
+            .state_with_property(event.state, "axis", axis)
+            .map(Some)
     }
 
     /// `ItemVaultBlock.hasAnalogOutputSignal`.
@@ -666,7 +705,15 @@ mod tests {
     use crate::machines::diodes_signal::fake::Registry;
 
     fn entry(controller: Pos, width: i32, length: i32, fullness: f32, non_empty: usize) -> Entry {
-        Entry { controller, width, length, axis: Axis::X, fullness, non_empty, seen: 0 }
+        Entry {
+            controller,
+            width,
+            length,
+            axis: Axis::X,
+            fullness,
+            non_empty,
+            seen: 0,
+        }
     }
 
     #[test]
@@ -712,7 +759,13 @@ mod tests {
         }
         assert!(read_pos(&nbt).is_none());
         assert_eq!(read_part(&nbt, pos, Axis::Z), part);
-        let member = Part { controller: [0, 0, 0], ..part.clone() };
-        assert_eq!(part_tags(pos, &member)[0].1, Some(Tag::IntArray(vec![0, 0, 0])));
+        let member = Part {
+            controller: [0, 0, 0],
+            ..part.clone()
+        };
+        assert_eq!(
+            part_tags(pos, &member)[0].1,
+            Some(Tag::IntArray(vec![0, 0, 0]))
+        );
     }
 }

@@ -37,16 +37,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::TextExt;
+use crate::compat::{
+    AttachmentCodec, AttachmentType, ComponentTypesEvent, Compound, EntityTickListenedEvent,
+    EntityTickPostEvent, Flow, Holder, Hooks, Host, InteractEntityEvent, ItemStack,
+    PlayerTickEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::cart_assembler::{self as rules, Mode};
 use create_kinetics::rules::contraption::{self as search, Config, Fail, State, Transform};
 use create_kinetics::rules::seat;
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::TextExt;
-use crate::compat::{
-    AttachmentCodec, AttachmentType, ComponentTypesEvent, Compound, EntityTickListenedEvent,
-    EntityTickPostEvent, Flow, Holder, Hooks, Host, InteractEntityEvent, ItemStack, PlayerTickEvent, Tag, Text,
-    UseItemOnEvent,
-};
 
 use super::contraption::{self as engine, HostWorld, Moving};
 use super::{coupling, minecart_run};
@@ -134,7 +134,10 @@ fn int(nbt: &Compound, key: &str) -> Option<i32> {
 /// The attachment's compound for a structure: `for_client` leaves the blocks' own data out.
 pub fn write(carried: &Carried, for_client: bool) -> Compound {
     let mut nbt = Compound::new();
-    nbt.insert("Contraption".into(), Tag::Compound(carried.moving.to_nbt(for_client)));
+    nbt.insert(
+        "Contraption".into(),
+        Tag::Compound(carried.moving.to_nbt(for_client)),
+    );
     nbt.insert("InitialYaw".into(), Tag::Int(carried.initial_yaw));
     nbt.insert("Mode".into(), Tag::Int(carried.mode.index()));
     if let Some(start) = carried.start_yaw {
@@ -164,19 +167,33 @@ pub fn read(nbt: &Compound) -> Option<Carried> {
 }
 
 pub(super) fn carried_by(host: &mut dyn Host, carrier: u32) -> Option<Carried> {
-    let nbt = DATA.get_existing(host.new_server(), Holder::Entity(carrier)).ok().flatten()?;
+    let nbt = DATA
+        .get_existing(host.new_server(), Holder::Entity(carrier))
+        .ok()
+        .flatten()?;
     read(&nbt)
 }
 
 fn store(host: &mut dyn Host, carrier: u32, carried: &Carried) -> bool {
     // The game's collision shapes ride in the synced half, for the client's own collider.
     let at = position_of(host, carrier).unwrap_or([0.0; 3]);
-    minecart_run::fill_shapes(host, [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32], &carried.moving);
+    minecart_run::fill_shapes(
+        host,
+        [
+            at[0].floor() as i32,
+            at[1].floor() as i32,
+            at[2].floor() as i32,
+        ],
+        &carried.moving,
+    );
     let data = write(carried, false);
     let view = write(carried, true);
     let server = host.new_server();
-    DATA.set(&mut *server, Holder::Entity(carrier), data).is_ok()
-        && VIEW.set(&mut *server, Holder::Entity(carrier), view).is_ok()
+    DATA.set(&mut *server, Holder::Entity(carrier), data)
+        .is_ok()
+        && VIEW
+            .set(&mut *server, Holder::Entity(carrier), view)
+            .is_ok()
 }
 
 /// The entities that make up the structure keyed by `key` in the solid tables, when it is a cart's: the carrier and the
@@ -220,7 +237,9 @@ fn near(host: &mut dyn Host, at: [f64; 3], radius: f64) -> Vec<u32> {
 
 /// Everything that rides `cart` (`getPassengers`).
 pub fn passengers(host: &mut dyn Host, cart: u32) -> Vec<u32> {
-    let Some(at) = position_of(host, cart) else { return Vec::new() };
+    let Some(at) = position_of(host, cart) else {
+        return Vec::new();
+    };
     near(host, at, 2.0)
         .into_iter()
         .filter(|id| *id != cart && host.vehicle_of(*id) == Some(cart))
@@ -231,14 +250,18 @@ pub fn passengers(host: &mut dyn Host, cart: u32) -> Vec<u32> {
 pub fn carrier_of(host: &mut dyn Host, cart: u32) -> Option<u32> {
     passengers(host, cart).into_iter().find(|id| {
         kind_of(host, *id).as_deref() == Some(CARRIER)
-            && DATA.has(host.new_server(), Holder::Entity(*id)).unwrap_or(false)
+            && DATA
+                .has(host.new_server(), Holder::Entity(*id))
+                .unwrap_or(false)
     })
 }
 
 /// The cart a carrier rides, if it holds a structure.
 fn cart_of(host: &mut dyn Host, carrier: u32) -> Option<u32> {
     if kind_of(host, carrier).as_deref() != Some(CARRIER)
-        || !DATA.has(host.new_server(), Holder::Entity(carrier)).unwrap_or(false)
+        || !DATA
+            .has(host.new_server(), Holder::Entity(carrier))
+            .unwrap_or(false)
     {
         return None;
     }
@@ -264,7 +287,9 @@ pub fn assemble(
         return Ok(false);
     }
     let found = {
-        let Some(world) = HostWorld::new(&*host) else { return Ok(false) };
+        let Some(world) = HostWorld::new(&*host) else {
+            return Ok(false);
+        };
         let config = Config {
             forced: None,
             anchoring: &|p| p == anchor,
@@ -304,10 +329,16 @@ pub fn assemble(
 
     let dimension = host.dimension();
     let mut initial = rules::horizontal_direction(shape, backwards);
-    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else { return Ok(false) };
+    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else {
+        return Ok(false);
+    };
     if let Some(partner) = connected {
         // `cart.setPos(assembler)` and `tryToCoupleCarts(null, ..)`: the two carts are coupled before the structure leaves.
-        let centre = [f64::from(anchor[0]) + 0.5, f64::from(anchor[1]), f64::from(anchor[2]) + 0.5];
+        let centre = [
+            f64::from(anchor[0]) + 0.5,
+            f64::from(anchor[1]),
+            f64::from(anchor[2]) + 0.5,
+        ];
         if let Some(entity) = host.entity(cart) {
             host.entity_teleport_to(entity, centre, None);
         }
@@ -331,13 +362,20 @@ pub fn assemble(
 
     // The carrier first: if it can't ride, nothing has left the world.
     let at = position_of(host, cart).unwrap_or(util::centre(anchor));
-    let Some(carrier) = summon_carrier(host, at, cart_uuid) else { return Ok(false) };
+    let Some(carrier) = summon_carrier(host, at, cart_uuid) else {
+        return Ok(false);
+    };
     if !store(host, carrier, &carried) {
         host.remove_entity(dimension, carrier);
         return Ok(false);
     }
     // `removeBlocksFromWorld`: an anchor's cell stays (it is an assembler).
-    engine::remove_from_world(host, &carried.moving, &|local| util::add(local, anchor), &mut |_, _, state| state.is(ANCHOR));
+    engine::remove_from_world(
+        host,
+        &carried.moving,
+        &|local| util::add(local, anchor),
+        &mut |_, _, state| state.is(ANCHOR),
+    );
     ACTIVE.store(true, Ordering::Relaxed);
     // `AllSoundEvents.CONTRAPTION_ASSEMBLE`.
     util::create_sound_at(host, "contraption_assemble", anchor, 1.0, 1.0);
@@ -352,7 +390,9 @@ fn assemblable_cart_at(host: &mut dyn Host, pos: Pos, not: u32) -> Option<u32> {
         if id == not {
             continue;
         }
-        let Some(kind) = kind_of(host, id) else { continue };
+        let Some(kind) = kind_of(host, id) else {
+            continue;
+        };
         if is_minecart(&kind) && rules::can_assemble_to(&kind, kind == "minecraft:minecart") {
             return Some(id);
         }
@@ -364,15 +404,25 @@ fn assemblable_cart_at(host: &mut dyn Host, pos: Pos, not: u32) -> Option<u32> {
 fn summon_carrier(host: &mut dyn Host, at: [f64; 3], cart_uuid: u128) -> Option<u32> {
     let dimension = host.dimension();
     let mut nbt = Compound::new();
-    nbt.insert("Tags".into(), Tag::List(vec![Tag::String(CARRIER_TAG.into())]));
-    for flag in ["NoAI", "Silent", "Invulnerable", "PersistenceRequired", "NoGravity"] {
+    nbt.insert(
+        "Tags".into(),
+        Tag::List(vec![Tag::String(CARRIER_TAG.into())]),
+    );
+    for flag in [
+        "NoAI",
+        "Silent",
+        "Invulnerable",
+        "PersistenceRequired",
+        "NoGravity",
+    ] {
         nbt.insert(flag.into(), Tag::Byte(1));
     }
     // A chicken that never lays an egg.
     nbt.insert("EggLayTime".into(), Tag::Int(i32::MAX));
     let id = host.summon(dimension, CARRIER, at, nbt)?;
     let uuid = host.entity(id).and_then(|e| host.entity_uuid(e));
-    let riding = uuid.is_some_and(|uuid| host.run_command(&seat::ride_command(dimension, uuid, cart_uuid)));
+    let riding =
+        uuid.is_some_and(|uuid| host.run_command(&seat::ride_command(dimension, uuid, cart_uuid)));
     if !riding {
         host.remove_entity(dimension, id);
         return None;
@@ -386,23 +436,44 @@ fn summon_carrier(host: &mut dyn Host, at: [f64; 3], cart_uuid: u128) -> Option<
 /// when the other cart is on an assembler that disassembles too; the carts are then uncoupled and the structure
 /// stands as turned, not forced to the assembler's way.
 pub fn disassemble(host: &mut dyn Host, at: Pos, cart: u32, direction: Dir) -> bool {
-    let Some(carrier) = carrier_of(host, cart) else { return false };
-    let Some(carried) = carried_by(host, carrier) else { return false };
+    let Some(carrier) = carrier_of(host, cart) else {
+        return false;
+    };
+    let Some(carried) = carried_by(host, carrier) else {
+        return false;
+    };
     if carried.coupled {
-        let Some(partner) = minecart_run::partner_of(carrier) else { return false };
+        let Some(partner) = minecart_run::partner_of(carrier) else {
+            return false;
+        };
         if !super::cart_assembler::cart_on_disassembler(host, partner) {
             return false;
         }
         coupling::decouple(host, cart, partner);
         let yaw = minecart_run::heading_of(carrier).unwrap_or(carried.initial_yaw as f32);
         let angle = carried.initial_yaw as f32 - yaw;
-        let cell = position_of(host, carrier)
-            .map_or(at, |p| [p[0].floor() as i32, (p[1] + 0.5).floor() as i32, p[2].floor() as i32]);
-        set_down(host, carrier, &carried, Transform::from_angle(cell, Axis::Y, angle));
+        let cell = position_of(host, carrier).map_or(at, |p| {
+            [
+                p[0].floor() as i32,
+                (p[1] + 0.5).floor() as i32,
+                p[2].floor() as i32,
+            ]
+        });
+        set_down(
+            host,
+            carrier,
+            &carried,
+            Transform::from_angle(cell, Axis::Y, angle),
+        );
         return true;
     }
     let angle = rules::set_down_angle(carried.initial_yaw as f32, direction);
-    set_down(host, carrier, &carried, Transform::from_angle(at, Axis::Y, angle));
+    set_down(
+        host,
+        carrier,
+        &carried,
+        Transform::from_angle(at, Axis::Y, angle),
+    );
     true
 }
 
@@ -413,7 +484,9 @@ fn set_down(host: &mut dyn Host, carrier: u32, carried: &Carried, transform: Tra
     // is in the structure it hands back, which the set-down places from.
     let moving = minecart_run::forget(host, carrier).unwrap_or_else(|| carried.moving.clone());
     // `customBlockPlacement`: the Minecart Anchor is not placed, its cell is the assembler.
-    engine::place_in_world(host, &moving, &transform, &mut |_, _, state| state.is(ANCHOR));
+    engine::place_in_world(host, &moving, &transform, &mut |_, _, state| {
+        state.is(ANCHOR)
+    });
     host.dismount(carrier);
     host.remove_entity(dimension, carrier);
     lock(&LOOSE).remove(&carrier);
@@ -425,7 +498,12 @@ fn set_down(host: &mut dyn Host, carrier: u32, carried: &Carried, transform: Tra
 /// The saved size of a tag, for `ContraptionPickupLimiting`: a count of its bytes.
 fn approximate_size(tag: &Tag) -> usize {
     match tag {
-        Tag::Compound(c) => c.iter().map(|(k, v)| k.to_string_lossy().len() + 3 + approximate_size(v)).sum::<usize>() + 1,
+        Tag::Compound(c) => {
+            c.iter()
+                .map(|(k, v)| k.to_string_lossy().len() + 3 + approximate_size(v))
+                .sum::<usize>()
+                + 1
+        }
         Tag::List(l) => l.iter().map(approximate_size).sum::<usize>() + 5,
         Tag::String(s) => s.to_string_lossy().len() + 2,
         Tag::ByteArray(b) => b.len() + 4,
@@ -436,29 +514,47 @@ fn approximate_size(tag: &Tag) -> usize {
 }
 
 fn say(host: &mut dyn Host, player: u128, key: &str, fallback: &str) {
-    host.action_bar(player, Text::translate_with_fallback(key, fallback, &[]).with_color(0xFF5555));
+    host.action_bar(
+        player,
+        Text::translate_with_fallback(key, fallback, &[]).with_color(0xFF5555),
+    );
 }
 
 /// `MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`.
 fn pick_up(host: &mut dyn Host, player: u128, creative: bool, cart: u32, carrier: u32) -> Flow {
-    let Some(kind) = kind_of(host, cart) else { return Flow::Continue };
-    let Some(item) = rules::item_for_cart(&kind) else { return Flow::Continue };
-    let Some(carried) = carried_by(host, carrier) else { return Flow::Continue };
+    let Some(kind) = kind_of(host, cart) else {
+        return Flow::Continue;
+    };
+    let Some(item) = rules::item_for_cart(&kind) else {
+        return Flow::Continue;
+    };
+    let Some(carried) = carried_by(host, carrier) else {
+        return Flow::Continue;
+    };
     let stored = {
         let mut nbt = write(&carried, false);
         nbt.insert("InitialOrientation".into(), Tag::Int(carried.initial_yaw));
         nbt
     };
     if approximate_size(&Tag::Compound(stored.clone())) > rules::PICKUP_LIMIT {
-        say(host, player, "create.contraption.minecart_contraption_too_big",
-            "This Minecart Contraption is too big to be picked up");
+        say(
+            host,
+            player,
+            "create.contraption.minecart_contraption_too_big",
+            "This Minecart Contraption is too big to be picked up",
+        );
         return Flow::Cancel;
     }
     let mut id = Compound::new();
     id.insert("id".into(), Tag::String(item.into()));
     id.insert("count".into(), Tag::Int(1));
-    let Some(mut stack) = util::stack_of(&Tag::Compound(id)) else { return Flow::Continue };
-    if host.set_component(&mut stack, COMPONENT, Tag::Compound(stored)).is_err() {
+    let Some(mut stack) = util::stack_of(&Tag::Compound(id)) else {
+        return Flow::Continue;
+    };
+    if host
+        .set_component(&mut stack, COMPONENT, Tag::Compound(stored))
+        .is_err()
+    {
         return Flow::Continue;
     }
     let _ = creative;
@@ -479,7 +575,9 @@ fn pick_up(host: &mut dyn Host, player: u128, creative: bool, cart: u32, carrier
 
 /// `MinecartContraptionItem.addContraptionToMinecart`: puts the structure the item holds on a new `cart`.
 fn add_to_cart(host: &mut dyn Host, cart: u32, stored: &Compound, new_facing: Option<Dir>) -> bool {
-    let Some(mut carried) = read(stored) else { return false };
+    let Some(mut carried) = read(stored) else {
+        return false;
+    };
     if let Some(initial) = int(stored, "InitialOrientation") {
         carried.initial_yaw = initial;
     }
@@ -487,9 +585,13 @@ fn add_to_cart(host: &mut dyn Host, cart: u32, stored: &Compound, new_facing: Op
     // A picked-up structure over a pair of carts isn't kept: it goes back on one cart.
     carried.coupled = false;
     carried.partner = None;
-    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else { return false };
+    let Some(cart_uuid) = host.entity(cart).and_then(|e| host.entity_uuid(e)) else {
+        return false;
+    };
     let at = position_of(host, cart).unwrap_or([0.0; 3]);
-    let Some(carrier) = summon_carrier(host, at, cart_uuid) else { return false };
+    let Some(carrier) = summon_carrier(host, at, cart_uuid) else {
+        return false;
+    };
     if !store(host, carrier, &carried) {
         let dimension = host.dimension();
         host.remove_entity(dimension, carrier);
@@ -537,16 +639,26 @@ impl Hooks for Carts {
             // `InteractionResult.FAIL`.
             return Flow::Cancel;
         }
-        let Some(stored) = stored_of(event.stack) else { return Flow::Cancel };
-        let Some(player) = host.acting_player() else { return Flow::Cancel };
+        let Some(stored) = stored_of(event.stack) else {
+            return Flow::Cancel;
+        };
+        let Some(player) = host.acting_player() else {
+            return Flow::Cancel;
+        };
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
         util::click_taken(host, player.uuid, pos);
-        let ascending = host.block_property(pos, "shape").is_some_and(|s| s.starts_with("ascending"));
+        let ascending = host
+            .block_property(pos, "shape")
+            .is_some_and(|s| s.starts_with("ascending"));
         let height = rules::cart_height(ascending);
         let dimension = host.dimension();
-        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + height, f64::from(pos[2]) + 0.5];
+        let at = [
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]) + height,
+            f64::from(pos[2]) + 0.5,
+        ];
         let Some(cart) = host.summon(dimension, cart_kind, at, Compound::new()) else {
             return Flow::Cancel;
         };
@@ -563,26 +675,42 @@ impl Hooks for Carts {
 
     /// The Wrench on a cart that carries a structure, or on the structure's carrier.
     fn interact_entity(&self, host: &mut dyn Host, event: &mut InteractEntityEvent<'_>) -> Flow {
-        let Some(stack) = event.stack else { return Flow::Continue };
+        let Some(stack) = event.stack else {
+            return Flow::Continue;
+        };
         if &*stack.item != util::WRENCH || !event.main_hand {
             return Flow::Continue;
         }
-        let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
+        let Ok(id) = u32::try_from(event.entity) else {
+            return Flow::Continue;
+        };
         let (cart, carrier) = if event.kind == CARRIER {
-            let Some(cart) = cart_of(host, id) else { return Flow::Continue };
+            let Some(cart) = cart_of(host, id) else {
+                return Flow::Continue;
+            };
             (cart, id)
         } else if is_minecart(event.kind) {
-            let Some(carrier) = carrier_of(host, id) else { return Flow::Continue };
+            let Some(carrier) = carrier_of(host, id) else {
+                return Flow::Continue;
+            };
             (id, carrier)
         } else {
             return Flow::Continue;
         };
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
         util::click_taken(host, player.uuid, [0, 0, 0]);
-        pick_up(host, player.uuid, player.game_mode == util::CREATIVE, cart, carrier)
+        pick_up(
+            host,
+            player.uuid,
+            player.game_mode == util::CREATIVE,
+            cart,
+            carrier,
+        )
     }
 
     fn entity_tick_listened(&self, _: &mut dyn Host, event: &mut EntityTickListenedEvent) {
@@ -598,7 +726,10 @@ impl Hooks for Carts {
             return;
         }
         let id = event.entity;
-        if !DATA.has(host.new_server(), Holder::Entity(id)).unwrap_or(false) {
+        if !DATA
+            .has(host.new_server(), Holder::Entity(id))
+            .unwrap_or(false)
+        {
             return;
         }
         if host.vehicle_of(id).is_some() {
@@ -615,9 +746,17 @@ impl Hooks for Carts {
         if waited < LOOSE_TICKS {
             return;
         }
-        let Some(carried) = carried_by(host, id) else { return };
-        let Some(at) = position_of(host, id) else { return };
-        let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+        let Some(carried) = carried_by(host, id) else {
+            return;
+        };
+        let Some(at) = position_of(host, id) else {
+            return;
+        };
+        let cell = [
+            at[0].floor() as i32,
+            at[1].floor() as i32,
+            at[2].floor() as i32,
+        ];
         set_down(host, id, &carried, Transform::translation(cell));
     }
 
@@ -630,10 +769,14 @@ impl Hooks for Carts {
         if n % DISCOVERY_EVERY != 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let found = near(host, player.position, 48.0).into_iter().any(|id| {
             kind_of(host, id).as_deref() == Some(CARRIER)
-                && DATA.has(host.new_server(), Holder::Entity(id)).unwrap_or(false)
+                && DATA
+                    .has(host.new_server(), Holder::Entity(id))
+                    .unwrap_or(false)
         });
         if found {
             ACTIVE.store(true, Ordering::Relaxed);

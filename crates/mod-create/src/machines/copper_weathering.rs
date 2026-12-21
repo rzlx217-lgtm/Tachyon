@@ -10,8 +10,8 @@
 //! Vanilla weathers by block name, which a mod's block never joins (`recipes_of_type` and friends have the same gap), so
 //! none of this happens by itself on a template of `minecraft:copper_block`.
 
-use create_kinetics::rules::copper_weathering::{self as rules, Piece};
 use crate::compat::{Flow, Hooks, Host, RandomSource, UseItemOnEvent};
+use create_kinetics::rules::copper_weathering::{self as rules, Piece};
 use mod_api::{BlockUpdateFlags, LevelWriteHost, RandomTickEvent};
 
 use crate::util;
@@ -47,7 +47,11 @@ pub fn random_tick(level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) 
     let mut near = Vec::new();
     for [dx, dy, dz] in rules::offsets() {
         let at = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
-        if let Some(age) = level.block_state(at).and_then(|state| level.state_block(state)).and_then(rules::neighbour_age) {
+        if let Some(age) = level
+            .block_state(at)
+            .and_then(|state| level.state_block(state))
+            .and_then(rules::neighbour_age)
+        {
             near.push(age);
         }
     }
@@ -63,15 +67,22 @@ pub fn random_tick(level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) 
     };
     let properties = text.find('[').map_or("", |at| &text[at..]);
     if let Some(state) = level.block_state_id(&format!("{}{properties}", next.name())) {
-        level.set_block(pos, state, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
+        level.set_block(
+            pos,
+            state,
+            BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS,
+        );
     }
     mod_api::Flow::Cancel
 }
 
 /// Turns the block at `pos` into `to`, keeping the properties a slab or a stairs has.
 fn change(host: &mut dyn Host, pos: [i32; 3], from: Piece, to: Piece) {
-    let kept: Vec<(&str, String)> =
-        from.properties().iter().filter_map(|key| host.block_property(pos, key).map(|value| (*key, value))).collect();
+    let kept: Vec<(&str, String)> = from
+        .properties()
+        .iter()
+        .filter_map(|key| host.block_property(pos, key).map(|value| (*key, value)))
+        .collect();
     let dimension = host.dimension();
     let Some(state) = host.default_state(&to.name()) else {
         return;
@@ -114,7 +125,10 @@ impl Hooks for CopperWeathering {
             return Flow::Cancel;
         }
         // The honeycomb is used up outside creative (`stack.shrink(1)`).
-        if honeycomb && player.game_mode != util::CREATIVE && host.take_items(rules::HONEYCOMB, 1) != 1 {
+        if honeycomb
+            && player.game_mode != util::CREATIVE
+            && host.take_items(rules::HONEYCOMB, 1) != 1
+        {
             return Flow::Cancel;
         }
         change(host, pos, piece, to);

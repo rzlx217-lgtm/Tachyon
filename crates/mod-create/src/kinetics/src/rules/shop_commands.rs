@@ -45,7 +45,11 @@ pub enum Gauge {
     /// `unlink`: every attached link is let go (`FactoryPanelConfigurationPacket.redstoneReset`).
     Unlink,
     /// `input <x> <y> <z> <slot> <amount>`: how much of that input one craft needs (`inputAmounts`).
-    Input { pos: [i32; 3], slot: Slot, amount: i32 },
+    Input {
+        pos: [i32; 3],
+        slot: Slot,
+        amount: i32,
+    },
     /// `disconnect <x> <y> <z> <slot>`: remove an input (`removeConnection`).
     Disconnect { pos: [i32; 3], slot: Slot },
     /// `move <x> <y> <z> <slot>`: relocate this panel to a free slot of a Factory Gauge (`FactoryPanelBehaviour.moveTo`).
@@ -63,7 +67,9 @@ pub fn parse_slot(text: &str) -> Result<Slot, String> {
         "top_right" | "tr" => Ok(Slot::TopRight),
         "bottom_left" | "bl" => Ok(Slot::BottomLeft),
         "bottom_right" | "br" => Ok(Slot::BottomRight),
-        other => Err(format!("'{other}' is not a panel (top_left, top_right, bottom_left, bottom_right)")),
+        other => Err(format!(
+            "'{other}' is not a panel (top_left, top_right, bottom_left, bottom_right)"
+        )),
     }
 }
 
@@ -95,15 +101,21 @@ pub fn parse_gauge(line: &str) -> Result<Gauge, String> {
         return Ok(Gauge::Show);
     };
     match *first {
-        "slot" => Ok(Gauge::Slot(parse_slot(words.get(1).ok_or("Use /gauge slot <top_left|top_right|bottom_left|bottom_right>")?)?)),
+        "slot" => Ok(Gauge::Slot(parse_slot(words.get(1).ok_or(
+            "Use /gauge slot <top_left|top_right|bottom_left|bottom_right>",
+        )?)?)),
         "item" => Ok(Gauge::Item(match words.get(1) {
             None => ItemArg::Held,
             Some(&"none") | Some(&"clear") => ItemArg::Clear,
             Some(id) => ItemArg::Id(item_id(id)),
         })),
         "amount" => {
-            let text = words.get(1).ok_or("Use /gauge amount <0-100> [items|stacks]")?;
-            let value: i32 = text.parse().map_err(|_| format!("'{text}' is not an amount"))?;
+            let text = words
+                .get(1)
+                .ok_or("Use /gauge amount <0-100> [items|stacks]")?;
+            let value: i32 = text
+                .parse()
+                .map_err(|_| format!("'{text}' is not an amount"))?;
             if !(0..=MAX_TARGET).contains(&value) {
                 return Err(format!("The target is 0 to {MAX_TARGET}"));
             }
@@ -117,34 +129,53 @@ pub fn parse_gauge(line: &str) -> Result<Gauge, String> {
         "address" => Ok(Gauge::Address(rest_after(line, 1).to_owned())),
         "output" => {
             let text = words.get(1).ok_or("Use /gauge output <n>")?;
-            text.parse::<u32>().ok().filter(|n| *n > 0).map(Gauge::Output).ok_or_else(|| format!("'{text}' is not an amount"))
+            text.parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(Gauge::Output)
+                .ok_or_else(|| format!("'{text}' is not an amount"))
         }
         "promises" => match words.get(1) {
             Some(&"never") => Ok(Gauge::Promises(-1)),
             Some(&"30s") => Ok(Gauge::Promises(0)),
-            Some(text) => {
-                text.parse::<i32>().ok().filter(|n| *n > 0).map(Gauge::Promises).ok_or_else(|| format!("'{text}' is not never, 30s or minutes"))
-            }
+            Some(text) => text
+                .parse::<i32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(Gauge::Promises)
+                .ok_or_else(|| format!("'{text}' is not never, 30s or minutes")),
             None => Err("Use /gauge promises <never|30s|minutes>".to_owned()),
         },
         "clearpromises" => Ok(Gauge::ClearPromises),
         "connect" if words.len() == 4 => {
             let mut pos = [0; 3];
             for (i, word) in words[1..4].iter().enumerate() {
-                pos[i] = word.parse().map_err(|_| "Use /gauge connect <x> <y> <z> [slot]".to_owned())?;
+                pos[i] = word
+                    .parse()
+                    .map_err(|_| "Use /gauge connect <x> <y> <z> [slot]".to_owned())?;
             }
             Ok(Gauge::ConnectLink { pos })
         }
         "unlink" => Ok(Gauge::Unlink),
-        "connect" => parse_pos_slot(&words, "Use /gauge connect <x> <y> <z> <slot>").map(|(pos, slot)| Gauge::Connect { pos, slot }),
-        "disconnect" => parse_pos_slot(&words, "Use /gauge disconnect <x> <y> <z> <slot>").map(|(pos, slot)| Gauge::Disconnect { pos, slot }),
+        "connect" => parse_pos_slot(&words, "Use /gauge connect <x> <y> <z> <slot>")
+            .map(|(pos, slot)| Gauge::Connect { pos, slot }),
+        "disconnect" => parse_pos_slot(&words, "Use /gauge disconnect <x> <y> <z> <slot>")
+            .map(|(pos, slot)| Gauge::Disconnect { pos, slot }),
         "input" => {
-            let (pos, slot) = parse_pos_slot(&words, "Use /gauge input <x> <y> <z> <slot> <amount>")?;
-            let text = words.get(5).ok_or("Use /gauge input <x> <y> <z> <slot> <amount>")?;
-            let amount = text.parse::<i32>().ok().filter(|n| *n >= 0).ok_or_else(|| format!("'{text}' is not an amount"))?;
+            let (pos, slot) =
+                parse_pos_slot(&words, "Use /gauge input <x> <y> <z> <slot> <amount>")?;
+            let text = words
+                .get(5)
+                .ok_or("Use /gauge input <x> <y> <z> <slot> <amount>")?;
+            let amount = text
+                .parse::<i32>()
+                .ok()
+                .filter(|n| *n >= 0)
+                .ok_or_else(|| format!("'{text}' is not an amount"))?;
             Ok(Gauge::Input { pos, slot, amount })
         }
-        "move" => parse_pos_slot(&words, "Use /gauge move <x> <y> <z> <slot>").map(|(pos, slot)| Gauge::Move { pos, slot }),
+        "move" => parse_pos_slot(&words, "Use /gauge move <x> <y> <z> <slot>")
+            .map(|(pos, slot)| Gauge::Move { pos, slot }),
         "bend" => Ok(Gauge::Bend),
         "reset" => Ok(Gauge::Reset),
         other => Err(format!(
@@ -176,10 +207,15 @@ pub fn parse_cloth(line: &str) -> Result<Cloth, String> {
         "price" => match words.get(1) {
             Some(&"none") => Ok(Cloth::NoPrice),
             Some(text) => {
-                let n: i32 = text.parse().map_err(|_| format!("'{text}' is not an amount"))?;
+                let n: i32 = text
+                    .parse()
+                    .map_err(|_| format!("'{text}' is not an amount"))?;
                 Ok(Cloth::Price(n.clamp(1, 100)))
             }
-            None => Err("Use /cloth price <1-100|none>; sneak-click the cloth with the price item first".to_owned()),
+            None => Err(
+                "Use /cloth price <1-100|none>; sneak-click the cloth with the price item first"
+                    .to_owned(),
+            ),
         },
         "owner" => Ok(Cloth::Owner),
         other => Err(format!("Unknown: /cloth {other} (price, owner)")),
@@ -208,30 +244,82 @@ mod tests {
     #[test]
     fn gauge_commands_parse() {
         assert_eq!(parse_gauge(""), Ok(Gauge::Show));
-        assert_eq!(parse_gauge("move 1 64 -2 tr"), Ok(Gauge::Move { pos: [1, 64, -2], slot: Slot::TopRight }));
+        assert_eq!(
+            parse_gauge("move 1 64 -2 tr"),
+            Ok(Gauge::Move {
+                pos: [1, 64, -2],
+                slot: Slot::TopRight
+            })
+        );
         assert!(parse_gauge("move 1 64").is_err());
-        assert_eq!(parse_gauge("connect 3 64 -1"), Ok(Gauge::ConnectLink { pos: [3, 64, -1] }));
-        assert_eq!(parse_gauge("connect 3 64 -1 tl"), Ok(Gauge::Connect { pos: [3, 64, -1], slot: Slot::TopLeft }));
+        assert_eq!(
+            parse_gauge("connect 3 64 -1"),
+            Ok(Gauge::ConnectLink { pos: [3, 64, -1] })
+        );
+        assert_eq!(
+            parse_gauge("connect 3 64 -1 tl"),
+            Ok(Gauge::Connect {
+                pos: [3, 64, -1],
+                slot: Slot::TopLeft
+            })
+        );
         assert!(parse_gauge("connect 3 x -1").is_err());
         assert_eq!(parse_gauge("unlink"), Ok(Gauge::Unlink));
         assert_eq!(parse_gauge("item"), Ok(Gauge::Item(ItemArg::Held)));
         assert_eq!(parse_gauge("item none"), Ok(Gauge::Item(ItemArg::Clear)));
-        assert_eq!(parse_gauge("item copper_ingot"), Ok(Gauge::Item(ItemArg::Id("minecraft:copper_ingot".into()))));
-        assert_eq!(parse_gauge("amount 64"), Ok(Gauge::Amount { value: 64, stacks: false }));
-        assert_eq!(parse_gauge("amount 3 stacks"), Ok(Gauge::Amount { value: 3, stacks: true }));
+        assert_eq!(
+            parse_gauge("item copper_ingot"),
+            Ok(Gauge::Item(ItemArg::Id("minecraft:copper_ingot".into())))
+        );
+        assert_eq!(
+            parse_gauge("amount 64"),
+            Ok(Gauge::Amount {
+                value: 64,
+                stacks: false
+            })
+        );
+        assert_eq!(
+            parse_gauge("amount 3 stacks"),
+            Ok(Gauge::Amount {
+                value: 3,
+                stacks: true
+            })
+        );
         assert!(parse_gauge("amount 101").is_err());
         assert!(parse_gauge("amount -1").is_err());
         assert!(parse_gauge("amount 4 boxes").is_err());
-        assert_eq!(parse_gauge("address Press Line 2"), Ok(Gauge::Address("Press Line 2".into())));
+        assert_eq!(
+            parse_gauge("address Press Line 2"),
+            Ok(Gauge::Address("Press Line 2".into()))
+        );
         assert_eq!(parse_gauge("output 2"), Ok(Gauge::Output(2)));
         assert!(parse_gauge("output 0").is_err());
         assert_eq!(parse_gauge("promises never"), Ok(Gauge::Promises(-1)));
         assert_eq!(parse_gauge("promises 30s"), Ok(Gauge::Promises(0)));
         assert_eq!(parse_gauge("promises 5"), Ok(Gauge::Promises(5)));
         assert!(parse_gauge("promises").is_err());
-        assert_eq!(parse_gauge("connect 1 -2 3 tr"), Ok(Gauge::Connect { pos: [1, -2, 3], slot: Slot::TopRight }));
-        assert_eq!(parse_gauge("input 1 2 3 bl 4"), Ok(Gauge::Input { pos: [1, 2, 3], slot: Slot::BottomLeft, amount: 4 }));
-        assert_eq!(parse_gauge("disconnect 0 0 0 br"), Ok(Gauge::Disconnect { pos: [0, 0, 0], slot: Slot::BottomRight }));
+        assert_eq!(
+            parse_gauge("connect 1 -2 3 tr"),
+            Ok(Gauge::Connect {
+                pos: [1, -2, 3],
+                slot: Slot::TopRight
+            })
+        );
+        assert_eq!(
+            parse_gauge("input 1 2 3 bl 4"),
+            Ok(Gauge::Input {
+                pos: [1, 2, 3],
+                slot: Slot::BottomLeft,
+                amount: 4
+            })
+        );
+        assert_eq!(
+            parse_gauge("disconnect 0 0 0 br"),
+            Ok(Gauge::Disconnect {
+                pos: [0, 0, 0],
+                slot: Slot::BottomRight
+            })
+        );
         assert!(parse_gauge("connect 1 2").is_err());
         assert!(parse_gauge("fly").is_err());
     }

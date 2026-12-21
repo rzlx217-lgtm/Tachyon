@@ -31,9 +31,14 @@ impl Animation {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Animation::Pig, Animation::Creeper, Animation::Surprise, Animation::None]
-            .into_iter()
-            .find(|a| a.name() == name)
+        [
+            Animation::Pig,
+            Animation::Creeper,
+            Animation::Surprise,
+            Animation::None,
+        ]
+        .into_iter()
+        .find(|a| a.name() == name)
     }
 }
 
@@ -143,13 +148,20 @@ pub fn idle_tick(ticks: i64, natural: bool) -> Option<Cue> {
 
 /// `moveHands`' targets: `360 / 12 * (hours % 12)` and `360 / 60 * minutes`, in degrees.
 pub fn hand_angles(hours: i32, minutes: i32) -> (f32, f32) {
-    ((360 / 12 * (hours % 12)) as f32, (360 / 60 * minutes) as f32)
+    (
+        (360 / 12 * (hours % 12)) as f32,
+        (360 / 60 * minutes) as f32,
+    )
 }
 
 /// The door angle at animation progress `value` (`CuckooClockRenderer.renderSafe`): open to
 /// 135 degrees at each phase and closed between.
 pub fn door_angle(animation: Animation, value: f32) -> f32 {
-    let step = if animation == Animation::Surprise { 3 } else { 15 };
+    let step = if animation == Animation::Surprise {
+        3
+    } else {
+        15
+    };
     let third = (step / 3) as f32;
     let mut angle = 0.0;
     let mut phase = 30;
@@ -247,18 +259,39 @@ mod tests {
 
     #[test]
     fn the_cues_follow_the_timeline() {
-        assert_eq!(cues(Animation::Pig, 1), vec![("minecraft:block.note_block.chime", 2.0, 0.5)]);
+        assert_eq!(
+            cues(Animation::Pig, 1),
+            vec![("minecraft:block.note_block.chime", 2.0, 0.5)]
+        );
         assert_eq!(cues(Animation::Pig, 21)[0].2, 0.793_701);
         // The pig's door: opens 5 ticks before 30, oinks at 30, closes at 35.
         assert_eq!(cues(Animation::Pig, 25)[0].0, "minecraft:block.chest.open");
-        assert_eq!(cues(Animation::Pig, 30)[0].0, "minecraft:entity.pig.ambient");
+        assert_eq!(
+            cues(Animation::Pig, 30)[0].0,
+            "minecraft:entity.pig.ambient"
+        );
         assert_eq!(cues(Animation::Pig, 35)[0].0, "minecraft:block.chest.close");
-        assert_eq!(cues(Animation::Pig, 45)[0].0, "minecraft:entity.pig.ambient");
-        assert_eq!(cues(Animation::Pig, 60)[0].0, "minecraft:entity.pig.ambient");
+        assert_eq!(
+            cues(Animation::Pig, 45)[0].0,
+            "minecraft:entity.pig.ambient"
+        );
+        assert_eq!(
+            cues(Animation::Pig, 60)[0].0,
+            "minecraft:entity.pig.ambient"
+        );
         // The creeper hurts at pitch 3, and the surprise primes at 40 and flaps every 3 ticks.
-        assert_eq!(cues(Animation::Creeper, 30)[0], ("minecraft:entity.creeper.hurt", 0.25, 3.0));
-        assert_eq!(cues(Animation::Surprise, 40)[0].0, "minecraft:entity.tnt.primed");
-        assert_eq!(cues(Animation::Surprise, 33)[0].0, "minecraft:entity.creeper.hurt");
+        assert_eq!(
+            cues(Animation::Creeper, 30)[0],
+            ("minecraft:entity.creeper.hurt", 0.25, 3.0)
+        );
+        assert_eq!(
+            cues(Animation::Surprise, 40)[0].0,
+            "minecraft:entity.tnt.primed"
+        );
+        assert_eq!(
+            cues(Animation::Surprise, 33)[0].0,
+            "minecraft:entity.creeper.hurt"
+        );
         assert!(cues(Animation::Pig, 2).is_empty());
         assert!(smokes(Animation::Surprise, 31) && !smokes(Animation::Surprise, 30));
     }
@@ -302,7 +335,12 @@ mod tests {
 
     #[test]
     fn animations_round_trip_their_saved_names() {
-        for a in [Animation::Pig, Animation::Creeper, Animation::Surprise, Animation::None] {
+        for a in [
+            Animation::Pig,
+            Animation::Creeper,
+            Animation::Surprise,
+            Animation::None,
+        ] {
             assert_eq!(Animation::from_name(a.name()), Some(a));
         }
     }

@@ -13,11 +13,11 @@
 //! - `create:mechanical_crafting` is read as it is (`Host::recipes_of_type`), so a data pack can
 //!   add to it.
 
+use crate::compat::serde_json::Value;
+use crate::compat::{Hooks, Host, Ingredient, ItemStack};
 use create_kinetics::rules::crafter_grid::Grid;
 use create_kinetics::rules::crafter_recipes::{Mode, Shaped, shaped_matches};
 use create_kinetics::rules::vanilla_recipes;
-use crate::compat::serde_json::Value;
-use crate::compat::{Hooks, Host, Ingredient, ItemStack};
 
 use crate::compat::recipe_lookup::{self, Input};
 use crate::recipes::modern_ingredient;
@@ -42,7 +42,14 @@ fn pattern_of(json: &Value) -> Option<Shaped<char>> {
         .get("pattern")?
         .as_array()?
         .iter()
-        .map(|row| Some(row.as_str()?.chars().map(|c| (c != ' ').then_some(c)).collect()))
+        .map(|row| {
+            Some(
+                row.as_str()?
+                    .chars()
+                    .map(|c| (c != ' ').then_some(c))
+                    .collect(),
+            )
+        })
         .collect::<Option<_>>()?;
     Some(Shaped::trimmed(rows))
 }
@@ -72,7 +79,11 @@ fn resolve(host: &dyn Host, pattern: &Shaped<char>, json: &Value) -> Option<Shap
             Some(c) => Some(ingredient(host, key.get(c.to_string())?)?),
         });
     }
-    Some(Shaped { width: pattern.width, height: pattern.height, cells })
+    Some(Shaped {
+        width: pattern.width,
+        height: pattern.height,
+        cells,
+    })
 }
 
 fn result(host: &dyn Host, json: &Value) -> Option<ItemStack> {
@@ -111,7 +122,11 @@ pub fn apply(host: &dyn Host, grid: &Grid<ItemStack>) -> Option<ItemStack> {
     // `isRecipeAllowed` (the engine's matcher takes up to 3x3).
     if vanilla_recipes::ALLOW_REGULAR_CRAFTING_IN_CRAFTER && input.0 <= 3 && input.1 <= 3 {
         let slots = &input.2;
-        let crafting = Input::Crafting { width: input.0, height: input.1, slots };
+        let crafting = Input::Crafting {
+            width: input.0,
+            height: input.1,
+            slots,
+        };
         if let Some(found) = recipe_lookup::recipe_for(host, CRAFTING, &crafting) {
             let occupied = slots.iter().flatten().count();
             if vanilla_recipes::crafter_allows(&found.id, occupied) {
@@ -120,8 +135,16 @@ pub fn apply(host: &dyn Host, grid: &Grid<ItemStack>) -> Option<ItemStack> {
         }
     }
     for recipe in host.recipes_of_type(MECHANICAL) {
-        let mirrored = recipe.json.get("accept_mirrored").and_then(Value::as_bool).unwrap_or(false);
-        let mode = if mirrored { Mode::Mirrored } else { Mode::AsWritten };
+        let mirrored = recipe
+            .json
+            .get("accept_mirrored")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mode = if mirrored {
+            Mode::Mirrored
+        } else {
+            Mode::AsWritten
+        };
         if let Some(made) = shaped(host, &recipe.json, mode, &input) {
             return Some(made);
         }

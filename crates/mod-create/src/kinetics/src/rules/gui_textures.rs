@@ -12,7 +12,7 @@
 //! - A pressed button (`BUTTON_DOWN`, drawn while the left mouse button is held over it) is never shown: the screens' hooks
 //!   don't see the button's state between clicks.
 
-use super::trains::station_screen::{icon_source, IconPiece, IconType};
+use super::trains::station_screen::{IconPiece, IconType, icon_source};
 
 /// Every sheet is read as 256 x 256 (`AllGuiTextures` blits with the default sheet size).
 pub const SHEET: i32 = 256;
@@ -99,7 +99,8 @@ impl Blit {
 
     /// `0xAARRGGBB` for a tint that only changes the opacity (`RenderSystem.setShaderColor(1, 1, 1, alpha)`); none for opaque.
     pub fn tint(&self) -> Option<u32> {
-        (self.alpha < 1.0).then(|| ((self.alpha.clamp(0.0, 1.0) * 255.0).round() as u32) << 24 | 0x00FF_FFFF)
+        (self.alpha < 1.0)
+            .then(|| ((self.alpha.clamp(0.0, 1.0) * 255.0).round() as u32) << 24 | 0x00FF_FFFF)
     }
 }
 
@@ -191,8 +192,18 @@ pub fn icon_button(x: i32, y: i32, wide: bool, background: Gui, icon: Gui) -> Ve
     if wide {
         out.push(Blit {
             sprite: sprite_name(background.sheet),
-            src: [(background.u + 1) as f32, background.v as f32, (background.w - 1) as f32, background.h as f32],
-            dst: [(x + 9) as f32, y as f32, (background.w - 1) as f32, background.h as f32],
+            src: [
+                (background.u + 1) as f32,
+                background.v as f32,
+                (background.w - 1) as f32,
+                background.h as f32,
+            ],
+            dst: [
+                (x + 9) as f32,
+                y as f32,
+                (background.w - 1) as f32,
+                background.h as f32,
+            ],
             alpha: 1.0,
         });
     }
@@ -261,7 +272,12 @@ pub fn cursor(text_width: f32, x: f32, y: f32) -> (Vec<Blit>, [i32; 2]) {
     // The middle piece is 56 wide: a longer cursor repeats it.
     let mut at = 0;
     while at < width {
-        blits.push(VALUE_SETTINGS_CURSOR.cropped(cx + at, cy, VALUE_SETTINGS_CURSOR.w.min(width - at), 14));
+        blits.push(VALUE_SETTINGS_CURSOR.cropped(
+            cx + at,
+            cy,
+            VALUE_SETTINGS_CURSOR.w.min(width - at),
+            14,
+        ));
         at += VALUE_SETTINGS_CURSOR.w;
     }
     blits.push(VALUE_SETTINGS_CURSOR_RIGHT.render(cx + width, cy));
@@ -273,7 +289,6 @@ pub fn icon_cursor(x: f32, y: f32) -> Blit {
     let width = (16 / 2) * 2 + 3;
     VALUE_SETTINGS_CURSOR_ICON.render(x as i32 - width / 2 - 2, y as i32 - 7 - 3)
 }
-
 
 // --- the Schedule editor and the Display Link screen (`AllGuiTextures`, `AllIcons`) ---------------------------------
 
@@ -323,25 +338,49 @@ pub const I_REFRESH: Gui = icon(3, 1);
 /// `ModularGuiLine.box`: a strip behind one setting, `width` wide from `x`; the first one of a speech bubble starts with the
 /// bubble's tip (3 to the left).
 pub fn data_area(x: i32, y: i32, width: i32, speech: bool) -> Vec<Blit> {
-    let start = if speech { DATA_AREA_SPEECH.render(x - 3, y) } else { DATA_AREA_START.render(x, y) };
-    vec![DATA_AREA.stretched(x, y, width, 18), start, DATA_AREA_END.render(x + width - 2, y)]
+    let start = if speech {
+        DATA_AREA_SPEECH.render(x - 3, y)
+    } else {
+        DATA_AREA_START.render(x, y)
+    };
+    vec![
+        DATA_AREA.stretched(x, y, width, 18),
+        start,
+        DATA_AREA_END.render(x + width - 2, y),
+    ]
 }
 
 /// `Indicator`-less cards: the three nested rectangles of a schedule card (`renderScheduleEntry`), `supports` for the header colour.
-pub fn schedule_card(x: i32, y: i32, width: i32, height: i32, header: i32, supports: bool) -> Vec<Blit> {
+pub fn schedule_card(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    header: i32,
+    supports: bool,
+) -> Vec<Blit> {
     vec![
         SCHEDULE_CARD_LIGHT.stretched(x, y + 1, width, height - 2),
         SCHEDULE_CARD_LIGHT.stretched(x + 1, y, width - 2, height),
         SCHEDULE_CARD_DARK.stretched(x + 1, y + 1, width - 2, height - 2),
         SCHEDULE_CARD_MEDIUM.stretched(x + 2, y + 2, width - 4, height - 4),
-        (if supports { SCHEDULE_CARD_LIGHT } else { SCHEDULE_CARD_MEDIUM }).stretched(x + 2, y + 2, width - 4, header),
+        (if supports {
+            SCHEDULE_CARD_LIGHT
+        } else {
+            SCHEDULE_CARD_MEDIUM
+        })
+        .stretched(x + 2, y + 2, width - 4, header),
     ]
 }
 
 /// `renderInput`: the strip behind a stop's or condition's summary, `size` wide; `clean` leaves out the left rounding.
 pub fn condition_field(x: i32, y: i32, size: i32, clean: bool, item: bool) -> Vec<Blit> {
     let mut out = vec![SCHEDULE_CONDITION_MIDDLE.stretched(x, y, size, 16)];
-    out.push(if clean { SCHEDULE_CONDITION_LEFT_CLEAN.render(x, y) } else { SCHEDULE_CONDITION_LEFT.render(x - 3, y) });
+    out.push(if clean {
+        SCHEDULE_CONDITION_LEFT_CLEAN.render(x, y)
+    } else {
+        SCHEDULE_CONDITION_LEFT.render(x - 3, y)
+    });
     out.push(SCHEDULE_CONDITION_RIGHT.render(x + size - 2, y));
     if item {
         out.push(SCHEDULE_CONDITION_ITEM.render(x + 3, y));
@@ -352,14 +391,22 @@ pub fn condition_field(x: i32, y: i32, size: i32, clean: bool, item: bool) -> Ve
 /// Clips a blit to a rectangle `[x, y, w, h]`: the source follows the destination (what `enableScissor` does). None when nothing shows.
 pub fn clip_blit(b: &Blit, clip: [f32; 4]) -> Option<Blit> {
     let (x0, y0) = (b.dst[0].max(clip[0]), b.dst[1].max(clip[1]));
-    let (x1, y1) = ((b.dst[0] + b.dst[2]).min(clip[0] + clip[2]), (b.dst[1] + b.dst[3]).min(clip[1] + clip[3]));
+    let (x1, y1) = (
+        (b.dst[0] + b.dst[2]).min(clip[0] + clip[2]),
+        (b.dst[1] + b.dst[3]).min(clip[1] + clip[3]),
+    );
     if x1 <= x0 || y1 <= y0 || b.dst[2] <= 0.0 || b.dst[3] <= 0.0 {
         return None;
     }
     let (sx, sy) = (b.src[2] / b.dst[2], b.src[3] / b.dst[3]);
     Some(Blit {
         sprite: b.sprite.clone(),
-        src: [b.src[0] + (x0 - b.dst[0]) * sx, b.src[1] + (y0 - b.dst[1]) * sy, (x1 - x0) * sx, (y1 - y0) * sy],
+        src: [
+            b.src[0] + (x0 - b.dst[0]) * sx,
+            b.src[1] + (y0 - b.dst[1]) * sy,
+            (x1 - x0) * sx,
+            (y1 - y0) * sy,
+        ],
         dst: [x0, y0, x1 - x0, y1 - y0],
         alpha: b.alpha,
     })
@@ -368,7 +415,7 @@ pub fn clip_blit(b: &Blit, clip: [f32; 4]) -> Option<Blit> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::trains::station_screen::{icon_strip, ICON_TYPES};
+    use crate::rules::trains::station_screen::{ICON_TYPES, icon_strip};
 
     #[test]
     fn icons_sit_on_the_sheet_by_row_and_column() {
@@ -486,5 +533,4 @@ mod tests {
         assert_eq!(schedule_card(0, 0, 195, 50, 22, true).len(), 5);
         assert_eq!(condition_field(0, 0, 100, true, true).len(), 4);
     }
-
 }

@@ -33,22 +33,25 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    AttachmentCodec, AttachmentType, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockStateId, Compound, DestroyBlockEvent, Flow, Holder, Hooks, Host, ItemStack, LevelHost,
+    LevelTickPostEvent, PlaceBlockEvent, StateForPlacementEvent, Tag,
+};
 use create_kinetics::rules::contraption::{State, replaceable as vanilla_replaceable};
 use create_kinetics::rules::trains::bezier::BezierConnection;
 use create_kinetics::rules::trains::discovery::{self, Registration, Sync};
 use create_kinetics::rules::trains::graph::{DiscoveredLocation, TrackNodeLocation};
 use create_kinetics::rules::trains::network::RailNetworks;
-use create_kinetics::rules::trains::railways::Railways;
 use create_kinetics::rules::trains::propagator::TrackWorld;
-use create_kinetics::rules::trains::track_block::{self as rules, CONNECTIONS, MATERIAL, TRACK, TrackView};
+use create_kinetics::rules::trains::railways::Railways;
+use create_kinetics::rules::trains::track_block::{
+    self as rules, CONNECTIONS, MATERIAL, TRACK, TrackView,
+};
 use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::track_tilt;
 use create_kinetics::rules::trains::vec::{Vec3, block_containing};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    AttachmentCodec, AttachmentType, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Holder, Hooks,
-    Host, ItemStack, LevelHost, LevelTickPostEvent, PlaceBlockEvent, StateForPlacementEvent, Tag,
-};
 
 use crate::util;
 
@@ -57,8 +60,11 @@ struct Tracks;
 /// The components an item's selection can leave in a block entity placed from it (`BlockItem.updateBlockEntityComponents` copies
 /// the stack's whole patch): the track item's `TRACK_CONNECTING_FROM` and the targeting items' selection, and the glint that shows
 /// either. Create's block entities hold none of them.
-pub(crate) const LEAKED: [&str; 3] =
-    [rules::COMPONENT, "create:track_targeting_item_selection", "minecraft:enchantment_glint_override"];
+pub(crate) const LEAKED: [&str; 3] = [
+    rules::COMPONENT,
+    "create:track_targeting_item_selection",
+    "minecraft:enchantment_glint_override",
+];
 
 /// Whether a block entity's data holds any of [`LEAKED`] in its `components`.
 pub(crate) fn leaked_components(nbt: &Compound) -> bool {
@@ -96,7 +102,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// `TrackShape` from a `shape` property value (its serialized name).
 pub fn shape_named(name: &str) -> Option<TrackShape> {
-    TrackShape::ALL.into_iter().find(|s| s.serialized_name() == name)
+    TrackShape::ALL
+        .into_iter()
+        .find(|s| s.serialized_name() == name)
 }
 
 /// The shape of the track block at `pos`, `None` when it is not one.
@@ -104,7 +112,12 @@ pub fn shape_at(host: &dyn Host, pos: Pos) -> Option<TrackShape> {
     if host.block(pos) != TRACK {
         return None;
     }
-    Some(host.block_property(pos, "shape").as_deref().and_then(shape_named).unwrap_or(TrackShape::Zo))
+    Some(
+        host.block_property(pos, "shape")
+            .as_deref()
+            .and_then(shape_named)
+            .unwrap_or(TrackShape::Zo),
+    )
 }
 
 fn has_turn(host: &dyn Host, pos: Pos) -> bool {
@@ -133,7 +146,9 @@ pub(crate) fn vec_of(tag: &Tag) -> Option<Vec3> {
 }
 
 fn pair<T>(tag: &Tag, key: &str, read: impl Fn(&Tag) -> Option<T>) -> Option<[T; 2]> {
-    let Some(Tag::List(list)) = tag.get(key) else { return None };
+    let Some(Tag::List(list)) = tag.get(key) else {
+        return None;
+    };
     let mut it = list.iter();
     Some([read(it.next()?)?, read(it.next()?)?])
 }
@@ -145,18 +160,33 @@ fn flag(tag: &Tag, key: &str) -> bool {
 /// `new BezierConnection(compound, localTo)`.
 pub fn read_connection(tag: &Tag, local_to: Pos) -> Option<BezierConnection> {
     let positions = pair(tag, "Positions", |t| match t.get("Pos") {
-        Some(Tag::IntArray(v)) if v.len() == 3 => Some([v[0] + local_to[0], v[1] + local_to[1], v[2] + local_to[2]]),
+        Some(Tag::IntArray(v)) if v.len() == 3 => {
+            Some([v[0] + local_to[0], v[1] + local_to[1], v[2] + local_to[2]])
+        }
         _ => None,
     })?;
-    let corner = [f64::from(local_to[0]), f64::from(local_to[1]), f64::from(local_to[2])];
-    let starts = pair(tag, "Starts", vec_of)?.map(|v| [v[0] + corner[0], v[1] + corner[1], v[2] + corner[2]]);
+    let corner = [
+        f64::from(local_to[0]),
+        f64::from(local_to[1]),
+        f64::from(local_to[2]),
+    ];
+    let starts = pair(tag, "Starts", vec_of)?
+        .map(|v| [v[0] + corner[0], v[1] + corner[1], v[2] + corner[2]]);
     let axes = pair(tag, "Axes", vec_of)?;
     let normals = pair(tag, "Normals", vec_of)?;
     let material = match tag.get("Material") {
         Some(Tag::String(m)) => m.to_string_lossy(),
         _ => MATERIAL.to_owned(),
     };
-    let mut bc = BezierConnection::new(positions, starts, axes, normals, flag(tag, "Primary"), flag(tag, "Girder"), material);
+    let mut bc = BezierConnection::new(
+        positions,
+        starts,
+        axes,
+        normals,
+        flag(tag, "Primary"),
+        flag(tag, "Girder"),
+        material,
+    );
     // `NBTHelper.intFromCompound`: `{V: int}`.
     bc.smoothing = pair(tag, "Smoothing", |t| match t.get("V") {
         Some(Tag::Int(v)) => Some(*v),
@@ -167,20 +197,40 @@ pub fn read_connection(tag: &Tag, local_to: Pos) -> Option<BezierConnection> {
 
 /// `BezierConnection.write(localTo)`.
 pub fn write_connection(bc: &BezierConnection, local_to: Pos) -> Tag {
-    let corner = [f64::from(local_to[0]), f64::from(local_to[1]), f64::from(local_to[2])];
+    let corner = [
+        f64::from(local_to[0]),
+        f64::from(local_to[1]),
+        f64::from(local_to[2]),
+    ];
     let mut c = Compound::new();
     c.insert("Girder".into(), Tag::Byte(i8::from(bc.has_girder)));
     c.insert("Primary".into(), Tag::Byte(i8::from(bc.primary)));
     let positions = bc.be_positions.iter().map(|p| {
         let mut entry = Compound::new();
-        entry.insert("Pos".into(), Tag::IntArray(vec![p[0] - local_to[0], p[1] - local_to[1], p[2] - local_to[2]]));
+        entry.insert(
+            "Pos".into(),
+            Tag::IntArray(vec![
+                p[0] - local_to[0],
+                p[1] - local_to[1],
+                p[2] - local_to[2],
+            ]),
+        );
         Tag::Compound(entry)
     });
     c.insert("Positions".into(), Tag::List(positions.collect()));
-    let starts = bc.starts.iter().map(|v| vec_tag([v[0] - corner[0], v[1] - corner[1], v[2] - corner[2]]));
+    let starts = bc
+        .starts
+        .iter()
+        .map(|v| vec_tag([v[0] - corner[0], v[1] - corner[1], v[2] - corner[2]]));
     c.insert("Starts".into(), Tag::List(starts.collect()));
-    c.insert("Axes".into(), Tag::List(bc.axes.iter().map(|v| vec_tag(*v)).collect()));
-    c.insert("Normals".into(), Tag::List(bc.normals.iter().map(|v| vec_tag(*v)).collect()));
+    c.insert(
+        "Axes".into(),
+        Tag::List(bc.axes.iter().map(|v| vec_tag(*v)).collect()),
+    );
+    c.insert(
+        "Normals".into(),
+        Tag::List(bc.normals.iter().map(|v| vec_tag(*v)).collect()),
+    );
     c.insert("Material".into(), Tag::String(bc.material.as_str().into()));
     if let Some(smoothing) = bc.smoothing {
         let ints = smoothing.map(|v| {
@@ -195,8 +245,12 @@ pub fn write_connection(bc: &BezierConnection, local_to: Pos) -> Tag {
 
 /// The curves a block entity's data holds (`TrackBlockEntity.connections`), each as seen from the block at `pos`.
 pub fn connections_in(nbt: &Compound, pos: Pos) -> Vec<BezierConnection> {
-    let Some(Tag::List(list)) = util::get(nbt, CONNECTIONS) else { return Vec::new() };
-    list.iter().filter_map(|t| read_connection(t, pos)).collect()
+    let Some(Tag::List(list)) = util::get(nbt, CONNECTIONS) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|t| read_connection(t, pos))
+        .collect()
 }
 
 fn write_connections(nbt: &mut Compound, pos: Pos, curves: &[BezierConnection]) {
@@ -206,14 +260,19 @@ fn write_connections(nbt: &mut Compound, pos: Pos, curves: &[BezierConnection]) 
 
 /// The curves of the block at `pos`.
 pub fn connections_at(host: &dyn Host, pos: Pos) -> Vec<BezierConnection> {
-    host.mod_block_entity(pos).map(|e| connections_in(&e.nbt, pos)).unwrap_or_default()
+    host.mod_block_entity(pos)
+        .map(|e| connections_in(&e.nbt, pos))
+        .unwrap_or_default()
 }
 
 /// `TrackBlockEntity.addConnection`: keeps an equal curve already there (whatever its material), else puts it in.
 pub fn add_connection(host: &mut dyn Host, pos: Pos, bc: &BezierConnection) {
     let mut curves = connections_at(&*host, pos);
     let key = bc.key();
-    if curves.iter().any(|c| c.key() == key && bc.equals_sans_material(c)) {
+    if curves
+        .iter()
+        .any(|c| c.key() == key && bc.equals_sans_material(c))
+    {
         return;
     }
     curves.retain(|c| c.key() != key);
@@ -251,7 +310,8 @@ pub fn remove_connection(host: &mut dyn Host, pos: Pos, target: Pos) {
 pub const SMOOTHING: &str = "Smoothing";
 
 /// `TrackBlockEntityTilt.previousSmoothingHandles`, kept by level and position from `removeConnection` until `undoSmoothing`.
-static PREVIOUS: LazyLock<Mutex<HashMap<(&'static str, Pos), Vec<(Vec3, i32)>>>> = LazyLock::new(Mutex::default);
+static PREVIOUS: LazyLock<Mutex<HashMap<(&'static str, Pos), Vec<(Vec3, i32)>>>> =
+    LazyLock::new(Mutex::default);
 /// Tilted blocks that lost a curve: `undoSmoothing` looks at them at the next tick (Create runs it every tick on every one).
 static UNDO: Mutex<Vec<(&'static str, Pos)>> = Mutex::new(Vec::new());
 
@@ -265,7 +325,8 @@ pub fn tilt_angle(nbt: &Compound) -> Option<f64> {
 
 /// `TrackBlockEntity.isTilted`.
 pub fn is_tilted(host: &dyn Host, pos: Pos) -> bool {
-    host.mod_block_entity(pos).is_some_and(|e| tilt_angle(&e.nbt).is_some())
+    host.mod_block_entity(pos)
+        .is_some_and(|e| tilt_angle(&e.nbt).is_some())
 }
 
 /// `TrackBlockEntityTilt.tryApplySmoothing` for the block at `pos`: a flat block between two curves, one falling away and one
@@ -275,14 +336,19 @@ pub fn apply_tilt(host: &mut dyn Host, pos: Pos) {
     if is_tilted(&*host, pos) {
         return;
     }
-    let Some(shape) = shape_at(&*host, pos) else { return };
+    let Some(shape) = shape_at(&*host, pos) else {
+        return;
+    };
     let curves = connections_at(&*host, pos);
-    let Some(smoothed) = track_tilt::try_apply_smoothing(&shape.axes(), false, &curves) else { return };
+    let Some(smoothed) = track_tilt::try_apply_smoothing(&shape.axes(), false, &curves) else {
+        return;
+    };
     // `removeInboundConnections(false)`, `connections.clear()`.
     cut_curves(host, pos, false);
     host.change_mod_block_entity(pos, &mut |e| {
         write_connections(&mut e.nbt, pos, &[]);
-        e.nbt.insert(SMOOTHING.into(), Tag::Double(smoothed.angle.to_bits()));
+        e.nbt
+            .insert(SMOOTHING.into(), Tag::Double(smoothed.angle.to_bits()));
     });
     let dimension = host.dimension();
     for bc in &smoothed.curves {
@@ -304,12 +370,19 @@ fn undo_tilt(host: &mut dyn Host, pos: Pos) {
     let dimension = host.dimension();
     let curves = connections_at(&*host, pos);
     let has_previous = lock(&PREVIOUS).contains_key(&(dimension, pos));
-    if host.block(pos) != TRACK || !track_tilt::should_undo(is_tilted(&*host, pos), has_previous, curves.len()) {
+    if host.block(pos) != TRACK
+        || !track_tilt::should_undo(is_tilted(&*host, pos), has_previous, curves.len())
+    {
         return;
     }
     let valid: Vec<BezierConnection> = curves
         .into_iter()
-        .filter(|bc| host.block(bc.key()) == TRACK && connections_at(&*host, bc.key()).iter().any(|c| c.key() == pos))
+        .filter(|bc| {
+            host.block(bc.key()) == TRACK
+                && connections_at(&*host, bc.key())
+                    .iter()
+                    .any(|c| c.key() == pos)
+        })
         .collect();
     cut_curves(host, pos, false);
     host.change_mod_block_entity(pos, &mut |e| {
@@ -357,7 +430,10 @@ pub fn dimension_id(name: &str) -> u32 {
 
 /// The name of a dimension index (the inverse of [`dimension_id`]); an index never named is "minecraft:overworld".
 pub fn dimension_name(id: u32) -> String {
-    lock(&DIMENSION_NAMES).get(id as usize).cloned().unwrap_or_else(|| "minecraft:overworld".to_owned())
+    lock(&DIMENSION_NAMES)
+        .get(id as usize)
+        .cloned()
+        .unwrap_or_else(|| "minecraft:overworld".to_owned())
 }
 
 /// `ITrackBlock.getConnected` for the real blocks.
@@ -367,20 +443,54 @@ pub struct HostTracks<'a> {
 }
 
 impl TrackWorld for HostTracks<'_> {
-    fn connected(&self, pos: Pos, ignore_turns: bool, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation> {
-        let Some(shape) = shape_at(self.host, pos) else { return Vec::new() };
+    fn connected(
+        &self,
+        pos: Pos,
+        ignore_turns: bool,
+        connected_to: Option<&TrackNodeLocation>,
+    ) -> Vec<DiscoveredLocation> {
+        let Some(shape) = shape_at(self.host, pos) else {
+            return Vec::new();
+        };
         let has_be = has_turn(self.host, pos);
-        let curves = if has_be && !ignore_turns { connections_at(self.host, pos) } else { Vec::new() };
+        let curves = if has_be && !ignore_turns {
+            connections_at(self.host, pos)
+        } else {
+            Vec::new()
+        };
         let host = self.host;
         // `getYOffsetAt`: only a tilted block offsets its ends, by its curves' smoothing (or what it kept of a curve that left).
         let tilted = has_be && is_tilted(host, pos);
-        let all = if tilted { connections_at(host, pos) } else { Vec::new() };
-        let previous = if tilted { lock(&PREVIOUS).get(&(host.dimension(), pos)).cloned().unwrap_or_default() } else { Vec::new() };
+        let all = if tilted {
+            connections_at(host, pos)
+        } else {
+            Vec::new()
+        };
+        let previous = if tilted {
+            lock(&PREVIOUS)
+                .get(&(host.dimension(), pos))
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let y_offset = |end: Vec3| track_tilt::y_offset_for_axis_end(tilted, &all, &previous, end);
         let material = |v: Vec3, default: &str| {
-            if host.block(block_containing(v)) == TRACK { MATERIAL.to_owned() } else { default.to_owned() }
+            if host.block(block_containing(v)) == TRACK {
+                MATERIAL.to_owned()
+            } else {
+                default.to_owned()
+            }
         };
-        let view = TrackView { pos, shape, has_be, dimension: self.dimension, curves: &curves, material: &material, y_offset: &y_offset };
+        let view = TrackView {
+            pos,
+            shape,
+            has_be,
+            dimension: self.dimension,
+            curves: &curves,
+            material: &material,
+            y_offset: &y_offset,
+        };
         rules::track_ends(&view, ignore_turns, connected_to)
     }
 }
@@ -392,7 +502,10 @@ static NETWORK: AttachmentType<Compound> = AttachmentType {
     namespace: "create",
     name: "track_network",
     default: Compound::new,
-    codec: Some(AttachmentCodec { encode: |data| Ok(data.clone()), decode: |data| Ok(data.clone()) }),
+    codec: Some(AttachmentCodec {
+        encode: |data| Ok(data.clone()),
+        decode: |data| Ok(data.clone()),
+    }),
     copy_on_death: false,
     sync: false,
 };
@@ -448,7 +561,9 @@ static STATE: LazyLock<Mutex<HashMap<String, DimState>>> = LazyLock::new(Mutex::
 /// been ticked.
 #[allow(dead_code)]
 pub fn with_networks<R>(dimension: &str, f: impl FnOnce(&mut RailNetworks) -> R) -> Option<R> {
-    lock(&STATE).get_mut(dimension).map(|st| f(&mut st.rails.nets))
+    lock(&STATE)
+        .get_mut(dimension)
+        .map(|st| f(&mut st.rails.nets))
 }
 
 /// Runs `f` on a dimension's graphs without waiting for the server's tick to let go of them: for the client's reads in a single-player
@@ -467,7 +582,10 @@ pub fn with_railways<R>(dimension: &str, f: impl FnOnce(&mut Railways) -> R) -> 
 /// A track block was placed or changed: its graph is updated at the next tick.
 pub fn queue_added(dimension: &str, pos: Pos) {
     let mut states = lock(&STATE);
-    states.entry(dimension.to_owned()).or_default().push_added(pos);
+    states
+        .entry(dimension.to_owned())
+        .or_default()
+        .push_added(pos);
 }
 
 /// A track block's block entity ticked: if the graph has never heard of the block (a `setblock`, a `/fill`, a structure, a piston,
@@ -485,11 +603,16 @@ fn note_present(dimension: &str, pos: Pos) {
 pub fn register_now(host: &dyn Host, pos: Pos) {
     let dimension = host.dimension();
     let mut states = lock(&STATE);
-    let Some(st) = states.get_mut(dimension) else { return };
+    let Some(st) = states.get_mut(dimension) else {
+        return;
+    };
     if st.token == 0 || st.tracks.contains(&pos) || host.block(pos) != TRACK {
         return;
     }
-    let world = HostTracks { host, dimension: dimension_id(dimension) };
+    let world = HostTracks {
+        host,
+        dimension: dimension_id(dimension),
+    };
     add_now(&world, st, pos);
     let events = st.rails.nets.drain_events();
     st.rails.apply_rail_events(&events);
@@ -520,14 +643,20 @@ fn new_token() -> i64 {
 fn save(st: &DimState) -> Compound {
     let mut c = Compound::new();
     c.insert(TOKEN.into(), Tag::Long(st.token));
-    c.insert(POSITIONS.into(), Tag::IntArray(st.tracks.iter().flatten().copied().collect()));
+    c.insert(
+        POSITIONS.into(),
+        Tag::IntArray(st.tracks.iter().flatten().copied().collect()),
+    );
     c
 }
 
 /// Reads the level's attachment: a new world (another token, or none) starts from nothing; a saved one queues its
 /// positions to be added again.
 fn sync(host: &mut dyn Host, st: &mut DimState, now: i64) {
-    let stored = NETWORK.get_existing(host.new_server(), Holder::Level).ok().flatten();
+    let stored = NETWORK
+        .get_existing(host.new_server(), Holder::Level)
+        .ok()
+        .flatten();
     let stored_token = stored.as_ref().map(|c| util::long(c, TOKEN)).unwrap_or(0);
     // The graphs in memory are dropped only for another world. An attachment that reads back empty used to reset them here,
     // every second, which wiped every node the glue had learned.
@@ -563,7 +692,11 @@ fn tick(host: &mut dyn Host) {
     let queued = lock(&STATE).remove(&dimension);
     let mut st = queued.unwrap_or_default();
     // What was queued before this world's first sync is kept across the reset a new world makes.
-    let (added, removed, retrack) = (std::mem::take(&mut st.added), std::mem::take(&mut st.removed), std::mem::take(&mut st.retrack));
+    let (added, removed, retrack) = (
+        std::mem::take(&mut st.added),
+        std::mem::take(&mut st.removed),
+        std::mem::take(&mut st.retrack),
+    );
     st.queued.clear();
     if st.token == 0 || now < st.time || now % 20 == 0 {
         sync(host, &mut st, now);
@@ -587,10 +720,15 @@ fn tick(host: &mut dyn Host) {
 }
 
 fn run(host: &dyn Host, st: &mut DimState, id: u32, now: i64) {
-    let world = HostTracks { host, dimension: id };
+    let world = HostTracks {
+        host,
+        dimension: id,
+    };
     // removals first (a block put back in the same tick is then added again)
     for _ in 0..BUDGET {
-        let Some(pos) = st.removed.pop_front() else { break };
+        let Some(pos) = st.removed.pop_front() else {
+            break;
+        };
         if host.block(pos) == TRACK {
             continue;
         }
@@ -602,7 +740,9 @@ fn run(host: &dyn Host, st: &mut DimState, id: u32, now: i64) {
         st.rails.nets.on_rail_removed(&world, pos, &ends);
     }
     for _ in 0..BUDGET {
-        let Some(pos) = st.retrack.pop_front() else { break };
+        let Some(pos) = st.retrack.pop_front() else {
+            break;
+        };
         if host.block(pos) != TRACK {
             continue;
         }
@@ -620,7 +760,9 @@ fn run(host: &dyn Host, st: &mut DimState, id: u32, now: i64) {
     }
     let level = host.level(host.dimension());
     for _ in 0..BUDGET {
-        let Some(pos) = st.rebuild.pop_front() else { break };
+        let Some(pos) = st.rebuild.pop_front() else {
+            break;
+        };
         if !level.is_some_and(|level| host.level_is_loaded(level, pos)) {
             st.waiting.push(pos);
             continue;
@@ -645,17 +787,30 @@ fn add_now(world: &HostTracks<'_>, st: &mut DimState, pos: Pos) {
         st.dirty = true;
     }
     st.known.insert(pos, world.connected(pos, false, None));
-    let partners = connections_at(world.host, pos).iter().map(|bc| bc.key()).collect();
+    let partners = connections_at(world.host, pos)
+        .iter()
+        .map(|bc| bc.key())
+        .collect();
     st.partners.insert(pos, partners);
     let _ = st.rails.nets.on_rail_added(world, pos);
 }
 
 /// A few known blocks each tick: any that is gone is queued as removed (and its curves cut).
-fn sweep(host: &dyn Host, st: &mut DimState, level: Option<crate::compat::LevelRef>, world: &HostTracks<'_>) {
+fn sweep(
+    host: &dyn Host,
+    st: &mut DimState,
+    level: Option<crate::compat::LevelRef>,
+    world: &HostTracks<'_>,
+) {
     let Some(level) = level else { return };
     let from = st.cursor;
     let mut taken: Vec<Pos> = match from {
-        Some(c) => st.tracks.range((Excluded(c), Unbounded)).take(SWEEP).copied().collect(),
+        Some(c) => st
+            .tracks
+            .range((Excluded(c), Unbounded))
+            .take(SWEEP)
+            .copied()
+            .collect(),
         None => st.tracks.iter().take(SWEEP).copied().collect(),
     };
     if taken.len() < SWEEP && from.is_some() {
@@ -675,7 +830,10 @@ fn sweep(host: &dyn Host, st: &mut DimState, level: Option<crate::compat::LevelR
         // A block replaced in place (`setblock` of another shape over it) keeps its place in the set but not its ends:
         // `onRailRemoved` with what it had, then `onRailAdded` (`discovery::registration`).
         let current = world.connected(pos, false, None);
-        if discovery::registration(true, st.known.get(&pos).map(Vec::as_slice), &current) != Registration::Keep && !st.retrack.contains(&pos) {
+        if discovery::registration(true, st.known.get(&pos).map(Vec::as_slice), &current)
+            != Registration::Keep
+            && !st.retrack.contains(&pos)
+        {
             st.retrack.push_back(pos);
         }
     }
@@ -698,11 +856,25 @@ fn cut_curves(host: &mut dyn Host, pos: Pos, drop: bool) {
         }
         let origin = bc.be_positions[0];
         for (at, girders) in rules::drop_points(&bc) {
-            let at = [at[0] + f64::from(origin[0]), at[1] + f64::from(origin[1]), at[2] + f64::from(origin[2])];
-            let stack = ItemStack { item: TRACK.into(), count: 1, damage: 0, extra: None };
+            let at = [
+                at[0] + f64::from(origin[0]),
+                at[1] + f64::from(origin[1]),
+                at[2] + f64::from(origin[2]),
+            ];
+            let stack = ItemStack {
+                item: TRACK.into(),
+                count: 1,
+                damage: 0,
+                extra: None,
+            };
             util::spawn_item(host, at, &stack, [0.0; 3], 10);
             for _ in 0..girders {
-                let girder = ItemStack { item: "create:metal_girder".into(), count: 1, damage: 0, extra: None };
+                let girder = ItemStack {
+                    item: "create:metal_girder".into(),
+                    count: 1,
+                    damage: 0,
+                    extra: None,
+                };
                 util::spawn_item(host, at, &girder, [0.0; 3], 10);
             }
         }
@@ -714,8 +886,14 @@ fn cut_curves(host: &mut dyn Host, pos: Pos, drop: bool) {
 /// `BlockState.canBeReplaced` or a flower (`placeTracks`' `canPlace`).
 pub fn can_replace(host: &dyn Host, pos: Pos) -> bool {
     let name = host.block(pos);
-    vanilla_replaceable(&State::new(&name)) || matches!(name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-        || host.block_name_in_tag(&name, "minecraft:flowers").unwrap_or(false)
+    vanilla_replaceable(&State::new(&name))
+        || matches!(
+            name.as_str(),
+            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+        )
+        || host
+            .block_name_in_tag(&name, "minecraft:flowers")
+            .unwrap_or(false)
 }
 
 /// `isFaceSturdy(UP)` of the block at `pos`, as its collision says.
@@ -731,19 +909,29 @@ pub fn sturdy_bottom(host: &dyn Host, pos: Pos) -> bool {
 /// `TrackBlock.getStateForPlacement`'s shape for a block put at `pos`, looking along `look` with `yaw`.
 pub fn placement_shape(host: &dyn Host, pos: Pos, look: Vec3, yaw: f32) -> TrackShape {
     let best = rules::shape_for_look(look, yaw);
-    rules::slope_fix(best, pos, &|p| sturdy_top(host, p), &|p| sturdy_bottom(host, p))
+    rules::slope_fix(best, pos, &|p| sturdy_top(host, p), &|p| {
+        sturdy_bottom(host, p)
+    })
 }
 
 /// The player's look (`getLookAngle`) from its yaw and pitch.
 pub fn look_of(yaw: f32, pitch: f32) -> Vec3 {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 // --- the hooks ----------------------------------------------------------------------------------------------------
 
 impl Hooks for Tracks {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == TRACK).then(|| (TRACK.to_owned(), Compound::new()))
     }
 
@@ -779,7 +967,9 @@ impl Hooks for Tracks {
             return None;
         }
         let shape = rules::shape_for_look(look_of(context.yaw, context.pitch), context.yaw);
-        level.state_with_property(event.state, "shape", shape.serialized_name()).map(Some)
+        level
+            .state_with_property(event.state, "shape", shape.serialized_name())
+            .map(Some)
     }
 
     /// The rest of `getStateForPlacement` (a ledge beside it) and `onPlace`: the block joins the graph.
@@ -789,19 +979,27 @@ impl Hooks for Tracks {
         }
         let pos = event.pos;
         if let Some(shape) = shape_at(&*host, pos) {
-            let fixed = rules::slope_fix(shape, pos, &|p| sturdy_top(&*host, p), &|p| sturdy_bottom(&*host, p));
+            let fixed = rules::slope_fix(shape, pos, &|p| sturdy_top(&*host, p), &|p| {
+                sturdy_bottom(&*host, p)
+            });
             if fixed != shape && matches!(shape, TrackShape::Xo | TrackShape::Zo) {
                 host.set_block_property(pos, "shape", fixed.serialized_name());
             }
         }
         // A selection still on the stack is spent by a placement (the next inventory tick takes it off), and the new block
         // entity must not keep it among its components.
-        if event.stack.data().is_some_and(|d| d.other(rules::COMPONENT).is_some())
+        if event
+            .stack
+            .data()
+            .is_some_and(|d| d.other(rules::COMPONENT).is_some())
             && let Some(player) = host.acting_player()
         {
             super::track_item::forget(player.uuid);
         }
-        if host.mod_block_entity(pos).is_some_and(|e| leaked_components(&e.nbt)) {
+        if host
+            .mod_block_entity(pos)
+            .is_some_and(|e| leaked_components(&e.nbt))
+        {
             host.change_mod_block_entity(pos, &mut |e| strip_components(&mut e.nbt));
         }
         queue_added(&host.dimension().to_owned(), pos);
@@ -813,14 +1011,24 @@ impl Hooks for Tracks {
         if host.block(pos) != TRACK {
             return Flow::Continue;
         }
-        let creative = host.acting_player().is_some_and(|p| p.game_mode == util::CREATIVE);
+        let creative = host
+            .acting_player()
+            .is_some_and(|p| p.game_mode == util::CREATIVE);
         let dimension = host.dimension().to_owned();
         // What the block gave the graph, read while it is still there.
         let id = dimension_id(&dimension);
-        let ends = HostTracks { host: &*host, dimension: id }.connected(pos, false, None);
+        let ends = HostTracks {
+            host: &*host,
+            dimension: id,
+        }
+        .connected(pos, false, None);
         {
             let mut states = lock(&STATE);
-            states.entry(dimension.clone()).or_default().known.insert(pos, ends);
+            states
+                .entry(dimension.clone())
+                .or_default()
+                .known
+                .insert(pos, ends);
         }
         cut_curves(host, pos, !creative);
         queue_removed(&dimension, pos);

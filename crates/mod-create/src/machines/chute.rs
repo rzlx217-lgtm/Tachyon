@@ -40,16 +40,16 @@
 //!   item moves smoothly there as Create's does, but a blocked item is told to clients with one
 //!   update, not tracked.
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    BlockStateId, Compound, ContainerAcceptsEvent, DisplayContext, EquipmentSlot, Flow, Hooks,
+    Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, PlaceBlockEvent,
+    RightClickBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::chute::{self as rules, Around, Shape};
 use create_kinetics::rules::fan::{self as fan, Aabb, Passage};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, ContainerAcceptsEvent, DisplayContext,
-    EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
-    PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::chute_inv::{self as inv, Filter};
 use crate::belt::BeltInput;
@@ -97,9 +97,7 @@ pub fn hooks() -> Box<dyn Hooks> {
     crate::belt::register_input(BeltInput {
         claims: |block| block == CHUTE || block == SMART_CHUTE,
         can_insert: |host, pos, _side| can_directly_insert(host, pos),
-        insert: |host, pos, _side, item, simulate| {
-            insert_stack(host, pos, &item.stack, simulate)
-        },
+        insert: |host, pos, _side, item, simulate| insert_stack(host, pos, &item.stack, simulate),
     });
     Box::new(Chutes)
 }
@@ -152,7 +150,8 @@ fn is_open(host: &dyn Host, pos: Pos) -> bool {
 
 /// `SmartChuteBlockEntity.canActivate`: not powered by redstone (always for a plain chute).
 fn can_activate(host: &dyn Host, pos: Pos) -> bool {
-    host.block(pos) != SMART_CHUTE || host.block_property(pos, "powered").as_deref() == Some("false")
+    host.block(pos) != SMART_CHUTE
+        || host.block_property(pos, "powered").as_deref() == Some("false")
 }
 
 fn held(entity: &ModBlockEntity) -> Option<ItemStack> {
@@ -160,14 +159,20 @@ fn held(entity: &ModBlockEntity) -> Option<ItemStack> {
 }
 
 fn motion_of(nbt: &Compound) -> f32 {
-    rules::item_motion(float(nbt, PUSH).unwrap_or(0.0), float(nbt, PULL).unwrap_or(0.0))
+    rules::item_motion(
+        float(nbt, PUSH).unwrap_or(0.0),
+        float(nbt, PULL).unwrap_or(0.0),
+    )
 }
 
 fn filter_of(host: &dyn Host, pos: Pos, nbt: &Compound) -> Filter {
     if host.block(pos) == SMART_CHUTE {
         inv::filter_of(nbt)
     } else {
-        Filter { item: None, amount: rules::Amount::default() }
+        Filter {
+            item: None,
+            amount: rules::Amount::default(),
+        }
     }
 }
 
@@ -263,7 +268,9 @@ fn insert_stack(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool
 /// `ChuteBlockEntity.setItem(stack, position)` on another chute.
 fn set_item_remote(host: &mut dyn Host, pos: Pos, stack: ItemStack, start: f32) {
     let now = util::game_time(host);
-    host.change_mod_block_entity(pos, &mut |entity| put_item(entity, Some(stack.clone()), start, now));
+    host.change_mod_block_entity(pos, &mut |entity| {
+        put_item(entity, Some(stack.clone()), start, now)
+    });
     host.block_entity_sync(pos);
 }
 
@@ -274,7 +281,9 @@ fn put_item(entity: &mut ModBlockEntity, stack: Option<ItemStack>, start: f32, n
     }
     match &stack {
         Some(stack) => {
-            entity.nbt.insert(TRACKED.into(), Tag::String((&*stack.item).into()));
+            entity
+                .nbt
+                .insert(TRACKED.into(), Tag::String((&*stack.item).into()));
             set_float(&mut entity.nbt, POSITION, start);
             entity.nbt.insert(TICK.into(), Tag::Long(now));
         }
@@ -395,7 +404,12 @@ fn track(entity: &mut ModBlockEntity, motion: f32, now: i64) -> bool {
     };
     match (&stack, &tracked) {
         (Some(stack), t) if t.as_deref() != Some(&*stack.item) => {
-            put_item(entity, Some(stack.clone()), if motion < 0.0 { 1.0 } else { 0.0 }, now);
+            put_item(
+                entity,
+                Some(stack.clone()),
+                if motion < 0.0 { 1.0 } else { 0.0 },
+                now,
+            );
             true
         }
         (None, Some(_)) => {
@@ -550,7 +564,10 @@ fn down_output(
     }
     if let Some(target) = target_chute(host, pos, facing) {
         return if chute_accepts(host, target, stack) {
-            Out::Free(End::Chute(target, if facing == Dir::Down { 1.0 } else { 0.51 }))
+            Out::Free(End::Chute(
+                target,
+                if facing == Dir::Down { 1.0 } else { 0.51 },
+            ))
         } else {
             Out::Blocked
         };
@@ -571,12 +588,7 @@ fn down_output(
 }
 
 /// `ChuteBlockEntity.handleUpwardOutput`.
-fn up_output(
-    host: &mut dyn Host,
-    pos: Pos,
-    entity: &mut ModBlockEntity,
-    stack: &ItemStack,
-) -> Out {
+fn up_output(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, stack: &ItemStack) -> Out {
     if !can_activate(host, pos) {
         return Out::Blocked;
     }
@@ -768,14 +780,19 @@ fn update_flows(
         let fan_above = fan_speed(host, add(pos, Dir::Up), Dir::Down);
         let pulls: Vec<f32> = inputs
             .iter()
-            .map(|p| host.mod_block_entity(*p).map_or(0.0, |e| float(&e.nbt, PULL).unwrap_or(0.0)))
+            .map(|p| {
+                host.mod_block_entity(*p)
+                    .map_or(0.0, |e| float(&e.nbt, PULL).unwrap_or(0.0))
+            })
             .collect();
         rules::total_pull(fan_above, pulls)
     };
     let target = target_chute(host, pos, facing);
     let push = {
         let fan_below = fan_speed(host, add(pos, Dir::Down), Dir::Up);
-        let from_target = target.and_then(|t| host.mod_block_entity(t)).map(|e| float(&e.nbt, PUSH).unwrap_or(0.0));
+        let from_target = target
+            .and_then(|t| host.mod_block_entity(t))
+            .map(|e| float(&e.nbt, PUSH).unwrap_or(0.0));
         let branches = target.map_or(1, |t| input_chutes(host, t).len());
         rules::total_push(fan_below, from_target, branches)
     };
@@ -814,14 +831,20 @@ fn flow_limit(host: &dyn Host, pos: Pos, max: f32) -> f32 {
             return Passage::Unloaded;
         }
         let name = host.block(at);
-        if host.block_name_in_tag(&name, "create:fan_transparent").unwrap_or(false) {
+        if host
+            .block_name_in_tag(&name, "create:fan_transparent")
+            .unwrap_or(false)
+        {
             return Passage::Transparent;
         }
         // A hair inside the block, so only its own collision shape is asked for.
         const E: f64 = 1e-4;
         let [x, y, z] = at.map(f64::from);
         let boxes: Vec<Aabb> = host
-            .collision_boxes(dimension, [x + E, y + E, z + E, x + 1.0 - E, y + 1.0 - E, z + 1.0 - E])
+            .collision_boxes(
+                dimension,
+                [x + E, y + E, z + E, x + 1.0 - E, y + 1.0 - E, z + 1.0 - E],
+            )
             .into_iter()
             .map(|b| [b[0] - x, b[1] - y, b[2] - z, b[3] - x, b[4] - y, b[5] - z])
             .collect();
@@ -831,7 +854,12 @@ fn flow_limit(host: &dyn Host, pos: Pos, max: f32) -> f32 {
 
 /// `ChuteBlockEntity.updateAirFlow` (while items rise): how far below the chute a fan's pull
 /// reaches and the belt or depot in it. True when something clients need changed.
-fn update_air_flow(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, motion: f32) -> bool {
+fn update_air_flow(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    motion: f32,
+) -> bool {
     if motion <= 0.0 {
         return false;
     }
@@ -921,7 +949,11 @@ fn extract_from_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity,
 
 /// `DepotBehaviour.handleCenteredProcessingOnAllItems`: the held item, or one of the output
 /// buffer, if `accept` takes it.
-fn take_from_depot(host: &mut dyn Host, at: Pos, accept: &mut dyn FnMut(&ItemStack) -> bool) -> Option<ItemStack> {
+fn take_from_depot(
+    host: &mut dyn Host,
+    at: Pos,
+    accept: &mut dyn FnMut(&ItemStack) -> bool,
+) -> Option<ItemStack> {
     let entity = host.mod_block_entity(at)?;
     let slot = entity
         .items
@@ -992,13 +1024,18 @@ fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     }
     let motion = motion_of(&entity.nbt);
     let since = (event.draw.game_time - util::long(&entity.nbt, TICK)) as f32 + event.draw.partial;
-    let mut position = float(&entity.nbt, POSITION).unwrap_or(0.5) + motion * since.clamp(0.0, 40.0);
+    let mut position =
+        float(&entity.nbt, POSITION).unwrap_or(0.5) + motion * since.clamp(0.0, 40.0);
     // The item stops half way where something holds it, and at either end.
     let low = if motion < 0.0 { 0.0 } else { -4.0 };
     let high = if motion < 0.0 { 1.5 } else { 1.0 };
     position = position.clamp(low, high);
     if util::has(&entity.nbt, REST) {
-        position = if motion < 0.0 { position.max(0.5) } else { position.min(0.5) };
+        position = if motion < 0.0 {
+            position.max(0.5)
+        } else {
+            position.min(0.5)
+        };
     }
     let bottom = float(&entity.nbt, BOTTOM).unwrap_or(0.0);
     if property("shape") != Some("window") && (bottom == 0.0 || position > 0.5) {
@@ -1060,7 +1097,8 @@ impl Hooks for Chutes {
             return Flow::Cancel;
         }
         if event.entity.id == SMART_CHUTE
-            && !(inv::filter_of(&event.entity.nbt).test(host, event.stack) && can_activate(host, event.pos))
+            && !(inv::filter_of(&event.entity.nbt).test(host, event.stack)
+                && can_activate(host, event.pos))
         {
             return Flow::Cancel;
         }
@@ -1073,7 +1111,10 @@ impl Hooks for Chutes {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_chute(&event.entity.id) {
             return None;
         }
@@ -1172,7 +1213,13 @@ impl Hooks for Chutes {
             let shape = shape_of(host, pos);
             if matches!(shape, Some(Shape::Normal | Shape::Window)) {
                 host.set_block_property(pos, "shape", Shape::Encased.name());
-                host.play_sound("minecraft:block.netherite_block.hit", util::centre(pos), BLOCKS, 0.5, 1.05);
+                host.play_sound(
+                    "minecraft:block.netherite_block.hit",
+                    util::centre(pos),
+                    BLOCKS,
+                    0.5,
+                    1.05,
+                );
                 return Flow::Cancel;
             }
             return Flow::Continue;
@@ -1194,10 +1241,17 @@ impl Hooks for Chutes {
             return Flow::Continue;
         }
         let uuid = player.uuid;
-        if host.player_equipment(uuid, EquipmentSlot::MainHand).is_some() {
+        if host
+            .player_equipment(uuid, EquipmentSlot::MainHand)
+            .is_some()
+        {
             return Flow::Continue;
         }
-        if player.sneaking && host.player_equipment(uuid, EquipmentSlot::OffHand).is_some() {
+        if player.sneaking
+            && host
+                .player_equipment(uuid, EquipmentSlot::OffHand)
+                .is_some()
+        {
             return Flow::Continue;
         }
         let Some(entity) = host.mod_block_entity(pos) else {
@@ -1233,8 +1287,12 @@ fn side_placement(host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
     let correct = add(beside, Dir::Up);
     let dimension = host.dimension();
     let there = host.block(correct);
-    let replaceable = matches!(there.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-        || host.block_name_in_tag(&there, "minecraft:replaceable").unwrap_or(false);
+    let replaceable = matches!(
+        there.as_str(),
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    ) || host
+        .block_name_in_tag(&there, "minecraft:replaceable")
+        .unwrap_or(false);
     if replaceable {
         let Some(state) = host.default_state(CHUTE) else {
             return Flow::Continue;
@@ -1244,8 +1302,17 @@ fn side_placement(host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         }
         host.set_block_property(correct, "facing", face.name());
         refresh_state(host, correct);
-        host.play_sound("minecraft:block.netherite_block.place", util::centre(correct), BLOCKS, 1.0, 1.0);
-        if host.acting_player().is_some_and(|p| p.game_mode == util::SURVIVAL) {
+        host.play_sound(
+            "minecraft:block.netherite_block.place",
+            util::centre(correct),
+            BLOCKS,
+            1.0,
+            1.0,
+        );
+        if host
+            .acting_player()
+            .is_some_and(|p| p.game_mode == util::SURVIVAL)
+        {
             host.take_items(CHUTE, 1);
         }
         return Flow::Cancel;

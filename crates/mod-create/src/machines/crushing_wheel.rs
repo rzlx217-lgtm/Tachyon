@@ -23,18 +23,16 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use create_kinetics::generators::preferred_shaft;
-use create_kinetics::rules::belt_input;
-use create_kinetics::rules::crushing_wheel::{
-    self as rules, Clock, Phase, SLOTS,
-};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     ContainerAcceptsEvent, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
     PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::generators::preferred_shaft;
+use create_kinetics::rules::belt_input;
+use create_kinetics::rules::crushing_wheel::{self as rules, Clock, Phase, SLOTS};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 
 use crate::{kinetic, recipes, util};
 
@@ -113,7 +111,11 @@ fn axis_of(host: &dyn Host, pos: Pos) -> Option<Axis> {
 
 fn offset(pos: Pos, dir: Dir, steps: i32) -> Pos {
     let n = dir.normal();
-    [pos[0] + n[0] * steps, pos[1] + n[1] * steps, pos[2] + n[2] * steps]
+    [
+        pos[0] + n[0] * steps,
+        pos[1] + n[1] * steps,
+        pos[2] + n[2] * steps,
+    ]
 }
 
 /// The speed a wheel's block entity last stored (`getSpeed`), read from outside its tick.
@@ -171,7 +173,10 @@ fn read_clock(nbt: &Compound) -> Clock {
 /// `ProcessingInventory.serializeNBT` without the slots (which are the entity's `Items`).
 fn clock_tag(clock: Clock) -> Tag {
     let mut tag = Compound::new();
-    tag.insert(PROCESSING_TIME.into(), Tag::Float(clock.remaining.to_bits()));
+    tag.insert(
+        PROCESSING_TIME.into(),
+        Tag::Float(clock.remaining.to_bits()),
+    );
     tag.insert(RECIPE_TIME.into(), Tag::Float(0.0f32.to_bits()));
     tag.insert(APPLIED_RECIPE.into(), Tag::Byte(i8::from(clock.applied)));
     Tag::Compound(tag)
@@ -255,7 +260,10 @@ fn wheel_draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     };
     let rpm = kinetic::speed(event.entity);
     // `KineticBlockEntityVisual.rotationOffset`: 22.5 degrees where the two other coordinates add up even.
-    let sum: i32 = (0..3).filter(|i| *i != axis.index()).map(|i| event.pos[i]).sum();
+    let sum: i32 = (0..3)
+        .filter(|i| *i != axis.index())
+        .map(|i| event.pos[i])
+        .sum();
     let phase = if sum.rem_euclid(2) == 0 { 22.5 } else { 0.0 };
     let draw = &mut *event.draw;
     draw.spin(axis.unit(), CENTRE, rpm * 0.3, phase);
@@ -409,7 +417,8 @@ fn belt_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool)
     };
     let crushing = with_runtime(dimension, pos, |state| state.entity.is_some());
     let limit = host.max_stack_size(&stack.item).unwrap_or(64).min(64);
-    let moved = belt_input::controller_taken(!stack_has(&entity.items), crushing, stack.count, limit);
+    let moved =
+        belt_input::controller_taken(!stack_has(&entity.items), crushing, stack.count, limit);
     let mut rest = stack.clone();
     rest.count -= moved;
     if moved > 0 && !simulate {
@@ -429,7 +438,13 @@ fn belt_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool)
 /// results to a block that takes belt input one cell out and down, and keeps what that refuses
 /// (`return`: it never throws them out then); otherwise it throws them out. Answers whether the
 /// inventory is empty of results and the clock may be reset.
-fn output(host: &mut dyn Host, pos: Pos, facing: Dir, slots: &mut [Option<ItemStack>], now: i64) -> bool {
+fn output(
+    host: &mut dyn Host,
+    pos: Pos,
+    facing: Dir,
+    slots: &mut [Option<ItemStack>],
+    now: i64,
+) -> bool {
     if let Some(next) = belt_input::controller_output_cell(pos, facing) {
         match crate::belt::can_insert_from_side(&*host, next, facing) {
             Some(false) => return false,
@@ -438,7 +453,9 @@ fn output(host: &mut dyn Host, pos: Pos, facing: Dir, slots: &mut [Option<ItemSt
                     let Some(stack) = slot.clone() else { continue };
                     let angle = (util::random() % 360) as i32;
                     let item = create_kinetics::belt::Item::dropped(stack.clone(), 0, angle, true);
-                    let Some(rest) = crate::belt::handle_insertion(host, next, facing, &item, false, false) else {
+                    let Some(rest) =
+                        crate::belt::handle_insertion(host, next, facing, &item, false, false)
+                    else {
                         continue;
                     };
                     if rest.count != stack.count {
@@ -461,7 +478,9 @@ fn eject(host: &mut dyn Host, pos: Pos, facing: Dir, slots: &mut [Option<ItemSta
     let motion = rules::out_speed(facing);
     for stack in slots.iter_mut().filter_map(Option::take) {
         if let Some(id) = util::spawn_item(host, at, &stack, motion, 0) {
-            with_runtime(dimension, pos, |state| state.bypass.push((id, now + BYPASS_TICKS)));
+            with_runtime(dimension, pos, |state| {
+                state.bypass.push((id, now + BYPASS_TICKS))
+            });
         }
     }
 }
@@ -525,7 +544,11 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let facing = util::facing(host, pos, "facing").unwrap_or(Dir::Down);
 
     // `updateSpeed`.
-    let speed = if valid { crushing_speed(host, pos) } else { 0.0 };
+    let speed = if valid {
+        crushing_speed(host, pos)
+    } else {
+        0.0
+    };
     let mut sync = false;
     if util::float(&event.entity.nbt, SPEED) != Some(speed) {
         util::set_float(&mut event.entity.nbt, SPEED, speed);
@@ -540,7 +563,8 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // An item put in by a hopper (`itemInserted`): the clock starts.
     if slots[0].is_some() && !clock.applied && clock.remaining <= 0.0 {
         clock = Clock::inserted(
-            recipe_for(host, slots[0].as_ref().expect("input")).map(|recipe| recipe.processing_time),
+            recipe_for(host, slots[0].as_ref().expect("input"))
+                .map(|recipe| recipe.processing_time),
         );
     }
 
@@ -549,7 +573,14 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             // `checkEntityForProcessing`: it takes the first thing in it, only while it is valid.
             if valid && now.rem_euclid(ITEM_SCAN) == 0 {
                 if let Some((id, stack)) = item_inside(host, pos, now) {
-                    host.set_item_entity(dimension, id, ItemStack { count: 0, ..stack.clone() });
+                    host.set_item_entity(
+                        dimension,
+                        id,
+                        ItemStack {
+                            count: 0,
+                            ..stack.clone()
+                        },
+                    );
                     clock = Clock::inserted(recipe_for(host, &stack).map(|r| r.processing_time));
                     slots[0] = Some(stack);
                 }
@@ -595,17 +626,17 @@ fn controller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // `tickAudio` runs while an entity or an item is in the controller: the client's `Busy`.
     let busy = processing.is_some() || slots.first().is_some_and(Option::is_some);
     if util::boolean(&event.entity.nbt, BUSY) != busy {
-        event.entity.nbt.insert(BUSY.into(), Tag::Byte(i8::from(busy)));
+        event
+            .entity
+            .nbt
+            .insert(BUSY.into(), Tag::Byte(i8::from(busy)));
         sync = true;
     }
     if slots != event.entity.items {
         event.entity.items = slots;
     }
     if clock != before {
-        event
-            .entity
-            .nbt
-            .insert(INVENTORY.into(), clock_tag(clock));
+        event.entity.nbt.insert(INVENTORY.into(), clock_tag(clock));
     }
     if sync {
         host.block_entity_sync(pos);
@@ -641,10 +672,13 @@ impl Hooks for Crushing {
             CONTROLLER => {
                 let mut nbt = Compound::new();
                 util::set_float(&mut nbt, SPEED, 0.0);
-                nbt.insert(INVENTORY.into(), clock_tag(Clock {
-                    remaining: 0.0,
-                    applied: false,
-                }));
+                nbt.insert(
+                    INVENTORY.into(),
+                    clock_tag(Clock {
+                        remaining: 0.0,
+                        applied: false,
+                    }),
+                );
                 Some((CONTROLLER.to_owned(), nbt))
             }
             _ => None,
@@ -698,7 +732,10 @@ impl Hooks for Crushing {
                     SPEED,
                     util::float(&event.entity.nbt, SPEED).unwrap_or(0.0),
                 );
-                tag.insert(BUSY.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))));
+                tag.insert(
+                    BUSY.into(),
+                    Tag::Byte(i8::from(util::boolean(&event.entity.nbt, BUSY))),
+                );
                 Some(tag)
             }
             _ => None,
@@ -767,4 +804,3 @@ impl Hooks for Crushing {
         })
     }
 }
-

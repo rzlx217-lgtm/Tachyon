@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use create_kinetics::Pos;
-use create_kinetics::rules::display_link::within_range;
 use crate::compat::TextExt;
 use crate::compat::{
-    EquipmentSlot, Flow, Hooks, Host, ParticleOptions, PlaceBlockEvent, RightClickBlockEvent, ServerTickEvent,
-    ServerTickPhase, Text,
+    EquipmentSlot, Flow, Hooks, Host, ParticleOptions, PlaceBlockEvent, RightClickBlockEvent,
+    ServerTickEvent, ServerTickPhase, Text,
 };
+use create_kinetics::Pos;
+use create_kinetics::rules::display_link::within_range;
 
 use super::diodes_signal as signal;
 use super::display_link::{self, ID};
@@ -48,11 +48,14 @@ static TICKS: AtomicI64 = AtomicI64::new(0);
 static SELECTIONS: Mutex<BTreeMap<u128, (String, Pos)>> = Mutex::new(BTreeMap::new());
 
 fn selections() -> std::sync::MutexGuard<'static, BTreeMap<u128, (String, Pos)>> {
-    SELECTIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    SELECTIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn holds_link(host: &dyn Host, uuid: u128) -> bool {
-    host.player_equipment(uuid, EquipmentSlot::MainHand).is_some_and(|s| &*s.item == ID)
+    host.player_equipment(uuid, EquipmentSlot::MainHand)
+        .is_some_and(|s| &*s.item == ID)
 }
 
 fn say(host: &mut dyn Host, uuid: u128, line: &str, colour: u32) {
@@ -102,7 +105,12 @@ impl Hooks for Select {
                 ];
                 if !within_range(selected_pos, placed, selected_dimension == dimension) {
                     util::click_taken(&*host, player.uuid, pos);
-                    say(host, player.uuid, "Targeted position is too far from here", RED);
+                    say(
+                        host,
+                        player.uuid,
+                        "Targeted position is too far from here",
+                        RED,
+                    );
                     return Flow::Cancel;
                 }
                 // Within reach: the click goes on and the link is placed (`place_block` aims it).
@@ -123,7 +131,9 @@ impl Hooks for Select {
             let mut all = selections();
             match acting {
                 Some(uuid) => all.remove(&uuid).map(|(_, selected)| (uuid, selected)),
-                None if all.len() == 1 => all.pop_first().map(|(uuid, (_, selected))| (uuid, selected)),
+                None if all.len() == 1 => all
+                    .pop_first()
+                    .map(|(uuid, (_, selected))| (uuid, selected)),
                 None => None,
             }
         };
@@ -131,21 +141,31 @@ impl Hooks for Select {
             return;
         };
         let pos = event.pos;
-        let offset = [selected[0] - pos[0], selected[1] - pos[1], selected[2] - pos[2]];
+        let offset = [
+            selected[0] - pos[0],
+            selected[1] - pos[1],
+            selected[2] - pos[2],
+        ];
         display_link::aim(host, pos, offset);
         say(host, uuid, "Successfully bound to targeted position", GREEN);
     }
 
     /// The selection ends when the link leaves the hand; until then the block is marked.
     fn server_tick(&self, host: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        let ServerTickPhase::ServerTickStart { world_running: true } = event.phase else {
+        let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        else {
             return;
         };
         let now = TICKS.fetch_add(1, Ordering::Relaxed);
         if now.rem_euclid(MARK_RATE) != 0 {
             return;
         }
-        let players: Vec<(u128, Pos)> = selections().iter().map(|(who, (_, pos))| (*who, *pos)).collect();
+        let players: Vec<(u128, Pos)> = selections()
+            .iter()
+            .map(|(who, (_, pos))| (*who, *pos))
+            .collect();
         for (uuid, point) in players {
             if !holds_link(&*host, uuid) {
                 selections().remove(&uuid);

@@ -37,10 +37,18 @@ pub(super) fn efficiency(heat: Heating, size: u32, water: f32, engines: u32) -> 
     let for_size = (size / 4).min(18);
     let for_water = ((water.ceil() as u32) / 10).min(18);
     if heat.active == 0 {
-        return if heat.passive && for_size > 0 && for_water > 0 { PASSIVE / engines as f32 } else { 0.0 };
+        return if heat.passive && for_size > 0 && for_water > 0 {
+            PASSIVE / engines as f32
+        } else {
+            0.0
+        };
     }
     let actual = heat.active.min(for_size).min(for_water);
-    if engines <= actual { 1.0 } else { actual as f32 / engines as f32 }
+    if engines <= actual {
+        1.0
+    } else {
+        actual as f32 / engines as f32
+    }
 }
 
 /// `PoweredShaftBlockEntity.getGeneratedSpeed`'s size for an efficiency.
@@ -48,7 +56,11 @@ pub(super) fn speed(efficiency: f32) -> f32 {
     if efficiency <= 0.0 {
         return 0.0;
     }
-    let step = if efficiency >= 1.0 { 3.0 } else { (efficiency * 4.0).floor().min(2.0) };
+    let step = if efficiency >= 1.0 {
+        3.0
+    } else {
+        (efficiency * 4.0).floor().min(2.0)
+    };
     16.0 * (1.0 + step)
 }
 
@@ -177,7 +189,12 @@ pub(super) fn boilers(parts: &HashMap<[i32; 3], Part>) -> Vec<Boiler> {
                 }
             }
             tanks.sort();
-            Boiler { bottom, bases, tanks, engines: Vec::new() }
+            Boiler {
+                bottom,
+                bases,
+                tanks,
+                engines: Vec::new(),
+            }
         });
         boiler.engines.push((pos, toward));
     }
@@ -191,15 +208,28 @@ pub(super) fn boilers(parts: &HashMap<[i32; 3], Part>) -> Vec<Boiler> {
 pub(super) fn heating(name: &str, heat: super::burner::Heat) -> Heating {
     use super::burner::Heat;
     match heat {
-        Heat::Seething => Heating { active: 2, passive: false },
-        Heat::Kindled | Heat::Fading => Heating { active: 1, passive: false },
-        Heat::Smouldering => Heating { active: 0, passive: true },
+        Heat::Seething => Heating {
+            active: 2,
+            passive: false,
+        },
+        Heat::Kindled | Heat::Fading => Heating {
+            active: 1,
+            passive: false,
+        },
+        Heat::Smouldering => Heating {
+            active: 0,
+            passive: true,
+        },
         Heat::None => Heating {
             active: 0,
             passive: matches!(
                 name,
-                "minecraft:magma_block" | "minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava"
-                    | "minecraft:campfire" | "minecraft:soul_campfire"
+                "minecraft:magma_block"
+                    | "minecraft:fire"
+                    | "minecraft:soul_fire"
+                    | "minecraft:lava"
+                    | "minecraft:campfire"
+                    | "minecraft:soul_campfire"
             ),
         },
     }
@@ -214,7 +244,10 @@ pub(super) fn sum_heating(heats: impl IntoIterator<Item = Heating>) -> Heating {
         active += h.active;
         passive |= h.passive;
     }
-    Heating { active, passive: passive && active == 0 }
+    Heating {
+        active,
+        passive: passive && active == 0,
+    }
 }
 
 /// `SteamEngineRenderer`'s piston Y translation offset in blocks (`piston + 20/16`, range
@@ -227,7 +260,8 @@ pub(super) fn piston_travel(angle_deg: f32) -> (f32, f32) {
     let cos = rad.cos();
     let piston = CRANK * sin - (ROD * ROD - CRANK * CRANK * cos * cos).max(0.0).sqrt();
     let distance = (piston - CRANK * sin).abs();
-    let linkage_rad = (distance / ROD).clamp(-1.0, 1.0).acos() * if cos >= 0.0 { 1.0 } else { -1.0 };
+    let linkage_rad =
+        (distance / ROD).clamp(-1.0, 1.0).acos() * if cos >= 0.0 { 1.0 } else { -1.0 };
     (piston + 20.0 / 16.0, linkage_rad.to_degrees())
 }
 
@@ -239,12 +273,16 @@ impl super::super::Game<'_> {
             return;
         }
         let dimension = self.native_dimension();
-        let due = super::OWNERS.with_borrow(|owners| owners.get(dimension).is_some_and(|o| o.ticks % SAMPLE == 0));
+        let due = super::OWNERS
+            .with_borrow(|owners| owners.get(dimension).is_some_and(|o| o.ticks % SAMPLE == 0));
         if !due {
             return;
         }
         let parts: HashMap<[i32; 3], Part> = super::OWNERS.with_borrow(|owners| {
-            owners.get(dimension).map(|o| o.index.parts.clone()).unwrap_or_default()
+            owners
+                .get(dimension)
+                .map(|o| o.index.parts.clone())
+                .unwrap_or_default()
         });
         let mut steam: HashMap<[i32; 3], f32> = HashMap::new();
         let mut boiling: HashMap<[i32; 3], [i32; 3]> = HashMap::new();
@@ -252,11 +290,20 @@ impl super::super::Game<'_> {
             let heat = sum_heating(b.bases.iter().map(|base| {
                 let under = [base[0], base[1] - 1, base[2]];
                 let state = self.world.block(under[0], under[1], under[2]);
-                let name = self.pack.assets.registry.state(state).map(|s| s.name.clone()).unwrap_or_default();
+                let name = self
+                    .pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_default();
                 heating(&name, self.tachyon_heat(under))
             }));
             let water = super::OWNERS.with_borrow_mut(|owners| {
-                owners.get_mut(dimension).and_then(|o| o.boiled.remove(&b.bottom)).unwrap_or(0)
+                owners
+                    .get_mut(dimension)
+                    .and_then(|o| o.boiled.remove(&b.bottom))
+                    .unwrap_or(0)
             }) as f32
                 / SAMPLE as f32;
             let size = b.tanks.len() as u32;
@@ -289,11 +336,17 @@ impl super::super::Game<'_> {
             })
             .collect();
         for (p, axis, power) in shafts {
-            let name = if power { "create:powered_shaft" } else { "create:shaft" };
+            let name = if power {
+                "create:powered_shaft"
+            } else {
+                "create:shaft"
+            };
             self.tachyon_set_with_axis(p, name, axis);
         }
         super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return };
+            let Some(o) = owners.get_mut(dimension) else {
+                return;
+            };
             o.boiling = boiling;
             o.boiled.clear();
             if steam != o.steam {
@@ -306,7 +359,11 @@ impl super::super::Game<'_> {
     /// Sets the block at `p` to `name` along `axis`.
     fn tachyon_set_with_axis(&mut self, p: [i32; 3], name: &str, axis: Axis) {
         let registry = self.pack.assets.registry;
-        let Some(mut state) = registry.default_state(name).and_then(|s| registry.state(s)).cloned() else {
+        let Some(mut state) = registry
+            .default_state(name)
+            .and_then(|s| registry.state(s))
+            .cloned()
+        else {
             return;
         };
         let axis = match axis {
@@ -315,7 +372,9 @@ impl super::super::Game<'_> {
             Axis::Z => "z",
         };
         state.properties.insert("axis".into(), axis.into());
-        let Ok(id) = registry.resolve(&state) else { return };
+        let Ok(id) = registry.resolve(&state) else {
+            return;
+        };
         let dimension = self.native_dimension();
         self.native_set_block(dimension, p, id, 3);
     }
@@ -327,7 +386,10 @@ mod tests {
 
     #[test]
     fn a_boiler_runs_its_engines_by_heat_size_and_water() {
-        let heated = Heating { active: 1, passive: false };
+        let heated = Heating {
+            active: 1,
+            passive: false,
+        };
         // Four tanks, ten mB a tick, a lit burner: level 1, one engine at full speed.
         assert_eq!(efficiency(heated, 4, 10.0, 1), 1.0);
         assert_eq!(speed(1.0), 64.0);
@@ -338,7 +400,10 @@ mod tests {
         assert_eq!(efficiency(heated, 4, 5.0, 1), 0.0);
         assert_eq!(efficiency(heated, 3, 10.0, 1), 0.0);
         // Passive heat: an eighth.
-        let passive = Heating { active: 0, passive: true };
+        let passive = Heating {
+            active: 0,
+            passive: true,
+        };
         assert_eq!(efficiency(passive, 4, 10.0, 1), 0.125);
         assert_eq!(speed(0.125), 16.0);
         assert_eq!(capacity_per_rpm(64.0), 1024.0);
@@ -433,21 +498,59 @@ mod tests {
 
         // Base heating sum: active adds across all bases; passive only applies when active == 0.
         assert_eq!(
-            sum_heating([Heating { active: 2, passive: false }; 9]),
-            Heating { active: 18, passive: false }
+            sum_heating(
+                [Heating {
+                    active: 2,
+                    passive: false
+                }; 9]
+            ),
+            Heating {
+                active: 18,
+                passive: false
+            }
         );
         assert_eq!(
             sum_heating([
-                Heating { active: 1, passive: false },
-                Heating { active: 0, passive: true },
+                Heating {
+                    active: 1,
+                    passive: false
+                },
+                Heating {
+                    active: 0,
+                    passive: true
+                },
             ]),
-            Heating { active: 1, passive: false }
+            Heating {
+                active: 1,
+                passive: false
+            }
         );
         assert_eq!(
-            sum_heating([Heating { active: 0, passive: true }; 4]),
-            Heating { active: 0, passive: true }
+            sum_heating(
+                [Heating {
+                    active: 0,
+                    passive: true
+                }; 4]
+            ),
+            Heating {
+                active: 0,
+                passive: true
+            }
         );
-        assert_eq!(efficiency(sum_heating([Heating { active: 2, passive: false }; 9]), 72, 180.0, 18), 1.0);
+        assert_eq!(
+            efficiency(
+                sum_heating(
+                    [Heating {
+                        active: 2,
+                        passive: false
+                    }; 9]
+                ),
+                72,
+                180.0,
+                18
+            ),
+            1.0
+        );
     }
 
     #[test]
@@ -462,7 +565,8 @@ mod tests {
 
         let (mid_y0, mid_deg0) = piston_travel(0.0);
         let (mid_y180, mid_deg180) = piston_travel(180.0);
-        let expected_y = 20.0 / 16.0 - ((14.0_f32 / 16.0).powi(2) - (6.0_f32 / 16.0).powi(2)).sqrt();
+        let expected_y =
+            20.0 / 16.0 - ((14.0_f32 / 16.0).powi(2) - (6.0_f32 / 16.0).powi(2)).sqrt();
         let expected_deg = (6.0_f32 / 14.0).asin().to_degrees();
         assert!((mid_y0 - expected_y).abs() < 1e-5);
         assert!((mid_y180 - expected_y).abs() < 1e-5);

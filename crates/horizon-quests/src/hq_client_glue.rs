@@ -12,8 +12,9 @@ use super::hq_model::{Progress, QuestFile};
 use super::hq_net::{self as net, ToClient, ToServer};
 use super::hq_net_glue;
 use mod_api::{
-    ClientHost, Config, ConfigFile, ConfigKind, ConfigPath, Corner, Corners, DrawContext, Host, Identifier, ItemKey,
-    ItemStack, KeyRegistration, ModEvent, PayloadBytes, Registrar, ScreenView, Text,
+    ClientHost, Config, ConfigFile, ConfigKind, ConfigPath, Corner, Corners, DrawContext, Host,
+    Identifier, ItemKey, ItemStack, KeyRegistration, ModEvent, PayloadBytes, Registrar, ScreenView,
+    Text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -23,12 +24,16 @@ use std::sync::{LazyLock, Mutex};
 static CLIENT_CONFIG: Mutex<ClientConfig> = Mutex::new(ClientConfig::DEFAULT);
 
 fn client_config() -> ClientConfig {
-    *CLIENT_CONFIG.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    *CLIENT_CONFIG
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The open key, on Options > Controls.
 pub(super) fn register(r: &mut dyn Registrar) {
-    r.register_key_mapping(KeyRegistration::new(meta::OPEN_KEY, meta::OPEN_KEY_DEFAULT).label(meta::OPEN_KEY_LABEL));
+    r.register_key_mapping(
+        KeyRegistration::new(meta::OPEN_KEY, meta::OPEN_KEY_DEFAULT).label(meta::OPEN_KEY_LABEL),
+    );
 }
 
 /// A config file was read (at start, or after a change): ours, the client's.
@@ -40,7 +45,9 @@ pub(super) fn config_read(file: &ConfigFile) {
     for problem in &problems {
         log::warn!("{}: {}: {problem}", meta::NAME, file.file);
     }
-    *CLIENT_CONFIG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = read;
+    *CLIENT_CONFIG
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = read;
 }
 
 /// The client config file, `config/horizon_quests-client.toml`.
@@ -101,14 +108,20 @@ impl ClientState {
     /// request, or what was done once on joining it (the settings read, the
     /// first Hello), which the next world must do again.
     fn in_use(&self) -> bool {
-        self.book.is_some() || self.waited.is_some() || self.sender.waiting() > 0 || self.greeted || self.settings_read
+        self.book.is_some()
+            || self.waited.is_some()
+            || self.sender.waiting() > 0
+            || self.greeted
+            || self.settings_read
     }
 }
 
 static STATE: LazyLock<Mutex<ClientState>> = LazyLock::new(|| Mutex::new(ClientState::new()));
 
 fn with<R>(f: impl FnOnce(&mut ClientState) -> R) -> R {
-    f(&mut STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    f(&mut STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
 fn ours(host: &dyn ClientHost) -> bool {
@@ -125,12 +138,17 @@ const RECIPE_LIMIT: usize = 64;
 
 /// Text without an alpha byte is drawn opaque, as the old helpers did.
 fn opaque(colour: u32) -> u32 {
-    if colour >> 24 == 0 { colour | 0xFF00_0000 } else { colour }
+    if colour >> 24 == 0 {
+        colour | 0xFF00_0000
+    } else {
+        colour
+    }
 }
 
 /// The width of `text` as the client's font draws it.
 fn text_width(host: &dyn ClientHost, text: &str) -> f32 {
-    host.text_width(&Text::literal(text)).map_or(text.len() as f32 * 6.0, |w| w as f32)
+    host.text_width(&Text::literal(text))
+        .map_or(text.len() as f32 * 6.0, |w| w as f32)
 }
 
 /// The tracked quest in the top-left corner and the toast on show in the
@@ -147,7 +165,14 @@ pub(super) fn hud(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &m
             };
             let [w, h] = book_ui::tracked_size(book, &s.progress, &s.player, quest, &measure)?;
             let (x, y) = corners.place(Corner::TopLeft, w, h);
-            Some(book_ui::tracked_draws(book, &s.progress, &s.player, quest, [x, y], &measure))
+            Some(book_ui::tracked_draws(
+                book,
+                &s.progress,
+                &s.player,
+                quest,
+                [x, y],
+                &measure,
+            ))
         })
     };
     if let Some(draws) = tracked {
@@ -180,7 +205,12 @@ fn paint(host: &dyn ClientHost, draw: &mut dyn DrawContext, draws: Vec<Draw>) {
         match one {
             Draw::Fill { rect, colour } => draw.fill(rect, colour),
             Draw::Quad { corners, colour } => draw.quad(corners, colour),
-            Draw::Text { text, at, colour, shadow } => draw.text(&text, at, opaque(colour), shadow),
+            Draw::Text {
+                text,
+                at,
+                colour,
+                shadow,
+            } => draw.text(&text, at, opaque(colour), shadow),
             Draw::Item { item, at, size } => {
                 // An item tag shows one of its items, once the tick found it.
                 let item = if item.starts_with('#') {
@@ -198,7 +228,12 @@ fn paint(host: &dyn ClientHost, draw: &mut dyn DrawContext, draws: Vec<Draw>) {
                     draw.item_stack(&ItemStack::of(key), at, size);
                 }
             }
-            Draw::Sprite { name, src, dst, fallback } => {
+            Draw::Sprite {
+                name,
+                src,
+                dst,
+                fallback,
+            } => {
                 if !draw.sprite(&name, src, dst, None) {
                     paint(host, draw, fallback);
                 }
@@ -212,7 +247,10 @@ fn paint(host: &dyn ClientHost, draw: &mut dyn DrawContext, draws: Vec<Draw>) {
 fn open_book(host: &mut dyn ClientHost) {
     if host.playing() && host.mod_screen_open(meta::ID) {
         with(|s| {
-            let _ = s.sender.send(&ToServer::Hello { protocol: net::PROTOCOL, version: meta::VERSION.into() });
+            let _ = s.sender.send(&ToServer::Hello {
+                protocol: net::PROTOCOL,
+                version: meta::VERSION.into(),
+            });
             s.waited = Some(0);
         });
         flush_net(host);
@@ -228,9 +266,13 @@ fn read_tracked(host: &dyn ClientHost) -> Option<String> {
 }
 
 fn write_tracked(host: &dyn ClientHost, quest: Option<&str>) {
-    let written = ConfigPath::new(TRACKED_FILE).map_err(|e| format!("{e:?}")).and_then(|path| {
-        host.data_files().write(&path, quest.unwrap_or("").as_bytes()).map_err(|e| format!("{e:?}"))
-    });
+    let written = ConfigPath::new(TRACKED_FILE)
+        .map_err(|e| format!("{e:?}"))
+        .and_then(|path| {
+            host.data_files()
+                .write(&path, quest.unwrap_or("").as_bytes())
+                .map_err(|e| format!("{e:?}"))
+        });
     if let Err(e) = written {
         log::warn!("{}: could not keep the tracked quest: {e}", meta::NAME);
     }
@@ -267,7 +309,10 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
     // A right-click with the Quest Book is ours alone (the server never
     // hears of it) and opens the book as the key does.
     host.claim_items(meta::ID, &[meta::BOOK_ITEM.to_owned()]);
-    let used = host.poll(meta::ID).into_iter().any(|event| matches!(event, ModEvent::UseStart(..)));
+    let used = host
+        .poll(meta::ID)
+        .into_iter()
+        .any(|event| matches!(event, ModEvent::UseStart(..)));
     if used && !ours(host) {
         open_book(host);
     }
@@ -285,7 +330,10 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
     }
     with(|s| {
         if !s.greeted && s.book.is_none() {
-            let _ = s.sender.send(&ToServer::Hello { protocol: net::PROTOCOL, version: meta::VERSION.into() });
+            let _ = s.sender.send(&ToServer::Hello {
+                protocol: net::PROTOCOL,
+                version: meta::VERSION.into(),
+            });
             s.greeted = true;
         }
     });
@@ -306,7 +354,10 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
         let found: Vec<(String, String)> = wanted
             .into_iter()
             .map(|tag| {
-                let item = tag_items(host, &tag).into_iter().next().map(|key| key.id(host));
+                let item = tag_items(host, &tag)
+                    .into_iter()
+                    .next()
+                    .map(|key| key.id(host));
                 (tag, item.unwrap_or_else(|| TAG_FALLBACK.to_owned()))
             })
             .collect();
@@ -351,7 +402,10 @@ fn flush_net(host: &mut dyn ClientHost) {
     let channel = hq_net_glue::channel();
     let mut put_back = Vec::new();
     for frame in frames {
-        if host.send_payload_to_server(&channel, PayloadBytes(frame.clone())).is_err() {
+        if host
+            .send_payload_to_server(&channel, PayloadBytes(frame.clone()))
+            .is_err()
+        {
             put_back.push(frame);
         }
     }
@@ -419,19 +473,31 @@ pub(super) fn from_server(host: &mut dyn ClientHost, data: &[u8]) {
         }
         ToClient::Incompatible { protocol, version } => {
             s.waited = None;
-            s.view.notice = format!("Incompatible quest mod: server is {version} (proto {protocol})");
+            s.view.notice =
+                format!("Incompatible quest mod: server is {version} (proto {protocol})");
         }
         ToClient::Book { mut file } => {
             s.waited = None;
             translate_file(host, &mut file);
             let book = Book::new(file);
             let measure = |text: &str| text.len() as f32 * 6.0;
-            let screen = Screen { book: &book, progress: &s.progress, player: &s.player, rect: s.rect, mouse: [0.0, 0.0], measure: &measure };
+            let screen = Screen {
+                book: &book,
+                progress: &s.progress,
+                player: &s.player,
+                rect: s.rect,
+                mouse: [0.0, 0.0],
+                measure: &measure,
+            };
             s.view.open(&screen);
             s.view.pack_changed(s.book.as_ref(), &book, None);
             s.book = Some(book);
         }
-        ToClient::Editor { allowed, source, advancements } => {
+        ToClient::Editor {
+            allowed,
+            source,
+            advancements,
+        } => {
             s.view.editor = allowed;
             s.view.editing &= allowed;
             s.view.source = source;
@@ -447,7 +513,11 @@ pub(super) fn from_server(host: &mut dyn ClientHost, data: &[u8]) {
         ToClient::Party { name } => {
             s.view.party = name;
         }
-        ToClient::Toast { mut title, mut text, icon } => {
+        ToClient::Toast {
+            mut title,
+            mut text,
+            icon,
+        } => {
             let settings = client_config();
             if settings.toasts {
                 translate_key(host, &mut title);
@@ -470,7 +540,14 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: 
         with(|s| {
             s.rect = rect;
             if let Some(book) = &s.book {
-                let scr = Screen { book, progress: &s.progress, player: &s.player, rect, mouse: screen.mouse, measure: &measure };
+                let scr = Screen {
+                    book,
+                    progress: &s.progress,
+                    player: &s.player,
+                    rect,
+                    mouse: screen.mouse,
+                    measure: &measure,
+                };
                 s.view.open(&scr);
                 s.view.hover(&scr);
                 s.view.partial_tick = screen.partial_tick;
@@ -486,7 +563,12 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: 
         draw.fill(rect, 0xD010_1018);
         let [x, y, w, h] = rect;
         draw.fill([x, y, w, 24.0], 0xFF20_2030);
-        draw.text(&format!("{} - Loading", meta::title()), [x + 6.0, y + 8.0], 0xFFFF_FFFF, true);
+        draw.text(
+            &format!("{} - Loading", meta::title()),
+            [x + 6.0, y + 8.0],
+            0xFFFF_FFFF,
+            true,
+        );
         let nw = draw.text_width(&line);
         draw.text(&line, [x + (w - nw) / 2.0, y + h / 2.0], 0xFFFF_C040, true);
         return;
@@ -501,7 +583,13 @@ pub(super) fn pressed(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i3
         return false;
     }
     if button == 0 || button == 1 {
-        let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| if button == 0 { view.click(scr) } else { view.right_click(scr) });
+        let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| {
+            if button == 0 {
+                view.click(scr)
+            } else {
+                view.right_click(scr)
+            }
+        });
         react(host, reaction);
     }
     true
@@ -514,27 +602,47 @@ pub(super) fn released(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i
         return false;
     }
     if button == 0 || button == 1 {
-        let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| if button == 0 { view.release(scr) } else { view.right_release(scr) });
+        let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| {
+            if button == 0 {
+                view.release(scr)
+            } else {
+                view.right_release(scr)
+            }
+        });
         react(host, reaction);
     }
     true
 }
 
 /// `f` on the book as it is under the pointer; requests it returns are sent.
-fn on_book(host: &dyn ClientHost, rect: [f32; 4], mouse: [f32; 2], f: impl FnOnce(&mut BookView, &Screen<'_>) -> Reaction) -> Reaction {
+fn on_book(
+    host: &dyn ClientHost,
+    rect: [f32; 4],
+    mouse: [f32; 2],
+    f: impl FnOnce(&mut BookView, &Screen<'_>) -> Reaction,
+) -> Reaction {
     let measure = |text: &str| text_width(host, text);
     with(|s| {
         let Some(book) = &s.book else {
             return Reaction::Nothing;
         };
-        let scr = Screen { book, progress: &s.progress, player: &s.player, rect, mouse, measure: &measure };
+        let scr = Screen {
+            book,
+            progress: &s.progress,
+            player: &s.player,
+            rect,
+            mouse,
+            measure: &measure,
+        };
         let reaction = f(&mut s.view, &scr);
         match &reaction {
             Reaction::Send(to_server) => {
                 let _ = s.sender.send(to_server);
             }
             Reaction::Edit(change) => {
-                let _ = s.sender.send(&ToServer::Edit { edit: change.clone() });
+                let _ = s.sender.send(&ToServer::Edit {
+                    edit: change.clone(),
+                });
                 edit_here(s, change);
             }
             Reaction::Nothing | Reaction::Close | Reaction::Tracked(_) => {}
@@ -578,17 +686,23 @@ pub(super) fn screen_key(host: &dyn ClientHost, screen: &ScreenView<'_>, key: &s
         return false;
     }
     let mut taken = false;
-    let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| match view.key(scr, key) {
-        Some(reaction) => {
-            taken = true;
-            reaction
+    let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| {
+        match view.key(scr, key) {
+            Some(reaction) => {
+                taken = true;
+                reaction
+            }
+            None => Reaction::Nothing,
         }
-        None => Reaction::Nothing,
     });
     react(host, reaction);
     if !taken
         && key == "key.keyboard.escape"
-        && with(|s| s.view.recipe.take().is_some() || s.view.choosing.take().is_some() || s.view.close_quest())
+        && with(|s| {
+            s.view.recipe.take().is_some()
+                || s.view.choosing.take().is_some()
+                || s.view.close_quest()
+        })
     {
         taken = true;
     }
@@ -608,7 +722,14 @@ pub(super) fn dragged(host: &dyn ClientHost, screen: &ScreenView<'_>, delta: [f3
     let measure = |text: &str| text_width(host, text);
     with(|s| {
         if let Some(book) = &s.book {
-            let scr = Screen { book, progress: &s.progress, player: &s.player, rect: s.rect, mouse: screen.mouse, measure: &measure };
+            let scr = Screen {
+                book,
+                progress: &s.progress,
+                player: &s.player,
+                rect: s.rect,
+                mouse: screen.mouse,
+                measure: &measure,
+            };
             s.view.drag(&scr, delta);
         }
     });
@@ -620,7 +741,9 @@ pub(super) fn scrolled(host: &dyn ClientHost, screen: &ScreenView<'_>, scroll: [
     if !ours(host) {
         return false;
     }
-    let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| view.scroll(scr, scroll[1]));
+    let reaction = on_book(host, screen.rect, screen.mouse, |view, scr| {
+        view.scroll(scr, scroll[1])
+    });
     react(host, reaction);
     true
 }
@@ -651,7 +774,9 @@ fn recipe_overlay(host: &dyn ClientHost, wanted: &str) -> book_ui::RecipeOverlay
         }
     };
     let title = match (wanted.starts_with('#'), item_key(host, wanted)) {
-        (false, Some(key)) => Some(host.hover_name(&ItemStack::of(key))).filter(|name| !name.is_empty()).unwrap_or(plain),
+        (false, Some(key)) => Some(host.hover_name(&ItemStack::of(key)))
+            .filter(|name| !name.is_empty())
+            .unwrap_or(plain),
         _ => wanted.to_owned(),
     };
     let mut recipes = Vec::new();
@@ -666,21 +791,44 @@ fn recipe_overlay(host: &dyn ClientHost, wanted: &str) -> book_ui::RecipeOverlay
             let slots: Vec<Vec<String>> = recipe
                 .ingredients
                 .iter()
-                .map(|ingredient| ingredient.item_keys(host).map(|keys| keys.iter().map(|key| key.id(host)).collect()).unwrap_or_default())
+                .map(|ingredient| {
+                    ingredient
+                        .item_keys(host)
+                        .map(|keys| keys.iter().map(|key| key.id(host)).collect())
+                        .unwrap_or_default()
+                })
                 .collect();
             // A shaped recipe's width is its pattern's; a shapeless one fills a 3-wide grid.
-            let pattern = recipe.json.get("pattern").and_then(|p| p.as_array()).and_then(|rows| rows.first()).and_then(|row| row.as_str());
+            let pattern = recipe
+                .json
+                .get("pattern")
+                .and_then(|p| p.as_array())
+                .and_then(|rows| rows.first())
+                .and_then(|row| row.as_str());
             let width = match pattern {
                 Some(row) => u32::try_from(row.chars().count()).unwrap_or(3).max(1),
-                None if kind == "minecraft:crafting" => u32::try_from(slots.len()).unwrap_or(3).clamp(1, 3),
+                None if kind == "minecraft:crafting" => {
+                    u32::try_from(slots.len()).unwrap_or(3).clamp(1, 3)
+                }
                 None => u32::try_from(slots.len()).unwrap_or(1).max(1),
             };
             let station = match recipe.cooking_time.filter(|ticks| *ticks > 0) {
                 Some(ticks) => format!("{place}, {} s", ticks as f32 / 20.0),
                 None => place.to_owned(),
             };
-            recipes.push(book_ui::RecipeView { station, width, slots, result: made.item().id(host), count: made.count() });
+            recipes.push(book_ui::RecipeView {
+                station,
+                width,
+                slots,
+                result: made.item().id(host),
+                count: made.count(),
+            });
         }
     }
-    book_ui::RecipeOverlay { title, recipes, page: 0, clock: 0 }
+    book_ui::RecipeOverlay {
+        title,
+        recipes,
+        page: 0,
+        clock: 0,
+    }
 }

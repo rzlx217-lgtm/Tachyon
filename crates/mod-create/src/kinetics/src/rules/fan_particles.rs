@@ -18,8 +18,8 @@
 //!   server sends fewer packets than a client draws particles. The extra particles of
 //!   `morphAirFlow` are kept at Create's chances, from the particle's own flight.
 
-use crate::Dir;
 use super::fan::{Kind, Segment, kind_at_offset};
+use crate::Dir;
 
 /// `CClient.fanParticleDensity`'s default: the chance of a flow particle each tick.
 pub const SPAWN_CHANCE: f32 = 0.5;
@@ -90,25 +90,37 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
             0xFF4400,
             0xFF8855,
             0.5,
-            [(Particle::Flame, 1.0 / 32.0, 0.25), (Particle::LavaBlock, 1.0 / 16.0, 0.25)],
+            [
+                (Particle::Flame, 1.0 / 32.0, 0.25),
+                (Particle::LavaBlock, 1.0 / 16.0, 0.25),
+            ],
         ),
         Kind::Haunting => (
             0x0,
             0x126568,
             1.0,
-            [(Particle::SoulFireFlame, 1.0 / 128.0, 0.125), (Particle::Smoke, 1.0 / 32.0, 0.125)],
+            [
+                (Particle::SoulFireFlame, 1.0 / 128.0, 0.125),
+                (Particle::Smoke, 1.0 / 32.0, 0.125),
+            ],
         ),
         Kind::Smoking => (
             0x0,
             0x555555,
             1.0,
-            [(Particle::Smoke, 1.0 / 32.0, 0.125), (Particle::LargeSmoke, 1.0 / 32.0, 0.125)],
+            [
+                (Particle::Smoke, 1.0 / 32.0, 0.125),
+                (Particle::LargeSmoke, 1.0 / 32.0, 0.125),
+            ],
         ),
         Kind::Splashing => (
             0x4499FF,
             0x2277FF,
             1.0,
-            [(Particle::Bubble, 1.0 / 32.0, 0.125), (Particle::BubblePop, 1.0 / 32.0, 0.125)],
+            [
+                (Particle::Bubble, 1.0 / 32.0, 0.125),
+                (Particle::BubblePop, 1.0 / 32.0, 0.125),
+            ],
         ),
     };
     let colour = mix_colours(from, to, roll());
@@ -118,7 +130,11 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
             thrown.push((particle, share));
         }
     }
-    Morph { colour, alpha, extras: thrown }
+    Morph {
+        colour,
+        alpha,
+        extras: thrown,
+    }
 }
 
 /// `FanProcessingType.spawnProcessingParticles` at `at`, for an item in the current (an item on a
@@ -131,8 +147,16 @@ pub fn processing_particles(kind: Kind, at: [f64; 3], roll: &mut dyn FnMut() -> 
     let [x, y, z] = at;
     let up = |dy: f64| [0.0, dy, 0.0];
     match kind {
-        Kind::Blasting => vec![Emit { particle: Particle::LargeSmoke, at: [x, y + 0.25, z], velocity: up(1.0 / 16.0) }],
-        Kind::Smoking => vec![Emit { particle: Particle::Poof, at: [x, y + 0.25, z], velocity: up(1.0 / 16.0) }],
+        Kind::Blasting => vec![Emit {
+            particle: Particle::LargeSmoke,
+            at: [x, y + 0.25, z],
+            velocity: up(1.0 / 16.0),
+        }],
+        Kind::Smoking => vec![Emit {
+            particle: Particle::Poof,
+            at: [x, y + 0.25, z],
+            velocity: up(1.0 / 16.0),
+        }],
         Kind::Haunting => {
             // `offsetRandomly(ZERO, random, 1).multiply(1, .05, 1).normalize().scale(.15)`.
             let spread = [roll(), roll(), roll()].map(|r| f64::from((r - 0.5) * 2.0));
@@ -192,7 +216,11 @@ impl Current<'_> {
     /// Where a flow particle starts (`AirCurrent.tick`): the face of the fan when pushing, the far
     /// end of the current when pulling, from the middle of the fan block.
     pub fn origin(&self) -> [f64; 3] {
-        let offset = if self.pushing { 0.5 } else { f64::from(self.reach) + 0.5 };
+        let offset = if self.pushing {
+            0.5
+        } else {
+            f64::from(self.reach) + 0.5
+        };
         let n = self.facing.normal();
         let centre = self.fan.map(|v| f64::from(v) + 0.5);
         [0, 1, 2].map(|i| centre[i] + f64::from(n[i]) * offset)
@@ -283,11 +311,18 @@ pub fn fly(current: &Current<'_>, roll: &mut dyn FnMut() -> f32) -> Vec<Run> {
             break;
         }
         let next = current.motion(distance);
-        let kind = kind_at_offset(current.segments, current.reach, current.pushing, distance as f32);
+        let kind = kind_at_offset(
+            current.segments,
+            current.reach,
+            current.pushing,
+            distance as f32,
+        );
         let morph = kind.map(|kind| morph_air_flow(kind, roll));
         let extend = runs.last().is_some_and(|run| run.kind == kind);
         if !extend {
-            let (colour, alpha) = morph.as_ref().map_or((AIR_COLOUR, AIR_ALPHA), |m| (m.colour, m.alpha));
+            let (colour, alpha) = morph
+                .as_ref()
+                .map_or((AIR_COLOUR, AIR_ALPHA), |m| (m.colour, m.alpha));
             runs.push(Run {
                 kind,
                 start: position,
@@ -364,7 +399,14 @@ mod tests {
     fn lava_air_is_orange_and_throws_flames_and_lava_drops() {
         // Rolls: the mix, then the flame chance (1/32), then the lava chance (1/16).
         let m = morph_air_flow(Kind::Blasting, &mut rolls(&[0.0, 0.01, 0.01]));
-        assert_eq!(m, Morph { colour: 0xFF4400, alpha: 0.5, extras: vec![(Particle::Flame, 0.25), (Particle::LavaBlock, 0.25)] });
+        assert_eq!(
+            m,
+            Morph {
+                colour: 0xFF4400,
+                alpha: 0.5,
+                extras: vec![(Particle::Flame, 0.25), (Particle::LavaBlock, 0.25)]
+            }
+        );
         let m = morph_air_flow(Kind::Blasting, &mut rolls(&[1.0, 0.5, 0.5]));
         assert_eq!(m.colour, 0xFF8855);
         assert!(m.extras.is_empty());
@@ -379,20 +421,36 @@ mod tests {
         assert_eq!(morph_air_flow(Kind::Haunting, none).alpha, 1.0);
         let m = morph_air_flow(Kind::Haunting, &mut rolls(&[1.0, 0.005, 0.03]));
         assert_eq!(m.colour, 0x126568);
-        assert_eq!(m.extras, vec![(Particle::SoulFireFlame, 0.125), (Particle::Smoke, 0.125)]);
+        assert_eq!(
+            m.extras,
+            vec![(Particle::SoulFireFlame, 0.125), (Particle::Smoke, 0.125)]
+        );
         let m = morph_air_flow(Kind::Smoking, &mut rolls(&[1.0, 0.03, 0.03]));
         assert_eq!(m.colour, 0x555555);
-        assert_eq!(m.extras, vec![(Particle::Smoke, 0.125), (Particle::LargeSmoke, 0.125)]);
+        assert_eq!(
+            m.extras,
+            vec![(Particle::Smoke, 0.125), (Particle::LargeSmoke, 0.125)]
+        );
         let m = morph_air_flow(Kind::Splashing, &mut rolls(&[0.0, 0.03, 0.03]));
         assert_eq!(m.colour, 0x4499FF);
-        assert_eq!(m.extras, vec![(Particle::Bubble, 0.125), (Particle::BubblePop, 0.125)]);
+        assert_eq!(
+            m.extras,
+            vec![(Particle::Bubble, 0.125), (Particle::BubblePop, 0.125)]
+        );
     }
 
     #[test]
     fn processing_sparks_come_one_tick_in_eight() {
         assert!(processing_particles(Kind::Blasting, [0.0; 3], &mut rolls(&[0.2])).is_empty());
         let out = processing_particles(Kind::Blasting, [1.0, 2.0, 3.0], &mut rolls(&[0.1]));
-        assert_eq!(out, vec![Emit { particle: Particle::LargeSmoke, at: [1.0, 2.25, 3.0], velocity: [0.0, 0.0625, 0.0] }]);
+        assert_eq!(
+            out,
+            vec![Emit {
+                particle: Particle::LargeSmoke,
+                at: [1.0, 2.25, 3.0],
+                velocity: [0.0, 0.0625, 0.0]
+            }]
+        );
         let out = processing_particles(Kind::Smoking, [1.0, 2.0, 3.0], &mut rolls(&[0.1]));
         assert_eq!(out[0].particle, Particle::Poof);
         assert_eq!(out[0].at, [1.0, 2.25, 3.0]);
@@ -400,7 +458,11 @@ mod tests {
 
     #[test]
     fn water_sparks_are_dust_and_spit_above_the_item() {
-        let out = processing_particles(Kind::Splashing, [0.0, 10.0, 0.0], &mut rolls(&[0.0, 0.5, 0.5, 1.0, 0.5]));
+        let out = processing_particles(
+            Kind::Splashing,
+            [0.0, 10.0, 0.0],
+            &mut rolls(&[0.0, 0.5, 0.5, 1.0, 0.5]),
+        );
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].particle, Particle::Dust(0x0055FF, 1.0));
         assert_eq!(out[1].particle, Particle::Spit);
@@ -413,7 +475,11 @@ mod tests {
     fn soul_fire_sparks_hug_the_item() {
         // All three offset rolls at 1.0 give (1, 0.05, 1) normalised and scaled to .15; the smoke
         // is the second `nextInt(2)` roll being 0.
-        let out = processing_particles(Kind::Haunting, [0.0, 0.0, 0.0], &mut rolls(&[0.0, 1.0, 1.0, 1.0, 0.0]));
+        let out = processing_particles(
+            Kind::Haunting,
+            [0.0, 0.0, 0.0],
+            &mut rolls(&[0.0, 1.0, 1.0, 1.0, 0.0]),
+        );
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].particle, Particle::SoulFireFlame);
         let flat = (1.0_f64 + 0.05 * 0.05 + 1.0).sqrt();
@@ -422,7 +488,11 @@ mod tests {
         assert_eq!(out[1].particle, Particle::Smoke);
         assert!((out[1].at[1] - (0.15 * 0.05 / flat + 0.25)).abs() < 1e-6);
         // No smoke on the other half.
-        let out = processing_particles(Kind::Haunting, [0.0; 3], &mut rolls(&[0.0, 1.0, 1.0, 1.0, 0.9]));
+        let out = processing_particles(
+            Kind::Haunting,
+            [0.0; 3],
+            &mut rolls(&[0.0, 1.0, 1.0, 1.0, 0.9]),
+        );
         assert_eq!(out.len(), 1);
     }
 
@@ -449,7 +519,11 @@ mod tests {
 
     #[test]
     fn a_flight_over_plain_air_is_one_run() {
-        let segments = [Segment { kind: None, start: 0, end: 6 }];
+        let segments = [Segment {
+            kind: None,
+            start: 0,
+            end: 6,
+        }];
         let c = current(6.0, true, &segments);
         let runs = fly(&c, &mut rolls(&[0.5]));
         assert_eq!(runs.len(), 1);
@@ -466,8 +540,16 @@ mod tests {
     fn a_flight_through_lava_changes_run_where_the_segment_starts() {
         // Plain air for 2 blocks, then lava to the end (`segments(6, pushing, lava at block 3)`).
         let segments = [
-            Segment { kind: None, start: 0, end: 2 },
-            Segment { kind: Some(Kind::Blasting), start: 2, end: 6 },
+            Segment {
+                kind: None,
+                start: 0,
+                end: 2,
+            },
+            Segment {
+                kind: Some(Kind::Blasting),
+                start: 2,
+                end: 6,
+            },
         ];
         let c = current(6.0, true, &segments);
         let runs = fly(&c, &mut rolls(&[0.5, 0.5, 0.5, 0.99]));
@@ -476,7 +558,10 @@ mod tests {
         assert_eq!(runs[0].kind, None);
         assert_eq!(runs[1].kind, Some(Kind::Blasting));
         assert_eq!(runs[2].kind, None);
-        assert!(runs[1].start[0] > 3.0, "the lava run starts past the segment's start");
+        assert!(
+            runs[1].start[0] > 3.0,
+            "the lava run starts past the segment's start"
+        );
         assert_eq!(runs[1].alpha, 0.5);
         assert_eq!(runs[1].dust(), Particle::Dust(runs[1].colour, 0.75));
         assert_eq!(runs[0].dust(), Particle::Dust(AIR_COLOUR, 0.5));
@@ -484,7 +569,11 @@ mod tests {
 
     #[test]
     fn lava_runs_throw_extras_with_the_particles_own_motion() {
-        let segments = [Segment { kind: Some(Kind::Blasting), start: 0, end: 6 }];
+        let segments = [Segment {
+            kind: Some(Kind::Blasting),
+            start: 0,
+            end: 6,
+        }];
         let c = current(6.0, true, &segments);
         // Every extra chance passes: the run throws on every tick, from the second tick on at 1/4 of
         // the previous tick's motion.
@@ -492,7 +581,11 @@ mod tests {
         let run = &runs[0];
         assert!(run.extras.len() >= 2);
         assert_eq!(run.extras[0].velocity, [0.0; 3]);
-        assert!(run.extras.iter().any(|e| e.particle == Particle::LavaBlock && e.velocity[0] > 0.0));
+        assert!(
+            run.extras
+                .iter()
+                .any(|e| e.particle == Particle::LavaBlock && e.velocity[0] > 0.0)
+        );
     }
 
     #[test]
@@ -515,7 +608,11 @@ mod tests {
         let mut fail = vec![0.1, 0.5, 0.5, 0.5];
         fail.extend([0.9; 60]);
         assert!(spawn(&c, &mut rolls(&fail)).is_empty());
-        let segments = [Segment { kind: Some(Kind::Smoking), start: 0, end: 6 }];
+        let segments = [Segment {
+            kind: Some(Kind::Smoking),
+            start: 0,
+            end: 6,
+        }];
         let smoking = current(6.0, true, &segments);
         // Over a processing segment the thinning roll is never asked.
         assert!(!spawn(&smoking, &mut rolls(&[0.1, 0.5, 0.5, 0.5, 0.9])).is_empty());

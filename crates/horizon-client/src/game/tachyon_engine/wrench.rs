@@ -120,17 +120,16 @@ impl super::super::Game<'_> {
                 Some(WrenchPlan::Rotate { value, state })
             }
             Action::Remove => {
-                let replacement = if self.native_block_property(pos, "waterlogged").as_deref()
-                    == Some("true")
-                {
-                    self.pack
-                        .assets
-                        .registry
-                        .default_state("minecraft:water")
-                        .unwrap_or(self.res.facts().air)
-                } else {
-                    self.res.facts().air
-                };
+                let replacement =
+                    if self.native_block_property(pos, "waterlogged").as_deref() == Some("true") {
+                        self.pack
+                            .assets
+                            .registry
+                            .default_state("minecraft:water")
+                            .unwrap_or(self.res.facts().air)
+                    } else {
+                        self.res.facts().air
+                    };
                 Some(WrenchPlan::Remove { block, replacement })
             }
         }
@@ -178,10 +177,22 @@ mod tests {
 
     #[test]
     fn a_quarter_turn_swaps_the_other_two_axes_and_its_own_end_stays() {
-        assert_eq!(action(true, false, Some(Axis::Y), [1, 0, 0]), Action::Rotate(Axis::Z));
-        assert_eq!(action(true, false, Some(Axis::Z), [0, 1, 0]), Action::Rotate(Axis::X));
-        assert_eq!(action(true, false, Some(Axis::X), [0, 0, -1]), Action::Rotate(Axis::Y));
-        assert_eq!(action(true, false, Some(Axis::Y), [0, -1, 0]), Action::Nothing);
+        assert_eq!(
+            action(true, false, Some(Axis::Y), [1, 0, 0]),
+            Action::Rotate(Axis::Z)
+        );
+        assert_eq!(
+            action(true, false, Some(Axis::Z), [0, 1, 0]),
+            Action::Rotate(Axis::X)
+        );
+        assert_eq!(
+            action(true, false, Some(Axis::X), [0, 0, -1]),
+            Action::Rotate(Axis::Y)
+        );
+        assert_eq!(
+            action(true, false, Some(Axis::Y), [0, -1, 0]),
+            Action::Nothing
+        );
         for a in [Axis::X, Axis::Y, Axis::Z] {
             for f in [Axis::X, Axis::Y, Axis::Z] {
                 assert_eq!(rotated(rotated(a, f), f), a);

@@ -40,7 +40,10 @@ impl ColorTable {
     pub const MISSING: u32 = u32::MAX;
 
     pub fn with_len(n: usize) -> Self {
-        Self { entries: vec![Self::MISSING; n], emit: Vec::new() }
+        Self {
+            entries: vec![Self::MISSING; n],
+            emit: Vec::new(),
+        }
     }
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -131,7 +134,11 @@ fn blended(src: &dyn ChunkSource, tints: &dyn Tints, x: i32, y: i32, z: i32, whi
     let own = src.biome([x, y, z]).unwrap_or(0);
     let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
     for (dx, dz) in BLEND {
-        let biome = if dx == 0 && dz == 0 { own } else { src.biome([x + dx, y, z + dz]).unwrap_or(own) };
+        let biome = if dx == 0 && dz == 0 {
+            own
+        } else {
+            src.biome([x + dx, y, z + dz]).unwrap_or(own)
+        };
         let t = tints.tint(biome, x + dx, z + dz);
         let c = match which {
             0 => t.0,
@@ -145,7 +152,14 @@ fn blended(src: &dyn ChunkSource, tints: &dyn Tints, x: i32, y: i32, z: i32, whi
     (r / 5) << 16 | (g / 5) << 8 | (b / 5)
 }
 
-fn column(src: &dyn ChunkSource, tints: &dyn Tints, table: &ColorTable, x: i32, z: i32, layer: Layer) -> Option<Column> {
+fn column(
+    src: &dyn ChunkSource,
+    tints: &dyn Tints,
+    table: &ColorTable,
+    x: i32,
+    z: i32,
+    layer: Layer,
+) -> Option<Column> {
     let top = src.section_top([x, z]);
     let min = match layer {
         Layer::Cave(_, floor) => src.min_y().max(floor),
@@ -185,12 +199,22 @@ fn column(src: &dyn ChunkSource, tints: &dyn Tints, table: &ColorTable, x: i32, 
                 }
                 let rgb = match bottom {
                     // Clear in the first blocks, the water colour taking over by about 5 deep.
-                    Some(b) => color::mix(color::OPAQUE | b, water, (120 + depth as u32 * 28).min(256)),
+                    Some(b) => {
+                        color::mix(color::OPAQUE | b, water, (120 + depth as u32 * 28).min(256))
+                    }
                     None => water,
                 };
-                return Some(Column { y, rgb: rgb & 0xFF_FFFF, water: depth });
+                return Some(Column {
+                    y,
+                    rgb: rgb & 0xFF_FFFF,
+                    water: depth,
+                });
             }
-            return Some(Column { y, rgb: tint(src, tints, x, y, z, mc, rgb), water: 0 });
+            return Some(Column {
+                y,
+                rgb: tint(src, tints, x, y, z, mc, rgb),
+                water: 0,
+            });
         }
         y -= 1;
     }
@@ -200,8 +224,12 @@ fn column(src: &dyn ChunkSource, tints: &dyn Tints, table: &ColorTable, x: i32, 
 #[inline]
 fn tint(src: &dyn ChunkSource, tints: &dyn Tints, x: i32, y: i32, z: i32, mc: u8, rgb: u32) -> u32 {
     match mc {
-        MC_GRASS => color::multiply(color::OPAQUE | rgb, blended(src, tints, x, y, z, 0)) & 0xFF_FFFF,
-        MC_PLANT => color::multiply(color::OPAQUE | rgb, blended(src, tints, x, y, z, 1)) & 0xFF_FFFF,
+        MC_GRASS => {
+            color::multiply(color::OPAQUE | rgb, blended(src, tints, x, y, z, 0)) & 0xFF_FFFF
+        }
+        MC_PLANT => {
+            color::multiply(color::OPAQUE | rgb, blended(src, tints, x, y, z, 1)) & 0xFF_FFFF
+        }
         _ => rgb,
     }
 }
@@ -222,7 +250,13 @@ pub fn bake_chunk(
     if !src.loaded([bx, bz]) {
         return None;
     }
-    let mut out = BakedChunk { cx, cz, color: [color::UNKNOWN; 256], height: [i16::MIN; 256], block: [0; 256] };
+    let mut out = BakedChunk {
+        cx,
+        cz,
+        color: [color::UNKNOWN; 256],
+        height: [i16::MIN; 256],
+        block: [0; 256],
+    };
     for lz in 0..16 {
         for lx in 0..16 {
             let i = lz * 16 + lx;
@@ -237,7 +271,11 @@ pub fn bake_chunk(
             };
             out.height[i] = c.y.clamp(i16::MIN as i32 + 1, i16::MAX as i32) as i16;
             // What the live texture lookup reads at the shown height (`Lookup::detail`); water has none drawn.
-            out.block[i] = if c.water > 0 { 0 } else { src.block([x, out.height[i] as i32, z]) };
+            out.block[i] = if c.water > 0 {
+                0
+            } else {
+                src.block([x, out.height[i] as i32, z])
+            };
         }
     }
     if let Some(light) = block_light(src, table, bx, bz, &out.height) {
@@ -258,7 +296,13 @@ const LIGHT_REACH: i32 = 14;
 /// shows: one level less a block of taxicab distance, measured to the air over the shown block. Walls do not
 /// stop it (the map has no light propagation), which reads as the glow around a lit base. `None` when no
 /// emitter is near (or the table knows none).
-fn block_light(src: &dyn ChunkSource, table: &ColorTable, bx: i32, bz: i32, ys: &[i16; 256]) -> Option<[u8; 256]> {
+fn block_light(
+    src: &dyn ChunkSource,
+    table: &ColorTable,
+    bx: i32,
+    bz: i32,
+    ys: &[i16; 256],
+) -> Option<[u8; 256]> {
     if !table.has_emitters() {
         return None;
     }

@@ -41,7 +41,13 @@ impl Arm<'_> {
             _ => return None,
         };
         let point = self.points[*list.get(usize::try_from(index).ok()?)?];
-        Some(point_angles(point.ty, point.pos, (self.facing)(point.pos), self.pos, self.ceiling))
+        Some(point_angles(
+            point.ty,
+            point.pos,
+            (self.facing)(point.pos),
+            self.pos,
+            self.ceiling,
+        ))
     }
 
     /// The four angles `ArmRenderer` takes at scene time `now`, for instructions in the order they run.
@@ -67,35 +73,65 @@ impl Arm<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::arm_points::{Mode, PointType};
+    use super::*;
 
     const ARM: Pos = [2, 1, 2];
 
     fn depot(pos: Pos, mode: Mode) -> Point {
-        Point { ty: PointType::Depot, pos, mode }
+        Point {
+            ty: PointType::Depot,
+            pos,
+            mode,
+        }
     }
 
     fn move_to(at: i64, phase: Phase, index: i32) -> Instruction {
-        Instruction { at, phase, index, speed: 256.0 }
+        Instruction {
+            at,
+            phase,
+            index,
+            speed: 256.0,
+        }
     }
 
     fn angles(points: &[Point], steps: &[Instruction], now: f32) -> [f32; 4] {
-        Arm { pos: ARM, ceiling: false, points, facing: &|_| None }.angles(steps, now)
+        Arm {
+            pos: ARM,
+            ceiling: false,
+            points,
+            facing: &|_| None,
+        }
+        .angles(steps, now)
     }
 
     #[test]
     fn an_arm_nobody_instructed_rests_folded() {
-        assert_eq!(angles(&[], &[], 50.0), render_angles(pose(0.0, &Motion::REST)));
+        assert_eq!(
+            angles(&[], &[], 50.0),
+            render_angles(pose(0.0, &Motion::REST))
+        );
     }
 
     #[test]
     fn moving_to_an_input_ends_at_the_points_angles_after_four_ticks_at_256_rpm() {
-        let points = [depot([4, 0, 2], Mode::Take), depot([0, 0, 2], Mode::Deposit)];
+        let points = [
+            depot([4, 0, 2], Mode::Take),
+            depot([0, 0, 2], Mode::Deposit),
+        ];
         let steps = [move_to(10, Phase::MoveToInput, 0)];
         let target = point_angles(PointType::Depot, [4, 0, 2], None, ARM, false);
         // 256 RPM is 0.25 of the way a tick: there at tick 14.
-        assert_eq!(angles(&points, &steps, 14.0), render_angles(pose(1.0, &Motion { target: Some(target), ..Motion::REST })));
+        assert_eq!(
+            angles(&points, &steps, 14.0),
+            render_angles(pose(
+                1.0,
+                &Motion {
+                    target: Some(target),
+                    ..Motion::REST
+                }
+            ))
+        );
         // Halfway the arm has folded back to rest.
         let half = angles(&points, &steps, 12.0);
         assert!((half[1] - (135.0 - 135.0)).abs() < 1e-3);
@@ -103,10 +139,18 @@ mod tests {
 
     #[test]
     fn the_next_move_starts_from_the_point_the_arm_left() {
-        let points = [depot([4, 0, 2], Mode::Take), depot([0, 0, 2], Mode::Deposit)];
+        let points = [
+            depot([4, 0, 2], Mode::Take),
+            depot([0, 0, 2], Mode::Deposit),
+        ];
         let steps = [
             move_to(0, Phase::MoveToInput, 0),
-            Instruction { at: 20, phase: Phase::SearchOutputs, index: -1, speed: 256.0 },
+            Instruction {
+                at: 20,
+                phase: Phase::SearchOutputs,
+                index: -1,
+                speed: 256.0,
+            },
             move_to(30, Phase::MoveToOutput, 0),
         ];
         let first = point_angles(PointType::Depot, [4, 0, 2], None, ARM, false);
@@ -120,6 +164,9 @@ mod tests {
     #[test]
     fn an_index_with_no_point_is_no_target() {
         let steps = [move_to(0, Phase::MoveToInput, 3)];
-        assert_eq!(angles(&[], &steps, 20.0), render_angles(pose(1.0, &Motion::REST)));
+        assert_eq!(
+            angles(&[], &steps, 20.0),
+            render_angles(pose(1.0, &Motion::REST))
+        );
     }
 }

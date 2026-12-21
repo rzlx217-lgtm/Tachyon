@@ -55,9 +55,14 @@ impl Shape {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Shape::Intersection, Shape::Window, Shape::Normal, Shape::Encased]
-            .into_iter()
-            .find(|s| s.name() == name)
+        [
+            Shape::Intersection,
+            Shape::Window,
+            Shape::Normal,
+            Shape::Encased,
+        ]
+        .into_iter()
+        .find(|s| s.name() == name)
     }
 }
 
@@ -180,7 +185,11 @@ pub fn wrenched(shape: Shape, down: bool) -> Option<Shape> {
     match shape {
         Shape::Intersection => None,
         Shape::Encased => Some(Shape::Normal),
-        _ if down => Some(if shape != Shape::Normal { Shape::Normal } else { Shape::Window }),
+        _ if down => Some(if shape != Shape::Normal {
+            Shape::Normal
+        } else {
+            Shape::Window
+        }),
         _ => None,
     }
 }
@@ -205,27 +214,57 @@ pub struct Amount {
 
 impl Default for Amount {
     fn default() -> Self {
-        Amount { count: 64, up_to: true }
+        Amount {
+            count: 64,
+            up_to: true,
+        }
     }
 }
 
 /// The amounts a click with the filter item itself steps through, standing in for Create's
 /// scroll value box (`ValueSettingsBoard`: row 0 "up to", row 1 "exactly").
 pub const AMOUNT_STEPS: [Amount; 8] = [
-    Amount { count: 64, up_to: true },
-    Amount { count: 1, up_to: false },
-    Amount { count: 2, up_to: false },
-    Amount { count: 4, up_to: false },
-    Amount { count: 8, up_to: false },
-    Amount { count: 16, up_to: false },
-    Amount { count: 32, up_to: false },
-    Amount { count: 64, up_to: false },
+    Amount {
+        count: 64,
+        up_to: true,
+    },
+    Amount {
+        count: 1,
+        up_to: false,
+    },
+    Amount {
+        count: 2,
+        up_to: false,
+    },
+    Amount {
+        count: 4,
+        up_to: false,
+    },
+    Amount {
+        count: 8,
+        up_to: false,
+    },
+    Amount {
+        count: 16,
+        up_to: false,
+    },
+    Amount {
+        count: 32,
+        up_to: false,
+    },
+    Amount {
+        count: 64,
+        up_to: false,
+    },
 ];
 
 /// The next amount after `now`, one that fits a stack of `max_stack` (`FilteringBehaviour`
 /// clamps an "exactly" amount to the filter item's stack size).
 pub fn next_amount(now: Amount, max_stack: i32) -> Amount {
-    let at = AMOUNT_STEPS.iter().position(|a| *a == now).unwrap_or(AMOUNT_STEPS.len() - 1);
+    let at = AMOUNT_STEPS
+        .iter()
+        .position(|a| *a == now)
+        .unwrap_or(AMOUNT_STEPS.len() - 1);
     for step in 1..=AMOUNT_STEPS.len() {
         let candidate = AMOUNT_STEPS[(at + step) % AMOUNT_STEPS.len()];
         if candidate.up_to || candidate.count <= max_stack {
@@ -253,7 +292,11 @@ pub enum Mode {
 pub fn extraction_of(amount: Amount) -> (u32, Mode) {
     (
         amount.count.max(1) as u32,
-        if amount.up_to { Mode::UpTo } else { Mode::Exactly },
+        if amount.up_to {
+            Mode::UpTo
+        } else {
+            Mode::Exactly
+        },
     )
 }
 
@@ -371,7 +414,11 @@ pub fn extract_plan<K: Clone + PartialEq>(
     if total == 0 || (amount_required && total < amount) {
         return None;
     }
-    Some(Plan { key, count: total, takes })
+    Some(Plan {
+        key,
+        count: total,
+        takes,
+    })
 }
 
 #[cfg(test)]
@@ -379,7 +426,12 @@ mod tests {
     use super::*;
 
     fn slot(slot: usize, key: &'static str, count: u32) -> Slot<&'static str> {
-        Slot { slot, key, count, max: 64 }
+        Slot {
+            slot,
+            key,
+            count,
+            max: 64,
+        }
     }
 
     #[test]
@@ -471,16 +523,27 @@ mod tests {
             Shape::Intersection
         );
         assert_eq!(
-            update_chute_state(Dir::East, Shape::Normal, &around([false, true, false, true])).1,
+            update_chute_state(
+                Dir::East,
+                Shape::Normal,
+                &around([false, true, false, true])
+            )
+            .1,
             Shape::Intersection
         );
         // A chute pointing down above it, or a funnel pointing down, does too.
         let mut a = around(east);
         a.above_chute_facing = Some(Dir::Down);
-        assert_eq!(update_chute_state(Dir::East, Shape::Normal, &a).1, Shape::Intersection);
+        assert_eq!(
+            update_chute_state(Dir::East, Shape::Normal, &a).1,
+            Shape::Intersection
+        );
         let mut a = around(east);
         a.above_funnel_down = true;
-        assert_eq!(update_chute_state(Dir::East, Shape::Normal, &a).1, Shape::Intersection);
+        assert_eq!(
+            update_chute_state(Dir::East, Shape::Normal, &a).1,
+            Shape::Intersection
+        );
     }
 
     #[test]
@@ -510,24 +573,95 @@ mod tests {
     #[test]
     fn the_amount_steps_skip_what_the_stack_cant_hold() {
         let any = Amount::default();
-        assert_eq!(next_amount(any, 64), Amount { count: 1, up_to: false });
-        assert_eq!(next_amount(Amount { count: 32, up_to: false }, 64), Amount { count: 64, up_to: false });
-        assert_eq!(next_amount(Amount { count: 64, up_to: false }, 64), any);
+        assert_eq!(
+            next_amount(any, 64),
+            Amount {
+                count: 1,
+                up_to: false
+            }
+        );
+        assert_eq!(
+            next_amount(
+                Amount {
+                    count: 32,
+                    up_to: false
+                },
+                64
+            ),
+            Amount {
+                count: 64,
+                up_to: false
+            }
+        );
+        assert_eq!(
+            next_amount(
+                Amount {
+                    count: 64,
+                    up_to: false
+                },
+                64
+            ),
+            any
+        );
         // Ender pearls stack to 16: 32 and 64 exactly are skipped.
-        assert_eq!(next_amount(Amount { count: 16, up_to: false }, 16), any);
+        assert_eq!(
+            next_amount(
+                Amount {
+                    count: 16,
+                    up_to: false
+                },
+                16
+            ),
+            any
+        );
         assert_eq!(extraction_of(any), (64, Mode::UpTo));
-        assert_eq!(extraction_of(Amount { count: 8, up_to: false }), (8, Mode::Exactly));
-        assert_eq!(smart_extraction(Amount { count: 8, up_to: false }, false), (64, Mode::UpTo));
-        assert_eq!(smart_extraction(Amount { count: 8, up_to: false }, true), (8, Mode::Exactly));
+        assert_eq!(
+            extraction_of(Amount {
+                count: 8,
+                up_to: false
+            }),
+            (8, Mode::Exactly)
+        );
+        assert_eq!(
+            smart_extraction(
+                Amount {
+                    count: 8,
+                    up_to: false
+                },
+                false
+            ),
+            (64, Mode::UpTo)
+        );
+        assert_eq!(
+            smart_extraction(
+                Amount {
+                    count: 8,
+                    up_to: false
+                },
+                true
+            ),
+            (8, Mode::Exactly)
+        );
     }
 
     #[test]
     fn up_to_takes_the_first_matching_stack_and_tops_up_from_the_next() {
-        let slots = [slot(0, "dirt", 5), slot(1, "stone", 30), slot(2, "stone", 40)];
+        let slots = [
+            slot(0, "dirt", 5),
+            slot(1, "stone", 30),
+            slot(2, "stone", 40),
+        ];
         let mut any = |_: &&str, _: u32| true;
         // The first stack is dirt; the stone doesn't stack with it, so only dirt is taken.
         let plan = extract_plan(&slots, &mut any, Mode::UpTo, 64).unwrap();
-        assert_eq!(plan, Plan { key: "dirt", count: 5, takes: vec![(0, 5)] });
+        assert_eq!(
+            plan,
+            Plan {
+                key: "dirt",
+                count: 5,
+                takes: vec![(0, 5)]
+            }
+        );
         let mut stone = |k: &&str, _: u32| *k == "stone";
         let plan = extract_plan(&slots, &mut stone, Mode::UpTo, 64).unwrap();
         // 30 from the first stone slot, then 34 of the second (the 64 stack limit).
@@ -551,7 +685,14 @@ mod tests {
         let slots = [slot(0, "dirt", 5), slot(1, "stone", 9)];
         let mut any = |_: &&str, _: u32| true;
         let plan = extract_plan(&slots, &mut any, Mode::Exactly, 8).unwrap();
-        assert_eq!(plan, Plan { key: "stone", count: 8, takes: vec![(1, 8)] });
+        assert_eq!(
+            plan,
+            Plan {
+                key: "stone",
+                count: 8,
+                takes: vec![(1, 8)]
+            }
+        );
     }
 
     #[test]

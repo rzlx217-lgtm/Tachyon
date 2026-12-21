@@ -12,14 +12,14 @@
 //! - The head's animation is worked out from the game time of the change (`Since`), the same for
 //!   every client, not a per-client `LerpedFloat`.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::bearing as bearing_rules;
 use create_kinetics::rules::sticker::{self as rules, Sticker};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use crate::util;
 
@@ -38,7 +38,13 @@ pub fn hooks() -> Box<dyn Hooks> {
 fn state_of(host: &dyn Host, pos: Pos) -> Option<(Dir, Sticker)> {
     let facing = util::facing(host, pos, "facing")?;
     let flag = |key: &str| host.block_property(pos, key).as_deref() == Some("true");
-    Some((facing, Sticker { powered: flag("powered"), extended: flag("extended") }))
+    Some((
+        facing,
+        Sticker {
+            powered: flag("powered"),
+            extended: flag("extended"),
+        },
+    ))
 }
 
 impl Hooks for Stickers {
@@ -46,7 +52,11 @@ impl Hooks for Stickers {
         event.models.push(HEAD.to_owned());
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| {
             let mut nbt = Compound::new();
             nbt.insert(SINCE.into(), Tag::Long(i64::MIN / 2));
@@ -66,7 +76,9 @@ impl Hooks for Stickers {
             return;
         }
         let pos = event.pos;
-        let Some((facing, state)) = state_of(&*host, pos) else { return };
+        let Some((facing, state)) = state_of(&*host, pos) else {
+            return;
+        };
         let signal = crate::signals::read(host, &mut event.entity.nbt, pos) > 0;
         let first = !util::boolean(&event.entity.nbt, SEEN);
         if first {
@@ -74,7 +86,10 @@ impl Hooks for Stickers {
         }
         // `getStateForPlacement`: the signal it stands in is its powered state, with no toggle.
         let next = if first {
-            (state.powered != signal).then(|| Sticker { powered: signal, extended: state.extended })
+            (state.powered != signal).then(|| Sticker {
+                powered: signal,
+                extended: state.extended,
+            })
         } else {
             state.power_update(signal)
         };
@@ -83,24 +98,47 @@ impl Hooks for Stickers {
             host.set_block_property(pos, "powered", if next.powered { "true" } else { "false" });
         }
         if next.extended != state.extended {
-            host.set_block_property(pos, "extended", if next.extended { "true" } else { "false" });
-            event.entity.nbt.insert(SINCE.into(), Tag::Long(util::game_time(&*host)));
+            host.set_block_property(
+                pos,
+                "extended",
+                if next.extended { "true" } else { "false" },
+            );
+            event
+                .entity
+                .nbt
+                .insert(SINCE.into(), Tag::Long(util::game_time(&*host)));
             host.block_entity_sync(pos);
             // `StickerBlockEntity.playSound`: `SLIME_ADDED.play(.., 0.35, attach ? 0.75 : 0.2)` when the head meets a
             // block it can glue (`isAttachedToBlock`).
             let attached = super::contraption::HostWorld::new(&*host).is_some_and(|world| {
-                create_kinetics::rules::super_glue::is_valid_face(&world, util::add(pos, facing.normal()), facing.opposite())
+                create_kinetics::rules::super_glue::is_valid_face(
+                    &world,
+                    util::add(pos, facing.normal()),
+                    facing.opposite(),
+                )
             });
             if attached {
-                util::create_sound_at(host, "slime_added", pos, 0.35, if next.extended { 0.75 } else { 0.2 });
+                util::create_sound_at(
+                    host,
+                    "slime_added",
+                    pos,
+                    0.35,
+                    if next.extended { 0.75 } else { 0.2 },
+                );
             }
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| {
             let mut tag = Compound::new();
-            tag.insert(SINCE.into(), Tag::Long(util::long(&event.entity.nbt, SINCE)));
+            tag.insert(
+                SINCE.into(),
+                Tag::Long(util::long(&event.entity.nbt, SINCE)),
+            );
             tag
         })
     }
@@ -110,7 +148,10 @@ impl Hooks for Stickers {
         if event.block != ID {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let extended = host.block_state_property(event.state, "extended") == Some("true");
@@ -146,8 +187,14 @@ impl Hooks for Stickers {
             return None;
         }
         let look = create_kinetics::looking(context.yaw, context.pitch);
-        let facing = if context.sneaking { look } else { look.opposite() };
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        let facing = if context.sneaking {
+            look
+        } else {
+            look.opposite()
+        };
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// The Wrench turns it about the face clicked, or picks it up sneaking.

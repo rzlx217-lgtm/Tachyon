@@ -9,11 +9,11 @@
 //!   (`"place_block": "create:gearbox"`); the crafting recipes are Create's
 //!   (`vertical_gearbox` and the two conversions).
 
-use create_kinetics::rules::vertical_gearbox as rules;
-use create_kinetics::{Axis, looking};
 use crate::compat::{
     BlockStateId, Hooks, Host, LevelHost, PlaceBlockEvent, StateForPlacementEvent,
 };
+use create_kinetics::rules::vertical_gearbox as rules;
+use create_kinetics::{Axis, looking};
 
 use crate::machines::encased::neighbour_kind;
 

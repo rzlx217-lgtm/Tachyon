@@ -1,16 +1,16 @@
-use crate::engine::baker::{bake_chunk, Layer};
+use crate::engine::baker::{Layer, bake_chunk};
 use crate::engine::far::{FarGrid, FarSource};
+use crate::engine::lang::{Lang, Tr};
 use crate::engine::radar::Radar;
 use crate::engine::region::{Region, SIZE};
-use crate::engine::lang::{Lang, Tr};
+use crate::engine::reveal;
 use crate::engine::settings::{Mode, Settings, Shape};
 use crate::engine::store::{self, Store};
-use crate::engine::reveal;
 use crate::engine::trail::Trail;
 use crate::engine::ui::{Action, MapUi, Rect};
 use crate::engine::view::{self, Lookup, View};
 use crate::engine::waypoints::{self, Kind, Waypoint, Waypoints};
-use crate::fake::{table, Plains, World};
+use crate::fake::{Plains, World, table};
 
 fn baked_store(r: i32) -> Store {
     let w = World { r, cave: false };
@@ -42,9 +42,16 @@ fn bake_surface_heights_and_colours() {
         let want = if top <= 62 { 61 } else { top - 1 };
         assert_eq!(*h as i32, want, "column {x},{z}");
         assert_ne!(c.color[i] >> 24, 0);
-        assert_eq!(crate::engine::color::water_depth(c.color[i]) > 0, top < 62, "material {x},{z}");
+        assert_eq!(
+            crate::engine::color::water_depth(c.color[i]) > 0,
+            top < 62,
+            "material {x},{z}"
+        );
     }
-    assert!(bake_chunk(&w, &Plains, &table(), 5, 5, Layer::Surface).is_none(), "unloaded chunk baked");
+    assert!(
+        bake_chunk(&w, &Plains, &table(), 5, 5, Layer::Surface).is_none(),
+        "unloaded chunk baked"
+    );
 }
 
 #[test]
@@ -87,7 +94,11 @@ fn region_roundtrip_and_size() {
     assert_eq!(&back.heights[..], &r.heights[..]);
     assert_eq!(back.explored, r.explored);
     let raw = SIZE * SIZE * 6;
-    assert!(bytes.len() * 4 < raw, "encoded {} of raw {raw}", bytes.len());
+    assert!(
+        bytes.len() * 4 < raw,
+        "encoded {} of raw {raw}",
+        bytes.len()
+    );
     // An empty region is tiny.
     assert!(Region::new(3, 4).encode().len() < 200);
 }
@@ -158,16 +169,30 @@ fn view_north_up_and_rotation() {
     view::render(&mut a, w, h, &v, &lk);
     // Pixel (32+x, 32+y) is block (x, y).
     let r = s.get(0, 0).unwrap();
-    let px = |buf: &[u8], x: usize, y: usize| u32::from_le_bytes(buf[(y * w + x) * 4..][..4].try_into().unwrap());
+    let px = |buf: &[u8], x: usize, y: usize| {
+        u32::from_le_bytes(buf[(y * w + x) * 4..][..4].try_into().unwrap())
+    };
     let rgba = |c: u32| u32::from_le_bytes(crate::engine::color::to_rgba(c));
-    assert_eq!(crate::engine::color::water_depth(r.colors[8 * SIZE + 5]), 0, "test block is land");
+    assert_eq!(
+        crate::engine::color::water_depth(r.colors[8 * SIZE + 5]),
+        0,
+        "test block is land"
+    );
     assert_eq!(px(&a, 37, 40), rgba(r.colors[8 * SIZE + 5]));
     // A half turn maps block (5, 8) to the mirrored pixel.
-    let v2 = View { rotation: std::f64::consts::PI, ..v };
+    let v2 = View {
+        rotation: std::f64::consts::PI,
+        ..v
+    };
     view::render(&mut b, w, h, &v2, &lk);
     assert_eq!(px(&b, 64 - 37 - 1, 64 - 40 - 1), px(&a, 37, 40));
     // to_image / to_world are inverse.
-    let v3 = View { rotation: 0.7, bpp: 2.0, center: [10.0, -3.0], ..v };
+    let v3 = View {
+        rotation: 0.7,
+        bpp: 2.0,
+        center: [10.0, -3.0],
+        ..v
+    };
     let p = v3.to_image(w, h, 17.0, 5.0);
     let q = v3.to_world(w, h, p[0], p[1]);
     assert!((q[0] - 17.0).abs() < 1e-9 && (q[1] - 5.0).abs() < 1e-9);
@@ -178,13 +203,29 @@ fn view_round_mask_and_fog() {
     let s = baked_store(1);
     let lk = StoreLookup(&s);
     let mut a = vec![0u8; 32 * 32 * 4];
-    let v = View { center: [1000.0, 1000.0], bpp: 1.0, rotation: 0.0, round: true, fog: true, style: Default::default() };
+    let v = View {
+        center: [1000.0, 1000.0],
+        bpp: 1.0,
+        rotation: 0.0,
+        round: true,
+        fog: true,
+        style: Default::default(),
+    };
     view::render(&mut a, 32, 32, &v, &lk);
     assert_eq!(a[3], 0, "corner outside the circle is transparent");
     let c = (16 * 32 + 16) * 4;
     assert_eq!(a[c + 3], 255, "unexplored centre shows fog");
     let mut regions = Vec::new();
-    view::visible_regions(&View { center: [0.0, 0.0], bpp: 4.0, ..v }, 256, 256, &mut regions);
+    view::visible_regions(
+        &View {
+            center: [0.0, 0.0],
+            bpp: 4.0,
+            ..v
+        },
+        256,
+        256,
+        &mut regions,
+    );
     assert!(regions.contains(&(-1, -1)) && regions.contains(&(0, 0)));
     assert_eq!(view::mip_for(1.0), 0);
     assert_eq!(view::mip_for(4.0), 2);
@@ -195,10 +236,20 @@ fn view_round_mask_and_fog() {
 fn explored_percent_counts() {
     let s = baked_store(2);
     let lk = StoreLookup(&s);
-    let v = View { center: [0.0, 0.0], bpp: 1.0, rotation: 0.0, round: false, fog: true, style: Default::default() };
+    let v = View {
+        center: [0.0, 0.0],
+        bpp: 1.0,
+        rotation: 0.0,
+        round: false,
+        fog: true,
+        style: Default::default(),
+    };
     let p = view::explored_percent(&v, 64, 64, &lk);
     assert!(p > 99.0, "{p}");
-    let v = View { center: [5000.0, 0.0], ..v };
+    let v = View {
+        center: [5000.0, 0.0],
+        ..v
+    };
     assert_eq!(view::explored_percent(&v, 64, 64, &lk), 0.0);
 }
 
@@ -231,7 +282,11 @@ fn waypoints_text_roundtrip_filter_share() {
     a.icon = 2;
     w.add(a);
     w.add(Waypoint::new("Mine", [100, 12, 100], "minecraft:overworld"));
-    w.add(Waypoint::new("Fortress", [10, 70, 10], "minecraft:the_nether"));
+    w.add(Waypoint::new(
+        "Fortress",
+        [10, 70, 10],
+        "minecraft:the_nether",
+    ));
     w.add_death([5, 60, 5], "minecraft:overworld", 2, "1");
     w.add_death([6, 60, 6], "minecraft:overworld", 2, "2");
     w.add_death([7, 60, 7], "minecraft:overworld", 2, "3");
@@ -245,7 +300,10 @@ fn waypoints_text_roundtrip_filter_share() {
     let share = w.list[1].share_text();
     assert_eq!(share, "[megamap] Mine @ 100 12 100 (overworld)");
     let (n, p, d) = waypoints::parse_share(&format!("<Steve> {share}")).unwrap();
-    assert_eq!((n.as_str(), p, d.as_str()), ("Mine", [100, 12, 100], "minecraft:overworld"));
+    assert_eq!(
+        (n.as_str(), p, d.as_str()),
+        ("Mine", [100, 12, 100], "minecraft:overworld")
+    );
     assert_eq!(w.next_name("Waypoint"), "Waypoint 1");
 }
 
@@ -276,7 +334,11 @@ fn radar_counts_hostiles() {
         ("minecraft:skeleton", [100.0, 64.0, 0.0], true),
         ("minecraft:zombie", [1.0, 64.0, 1.0], false),
     ];
-    r.scan([0.0, 64.0, 0.0], ents.iter().map(|e| (e.0, e.1, e.2)), false);
+    r.scan(
+        [0.0, 64.0, 0.0],
+        ents.iter().map(|e| (e.0, e.1, e.2)),
+        false,
+    );
     assert_eq!(r.hostile_count, 2);
     assert_eq!(r.blips.len(), 2);
     assert!(r.blips.iter().any(|b| b.urgent));
@@ -293,7 +355,13 @@ fn settings_roundtrip_and_buttons() {
     s.cycle_zoom();
     s.max_deaths = 10;
     assert_eq!(Settings::from_text(&s.to_text()), s);
-    assert_eq!(Settings::from_text("zoom=99\nopacity=x\njunk"), Settings { zoom: 4, ..Settings::default() });
+    assert_eq!(
+        Settings::from_text("zoom=99\nopacity=x\njunk"),
+        Settings {
+            zoom: 4,
+            ..Settings::default()
+        }
+    );
     let n = s.buttons().len();
     for i in 0..n {
         let before = s.clone();
@@ -312,7 +380,11 @@ fn settings_v2_roundtrip_cycles_and_style() {
     for round in 0..5 {
         for i in (0..BUTTON_COUNT).filter(|&i| i != RESET_ALL) {
             s.click(i);
-            assert_eq!(Settings::from_text(&s.to_text()), s, "button {i}, round {round}");
+            assert_eq!(
+                Settings::from_text(&s.to_text()),
+                s,
+                "button {i}, round {round}"
+            );
         }
     }
     // An old 0.1.0 file loads with the new defaults; bad values fall back.
@@ -320,8 +392,18 @@ fn settings_v2_roundtrip_cycles_and_style() {
     let o = Settings::from_text(old);
     // The old 15 fps cloud default migrates to "as the game".
     assert_eq!((o.relief, o.clouds, o.cloud_fps, o.far), (2, true, 0, true));
-    let bad = Settings::from_text("relief=9\ncontours=7\ncloud_density=3\ncloud_fps=999\nui_theme=8");
-    assert_eq!((bad.relief, bad.contours, bad.cloud_density, bad.cloud_fps, bad.ui_theme), (3, 0, 85, 0, 2));
+    let bad =
+        Settings::from_text("relief=9\ncontours=7\ncloud_density=3\ncloud_fps=999\nui_theme=8");
+    assert_eq!(
+        (
+            bad.relief,
+            bad.contours,
+            bad.cloud_density,
+            bad.cloud_fps,
+            bad.ui_theme
+        ),
+        (3, 0, 85, 0, 2)
+    );
     // Reset.
     s.click(RESET_ALL);
     assert_eq!(s, d);
@@ -351,7 +433,10 @@ fn ui_context_menu_and_edit_flow() {
     assert_eq!(m.world, [10, 0]);
     // "Coordinates to chat".
     let r = ui.menu_item_rect(&m, 1);
-    assert_eq!(ui.press([r.x + 1.0, r.y + 1.0], 0, &wps), Action::ChatPrefill("10 ~ 0".into()));
+    assert_eq!(
+        ui.press([r.x + 1.0, r.y + 1.0], 0, &wps),
+        Action::ChatPrefill("10 ~ 0".into())
+    );
     // "Waypoint here" opens the editor, typing names it, Enter saves.
     ui.press([250.0, 135.0], 1, &wps);
     let m = ui.menu.unwrap();
@@ -364,9 +449,15 @@ fn ui_context_menu_and_edit_flow() {
     for c in "Camp".chars() {
         assert!(ui.char_typed(c));
     }
-    assert_eq!(ui.key("key.keyboard.m"), (true, Action::None), "typing keeps M from closing the map");
+    assert_eq!(
+        ui.key("key.keyboard.m"),
+        (true, Action::None),
+        "typing keeps M from closing the map"
+    );
     match ui.key("key.keyboard.enter") {
-        (true, Action::SaveWaypoint(None, w)) => assert_eq!((w.name.as_str(), w.x, w.z), ("Camp", 10, 0)),
+        (true, Action::SaveWaypoint(None, w)) => {
+            assert_eq!((w.name.as_str(), w.x, w.z), ("Camp", 10, 0))
+        }
         other => panic!("{other:?}"),
     }
     assert_eq!(ui.key("key.keyboard.escape"), (false, Action::Close));
@@ -410,7 +501,10 @@ fn ui_list_search_and_select() {
     ui.press([e.x + 2.0, e.y + 2.0], 0, &wps);
     assert_eq!(ui.edit.as_ref().unwrap().index, Some(1));
     let d = ui.dialog_button(1);
-    assert_eq!(ui.press([d.x + 1.0, d.y + 1.0], 0, &wps), Action::DeleteWaypoint(1));
+    assert_eq!(
+        ui.press([d.x + 1.0, d.y + 1.0], 0, &wps),
+        Action::DeleteWaypoint(1)
+    );
 }
 
 #[test]
@@ -432,13 +526,16 @@ fn worker_side_save_helpers() {
 
 use crate::engine::clouds::{self, Clouds, Params, Theme};
 use crate::engine::color;
-use crate::engine::far::{bake_surfaces, Surface, TintTable};
+use crate::engine::far::{Surface, TintTable, bake_surfaces};
 use crate::engine::hlod::{self, HlodRegion};
 use std::io::{Cursor, Read, Write};
 
 fn inflate(data: &[u8], out: &mut Vec<u8>, limit: usize) -> bool {
     out.clear();
-    flate2::read::DeflateDecoder::new(data).take(limit as u64).read_to_end(out).is_ok()
+    flate2::read::DeflateDecoder::new(data)
+        .take(limit as u64)
+        .read_to_end(out)
+        .is_ok()
 }
 
 fn deflate(raw: &[u8]) -> Vec<u8> {
@@ -496,7 +593,10 @@ fn hlod_reads_records_and_survives_damage() {
     let good = payload();
     let mut other = payload();
     other[1] = 99; // first column height 99 + ...
-    let file = hlod_file(&[(3, 4, good.clone()), (7, 1, good.clone()), (3, 4, other)], true);
+    let file = hlod_file(
+        &[(3, 4, good.clone()), (7, 1, good.clone()), (3, 4, other)],
+        true,
+    );
     let mut r = HlodRegion::open(Cursor::new(file)).unwrap();
     assert_eq!(r.key, 0xABCD);
     assert_eq!(r.len(), 2, "torn tail ignored, repeated chunk counted once");
@@ -506,7 +606,15 @@ fn hlod_reads_records_and_survives_damage() {
     // The later record wins.
     assert_eq!(out[0].unwrap().height & 0xFF, 99);
     assert!(r.read(7, 1, inflate, &mut buf, &mut raw, &mut out));
-    assert_eq!(out[1], Some(Surface { height: 61, state: crate::fake::GRASS, biome: 1, water: None }));
+    assert_eq!(
+        out[1],
+        Some(Surface {
+            height: 61,
+            state: crate::fake::GRASS,
+            biome: 1,
+            water: None
+        })
+    );
     assert_eq!(out[5].unwrap().water, Some((66, crate::fake::WATER)));
     assert!(!r.read(5, 5, inflate, &mut buf, &mut raw, &mut out));
     // Damaged payloads are refused, not half read.
@@ -526,22 +634,36 @@ fn hlod_reads_records_and_survives_damage() {
 /// Reads the real cache files of the local saves when there are any (skips otherwise).
 #[test]
 fn hlod_reads_real_cache_if_present() {
-    let Some(home) = std::env::var_os("HOME") else { return };
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
     let saves = std::path::Path::new(&home).join(".local/share/horizon/saves");
-    let Ok(worlds) = std::fs::read_dir(&saves) else { return };
+    let Ok(worlds) = std::fs::read_dir(&saves) else {
+        return;
+    };
     let (mut buf, mut raw) = (Vec::new(), Vec::new());
     let mut out = [None; 256];
     let (mut files, mut chunks, mut cols) = (0, 0, 0);
     for w in worlds.flatten() {
         let dir = hlod::dir_of(&w.path().join("dimensions/minecraft/overworld"));
-        let Ok(list) = std::fs::read_dir(&dir) else { continue };
+        let Ok(list) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for f in list.flatten().take(3) {
-            let Ok(file) = std::fs::File::open(f.path()) else { continue };
-            let Some(mut r) = HlodRegion::open(std::io::BufReader::new(file)) else { continue };
+            let Ok(file) = std::fs::File::open(f.path()) else {
+                continue;
+            };
+            let Some(mut r) = HlodRegion::open(std::io::BufReader::new(file)) else {
+                continue;
+            };
             files += 1;
             let keys: Vec<_> = r.chunks().take(20).collect();
             for (cx, cz) in keys {
-                assert!(r.read(cx, cz, inflate, &mut buf, &mut raw, &mut out), "chunk {cx},{cz} of {:?}", f.path());
+                assert!(
+                    r.read(cx, cz, inflate, &mut buf, &mut raw, &mut out),
+                    "chunk {cx},{cz} of {:?}",
+                    f.path()
+                );
                 chunks += 1;
                 cols += out.iter().flatten().count();
             }
@@ -556,12 +678,18 @@ fn hlod_reads_real_cache_if_present() {
 #[test]
 fn far_surfaces_bake_like_live_chunks() {
     let t = table();
-    let tints = TintTable { tints: vec![(0, 0, 0), (0x91BD59, 0x77AB2F, 0x3F76E4)] };
+    let tints = TintTable {
+        tints: vec![(0, 0, 0), (0x91BD59, 0x77AB2F, 0x3F76E4)],
+    };
     let mut cols = [None; 256];
     hlod::parse(&payload(), &mut cols);
     let c = bake_surfaces(2, -1, &cols, &t, &tints).unwrap();
     assert_eq!(c.height[1], 60, "block below the face");
-    assert_eq!(color::water_depth(c.color[0]), 6, "water face 66 over ground 60");
+    assert_eq!(
+        color::water_depth(c.color[0]),
+        6,
+        "water face 66 over ground 60"
+    );
     assert_eq!(color::water_depth(c.color[1]), 0);
     assert!(bake_surfaces(0, 0, &[None; 256], &t, &tints).is_none());
     // A far region renders where no live region is.
@@ -596,9 +724,16 @@ fn far_surfaces_bake_like_live_chunks() {
             if x >= 0 { 0xFF40_8040 } else { 0 }
         }
     }
-    let v = View { center: [0.0, 0.0], ..v };
+    let v = View {
+        center: [0.0, 0.0],
+        ..v
+    };
     view::render(&mut img, 16, 16, &v, &Grid);
-    assert!(img.chunks(4).enumerate().all(|(i, p)| p[3] == if i % 16 >= 8 { view::FAR_ALPHA } else { 0 }));
+    assert!(
+        img.chunks(4)
+            .enumerate()
+            .all(|(i, p)| p[3] == if i % 16 >= 8 { view::FAR_ALPHA } else { 0 })
+    );
 }
 
 #[test]
@@ -628,8 +763,24 @@ fn relief_water_and_unknown_marking() {
     // Deep water darker than shallow.
     let tone = |d: u32| color::shade(color::water(0x4040FF, d) | color::OPAQUE, 268 - d * 9) & 0xFF;
     assert!(tone(12) < tone(2));
-    assert_eq!(color::water_depth(color::average4([color::water(1, 4), color::water(1, 6), color::OPAQUE, 0])), 5);
-    assert_eq!(color::water_depth(color::average4([color::water(1, 4), color::OPAQUE, color::OPAQUE, 0])), 0);
+    assert_eq!(
+        color::water_depth(color::average4([
+            color::water(1, 4),
+            color::water(1, 6),
+            color::OPAQUE,
+            0
+        ])),
+        5
+    );
+    assert_eq!(
+        color::water_depth(color::average4([
+            color::water(1, 4),
+            color::OPAQUE,
+            color::OPAQUE,
+            0
+        ])),
+        0
+    );
 }
 
 #[test]
@@ -641,17 +792,30 @@ fn clouds_cover_unknown_and_stay_cheap() {
     let mut v = View::new([0.0, 0.0], 1.0);
     v.style.mark_unknown = true;
     view::render(&mut img, w, h, &v, &lk);
-    let known_before: Vec<u8> = img.chunks(4).filter(|p| p[3] != 0).flat_map(|p| p.to_vec()).collect();
+    let known_before: Vec<u8> = img
+        .chunks(4)
+        .filter(|p| p[3] != 0)
+        .flat_map(|p| p.to_vec())
+        .collect();
     assert!(!known_before.is_empty() && img.chunks(4).any(|p| p[3] == 0));
     let mut c = Clouds::new();
-    let p = Params { density: 1.0, ..Params::default() };
+    let p = Params {
+        density: 1.0,
+        ..Params::default()
+    };
     assert!(c.update(&img, w, h, &v, 3.0, &p));
     let mut a = img.clone();
     c.composite(&mut a, w, h, &p, 3.0);
-    assert!(a.chunks(4).all(|p| p[3] == 255), "composite leaves the image opaque");
+    assert!(
+        a.chunks(4).all(|p| p[3] == 255),
+        "composite leaves the image opaque"
+    );
     // Deep inside the unexplored area (corner) the cloud is light: brighter than the fog tone.
     let corner = &a[..4];
-    assert!(corner[0] as u32 + corner[1] as u32 + corner[2] as u32 > 0x1B + 0x1E + 0x24 + 60, "{corner:?}");
+    assert!(
+        corner[0] as u32 + corner[1] as u32 + corner[2] as u32 > 0x1B + 0x1E + 0x24 + 60,
+        "{corner:?}"
+    );
     // The clouds move.
     let mut b = img.clone();
     c.update(&img, w, h, &v, 60.0, &p);
@@ -663,12 +827,28 @@ fn clouds_cover_unknown_and_stay_cheap() {
     view::render(&mut img, w, h, &v2, &lk);
     assert!(!c.update(&img, w, h, &v2, 3.0, &p));
     // Palettes follow time and weather.
-    let day = clouds::palette(&Params { day_time: 6000, ..p });
-    let night = clouds::palette(&Params { day_time: 18000, ..p });
+    let day = clouds::palette(&Params {
+        day_time: 6000,
+        ..p
+    });
+    let night = clouds::palette(&Params {
+        day_time: 18000,
+        ..p
+    });
     assert!(day.lit[0] > night.lit[0] + 80.0);
-    let storm = clouds::palette(&Params { day_time: 6000, rain: 1.0, thunder: 1.0, ..p });
+    let storm = clouds::palette(&Params {
+        day_time: 6000,
+        rain: 1.0,
+        thunder: 1.0,
+        ..p
+    });
     assert!(storm.lit[2] < day.lit[2]);
-    let calm = clouds::palette(&Params { day_time: 6000, rain: 1.0, weather: false, ..p });
+    let calm = clouds::palette(&Params {
+        day_time: 6000,
+        rain: 1.0,
+        weather: false,
+        ..p
+    });
     assert_eq!(calm, day);
     assert_eq!(Theme::from_index(Theme::Storm.index()), Theme::Storm);
     for t in [0u32, 6000, 12000, 18000] {
@@ -716,14 +896,20 @@ fn far_mca_header_presence() {
     let dir = std::env::temp_dir().join(format!("megamap-mca-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("r.0.0.mca"), &h).unwrap();
-    assert_eq!(crate::engine::far::read_mca_present(&dir.join("r.0.0.mca")), Some(p));
-    assert_eq!(crate::engine::far::read_mca_present(&dir.join("r.9.9.mca")), None);
+    assert_eq!(
+        crate::engine::far::read_mca_present(&dir.join("r.0.0.mca")),
+        Some(p)
+    );
+    assert_eq!(
+        crate::engine::far::read_mca_present(&dir.join("r.9.9.mca")),
+        None
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn far_plan_skips_explored_and_done_nearest_first() {
-    use crate::engine::far::{plan_region, regions_around, sort_tasks, SRC_SAVE, SRC_TERRAIN};
+    use crate::engine::far::{SRC_SAVE, SRC_TERRAIN, plan_region, regions_around, sort_tasks};
     let mut a = [false; 1024];
     let mut b = [false; 1024];
     for i in 0..1024 {
@@ -737,7 +923,15 @@ fn far_plan_skips_explored_and_done_nearest_first() {
     let done = |c: [i32; 2]| c == [-30, 8];
     let mut tasks = Vec::new();
     for key in regions_around(focus, radius) {
-        plan_region(key, &[(SRC_TERRAIN, a), (SRC_SAVE, b)], &skip, focus, radius, &done, &mut tasks);
+        plan_region(
+            key,
+            &[(SRC_TERRAIN, a), (SRC_SAVE, b)],
+            &skip,
+            focus,
+            radius,
+            &done,
+            &mut tasks,
+        );
     }
     sort_tasks(&mut tasks, focus);
     assert!(!tasks.is_empty());
@@ -749,7 +943,10 @@ fn far_plan_skips_explored_and_done_nearest_first() {
         last = d;
         assert!(seen.insert(t.chunk));
         assert_ne!(t.chunk, [-30, 8]);
-        let (lx, lz) = (t.chunk[0].rem_euclid(32) as usize, t.chunk[1].rem_euclid(32) as usize);
+        let (lx, lz) = (
+            t.chunk[0].rem_euclid(32) as usize,
+            t.chunk[1].rem_euclid(32) as usize,
+        );
         let i = lz * 32 + lx;
         assert!(!(lx == 0 && lz == 0), "explored chunks are skipped");
         let want = if a[i] { SRC_TERRAIN } else { 0 } | if b[i] { SRC_SAVE } else { 0 };
@@ -757,18 +954,31 @@ fn far_plan_skips_explored_and_done_nearest_first() {
     }
     // Regions come nearest first, and cover the square around the focus.
     let r = regions_around([0, 0], 40);
-    assert_eq!(r[0..4].iter().filter(|k| [(0, 0), (-1, 0), (0, -1), (-1, -1)].contains(k)).count(), 4);
+    assert_eq!(
+        r[0..4]
+            .iter()
+            .filter(|k| [(0, 0), (-1, 0), (0, -1), (-1, -1)].contains(k))
+            .count(),
+        4
+    );
     assert_eq!(r.len(), 16);
 }
 
 #[test]
 fn far_spread_grid_fills_chunk_from_coarse_cells() {
-    use crate::engine::far::{spread_grid, Surface};
+    use crate::engine::far::{Surface, spread_grid};
     let side = 8usize;
     let stride = 8;
     let (x0, z0) = (-64, 64);
     let grid: Vec<Option<Surface>> = (0..side * side)
-        .map(|i| (i % 3 != 0).then_some(Surface { height: i as i32, state: 1, biome: 0, water: None }))
+        .map(|i| {
+            (i % 3 != 0).then_some(Surface {
+                height: i as i32,
+                state: 1,
+                biome: 0,
+                water: None,
+            })
+        })
         .collect();
     let mut out = [None; 256];
     // Chunk (-3, 5) starts at block (-48, 80): grid cells x 2..3, z 2..3.
@@ -788,7 +998,10 @@ fn far_spread_grid_fills_chunk_from_coarse_cells() {
 #[test]
 fn explored_mask_reads_only_the_header() {
     crate::engine::region::set_block_stamp(TEST_STAMP);
-    let w = World { r: 128, cave: false };
+    let w = World {
+        r: 128,
+        cave: false,
+    };
     let t = table();
     let mut r = Region::new(-1, 2);
     for (cx, cz) in [(-32, 64), (-1, 95), (-20, 70)] {
@@ -801,12 +1014,20 @@ fn explored_mask_reads_only_the_header() {
     assert_eq!(m.iter().map(|w| w.count_ones()).sum::<u32>(), 3);
     assert_eq!(store::explored_mask(&dir, 5, 5, false), [0; 16]);
     // A far layer without block ids (before 0.3.5) does not count when they are asked for: it is baked again.
-    assert_eq!(store::explored_mask(&dir, -1, 2, true), r.explored, "v3 with ids counts");
+    assert_eq!(
+        store::explored_mask(&dir, -1, 2, true),
+        r.explored,
+        "v3 with ids counts"
+    );
     let mut old = r.clone_for_test();
     old.blocks = None;
     store::write_region(&dir, -1, 2, &old.encode()).unwrap();
     assert_eq!(store::explored_mask(&dir, -1, 2, false), r.explored);
-    assert_eq!(store::explored_mask(&dir, -1, 2, true), [0; 16], "v2: baked again");
+    assert_eq!(
+        store::explored_mask(&dir, -1, 2, true),
+        [0; 16],
+        "v2: baked again"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -828,13 +1049,13 @@ fn store_never_evicts_a_region_still_loading() {
     assert_eq!((out[0].rx, out[0].rz), (0, 0));
 }
 
-
 #[test]
 fn settings_v3_migration_info_and_entities() {
     use crate::engine::entities::{self, Category};
-    use crate::engine::settings::{Info, MAP_TAB_FIRST, BUTTON_COUNT, VERSION};
+    use crate::engine::settings::{BUTTON_COUNT, Info, MAP_TAB_FIRST, VERSION};
     // A v2 file: separate show_* flags, passive radar on, a 15 fps cloud cap, the old frame style.
-    let old = "shape=round\ncoords=false\nlight=true\nradar_passive=true\ncloud_fps=15\nframe_style=2\n";
+    let old =
+        "shape=round\ncoords=false\nlight=true\nradar_passive=true\ncloud_fps=15\nframe_style=2\n";
     let o = Settings::from_text(old);
     assert!(!o.shows(Info::Coords));
     assert!(o.shows(Info::Light));
@@ -870,7 +1091,10 @@ fn settings_v3_migration_info_and_entities() {
     let back = Settings::from_text(&e.to_text());
     assert_eq!(back.entity_style("minecraft:zombie"), st);
     assert_eq!(back, e);
-    e.set_entity_style("minecraft:zombie", entities::default_style("minecraft:zombie"));
+    e.set_entity_style(
+        "minecraft:zombie",
+        entities::default_style("minecraft:zombie"),
+    );
     assert!(e.entities.is_empty());
     // Tabs cover every button once.
     let (a, b) = (Settings::tab_items(0), Settings::tab_items(1));
@@ -889,7 +1113,10 @@ fn settings_v3_migration_info_and_entities() {
     let z = entities::list(&seen, "zomb", Some(Category::Hostile));
     assert!(!z.is_empty() && z.iter().all(|k| k.contains("zomb")));
     for icon in 0..entities::ICONS.len() as u8 {
-        assert!(!entities::icon_rects(icon, [10.0, 10.0], 4.0).is_empty(), "icon {icon}");
+        assert!(
+            !entities::icon_rects(icon, [10.0, 10.0], 4.0).is_empty(),
+            "icon {icon}"
+        );
     }
 }
 
@@ -902,7 +1129,10 @@ fn cloud_looks_lightning_and_quality() {
     assert_eq!(Look::of_dimension("minecraft:overworld"), Look::Overworld);
     assert_eq!(Look::of_dimension("mymod:deep_end"), Look::Overworld);
     let s = Settings::default();
-    assert_eq!(s.cloud_params_for("minecraft:the_nether").look, Look::Nether);
+    assert_eq!(
+        s.cloud_params_for("minecraft:the_nether").look,
+        Look::Nether
+    );
     let (w, h) = (96usize, 96usize);
     let blank = vec![0u8; w * h * 4];
     let view = View::new([0.0, 0.0], 2.0);
@@ -924,18 +1154,54 @@ fn cloud_looks_lightning_and_quality() {
         img
     };
     for q in 0..4 {
-        run(&Params { quality: q, density: 1.0, ..Default::default() }, 2.0);
+        run(
+            &Params {
+                quality: q,
+                density: 1.0,
+                ..Default::default()
+            },
+            2.0,
+        );
     }
     // Nether is red, End is violet (blue over green), overworld day is near white-grey.
-    let n = mean(&run(&Params { look: Look::Nether, density: 1.0, ..Default::default() }, 1.0));
+    let n = mean(&run(
+        &Params {
+            look: Look::Nether,
+            density: 1.0,
+            ..Default::default()
+        },
+        1.0,
+    ));
     assert!(n[0] > n[1] * 1.5 && n[0] > n[2] * 1.5, "nether {n:?}");
-    let e = mean(&run(&Params { look: Look::End, density: 1.0, ..Default::default() }, 1.0));
+    let e = mean(&run(
+        &Params {
+            look: Look::End,
+            density: 1.0,
+            ..Default::default()
+        },
+        1.0,
+    ));
     assert!(e[2] > e[1] && e[0] > e[1], "end {e:?}");
     // The Nether ignores the clock: noon and midnight give the same palette.
-    let pn = Params { look: Look::Nether, day_time: 6000, ..Default::default() };
-    assert_eq!(clouds::palette(&pn), clouds::palette(&Params { day_time: 18000, ..pn }));
+    let pn = Params {
+        look: Look::Nether,
+        day_time: 6000,
+        ..Default::default()
+    };
+    assert_eq!(
+        clouds::palette(&pn),
+        clouds::palette(&Params {
+            day_time: 18000,
+            ..pn
+        })
+    );
     // Lightning brightens a storm frame at some point; with lightning off it never does.
-    let storm = Params { theme: Theme::Storm, density: 1.0, lightning_rate: 2.5, ..Default::default() };
+    let storm = Params {
+        theme: Theme::Storm,
+        density: 1.0,
+        lightning_rate: 2.5,
+        ..Default::default()
+    };
     let mut c = Clouds::new();
     let mut c_off = Clouds::new();
     let mut lit = false;
@@ -945,7 +1211,10 @@ fn cloud_looks_lightning_and_quality() {
         let mut b = blank.clone();
         c.update(&a, w, h, &view, t, &storm);
         c.composite(&mut a, w, h, &storm, t);
-        let off = Params { lightning: 0, ..storm };
+        let off = Params {
+            lightning: 0,
+            ..storm
+        };
         c_off.update(&b, w, h, &view, t, &off);
         c_off.composite(&mut b, w, h, &off, t);
         let (ma, mb) = (mean(&a), mean(&b));
@@ -963,18 +1232,25 @@ fn cloud_looks_lightning_and_quality() {
             img[i..i + 4].copy_from_slice(&[10, 200, 10, 255]);
         }
     }
-    let p = Params { density: 1.0, ..Default::default() };
+    let p = Params {
+        density: 1.0,
+        ..Default::default()
+    };
     let mut c = Clouds::new();
     c.update(&img, w, h, &view, 1.0, &p);
     c.composite(&mut img, w, h, &p, 1.0);
     let far = (h / 2 * w + 4) * 4;
-    assert!(img[far + 1] > 150, "known ground far from the edge is veiled: {:?}", &img[far..far + 4]);
+    assert!(
+        img[far + 1] > 150,
+        "known ground far from the edge is veiled: {:?}",
+        &img[far..far + 4]
+    );
 }
 
 #[test]
 fn ui_settings_entities_and_dimension_panels() {
-    use crate::engine::settings::{Settings, INFO_FIRST};
-    use crate::engine::ui::{EntityField, PanelKind, BUTTONS};
+    use crate::engine::settings::{INFO_FIRST, Settings};
+    use crate::engine::ui::{BUTTONS, EntityField, PanelKind};
     let mut ui = MapUi::new();
     ui.screen = Rect::new(0.0, 0.0, 480.0, 270.0);
     ui.open([0.0, 64.0, 0.0], "minecraft:overworld", false);
@@ -994,36 +1270,74 @@ fn ui_settings_entities_and_dimension_panels() {
             .unwrap()
     };
     // Settings: categories on the left, headers + items + "reset category" on the right, a search over all.
-    use crate::engine::settings::{Row, CATEGORIES};
+    use crate::engine::settings::{CATEGORIES, Row};
     let labels = Settings::default().buttons();
     ui.settings_cat = 0;
     ui.press(at(ui.button_rect(button(PanelKind::Settings))), 0, &wps);
     ui.refresh_settings_rows(&labels);
     assert!(matches!(ui.settings_rows[0], Row::Header(_)));
-    assert_eq!(ui.press(at(ui.panel_row_rect(0)), 0, &wps), Action::None, "a header does nothing");
-    let Row::Item(first) = ui.settings_rows[1] else { panic!() };
-    assert_eq!(ui.press(at(ui.panel_row_rect(1)), 0, &wps), Action::SettingClick(first));
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(0)), 0, &wps),
+        Action::None,
+        "a header does nothing"
+    );
+    let Row::Item(first) = ui.settings_rows[1] else {
+        panic!()
+    };
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(1)), 0, &wps),
+        Action::SettingClick(first)
+    );
     // The rows sit right of the nav and left of the preview, and do not overlap them.
-    let (nav, row, pre) = (ui.settings_nav_rect(0).unwrap(), ui.panel_row_rect(0), ui.settings_preview_rect().unwrap());
-    assert!(nav.x + nav.w <= row.x && row.x + row.w <= pre.x, "{nav:?} {row:?} {pre:?}");
+    let (nav, row, pre) = (
+        ui.settings_nav_rect(0).unwrap(),
+        ui.panel_row_rect(0),
+        ui.settings_preview_rect().unwrap(),
+    );
+    assert!(
+        nav.x + nav.w <= row.x && row.x + row.w <= pre.x,
+        "{nav:?} {row:?} {pre:?}"
+    );
     // Nav: the second category (info lines) is chosen and remembered.
-    assert_eq!(ui.press(at(ui.settings_nav_rect(1).unwrap()), 0, &wps), Action::SettingsCat(1));
+    assert_eq!(
+        ui.press(at(ui.settings_nav_rect(1).unwrap()), 0, &wps),
+        Action::SettingsCat(1)
+    );
     ui.refresh_settings_rows(&labels);
-    let info_row = ui.settings_rows.iter().position(|r| *r == Row::Item(INFO_FIRST + 1)).unwrap();
+    let info_row = ui
+        .settings_rows
+        .iter()
+        .position(|r| *r == Row::Item(INFO_FIRST + 1))
+        .unwrap();
     ui.panel.as_mut().unwrap().scroll = info_row;
-    assert_eq!(ui.press(at(ui.panel_row_box(0, 0)), 0, &wps), Action::InfoMove(1, true));
-    assert_eq!(ui.press(at(ui.panel_row_box(0, 1)), 0, &wps), Action::InfoMove(1, false));
+    assert_eq!(
+        ui.press(at(ui.panel_row_box(0, 0)), 0, &wps),
+        Action::InfoMove(1, true)
+    );
+    assert_eq!(
+        ui.press(at(ui.panel_row_box(0, 1)), 0, &wps),
+        Action::InfoMove(1, false)
+    );
     ui.cursor = at(ui.panel_row_rect(0));
     assert_eq!(ui.settings_hover(), Some(INFO_FIRST + 1));
     let last = ui.settings_rows.len() - 1;
     ui.panel.as_mut().unwrap().scroll = last;
-    assert_eq!(ui.press(at(ui.panel_row_rect(0)), 0, &wps), Action::ResetCategory(1));
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(0)), 0, &wps),
+        Action::ResetCategory(1)
+    );
     // Preview weather switch: local to the preview.
-    assert_eq!(ui.press(at(ui.settings_weather_rect(2).unwrap()), 0, &wps), Action::None);
+    assert_eq!(
+        ui.press(at(ui.settings_weather_rect(2).unwrap()), 0, &wps),
+        Action::None
+    );
     assert_eq!(ui.panel.as_ref().unwrap().preview_weather, 2);
     // Map tab: jumps to its first category.
     let first_map = CATEGORIES.iter().position(|c| c.tab == 1).unwrap();
-    assert_eq!(ui.press(at(ui.panel_tab_rect(1)), 0, &wps), Action::SettingsCat(first_map));
+    assert_eq!(
+        ui.press(at(ui.panel_tab_rect(1)), 0, &wps),
+        Action::SettingsCat(first_map)
+    );
     // Search: typed into the settings search box, spans every category.
     ui.press(at(ui.panel_search_rect().unwrap()), 0, &wps);
     for c in "отдал".chars() {
@@ -1032,7 +1346,10 @@ fn ui_settings_entities_and_dimension_panels() {
     ui.tr = Tr::new(Lang::Ru);
     ui.refresh_settings_rows(&Settings::default().buttons_in(&ui.tr));
     assert_eq!(ui.settings_rows, vec![Row::Item(47)]);
-    assert_eq!(ui.press(at(ui.panel_row_rect(0)), 0, &wps), Action::SettingClick(47));
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(0)), 0, &wps),
+        Action::SettingClick(47)
+    );
     // Reopening remembers the category.
     ui.toggle_panel(PanelKind::Settings);
     ui.toggle_panel(PanelKind::Settings);
@@ -1042,11 +1359,23 @@ fn ui_settings_entities_and_dimension_panels() {
     assert_eq!(ui.panel.as_ref().unwrap().kind, PanelKind::Entities);
     ui.panel_rows = vec!["minecraft:zombie".into(), "minecraft:cow".into()];
     let z = "minecraft:zombie".to_string();
-    assert_eq!(ui.press(at(ui.panel_row_box(0, 0)), 0, &wps), Action::EntityEdit(z.clone(), EntityField::Mini));
-    assert_eq!(ui.press(at(ui.panel_row_box(0, 1)), 0, &wps), Action::EntityEdit(z.clone(), EntityField::Map));
+    assert_eq!(
+        ui.press(at(ui.panel_row_box(0, 0)), 0, &wps),
+        Action::EntityEdit(z.clone(), EntityField::Mini)
+    );
+    assert_eq!(
+        ui.press(at(ui.panel_row_box(0, 1)), 0, &wps),
+        Action::EntityEdit(z.clone(), EntityField::Map)
+    );
     assert_eq!(ui.press(at(ui.panel_row_rect(0)), 0, &wps), Action::None);
-    assert_eq!(ui.panel.as_ref().unwrap().selected.as_deref(), Some("minecraft:zombie"));
-    assert_eq!(ui.press(at(ui.panel_row_rect(3)), 0, &wps), Action::EntityEdit(z.clone(), EntityField::Color));
+    assert_eq!(
+        ui.panel.as_ref().unwrap().selected.as_deref(),
+        Some("minecraft:zombie")
+    );
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(3)), 0, &wps),
+        Action::EntityEdit(z.clone(), EntityField::Color)
+    );
     // The 3D preview turns with a drag on it and leaves the map where it was.
     let pr = ui.entity_preview_rect().expect("preview fits");
     let center = ui.center;
@@ -1065,11 +1394,17 @@ fn ui_settings_entities_and_dimension_panels() {
     // Dimensions: row 0 is the player's own, others name a folder; the choice closes the panel.
     ui.press(at(ui.button_rect(button(PanelKind::Dimensions))), 0, &wps);
     ui.panel_rows = vec!["minecraft_overworld".into(), "minecraft_the_nether".into()];
-    assert_eq!(ui.press(at(ui.panel_row_rect(1)), 0, &wps), Action::ViewDimension(Some("minecraft_the_nether".into())));
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(1)), 0, &wps),
+        Action::ViewDimension(Some("minecraft_the_nether".into()))
+    );
     assert!(ui.panel.is_none());
     ui.press(at(ui.button_rect(button(PanelKind::Dimensions))), 0, &wps);
     ui.panel_rows = vec!["minecraft_overworld".into(), "minecraft_the_nether".into()];
-    assert_eq!(ui.press(at(ui.panel_row_rect(0)), 0, &wps), Action::ViewDimension(None));
+    assert_eq!(
+        ui.press(at(ui.panel_row_rect(0)), 0, &wps),
+        Action::ViewDimension(None)
+    );
 }
 
 #[test]
@@ -1107,7 +1442,12 @@ fn clouds_lie_over_the_border_without_steps() {
     for q in 0..4u8 {
         // A wide reach (40 px here: 120 blocks, past the slider, as the 0.3.2 pixel floor was), so the mask
         // smoothness is checked over a real feather; narrow reaches are checked against their own fade below.
-        let p = Params { quality: q, density: 0.85, reach: 120.0, ..Params::default() };
+        let p = Params {
+            quality: q,
+            density: 0.85,
+            reach: 120.0,
+            ..Params::default()
+        };
         let img_a = staircase(w, h, [0, 0, 0]);
         let img_b = staircase(w, h, [255, 0, 255]);
         let mut c = Clouds::new();
@@ -1119,7 +1459,11 @@ fn clouds_lie_over_the_border_without_steps() {
         for i in (0..w * h * 4).step_by(4) {
             if img_a[i + 3] == 0 {
                 for k in 0..3 {
-                    assert!((a[i + k] as i32 - b[i + k] as i32).abs() <= 1, "q{q} unknown pixel {} shows through", i / 4);
+                    assert!(
+                        (a[i + k] as i32 - b[i + k] as i32).abs() <= 1,
+                        "q{q} unknown pixel {} shows through",
+                        i / 4
+                    );
                 }
             }
         }
@@ -1135,7 +1479,10 @@ fn clouds_lie_over_the_border_without_steps() {
                 }
             }
         }
-        assert!(jg < 0.12 && ja < 0.3, "q{q} mask jumps: fill {jg}, deck {ja}");
+        assert!(
+            jg < 0.12 && ja < 0.3,
+            "q{q} mask jumps: fill {jg}, deck {ja}"
+        );
         // A narrow reach is steeper, but no steeper than its own soft limit (a smoothstep over the fade): the
         // lattice adds no step of its own.
         for reach in [64.0f32, 40.0, 20.0] {
@@ -1143,7 +1490,9 @@ fn clouds_lie_over_the_border_without_steps() {
             let mut cn = Clouds::new();
             cn.update(&img_a, w, h, &v, 5.0, &pn);
             cn.composite(&mut img_a.clone(), w, h, &pn, 5.0);
-            let fade = crate::engine::clouds::reach_fade_px(crate::engine::clouds::reach_px(reach, 3.0, w, h));
+            let fade = crate::engine::clouds::reach_fade_px(crate::engine::clouds::reach_px(
+                reach, 3.0, w, h,
+            ));
             let mut j = 0f32;
             for y in 0..h - 1 {
                 for x in 0..w - 1 {
@@ -1153,7 +1502,11 @@ fn clouds_lie_over_the_border_without_steps() {
                     }
                 }
             }
-            assert!(j <= 1.5 / fade + 0.04, "q{q} reach {reach}: mask jump {j} past the fade slope {}", 1.5 / fade);
+            assert!(
+                j <= 1.5 / fade + 0.04,
+                "q{q} reach {reach}: mask jump {j} past the fade slope {}",
+                1.5 / fade
+            );
         }
         // The output does not jump between neighbouring pixels across the border more than the map itself.
         let mut worst = 0i32;
@@ -1161,7 +1514,10 @@ fn clouds_lie_over_the_border_without_steps() {
             for x in 0..w - 1 {
                 let (i, j) = ((y * w + x) * 4, (y * w + x + 1) * 4);
                 if (img_a[i + 3] == 0) != (img_a[j + 3] == 0) {
-                    let d: i32 = (0..3).map(|k| (a[i + k] as i32 - a[j + k] as i32).abs()).max().unwrap();
+                    let d: i32 = (0..3)
+                        .map(|k| (a[i + k] as i32 - a[j + k] as i32).abs())
+                        .max()
+                        .unwrap();
                     worst = worst.max(d);
                 }
             }
@@ -1185,11 +1541,17 @@ fn clouds_lie_over_the_border_without_steps() {
                 }
                 if d > reach_px + 1.0 {
                     let (cg, al) = c.mask_at(x, y);
-                    assert!(cg == 0.0 && al == 0.0, "q{q} cloud far inside explored ground at {x},{y}");
+                    assert!(
+                        cg == 0.0 && al == 0.0,
+                        "q{q} cloud far inside explored ground at {x},{y}"
+                    );
                 }
             }
         }
-        assert!(over * 2 > n, "q{q} clouds do not come over the border: {over}/{n}");
+        assert!(
+            over * 2 > n,
+            "q{q} clouds do not come over the border: {over}/{n}"
+        );
     }
 }
 
@@ -1197,27 +1559,50 @@ fn clouds_lie_over_the_border_without_steps() {
 fn clouds_have_no_row_seams() {
     use crate::engine::clouds::{Clouds, Params};
     let (w, h) = (256usize, 256usize);
-    for (q, bpp) in [(0u8, 4.0), (1, 4.0), (2, 4.0), (3, 4.0), (1, 1.0), (2, 16.0)] {
+    for (q, bpp) in [
+        (0u8, 4.0),
+        (1, 4.0),
+        (2, 4.0),
+        (3, 4.0),
+        (1, 1.0),
+        (2, 16.0),
+    ] {
         let v = View::new([100.0, -40.0], bpp);
-        let p = Params { quality: q, ..Params::default() };
+        let p = Params {
+            quality: q,
+            ..Params::default()
+        };
         let mut img = vec![0u8; w * h * 4];
         let mut c = Clouds::new();
         assert!(c.update(&img, w, h, &v, 7.0, &p));
         c.composite(&mut img, w, h, &p, 7.0);
-        let lum = |x: usize, y: usize| img[(y * w + x) * 4..][..3].iter().map(|&v| v as f32).sum::<f32>();
+        let lum = |x: usize, y: usize| {
+            img[(y * w + x) * 4..][..3]
+                .iter()
+                .map(|&v| v as f32)
+                .sum::<f32>()
+        };
         let mut rows: Vec<f32> = (1..h - 1)
-            .map(|y| (0..w).map(|x| (lum(x, y) - 0.5 * (lum(x, y - 1) + lum(x, y + 1))).abs()).sum::<f32>() / w as f32)
+            .map(|y| {
+                (0..w)
+                    .map(|x| (lum(x, y) - 0.5 * (lum(x, y - 1) + lum(x, y + 1))).abs())
+                    .sum::<f32>()
+                    / w as f32
+            })
             .collect();
         let max = rows.iter().cloned().fold(0.0, f32::max);
         rows.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let med = rows[rows.len() / 2];
-        assert!(max <= med * 4.0 + 3.0, "q{q} bpp{bpp}: row seam {max} vs median {med}");
+        assert!(
+            max <= med * 4.0 + 3.0,
+            "q{q} bpp{bpp}: row seam {max} vs median {med}"
+        );
     }
 }
 
 #[test]
 fn weather_step_does_not_jump_cloud_phase() {
-    use crate::engine::clouds::{wind_target, Clouds, Params, MAX_DT};
+    use crate::engine::clouds::{Clouds, MAX_DT, Params, wind_target};
     let mut c = Clouds::new();
     let mut p = Params::default();
     let dt = 1.0 / 60.0;
@@ -1243,7 +1628,10 @@ fn weather_step_does_not_jump_cloud_phase() {
     }
     // Eased: a frame's step changes by at most a small fraction of the full speed change.
     let full = (wind_target(&p) - wind_target(&Params::default())) * dt;
-    assert!(worst_jerk <= full * 0.05 + 1e-4, "jerk {worst_jerk} vs full step change {full}");
+    assert!(
+        worst_jerk <= full * 0.05 + 1e-4,
+        "jerk {worst_jerk} vs full step change {full}"
+    );
     // A one-second hitch advances at most MAX_DT worth.
     let before = c.advance(10.0, &p);
     let after = c.advance(11.0, &p);
@@ -1258,7 +1646,11 @@ fn frame_is_one_fixed_opaque_grey() {
         for t in (0..24000u32).step_by(1500) {
             for (r, th) in [(0.0f32, 0.0f32), (1.0, 0.0), (1.0, 1.0)] {
                 for theme in 0..3u8 {
-                    assert_eq!(frame_colors(op, t, r, th, theme), base, "op {op} t {t} rain {r} theme {theme}");
+                    assert_eq!(
+                        frame_colors(op, t, r, th, theme),
+                        base,
+                        "op {op} t {t} rain {r} theme {theme}"
+                    );
                 }
             }
         }
@@ -1267,7 +1659,10 @@ fn frame_is_one_fixed_opaque_grey() {
         assert_eq!(c >> 24, 0xFF, "frame colour {c:08x} not opaque");
         let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
         // Neutral (cool) grey: no channel strays far from the others.
-        assert!(r.max(g).max(b) - r.min(g).min(b) <= 0x20, "{c:08x} is not grey");
+        assert!(
+            r.max(g).max(b) - r.min(g).min(b) <= 0x20,
+            "{c:08x} is not grey"
+        );
     }
     for i in 0..72 {
         let c = ring_color(i as f32 / 72.0 * std::f32::consts::TAU);
@@ -1277,12 +1672,15 @@ fn frame_is_one_fixed_opaque_grey() {
 
 #[test]
 fn autozoom_picks_scale_from_known_radius_and_does_not_flap() {
-    use crate::engine::autozoom::{known_radius, target_bpp, AutoZoom, DWELL};
+    use crate::engine::autozoom::{AutoZoom, DWELL, known_radius, target_bpp};
     // A 256 px minimap: 128 px half side; 512 known blocks want 4 blocks per pixel.
     assert!((target_bpp(512.0, 256) - 4.0).abs() < 1e-9);
     let mut z = AutoZoom::default();
     let first = z.update(512.0, 256, 0.5, 8.0, 1.0, 0.016);
-    assert!((first - 4.0).abs() < 1e-6, "snaps on the first frame: {first}");
+    assert!(
+        (first - 4.0).abs() < 1e-6,
+        "snaps on the first frame: {first}"
+    );
     // Limits clamp (tiny known area -> max zoom in, huge -> max zoom out).
     let mut n = AutoZoom::default();
     assert!((n.update(10.0, 256, 0.5, 8.0, 1.0, 0.016) - 0.5).abs() < 1e-6);
@@ -1311,19 +1709,29 @@ fn autozoom_picks_scale_from_known_radius_and_does_not_flap() {
         max_step = max_step.max((b / prev).log2().abs());
         prev = b;
     }
-    assert!(w.bpp > 15.9 * 0.5 && w.bpp <= 8.0 + 1e-9, "followed to the limit: {}", w.bpp);
-    assert!(max_step < 0.1, "eases: max per-frame change {max_step} octaves");
+    assert!(
+        w.bpp > 15.9 * 0.5 && w.bpp <= 8.0 + 1e-9,
+        "followed to the limit: {}",
+        w.bpp
+    );
+    assert!(
+        max_step < 0.1,
+        "eases: max per-frame change {max_step} octaves"
+    );
     // The manual multiplier shifts the scale.
     let mut m = AutoZoom::default();
     assert!((m.update(512.0, 256, 0.5, 8.0, 0.5, 0.016) - 2.0).abs() < 1e-6);
     // Ring scan: 5 known chunks around the player -> 5.5 chunks radius.
-    assert_eq!(known_radius(32, 0.6, |dx, dz| dx.abs().max(dz.abs()) <= 5), 5.5 * 16.0);
+    assert_eq!(
+        known_radius(32, 0.6, |dx, dz| dx.abs().max(dz.abs()) <= 5),
+        5.5 * 16.0
+    );
     assert_eq!(known_radius(32, 0.6, |_, _| false), 8.0);
 }
 
 #[test]
 fn icons_are_line_art_and_cover_the_toolbar() {
-    use crate::engine::icons::{self, ink, runs, TOOLBAR};
+    use crate::engine::icons::{self, TOOLBAR, ink, runs};
     for (i, ic) in TOOLBAR.iter().enumerate() {
         let n = ink(ic);
         // Visible, but a line drawing, not a filled blob (at most ~45 % of the square).
@@ -1346,7 +1754,7 @@ fn icons_are_line_art_and_cover_the_toolbar() {
 
 #[test]
 fn settings_categories_cover_everything_search_reset_and_migrate() {
-    use crate::engine::settings::{self, Row, Settings, BUTTON_COUNT, CATEGORIES};
+    use crate::engine::settings::{self, BUTTON_COUNT, CATEGORIES, Row, Settings};
     // Every flat button is in some category; nav per tab.
     let mut seen = vec![false; BUTTON_COUNT];
     for c in CATEGORIES.iter() {
@@ -1354,7 +1762,15 @@ fn settings_categories_cover_everything_search_reset_and_migrate() {
             seen[i] = true;
         }
     }
-    assert!(seen.iter().all(|&s| s), "uncategorised: {:?}", seen.iter().enumerate().filter(|e| !e.1).map(|e| e.0).collect::<Vec<_>>());
+    assert!(
+        seen.iter().all(|&s| s),
+        "uncategorised: {:?}",
+        seen.iter()
+            .enumerate()
+            .filter(|e| !e.1)
+            .map(|e| e.0)
+            .collect::<Vec<_>>()
+    );
     assert_eq!(settings::tab_categories(0).count(), 6);
     assert_eq!(settings::tab_categories(1).count(), 7);
     for i in 0..BUTTON_COUNT {
@@ -1403,24 +1819,41 @@ fn preview_weather_params_fog_edge_and_budget() {
     use crate::engine::clouds::{Clouds, Look, Params};
     use crate::engine::preview::{self, SIZE};
     use crate::engine::settings::Target;
-    let base = Params { weather: false, rain: 0.7, density: 0.4, ..Params::default() };
+    let base = Params {
+        weather: false,
+        rain: 0.7,
+        density: 0.4,
+        ..Params::default()
+    };
     let clear = preview::weather_params(base, preview::CLEAR, 1.0, 1.0);
-    assert_eq!((clear.rain, clear.thunder, clear.day_time, clear.look), (0.0, 0.0, 6000, Look::Overworld));
+    assert_eq!(
+        (clear.rain, clear.thunder, clear.day_time, clear.look),
+        (0.0, 0.0, 6000, Look::Overworld)
+    );
     assert!(clear.weather);
     assert_eq!(clear.density, 0.4, "the player's own look is kept");
     let storm = preview::weather_params(base, preview::STORM, 1.0, 1.0);
     assert_eq!((storm.rain, storm.thunder), (1.0, 1.0));
-    assert_eq!(preview::weather_params(base, preview::RAIN, 1.0, 1.0).thunder, 0.0);
+    assert_eq!(
+        preview::weather_params(base, preview::RAIN, 1.0, 1.0).thunder,
+        0.0
+    );
     assert!(preview::weather_params(base, preview::NIGHT, 1.0, 1.0).day_time > 13_000);
     let n = preview::weather_params(base, preview::NETHER, 1.4, 0.5);
     assert_eq!((n.look, n.intensity), (Look::Nether, 1.4));
-    assert_eq!(preview::weather_params(base, preview::END, 1.4, 0.5).look, Look::End);
+    assert_eq!(
+        preview::weather_params(base, preview::END, 1.4, 0.5).look,
+        Look::End
+    );
 
     assert!(preview::due(0.0, 0.05) && !preview::due(0.0, 0.02) && preview::due(5.0, 1.0));
 
     let mut img = vec![255u8; SIZE * SIZE * 4];
     let cleared = preview::fog_edge(&mut img, SIZE);
-    assert!(cleared > SIZE * SIZE / 5 && cleared < SIZE * SIZE * 3 / 4, "{cleared}");
+    assert!(
+        cleared > SIZE * SIZE / 5 && cleared < SIZE * SIZE * 3 / 4,
+        "{cleared}"
+    );
     let c = (SIZE / 2 * SIZE + SIZE / 2) * 4 + 3;
     assert_eq!(img[c], 255, "the centre stays explored");
     assert_eq!(img[3], 0, "the corner is fog");
@@ -1433,13 +1866,23 @@ fn preview_weather_params_fog_edge_and_budget() {
     assert!(preview::target_rect(Target::MiniInfo, r, 12.0).unwrap()[1] >= r[1] + r[3]);
 
     // Frame budget: a preview frame (clouds update + composite at 116 px, the heaviest quality) well under 4 ms.
-    let v = View { center: [0.0, 0.0], bpp: 2.0, rotation: 0.0, round: false, fog: true, style: Default::default() };
+    let v = View {
+        center: [0.0, 0.0],
+        bpp: 2.0,
+        rotation: 0.0,
+        round: false,
+        fog: true,
+        style: Default::default(),
+    };
     let mut cl = Clouds::new();
     let mut frame = vec![0u8; SIZE * SIZE * 4];
     let mut worst = 0.0f64;
     let mut total = 0.0;
     for q in 0..4u8 {
-        let p = Params { quality: q, ..preview::weather_params(Params::default(), preview::STORM, 1.0, 1.0) };
+        let p = Params {
+            quality: q,
+            ..preview::weather_params(Params::default(), preview::STORM, 1.0, 1.0)
+        };
         for f in 0..20 {
             frame.copy_from_slice(&img);
             let t0 = std::time::Instant::now();
@@ -1452,7 +1895,11 @@ fn preview_weather_params_fog_edge_and_budget() {
             }
         }
     }
-    eprintln!("preview frame: mean {:.3} ms, worst {:.3} ms", total / 68.0, worst);
+    eprintln!(
+        "preview frame: mean {:.3} ms, worst {:.3} ms",
+        total / 68.0,
+        worst
+    );
     // The budget is for the optimised build the game ships; an unoptimised test build runs ~10x slower.
     let budget = if cfg!(debug_assertions) { 16.0 } else { 4.0 };
     assert!(total / 68.0 < budget, "{} ms", total / 68.0);
@@ -1460,7 +1907,14 @@ fn preview_weather_params_fog_edge_and_budget() {
     // The preview shows the map, not a sheet of clouds: in clear weather the explored middle (a third of the side)
     // keeps its ground (0.3.1 floored the feather at 40 px, which with the overlap veiled all 116 px).
     for bpp in [1.0, 2.0, 8.0] {
-        let v = View { center: [0.0, 0.0], bpp, rotation: 0.0, round: false, fog: true, style: Default::default() };
+        let v = View {
+            center: [0.0, 0.0],
+            bpp,
+            rotation: 0.0,
+            round: false,
+            fog: true,
+            style: Default::default(),
+        };
         let p = preview::weather_params(Params::default(), preview::CLEAR, 1.0, 1.0);
         let mut cl = Clouds::new();
         let mut ground = vec![0u8; SIZE * SIZE * 4];
@@ -1484,10 +1938,16 @@ fn preview_weather_params_fog_edge_and_budget() {
                 }
             }
         }
-        assert!(clear * 10 > tot * 7, "bpp {bpp}: clouds veil the preview middle: {clear}/{tot} clear");
+        assert!(
+            clear * 10 > tot * 7,
+            "bpp {bpp}: clouds veil the preview middle: {clear}/{tot} clear"
+        );
         // and they still reach over the border
         let e = (SIZE / 2 * SIZE + (SIZE / 2 - SIZE * 38 / 100)) * 4;
-        assert!(cl.mask_at(SIZE / 2 - SIZE * 38 / 100, SIZE / 2).1 > 0.0 || fr[e] > 100, "bpp {bpp}: no clouds at the edge");
+        assert!(
+            cl.mask_at(SIZE / 2 - SIZE * 38 / 100, SIZE / 2).1 > 0.0 || fr[e] > 100,
+            "bpp {bpp}: no clouds at the edge"
+        );
     }
 }
 
@@ -1495,7 +1955,11 @@ fn preview_weather_params_fog_edge_and_budget() {
 fn portraits_faces_raster_and_budget() {
     use crate::engine::portrait::{self, Budget, Tex};
     // A 64x64 skin: face red, hat pixel blue at its top-left, everything else green.
-    let mut skin = Tex { w: 64, h: 64, rgba: vec![0; 64 * 64 * 4] };
+    let mut skin = Tex {
+        w: 64,
+        h: 64,
+        rgba: vec![0; 64 * 64 * 4],
+    };
     for y in 0..64 {
         for x in 0..64 {
             let i = (y * 64 + x) * 4;
@@ -1515,7 +1979,11 @@ fn portraits_faces_raster_and_budget() {
     assert_eq!(f[0], 0xFF00_00FF, "hat over the face");
     assert_eq!(f[9], 0xFFFF_0000);
     // An HD skin (128) gives the same face.
-    let mut hd = Tex { w: 128, h: 128, rgba: vec![0; 128 * 128 * 4] };
+    let mut hd = Tex {
+        w: 128,
+        h: 128,
+        rgba: vec![0; 128 * 128 * 4],
+    };
     for y in 0..128 {
         for x in 0..128 {
             let s = (y / 2 * 64 + x / 2) * 4;
@@ -1540,25 +2008,52 @@ fn portraits_faces_raster_and_budget() {
     assert!(covered > 300, "covered {covered}");
     // Centre column, near the top (head): red face.
     let i = ((64 * 10 / 100 + 3) * 64 + 32) * 4;
-    assert!(img[i] > 200 && img[i + 1] < 60, "head front {:?}", &img[i..i + 4]);
+    assert!(
+        img[i] > 200 && img[i + 1] < 60,
+        "head front {:?}",
+        &img[i..i + 4]
+    );
     // 3/4 view for the budget numbers.
     let t1 = std::time::Instant::now();
     let mut n = 0;
     for k in 0..20 {
-        n += portrait::raster(&model, std::slice::from_ref(&skin), 116, 35.0 + k as f32, 20.0).1;
+        n += portrait::raster(
+            &model,
+            std::slice::from_ref(&skin),
+            116,
+            35.0 + k as f32,
+            20.0,
+        )
+        .1;
     }
     let ms34 = t1.elapsed().as_secs_f64() * 1000.0 / 20.0;
     assert!(n > 0);
     println!("portrait raster: front 64px {ms:.3} ms, 3/4 116px {ms34:.3} ms/mob");
     assert!(ms34 < 15.0);
     // Flat card.
-    let (_, c) = portrait::raster(&portrait::flat_card(), std::slice::from_ref(&skin), 32, 0.0, 0.0);
+    let (_, c) = portrait::raster(
+        &portrait::flat_card(),
+        std::slice::from_ref(&skin),
+        32,
+        0.0,
+        0.0,
+    );
     assert!(c > 500);
     // A block-model element: a full cube is 6 quads, its top from slot 1 (the second texture).
     let mut cube = Vec::new();
-    portrait::block_box(&mut cube, [0.0; 3], [16.0; 3], [0, 0, 0, 0, 1, 0], 0xFFFF_FFFF);
+    portrait::block_box(
+        &mut cube,
+        [0.0; 3],
+        [16.0; 3],
+        [0, 0, 0, 0, 1, 0],
+        0xFFFF_FFFF,
+    );
     assert_eq!(cube.len(), 24);
-    assert!(cube[16..20].iter().all(|v| v.uv[0] >= 1.0 && v.uv[0] <= 2.0 && v.pos[1] == 1.0));
+    assert!(
+        cube[16..20]
+            .iter()
+            .all(|v| v.uv[0] >= 1.0 && v.uv[0] <= 2.0 && v.pos[1] == 1.0)
+    );
     let (_, c) = portrait::raster(&cube, &[skin.clone(), skin.clone()], 32, 35.0, 20.0);
     assert!(c > 300, "cube {c}");
     let mut b = Budget::new(2);
@@ -1570,19 +2065,45 @@ fn portraits_faces_raster_and_budget() {
 #[test]
 fn layers_hysteresis_dwell_and_window() {
     use crate::engine::layers::{self, Detector, Evidence, LayerMode, Probe};
-    let open = Probe { y: 70, sky: Some(15), ground: Some(70) };
-    let deep = Probe { y: 20, sky: Some(0), ground: Some(70) };
-    let edge = Probe { y: 66, sky: Some(7), ground: Some(70) };
+    let open = Probe {
+        y: 70,
+        sky: Some(15),
+        ground: Some(70),
+    };
+    let deep = Probe {
+        y: 20,
+        sky: Some(0),
+        ground: Some(70),
+    };
+    let edge = Probe {
+        y: 66,
+        sky: Some(7),
+        ground: Some(70),
+    };
     assert_eq!(layers::evidence(open, 0), Evidence::Surface);
     assert_eq!(layers::evidence(deep, 0), Evidence::Cave);
     assert_eq!(layers::evidence(edge, 0), Evidence::Unsure);
     // Rule 0: any sign of open sky wins (sky light under an overhang, but above the height map).
-    let overhang = Probe { y: 71, sky: Some(2), ground: Some(70) };
+    let overhang = Probe {
+        y: 71,
+        sky: Some(2),
+        ground: Some(70),
+    };
     assert_eq!(layers::evidence(overhang, 0), Evidence::Surface);
     assert_eq!(layers::evidence(overhang, 1), Evidence::Cave);
     assert_eq!(layers::evidence(overhang, 2), Evidence::Surface);
     // Unknown ground: the sky decides alone.
-    assert_eq!(layers::evidence(Probe { y: 0, sky: Some(0), ground: None }, 0), Evidence::Cave);
+    assert_eq!(
+        layers::evidence(
+            Probe {
+                y: 0,
+                sky: Some(0),
+                ground: None
+            },
+            0
+        ),
+        Evidence::Cave
+    );
     let mut d = Detector::default();
     // Enter needs ENTER_S of steady cave evidence.
     assert!(!d.update(0.0, deep, 0));
@@ -1590,7 +2111,11 @@ fn layers_hysteresis_dwell_and_window() {
     assert!(d.update(1.0, deep, 0) && d.cave);
     // Flicker in the dead band keeps the layer; a short surface blip does not flip back.
     for k in 0..20 {
-        assert!(!d.update(1.1 + k as f32 * 0.1, if k % 2 == 0 { edge } else { deep }, 0));
+        assert!(!d.update(
+            1.1 + k as f32 * 0.1,
+            if k % 2 == 0 { edge } else { deep },
+            0
+        ));
     }
     assert!(!d.update(3.2, open, 0));
     assert!(!d.update(3.3, deep, 0));
@@ -1625,7 +2150,11 @@ fn cave_window_cuts_ceiling_and_floor() {
     // when the window reaches it, and stops short of it when the window is too shallow.
     let w = World { r: 1, cave: true };
     let deep = bake_chunk(&w, &Plains, &table(), 0, 0, Layer::Cave(28, 10)).unwrap();
-    assert!(deep.height.iter().all(|&h| h == 19), "{:?}", &deep.height[..4]);
+    assert!(
+        deep.height.iter().all(|&h| h == 19),
+        "{:?}",
+        &deep.height[..4]
+    );
     let shallow = bake_chunk(&w, &Plains, &table(), 0, 0, Layer::Cave(28, 22));
     assert!(shallow.map_or(true, |c| c.height.iter().all(|&h| h != 19)));
 }
@@ -1633,7 +2162,7 @@ fn cave_window_cuts_ceiling_and_floor() {
 #[test]
 fn palette_average_map_id_override_and_hash() {
     use crate::engine::baker::{ColorTable, MC_GRASS, MC_PLANT, MC_WATER};
-    use crate::engine::palette::{self, AverageCache, Sample, Tint, MC_PLAIN};
+    use crate::engine::palette::{self, AverageCache, MC_PLAIN, Sample, Tint};
     // Alpha-weighted: a clear pixel adds nothing; only the first frame of a strip counts.
     let mut px = vec![0u8; 2 * 4 * 4];
     px[..4].copy_from_slice(&[255, 0, 0, 255]);
@@ -1653,27 +2182,82 @@ fn palette_average_map_id_override_and_hash() {
     vanilla.set(1, MC_PLANT, 0x007C00);
     vanilla.set(2, MC_WATER, 0x4040FF);
     let s = [
-        Sample { id: 0, rgb: 0x808080, tint: Tint::None },
-        Sample { id: 1, rgb: 0xE0E020, tint: Tint::None },
-        Sample { id: 2, rgb: 0x3355AA, tint: Tint::Water },
-        Sample { id: 3, rgb: 0x123456, tint: Tint::None },
-        Sample { id: 0, rgb: 0x808080, tint: Tint::Fixed(0xFF0000) },
+        Sample {
+            id: 0,
+            rgb: 0x808080,
+            tint: Tint::None,
+        },
+        Sample {
+            id: 1,
+            rgb: 0xE0E020,
+            tint: Tint::None,
+        },
+        Sample {
+            id: 2,
+            rgb: 0x3355AA,
+            tint: Tint::Water,
+        },
+        Sample {
+            id: 3,
+            rgb: 0x123456,
+            tint: Tint::None,
+        },
+        Sample {
+            id: 0,
+            rgb: 0x808080,
+            tint: Tint::Fixed(0xFF0000),
+        },
     ];
     let t = palette::override_table(&vanilla, &s[..4], false);
     assert_eq!(t.get(0), Some((11, 0x808080)));
     assert_eq!(t.get(1), Some((MC_PLAIN, 0xE0E020)));
     assert_eq!(t.get(2), Some((MC_WATER, 0x3355AA)));
-    assert_eq!(t.get(3), None, "a state missing from the vanilla table stays missing");
-    assert_eq!(palette::override_table(&vanilla, &s[4..], false).get(0).unwrap().1 & 0x00FFFF, 0);
-    let sh = palette::override_table(&vanilla, &s[..1], true).get(0).unwrap().1;
+    assert_eq!(
+        t.get(3),
+        None,
+        "a state missing from the vanilla table stays missing"
+    );
+    assert_eq!(
+        palette::override_table(&vanilla, &s[4..], false)
+            .get(0)
+            .unwrap()
+            .1
+            & 0x00FFFF,
+        0
+    );
+    let sh = palette::override_table(&vanilla, &s[..1], true)
+        .get(0)
+        .unwrap()
+        .1;
     assert!((sh >> 16) > (sh & 0xFF), "shader tint warms");
-    assert!(!palette::use_pack(0, true) && palette::use_pack(1, false) && palette::use_pack(2, true) && !palette::use_pack(2, false));
+    assert!(
+        !palette::use_pack(0, true)
+            && palette::use_pack(1, false)
+            && palette::use_pack(2, true)
+            && !palette::use_pack(2, false)
+    );
     let a = palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "", 2);
-    assert_ne!(a, palette::pack_hash(1, &["file/x.zip".into(), "vanilla".into()], "", 2), "order matters");
-    assert_ne!(a, palette::pack_hash(2, &["vanilla".into(), "file/x.zip".into()], "", 2));
-    assert_ne!(a, palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "bsl", 2));
-    assert_ne!(a, palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "", 1));
-    assert_eq!(a, palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "", 2));
+    assert_ne!(
+        a,
+        palette::pack_hash(1, &["file/x.zip".into(), "vanilla".into()], "", 2),
+        "order matters"
+    );
+    assert_ne!(
+        a,
+        palette::pack_hash(2, &["vanilla".into(), "file/x.zip".into()], "", 2)
+    );
+    assert_ne!(
+        a,
+        palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "bsl", 2)
+    );
+    assert_ne!(
+        a,
+        palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "", 1)
+    );
+    assert_eq!(
+        a,
+        palette::pack_hash(1, &["vanilla".into(), "file/x.zip".into()], "", 2)
+    );
     let mut c = AverageCache::default();
     let load = |_: &str| Some((1, 1, vec![10, 20, 30, 255]));
     assert_eq!(c.get("block/stone", load), Some(0x0A141E));
@@ -1688,17 +2272,39 @@ fn lang_names_search_and_json_tables() {
     assert_eq!(Lang::from_code("en_GB"), Lang::En);
     assert_eq!(Lang::pick(0, "ru_ru"), Lang::Ru);
     assert_eq!(Lang::pick(1, "ru_ru"), Lang::En);
-    assert_eq!(lang::key_of("entity", "minecraft:zombie"), "entity.minecraft.zombie");
-    assert_eq!(lang::key_of("biome", "terralith:alpine/peaks"), "biome.terralith.alpine.peaks");
+    assert_eq!(
+        lang::key_of("entity", "minecraft:zombie"),
+        "entity.minecraft.zombie"
+    );
+    assert_eq!(
+        lang::key_of("biome", "terralith:alpine/peaks"),
+        "biome.terralith.alpine.peaks"
+    );
     let none = |_: &str| None;
     let game = |k: &str| (k == "entity.minecraft.zombie").then(|| "Zombi (game)".to_string());
-    assert_eq!(lang::name(Lang::Ru, "entity", "minecraft:zombie", &game), "Zombi (game)");
-    assert_eq!(lang::name(Lang::Ru, "entity", "minecraft:zombie", &none), "Зомби");
-    assert_eq!(lang::name(Lang::En, "dimension", "minecraft:the_nether", &none), "Nether");
-    assert_eq!(lang::name(Lang::Ru, "biome", "mymod:dark_oak_forest", &none), "Dark oak forest");
+    assert_eq!(
+        lang::name(Lang::Ru, "entity", "minecraft:zombie", &game),
+        "Zombi (game)"
+    );
+    assert_eq!(
+        lang::name(Lang::Ru, "entity", "minecraft:zombie", &none),
+        "Зомби"
+    );
+    assert_eq!(
+        lang::name(Lang::En, "dimension", "minecraft:the_nether", &none),
+        "Nether"
+    );
+    assert_eq!(
+        lang::name(Lang::Ru, "biome", "mymod:dark_oak_forest", &none),
+        "Dark oak forest"
+    );
     assert!(lang::matches("зомб", "Зомби", "minecraft:zombie"));
     assert!(lang::matches("zombie", "Зомби", "minecraft:zombie"));
-    assert!(lang::matches("dark oak", "Тёмный лес", "minecraft:dark_oak_forest"));
+    assert!(lang::matches(
+        "dark oak",
+        "Тёмный лес",
+        "minecraft:dark_oak_forest"
+    ));
     assert!(!lang::matches("крипер", "Зомби", "minecraft:zombie"));
     assert_eq!(lang::weather(Lang::Ru, 1.0, 1.0), "Гроза");
     assert_eq!(lang::weather(Lang::En, 0.0, 0.0), "Clear");
@@ -1711,8 +2317,22 @@ fn lang_names_search_and_json_tables() {
         std::fs::write(dir.join("ru_ru.json"), lang::to_json(Lang::Ru)).unwrap();
         return;
     }
-    for (l, f) in [(Lang::En, include_str!("../../../../tachyon/content/megamap/assets/megamap/lang/en_us.json")), (Lang::Ru, include_str!("../../../../tachyon/content/megamap/assets/megamap/lang/ru_ru.json"))] {
-        assert_eq!(f.replace("\r\n", "\n"), lang::to_json(l), "{:?} json out of step: regenerate from lang::TABLE", l);
+    for (l, f) in [
+        (
+            Lang::En,
+            include_str!("../../../../tachyon/content/megamap/assets/megamap/lang/en_us.json"),
+        ),
+        (
+            Lang::Ru,
+            include_str!("../../../../tachyon/content/megamap/assets/megamap/lang/ru_ru.json"),
+        ),
+    ] {
+        assert_eq!(
+            f.replace("\r\n", "\n"),
+            lang::to_json(l),
+            "{:?} json out of step: regenerate from lang::TABLE",
+            l
+        );
     }
 }
 
@@ -1722,15 +2342,29 @@ fn settings_v5_migration_layers_frame_sliders() {
     use crate::engine::settings::{FACE_FRAME, VERSION};
     // 0.3.1 file: cave mode, default 1 px frame.
     let o = Settings::from_text("version=4\nmode=cave\nface_frame=1\n");
-    assert_eq!((o.mode, o.layer_mode(), o.face_frame), (Mode::Shown, LayerMode::Cave, 0));
+    assert_eq!(
+        (o.mode, o.layer_mode(), o.face_frame),
+        (Mode::Shown, LayerMode::Cave, 0)
+    );
     let o = Settings::from_text("version=4\nmode=hidden\nface_frame=2\n");
-    assert_eq!((o.mode, o.layer_mode(), o.face_frame), (Mode::Hidden, LayerMode::Auto, 8));
+    assert_eq!(
+        (o.mode, o.layer_mode(), o.face_frame),
+        (Mode::Hidden, LayerMode::Auto, 8)
+    );
     assert_eq!(o.frame_px(), 2.0);
     // v5 keeps quarter px; bad values fall back to none.
-    assert_eq!(Settings::from_text(&format!("version={VERSION}\nface_frame=3\n")).face_frame, 3);
-    assert_eq!(Settings::from_text(&format!("version={VERSION}\nface_frame=5\n")).face_frame, 0);
+    assert_eq!(
+        Settings::from_text(&format!("version={VERSION}\nface_frame=3\n")).face_frame,
+        3
+    );
+    assert_eq!(
+        Settings::from_text(&format!("version={VERSION}\nface_frame=5\n")).face_frame,
+        0
+    );
     let d = Settings::default();
-    assert!(d.ui_fixed && d.face_frame == 0 && d.layer_mode() == LayerMode::Auto && d.color_style == 2);
+    assert!(
+        d.ui_fixed && d.face_frame == 0 && d.layer_mode() == LayerMode::Auto && d.color_style == 2
+    );
     // Sliders: the auto-zoom pair stays ordered.
     let mut s = d.clone();
     assert_eq!(s.slider(46), Some((0, 5)));
@@ -1744,7 +2378,10 @@ fn settings_v5_migration_layers_frame_sliders() {
     assert_eq!(Settings::from_text(&s.to_text()), s);
     assert!(s.buttons()[FACE_FRAME].contains("3 px"));
     assert_eq!(d.buttons()[FACE_FRAME], "Icon frame: none");
-    assert_eq!(d.buttons_in(&crate::engine::lang::Tr::new(Lang::Ru))[FACE_FRAME], "Рамка иконок: нет");
+    assert_eq!(
+        d.buttons_in(&crate::engine::lang::Tr::new(Lang::Ru))[FACE_FRAME],
+        "Рамка иконок: нет"
+    );
 }
 
 #[test]
@@ -1765,8 +2402,13 @@ fn ui_colours_ignore_time_and_weather() {
     // Off: the auto theme follows the day again (but never the weather).
     let noon = clouds::daylight(6000).0;
     let night = clouds::daylight(18000).0;
-    assert!(style::ui_light(0, false, noon, 0.0, 0.0) && !style::ui_light(0, false, night, 0.0, 0.0));
-    assert_eq!(style::ui_light(0, false, noon, 0.0, 0.0), style::ui_light(0, false, noon, 1.0, 1.0));
+    assert!(
+        style::ui_light(0, false, noon, 0.0, 0.0) && !style::ui_light(0, false, night, 0.0, 0.0)
+    );
+    assert_eq!(
+        style::ui_light(0, false, noon, 0.0, 0.0),
+        style::ui_light(0, false, noon, 1.0, 1.0)
+    );
 }
 
 #[test]
@@ -1774,13 +2416,19 @@ fn icon_frame_rings_anti_aliased() {
     assert!(crate::engine::style::frame_rings(0.0).is_empty());
     assert_eq!(crate::engine::style::frame_rings(0.25), vec![(1.0, 0.25)]);
     assert_eq!(crate::engine::style::frame_rings(1.0), vec![(1.0, 1.0)]);
-    assert_eq!(crate::engine::style::frame_rings(1.5), vec![(1.0, 1.0), (2.0, 0.5)]);
+    assert_eq!(
+        crate::engine::style::frame_rings(1.5),
+        vec![(1.0, 1.0), (2.0, 0.5)]
+    );
     assert_eq!(crate::engine::style::frame_rings(3.0).len(), 3);
     assert_eq!(crate::engine::style::frame_rings(9.0).len(), 3);
     // Coverage sums to the width for every step the setting offers.
     for q in 0..=12u8 {
         let w = q as f32 / 4.0;
-        let sum: f32 = crate::engine::style::frame_rings(w).iter().map(|r| r.1).sum();
+        let sum: f32 = crate::engine::style::frame_rings(w)
+            .iter()
+            .map(|r| r.1)
+            .sum();
         assert!((sum - w).abs() < 1e-4, "{w}");
     }
 }
@@ -1841,7 +2489,11 @@ fn world_image(v: &View, w: usize, h: usize) -> Vec<u8> {
 fn clouds_pan_invariant() {
     let (w, h) = (320usize, 200usize);
     for (rot, q) in [(0.0f64, 1u8), (0.0, 2), (0.6, 2), (0.0, 3)] {
-        let p = Params { quality: q, density: 0.8, ..Params::default() };
+        let p = Params {
+            quality: q,
+            density: 0.8,
+            ..Params::default()
+        };
         let mut va = View::new([10.0, 20.0], 1.0);
         va.rotation = rot;
         let mut c = Clouds::new();
@@ -1853,10 +2505,18 @@ fn clouds_pan_invariant() {
             // Image pixel (x, y) of B shows the ground of pixel (x + nx, y + ny) of A.
             let mut vb = va;
             let (s, cs) = rot.sin_cos();
-            vb.center = [va.center[0] + (nx as f64 * cs - ny as f64 * s), va.center[1] + (nx as f64 * s + ny as f64 * cs)];
+            vb.center = [
+                va.center[0] + (nx as f64 * cs - ny as f64 * s),
+                va.center[1] + (nx as f64 * s + ny as f64 * cs),
+            ];
             let ib = world_image(&vb, w, h);
             assert!(c.update(&ib, w, h, &vb, 5.0, &p));
-            assert!(c.reused > c.computed * 4, "drag frame recomputed {} nodes, reused {}", c.computed, c.reused);
+            assert!(
+                c.reused > c.computed * 4,
+                "drag frame recomputed {} nodes, reused {}",
+                c.computed,
+                c.reused
+            );
             let mut b = ib.clone();
             c.composite(&mut b, w, h, &p, 5.0);
             let (mut worst, mut sum, mut n) = (0i32, 0i64, 0i64);
@@ -1867,7 +2527,10 @@ fn clouds_pan_invariant() {
                     if xa < m || ya < m || xa >= w as i64 - m || ya >= h as i64 - m {
                         continue;
                     }
-                    let (ib_, ia_) = (((y * w as i64 + x) * 4) as usize, ((ya * w as i64 + xa) * 4) as usize);
+                    let (ib_, ia_) = (
+                        ((y * w as i64 + x) * 4) as usize,
+                        ((ya * w as i64 + xa) * 4) as usize,
+                    );
                     for k in 0..3 {
                         let d = (b[ib_ + k] as i32 - a[ia_ + k] as i32).abs();
                         worst = worst.max(d);
@@ -1877,7 +2540,10 @@ fn clouds_pan_invariant() {
                 }
             }
             let mean = sum as f64 / n as f64;
-            assert!(worst <= 3 && mean < 0.05, "rot {rot} q {q} shift ({nx},{ny}): worst {worst}, mean {mean:.3}");
+            assert!(
+                worst <= 3 && mean < 0.05,
+                "rot {rot} q {q} shift ({nx},{ny}): worst {worst}, mean {mean:.3}"
+            );
             // Back to A for the next shift (the cache follows).
             c.update(&ia, w, h, &va, 5.0, &p);
         }
@@ -1889,7 +2555,7 @@ fn clouds_pan_invariant() {
 /// zoom, rotation and on the round minimap. Inside the limit the clouds do come over the border (reach > 0).
 #[test]
 fn clouds_reach_hard_limit_in_blocks() {
-    use crate::engine::clouds::{reach_px, Clouds};
+    use crate::engine::clouds::{Clouds, reach_px};
     const EPS: f32 = 1.0 / 255.0;
     let cases: [(usize, usize, f64, u8, f64, bool, f32); 9] = [
         (320, 200, 1.0, 1, 0.0, false, 10.0),
@@ -1907,12 +2573,20 @@ fn clouds_reach_hard_limit_in_blocks() {
         v.rotation = rot;
         v.round = round;
         let img = world_image(&v, w, h);
-        let p = Params { quality: q, density: 0.9, reach, ..Params::default() };
+        let p = Params {
+            quality: q,
+            density: 0.9,
+            reach,
+            ..Params::default()
+        };
         let mut c = Clouds::new();
         c.update(&img, w, h, &v, 3.0, &p);
         let mut out = img.clone();
         c.composite(&mut out, w, h, &p, 3.0);
-        let unk: Vec<(i32, i32)> = (0..w * h).filter(|&i| img[i * 4 + 3] == 0).map(|i| ((i % w) as i32, (i / w) as i32)).collect();
+        let unk: Vec<(i32, i32)> = (0..w * h)
+            .filter(|&i| img[i * 4 + 3] == 0)
+            .map(|i| ((i % w) as i32, (i / w) as i32))
+            .collect();
         assert!(!unk.is_empty());
         let lim = reach_px(reach, bpp, w, h);
         // The limit is in blocks while it fits the image cap.
@@ -1924,13 +2598,25 @@ fn clouds_reach_hard_limit_in_blocks() {
                 if img[i * 4 + 3] == 0 {
                     continue;
                 }
-                let d2 = unk.iter().map(|&(ux, uy)| (ux - x as i32).pow(2) + (uy - y as i32).pow(2)).min().unwrap();
+                let d2 = unk
+                    .iter()
+                    .map(|&(ux, uy)| (ux - x as i32).pow(2) + (uy - y as i32).pow(2))
+                    .min()
+                    .unwrap();
                 let d = (d2 as f32).sqrt();
                 let (cg, al) = c.mask_at(x, y);
                 if d > lim {
                     beyond += 1;
-                    assert!(cg <= EPS && al <= EPS, "reach {reach} bpp {bpp} q{q}: density {cg}/{al} at {x},{y}, {:.1} blocks in (limit {reach})", d as f64 * bpp);
-                    assert_eq!(&out[i * 4..i * 4 + 4], &img[i * 4..i * 4 + 4], "reach {reach} bpp {bpp} q{q}: output changed at {x},{y}");
+                    assert!(
+                        cg <= EPS && al <= EPS,
+                        "reach {reach} bpp {bpp} q{q}: density {cg}/{al} at {x},{y}, {:.1} blocks in (limit {reach})",
+                        d as f64 * bpp
+                    );
+                    assert_eq!(
+                        &out[i * 4..i * 4 + 4],
+                        &img[i * 4..i * 4 + 4],
+                        "reach {reach} bpp {bpp} q{q}: output changed at {x},{y}"
+                    );
                 } else if d <= (lim * 0.3).max(1.0) {
                     near += 1;
                     if cg > 0.3 || al > 0.3 {
@@ -1941,7 +2627,10 @@ fn clouds_reach_hard_limit_in_blocks() {
         }
         assert!(beyond > 0);
         if reach / bpp as f32 >= 4.0 {
-            assert!(near_cov * 2 > near, "reach {reach} bpp {bpp} q{q}: clouds do not come over the border ({near_cov}/{near})");
+            assert!(
+                near_cov * 2 > near,
+                "reach {reach} bpp {bpp} q{q}: clouds do not come over the border ({near_cov}/{near})"
+            );
         }
     }
 }
@@ -1952,7 +2641,10 @@ fn clouds_reach_hard_limit_in_blocks() {
 fn settings_reach_blocks_chunks_migrate() {
     use crate::engine::settings::{self as st, Settings};
     let d = Settings::default();
-    assert_eq!((d.cloud_reach, d.mini_reach, d.reach_chunks), (10, 10, false));
+    assert_eq!(
+        (d.cloud_reach, d.mini_reach, d.reach_chunks),
+        (10, 10, false)
+    );
     assert_eq!(d.reach_blocks(false), 10);
     assert_eq!(d.cloud_params().reach, 10.0);
     let mut s = d.clone();
@@ -1973,7 +2665,10 @@ fn settings_reach_blocks_chunks_migrate() {
     // Round trip.
     s.set_slider(st::MINI_REACH, 2);
     let t = Settings::from_text(&s.to_text());
-    assert_eq!((t.cloud_reach, t.mini_reach, t.reach_chunks), (16, 32, true));
+    assert_eq!(
+        (t.cloud_reach, t.mini_reach, t.reach_chunks),
+        (16, 32, true)
+    );
     // Migration from 0.3.2 files.
     for (old, new) in [(3u32, 10u32), (1, 3), (2, 7), (4, 13), (6, 20)] {
         let t = Settings::from_text(&format!("cloud_reach={old}\n"));
@@ -2033,12 +2728,24 @@ fn far_scene(v: &View, w: usize, h: usize, far_alpha: u8) -> Vec<u8> {
 fn clouds_far_terrain_hidden_and_tiling_invariant() {
     use crate::engine::clouds::Clouds;
     let (w, h) = (384usize, 256usize);
-    for (bpp, q, rot) in [(4.0f64, 1u8, 0.0f64), (4.0, 2, 0.0), (4.0, 3, 0.0), (1.0, 2, 0.0), (2.0, 2, 0.6), (8.0, 2, 0.0)] {
+    for (bpp, q, rot) in [
+        (4.0f64, 1u8, 0.0f64),
+        (4.0, 2, 0.0),
+        (4.0, 3, 0.0),
+        (1.0, 2, 0.0),
+        (2.0, 2, 0.6),
+        (8.0, 2, 0.0),
+    ] {
         for far_fog in [false, true] {
             let mut v = View::new([60.0, 0.0], bpp);
             v.rotation = rot;
             v.style.mark_unknown = true;
-            let p = Params { quality: q, density: 0.8, far_fog, ..Params::default() };
+            let p = Params {
+                quality: q,
+                density: 0.8,
+                far_fog,
+                ..Params::default()
+            };
             let render = |v: &View, w: usize, h: usize, far_alpha: u8| -> Vec<u8> {
                 let img = far_scene(v, w, h, far_alpha);
                 let mut c = Clouds::new();
@@ -2050,25 +2757,42 @@ fn clouds_far_terrain_hidden_and_tiling_invariant() {
             let a = render(&v, w, h, view::FAR_ALPHA);
             let b = render(&v, w, h, 0);
             let src = far_scene(&v, w, h, view::FAR_ALPHA);
-            let worst = a.iter().zip(&b).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| (*x as i32 - *y as i32).abs())
+                .max()
+                .unwrap();
             if far_fog {
                 // (1b) Far squares = unknown, to the last bit of colour.
-                assert!(worst <= 1, "bpp {bpp} q{q} far_fog: far terrain shows through the fog (worst {worst})");
+                assert!(
+                    worst <= 1,
+                    "bpp {bpp} q{q} far_fog: far terrain shows through the fog (worst {worst})"
+                );
             } else {
                 // Distance (px) from each pixel to the nearest pixel of a kind, by brute force over a window.
                 let lpx = crate::engine::clouds::lod_front_px(bpp, w, h);
                 let near = |x: usize, y: usize, r: usize, f: &dyn Fn(usize) -> bool| -> bool {
-                    let (x0, y0, x1, y1) = (x.saturating_sub(r), y.saturating_sub(r), (x + r).min(w - 1), (y + r).min(h - 1));
+                    let (x0, y0, x1, y1) = (
+                        x.saturating_sub(r),
+                        y.saturating_sub(r),
+                        (x + r).min(w - 1),
+                        (y + r).min(h - 1),
+                    );
                     (y0..=y1).any(|yy| (x0..=x1).any(|xx| f(yy * w + xx)))
                 };
                 let is_far = |k: usize| src[k * 4 + 3] == view::FAR_ALPHA;
                 let is_void = |k: usize| src[k * 4 + 3] == 0;
-                let (mut deep, mut deep_clear, mut voids, mut void_same, mut step, mut void_max) = (0, 0, 0, 0, 0i32, 0i32);
+                let (mut deep, mut deep_clear, mut voids, mut void_same, mut step, mut void_max) =
+                    (0, 0, 0, 0, 0i32, 0i32);
                 let r = (lpx * 2.5).ceil() as usize + 4;
                 for y in 0..h {
                     for x in 0..w {
                         let k = y * w + x;
-                        let d = (0..3).map(|c| (a[k * 4 + c] as i32 - src[k * 4 + c] as i32).abs()).max().unwrap();
+                        let d = (0..3)
+                            .map(|c| (a[k * 4 + c] as i32 - src[k * 4 + c] as i32).abs())
+                            .max()
+                            .unwrap();
                         if is_far(k) && !near(x, y, r, &is_void) {
                             deep += 1;
                             deep_clear += (d <= 2) as i32;
@@ -2076,7 +2800,10 @@ fn clouds_far_terrain_hidden_and_tiling_invariant() {
                         // Ground with no terrain far from any far square: the fog exactly as before.
                         if is_void(k) && !near(x, y, r, &is_far) {
                             voids += 1;
-                            let e = (0..4).map(|c| (a[k * 4 + c] as i32 - b[k * 4 + c] as i32).abs()).max().unwrap();
+                            let e = (0..4)
+                                .map(|c| (a[k * 4 + c] as i32 - b[k * 4 + c] as i32).abs())
+                                .max()
+                                .unwrap();
                             // Exact below Volumetric; there the light march (7 steps towards the sun) reads the deck
                             // further out, so the shading of the clouds may move by a few levels next to the front.
                             void_same += (e <= if q >= 2 { 16 } else { 2 }) as i32;
@@ -2084,16 +2811,32 @@ fn clouds_far_terrain_hidden_and_tiling_invariant() {
                         }
                         // The front: fog over far terrain changes by small steps between neighbouring pixels.
                         if x + 1 < w && is_far(k) && is_far(k + 1) {
-                            let d1 = (0..3).map(|c| (a[k * 4 + 4 + c] as i32 - src[k * 4 + 4 + c] as i32).abs()).max().unwrap();
+                            let d1 = (0..3)
+                                .map(|c| {
+                                    (a[k * 4 + 4 + c] as i32 - src[k * 4 + 4 + c] as i32).abs()
+                                })
+                                .max()
+                                .unwrap();
                             step = step.max((d1 - d).abs());
                         }
                     }
                 }
-                eprintln!("far terrain bpp {bpp} q{q} rot {rot}: front {lpx:.1} px, deep far {deep_clear}/{deep} clear, void {void_same}/{voids} unchanged (max diff {void_max}), max step {step}");
-                assert!(deep_clear == deep, "bpp {bpp} q{q}: fog over deep far terrain ({deep_clear}/{deep})");
-                assert!(void_same == voids, "bpp {bpp} q{q}: fog over plain unknown changed ({void_same}/{voids})");
+                eprintln!(
+                    "far terrain bpp {bpp} q{q} rot {rot}: front {lpx:.1} px, deep far {deep_clear}/{deep} clear, void {void_same}/{voids} unchanged (max diff {void_max}), max step {step}"
+                );
+                assert!(
+                    deep_clear == deep,
+                    "bpp {bpp} q{q}: fog over deep far terrain ({deep_clear}/{deep})"
+                );
+                assert!(
+                    void_same == voids,
+                    "bpp {bpp} q{q}: fog over plain unknown changed ({void_same}/{voids})"
+                );
                 // The front fades over `reach_fade_px` (3.5 px at the narrowest): at most 1.5 / 3.5 of full fog a pixel.
-                assert!(step <= 112, "bpp {bpp} q{q}: the far front is a step ({step})");
+                assert!(
+                    step <= 112,
+                    "bpp {bpp} q{q}: the far front is a step ({step})"
+                );
             }
             // (2) Tilings: 2 x 2 and 3 x 2 tiles, each rendered with a halo around its core.
             for (tx, ty) in [(2usize, 2usize), (3, 2)] {
@@ -2104,10 +2847,14 @@ fn clouds_far_terrain_hidden_and_tiling_invariant() {
                 for j in 0..ty {
                     for i in 0..tx {
                         // Tile pixel (HALO + x, HALO + y) shows full-image pixel (i * cw + x, j * ch + y).
-                        let (ox, oy) = ((i * cw) as f64 - HALO as f64, (j * ch) as f64 - HALO as f64);
+                        let (ox, oy) =
+                            ((i * cw) as f64 - HALO as f64, (j * ch) as f64 - HALO as f64);
                         let c0 = v.to_world(w, h, w as f64 / 2.0, h as f64 / 2.0);
                         let c1 = v.to_world(w, h, ox + tw as f64 / 2.0, oy + th as f64 / 2.0);
-                        let vt = View { center: [v.center[0] + c1[0] - c0[0], v.center[1] + c1[1] - c0[1]], ..v };
+                        let vt = View {
+                            center: [v.center[0] + c1[0] - c0[0], v.center[1] + c1[1] - c0[1]],
+                            ..v
+                        };
                         let t = render(&vt, tw, th, view::FAR_ALPHA);
                         for y in 0..ch {
                             let src = ((HALO + y) * tw + HALO) * 4;
@@ -2133,8 +2880,13 @@ fn clouds_far_terrain_hidden_and_tiling_invariant() {
                     }
                 }
                 let mean = sum as f64 / a.len() as f64;
-                eprintln!("tiling bpp {bpp} q{q} rot {rot} far_fog {far_fog} {tx}x{ty}: worst {worst}, mean {mean:.4}");
-                assert!(worst <= 3 && mean < 0.02, "bpp {bpp} q{q} rot {rot} far_fog {far_fog} tiles {tx}x{ty}: worst {worst}, mean {mean:.4}, at {bad:?}");
+                eprintln!(
+                    "tiling bpp {bpp} q{q} rot {rot} far_fog {far_fog} {tx}x{ty}: worst {worst}, mean {mean:.4}"
+                );
+                assert!(
+                    worst <= 3 && mean < 0.02,
+                    "bpp {bpp} q{q} rot {rot} far_fog {far_fog} tiles {tx}x{ty}: worst {worst}, mean {mean:.4}, at {bad:?}"
+                );
             }
         }
     }
@@ -2152,7 +2904,8 @@ fn mc_width(t: &str) -> f32 {
             'l' | '`' => 3.0,
             't' | 'I' | '[' | ']' | ' ' | '(' | ')' | '"' | '*' => 4.0,
             'f' | 'k' | '<' | '>' | '{' | '}' => 5.0,
-            'Ж' | 'Ш' | 'Щ' | 'Ю' | 'Ы' | 'ж' | 'ш' | 'щ' | 'ю' | 'ы' | 'М' | 'м' | 'W' | 'w' | 'M' | 'm' | '@' | '~' => 8.0,
+            'Ж' | 'Ш' | 'Щ' | 'Ю' | 'Ы' | 'ж' | 'ш' | 'щ' | 'ю' | 'ы' | 'М' | 'м' | 'W' | 'w'
+            | 'M' | 'm' | '@' | '~' => 8.0,
             _ => 6.0,
         })
         .sum()
@@ -2169,7 +2922,11 @@ fn lang_every_key_in_both_languages() {
         // Placeholders agree between the languages.
         for n in 0..6 {
             let p = format!("{{{n}}}");
-            assert_eq!(en.contains(&p), ru.contains(&p), "{k}: {p} in one language only");
+            assert_eq!(
+                en.contains(&p),
+                ru.contains(&p),
+                "{k}: {p} in one language only"
+            );
         }
         assert_eq!(lang::builtin(Lang::En, k), Some(*en));
         assert_eq!(lang::builtin(Lang::Ru, k), Some(*ru));
@@ -2182,11 +2939,20 @@ fn lang_every_key_in_both_languages() {
     fn game(k: &str) -> Option<String> {
         (k == "options.on").then(|| "AN (game)".to_string())
     }
-    let with = Tr { lang: Lang::En, game: Some(game) };
+    let with = Tr {
+        lang: Lang::En,
+        game: Some(game),
+    };
     assert_eq!(with.t("megamap.on"), "AN (game)");
     assert_eq!(Tr::new(Lang::Ru).t("megamap.on"), "вкл");
-    assert_eq!(Tr::new(Lang::En).f("megamap.toast.death", &[&1, &-2, &3]), "Death point saved at 1 -2 3");
-    assert_eq!(Tr::new(Lang::En).t("megamap.no.such.key"), "megamap.no.such.key");
+    assert_eq!(
+        Tr::new(Lang::En).f("megamap.toast.death", &[&1, &-2, &3]),
+        "Death point saved at 1 -2 3"
+    );
+    assert_eq!(
+        Tr::new(Lang::En).t("megamap.no.such.key"),
+        "megamap.no.such.key"
+    );
 }
 
 /// The string literals of a line of Rust (escapes kept as written), raw strings left out.
@@ -2237,15 +3003,30 @@ fn literals(line: &str) -> Vec<String> {
 /// A literal that reads as words for the player: Cyrillic, or English words (a capitalised word with a space or
 /// colon after it, or two lowercase words).
 fn wordy(s: &str) -> bool {
-    if s.starts_with("megamap.") || s.starts_with("megamap:") || s.starts_with("key.") || s.starts_with("minecraft:") {
+    if s.starts_with("megamap.")
+        || s.starts_with("megamap:")
+        || s.starts_with("key.")
+        || s.starts_with("minecraft:")
+    {
         return false;
     }
     if s.chars().any(|c| ('\u{400}'..='\u{4FF}').contains(&c)) {
         return true;
     }
-    let words: Vec<&str> = s.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).collect();
-    let cap = words.iter().any(|w| w.len() >= 3 && w.chars().next().unwrap().is_ascii_uppercase() && w[1..].chars().all(|c| c.is_ascii_lowercase()));
-    let lower_pair = s.split(' ').filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_lowercase())).count() >= 2;
+    let words: Vec<&str> = s
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let cap = words.iter().any(|w| {
+        w.len() >= 3
+            && w.chars().next().unwrap().is_ascii_uppercase()
+            && w[1..].chars().all(|c| c.is_ascii_lowercase())
+    });
+    let lower_pair = s
+        .split(' ')
+        .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_lowercase()))
+        .count()
+        >= 2;
     (cap && (s.contains(' ') || s.contains(": "))) || lower_pair
 }
 
@@ -2263,7 +3044,20 @@ fn lang_no_hardcoded_words_in_ui_sources() {
         ("layers.rs".into(), src.join("layers.rs")),
         ("color.rs".into(), src.join("color.rs")),
     ];
-    let skip = ["eprintln!", "println!", "log::", "expect(", "panic!", "assert", "unreachable!", "debug_assert", "#[", "// lang-ok", "format!(\"{", "write!("];
+    let skip = [
+        "eprintln!",
+        "println!",
+        "log::",
+        "expect(",
+        "panic!",
+        "assert",
+        "unreachable!",
+        "debug_assert",
+        "#[",
+        "// lang-ok",
+        "format!(\"{",
+        "write!(",
+    ];
     let mut bad = Vec::new();
     for (label, path) in files {
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2283,13 +3077,21 @@ fn lang_no_hardcoded_words_in_ui_sources() {
             }
         }
     }
-    assert!(bad.is_empty(), "words outside the lang table:\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "words outside the lang table:\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]
 fn lang_every_used_key_exists() {
     use crate::engine::lang;
-    let known: std::collections::HashSet<&str> = lang::TABLE.iter().chain(lang::UI.iter()).map(|e| e.0).collect();
+    let known: std::collections::HashSet<&str> = lang::TABLE
+        .iter()
+        .chain(lang::UI.iter())
+        .map(|e| e.0)
+        .collect();
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = vec![manifest.join("../horizon-client/src/game/tachyon_mods/megamap_glue.rs")];
     for e in std::fs::read_dir(manifest.join("src")).unwrap() {
@@ -2306,8 +3108,15 @@ fn lang_every_used_key_exists() {
         let text = std::fs::read_to_string(&f).unwrap();
         for line in text.lines() {
             for lit in literals(line) {
-                if lit.starts_with("megamap.") && !lit.contains('{') && !lit.ends_with('.') && !known.contains(lit.as_str()) {
-                    missing.push(format!("{}: {lit}", f.file_name().unwrap().to_string_lossy()));
+                if lit.starts_with("megamap.")
+                    && !lit.contains('{')
+                    && !lit.ends_with('.')
+                    && !known.contains(lit.as_str())
+                {
+                    missing.push(format!(
+                        "{}: {lit}",
+                        f.file_name().unwrap().to_string_lossy()
+                    ));
                 }
             }
         }
@@ -2339,7 +3148,11 @@ fn lang_every_used_key_exists() {
             }
         }
     }
-    assert!(missing.is_empty(), "keys missing from the lang table:\n{}", missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "keys missing from the lang table:\n{}",
+        missing.join("\n")
+    );
 }
 
 #[test]
@@ -2354,7 +3167,10 @@ fn lang_settings_rows_have_no_raw_keys_in_any_state() {
             for _ in 0..9 {
                 let (name, value) = s.item(i, &tr);
                 assert!(!name.is_empty(), "{l:?} item {i} has no name");
-                assert!(!name.contains("megamap.") && !value.contains("megamap."), "{l:?} item {i}: {name}: {value}");
+                assert!(
+                    !name.contains("megamap.") && !value.contains("megamap."),
+                    "{l:?} item {i}: {name}: {value}"
+                );
                 s.click(i);
             }
         }
@@ -2367,7 +3183,13 @@ fn lang_settings_rows_have_no_raw_keys_in_any_state() {
 #[test]
 fn settings_rows_fit_at_gui_scales() {
     use crate::engine::ui::{self, PanelKind};
-    let sizes = [(1920.0, 1080.0, 2.0), (1920.0, 1080.0, 3.0), (1920.0, 1080.0, 4.0), (1280.0, 720.0, 2.0), (1280.0, 720.0, 3.0)];
+    let sizes = [
+        (1920.0, 1080.0, 2.0),
+        (1920.0, 1080.0, 3.0),
+        (1920.0, 1080.0, 4.0),
+        (1280.0, 720.0, 2.0),
+        (1280.0, 720.0, 3.0),
+    ];
     for (sw, sh, scale) in sizes {
         for l in [Lang::En, Lang::Ru] {
             let tr = Tr::new(l);
@@ -2382,18 +3204,28 @@ fn settings_rows_fit_at_gui_scales() {
                 if let Some(nr) = ui.settings_nav_rect(0) {
                     let (_, cut) = ui::fit(&tr.t(cat.name), nr.w - 21.0 - 14.0, &mc_width);
                     if scale <= 3.0 && sw >= 1920.0 {
-                        assert!(!cut, "{l:?} {sw}@{scale}: category '{}' cut in the nav", tr.t(cat.name));
+                        assert!(
+                            !cut,
+                            "{l:?} {sw}@{scale}: category '{}' cut in the nav",
+                            tr.t(cat.name)
+                        );
                     }
                 }
                 let rr = ui.panel_row_rect(0);
                 for g in cat.groups {
                     let (_, cut) = ui::fit(&tr.t(g.0), rr.w - 4.0, &mc_width);
-                    assert!(!cut || sw / scale < 500.0, "{l:?} {sw}@{scale}: group '{}' cut", tr.t(g.0));
+                    assert!(
+                        !cut || sw / scale < 500.0,
+                        "{l:?} {sw}@{scale}: group '{}' cut",
+                        tr.t(g.0)
+                    );
                 }
                 for i in cat.items() {
                     let _ = c;
                     let (name, value) = s.item(i, &tr);
-                    let boxed = (settings::INFO_FIRST..settings::INFO_FIRST + settings::Info::ALL.len()).contains(&i);
+                    let boxed = (settings::INFO_FIRST
+                        ..settings::INFO_FIRST + settings::Info::ALL.len())
+                        .contains(&i);
                     let right = match s.slider(i) {
                         Some(_) => ui.panel_slider_rect(0).x - 4.0,
                         None if boxed => rr.x + rr.w - 27.0,
@@ -2401,17 +3233,34 @@ fn settings_rows_fit_at_gui_scales() {
                     };
                     let avail = right - rr.x - 9.0;
                     let row = ui::row_text(&name, &value, avail, &mc_width);
-                    let used = mc_width(&row.name) + if row.value.is_empty() { 0.0 } else { ui::ROW_GAP + mc_width(&row.value) };
-                    assert!(used <= avail + 0.01, "{l:?} {sw}@{scale}: '{name}: {value}' takes {used} of {avail}");
+                    let used = mc_width(&row.name)
+                        + if row.value.is_empty() {
+                            0.0
+                        } else {
+                            ui::ROW_GAP + mc_width(&row.value)
+                        };
+                    assert!(
+                        used <= avail + 0.01,
+                        "{l:?} {sw}@{scale}: '{name}: {value}' takes {used} of {avail}"
+                    );
                     rows += 1;
                     cut_names += (row.name != name) as usize;
                     cut_values += (row.value != value) as usize;
                 }
             }
-            println!("{l:?} {sw}x{sh}@{scale}: panel {:.0} px, {rows} rows, names shortened {cut_names}, values shortened {cut_values}", ui.panel_rect().w);
+            println!(
+                "{l:?} {sw}x{sh}@{scale}: panel {:.0} px, {rows} rows, names shortened {cut_names}, values shortened {cut_values}",
+                ui.panel_rect().w
+            );
             if sw >= 1920.0 && scale == 3.0 {
-                assert_eq!(cut_values, 0, "{l:?}: a value is shortened at the default size");
-                assert_eq!(cut_names, 0, "{l:?}: a name is shortened at the default size");
+                assert_eq!(
+                    cut_values, 0,
+                    "{l:?}: a value is shortened at the default size"
+                );
+                assert_eq!(
+                    cut_names, 0,
+                    "{l:?}: a name is shortened at the default size"
+                );
             }
         }
     }
@@ -2446,7 +3295,13 @@ mod scene {
     pub struct Scene;
     impl Scene {
         fn ground(&self, _x: i32, y: i32) -> u32 {
-            if y < 60 { STONE } else if y < 64 { GRASS } else { AIR }
+            if y < 60 {
+                STONE
+            } else if y < 64 {
+                GRASS
+            } else {
+                AIR
+            }
         }
     }
     impl ChunkSource for Scene {
@@ -2454,24 +3309,60 @@ mod scene {
             let zin = |w: i32| z.abs() <= w;
             match x {
                 40..80 => {
-                    if zin(2) && (64..67).contains(&y) { AIR } else if y < 100 { STONE } else { AIR }
+                    if zin(2) && (64..67).contains(&y) {
+                        AIR
+                    } else if y < 100 {
+                        STONE
+                    } else {
+                        AIR
+                    }
                 }
                 100..104 => {
-                    if zin(2) && (64..67).contains(&y) { AIR } else if y < 70 && zin(6) { STONE } else { self.ground(x, y) }
+                    if zin(2) && (64..67).contains(&y) {
+                        AIR
+                    } else if y < 70 && zin(6) {
+                        STONE
+                    } else {
+                        self.ground(x, y)
+                    }
                 }
                 140..150 if zin(4) => {
                     let wall = x == 140 || x == 149 || z.abs() == 4;
-                    if y == 68 || (wall && (64..68).contains(&y)) { PLANKS } else if y == 66 && z.abs() == 4 { GLASS } else { self.ground(x, y) }
+                    if y == 68 || (wall && (64..68).contains(&y)) {
+                        PLANKS
+                    } else if y == 66 && z.abs() == 4 {
+                        GLASS
+                    } else {
+                        self.ground(x, y)
+                    }
                 }
                 156..166 if zin(4) => {
-                    if x == 160 && z == 0 && (64..71).contains(&y) { LOG } else if (68..74).contains(&y) { LEAVES } else { self.ground(x, y) }
+                    if x == 160 && z == 0 && (64..71).contains(&y) {
+                        LOG
+                    } else if (68..74).contains(&y) {
+                        LEAVES
+                    } else {
+                        self.ground(x, y)
+                    }
                 }
                 170..180 if zin(3) && (70..72).contains(&y) => STONE,
                 190..230 => {
-                    if y < 48 { STONE } else if y < 63 { WATER } else { AIR }
+                    if y < 48 {
+                        STONE
+                    } else if y < 63 {
+                        WATER
+                    } else {
+                        AIR
+                    }
                 }
                 240..280 => {
-                    if (242..278).contains(&x) && (20..80).contains(&y) { AIR } else if y < 120 { STONE } else { AIR }
+                    if (242..278).contains(&x) && (20..80).contains(&y) {
+                        AIR
+                    } else if y < 120 {
+                        STONE
+                    } else {
+                        AIR
+                    }
                 }
                 _ => self.ground(x, y),
             }
@@ -2498,7 +3389,14 @@ mod scene {
     /// inside the house: 0, and fading in the tunnel's first blocks).
     pub fn at(x: i32) -> (i32, u8) {
         match x {
-            40..80 => (64, [12u8, 9, 6, 3].get((x - 40) as usize).copied().unwrap_or(0).max([12u8, 9, 6, 3].get((79 - x) as usize).copied().unwrap_or(0))),
+            40..80 => (
+                64,
+                [12u8, 9, 6, 3]
+                    .get((x - 40) as usize)
+                    .copied()
+                    .unwrap_or(0)
+                    .max([12u8, 9, 6, 3].get((79 - x) as usize).copied().unwrap_or(0)),
+            ),
             100..104 => (64, 11),
             141..149 => (64, 0),
             157..164 => (64, 13),
@@ -2519,22 +3417,44 @@ fn auto_layer_roof_check_on_a_synthetic_scene() {
     let t = scene::table();
     let ev = |x: i32, size: u8| {
         let (y, sky) = scene::at(x);
-        layers::roof_evidence(layers::roof_probe(&Scene, &t, [x, y, 0], size, 24), Some(sky))
+        layers::roof_evidence(
+            layers::roof_probe(&Scene, &t, [x, y, 0], size, 24),
+            Some(sky),
+        )
     };
     // Single spots.
     assert_eq!(ev(20, 3), Evidence::Surface, "plains");
     assert_eq!(ev(60, 3), Evidence::Cave, "tunnel under the hill");
     assert_eq!(ev(40, 3), Evidence::Surface, "tunnel mouth, bright");
-    assert_eq!(ev(145, 3), Evidence::Surface, "closed house, dark: a thin roof is a building");
-    assert_eq!(ev(161, 3), Evidence::Surface, "under the tree next to the trunk");
+    assert_eq!(
+        ev(145, 3),
+        Evidence::Surface,
+        "closed house, dark: a thin roof is a building"
+    );
+    assert_eq!(
+        ev(161, 3),
+        Evidence::Surface,
+        "under the tree next to the trunk"
+    );
     assert_eq!(ev(160, 1), Evidence::Surface, "leaves are no roof");
     assert_eq!(ev(175, 3), Evidence::Surface, "under the bridge");
-    assert_eq!(ev(210, 3), Evidence::Surface, "under 12 blocks of water, sky light 2");
-    assert_eq!(ev(260, 3), Evidence::Cave, "tall cavern: no roof in reach, dark");
+    assert_eq!(
+        ev(210, 3),
+        Evidence::Surface,
+        "under 12 blocks of water, sky light 2"
+    );
+    assert_eq!(
+        ev(260, 3),
+        Evidence::Cave,
+        "tall cavern: no roof in reach, dark"
+    );
     let r = layers::roof_probe(&Scene, &t, [145, 64, 0], 3, 24);
     assert_eq!((r.columns, r.thin, r.thick, r.lowest), (9, 9, 0, Some(68)));
     assert_eq!(layers::roof_probe(&Scene, &t, [60, 64, 0], 5, 24).thick, 25);
-    assert_eq!(layers::roof_probe(&Scene, &t, [60, 64, 0], 0, 24), layers::Roof::default());
+    assert_eq!(
+        layers::roof_probe(&Scene, &t, [60, 64, 0], 0, 24),
+        layers::Roof::default()
+    );
 
     // The walk: every 0.5 s, 4.3 blocks/s, 0..240; the old rule (sky light or height) next to the roof check.
     let (enter, exit) = layers::dwell(10);
@@ -2554,8 +3474,23 @@ fn auto_layer_roof_check_on_a_synthetic_scene() {
             flips.push((x, d.cave));
         }
         // The surface map's top block of the column, as the glue reads it (the roof, the leaves, the water top).
-        let ground = (y..140).rev().find(|&yy| scene::table().get(Scene.block([x, yy, 0])).is_some_and(|c| c.0 != 0)).map(|g| g + 1);
-        if old.update(tt, Probe { y, sky: Some(sky), ground }, 0) {
+        let ground = (y..140)
+            .rev()
+            .find(|&yy| {
+                scene::table()
+                    .get(Scene.block([x, yy, 0]))
+                    .is_some_and(|c| c.0 != 0)
+            })
+            .map(|g| g + 1);
+        if old.update(
+            tt,
+            Probe {
+                y,
+                sky: Some(sky),
+                ground,
+            },
+            0,
+        ) {
             old_flips.push((x, old.cave));
         }
         if d.cave {
@@ -2595,7 +3530,10 @@ fn auto_layer_roof_check_on_a_synthetic_scene() {
 
     // The tall cavern: cave after the delay, from a fresh start.
     let mut d = Detector::default();
-    let c = (0..4).map(|i| d.step(i as f32 * 0.5, ev(260, 3), enter, exit)).filter(|&f| f).count();
+    let c = (0..4)
+        .map(|i| d.step(i as f32 * 0.5, ev(260, 3), enter, exit))
+        .filter(|&f| f)
+        .count();
     assert!(c == 1 && d.cave);
 
     // The slice height: steps of 8 with 2 blocks of margin, following the player down a staircase and back up.
@@ -2607,7 +3545,10 @@ fn auto_layer_roof_check_on_a_synthetic_scene() {
             tops.push(top);
         }
         // Never under the feet, never more than a step and the margin over the head.
-        assert!(top >= y && top <= y + 8 + 1 + layers::SLICE_HYST, "y {y} top {top}");
+        assert!(
+            top >= y && top <= y + 8 + 1 + layers::SLICE_HYST,
+            "y {y} top {top}"
+        );
     }
     println!("cave slice tops down and up: {tops:?}");
     assert_eq!(tops, [49, 41, 33, 25, 17, 9, 17, 25, 33, 41]);
@@ -2627,7 +3568,7 @@ fn auto_layer_roof_check_on_a_synthetic_scene() {
 
 #[test]
 fn indoor_room_cut_and_zoom() {
-    use crate::engine::baker::{bake_chunk, Layer};
+    use crate::engine::baker::{Layer, bake_chunk};
     use crate::engine::layers::{self, Detector, Evidence};
     use crate::fake::Plains;
     use scene::Scene;
@@ -2646,10 +3587,26 @@ fn indoor_room_cut_and_zoom() {
 
     // The cut: head height, kept a block up or down, never into the ceiling.
     assert_eq!(layers::indoor_cut(None, 64, Some(68)), 65);
-    assert_eq!(layers::indoor_cut(Some(65), 65, Some(68)), 65, "a step up keeps it");
-    assert_eq!(layers::indoor_cut(Some(65), 63, Some(68)), 65, "a step down keeps it");
-    assert_eq!(layers::indoor_cut(Some(65), 67, Some(72)), 68, "a storey up moves it");
-    assert_eq!(layers::indoor_cut(Some(66), 64, Some(66)), 65, "never at the ceiling");
+    assert_eq!(
+        layers::indoor_cut(Some(65), 65, Some(68)),
+        65,
+        "a step up keeps it"
+    );
+    assert_eq!(
+        layers::indoor_cut(Some(65), 63, Some(68)),
+        65,
+        "a step down keeps it"
+    );
+    assert_eq!(
+        layers::indoor_cut(Some(65), 67, Some(72)),
+        68,
+        "a storey up moves it"
+    );
+    assert_eq!(
+        layers::indoor_cut(Some(66), 64, Some(66)),
+        65,
+        "never at the ceiling"
+    );
 
     // Baked indoors: the floor and the walls instead of the roof.
     let surf = bake_chunk(&Scene, &Plains, &t, 9, 0, Layer::Surface).unwrap();
@@ -2662,36 +3619,74 @@ fn indoor_room_cut_and_zoom() {
 
     // Into and out of the house: the room view after two probes, no flicker on a doorstep that alternates.
     let mut d = Detector::default();
-    let ev = |x: i32| if room(x).0 { Evidence::Cave } else { Evidence::Surface };
+    let ev = |x: i32| {
+        if room(x).0 {
+            Evidence::Cave
+        } else {
+            Evidence::Surface
+        }
+    };
     let walk: Vec<bool> = (0..12)
         .map(|i| {
             let x = if (2..6).contains(&i) { 145 } else { 130 };
-            d.step(i as f32 * 0.5, ev(x), layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
+            d.step(
+                i as f32 * 0.5,
+                ev(x),
+                layers::INDOOR_ENTER_S,
+                layers::INDOOR_EXIT_S,
+            );
             d.cave
         })
         .collect();
     // Out 1.2 s after the last "room" probe (0.3.10; 2 s before): the third half-second step outside.
-    assert_eq!(walk, [false, false, false, true, true, true, true, true, true, false, false, false]);
+    assert_eq!(
+        walk,
+        [
+            false, false, false, true, true, true, true, true, true, false, false, false
+        ]
+    );
     // One odd probe indoors (a window, a door) does not leave the room view.
     let mut d = Detector::default();
     d.reset(true);
     let odd: Vec<bool> = (0..6)
         .map(|i| {
-            let e = if i == 2 { Evidence::Surface } else { Evidence::Cave };
-            d.step(i as f32 * 0.5, e, layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
+            let e = if i == 2 {
+                Evidence::Surface
+            } else {
+                Evidence::Cave
+            };
+            d.step(
+                i as f32 * 0.5,
+                e,
+                layers::INDOOR_ENTER_S,
+                layers::INDOOR_EXIT_S,
+            );
             d.cave
         })
         .collect();
     assert!(odd.iter().all(|&c| c), "one odd probe: still a room");
     let mut d = Detector::default();
     d.reset(true);
-    d.step(0.0, Evidence::Unsure, layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
-    d.step(9.0, Evidence::Unsure, layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
+    d.step(
+        0.0,
+        Evidence::Unsure,
+        layers::INDOOR_ENTER_S,
+        layers::INDOOR_EXIT_S,
+    );
+    d.step(
+        9.0,
+        Evidence::Unsure,
+        layers::INDOOR_ENTER_S,
+        layers::INDOOR_EXIT_S,
+    );
     assert!(d.cave, "no roof data: unsure keeps the view");
     // Walking past a window: the looser check keeps the room where the strict one lets go.
     let (y, _) = scene::at(145);
     let r = layers::roof_probe(&Scene, &t, [145, y, 0], 3, 24);
-    assert!(layers::is_room_keep(r, y), "inside the house, the keeping check holds");
+    assert!(
+        layers::is_room_keep(r, y),
+        "inside the house, the keeping check holds"
+    );
 
     // The zoom: x2 by default, eased in about a third of a second, none with the cut only or off.
     assert_eq!(layers::indoor_zoom(2), 0.5);
@@ -2713,7 +3708,7 @@ fn indoor_room_cut_and_zoom() {
 /// at least `FEATHER_MIN_PX` (or the whole reach when that is narrower), and still exactly 0 past the reach.
 #[test]
 fn clouds_min_feather_at_far_zoom() {
-    use crate::engine::clouds::{reach_fade_px, reach_px, Clouds, Params, FEATHER_MIN_PX};
+    use crate::engine::clouds::{Clouds, FEATHER_MIN_PX, Params, reach_fade_px, reach_px};
     let (w, h) = (320usize, 200usize);
     assert_eq!(reach_fade_px(40.0), 20.0);
     assert_eq!(reach_fade_px(6.0), FEATHER_MIN_PX);
@@ -2721,11 +3716,19 @@ fn clouds_min_feather_at_far_zoom() {
     for (bpp, reach) in [(4.0f64, 10.0f32), (4.0, 16.0), (4.0, 24.0), (2.0, 10.0)] {
         let v = View::new([30.0, -20.0], bpp);
         let img = world_image(&v, w, h);
-        let p = Params { quality: 2, density: 0.9, reach, ..Params::default() };
+        let p = Params {
+            quality: 2,
+            density: 0.9,
+            reach,
+            ..Params::default()
+        };
         let mut c = Clouds::new();
         c.update(&img, w, h, &v, 3.0, &p);
         c.composite(&mut img.clone(), w, h, &p, 3.0);
-        let unk: Vec<(i32, i32)> = (0..w * h).filter(|&i| img[i * 4 + 3] == 0).map(|i| ((i % w) as i32, (i / w) as i32)).collect();
+        let unk: Vec<(i32, i32)> = (0..w * h)
+            .filter(|&i| img[i * 4 + 3] == 0)
+            .map(|i| ((i % w) as i32, (i / w) as i32))
+            .collect();
         let lim = reach_px(reach, bpp, w, h);
         // Per distance band (px): the smallest fill factor seen, and the widest band still soft (0.02..0.98).
         let (mut soft_w, mut jump) = (0f32, 0f32);
@@ -2737,11 +3740,18 @@ fn clouds_min_feather_at_far_zoom() {
                     dist[i] = 0.0;
                     continue;
                 }
-                let d2 = unk.iter().map(|&(ux, uy)| (ux - x as i32).pow(2) + (uy - y as i32).pow(2)).min().unwrap();
+                let d2 = unk
+                    .iter()
+                    .map(|&(ux, uy)| (ux - x as i32).pow(2) + (uy - y as i32).pow(2))
+                    .min()
+                    .unwrap();
                 dist[i] = (d2 as f32).sqrt();
                 let (g, _) = c.mask_at(x, y);
                 if dist[i] > lim {
-                    assert!(g <= 1.0 / 255.0, "bpp {bpp} reach {reach}: fill {g} past the limit at {x},{y}");
+                    assert!(
+                        g <= 1.0 / 255.0,
+                        "bpp {bpp} reach {reach}: fill {g} past the limit at {x},{y}"
+                    );
                 }
             }
         }
@@ -2762,9 +3772,15 @@ fn clouds_min_feather_at_far_zoom() {
             }
         }
         let fade = reach_fade_px(lim);
-        eprintln!("min feather: bpp {bpp} reach {reach}: limit {lim:.2} px, fade {fade:.2} px, soft to {soft_w:.2} px, max step {jump:.3}");
+        eprintln!(
+            "min feather: bpp {bpp} reach {reach}: limit {lim:.2} px, fade {fade:.2} px, soft to {soft_w:.2} px, max step {jump:.3}"
+        );
         assert!(fade >= FEATHER_MIN_PX.min(lim) - 1e-4);
-        assert!(jump <= 1.5 / fade + 0.05, "bpp {bpp} reach {reach}: step {jump} past {}", 1.5 / fade);
+        assert!(
+            jump <= 1.5 / fade + 0.05,
+            "bpp {bpp} reach {reach}: step {jump} past {}",
+            1.5 / fade
+        );
     }
 }
 
@@ -2779,8 +3795,17 @@ fn light_encoding_and_average4() {
         assert_eq!(color::water_depth(c), 0);
         assert_eq!(c & 0xFF_FFFF, 0x123456);
     }
-    assert_eq!(color::land(0x123456, 0) >> 24, 0xFF, "unlit land stays opaque");
-    let a = color::average4([color::land(0x101010, 0), color::land(0x101010, 12), color::land(0x101010, 3), 0]);
+    assert_eq!(
+        color::land(0x123456, 0) >> 24,
+        0xFF,
+        "unlit land stays opaque"
+    );
+    let a = color::average4([
+        color::land(0x101010, 0),
+        color::land(0x101010, 12),
+        color::land(0x101010, 3),
+        0,
+    ]);
     assert_eq!(color::block_light(a), 12, "the brightest light of the four");
 }
 
@@ -2814,11 +3839,18 @@ fn bake_block_light_around_an_emitter() {
     let mut t = table();
     t.set(6, 11, 0xFFE080);
     let dark = bake_chunk(&w, &Plains, &t, 0, 0, Layer::Surface).unwrap();
-    assert!(dark.color.iter().all(|&c| block_light(c) == 0), "no emitters known: no light");
+    assert!(
+        dark.color.iter().all(|&c| block_light(c) == 0),
+        "no emitters known: no light"
+    );
     t.set_emit(6, 15);
     let c = bake_chunk(&w, &Plains, &t, 0, 0, Layer::Surface).unwrap();
     let at = |x: usize, z: usize| block_light(c.color[z * 16 + x]);
-    assert!(at(8, 8) >= 13, "the emitter's column is bright: {}", at(8, 8));
+    assert!(
+        at(8, 8) >= 13,
+        "the emitter's column is bright: {}",
+        at(8, 8)
+    );
     assert!(at(10, 8) < at(8, 8) && at(10, 8) > 0, "falls off");
     assert!(at(0, 0) < at(6, 6));
     // The neighbour chunk is lit across the border.
@@ -2874,13 +3906,20 @@ struct Walk {
 impl Walk {
     const RADIUS: i32 = 6;
     fn new(pos: [f64; 2]) -> Self {
-        let mut w = Walk { seen: Default::default(), front: Default::default(), pos };
+        let mut w = Walk {
+            seen: Default::default(),
+            front: Default::default(),
+            pos,
+        };
         // Ground explored in an earlier session around the start.
         w.load(false);
         w
     }
     fn load(&mut self, news: bool) {
-        let (pcx, pcz) = ((self.pos[0].floor() as i32) >> 4, (self.pos[1].floor() as i32) >> 4);
+        let (pcx, pcz) = (
+            (self.pos[0].floor() as i32) >> 4,
+            (self.pos[1].floor() as i32) >> 4,
+        );
         for cz in pcz - Self::RADIUS..=pcz + Self::RADIUS {
             for cx in pcx - Self::RADIUS..=pcx + Self::RADIUS {
                 if self.seen.insert((cx, cz)) && news {
@@ -2892,11 +3931,15 @@ impl Walk {
     fn tick(&mut self, dt: f32, sp: reveal::Speed) -> bool {
         self.load(true);
         let seen = &self.seen;
-        self.front.step(dt, self.pos, sp, reveal::SOFT, |cx, cz| seen.contains(&(cx, cz)))
+        self.front.step(dt, self.pos, sp, reveal::SOFT, |cx, cz| {
+            seen.contains(&(cx, cz))
+        })
     }
     /// What the map shows at block (`x`, `z`): `None` unexplored (fog whatever the front does), else the amount.
     fn shown(&self, x: i32, z: i32) -> Option<u32> {
-        self.seen.contains(&(x >> 4, z >> 4)).then(|| self.front.amount(x, z, reveal::SOFT))
+        self.seen
+            .contains(&(x >> 4, z >> 4))
+            .then(|| self.front.amount(x, z, reveal::SOFT))
     }
 }
 
@@ -2921,7 +3964,10 @@ fn reveal_front_walk_is_monotonic_and_continuous() {
                 let now = w.shown(x, z);
                 match (last[ri][xi], now) {
                     // Unexplored stays fogged; once explored a block only ever comes further out of the fog.
-                    (Some(a), Some(b)) => assert!(b >= a, "block ({x}, {z}) went back into the fog: {a} -> {b}, frame {f}"),
+                    (Some(a), Some(b)) => assert!(
+                        b >= a,
+                        "block ({x}, {z}) went back into the fog: {a} -> {b}, frame {f}"
+                    ),
                     (Some(_), None) => panic!("explored block forgotten"),
                     _ => {}
                 }
@@ -2935,7 +3981,10 @@ fn reveal_front_walk_is_monotonic_and_continuous() {
                 if let (Some(a), Some(b)) = (w.shown(x, z), w.shown(x + 1, z)) {
                     let (a, b) = (a as i32, b as i32);
                     let lim = if x & 15 == 15 { 256 } else { 120 };
-                    assert!((a - b).abs() <= lim, "step at x {x}, z {z}: {a} vs {b}, frame {f}");
+                    assert!(
+                        (a - b).abs() <= lim,
+                        "step at x {x}, z {z}: {a} vs {b}, frame {f}"
+                    );
                 }
             }
         }
@@ -2943,13 +3992,18 @@ fn reveal_front_walk_is_monotonic_and_continuous() {
         for x in (100..400).step_by(7) {
             for z in -60..60 {
                 if let (Some(a), Some(b)) = (w.shown(x, z), w.shown(x, z + 1)) {
-                    assert!((a as i32 - b as i32).abs() <= 120, "step across z at ({x}, {z}): {a} vs {b}, frame {f}");
+                    assert!(
+                        (a as i32 - b as i32).abs() <= 120,
+                        "step across z at ({x}, {z}): {a} vs {b}, frame {f}"
+                    );
                 }
             }
         }
         if f % 30 == 0 {
             // The front on row z = 8: the farthest explored block that is half out.
-            let e = (96..420).filter(|&x| w.shown(x, 8).is_some_and(|a| a >= 128)).max();
+            let e = (96..420)
+                .filter(|&x| w.shown(x, 8).is_some_and(|a| a >= 128))
+                .max();
             edge_x.push(e);
         }
     }
@@ -2959,7 +4013,11 @@ fn reveal_front_walk_is_monotonic_and_continuous() {
     assert!(e.windows(2).all(|p| p[1] >= p[0]), "front went back: {e:?}");
     assert!(*e.last().unwrap() > 300, "front kept up: {e:?}");
     // Everything explored is out once the walk stops and the front catches up.
-    assert!(w.front.is_empty(), "{} chunks still in the fog", w.front.len());
+    assert!(
+        w.front.is_empty(),
+        "{} chunks still in the fog",
+        w.front.len()
+    );
 }
 
 #[test]
@@ -2972,10 +4030,16 @@ fn reveal_front_grows_from_the_player_after_teleport() {
     w.tick(dt, sp);
     let (px, pz) = (100_000, 100_000);
     let ring = |w: &Walk, r: i32| -> Vec<u32> {
-        (0..32).map(|k| {
-            let a = k as f32 / 32.0 * std::f32::consts::TAU;
-            w.shown(px + (a.cos() * r as f32) as i32, pz + (a.sin() * r as f32) as i32).unwrap()
-        }).collect()
+        (0..32)
+            .map(|k| {
+                let a = k as f32 / 32.0 * std::f32::consts::TAU;
+                w.shown(
+                    px + (a.cos() * r as f32) as i32,
+                    pz + (a.sin() * r as f32) as i32,
+                )
+                .unwrap()
+            })
+            .collect()
     };
     // Right after: all of it hidden, then it opens up around the player, nearer ground first.
     assert!(ring(&w, 3).iter().all(|&a| a == 0));
@@ -2993,7 +4057,10 @@ fn reveal_front_grows_from_the_player_after_teleport() {
             }
         }
     }
-    let o: Vec<usize> = opened.iter().map(|o| o.expect("ring never opened")).collect();
+    let o: Vec<usize> = opened
+        .iter()
+        .map(|o| o.expect("ring never opened"))
+        .collect();
     assert!(o.windows(2).all(|p| p[1] > p[0]), "nearer first: {o:?}");
     // Not a pop: the 80-block ring takes a visible while (over half a second) but is out within seconds.
     assert!(o[3] > 30 && o[3] < 60 * 8, "{o:?}");
@@ -3004,9 +4071,17 @@ fn reveal_front_grows_from_the_player_after_teleport() {
 #[test]
 fn reveal_speed_setting() {
     assert!(reveal::speed(0).is_none());
-    let (s1, s2, s3) = (reveal::speed(1).unwrap(), reveal::speed(2).unwrap(), reveal::speed(3).unwrap());
+    let (s1, s2, s3) = (
+        reveal::speed(1).unwrap(),
+        reveal::speed(2).unwrap(),
+        reveal::speed(3).unwrap(),
+    );
     assert!(s1.base < s2.base && s2.base < s3.base && s1.tau > s3.tau);
-    assert!(reveal::soft_for(0.5) == reveal::SOFT && reveal::soft_for(4.0) == 12.0 && reveal::soft_for(100.0) == reveal::SOFT_MAX);
+    assert!(
+        reveal::soft_for(0.5) == reveal::SOFT
+            && reveal::soft_for(4.0) == 12.0
+            && reveal::soft_for(100.0) == reveal::SOFT_MAX
+    );
     let mut s = Settings::default();
     assert_eq!(s.reveal, 2);
     for want in [3, 0, 1, 2] {
@@ -3044,7 +4119,10 @@ fn view_reveal_alpha_and_fog_mix() {
     // Image x 8 is block x 8 (chunk 0), x 24 block 24 (chunk 1).
     view::render(&mut img, w, h, &v, &Revealing(&s, 128));
     let a = a_at(&img, 8, 16);
-    assert!(view::revealing(a).is_some_and(|k| (110..=146).contains(&k)), "half way: {a}");
+    assert!(
+        view::revealing(a).is_some_and(|k| (110..=146).contains(&k)),
+        "half way: {a}"
+    );
     assert_eq!(a_at(&img, 24, 16), 255);
     view::render(&mut img, w, h, &v, &Revealing(&s, 256));
     assert_eq!(a_at(&img, 8, 16), 255);
@@ -3089,13 +4167,23 @@ fn reveal_over_far_terrain_fades_from_it() {
         let mut done = vec![0u8; w * h * 4];
         view::render(&mut done, w, h, &v, &OverFar(&s, &s, 256, true));
         let i = (16 * w + 8) * 4;
-        assert_eq!(fresh[i..i + 3], far_only[i..i + 3], "mark {mark}: starts as the far terrain");
+        assert_eq!(
+            fresh[i..i + 3],
+            far_only[i..i + 3],
+            "mark {mark}: starts as the far terrain"
+        );
         assert_eq!(fresh[i + 3], 255, "mark {mark}: explored, no fog over it");
         let mut half = vec![0u8; w * h * 4];
         view::render(&mut half, w, h, &v, &OverFar(&s, &s, 128, true));
         for c in 0..3 {
-            let (a, b) = (far_only[i + c].min(done[i + c]), far_only[i + c].max(done[i + c]));
-            assert!((a.saturating_sub(1)..=b.saturating_add(1)).contains(&half[i + c]), "between far and live");
+            let (a, b) = (
+                far_only[i + c].min(done[i + c]),
+                far_only[i + c].max(done[i + c]),
+            );
+            assert!(
+                (a.saturating_sub(1)..=b.saturating_add(1)).contains(&half[i + c]),
+                "between far and live"
+            );
         }
     }
     // Fog over far terrain on: the new ground comes out of the fog as before.
@@ -3114,7 +4202,10 @@ fn fog_edge_over_reveal_ramp_is_single() {
     let (w, h) = (192usize, 192usize);
     let st = Settings::default();
     for dim in ["minecraft:the_nether", "minecraft:overworld"] {
-        let p = clouds::Params { reach: st.reach_blocks(true) as f32, ..st.cloud_params_for(dim) };
+        let p = clouds::Params {
+            reach: st.reach_blocks(true) as f32,
+            ..st.cloud_params_for(dim)
+        };
         for (ramp_at, ramp) in [(70usize, 12usize), (90, 6), (100, 24)] {
             let mut base = vec![0u8; w * h * 4];
             for y in 0..h {
@@ -3122,7 +4213,8 @@ fn fog_edge_over_reveal_ramp_is_single() {
                     0
                 } else if y < ramp_at + ramp {
                     let t = (y - ramp_at) as f32 / ramp as f32;
-                    view::REVEAL_ALPHA + ((t * t * (3.0 - 2.0 * t) * 256.0) as u32 * 125 / 256) as u8
+                    view::REVEAL_ALPHA
+                        + ((t * t * (3.0 - 2.0 * t) * 256.0) as u32 * 125 / 256) as u8
                 } else {
                     255
                 };
@@ -3144,9 +4236,14 @@ fn fog_edge_over_reveal_ramp_is_single() {
                     let o = &img[(y * w + x) * 4..];
                     (0..3).map(|i| (o[i] as i32 - 100).abs()).max().unwrap()
                 };
-                let clear = (ramp_at / 2..h).find(|&y| diff(y) < 12).expect("ground shows");
+                let clear = (ramp_at / 2..h)
+                    .find(|&y| diff(y) < 12)
+                    .expect("ground shows");
                 let back = (clear..h).map(diff).max().unwrap();
-                assert!(back < 40, "{dim} ramp {ramp_at}+{ramp} x {x}: fog again after the ground at {clear} ({back})");
+                assert!(
+                    back < 40,
+                    "{dim} ramp {ramp_at}+{ramp} x {x}: fog again after the ground at {clear} ({back})"
+                );
             }
         }
     }
@@ -3179,14 +4276,26 @@ fn view_night_glow_brightens_lit_ground() {
     v.style.glow = 256;
     let mut on = vec![0u8; iw * ih * 4];
     view::render(&mut on, iw, ih, &v, &StoreLookup(&s));
-    assert!(lum(&on, 3) > lum(&off, 3) + 30, "lit half glows at night: {} vs {}", lum(&on, 3), lum(&off, 3));
-    assert_eq!(on[(8 * iw + 12) * 4..][..4], off[(8 * iw + 12) * 4..][..4], "unlit half unchanged");
+    assert!(
+        lum(&on, 3) > lum(&off, 3) + 30,
+        "lit half glows at night: {} vs {}",
+        lum(&on, 3),
+        lum(&off, 3)
+    );
+    assert_eq!(
+        on[(8 * iw + 12) * 4..][..4],
+        off[(8 * iw + 12) * 4..][..4],
+        "unlit half unchanged"
+    );
 }
 
 #[test]
 fn detail_build_sample_apply() {
     use crate::engine::detail::{self, Detail};
-    assert!(Detail::build(16, 16, &[0u8; 16 * 16 * 4]).is_none(), "fully clear");
+    assert!(
+        Detail::build(16, 16, &[0u8; 16 * 16 * 4]).is_none(),
+        "fully clear"
+    );
     assert!(Detail::build(0, 0, &[]).is_none());
     // Checker 0x40 / 0xC0, a 16 x 64 animated strip.
     let mut rgba = Vec::new();
@@ -3210,7 +4319,11 @@ fn detail_build_sample_apply() {
     assert_eq!(detail::apply(c, [128; 3], 256), c, "ratio 1");
     assert_eq!(detail::apply(c, [64; 3], 0), c, "no strength");
     assert_eq!(detail::apply(c, [64; 3], 256) & 0xFF, 0x40);
-    assert_eq!(detail::apply(0xF380_8080, [64; 3], 256) >> 24, 0xF3, "alpha (light) kept");
+    assert_eq!(
+        detail::apply(0xF380_8080, [64; 3], 256) >> 24,
+        0xF3,
+        "alpha (light) kept"
+    );
 }
 
 struct Textured<'a>(&'a Store, crate::engine::detail::Detail);
@@ -3233,7 +4346,10 @@ fn view_textures_only_when_zoomed_in() {
             rgba.extend_from_slice(&[v, v, v, 255]);
         }
     }
-    let lk = Textured(&s, crate::engine::detail::Detail::build(16, 16, &rgba).unwrap());
+    let lk = Textured(
+        &s,
+        crate::engine::detail::Detail::build(16, 16, &rgba).unwrap(),
+    );
     let (w, h) = (64usize, 64usize);
     for (bpp, differs) in [(1.0 / 8.0, true), (1.0, false)] {
         let mut v = View::new([5.0, 5.0], bpp);
@@ -3259,8 +4375,11 @@ fn view_plain_style_is_nearest() {
     let mut img = vec![0u8; w * h * 4];
     view::render(&mut img, w, h, &v, &lk);
     let r = s.get(0, 0).unwrap();
-    let known: std::collections::HashSet<[u8; 4]> =
-        r.colors.iter().map(|&c| crate::engine::color::to_rgba(c)).collect();
+    let known: std::collections::HashSet<[u8; 4]> = r
+        .colors
+        .iter()
+        .map(|&c| crate::engine::color::to_rgba(c))
+        .collect();
     let px = |x: usize, y: usize| -> [u8; 4] { img[(y * w + x) * 4..][..4].try_into().unwrap() };
     for y in 20..32 {
         for x in 20..32 {
@@ -3319,7 +4438,11 @@ fn follow_glides_and_snaps() {
     for i in 0..40 {
         let now = t + Duration::from_millis(200 + i * 10);
         let raw = 0.2 + ((i / 5) + 1) as f64 * 0.2;
-        let p = if i % 5 == 0 { f.update([raw, 0.0], now) } else { f.at(now) };
+        let p = if i % 5 == 0 {
+            f.update([raw, 0.0], now)
+        } else {
+            f.at(now)
+        };
         assert!(p[0] >= last - 1e-9, "step {i}: {} < {last}", p[0]);
         last = p[0];
     }
@@ -3332,7 +4455,12 @@ fn follow_glides_and_snaps() {
 
 #[test]
 fn settings_new_flags_roundtrip() {
-    let s = Settings { smooth: false, textures: false, block_light: false, ..Settings::default() };
+    let s = Settings {
+        smooth: false,
+        textures: false,
+        block_light: false,
+        ..Settings::default()
+    };
     assert_eq!(Settings::from_text(&s.to_text()), s);
     let d = Settings::default();
     assert!(d.smooth && d.textures && d.block_light);
@@ -3354,12 +4482,14 @@ impl Busy {
             for z in 0..SIZE {
                 for x in 0..SIZE {
                     let (wx, wz) = (rx * SIZE as i32 + x as i32, rz * SIZE as i32 + z as i32);
-                    let hsh = (wx as u32).wrapping_mul(0x9E37_79B1) ^ (wz as u32).wrapping_mul(0x85EB_CA77);
+                    let hsh = (wx as u32).wrapping_mul(0x9E37_79B1)
+                        ^ (wz as u32).wrapping_mul(0x85EB_CA77);
                     let hsh = (hsh ^ hsh >> 15).wrapping_mul(0x2C1B_3C6D);
                     // Patches of 3 blocks with per-block noise on top: structure at several scales.
                     let p = ((wx.div_euclid(3) * 31 + wz.div_euclid(3) * 17) & 7) as u32 * 24;
                     let n = (hsh >> 24) & 63;
-                    r.colors[z * SIZE + x] = 0xFF00_0000 | (p + n) << 16 | (200 - p / 2 + n / 2) << 8 | (40 + n);
+                    r.colors[z * SIZE + x] =
+                        0xFF00_0000 | (p + n) << 16 | (200 - p / 2 + n / 2) << 8 | (40 + n);
                     r.heights[z * SIZE + x] = 64;
                 }
             }
@@ -3422,7 +4552,12 @@ fn zoom_steps_are_equally_sharp() {
                     let mut acc = [0u32; 3];
                     for sy in 0..8 {
                         for sx in 0..8 {
-                            let p = v.to_world(w, h, x as f64 + (sx as f64 + 0.5) / 8.0, y as f64 + (sy as f64 + 0.5) / 8.0);
+                            let p = v.to_world(
+                                w,
+                                h,
+                                x as f64 + (sx as f64 + 0.5) / 8.0,
+                                y as f64 + (sy as f64 + 0.5) / 8.0,
+                            );
                             let c = lk.block(p[0].floor() as i32, p[1].floor() as i32);
                             acc[0] += (c >> 16) & 255;
                             acc[1] += (c >> 8) & 255;
@@ -3437,7 +4572,11 @@ fn zoom_steps_are_equally_sharp() {
                 }
             }
             ratios.push(grad(&img) / grad(&ideal));
-            let e: u64 = img.iter().zip(&ideal).map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64).sum();
+            let e: u64 = img
+                .iter()
+                .zip(&ideal)
+                .map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64)
+                .sum();
             errs.push(e as f64 / (w * h * 3) as f64);
         }
         let r = ratios.iter().sum::<f64>() / ratios.len() as f64;
@@ -3450,9 +4589,16 @@ fn zoom_steps_are_equally_sharp() {
     }
     for i in 0..rows.len() {
         let (b, r, _) = rows[i];
-        let nb: Vec<f64> = [i.wrapping_sub(1), i + 1].iter().filter_map(|&j| rows.get(j)).map(|x| x.1).collect();
+        let nb: Vec<f64> = [i.wrapping_sub(1), i + 1]
+            .iter()
+            .filter_map(|&j| rows.get(j))
+            .map(|x| x.1)
+            .collect();
         let lo = nb.iter().cloned().fold(f64::MAX, f64::min);
-        assert!(r >= lo - 0.12, "{b:.3} blocks/px is softer than its neighbours: {r:.3} vs {nb:?}");
+        assert!(
+            r >= lo - 0.12,
+            "{b:.3} blocks/px is softer than its neighbours: {r:.3} vs {nb:?}"
+        );
         assert!(r >= 0.75, "{b:.3} blocks/px is soft: {r:.3} of ideal");
     }
 }
@@ -3467,7 +4613,15 @@ struct SlowDisk {
 
 /// One frame of the map as glue's `prepare` runs it (every frame, zoom, pan or still), then the worker's answers,
 /// an eviction every `evict_every` frames.
-fn load_frame(s: &mut Store, d: &mut SlowDisk, v: &View, w: usize, h: usize, now: std::time::Instant, evict: bool) -> Vec<(i32, i32)> {
+fn load_frame(
+    s: &mut Store,
+    d: &mut SlowDisk,
+    v: &View,
+    w: usize,
+    h: usize,
+    now: std::time::Instant,
+    evict: bool,
+) -> Vec<(i32, i32)> {
     let mut vis = Vec::new();
     let shown = Store::plan(v, w, h, &mut vis);
     s.fit_visible(vis.len());
@@ -3501,7 +4655,11 @@ fn lod_loading_follows_the_view_without_a_pan() {
     let t0 = std::time::Instant::now();
     let (w, h) = (1280usize, 720usize);
     let mut s = Store::new(48);
-    let mut d = SlowDisk { fail: Default::default(), queue: Default::default(), per_frame: 4 };
+    let mut d = SlowDisk {
+        fail: Default::default(),
+        queue: Default::default(),
+        per_frame: 4,
+    };
     let mut v = View::new([100.0, 100.0], 1.0);
     let mut frame = 0u64;
     let mut run = |s: &mut Store, d: &mut SlowDisk, v: &View, frames: u64| -> (usize, usize, u64) {
@@ -3535,7 +4693,10 @@ fn lod_loading_follows_the_view_without_a_pan() {
         );
         assert_eq!(loaded, n, "every kept visible region loads without a pan");
         if all.len() <= store::VISIBLE_CAP {
-            assert_eq!(s.stats.evicted_visible, 0, "within the cap nothing on screen is evicted");
+            assert_eq!(
+                s.stats.evicted_visible, 0,
+                "within the cap nothing on screen is evicted"
+            );
         }
     }
     let beyond_cap = s.stats.evicted_visible;
@@ -3546,9 +4707,16 @@ fn lod_loading_follows_the_view_without_a_pan() {
         assert_eq!(loaded, n, "step {i}: {loaded}/{n} visible loaded");
         let mut vis = Vec::new();
         view::visible_regions(&v, w, h, &mut vis);
-        assert!(vis.iter().all(|k| s.regions.contains_key(k)), "step {i}: a visible region is missing");
+        assert!(
+            vis.iter().all(|k| s.regions.contains_key(k)),
+            "step {i}: a visible region is missing"
+        );
     }
-    println!("stats after 12 zooms: {:?}, {} in memory", s.stats, s.regions.len());
+    println!(
+        "stats after 12 zooms: {:?}, {} in memory",
+        s.stats,
+        s.regions.len()
+    );
     assert_eq!(s.stats.evicted_visible, beyond_cap, "evicted while visible");
     assert!(s.regions.len() <= s.limit.max(store::VISIBLE_CAP + 8));
 }
@@ -3557,7 +4725,11 @@ fn lod_loading_follows_the_view_without_a_pan() {
 fn lod_loading_retries_a_failed_read() {
     let t0 = std::time::Instant::now();
     let mut s = Store::new(48);
-    let mut d = SlowDisk { fail: [((0, 0), 2u32)].into_iter().collect(), queue: Default::default(), per_frame: 8 };
+    let mut d = SlowDisk {
+        fail: [((0, 0), 2u32)].into_iter().collect(),
+        queue: Default::default(),
+        per_frame: 8,
+    };
     let v = View::new([100.0, 100.0], 1.0);
     let mut got = None;
     for f in 0..1200u64 {
@@ -3568,7 +4740,10 @@ fn lod_loading_retries_a_failed_read() {
             break;
         }
     }
-    println!("failed twice, loaded after {:?} frames (16 ms), stats {:?}", got, s.stats);
+    println!(
+        "failed twice, loaded after {:?} frames (16 ms), stats {:?}",
+        got, s.stats
+    );
     let f = got.expect("a region whose read failed loads on a later try");
     // 3 s, then 6 s more.
     assert!(f * 16 >= 9000 && f * 16 < 9500, "{f}");
@@ -3576,7 +4751,11 @@ fn lod_loading_retries_a_failed_read() {
     assert!(s.pending_load.is_empty());
     // A region that never reads gives up after a few tries and stops being asked.
     let mut s = Store::new(48);
-    let mut d = SlowDisk { fail: [((0, 0), 1000u32)].into_iter().collect(), queue: Default::default(), per_frame: 8 };
+    let mut d = SlowDisk {
+        fail: [((0, 0), 1000u32)].into_iter().collect(),
+        queue: Default::default(),
+        per_frame: 8,
+    };
     for f in 0..6000u64 {
         let now = t0 + std::time::Duration::from_millis(f * 16);
         load_frame(&mut s, &mut d, &v, 256, 256, now, false);
@@ -3618,7 +4797,14 @@ fn icon_glides_with_the_map() {
                     let c = fp.update(p, now);
                     let q = bpp / 8.0;
                     let c = [(c[0] / q).round() * q, (c[1] / q).round() * q];
-                    let v = View { center: c, bpp, rotation: 0.0, round: false, fog: false, style: Default::default() };
+                    let v = View {
+                        center: c,
+                        bpp,
+                        rotation: 0.0,
+                        round: false,
+                        fog: false,
+                        style: Default::default(),
+                    };
                     let lm = v.to_image(w, h, landmark[0], landmark[1]);
                     let ic = if new {
                         let pe = fe.update(e, now);
@@ -3645,7 +4831,11 @@ fn icon_glides_with_the_map() {
                     let ys: Vec<f64> = rel.iter().map(|r| r[a]).collect();
                     let mx = (n - 1.0) / 2.0;
                     let my = ys.iter().sum::<f64>() / n;
-                    let sxy: f64 = ys.iter().enumerate().map(|(i, y)| (i as f64 - mx) * (y - my)).sum();
+                    let sxy: f64 = ys
+                        .iter()
+                        .enumerate()
+                        .map(|(i, y)| (i as f64 - mx) * (y - my))
+                        .sum();
                     let sxx: f64 = (0..ys.len()).map(|i| (i as f64 - mx).powi(2)).sum();
                     let k = sxy / sxx;
                     for (i, y) in ys.iter().enumerate() {
@@ -3661,7 +4851,12 @@ fn icon_glides_with_the_map() {
                 }
                 println!(
                     "icon {} fps {:>3} {:<11}: max off line {:.2} px, backward steps {}, worst frame step off mean {:.2} px",
-                    if new { "new" } else { "old" }, fps, name, worst, back, jump
+                    if new { "new" } else { "old" },
+                    fps,
+                    name,
+                    worst,
+                    back,
+                    jump
                 );
                 table.push((new, worst, back));
             }
@@ -3669,7 +4864,10 @@ fn icon_glides_with_the_map() {
     }
     for (new, worst, back) in table {
         if new {
-            assert!(worst <= 0.5 + 1e-9, "icon strays {worst:.2} px from a straight glide");
+            assert!(
+                worst <= 0.5 + 1e-9,
+                "icon strays {worst:.2} px from a straight glide"
+            );
             assert_eq!(back, 0, "icon steps backwards");
         }
     }
@@ -3681,73 +4879,176 @@ fn icon_glides_with_the_map() {
 fn info_block_fits_and_aligns() {
     use crate::engine::infoblock::{self, Line};
     // Roughly the game font: 6 px a letter or digit, 4 a space, 2 for '.' and ':' (Cyrillic as wide as Latin).
-    let width = |s: &str| -> f32 { s.chars().map(|c| match c { ' ' => 4.0, '.' | ':' | ',' | '·' => 2.0, _ => 6.0 }).sum::<f32>() - if s.is_empty() { 0.0 } else { 1.0 } };
+    let width = |s: &str| -> f32 {
+        s.chars()
+            .map(|c| match c {
+                ' ' => 4.0,
+                '.' | ':' | ',' | '·' => 2.0,
+                _ => 6.0,
+            })
+            .sum::<f32>()
+            - if s.is_empty() { 0.0 } else { 1.0 }
+    };
     let sets: [(&str, [&str; 6]); 2] = [
-        ("en", ["-1234 64 5678", "Old Growth Spruce Taiga", "Day 2480 · 14:21 · Night", "Light 7 (sky 15)", "Facing North-west (135)", "The Overworld"]),
-        ("ru", ["-1234 64 5678", "Старовозрастная еловая тайга", "День 2480 · 14:21 · Ночь", "Свет 7 (небо 15)", "Взгляд Северо-запад (135)", "Верхний мир"]),
+        (
+            "en",
+            [
+                "-1234 64 5678",
+                "Old Growth Spruce Taiga",
+                "Day 2480 · 14:21 · Night",
+                "Light 7 (sky 15)",
+                "Facing North-west (135)",
+                "The Overworld",
+            ],
+        ),
+        (
+            "ru",
+            [
+                "-1234 64 5678",
+                "Старовозрастная еловая тайга",
+                "День 2480 · 14:21 · Ночь",
+                "Свет 7 (небо 15)",
+                "Взгляд Северо-запад (135)",
+                "Верхний мир",
+            ],
+        ),
     ];
     let screen_w = 427.0f32;
     println!("lang size corner lines | panel w  rows | widest line");
     for (lang, texts) in sets {
         for frame_w in [68.0f32, 100.0, 132.0] {
-            for (corner, right, below) in [("TL", false, true), ("TR", true, true), ("BL", false, true), ("BR", true, true)] {
+            for (corner, right, below) in [
+                ("TL", false, true),
+                ("TR", true, true),
+                ("BL", false, true),
+                ("BR", true, true),
+            ] {
                 for n in 1..=6usize {
-                    let mut lines: Vec<Line> = texts[..n].iter().map(|t| Line { text: t.to_string(), icon: false, color: 0xFFFFFFFF }).collect();
-                    lines.push(Line { text: infoblock::hostile_line(2, 21.4, if lang == "ru" { "м" } else { "m" }, None), icon: true, color: 0xFFFF5555 });
+                    let mut lines: Vec<Line> = texts[..n]
+                        .iter()
+                        .map(|t| Line {
+                            text: t.to_string(),
+                            icon: false,
+                            color: 0xFFFFFFFF,
+                        })
+                        .collect();
+                    lines.push(Line {
+                        text: infoblock::hostile_line(
+                            2,
+                            21.4,
+                            if lang == "ru" { "м" } else { "m" },
+                            None,
+                        ),
+                        icon: true,
+                        color: 0xFFFF5555,
+                    });
                     let fx = if right { screen_w - 2.0 - frame_w } else { 2.0 };
                     let fy = if corner.starts_with('T') { 2.0 } else { 200.0 };
                     let frame = [fx, fy, frame_w, frame_w];
-                  for align in [infoblock::Align::Center, infoblock::Align::Left, infoblock::Align::Right] {
-                    let b = infoblock::layout(&lines, frame, align, below, screen_w, &width);
-                    let [bx, by, bw, bh] = b.rect;
-                    assert!(bx >= 0.0 && bx + bw <= screen_w, "{lang} {corner} {frame_w}: panel off screen {:?}", b.rect);
-                    // Flush with the chosen edge, or centred, unless the screen edge pushed it in.
-                    let pushed = bx <= 1.0 + 0.01 || bx + bw >= screen_w - 1.0 - 0.01;
-                    match align {
-                        infoblock::Align::Right if !pushed => assert!((bx + bw - (fx + frame_w)).abs() < 0.01, "{lang} {corner}: not flush right"),
-                        infoblock::Align::Left if !pushed => assert!((bx - fx).abs() < 0.01, "{lang} {corner}: not flush left"),
-                        infoblock::Align::Center if !pushed => assert!((bx + bw / 2.0 - (fx + frame_w / 2.0)).abs() <= 0.5, "{lang} {corner}: not centred"),
-                        _ => {}
-                    }
-                    assert_eq!(bh, b.rows.len() as f32 * infoblock::ROW_H);
-                    assert!((by - (fy + frame_w + 1.0)).abs() < 0.01);
-                    let mut widest = 0.0f32;
-                    for r in &b.rows {
-                        let lead = if r.icon { infoblock::ICON_W } else { 0.0 };
-                        assert!(r.x - lead >= bx + infoblock::PAD - 0.01 && r.x + r.w <= bx + bw - infoblock::PAD + 0.01, "{lang} {corner}: row '{}' out of the panel", r.text);
-                        assert!(r.y >= by && r.y + 9.0 <= by + bh + 0.01);
-                        widest = widest.max(r.w + lead);
-                    }
-                    // The panel is exactly as wide as its widest row.
-                    assert!((bw - (widest + 2.0 * infoblock::PAD)).abs() < 0.01, "{lang} {corner}: panel {bw} vs widest {widest}");
-                    // No word lost: the rows say the same as the lines, unless a single word was shortened.
-                    let said: Vec<String> = b.rows.iter().flat_map(|r| r.text.split(' ').map(str::to_string).collect::<Vec<_>>()).collect();
-                    let want: Vec<String> = lines.iter().flat_map(|l| l.text.split(' ').map(str::to_string).collect::<Vec<_>>()).collect();
-                    if !said.iter().any(|w| w.ends_with("..")) {
-                        assert_eq!(said, want, "{lang} {corner}: words lost");
-                    }
-                    if align == infoblock::Align::Center {
-                        // Centred rows: equal room on both sides (within the whole pixel it is snapped to).
+                    for align in [
+                        infoblock::Align::Center,
+                        infoblock::Align::Left,
+                        infoblock::Align::Right,
+                    ] {
+                        let b = infoblock::layout(&lines, frame, align, below, screen_w, &width);
+                        let [bx, by, bw, bh] = b.rect;
+                        assert!(
+                            bx >= 0.0 && bx + bw <= screen_w,
+                            "{lang} {corner} {frame_w}: panel off screen {:?}",
+                            b.rect
+                        );
+                        // Flush with the chosen edge, or centred, unless the screen edge pushed it in.
+                        let pushed = bx <= 1.0 + 0.01 || bx + bw >= screen_w - 1.0 - 0.01;
+                        match align {
+                            infoblock::Align::Right if !pushed => assert!(
+                                (bx + bw - (fx + frame_w)).abs() < 0.01,
+                                "{lang} {corner}: not flush right"
+                            ),
+                            infoblock::Align::Left if !pushed => {
+                                assert!((bx - fx).abs() < 0.01, "{lang} {corner}: not flush left")
+                            }
+                            infoblock::Align::Center if !pushed => assert!(
+                                (bx + bw / 2.0 - (fx + frame_w / 2.0)).abs() <= 0.5,
+                                "{lang} {corner}: not centred"
+                            ),
+                            _ => {}
+                        }
+                        assert_eq!(bh, b.rows.len() as f32 * infoblock::ROW_H);
+                        assert!((by - (fy + frame_w + 1.0)).abs() < 0.01);
+                        let mut widest = 0.0f32;
                         for r in &b.rows {
                             let lead = if r.icon { infoblock::ICON_W } else { 0.0 };
-                            let (l, rr) = (r.x - lead - bx, bx + bw - (r.x + r.w));
-                            assert!((l - rr).abs() <= 1.01, "{lang} {corner}: row '{}' not centred ({l} vs {rr})", r.text);
+                            assert!(
+                                r.x - lead >= bx + infoblock::PAD - 0.01
+                                    && r.x + r.w <= bx + bw - infoblock::PAD + 0.01,
+                                "{lang} {corner}: row '{}' out of the panel",
+                                r.text
+                            );
+                            assert!(r.y >= by && r.y + 9.0 <= by + bh + 0.01);
+                            widest = widest.max(r.w + lead);
+                        }
+                        // The panel is exactly as wide as its widest row.
+                        assert!(
+                            (bw - (widest + 2.0 * infoblock::PAD)).abs() < 0.01,
+                            "{lang} {corner}: panel {bw} vs widest {widest}"
+                        );
+                        // No word lost: the rows say the same as the lines, unless a single word was shortened.
+                        let said: Vec<String> = b
+                            .rows
+                            .iter()
+                            .flat_map(|r| r.text.split(' ').map(str::to_string).collect::<Vec<_>>())
+                            .collect();
+                        let want: Vec<String> = lines
+                            .iter()
+                            .flat_map(|l| l.text.split(' ').map(str::to_string).collect::<Vec<_>>())
+                            .collect();
+                        if !said.iter().any(|w| w.ends_with("..")) {
+                            assert_eq!(said, want, "{lang} {corner}: words lost");
+                        }
+                        if align == infoblock::Align::Center {
+                            // Centred rows: equal room on both sides (within the whole pixel it is snapped to).
+                            for r in &b.rows {
+                                let lead = if r.icon { infoblock::ICON_W } else { 0.0 };
+                                let (l, rr) = (r.x - lead - bx, bx + bw - (r.x + r.w));
+                                assert!(
+                                    (l - rr).abs() <= 1.01,
+                                    "{lang} {corner}: row '{}' not centred ({l} vs {rr})",
+                                    r.text
+                                );
+                            }
+                        }
+                        if align == infoblock::Align::Center
+                            && (n == 6 && corner == "TR"
+                                || n == 6 && corner == "TL" && frame_w == 68.0)
+                        {
+                            println!(
+                                "{lang}   {frame_w:>4} {corner}     {n}+1 | {bw:>6.0} {:>5} | {widest:.0}",
+                                b.rows.len()
+                            );
                         }
                     }
-                    if align == infoblock::Align::Center && (n == 6 && corner == "TR" || n == 6 && corner == "TL" && frame_w == 68.0) {
-                        println!("{lang}   {frame_w:>4} {corner}     {n}+1 | {bw:>6.0} {:>5} | {widest:.0}", b.rows.len());
-                    }
-                  }
                 }
             }
         }
     }
     // The time line: no doubled "День"; the period word only at morning, evening or night.
-    assert_eq!(infoblock::time_line("День", 2480, 8350, None), "День 2480 · 14:21");
-    assert_eq!(infoblock::time_line("Day", 3, 15000, Some("Night")), "Day 3 · 21:00 · Night");
+    assert_eq!(
+        infoblock::time_line("День", 2480, 8350, None),
+        "День 2480 · 14:21"
+    );
+    assert_eq!(
+        infoblock::time_line("Day", 3, 15000, Some("Night")),
+        "Day 3 · 21:00 · Night"
+    );
     assert_eq!(infoblock::hostile_line(2, 21.4, "м", None), "2 · 21 м");
-    assert_eq!(infoblock::hostile_line(1, 5.0, "m", Some("Hostile")), "Hostile: 1 · 5 m");
-    assert_eq!(infoblock::shorten("Abcdefghijklmnop", 30.0, &width), "Abcd..");
+    assert_eq!(
+        infoblock::hostile_line(1, 5.0, "m", Some("Hostile")),
+        "Hostile: 1 · 5 m"
+    );
+    assert_eq!(
+        infoblock::shorten("Abcdefghijklmnop", 30.0, &width),
+        "Abcd.."
+    );
 }
 
 // ---- 0.3.5: block ids saved with the regions (textures where no chunk is loaded) ----
@@ -3766,19 +5067,32 @@ fn region_blocks_roundtrip_and_old_data_loads() {
     for cz in 0..2 {
         for cx in 0..2 {
             let c = bake_chunk(&w, &Plains, &t, cx, cz, Layer::Surface).unwrap();
-            assert!(c.block.iter().any(|&b| b != 0), "baker fills the column blocks");
+            assert!(
+                c.block.iter().any(|&b| b != 0),
+                "baker fills the column blocks"
+            );
             for i in 0..256 {
                 let (x, z) = (cx * 16 + (i % 16) as i32, cz * 16 + (i / 16) as i32);
                 if c.height[i] != i16::MIN && crate::engine::color::water_depth(c.color[i]) == 0 {
                     use crate::engine::baker::ChunkSource;
-                    assert_eq!(c.block[i], w.block([x, c.height[i] as i32, z]), "shown block at {x},{z}");
+                    assert_eq!(
+                        c.block[i],
+                        w.block([x, c.height[i] as i32, z]),
+                        "shown block at {x},{z}"
+                    );
                 }
             }
             r.put_chunk(&c);
         }
     }
     // Hand-placed ids too, so the palette has several entries.
-    let mut c = crate::engine::baker::BakedChunk { cx: 5, cz: 7, color: [0xFF30_6030; 256], height: [64; 256], block: [0; 256] };
+    let mut c = crate::engine::baker::BakedChunk {
+        cx: 5,
+        cz: 7,
+        color: [0xFF30_6030; 256],
+        height: [64; 256],
+        block: [0; 256],
+    };
     for (i, b) in c.block.iter_mut().enumerate() {
         *b = [STONE, GRASS, SAND, 0][i % 4];
     }
@@ -3795,7 +5109,11 @@ fn region_blocks_roundtrip_and_old_data_loads() {
         }
     }
     assert_eq!(d.block_at(5 * 16 + 1, 7 * 16), Some(GRASS));
-    assert_eq!(d.block_at(5 * 16 + 3, 7 * 16), None, "unknown stays unknown");
+    assert_eq!(
+        d.block_at(5 * 16 + 3, 7 * 16),
+        None,
+        "unknown stays unknown"
+    );
     assert_eq!(d.encode(), bytes, "encode is stable");
     // Another registry: the ids are not read back (they would name other blocks).
     let mut other = d.clone_for_test();
@@ -3839,10 +5157,19 @@ fn far_columns_textured_without_a_snapshot() {
     use crate::fake::{GRASS, STONE};
     region::set_block_stamp(TEST_STAMP);
     let t = table();
-    let tints = TintTable { tints: vec![(0x91BD59, 0x77AB2F, 0x3F76E4)] };
+    let tints = TintTable {
+        tints: vec![(0x91BD59, 0x77AB2F, 0x3F76E4)],
+    };
     // Far columns only (no chunk loaded, nothing explored): grass and stone halves.
     let cols: Vec<Option<Surface>> = (0..256)
-        .map(|i| Some(Surface { height: 65, state: if i % 16 < 8 { GRASS } else { STONE }, biome: 0, water: None }))
+        .map(|i| {
+            Some(Surface {
+                height: 65,
+                state: if i % 16 < 8 { GRASS } else { STONE },
+                biome: 0,
+                water: None,
+            })
+        })
         .collect();
     let c = bake_surfaces(0, 0, &cols, &t, &tints).unwrap();
     assert_eq!(c.block[0], GRASS);
@@ -3859,12 +5186,19 @@ fn far_columns_textured_without_a_snapshot() {
     e.block = [0; 256];
     explored.put_chunk(&e);
     // ... unless the far column is the same surface (0.3.10): then its block textures the explored pixel.
-    assert_eq!(region::saved_block(Some(&explored), Some(&far), 3, 3), Some(GRASS));
+    assert_eq!(
+        region::saved_block(Some(&explored), Some(&far), 3, 3),
+        Some(GRASS)
+    );
     let mut other = Region::new(0, 0);
     e.height = [e.height[0] + 9; 256];
     other.put_chunk(&e);
     assert_eq!(region::saved_block(Some(&other), Some(&far), 3, 3), None);
-    assert_eq!(region::saved_block(Some(&Region::new(0, 0)), Some(&far), 3, 3), Some(GRASS), "unexplored: far");
+    assert_eq!(
+        region::saved_block(Some(&Region::new(0, 0)), Some(&far), 3, 3),
+        Some(GRASS),
+        "unexplored: far"
+    );
     // The lookup the glue uses (`Look::detail` without a snapshot) textures the far pixels.
     let mut rgba = Vec::new();
     for y in 0..16 {
@@ -3882,7 +5216,8 @@ fn far_columns_textured_without_a_snapshot() {
             ((rx, rz) == (0, 0)).then_some(&self.0)
         }
         fn detail(&self, x: i32, _y: i32, z: i32) -> Option<&Detail> {
-            (region::saved_block(None, self.far_region(x >> 9, z >> 9), x, z)? == GRASS).then_some(&self.1)
+            (region::saved_block(None, self.far_region(x >> 9, z >> 9), x, z)? == GRASS)
+                .then_some(&self.1)
         }
     }
     let lk = FarTex(far, Detail::build(16, 16, &rgba).unwrap());
@@ -3896,11 +5231,17 @@ fn far_columns_textured_without_a_snapshot() {
     view::render(&mut tex, w, h, &v, &lk);
     // World x 8 is the image centre: the left half (grass, x < 8) is textured, the right half (stone) is not.
     let diff = |x0: usize, x1: usize| {
-        (0..h).flat_map(|y| (x0..x1).map(move |x| (y * w + x) * 4)).filter(|&o| plain[o..o + 3] != tex[o..o + 3]).count()
+        (0..h)
+            .flat_map(|y| (x0..x1).map(move |x| (y * w + x) * 4))
+            .filter(|&o| plain[o..o + 3] != tex[o..o + 3])
+            .count()
     };
     let (left, right) = (diff(0, w / 2 - 2), diff(w / 2 + 2, w));
     eprintln!("far textures: {left} grass px changed, {right} stone px changed");
-    assert!(left > (w / 2 - 2) * h / 3, "grass far columns textured: {left}");
+    assert!(
+        left > (w / 2 - 2) * h / 3,
+        "grass far columns textured: {left}"
+    );
     assert_eq!(right, 0, "stone has no pattern here");
 }
 
@@ -3916,15 +5257,26 @@ fn region_blocks_disk_cost() {
     let saves = home.map(|h| h.join(".local/share/horizon/saves"));
     let (mut buf, mut raw) = (Vec::new(), Vec::new());
     let mut out = [None; 256];
-    for w in saves.and_then(|s| std::fs::read_dir(s).ok()).into_iter().flatten().flatten() {
+    for w in saves
+        .and_then(|s| std::fs::read_dir(s).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let dir = hlod::dir_of(&w.path().join("dimensions/minecraft/overworld"));
-        let Ok(list) = std::fs::read_dir(&dir) else { continue };
+        let Ok(list) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for f in list.flatten() {
             if regions.len() >= 6 {
                 break;
             }
-            let Ok(file) = std::fs::File::open(f.path()) else { continue };
-            let Some(mut hr) = HlodRegion::open(std::io::BufReader::new(file)) else { continue };
+            let Ok(file) = std::fs::File::open(f.path()) else {
+                continue;
+            };
+            let Some(mut hr) = HlodRegion::open(std::io::BufReader::new(file)) else {
+                continue;
+            };
             let keys: Vec<_> = hr.chunks().collect();
             if keys.len() < 900 {
                 continue;
@@ -3932,10 +5284,18 @@ fn region_blocks_disk_cost() {
             let (rx, rz) = Region::of_chunk(keys[0].0, keys[0].1);
             let mut reg = Region::new(rx, rz);
             for (cx, cz) in keys {
-                if Region::of_chunk(cx, cz) != (rx, rz) || !hr.read(cx, cz, inflate, &mut buf, &mut raw, &mut out) {
+                if Region::of_chunk(cx, cz) != (rx, rz)
+                    || !hr.read(cx, cz, inflate, &mut buf, &mut raw, &mut out)
+                {
                     continue;
                 }
-                let mut c = BakedChunk { cx, cz, color: [0; 256], height: [i16::MIN; 256], block: [0; 256] };
+                let mut c = BakedChunk {
+                    cx,
+                    cz,
+                    color: [0; 256],
+                    height: [i16::MIN; 256],
+                    block: [0; 256],
+                };
                 for (i, s) in out.iter().enumerate() {
                     let Some(s) = s else { continue };
                     let st = s.water.map_or(s.state, |w| w.1);
@@ -4003,9 +5363,19 @@ fn view_render_same_on_any_threads() {
         let v = (i * 37 % 200) as u8 + 30;
         rgba.extend_from_slice(&[v, v, v, 255]);
     }
-    let lk = Textured(&s, crate::engine::detail::Detail::build(16, 16, &rgba).unwrap());
+    let lk = Textured(
+        &s,
+        crate::engine::detail::Detail::build(16, 16, &rgba).unwrap(),
+    );
     let (w, h) = (301usize, 203usize);
-    for (bpp, rot, round, smooth) in [(0.2, 0.0, false, true), (1.0, 0.4, true, true), (3.1, 0.0, false, false), (9.0, 1.3, false, true), (60.0, 0.0, false, true), (17.0, 2.0, true, false)] {
+    for (bpp, rot, round, smooth) in [
+        (0.2, 0.0, false, true),
+        (1.0, 0.4, true, true),
+        (3.1, 0.0, false, false),
+        (9.0, 1.3, false, true),
+        (60.0, 0.0, false, true),
+        (17.0, 2.0, true, false),
+    ] {
         let mut v = View::new([13.7, -21.2], bpp);
         v.rotation = rot;
         v.round = round;
@@ -4045,7 +5415,10 @@ fn incremental_mips_same_as_full_rebuild() {
         full.ensure_mips();
         for l in 1..MIP_LEVELS {
             assert!(r.level(l) == full.level(l), "{what}: colour mip {l}");
-            assert!(r.height_level(l) == full.height_level(l), "{what}: height mip {l}");
+            assert!(
+                r.height_level(l) == full.height_level(l),
+                "{what}: height mip {l}"
+            );
         }
     };
     let mut r = Region::new(2, -3);
@@ -4065,11 +5438,25 @@ fn incremental_mips_same_as_full_rebuild() {
         let k = 1 + rnd() % 5;
         for _ in 0..k {
             let (lx, lz) = ((rnd() % 32) as i32, (rnd() % 32) as i32);
-            let mut c = BakedChunk { cx: 64 + lx, cz: -96 + lz, color: [0; 256], height: [0; 256], block: [0; 256] };
+            let mut c = BakedChunk {
+                cx: 64 + lx,
+                cz: -96 + lz,
+                color: [0; 256],
+                height: [0; 256],
+                block: [0; 256],
+            };
             for i in 0..256 {
                 let v = rnd();
-                c.color[i] = if v % 7 == 0 { crate::engine::color::UNKNOWN } else { 0xFF00_0000 | (v >> 8) };
-                c.height[i] = if v % 11 == 0 { i16::MIN } else { (v % 300) as i16 - 60 };
+                c.color[i] = if v % 7 == 0 {
+                    crate::engine::color::UNKNOWN
+                } else {
+                    0xFF00_0000 | (v >> 8)
+                };
+                c.height[i] = if v % 11 == 0 {
+                    i16::MIN
+                } else {
+                    (v % 300) as i16 - 60
+                };
             }
             r.put_chunk(&c);
             last = Some(c);
@@ -4116,7 +5503,12 @@ impl Lookup for Bounded<'_> {
     }
     fn bounds(&self) -> Option<[i32; 4]> {
         match (self.0.bounds(), self.1.bounds()) {
-            (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
+            (Some(a), Some(b)) => Some([
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]),
             (a, b) => a.or(b),
         }
     }
@@ -4149,14 +5541,28 @@ fn render_with_bounds_same_as_without() {
     let (iw, ih) = (240usize, 135usize);
     for (a, b) in [(&live, &far), (&empty, &far), (&empty, &empty)] {
         for bpp in [0.5, 2.0, 7.0, 16.0, 40.0, 64.0] {
-            for (mark, smooth, fog, round, rot) in [(true, true, true, false, 0.0), (false, false, true, false, 0.0), (false, true, false, true, 0.0), (true, true, true, false, 0.7)] {
+            for (mark, smooth, fog, round, rot) in [
+                (true, true, true, false, 0.0),
+                (false, false, true, false, 0.0),
+                (false, true, false, true, 0.0),
+                (true, true, true, false, 0.7),
+            ] {
                 let mut v = View::new([37.5, -90.25], bpp);
-                (v.style.mark_unknown, v.style.smooth, v.fog, v.round, v.rotation) = (mark, smooth, fog, round, rot);
+                (
+                    v.style.mark_unknown,
+                    v.style.smooth,
+                    v.fog,
+                    v.round,
+                    v.rotation,
+                ) = (mark, smooth, fog, round, rot);
                 let mut x = vec![3u8; iw * ih * 4];
                 let mut y = vec![9u8; iw * ih * 4];
                 view::render(&mut x, iw, ih, &v, &Bounded(a, b));
                 view::render(&mut y, iw, ih, &v, &Unbounded(a, b));
-                assert!(x == y, "bpp {bpp} mark {mark} smooth {smooth} fog {fog} round {round} rot {rot}");
+                assert!(
+                    x == y,
+                    "bpp {bpp} mark {mark} smooth {smooth} fog {fog} round {round} rot {rot}"
+                );
             }
         }
     }
@@ -4168,20 +5574,36 @@ fn plan_picks_the_nearest_regions_without_listing_them() {
     // first, at every zoom, for wide, tall and turned views, and the same rectangle.
     for (w, h) in [(1024usize, 576usize), (1024, 40), (30, 1024), (256, 256)] {
         for bpp in [0.25, 1.0, 4.0, 13.0, 32.0, 64.0] {
-            for (center, rot) in [([0.0, 0.0], 0.0), ([-70000.3, 1234.5], 0.0), ([511.9, -512.1], 0.8)] {
+            for (center, rot) in [
+                ([0.0, 0.0], 0.0),
+                ([-70000.3, 1234.5], 0.0),
+                ([511.9, -512.1], 0.8),
+            ] {
                 let mut v = View::new(center, bpp);
                 v.rotation = rot;
                 let mut all = Vec::new();
                 view::visible_regions(&v, w, h, &mut all);
                 let n_all = all.len();
-                let c = ((center[0].floor() as i32) >> 9, (center[1].floor() as i32) >> 9);
+                let c = (
+                    (center[0].floor() as i32) >> 9,
+                    (center[1].floor() as i32) >> 9,
+                );
                 Store::nearest_visible(&mut all, c);
                 let mut got = Vec::new();
                 let rect = Store::plan(&v, w, h, &mut got);
                 assert_eq!(rect, view::visible_rect(&v, w, h));
                 let d = |k: &(i32, i32)| ((k.0 - c.0) as i64).pow(2) + ((k.1 - c.1) as i64).pow(2);
-                assert_eq!(got.iter().map(d).collect::<Vec<_>>(), all.iter().map(d).collect::<Vec<_>>(), "{w}x{h} bpp {bpp} {center:?}");
-                assert!(got.iter().all(|k| k.0 >= rect[0] && k.0 <= rect[2] && k.1 >= rect[1] && k.1 <= rect[3]));
+                assert_eq!(
+                    got.iter().map(d).collect::<Vec<_>>(),
+                    all.iter().map(d).collect::<Vec<_>>(),
+                    "{w}x{h} bpp {bpp} {center:?}"
+                );
+                assert!(
+                    got.iter().all(|k| k.0 >= rect[0]
+                        && k.0 <= rect[2]
+                        && k.1 >= rect[1]
+                        && k.1 <= rect[3])
+                );
                 let mut s = Store::new(4);
                 s.shown = Some(rect);
                 assert_eq!(s.shown_count(), n_all as u64);
@@ -4203,7 +5625,10 @@ fn region_mips_built_before_the_store_takes_it() {
     let mut whole = Region::decode(&src.get(0, 0).unwrap().encode()).unwrap();
     whole.ensure_mips();
     for l in 0..MIP_LEVELS {
-        assert!(s.get(0, 0).unwrap().level(l) == whole.level(l) && s.get(0, 0).unwrap().height_level(l) == whole.height_level(l));
+        assert!(
+            s.get(0, 0).unwrap().level(l) == whole.level(l)
+                && s.get(0, 0).unwrap().height_level(l) == whole.height_level(l)
+        );
     }
     // A chunk baked first, then the file arrives with its mips built.
     let mut s = Store::new(8);
@@ -4217,7 +5642,10 @@ fn region_mips_built_before_the_store_takes_it() {
     let mut again = r.clone_for_test();
     again.ensure_mips();
     for l in 0..MIP_LEVELS {
-        assert!(r.level(l) == again.level(l) && r.height_level(l) == again.height_level(l), "level {l}");
+        assert!(
+            r.level(l) == again.level(l) && r.height_level(l) == again.height_level(l),
+            "level {l}"
+        );
     }
 }
 
@@ -4229,7 +5657,9 @@ fn settings_groups_fold_and_waypoint_menu() {
     let labels = s.buttons_in(&en);
     let (mut open, mut folded) = (Vec::new(), Vec::new());
     settings::rows(0, "", &labels, &en, &[], &mut open);
-    let Some(&settings::Row::Header(h)) = open.first() else { panic!("a category starts with a header") };
+    let Some(&settings::Row::Header(h)) = open.first() else {
+        panic!("a category starts with a header")
+    };
     settings::rows(0, "", &labels, &en, &[h], &mut folded);
     assert_eq!(folded.len(), open.len() - settings::group_len(0, h));
     assert_eq!(folded[0], settings::Row::Header(h));
@@ -4239,7 +5669,12 @@ fn settings_groups_fold_and_waypoint_menu() {
     ui.screen = Rect::new(0.0, 0.0, 480.0, 270.0);
     ui.open([0.0, 64.0, 0.0], "minecraft:overworld", false);
     let mut wps = Waypoints::default();
-    wps.list.push(Waypoint { x: 20, z: 0, dimension: "minecraft:overworld".into(), ..Waypoint::new("Base", [20, 70, 0], "minecraft:overworld") });
+    wps.list.push(Waypoint {
+        x: 20,
+        z: 0,
+        dimension: "minecraft:overworld".into(),
+        ..Waypoint::new("Base", [20, 70, 0], "minecraft:overworld")
+    });
     let at = ui.screen_of(20.5, 0.5);
     ui.press([at[0] + 3.0, at[1] - 2.0], 1, &wps);
     let m = ui.menu.unwrap();
@@ -4254,7 +5689,10 @@ fn settings_groups_fold_and_waypoint_menu() {
     ui.press([at[0], at[1]], 1, &wps);
     let m = ui.menu.unwrap();
     let r = ui.menu_item_rect(&m, 5);
-    assert_eq!(ui.press([r.x + 2.0, r.y + 2.0], 0, &wps), Action::DeleteWaypoint(0));
+    assert_eq!(
+        ui.press([r.x + 2.0, r.y + 2.0], 0, &wps),
+        Action::DeleteWaypoint(0)
+    );
     // Away from any waypoint: the map's menu.
     ui.press([100.0, 200.0], 1, &wps);
     assert_eq!(ui.menu.unwrap().wp, None);

@@ -9,20 +9,21 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::compat::{Flow, Hooks, Host, NetFromServerEvent, ScreenMouseButtonReleasedPreEvent};
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::gui_textures::{self as tex, Blit};
 use create_kinetics::rules::gui_textures_logistics as art;
 use create_kinetics::rules::stock_categories::{self as cats, Editor, Hit};
-use create_kinetics::rules::stock_ticker::ORDER_ENTRIES;
-use create_kinetics::rules::stock_grid::{count_pieces, count_text, COL_WIDTH, ROW_HEIGHT};
+use create_kinetics::rules::stock_grid::{COL_WIDTH, ROW_HEIGHT, count_pieces, count_text};
 use create_kinetics::rules::stock_screen::{
-    self as rules, banner, fade, window_height, Browser, Cue, Down, Hover, Layout, Up, DOWN_CHANNEL, UP_CHANNEL, WINDOW_WIDTH,
+    self as rules, Browser, Cue, DOWN_CHANNEL, Down, Hover, Layout, UP_CHANNEL, Up, WINDOW_WIDTH,
+    banner, fade, window_height,
 };
+use create_kinetics::rules::stock_ticker::ORDER_ENTRIES;
 use create_kinetics::rules::trains::station_screen::TextField;
 use create_kinetics::rules::ui_sounds::UiSound;
-use crate::compat::{Flow, Hooks, Host, NetFromServerEvent, ScreenMouseButtonReleasedPreEvent};
 
-use super::screen_kit::{self as kit, Ctx, ModScreen, CONTROL, SHIFT};
+use super::screen_kit::{self as kit, CONTROL, Ctx, ModScreen, SHIFT};
 use super::soundscape::ui_sound;
 
 /// The scroll bar's handle is held (the kit has no drag events: the screen follows the pointer while this is set).
@@ -40,7 +41,9 @@ impl Hooks for Client {
         if event.channel != DOWN_CHANNEL || !host.window() {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Down::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Down::decode) else {
+            return;
+        };
         match message {
             Down::Open(open) => {
                 DRAG.store(false, Ordering::Relaxed);
@@ -49,13 +52,23 @@ impl Hooks for Client {
                 }
             }
             Down::Categories(open) => {
-                kit::open(host, Box::new(Categories { editor: Editor::new(open), close: false }));
+                kit::open(
+                    host,
+                    Box::new(Categories {
+                        editor: Editor::new(open),
+                        close: false,
+                    }),
+                );
             }
             _ => {}
         }
     }
 
-    fn screen_mouse_button_released_pre(&self, _: &dyn Host, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_released_pre(
+        &self,
+        _: &dyn Host,
+        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
         if event.button == 0 {
             DRAG.store(false, Ordering::Relaxed);
         }
@@ -65,7 +78,11 @@ impl Hooks for Client {
 
 fn play(cue: Cue) {
     for sound in cue.sounds() {
-        ui_sound(UiSound { event: sound.event, volume: sound.volume, pitch: sound.pitch });
+        ui_sound(UiSound {
+            event: sound.event,
+            volume: sound.volume,
+            pitch: sound.pitch,
+        });
     }
 }
 
@@ -112,7 +129,10 @@ struct Request {
 impl Request {
     fn new(open: rules::Open) -> Request {
         // The window's height is set at the first frame, when the screen's size is known.
-        Request { b: Browser::new(open, 240), close: false }
+        Request {
+            b: Browser::new(open, 240),
+            close: false,
+        }
     }
 
     fn outcome(&mut self, out: rules::Outcome) {
@@ -135,7 +155,18 @@ impl Request {
 
     /// One cell of the grid or the order: the slot, the item (a little larger under the pointer) and the count.
     #[allow(clippy::too_many_arguments)]
-    fn entry(&self, c: &mut Ctx<'_>, clip: [f32; 4], x: i32, y: i32, id: &str, count: u32, shown: u32, slot: bool, hovered: bool) {
+    fn entry(
+        &self,
+        c: &mut Ctx<'_>,
+        clip: [f32; 4],
+        x: i32,
+        y: i32,
+        id: &str,
+        count: u32,
+        shown: u32,
+        slot: bool,
+        hovered: bool,
+    ) {
         if slot {
             clipped(c, clip, &art::STOCK_KEEPER_REQUEST_SLOT.render(x, y));
         }
@@ -186,14 +217,32 @@ impl ModScreen for Request {
 
         // The order.
         for index in 0..b.order.items.len().min(ORDER_ENTRIES) {
-            let Some((id, count)) = b.ordered(index) else { continue };
+            let Some((id, count)) = b.ordered(index) else {
+                continue;
+            };
             let hovered = hover == Some(Hover::Order(index));
             let id = id.to_owned();
-            self.entry(c, [0.0, 0.0, c.size[0] as f32, c.size[1] as f32], l.items_x() + index as i32 * COL_WIDTH, l.order_y(), &id, count.max(0) as u32, count.max(0) as u32, false, hovered);
+            self.entry(
+                c,
+                [0.0, 0.0, c.size[0] as f32, c.size[1] as f32],
+                l.items_x() + index as i32 * COL_WIDTH,
+                l.order_y(),
+                &id,
+                count.max(0) as u32,
+                count.max(0) as u32,
+                false,
+                hovered,
+            );
         }
         if b.order.items.len() > ORDER_ENTRIES {
             let more = format!("[+{}]", b.order.items.len() - ORDER_ENTRIES);
-            c.text(&more, x + WINDOW_WIDTH - 40, l.order_y() + 21, 0xF8F8EC, false);
+            c.text(
+                &more,
+                x + WINDOW_WIDTH - 40,
+                l.order_y() + 21,
+                0xF8F8EC,
+                false,
+            );
         }
 
         // Send.
@@ -207,7 +256,13 @@ impl ModScreen for Request {
         if just_sent {
             let alpha = fade(b.success_ticks, 5.0);
             if b.success_ticks < 10 && alpha < 0.5 {
-                c.text(label, label_x + (alpha * alpha * 50.0) as i32, y + h - 35, 0x252525, false);
+                c.text(
+                    label,
+                    label_x + (alpha * alpha * 50.0) as i32,
+                    y + h - 35,
+                    0x252525,
+                    false,
+                );
             }
             let message = fade(b.success_ticks, 10.0);
             if message > 0.0 {
@@ -232,7 +287,11 @@ impl ModScreen for Request {
         c.blit_all(&l.grid_background());
         let search = l.search();
         let search_y = search.y - scroll_px;
-        clipped(c, clip, &art::STOCK_KEEPER_REQUEST_SEARCH.render(x + 42, search_y - 5));
+        clipped(
+            c,
+            clip,
+            &art::STOCK_KEEPER_REQUEST_SEARCH.render(x + 42, search_y - 5),
+        );
         if inside(clip, search_y, 9) {
             if b.search.value().trim().is_empty() && !b.search.focused {
                 centred(c, "Search Items", x + WINDOW_WIDTH / 2, search_y, 0x4A2D31);
@@ -241,8 +300,16 @@ impl ModScreen for Request {
             }
         }
         if b.open.admin {
-            let lock = if b.locked { &art::STOCK_KEEPER_REQUEST_LOCKED } else { &art::STOCK_KEEPER_REQUEST_UNLOCKED };
-            clipped(c, clip, &lock.render(l.lock_x(), l.beside_search_y() - scroll_px));
+            let lock = if b.locked {
+                &art::STOCK_KEEPER_REQUEST_LOCKED
+            } else {
+                &art::STOCK_KEEPER_REQUEST_UNLOCKED
+            };
+            clipped(
+                c,
+                clip,
+                &lock.render(l.lock_x(), l.beside_search_y() - scroll_px),
+            );
         }
 
         // Something isn't right.
@@ -251,7 +318,10 @@ impl ModScreen for Request {
             if alpha > 0.5 {
                 let text = b.trouble();
                 let width = c.text_width(text) as i32;
-                let (tx, ty) = (x + WINDOW_WIDTH / 2 - width / 2, l.items_y() + 20 - scroll_px);
+                let (tx, ty) = (
+                    x + WINDOW_WIDTH / 2 - width / 2,
+                    l.items_y() + 20 - scroll_px,
+                );
                 if inside(clip, ty, 10) {
                     c.text(text, tx + 1, ty + 1, 0x4A2D31, false);
                     c.text(text, tx, ty, 0xF8F8EC, false);
@@ -268,7 +338,11 @@ impl ModScreen for Request {
             if b.grid.headers {
                 let hy = l.items_y() + b.grid.header_y(list) - scroll_px;
                 let folded = b.is_hidden_list(list);
-                let arrow = if folded { &art::STOCK_KEEPER_CATEGORY_HIDDEN } else { &art::STOCK_KEEPER_CATEGORY_SHOWN };
+                let arrow = if folded {
+                    &art::STOCK_KEEPER_CATEGORY_HIDDEN
+                } else {
+                    &art::STOCK_KEEPER_CATEGORY_SHOWN
+                };
                 clipped(c, clip, &arrow.render(l.items_x(), hy + 6));
                 if inside(clip, hy + 7, 9) {
                     let name = b.list_name(list);
@@ -288,7 +362,9 @@ impl ModScreen for Request {
                 if py as f32 >= clip[1] + clip[3] {
                     break;
                 }
-                let Some(entry) = b.entry(list, index) else { continue };
+                let Some(entry) = b.entry(list, index) else {
+                    continue;
+                };
                 let shown = b.shown_count(entry);
                 let id = entry.id.clone();
                 let hovered = hover == Some(Hover::Item(list, index));
@@ -317,31 +393,65 @@ impl ModScreen for Request {
             None => {}
         }
         let (mx, my) = (c.mouse[0] as i32, c.mouse[1] as i32);
-        if b.scroll.value < 1.0 && my > l.beside_search_y() && my <= l.beside_search_y() + 15 && b.open.admin && mx > l.lock_x() && mx <= l.lock_x() + 15 {
+        if b.scroll.value < 1.0
+            && my > l.beside_search_y()
+            && my <= l.beside_search_y() + 15
+            && b.open.admin
+            && mx > l.lock_x()
+            && mx <= l.lock_x() + 15
+        {
             c.tooltip(vec![
-                if b.locked { "Network is locked" } else { "Network is open" }.to_owned(),
+                if b.locked {
+                    "Network is locked"
+                } else {
+                    "Network is open"
+                }
+                .to_owned(),
                 "Locking prevents other Players".to_owned(),
                 "from ordering items directly".to_owned(),
                 "Click to toggle".to_owned(),
             ]);
         }
         if b.address.value().trim().is_empty() && !b.address.focused && address.has(c.mouse) {
-            c.tooltip(vec!["Send items to...".to_owned(), "Left-Click to Edit".to_owned()]);
+            c.tooltip(vec![
+                "Send items to...".to_owned(),
+                "Left-Click to Edit".to_owned(),
+            ]);
         }
     }
 
-    fn click(&mut self, host: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, modifiers: u32) {
+    fn click(
+        &mut self,
+        host: &dyn Host,
+        size: [i32; 2],
+        mouse: [f32; 2],
+        button: i32,
+        modifiers: u32,
+    ) {
         self.fit(size);
         let l = Layout::new(size);
         let max = |id: &str| host.max_stack_size(id).unwrap_or(64);
-        let out = self.b.click(&l, mouse, button, modifiers & SHIFT != 0, modifiers & CONTROL != 0, &max);
+        let out = self.b.click(
+            &l,
+            mouse,
+            button,
+            modifiers & SHIFT != 0,
+            modifiers & CONTROL != 0,
+            &max,
+        );
         self.outcome(out);
     }
 
     fn scroll(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], dy: f64, modifiers: u32) {
         self.fit(size);
         let l = Layout::new(size);
-        let out = self.b.wheel(&l, mouse, dy, modifiers & SHIFT != 0, modifiers & CONTROL != 0);
+        let out = self.b.wheel(
+            &l,
+            mouse,
+            dy,
+            modifiers & SHIFT != 0,
+            modifiers & CONTROL != 0,
+        );
         self.outcome(out);
     }
 
@@ -408,11 +518,18 @@ impl ModScreen for Categories {
 
         // The list window.
         if !c.blit_all(&l.background()) {
-            c.fill(l.left, l.top, cats::WINDOW_WIDTH, cats::WINDOW_HEIGHT, 0xFF_C9B79A);
+            c.fill(
+                l.left,
+                l.top,
+                cats::WINDOW_WIDTH,
+                cats::WINDOW_HEIGHT,
+                0xFF_C9B79A,
+            );
         }
         centred(c, "Stock Ticker", center, l.top + 4, 0x3D3C48);
         let (ix, iy) = l.ticker_item();
-        c.host.item(c.batch, "create:stock_ticker", [ix as f32, iy as f32], 48.0);
+        c.host
+            .item(c.batch, "create:stock_ticker", [ix as f32, iy as f32], 48.0);
 
         let scroll = e.scroll.value;
         for (i, item) in e.items.iter().enumerate() {
@@ -420,12 +537,30 @@ impl ModScreen for Categories {
             if ((cy + cats::CARD_HEADER) as f32) < clip[1] || cy as f32 > clip[1] + clip[3] {
                 continue;
             }
-            clipped(c, clip, &art::STOCK_KEEPER_CATEGORY_ENTRY.render(l.left + 7, cy));
+            clipped(
+                c,
+                clip,
+                &art::STOCK_KEEPER_CATEGORY_ENTRY.render(l.left + 7, cy),
+            );
             if i > 0 {
-                clipped(c, clip, &art::STOCK_KEEPER_CATEGORY_UP.render(l.left + 7 + cats::CARD_WIDTH + 12, cy + cats::CARD_HEADER - 18));
+                clipped(
+                    c,
+                    clip,
+                    &art::STOCK_KEEPER_CATEGORY_UP.render(
+                        l.left + 7 + cats::CARD_WIDTH + 12,
+                        cy + cats::CARD_HEADER - 18,
+                    ),
+                );
             }
             if i + 1 < e.items.len() {
-                clipped(c, clip, &art::STOCK_KEEPER_CATEGORY_DOWN.render(l.left + 7 + cats::CARD_WIDTH + 12, cy + cats::CARD_HEADER - 9));
+                clipped(
+                    c,
+                    clip,
+                    &art::STOCK_KEEPER_CATEGORY_DOWN.render(
+                        l.left + 7 + cats::CARD_WIDTH + 12,
+                        cy + cats::CARD_HEADER - 9,
+                    ),
+                );
             }
             if !item.is_empty() && inside(clip, cy + 1, 16) {
                 c.item(&item.id, l.left + 7 + 14, cy + 1);
@@ -436,7 +571,11 @@ impl ModScreen for Categories {
         }
         let by = l.new_button_y(e.items.len(), scroll);
         if (by + 18) as f32 > clip[1] && (by as f32) < clip[1] + clip[3] {
-            clipped(c, clip, &art::STOCK_KEEPER_CATEGORY_NEW.render(l.left + 7, by));
+            clipped(
+                c,
+                clip,
+                &art::STOCK_KEEPER_CATEGORY_NEW.render(l.left + 7, by),
+            );
         }
         if e.editing.is_none() {
             let confirm = l.confirm();
@@ -463,7 +602,9 @@ impl ModScreen for Categories {
                 c.item(&item.id, slot.x, slot.y);
             }
             for n in 0..cats::INVENTORY_SLOTS {
-                let Some(Some(stack)) = e.inventory.get(n) else { continue };
+                let Some(Some(stack)) = e.inventory.get(n) else {
+                    continue;
+                };
                 let area = l.inventory_slot(n);
                 c.item(&stack.id, area.x, area.y);
                 if stack.count > 1 {
@@ -478,7 +619,11 @@ impl ModScreen for Categories {
             if let Some(n) = l.inventory_slot_at(c.mouse)
                 && let Some(Some(stack)) = e.inventory.get(n)
             {
-                let name = if stack.name.is_empty() { display_name(&stack.id) } else { stack.name.clone() };
+                let name = if stack.name.is_empty() {
+                    display_name(&stack.id)
+                } else {
+                    stack.name.clone()
+                };
                 c.tooltip(vec![name]);
                 return;
             }
@@ -488,7 +633,14 @@ impl ModScreen for Categories {
         }
     }
 
-    fn click(&mut self, _: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, modifiers: u32) {
+    fn click(
+        &mut self,
+        _: &dyn Host,
+        size: [i32; 2],
+        mouse: [f32; 2],
+        button: i32,
+        modifiers: u32,
+    ) {
         let l = cats::Layout::new(size);
         // A click on an arrow with Shift goes to the end of the list.
         if button == 0 && modifiers & SHIFT != 0 && self.editor.editing.is_none() {

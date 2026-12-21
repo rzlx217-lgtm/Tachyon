@@ -15,10 +15,10 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{Hooks, Host, LevelTickPostEvent};
 use create_kinetics::Pos;
 use create_kinetics::rules::trains::display::{self as rules, GlobalTrainDisplayData};
 use create_kinetics::rules::trains::graph::{EdgePointType, Uuid};
-use crate::compat::{Hooks, Host, LevelTickPostEvent};
 
 use super::display_link;
 use super::track as world;
@@ -35,7 +35,8 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// Each dimension's `GlobalTrainDisplayData`.
-static DATA: LazyLock<Mutex<HashMap<String, GlobalTrainDisplayData>>> = LazyLock::new(Mutex::default);
+static DATA: LazyLock<Mutex<HashMap<String, GlobalTrainDisplayData>>> =
+    LazyLock::new(Mutex::default);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -68,21 +69,37 @@ pub fn train_status(host: &dyn Host, pos: Pos) -> Option<String> {
     let day_time = host.day_time();
     let dimension = host.dimension();
     let present = world::with_railways(dimension, |rails| {
-        let graph = rails.nets.graphs.values().find(|g| g.point(EdgePointType::Station, station).is_some())?;
-        graph.point(EdgePointType::Station, station)?.station()?.present_train(station, &rails.trains)
+        let graph = rails
+            .nets
+            .graphs
+            .values()
+            .find(|g| g.point(EdgePointType::Station, station).is_some())?;
+        graph
+            .point(EdgePointType::Station, station)?
+            .station()?
+            .present_train(station, &rails.trains)
     })
     .flatten()?;
     // `train.countPlayerPassengers()`: the players on the seats of its carriages ("Players Seated").
     let passengers = super::trains::count_passengers(host, dimension, present);
-    world::with_railways(dimension, |rails| rules::train_status_line(rails.trains.get(&present), day_time, passengers)).flatten()
+    world::with_railways(dimension, |rails| {
+        rules::train_status_line(rails.trains.get(&present), day_time, passengers)
+    })
+    .flatten()
 }
 
 /// `ObservedTrainNameSource.provideLine`: the name of the train the observer at `pos` sees; `None` is `EMPTY_LINE`.
 pub fn observed_train_name(host: &dyn Host, pos: Pos) -> Option<String> {
     let entity = host.mod_block_entity(pos)?;
     let id = net::load(&entity.nbt, EdgePointType::Observer, pos).id;
-    let current = net::with_point(host, EdgePointType::Observer, id, |point| point.observer().and_then(|o| o.current_train())).flatten()?;
-    world::with_railways(host.dimension(), |rails| rules::observed_train_name(rails.trains.get(&current))).flatten()
+    let current = net::with_point(host, EdgePointType::Observer, id, |point| {
+        point.observer().and_then(|o| o.current_train())
+    })
+    .flatten()?;
+    world::with_railways(host.dimension(), |rails| {
+        rules::observed_train_name(rails.trains.get(&current))
+    })
+    .flatten()
 }
 
 /// The blocks of the stations whose train asked for its Display Links to be written (`displayLinkUpdateRequested`), the request
@@ -93,7 +110,12 @@ fn requested_stations(dimension: &str) -> Vec<Pos> {
             .nets
             .graphs
             .values()
-            .flat_map(|g| g.edge_points.values(EdgePointType::Station).into_iter().map(|p| (p.id, p.station().and_then(|s| s.block_entity_pos))))
+            .flat_map(|g| {
+                g.edge_points
+                    .values(EdgePointType::Station)
+                    .into_iter()
+                    .map(|p| (p.id, p.station().and_then(|s| s.block_entity_pos)))
+            })
             .collect();
         let mut asked = Vec::new();
         for (id, pos) in stations {

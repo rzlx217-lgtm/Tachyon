@@ -30,7 +30,10 @@ fn phone_defaults(home: &std::path::Path) {
     const VERSION: u32 = 4;
     let marker = home.join("tachyon-defaults");
     let had = std::fs::read_to_string(&marker).ok();
-    let was: u32 = had.as_deref().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    let was: u32 = had
+        .as_deref()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(0);
     if was >= VERSION {
         return;
     }
@@ -99,12 +102,25 @@ pub fn main(app: AndroidApp) {
     phone_defaults(&paths.home);
     crate::tachyon::mods::settle(&paths.home);
     crate::tachyon::create_port::refresh(
-        &paths.home.join(horizon_client::mod_list::DIR).join("create"),
-        Some(&paths.root.join("cache").join(crate::tachyon::fetch::CREATE.file)),
+        &paths
+            .home
+            .join(horizon_client::mod_list::DIR)
+            .join("create"),
+        Some(
+            &paths
+                .root
+                .join("cache")
+                .join(crate::tachyon::fetch::CREATE.file),
+        ),
     );
     crate::tachyon::aeronautics_port::refresh_all(
         &paths.home,
-        Some(&paths.root.join("cache").join(crate::tachyon::fetch::AERONAUTICS.file)),
+        Some(
+            &paths
+                .root
+                .join("cache")
+                .join(crate::tachyon::fetch::AERONAUTICS.file),
+        ),
     );
     log::info!(
         "{} {BUILD} on {}",

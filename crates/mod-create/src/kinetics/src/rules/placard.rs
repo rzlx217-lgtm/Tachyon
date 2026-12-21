@@ -89,7 +89,11 @@ pub fn click(
     if held_empty || hand_empty || powered {
         return Click::Ignore;
     }
-    if matches() { Click::Confirm } else { Click::Deny }
+    if matches() {
+        Click::Confirm
+    } else {
+        Click::Deny
+    }
 }
 
 /// `PlacardBlockEntity.tick`: counts `poweredTicks` down; the second answer is true on the tick it
@@ -106,7 +110,11 @@ pub fn tick(powered_ticks: i32) -> (i32, bool) {
 /// the block it is fixed to for a direct signal. `towards_support` is whether the query asks
 /// across the face on which the plate is fixed.
 pub fn signal(powered: bool, direct: bool, towards_support: bool) -> i32 {
-    if powered && (!direct || towards_support) { 15 } else { 0 }
+    if powered && (!direct || towards_support) {
+        15
+    } else {
+        0
+    }
 }
 
 /// How `PlacardRenderer` places the held item, in degrees and blocks about the block's centre:
@@ -162,10 +170,16 @@ mod tests {
     #[test]
     fn placement_follows_the_face_clicked() {
         // On a wall the plate faces out of it.
-        assert_eq!(placement(Dir::North, Dir::South), (Attach::Wall, Dir::North));
+        assert_eq!(
+            placement(Dir::North, Dir::South),
+            (Attach::Wall, Dir::North)
+        );
         // A floor plate faces the player, a ceiling one the way they look.
         assert_eq!(placement(Dir::Up, Dir::East), (Attach::Floor, Dir::West));
-        assert_eq!(placement(Dir::Down, Dir::East), (Attach::Ceiling, Dir::East));
+        assert_eq!(
+            placement(Dir::Down, Dir::East),
+            (Attach::Ceiling, Dir::East)
+        );
     }
 
     #[test]
@@ -225,11 +239,20 @@ mod tests {
     #[test]
     fn the_item_lies_on_the_plate() {
         let floor = item_pose(Attach::Floor, 180.0, false);
-        assert_eq!((floor.y_degrees, floor.x_degrees, floor.scale), (360.0, 90.0, 0.375));
+        assert_eq!(
+            (floor.y_degrees, floor.x_degrees, floor.scale),
+            (360.0, 90.0, 0.375)
+        );
         let ceiling = item_pose(Attach::Ceiling, 0.0, true);
-        assert_eq!((ceiling.y_degrees, ceiling.x_degrees, ceiling.scale), (360.0, -90.0, 0.5));
+        assert_eq!(
+            (ceiling.y_degrees, ceiling.x_degrees, ceiling.scale),
+            (360.0, -90.0, 0.5)
+        );
         let wall = item_pose(Attach::Wall, 90.0, true);
-        assert_eq!((wall.y_degrees, wall.x_degrees, wall.forward), (270.0, 0.0, 4.5 / 16.0));
+        assert_eq!(
+            (wall.y_degrees, wall.x_degrees, wall.forward),
+            (270.0, 0.0, 4.5 / 16.0)
+        );
     }
 
     #[test]

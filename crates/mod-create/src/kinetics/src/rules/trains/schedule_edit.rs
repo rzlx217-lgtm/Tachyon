@@ -11,7 +11,8 @@
 //! The cargo conditions take an item id (a filter item isn't a thing a command can hold); the redstone link takes none.
 
 use super::schedule::{
-    Ops, Schedule, ScheduleEntry, ScheduleInstruction, Threshold, TimeOfDay, TimeUnit, TimedWait, WaitCondition,
+    Ops, Schedule, ScheduleEntry, ScheduleInstruction, Threshold, TimeOfDay, TimeUnit, TimedWait,
+    WaitCondition,
 };
 
 /// What `/schedule` can do to the schedule in hand.
@@ -31,9 +32,16 @@ pub enum ScheduleCommand {
     /// `remove <n>` (1-based).
     Remove(usize),
     /// `move <n> <up|down>`.
-    Move { index: usize, up: bool },
+    Move {
+        index: usize,
+        up: bool,
+    },
     /// `when <n> <condition>`: the condition goes on the last column of the stop; `or <n> <condition>` begins a column.
-    Condition { index: usize, alternative: bool, condition: WaitCondition },
+    Condition {
+        index: usize,
+        alternative: bool,
+        condition: WaitCondition,
+    },
     /// `unwait <n>`: the stop's last condition goes (`removeCondition`), an emptied column with it.
     DropCondition(usize),
     /// `loop [on|off]`: cyclic or not (`cyclicButton`).
@@ -50,12 +58,22 @@ fn default_delay() -> WaitCondition {
 
 /// `ScheduleScreen.addEntry`'s result for a destination.
 pub fn new_stop(instruction: ScheduleInstruction) -> ScheduleEntry {
-    let conditions = if instruction.supports_conditions() { vec![vec![default_delay()]] } else { Vec::new() };
-    ScheduleEntry { instruction, conditions }
+    let conditions = if instruction.supports_conditions() {
+        vec![vec![default_delay()]]
+    } else {
+        Vec::new()
+    };
+    ScheduleEntry {
+        instruction,
+        conditions,
+    }
 }
 
 fn number(token: Option<&&str>, what: &str) -> Result<i32, String> {
-    token.ok_or_else(|| format!("Missing {what}"))?.parse::<i32>().map_err(|_| format!("{what} must be a whole number"))
+    token
+        .ok_or_else(|| format!("Missing {what}"))?
+        .parse::<i32>()
+        .map_err(|_| format!("{what} must be a whole number"))
 }
 
 fn index(token: Option<&&str>) -> Result<usize, String> {
@@ -71,7 +89,11 @@ fn unit(token: Option<&&str>) -> Result<i32, String> {
         None | Some("seconds") | Some("second") | Some("s") => TimeUnit::Seconds as i32,
         Some("ticks") | Some("tick") | Some("t") => TimeUnit::Ticks as i32,
         Some("minutes") | Some("minute") | Some("m") => TimeUnit::Minutes as i32,
-        Some(other) => return Err(format!("'{other}' is not a time unit (ticks, seconds, minutes)")),
+        Some(other) => {
+            return Err(format!(
+                "'{other}' is not a time unit (ticks, seconds, minutes)"
+            ));
+        }
     })
 }
 
@@ -86,11 +108,20 @@ fn operator(token: Option<&&str>) -> Result<i32, String> {
 
 /// A condition from the words after `when <n>` / `or <n>`.
 fn condition(words: &[&str]) -> Result<WaitCondition, String> {
-    let kind = words.first().map(|w| w.to_ascii_lowercase()).ok_or("Name a condition: delay, idle, time, powered, unloaded, players, items, fluid")?;
+    let kind = words
+        .first()
+        .map(|w| w.to_ascii_lowercase())
+        .ok_or("Name a condition: delay, idle, time, powered, unloaded, players, items, fluid")?;
     let rest = &words[1..];
     Ok(match kind.as_str() {
-        "delay" | "wait" => WaitCondition::Delay(TimedWait { value: number(rest.first(), "the time")?, unit: unit(rest.get(1))? }),
-        "idle" => WaitCondition::Idle(TimedWait { value: number(rest.first(), "the time")?, unit: unit(rest.get(1))? }),
+        "delay" | "wait" => WaitCondition::Delay(TimedWait {
+            value: number(rest.first(), "the time")?,
+            unit: unit(rest.get(1))?,
+        }),
+        "idle" => WaitCondition::Idle(TimedWait {
+            value: number(rest.first(), "the time")?,
+            unit: unit(rest.get(1))?,
+        }),
         "time" => {
             let hour = number(rest.first(), "the hour")?;
             let minute = number(rest.get(1), "the minute")?;
@@ -98,13 +129,19 @@ fn condition(words: &[&str]) -> Result<WaitCondition, String> {
                 return Err("The time is 0-23 hours and 0-59 minutes".into());
             }
             let rotation = match rest.get(2) {
-                Some(t) => t.parse::<i32>().map_err(|_| "The rotation is a number from 0 to 9".to_string())?,
+                Some(t) => t
+                    .parse::<i32>()
+                    .map_err(|_| "The rotation is a number from 0 to 9".to_string())?,
                 None => TimeOfDay::default().rotation,
             };
             if !(0..=9).contains(&rotation) {
                 return Err("The rotation is a number from 0 to 9".into());
             }
-            WaitCondition::TimeOfDay(TimeOfDay { hour, minute, rotation })
+            WaitCondition::TimeOfDay(TimeOfDay {
+                hour,
+                minute,
+                rotation,
+            })
         }
         "powered" => WaitCondition::Powered,
         "unloaded" => WaitCondition::Unloaded,
@@ -128,17 +165,32 @@ fn condition(words: &[&str]) -> Result<WaitCondition, String> {
                     _ => filter = Some((*word).to_owned()),
                 }
             }
-            let threshold = Threshold { threshold: amount.to_string(), operator, measure, filter };
-            if kind == "items" { WaitCondition::ItemThreshold(threshold) } else { WaitCondition::FluidThreshold(threshold) }
+            let threshold = Threshold {
+                threshold: amount.to_string(),
+                operator,
+                measure,
+                filter,
+            };
+            if kind == "items" {
+                WaitCondition::ItemThreshold(threshold)
+            } else {
+                WaitCondition::FluidThreshold(threshold)
+            }
         }
-        other => return Err(format!("'{other}' is not a condition (delay, idle, time, powered, unloaded, players, items, fluid)")),
+        other => {
+            return Err(format!(
+                "'{other}' is not a condition (delay, idle, time, powered, unloaded, players, items, fluid)"
+            ));
+        }
     })
 }
 
 /// Reads one `/schedule` line (what comes after the command's name).
 pub fn parse(line: &str) -> Result<ScheduleCommand, String> {
     let words: Vec<&str> = line.split_whitespace().collect();
-    let Some(first) = words.first().map(|w| w.to_ascii_lowercase()) else { return Ok(ScheduleCommand::Show) };
+    let Some(first) = words.first().map(|w| w.to_ascii_lowercase()) else {
+        return Ok(ScheduleCommand::Show);
+    };
     let tail = || line.trim_start()[words[0].len()..].trim().to_owned();
     Ok(match first.as_str() {
         "show" | "list" => ScheduleCommand::Show,
@@ -170,7 +222,11 @@ pub fn parse(line: &str) -> Result<ScheduleCommand, String> {
         }
         "when" | "or" => {
             let index = index(words.get(1))?;
-            ScheduleCommand::Condition { index, alternative: first == "or", condition: condition(&words[2.min(words.len())..])? }
+            ScheduleCommand::Condition {
+                index,
+                alternative: first == "or",
+                condition: condition(&words[2.min(words.len())..])?,
+            }
         }
         "unwait" => ScheduleCommand::DropCondition(index(words.get(1))?),
         "loop" => match words.get(1).map(|w| w.to_ascii_lowercase()).as_deref() {
@@ -187,7 +243,10 @@ pub fn parse(line: &str) -> Result<ScheduleCommand, String> {
 
 fn entry_mut(schedule: &mut Schedule, index: usize) -> Result<&mut ScheduleEntry, String> {
     let count = schedule.entries.len();
-    schedule.entries.get_mut(index - 1).ok_or_else(|| format!("There is no stop {index} (the schedule has {count})"))
+    schedule
+        .entries
+        .get_mut(index - 1)
+        .ok_or_else(|| format!("There is no stop {index} (the schedule has {count})"))
 }
 
 /// Applies an edit; the answer is what to tell the player. `Show` changes nothing.
@@ -195,24 +254,53 @@ pub fn apply(schedule: &mut Schedule, command: ScheduleCommand) -> Result<String
     match command {
         ScheduleCommand::Show => Ok(summary(schedule).join("\n")),
         ScheduleCommand::Stop(name) => {
-            schedule.entries.push(new_stop(ScheduleInstruction::Destination { text: name.clone() }));
-            Ok(format!("Added stop {}: travel to {name}", schedule.entries.len()))
+            schedule
+                .entries
+                .push(new_stop(ScheduleInstruction::Destination {
+                    text: name.clone(),
+                }));
+            Ok(format!(
+                "Added stop {}: travel to {name}",
+                schedule.entries.len()
+            ))
         }
         ScheduleCommand::Retrieve(address) => {
-            schedule.entries.push(new_stop(ScheduleInstruction::PackageRetrieval { text: address }));
-            Ok(format!("Added stop {}: retrieve a package", schedule.entries.len()))
+            schedule
+                .entries
+                .push(new_stop(ScheduleInstruction::PackageRetrieval {
+                    text: address,
+                }));
+            Ok(format!(
+                "Added stop {}: retrieve a package",
+                schedule.entries.len()
+            ))
         }
         ScheduleCommand::Deliver => {
-            schedule.entries.push(new_stop(ScheduleInstruction::PackageDelivery));
-            Ok(format!("Added stop {}: deliver a package", schedule.entries.len()))
+            schedule
+                .entries
+                .push(new_stop(ScheduleInstruction::PackageDelivery));
+            Ok(format!(
+                "Added stop {}: deliver a package",
+                schedule.entries.len()
+            ))
         }
         ScheduleCommand::Title(text) => {
-            schedule.entries.push(new_stop(ScheduleInstruction::Rename { text }));
-            Ok(format!("Added stop {}: update the title", schedule.entries.len()))
+            schedule
+                .entries
+                .push(new_stop(ScheduleInstruction::Rename { text }));
+            Ok(format!(
+                "Added stop {}: update the title",
+                schedule.entries.len()
+            ))
         }
         ScheduleCommand::Throttle(value) => {
-            schedule.entries.push(new_stop(ScheduleInstruction::Throttle { value }));
-            Ok(format!("Added stop {}: limit the speed to {value}%", schedule.entries.len()))
+            schedule
+                .entries
+                .push(new_stop(ScheduleInstruction::Throttle { value }));
+            Ok(format!(
+                "Added stop {}: limit the speed to {value}%",
+                schedule.entries.len()
+            ))
         }
         ScheduleCommand::Remove(index) => {
             entry_mut(schedule, index)?;
@@ -221,12 +309,25 @@ pub fn apply(schedule: &mut Schedule, command: ScheduleCommand) -> Result<String
         }
         ScheduleCommand::Move { index, up } => {
             entry_mut(schedule, index)?;
-            let target = if up { index.checked_sub(1).filter(|t| *t >= 1) } else { Some(index + 1).filter(|t| *t <= schedule.entries.len()) };
-            let Some(target) = target else { return Err(format!("Stop {index} can't move {}", if up { "up" } else { "down" })) };
+            let target = if up {
+                index.checked_sub(1).filter(|t| *t >= 1)
+            } else {
+                Some(index + 1).filter(|t| *t <= schedule.entries.len())
+            };
+            let Some(target) = target else {
+                return Err(format!(
+                    "Stop {index} can't move {}",
+                    if up { "up" } else { "down" }
+                ));
+            };
             schedule.entries.swap(index - 1, target - 1);
             Ok(format!("Stop {index} is now stop {target}"))
         }
-        ScheduleCommand::Condition { index, alternative, condition } => {
+        ScheduleCommand::Condition {
+            index,
+            alternative,
+            condition,
+        } => {
             let entry = entry_mut(schedule, index)?;
             if !entry.instruction.supports_conditions() {
                 return Err("This kind of stop takes no conditions".into());
@@ -236,20 +337,32 @@ pub fn apply(schedule: &mut Schedule, command: ScheduleCommand) -> Result<String
             } else if let Some(column) = entry.conditions.last_mut() {
                 column.push(condition);
             }
-            Ok(format!("Stop {index}: {}", describe_conditions(&entry.conditions)))
+            Ok(format!(
+                "Stop {index}: {}",
+                describe_conditions(&entry.conditions)
+            ))
         }
         ScheduleCommand::DropCondition(index) => {
             let entry = entry_mut(schedule, index)?;
-            let Some(column) = entry.conditions.last_mut() else { return Err("The stop has no conditions".into()) };
+            let Some(column) = entry.conditions.last_mut() else {
+                return Err("The stop has no conditions".into());
+            };
             column.pop();
             if column.is_empty() {
                 entry.conditions.pop();
             }
-            Ok(format!("Stop {index}: {}", describe_conditions(&entry.conditions)))
+            Ok(format!(
+                "Stop {index}: {}",
+                describe_conditions(&entry.conditions)
+            ))
         }
         ScheduleCommand::Cyclic(value) => {
             schedule.cyclic = value.unwrap_or(!schedule.cyclic);
-            Ok(if schedule.cyclic { "The schedule starts over when completed".into() } else { "The schedule ends when completed".into() })
+            Ok(if schedule.cyclic {
+                "The schedule starts over when completed".into()
+            } else {
+                "The schedule ends when completed".into()
+            })
         }
         ScheduleCommand::Reset => {
             schedule.saved_progress = 0;
@@ -280,13 +393,25 @@ pub fn describe_condition(condition: &WaitCondition) -> String {
         WaitCondition::Delay(t) => format!("wait {}", time_text(t)),
         WaitCondition::Idle(t) => format!("cargo idle for {}", time_text(t)),
         WaitCondition::TimeOfDay(t) => format!("time of day {}:{:02}", t.hour, t.minute),
-        WaitCondition::FluidThreshold(t) => format!("fluid cargo {}", describe_threshold(t, "buckets", "mB")),
-        WaitCondition::ItemThreshold(t) => format!("item cargo {}", describe_threshold(t, "stacks", "items")),
+        WaitCondition::FluidThreshold(t) => {
+            format!("fluid cargo {}", describe_threshold(t, "buckets", "mB"))
+        }
+        WaitCondition::ItemThreshold(t) => {
+            format!("item cargo {}", describe_threshold(t, "stacks", "items"))
+        }
         WaitCondition::RedstoneLink { inverted, .. } => {
-            if *inverted == 1 { "redstone link off".into() } else { "redstone link on".into() }
+            if *inverted == 1 {
+                "redstone link off".into()
+            } else {
+                "redstone link on".into()
+            }
         }
         WaitCondition::PlayerCount { count, exact } => {
-            format!("{count} player{} seated{}", if *count == 1 { "" } else { "s" }, if *exact != 0 { " exactly" } else { " or more" })
+            format!(
+                "{count} player{} seated{}",
+                if *count == 1 { "" } else { "s" },
+                if *exact != 0 { " exactly" } else { " or more" }
+            )
         }
         WaitCondition::Unloaded => "chunk unloaded".into(),
         WaitCondition::Powered => "station powered".into(),
@@ -300,7 +425,10 @@ fn describe_threshold(t: &Threshold, stacks: &str, items: &str) -> String {
         Ops::Equal => "exactly",
     };
     let measure = if t.measure == 1 { stacks } else { items };
-    let of = t.filter.as_deref().map_or(String::new(), |f| format!(" of {f}"));
+    let of = t
+        .filter
+        .as_deref()
+        .map_or(String::new(), |f| format!(" of {f}"));
     format!("{operator} {} {measure}{of}", t.threshold)
 }
 
@@ -309,7 +437,16 @@ pub fn describe_conditions(columns: &[Vec<WaitCondition>]) -> String {
     if columns.is_empty() {
         return "no conditions".into();
     }
-    columns.iter().map(|c| c.iter().map(describe_condition).collect::<Vec<_>>().join(", then ")).collect::<Vec<_>>().join(" or ")
+    columns
+        .iter()
+        .map(|c| {
+            c.iter()
+                .map(describe_condition)
+                .collect::<Vec<_>>()
+                .join(", then ")
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
 }
 
 /// A stop's instruction in a line (`create.schedule.instruction.*`).
@@ -317,7 +454,9 @@ pub fn describe_instruction(instruction: &ScheduleInstruction) -> String {
     match instruction {
         ScheduleInstruction::Destination { text } => format!("Travel to Station: {text}"),
         ScheduleInstruction::PackageDelivery => "Deliver Package".into(),
-        ScheduleInstruction::PackageRetrieval { text } => format!("Retrieve Package addressed to: {text}"),
+        ScheduleInstruction::PackageRetrieval { text } => {
+            format!("Retrieve Package addressed to: {text}")
+        }
         ScheduleInstruction::Rename { text } => format!("Update Schedule Title: {text}"),
         ScheduleInstruction::Throttle { value } => format!("Limit Max Speed to {value}%"),
     }
@@ -329,7 +468,11 @@ pub fn summary(schedule: &Schedule) -> Vec<String> {
         "Train Schedule: {} stop{}, {}",
         schedule.entries.len(),
         if schedule.entries.len() == 1 { "" } else { "s" },
-        if schedule.cyclic { "loops forever" } else { "runs once" }
+        if schedule.cyclic {
+            "loops forever"
+        } else {
+            "runs once"
+        }
     )];
     for (i, entry) in schedule.entries.iter().enumerate() {
         let mut line = format!("{}. {}", i + 1, describe_instruction(&entry.instruction));
@@ -346,9 +489,14 @@ pub fn summary(schedule: &Schedule) -> Vec<String> {
 pub fn tooltip(schedule: &Schedule) -> Vec<(String, bool)> {
     let mut lines = Vec::new();
     for (i, entry) in schedule.entries.iter().enumerate() {
-        let ScheduleInstruction::Destination { text } = &entry.instruction else { continue };
+        let ScheduleInstruction::Destination { text } = &entry.instruction else {
+            continue;
+        };
         let current = i as i32 == schedule.saved_progress && schedule.entries.len() > 1;
-        lines.push((format!("{}{text}", if current { "-> " } else { "> " }), current));
+        lines.push((
+            format!("{}{text}", if current { "-> " } else { "> " }),
+            current,
+        ));
     }
     lines
 }
@@ -365,8 +513,16 @@ mod tests {
     fn a_new_stop_waits_five_seconds() {
         let mut s = Schedule::default();
         run(&mut s, "stop Home *").unwrap();
-        assert_eq!(s.entries[0].instruction, ScheduleInstruction::Destination { text: "Home *".into() });
-        assert_eq!(s.entries[0].conditions, vec![vec![WaitCondition::Delay(TimedWait { value: 5, unit: 1 })]]);
+        assert_eq!(
+            s.entries[0].instruction,
+            ScheduleInstruction::Destination {
+                text: "Home *".into()
+            }
+        );
+        assert_eq!(
+            s.entries[0].conditions,
+            vec![vec![WaitCondition::Delay(TimedWait { value: 5, unit: 1 })]]
+        );
         assert!(s.cyclic);
     }
 
@@ -380,9 +536,16 @@ mod tests {
         assert_eq!(
             s.entries[0].conditions,
             vec![
-                vec![WaitCondition::Delay(TimedWait::default()), WaitCondition::Powered],
                 vec![
-                    WaitCondition::TimeOfDay(TimeOfDay { hour: 8, minute: 30, rotation: 5 }),
+                    WaitCondition::Delay(TimedWait::default()),
+                    WaitCondition::Powered
+                ],
+                vec![
+                    WaitCondition::TimeOfDay(TimeOfDay {
+                        hour: 8,
+                        minute: 30,
+                        rotation: 5
+                    }),
                     WaitCondition::PlayerCount { count: 2, exact: 1 }
                 ],
             ]
@@ -391,7 +554,10 @@ mod tests {
         run(&mut s, "unwait 1").unwrap();
         // The emptied column goes with its last condition.
         assert_eq!(s.entries[0].conditions.len(), 1);
-        assert_eq!(describe_conditions(&s.entries[0].conditions), "wait 5 seconds, then station powered");
+        assert_eq!(
+            describe_conditions(&s.entries[0].conditions),
+            "wait 5 seconds, then station powered"
+        );
     }
 
     #[test]
@@ -411,9 +577,24 @@ mod tests {
                 filter: Some("minecraft:iron_ingot".into())
             })
         );
-        assert_eq!(columns[2][0], WaitCondition::Delay(TimedWait { value: 2, unit: TimeUnit::Minutes as i32 }));
-        assert_eq!(columns[3][0], WaitCondition::Idle(TimedWait { value: 20, unit: TimeUnit::Ticks as i32 }));
-        assert_eq!(describe_condition(&columns[1][0]), "item cargo more than 64 stacks of minecraft:iron_ingot");
+        assert_eq!(
+            columns[2][0],
+            WaitCondition::Delay(TimedWait {
+                value: 2,
+                unit: TimeUnit::Minutes as i32
+            })
+        );
+        assert_eq!(
+            columns[3][0],
+            WaitCondition::Idle(TimedWait {
+                value: 20,
+                unit: TimeUnit::Ticks as i32
+            })
+        );
+        assert_eq!(
+            describe_condition(&columns[1][0]),
+            "item cargo more than 64 stacks of minecraft:iron_ingot"
+        );
     }
 
     #[test]
@@ -434,7 +615,11 @@ mod tests {
             run(&mut s, &format!("stop {name}")).unwrap();
         }
         run(&mut s, "move 3 up").unwrap();
-        let names: Vec<_> = s.entries.iter().map(|e| describe_instruction(&e.instruction)).collect();
+        let names: Vec<_> = s
+            .entries
+            .iter()
+            .map(|e| describe_instruction(&e.instruction))
+            .collect();
         assert_eq!(names[1], "Travel to Station: C");
         assert!(run(&mut s, "move 1 up").is_err());
         assert!(run(&mut s, "move 3 down").is_err());
@@ -471,7 +656,10 @@ mod tests {
         assert_eq!(tooltip(&s), vec![("> A".to_owned(), false)]);
         run(&mut s, "stop B").unwrap();
         s.saved_progress = 1;
-        assert_eq!(tooltip(&s), vec![("> A".to_owned(), false), ("-> B".to_owned(), true)]);
+        assert_eq!(
+            tooltip(&s),
+            vec![("> A".to_owned(), false), ("-> B".to_owned(), true)]
+        );
     }
 
     #[test]

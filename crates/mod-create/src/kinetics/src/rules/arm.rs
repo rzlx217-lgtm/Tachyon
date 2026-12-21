@@ -21,7 +21,10 @@ pub const SEARCH_RATE: i64 = 2;
 /// but the search, and the lazy tick's) and neither the search nor the lazy tick is due.
 pub fn may_skip(phase: Phase, progress: f32, search_due: bool, lazy_due: bool) -> bool {
     progress >= 1.0
-        && matches!(phase, Phase::SearchInputs | Phase::Dancing | Phase::SearchOutputs)
+        && matches!(
+            phase,
+            Phase::SearchInputs | Phase::Dancing | Phase::SearchOutputs
+        )
         && !lazy_due
         && !(search_due && phase != Phase::SearchOutputs)
 }
@@ -58,7 +61,10 @@ impl Phase {
 
     /// `NBTHelper.readEnum`: the first constant for an unknown name.
     pub fn from_name(name: &str) -> Self {
-        Self::ALL.into_iter().find(|p| p.name() == name).unwrap_or(Phase::SearchInputs)
+        Self::ALL
+            .into_iter()
+            .find(|p| p.name() == name)
+            .unwrap_or(Phase::SearchInputs)
     }
 }
 
@@ -71,12 +77,19 @@ pub enum SelectionMode {
 }
 
 impl SelectionMode {
-    const ALL: [SelectionMode; 3] =
-        [SelectionMode::RoundRobin, SelectionMode::ForcedRoundRobin, SelectionMode::PreferFirst];
+    const ALL: [SelectionMode; 3] = [
+        SelectionMode::RoundRobin,
+        SelectionMode::ForcedRoundRobin,
+        SelectionMode::PreferFirst,
+    ];
 
     /// `ScrollOptionBehaviour`'s saved `ScrollValue`.
     pub fn from_ordinal(value: i32) -> Self {
-        usize::try_from(value).ok().and_then(|i| Self::ALL.get(i)).copied().unwrap_or(Self::ALL[0])
+        usize::try_from(value)
+            .ok()
+            .and_then(|i| Self::ALL.get(i))
+            .copied()
+            .unwrap_or(Self::ALL[0])
     }
 
     pub fn ordinal(self) -> i32 {
@@ -126,7 +139,12 @@ pub struct Angles {
 }
 
 /// `ArmAngleTarget.NO_TARGET`: the arm folded at rest.
-pub const NO_TARGET: Angles = Angles { base: 0.0, lower: 135.0, upper: 45.0, head: 0.0 };
+pub const NO_TARGET: Angles = Angles {
+    base: 0.0,
+    lower: 135.0,
+    upper: 45.0,
+    head: 0.0,
+};
 
 impl Angles {
     pub fn to_array(self) -> [f32; 4] {
@@ -134,7 +152,12 @@ impl Angles {
     }
 
     pub fn from_array(a: [f32; 4]) -> Self {
-        Self { base: a[0], lower: a[1], upper: a[2], head: a[3] }
+        Self {
+            base: a[0],
+            lower: a[1],
+            upper: a[2],
+            head: a[3],
+        }
     }
 }
 
@@ -212,8 +235,14 @@ pub fn target_angles(arm: Pos, point: [f64; 3], claw: Dir, ceiling: bool) -> Ang
     }
     let horizontal_head = (head_diff[0] * head_diff[0] + head_diff[2] * head_diff[2]).sqrt() as f32;
     let head_angle = (f64::from(alpha) + f64::from(beta) + 135.0
-        - f64::from(deg(head_diff[1].atan2(f64::from(horizontal_head))))) as f32;
-    Angles { base, lower: alpha, upper: beta, head: -head_angle }
+        - f64::from(deg(head_diff[1].atan2(f64::from(horizontal_head)))))
+        as f32;
+    Angles {
+        base,
+        lower: alpha,
+        upper: beta,
+        head: -head_angle,
+    }
 }
 
 /// `AngleHelper.getShortestAngleDiff`.
@@ -240,7 +269,11 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub const REST: Motion = Motion { previous: NO_TARGET, previous_base: 0.0, target: None };
+    pub const REST: Motion = Motion {
+        previous: NO_TARGET,
+        previous_base: 0.0,
+        target: None,
+    };
 
     /// What `ArmBlockEntity.read` does when the phase or the target index changes: the point
     /// the arm was at (if it was moving to one) becomes the previous target.
@@ -258,13 +291,21 @@ impl Motion {
 /// rest (the first half) and then unfold to the point.
 pub fn pose(progress: f32, motion: &Motion) -> Angles {
     let target = motion.target;
-    let base = angle_lerp(progress, motion.previous_base, target.map_or(motion.previous_base, |t| t.base));
+    let base = angle_lerp(
+        progress,
+        motion.previous_base,
+        target.map_or(motion.previous_base, |t| t.base),
+    );
     let (from, to) = if progress < 0.5 {
         (motion.previous, NO_TARGET)
     } else {
         (NO_TARGET, target.unwrap_or(NO_TARGET))
     };
-    let p = if progress == 1.0 { 1.0 } else { (progress % 0.5) * 2.0 };
+    let p = if progress == 1.0 {
+        1.0
+    } else {
+        (progress % 0.5) * 2.0
+    };
     let lerp = |a: f32, b: f32| a + (b - a) * p;
     Angles {
         base,
@@ -288,7 +329,10 @@ pub fn rave(time: f32, salt: i32, ticks: i64) -> ([f32; 4], u32) {
     let mix = |p: f32, a: f32, b: f32| a + (b - a) * p;
     let lower = mix(((t / 4.0).sin() + 1.0) / 2.0, -45.0, 15.0);
     let upper = mix(((t / 8.0).sin() + 1.0) / 4.0, -45.0, 95.0);
-    ([(t * 10.0) % 360.0, lower, upper, -lower], rainbow_color((ticks * 100) as i32))
+    (
+        [(t * 10.0) % 360.0, lower, upper, -lower],
+        rainbow_color((ticks * 100) as i32),
+    )
 }
 
 /// Catnip's `Color.rainbowColor`: a hue round the wheel by `step` (1536 to a turn), 0xRRGGBB.
@@ -324,7 +368,11 @@ pub fn claw_offset(has_item: bool, is_block_item: bool, flip: i32) -> [f32; 3] {
 
 /// `ArmRenderer`'s scale and drop of the item in the claw: `(scale, down)`.
 pub fn held_item_fit(is_block_item: bool) -> (f32, f32) {
-    if is_block_item { (0.5, 9.0 / 16.0) } else { (0.625, 10.0 / 16.0) }
+    if is_block_item {
+        (0.5, 9.0 / 16.0)
+    } else {
+        (0.625, 10.0 / 16.0)
+    }
 }
 
 // --- the cycle (`ArmBlockEntity.tick` and what it calls) ----------------------------------------
@@ -450,8 +498,16 @@ pub fn distributable<S: Clone, E: Env<S>>(env: &mut E, index: usize, slot: usize
 
 /// The search in `searchForItem` and `searchForDestination`: where to start, how far to look.
 fn scan(mode: SelectionMode, last: i32, count: usize) -> (usize, usize) {
-    let start = if mode == SelectionMode::PreferFirst { 0 } else { (last + 1).max(0) as usize };
-    let range = if mode == SelectionMode::ForcedRoundRobin { (last + 2).max(0) as usize } else { count };
+    let start = if mode == SelectionMode::PreferFirst {
+        0
+    } else {
+        (last + 1).max(0) as usize
+    };
+    let range = if mode == SelectionMode::ForcedRoundRobin {
+        (last + 2).max(0) as usize
+    } else {
+        count
+    };
     (start, range.min(count))
 }
 
@@ -468,7 +524,11 @@ fn wrap(mode: SelectionMode, found: bool, mut last: i32, count: usize) -> i32 {
 
 /// `selectIndex`.
 fn select<S>(arm: &mut Arm<S>, input: bool, index: usize, ev: &mut Events) {
-    arm.phase = if input { Phase::MoveToInput } else { Phase::MoveToOutput };
+    arm.phase = if input {
+        Phase::MoveToInput
+    } else {
+        Phase::MoveToOutput
+    };
     arm.index = index as i32;
     arm.progress = 0.0;
     if input {
@@ -537,7 +597,9 @@ fn collect_item<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, ev: &mut Eve
                 continue;
             }
             let previous = arm.held.take();
-            arm.held = env.extract(i, slot, amount, false).filter(|s| env.count(s) > 0);
+            arm.held = env
+                .extract(i, slot, amount, false)
+                .filter(|s| env.count(s) > 0);
             arm.phase = Phase::SearchOutputs;
             arm.progress = 0.0;
             arm.index = -1;
@@ -565,7 +627,11 @@ fn deposit_item<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, ev: &mut Eve
         let remainder = env.insert(i, held, false);
         arm.held = Some(remainder).filter(|s| env.count(s) > 0);
     }
-    arm.phase = if arm.held.is_none() { Phase::SearchInputs } else { Phase::SearchOutputs };
+    arm.phase = if arm.held.is_none() {
+        Phase::SearchInputs
+    } else {
+        Phase::SearchOutputs
+    };
     arm.progress = 0.0;
     arm.index = -1;
     ev.changed = true;
@@ -581,7 +647,11 @@ fn lazy_tick<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, ev: &mut Events
             // `checkForMusic`.
             let music = env.has_music();
             if music != (arm.phase == Phase::Dancing) {
-                arm.phase = if music { Phase::Dancing } else { Phase::SearchInputs };
+                arm.phase = if music {
+                    Phase::Dancing
+                } else {
+                    Phase::SearchInputs
+                };
                 ev.changed = true;
             }
         }
@@ -593,7 +663,12 @@ fn lazy_tick<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, ev: &mut Events
 /// One server tick of `ArmBlockEntity.tick` after the kinetic part: `progress` is what it was
 /// last tick, `rate` this tick's step (see [`rate`]) and `lazy_due` whether the lazy tick
 /// counter ran out.
-pub fn tick<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, rate: f32, lazy_due: bool) -> Events {
+pub fn tick<S: Clone, E: Env<S>>(
+    arm: &mut Arm<S>,
+    env: &mut E,
+    rate: f32,
+    lazy_due: bool,
+) -> Events {
     let mut ev = Events::default();
     if lazy_due {
         lazy_tick(arm, env, &mut ev);
@@ -624,7 +699,11 @@ pub fn tick<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, rate: f32, lazy_
 /// `redstoneUpdate`: the arm's redstone lock follows the signal; unlocked, it looks for an input
 /// at once. (Create looks whatever the phase; here only while the arm searches, so a held stack
 /// is never overwritten.)
-pub fn redstone_update<S: Clone, E: Env<S>>(arm: &mut Arm<S>, env: &mut E, powered: bool) -> Events {
+pub fn redstone_update<S: Clone, E: Env<S>>(
+    arm: &mut Arm<S>,
+    env: &mut E,
+    powered: bool,
+) -> Events {
     let mut ev = Events::default();
     if powered == arm.locked {
         return ev;
@@ -758,7 +837,11 @@ mod tests {
     #[test]
     fn round_robin_cycles_and_prefer_first_does_not() {
         let mut world = World {
-            inputs: vec![vec![Some(("a", 9))], vec![Some(("a", 9))], vec![Some(("a", 9))]],
+            inputs: vec![
+                vec![Some(("a", 9))],
+                vec![Some(("a", 9))],
+                vec![Some(("a", 9))],
+            ],
             outputs: vec![("a", 999)],
             ..World::default()
         };
@@ -814,7 +897,10 @@ mod tests {
 
     #[test]
     fn a_record_makes_it_dance() {
-        let mut world = World { music: true, ..World::default() };
+        let mut world = World {
+            music: true,
+            ..World::default()
+        };
         let mut arm: Arm<St> = Arm::new();
         arm.progress = 1.0;
         let ev = tick(&mut arm, &mut world, 0.25, true);
@@ -859,16 +945,28 @@ mod tests {
 
     #[test]
     fn the_pose_folds_back_before_it_unfolds() {
-        let target = Angles { base: 90.0, lower: 60.0, upper: 80.0, head: -30.0 };
+        let target = Angles {
+            base: 90.0,
+            lower: 60.0,
+            upper: 80.0,
+            head: -30.0,
+        };
         let motion = Motion::REST.after(None, Some(target));
         let start = pose(0.0, &motion);
-        assert_eq!((start.lower, start.upper), (NO_TARGET.lower, NO_TARGET.upper));
+        assert_eq!(
+            (start.lower, start.upper),
+            (NO_TARGET.lower, NO_TARGET.upper)
+        );
         let half = pose(0.5, &motion);
         assert_eq!((half.lower, half.upper), (NO_TARGET.lower, NO_TARGET.upper));
         let end = pose(1.0, &motion);
         assert_eq!((end.lower, end.upper, end.base), (60.0, 80.0, 90.0));
         // Leaving a point: it folds to rest and the base keeps the angle it had.
-        let back = Motion { previous: target, previous_base: 90.0, target: None };
+        let back = Motion {
+            previous: target,
+            previous_base: 90.0,
+            target: None,
+        };
         assert_eq!(pose(0.0, &back).lower, 60.0);
         assert_eq!(pose(1.0, &back).lower, NO_TARGET.lower);
         assert_eq!(pose(1.0, &back).base, 90.0);
@@ -887,7 +985,10 @@ mod tests {
             assert_eq!(Phase::from_name(p.name()), p);
         }
         assert_eq!(SelectionMode::PreferFirst.next(), SelectionMode::RoundRobin);
-        assert_eq!(SelectionMode::from_ordinal(1), SelectionMode::ForcedRoundRobin);
+        assert_eq!(
+            SelectionMode::from_ordinal(1),
+            SelectionMode::ForcedRoundRobin
+        );
         assert_eq!(SelectionMode::from_ordinal(9), SelectionMode::RoundRobin);
     }
 }

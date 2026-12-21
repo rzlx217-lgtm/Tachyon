@@ -23,18 +23,18 @@
 //!   (`hourAngle = 0; minuteAngle = 0; applyRotations()`).
 //! - Hands are drawn as their block models only; the block's top turns with the hour hand.
 
+use crate::compat::TextExt;
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::bearing as bearing_rules;
 use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::TextExt;
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks,
-    Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    Text, UseItemOnEvent,
-};
 
 use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, Moving, RUNNING, SYNC_TIME,
@@ -90,7 +90,10 @@ fn clock_of(nbt: &Compound, facing: Dir, rpm: f32) -> Clock {
 }
 
 fn angles_of(nbt: &Compound) -> (f32, f32) {
-    (util::float(nbt, HOUR_ANGLE).unwrap_or(0.0), util::float(nbt, MINUTE_ANGLE).unwrap_or(0.0))
+    (
+        util::float(nbt, HOUR_ANGLE).unwrap_or(0.0),
+        util::float(nbt, MINUTE_ANGLE).unwrap_or(0.0),
+    )
 }
 
 fn store_snapshot(entity: &mut ModBlockEntity, angles: (f32, f32), now: i64) {
@@ -114,11 +117,20 @@ fn new_entity() -> Compound {
 }
 
 /// `ClockworkBearingBlockEntity.assemble`. Returns whether the clock runs now.
-fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: Dir, now: i64, manual: bool) -> bool {
+fn assemble(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    facing: Dir,
+    now: i64,
+    manual: bool,
+) -> bool {
     let dimension = host.dimension().to_owned();
     engine::prepare(host);
     let arms = {
-        let Some(world) = HostWorld::new(&*host) else { return false };
+        let Some(world) = HostWorld::new(&*host) else {
+            return false;
+        };
         rules::assemble(&world, pos, facing)
     };
     let arms = match arms {
@@ -140,7 +152,11 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
     // Both hands are read before either leaves the world.
     let hour_anchor = arms.hour.anchor;
     let hour = engine::capture(host, hour_anchor, &arms.hour.found.blocks, &[], &|p| {
-        [p[0] - hour_anchor[0], p[1] - hour_anchor[1], p[2] - hour_anchor[2]]
+        [
+            p[0] - hour_anchor[0],
+            p[1] - hour_anchor[1],
+            p[2] - hour_anchor[2],
+        ]
     });
     let minute = arms.minute.as_ref().map(|(arm, offset)| {
         let anchor = arm.anchor;
@@ -149,22 +165,37 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
         });
         (moving, *offset)
     });
-    engine::remove_from_world(host, &hour, &|local| add(local, hour_anchor), &mut |_, _, _| false);
+    engine::remove_from_world(
+        host,
+        &hour,
+        &|local| add(local, hour_anchor),
+        &mut |_, _, _| false,
+    );
     engine::set_live(&dimension, pos, hour.clone());
-    entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(hour.to_nbt(false)));
+    entity
+        .nbt
+        .insert(CONTRAPTION.into(), Tag::Compound(hour.to_nbt(false)));
     if let Some((moving, offset)) = &minute {
         let anchor = moving.anchor;
-        engine::remove_from_world(host, moving, &|local| add(local, anchor), &mut |_, _, _| false);
+        engine::remove_from_world(host, moving, &|local| add(local, anchor), &mut |_, _, _| {
+            false
+        });
         engine::set_live(&dimension, minute_key(pos), moving.clone());
-        entity.nbt.insert(MINUTE.into(), Tag::Compound(moving.to_nbt(false)));
+        entity
+            .nbt
+            .insert(MINUTE.into(), Tag::Compound(moving.to_nbt(false)));
         entity.nbt.insert(OFFSET.into(), Tag::Int(*offset));
     } else {
         util::remove(&mut entity.nbt, MINUTE);
         entity.nbt.insert(OFFSET.into(), Tag::Int(0));
     }
     entity.nbt.insert(RUNNING.into(), flag(true));
-    entity.nbt.insert(NATURAL.into(), flag(dimension == "minecraft:overworld"));
-    entity.nbt.insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
+    entity
+        .nbt
+        .insert(NATURAL.into(), flag(dimension == "minecraft:overworld"));
+    entity
+        .nbt
+        .insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
     store_snapshot(entity, (0.0, 0.0), now);
     engine::store_exception(entity, None);
     host.block_entity_sync(pos);
@@ -200,14 +231,20 @@ fn stop(entity: &mut ModBlockEntity, now: i64) {
 
 fn node(facing: Dir) -> Node {
     // `BearingBlock.hasShaftTowards`: the one shaft is out of the back.
-    Node { impact: rules::IMPACT, ..Node::passive(Kind::shafts(&[bearing_rules::shaft_face(facing)])) }
+    Node {
+        impact: rules::IMPACT,
+        ..Node::passive(Kind::shafts(&[bearing_rules::shaft_face(facing)]))
+    }
 }
 
 /// The update tag's part for the minute hand (see `engine::client_contraption`).
 fn client_minute(entity: &ModBlockEntity) -> Tag {
     match util::get(&entity.nbt, MINUTE) {
         Some(Tag::Compound(saved)) if util::boolean(&entity.nbt, RUNNING) => {
-            Moving::from_nbt(saved).map_or_else(|| Tag::Compound(Compound::new()), |m| Tag::Compound(m.to_nbt(true)))
+            Moving::from_nbt(saved).map_or_else(
+                || Tag::Compound(Compound::new()),
+                |m| Tag::Compound(m.to_nbt(true)),
+            )
         }
         _ => Tag::Compound(Compound::new()),
     }
@@ -218,7 +255,11 @@ impl Hooks for Clockwork {
         event.models.push(TOP.to_owned());
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), new_entity()))
     }
 
@@ -233,7 +274,9 @@ impl Hooks for Clockwork {
             return;
         }
         let pos = event.pos;
-        let Some(facing) = util::facing(host, pos, "facing") else { return };
+        let Some(facing) = util::facing(host, pos, "facing") else {
+            return;
+        };
         let previous = kinetic::speed(event.entity);
         let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node(facing)) else {
             return; // The network jammed and the block broke.
@@ -296,12 +339,17 @@ impl Hooks for Clockwork {
                 now,
             );
             store_snapshot(entity, angles, now);
-            entity.nbt.insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
+            entity
+                .nbt
+                .insert(DAY_OFFSET.into(), Tag::Long(host.day_time() - now));
             host.block_entity_sync(pos);
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if entity.id != ID {
             return None;
@@ -311,8 +359,14 @@ impl Hooks for Clockwork {
         let (hour, minute) = angles_of(&entity.nbt);
         util::set_float(&mut tag, HOUR_ANGLE, hour);
         util::set_float(&mut tag, MINUTE_ANGLE, minute);
-        tag.insert(SYNC_TIME.into(), Tag::Long(util::long(&entity.nbt, SYNC_TIME)));
-        tag.insert(DAY_OFFSET.into(), Tag::Long(util::long(&entity.nbt, DAY_OFFSET)));
+        tag.insert(
+            SYNC_TIME.into(),
+            Tag::Long(util::long(&entity.nbt, SYNC_TIME)),
+        );
+        tag.insert(
+            DAY_OFFSET.into(),
+            Tag::Long(util::long(&entity.nbt, DAY_OFFSET)),
+        );
         tag.insert(NATURAL.into(), flag(util::boolean(&entity.nbt, NATURAL)));
         tag.insert(MODE.into(), Tag::Int(util::int(&entity.nbt, MODE)));
         tag.insert(OFFSET.into(), Tag::Int(util::int(&entity.nbt, OFFSET)));
@@ -332,7 +386,10 @@ impl Hooks for Clockwork {
         if event.block != ID {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let rpm = kinetic::speed(event.entity);
@@ -344,13 +401,27 @@ impl Hooks for Clockwork {
         let snapshot_time = util::long(&event.entity.nbt, SYNC_TIME);
         let frame = draw.game_time as f64 + f64::from(draw.partial);
         let whole = frame.floor() as i64;
-        let here = if running { clock.angles_at(angles_of(&event.entity.nbt), snapshot_time, whole) } else { (0.0, 0.0) };
+        let here = if running {
+            clock.angles_at(angles_of(&event.entity.nbt), snapshot_time, whole)
+        } else {
+            (0.0, 0.0)
+        };
         // `Mth.lerp(partialTicks, hourAngle, hourAngle + getHourArmSpeed())`.
         let partial = (frame - whole as f64) as f32;
-        let ahead = if running { clock.step_tick(here, whole + 1) } else { here };
+        let ahead = if running {
+            clock.step_tick(here, whole + 1)
+        } else {
+            here
+        };
         let lerp = |a: f32, b: f32| a + (b - a) * partial;
-        let hour = lerp(here.0, here.0 + (ahead.0 - here.0 + 540.0).rem_euclid(360.0) - 180.0);
-        let minute = lerp(here.1, here.1 + (ahead.1 - here.1 + 540.0).rem_euclid(360.0) - 180.0);
+        let hour = lerp(
+            here.0,
+            here.0 + (ahead.0 - here.0 + 540.0).rem_euclid(360.0) - 180.0,
+        );
+        let minute = lerp(
+            here.1,
+            here.1 + (ahead.1 - here.1 + 540.0).rem_euclid(360.0) - 180.0,
+        );
 
         let axis = facing.axis().unit();
         draw.push();
@@ -390,14 +461,21 @@ impl Hooks for Clockwork {
     }
 
     /// Where the hands turn: cubes about both anchors as wide as their farthest block.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != ID {
             return;
         }
         let pos = event.pos;
-        for parsed in [engine::parsed(pos, event.entity), engine::parsed_with(minute_key(pos), event.entity, MINUTE)]
-            .into_iter()
-            .flatten()
+        for parsed in [
+            engine::parsed(pos, event.entity),
+            engine::parsed_with(minute_key(pos), event.entity, MINUTE),
+        ]
+        .into_iter()
+        .flatten()
         {
             let e = parsed.extent;
             let reach = (0..6).map(|i| e[i].abs()).max().unwrap_or(0) + 2;
@@ -419,8 +497,11 @@ impl Hooks for Clockwork {
         if &*context.item != ID {
             return None;
         }
-        let facing = drill_rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        let facing =
+            drill_rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// The Wrench turns the bearing and sets its hands down (`ClockworkBearingBlock.onWrenched`).
@@ -454,11 +535,16 @@ impl Hooks for Clockwork {
         if host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
@@ -472,9 +558,13 @@ impl Hooks for Clockwork {
             });
             host.block_entity_sync(pos);
             let (key, english) = next.label();
-            let line = Text::translate_with_fallback("create.contraptions.clockwork.clock_hands", "Clock Hand Arrangement", &[])
-                .append(Text::literal(": "))
-                .append(Text::translate_with_fallback(key, english, &[]));
+            let line = Text::translate_with_fallback(
+                "create.contraptions.clockwork.clock_hands",
+                "Clock Hand Arrangement",
+                &[],
+            )
+            .append(Text::literal(": "))
+            .append(Text::translate_with_fallback(key, english, &[]));
             host.action_bar(player.uuid, line);
             return Flow::Cancel;
         }
@@ -494,7 +584,9 @@ impl Hooks for Clockwork {
         if host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(entity) = host.mod_block_entity(pos) else { return Flow::Continue };
+        let Some(entity) = host.mod_block_entity(pos) else {
+            return Flow::Continue;
+        };
         if !util::boolean(&entity.nbt, RUNNING) {
             return Flow::Continue;
         }
@@ -502,4 +594,3 @@ impl Hooks for Clockwork {
         Flow::Continue
     }
 }
-

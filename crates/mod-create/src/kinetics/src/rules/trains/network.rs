@@ -23,8 +23,9 @@
 
 use super::bezier::BezierConnection;
 use super::graph::{
-    DiscoveredLocation, EdgeData, EdgePointRef, EdgePointStorage, EdgePointType, NodeId, PASSIVE_GROUP, TrackEdge,
-    TrackEdgeIntersection, TrackEdgePoint, TrackNode, TrackNodeLocation, Uuid,
+    DiscoveredLocation, EdgeData, EdgePointRef, EdgePointStorage, EdgePointType, NodeId,
+    PASSIVE_GROUP, TrackEdge, TrackEdgeIntersection, TrackEdgePoint, TrackNode, TrackNodeLocation,
+    Uuid,
 };
 use super::signal::SignalEdgeGroup;
 use super::vec::{Vec3, distance_to};
@@ -33,30 +34,85 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// What changed, for the trains and the network layer (`TrackGraphSync`, `Create.RAILWAYS.trains`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum RailEvent {
-    NodeAdded { graph: Uuid, node: NodeId },
-    NodeRemoved { graph: Uuid, node: NodeId, location: TrackNodeLocation },
-    EdgeAdded { graph: Uuid, from: NodeId, to: NodeId },
-    EdgeDataChanged { graph: Uuid, from: NodeId, to: NodeId },
-    GraphRemoved { graph: Uuid },
-    GraphSplit { from: Uuid, new: Vec<Uuid> },
+    NodeAdded {
+        graph: Uuid,
+        node: NodeId,
+    },
+    NodeRemoved {
+        graph: Uuid,
+        node: NodeId,
+        location: TrackNodeLocation,
+    },
+    EdgeAdded {
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+    },
+    EdgeDataChanged {
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+    },
+    GraphRemoved {
+        graph: Uuid,
+    },
+    GraphSplit {
+        from: Uuid,
+        new: Vec<Uuid>,
+    },
     /// `TrackGraphMergeEvent(other, graph)`: `from` was folded into `into`.
-    GraphMerged { from: Uuid, into: Uuid },
-    PointAdded { graph: Uuid, ty: EdgePointType, id: Uuid },
-    PointRemoved { graph: Uuid, ty: EdgePointType, id: Uuid },
+    GraphMerged {
+        from: Uuid,
+        into: Uuid,
+    },
+    PointAdded {
+        graph: Uuid,
+        ty: EdgePointType,
+        id: Uuid,
+    },
+    PointRemoved {
+        graph: Uuid,
+        ty: EdgePointType,
+        id: Uuid,
+    },
     /// `point.invalidate(level)`: the block entities at these positions must drop their point.
-    PointInvalidated { graph: Uuid, ty: EdgePointType, id: Uuid, block_entities: Vec<crate::Pos> },
-    GroupCreated { id: Uuid, color: super::signal::EdgeGroupColor },
-    GroupRemoved { id: Uuid },
+    PointInvalidated {
+        graph: Uuid,
+        ty: EdgePointType,
+        id: Uuid,
+        block_entities: Vec<crate::Pos>,
+    },
+    GroupCreated {
+        id: Uuid,
+        color: super::signal::EdgeGroupColor,
+    },
+    GroupRemoved {
+        id: Uuid,
+    },
     /// `train.isTravellingOn(node)` while its node is removed: `train.detachFromTracks()`.
     /// `edges` are the edges that touched the node (both directions), as they were, for the trains'
     /// migration data (`TrainMigration` reads the edge a point was on).
-    TrainsOnNodeRemoved { graph: Uuid, node: NodeId, edges: Vec<TrackEdge> },
+    TrainsOnNodeRemoved {
+        graph: Uuid,
+        node: NodeId,
+        edges: Vec<TrackEdge>,
+    },
     /// A node moved to another graph: trains travelling on it take the new graph (`train.graph = target`).
-    NodeTransferred { from: Uuid, to: Uuid, node: NodeId },
+    NodeTransferred {
+        from: Uuid,
+        to: Uuid,
+        node: NodeId,
+    },
     /// A whole graph moved into another (`transferAll`).
-    GraphTransferred { from: Uuid, to: Uuid },
+    GraphTransferred {
+        from: Uuid,
+        to: Uuid,
+    },
     /// `SignalPropagator.notifyTrains`: trains travelling on these edges must rebuild their signal blocks.
-    SignalBlocksStale { graph: Uuid, edges: Vec<(NodeId, NodeId)> },
+    SignalBlocksStale {
+        graph: Uuid,
+        edges: Vec<(NodeId, NodeId)>,
+    },
 }
 
 /// What `removeNode` took out of a graph, for the cross-graph part.
@@ -142,13 +198,19 @@ impl TrackGraph {
 
     /// Every directed edge as `(from, to)`.
     pub fn edge_keys(&self) -> Vec<(NodeId, NodeId)> {
-        self.connections.iter().flat_map(|(a, m)| m.keys().map(move |b| (*a, *b))).collect()
+        self.connections
+            .iter()
+            .flat_map(|(a, m)| m.keys().map(move |b| (*a, *b)))
+            .collect()
     }
 
     /// `getChecksum()`: the sum of the node ids, cached (0 means "not computed").
     pub fn checksum(&mut self) -> i32 {
         if self.checksum == 0 {
-            self.checksum = self.nodes.values().fold(0_i32, |a, n| a.wrapping_add(n.net_id));
+            self.checksum = self
+                .nodes
+                .values()
+                .fold(0_i32, |a, n| a.wrapping_add(n.net_id));
         }
         self.checksum
     }
@@ -178,7 +240,11 @@ impl TrackGraph {
 
     /// `loadNode(location, netId, normal)`.
     pub fn load_node(&mut self, location: TrackNodeLocation, net_id: NodeId, normal: Vec3) {
-        self.add_node(TrackNode { location, net_id, normal });
+        self.add_node(TrackNode {
+            location,
+            net_id,
+            normal,
+        });
     }
 
     /// `disconnectNodes(node1, node2)`: drops the edge both ways.
@@ -236,13 +302,22 @@ impl TrackGraph {
         self.nodes_by_id.remove(&removed.net_id);
         self.invalidate_bounds();
 
-        let mut out = RemovedNode { removed: removed.clone(), points: Vec::new(), intersections: Vec::new(), edges: Vec::new() };
+        let mut out = RemovedNode {
+            removed: removed.clone(),
+            points: Vec::new(),
+            intersections: Vec::new(),
+            edges: Vec::new(),
+        };
         let Some(connections) = self.connections.remove(&removed.net_id) else {
             return Some(out);
         };
         for (other, edge) in &connections {
             out.edges.push(edge.clone());
-            if let Some(reverse) = self.connections.get(other).and_then(|m| m.get(&removed.net_id)) {
+            if let Some(reverse) = self
+                .connections
+                .get(other)
+                .and_then(|m| m.get(&removed.net_id))
+            {
                 out.edges.push(reverse.clone());
             }
             for r in &edge.edge_data.points {
@@ -267,8 +342,12 @@ impl TrackGraph {
     /// `transfer(level, node, target)`: moves a node, the edges leaving it and the points on them.
     /// Nodes are located by id, so edges leaving a node stay with the node.
     fn transfer_node(&mut self, node: NodeId, target: &mut TrackGraph) {
-        let Some(loc) = self.nodes_by_id.get(&node).copied() else { return };
-        let Some(n) = self.nodes.get(&loc).cloned() else { return };
+        let Some(loc) = self.nodes_by_id.get(&node).copied() else {
+            return;
+        };
+        let Some(n) = self.nodes.get(&loc).cloned() else {
+            return;
+        };
         target.add_node(n);
         target.invalidate_bounds();
 
@@ -364,7 +443,10 @@ impl RailNetworks {
     /// `putGraphWithDefaultGroup(graph)`: the graph and the fallback signal edge group named by its id.
     pub fn put_graph_with_default_group(&mut self, graph: TrackGraph) {
         let group = SignalEdgeGroup::new(graph.id).as_fallback();
-        self.events.push(RailEvent::GroupCreated { id: graph.id, color: group.color });
+        self.events.push(RailEvent::GroupCreated {
+            id: graph.id,
+            color: group.color,
+        });
         self.signal_edge_groups.insert(graph.id, group);
         self.put_graph(graph);
     }
@@ -390,12 +472,19 @@ impl RailNetworks {
 
     /// `getGraph(level, vertex)`: the first graph with a node there.
     pub fn get_graph(&self, vertex: &TrackNodeLocation) -> Option<Uuid> {
-        self.graphs.iter().find(|(_, g)| g.locate_node(vertex).is_some()).map(|(id, _)| *id)
+        self.graphs
+            .iter()
+            .find(|(_, g)| g.locate_node(vertex).is_some())
+            .map(|(id, _)| *id)
     }
 
     /// `getGraphs(level, vertex)`: every graph with a node there.
     pub fn get_graphs(&self, vertex: &TrackNodeLocation) -> Vec<Uuid> {
-        self.graphs.iter().filter(|(_, g)| g.locate_node(vertex).is_some()).map(|(id, _)| *id).collect()
+        self.graphs
+            .iter()
+            .filter(|(_, g)| g.locate_node(vertex).is_some())
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     // --- nodes ---------------------------------------------------------------------------
@@ -403,25 +492,47 @@ impl RailNetworks {
     /// `createNodeIfAbsent(location)`: adds a node with a fresh id; false if one is already there.
     pub fn create_node_if_absent(&mut self, graph: Uuid, location: &DiscoveredLocation) -> bool {
         let net_id = self.next_node_id();
-        let Some(g) = self.graphs.get_mut(&graph) else { return false };
+        let Some(g) = self.graphs.get_mut(&graph) else {
+            return false;
+        };
         let normal = location.normal.unwrap_or([0.0, 1.0, 0.0]);
-        if !g.add_node_if_absent(TrackNode { location: location.loc, net_id, normal }) {
+        if !g.add_node_if_absent(TrackNode {
+            location: location.loc,
+            net_id,
+            normal,
+        }) {
             // The id was not used; Java's counter has moved on, ours stays gapless.
             self.node_net_id -= 1;
             return false;
         }
         g.invalidate_bounds();
-        self.events.push(RailEvent::NodeAdded { graph, node: net_id });
+        self.events.push(RailEvent::NodeAdded {
+            graph,
+            node: net_id,
+        });
         self.mark_tracks_dirty();
         true
     }
 
     /// `removeNode(level, location)`. With `with_level` the points on its edges are invalidated and
     /// the crossings they had in other graphs are removed; without, they are just dropped.
-    pub fn remove_node(&mut self, graph: Uuid, location: &TrackNodeLocation, with_level: bool) -> bool {
-        let Some(g) = self.graphs.get_mut(&graph) else { return false };
-        let Some(r) = g.remove_node_local(location) else { return false };
-        self.events.push(RailEvent::TrainsOnNodeRemoved { graph, node: r.removed.net_id, edges: r.edges.clone() });
+    pub fn remove_node(
+        &mut self,
+        graph: Uuid,
+        location: &TrackNodeLocation,
+        with_level: bool,
+    ) -> bool {
+        let Some(g) = self.graphs.get_mut(&graph) else {
+            return false;
+        };
+        let Some(r) = g.remove_node_local(location) else {
+            return false;
+        };
+        self.events.push(RailEvent::TrainsOnNodeRemoved {
+            graph,
+            node: r.removed.net_id,
+            edges: r.edges.clone(),
+        });
 
         if with_level {
             for p in &r.points {
@@ -446,15 +557,24 @@ impl RailNetworks {
         _target_node2: &TrackNode,
     ) {
         let (n1, n2) = {
-            let Some(g) = self.graphs.get(&graph) else { return };
-            let (Some(a), Some(b)) = (g.locate_node(&intersection.target[0]), g.locate_node(&intersection.target[1]))
-            else {
+            let Some(g) = self.graphs.get(&graph) else {
+                return;
+            };
+            let (Some(a), Some(b)) = (
+                g.locate_node(&intersection.target[0]),
+                g.locate_node(&intersection.target[1]),
+            ) else {
                 return;
             };
             (a.net_id, b.net_id)
         };
         for (from, to) in [(n1, n2), (n2, n1)] {
-            if self.graphs.get(&graph).and_then(|g| g.edge(from, to)).is_some() {
+            if self
+                .graphs
+                .get(&graph)
+                .and_then(|g| g.edge(from, to))
+                .is_some()
+            {
                 self.edge_remove_intersection(graph, from, to, intersection.id);
             }
         }
@@ -472,8 +592,13 @@ impl RailNetworks {
         turn: Option<BezierConnection>,
     ) {
         let (node1, node2) = {
-            let Some(g) = self.graphs.get(&graph) else { return };
-            let (Some(a), Some(b)) = (g.locate_node(&location.loc), g.locate_node(&location2.loc)) else { return };
+            let Some(g) = self.graphs.get(&graph) else {
+                return;
+            };
+            let (Some(a), Some(b)) = (g.locate_node(&location.loc), g.locate_node(&location2.loc))
+            else {
+                return;
+            };
             (a.clone(), b.clone())
         };
 
@@ -485,7 +610,13 @@ impl RailNetworks {
         let serial1 = self.next_edge_serial();
         let serial2 = self.next_edge_serial();
         let mut edge = TrackEdge::new(&node1, &node2, turn.clone(), material.clone(), serial1);
-        let mut edge2 = TrackEdge::new(&node2, &node1, turn.as_ref().map(|t| t.secondary()), material, serial2);
+        let mut edge2 = TrackEdge::new(
+            &node2,
+            &node1,
+            turn.as_ref().map(|t| t.secondary()),
+            material,
+            serial2,
+        );
 
         // Find the crossings first (read-only), then apply them.
         struct Crossing {
@@ -502,13 +633,28 @@ impl RailNetworks {
         let mut found: Vec<Crossing> = Vec::new();
         let graph_ids: Vec<Uuid> = self.graphs.keys().copied().collect();
         for gid in graph_ids {
-            let mut work: Vec<(NodeId, NodeId, Vec<[f64; 2]>, f64, TrackNodeLocation, TrackNodeLocation, bool)> = Vec::new();
+            let mut work: Vec<(
+                NodeId,
+                NodeId,
+                Vec<[f64; 2]>,
+                f64,
+                TrackNodeLocation,
+                TrackNodeLocation,
+                bool,
+            )> = Vec::new();
             {
                 let g = &self.graphs[&gid];
                 for (other1, conns) in &g.connections {
-                    let Some(other_loc1) = g.get_node(*other1).map(|n| n.location) else { continue };
+                    let Some(other_loc1) = g.get_node(*other1).map(|n| n.location) else {
+                        continue;
+                    };
                     for (other2, other_edge) in conns {
-                        if gid == graph && (*other1 == node1.net_id || *other2 == node1.net_id || *other1 == node2.net_id || *other2 == node2.net_id) {
+                        if gid == graph
+                            && (*other1 == node1.net_id
+                                || *other2 == node1.net_id
+                                || *other1 == node2.net_id
+                                || *other2 == node2.net_id)
+                        {
                             continue;
                         }
                         if other_edge.is_inter_dimensional() || edge.is_inter_dimensional() {
@@ -577,7 +723,13 @@ impl RailNetworks {
                 }
                 if let Some((a, b)) = c.other_reverse {
                     if let Some(oe) = g.edge_mut(a, b) {
-                        if add_intersection(&mut oe.edge_data, c.id, c.other_length - c.t, mine, c.s) {
+                        if add_intersection(
+                            &mut oe.edge_data,
+                            c.id,
+                            c.other_length - c.t,
+                            mine,
+                            c.s,
+                        ) {
                             let k = (oe.node1, oe.node2, oe.serial);
                             g.defer_intersection_update(k.0, k.1, k.2);
                         }
@@ -592,8 +744,16 @@ impl RailNetworks {
         }
         g.put_connection(node1.net_id, node2.net_id, edge);
         g.put_connection(node2.net_id, node1.net_id, edge2);
-        self.events.push(RailEvent::EdgeAdded { graph, from: node1.net_id, to: node2.net_id });
-        self.events.push(RailEvent::EdgeAdded { graph, from: node2.net_id, to: node1.net_id });
+        self.events.push(RailEvent::EdgeAdded {
+            graph,
+            from: node1.net_id,
+            to: node2.net_id,
+        });
+        self.events.push(RailEvent::EdgeAdded {
+            graph,
+            from: node2.net_id,
+            to: node1.net_id,
+        });
         self.mark_tracks_dirty();
     }
 
@@ -615,24 +775,55 @@ impl RailNetworks {
             for intersection in &edge_data.intersections {
                 let group_id = {
                     let g = &self.graphs[&graph_id];
-                    edge_data.group_at_position(graph_id, &g.edge_points, &loc1, &loc2, intersection.location)
+                    edge_data.group_at_position(
+                        graph_id,
+                        &g.edge_points,
+                        &loc1,
+                        &loc2,
+                        intersection.location,
+                    )
                 };
                 let target = intersection.target;
-                let Some(other_graph) = self.get_graph(&target[0]) else { continue };
+                let Some(other_graph) = self.get_graph(&target[0]) else {
+                    continue;
+                };
                 let other_group_id = {
                     let og = &self.graphs[&other_graph];
-                    let (Some(n1), Some(n2)) = (og.locate_node(&target[0]), og.locate_node(&target[1])) else {
+                    let (Some(n1), Some(n2)) =
+                        (og.locate_node(&target[0]), og.locate_node(&target[1]))
+                    else {
                         continue;
                     };
-                    let Some(oe) = og.edge(n1.net_id, n2.net_id) else { continue };
-                    oe.edge_data.group_at_position(other_graph, &og.edge_points, &oe.loc1, &oe.loc2, intersection.target_location)
+                    let Some(oe) = og.edge(n1.net_id, n2.net_id) else {
+                        continue;
+                    };
+                    oe.edge_data.group_at_position(
+                        other_graph,
+                        &og.edge_points,
+                        &oe.loc1,
+                        &oe.loc2,
+                        intersection.target_location,
+                    )
                 };
-                let (Some(gid), Some(ogid)) = (group_id, other_group_id) else { continue };
-                if !self.signal_edge_groups.contains_key(&gid) || !self.signal_edge_groups.contains_key(&ogid) {
+                let (Some(gid), Some(ogid)) = (group_id, other_group_id) else {
+                    continue;
+                };
+                if !self.signal_edge_groups.contains_key(&gid)
+                    || !self.signal_edge_groups.contains_key(&ogid)
+                {
                     continue;
                 }
-                if let Some(e) = self.graphs.get_mut(&graph_id).and_then(|g| g.edge_mut(from, to)) {
-                    if let Some(i) = e.edge_data.intersections.iter_mut().find(|i| i.id == intersection.id) {
+                if let Some(e) = self
+                    .graphs
+                    .get_mut(&graph_id)
+                    .and_then(|g| g.edge_mut(from, to))
+                {
+                    if let Some(i) = e
+                        .edge_data
+                        .intersections
+                        .iter_mut()
+                        .find(|i| i.id == intersection.id)
+                    {
                         i.group_id = Some(gid);
                     }
                 }
@@ -645,7 +836,13 @@ impl RailNetworks {
     // --- EdgeData operations that need the graph or the groups --------------------------------
 
     /// `EdgeData.setSingleSignalGroup(graph, group)`.
-    pub fn edge_set_single_signal_group(&mut self, graph: Uuid, from: NodeId, to: NodeId, group: Option<Uuid>) {
+    pub fn edge_set_single_signal_group(
+        &mut self,
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+        group: Option<Uuid>,
+    ) {
         let changed = match self.graphs.get(&graph).and_then(|g| g.edge(from, to)) {
             Some(e) => e.edge_data.single_signal_group != group,
             None => return,
@@ -653,17 +850,31 @@ impl RailNetworks {
         if changed {
             self.edge_refresh_intersecting_signal_groups(graph, from, to);
         }
-        if let Some(e) = self.graphs.get_mut(&graph).and_then(|g| g.edge_mut(from, to)) {
+        if let Some(e) = self
+            .graphs
+            .get_mut(&graph)
+            .and_then(|g| g.edge_mut(from, to))
+        {
             e.edge_data.single_signal_group = group;
         }
     }
 
     /// `EdgeData.refreshIntersectingSignalGroups(graph)`.
-    pub fn edge_refresh_intersecting_signal_groups(&mut self, graph: Uuid, from: NodeId, to: NodeId) {
-        let (intersections, serial, has) = match self.graphs.get(&graph).and_then(|g| g.edge(from, to)) {
-            Some(e) => (e.edge_data.intersections.clone(), e.serial, e.edge_data.has_intersections()),
-            None => return,
-        };
+    pub fn edge_refresh_intersecting_signal_groups(
+        &mut self,
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+    ) {
+        let (intersections, serial, has) =
+            match self.graphs.get(&graph).and_then(|g| g.edge(from, to)) {
+                Some(e) => (
+                    e.edge_data.intersections.clone(),
+                    e.serial,
+                    e.edge_data.has_intersections(),
+                ),
+                None => return,
+            };
         for i in &intersections {
             let Some(gid) = i.group_id else { continue };
             if self.signal_edge_groups.contains_key(&gid) {
@@ -680,7 +891,11 @@ impl RailNetworks {
     /// `EdgeData.removeIntersection(graph, id)`.
     pub fn edge_remove_intersection(&mut self, graph: Uuid, from: NodeId, to: NodeId, id: Uuid) {
         self.edge_refresh_intersecting_signal_groups(graph, from, to);
-        if let Some(e) = self.graphs.get_mut(&graph).and_then(|g| g.edge_mut(from, to)) {
+        if let Some(e) = self
+            .graphs
+            .get_mut(&graph)
+            .and_then(|g| g.edge_mut(from, to))
+        {
             e.edge_data.intersections.retain(|i| i.id != id);
         }
     }
@@ -690,19 +905,49 @@ impl RailNetworks {
         if point.ty == EdgePointType::Signal {
             self.edge_set_single_signal_group(graph, from, to, None);
         }
-        if let Some(e) = self.graphs.get_mut(&graph).and_then(|g| g.edge_mut(from, to)) {
+        if let Some(e) = self
+            .graphs
+            .get_mut(&graph)
+            .and_then(|g| g.edge_mut(from, to))
+        {
             let location_on = point.location_on(e);
-            e.edge_data.insert_point(EdgePointRef { ty: point.ty, id: point.id, location_on });
+            e.edge_data.insert_point(EdgePointRef {
+                ty: point.ty,
+                id: point.id,
+                location_on,
+            });
         }
     }
 
     /// `EdgeData.removePoint(graph, point)`: with its last signal gone the edge is passive again.
-    fn edge_remove_point(&mut self, graph: Uuid, from: NodeId, to: NodeId, ty: EdgePointType, id: Uuid) {
-        let Some(e) = self.graphs.get_mut(&graph).and_then(|g| g.edge_mut(from, to)) else { return };
+    fn edge_remove_point(
+        &mut self,
+        graph: Uuid,
+        from: NodeId,
+        to: NodeId,
+        ty: EdgePointType,
+        id: Uuid,
+    ) {
+        let Some(e) = self
+            .graphs
+            .get_mut(&graph)
+            .and_then(|g| g.edge_mut(from, to))
+        else {
+            return;
+        };
         e.edge_data.points.retain(|p| !(p.ty == ty && p.id == id));
         let no_signals_remaining = e.edge_data.next_of(EdgePointType::Signal, 0.0).is_none();
         if ty == EdgePointType::Signal {
-            self.edge_set_single_signal_group(graph, from, to, if no_signals_remaining { Some(PASSIVE_GROUP) } else { None });
+            self.edge_set_single_signal_group(
+                graph,
+                from,
+                to,
+                if no_signals_remaining {
+                    Some(PASSIVE_GROUP)
+                } else {
+                    None
+                },
+            );
         }
     }
 
@@ -711,22 +956,37 @@ impl RailNetworks {
     /// `addPoint(type, point)` with `EdgePointManager.onEdgePointAdded`: stores the point and lists it
     /// on both directions of its edge.
     pub fn add_point(&mut self, graph: Uuid, point: TrackEdgePoint) {
-        let Some(g) = self.graphs.get_mut(&graph) else { return };
-        let start_nodes: Vec<Option<NodeId>> =
-            point.edge_location.iter().map(|l| g.locate_node(l).map(|n| n.net_id)).collect();
+        let Some(g) = self.graphs.get_mut(&graph) else {
+            return;
+        };
+        let start_nodes: Vec<Option<NodeId>> = point
+            .edge_location
+            .iter()
+            .map(|l| g.locate_node(l).map(|n| n.net_id))
+            .collect();
         g.edge_points.put(point.clone());
         if let [Some(a), Some(b)] = start_nodes[..] {
             for (from, to) in [(a, b), (b, a)] {
                 self.edge_add_point(graph, from, to, &point);
-                self.events.push(RailEvent::EdgeDataChanged { graph, from, to });
+                self.events
+                    .push(RailEvent::EdgeDataChanged { graph, from, to });
             }
         }
-        self.events.push(RailEvent::PointAdded { graph, ty: point.ty, id: point.id });
+        self.events.push(RailEvent::PointAdded {
+            graph,
+            ty: point.ty,
+            id: point.id,
+        });
         self.mark_tracks_dirty();
     }
 
     /// `removePoint(type, id)` with `EdgePointManager.onEdgePointRemoved`.
-    pub fn remove_point(&mut self, graph: Uuid, ty: EdgePointType, id: Uuid) -> Option<TrackEdgePoint> {
+    pub fn remove_point(
+        &mut self,
+        graph: Uuid,
+        ty: EdgePointType,
+        id: Uuid,
+    ) -> Option<TrackEdgePoint> {
         let removed = self.graphs.get_mut(&graph)?.edge_points.remove(ty, id)?;
         self.point_removed(graph, &removed);
         self.events.push(RailEvent::PointRemoved { graph, ty, id });
@@ -740,16 +1000,28 @@ impl RailNetworks {
             self.on_signal_removed(graph, point);
         }
         let ids: Vec<Option<NodeId>> = {
-            let Some(g) = self.graphs.get(&graph) else { return };
-            point.edge_location.iter().map(|l| g.locate_node(l).map(|n| n.net_id)).collect()
+            let Some(g) = self.graphs.get(&graph) else {
+                return;
+            };
+            point
+                .edge_location
+                .iter()
+                .map(|l| g.locate_node(l).map(|n| n.net_id))
+                .collect()
         };
         if let [Some(a), Some(b)] = ids[..] {
             for (from, to) in [(a, b), (b, a)] {
-                if self.graphs.get(&graph).and_then(|g| g.edge(from, to)).is_none() {
+                if self
+                    .graphs
+                    .get(&graph)
+                    .and_then(|g| g.edge(from, to))
+                    .is_none()
+                {
                     continue;
                 }
                 self.edge_remove_point(graph, from, to, point.ty, point.id);
-                self.events.push(RailEvent::EdgeDataChanged { graph, from, to });
+                self.events
+                    .push(RailEvent::EdgeDataChanged { graph, from, to });
             }
         }
     }
@@ -772,7 +1044,12 @@ impl RailNetworks {
                 for side in &s.block_entities {
                     block_entities.extend(side.keys().copied());
                 }
-                self.events.push(RailEvent::PointInvalidated { graph, ty: p.ty, id: p.id, block_entities });
+                self.events.push(RailEvent::PointInvalidated {
+                    graph,
+                    ty: p.ty,
+                    id: p.id,
+                    block_entities,
+                });
                 for group in s.groups.iter().flatten() {
                     if self.signal_edge_groups.remove(group).is_some() {
                         self.events.push(RailEvent::GroupRemoved { id: *group });
@@ -792,7 +1069,9 @@ impl RailNetworks {
 
     /// `transferAll(toOther)`: every node, edge and point of `from` moves into `to`; `from` is left empty.
     pub fn transfer_all(&mut self, from: Uuid, to: Uuid) {
-        let Some(mut source) = self.graphs.remove(&from) else { return };
+        let Some(mut source) = self.graphs.remove(&from) else {
+            return;
+        };
         let Some(target) = self.graphs.get_mut(&to) else {
             self.graphs.insert(from, source);
             return;
@@ -807,8 +1086,24 @@ impl RailNetworks {
         for (n1, map) in &source.connections {
             for (n2, edge) in map {
                 let (Some(a), Some(b)) = (
-                    target.locate_node(&source.nodes_by_id.get(n1).copied().unwrap_or_else(|| edge.loc1)).map(|n| n.net_id),
-                    target.locate_node(&source.nodes_by_id.get(n2).copied().unwrap_or_else(|| edge.loc2)).map(|n| n.net_id),
+                    target
+                        .locate_node(
+                            &source
+                                .nodes_by_id
+                                .get(n1)
+                                .copied()
+                                .unwrap_or_else(|| edge.loc1),
+                        )
+                        .map(|n| n.net_id),
+                    target
+                        .locate_node(
+                            &source
+                                .nodes_by_id
+                                .get(n2)
+                                .copied()
+                                .unwrap_or_else(|| edge.loc2),
+                        )
+                        .map(|n| n.net_id),
                 ) else {
                     continue;
                 };
@@ -826,8 +1121,16 @@ impl RailNetworks {
             self.events.push(RailEvent::NodeAdded { graph: to, node });
         }
         for (a, b) in new_edges {
-            self.events.push(RailEvent::EdgeAdded { graph: to, from: a, to: b });
-            self.events.push(RailEvent::EdgeDataChanged { graph: to, from: a, to: b });
+            self.events.push(RailEvent::EdgeAdded {
+                graph: to,
+                from: a,
+                to: b,
+            });
+            self.events.push(RailEvent::EdgeDataChanged {
+                graph: to,
+                from: a,
+                to: b,
+            });
         }
         self.events.push(RailEvent::GraphTransferred { from, to });
         self.graphs.insert(from, source);
@@ -842,7 +1145,9 @@ impl RailNetworks {
         graph_id: Uuid,
         split_sub_graphs: Option<&BTreeMap<NodeId, (i32, Uuid)>>,
     ) -> Vec<TrackGraph> {
-        let Some(mut graph) = self.graphs.remove(&graph_id) else { return Vec::new() };
+        let Some(mut graph) = self.graphs.remove(&graph_id) else {
+            return Vec::new();
+        };
         let mut discovered: Vec<TrackGraph> = Vec::new();
         let mut vertices: BTreeSet<TrackNodeLocation> = graph.nodes.keys().copied().collect();
         let mut first = true;
@@ -855,9 +1160,13 @@ impl RailNetworks {
             vertices.remove(&start);
 
             while let Some(current) = frontier.pop_front() {
-                let Some(current_node) = graph.locate_node(&current).map(|n| n.net_id) else { continue };
-                let connected: Vec<NodeId> =
-                    graph.connections_from(current_node).map(|m| m.keys().copied().collect()).unwrap_or_default();
+                let Some(current_node) = graph.locate_node(&current).map(|n| n.net_id) else {
+                    continue;
+                };
+                let connected: Vec<NodeId> = graph
+                    .connections_from(current_node)
+                    .map(|m| m.keys().copied().collect())
+                    .unwrap_or_default();
                 for c in connected {
                     if let Some(loc) = graph.get_node(c).map(|n| n.location) {
                         if vertices.remove(&loc) {
@@ -871,7 +1180,11 @@ impl RailNetworks {
                         t.id = ids.1;
                     }
                     graph.transfer_node(current_node, t);
-                    self.events.push(RailEvent::NodeTransferred { from: graph_id, to: t.id, node: current_node });
+                    self.events.push(RailEvent::NodeTransferred {
+                        from: graph_id,
+                        to: t.id,
+                        node: current_node,
+                    });
                 }
             }
             if let Some(t) = target {
@@ -890,7 +1203,10 @@ impl RailNetworks {
             self.put_graph_with_default_group(d);
         }
         if !ids.is_empty() {
-            self.events.push(RailEvent::GraphSplit { from: graph_id, new: ids });
+            self.events.push(RailEvent::GraphSplit {
+                from: graph_id,
+                new: ids,
+            });
             self.mark_tracks_dirty();
         }
     }
@@ -903,7 +1219,13 @@ impl RailNetworks {
 
 /// `EdgeData.addIntersection`: ignored when one near the same place on the same target is there;
 /// true when added (the caller defers the group update).
-fn add_intersection(data: &mut EdgeData, id: Uuid, position: f64, target: [TrackNodeLocation; 2], target_position: f64) -> bool {
+fn add_intersection(
+    data: &mut EdgeData,
+    id: Uuid,
+    position: f64,
+    target: [TrackNodeLocation; 2],
+    target_position: f64,
+) -> bool {
     for existing in &data.intersections {
         if existing.is_near(position) && existing.targets(&target[0], &target[1]) {
             return false;
@@ -955,7 +1277,10 @@ pub(super) mod tests {
         let b = g.locate_node(&loc(5.0, 0.0)).unwrap().net_id;
         assert_eq!(g.edge(a, b).unwrap().length(), 5.0);
         assert_eq!(g.edge(b, a).unwrap().length(), 5.0);
-        assert!(g.edge(a, g.locate_node(&loc(10.0, 0.0)).unwrap().net_id).is_none());
+        assert!(
+            g.edge(a, g.locate_node(&loc(10.0, 0.0)).unwrap().net_id)
+                .is_none()
+        );
         assert_eq!(g.edge_keys().len(), 4);
         // Adding the same node again does nothing.
         assert!(!nets.create_node_if_absent(id, &disc(5.0, 0.0)));
@@ -974,7 +1299,10 @@ pub(super) mod tests {
         assert!(nets.remove_node(id, &loc(10.0, 0.0), true));
         assert!(!nets.remove_node(id, &loc(10.0, 0.0), true));
         assert_eq!(nets.graphs[&id].node_count(), 4);
-        let removed_event = nets.events.iter().any(|e| matches!(e, RailEvent::TrainsOnNodeRemoved { .. }));
+        let removed_event = nets
+            .events
+            .iter()
+            .any(|e| matches!(e, RailEvent::TrainsOnNodeRemoved { .. }));
         assert!(removed_event);
 
         nets.update_split_graph(id);
@@ -1058,7 +1386,10 @@ pub(super) mod tests {
         let ci = &g.edge(c, d).unwrap().edge_data.intersections;
         let di = &g.edge(d, c).unwrap().edge_data.intersections;
         assert_eq!((ci.len(), di.len()), (1, 1));
-        assert_eq!(ci[0].id, g.edge(a, b).unwrap().edge_data.intersections[0].id);
+        assert_eq!(
+            ci[0].id,
+            g.edge(a, b).unwrap().edge_data.intersections[0].id
+        );
         assert!(ci[0].targets(&loc(0.0, 0.0), &loc(10.0, 0.0)));
         // Removing a node of the straight edge clears the crossing off the curve.
         nets.remove_node(gid, &loc(0.0, 0.0), true);
@@ -1071,7 +1402,12 @@ pub(super) mod tests {
         let mut nets = RailNetworks::new();
         let id = line(&mut nets, &[0.0, 10.0]);
         let uuid = nets.new_uuid();
-        let p = TrackEdgePoint::new_plain(EdgePointType::Station, uuid, [loc(0.0, 0.0), loc(10.0, 0.0)], 3.0);
+        let p = TrackEdgePoint::new_plain(
+            EdgePointType::Station,
+            uuid,
+            [loc(0.0, 0.0), loc(10.0, 0.0)],
+            3.0,
+        );
         nets.add_point(id, p);
         let g = &nets.graphs[&id];
         let a = g.locate_node(&loc(0.0, 0.0)).unwrap().net_id;
@@ -1083,7 +1419,15 @@ pub(super) mod tests {
         // A node's removal takes the points on its edges (invalidating them with a level).
         nets.events.clear();
         nets.remove_node(id, &loc(0.0, 0.0), true);
-        assert!(nets.events.iter().any(|e| matches!(e, RailEvent::PointInvalidated { .. })));
-        assert!(nets.graphs[&id].point(EdgePointType::Station, uuid).is_none());
+        assert!(
+            nets.events
+                .iter()
+                .any(|e| matches!(e, RailEvent::PointInvalidated { .. }))
+        );
+        assert!(
+            nets.graphs[&id]
+                .point(EdgePointType::Station, uuid)
+                .is_none()
+        );
     }
 }

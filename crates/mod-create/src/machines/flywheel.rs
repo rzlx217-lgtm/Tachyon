@@ -13,13 +13,14 @@
 //! - The Wrench turns a Flywheel about the face clicked as it does any pillar; placement lines it up
 //!   with a shaft beside it as the other axis blocks do (`encased.rs`).
 
-use create_kinetics::rules::flywheel::Wheel;
-use create_kinetics::{Axis, Dir, Node, Kind};
 use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    Flow, Hooks, Host, LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent,
+    Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::flywheel::Wheel;
+use create_kinetics::{Axis, Dir, Kind, Node};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -109,7 +110,10 @@ impl Hooks for Flywheel {
         // changes, where it stood is saved, and it chases from there.
         let wheel = read(&event.entity.nbt);
         if wheel.target != speed {
-            write(&mut event.entity.nbt, wheel.retarget(util::game_time(host), speed));
+            write(
+                &mut event.entity.nbt,
+                wheel.retarget(util::game_time(host), speed),
+            );
             changed = true;
         }
         if changed {

@@ -3,10 +3,10 @@
 //! Tunnel's sides, take a stack into a Brass Tunnel or hold it back. The belt calls these through
 //! `belt::register_tunnels`; the decisions are `create_kinetics::rules::tunnel`.
 
+use crate::compat::{Hooks, Host, ItemStack};
 use create_kinetics::belt::{Crossing, Item};
 use create_kinetics::rules::tunnel::{self as rules, BrassAhead, Offer, Verdict};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack};
 
 use super::tunnel_distribute as distribute;
 use super::tunnel_world::{self as world, View};
@@ -22,7 +22,11 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// Gives the belt the tunnels' two hand-offs.
 pub fn register() {
-    belt::register_tunnels(belt::TunnelHandler { cross, left, covers });
+    belt::register_tunnels(belt::TunnelHandler {
+        cross,
+        left,
+        covers,
+    });
 }
 
 /// `BeltTunnelInteractionHandler.getTunnelOnPosition` for the block over the belt block at `belt`.
@@ -33,7 +37,13 @@ fn tunnel_over(host: &dyn Host, belt: Pos) -> Option<(Pos, View)> {
 
 /// `flapTunnelsAndCheckIfStuck` for an item moving towards `movement` from the belt block `from`
 /// into `to`.
-fn cross(host: &mut dyn Host, item: &mut Item<ItemStack>, from: Pos, to: Pos, movement: Dir) -> Crossing {
+fn cross(
+    host: &mut dyn Host,
+    item: &mut Item<ItemStack>,
+    from: Pos,
+    to: Pos,
+    movement: Dir,
+) -> Crossing {
     let ahead = tunnel_over(&*host, to);
     let mut verdict = Crossing::Pass;
 

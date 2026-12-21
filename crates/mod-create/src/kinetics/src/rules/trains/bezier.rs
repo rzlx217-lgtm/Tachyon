@@ -14,8 +14,8 @@
 //! Known differences: `Mth.atan2` is a lookup-table approximation in Minecraft; `f64::atan2` is used.
 
 use super::vec::{
-    Aabb, MTH_PI, Plane, UP, Vec3, add, bezier, bezier_derivative, block_containing, cross, distance_to, equal,
-    intersect, length, normalize, scale, slerp, sub,
+    Aabb, MTH_PI, Plane, UP, Vec3, add, bezier, bezier_derivative, block_containing, cross,
+    distance_to, equal, intersect, length, normalize, scale, slerp, sub,
 };
 use crate::Pos;
 use std::collections::BTreeMap;
@@ -110,7 +110,9 @@ impl BezierConnection {
 
     /// `yOffsetAt(end)`: the smoothing of the end that is at `end` (`TrackBlockEntityTilt.compareHandles`), 0 without any.
     pub fn y_offset_at(&self, end: Vec3) -> i32 {
-        let Some(smoothing) = self.smoothing else { return 0 };
+        let Some(smoothing) = self.smoothing else {
+            return 0;
+        };
         if super::track_tilt::compare_handles(self.starts[0], end) {
             smoothing[0]
         } else if super::track_tilt::compare_handles(self.starts[1], end) {
@@ -122,7 +124,8 @@ impl BezierConnection {
 
     /// `coupleEquals`: equal, or each vector within 1e-6 (`closerThan`).
     fn couple_eq_vec(a: &[Vec3; 2], b: &[Vec3; 2]) -> bool {
-        (a[0] == b[0] && a[1] == b[1]) || (distance_to(a[0], b[0]) < 1e-6 && distance_to(a[1], b[1]) < 1e-6)
+        (a[0] == b[0] && a[1] == b[1])
+            || (distance_to(a[0], b[0]) < 1e-6 && distance_to(a[1], b[1]) < 1e-6)
     }
 
     fn equals_sans_material_inner(&self, other: &BezierConnection) -> bool {
@@ -135,7 +138,8 @@ impl BezierConnection {
 
     /// `equalsSansMaterial`: the same curve from either end.
     pub fn equals_sans_material(&self, other: &BezierConnection) -> bool {
-        self.equals_sans_material_inner(other) || self.equals_sans_material_inner(&other.secondary())
+        self.equals_sans_material_inner(other)
+            || self.equals_sans_material_inner(&other.secondary())
     }
 
     // --- runtime information ---------------------------------------------------------------
@@ -167,7 +171,13 @@ impl BezierConnection {
 
     /// `getPosition(t)`.
     pub fn position(&self, t: f64) -> Vec3 {
-        bezier(self.starts[0], self.starts[1], self.runtime.finish1, self.runtime.finish2, t as f32)
+        bezier(
+            self.starts[0],
+            self.starts[1],
+            self.runtime.finish1,
+            self.runtime.finish2,
+            t as f32,
+        )
     }
 
     /// `getSegmentT(index)`.
@@ -197,7 +207,11 @@ impl BezierConnection {
             self.runtime.finish2,
             t as f32,
         ));
-        let face_normal = if fn1 == fn2 { fn1 } else { slerp(t as f32, fn1, fn2) };
+        let face_normal = if fn1 == fn2 {
+            fn1
+        } else {
+            slerp(t as f32, fn1, fn2)
+        };
         let normal = normalize(cross(face_normal, derivative));
         cross(derivative, normal)
     }
@@ -209,14 +223,22 @@ impl BezierConnection {
 
     /// `getGirderItemCost()`.
     pub fn girder_item_cost(&self) -> usize {
-        if self.has_girder { self.track_item_cost() * 2 } else { 0 }
+        if self.has_girder {
+            self.track_item_cost() * 2
+        } else {
+            0
+        }
     }
 
     /// The `Bezierator` iterator, collected: one sample per sleeper, index 0 through the segment
     /// count. `iterator()` shifts the curve by `-bePositions.first + (0, 3/16, 0)`.
     pub fn segments(&self) -> Vec<Segment> {
         let first = self.be_positions[0];
-        let offset = [-f64::from(first[0]), -f64::from(first[1]) + f64::from(3.0_f32 / 16.0), -f64::from(first[2])];
+        let offset = [
+            -f64::from(first[0]),
+            -f64::from(first[1]) + f64::from(3.0_f32 / 16.0),
+            -f64::from(first[2]),
+        ];
         self.segments_with_offset(offset)
     }
 
@@ -234,7 +256,13 @@ impl BezierConnection {
                 let derivative = normalize(bezier_derivative(end1, end2, finish1, finish2, t));
                 let face_normal = if fn1 == fn2 { fn1 } else { slerp(t, fn1, fn2) };
                 let normal = normalize(cross(face_normal, derivative));
-                Segment { index, position, derivative, face_normal, normal }
+                Segment {
+                    index,
+                    position,
+                    derivative,
+                    face_normal,
+                    normal,
+                }
             })
             .collect()
     }
@@ -268,7 +296,10 @@ impl BezierConnection {
         }
         let center = scale(add(end1, end2), 0.5);
         let diff = |k: (i32, i32)| {
-            let (dx, dz) = (f64::from(k.0) + 0.5 - center[0], f64::from(k.1) + 0.5 - center[2]);
+            let (dx, dz) = (
+                f64::from(k.0) + 0.5 - center[0],
+                f64::from(k.1) + 0.5 - center[2],
+            );
             dx * dx + dz * dz
         };
         let doubled = |from: (i32, i32), via: (i32, i32), to: (i32, i32)| {
@@ -331,8 +362,16 @@ impl Runtime {
         let mut step_lut = vec![0.0_f32; segments + 1];
         step_lut[0] = 1.0;
         let mut combined_distance = 0.0_f32;
-        let mut lo = [end1[0].min(end2[0]), end1[1].min(end2[1]), end1[2].min(end2[2])];
-        let mut hi = [end1[0].max(end2[0]), end1[1].max(end2[1]), end1[2].max(end2[2])];
+        let mut lo = [
+            end1[0].min(end2[0]),
+            end1[1].min(end2[1]),
+            end1[2].min(end2[2]),
+        ];
+        let mut hi = [
+            end1[0].max(end2[0]),
+            end1[1].max(end2[1]),
+            end1[2].max(end2[2]),
+        ];
         let mut previous = end1;
         for i in 0..=segments {
             let t = i as f32 / segments as f32;
@@ -343,7 +382,8 @@ impl Runtime {
             }
             if i > 0 {
                 // `float += double`: added in double, narrowed back.
-                combined_distance = (f64::from(combined_distance) + distance_to(previous, result) / length) as f32;
+                combined_distance =
+                    (f64::from(combined_distance) + distance_to(previous, result) / length) as f32;
                 step_lut[i] = t / combined_distance;
             }
             previous = result;
@@ -353,7 +393,16 @@ impl Runtime {
             [lo[0] - grow, lo[1] - grow, lo[2] - grow],
             [hi[0] + grow, hi[1] + grow, hi[2] + grow],
         ];
-        Runtime { finish1, finish2, length, step_lut, segments, radius, handle_length, bounds }
+        Runtime {
+            finish1,
+            finish2,
+            length,
+            step_lut,
+            segments,
+            radius,
+            handle_length,
+            bounds,
+        }
     }
 
     fn segment_t(&self, index: usize) -> f32 {
@@ -440,7 +489,11 @@ mod tests {
         let c = quarter_turn();
         assert!((c.radius() - 8.0).abs() < 1e-9, "{}", c.radius());
         // 4/3 tan(pi/8) x 8, the quarter-circle handle.
-        assert!((c.handle_length() - 8.0 * 0.552_284_75).abs() < 1e-4, "{}", c.handle_length());
+        assert!(
+            (c.handle_length() - 8.0 * 0.552_284_75).abs() < 1e-4,
+            "{}",
+            c.handle_length()
+        );
         // A quarter of a circle of 8 is 12.566; 16 straight pieces fall just short.
         assert!((c.length() - 12.566).abs() < 0.02, "{}", c.length());
         assert_eq!(c.segment_count(), 25);
@@ -495,7 +548,10 @@ mod tests {
         assert!(s.handle_length() > 0.0);
         assert!(s.length() > 12.0 && s.length() < 13.5, "{}", s.length());
         let mid = s.position(0.5);
-        assert!((mid[0] - 6.0).abs() < 1e-9 && (mid[2] - 1.5).abs() < 1e-9, "{mid:?}");
+        assert!(
+            (mid[0] - 6.0).abs() < 1e-9 && (mid[2] - 1.5).abs() < 1e-9,
+            "{mid:?}"
+        );
 
         let line = BezierConnection::new(
             [[0, 0, 0], [9, 0, 0]],
@@ -553,7 +609,10 @@ mod tests {
         assert!(cols.len() >= 8 && cols.len() <= 12, "{}", cols.len());
         for (k, y) in &cols {
             // 3/16 up, then the quarter below along the flat curve's normal: relative to y 64.
-            assert!((y - (64.0 - 64.0 + 0.1875 - 0.25)).abs() < 1e-6, "{k:?} {y}");
+            assert!(
+                (y - (64.0 - 64.0 + 0.1875 - 0.25)).abs() < 1e-6,
+                "{k:?} {y}"
+            );
         }
         // Relative to the first end's block: starts at (0, 0), ends near (7, 7).
         assert!(cols.contains_key(&(0, 0)));

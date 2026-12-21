@@ -14,10 +14,10 @@
 
 use std::cell::Cell;
 
+use crate::compat::{BlockEntityDraw, Hooks, Host};
 use create_kinetics::rules::actor;
 use create_kinetics::rules::contraption::State;
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::{BlockEntityDraw, Hooks, Host};
 
 struct Shared;
 
@@ -37,7 +37,10 @@ pub enum Motion {
     /// Slides, this many blocks a tick.
     Slide(f32),
     /// Turns about the axis through its anchor, this many radians a tick.
-    Turn { axis: Axis, radians: f32 },
+    Turn {
+        axis: Axis,
+        radians: f32,
+    },
 }
 
 thread_local! {
@@ -78,9 +81,19 @@ const BLADE: &str = "create:block/mechanical_harvester/blade";
 const HARVESTER_PIVOT: [f32; 3] = [0.0, 6.0 / 16.0, 9.0 / 16.0];
 
 /// Draws the moving parts of the block `state` at `local`, under the pose in force.
-pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &State, local: Pos, motion: Motion) {
-    let Some(kind) = actor::kind_of(&state.name) else { return };
-    let Some(facing) = state.dir("facing") else { return };
+pub(super) fn draw_actor(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    state: &State,
+    local: Pos,
+    motion: Motion,
+) {
+    let Some(kind) = actor::kind_of(&state.name) else {
+        return;
+    };
+    let Some(facing) = state.dir("facing") else {
+        return;
+    };
     let speed = animation_speed(motion, local);
     // Degrees a tick: `angle = renderTime / 20 * speed`.
     let rate = speed / 20.0;
@@ -99,7 +112,13 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &St
                 return;
             }
             // `SawRenderer.renderBlade`: the animated model follows the sign of the speed.
-            let at = if speed > 0.0 { 0 } else if speed < 0.0 { 2 } else { 1 };
+            let at = if speed > 0.0 {
+                0
+            } else if speed < 0.0 {
+                2
+            } else {
+                1
+            };
             draw.push();
             crate::draw::face_south(draw, facing);
             host.draw_model(draw, super::saw::BLADES[at], 0xFF_FFFF);
@@ -117,7 +136,11 @@ pub(super) fn draw_actor(host: &dyn Host, draw: &mut BlockEntityDraw, state: &St
             // frame. Create turns the wheel the other way when the structure moves backwards; the client has
             // no motion's direction, so it turns one way. Its `translate(0, -.25, 0)` is in world space there,
             // here along the structure's own down.
-            let rate = if matches!(motion, Motion::Stalled) { 0.0 } else { rate };
+            let rate = if matches!(motion, Motion::Stalled) {
+                0.0
+            } else {
+                rate
+            };
             super::roller::draw_wheel(host, draw, facing, rate);
             super::roller::draw_frame(host, draw, facing);
         }

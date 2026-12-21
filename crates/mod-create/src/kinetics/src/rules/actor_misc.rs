@@ -11,8 +11,8 @@
 //! Known differences from Create:
 //! - `BellMovementBehaviour.isActive` also turns the bell off on a train's carriage; there are no trains here.
 
-use crate::rules::actor::Vec3;
 use crate::Pos;
+use crate::rules::actor::Vec3;
 
 pub const BELL: &str = "minecraft:bell";
 pub const PECULIAR_BELL: &str = "create:peculiar_bell";
@@ -73,16 +73,37 @@ pub struct Sound {
 /// bell's (`HAUNTED_BELL_USE.playOnServer(world, pos, 4f, 1f)`) and vanilla's (`BELL_BLOCK`, 2 and 1).
 pub fn bell_sound(kind: BellKind) -> Sound {
     match kind {
-        BellKind::Desk => Sound { id: "create:desk_bell", volume: 1.0, pitch: 1.0 },
-        BellKind::Peculiar => Sound { id: "create:peculiar_bell_use", volume: 2.0, pitch: 0.94 },
-        BellKind::Haunted => Sound { id: "create:haunted_bell_use", volume: 4.0, pitch: 1.0 },
-        BellKind::Vanilla => Sound { id: "minecraft:block.bell.use", volume: 2.0, pitch: 1.0 },
+        BellKind::Desk => Sound {
+            id: "create:desk_bell",
+            volume: 1.0,
+            pitch: 1.0,
+        },
+        BellKind::Peculiar => Sound {
+            id: "create:peculiar_bell_use",
+            volume: 2.0,
+            pitch: 0.94,
+        },
+        BellKind::Haunted => Sound {
+            id: "create:haunted_bell_use",
+            volume: 4.0,
+            pitch: 1.0,
+        },
+        BellKind::Vanilla => Sound {
+            id: "minecraft:block.bell.use",
+            volume: 2.0,
+            pitch: 1.0,
+        },
     }
 }
 
 /// `BellMovementBehaviour.onSpeedChanged` (not on an elevator): the bell rings when the structure turns
 /// round (`oldMotion . motion <= 0` while it moves relative to itself) or at the very first movement.
-pub fn rings_on_speed_change(old: Vec3, new: Vec3, moving_relatively: bool, first_movement: bool) -> bool {
+pub fn rings_on_speed_change(
+    old: Vec3,
+    new: Vec3,
+    moving_relatively: bool,
+    first_movement: bool,
+) -> bool {
     let dot = old[0] * new[0] + old[1] * new[1] + old[2] * new[2];
     (dot <= 0.0 && moving_relatively) || first_movement
 }
@@ -128,7 +149,13 @@ pub const SMOKE_MOTION: Vec3 = [0.0, 0.07, 0.0];
 /// `CampfireMovementBehaviour.tick` (the client's half; `context.disabled` and an unlit campfire do nothing):
 /// 11% of the ticks, two to three puffs ("`i < random.nextInt(2) + 2`" is rolled again for every puff, as in
 /// Create), each near the campfire's position.
-pub fn campfire_smoke(lit: bool, disabled: bool, signal: bool, position: Vec3, rng: &mut dyn Rng) -> Vec<Smoke> {
+pub fn campfire_smoke(
+    lit: bool,
+    disabled: bool,
+    signal: bool,
+    position: Vec3,
+    rng: &mut dyn Rng,
+) -> Vec<Smoke> {
     let mut out = Vec::new();
     if !lit || disabled {
         return out;
@@ -144,7 +171,10 @@ pub fn campfire_smoke(lit: bool, disabled: bool, signal: bool, position: Vec3, r
             let x = position[0] + side(rng);
             let y = position[1] + rng.unit() + rng.unit();
             let z = position[2] + side(rng);
-            out.push(Smoke { signal, at: [x, y, z] });
+            out.push(Smoke {
+                signal,
+                at: [x, y, z],
+            });
             i += 1;
         }
     }
@@ -153,9 +183,21 @@ pub fn campfire_smoke(lit: bool, disabled: bool, signal: bool, position: Vec3, r
 
 // --- dispensers ------------------------------------------------------------------------------------
 
-pub const DISPENSE_SOUND: Sound = Sound { id: "minecraft:block.dispenser.dispense", volume: 1.0, pitch: 1.0 };
-pub const FAIL_SOUND: Sound = Sound { id: "minecraft:block.dispenser.fail", volume: 1.0, pitch: 1.2 };
-pub const TNT_SOUND: Sound = Sound { id: "minecraft:entity.tnt.primed", volume: 1.0, pitch: 1.0 };
+pub const DISPENSE_SOUND: Sound = Sound {
+    id: "minecraft:block.dispenser.dispense",
+    volume: 1.0,
+    pitch: 1.0,
+};
+pub const FAIL_SOUND: Sound = Sound {
+    id: "minecraft:block.dispenser.fail",
+    volume: 1.0,
+    pitch: 1.2,
+};
+pub const TNT_SOUND: Sound = Sound {
+    id: "minecraft:entity.tnt.primed",
+    volume: 1.0,
+    pitch: 1.0,
+};
 
 /// The dispenser's slots (`DispenserBlockEntity`: 3 by 3).
 pub const DISPENSER_SLOTS: usize = 9;
@@ -225,7 +267,8 @@ pub fn spawn_egg_motion(motion: Vec3) -> Vec3 {
 /// The entity a spawn egg item makes (`SpawnEggItem.getType`): the item's name without `_spawn_egg`.
 pub fn egg_entity(item: &str) -> Option<String> {
     let (namespace, name) = item.split_once(':')?;
-    name.strip_suffix("_spawn_egg").map(|mob| format!("{namespace}:{mob}"))
+    name.strip_suffix("_spawn_egg")
+        .map(|mob| format!("{namespace}:{mob}"))
 }
 
 #[cfg(test)]
@@ -253,13 +296,25 @@ mod tests {
 
     #[test]
     fn the_blocks_have_their_behaviours() {
-        use crate::rules::actor::{kind_of, Kind};
-        assert_eq!(kind_of("minecraft:bell"), Some(Kind::Bell(BellKind::Vanilla)));
-        assert_eq!(kind_of("create:haunted_bell"), Some(Kind::Bell(BellKind::Haunted)));
+        use crate::rules::actor::{Kind, kind_of};
+        assert_eq!(
+            kind_of("minecraft:bell"),
+            Some(Kind::Bell(BellKind::Vanilla))
+        );
+        assert_eq!(
+            kind_of("create:haunted_bell"),
+            Some(Kind::Bell(BellKind::Haunted))
+        );
         assert_eq!(kind_of("minecraft:campfire"), Some(Kind::Campfire));
         assert_eq!(kind_of("minecraft:soul_campfire"), Some(Kind::Campfire));
-        assert_eq!(kind_of("minecraft:dispenser"), Some(Kind::Dispenser { dropper: false }));
-        assert_eq!(kind_of("minecraft:dropper"), Some(Kind::Dispenser { dropper: true }));
+        assert_eq!(
+            kind_of("minecraft:dispenser"),
+            Some(Kind::Dispenser { dropper: false })
+        );
+        assert_eq!(
+            kind_of("minecraft:dropper"),
+            Some(Kind::Dispenser { dropper: true })
+        );
     }
 
     #[test]
@@ -273,7 +328,14 @@ mod tests {
 
     #[test]
     fn each_bell_has_its_sound() {
-        assert_eq!(bell_sound(BellKind::Vanilla), Sound { id: "minecraft:block.bell.use", volume: 2.0, pitch: 1.0 });
+        assert_eq!(
+            bell_sound(BellKind::Vanilla),
+            Sound {
+                id: "minecraft:block.bell.use",
+                volume: 2.0,
+                pitch: 1.0
+            }
+        );
         assert_eq!(bell_sound(BellKind::Peculiar).pitch, 0.94);
         assert_eq!(bell_sound(BellKind::Haunted).volume, 4.0);
         assert_eq!(bell_sound(BellKind::Desk).id, "create:desk_bell");
@@ -282,13 +344,38 @@ mod tests {
     #[test]
     fn a_bell_rings_when_the_motion_turns_round_or_at_the_first_movement() {
         // Going on in the same direction: no.
-        assert!(!rings_on_speed_change([0.0, 0.1, 0.0], [0.0, 0.2, 0.0], true, false));
+        assert!(!rings_on_speed_change(
+            [0.0, 0.1, 0.0],
+            [0.0, 0.2, 0.0],
+            true,
+            false
+        ));
         // Reversing (dot < 0) and stopping (dot = 0) while it moves relatively: yes.
-        assert!(rings_on_speed_change([0.0, 0.1, 0.0], [0.0, -0.1, 0.0], true, false));
-        assert!(rings_on_speed_change([0.0, 0.1, 0.0], [0.0, 0.0, 0.0], true, false));
+        assert!(rings_on_speed_change(
+            [0.0, 0.1, 0.0],
+            [0.0, -0.1, 0.0],
+            true,
+            false
+        ));
+        assert!(rings_on_speed_change(
+            [0.0, 0.1, 0.0],
+            [0.0, 0.0, 0.0],
+            true,
+            false
+        ));
         // Reversing with no relative motion: no, unless it is the first movement.
-        assert!(!rings_on_speed_change([0.0, 0.1, 0.0], [0.0, -0.1, 0.0], false, false));
-        assert!(rings_on_speed_change([0.0, 0.1, 0.0], [0.0, 0.2, 0.0], false, true));
+        assert!(!rings_on_speed_change(
+            [0.0, 0.1, 0.0],
+            [0.0, -0.1, 0.0],
+            false,
+            false
+        ));
+        assert!(rings_on_speed_change(
+            [0.0, 0.1, 0.0],
+            [0.0, 0.2, 0.0],
+            false,
+            true
+        ));
     }
 
     #[test]
@@ -325,7 +412,11 @@ mod tests {
         // 0.05: puffs. nextInt(2) = 0 (0.05 * 2 -> 0) so the loop bound is 2: two puffs.
         let puffs = campfire_smoke(true, false, true, at, &mut Fixed::new(&[0.05, 0.05, 0.05]));
         assert_eq!(puffs.len(), 2);
-        assert!(puffs.iter().all(|p| p.signal && p.at[1] >= 20.0 && p.at[1] < 22.0));
+        assert!(
+            puffs
+                .iter()
+                .all(|p| p.signal && p.at[1] >= 20.0 && p.at[1] < 22.0)
+        );
         assert!(puffs.iter().all(|p| (p.at[0] - 10.0).abs() <= 1.0 / 3.0 && (p.at[2] - 30.0).abs() <= 1.0 / 3.0));
         // Unlit or disabled: nothing, however lucky.
         assert!(campfire_smoke(false, false, false, at, &mut Fixed::new(&[0.0])).is_empty());
@@ -351,23 +442,43 @@ mod tests {
     #[test]
     fn a_dispensed_item_leaves_along_the_facing_with_the_structures_motion() {
         // A random of 0.5: d3 = 0.25; the gaussian of (0.5, 0.25) is 0 (cos 90 degrees).
-        let (at, motion) = spawn_item([1, 2, 3], [1.0, 0.0, 0.0], [0.1, 0.0, 0.0], &mut Fixed::new(&[0.5, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25]));
+        let (at, motion) = spawn_item(
+            [1, 2, 3],
+            [1.0, 0.0, 0.0],
+            [0.1, 0.0, 0.0],
+            &mut Fixed::new(&[0.5, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25]),
+        );
         assert_eq!(at, [2.0 + 0.5, 2.0 + 0.5 - 0.156_25, 3.5]);
-        assert!((motion[0] - (0.25 + 0.1)).abs() < 1e-9 && motion[1].abs() < 1e-9 && motion[2].abs() < 1e-9);
+        assert!(
+            (motion[0] - (0.25 + 0.1)).abs() < 1e-9
+                && motion[1].abs() < 1e-9
+                && motion[2].abs() < 1e-9
+        );
         // Up: lowered by 0.125.
-        let (at, _) = spawn_item([0, 0, 0], [0.0, 1.0, 0.0], [0.0; 3], &mut Fixed::new(&[0.5, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25]));
+        let (at, _) = spawn_item(
+            [0, 0, 0],
+            [0.0, 1.0, 0.0],
+            [0.0; 3],
+            &mut Fixed::new(&[0.5, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25]),
+        );
         assert_eq!(at, [0.5, 1.0 + 0.5 - 0.125, 0.5]);
     }
 
     #[test]
     fn tnt_and_eggs_leave_from_in_front() {
-        assert_eq!(tnt_origin([0, 0, 0], [0.0, 0.0, -1.0]), [0.5, 0.5, 0.5 - 0.7]);
+        assert_eq!(
+            tnt_origin([0, 0, 0], [0.0, 0.0, -1.0]),
+            [0.5, 0.5, 0.5 - 0.7]
+        );
         // `BlockPos.containing(facing + .7)`: facing east is (1.7, 0.7, 0.7): (1, 0, 0).
         assert_eq!(spawn_egg_cell([5, 5, 5], [1.0, 0.0, 0.0]), [6, 5, 5]);
         // facing west: (-0.3, .7, .7) floors to (-1, 0, 0).
         assert_eq!(spawn_egg_cell([5, 5, 5], [-1.0, 0.0, 0.0]), [4, 5, 5]);
         assert_eq!(spawn_egg_motion([0.1, 0.0, -0.2]), [0.2, 0.0, -0.4]);
-        assert_eq!(egg_entity("minecraft:cow_spawn_egg").as_deref(), Some("minecraft:cow"));
+        assert_eq!(
+            egg_entity("minecraft:cow_spawn_egg").as_deref(),
+            Some("minecraft:cow")
+        );
         assert_eq!(egg_entity("minecraft:stone"), None);
     }
 }

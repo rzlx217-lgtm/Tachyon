@@ -26,16 +26,17 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    CustomBlockFluidsEvent, CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent,
+    Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, NativeFluidAction, NativeFluidDrain,
+    NativeFluidStack, NativeFluidTankView, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::bearing::up_to;
 use create_kinetics::rules::portable_interface::{self as rules, Link, TIMEOUT};
 use create_kinetics::{Axis, Dir, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, CustomBlockFluidsEvent,
-    CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::portable_interface_storage as storage;
 use crate::util;
@@ -86,17 +87,27 @@ type Key = (String, Pos);
 static LINKS: Mutex<Option<HashMap<Key, Entry>>> = Mutex::new(None);
 
 fn with_table<R>(f: impl FnOnce(&mut HashMap<Key, Entry>) -> R) -> R {
-    let mut guard = LINKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = LINKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
 /// Runs `f` on the stationary interface's link at `pos` (a fresh one if it has none yet). The
 /// server's authority: the saved snapshot below only tells the clients.
-pub(crate) fn with_link<R>(dimension: &str, pos: Pos, now: i64, f: impl FnOnce(&mut Link) -> R) -> R {
+pub(crate) fn with_link<R>(
+    dimension: &str,
+    pos: Pos,
+    now: i64,
+    f: impl FnOnce(&mut Link) -> R,
+) -> R {
     with_table(|table| {
         let entry = table
             .entry((dimension.to_owned(), pos))
-            .or_insert_with(|| Entry { link: Link::default(), seen: now });
+            .or_insert_with(|| Entry {
+                link: Link::default(),
+                seen: now,
+            });
         entry.seen = now;
         f(&mut entry.link)
     })
@@ -104,7 +115,11 @@ pub(crate) fn with_link<R>(dimension: &str, pos: Pos, now: i64, f: impl FnOnce(&
 
 /// A copy of the link, if the interface has one.
 pub(crate) fn peek(dimension: &str, pos: Pos) -> Option<Link> {
-    with_table(|table| table.get(&(dimension.to_owned(), pos)).map(|entry| entry.link))
+    with_table(|table| {
+        table
+            .get(&(dimension.to_owned(), pos))
+            .map(|entry| entry.link)
+    })
 }
 
 fn prune(now: i64) {
@@ -188,10 +203,17 @@ pub(crate) fn items_view(host: &dyn Host, pos: Pos) -> Option<Vec<(usize, ItemSt
 }
 
 /// `InterfaceItemHandler.extractItem`: up to `amount` from the combined slot.
-pub(crate) fn extract_slot(host: &mut dyn Host, pos: Pos, slot: usize, amount: u32) -> Option<ItemStack> {
+pub(crate) fn extract_slot(
+    host: &mut dyn Host,
+    pos: Pos,
+    slot: usize,
+    amount: u32,
+) -> Option<ItemStack> {
     let (controller, mut moving) = connected(&*host, pos)?;
     let mut items = storage::items_of(&*host, &moving);
-    let taken = items.inventory.extract(slot, i32::try_from(amount).ok()?, false)?;
+    let taken = items
+        .inventory
+        .extract(slot, i32::try_from(amount).ok()?, false)?;
     let out = items.to_stack(&taken)?;
     storage::apply_items(&mut moving, &items);
     storage::save(host, controller, moving);
@@ -201,7 +223,12 @@ pub(crate) fn extract_slot(host: &mut dyn Host, pos: Pos, slot: usize, amount: u
 
 /// `InterfaceItemHandler.insertItem` over the whole inventory (`ItemHandlerHelper.insertItemStacked`):
 /// what is left of `stack`. A simulation changes nothing.
-pub(crate) fn insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool) -> ItemStack {
+pub(crate) fn insert(
+    host: &mut dyn Host,
+    pos: Pos,
+    stack: &ItemStack,
+    simulate: bool,
+) -> ItemStack {
     let Some((controller, mut moving)) = connected(&*host, pos) else {
         return stack.clone();
     };
@@ -231,7 +258,11 @@ fn fluid_views(host: &dyn Host, pos: Pos) -> Vec<NativeFluidTankView> {
         .enumerate()
         .map(|(tank, (content, capacity))| NativeFluidTankView {
             tank,
-            content: content.map(|(fluid, amount)| NativeFluidStack { fluid, amount, components: Compound::new() }),
+            content: content.map(|(fluid, amount)| NativeFluidStack {
+                fluid,
+                amount,
+                components: Compound::new(),
+            }),
             capacity,
             can_fill: true,
             can_drain: true,
@@ -253,7 +284,13 @@ fn fluid_fill(host: &mut dyn Host, pos: Pos, fluid: &str, amount: i32, simulate:
     filled
 }
 
-fn fluid_drain(host: &mut dyn Host, pos: Pos, only: Option<&str>, max: i32, simulate: bool) -> Option<(String, i32)> {
+fn fluid_drain(
+    host: &mut dyn Host,
+    pos: Pos,
+    only: Option<&str>,
+    max: i32,
+    simulate: bool,
+) -> Option<(String, i32)> {
     let (controller, mut moving) = connected(&*host, pos)?;
     let mut tanks = storage::tanks_of(&moving);
     let drained = tanks.drain(only, max, simulate)?;
@@ -322,7 +359,10 @@ impl Hooks for Interfaces {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if !is_ours(&entity.id) {
             return None;
@@ -330,9 +370,19 @@ impl Hooks for Interfaces {
         let mut tag = Compound::new();
         tag.insert(TIMER.into(), Tag::Int(util::int(&entity.nbt, TIMER)));
         tag.insert(SINCE.into(), Tag::Long(util::long(&entity.nbt, SINCE)));
-        tag.insert(HOLD.into(), Tag::Byte(i8::from(util::boolean(&entity.nbt, HOLD))));
-        tag.insert(POWERED.into(), Tag::Byte(i8::from(util::boolean(&entity.nbt, POWERED))));
-        util::set_float(&mut tag, DISTANCE, util::float(&entity.nbt, DISTANCE).unwrap_or(0.0));
+        tag.insert(
+            HOLD.into(),
+            Tag::Byte(i8::from(util::boolean(&entity.nbt, HOLD))),
+        );
+        tag.insert(
+            POWERED.into(),
+            Tag::Byte(i8::from(util::boolean(&entity.nbt, POWERED))),
+        );
+        util::set_float(
+            &mut tag,
+            DISTANCE,
+            util::float(&entity.nbt, DISTANCE).unwrap_or(0.0),
+        );
         Some(tag)
     }
 
@@ -342,11 +392,18 @@ impl Hooks for Interfaces {
         if !is_ours(event.block) {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let nbt = &event.entity.nbt;
-        let (timer, since, hold) = (util::int(nbt, TIMER), util::long(nbt, SINCE), util::boolean(nbt, HOLD));
+        let (timer, since, hold) = (
+            util::int(nbt, TIMER),
+            util::long(nbt, SINCE),
+            util::boolean(nbt, HOLD),
+        );
         let distance = util::float(nbt, DISTANCE).unwrap_or(0.0);
         let draw = &mut *event.draw;
         let now = draw.game_time;
@@ -360,7 +417,11 @@ impl Hooks for Interfaces {
         }
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if is_ours(event.block) {
             // `createRenderBoundingBox`: `inflate(2)`.
             for i in 0..3 {
@@ -381,7 +442,9 @@ impl Hooks for Interfaces {
             return None;
         }
         let facing = rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// The Wrench turns the block (`WrenchableDirectionalBlock`) and picks it up.
@@ -413,11 +476,19 @@ impl Hooks for Interfaces {
         }
     }
 
-    fn custom_fluid_tanks(&self, host: &dyn Host, event: &mut CustomFluidTanksEvent) -> Option<Vec<NativeFluidTankView>> {
+    fn custom_fluid_tanks(
+        &self,
+        host: &dyn Host,
+        event: &mut CustomFluidTanksEvent,
+    ) -> Option<Vec<NativeFluidTankView>> {
         (host.block(event.pos) == FLUIDS).then(|| fluid_views(host, event.pos))
     }
 
-    fn custom_fluid_fill(&self, host: &mut dyn Host, event: &mut CustomFluidFillEvent<'_>) -> Option<i32> {
+    fn custom_fluid_fill(
+        &self,
+        host: &mut dyn Host,
+        event: &mut CustomFluidFillEvent<'_>,
+    ) -> Option<i32> {
         if host.block(event.pos) != FLUIDS {
             return None;
         }
@@ -426,10 +497,20 @@ impl Hooks for Interfaces {
             return Some(0);
         }
         let simulate = event.action != NativeFluidAction::Execute;
-        Some(fluid_fill(host, event.pos, &resource.fluid, resource.amount, simulate))
+        Some(fluid_fill(
+            host,
+            event.pos,
+            &resource.fluid,
+            resource.amount,
+            simulate,
+        ))
     }
 
-    fn custom_fluid_drain(&self, host: &mut dyn Host, event: &mut CustomFluidDrainEvent<'_>) -> Option<NativeFluidStack> {
+    fn custom_fluid_drain(
+        &self,
+        host: &mut dyn Host,
+        event: &mut CustomFluidDrainEvent<'_>,
+    ) -> Option<NativeFluidStack> {
         if host.block(event.pos) != FLUIDS {
             return None;
         }
@@ -445,7 +526,11 @@ impl Hooks for Interfaces {
         };
         let simulate = event.action != NativeFluidAction::Execute;
         let (fluid, amount) = fluid_drain(host, event.pos, only.as_deref(), max, simulate)?;
-        Some(NativeFluidStack { fluid, amount, components: Compound::new() })
+        Some(NativeFluidStack {
+            fluid,
+            amount,
+            components: Compound::new(),
+        })
     }
 }
 
@@ -461,7 +546,11 @@ pub(crate) fn draw_parts(
     lit: bool,
     extension: f32,
 ) {
-    let family = if block == FLUIDS { "portable_fluid_interface" } else { "portable_storage_interface" };
+    let family = if block == FLUIDS {
+        "portable_fluid_interface"
+    } else {
+        "portable_storage_interface"
+    };
     let middle = if lit {
         format!("create:block/{family}/block_middle_powered")
     } else {

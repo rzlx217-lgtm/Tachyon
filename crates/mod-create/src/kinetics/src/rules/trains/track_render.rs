@@ -58,7 +58,10 @@ pub fn model_angles(normal: Vec3, diff: Vec3) -> Vec3 {
     let len = (diff[0] * diff[0] + diff[2] * diff[2]).sqrt();
     let yaw = diff[0].atan2(diff[2]);
     let pitch = len.atan2(diff[1]) - std::f64::consts::PI * 0.5;
-    let yaw_pitch_normal = rotate_y(rotate_x([0.0, 1.0, 0.0], pitch.to_degrees()), yaw.to_degrees());
+    let yaw_pitch_normal = rotate_y(
+        rotate_x([0.0, 1.0, 0.0], pitch.to_degrees()),
+        yaw.to_degrees(),
+    );
     let mut sign = signum(dot(yaw_pitch_normal, normal));
     if sign.abs() < 0.5 {
         let d = sub(yaw_pitch_normal, normal);
@@ -70,7 +73,14 @@ pub fn model_angles(normal: Vec3, diff: Vec3) -> Vec3 {
 }
 
 fn pose(at: Vec3, angles: Vec3, then: Vec3, scale_z: f32) -> Pose {
-    Pose { at, yaw: angles[1] as f32, pitch: angles[0] as f32, roll: angles[2] as f32, then, scale_z }
+    Pose {
+        at,
+        yaw: angles[1] as f32,
+        pitch: angles[0] as f32,
+        roll: angles[2] as f32,
+        then,
+        scale_z,
+    }
 }
 
 /// `SegmentAngles`: the ties and rails of a curve, relative to the first block entity (`Bezierator`'s offset).
@@ -81,8 +91,14 @@ pub fn baked_segments(bc: &BezierConnection) -> Vec<SegmentPose> {
     let mut previous: Option<[Vec3; 2]> = None;
     for segment in bc.segments() {
         let rail_offsets = [
-            add(segment.position, scale(segment.normal, f64::from(0.965_f32))),
-            sub(segment.position, scale(segment.normal, f64::from(0.965_f32))),
+            add(
+                segment.position,
+                scale(segment.normal, f64::from(0.965_f32)),
+            ),
+            sub(
+                segment.position,
+                scale(segment.normal, f64::from(0.965_f32)),
+            ),
         ];
         let rail_middle = scale(add(rail_offsets[0], rail_offsets[1]), 0.5);
         let Some(prev) = previous else {
@@ -98,9 +114,18 @@ pub fn baked_segments(bc: &BezierConnection) -> Vec<SegmentPose> {
         let rail = |i: usize| {
             let diff = sub(rail_offsets[i], prev[i]);
             let angles = model_angles(segment.normal, diff);
-            pose(prev[i], angles, [0.0, low, -1.0 / 32.0], length(diff) as f32 * rail_scale)
+            pose(
+                prev[i],
+                angles,
+                [0.0, low, -1.0 / 32.0],
+                length(diff) as f32 * rail_scale,
+            )
         };
-        out.push(SegmentPose { index: segment.index, tie, rails: [rail(0), rail(1)] });
+        out.push(SegmentPose {
+            index: segment.index,
+            tie,
+            rails: [rail(0), rail(1)],
+        });
         previous = Some(rail_offsets);
     }
     out
@@ -132,8 +157,14 @@ pub fn baked_girders(bc: &BezierConnection) -> Vec<GirderPose> {
         let up_normal = cross(normalize(segment.derivative), segment.normal);
         let first_offset = scale(up_normal, f64::from(-8.0_f32 / 16.0));
         let second_offset = scale(up_normal, f64::from(-10.0_f32 / 16.0));
-        let left_top = add(add(segment.position, scale(segment.normal, 1.0)), first_offset);
-        let right_top = add(sub(segment.position, scale(segment.normal, 1.0)), first_offset);
+        let left_top = add(
+            add(segment.position, scale(segment.normal, 1.0)),
+            first_offset,
+        );
+        let right_top = add(
+            sub(segment.position, scale(segment.normal, 1.0)),
+            first_offset,
+        );
         let left_bottom = add(left_top, second_offset);
         let right_bottom = add(right_top, second_offset);
         let offsets = [[left_top, right_top], [left_bottom, right_bottom]];
@@ -142,8 +173,16 @@ pub fn baked_girders(bc: &BezierConnection) -> Vec<GirderPose> {
             continue;
         };
         let scale_z = if end { 2.3_f32 } else { 2.2_f32 };
-        let sign = if segment.index % 2 == 0 { 1.0_f32 } else { -1.0_f32 };
-        let then = [0.0, f64::from(2.0_f32 / 16.0 + sign / 2048.0 - 1.0 / 1024.0), f64::from(-1.0_f32 / 32.0)];
+        let sign = if segment.index % 2 == 0 {
+            1.0_f32
+        } else {
+            -1.0_f32
+        };
+        let then = [
+            0.0,
+            f64::from(2.0_f32 / 16.0 + sign / 2048.0 - 1.0 / 1024.0),
+            f64::from(-1.0_f32 / 32.0),
+        ];
         let mut beams = [None; 2];
         let mut caps = [[None; 2]; 2];
         for side in 0..2 {
@@ -152,7 +191,12 @@ pub fn baked_girders(bc: &BezierConnection) -> Vec<GirderPose> {
             let previous_beam = scale(add(prev[0][side], prev[1][side]), 0.5);
             let beam_diff = sub(current_beam, previous_beam);
             let angles = model_angles(segment.normal, beam_diff);
-            beams[side] = Some(pose(previous_beam, angles, then, length(beam_diff) as f32 * scale_z));
+            beams[side] = Some(pose(
+                previous_beam,
+                angles,
+                then,
+                length(beam_diff) as f32 * scale_z,
+            ));
             for (cap, slot) in caps.iter_mut().enumerate() {
                 let (current, before) = (offsets[cap][side], prev[cap][side]);
                 let diff = sub(current, before);
@@ -162,7 +206,11 @@ pub fn baked_girders(bc: &BezierConnection) -> Vec<GirderPose> {
         }
         let beams = beams.map(|b| b.expect("both sides"));
         let caps = caps.map(|c| c.map(|p| p.expect("both sides")));
-        out.push(GirderPose { index: segment.index, beams, caps });
+        out.push(GirderPose {
+            index: segment.index,
+            beams,
+            caps,
+        });
         previous = Some(offsets);
     }
     out
@@ -192,8 +240,14 @@ mod tests {
         // Along +x with the up on y, the across vector is -z.
         let angles = model_angles([0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
         assert!(angles[0].abs() < 1e-9, "no pitch on the level: {angles:?}");
-        assert!((angles[1] - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "yaw {angles:?}");
-        assert!(angles[2].abs() < 1e-6, "no roll on a level track: {angles:?}");
+        assert!(
+            (angles[1] - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+            "yaw {angles:?}"
+        );
+        assert!(
+            angles[2].abs() < 1e-6,
+            "no roll on a level track: {angles:?}"
+        );
         // Along z: no turn at all.
         let along_z = model_angles([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
         assert!(along_z[1].abs() < 1e-9 && along_z[0].abs() < 1e-9);
@@ -245,7 +299,12 @@ mod tests {
         for (girder, rails) in pieces.iter().zip(&segments) {
             assert_eq!(girder.index, rails.index);
             // The beams hang under the track (half a block and 10/16 below the rails' ties) at the rails' distance.
-            assert!(girder.beams[0].at[1] < rails.rails[0].at[1] - 0.4, "{:?} {:?}", girder.beams[0].at, rails.rails[0].at);
+            assert!(
+                girder.beams[0].at[1] < rails.rails[0].at[1] - 0.4,
+                "{:?} {:?}",
+                girder.beams[0].at,
+                rails.rails[0].at
+            );
             let gap = (girder.beams[0].at[2] - girder.beams[1].at[2]).abs();
             assert!((gap - 2.0).abs() < 1e-5, "{gap}");
             // The top cap is above the bottom one by the second offset (10/16).

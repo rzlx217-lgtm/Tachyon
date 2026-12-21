@@ -124,7 +124,12 @@ impl GlueBox {
             let count = ((length / step).ceil() as usize).clamp(1, 16);
             for i in 0..=count {
                 let along = lo[axis] + length * i as f64 / count as f64;
-                for (ca, cb) in [(lo[a], lo[b]), (lo[a], hi[b]), (hi[a], lo[b]), (hi[a], hi[b])] {
+                for (ca, cb) in [
+                    (lo[a], lo[b]),
+                    (lo[a], hi[b]),
+                    (hi[a], lo[b]),
+                    (hi[a], hi[b]),
+                ] {
                     let mut p = [0.0; 3];
                     p[axis] = along;
                     p[a] = ca;
@@ -154,7 +159,9 @@ impl GlueSet {
     /// when its box contains both.
     pub fn glued(&self, pos: Pos, face: Dir) -> bool {
         let other = relative(pos, face, 1);
-        self.boxes.iter().any(|b| b.contains(pos) && b.contains(other))
+        self.boxes
+            .iter()
+            .any(|b| b.contains(pos) && b.contains(other))
     }
 
     /// Adds a box; a box already there isn't added twice. True when it was new.
@@ -178,7 +185,8 @@ impl GlueSet {
             .iter()
             .filter(|b| {
                 (0..3).all(|i| {
-                    f64::from(b.max[i]) + 1.0 >= at[i] - reach[i] && f64::from(b.min[i]) <= at[i] + reach[i]
+                    f64::from(b.max[i]) + 1.0 >= at[i] - reach[i]
+                        && f64::from(b.min[i]) <= at[i] + reach[i]
                 })
             })
             .copied()
@@ -199,7 +207,9 @@ impl GlueSet {
 
 /// `SuperGlueEntity.isValidFace`: glue can hold this face of a block.
 pub fn is_valid_face(world: &dyn World, pos: Pos, face: Dir) -> bool {
-    let Some(state) = world.state(pos) else { return false };
+    let Some(state) = world.state(pos) else {
+        return false;
+    };
     if attached_towards(world, &state, face) {
         return true;
     }
@@ -213,8 +223,12 @@ pub fn is_valid_face(world: &dyn World, pos: Pos, face: Dir) -> bool {
 pub fn is_side_sticky(state: &State, face: Dir) -> bool {
     if state.name.starts_with("create:") {
         match state.path() {
-            "sticky_mechanical_piston" | "sticker" | "gantry_carriage" | "mechanical_bearing"
-            | "windmill_bearing" | "clockwork_bearing" => {
+            "sticky_mechanical_piston"
+            | "sticker"
+            | "gantry_carriage"
+            | "mechanical_bearing"
+            | "windmill_bearing"
+            | "clockwork_bearing" => {
                 return state.dir("facing") == Some(face);
             }
             "cart_assembler" => return face == Dir::Up,
@@ -245,12 +259,16 @@ pub fn search_group(
         for d in Dir::ALL {
             let offset = relative(current, d, 1);
             let glue_present = include_other && glue.glued(current, d);
-            let sticky = |pos: Pos, face: Dir| world.state(pos).is_some_and(|s| is_side_sticky(&s, face));
-            let already_sticky = (include_other && sticky(current, d)) || sticky(offset, d.opposite());
+            let sticky =
+                |pos: Pos, face: Dir| world.state(pos).is_some_and(|s| is_side_sticky(&s, face));
+            let already_sticky =
+                (include_other && sticky(current, d)) || sticky(offset, d.opposite());
             if !already_sticky && !glue_present && !bounds.contains(offset) {
                 continue;
             }
-            let Some(state) = world.state(offset) else { continue };
+            let Some(state) = world.state(offset) else {
+                continue;
+            };
             if !movement_necessary(world, &state, offset) {
                 continue;
             }
@@ -306,7 +324,11 @@ pub fn click(
     can_afford: bool,
 ) -> Click {
     if sneaking {
-        return if first.is_some() { Click::Discard } else { Click::Ignore };
+        return if first.is_some() {
+            Click::Discard
+        } else {
+            Click::Ignore
+        };
     }
     let Some(first) = first else {
         return Click::FirstCorner(pos);
@@ -347,9 +369,9 @@ pub fn captured(glue: &GlueSet, found: &HashSet<Pos>) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, b)| {
-            found.iter().any(|p| {
-                b.contains(*p) && Dir::ALL.iter().any(|d| b.contains(relative(*p, *d, 1)))
-            })
+            found
+                .iter()
+                .any(|p| b.contains(*p) && Dir::ALL.iter().any(|d| b.contains(relative(*p, *d, 1))))
         })
         .map(|(i, _)| i)
         .collect()
@@ -358,12 +380,22 @@ pub fn captured(glue: &GlueSet, found: &HashSet<Pos>) -> Vec<usize> {
 /// `removeBlocksFromWorld`'s minimising: the box shrunk to the structure's blocks inside it, kept
 /// when it covers more than one block. Positions in any one frame.
 pub fn minimised(glue: &GlueBox, structure: &[Pos]) -> Option<GlueBox> {
-    let inside: Vec<Pos> = structure.iter().copied().filter(|p| glue.contains(*p)).collect();
+    let inside: Vec<Pos> = structure
+        .iter()
+        .copied()
+        .filter(|p| glue.contains(*p))
+        .collect();
     let first = *inside.first()?;
-    let shrunk = inside.iter().fold(GlueBox { min: first, max: first }, |acc, p| GlueBox {
-        min: [0, 1, 2].map(|i| acc.min[i].min(p[i])),
-        max: [0, 1, 2].map(|i| acc.max[i].max(p[i])),
-    });
+    let shrunk = inside.iter().fold(
+        GlueBox {
+            min: first,
+            max: first,
+        },
+        |acc, p| GlueBox {
+            min: [0, 1, 2].map(|i| acc.min[i].min(p[i])),
+            max: [0, 1, 2].map(|i| acc.max[i].max(p[i])),
+        },
+    );
     shrunk.is_more_than_a_block().then_some(shrunk)
 }
 
@@ -377,13 +409,23 @@ mod tests {
 
     impl Grid {
         fn solid(cells: &[Pos]) -> Grid {
-            Grid(cells.iter().map(|p| (*p, State::new("minecraft:stone"))).collect())
+            Grid(
+                cells
+                    .iter()
+                    .map(|p| (*p, State::new("minecraft:stone")))
+                    .collect(),
+            )
         }
     }
 
     impl World for Grid {
         fn state(&self, pos: Pos) -> Option<State> {
-            Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.0
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
@@ -394,13 +436,24 @@ mod tests {
     #[test]
     fn a_bogey_casing_and_controls_column_is_one_glue_group() {
         let mut grid = Grid(HashMap::new());
-        grid.0.insert([0, 0, 0], State::parse("create:small_bogey[axis=x]"));
-        grid.0.insert([0, 1, 0], State::new("create:railway_casing"));
-        grid.0.insert([0, 2, 0], State::parse("create:controls[facing=east,open=false,virtual=false]"));
+        grid.0
+            .insert([0, 0, 0], State::parse("create:small_bogey[axis=x]"));
+        grid.0
+            .insert([0, 1, 0], State::new("create:railway_casing"));
+        grid.0.insert(
+            [0, 2, 0],
+            State::parse("create:controls[facing=east,open=false,virtual=false]"),
+        );
         let set = GlueSet::default();
         let group = search_group(&grid, &set, [0, 0, 0], [0, 2, 0], false).expect("a group");
         assert_eq!(group.len(), 3, "{group:?}");
-        let click = click(Some([0, 0, 0]), [0, 2, 0], false, &|a, b| search_group(&grid, &set, a, b, false), true);
+        let click = click(
+            Some([0, 0, 0]),
+            [0, 2, 0],
+            false,
+            &|a, b| search_group(&grid, &set, a, b, false),
+            true,
+        );
         assert!(matches!(click, Click::Glue(_)), "{click:?}");
     }
 
@@ -422,7 +475,11 @@ mod tests {
         let long = GlueBox::span([0, 0, 0], [3, 0, 0]);
         let points = long.outline_points(1.0);
         assert!(points.contains(&[2.0, 0.0, 1.0]) && points.contains(&[4.0, 1.0, 0.0]));
-        assert!(points.iter().all(|p| p[0] >= 0.0 && p[0] <= 4.0 && p[1] >= 0.0 && p[1] <= 1.0));
+        assert!(
+            points
+                .iter()
+                .all(|p| p[0] >= 0.0 && p[0] <= 4.0 && p[1] >= 0.0 && p[1] <= 1.0)
+        );
         // A huge box is capped.
         let huge = GlueBox::span([0, 0, 0], [24, 24, 24]);
         assert!(huge.outline_points(1.0).len() <= 12 * 17);
@@ -434,7 +491,10 @@ mod tests {
         assert!(set.glued([0, 0, 0], Dir::East) && set.glued([1, 0, 0], Dir::West));
         assert!(!set.glued([1, 0, 0], Dir::East) && !set.glued([0, 0, 0], Dir::Up));
         // The two blocks have to be in one box: two boxes touching don't hold.
-        let two = GlueSet::new(vec![GlueBox::span([0, 0, 0], [0, 0, 0]), GlueBox::span([1, 0, 0], [1, 0, 0])]);
+        let two = GlueSet::new(vec![
+            GlueBox::span([0, 0, 0], [0, 0, 0]),
+            GlueBox::span([1, 0, 0], [1, 0, 0]),
+        ]);
         assert!(!two.glued([0, 0, 0], Dir::East));
     }
 
@@ -463,7 +523,8 @@ mod tests {
     fn a_sticky_block_joins_what_is_outside_the_box() {
         // Slime holds on to the stone beyond the box (`alreadySticky`).
         let mut grid = Grid::solid(&[[0, 0, 0], [1, 0, 0]]);
-        grid.0.insert([1, 0, 0], State::new("minecraft:slime_block"));
+        grid.0
+            .insert([1, 0, 0], State::new("minecraft:slime_block"));
         grid.0.insert([2, 0, 0], State::new("minecraft:stone"));
         // The client's preview counts it (`includeOther`); the server's check leaves out what
         // this block holds on to by itself, and counts only what holds from the far side.
@@ -473,7 +534,8 @@ mod tests {
         assert!(!group.contains(&[2, 0, 0]));
         // A sticky block beyond the box holds what is inside it from its own side.
         let mut grid = Grid::solid(&[[0, 0, 0], [1, 0, 0]]);
-        grid.0.insert([2, 0, 0], State::new("minecraft:slime_block"));
+        grid.0
+            .insert([2, 0, 0], State::new("minecraft:slime_block"));
         let group = search_group(&grid, &GlueSet::default(), [0, 0, 0], [1, 0, 0], false).unwrap();
         assert!(group.contains(&[2, 0, 0]));
     }
@@ -487,23 +549,43 @@ mod tests {
             Some(s)
         };
         // First corner, then the second makes the glue.
-        assert_eq!(click(None, [0, 0, 0], false, &all, true), Click::FirstCorner([0, 0, 0]));
+        assert_eq!(
+            click(None, [0, 0, 0], false, &all, true),
+            Click::FirstCorner([0, 0, 0])
+        );
         assert_eq!(
             click(Some([0, 0, 0]), [2, 1, 0], false, &all, true),
             Click::Glue(GlueBox::span([0, 0, 0], [2, 1, 0]))
         );
-        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], false, &all, false), Click::NotEnough);
+        assert_eq!(
+            click(Some([0, 0, 0]), [2, 1, 0], false, &all, false),
+            Click::NotEnough
+        );
         // Sneaking discards a selection, and does nothing without one.
-        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], true, &all, true), Click::Discard);
+        assert_eq!(
+            click(Some([0, 0, 0]), [2, 1, 0], true, &all, true),
+            Click::Discard
+        );
         assert_eq!(click(None, [2, 1, 0], true, &all, true), Click::Ignore);
         // Too far, unreachable, and a lone block starting again.
-        assert_eq!(click(Some([0, 0, 0]), [30, 0, 0], false, &all, true), Click::TooFar);
+        assert_eq!(
+            click(Some([0, 0, 0]), [30, 0, 0], false, &all, true),
+            Click::TooFar
+        );
         let apart = |a: Pos, _: Pos| Some(HashSet::from([a]));
-        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &apart, true), Click::CannotReach);
+        assert_eq!(
+            click(Some([0, 0, 0]), [2, 0, 0], false, &apart, true),
+            Click::CannotReach
+        );
         let none = |_: Pos, _: Pos| None;
-        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &none, true), Click::FirstCorner([2, 0, 0]));
+        assert_eq!(
+            click(Some([0, 0, 0]), [2, 0, 0], false, &none, true),
+            Click::FirstCorner([2, 0, 0])
+        );
         // The reach is a distance under 25, not a box.
-        assert!(closer_than([0, 0, 0], [24, 0, 0], 25.0) && !closer_than([0, 0, 0], [25, 0, 0], 25.0));
+        assert!(
+            closer_than([0, 0, 0], [24, 0, 0], 25.0) && !closer_than([0, 0, 0], [25, 0, 0], 25.0)
+        );
     }
 
     #[test]
@@ -546,17 +628,25 @@ mod tests {
         // Relative to an anchor and back, and turned a quarter about Y: x runs into -z.
         let local = shrunk.relative_to([1, 0, 0]);
         assert_eq!((local.min, local.max), ([0, 0, 0], [1, 0, 0]));
-        let turned = local.transformed(&Transform { offset: [5, 5, 5], axis: Axis::Y, quarters: 1 });
+        let turned = local.transformed(&Transform {
+            offset: [5, 5, 5],
+            axis: Axis::Y,
+            quarters: 1,
+        });
         assert_eq!((turned.min, turned.max), ([5, 5, 4], [5, 5, 5]));
         assert_eq!(local.moved([1, 0, 0]), shrunk);
     }
 
     #[test]
     fn sides_that_already_hold_on() {
-        assert!(is_side_sticky(&State::new("minecraft:slime_block"), Dir::Up));
+        assert!(is_side_sticky(
+            &State::new("minecraft:slime_block"),
+            Dir::Up
+        ));
         let piston = State::parse("create:sticky_mechanical_piston[facing=east]");
         assert!(is_side_sticky(&piston, Dir::East) && !is_side_sticky(&piston, Dir::West));
-        let chassis = State::parse("create:linear_chassis[axis=y,sticky_top=true,sticky_bottom=false]");
+        let chassis =
+            State::parse("create:linear_chassis[axis=y,sticky_top=true,sticky_bottom=false]");
         assert!(is_side_sticky(&chassis, Dir::Up) && !is_side_sticky(&chassis, Dir::Down));
         assert!(!is_side_sticky(&State::new("minecraft:stone"), Dir::Up));
     }

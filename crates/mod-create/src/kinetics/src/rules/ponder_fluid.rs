@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use super::fluid_tank::{set_tank_size, Part, Pos, CAPACITY};
+use super::fluid_tank::{CAPACITY, Part, Pos, set_tank_size};
 
 /// One tank block as the scene file saves it.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,9 +40,14 @@ impl Op {
     /// The operation from the generated row's `kind`, `fluid` and `amount` (`ponder_storyboards.fluid_op`).
     pub fn from_row(kind: &str, fluid: &str, amount: i32) -> Option<Self> {
         match kind {
-            "fill" => Some(Op::Fill { fluid: fluid.to_owned(), amount }),
+            "fill" => Some(Op::Fill {
+                fluid: fluid.to_owned(),
+                amount,
+            }),
             "drain" => Some(Op::Drain { amount }),
-            "set" => Some(Op::Set { fluid: fluid.to_owned() }),
+            "set" => Some(Op::Set {
+                fluid: fluid.to_owned(),
+            }),
             _ => None,
         }
     }
@@ -121,7 +126,11 @@ mod tests {
             for x in 0..2 {
                 for z in 0..2 {
                     let pos = [x, y, z];
-                    blocks.push(if pos == [0, 0, 0] { block(pos, pos, 2, 2) } else { block(pos, [0, 0, 0], 0, 0) });
+                    blocks.push(if pos == [0, 0, 0] {
+                        block(pos, pos, 2, 2)
+                    } else {
+                        block(pos, [0, 0, 0], 0, 0)
+                    });
                 }
             }
         }
@@ -129,7 +138,10 @@ mod tests {
     }
 
     fn fill(fluid: &str, amount: i32) -> Op {
-        Op::Fill { fluid: fluid.into(), amount }
+        Op::Fill {
+            fluid: fluid.into(),
+            amount,
+        }
     }
 
     #[test]
@@ -181,11 +193,23 @@ mod tests {
     fn a_creative_tank_is_always_full_of_what_it_was_set_to_and_gives_without_losing_any() {
         let saved = vec![block([0, 0, 0], [0, 0, 0], 1, 1)];
         let mut tanks = parts(&saved, |_| true);
-        apply(&mut tanks, [0, 0, 0], &Op::Set { fluid: "minecraft:lava".into() });
+        apply(
+            &mut tanks,
+            [0, 0, 0],
+            &Op::Set {
+                fluid: "minecraft:lava".into(),
+            },
+        );
         assert_eq!(tanks[&[0, 0, 0]].amount_held(), CAPACITY);
         apply(&mut tanks, [0, 0, 0], &Op::Drain { amount: 3000 });
         assert_eq!(tanks[&[0, 0, 0]].amount_held(), CAPACITY);
-        apply(&mut tanks, [0, 0, 0], &Op::Set { fluid: String::new() });
+        apply(
+            &mut tanks,
+            [0, 0, 0],
+            &Op::Set {
+                fluid: String::new(),
+            },
+        );
         assert_eq!(tanks[&[0, 0, 0]].amount_held(), 0);
     }
 
@@ -198,9 +222,20 @@ mod tests {
 
     #[test]
     fn generated_rows_become_operations() {
-        assert_eq!(Op::from_row("fill", "create:honey", 250), Some(fill("create:honey", 250)));
-        assert_eq!(Op::from_row("drain", "", 8000), Some(Op::Drain { amount: 8000 }));
-        assert_eq!(Op::from_row("set", "minecraft:lava", 0), Some(Op::Set { fluid: "minecraft:lava".into() }));
+        assert_eq!(
+            Op::from_row("fill", "create:honey", 250),
+            Some(fill("create:honey", 250))
+        );
+        assert_eq!(
+            Op::from_row("drain", "", 8000),
+            Some(Op::Drain { amount: 8000 })
+        );
+        assert_eq!(
+            Op::from_row("set", "minecraft:lava", 0),
+            Some(Op::Set {
+                fluid: "minecraft:lava".into()
+            })
+        );
         assert_eq!(Op::from_row("pour", "", 1), None);
     }
 }
@@ -242,7 +277,10 @@ impl Vessel {
             Kind::Single(_) => 1,
             Kind::Basin => 4,
         };
-        Vessel { kind, tanks: vec![(None, 0); count] }
+        Vessel {
+            kind,
+            tanks: vec![(None, 0); count],
+        }
     }
 
     const TANK: i32 = 1000;
@@ -278,7 +316,9 @@ impl Vessel {
     pub fn fill(&mut self, fluid: &str, amount: i32) -> i32 {
         let mut left = amount.max(0);
         let range = self.inputs();
-        let holding = range.clone().filter(|&i| self.tanks[i].0.as_deref() == Some(fluid) && self.tanks[i].1 > 0);
+        let holding = range
+            .clone()
+            .filter(|&i| self.tanks[i].0.as_deref() == Some(fluid) && self.tanks[i].1 > 0);
         let rest = range.clone().filter(|&i| self.tanks[i].1 == 0);
         let order: Vec<usize> = holding.chain(rest).collect();
         for index in order {
@@ -330,14 +370,20 @@ mod vessel_tests {
     use super::*;
 
     fn fill(fluid: &str, amount: i32) -> Op {
-        Op::Fill { fluid: fluid.into(), amount }
+        Op::Fill {
+            fluid: fluid.into(),
+            amount,
+        }
     }
 
     #[test]
     fn an_item_drain_holds_1500_and_gives_back_what_it_holds() {
         let mut drain = Vessel::new(Kind::of("create:item_drain").unwrap());
         drain.apply(&fill("minecraft:water", 1800));
-        assert_eq!(drain.tanks, vec![(Some("minecraft:water".to_owned()), 1500)]);
+        assert_eq!(
+            drain.tanks,
+            vec![(Some("minecraft:water".to_owned()), 1500)]
+        );
         drain.apply(&Op::Drain { amount: 500 });
         assert_eq!(drain.tanks[0].1, 1000);
         drain.apply(&Op::Drain { amount: 5000 });

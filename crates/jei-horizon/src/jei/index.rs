@@ -187,7 +187,12 @@ impl RecipeIndex {
             for o in &r.outputs {
                 push_unique(self.by_output.entry(o.item.clone()).or_default(), &r.id);
                 if let Some(c) = &o.components {
-                    push_unique(self.by_output_var.entry((o.item.clone(), c.clone())).or_default(), &r.id);
+                    push_unique(
+                        self.by_output_var
+                            .entry((o.item.clone(), c.clone()))
+                            .or_default(),
+                        &r.id,
+                    );
                 }
             }
             for ing in r.inputs() {
@@ -197,7 +202,12 @@ impl RecipeIndex {
                 for v in &ing.variants {
                     push_unique(self.by_input_item.entry(v.item.clone()).or_default(), &r.id);
                     if let Some(c) = &v.components {
-                        push_unique(self.by_input_var.entry((v.item.clone(), c.clone())).or_default(), &r.id);
+                        push_unique(
+                            self.by_input_var
+                                .entry((v.item.clone(), c.clone()))
+                                .or_default(),
+                            &r.id,
+                        );
                     }
                 }
                 for t in &ing.tags {
@@ -220,7 +230,11 @@ impl RecipeIndex {
         self.recipes_for_variant(item, None)
     }
 
-    pub fn recipes_for_variant(&self, item: &Id, comp: Option<&str>) -> Vec<(Category, Vec<&Recipe>)> {
+    pub fn recipes_for_variant(
+        &self,
+        item: &Id,
+        comp: Option<&str>,
+    ) -> Vec<(Category, Vec<&Recipe>)> {
         debug_assert!(!self.dirty, "rebuild() the index before lookups");
         if let Some(c) = comp
             && let Some(exact) = self.by_output_var.get(&(item.clone(), c.to_string()))

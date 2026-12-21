@@ -8,10 +8,10 @@
 //! ejectors, a seat's rider, a target block's power, a nixie tube's text and, for trains, the departures, the status of the
 //! train at a station and the name of the train at an observer (`train_display.rs`).
 
+use crate::compat::{Hooks, Host, ItemStack};
 use create_kinetics::rules::arm_points::block_title;
 use create_kinetics::rules::display_link::{Reading, Source};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack};
 
 use super::chute_inv as inv;
 use super::content_observer_target as observed;
@@ -49,12 +49,20 @@ pub fn read(host: &mut dyn Host, source: Source, source_pos: Pos, facing: Dir) -
     match source {
         Source::KineticSpeed => host
             .mod_block_entity(source_pos)
-            .map_or(Reading::Missing, |entity| Reading::Speed(kinetic::speed(&entity))),
+            .map_or(Reading::Missing, |entity| {
+                Reading::Speed(kinetic::speed(&entity))
+            }),
         Source::KineticStress => {
             let network = kinetic::networks().network_at(host.dimension(), source_pos);
             match (host.mod_block_entity(source_pos), network) {
-                (Some(_), Some(n)) => Reading::Stress { stress: n.stress, capacity: n.capacity },
-                (Some(_), None) => Reading::Stress { stress: 0.0, capacity: 0.0 },
+                (Some(_), Some(n)) => Reading::Stress {
+                    stress: n.stress,
+                    capacity: n.capacity,
+                },
+                (Some(_), None) => Reading::Stress {
+                    stress: 0.0,
+                    capacity: 0.0,
+                },
                 _ => Reading::Missing,
             }
         }
@@ -87,7 +95,9 @@ pub fn read(host: &mut dyn Host, source: Source, source_pos: Pos, facing: Dir) -
         Source::ItemNames => Reading::Names(read_names(host, source_pos, facing.opposite())),
         Source::EntityName => {
             let dimension = host.dimension();
-            let rider = seat::riders_at(&*host, dimension, source_pos).first().copied();
+            let rider = seat::riders_at(&*host, dimension, source_pos)
+                .first()
+                .copied();
             Reading::Name(rider.and_then(|uuid| host.profile_by_uuid(uuid)))
         }
         Source::RedstonePower => {
@@ -98,13 +108,17 @@ pub fn read(host: &mut dyn Host, source: Source, source_pos: Pos, facing: Dir) -
             let dimension = host.dimension();
             Reading::Power(power.max(host.neighbor_signal(dimension, source_pos)))
         }
-        Source::NixieTube => nixie_tube::text_at(&*host, source_pos).map_or(Reading::Missing, Reading::Text),
+        Source::NixieTube => {
+            nixie_tube::text_at(&*host, source_pos).map_or(Reading::Missing, Reading::Text)
+        }
         // Read from the link's attached panels (`display_link::read_source_at`), not from a block.
         Source::GaugeStatus => Reading::Missing,
         // `GlobalTrainDisplayData.prepare` is the rules': the reading is the dimension's whole table.
         Source::StationSummary => Reading::Departures(train_display::departures(host.dimension())),
         Source::TrainStatus => Reading::Name(train_display::train_status(&*host, source_pos)),
-        Source::ObservedTrainName => Reading::Name(train_display::observed_train_name(&*host, source_pos)),
+        Source::ObservedTrainName => {
+            Reading::Name(train_display::observed_train_name(&*host, source_pos))
+        }
     }
 }
 
@@ -125,14 +139,20 @@ fn read_items(host: &mut dyn Host, source: Source, pos: Pos) -> Reading {
     let Some(slots) = observed::read_slots(host, at) else {
         return Reading::Missing;
     };
-    let stacks = slots.into_iter().flatten().filter(|stack| stack.count > 0 && filter.test(host, stack));
+    let stacks = slots
+        .into_iter()
+        .flatten()
+        .filter(|stack| stack.count > 0 && filter.test(host, stack));
     if source == Source::CountItems {
         return Reading::Total(stacks.map(|stack| i64::from(stack.count)).sum());
     }
     // `CountedItemStackList`: one entry for each item with the same components.
     let mut kinds: Vec<(ItemStack, i64)> = Vec::new();
     for stack in stacks {
-        match kinds.iter_mut().find(|(have, _)| util::same_item(have, &stack)) {
+        match kinds
+            .iter_mut()
+            .find(|(have, _)| util::same_item(have, &stack))
+        {
             Some((_, count)) => *count += i64::from(stack.count),
             None => {
                 let count = i64::from(stack.count);
@@ -140,7 +160,12 @@ fn read_items(host: &mut dyn Host, source: Source, pos: Pos) -> Reading {
             }
         }
     }
-    Reading::List(kinds.iter().map(|(stack, count)| (item_name(stack), *count)).collect())
+    Reading::List(
+        kinds
+            .iter()
+            .map(|(stack, count)| (item_name(stack), *count))
+            .collect(),
+    )
 }
 
 /// `FluidAmountDisplaySource` and `FluidListDisplaySource`.
@@ -153,7 +178,8 @@ fn read_fluids(host: &mut dyn Host, source: Source, pos: Pos) -> Reading {
     };
     let held = tanks.into_iter().filter_map(|tank| {
         let fluid = tank.fluid?;
-        (tank.amount > 0 && observed::passes_fluid(&filter, &fluid)).then_some((fluid, i64::from(tank.amount)))
+        (tank.amount > 0 && observed::passes_fluid(&filter, &fluid))
+            .then_some((fluid, i64::from(tank.amount)))
     });
     if source == Source::CountFluids {
         return Reading::Total(held.map(|(_, amount)| amount).sum());
@@ -165,7 +191,12 @@ fn read_fluids(host: &mut dyn Host, source: Source, pos: Pos) -> Reading {
             None => kinds.push((fluid, amount)),
         }
     }
-    Reading::List(kinds.into_iter().map(|(fluid, amount)| (block_title(&fluid), amount)).collect())
+    Reading::List(
+        kinds
+            .into_iter()
+            .map(|(fluid, amount)| (block_title(&fluid), amount))
+            .collect(),
+    )
 }
 
 /// `ItemNameDisplaySource.provideLine`: the stack in the middle of each belt, depot or ejector in
@@ -189,10 +220,14 @@ fn read_names(host: &mut dyn Host, start: Pos, along: Dir) -> Vec<String> {
         } else if block == depot::ID || block == weighted_ejector::ID {
             host.mod_block_entity(at).and_then(|entity| {
                 let along_belt = match util::get(&entity.nbt, "HeldItem") {
-                    Some(crate::compat::Tag::Compound(held)) => util::float(held, "Pos").unwrap_or(0.5),
+                    Some(crate::compat::Tag::Compound(held)) => {
+                        util::float(held, "Pos").unwrap_or(0.5)
+                    }
                     _ => 0.5,
                 };
-                ((along_belt - 0.5).abs() < CENTRED).then(|| entity.items.first().cloned().flatten()).flatten()
+                ((along_belt - 0.5).abs() < CENTRED)
+                    .then(|| entity.items.first().cloned().flatten())
+                    .flatten()
             })
         } else {
             break;

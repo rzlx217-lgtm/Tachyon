@@ -66,7 +66,8 @@ pub mod colour {
 
 /// `entry.text` starts with `#` and has something after it: an address, drawn on its own plate.
 pub fn is_address(text: &str) -> bool {
-    text.strip_prefix('#').is_some_and(|rest| !rest.trim().is_empty())
+    text.strip_prefix('#')
+        .is_some_and(|rest| !rest.trim().is_empty())
 }
 
 /// The text of an address without its `#` and the space after it.
@@ -163,7 +164,14 @@ impl Editor {
             pages.push(Vec::new());
         }
         let page = content.page.min(pages.len() - 1);
-        let mut e = Editor { pages, page, editing: None, cursor: 0, read_only: content.read_only, dirty: false };
+        let mut e = Editor {
+            pages,
+            page,
+            editing: None,
+            cursor: 0,
+            read_only: content.read_only,
+            dirty: false,
+        };
         if e.entries().is_empty() {
             e.pages[page].push(Entry::default());
             if !e.read_only {
@@ -186,7 +194,11 @@ impl Editor {
     }
 
     fn width_of(entry: &Entry) -> f32 {
-        if entry.icon.is_some() { TEXT_WIDTH_ICON } else { TEXT_WIDTH }
+        if entry.icon.is_some() {
+            TEXT_WIDTH_ICON
+        } else {
+            TEXT_WIDTH
+        }
     }
 
     /// `Math.max(12, lines * 9 + 3)`, with the width an icon takes.
@@ -199,7 +211,11 @@ impl Editor {
     pub fn fits(&self, i: usize, new_text: &str, measure: &dyn Fn(&str) -> f32) -> bool {
         let mut total = 0;
         for (j, entry) in self.entries().iter().enumerate() {
-            let text = if j == i { new_text } else { entry.text.as_str() };
+            let text = if j == i {
+                new_text
+            } else {
+                entry.text.as_str()
+            };
             total += MIN_ENTRY.max(split_lines(text, TEXT_WIDTH, measure).len() as i32 * LINE + 3);
         }
         total < BOARD_HEIGHT
@@ -209,13 +225,20 @@ impl Editor {
     pub fn offset_of(&self, i: usize, measure: &dyn Fn(&str) -> f32) -> i32 {
         self.entries()[..i.min(self.entries().len())]
             .iter()
-            .map(|e| MIN_ENTRY.max(split_lines(&e.text, TEXT_WIDTH, measure).len() as i32 * LINE + 3))
+            .map(|e| {
+                MIN_ENTRY.max(split_lines(&e.text, TEXT_WIDTH, measure).len() as i32 * LINE + 3)
+            })
             .sum()
     }
 
     /// The entry under the pointer at `(mx, my)` relative to the window's corner (`tick`'s hover). `Some((entry, on_checkbox))`;
     /// an entry one past the last means the empty room below them. None outside the board.
-    pub fn hovered(&self, mx: i32, my: i32, measure: &dyn Fn(&str) -> f32) -> Option<(usize, bool)> {
+    pub fn hovered(
+        &self,
+        mx: i32,
+        my: i32,
+        measure: &dyn Fn(&str) -> f32,
+    ) -> Option<(usize, bool)> {
         let (mx, my) = (mx - HIT_ORIGIN.0, my - HIT_ORIGIN.1);
         if !(mx > 0 && mx < HIT_SIZE.0 && my > 0 && my < HIT_SIZE.1) {
             return None;
@@ -232,7 +255,9 @@ impl Editor {
     }
 
     fn chars(&self) -> Vec<char> {
-        self.editing.map(|i| self.text(i).chars().collect()).unwrap_or_default()
+        self.editing
+            .map(|i| self.text(i).chars().collect())
+            .unwrap_or_default()
     }
 
     fn set_text(&mut self, text: String) {
@@ -275,7 +300,11 @@ impl Editor {
             self.dirty = true;
             return;
         }
-        let from = if ctrl { word_start(&chars, self.cursor) } else { self.cursor.saturating_sub(1) };
+        let from = if ctrl {
+            word_start(&chars, self.cursor)
+        } else {
+            self.cursor.saturating_sub(1)
+        };
         if from < self.cursor {
             chars.drain(from..self.cursor);
             self.cursor = from;
@@ -288,7 +317,11 @@ impl Editor {
             return;
         }
         let mut chars = self.chars();
-        let to = if ctrl { word_end(&chars, self.cursor) } else { (self.cursor + 1).min(chars.len()) };
+        let to = if ctrl {
+            word_end(&chars, self.cursor)
+        } else {
+            (self.cursor + 1).min(chars.len())
+        };
         if to > self.cursor {
             chars.drain(self.cursor..to);
             self.set_text(chars.iter().collect());
@@ -297,12 +330,20 @@ impl Editor {
 
     pub fn left(&mut self, ctrl: bool) {
         let chars = self.chars();
-        self.cursor = if ctrl { word_start(&chars, self.cursor) } else { self.cursor.saturating_sub(1) };
+        self.cursor = if ctrl {
+            word_start(&chars, self.cursor)
+        } else {
+            self.cursor.saturating_sub(1)
+        };
     }
 
     pub fn right(&mut self, ctrl: bool) {
         let chars = self.chars();
-        self.cursor = if ctrl { word_end(&chars, self.cursor) } else { (self.cursor + 1).min(chars.len()) };
+        self.cursor = if ctrl {
+            word_end(&chars, self.cursor)
+        } else {
+            (self.cursor + 1).min(chars.len())
+        };
     }
 
     pub fn home(&mut self, measure: &dyn Fn(&str) -> f32) {
@@ -337,7 +378,9 @@ impl Editor {
             return;
         }
         let chars: Vec<char> = text.chars().collect();
-        let before: String = chars[lines[here].0..self.cursor.clamp(lines[here].0, chars.len())].iter().collect();
+        let before: String = chars[lines[here].0..self.cursor.clamp(lines[here].0, chars.len())]
+            .iter()
+            .collect();
         self.cursor = index_at(&text, lines[target as usize], measure(&before), measure);
     }
 
@@ -366,14 +409,23 @@ impl Editor {
     // --- clicks ---------------------------------------------------------------------------------------------------
 
     /// `mouseClicked` on the board at an entry: the checkbox ticks it; the text starts editing it (a new entry below the last).
-    pub fn click(&mut self, entry: usize, on_checkbox: bool, measure: &dyn Fn(&str) -> f32) -> Option<Ticked> {
+    pub fn click(
+        &mut self,
+        entry: usize,
+        on_checkbox: bool,
+        measure: &dyn Fn(&str) -> f32,
+    ) -> Option<Ticked> {
         if on_checkbox {
             self.editing = None;
             let e = self.entries_mut().get_mut(entry)?;
             e.checked = !e.checked;
             let now = e.checked;
             self.dirty = true;
-            return Some(if now { Ticked::Checked } else { Ticked::Cleared });
+            return Some(if now {
+                Ticked::Checked
+            } else {
+                Ticked::Cleared
+            });
         }
         if self.read_only || self.editing == Some(entry) {
             return None;
@@ -428,7 +480,8 @@ impl Editor {
     /// `changePage`: turning past the last page adds one; a page left empty on the way back goes.
     pub fn change_page(&mut self, next: bool) {
         let before = self.page;
-        self.page = (self.page as i32 + if next { 1 } else { -1 }).clamp(0, LAST_PAGE as i32) as usize;
+        self.page =
+            (self.page as i32 + if next { 1 } else { -1 }).clamp(0, LAST_PAGE as i32) as usize;
         if self.page == before {
             return;
         }
@@ -447,7 +500,12 @@ impl Editor {
                 self.cursor = 0;
             }
         }
-        if !next && self.pages.get(self.page + 1).is_some_and(|p| p.iter().all(|e| e.text.trim().is_empty())) {
+        if !next
+            && self
+                .pages
+                .get(self.page + 1)
+                .is_some_and(|p| p.iter().all(|e| e.text.trim().is_empty()))
+        {
             self.pages.remove(self.page + 1);
         }
     }
@@ -458,7 +516,11 @@ impl Editor {
         let mut pages = Vec::new();
         let mut page = 0;
         for (i, p) in self.pages.iter().enumerate() {
-            let kept: Vec<Entry> = p.iter().filter(|e| !e.text.trim().is_empty()).cloned().collect();
+            let kept: Vec<Entry> = p
+                .iter()
+                .filter(|e| !e.text.trim().is_empty())
+                .cloned()
+                .collect();
             if std::ptr::eq(p, open) && !kept.is_empty() {
                 page = pages.len();
             }
@@ -467,7 +529,11 @@ impl Editor {
                 pages.push(kept);
             }
         }
-        Content { pages, read_only: self.read_only, page }
+        Content {
+            pages,
+            read_only: self.read_only,
+            page,
+        }
     }
 }
 
@@ -508,7 +574,10 @@ pub enum Target {
 }
 
 fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect()
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TEXT)
+        .collect()
 }
 
 /// `target FS read_only FS page FS pages`; the pages are separated by `GS`, the entries by `RS`, an entry's fields by `US`.
@@ -520,7 +589,13 @@ pub fn encode(target: Target, content: &Content) -> String {
             page.iter()
                 .map(|e| {
                     let (icon, amount) = e.icon.clone().unwrap_or_default();
-                    format!("{}{US}{}{US}{}{US}{}", u8::from(e.checked), clean(&e.text), clean(&icon), amount)
+                    format!(
+                        "{}{US}{}{US}{}{US}{}",
+                        u8::from(e.checked),
+                        clean(&e.text),
+                        clean(&icon),
+                        amount
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join(&RS.to_string())
@@ -530,7 +605,12 @@ pub fn encode(target: Target, content: &Content) -> String {
         Target::Held => "held".to_owned(),
         Target::Block([x, y, z]) => format!("{x} {y} {z}"),
     };
-    format!("{target}{FS}{}{FS}{}{FS}{}", u8::from(content.read_only), content.page, pages.join(&GS.to_string()))
+    format!(
+        "{target}{FS}{}{FS}{}{FS}{}",
+        u8::from(content.read_only),
+        content.page,
+        pages.join(&GS.to_string())
+    )
 }
 
 /// The reverse, with the limits a server needs: at most 51 pages of 40 entries.
@@ -557,19 +637,33 @@ pub fn decode(text: &str) -> Option<(Target, Content)> {
                     let text = clean(f.next()?);
                     let icon = clean(f.next().unwrap_or(""));
                     let amount: i32 = f.next().and_then(|a| a.parse().ok()).unwrap_or(0);
-                    entries.push(Entry { checked, text, icon: (!icon.is_empty()).then_some((icon, amount)) });
+                    entries.push(Entry {
+                        checked,
+                        text,
+                        icon: (!icon.is_empty()).then_some((icon, amount)),
+                    });
                 }
             }
             pages.push(entries);
         }
     }
-    Some((target, Content { pages, read_only, page: page.min(LAST_PAGE) }))
+    Some((
+        target,
+        Content {
+            pages,
+            read_only,
+            page: page.min(LAST_PAGE),
+        },
+    ))
 }
 
 /// What a server does with an edit: refused when the clipboard it holds is read only (only the page it was left at may change).
 pub fn accept(existing: &Content, sent: Content) -> Option<Content> {
     if existing.read_only {
-        return (sent.pages == existing.pages).then(|| Content { page: sent.page.min(existing.pages.len().saturating_sub(1)), ..existing.clone() });
+        return (sent.pages == existing.pages).then(|| Content {
+            page: sent.page.min(existing.pages.len().saturating_sub(1)),
+            ..existing.clone()
+        });
     }
     let mut sent = sent;
     sent.read_only = false;
@@ -586,11 +680,19 @@ mod tests {
     }
 
     fn entry(text: &str) -> Entry {
-        Entry { checked: false, text: text.into(), icon: None }
+        Entry {
+            checked: false,
+            text: text.into(),
+            icon: None,
+        }
     }
 
     fn editor(texts: &[&str]) -> Editor {
-        Editor::new(&Content { pages: vec![texts.iter().map(|t| entry(t)).collect()], read_only: false, page: 0 })
+        Editor::new(&Content {
+            pages: vec![texts.iter().map(|t| entry(t)).collect()],
+            read_only: false,
+            page: 0,
+        })
     }
 
     #[test]
@@ -598,7 +700,10 @@ mod tests {
         let e = Editor::new(&Content::default());
         assert_eq!(e.editing, Some(0));
         assert_eq!(e.entries().len(), 1);
-        let ro = Editor::new(&Content { read_only: true, ..Content::default() });
+        let ro = Editor::new(&Content {
+            read_only: true,
+            ..Content::default()
+        });
         assert_eq!(ro.editing, None);
     }
 
@@ -707,7 +812,11 @@ mod tests {
         e.click(2, false, &m);
         assert_eq!(e.entries().len(), 3);
         assert_eq!(e.editing, Some(2));
-        let mut ro = Editor::new(&Content { pages: vec![vec![entry("a")]], read_only: true, page: 0 });
+        let mut ro = Editor::new(&Content {
+            pages: vec![vec![entry("a")]],
+            read_only: true,
+            page: 0,
+        });
         assert_eq!(ro.click(0, false, &m), None);
         assert_eq!(ro.editing, None);
         assert_eq!(ro.click(0, true, &m), Some(Ticked::Checked));
@@ -748,7 +857,11 @@ mod tests {
         // The page left blank went.
         assert_eq!(e.pages.len(), 1);
         assert!(!e.can_go_back());
-        let mut ro = Editor::new(&Content { pages: vec![vec![entry("a")]], read_only: true, page: 0 });
+        let mut ro = Editor::new(&Content {
+            pages: vec![vec![entry("a")]],
+            read_only: true,
+            page: 0,
+        });
         assert!(!ro.can_go_forward());
         ro.change_page(true);
         assert_eq!(ro.page, 0);
@@ -788,7 +901,14 @@ mod tests {
     fn the_wire_round_trips_and_is_limited() {
         let content = Content {
             pages: vec![
-                vec![Entry { checked: true, text: "milk".into(), icon: Some(("minecraft:milk_bucket".into(), 3)) }, entry("eggs")],
+                vec![
+                    Entry {
+                        checked: true,
+                        text: "milk".into(),
+                        icon: Some(("minecraft:milk_bucket".into(), 3)),
+                    },
+                    entry("eggs"),
+                ],
                 vec![],
                 vec![entry("x")],
             ],
@@ -799,9 +919,20 @@ mod tests {
         let (target, back) = decode(&text).unwrap();
         assert_eq!(target, Target::Block([1, -2, 3]));
         assert_eq!(back, content);
-        assert_eq!(decode(&encode(Target::Held, &Content::default())).unwrap().1, Content { pages: vec![], ..Content::default() });
+        assert_eq!(
+            decode(&encode(Target::Held, &Content::default()))
+                .unwrap()
+                .1,
+            Content {
+                pages: vec![],
+                ..Content::default()
+            }
+        );
         assert!(decode("garbage").is_none());
-        let many = Content { pages: vec![vec![entry("a"); 100]; 80], ..Content::default() };
+        let many = Content {
+            pages: vec![vec![entry("a"); 100]; 80],
+            ..Content::default()
+        };
         let (_, cut) = decode(&encode(Target::Held, &many)).unwrap();
         assert_eq!(cut.pages.len(), LAST_PAGE + 1);
         assert_eq!(cut.pages[0].len(), MAX_ENTRIES);
@@ -817,14 +948,28 @@ mod tests {
 
     #[test]
     fn a_read_only_clipboard_refuses_edits() {
-        let existing = Content { pages: vec![vec![entry("a")], vec![entry("b")]], read_only: true, page: 0 };
+        let existing = Content {
+            pages: vec![vec![entry("a")], vec![entry("b")]],
+            read_only: true,
+            page: 0,
+        };
         let mut edited = existing.clone();
         edited.pages[0][0].text = "hacked".into();
         assert!(accept(&existing, edited).is_none());
-        let turned = Content { page: 1, ..existing.clone() };
+        let turned = Content {
+            page: 1,
+            ..existing.clone()
+        };
         assert_eq!(accept(&existing, turned).unwrap().page, 1);
-        let open = Content { pages: vec![vec![entry("a")]], read_only: false, page: 0 };
-        let sent = Content { read_only: true, ..open.clone() };
+        let open = Content {
+            pages: vec![vec![entry("a")]],
+            read_only: false,
+            page: 0,
+        };
+        let sent = Content {
+            read_only: true,
+            ..open.clone()
+        };
         assert!(!accept(&open, sent).unwrap().read_only);
     }
 

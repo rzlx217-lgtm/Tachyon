@@ -25,9 +25,14 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::compat::{
+    Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, Tag,
+    serde_json,
+};
+use create_kinetics::Dir;
 use create_kinetics::rules::chute::item_motion;
-use create_kinetics::rules::deployer::Mode as DeployerMode;
 use create_kinetics::rules::contraption_facts::REPLACEABLE;
+use create_kinetics::rules::deployer::Mode as DeployerMode;
 use create_kinetics::rules::fluid_tank::CAPACITY as TANK_CAPACITY;
 use create_kinetics::rules::goggles::{self, Lang, Layout, Line};
 use create_kinetics::rules::goggles_blocks::FluidTank;
@@ -35,11 +40,6 @@ use create_kinetics::rules::goggles_kinetic::{Kinetic, capacity};
 use create_kinetics::rules::goggles_overlay::{PoweredShaft, Special, Subject, overlay};
 use create_kinetics::rules::steam_engine::connected_direction;
 use create_kinetics::rules::{item_drain, spout};
-use create_kinetics::Dir;
-use crate::compat::{
-    Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, Tag,
-    serde_json,
-};
 
 use super::large_water_wheel;
 use super::steam_engine_boiler::read_boiler;
@@ -58,7 +58,10 @@ const CREATE_NAMES: &str = "assets/create/lang/en_us.json";
 const VANILLA_LANG: &str = "assets/minecraft/lang/en_us.json";
 
 const POLE: &str = "create:piston_extension_pole";
-const PISTONS: [&str; 2] = ["create:mechanical_piston", "create:sticky_mechanical_piston"];
+const PISTONS: [&str; 2] = [
+    "create:mechanical_piston",
+    "create:sticky_mechanical_piston",
+];
 
 struct Goggles;
 
@@ -111,9 +114,16 @@ fn kinetic_of(entity: &ModBlockEntity) -> Option<Kinetic> {
     }
     let speed = util::float(&entity.nbt, "Speed").unwrap_or(0.0);
     let overstressed = util::boolean(&entity.nbt, "Overstressed");
-    let theoretical =
-        if overstressed { util::float(&entity.nbt, "Theory").unwrap_or(0.0) } else { speed };
-    Some(Kinetic { block: entity.id.to_string(), theoretical, overstressed })
+    let theoretical = if overstressed {
+        util::float(&entity.nbt, "Theory").unwrap_or(0.0)
+    } else {
+        speed
+    };
+    Some(Kinetic {
+        block: entity.id.to_string(),
+        theoretical,
+        overstressed,
+    })
 }
 
 fn named(stack: &crate::compat::ItemStack) -> (String, i32) {
@@ -143,22 +153,38 @@ fn saved_fluids(nbt: &Compound) -> Vec<(String, i32)> {
 
 fn single_tank(nbt: &Compound, capacity: i32) -> FluidTank {
     match saved_fluids(nbt).into_iter().next() {
-        Some((fluid, amount)) => FluidTank { fluid: Some(fluid), amount, capacity },
-        None => FluidTank { fluid: None, amount: 0, capacity },
+        Some((fluid, amount)) => FluidTank {
+            fluid: Some(fluid),
+            amount,
+            capacity,
+        },
+        None => FluidTank {
+            fluid: None,
+            amount: 0,
+            capacity,
+        },
     }
 }
 
 /// A Piston Extension Pole's line of poles and whether a Mechanical Piston ends it
 /// (`GoggleOverlayRenderer`, `PistonExtensionPoleBlock.PlacementHelper.attachedPoles`).
 fn pole_length(host: &dyn Host, pos: Pos) -> Option<usize> {
-    let facing = host.block_property(pos, "facing").and_then(|f| Dir::from_name(&f))?;
+    let facing = host
+        .block_property(pos, "facing")
+        .and_then(|f| Dir::from_name(&f))?;
     let axis = facing.axis();
     let mut poles = 1;
     let mut piston = false;
     for dir in [facing, facing.opposite()] {
         let step = dir.normal();
         let mut attached = 0usize;
-        let at = |n: i32| [pos[0] + step[0] * n, pos[1] + step[1] * n, pos[2] + step[2] * n];
+        let at = |n: i32| {
+            [
+                pos[0] + step[0] * n,
+                pos[1] + step[1] * n,
+                pos[2] + step[2] * n,
+            ]
+        };
         while attached < 64 {
             let next = at(attached as i32 + 1);
             let is_pole = host.block(next) == POLE
@@ -202,14 +228,21 @@ fn tank_subject(host: &dyn Host, pos: Pos, entity: &ModBlockEntity) -> Option<Su
                 Some(Tag::Int(n)) => *n,
                 _ => 0,
             };
-            (Some(fluid).filter(|f| !f.is_empty() && f != "minecraft:empty"), amount)
+            (
+                Some(fluid).filter(|f| !f.is_empty() && f != "minecraft:empty"),
+                amount,
+            )
         }
         _ => (None, 0),
     };
     Some(Subject::plain(Special::Tank {
         boiler: read_boiler(nbt),
         size,
-        tank: FluidTank { fluid, amount, capacity: size * TANK_CAPACITY },
+        tank: FluidTank {
+            fluid,
+            amount,
+            capacity: size * TANK_CAPACITY,
+        },
         creative: entity.id == "create:creative_fluid_tank",
     }))
 }
@@ -220,8 +253,14 @@ fn engine_shaft(host: &dyn Host, pos: Pos) -> Option<PoweredShaft> {
     let facing = Dir::from_name(&host.block_property(pos, "facing")?)?;
     let face = host.block_property(pos, "face")?;
     let way = connected_direction(&face, facing).normal();
-    let at = [pos[0] + way[0] * 2, pos[1] + way[1] * 2, pos[2] + way[2] * 2];
-    let shaft = host.mod_block_entity(at).filter(|e| &*e.id == "create:powered_shaft")?;
+    let at = [
+        pos[0] + way[0] * 2,
+        pos[1] + way[1] * 2,
+        pos[2] + way[2] * 2,
+    ];
+    let shaft = host
+        .mod_block_entity(at)
+        .filter(|e| &*e.id == "create:powered_shaft")?;
     Some(PoweredShaft {
         kinetic: kinetic_of(&shaft)?,
         power: util::float(&shaft.nbt, "EnginePower").unwrap_or(0.0),
@@ -306,13 +345,19 @@ fn subject(host: &dyn Host, mut pos: Pos, mut block: String) -> Option<Subject> 
     };
     // `IDisplayAssemblyExceptions`: the bearing and the pistons say why they didn't assemble.
     let exception = match util::get(nbt, "LastException") {
-        Some(Tag::String(text)) if !text.to_string_lossy().is_empty() => Some(text.to_string_lossy()),
+        Some(Tag::String(text)) if !text.to_string_lossy().is_empty() => {
+            Some(text.to_string_lossy())
+        }
         _ => None,
     };
     if kinetic.is_none() && matches!(special, Special::Plain | Special::Generator) {
         return None;
     }
-    Some(Subject { kinetic, special, exception })
+    Some(Subject {
+        kinetic,
+        special,
+        exception,
+    })
 }
 
 // --- drawing --------------------------------------------------------------------------------------
@@ -340,7 +385,11 @@ fn draw_lines(host: &dyn Host, event: &mut HudEvent<'_>, layout: &Layout, lines:
             let width = host.text_width(&seg.text);
             host.text(event.batch, &seg.text, [x, y], seg.color, true);
             if seg.strike {
-                host.fill(event.batch, [x, y + 4.0, width, 1.0], 0xFF00_0000 | seg.color);
+                host.fill(
+                    event.batch,
+                    [x, y + 4.0, width, 1.0],
+                    0xFF00_0000 | seg.color,
+                );
             }
             x += width;
         }
@@ -384,7 +433,11 @@ impl Hooks for Goggles {
         let frames = FRAMES.fetch_add(1, Ordering::Relaxed) as f32;
         let text_width = lines
             .iter()
-            .map(|line| line.iter().map(|seg| host.text_width(&seg.text)).sum::<f32>())
+            .map(|line| {
+                line.iter()
+                    .map(|seg| host.text_width(&seg.text))
+                    .sum::<f32>()
+            })
             .fold(0.0, f32::max);
         let layout = goggles::layout(client.gui_size, text_width.ceil(), lines.len());
         let dx = goggles::slide(frames);

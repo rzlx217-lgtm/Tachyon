@@ -25,7 +25,10 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { pan: [0.0, 0.0], zoom: 1.0 }
+        Self {
+            pan: [0.0, 0.0],
+            zoom: 1.0,
+        }
     }
 }
 
@@ -82,7 +85,10 @@ pub fn inside(rect: [f32; 4], p: [f32; 2]) -> bool {
 /// Whether box `b` overlaps `rect` at all (anything else is not drawn:
 /// there is no 2D clip helper, so the book culls what is outside).
 pub fn overlaps(rect: [f32; 4], b: [f32; 4]) -> bool {
-    b[0] < rect[0] + rect[2] && b[0] + b[2] > rect[0] && b[1] < rect[1] + rect[3] && b[1] + b[3] > rect[1]
+    b[0] < rect[0] + rect[2]
+        && b[0] + b[2] > rect[0]
+        && b[1] < rect[1] + rect[3]
+        && b[1] + b[3] > rect[1]
 }
 
 /// A node at grid cell `cell`: its centre in world units.
@@ -100,7 +106,10 @@ mod tests {
 
     #[test]
     fn screen_and_world_round_trip() {
-        let view = View { pan: [10.0, -5.0], zoom: 2.0 };
+        let view = View {
+            pan: [10.0, -5.0],
+            zoom: 2.0,
+        };
         let origin = [200.0, 120.0];
         let p = [37.5, 12.25];
         assert!(close(view.to_world(origin, view.to_screen(origin, p)), p));
@@ -110,7 +119,10 @@ mod tests {
 
     #[test]
     fn dragging_moves_the_world_with_the_pointer() {
-        let mut view = View { pan: [0.0, 0.0], zoom: 2.0 };
+        let mut view = View {
+            pan: [0.0, 0.0],
+            zoom: 2.0,
+        };
         let origin = [100.0, 100.0];
         let world = [5.0, 5.0];
         let before = view.to_screen(origin, world);

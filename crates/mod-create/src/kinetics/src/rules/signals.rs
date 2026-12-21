@@ -50,7 +50,9 @@ mod tests {
 
     #[test]
     fn the_heartbeat_reads_once_per_period() {
-        let due = (0..HEARTBEAT * 3).filter(|t| should_read(false, true, *t, POS)).count();
+        let due = (0..HEARTBEAT * 3)
+            .filter(|t| should_read(false, true, *t, POS))
+            .count();
         assert_eq!(due, 3);
     }
 

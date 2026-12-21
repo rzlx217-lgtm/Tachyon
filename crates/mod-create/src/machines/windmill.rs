@@ -15,14 +15,14 @@
 //!   `fallOn`; the bounce is not here.
 //! - Dyed sails drop a white sail and have no item of their own, as Create's.
 
+use crate::compat::{
+    BlockStateId, Flow, Hooks, Host, LevelHost, StateForPlacementEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{State, replaceable};
 use create_kinetics::rules::funnel::nearest_looking;
 use create_kinetics::rules::girder::hit_from_centre;
 use create_kinetics::rules::windmill as rules;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockStateId, Flow, Hooks, Host, LevelHost, StateForPlacementEvent, UseItemOnEvent,
-};
 
 use super::contraption::place_state;
 use crate::util;
@@ -47,7 +47,11 @@ fn is_sail_block(name: &str) -> bool {
 
 fn eye(player: &crate::compat::NativeServerPlayer) -> [f64; 3] {
     let height = if player.sneaking { 1.27 } else { 1.62 };
-    [player.position[0], player.position[1] + height, player.position[2]]
+    [
+        player.position[0],
+        player.position[1] + height,
+        player.position[2],
+    ]
 }
 
 impl Hooks for Sails {
@@ -81,7 +85,9 @@ impl Hooks for Sails {
         if item == util::WRENCH {
             // `WrenchableDirectionalBlock.getRotatedBlockState`.
             return util::wrench(host, pos, |host| {
-                let Some(facing) = util::facing(host, pos, "facing") else { return };
+                let Some(facing) = util::facing(host, pos, "facing") else {
+                    return;
+                };
                 let next = rules::wrenched_facing(facing, clicked);
                 if next != facing {
                     host.set_block_property(pos, "facing", next.name());
@@ -103,13 +109,17 @@ impl Hooks for Sails {
             let Some(facing) = util::facing(host, pos, "facing") else {
                 return Flow::Continue;
             };
-            let free = |at: Pos| {
-                state_at(host, at).is_some_and(|s| s.is_air() || replaceable(&s))
-            };
+            let free = |at: Pos| state_at(host, at).is_some_and(|s| s.is_air() || replaceable(&s));
             if let Some((at, facing)) = rules::row_offset(facing, pos, hit, &free) {
                 let placed = State::new(item).with("facing", facing.name());
                 if (creative || host.take_items(item, 1) == 1) && place_state(host, at, &placed) {
-                    host.play_sound("minecraft:block.scaffolding.place", util::centre(at), BLOCKS, 1.0, 0.8);
+                    host.play_sound(
+                        "minecraft:block.scaffolding.place",
+                        util::centre(at),
+                        BLOCKS,
+                        1.0,
+                        0.8,
+                    );
                 }
             }
             return Flow::Cancel;
@@ -129,7 +139,11 @@ impl Hooks for Sails {
         if player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        let sound = if colour.is_none() { "minecraft:entity.sheep.shear" } else { "minecraft:item.dye.use" };
+        let sound = if colour.is_none() {
+            "minecraft:entity.sheep.shear"
+        } else {
+            "minecraft:item.dye.use"
+        };
         host.play_sound(sound, util::centre(pos), BLOCKS, 1.0, 1.0);
         let changes = {
             let host_ref: &dyn Host = &*host;

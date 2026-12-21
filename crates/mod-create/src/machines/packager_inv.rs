@@ -13,9 +13,9 @@
 //! - A belt or a depot as the inventory behind a Packager can be unpacked into (as a hopper
 //!   would) but isn't read for packing.
 
+use crate::compat::{Hooks, Host, ItemStack};
 use create_kinetics::rules::package::{self as rules, Target};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack};
 
 use super::chute_inv as inv;
 use super::package as package_glue;
@@ -67,13 +67,28 @@ pub fn capacity(host: &dyn Host, pos: Pos) -> Option<usize> {
 
 /// `ItemHelper.extract`'s taking, for the slot of one stack: takes `count` of `stack` out of
 /// `slot` of the container at `pos`, through its side `face`. Returns what came out.
-pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, slot: usize, count: u32, stack: &ItemStack) -> u32 {
+pub fn take(
+    host: &mut dyn Host,
+    pos: Pos,
+    face: Dir,
+    slot: usize,
+    count: u32,
+    stack: &ItemStack,
+) -> u32 {
     let plan = rules_plan(stack, slot, count);
     inv::take(host, pos, face, &plan).map_or(0, |taken| taken.count)
 }
 
-fn rules_plan(stack: &ItemStack, slot: usize, count: u32) -> create_kinetics::rules::chute::Plan<ItemStack> {
-    create_kinetics::rules::chute::Plan { key: package_glue::key(stack), count, takes: vec![(slot, count)] }
+fn rules_plan(
+    stack: &ItemStack,
+    slot: usize,
+    count: u32,
+) -> create_kinetics::rules::chute::Plan<ItemStack> {
+    create_kinetics::rules::chute::Plan {
+        key: package_glue::key(stack),
+        count,
+        takes: vec![(slot, count)],
+    }
 }
 
 /// What unpacking into the inventory at `pos` came to.
@@ -97,13 +112,19 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     if name == crate::belt::ID || name == crate::depot::ID {
         let mut fits = true;
         for stack in items {
-            fits &= crate::belt::handler_insert(host, pos, stack, true).is_some_and(|rest| rest.count == 0);
+            fits &= crate::belt::handler_insert(host, pos, stack, true)
+                .is_some_and(|rest| rest.count == 0);
         }
         return Some(fits);
     }
     let slots = capacity(host, pos)?;
     let held = inv::items_of(host, pos).unwrap_or_default();
-    let mut targets: Vec<Target<ItemStack>> = (0..slots).map(|_| Target { stack: None, limit: SLOT_LIMIT }).collect();
+    let mut targets: Vec<Target<ItemStack>> = (0..slots)
+        .map(|_| Target {
+            stack: None,
+            limit: SLOT_LIMIT,
+        })
+        .collect();
     for (slot, stack) in held {
         if let Some(target) = targets.get_mut(slot) {
             target.stack = Some((package_glue::key(&stack), stack.count));
@@ -111,10 +132,23 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
     }
     let sizes: Vec<(ItemStack, u32)> = items
         .iter()
-        .map(|stack| (package_glue::key(stack), host.max_stack_size(&stack.item).unwrap_or(64)))
+        .map(|stack| {
+            (
+                package_glue::key(stack),
+                host.max_stack_size(&stack.item).unwrap_or(64),
+            )
+        })
         .collect();
-    let max = |key: &ItemStack| sizes.iter().find(|(k, _)| k == key).map_or(64, |(_, max)| *max);
-    let big: Vec<(ItemStack, u32)> = items.iter().map(|stack| (package_glue::key(stack), stack.count)).collect();
+    let max = |key: &ItemStack| {
+        sizes
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or(64, |(_, max)| *max)
+    };
+    let big: Vec<(ItemStack, u32)> = items
+        .iter()
+        .map(|stack| (package_glue::key(stack), stack.count))
+        .collect();
     Some(rules::unpack_fits(&targets, &big, &max))
 }
 

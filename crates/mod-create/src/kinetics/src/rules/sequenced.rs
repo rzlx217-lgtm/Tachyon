@@ -32,7 +32,12 @@ pub enum Machine {
 }
 
 impl Machine {
-    pub const ALL: [Machine; 4] = [Machine::Deploying, Machine::Pressing, Machine::Cutting, Machine::Filling];
+    pub const ALL: [Machine; 4] = [
+        Machine::Deploying,
+        Machine::Pressing,
+        Machine::Cutting,
+        Machine::Filling,
+    ];
 
     /// The recipe type a step of this kind is written as (`AllRecipeTypes`).
     pub fn recipe_type(self) -> &'static str {
@@ -45,7 +50,9 @@ impl Machine {
     }
 
     pub fn of_type(recipe_type: &str) -> Option<Machine> {
-        Self::ALL.into_iter().find(|machine| machine.recipe_type() == recipe_type)
+        Self::ALL
+            .into_iter()
+            .find(|machine| machine.recipe_type() == recipe_type)
     }
 
     /// The language key of `IAssemblyRecipe.getDescriptionForAssembly`, in Create's namespace:
@@ -113,7 +120,10 @@ pub fn advance(step: i32, len: usize, loops: i32) -> Advance {
     if (step + 1) / len >= loops {
         return Advance::Finished;
     }
-    Advance::Next { step: step + 1, progress: (step as f32 + 1.0) / (len * loops) as f32 }
+    Advance::Next {
+        step: step + 1,
+        progress: (step as f32 + 1.0) / (len * loops) as f32,
+    }
 }
 
 /// `SequencedAssemblyRecipe.rollResult`: the index of the result a roll `unit` (`nextFloat()`,
@@ -190,7 +200,10 @@ mod tests {
 
     #[test]
     fn the_next_recipe_goes_round_the_sequence() {
-        assert_eq!((0..7).map(|s| next_index(s, 3)).collect::<Vec<_>>(), [0, 1, 2, 0, 1, 2, 0]);
+        assert_eq!(
+            (0..7).map(|s| next_index(s, 3)).collect::<Vec<_>>(),
+            [0, 1, 2, 0, 1, 2, 0]
+        );
         assert_eq!(next_index(4, 0), 0);
         assert_eq!(step_of(None), 0);
         assert_eq!(step_of(Some(Carried { id: "a", step: 4 })), 4);
@@ -201,7 +214,10 @@ mod tests {
         // Three recipes, five loops: steps 0..=13 advance, the 15th step (index 14) finishes.
         for step in 0..14 {
             match advance(step, 3, 5) {
-                Advance::Next { step: next, progress } => {
+                Advance::Next {
+                    step: next,
+                    progress,
+                } => {
                     assert_eq!(next, step + 1);
                     assert!((progress - (step + 1) as f32 / 15.0).abs() < 1e-6);
                 }

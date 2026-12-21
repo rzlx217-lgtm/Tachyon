@@ -34,24 +34,24 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::compat::TextExt;
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
+    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::arm_points::block_title;
 use create_kinetics::rules::display_link::{Config, Source, bulb_glow, sources_for};
 use create_kinetics::rules::display_link_screen::{self, Edit as ScreenEdit, View as ScreenView};
 use create_kinetics::rules::steam_engine::{horizontal_angle, vertical_angle};
 use create_kinetics::{Dir, Pos};
-use crate::compat::TextExt;
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, RightClickBlockEvent,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
-};
 
-use create_kinetics::rules::factory_gauge::PanelPosition;
 use create_kinetics::rules::display_link::Reading;
+use create_kinetics::rules::factory_gauge::PanelPosition;
 
 use super::diodes_signal as signal;
-use super::{factory_gauge, panel_support, train_display};
 use super::{display_link_source as sources, display_link_target as targets};
+use super::{factory_gauge, panel_support, train_display};
 use crate::util;
 
 pub const ID: &str = "create:display_link";
@@ -98,7 +98,11 @@ pub fn load(nbt: &Compound) -> Link {
         offset,
         line: util::int(nbt, LINE).max(0) as usize,
         source,
-        pulse: if util::has(nbt, PULSE) { util::long(nbt, PULSE) } else { i64::MIN },
+        pulse: if util::has(nbt, PULSE) {
+            util::long(nbt, PULSE)
+        } else {
+            i64::MIN
+        },
         panels: panel_support::load(nbt).linked_panels,
     }
 }
@@ -168,11 +172,19 @@ pub fn source_pos(pos: Pos, facing: Dir) -> Pos {
 
 /// `DisplayLinkBlockEntity.getSourcePosition`: the first Factory Gauge panel attached, else the block the link is attached to.
 fn source_of(link: &Link, pos: Pos, facing: Dir) -> Pos {
-    link.panels.first().map_or_else(|| source_pos(pos, facing), |panel| panel.pos)
+    link.panels
+        .first()
+        .map_or_else(|| source_pos(pos, facing), |panel| panel.pos)
 }
 
 /// What the source reads (`provideText`'s input): a gauge status reads the attached panels, any other the block at `src`.
-fn read_source_at(host: &mut dyn Host, link: &Link, source: Source, src: Pos, facing: Dir) -> Reading {
+fn read_source_at(
+    host: &mut dyn Host,
+    link: &Link,
+    source: Source,
+    src: Pos,
+    facing: Dir,
+) -> Reading {
     if source == Source::GaugeStatus {
         return Reading::List(factory_gauge::status_entries(&*host, &link.panels));
     }
@@ -230,7 +242,11 @@ struct Gathered {
 /// stopwatch start, the pulse); the caller saves it.
 fn gather(host: &mut dyn Host, pos: Pos, facing: Dir, link: &mut Link) -> Gathered {
     let src = source_of(link, pos, facing);
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
+    let tgt = [
+        pos[0] + link.offset[0],
+        pos[1] + link.offset[1],
+        pos[2] + link.offset[2],
+    ];
     if !loaded(&*host, src) || !loaded(&*host, tgt) {
         return Gathered::default();
     }
@@ -242,11 +258,22 @@ fn gather(host: &mut dyn Host, pos: Pos, facing: Dir, link: &mut Link) -> Gather
     {
         link.source = None;
     }
-    let (Some((source, mut config)), Some(target)) = (link.source.clone(), targets::target_at(&*host, tgt)) else {
+    let (Some((source, mut config)), Some(target)) =
+        (link.source.clone(), targets::target_at(&*host, tgt))
+    else {
         return Gathered::default();
     };
     let reading = read_source_at(host, link, source, src, facing);
-    targets::deliver(host, pos, tgt, target, link.line, source, &mut config, &reading);
+    targets::deliver(
+        host,
+        pos,
+        tgt,
+        target,
+        link.line,
+        source,
+        &mut config,
+        &reading,
+    );
     link.source = Some((source, config));
     link.pulse = util::game_time(host);
     Gathered { wrote: true }
@@ -272,7 +299,10 @@ fn gather_now(host: &mut dyn Host, pos: Pos) {
 
 /// `DisplayLinkBlock.shouldBePowered`: power on any side but the one it is attached to.
 fn should_be_powered(host: &mut dyn Host, pos: Pos, facing: Dir) -> bool {
-    let open: Vec<Dir> = Dir::ALL.into_iter().filter(|d| *d != facing.opposite()).collect();
+    let open: Vec<Dir> = Dir::ALL
+        .into_iter()
+        .filter(|d| *d != facing.opposite())
+        .collect();
     signal::read_sides(host, pos, &open) > 0
 }
 
@@ -287,10 +317,16 @@ struct Memory {
     aimed: BTreeMap<(String, Pos), Pos>,
 }
 
-static MEMORY: Mutex<Memory> = Mutex::new(Memory { refresh: BTreeMap::new(), seen: BTreeMap::new(), aimed: BTreeMap::new() });
+static MEMORY: Mutex<Memory> = Mutex::new(Memory {
+    refresh: BTreeMap::new(),
+    seen: BTreeMap::new(),
+    aimed: BTreeMap::new(),
+});
 
 fn memory<R>(f: impl FnOnce(&mut Memory) -> R) -> R {
-    let mut guard = MEMORY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(&mut guard)
 }
 
@@ -298,7 +334,10 @@ fn memory<R>(f: impl FnOnce(&mut Memory) -> R) -> R {
 /// looks at it each tick (`RedstonePowerDisplaySource`, `NixieTubeBlockEntity.notifyGatherers`).
 fn is_polled(source: Source) -> bool {
     // The gauge status: a panel's change reaches the link through `FactoryPanelSupportBehaviour.notifyLink` in Create.
-    matches!(source, Source::RedstonePower | Source::NixieTube | Source::GaugeStatus)
+    matches!(
+        source,
+        Source::RedstonePower | Source::NixieTube | Source::GaugeStatus
+    )
 }
 
 // --- messages ------------------------------------------------------------------------------------------
@@ -335,10 +374,18 @@ fn describe(host: &dyn Host, pos: Pos, facing: Dir, link: &Link) -> String {
         }
         None => format!("{}: not a display source", block_title(&src)),
     };
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
+    let tgt = [
+        pos[0] + link.offset[0],
+        pos[1] + link.offset[1],
+        pos[2] + link.offset[2],
+    ];
     match targets::target_at(host, tgt) {
         Some(target) => {
-            line.push_str(&format!(" -> {} ({})", block_title(&host.block(tgt)), target.line_text(link.line)));
+            line.push_str(&format!(
+                " -> {} ({})",
+                block_title(&host.block(tgt)),
+                target.line_text(link.line)
+            ));
         }
         None => line.push_str(" -> not a display target"),
     }
@@ -352,7 +399,11 @@ impl Hooks for DisplayLink {
         event.models.extend([TUBE, GLOW].map(str::to_owned));
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| {
             let mut nbt = Compound::new();
             nbt.insert(OFFSET.into(), Tag::IntArray(vec![0, 0, 0]));
@@ -410,9 +461,14 @@ impl Hooks for DisplayLink {
                 *ticks >= source.refresh_ticks()
             });
             if is_polled(source) && !due {
-                let reading = read_source_at(host, &link, source, source_of(&link, pos, facing), facing);
+                let reading =
+                    read_source_at(host, &link, source, source_of(&link, pos, facing), facing);
                 let signature = format!("{reading:?}");
-                due = memory(|m| m.seen.insert(key.clone(), signature.clone()).is_some_and(|old| old != signature));
+                due = memory(|m| {
+                    m.seen
+                        .insert(key.clone(), signature.clone())
+                        .is_some_and(|old| old != signature)
+                });
             }
             if due {
                 // `tickSource`.
@@ -433,7 +489,10 @@ impl Hooks for DisplayLink {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
@@ -456,7 +515,10 @@ impl Hooks for DisplayLink {
         let Some(brightness) = bulb_glow(ticks) else {
             return;
         };
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         draw.push();
@@ -483,7 +545,9 @@ impl Hooks for DisplayLink {
         if &*context.item != ID {
             return None;
         }
-        level.state_with_property(event.state, "facing", util::dir(context.face).name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", util::dir(context.face).name())
+            .map(Some)
     }
 
     /// `DisplayLinkBlock.useWithoutItem`: the screen, here the next type of information.
@@ -499,7 +563,9 @@ impl Hooks for DisplayLink {
             return Flow::Continue;
         }
         let held = host.held_stack(player.uuid);
-        let tool = held.as_ref().is_some_and(|s| &*s.item == util::WRENCH || &*s.item == NAME_TAG);
+        let tool = held
+            .as_ref()
+            .is_some_and(|s| &*s.item == util::WRENCH || &*s.item == NAME_TAG);
         if tool {
             return Flow::Continue;
         }
@@ -557,7 +623,11 @@ impl Hooks for DisplayLink {
             return Flow::Cancel;
         }
         if item == NAME_TAG {
-            let name = event.stack.extra.as_ref().and_then(|d| d.custom_name_plain());
+            let name = event
+                .stack
+                .extra
+                .as_ref()
+                .and_then(|d| d.custom_name_plain());
             let Some(name) = name else {
                 return Flow::Continue;
             };
@@ -570,9 +640,11 @@ impl Hooks for DisplayLink {
             if !util::first_click(host, player.uuid, pos) {
                 return Flow::Cancel;
             }
-            let summary = host
-                .mod_block_entity(pos)
-                .is_some_and(|e| load(&e.nbt).source.is_some_and(|(source, _)| source == Source::StationSummary));
+            let summary = host.mod_block_entity(pos).is_some_and(|e| {
+                load(&e.nbt)
+                    .source
+                    .is_some_and(|(source, _)| source == Source::StationSummary)
+            });
             edit(host, pos, |link| {
                 if let Some((_, config)) = &mut link.source {
                     // A station summary has no label: the name is its station filter (`Filter`).
@@ -583,7 +655,13 @@ impl Hooks for DisplayLink {
                     }
                 }
             });
-            say(host, format!("{}: {name}", if summary { "Station filter" } else { "Label" }));
+            say(
+                host,
+                format!(
+                    "{}: {name}",
+                    if summary { "Station filter" } else { "Label" }
+                ),
+            );
             return Flow::Cancel;
         }
         Flow::Continue
@@ -621,7 +699,10 @@ fn cycle_source(host: &mut dyn Host, pos: Pos) {
         return;
     }
     let next = match &link.source {
-        Some((active, _)) => offered.iter().position(|s| s == active).map_or(0, |i| (i + 1) % offered.len()),
+        Some((active, _)) => offered
+            .iter()
+            .position(|s| s == active)
+            .map_or(0, |i| (i + 1) % offered.len()),
         None => 0,
     };
     // `populateData`: a station summary starts with the name of the station it reads.
@@ -644,8 +725,14 @@ fn step_line(host: &mut dyn Host, pos: Pos) {
         return;
     };
     let link = load(&entity.nbt);
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
-    let rows = targets::target_at(&*host, tgt).map_or(1, |t| targets::stats(&*host, tgt, t).rows).max(1);
+    let tgt = [
+        pos[0] + link.offset[0],
+        pos[1] + link.offset[1],
+        pos[2] + link.offset[2],
+    ];
+    let rows = targets::target_at(&*host, tgt)
+        .map_or(1, |t| targets::stats(&*host, tgt, t).rows)
+        .max(1);
     edit(host, pos, |link| link.line = (link.line + 1) % rows);
     let Some(facing) = util::facing(&*host, pos, "facing") else {
         return;
@@ -681,7 +768,11 @@ pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<ScreenView> {
         return None;
     }
     let src = source_of(&link, pos, facing);
-    let tgt = [pos[0] + link.offset[0], pos[1] + link.offset[1], pos[2] + link.offset[2]];
+    let tgt = [
+        pos[0] + link.offset[0],
+        pos[1] + link.offset[1],
+        pos[2] + link.offset[2],
+    ];
     let (source_block, target_block) = (host.block(src), host.block(tgt));
     let target = targets::target_at(&*host, tgt);
     let rows = target.map_or(0, |t| targets::stats(&*host, tgt, t).rows);
@@ -709,11 +800,17 @@ pub(super) fn screen_apply(host: &mut dyn Host, pos: Pos, change: &ScreenEdit) {
     if host.block(pos) != ID {
         return;
     }
-    let Some(view) = screen_view(host, pos) else { return };
+    let Some(view) = screen_view(host, pos) else {
+        return;
+    };
     let (source, line) = display_link_screen::checked(change, &view.sources, view.rows);
-    let Some(facing) = util::facing(&*host, pos, "facing") else { return };
+    let Some(facing) = util::facing(&*host, pos, "facing") else {
+        return;
+    };
     let src = {
-        let Some(entity) = host.mod_block_entity(pos) else { return };
+        let Some(entity) = host.mod_block_entity(pos) else {
+            return;
+        };
         source_of(&load(&entity.nbt), pos, facing)
     };
     let station = train_display::station_name(&*host, src);

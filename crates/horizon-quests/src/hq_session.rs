@@ -53,7 +53,8 @@ pub struct TeamReply {
 /// of whose members is on.
 pub type Load<'a> = &'a dyn Fn(&str) -> Result<Progress, String>;
 
-const TEAMS_OFF: &str = "Parties are off in this world: its teams.json could not be read (see the log).";
+const TEAMS_OFF: &str =
+    "Parties are off in this world: its teams.json could not be read (see the log).";
 const PARTIES_OFF: &str = "Parties are turned off on this server.";
 
 /// What the server's settings (hq_config) ask of the session.
@@ -69,7 +70,11 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { parties: true, party_size: 0, detection_delay: 0 }
+        Self {
+            parties: true,
+            party_size: 0,
+            detection_delay: 0,
+        }
     }
 }
 const NOT_ON: &str = "You are not in the quest book yet.";
@@ -107,7 +112,9 @@ pub struct Session {
 
 impl Session {
     pub fn new(book: Book) -> Self {
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
         Self {
             book,
             players: HashMap::new(),
@@ -135,7 +142,11 @@ impl Session {
     /// Ticks between two looks at a player: the server's setting, else the
     /// pack's.
     fn delay(&self) -> u64 {
-        let delay = if self.rules.detection_delay > 0 { self.rules.detection_delay } else { self.book.settings().detection_delay };
+        let delay = if self.rules.detection_delay > 0 {
+            self.rules.detection_delay
+        } else {
+            self.book.settings().detection_delay
+        };
         u64::from(delay.max(1))
     }
 
@@ -185,11 +196,27 @@ impl Session {
         if self.parties.saw(&id, name) {
             self.parties_dirty = true;
         }
-        self.teams.entry(team.clone()).or_insert_with(|| match progress {
-            Ok(progress) => Team { progress, dirty: false, saveable: true },
-            Err(_) => Team { progress: Progress::default(), dirty: false, saveable: false },
-        });
-        let player = Player { name: name.to_owned(), team, unsynced: false, level: None, held: HashMap::new() };
+        self.teams
+            .entry(team.clone())
+            .or_insert_with(|| match progress {
+                Ok(progress) => Team {
+                    progress,
+                    dirty: false,
+                    saveable: true,
+                },
+                Err(_) => Team {
+                    progress: Progress::default(),
+                    dirty: false,
+                    saveable: false,
+                },
+            });
+        let player = Player {
+            name: name.to_owned(),
+            team,
+            unsynced: false,
+            level: None,
+            held: HashMap::new(),
+        };
         self.players.insert(uuid, player);
         self.push(uuid, QuestEvent::Refresh);
         self.poke(uuid);
@@ -198,7 +225,11 @@ impl Session {
     /// Whether the player is due their first quest book: true once, then it
     /// is written in their team's progress and saved.
     pub fn take_book(&mut self, uuid: u128) -> bool {
-        let Some(team) = self.players.get(&uuid).and_then(|p| self.teams.get_mut(&p.team)) else {
+        let Some(team) = self
+            .players
+            .get(&uuid)
+            .and_then(|p| self.teams.get_mut(&p.team))
+        else {
             return false;
         };
         if team.progress.book_given {
@@ -230,17 +261,28 @@ impl Session {
 
     /// The progress a player plays on: their team's.
     pub fn progress(&self, uuid: u128) -> Option<&Progress> {
-        self.players.get(&uuid).and_then(|p| self.teams.get(&p.team)).map(|t| &t.progress)
+        self.players
+            .get(&uuid)
+            .and_then(|p| self.teams.get(&p.team))
+            .map(|t| &t.progress)
     }
 
     /// The player on with this name, ignoring case.
     pub fn find_by_name(&self, name: &str) -> Option<u128> {
-        self.players.iter().find(|(_, p)| p.name.eq_ignore_ascii_case(name)).map(|(uuid, _)| *uuid)
+        self.players
+            .iter()
+            .find(|(_, p)| p.name.eq_ignore_ascii_case(name))
+            .map(|(uuid, _)| *uuid)
     }
 
     /// The members of `team` who are on, in order.
     fn members(&self, team: &str) -> Vec<u128> {
-        let mut members: Vec<u128> = self.players.iter().filter(|(_, p)| p.team == team).map(|(uuid, _)| *uuid).collect();
+        let mut members: Vec<u128> = self
+            .players
+            .iter()
+            .filter(|(_, p)| p.team == team)
+            .map(|(uuid, _)| *uuid)
+            .collect();
         members.sort_unstable();
         members
     }
@@ -261,7 +303,13 @@ impl Session {
 
     /// The player took `count` of `item` out of a crafting grid or a
     /// furnace: reports each craft task it counts for.
-    pub fn crafted(&mut self, uuid: u128, item: &str, count: u32, in_tag: &dyn Fn(&str, &str) -> bool) {
+    pub fn crafted(
+        &mut self,
+        uuid: u128,
+        item: &str,
+        count: u32,
+        in_tag: &dyn Fn(&str, &str) -> bool,
+    ) {
         let Some(progress) = self.progress(uuid) else {
             return;
         };
@@ -274,7 +322,13 @@ impl Session {
                 ItemMatch::Tag(tag) => in_tag(tag, &item),
             };
             if counts {
-                self.push(uuid, QuestEvent::Crafted { task: wanted.task, count: u64::from(count) });
+                self.push(
+                    uuid,
+                    QuestEvent::Crafted {
+                        task: wanted.task,
+                        count: u64::from(count),
+                    },
+                );
             }
         }
     }
@@ -290,7 +344,12 @@ impl Session {
 
     /// The player completed an advancement.
     pub fn advancement_done(&mut self, uuid: u128, advancement: &str) {
-        self.push(uuid, QuestEvent::Advancement { advancement: advancement.to_owned() });
+        self.push(
+            uuid,
+            QuestEvent::Advancement {
+                advancement: advancement.to_owned(),
+            },
+        );
     }
 
     /// A look at a player, beyond their inventory: reports their level
@@ -318,7 +377,13 @@ impl Session {
     pub fn at(&mut self, uuid: u128, dimension: &str, position: [f64; 3]) {
         let block = |v: f64| v.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
         let position = [block(position[0]), block(position[1]), block(position[2])];
-        self.push(uuid, QuestEvent::At { dimension: entity_id(dimension), position });
+        self.push(
+            uuid,
+            QuestEvent::At {
+                dimension: entity_id(dimension),
+                position,
+            },
+        );
     }
 
     /// What to ask the server about the player's level and advancements:
@@ -327,10 +392,17 @@ impl Session {
     /// when they were asked less than `detection_delay` ticks ago: a pickup
     /// pokes a look at the inventory, not a new question.
     pub fn take_probe(&mut self, uuid: u128) -> engine::Probe {
-        if self.next_probe.get(&uuid).is_some_and(|&next| self.tick < next) {
+        if self
+            .next_probe
+            .get(&uuid)
+            .is_some_and(|&next| self.tick < next)
+        {
             return engine::Probe::default();
         }
-        let probe = self.progress(uuid).map(|p| engine::probe(&self.book, p)).unwrap_or_default();
+        let probe = self
+            .progress(uuid)
+            .map(|p| engine::probe(&self.book, p))
+            .unwrap_or_default();
         if probe != engine::Probe::default() {
             let delay = self.delay();
             self.next_probe.insert(uuid, self.tick + delay);
@@ -341,7 +413,9 @@ impl Session {
     /// The open tasks of the player a command can name for `verb`
     /// (`check`: checkmarks, `submit`: hand-ins): (full id, quest title).
     pub fn open_for(&self, uuid: u128, verb: Verb) -> Vec<(String, String)> {
-        self.progress(uuid).map(|p| engine::open_tasks_where(&self.book, p, &|k| verb.takes(k))).unwrap_or_default()
+        self.progress(uuid)
+            .map(|p| engine::open_tasks_where(&self.book, p, &|k| verb.takes(k)))
+            .unwrap_or_default()
     }
 
     /// The full id of the task the player typed for `verb` (a short id is
@@ -380,7 +454,10 @@ impl Session {
         let Some(progress) = self.progress(uuid) else {
             return Vec::new();
         };
-        engine::wanted_items(&self.book, progress).into_iter().filter(|w| !w.consume).collect()
+        engine::wanted_items(&self.book, progress)
+            .into_iter()
+            .filter(|w| !w.consume)
+            .collect()
     }
 
     /// What a hand-in for `task` should take from this player.
@@ -400,12 +477,27 @@ impl Session {
                 if let Some(player) = self.players.get_mut(&uuid) {
                     player.held.insert(task.clone(), count);
                 }
-                let count = self.players.values().filter(|p| p.team == team).filter_map(|p| p.held.get(&task)).copied().max().unwrap_or(count);
+                let count = self
+                    .players
+                    .values()
+                    .filter(|p| p.team == team)
+                    .filter_map(|p| p.held.get(&task))
+                    .copied()
+                    .max()
+                    .unwrap_or(count);
                 QuestEvent::ItemCount { task, count }
             }
             QuestEvent::Level { level } => {
-                let best = self.players.values().filter(|p| p.team == team).filter_map(|p| p.level).max().unwrap_or(level);
-                QuestEvent::Level { level: best.max(level) }
+                let best = self
+                    .players
+                    .values()
+                    .filter(|p| p.team == team)
+                    .filter_map(|p| p.level)
+                    .max()
+                    .unwrap_or(level);
+                QuestEvent::Level {
+                    level: best.max(level),
+                }
             }
             other => other,
         }
@@ -437,7 +529,9 @@ impl Session {
             for effect in outcome.effects {
                 let shared = matches!(
                     effect,
-                    Effect::QuestCompleted { .. } | Effect::ChapterCompleted { .. } | Effect::QuestStartedOver { .. }
+                    Effect::QuestCompleted { .. }
+                        | Effect::ChapterCompleted { .. }
+                        | Effect::QuestStartedOver { .. }
                 );
                 if shared {
                     // The others may have automatic rewards due now.
@@ -501,20 +595,29 @@ impl Session {
 
     /// The team of a player on, for an admin command.
     fn team_mut(&mut self, uuid: u128) -> Result<(String, &mut Team), String> {
-        let team = self.players.get(&uuid).map(|p| p.team.clone()).ok_or("That player is not on.")?;
+        let team = self
+            .players
+            .get(&uuid)
+            .map(|p| p.team.clone())
+            .ok_or("That player is not on.")?;
         let found = self.teams.get_mut(&team).ok_or("That player is not on.")?;
         Ok((team, found))
     }
 
     /// `/quests complete`: what it did, or why not.
-    pub fn force_complete(&mut self, uuid: u128, quest: &str, now: u64) -> Result<Vec<Effect>, String> {
+    pub fn force_complete(
+        &mut self,
+        uuid: u128,
+        quest: &str,
+        now: u64,
+    ) -> Result<Vec<Effect>, String> {
         let roll = engine::next_roll(&mut self.roll);
         let book = self.book.clone();
         let (team_id, team) = self.team_mut(uuid)?;
         let id = player_id(uuid);
         let who = Actor::new(&id, now).with_roll(roll);
-        let outcome =
-            engine::force_complete(&book, &mut team.progress, &who, quest).ok_or_else(|| format!("There is no quest `{quest}`."))?;
+        let outcome = engine::force_complete(&book, &mut team.progress, &who, quest)
+            .ok_or_else(|| format!("There is no quest `{quest}`."))?;
         team.dirty |= outcome.changed;
         if outcome.changed {
             self.mark_unsynced(&team_id);
@@ -524,13 +627,20 @@ impl Session {
 
     /// An operator marks a task done or not done, from the book: the
     /// effects of a quest completing, or why not.
-    pub fn mark_task(&mut self, uuid: u128, task: &str, done: bool, now: u64) -> Result<Vec<Effect>, String> {
+    pub fn mark_task(
+        &mut self,
+        uuid: u128,
+        task: &str,
+        done: bool,
+        now: u64,
+    ) -> Result<Vec<Effect>, String> {
         let roll = engine::next_roll(&mut self.roll);
         let book = self.book.clone();
         let (team_id, team) = self.team_mut(uuid)?;
         let id = player_id(uuid);
         let who = Actor::new(&id, now).with_roll(roll);
-        let outcome = engine::mark_task(&book, &mut team.progress, &who, task, done).ok_or_else(|| format!("There is no task `{task}`."))?;
+        let outcome = engine::mark_task(&book, &mut team.progress, &who, task, done)
+            .ok_or_else(|| format!("There is no task `{task}`."))?;
         team.dirty |= outcome.changed;
         if outcome.changed {
             self.mark_unsynced(&team_id);
@@ -554,7 +664,8 @@ impl Session {
     pub fn reset(&mut self, uuid: u128, quest: &str) -> Result<bool, String> {
         let book = self.book.clone();
         let (team_id, team) = self.team_mut(uuid)?;
-        let changed = engine::reset_quest(&book, &mut team.progress, quest).ok_or_else(|| format!("There is no quest `{quest}`."))?;
+        let changed = engine::reset_quest(&book, &mut team.progress, quest)
+            .ok_or_else(|| format!("There is no quest `{quest}`."))?;
         team.dirty |= changed;
         if changed {
             self.mark_unsynced(&team_id);
@@ -567,7 +678,10 @@ impl Session {
     pub fn reset_all(&mut self, uuid: u128) -> Result<(), String> {
         let (team_id, team) = self.team_mut(uuid)?;
         let book_given = team.progress.book_given;
-        team.progress = Progress { book_given, ..Progress::default() };
+        team.progress = Progress {
+            book_given,
+            ..Progress::default()
+        };
         team.dirty = true;
         self.mark_unsynced(&team_id);
         self.push(uuid, QuestEvent::Refresh);
@@ -584,13 +698,24 @@ impl Session {
         let book = &self.book;
         let statuses = book.statuses(progress, &player_id(uuid));
         let mut lines = Vec::new();
-        if let Some(party) = self.parties.party_of(&player_id(uuid)).and_then(|id| self.parties.party(id)) {
-            lines.push(format!("Party {}: its progress is shared by its {} members.", party.name, party.members.len()));
+        if let Some(party) = self
+            .parties
+            .party_of(&player_id(uuid))
+            .and_then(|id| self.parties.party(id))
+        {
+            lines.push(format!(
+                "Party {}: its progress is shared by its {} members.",
+                party.name,
+                party.members.len()
+            ));
         }
         for c in 0..book.file().chapters.len() {
             let chapter = book.chapter(c);
             let (done, total) = book.chapter_tally(c, progress);
-            lines.push(format!("{}: {done}/{total} quests", label(&chapter.title, &chapter.id)));
+            lines.push(format!(
+                "{}: {done}/{total} quests",
+                label(&chapter.title, &chapter.id)
+            ));
             for n in book.chapter_nodes(c) {
                 let status = statuses[n];
                 let state = match status.state {
@@ -601,7 +726,11 @@ impl Session {
                 };
                 if status.visible {
                     let quest = book.quest(n);
-                    lines.push(format!(" - {}: {state}{}", label(&quest.title, &book.nodes()[n].id), tasks(book, progress, n)));
+                    lines.push(format!(
+                        " - {}: {state}{}",
+                        label(&quest.title, &book.nodes()[n].id),
+                        tasks(book, progress, n)
+                    ));
                 }
             }
         }
@@ -615,7 +744,11 @@ impl Session {
         }
         let me = player_id(uuid);
         let mut lines = Vec::new();
-        match self.parties.party_of(&me).and_then(|id| self.parties.party(id)) {
+        match self
+            .parties
+            .party_of(&me)
+            .and_then(|id| self.parties.party(id))
+        {
             Some(party) => {
                 let on: HashSet<String> = self.players.keys().map(|&u| player_id(u)).collect();
                 let names: Vec<String> = party
@@ -637,13 +770,23 @@ impl Session {
                     let invited: Vec<&str> = party.invites.values().map(String::as_str).collect();
                     lines.push(format!("Invited: {}.", invited.join(", ")));
                 }
-                lines.push("The party shares one progress. /quests team leave takes you back to your own.".to_owned());
+                lines.push(
+                    "The party shares one progress. /quests team leave takes you back to your own."
+                        .to_owned(),
+                );
             }
-            None if !self.rules.parties => lines.push(format!("You play on your own progress. {PARTIES_OFF}")),
+            None if !self.rules.parties => {
+                lines.push(format!("You play on your own progress. {PARTIES_OFF}"))
+            }
             None => {
-                lines.push("You play on your own progress. Start a party with /quests team create <name>.".to_owned());
+                lines.push(
+                    "You play on your own progress. Start a party with /quests team create <name>."
+                        .to_owned(),
+                );
                 for (_, name) in self.parties.invitations(&me) {
-                    lines.push(format!("The party {name} invited you: /quests team join {name}"));
+                    lines.push(format!(
+                        "The party {name} invited you: /quests team join {name}"
+                    ));
                 }
             }
         }
@@ -685,12 +828,26 @@ impl Session {
         let (me, my_name) = self.me(uuid)?;
         self.parties_allowed()?;
         let roll = &mut self.roll;
-        let party = self.parties.create(&me, &my_name, name, now, &mut || engine::next_roll(roll)).map_err(|r| r.text().to_owned())?;
+        let party = self
+            .parties
+            .create(&me, &my_name, name, now, &mut || engine::next_roll(roll))
+            .map_err(|r| r.text().to_owned())?;
         self.parties_dirty = true;
         let progress = self.progress(uuid).cloned().unwrap_or_default();
-        self.teams.insert(party.clone(), Team { progress, dirty: true, saveable: true });
+        self.teams.insert(
+            party.clone(),
+            Team {
+                progress,
+                dirty: true,
+                saveable: true,
+            },
+        );
         self.switch(uuid, &party);
-        let name = self.parties.party(&party).map(|p| p.name.clone()).unwrap_or_default();
+        let name = self
+            .parties
+            .party(&party)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         Ok(TeamReply {
             lines: vec![format!(
                 "You started the party {name}: what you have done is its progress now. Invite players with /quests team invite <player>."
@@ -703,42 +860,86 @@ impl Session {
     pub fn invite(&mut self, uuid: u128, target: &str) -> Result<TeamReply, String> {
         let (me, my_name) = self.me(uuid)?;
         self.parties_allowed()?;
-        let target_uuid = self.find_by_name(target).ok_or_else(|| format!("{target} is not on."))?;
-        let target_name = self.players.get(&target_uuid).map(|p| p.name.clone()).unwrap_or_default();
+        let target_uuid = self
+            .find_by_name(target)
+            .ok_or_else(|| format!("{target} is not on."))?;
+        let target_name = self
+            .players
+            .get(&target_uuid)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         let max = self.party_size();
-        let party = self.parties.invite(&me, &player_id(target_uuid), &target_name, max).map_err(|r| r.text().to_owned())?;
+        let party = self
+            .parties
+            .invite(&me, &player_id(target_uuid), &target_name, max)
+            .map_err(|r| r.text().to_owned())?;
         self.parties_dirty = true;
-        let name = self.parties.party(&party).map(|p| p.name.clone()).unwrap_or_default();
+        let name = self
+            .parties
+            .party(&party)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         Ok(TeamReply {
             lines: vec![format!("You invited {target_name} to the party {name}.")],
-            others: vec![(target_uuid, format!("{my_name} invited you to the party {name}: /quests team join {name}"))],
+            others: vec![(
+                target_uuid,
+                format!("{my_name} invited you to the party {name}: /quests team join {name}"),
+            )],
         })
     }
 
     /// `/quests team join <name>`: the player accepts an invitation; what
     /// they have done is added to the party's progress.
-    pub fn join_team(&mut self, uuid: u128, name: &str, load: Load<'_>) -> Result<TeamReply, String> {
+    pub fn join_team(
+        &mut self,
+        uuid: u128,
+        name: &str,
+        load: Load<'_>,
+    ) -> Result<TeamReply, String> {
         let (me, my_name) = self.me(uuid)?;
         self.parties_allowed()?;
         let max = self.party_size();
-        let party = self.parties.can_join(&me, name, max).map_err(|r| r.text().to_owned())?;
+        let party = self
+            .parties
+            .can_join(&me, name, max)
+            .map_err(|r| r.text().to_owned())?;
         if !self.teams.contains_key(&party) {
-            let progress = load(&party).map_err(|e| format!("The party's progress could not be read: {e}"))?;
-            self.teams.insert(party.clone(), Team { progress, dirty: false, saveable: true });
+            let progress =
+                load(&party).map_err(|e| format!("The party's progress could not be read: {e}"))?;
+            self.teams.insert(
+                party.clone(),
+                Team {
+                    progress,
+                    dirty: false,
+                    saveable: true,
+                },
+            );
         }
-        self.parties.join(&me, &my_name, name, max).map_err(|r| r.text().to_owned())?;
+        self.parties
+            .join(&me, &my_name, name, max)
+            .map_err(|r| r.text().to_owned())?;
         self.parties_dirty = true;
         let mine = self.progress(uuid).cloned().unwrap_or_default();
         if let Some(team) = self.teams.get_mut(&party) {
             teams::merge_progress(&mut team.progress, &mine);
             team.dirty = true;
         }
-        let others = self.members(&party).into_iter().map(|m| (m, format!("{my_name} joined the party."))).collect();
+        let others = self
+            .members(&party)
+            .into_iter()
+            .map(|m| (m, format!("{my_name} joined the party.")))
+            .collect();
         self.switch(uuid, &party);
         self.mark_unsynced(&party);
-        let name = self.parties.party(&party).map(|p| p.name.clone()).unwrap_or_default();
+        let name = self
+            .parties
+            .party(&party)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         Ok(TeamReply {
-            lines: vec![format!("You joined the party {name}: what you had done is added to its progress.")],
+            lines: vec![format!(
+                "You joined the party {name}: what you had done is added to its progress."
+            )],
             others,
         })
     }
@@ -761,18 +962,41 @@ impl Session {
     /// `/quests team kick <player>`: the owner removes a member, on or not.
     pub fn kick(&mut self, uuid: u128, target: &str, load: Load<'_>) -> Result<TeamReply, String> {
         let (me, _) = self.me(uuid)?;
-        let target_id = self.parties.member_named(&me, target).ok_or(teams::Refusal::NotMember.text())?;
+        let target_id = self
+            .parties
+            .member_named(&me, target)
+            .ok_or(teams::Refusal::NotMember.text())?;
         let name = self.party_name(&me);
-        let target_name = self.parties.party_of(&me).and_then(|id| self.parties.party(id)).and_then(|p| p.members.get(&target_id).cloned()).unwrap_or_else(|| target.to_owned());
-        let departure = self.parties.kick(&me, &target_id).map_err(|r| r.text().to_owned())?;
+        let target_name = self
+            .parties
+            .party_of(&me)
+            .and_then(|id| self.parties.party(id))
+            .and_then(|p| p.members.get(&target_id).cloned())
+            .unwrap_or_else(|| target.to_owned());
+        let departure = self
+            .parties
+            .kick(&me, &target_id)
+            .map_err(|r| r.text().to_owned())?;
         self.parties_dirty = true;
-        let online = self.players.keys().copied().find(|&u| player_id(u) == target_id);
+        let online = self
+            .players
+            .keys()
+            .copied()
+            .find(|&u| player_id(u) == target_id);
         let mut lines = vec![format!("You removed {target_name} from the party.")];
         lines.extend(self.back_home(&target_id, online, &departure.party, load));
-        let mut others = self.departure_lines(&departure, &format!("{target_name} was removed from the party."));
+        let mut others = self.departure_lines(
+            &departure,
+            &format!("{target_name} was removed from the party."),
+        );
         others.retain(|(m, _)| *m != uuid);
         if let Some(target_uuid) = online {
-            others.push((target_uuid, format!("You were removed from the party {name}: you are back on your own progress.")));
+            others.push((
+                target_uuid,
+                format!(
+                    "You were removed from the party {name}: you are back on your own progress."
+                ),
+            ));
         }
         Ok(TeamReply { lines, others })
     }
@@ -786,14 +1010,21 @@ impl Session {
     /// The players whose party changed since this was last asked, and its
     /// name now, for their books.
     pub fn take_party_changes(&mut self) -> Vec<(u128, Option<String>)> {
-        let mut changed: Vec<u128> = std::mem::take(&mut self.party_changed).into_iter().filter(|u| self.players.contains_key(u)).collect();
+        let mut changed: Vec<u128> = std::mem::take(&mut self.party_changed)
+            .into_iter()
+            .filter(|u| self.players.contains_key(u))
+            .collect();
         changed.sort_unstable();
         changed.into_iter().map(|u| (u, self.party_of(u))).collect()
     }
 
     /// Err when the server turned parties off.
     fn parties_allowed(&self) -> Result<(), String> {
-        if self.rules.parties { Ok(()) } else { Err(PARTIES_OFF.to_owned()) }
+        if self.rules.parties {
+            Ok(())
+        } else {
+            Err(PARTIES_OFF.to_owned())
+        }
     }
 
     fn party_size(&self) -> usize {
@@ -801,24 +1032,51 @@ impl Session {
     }
 
     fn party_name(&self, member: &str) -> String {
-        self.parties.party_of(member).and_then(|id| self.parties.party(id)).map(|p| p.name.clone()).unwrap_or_default()
+        self.parties
+            .party_of(member)
+            .and_then(|id| self.parties.party(id))
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
     }
 
     /// Member `member` (on as `online`, or away) is out of party `party`:
     /// back on their own progress, which keeps what they claimed in it.
     /// Lines for the one who asked when their file could not be read.
-    fn back_home(&mut self, member: &str, online: Option<u128>, party: &str, load: Load<'_>) -> Vec<String> {
-        let shared = self.teams.get(party).map(|t| t.progress.clone()).unwrap_or_default();
+    fn back_home(
+        &mut self,
+        member: &str,
+        online: Option<u128>,
+        party: &str,
+        load: Load<'_>,
+    ) -> Vec<String> {
+        let shared = self
+            .teams
+            .get(party)
+            .map(|t| t.progress.clone())
+            .unwrap_or_default();
         let (personal, saveable, lines) = match load(member) {
             Ok(mut personal) => {
                 teams::keep_claims(&mut personal, &shared, member);
                 (personal, true, Vec::new())
             }
-            Err(e) => (Progress::default(), false, vec![format!("Their own progress could not be read, so it will not be saved: {e}")]),
+            Err(e) => (
+                Progress::default(),
+                false,
+                vec![format!(
+                    "Their own progress could not be read, so it will not be saved: {e}"
+                )],
+            ),
         };
         match online {
             Some(uuid) => {
-                self.teams.insert(member.to_owned(), Team { progress: personal, dirty: true, saveable });
+                self.teams.insert(
+                    member.to_owned(),
+                    Team {
+                        progress: personal,
+                        dirty: true,
+                        saveable,
+                    },
+                );
                 self.switch(uuid, member);
             }
             None if saveable => self.unloaded.push((member.to_owned(), personal)),
@@ -833,7 +1091,11 @@ impl Session {
         for m in self.members(&departure.party) {
             out.push((m, line.to_owned()));
             if let Some(owner) = &departure.new_owner {
-                let owner = self.parties.party(&departure.party).and_then(|p| p.members.get(owner).cloned()).unwrap_or_default();
+                let owner = self
+                    .parties
+                    .party(&departure.party)
+                    .and_then(|p| p.members.get(owner).cloned())
+                    .unwrap_or_default();
                 out.push((m, format!("{owner} owns the party now.")));
             }
         }
@@ -861,10 +1123,18 @@ fn tasks(book: &Book, progress: &Progress, n: usize) -> String {
                 TaskKind::KineticSpeed { rpm } => format!("machine at {rpm} RPM"),
                 TaskKind::Structure { structure } => format!("find {structure}"),
             };
-            format!("{}/{} {what}", progress.task(&book.task_id(n, t)).min(task.kind.goal()), task.kind.goal())
+            format!(
+                "{}/{} {what}",
+                progress.task(&book.task_id(n, t)).min(task.kind.goal()),
+                task.kind.goal()
+            )
         })
         .collect();
-    if parts.is_empty() { String::new() } else { format!(" ({})", parts.join(", ")) }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    }
 }
 
 fn label<'a>(title: &'a str, id: &'a str) -> &'a str {
@@ -879,7 +1149,11 @@ pub fn player_id(uuid: u128) -> String {
 
 /// How many of the stacks (`(item id, count)`) `item` matches. `in_tag(tag,
 /// item)` answers for tags, from the world's item tags.
-pub fn count_item(stacks: &[(&str, u32)], item: &ItemMatch, in_tag: &dyn Fn(&str, &str) -> bool) -> u64 {
+pub fn count_item(
+    stacks: &[(&str, u32)],
+    item: &ItemMatch,
+    in_tag: &dyn Fn(&str, &str) -> bool,
+) -> u64 {
     stacks
         .iter()
         .filter(|(id, _)| match item {
@@ -891,10 +1165,17 @@ pub fn count_item(stacks: &[(&str, u32)], item: &ItemMatch, in_tag: &dyn Fn(&str
 }
 
 /// What an inventory look reports for the tasks `wanted`.
-pub fn item_events(wanted: &[Wanted], stacks: &[(&str, u32)], in_tag: &dyn Fn(&str, &str) -> bool) -> Vec<QuestEvent> {
+pub fn item_events(
+    wanted: &[Wanted],
+    stacks: &[(&str, u32)],
+    in_tag: &dyn Fn(&str, &str) -> bool,
+) -> Vec<QuestEvent> {
     wanted
         .iter()
-        .map(|w| QuestEvent::ItemCount { task: w.task.clone(), count: count_item(stacks, &w.item, in_tag) })
+        .map(|w| QuestEvent::ItemCount {
+            task: w.task.clone(),
+            count: count_item(stacks, &w.item, in_tag),
+        })
         .filter(|e| matches!(e, QuestEvent::ItemCount { count, .. } if *count > 0))
         .collect()
 }
@@ -931,7 +1212,8 @@ pub fn level_probe_command(name: &str, level: u32) -> Option<String> {
 /// `advancement` (vanilla's `advancements=` selector), and fails otherwise.
 pub fn advancement_probe_command(name: &str, advancement: &str) -> Option<String> {
     let advancement = resource_id(advancement)?;
-    safe_name(name).then(|| format!("execute if entity @a[name={name},advancements={{{advancement}=true}}]"))
+    safe_name(name)
+        .then(|| format!("execute if entity @a[name={name},advancements={{{advancement}=true}}]"))
 }
 
 /// The console line that gives what a full inventory left over: vanilla's
@@ -955,7 +1237,10 @@ pub fn reward_command(command: &str, name: &str, uuid: u128) -> Option<String> {
     if !safe_name(name) || line.is_empty() || line.contains(['\n', '\r']) {
         return None;
     }
-    Some(line.replace("{player}", name).replace("{uuid}", &player_id(uuid)))
+    Some(
+        line.replace("{player}", name)
+            .replace("{uuid}", &player_id(uuid)),
+    )
 }
 
 /// What a hand-in for `wanted` takes from an inventory read as stacks
@@ -963,7 +1248,11 @@ pub fn reward_command(command: &str, name: &str, uuid: u128) -> Option<String> {
 /// items are first met, never more than the task lacks. An item the player
 /// also holds in a stack that is not plain (damaged, named, enchanted) is
 /// left alone: the take goes by item id and could not spare that stack.
-pub fn hand_in_plan(wanted: &Wanted, stacks: &[(&str, u32, bool)], in_tag: &dyn Fn(&str, &str) -> bool) -> Vec<(String, u32)> {
+pub fn hand_in_plan(
+    wanted: &Wanted,
+    stacks: &[(&str, u32, bool)],
+    in_tag: &dyn Fn(&str, &str) -> bool,
+) -> Vec<(String, u32)> {
     let mut held: Vec<(&str, u64, bool)> = Vec::new();
     for &(item, count, plain) in stacks {
         match held.iter_mut().find(|(id, _, _)| *id == item) {
@@ -1001,25 +1290,34 @@ pub fn clear_command(name: &str, item: &str, count: u32) -> Option<String> {
 /// What a toast reward shows: its title (the reward's `title`, else a plain
 /// heading) and its text.
 pub fn toast(title: Option<&str>, text: &str) -> (String, String) {
-    let title = title.map(str::trim).filter(|title| !title.is_empty()).unwrap_or("Quest reward");
+    let title = title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Quest reward");
     (title.to_owned(), text.trim().to_owned())
 }
 
 /// The chat line that stands for a toast, for a player whose client has no
 /// book to show it.
 pub fn toast_line(title: &str, text: &str) -> String {
-    if text.is_empty() { title.to_owned() } else { format!("{title}: {text}") }
+    if text.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}: {text}")
+    }
 }
 
 /// Unix seconds now.
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::hq_validate::load;
+    use super::*;
 
     const PACK: &str = r##"{ "id": "c", "title": "Start", "quests": [
         { "id": "logs", "title": "Logs", "tasks": [ { "id": "t", "type": "item", "item": "#minecraft:logs", "count": 4 } ],
@@ -1029,7 +1327,10 @@ mod tests {
     ] }"##;
 
     fn session() -> Session {
-        let loaded = load(Some(r#"{ "detection_delay": 10 }"#), &[("chapters/c.json", PACK)]);
+        let loaded = load(
+            Some(r#"{ "detection_delay": 10 }"#),
+            &[("chapters/c.json", PACK)],
+        );
         assert_eq!(loaded.errors(), 0, "{:?}", loaded.problems);
         Session::new(Book::new(loaded.file))
     }
@@ -1040,10 +1341,23 @@ mod tests {
 
     #[test]
     fn counts_ids_and_tags() {
-        let stacks = [("minecraft:oak_log", 3), ("minecraft:birch_log", 2), ("minecraft:bread", 1)];
-        assert_eq!(count_item(&stacks, &ItemMatch::Tag("minecraft:logs".into()), &logs), 5);
-        assert_eq!(count_item(&stacks, &ItemMatch::Id("minecraft:bread".into()), &logs), 1);
-        assert_eq!(count_item(&stacks, &ItemMatch::Id("minecraft:stone".into()), &logs), 0);
+        let stacks = [
+            ("minecraft:oak_log", 3),
+            ("minecraft:birch_log", 2),
+            ("minecraft:bread", 1),
+        ];
+        assert_eq!(
+            count_item(&stacks, &ItemMatch::Tag("minecraft:logs".into()), &logs),
+            5
+        );
+        assert_eq!(
+            count_item(&stacks, &ItemMatch::Id("minecraft:bread".into()), &logs),
+            1
+        );
+        assert_eq!(
+            count_item(&stacks, &ItemMatch::Id("minecraft:stone".into()), &logs),
+            0
+        );
     }
 
     #[test]
@@ -1071,7 +1385,10 @@ mod tests {
         for _ in 2..=10 {
             assert_eq!(s.advance().len(), 1, "one player a tick");
         }
-        s.set_rules(Rules { detection_delay: 100, ..Rules::default() });
+        s.set_rules(Rules {
+            detection_delay: 100,
+            ..Rules::default()
+        });
         s.advance();
         let looks: usize = (0..200).map(|_| s.advance().len()).sum();
         // The look each was already due, then two each in 200 ticks (not 20).
@@ -1082,18 +1399,36 @@ mod tests {
     fn the_server_can_turn_parties_off_and_cap_them() {
         let mut s = two();
         s.join(9, "Kim", Ok(Progress::default()));
-        s.set_rules(Rules { parties: false, ..Rules::default() });
+        s.set_rules(Rules {
+            parties: false,
+            ..Rules::default()
+        });
         assert_eq!(s.create_team(7, "Miners", 1), Err(PARTIES_OFF.to_owned()));
-        assert_eq!(s.team_info(7), [format!("You play on your own progress. {PARTIES_OFF}")]);
-        s.set_rules(Rules { party_size: 2, ..Rules::default() });
+        assert_eq!(
+            s.team_info(7),
+            [format!("You play on your own progress. {PARTIES_OFF}")]
+        );
+        s.set_rules(Rules {
+            party_size: 2,
+            ..Rules::default()
+        });
         s.create_team(7, "Miners", 1).unwrap();
         s.invite(7, "Alex").unwrap();
         s.invite(7, "Kim").unwrap();
         s.join_team(8, "Miners", &no_file).unwrap();
-        assert_eq!(s.join_team(9, "Miners", &no_file), Err("That party is full.".to_owned()));
+        assert_eq!(
+            s.join_team(9, "Miners", &no_file),
+            Err("That party is full.".to_owned())
+        );
         // Off again: no joining, but leaving still works.
-        s.set_rules(Rules { parties: false, ..Rules::default() });
-        assert_eq!(s.join_team(9, "Miners", &no_file), Err(PARTIES_OFF.to_owned()));
+        s.set_rules(Rules {
+            parties: false,
+            ..Rules::default()
+        });
+        assert_eq!(
+            s.join_team(9, "Miners", &no_file),
+            Err(PARTIES_OFF.to_owned())
+        );
         assert!(s.leave_team(8, &no_file).is_ok());
     }
 
@@ -1109,7 +1444,15 @@ mod tests {
             s.push(7, event);
         }
         let effects = s.process(2);
-        assert!(effects.contains(&(7, Effect::QuestCompleted { quest: "c/logs".into() })), "{effects:?}");
+        assert!(
+            effects.contains(&(
+                7,
+                Effect::QuestCompleted {
+                    quest: "c/logs".into()
+                }
+            )),
+            "{effects:?}"
+        );
         let saved = s.take_dirty();
         assert_eq!(saved.len(), 1);
         assert!(saved[0].1.is_completed("c/logs"));
@@ -1122,17 +1465,40 @@ mod tests {
     fn kills_count_by_entity_type() {
         let mut s = session();
         s.join(7, "Steve", Ok(Progress::default()));
-        s.push(7, QuestEvent::Killed { entity: entity_id("zombie") });
-        s.push(7, QuestEvent::Killed { entity: entity_id("minecraft:zombie") });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: entity_id("zombie"),
+            },
+        );
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: entity_id("minecraft:zombie"),
+            },
+        );
         let effects = s.process(1);
-        assert!(effects.contains(&(7, Effect::QuestCompleted { quest: "c/zombie".into() })), "{effects:?}");
+        assert!(
+            effects.contains(&(
+                7,
+                Effect::QuestCompleted {
+                    quest: "c/zombie".into()
+                }
+            )),
+            "{effects:?}"
+        );
     }
 
     #[test]
     fn changed_progress_is_sent_once_under_the_claim_id() {
         let mut s = session();
         s.join(7, "Steve", Ok(Progress::default()));
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
         assert!(s.take_unsynced().is_empty());
         s.process(1);
         let unsynced = s.take_unsynced();
@@ -1166,8 +1532,18 @@ mod tests {
     fn turning_the_pack_off_and_on_keeps_the_progress() {
         let mut s = session();
         s.join(7, "Steve", Ok(Progress::default()));
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
         s.process(1);
         assert!(s.progress(7).unwrap().is_completed("c/zombie"));
         // example_chapter = false: an empty pack, refreshed for everyone.
@@ -1184,7 +1560,12 @@ mod tests {
     fn a_progress_never_saved_is_still_sent_only_once_per_change() {
         let mut s = session();
         s.join(7, "Steve", Err("bad file".into()));
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
         s.process(1);
         assert!(s.take_dirty().is_empty());
         assert_eq!(s.take_unsynced().len(), 1);
@@ -1195,7 +1576,12 @@ mod tests {
     fn an_unreadable_file_is_never_saved() {
         let mut s = session();
         s.join(7, "Steve", Err("bad file".into()));
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
         s.process(1);
         assert!(s.take_dirty().is_empty());
         assert_eq!(s.leave(7), None);
@@ -1205,7 +1591,12 @@ mod tests {
     fn leaving_hands_back_unsaved_progress_and_forgets_the_player() {
         let mut s = session();
         s.join(7, "Steve", Ok(Progress::default()));
-        s.push(7, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            7,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
         s.process(1);
         assert!(s.leave(7).is_some());
         s.push(7, QuestEvent::Refresh);
@@ -1218,7 +1609,13 @@ mod tests {
         let mut s = session();
         s.join(7, "Steve", Ok(Progress::default()));
         assert_eq!(s.find_by_name("steve"), Some(7));
-        assert!(s.force_complete(7, "c/zombie", 1).unwrap().contains(&Effect::QuestCompleted { quest: "c/zombie".into() }));
+        assert!(
+            s.force_complete(7, "c/zombie", 1)
+                .unwrap()
+                .contains(&Effect::QuestCompleted {
+                    quest: "c/zombie".into()
+                })
+        );
         assert_eq!(s.reset(7, "c/zombie"), Ok(true));
         assert!(s.force_complete(7, "c/nope", 1).is_err());
         assert!(s.reset_all(7).is_ok());
@@ -1232,8 +1629,16 @@ mod tests {
         s.process(1);
         let lines = s.summary(7);
         assert_eq!(lines[0], "Start: 0/3 quests");
-        assert!(lines.iter().any(|l| l == " - Logs: open (0/4 #minecraft:logs)"), "{lines:?}");
-        assert!(!lines.iter().any(|l| l.contains("bread")), "a locked quest is not listed: {lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == " - Logs: open (0/4 #minecraft:logs)"),
+            "{lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("bread")),
+            "a locked quest is not listed: {lines:?}"
+        );
     }
 
     /// Crafts by id and by tag, a level, a level behind a dependency, and a
@@ -1268,7 +1673,11 @@ mod tests {
     fn crafts_count_for_open_craft_tasks_by_id_and_by_tag() {
         let mut s = work();
         let lines = s.summary(7);
-        for line in [" - Bake: open (0/2 craft minecraft:bread)", " - Burn: open (0/2 craft #minecraft:logs)", " - Grow: open (0/3 experience levels)"] {
+        for line in [
+            " - Bake: open (0/2 craft minecraft:bread)",
+            " - Burn: open (0/2 craft #minecraft:logs)",
+            " - Grow: open (0/3 experience levels)",
+        ] {
             assert!(lines.iter().any(|l| l == line), "{line} in {lines:?}");
         }
         s.crafted(7, "minecraft:bread", 1, &logs);
@@ -1298,7 +1707,13 @@ mod tests {
         // A level below zero is zero.
         s.set_level(7, -4);
         s.process(4);
-        assert_eq!((s.player(7).unwrap().level, s.progress(7).unwrap().task("w/grow/t")), (Some(0), 0));
+        assert_eq!(
+            (
+                s.player(7).unwrap().level,
+                s.progress(7).unwrap().task("w/grow/t")
+            ),
+            (Some(0), 0)
+        );
         s.set_level(7, 3);
         s.process(5);
         assert!(completed(&s, "w/grow"));
@@ -1322,7 +1737,12 @@ mod tests {
         assert!(!s.take_book(8));
         // Written in the progress, so it is saved and kept on the next join.
         let saved = s.take_dirty();
-        assert!(saved.iter().any(|(team, p)| *team == player_id(7) && p.book_given), "{saved:?}");
+        assert!(
+            saved
+                .iter()
+                .any(|(team, p)| *team == player_id(7) && p.book_given),
+            "{saved:?}"
+        );
         let progress = s.leave(7).map_or_else(|| saved[0].1.clone(), |(_, p)| p);
         s.join(7, "Steve", Ok(progress));
         assert!(!s.take_book(7));
@@ -1379,7 +1799,12 @@ mod tests {
         assert_eq!(loaded.errors(), 0, "{:?}", loaded.problems);
         let mut s = Session::new(Book::new(loaded.file));
         s.join(7, "Steve", Ok(Progress::default()));
-        s.push(7, QuestEvent::Check { task: "r/again/ok".into() });
+        s.push(
+            7,
+            QuestEvent::Check {
+                task: "r/again/ok".into(),
+            },
+        );
         s.process(100);
         assert!(completed(&s, "r/again"));
         s.observe(7);
@@ -1387,13 +1812,26 @@ mod tests {
         // Time alone does nothing: the engine only runs on an event.
         assert!(s.process(131).is_empty());
         s.observe(7);
-        assert_eq!(s.process(131), [(7, Effect::QuestStartedOver { quest: "r/again".into() })]);
+        assert_eq!(
+            s.process(131),
+            [(
+                7,
+                Effect::QuestStartedOver {
+                    quest: "r/again".into()
+                }
+            )]
+        );
         assert!(!completed(&s, "r/again"));
     }
 
     #[test]
     fn a_hand_in_plan_takes_plain_stacks_up_to_what_is_missing() {
-        let wanted = |item: ItemMatch, missing| Wanted { task: "c/q/t".into(), item, missing, consume: true };
+        let wanted = |item: ItemMatch, missing| Wanted {
+            task: "c/q/t".into(),
+            item,
+            missing,
+            consume: true,
+        };
         let oak = || ItemMatch::Id("minecraft:oak_log".into());
         let any_log = || ItemMatch::Tag("minecraft:logs".into());
         let stacks = [
@@ -1405,33 +1843,58 @@ mod tests {
         ];
         let plan = |wanted: &Wanted| hand_in_plan(wanted, &stacks, &logs);
         // By id: every stack of the item, and no more than is missing.
-        assert_eq!(plan(&wanted(oak(), 4)), [("minecraft:oak_log".to_owned(), 4)]);
-        assert_eq!(plan(&wanted(oak(), 64)), [("minecraft:oak_log".to_owned(), 5)]);
+        assert_eq!(
+            plan(&wanted(oak(), 4)),
+            [("minecraft:oak_log".to_owned(), 4)]
+        );
+        assert_eq!(
+            plan(&wanted(oak(), 64)),
+            [("minecraft:oak_log".to_owned(), 5)]
+        );
         // By tag: the items as they are met, until there is enough. The
         // spruce is a named stack: left alone.
         assert_eq!(
             plan(&wanted(any_log(), 7)),
-            [("minecraft:oak_log".to_owned(), 5), ("minecraft:birch_log".to_owned(), 2)]
+            [
+                ("minecraft:oak_log".to_owned(), 5),
+                ("minecraft:birch_log".to_owned(), 2)
+            ]
         );
         assert_eq!(
             plan(&wanted(any_log(), 64)),
-            [("minecraft:oak_log".to_owned(), 5), ("minecraft:birch_log".to_owned(), 4)]
+            [
+                ("minecraft:oak_log".to_owned(), 5),
+                ("minecraft:birch_log".to_owned(), 4)
+            ]
         );
         assert!(plan(&wanted(ItemMatch::Id("minecraft:stone".into()), 3)).is_empty());
         assert!(plan(&wanted(oak(), 0)).is_empty());
         // An item also held in a stack that is not plain is left alone whole.
         let mixed = [("minecraft:bread", 5, true), ("minecraft:bread", 1, false)];
-        assert!(hand_in_plan(&wanted(ItemMatch::Id("minecraft:bread".into()), 3), &mixed, &logs).is_empty());
+        assert!(
+            hand_in_plan(
+                &wanted(ItemMatch::Id("minecraft:bread".into()), 3),
+                &mixed,
+                &logs
+            )
+            .is_empty()
+        );
     }
 
     #[test]
     fn console_lines_for_a_player_refuse_unsafe_text() {
-        assert_eq!(clear_command("Steve_1", "bread", 3).as_deref(), Some("clear Steve_1 minecraft:bread 3"));
+        assert_eq!(
+            clear_command("Steve_1", "bread", 3).as_deref(),
+            Some("clear Steve_1 minecraft:bread 3")
+        );
         assert_eq!(clear_command("a b", "bread", 3), None);
         assert_eq!(clear_command("Steve", "bread 1", 3), None);
         assert_eq!(clear_command("Steve", "bread", 0), None);
 
-        assert_eq!(level_probe_command("Steve_1", 5).as_deref(), Some("execute if entity @a[name=Steve_1,level=5..]"));
+        assert_eq!(
+            level_probe_command("Steve_1", 5).as_deref(),
+            Some("execute if entity @a[name=Steve_1,level=5..]")
+        );
         assert_eq!(level_probe_command("@a", 5), None);
         assert_eq!(
             advancement_probe_command("Steve", "story/mine_stone").as_deref(),
@@ -1444,7 +1907,10 @@ mod tests {
             reward_command("/effect give {player} minecraft:speed 30", "Steve", 7).as_deref(),
             Some("effect give Steve minecraft:speed 30")
         );
-        assert_eq!(reward_command("say {uuid}", "Steve", 7), Some(format!("say {}", player_id(7))));
+        assert_eq!(
+            reward_command("say {uuid}", "Steve", 7),
+            Some(format!("say {}", player_id(7)))
+        );
         assert_eq!(reward_command("say hi", "Steve; stop", 7), None);
         assert_eq!(reward_command("  ", "Steve", 7), None);
         assert_eq!(reward_command("say a\nstop", "Steve", 7), None);
@@ -1453,10 +1919,22 @@ mod tests {
 
     #[test]
     fn toasts_have_a_title_and_a_chat_line_for_clients_without_the_book() {
-        assert_eq!(toast(Some("Welcome"), " Mind the lava. "), ("Welcome".to_owned(), "Mind the lava.".to_owned()));
-        assert_eq!(toast(None, "Hi"), ("Quest reward".to_owned(), "Hi".to_owned()));
-        assert_eq!(toast(Some("  "), ""), ("Quest reward".to_owned(), String::new()));
-        assert_eq!(toast_line("Welcome", "Mind the lava."), "Welcome: Mind the lava.");
+        assert_eq!(
+            toast(Some("Welcome"), " Mind the lava. "),
+            ("Welcome".to_owned(), "Mind the lava.".to_owned())
+        );
+        assert_eq!(
+            toast(None, "Hi"),
+            ("Quest reward".to_owned(), "Hi".to_owned())
+        );
+        assert_eq!(
+            toast(Some("  "), ""),
+            ("Quest reward".to_owned(), String::new())
+        );
+        assert_eq!(
+            toast_line("Welcome", "Mind the lava."),
+            "Welcome: Mind the lava."
+        );
         assert_eq!(toast_line("Welcome", ""), "Welcome");
     }
 
@@ -1475,7 +1953,12 @@ mod tests {
     }
 
     fn zombie(s: &mut Session, uuid: u128) {
-        s.push(uuid, QuestEvent::Killed { entity: "minecraft:zombie".into() });
+        s.push(
+            uuid,
+            QuestEvent::Killed {
+                entity: "minecraft:zombie".into(),
+            },
+        );
     }
 
     #[test]
@@ -1485,18 +1968,40 @@ mod tests {
         s.process(2);
         assert_eq!(s.progress(7).unwrap().task("c/zombie/t"), 1);
         let reply = s.create_team(7, "Miners", 3).unwrap();
-        assert!(reply.lines[0].starts_with("You started the party Miners"), "{reply:?}");
+        assert!(
+            reply.lines[0].starts_with("You started the party Miners"),
+            "{reply:?}"
+        );
         let party = s.team_of(7);
         assert!(party.starts_with("party-"));
         assert_eq!(s.progress(7).unwrap().task("c/zombie/t"), 1);
 
         // Alex's own progress joins the party's.
-        s.push(8, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 2 });
+        s.push(
+            8,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 2,
+            },
+        );
         s.process(4);
-        assert_eq!(s.join_team(8, "miners", &no_file), Err("That party has not invited you.".to_owned()));
+        assert_eq!(
+            s.join_team(8, "miners", &no_file),
+            Err("That party has not invited you.".to_owned())
+        );
         let invite = s.invite(7, "alex").unwrap();
-        assert_eq!(invite.others, [(8, "Steve invited you to the party Miners: /quests team join Miners".to_owned())]);
-        assert!(s.team_info(8).iter().any(|l| l == "The party Miners invited you: /quests team join Miners"));
+        assert_eq!(
+            invite.others,
+            [(
+                8,
+                "Steve invited you to the party Miners: /quests team join Miners".to_owned()
+            )]
+        );
+        assert!(
+            s.team_info(8)
+                .iter()
+                .any(|l| l == "The party Miners invited you: /quests team join Miners")
+        );
         let joined = s.join_team(8, "miners", &no_file).unwrap();
         assert_eq!(joined.others, [(7, "Alex joined the party.".to_owned())]);
         assert_eq!(s.team_of(8), party);
@@ -1507,7 +2012,10 @@ mod tests {
         // Alex's own progress is put away (saved: it changed), and the party's waits to be written.
         let saved = s.take_dirty();
         let teams: Vec<&str> = saved.iter().map(|(t, _)| t.as_str()).collect();
-        assert!(teams.contains(&party.as_str()) && teams.contains(&player_id(8).as_str()), "{teams:?}");
+        assert!(
+            teams.contains(&party.as_str()) && teams.contains(&player_id(8).as_str()),
+            "{teams:?}"
+        );
         assert!(s.take_parties().is_some());
         assert!(s.take_parties().is_none());
     }
@@ -1525,29 +2033,86 @@ mod tests {
         zombie(&mut s, 8);
         zombie(&mut s, 8);
         let effects = s.process(3);
-        let done = Effect::QuestCompleted { quest: "c/zombie".into() };
-        assert!(effects.contains(&(7, done.clone())) && effects.contains(&(8, done)), "{effects:?}");
-        assert_eq!(s.take_unsynced().iter().map(|(u, _, _)| *u).collect::<Vec<_>>(), [7, 8]);
+        let done = Effect::QuestCompleted {
+            quest: "c/zombie".into(),
+        };
+        assert!(
+            effects.contains(&(7, done.clone())) && effects.contains(&(8, done)),
+            "{effects:?}"
+        );
+        assert_eq!(
+            s.take_unsynced()
+                .iter()
+                .map(|(u, _, _)| *u)
+                .collect::<Vec<_>>(),
+            [7, 8]
+        );
 
         // An item task counts the member who holds the most.
-        s.push(7, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 3 });
-        s.push(8, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 1 });
+        s.push(
+            7,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 3,
+            },
+        );
+        s.push(
+            8,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 1,
+            },
+        );
         s.process(4);
         assert_eq!(s.progress(7).unwrap().task("c/logs/t"), 3);
-        s.push(8, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 4 });
+        s.push(
+            8,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 4,
+            },
+        );
         s.process(5);
         assert!(s.progress(7).unwrap().is_completed("c/logs"));
 
         // Each member claims the reward for themselves.
-        s.push(7, QuestEvent::Claim { reward: "c/logs/r".into(), choice: None });
+        s.push(
+            7,
+            QuestEvent::Claim {
+                reward: "c/logs/r".into(),
+                choice: None,
+            },
+        );
         let effects = s.process(6);
-        assert!(effects.iter().any(|(u, e)| *u == 7 && matches!(e, Effect::Reward { .. })), "{effects:?}");
+        assert!(
+            effects
+                .iter()
+                .any(|(u, e)| *u == 7 && matches!(e, Effect::Reward { .. })),
+            "{effects:?}"
+        );
         assert!(!effects.iter().any(|(u, _)| *u == 8));
-        s.push(7, QuestEvent::Claim { reward: "c/logs/r".into(), choice: None });
-        s.push(8, QuestEvent::Claim { reward: "c/logs/r".into(), choice: None });
+        s.push(
+            7,
+            QuestEvent::Claim {
+                reward: "c/logs/r".into(),
+                choice: None,
+            },
+        );
+        s.push(
+            8,
+            QuestEvent::Claim {
+                reward: "c/logs/r".into(),
+                choice: None,
+            },
+        );
         let effects = s.process(7);
         assert!(effects.contains(&(7, Effect::Refused(engine::Refusal::AlreadyClaimed))));
-        assert!(effects.iter().any(|(u, e)| *u == 8 && matches!(e, Effect::Reward { .. })), "{effects:?}");
+        assert!(
+            effects
+                .iter()
+                .any(|(u, e)| *u == 8 && matches!(e, Effect::Reward { .. })),
+            "{effects:?}"
+        );
     }
 
     #[test]
@@ -1564,20 +2129,42 @@ mod tests {
         s.create_team(7, "Miners", 1).unwrap();
         s.invite(7, "Alex").unwrap();
         s.join_team(8, "Miners", &no_file).unwrap();
-        s.push(8, QuestEvent::Check { task: "t/camp/ok".into() });
+        s.push(
+            8,
+            QuestEvent::Check {
+                task: "t/camp/ok".into(),
+            },
+        );
         s.process(2);
         s.push(7, QuestEvent::ClaimAll);
         let effects = s.process(3);
-        let given = |effects: &[(u128, Effect)], uuid: u128| effects.iter().filter(|(u, e)| *u == uuid && matches!(e, Effect::Reward { .. })).count();
+        let given = |effects: &[(u128, Effect)], uuid: u128| {
+            effects
+                .iter()
+                .filter(|(u, e)| *u == uuid && matches!(e, Effect::Reward { .. }))
+                .count()
+        };
         assert_eq!(given(&effects, 7), 2, "{effects:?}");
         // Alex gets only the per-player reward: the chest went to Steve for the party.
         s.push(8, QuestEvent::ClaimAll);
         let effects = s.process(4);
         assert_eq!(given(&effects, 8), 1, "{effects:?}");
-        s.push(8, QuestEvent::Claim { reward: "t/camp/chest".into(), choice: None });
-        assert_eq!(s.process(5), [(8, Effect::Refused(engine::Refusal::AlreadyClaimed))]);
+        s.push(
+            8,
+            QuestEvent::Claim {
+                reward: "t/camp/chest".into(),
+                choice: None,
+            },
+        );
+        assert_eq!(
+            s.process(5),
+            [(8, Effect::Refused(engine::Refusal::AlreadyClaimed))]
+        );
         let progress = s.progress(8).unwrap();
-        assert_eq!(s.book().statuses(progress, &player_id(8))[0].state, QuestState::Done);
+        assert_eq!(
+            s.book().statuses(progress, &player_id(8))[0].state,
+            QuestState::Done
+        );
     }
 
     #[test]
@@ -1590,7 +2177,10 @@ mod tests {
         assert!(s.take_party_changes().is_empty());
         s.join_team(8, "Miners", &no_file).unwrap();
         s.leave_team(7, &no_file).unwrap();
-        assert_eq!(s.take_party_changes(), [(7, None), (8, Some("Miners".to_owned()))]);
+        assert_eq!(
+            s.take_party_changes(),
+            [(7, None), (8, Some("Miners".to_owned()))]
+        );
         assert_eq!(s.party_of(8).as_deref(), Some("Miners"));
     }
 
@@ -1617,17 +2207,32 @@ mod tests {
         // Steve's own file, as the store would read it after he joined a party.
         let mut own = Progress::default();
         own.tasks.insert("c/logs/t".into(), 1);
-        let files = |team: &str| if team == player_id(7) { Ok(own.clone()) } else { Ok(Progress::default()) };
+        let files = |team: &str| {
+            if team == player_id(7) {
+                Ok(own.clone())
+            } else {
+                Ok(Progress::default())
+            }
+        };
 
         s.create_team(8, "Miners", 1).unwrap();
         s.invite(8, "Steve").unwrap();
         s.join_team(7, "Miners", &files).unwrap();
-        s.push(7, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 4 });
+        s.push(
+            7,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 4,
+            },
+        );
         s.process(2);
         s.push(7, QuestEvent::ClaimAll);
         s.process(3);
         let reply = s.leave_team(7, &files).unwrap();
-        assert!(reply.lines[0].starts_with("You left the party Miners"), "{reply:?}");
+        assert!(
+            reply.lines[0].starts_with("You left the party Miners"),
+            "{reply:?}"
+        );
         assert_eq!(reply.others, [(8, "Steve left the party.".to_owned())]);
         assert_eq!(s.team_of(7), player_id(7));
         let back = s.progress(7).unwrap();
@@ -1637,7 +2242,10 @@ mod tests {
         assert!(back.has_claimed("c/logs/r", &player_id(7)));
         // Alex keeps the party and its progress.
         assert!(s.progress(8).unwrap().is_completed("c/logs"));
-        assert_eq!(s.leave_team(7, &files), Err("You are not in a party.".to_owned()));
+        assert_eq!(
+            s.leave_team(7, &files),
+            Err("You are not in a party.".to_owned())
+        );
     }
 
     #[test]
@@ -1649,13 +2257,26 @@ mod tests {
         let party = s.team_of(7);
         s.take_dirty();
         let reply = s.leave_team(7, &no_file).unwrap();
-        assert_eq!(reply.others, [(8, "Steve left the party.".to_owned()), (8, "Alex owns the party now.".to_owned())]);
+        assert_eq!(
+            reply.others,
+            [
+                (8, "Steve left the party.".to_owned()),
+                (8, "Alex owns the party now.".to_owned())
+            ]
+        );
         zombie(&mut s, 8);
         s.process(2);
         s.leave_team(8, &no_file).unwrap();
         assert!(!s.team_loaded(&party));
-        assert!(s.take_dirty().iter().any(|(t, p)| *t == party && p.task("c/zombie/t") == 1));
-        assert_eq!(s.team_info(8)[0], "You play on your own progress. Start a party with /quests team create <name>.");
+        assert!(
+            s.take_dirty()
+                .iter()
+                .any(|(t, p)| *t == party && p.task("c/zombie/t") == 1)
+        );
+        assert_eq!(
+            s.team_info(8)[0],
+            "You play on your own progress. Start a party with /quests team create <name>."
+        );
     }
 
     #[test]
@@ -1669,7 +2290,13 @@ mod tests {
         let (team, saved) = s.leave(7).unwrap();
         assert_eq!(team, party);
         // Alex joins while nobody of the party is on.
-        let file = |team: &str| if team == party { Ok(saved.clone()) } else { Err("no".to_owned()) };
+        let file = |team: &str| {
+            if team == party {
+                Ok(saved.clone())
+            } else {
+                Err("no".to_owned())
+            }
+        };
         s.join_team(8, "Miners", &file).unwrap();
         assert_eq!(s.progress(8).unwrap().task("c/zombie/t"), 1);
         // Steve comes back on the party's progress, already in play.
@@ -1689,25 +2316,48 @@ mod tests {
         }
         s.join_team(8, "Miners", &no_file).unwrap();
         s.join_team(9, "Miners", &no_file).unwrap();
-        s.push(9, QuestEvent::ItemCount { task: "c/logs/t".into(), count: 4 });
+        s.push(
+            9,
+            QuestEvent::ItemCount {
+                task: "c/logs/t".into(),
+                count: 4,
+            },
+        );
         s.process(2);
         s.push(9, QuestEvent::ClaimAll);
         s.process(3);
-        assert_eq!(s.kick(8, "Kim", &no_file), Err("Only the party's owner can do that.".to_owned()));
-        assert_eq!(s.kick(7, "Nobody", &no_file), Err("That player is not in your party.".to_owned()));
+        assert_eq!(
+            s.kick(8, "Kim", &no_file),
+            Err("Only the party's owner can do that.".to_owned())
+        );
+        assert_eq!(
+            s.kick(7, "Nobody", &no_file),
+            Err("That player is not in your party.".to_owned())
+        );
 
         // Kim is away: their own file gets the claim, to be saved.
         s.leave(9);
         s.take_dirty();
         let reply = s.kick(7, "kim", &no_file).unwrap();
         assert_eq!(reply.lines[0], "You removed Kim from the party.");
-        assert_eq!(reply.others, [(8, "Kim was removed from the party.".to_owned())]);
+        assert_eq!(
+            reply.others,
+            [(8, "Kim was removed from the party.".to_owned())]
+        );
         let saved = s.take_dirty();
-        assert!(saved.iter().any(|(t, p)| *t == player_id(9) && p.has_claimed("c/logs/r", &player_id(9))), "{saved:?}");
+        assert!(
+            saved
+                .iter()
+                .any(|(t, p)| *t == player_id(9) && p.has_claimed("c/logs/r", &player_id(9))),
+            "{saved:?}"
+        );
 
         // Alex is on: back on their own progress at once, and told.
         let reply = s.kick(7, "Alex", &no_file).unwrap();
-        assert!(reply.others.contains(&(8, "You were removed from the party Miners: you are back on your own progress.".to_owned())));
+        assert!(reply.others.contains(&(
+            8,
+            "You were removed from the party Miners: you are back on your own progress.".to_owned()
+        )));
         assert_eq!(s.team_of(8), player_id(8));
     }
 
@@ -1724,7 +2374,10 @@ mod tests {
 
     #[test]
     fn give_commands_refuse_unsafe_text() {
-        assert_eq!(give_command("Steve_1", "bread", 3).as_deref(), Some("give Steve_1 minecraft:bread 3"));
+        assert_eq!(
+            give_command("Steve_1", "bread", 3).as_deref(),
+            Some("give Steve_1 minecraft:bread 3")
+        );
         assert_eq!(give_command("a b", "bread", 3), None);
         assert_eq!(give_command("Steve", "bread 1; stop", 3), None);
         assert_eq!(give_command("Steve", "bread", 0), None);

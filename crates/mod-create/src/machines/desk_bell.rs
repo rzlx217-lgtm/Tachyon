@@ -10,15 +10,15 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::desk_bell as rules;
-use create_kinetics::rules::redstone_link::horizontal_angle;
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, Flow, Hooks, Host,
     IsSignalSourceEvent, LevelHost, RightClickBlockEvent, ServerTickEvent, ServerTickPhase,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::desk_bell as rules;
+use create_kinetics::rules::redstone_link::horizontal_angle;
+use create_kinetics::{Dir, Pos};
 
 use super::diodes_signal as signal;
 use crate::{int, util};
@@ -113,7 +113,10 @@ impl Hooks for DeskBell {
             return None;
         }
         let mut tag = Compound::new();
-        tag.insert(SINCE.into(), Tag::Long(util::long(&event.entity.nbt, SINCE)));
+        tag.insert(
+            SINCE.into(),
+            Tag::Long(util::long(&event.entity.nbt, SINCE)),
+        );
         Some(tag)
     }
 
@@ -169,7 +172,10 @@ impl Hooks for DeskBell {
 
     /// Prunes the bells that stopped ticking.
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = SIGNALS.lock() {
                 table.retain(|_, (_, seen)| now - *seen < MAX_AGE);
@@ -203,8 +209,8 @@ impl Hooks for DeskBell {
             .ok()
             .and_then(|table| table.get(&key).map(|&(powered, _)| powered));
         if let Some(powered) = powered
-            && let Some(facing) = signal::choice(level, event.state, "facing", FACINGS)
-                .and_then(Dir::from_name)
+            && let Some(facing) =
+                signal::choice(level, event.state, "facing", FACINGS).and_then(Dir::from_name)
         {
             // `event.face` is the side that touches the reader: Java's side is its opposite.
             let towards_support = util::dir(event.face) == facing.opposite();
@@ -242,7 +248,9 @@ impl Hooks for DeskBell {
         util::create_sound_at(host, "desk_bell", pos, 1.0, 1.0);
         let now = util::game_time(host);
         host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(TIMER.into(), Tag::Int(rules::POWERED_TICKS));
+            entity
+                .nbt
+                .insert(TIMER.into(), Tag::Int(rules::POWERED_TICKS));
             entity.nbt.insert(SINCE.into(), Tag::Long(now));
         });
         host.block_entity_sync(pos);

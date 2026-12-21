@@ -40,7 +40,11 @@ pub fn wrap(text: &str, max: f32, width: &dyn Fn(&str) -> f32) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for word in text.split(' ').filter(|w| !w.is_empty()) {
-        let try_ = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        let try_ = if cur.is_empty() {
+            word.to_string()
+        } else {
+            format!("{cur} {word}")
+        };
         if width(&try_) <= max {
             cur = try_;
             continue;
@@ -77,7 +81,12 @@ pub fn shorten(s: &str, max: f32, width: &dyn Fn(&str) -> f32) -> String {
 }
 
 /// The panel width the lines need (capped), before placing: what `Corners::place` must reserve with the rows.
-pub fn measure(lines: &[Line], frame_w: f32, screen_w: f32, width: &dyn Fn(&str) -> f32) -> (f32, usize) {
+pub fn measure(
+    lines: &[Line],
+    frame_w: f32,
+    screen_w: f32,
+    width: &dyn Fn(&str) -> f32,
+) -> (f32, usize) {
     let cap = frame_w.max(MAX_W).min(screen_w - 2.0 * PAD - 2.0).max(16.0);
     let inner = cap - 2.0 * PAD;
     let mut widest = 0.0f32;
@@ -116,7 +125,14 @@ impl Align {
 
 /// Lays the lines out under (or over) the minimap frame `frame` = [x, y, w, h]: centred under it or flush with one
 /// of its edges (`align`), each row aligned the same way, the panel kept inside the screen.
-pub fn layout(lines: &[Line], frame: [f32; 4], align: Align, below: bool, screen_w: f32, width: &dyn Fn(&str) -> f32) -> Block {
+pub fn layout(
+    lines: &[Line],
+    frame: [f32; 4],
+    align: Align,
+    below: bool,
+    screen_w: f32,
+    width: &dyn Fn(&str) -> f32,
+) -> Block {
     let (w, n) = measure(lines, frame[2], screen_w, width);
     let h = n as f32 * ROW_H;
     let mut x = match align {
@@ -126,7 +142,11 @@ pub fn layout(lines: &[Line], frame: [f32; 4], align: Align, below: bool, screen
         Align::Center => (frame[0] + (frame[2] - w) / 2.0).round(),
     };
     x = x.min(screen_w - w - 1.0).max(1.0);
-    let y = if below { frame[1] + frame[3] + 1.0 } else { frame[1] - h - 1.0 };
+    let y = if below {
+        frame[1] + frame[3] + 1.0
+    } else {
+        frame[1] - h - 1.0
+    };
     let inner = w - 2.0 * PAD;
     let mut rows = Vec::with_capacity(n);
     let mut ry = y;
@@ -140,11 +160,21 @@ pub fn layout(lines: &[Line], frame: [f32; 4], align: Align, below: bool, screen
                 Align::Right => x + w - PAD - tw,
                 Align::Center => x + PAD + iw + ((inner - iw - tw) / 2.0).floor(),
             };
-            rows.push(Row { text: piece, icon: l.icon && k == 0, color: l.color, x: tx, y: ry + 1.0, w: tw });
+            rows.push(Row {
+                text: piece,
+                icon: l.icon && k == 0,
+                color: l.color,
+                x: tx,
+                y: ry + 1.0,
+                w: tw,
+            });
             ry += ROW_H;
         }
     }
-    Block { rect: [x, y, w, h], rows }
+    Block {
+        rect: [x, y, w, h],
+        rows,
+    }
 }
 
 /// "Day 2480 · 14:21", with the time-of-day word only when it adds something (dawn, dusk, night): the day word

@@ -26,7 +26,10 @@ pub struct Promise<K> {
 impl<K> Promise<K> {
     /// `new RequestPromise(promisedStack)`.
     pub fn new(stack: Big<K>) -> Self {
-        Self { ticks_existed: 0, stack }
+        Self {
+            ticks_existed: 0,
+            stack,
+        }
     }
 }
 
@@ -39,7 +42,10 @@ pub struct Queue<K> {
 
 impl<K> Default for Queue<K> {
     fn default() -> Self {
-        Self { promises: Vec::new(), changed: false }
+        Self {
+            promises: Vec::new(),
+            changed: false,
+        }
     }
 }
 
@@ -161,7 +167,13 @@ mod tests {
         assert_eq!(queue.total_promised_and_remove_expired(&"gear", 600), 0);
         assert!(queue.take_changed());
         // Another item's promise isn't touched by asking about gears.
-        assert_eq!(queue.flatten(false), vec![Promise { ticks_existed: 600, stack: ("shaft", 9) }]);
+        assert_eq!(
+            queue.flatten(false),
+            vec![Promise {
+                ticks_existed: 600,
+                stack: ("shaft", 9)
+            }]
+        );
     }
 
     #[test]
@@ -175,7 +187,13 @@ mod tests {
         queue.take_changed();
         // Five arrive: the first promise (4) is used up and removed, the second drops by one.
         queue.item_entered_system(&"gear", 5);
-        assert_eq!(queue.flatten(false), vec![Promise { ticks_existed: 0, stack: ("gear", 2) }]);
+        assert_eq!(
+            queue.flatten(false),
+            vec![Promise {
+                ticks_existed: 0,
+                stack: ("gear", 2)
+            }]
+        );
         assert!(queue.take_changed());
         // More than promised: the queue empties and the rest is lost.
         queue.item_entered_system(&"gear", 50);

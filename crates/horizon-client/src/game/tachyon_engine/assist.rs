@@ -432,8 +432,7 @@ impl super::super::Game<'_> {
             item,
             can_use_game_master_blocks: self.can_use_game_master_blocks(),
         };
-        let (placed_pos, state, _) =
-            self.tachyon_validated_block_state(&ctx, Some(axis_name))?;
+        let (placed_pos, state, _) = self.tachyon_validated_block_state(&ctx, Some(axis_name))?;
         Some((ctx, placed_pos, state, axis_name))
     }
 
@@ -464,7 +463,12 @@ impl super::super::Game<'_> {
         let _state = self
             .apply_item_block_state(target, placed_state, stack)
             .unwrap_or(placed_state);
-        if self.world.block_entities.get(&(target[0], target[1], target[2])).is_some() {
+        if self
+            .world
+            .block_entities
+            .get(&(target[0], target[1], target[2]))
+            .is_some()
+        {
             self.apply_placed_item(target, stack, self.can_use_game_master_blocks());
         }
         self.award_stat("used", &stack.item, 1);

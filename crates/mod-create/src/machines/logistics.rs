@@ -22,18 +22,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use create_kinetics::rules::logistics_network::{
-    self as net, Freq, GlobalPos, Link, LinkId, LinkView, Logistics, PackagerId, PackagerView, PlayerId, Random,
+use crate::compat::{
+    ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, Tag, Text,
+    UseItemEvent, UseItemOnEvent,
 };
 use create_kinetics::rules::logistics_item::{self as item_rules, Write};
+use create_kinetics::rules::logistics_network::{
+    self as net, Freq, GlobalPos, Link, LinkId, LinkView, Logistics, PackagerId, PackagerView,
+    PlayerId, Random,
+};
 use create_kinetics::rules::package::{Context, Summary};
-use create_kinetics::rules::redstone_requester::AutoRequestData;
 use create_kinetics::rules::packager::RequestType;
+use create_kinetics::rules::redstone_requester::AutoRequestData;
 use create_kinetics::rules::stock_link::{self as link_rules, AttachFace};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, Tag, Text, UseItemEvent, UseItemOnEvent,
-};
 
 use super::chute_inv as inv;
 use super::package as items;
@@ -54,7 +56,10 @@ pub const PLACED_BY: &str = "PlacedBy";
 
 /// A block of the network: a Stock Link (global), or a block that only reads it.
 pub fn is_linked_block(block: &str) -> bool {
-    matches!(block, STOCK_LINK | STOCK_TICKER | REDSTONE_REQUESTER | FACTORY_GAUGE)
+    matches!(
+        block,
+        STOCK_LINK | STOCK_TICKER | REDSTONE_REQUESTER | FACTORY_GAUGE
+    )
 }
 
 /// What `LogisticallyLinkedBlockItem` is: the items that carry a frequency.
@@ -106,7 +111,9 @@ static RUNTIME: LazyLock<Mutex<Runtime>> = LazyLock::new(Mutex::default);
 
 /// The table, never held across a call that changes the game.
 fn runtime() -> MutexGuard<'static, Runtime> {
-    RUNTIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    RUNTIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 // --- the saved form -----------------------------------------------------------------------------------
@@ -114,7 +121,9 @@ fn runtime() -> MutexGuard<'static, Runtime> {
 /// `tag.getUUID("Freq")`.
 pub fn freq_of(nbt: &Compound) -> Option<Freq> {
     match util::get(nbt, FREQ) {
-        Some(Tag::IntArray(ints)) if ints.len() == 4 => Some(link_rules::freq_from_ints([ints[0], ints[1], ints[2], ints[3]])),
+        Some(Tag::IntArray(ints)) if ints.len() == 4 => Some(link_rules::freq_from_ints([
+            ints[0], ints[1], ints[2], ints[3],
+        ])),
         _ => None,
     }
 }
@@ -125,7 +134,9 @@ pub fn freq_tag(freq: Freq) -> Tag {
 
 fn placed_by(nbt: &Compound) -> Option<PlayerId> {
     match util::get(nbt, PLACED_BY) {
-        Some(Tag::IntArray(ints)) if ints.len() == 4 => Some(link_rules::freq_from_ints([ints[0], ints[1], ints[2], ints[3]])),
+        Some(Tag::IntArray(ints)) if ints.len() == 4 => Some(link_rules::freq_from_ints([
+            ints[0], ints[1], ints[2], ints[3],
+        ])),
         _ => None,
     }
 }
@@ -147,7 +158,14 @@ pub fn note_placed(host: &mut dyn Host, pos: Pos, stack: &ItemStack) {
 /// `LogisticallyLinkedBehaviour`'s tick for the block entity at `pos` whose saved data is `nbt`: the frequency it starts with, the
 /// registration with the network (`initialize`), the redstone priority (`redstonePowerChanged`), the keep-alive every ten ticks
 /// (`lazyTick`). Returns the entries of the saved data that changed.
-pub fn tick_link(host: &mut dyn Host, pos: Pos, nbt: &Compound, global: bool, power: u8, now: i64) -> Vec<(&'static str, Tag)> {
+pub fn tick_link(
+    host: &mut dyn Host,
+    pos: Pos,
+    nbt: &Compound,
+    global: bool,
+    power: u8,
+    now: i64,
+) -> Vec<(&'static str, Tag)> {
     let dimension = host.dimension().to_owned();
     let mut changes: Vec<(&'static str, Tag)> = Vec::new();
     let mut guard = runtime();
@@ -156,8 +174,12 @@ pub fn tick_link(host: &mut dyn Host, pos: Pos, nbt: &Compound, global: bool, po
     let freq = match freq_of(nbt) {
         Some(freq) => freq,
         None => {
-            let (tuned, by) = rt.placed.remove(&(dimension.clone(), pos)).unwrap_or((None, 0));
-            let freq = tuned.unwrap_or_else(|| (u128::from(util::random()) << 64) | u128::from(util::random()));
+            let (tuned, by) = rt
+                .placed
+                .remove(&(dimension.clone(), pos))
+                .unwrap_or((None, 0));
+            let freq = tuned
+                .unwrap_or_else(|| (u128::from(util::random()) << 64) | u128::from(util::random()));
             changes.push((FREQ, freq_tag(freq)));
             if by != 0 && owner.is_none() {
                 owner = Some(by);
@@ -177,7 +199,10 @@ pub fn tick_link(host: &mut dyn Host, pos: Pos, nbt: &Compound, global: bool, po
     link.added_globally = util::boolean(nbt, ADDED);
     link.placed_by = owner;
     link.loaded_globally = rt.seen.contains(&id) && global;
-    let global_pos = GlobalPos { dimension: dimension.clone(), pos };
+    let global_pos = GlobalPos {
+        dimension: dimension.clone(),
+        pos,
+    };
     if rt.seen.insert(id) {
         link.initialize(&mut rt.logistics, &global_pos, now);
         link.keep_alive(&mut rt.logistics, now);
@@ -225,7 +250,10 @@ pub fn link_removed(host: &mut dyn Host, pos: Pos, nbt: &Compound, global: bool)
 pub fn may_interact(host: &mut dyn Host, freq: Freq, player: u128) -> bool {
     let allowed = runtime().logistics.networks.may_interact(freq, player);
     if !allowed {
-        host.action_bar(player, Text::literal("This network is protected by its owner".to_owned()));
+        host.action_bar(
+            player,
+            Text::literal("This network is protected by its owner".to_owned()),
+        );
     }
     allowed
 }
@@ -252,7 +280,9 @@ pub fn is_lockable(freq: Freq) -> bool {
 /// `LogisticallyLinkedBlockItem.networkFromStack`.
 pub fn stack_freq(stack: &ItemStack) -> Option<Freq> {
     match stack.data()?.other(item_rules::FREQ_COMPONENT)? {
-        Tag::IntArray(ints) if ints.len() == 4 => Some(link_rules::freq_from_ints([ints[0], ints[1], ints[2], ints[3]])),
+        Tag::IntArray(ints) if ints.len() == 4 => Some(link_rules::freq_from_ints([
+            ints[0], ints[1], ints[2], ints[3],
+        ])),
         _ => None,
     }
 }
@@ -266,7 +296,10 @@ pub fn is_tuned(stack: &ItemStack) -> bool {
 pub fn request_tag(data: &AutoRequestData<ItemStack>) -> Tag {
     let mut tag = Compound::new();
     tag.insert("request".into(), items::context_tag(&data.encoded_request));
-    tag.insert("address".into(), Tag::String(data.encoded_target_address.as_str().into()));
+    tag.insert(
+        "address".into(),
+        Tag::String(data.encoded_target_address.as_str().into()),
+    );
     tag.insert("offset".into(), Tag::IntArray(data.target_offset.to_vec()));
     tag.insert("dim".into(), Tag::String(data.target_dim.as_str().into()));
     tag.insert("valid".into(), Tag::Byte(i8::from(data.is_valid)));
@@ -295,7 +328,10 @@ pub fn request_of(tag: &Tag) -> AutoRequestData<ItemStack> {
 
 /// `stack.get(AUTO_REQUEST_DATA)`.
 pub fn stack_request(stack: &ItemStack) -> Option<AutoRequestData<ItemStack>> {
-    stack.data()?.other(item_rules::REQUEST_COMPONENT).map(request_of)
+    stack
+        .data()?
+        .other(item_rules::REQUEST_COMPONENT)
+        .map(request_of)
 }
 
 /// A change queued for the stack a player holds.
@@ -309,26 +345,47 @@ static PENDING: LazyLock<Mutex<BTreeMap<u128, Vec<Pending>>>> = LazyLock::new(Mu
 static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn queue(player: u128, pending: Pending) {
-    let mut map = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut map = PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     map.entry(player).or_default().push(pending);
     PENDING_COUNT.store(map.len(), Ordering::Relaxed);
 }
 
 /// `LogisticallyLinkedBlockItem.assignFrequency`: the stack in `player`'s hand takes `freq`.
 pub fn tune(player: u128, freq: Freq) {
-    queue(player, Pending { write: Write::Tune, freq: Some(freq), data: None });
+    queue(
+        player,
+        Pending {
+            write: Write::Tune,
+            freq: Some(freq),
+            data: None,
+        },
+    );
 }
 
 /// `RedstoneRequesterBlock.programRequester`: the Redstone Requester or Table Cloth in `player`'s hand takes the order. Whether the
 /// held item is one.
-pub fn program(host: &dyn Host, player: u128, data: AutoRequestData<ItemStack>, freq: Freq) -> bool {
+pub fn program(
+    host: &dyn Host,
+    player: u128,
+    data: AutoRequestData<ItemStack>,
+    freq: Freq,
+) -> bool {
     let Some(held) = host.held_stack(player) else {
         return false;
     };
     if !item_rules::write_applies(Write::Program, &held.item, is_tuned(&held)) {
         return false;
     }
-    queue(player, Pending { write: Write::Program, freq: Some(freq), data: Some(data) });
+    queue(
+        player,
+        Pending {
+            write: Write::Program,
+            freq: Some(freq),
+            data: Some(data),
+        },
+    );
     true
 }
 
@@ -338,7 +395,9 @@ fn apply_pending(host: &mut dyn Host, slot: i32) {
         return;
     };
     let taken = {
-        let mut map = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let taken = map.remove(&player.uuid);
         PENDING_COUNT.store(map.len(), Ordering::Relaxed);
         taken
@@ -357,7 +416,8 @@ fn apply_pending(host: &mut dyn Host, slot: i32) {
         match pending.write {
             Write::Tune => {
                 if let Some(freq) = pending.freq {
-                    let _ = host.set_component(&mut stack, item_rules::FREQ_COMPONENT, freq_tag(freq));
+                    let _ =
+                        host.set_component(&mut stack, item_rules::FREQ_COMPONENT, freq_tag(freq));
                 }
             }
             Write::Clear => {
@@ -365,12 +425,17 @@ fn apply_pending(host: &mut dyn Host, slot: i32) {
             }
             Write::Program => {
                 if let Some(data) = &pending.data {
-                    let _ = host.set_component(&mut stack, item_rules::REQUEST_COMPONENT, request_tag(data));
+                    let _ = host.set_component(
+                        &mut stack,
+                        item_rules::REQUEST_COMPONENT,
+                        request_tag(data),
+                    );
                 }
                 if item_rules::program_tunes(&item)
                     && let Some(freq) = pending.freq
                 {
-                    let _ = host.set_component(&mut stack, item_rules::FREQ_COMPONENT, freq_tag(freq));
+                    let _ =
+                        host.set_component(&mut stack, item_rules::FREQ_COMPONENT, freq_tag(freq));
                 }
             }
         }
@@ -384,7 +449,10 @@ fn apply_pending(host: &mut dyn Host, slot: i32) {
 
 /// The attach face and facing of the Stock Link at `pos`, and so the way it is connected.
 pub fn link_connection(host: &dyn Host, pos: Pos) -> Option<Dir> {
-    let face = host.block_property(pos, "face").as_deref().and_then(AttachFace::from_name)?;
+    let face = host
+        .block_property(pos, "face")
+        .as_deref()
+        .and_then(AttachFace::from_name)?;
     let facing = util::facing(host, pos, "facing")?;
     Some(link_rules::connected_direction(face, facing))
 }
@@ -397,14 +465,23 @@ fn inventory_id(host: &dyn Host, target: Pos) -> u64 {
 }
 
 /// `PackagerBlockEntity.getAvailableItems` for the packager at `packager`, as the rules' view.
-fn packager_view(host: &mut dyn Host, packager: Pos, ignored: Option<u64>) -> Option<PackagerView<ItemStack>> {
+fn packager_view(
+    host: &mut dyn Host,
+    packager: Pos,
+    ignored: Option<u64>,
+) -> Option<PackagerView<ItemStack>> {
     let facing = util::facing(&*host, packager, "facing")?;
     let target = util::add(packager, facing.opposite().normal());
-    let queued = host.mod_block_entity(packager).map_or(0, |entity| packager_glue::read(&entity.nbt).queued.len());
+    let queued = host
+        .mod_block_entity(packager)
+        .map_or(0, |entity| packager_glue::read(&entity.nbt).queued.len());
     let held = target_inv::read(host, target);
     let inventory = held.is_some().then(|| inventory_id(&*host, target));
-    let stacks: Vec<(ItemStack, u32)> =
-        held.unwrap_or_default().iter().map(|(_, stack)| (items::key(stack), stack.count)).collect();
+    let stacks: Vec<(ItemStack, u32)> = held
+        .unwrap_or_default()
+        .iter()
+        .map(|(_, stack)| (items::key(stack), stack.count))
+        .collect();
     Some(PackagerView {
         id: link_rules::pos_id(packager),
         inventory,
@@ -416,7 +493,11 @@ fn packager_view(host: &mut dyn Host, packager: Pos, ignored: Option<u64>) -> Op
 
 /// The views of the links present: `getAllPresent` with `isValidLink` and `PackagerLinkBlockEntity.getPackager`. Also where each
 /// packager is.
-fn build_views(host: &mut dyn Host, entries: &[(LinkId, String, Pos)], ignored: Option<u64>) -> (Vec<LinkView<ItemStack>>, Vec<(PackagerId, Pos)>) {
+fn build_views(
+    host: &mut dyn Host,
+    entries: &[(LinkId, String, Pos)],
+    ignored: Option<u64>,
+) -> (Vec<LinkView<ItemStack>>, Vec<(PackagerId, Pos)>) {
     let mut views = Vec::new();
     let mut packagers = Vec::new();
     for (id, dimension, pos) in entries {
@@ -443,7 +524,11 @@ fn build_views(host: &mut dyn Host, entries: &[(LinkId, String, Pos)], ignored: 
                 }
             }
         }
-        views.push(LinkView { id: *id, power, packager });
+        views.push(LinkView {
+            id: *id,
+            power,
+            packager,
+        });
     }
     (views, packagers)
 }
@@ -453,7 +538,11 @@ fn entries_of(rt: &mut Runtime, freq: Freq, now: i64) -> Vec<(LinkId, String, Po
         .links
         .all_present(freq, now)
         .into_iter()
-        .filter_map(|id| rt.positions.get(&id).map(|(dimension, pos)| (id, dimension.clone(), *pos)))
+        .filter_map(|id| {
+            rt.positions
+                .get(&id)
+                .map(|(dimension, pos)| (id, dimension.clone(), *pos))
+        })
         .collect()
 }
 
@@ -461,10 +550,20 @@ fn entries_of(rt: &mut Runtime, freq: Freq, now: i64) -> Vec<(LinkId, String, Po
 pub fn summary(host: &mut dyn Host, freq: Freq, accurate: bool) -> Summary<ItemStack> {
     let now = util::game_time(&*host);
     let mut guard = runtime();
-    let Runtime { logistics, positions, .. } = &mut *guard;
+    let Runtime {
+        logistics,
+        positions,
+        ..
+    } = &mut *guard;
     logistics.summary_of_network(freq, accurate, now, |ids| {
-        let entries: Vec<(LinkId, String, Pos)> =
-            ids.iter().filter_map(|id| positions.get(id).map(|(dimension, pos)| (*id, dimension.clone(), *pos))).collect();
+        let entries: Vec<(LinkId, String, Pos)> = ids
+            .iter()
+            .filter_map(|id| {
+                positions
+                    .get(id)
+                    .map(|(dimension, pos)| (*id, dimension.clone(), *pos))
+            })
+            .collect();
         build_views(host, &entries, None).0
     })
 }
@@ -484,7 +583,13 @@ impl Random for Rng {
 
 /// `LogisticsManager.broadcastPackageRequest`: the order is split over the packagers that hold the goods, and each is told to
 /// pack it (`performPackageRequests`). Whether it was accepted (an empty order, or a packager with too many boxes queued, is not).
-pub fn broadcast(host: &mut dyn Host, freq: Freq, kind: RequestType, order: &Context<ItemStack>, address: &str) -> bool {
+pub fn broadcast(
+    host: &mut dyn Host,
+    freq: Freq,
+    kind: RequestType,
+    order: &Context<ItemStack>,
+    address: &str,
+) -> bool {
     let now = util::game_time(&*host);
     let entries = entries_of(&mut runtime(), freq, now);
     let (views, packagers) = build_views(host, &entries, None);
@@ -498,7 +603,11 @@ pub fn broadcast(host: &mut dyn Host, freq: Freq, kind: RequestType, order: &Con
 
 /// `LogisticsManager.performPackageRequests`: each packager is told its requests (its link flashes, `attemptToSend` runs until the
 /// list is done, at most a hundred times). `packagers` says where each packager is (`links_with_packagers`).
-pub fn perform(host: &mut dyn Host, dispatches: Vec<net::Dispatch<ItemStack>>, packagers: &[(PackagerId, Pos)]) {
+pub fn perform(
+    host: &mut dyn Host,
+    dispatches: Vec<net::Dispatch<ItemStack>>,
+    packagers: &[(PackagerId, Pos)],
+) {
     for dispatch in dispatches {
         let Some((_, at)) = packagers.iter().find(|(id, _)| *id == dispatch.packager) else {
             continue;
@@ -515,7 +624,11 @@ pub fn perform(host: &mut dyn Host, dispatches: Vec<net::Dispatch<ItemStack>>, p
 
 /// The links present on a network as the rules' views, with where each packager is. `ignored` is the identity of an inventory the
 /// views leave out (`LogisticsManager.getStockOf` and a restocking gauge's own packager).
-pub fn links_with_packagers(host: &mut dyn Host, freq: Freq, ignored: Option<u64>) -> (Vec<LinkView<ItemStack>>, Vec<(PackagerId, Pos)>) {
+pub fn links_with_packagers(
+    host: &mut dyn Host,
+    freq: Freq,
+    ignored: Option<u64>,
+) -> (Vec<LinkView<ItemStack>>, Vec<(PackagerId, Pos)>) {
     let now = util::game_time(&*host);
     let entries = entries_of(&mut runtime(), freq, now);
     build_views(host, &entries, ignored)
@@ -541,7 +654,10 @@ pub fn invalidate_summary(freq: Freq) {
 
 /// The promise queue of a network (`getQueuedPromises`), none while no Stock Link is on it, handed to `f` (the table is locked for
 /// the length of it: `f` must not call back into this file).
-pub fn with_queue<R>(freq: Freq, f: impl FnOnce(Option<&mut create_kinetics::rules::request_promises::Queue<ItemStack>>) -> R) -> R {
+pub fn with_queue<R>(
+    freq: Freq,
+    f: impl FnOnce(Option<&mut create_kinetics::rules::request_promises::Queue<ItemStack>>) -> R,
+) -> R {
     let mut rt = runtime();
     f(rt.logistics.networks.queued_promises(freq))
 }
@@ -562,12 +678,16 @@ pub fn check_arrivals(host: &mut dyn Host, packager: Pos, now: i64) {
             if link_connection(&*host, at) != Some(d) {
                 continue;
             }
-            if let Some(freq) = host.mod_block_entity(at).and_then(|entity| freq_of(&entity.nbt))
+            if let Some(freq) = host
+                .mod_block_entity(at)
+                .and_then(|entity| freq_of(&entity.nbt))
                 && runtime().logistics.networks.has_queued_promises(freq)
             {
                 freqs.push(freq);
             }
-        } else if block == FACTORY_GAUGE && super::factory_gauge::connected_direction(&*host, at) == Some(d) {
+        } else if block == FACTORY_GAUGE
+            && super::factory_gauge::connected_direction(&*host, at) == Some(d)
+        {
             gauges.push(at);
         }
     }
@@ -581,7 +701,10 @@ pub fn check_arrivals(host: &mut dyn Host, packager: Pos, now: i64) {
     };
     let target = util::add(packager, facing.opposite().normal());
     let held = target_inv::read(host, target).unwrap_or_default();
-    let stacks: Vec<(ItemStack, u32)> = held.iter().map(|(_, stack)| (items::key(stack), stack.count)).collect();
+    let stacks: Vec<(ItemStack, u32)> = held
+        .iter()
+        .map(|(_, stack)| (items::key(stack), stack.count))
+        .collect();
     let after = net::available_items(&stacks, None);
     let arrivals = {
         let mut rt = runtime();
@@ -591,7 +714,10 @@ pub fn check_arrivals(host: &mut dyn Host, packager: Pos, now: i64) {
     if arrivals.is_empty() {
         return;
     }
-    runtime().logistics.networks.submit_arrivals(&freqs, &arrivals);
+    runtime()
+        .logistics
+        .networks
+        .submit_arrivals(&freqs, &arrivals);
     for gauge in gauges {
         super::factory_gauge::restock_arrivals(host, gauge, &arrivals);
     }
@@ -637,9 +763,20 @@ impl Hooks for Shared {
         if util::click_repeated_anywhere(&*host, player.uuid) {
             return Flow::Cancel;
         }
-        let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+        let at = [
+            player.position[0] as i32,
+            player.position[1] as i32,
+            player.position[2] as i32,
+        ];
         util::click_taken(&*host, player.uuid, at);
-        queue(player.uuid, Pending { write: Write::Clear, freq: None, data: None });
+        queue(
+            player.uuid,
+            Pending {
+                write: Write::Clear,
+                freq: None,
+                data: None,
+            },
+        );
         host.action_bar(player.uuid, Text::literal("Frequency cleared".to_owned()));
         Flow::Cancel
     }
@@ -659,7 +796,10 @@ impl Hooks for Shared {
         if player.sneaking || player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        let Some(freq) = host.mod_block_entity(pos).and_then(|entity| freq_of(&entity.nbt)) else {
+        let Some(freq) = host
+            .mod_block_entity(pos)
+            .and_then(|entity| freq_of(&entity.nbt))
+        else {
             return Flow::Continue;
         };
         if !util::first_click(&*host, player.uuid, pos) {
@@ -667,7 +807,10 @@ impl Hooks for Shared {
         }
         if may_interact(host, freq, player.uuid) {
             tune(player.uuid, freq);
-            host.action_bar(player.uuid, Text::literal("Tuned to this network".to_owned()));
+            host.action_bar(
+                player.uuid,
+                Text::literal("Tuned to this network".to_owned()),
+            );
         }
         Flow::Cancel
     }

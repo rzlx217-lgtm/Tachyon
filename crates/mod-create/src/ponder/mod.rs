@@ -1,8 +1,8 @@
 //! Client-side Ponder hooks. Inventory Ponder keeps the underlying menu open.
 
 mod archive;
-mod crafters;
 mod archive_models;
+mod crafters;
 mod render;
 mod scene;
 mod scenes;
@@ -20,7 +20,10 @@ use crate::compat::{
     TooltipRenderPreEvent,
 };
 
-pub(crate) use render::{ANGLE, ANIMATED, ANIMATED_SPEED, ARM_ANGLES, BASIN_ABOVE, PRESS_MODE, PRESS_PROGRESS, STATION, TICK};
+pub(crate) use render::{
+    ANGLE, ANIMATED, ANIMATED_SPEED, ARM_ANGLES, BASIN_ABOVE, PRESS_MODE, PRESS_PROGRESS, STATION,
+    TICK,
+};
 /// What a scene's `setAnimatedSpeed` on a Mechanical Harvester or Roller turns its blade or wheel at, in degrees a tick:
 /// `HarvesterRenderer.transform` turns `(renderTime / 20 * speed) % 360` degrees.
 pub(crate) fn animated_rate(nbt: &crate::Compound) -> Option<f32> {
@@ -265,11 +268,9 @@ impl Hooks for Ponder {
     }
 
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        event.models.extend(
-            archive_models::MODELS
-                .lines()
-                .map(str::to_owned),
-        );
+        event
+            .models
+            .extend(archive_models::MODELS.lines().map(str::to_owned));
     }
 
     fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {

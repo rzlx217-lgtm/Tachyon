@@ -87,7 +87,11 @@ mod tests {
     use super::*;
 
     const fn go(start: u32, delta: f32, duration: u32) -> Instruction {
-        Instruction { start, delta, duration }
+        Instruction {
+            start,
+            delta,
+            duration,
+        }
     }
 
     #[test]

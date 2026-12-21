@@ -54,7 +54,9 @@ pub fn saved_block(explored: Option<&Region>, far: Option<&Region>, x: i32, z: i
     match explored {
         // Explored ground saved without ids (before 0.3.5): the far column's block when it is the same surface
         // (the same height), so a texture never belongs to another surface than the colour.
-        Some(r) if r.heights[i] != i16::MIN => r.block_at(x, z).or_else(|| far.filter(|f| f.heights[i] == r.heights[i])?.block_at(x, z)),
+        Some(r) if r.heights[i] != i16::MIN => r
+            .block_at(x, z)
+            .or_else(|| far.filter(|f| f.heights[i] == r.heights[i])?.block_at(x, z)),
         _ => far?.block_at(x, z),
     }
 }
@@ -164,7 +166,9 @@ impl Region {
     /// Writes 16 column ids of one chunk row at pixel offset `o`.
     fn put_blocks(&mut self, o: usize, ids: &[u32]) {
         let (pal, index) = (&mut self.block_pal, &mut self.block_index);
-        let b = self.blocks.get_or_insert_with(|| vec![0u16; SIZE * SIZE].into_boxed_slice());
+        let b = self
+            .blocks
+            .get_or_insert_with(|| vec![0u16; SIZE * SIZE].into_boxed_slice());
         for (k, &id) in ids.iter().enumerate() {
             b[o + k] = Self::block_index_of(pal, index, id);
         }
@@ -221,7 +225,10 @@ impl Region {
         }
         for row in 0..16 {
             if keep_blocks {
-                self.put_blocks((lz * 16 + row) * SIZE + lx * 16, &c.block[row * 16..row * 16 + 16]);
+                self.put_blocks(
+                    (lz * 16 + row) * SIZE + lx * 16,
+                    &c.block[row * 16..row * 16 + 16],
+                );
             }
             let o = (lz * 16 + row) * SIZE + lx * 16;
             let src = &c.color[row * 16..row * 16 + 16];
@@ -260,7 +267,10 @@ impl Region {
                             continue;
                         }
                         self.blocks_for(other.block_stamp);
-                        let ids: Vec<u32> = ob[o..o + 16].iter().map(|&i| other.block_pal[i as usize]).collect();
+                        let ids: Vec<u32> = ob[o..o + 16]
+                            .iter()
+                            .map(|&i| other.block_pal[i as usize])
+                            .collect();
                         self.put_blocks(o, &ids);
                     }
                 }
@@ -324,7 +334,8 @@ impl Region {
         for y in y0..y0 + n {
             for x in x0..x0 + n {
                 let i = y * 2 * ss + x * 2;
-                dst[y * s + x] = color::average4([src[i], src[i + 1], src[i + ss], src[i + ss + 1]]);
+                dst[y * s + x] =
+                    color::average4([src[i], src[i + 1], src[i + ss], src[i + ss + 1]]);
             }
         }
         let (lower, upper) = self.hmips.split_at_mut(l - 1);
@@ -348,20 +359,35 @@ impl Region {
     /// Heights of mip `level` (`i16::MIN` = unknown); call `ensure_mips` first for level > 0.
     #[inline]
     pub fn height_level(&self, level: usize) -> &[i16] {
-        if level == 0 { &self.heights } else { &self.hmips[level - 1] }
+        if level == 0 {
+            &self.heights
+        } else {
+            &self.hmips[level - 1]
+        }
     }
 
     /// Texels of mip `level` (0 = full resolution); call `ensure_mips` first for level > 0.
     #[inline]
     pub fn level(&self, level: usize) -> &[u32] {
-        if level == 0 { &self.colors } else { &self.mips[level - 1] }
+        if level == 0 {
+            &self.colors
+        } else {
+            &self.mips[level - 1]
+        }
     }
 
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(64 * 1024);
         out.extend_from_slice(MAGIC);
-        let blocks = self.blocks.as_ref().filter(|_| self.block_stamp != 0 && self.block_pal.len() > 1);
-        out.push(if blocks.is_some() { VERSION_BLOCKS } else { VERSION });
+        let blocks = self
+            .blocks
+            .as_ref()
+            .filter(|_| self.block_stamp != 0 && self.block_pal.len() > 1);
+        out.push(if blocks.is_some() {
+            VERSION_BLOCKS
+        } else {
+            VERSION
+        });
         out.push(blocks.is_some() as u8);
         out.extend_from_slice(&self.rx.to_le_bytes());
         out.extend_from_slice(&self.rz.to_le_bytes());
@@ -462,7 +488,11 @@ impl Region {
             return Err("region checksum mismatch".into());
         }
         let v1 = &data[..4] == MAGIC_V1;
-        let ok = if v1 { body[4] == 1 } else { body[4] == VERSION || body[4] == VERSION_BLOCKS };
+        let ok = if v1 {
+            body[4] == 1
+        } else {
+            body[4] == VERSION || body[4] == VERSION_BLOCKS
+        };
         if !ok {
             return Err(format!("region version {} unsupported", body[4]));
         }
@@ -503,7 +533,11 @@ impl Region {
         let mut i = 0usize;
         while i < SIZE * SIZE {
             let t = r.varint()?;
-            let (count, delta) = if t & 1 == 0 { ((t >> 1) as usize + 1, 0) } else { (1, unzigzag(t >> 1)) };
+            let (count, delta) = if t & 1 == 0 {
+                ((t >> 1) as usize + 1, 0)
+            } else {
+                (1, unzigzag(t >> 1))
+            };
             if i + count > SIZE * SIZE {
                 return Err("height run past the region".into());
             }
@@ -556,7 +590,10 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let s = self.data.get(self.at..self.at + n).ok_or("region truncated")?;
+        let s = self
+            .data
+            .get(self.at..self.at + n)
+            .ok_or("region truncated")?;
         self.at += n;
         Ok(s)
     }

@@ -10,8 +10,8 @@
 
 use std::sync::MutexGuard;
 
-use create_kinetics::{Axis, Dir, Networks, Node, Pos};
 use crate::compat::{BlockEntityDraw, Compound, Host, ModBlockEntity, Tag};
+use create_kinetics::{Axis, Dir, Networks, Node, Pos};
 
 pub(crate) use crate::SPEED;
 use crate::{float, set_float, util};
@@ -43,13 +43,23 @@ pub(crate) fn note_stress(nbt: &mut Compound, overstressed: bool, theory: f32) -
 /// What the network says of the block at `pos`: overstressed, and the speed it would turn at.
 pub(crate) fn stress_at(host: &dyn Host, pos: Pos) -> (bool, f32) {
     let networks = networks();
-    let over = networks.network_at(host.dimension(), pos).is_some_and(|n| n.overstressed);
-    (over, networks.theoretical_at(host.dimension(), pos).unwrap_or(0.0))
+    let over = networks
+        .network_at(host.dimension(), pos)
+        .is_some_and(|n| n.overstressed);
+    (
+        over,
+        networks
+            .theoretical_at(host.dimension(), pos)
+            .unwrap_or(0.0),
+    )
 }
 
 /// The goggles' keys in an update tag. Always sent, so a client drops them when they go.
 pub(crate) fn copy_stress(from: &Compound, to: &mut Compound) {
-    to.insert(OVERSTRESSED.into(), Tag::Byte(i8::from(util::boolean(from, OVERSTRESSED))));
+    to.insert(
+        OVERSTRESSED.into(),
+        Tag::Byte(i8::from(util::boolean(from, OVERSTRESSED))),
+    );
     set_float(to, THEORY, float(from, THEORY).unwrap_or(0.0));
 }
 
@@ -126,14 +136,31 @@ pub fn update_tag(entity: &ModBlockEntity) -> Compound {
 /// A whole shaft through the block along `axis`, turning at `rpm` (0.3 degrees a tick per RPM,
 /// as Create's `KineticBlockEntityRenderer`). Leaves the draw still.
 /// It starts from the position's 22.5 degree offset (`getRotationOffsetForPosition`), as a plain shaft does.
-pub fn draw_shaft(host: &dyn Host, draw: &mut BlockEntityDraw, axis: Axis, rpm: f32, pos: [i32; 3]) {
-    draw.spin(axis.unit(), CENTRE, rpm * 0.3, crate::machines::encased::shaft_phase(axis, pos));
+pub fn draw_shaft(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    axis: Axis,
+    rpm: f32,
+    pos: [i32; 3],
+) {
+    draw.spin(
+        axis.unit(),
+        CENTRE,
+        rpm * 0.3,
+        crate::machines::encased::shaft_phase(axis, pos),
+    );
     host.draw_block(draw, "create:shaft", &[("axis", axis.name())]);
     draw.still();
 }
 
 /// Half a shaft sticking out of `face`, turning at `rpm`, from the position's offset. Leaves the draw still.
-pub fn draw_shaft_half(host: &dyn Host, draw: &mut BlockEntityDraw, face: Dir, rpm: f32, pos: [i32; 3]) {
+pub fn draw_shaft_half(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    face: Dir,
+    rpm: f32,
+    pos: [i32; 3],
+) {
     crate::draw::draw_shaft_half(host, draw, face, rpm * 0.3, pos);
     draw.still();
 }

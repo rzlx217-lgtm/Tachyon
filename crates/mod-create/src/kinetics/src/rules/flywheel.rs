@@ -152,7 +152,10 @@ mod tests {
                 angle += 360.0;
             }
             if tick % 40 == 0 {
-                assert!((wheel.speed_after(f64::from(tick)) - v).abs() < 1e-6, "{tick}");
+                assert!(
+                    (wheel.speed_after(f64::from(tick)) - v).abs() < 1e-6,
+                    "{tick}"
+                );
                 let got = wheel.angle_after(f64::from(tick));
                 let diff = (got - angle).abs();
                 assert!(diff.min(360.0 - diff) < 1e-6, "{tick}: {got} vs {angle}");

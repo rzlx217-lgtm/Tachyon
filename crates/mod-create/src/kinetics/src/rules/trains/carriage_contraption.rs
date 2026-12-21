@@ -74,18 +74,26 @@ pub fn in_control(blocks: &[(Pos, State)], pos: Pos, direction: Dir) -> bool {
     blocks
         .iter()
         .find(|(p, _)| *p == controls_pos)
-        .is_some_and(|(_, state)| state.is(CONTROLS) && state.dir("facing") == Some(direction.opposite()))
+        .is_some_and(|(_, state)| {
+            state.is(CONTROLS) && state.dir("facing") == Some(direction.opposite())
+        })
 }
 
 /// The Blaze Burners that wear the Train Hat (`BlazeBurnerMovementBehaviour.shouldRenderHat`): a burner with a blaze that
 /// conducts (`determineIfConducting`: `inControl` for a direction along the assembly axis) on a carriage that has a schedule
 /// (`schedule_hand::burner_wears_hat`).
-pub fn hat_burners(blocks: &[(Pos, State)], assembly_direction: Dir, has_schedule: bool) -> Vec<Pos> {
+pub fn hat_burners(
+    blocks: &[(Pos, State)],
+    assembly_direction: Dir,
+    has_schedule: bool,
+) -> Vec<Pos> {
     blocks
         .iter()
         .filter(|(_, state)| is_valid_conductor(state))
         .filter(|(pos, _)| {
-            let conducting = along(assembly_direction.axis()).into_iter().any(|d| in_control(blocks, *pos, d));
+            let conducting = along(assembly_direction.axis())
+                .into_iter()
+                .any(|d| in_control(blocks, *pos, d));
             super::schedule_hand::burner_wears_hat(conducting, has_schedule)
         })
         .map(|(pos, _)| *pos)
@@ -143,7 +151,10 @@ pub fn summarize(blocks: &[(Pos, State)], assembly_direction: Dir) -> Summary {
             if in_control(blocks, seat, direction) {
                 // `.set(direction != assemblyDirection, true)`: the first slot is forward.
                 let slot = usize::from(direction != assembly_direction);
-                summary.conductor_seats.entry(seat).or_insert([false, false])[slot] = true;
+                summary
+                    .conductor_seats
+                    .entry(seat)
+                    .or_insert([false, false])[slot] = true;
             }
         }
     }
@@ -158,7 +169,9 @@ pub fn verdict(block_count: usize, summary: &Summary) -> Result<bool, AssemblyEr
         return Ok(false);
     }
     if summary.bogeys > 2 {
-        return Err(AssemblyError::TooManyBogeys { count: summary.bogeys as usize });
+        return Err(AssemblyError::TooManyBogeys {
+            count: summary.bogeys as usize,
+        });
     }
     if summary.sideways_controls {
         return Err(AssemblyError::SidewaysControls);
@@ -192,10 +205,19 @@ mod tests {
     #[test]
     fn only_a_conducting_burner_with_a_schedule_wears_the_hat() {
         let blocks = vec![
-            ([0, 0, 0], state("create:blaze_burner[blaze=kindled,facing=north]")),
+            (
+                [0, 0, 0],
+                state("create:blaze_burner[blaze=kindled,facing=north]"),
+            ),
             ([1, 0, 0], state("create:controls[facing=west]")),
-            ([0, 0, 3], state("create:blaze_burner[blaze=kindled,facing=north]")),
-            ([5, 0, 0], state("create:blaze_burner[blaze=none,facing=north]")),
+            (
+                [0, 0, 3],
+                state("create:blaze_burner[blaze=kindled,facing=north]"),
+            ),
+            (
+                [5, 0, 0],
+                state("create:blaze_burner[blaze=none,facing=north]"),
+            ),
             ([6, 0, 0], state("create:controls[facing=west]")),
         ];
         assert_eq!(hat_burners(&blocks, Dir::East, true), vec![[0, 0, 0]]);
@@ -225,7 +247,10 @@ mod tests {
         blocks.push(([5, 1, 0], state("create:controls[facing=north]")));
         let s = summarize(&blocks, Dir::East);
         assert!(s.sideways_controls);
-        assert_eq!(verdict(blocks.len(), &s), Err(AssemblyError::SidewaysControls));
+        assert_eq!(
+            verdict(blocks.len(), &s),
+            Err(AssemblyError::SidewaysControls)
+        );
     }
 
     #[test]
@@ -247,7 +272,10 @@ mod tests {
     fn a_blaze_burner_in_front_of_controls_conducts() {
         let blocks = vec![
             ([0, 0, 0], state("create:small_bogey[axis=x]")),
-            ([1, 1, 0], state("create:blaze_burner[blaze=smouldering,facing=north]")),
+            (
+                [1, 1, 0],
+                state("create:blaze_burner[blaze=smouldering,facing=north]"),
+            ),
             ([2, 1, 0], state("create:controls[facing=west]")),
         ];
         let s = summarize(&blocks, Dir::East);
@@ -261,13 +289,22 @@ mod tests {
     fn an_empty_burner_or_one_away_from_the_controls_does_not_conduct() {
         let empty = vec![
             ([0, 0, 0], state("create:small_bogey[axis=x]")),
-            ([1, 1, 0], state("create:blaze_burner[blaze=none,facing=north]")),
+            (
+                [1, 1, 0],
+                state("create:blaze_burner[blaze=none,facing=north]"),
+            ),
             ([2, 1, 0], state("create:controls[facing=west]")),
         ];
-        assert_eq!(summarize(&empty, Dir::East).block_conductors, [false, false]);
+        assert_eq!(
+            summarize(&empty, Dir::East).block_conductors,
+            [false, false]
+        );
         let away = vec![
             ([0, 0, 0], state("create:small_bogey[axis=x]")),
-            ([1, 1, 0], state("create:blaze_burner[blaze=kindled,facing=north]")),
+            (
+                [1, 1, 0],
+                state("create:blaze_burner[blaze=kindled,facing=north]"),
+            ),
             ([2, 2, 0], state("create:controls[facing=west]")),
         ];
         let s = summarize(&away, Dir::East);
@@ -277,9 +314,18 @@ mod tests {
 
     #[test]
     fn a_lone_block_or_a_bogeyless_pile_is_nothing_attached() {
-        let s = summarize(&[([0, 0, 0], state("create:small_bogey[axis=x]"))], Dir::East);
+        let s = summarize(
+            &[([0, 0, 0], state("create:small_bogey[axis=x]"))],
+            Dir::East,
+        );
         assert_eq!(verdict(1, &s), Ok(false));
-        let s = summarize(&[([0, 0, 0], state("minecraft:stone")), ([1, 0, 0], state("minecraft:stone"))], Dir::East);
+        let s = summarize(
+            &[
+                ([0, 0, 0], state("minecraft:stone")),
+                ([1, 0, 0], state("minecraft:stone")),
+            ],
+            Dir::East,
+        );
         assert_eq!(verdict(2, &s), Ok(false));
     }
 
@@ -288,7 +334,10 @@ mod tests {
         let mut blocks = blocks();
         blocks.push(([4, 0, 0], state("create:large_bogey[axis=x]")));
         let s = summarize(&blocks, Dir::East);
-        assert_eq!(verdict(blocks.len(), &s), Err(AssemblyError::TooManyBogeys { count: 3 }));
+        assert_eq!(
+            verdict(blocks.len(), &s),
+            Err(AssemblyError::TooManyBogeys { count: 3 })
+        );
     }
 
     #[test]
@@ -315,10 +364,19 @@ mod tests {
             }
         }
         let anchoring = |_: Pos| false;
-        let config = Config { forced: None, anchoring: &anchoring, frontier: vec![[0, 0, 0]], preexisting: 0, known: Default::default() };
+        let config = Config {
+            forced: None,
+            anchoring: &anchoring,
+            frontier: vec![[0, 0, 0]],
+            preexisting: 0,
+            known: Default::default(),
+        };
         let found = search(&Row, &config).expect("search");
         let at: Vec<Pos> = found.blocks.iter().map(|(p, _)| *p).collect();
-        assert!(at.contains(&[1, 0, 0]) && at.contains(&[-1, 0, 0]), "{at:?}");
+        assert!(
+            at.contains(&[1, 0, 0]) && at.contains(&[-1, 0, 0]),
+            "{at:?}"
+        );
         // Not the block across the track: nothing sticks it (no glue, no slime).
         assert!(!at.contains(&[0, 0, 1]), "{at:?}");
     }

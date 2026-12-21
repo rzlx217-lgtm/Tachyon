@@ -27,16 +27,16 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use create_kinetics::rules::steam_engine::{from_yaw, horizontal_angle};
-use create_kinetics::rules::steam_engine_whistle::{
-    self as rules, Above, Below, Grow, Shape, Size,
-};
-use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::steam_engine::{from_yaw, horizontal_angle};
+use create_kinetics::rules::steam_engine_whistle::{
+    self as rules, Above, Below, Grow, Shape, Size,
+};
+use create_kinetics::{Axis, Dir};
 
 use super::steam_engine_boiler::{self as boiler, Attached};
 use crate::util;
@@ -146,7 +146,10 @@ fn find_root(host: &dyn Host, extension: Pos) -> Pos {
 }
 
 fn chunk_loaded(host: &dyn Host, pos: Pos) -> bool {
-    host.chunk_is_loaded(host.dimension(), [pos[0].div_euclid(16), pos[2].div_euclid(16)])
+    host.chunk_is_loaded(
+        host.dimension(),
+        [pos[0].div_euclid(16), pos[2].div_euclid(16)],
+    )
 }
 
 // --- the whistle's tick ---------------------------------------------------------------------------------------
@@ -193,7 +196,10 @@ fn tick_whistle(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         let since = util::long(&event.entity.nbt, SINCE);
         let from = util::float(&event.entity.nbt, FROM).unwrap_or(0.0);
         let value = rules::animation(was, from, (now - since) as f32);
-        event.entity.nbt.insert(ON.into(), Tag::Byte(i8::from(sounding)));
+        event
+            .entity
+            .nbt
+            .insert(ON.into(), Tag::Byte(i8::from(sounding)));
         event.entity.nbt.insert(SINCE.into(), Tag::Long(now));
         util::set_float(&mut event.entity.nbt, FROM, value);
         changed = true;
@@ -205,19 +211,36 @@ fn tick_whistle(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // The sound, once the sample has ended.
     let key = (dimension.to_owned(), pos);
     if sounding {
-        let last = PLAYED.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied();
+        let last = PLAYED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .copied();
         let due = last.is_none_or(|at| now - at >= LOOP_TICKS);
         if due {
             let pitch = rules::pitch_factor(util::int(&event.entity.nbt, PITCH));
             if last.is_none() {
                 // `WhistleBlockEntity.tickAudio`, when the sound instance starts: `WHISTLE_CHIFF.playAt(.., maxVolume *
                 // .175f, small ? f + .75f : f)` (the distance's `maxVolume` is the listener's: 1 here).
-                let chiff_pitch = if size == Size::Small { pitch + 0.75 } else { pitch };
+                let chiff_pitch = if size == Size::Small {
+                    pitch + 0.75
+                } else {
+                    pitch
+                };
                 util::create_sound_at(host, "chiff", pos, 0.175, chiff_pitch);
             }
             // `SoundSource.RECORDS` (2); the sample carries 64 blocks (`attenuationDistance`).
-            util::create_sound_at(host, size.sound().trim_start_matches("create:"), pos, 4.0, pitch);
-            PLAYED.lock().unwrap_or_else(PoisonError::into_inner).insert(key, now);
+            util::create_sound_at(
+                host,
+                size.sound().trim_start_matches("create:"),
+                pos,
+                4.0,
+                pitch,
+            );
+            PLAYED
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key, now);
         }
     } else {
         let mut played = PLAYED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -291,7 +314,13 @@ fn increment_size(host: &mut dyn Host, root: Pos) {
     }
     // `soundtype.getVolume()` of copper is 1: `(1 + 1) / 2`.
     let centre = util::centre(at);
-    host.play_sound("minecraft:block.note_block.xylophone", centre, 4, 0.25, pitch);
+    host.play_sound(
+        "minecraft:block.note_block.xylophone",
+        centre,
+        4,
+        0.25,
+        pitch,
+    );
     host.play_sound("minecraft:block.copper.hit", centre, 4, 1.0, pitch);
 }
 
@@ -300,8 +329,10 @@ fn increment_size(host: &mut dyn Host, root: Pos) {
 /// `WhistleRenderer`: the mouth rises and wiggles while the whistle sounds.
 fn draw_whistle(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let (Some(facing), Some(size)) = (
-        host.block_state_property(event.state, "facing").and_then(Dir::from_name),
-        host.block_state_property(event.state, "size").and_then(Size::from_name),
+        host.block_state_property(event.state, "facing")
+            .and_then(Dir::from_name),
+        host.block_state_property(event.state, "size")
+            .and_then(Size::from_name),
     ) else {
         return;
     };
@@ -322,7 +353,9 @@ fn draw_whistle(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
 // --- placement ------------------------------------------------------------------------------------------------------
 
 fn is_tank_state(level: &dyn LevelHost, state: BlockStateId) -> bool {
-    level.state_with_property(state, "shape", "window").is_some()
+    level
+        .state_with_property(state, "shape", "window")
+        .is_some()
 }
 
 /// `WhistleBlock.getStateForPlacement`.
@@ -341,7 +374,9 @@ fn placement(
     let state = level.state_with_property(event.state, "facing", facing.name())?;
     let state = level.state_with_property(state, "wall", if wall { "true" } else { "false" })?;
     // The redstone is read by the first tick.
-    level.state_with_property(state, "powered", "false").map(Some)
+    level
+        .state_with_property(state, "powered", "false")
+        .map(Some)
 }
 
 impl Hooks for Whistles {
@@ -427,7 +462,11 @@ impl Hooks for Whistles {
             return Flow::Continue;
         }
         let item: &str = &event.stack.item;
-        let root = if block == WHISTLE { pos } else { find_root(&*host, pos) };
+        let root = if block == WHISTLE {
+            pos
+        } else {
+            find_root(&*host, pos)
+        };
         if item == WHISTLE {
             if host.block(root) == WHISTLE {
                 increment_size(host, root);

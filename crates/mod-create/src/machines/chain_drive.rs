@@ -6,13 +6,13 @@
 //! The rules are `create_kinetics::rules::chain_drive` and `create_kinetics::Chain`; the header of
 //! the rules file lists the known differences.
 
-use create_kinetics::rules::chain_drive::{self, SIGNAL, State, powered, settle, update_shape};
-use create_kinetics::{Axis, Chain, ChainPart, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::chain_drive::{self, SIGNAL, State, powered, settle, update_shape};
+use create_kinetics::{Axis, Chain, ChainPart, Dir, Kind, Node, Pos};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -92,7 +92,11 @@ impl Hooks for ChainDrive {
             signal = crate::signals::read(host, &mut event.entity.nbt, pos).clamp(0, 15);
             let was = host.block_property(pos, "powered").as_deref() == Some("true");
             if was != powered(signal) {
-                host.set_block_property(pos, "powered", if powered(signal) { "true" } else { "false" });
+                host.set_block_property(
+                    pos,
+                    "powered",
+                    if powered(signal) { "true" } else { "false" },
+                );
             }
             if util::int(&event.entity.nbt, SIGNAL) != signal {
                 event.entity.nbt.insert(SIGNAL.into(), Tag::Int(signal));
@@ -101,7 +105,10 @@ impl Hooks for ChainDrive {
 
         // `updateShape` for each side, as if the neighbours had just changed.
         let mut now = state;
-        for face in Dir::ALL.into_iter().filter(|face| face.axis() != state.axis) {
+        for face in Dir::ALL
+            .into_iter()
+            .filter(|face| face.axis() != state.axis)
+        {
             now = update_shape(now, face, side_state(host, pos, face));
         }
         if now != state {

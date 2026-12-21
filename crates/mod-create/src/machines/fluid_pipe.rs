@@ -11,18 +11,18 @@
 //! Fluid Pipe and the Encased Fluid Pipe (`EncasedPipeBlock`) are modules of their own
 //! (`fluid_valve`, `smart_fluid_pipe`), joined to the pipes here through `fluids::transport_faces`.
 
-use create_kinetics::rules::fluid_pipe::{self as rules, Sides};
-use create_kinetics::{Dir, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow,
     Hooks, Host, LevelHost, PlaceBlockEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::fluid_pipe::{self as rules, Sides};
+use create_kinetics::{Dir, looking};
 
-use super::fluids::{
-    self, ENCASED_FLUID_PIPE, FLUID_PIPE, FLUID_VALVE, GLASS_FLUID_PIPE, ITEM_DRAIN, MECHANICAL_PUMP,
-    SMART_FLUID_PIPE, SPOUT, direction,
-};
 use super::bracket;
+use super::fluids::{
+    self, ENCASED_FLUID_PIPE, FLUID_PIPE, FLUID_VALVE, GLASS_FLUID_PIPE, ITEM_DRAIN,
+    MECHANICAL_PUMP, SMART_FLUID_PIPE, SPOUT, direction,
+};
 use crate::util;
 
 type Pos = [i32; 3];
@@ -50,14 +50,19 @@ pub(crate) fn connects(host: &mut dyn Host, pos: Pos, d: Dir) -> bool {
     match host.block(beside).as_str() {
         // `isPipe(neighbour)`: a bracketed pipe is joined along its own straight run only.
         FLUID_PIPE => {
-            let bracketed = host.mod_block_entity(beside).is_some_and(|e| bracket::in_nbt(&e.nbt));
+            let bracketed = host
+                .mod_block_entity(beside)
+                .is_some_and(|e| bracket::in_nbt(&e.nbt));
             rules::joins_pipe(bracketed, rules::straight_axis(&sides_of(host, beside)), d)
         }
         // An `AxisPipeBlock` has its ends on its axis only (`canHaveFlowToward`).
         GLASS_FLUID_PIPE => host.block_property(beside, "axis").as_deref() == Some(d.axis().name()),
         // `PumpFluidTransferBehaviour.canHaveFlowToward`: the pump's axis.
         MECHANICAL_PUMP => {
-            host.block_property(beside, "facing").as_deref().and_then(Dir::from_name).map(Dir::axis)
+            host.block_property(beside, "facing")
+                .as_deref()
+                .and_then(Dir::from_name)
+                .map(Dir::axis)
                 == Some(d.axis())
         }
         // `FluidTransportBehaviour.canHaveFlowToward` of the valve, the smart pipe and the encased pipe.
@@ -78,7 +83,9 @@ pub(crate) fn connects(host: &mut dyn Host, pos: Pos, d: Dir) -> bool {
 
 /// `FluidPipeBlock.updateBlockState` for the pipe at `pos`, written to its block state.
 fn refresh(host: &mut dyn Host, pos: Pos) {
-    let bracketed = host.mod_block_entity(pos).is_some_and(|e| bracket::in_nbt(&e.nbt));
+    let bracketed = host
+        .mod_block_entity(pos)
+        .is_some_and(|e| bracket::in_nbt(&e.nbt));
     refresh_with(host, pos, bracketed);
 }
 
@@ -89,7 +96,10 @@ fn refresh_with(host: &mut dyn Host, pos: Pos, bracketed: bool) {
         return;
     }
     let prev = sides_of(&*host, pos);
-    let preferred = Dir::ALL.into_iter().find(|d| prev[*d as usize]).unwrap_or(Dir::North);
+    let preferred = Dir::ALL
+        .into_iter()
+        .find(|d| prev[*d as usize])
+        .unwrap_or(Dir::North);
     let next = {
         // `updateBlockState` leaves a bracketed pipe as it is.
         let joins = Dir::ALL.map(|d| connects(&mut *host, pos, d));
@@ -97,7 +107,11 @@ fn refresh_with(host: &mut dyn Host, pos: Pos, bracketed: bool) {
     };
     for d in Dir::ALL {
         if next[d as usize] != prev[d as usize] {
-            host.set_block_property(pos, d.name(), if next[d as usize] { "true" } else { "false" });
+            host.set_block_property(
+                pos,
+                d.name(),
+                if next[d as usize] { "true" } else { "false" },
+            );
         }
     }
 }
@@ -195,8 +209,10 @@ impl Hooks for Pipes {
                     host.set_block_property(pos, "axis", axis.name());
                 }
             } else {
-                let Some(axis) =
-                    host.block_property(pos, "axis").as_deref().and_then(create_kinetics::Axis::from_name)
+                let Some(axis) = host
+                    .block_property(pos, "axis")
+                    .as_deref()
+                    .and_then(create_kinetics::Axis::from_name)
                 else {
                     return;
                 };

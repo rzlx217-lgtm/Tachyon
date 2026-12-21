@@ -14,8 +14,13 @@ pub(crate) fn error(key: &str) -> Text {
 pub(crate) fn is_container_block(block_id: &str) -> bool {
     matches!(
         block_id,
-        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box"
-            | "create:millstone" | "create:basin" | "create:depot"
+        "minecraft:chest"
+            | "minecraft:trapped_chest"
+            | "minecraft:barrel"
+            | "minecraft:shulker_box"
+            | "create:millstone"
+            | "create:basin"
+            | "create:depot"
     ) || block_id.ends_with("_shulker_box")
 }
 
@@ -60,7 +65,11 @@ impl Cell {
             .map(|d| Vec::<u8>::try_from(&Tag::from(d)))
             .transpose()
             .map_err(|_| error("cargo"))?;
-        Ok(CargoBlock { state, nbt, revision: 0 })
+        Ok(CargoBlock {
+            state,
+            nbt,
+            revision: 0,
+        })
     }
 
     fn write(&self, host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
@@ -93,10 +102,13 @@ impl Cell {
 
 impl CargoBlock {
     pub fn data(&self) -> Result<Option<Compound>, Text> {
-        self.nbt.as_ref().map(|bytes| {
-            let tag = Tag::try_from(bytes.clone()).map_err(|_| error("cargo"))?;
-            Compound::try_from(tag).map_err(|_| error("cargo"))
-        }).transpose()
+        self.nbt
+            .as_ref()
+            .map(|bytes| {
+                let tag = Tag::try_from(bytes.clone()).map_err(|_| error("cargo"))?;
+                Compound::try_from(tag).map_err(|_| error("cargo"))
+            })
+            .transpose()
     }
 
     pub fn replace_data(&mut self, data: &Compound) -> Result<(), Text> {
@@ -116,19 +128,38 @@ impl CargoBlock {
         let mut data = self.data()?;
         if let Some(nbt) = &mut data {
             let rotate = |tag: &mut Tag| {
-                if let Tag::IntArray(v) = tag && v.len() == 3 {
-                    *v = create_kinetics::rules::contraption::rotate_pos([v[0],v[1],v[2]], transform.axis, transform.quarters).to_vec();
+                if let Tag::IntArray(v) = tag
+                    && v.len() == 3
+                {
+                    *v = create_kinetics::rules::contraption::rotate_pos(
+                        [v[0], v[1], v[2]],
+                        transform.axis,
+                        transform.quarters,
+                    )
+                    .to_vec();
                 }
             };
-            if self.state.starts_with("create:chain_conveyor") && let Some(Tag::List(offsets)) = nbt.get_mut(&"Connections".into()) {
-                for offset in offsets { rotate(offset); }
+            if self.state.starts_with("create:chain_conveyor")
+                && let Some(Tag::List(offsets)) = nbt.get_mut(&"Connections".into())
+            {
+                for offset in offsets {
+                    rotate(offset);
+                }
                 if let Some(Tag::List(routes)) = nbt.get_mut(&"TravellingPackages".into()) {
                     for route in routes {
-                        if let Tag::Compound(c) = route && let Some(target) = c.get_mut(&"Target".into()) { rotate(target); }
+                        if let Tag::Compound(c) = route
+                            && let Some(target) = c.get_mut(&"Target".into())
+                        {
+                            rotate(target);
+                        }
                     }
                 }
             }
-            if self.state.starts_with("create:powered_shaft") && let Some(engine) = nbt.get_mut(&"EnginePos".into()) { rotate(engine); }
+            if self.state.starts_with("create:powered_shaft")
+                && let Some(engine) = nbt.get_mut(&"EnginePos".into())
+            {
+                rotate(engine);
+            }
         }
         Ok(Cell { state, data })
     }
@@ -157,7 +188,10 @@ impl CargoBlock {
             let Some(Tag::String(id)) = item.get(&"id".into()) else {
                 continue;
             };
-            let count = match item.get(&"count".into()).or_else(|| item.get(&"Count".into())) {
+            let count = match item
+                .get(&"count".into())
+                .or_else(|| item.get(&"Count".into()))
+            {
                 Some(Tag::Int(n)) if *n > 0 => *n as u32,
                 Some(Tag::Byte(n)) if *n > 0 => *n as u32,
                 _ => continue,
@@ -167,9 +201,19 @@ impl CargoBlock {
         out
     }
 
-    pub fn store_slots(&mut self, mut root: Compound, slots: std::collections::BTreeMap<u8, Compound>) -> Result<(), Text> {
-        if slots.is_empty() { root.remove(&"Items".into()); }
-        else { root.insert("Items".into(), Tag::List(slots.into_values().map(Tag::Compound).collect())); }
+    pub fn store_slots(
+        &mut self,
+        mut root: Compound,
+        slots: std::collections::BTreeMap<u8, Compound>,
+    ) -> Result<(), Text> {
+        if slots.is_empty() {
+            root.remove(&"Items".into());
+        } else {
+            root.insert(
+                "Items".into(),
+                Tag::List(slots.into_values().map(Tag::Compound).collect()),
+            );
+        }
         self.replace_data(&root)
     }
 }
@@ -263,12 +307,21 @@ mod tests {
             state: "minecraft:chest[facing=north,type=single,waterlogged=false]".into(),
             nbt: Some(bytes),
         };
-        assert_eq!(cargo.read_items(), vec![(5, "minecraft:diamond".into(), 17)]);
+        assert_eq!(
+            cargo.read_items(),
+            vec![(5, "minecraft:diamond".into(), 17)]
+        );
         stack.insert("count".into(), Tag::Int(12));
-        cargo.store_slots(cargo.data().unwrap().unwrap(), [(5, stack)].into()).unwrap();
-        assert_eq!(cargo.read_items(), vec![(5, "minecraft:diamond".into(), 12)]);
+        cargo
+            .store_slots(cargo.data().unwrap().unwrap(), [(5, stack)].into())
+            .unwrap();
+        assert_eq!(
+            cargo.read_items(),
+            vec![(5, "minecraft:diamond".into(), 12)]
+        );
 
-        let decoded = Compound::try_from(Tag::try_from(cargo.nbt.clone().unwrap()).unwrap()).unwrap();
+        let decoded =
+            Compound::try_from(Tag::try_from(cargo.nbt.clone().unwrap()).unwrap()).unwrap();
         assert_eq!(
             decoded.get(&"CustomName".into()),
             Some(&Tag::String("Airship Locker".into()))

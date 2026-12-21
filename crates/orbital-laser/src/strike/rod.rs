@@ -30,7 +30,10 @@
 //! shaders/rod.wgsl draws the rod, its light (god rays, the column of light, the glare), the burst, the ripple, the jet,
 //! the plume, the dust ring and the debris from the table `rd_table` hands it (render.set-data), and the standing rod's
 //! glow over its blocks. Keep the RD_* here and there in step.
-use super::{Act, Blocks, Col, Plan, Rng, TIDY_BORDER, Target, falloff, mh, pk_load_rows, sound_from, tidy, vnoise};
+use super::{
+    Act, Blocks, Col, Plan, Rng, TIDY_BORDER, Target, falloff, mh, pk_load_rows, sound_from, tidy,
+    vnoise,
+};
 use crate::lasers::Laser;
 use std::cell::RefCell;
 use std::f64::consts::PI;
@@ -125,7 +128,11 @@ impl RdGeo {
         let dir = [0.0, -1.0, 0.0];
         let wa = TAU * r(9);
         let ws = 1.5 + 2.0 * r(10);
-        RdGeo { seed, dir, wind: (wa.cos() * ws, wa.sin() * ws) }
+        RdGeo {
+            seed,
+            dir,
+            wind: (wa.cos() * ws, wa.sin() * ws),
+        }
     }
     /// How far it still has to go at strike time `t` (none from RD_HIT on).
     fn left(t: f64) -> f64 {
@@ -134,7 +141,9 @@ impl RdGeo {
         let w = ((t - seen) / tl).clamp(f64::NEG_INFINITY, 1.0);
         // (its speed RD_V0 + (RD_V1 - RD_V0) w^RD_VP + RD_VB w^RD_VBP, w the share of the fall gone)
         let wp = w.max(0.0);
-        tl * (RD_V0 * (1.0 - w) + (RD_V1 - RD_V0) * (1.0 - wp.powf(RD_VP + 1.0)) / (RD_VP + 1.0) + RD_VB * (1.0 - wp.powf(RD_VBP + 1.0)) / (RD_VBP + 1.0))
+        tl * (RD_V0 * (1.0 - w)
+            + (RD_V1 - RD_V0) * (1.0 - wp.powf(RD_VP + 1.0)) / (RD_VP + 1.0)
+            + RD_VB * (1.0 - wp.powf(RD_VBP + 1.0)) / (RD_VBP + 1.0))
     }
     /// Where it is at strike time `t` (from the target's ground): at RD_HIT the target's ground.
     pub fn pos(&self, t: f64) -> [f64; 3] {
@@ -179,10 +188,29 @@ fn rd_debris_words(seed: u32) -> Vec<u32> {
         // (thrown up out of the crater in a steep cone, most of it high, a few low and far; the big ones slower)
         let r0 = 3.0 + 50.0 * h(0x306).sqrt();
         let low = h(0x307) < 0.22;
-        let el = if low { 0.45 + 0.35 * h(0x302) } else { 1.0 + 0.42 * h(0x302) };
-        let sp = (if low { 70.0 + 60.0 * h(0x304) } else { 45.0 + 70.0 * h(0x304).powf(0.8) }) * (1.0 - 0.3 * big);
+        let el = if low {
+            0.45 + 0.35 * h(0x302)
+        } else {
+            1.0 + 0.42 * h(0x302)
+        };
+        let sp = (if low {
+            70.0 + 60.0 * h(0x304)
+        } else {
+            45.0 + 70.0 * h(0x304).powf(0.8)
+        }) * (1.0 - 0.3 * big);
         let t0 = r0 / 1500.0 + 0.3 * h(0x305) * h(0x305);
-        let row = [ang.cos(), ang.sin(), r0, el.cos() * sp, el.sin() * sp, t0, 0.2 + 1.4 * big * big * big, (0.06 * t0).exp(), 3.0 + 6.0 * h(0x308), 0.0];
+        let row = [
+            ang.cos(),
+            ang.sin(),
+            r0,
+            el.cos() * sp,
+            el.sin() * sp,
+            t0,
+            0.2 + 1.4 * big * big * big,
+            (0.06 * t0).exp(),
+            3.0 + 6.0 * h(0x308),
+            0.0,
+        ];
         for (k, x) in row.iter().enumerate() {
             w[RD_DW * i + k] = *x as f32;
         }
@@ -207,7 +235,9 @@ fn rd_hf_columns(bx: i32, bz: i32, reach: f64) -> Vec<(i32, i32)> {
     let n = RD_HN as i32;
     let step = 2.0 * reach / f64::from(n - 1);
     let at = |i: i32| (-reach + step * f64::from(i)).round() as i32;
-    (0..n).flat_map(|k| (0..n).map(move |i| (bx + at(i), bz + at(k)))).collect()
+    (0..n)
+        .flat_map(|k| (0..n).map(move |i| (bx + at(i), bz + at(k))))
+        .collect()
 }
 /// The heightfield's ground (from the target's), from what the world gave (the first air over each column; none where
 /// the land was not loaded, the mean of what was there: not the player's height, who may be up a tower or flying), a
@@ -215,7 +245,10 @@ fn rd_hf_columns(bx: i32, bz: i32, reach: f64) -> Vec<(i32, i32)> {
 fn rd_hf_ground(heights: &[Option<f64>], reach: f64, _me: [f64; 3]) -> Vec<f64> {
     let _ = reach;
     let n = RD_HN;
-    let (sum, cnt) = heights.iter().flatten().fold((0.0, 0.0), |(s, c), &h| (s + h, c + 1.0));
+    let (sum, cnt) = heights
+        .iter()
+        .flatten()
+        .fold((0.0, 0.0), |(s, c), &h| (s + h, c + 1.0));
     let guess = if cnt > 0.0 { sum / cnt } else { 0.0 };
     let raw: Vec<f64> = heights.iter().map(|h| h.unwrap_or(guess)).collect();
     let mut h = raw.clone();
@@ -244,7 +277,8 @@ fn rd_hf_shelter(h: &[f64], reach: f64, k0: usize, k1: usize) -> Vec<f64> {
         let (i, k) = ((fi as usize).min(n - 2), (fk as usize).min(n - 2));
         let (u, v) = (fi - i as f64, fk - k as f64);
         let c = k * n + i;
-        (h[c] * (1.0 - u) + h[c + 1] * u) * (1.0 - v) + (h[c + n] * (1.0 - u) + h[c + n + 1] * u) * v
+        (h[c] * (1.0 - u) + h[c + 1] * u) * (1.0 - v)
+            + (h[c + n] * (1.0 - u) + h[c + n + 1] * u) * v
     };
     (k0 * n..k1 * n)
         .map(|c| {
@@ -267,8 +301,19 @@ fn rd_hf_shelter(h: &[f64], reach: f64, k0: usize, k1: usize) -> Vec<f64> {
 }
 /// The heightfield's words (from RD_HF).
 fn rd_hf_pack(h: &[f64], shelter: &[f64], reach: f64) -> Vec<u32> {
-    let (lo, hi) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
-    let mut w = vec![(RD_HN as f32).to_bits(), (reach as f32).to_bits(), (lo as f32).to_bits(), (hi as f32).to_bits(), 0, 0, 0, 0];
+    let (lo, hi) = h
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    let mut w = vec![
+        (RD_HN as f32).to_bits(),
+        (reach as f32).to_bits(),
+        (lo as f32).to_bits(),
+        (hi as f32).to_bits(),
+        0,
+        0,
+        0,
+        0,
+    ];
     let q = |x: f64| ((x + 512.0) * 8.0).round().clamp(0.0, 65535.0) as u32;
     let b = |x: f64| (x * 255.0).round().clamp(0.0, 255.0) as u32;
     w.extend(h.iter().zip(shelter).map(|(&g, &s)| q(g) | b(s) << 16));
@@ -283,17 +328,30 @@ fn rd_hf_words(heights: &[Option<f64>], reach: f64, me: [f64; 3]) -> Vec<u32> {
 }
 /// The heightfield, once the world has answered (asking again a little later until it has, while there is time): its
 /// ground on one stage, its shelter on three more (each well under a tick's fuel), then sent.
-fn rd_hf_step(q: &mut Plan, tag: u32, columns: Rc<Vec<(i32, i32)>>, reach: f64, me: [f64; 3], gy: i32, at_t: f32) {
+fn rd_hf_step(
+    q: &mut Plan,
+    tag: u32,
+    columns: Rc<Vec<(i32, i32)>>,
+    reach: f64,
+    me: [f64; 3],
+    gy: i32,
+    at_t: f32,
+) {
     if !crate::ground::ready(tag) {
         if at_t < RD_HIT {
-            q.later(at_t + 0.2, move |q| rd_hf_step(q, tag, columns, reach, me, gy, at_t + 0.2));
+            q.later(at_t + 0.2, move |q| {
+                rd_hf_step(q, tag, columns, reach, me, gy, at_t + 0.2)
+            });
         }
         return;
     }
     crate::meter::spend(600 * columns.len() as u64);
     let heights: Vec<Option<f64>> = columns
         .iter()
-        .map(|&(x, z)| crate::ground::at(x, z).map(|g| f64::from(g + crate::ground::water(x, z).unwrap_or(0) - gy)))
+        .map(|&(x, z)| {
+            crate::ground::at(x, z)
+                .map(|g| f64::from(g + crate::ground::water(x, z).unwrap_or(0) - gy))
+        })
         .collect();
     let h = Rc::new(rd_hf_ground(&heights, reach, me));
     let parts = 3;
@@ -304,9 +362,17 @@ fn rd_hf_step(q: &mut Plan, tag: u32, columns: Rc<Vec<(i32, i32)>>, reach: f64, 
         q.later(t, move |q| {
             let (k0, k1) = (j * RD_HN / parts, (j + 1) * RD_HN / parts);
             crate::meter::spend(9_000_000);
-            shelter.borrow_mut().extend(rd_hf_shelter(&h, reach, k0, k1));
+            shelter
+                .borrow_mut()
+                .extend(rd_hf_shelter(&h, reach, k0, k1));
             if j + 1 == parts {
-                q.ev.push((t, Act::Words { index: RD_HF as u32, words: rd_hf_pack(&h, &shelter.borrow(), reach) }));
+                q.ev.push((
+                    t,
+                    Act::Words {
+                        index: RD_HF as u32,
+                        words: rd_hf_pack(&h, &shelter.borrow(), reach),
+                    },
+                ));
             }
         });
     }
@@ -324,7 +390,9 @@ enum Kind {
     Loose,
     Ground,
 }
-const WOODS: [&str; 9] = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
+const WOODS: [&str; 9] = [
+    "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+];
 const LOG_X: [&str; 9] = [
     "minecraft:oak_log[axis=x]",
     "minecraft:spruce_log[axis=x]",
@@ -382,14 +450,19 @@ const LEAVES: [&str; 9] = [
 ];
 fn wood_of(name: &str, suffix: &str) -> u8 {
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
-    n.strip_suffix(suffix).and_then(|w| WOODS.iter().position(|x| *x == w)).map_or(0, |i| i as u8)
+    n.strip_suffix(suffix)
+        .and_then(|w| WOODS.iter().position(|x| *x == w))
+        .map_or(0, |i| i as u8)
 }
 fn kind(name: &str) -> (Kind, u8) {
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     if n.ends_with("air") {
         return (Kind::Air, 0);
     }
-    if matches!(n, "water" | "lava" | "bubble_column" | "seagrass" | "tall_seagrass" | "kelp" | "kelp_plant") {
+    if matches!(
+        n,
+        "water" | "lava" | "bubble_column" | "seagrass" | "tall_seagrass" | "kelp" | "kelp_plant"
+    ) {
         return (Kind::Fluid, 0);
     }
     if n.ends_with("_leaves") {
@@ -399,13 +472,53 @@ fn kind(name: &str) -> (Kind, u8) {
         return (Kind::Log, wood_of(name, "_log"));
     }
     const GROUND: [&str; 34] = [
-        "grass_block", "dirt", "podzol", "mycelium", "stone", "deepslate", "sand", "gravel", "clay", "terracotta", "ice",
-        "snow_block", "mud", "moss_block", "granite", "diorite", "andesite", "tuff", "calcite", "basalt", "blackstone",
-        "netherrack", "_ore", "bedrock", "sandstone", "rooted_dirt", "farmland", "dirt_path", "obsidian", "magma_block",
-        "pale_moss_block", "soul_sand", "soul_soil", "cobblestone",
+        "grass_block",
+        "dirt",
+        "podzol",
+        "mycelium",
+        "stone",
+        "deepslate",
+        "sand",
+        "gravel",
+        "clay",
+        "terracotta",
+        "ice",
+        "snow_block",
+        "mud",
+        "moss_block",
+        "granite",
+        "diorite",
+        "andesite",
+        "tuff",
+        "calcite",
+        "basalt",
+        "blackstone",
+        "netherrack",
+        "_ore",
+        "bedrock",
+        "sandstone",
+        "rooted_dirt",
+        "farmland",
+        "dirt_path",
+        "obsidian",
+        "magma_block",
+        "pale_moss_block",
+        "soul_sand",
+        "soul_soil",
+        "cobblestone",
     ];
-    if GROUND.iter().any(|g| n.contains(g)) && !n.contains("_slab") && !n.contains("_stairs") && !n.contains("_wall") {
-        return (Kind::Ground, u8::from(n == "grass_block") + 2 * u8::from(n == "dirt" || n == "podzol" || n == "mycelium" || n == "rooted_dirt"));
+    if GROUND.iter().any(|g| n.contains(g))
+        && !n.contains("_slab")
+        && !n.contains("_stairs")
+        && !n.contains("_wall")
+    {
+        return (
+            Kind::Ground,
+            u8::from(n == "grass_block")
+                + 2 * u8::from(
+                    n == "dirt" || n == "podzol" || n == "mycelium" || n == "rooted_dirt",
+                ),
+        );
     }
     (Kind::Loose, 0)
 }
@@ -456,7 +569,11 @@ fn read_reach(part: i32) -> f64 {
 /// The columns read in part `part`: those of its ring.
 fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
     let r1 = read_reach(part).min(f64::from(RD_READ));
-    let q0 = if part == 0 { -1.0 } else { read_reach(part - 1).powi(2) };
+    let q0 = if part == 0 {
+        -1.0
+    } else {
+        read_reach(part - 1).powi(2)
+    };
     let q1 = r1 * r1;
     let n = r1.ceil() as i32;
     let mut out = Vec::new();
@@ -467,7 +584,11 @@ fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
         }
         // (the row's run within r1 less its run within r0)
         let wo = (q1 - d).sqrt().floor() as i32;
-        let wi = if q0 >= d { (q0 - d).sqrt().floor() as i32 } else { -1 };
+        let wi = if q0 >= d {
+            (q0 - d).sqrt().floor() as i32
+        } else {
+            -1
+        };
         // (only the ring's own columns gone over, not the whole disc within it: the outer rings' discs are some
         // hundred thousand columns, and two are asked a stage)
         let keep = |dx: i32| {
@@ -475,9 +596,18 @@ fn read_columns(bx: i32, bz: i32, part: i32) -> Vec<(i32, i32)> {
             e > q0 && e <= q1
         };
         if wi < 0 {
-            out.extend((-wo..=wo).filter(|&dx| keep(dx)).map(|dx| (bx + dx, bz + dz)));
+            out.extend(
+                (-wo..=wo)
+                    .filter(|&dx| keep(dx))
+                    .map(|dx| (bx + dx, bz + dz)),
+            );
         } else {
-            out.extend((-wo..-wi).chain(wi + 1..=wo).filter(|&dx| keep(dx)).map(|dx| (bx + dx, bz + dz)));
+            out.extend(
+                (-wo..-wi)
+                    .chain(wi + 1..=wo)
+                    .filter(|&dx| keep(dx))
+                    .map(|dx| (bx + dx, bz + dz)),
+            );
         }
     }
     crate::meter::spend(60 * out.len() as u64 + 200 * (2 * n + 1) as u64);
@@ -499,11 +629,18 @@ fn take_in(land: &mut Land, a: &crate::columns::Answer, bx: i32, bz: i32, part: 
         let base = surface - a.below;
         // (as the game counts it: some 2M a part's answer of 4,400 columns)
         crate::meter::spend(200 + 12 * blocks.len() as u64);
-        let mut c = Column { known: true, leaves: 255, ..Default::default() };
+        let mut c = Column {
+            known: true,
+            leaves: 255,
+            ..Default::default()
+        };
         let mut top = None;
         let mut g = None;
         for j in (0..blocks.len()).rev() {
-            let (k, w) = kinds.get(blocks[j] as usize).copied().unwrap_or((Kind::Loose, 0));
+            let (k, w) = kinds
+                .get(blocks[j] as usize)
+                .copied()
+                .unwrap_or((Kind::Loose, 0));
             match k {
                 Kind::Air => {}
                 Kind::Ground => {
@@ -569,7 +706,9 @@ struct Shape {
 }
 impl Shape {
     fn wob(&self, a: f64) -> f64 {
-        1.0 + 0.06 * (3.0 * a + self.ph[0]).sin() + 0.04 * (5.0 * a + self.ph[1]).sin() + 0.025 * (9.0 * a + self.ph[2]).sin()
+        1.0 + 0.06 * (3.0 * a + self.ph[0]).sin()
+            + 0.04 * (5.0 * a + self.ph[1]).sin()
+            + 0.025 * (9.0 * a + self.ph[2]).sin()
     }
     /// What the blast makes of column (x, z): how far its ground goes down (or up, its rim's heap), whether it is
     /// flattened, and how far out it is (in the crater's radii).
@@ -579,7 +718,9 @@ impl Shape {
         let r = dx.hypot(dz);
         let a = dz.atan2(dx);
         // (its wall rough but not fluted: steep as it is, finer noise on its edge would stand it up in spikes)
-        let rc = RD_CRATER_R * self.wob(a) * (0.97 + 0.06 * vnoise(f64::from(x), f64::from(z), 14.0, self.seed ^ 0x31));
+        let rc = RD_CRATER_R
+            * self.wob(a)
+            * (0.97 + 0.06 * vnoise(f64::from(x), f64::from(z), 14.0, self.seed ^ 0x31));
         (r, a, r / rc)
     }
     fn flat(&self, a: f64) -> f64 {
@@ -607,7 +748,8 @@ fn heap(u: f64, n: f64) -> f64 {
     if u < 1.0 || u > RD_RIM {
         return 0.0;
     }
-    let ridge = 9.0 * (-(u - 1.05).powi(2) / 0.004).exp() + 3.5 * (1.0 - (u - 1.0) / (RD_RIM - 1.0));
+    let ridge =
+        9.0 * (-(u - 1.05).powi(2) / 0.004).exp() + 3.5 * (1.0 - (u - 1.0) / (RD_RIM - 1.0));
     ridge * (0.4 + 0.9 * n)
 }
 /// The crater's floor and walls, hallowed by it: its floor lined in white and gold (quartz in blocks, pillars and carved,
@@ -615,19 +757,52 @@ fn heap(u: f64, n: f64) -> f64 {
 /// amethyst), dark fused rock (obsidian, blackstone, tinted glass) in patches low on the floor round the rod's
 /// foot for contrast; up its walls calcite, smooth stone, end stone and quartz bricks, gold in seams, some plain stone.
 fn scorched(x: i32, y: i32, z: i32, u: f64, seed: u32) -> &'static str {
-    let n = vnoise(f64::from(x) + f64::from(y) * 0.37, f64::from(z), 4.0, seed ^ 0x51);
-    let m = vnoise(f64::from(x), f64::from(z) - f64::from(y) * 0.5, 2.2, seed ^ 0x52);
+    let n = vnoise(
+        f64::from(x) + f64::from(y) * 0.37,
+        f64::from(z),
+        4.0,
+        seed ^ 0x51,
+    );
+    let m = vnoise(
+        f64::from(x),
+        f64::from(z) - f64::from(y) * 0.5,
+        2.2,
+        seed ^ 0x52,
+    );
     let g = vnoise(f64::from(x), f64::from(z), 3.0, seed ^ 0x53);
-    let f = mh((x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791)) as u32, seed, 0x54);
+    let f = mh(
+        (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791))
+            as u32,
+        seed,
+        0x54,
+    );
     if u < 0.62 {
         if u < 0.4 && g > 0.68 {
-            if m > 0.55 { "minecraft:tinted_glass" } else if n > 0.5 { "minecraft:obsidian" } else { "minecraft:blackstone" }
+            if m > 0.55 {
+                "minecraft:tinted_glass"
+            } else if n > 0.5 {
+                "minecraft:obsidian"
+            } else {
+                "minecraft:blackstone"
+            }
         } else if f < 0.03 {
-            if m > 0.5 { "minecraft:glowstone" } else { "minecraft:shroomlight" }
+            if m > 0.5 {
+                "minecraft:glowstone"
+            } else {
+                "minecraft:shroomlight"
+            }
         } else if n > 0.78 {
-            if f < 0.3 { "minecraft:raw_gold_block" } else { "minecraft:gold_block" }
+            if f < 0.3 {
+                "minecraft:raw_gold_block"
+            } else {
+                "minecraft:gold_block"
+            }
         } else if f < 0.05 {
-            if n > 0.5 { "minecraft:white_glazed_terracotta" } else { "minecraft:yellow_glazed_terracotta" }
+            if n > 0.5 {
+                "minecraft:white_glazed_terracotta"
+            } else {
+                "minecraft:yellow_glazed_terracotta"
+            }
         } else if f < 0.065 {
             "minecraft:amethyst_block"
         } else if m > 0.62 {
@@ -661,12 +836,33 @@ fn scorched(x: i32, y: i32, z: i32, u: f64, seed: u32) -> &'static str {
 /// on top bleached white by it (calcite, diorite, end stone, flecks of gold), the soil under it; `k`: how far up the
 /// heap (0 its foot, 1 its top).
 fn ejecta(x: i32, y: i32, z: i32, k: f64, seed: u32) -> &'static str {
-    let n = vnoise(f64::from(x) * 1.3 + f64::from(y) * 0.71, f64::from(z) * 1.3, 3.0, seed ^ 0x61);
+    let n = vnoise(
+        f64::from(x) * 1.3 + f64::from(y) * 0.71,
+        f64::from(z) * 1.3,
+        3.0,
+        seed ^ 0x61,
+    );
     let k = k + 0.3 * (n - 0.5);
     if k > 0.62 {
-        if n > 0.82 { "minecraft:raw_gold_block" } else if n > 0.6 { "minecraft:calcite" } else if n < 0.3 { "minecraft:end_stone" } else { "minecraft:diorite" }
+        if n > 0.82 {
+            "minecraft:raw_gold_block"
+        } else if n > 0.6 {
+            "minecraft:calcite"
+        } else if n < 0.3 {
+            "minecraft:end_stone"
+        } else {
+            "minecraft:diorite"
+        }
     } else if k > 0.3 {
-        if n > 0.7 { "minecraft:calcite" } else if n > 0.45 { "minecraft:smooth_stone" } else if n < 0.2 { "minecraft:andesite" } else { "minecraft:stone" }
+        if n > 0.7 {
+            "minecraft:calcite"
+        } else if n > 0.45 {
+            "minecraft:smooth_stone"
+        } else if n < 0.2 {
+            "minecraft:andesite"
+        } else {
+            "minecraft:stone"
+        }
     } else if n < 0.35 {
         "minecraft:rooted_dirt"
     } else if n < 0.6 {
@@ -682,10 +878,16 @@ fn ejecta(x: i32, y: i32, z: i32, k: f64, seed: u32) -> &'static str {
 fn charred(s: &Shape, x: i32, z: i32, r: f64, a: f64, seed: u32) -> Option<&'static str> {
     let n = vnoise(f64::from(x), f64::from(z), 5.0, seed ^ 0x71);
     let m = vnoise(f64::from(x), f64::from(z), 2.0, seed ^ 0x72);
-    let f = mh((x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32, seed, 0x74);
+    let f = mh(
+        (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32,
+        seed,
+        0x74,
+    );
     let ray = s.ray(a);
     let reach = RD_CRATER_R * 1.9 + (RD_CHAR * 1.3 - RD_CRATER_R * 1.9) * ray;
-    let k = (1.0 - ((r - RD_CRATER_R * RD_RIM) / (reach - RD_CRATER_R * RD_RIM).max(1.0)).clamp(0.0, 1.0)).powf(0.8);
+    let k = (1.0
+        - ((r - RD_CRATER_R * RD_RIM) / (reach - RD_CRATER_R * RD_RIM).max(1.0)).clamp(0.0, 1.0))
+    .powf(0.8);
     let v = 0.6 * n + 0.4 * m;
     let w = k * (0.55 + 0.45 * ray) + 0.08;
     if v < w {
@@ -710,7 +912,11 @@ fn charred(s: &Shape, x: i32, z: i32, r: f64, a: f64, seed: u32) -> Option<&'sta
 }
 /// A white flower on the blessed grass (pale moss) now and then, where nothing stands.
 fn blessed_flower(x: i32, z: i32, seed: u32) -> Option<&'static str> {
-    let f = mh((x.wrapping_mul(19_349_663) ^ z.wrapping_mul(73_856_093)) as u32, seed, 0x75);
+    let f = mh(
+        (x.wrapping_mul(19_349_663) ^ z.wrapping_mul(73_856_093)) as u32,
+        seed,
+        0x75,
+    );
     if f < 0.05 {
         Some("minecraft:lily_of_the_valley")
     } else if f < 0.09 {
@@ -732,7 +938,15 @@ fn band(s: &Shape, x: i32, z: i32) -> Option<f64> {
 }
 /// A tree in the band knocked flat (more of them near the flattened land).
 fn knocked_ra(c: &Column, s: &Shape, x: i32, z: i32, ra: (f64, f64)) -> bool {
-    c.trunk >= 3 && !c.fluid && band_ra(s, ra).is_some_and(|p| mh((x.wrapping_mul(92_821) ^ z.wrapping_mul(68_917)) as u32, s.seed, 0x91) < 0.75 * p.powf(1.1))
+    c.trunk >= 3
+        && !c.fluid
+        && band_ra(s, ra).is_some_and(|p| {
+            mh(
+                (x.wrapping_mul(92_821) ^ z.wrapping_mul(68_917)) as u32,
+                s.seed,
+                0x91,
+            ) < 0.75 * p.powf(1.1)
+        })
 }
 fn knocked(c: &Column, s: &Shape, x: i32, z: i32) -> bool {
     let (r, a, _) = s.at(x, z);
@@ -758,7 +972,23 @@ fn new_ground(c: &Column, s: &Shape, x: i32, z: i32) -> Option<i32> {
 /// Water or lava within a column's reach: dig nothing there or next to it.
 fn wet_near(land: &Land, bx: i32, bz: i32, x: i32, z: i32) -> bool {
     // (the crater is deep: two columns of ground kept between it and any water)
-    [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (1, -1), (-1, 1), (-1, -1)].iter().any(|(dx, dz)| at(land, bx, bz, x + dx, z + dz).is_some_and(|c| c.fluid))
+    [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (2, 0),
+        (-2, 0),
+        (0, 2),
+        (0, -2),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ]
+    .iter()
+    .any(|(dx, dz)| at(land, bx, bz, x + dx, z + dz).is_some_and(|c| c.fluid))
 }
 
 // ---- the wave: the crater dug out, then lined, the land round it after ----------------------------------------------
@@ -847,7 +1077,10 @@ impl Wave {
             *o = RD_HIT + (start + work / RD_RATE).max(0.05 + shock(rf)) as f32;
             work += TAU * (rf + 0.5) * rd_cost(rf + 0.5);
         }
-        Wave { carve: Rc::new(carve), line: Rc::new(line) }
+        Wave {
+            carve: Rc::new(carve),
+            line: Rc::new(line),
+        }
     }
     /// When the lining reaches radius r.
     fn at(&self, r: f64) -> f32 {
@@ -866,7 +1099,11 @@ impl Wave {
     #[cfg(test)]
     fn first(&self, r0: f64, r1: f64) -> f32 {
         let t = self.at(r0).min(self.at(r1));
-        if r0 < RD_CARVE_TO as f64 { t.min(self.carve_at(r0)) } else { t }
+        if r0 < RD_CARVE_TO as f64 {
+            t.min(self.carve_at(r0))
+        } else {
+            t
+        }
     }
     /// When the lining has swept the whole of the chunk column holding block column (x, z) (`cx`, `cz` the target's
     /// middle): the later of its nearest and its farthest point. Every edit to a chunk goes in on the one tick (in the
@@ -882,7 +1119,10 @@ impl Wave {
         self.carve_at(Self::chunk_d(cx, cz, x, z))
     }
     fn chunk_d(cx: f64, cz: f64, x: i32, z: i32) -> f64 {
-        let (mx, mz) = (f64::from((x >> 4) * 16) + 8.0, f64::from((z >> 4) * 16) + 8.0);
+        let (mx, mz) = (
+            f64::from((x >> 4) * 16) + 8.0,
+            f64::from((z >> 4) * 16) + 8.0,
+        );
         (mx - cx).hypot(mz - cz)
     }
 }
@@ -928,7 +1168,12 @@ impl Sector {
             add(a, self.r0);
             add(a, self.r1);
         }
-        let (x0, z0, x1, z1) = ((x0 - 1.0).floor() as i32, (z0 - 1.0).floor() as i32, (x1 + 1.0).ceil() as i32, (z1 + 1.0).ceil() as i32);
+        let (x0, z0, x1, z1) = (
+            (x0 - 1.0).floor() as i32,
+            (z0 - 1.0).floor() as i32,
+            (x1 + 1.0).ceil() as i32,
+            (z1 + 1.0).ceil() as i32,
+        );
         let mut out = Vec::new();
         crate::meter::spend(200 * ((x1 - x0 + 1) as u64) * ((z1 - z0 + 1) as u64));
         let (q0, q1) = (self.r0 * self.r0, self.r1 * self.r1);
@@ -955,10 +1200,19 @@ fn sectors(r0: f64, r1: f64, w: f64, item: f64, arc: f64) -> Vec<Sector> {
         let w = if r >= RD_CRATER_R { 2.0 * w } else { w };
         // (no ring left thinner than half its width at the end)
         let e = if r + 1.5 * w >= r1 { r1 } else { r + w };
-        let n = (PI * (e * e - r * r) / item).ceil().max((TAU * e / arc).ceil()).max(1.0);
+        let n = (PI * (e * e - r * r) / item)
+            .ceil()
+            .max((TAU * e / arc).ceil())
+            .max(1.0);
         let turn = TAU * (f64::from(k) * 0.618_034).fract();
         for j in 0..n as usize {
-            out.push(Sector { r0: r, r1: e, a0: turn + TAU * j as f64 / n, da: if n <= 1.0 { TAU } else { TAU / n }, frac: j as f64 / n });
+            out.push(Sector {
+                r0: r,
+                r1: e,
+                a0: turn + TAU * j as f64 / n,
+                da: if n <= 1.0 { TAU } else { TAU / n },
+                frac: j as f64 / n,
+            });
         }
         r = e;
         k += 1;
@@ -970,14 +1224,30 @@ fn sectors(r0: f64, r1: f64, w: f64, item: f64, arc: f64) -> Vec<Sector> {
 /// How far down the ground under column (x, z)'s new floor `top` is opened to its neighbours: down past the lowest of
 /// their new floors (each worked out near enough from its ground and how far out it lies), so the water and lava in the
 /// ground there are sealed over the whole of the face the crater bares.
-fn seal_lo(land: &Land, bx: i32, bz: i32, x: i32, z: i32, top: i32, r: f64, ang: f64, u: f64) -> i32 {
+fn seal_lo(
+    land: &Land,
+    bx: i32,
+    bz: i32,
+    x: i32,
+    z: i32,
+    top: i32,
+    r: f64,
+    ang: f64,
+    u: f64,
+) -> i32 {
     let rc = if u > 1e-6 { r / u } else { RD_CRATER_R };
     let (ca, sa) = (ang.cos(), ang.sin());
     let mut lo = top;
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        let Some(n) = at(land, bx, bz, x + dx, z + dz) else { continue };
+        let Some(n) = at(land, bx, bz, x + dx, z + dz) else {
+            continue;
+        };
         let un = u + (f64::from(dx) * ca + f64::from(dz) * sa) / rc;
-        let f = if un < 1.0 { n.g - bowl(un.max(0.0)).round() as i32 } else { n.g };
+        let f = if un < 1.0 {
+            n.g - bowl(un.max(0.0)).round() as i32
+        } else {
+            n.g
+        };
         lo = lo.min(f);
     }
     lo - 3
@@ -986,9 +1256,21 @@ fn seal_lo(land: &Land, bx: i32, bz: i32, x: i32, z: i32, top: i32, r: f64, ang:
 /// The blast's edits to column (x, z): the crater dug (into `cv`, the carve's: air over its floor, the lava it
 /// bares sealed) and lined (its floor, the heave, the rod), its rim heaped, the land flattened and charred, the crowns
 /// stripped (into `b`, the lining's).
-fn rd_blast_col(b: &mut Blocks, cv: &mut Blocks, land: &Land, s: &Shape, bx: i32, bz: i32, x: i32, z: i32, cleared: Option<&mut bool>) {
+fn rd_blast_col(
+    b: &mut Blocks,
+    cv: &mut Blocks,
+    land: &Land,
+    s: &Shape,
+    bx: i32,
+    bz: i32,
+    x: i32,
+    z: i32,
+    cleared: Option<&mut bool>,
+) {
     crate::meter::spend(400);
-    let Some(c) = at(land, bx, bz, x, z) else { return };
+    let Some(c) = at(land, bx, bz, x, z) else {
+        return;
+    };
     let (r, ang, u) = s.at(x, z);
     if r > f64::from(RD_READ) || c.lava {
         return;
@@ -1009,7 +1291,15 @@ fn rd_blast_col(b: &mut Blocks, cv: &mut Blocks, land: &Land, s: &Shape, bx: i32
             cv.run(x, z, top + 1, c.top.max(c.g), "minecraft:air");
             // (the lava in the ground it bares sealed as it is dug: lava pouring in would burn everything)
             let lo = seal_lo(land, bx, bz, x, z, top, r, ang, u);
-            cv.put(x, z, lo, top - 1, "minecraft:stone", Some("minecraft:lava"), false);
+            cv.put(
+                x,
+                z,
+                lo,
+                top - 1,
+                "minecraft:stone",
+                Some("minecraft:lava"),
+                false,
+            );
             // (then lined: its floor, the heave round the rod's foot, the rod)
             let d = if u < 0.62 { 1 } else { 0 };
             for y in top - d..=top {
@@ -1036,14 +1326,26 @@ fn rd_blast_col(b: &mut Blocks, cv: &mut Blocks, land: &Land, s: &Shape, bx: i32
             if u < 1.08 {
                 let lo = seal_lo(land, bx, bz, x, z, c.g, r, ang, u);
                 if lo < c.g - 3 {
-                    b.put(x, z, lo, c.g, "minecraft:stone", Some("minecraft:lava"), false);
+                    b.put(
+                        x,
+                        z,
+                        lo,
+                        c.g,
+                        "minecraft:stone",
+                        Some("minecraft:lava"),
+                        false,
+                    );
                 }
             }
         }
         _ if c.fluid => {}
         Some(_) => {
             // flattened: everything standing on the land swept off (a felled tree's stump left), the grass charred
-            let stump = if c.trunk > 0 { 1 + (mh((x * 31 + z * 17) as u32, s.seed, 0x81) * 2.0) as i32 } else { 0 };
+            let stump = if c.trunk > 0 {
+                1 + (mh((x * 31 + z * 17) as u32, s.seed, 0x81) * 2.0) as i32
+            } else {
+                0
+            };
             if c.top > c.g + stump {
                 b.run(x, z, c.g + 1 + stump, c.top, "minecraft:air");
             }
@@ -1074,8 +1376,17 @@ fn rd_blast_col(b: &mut Blocks, cv: &mut Blocks, land: &Land, s: &Shape, bx: i32
                 && let Some(p) = band_ra(s, (r, ang))
                 && vnoise(f64::from(x), f64::from(z), 5.0, s.seed ^ 0x93) < 0.25 + 0.75 * p
             {
-                let keep = ((f64::from(c.top - c.g)) * (1.0 - (0.35 + 0.8 * p).min(1.0))).floor() as i32;
-                b.put(x, z, c.g + 1 + keep, c.top, "minecraft:air", Some(LEAF_NAMES[c.leaves as usize]), false);
+                let keep =
+                    ((f64::from(c.top - c.g)) * (1.0 - (0.35 + 0.8 * p).min(1.0))).floor() as i32;
+                b.put(
+                    x,
+                    z,
+                    c.g + 1 + keep,
+                    c.top,
+                    "minecraft:air",
+                    Some(LEAF_NAMES[c.leaves as usize]),
+                    false,
+                );
             }
         }
     }
@@ -1092,11 +1403,23 @@ fn rd_rod_col(b: &mut Blocks, land: &Land, bx: i32, bz: i32, x: i32, z: i32, top
     if d2 > RD_ROD_RING2 {
         return;
     }
-    let Some(g) = at(land, bx, bz, bx, bz).map(|c| c.g) else { return };
+    let Some(g) = at(land, bx, bz, bx, bz).map(|c| c.g) else {
+        return;
+    };
     if d2 > RD_ROD_R2 {
         // (a ring of light round its foot, set in the floor: its own column's, `top`, where the land under it was not
         // quite level, so none of it is buried)
-        b.run(x, z, top, top, if (dx + dz).rem_euclid(2) == 0 { "minecraft:glowstone" } else { "minecraft:shroomlight" });
+        b.run(
+            x,
+            z,
+            top,
+            top,
+            if (dx + dz).rem_euclid(2) == 0 {
+                "minecraft:glowstone"
+            } else {
+                "minecraft:shroomlight"
+            },
+        );
         return;
     }
     // (where it stands from: the floor, or lower on land so high its top would pass the world's)
@@ -1109,7 +1432,17 @@ fn rd_rod_col(b: &mut Blocks, land: &Land, bx: i32, bz: i32, x: i32, z: i32, top
         let mut y = base + 4;
         while y < top - 8 {
             let k = (y - base) / 9;
-            b.run(x, z, y, y, if k % 3 == 1 { "minecraft:gold_block" } else { "minecraft:chiseled_polished_blackstone" });
+            b.run(
+                x,
+                z,
+                y,
+                y,
+                if k % 3 == 1 {
+                    "minecraft:gold_block"
+                } else {
+                    "minecraft:chiseled_polished_blackstone"
+                },
+            );
             y += 9;
         }
         b.run(x, z, base + 1, base + 2, "minecraft:gold_block");
@@ -1117,7 +1450,17 @@ fn rd_rod_col(b: &mut Blocks, land: &Land, bx: i32, bz: i32, x: i32, z: i32, top
             b.run(x, z, y, y, "minecraft:gold_block");
         }
     }
-    b.run(x, z, top, top, if d2 <= 14 { "minecraft:ochre_froglight" } else { "minecraft:gold_block" });
+    b.run(
+        x,
+        z,
+        top,
+        top,
+        if d2 <= 14 {
+            "minecraft:ochre_froglight"
+        } else {
+            "minecraft:gold_block"
+        },
+    );
 }
 /// The block the rod stands from (its floor's: RD_ROD_UP under its top) on ground `g`: the crater's floor, or as much
 /// lower as keeps its top within RD_ROD_MAX.
@@ -1145,14 +1488,26 @@ fn rd_heave(dx: i32, dz: i32, seed: u32) -> Option<(i32, i32)> {
         return None;
     }
     let h = |k: i64, salt: u32| mh(k.rem_euclid(RD_HEAVE_N) as u32, seed, salt);
-    let cell = |x: i32, z: i32, salt: u32| mh((x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32, seed, salt);
+    let cell = |x: i32, z: i32, salt: u32| {
+        mh(
+            (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32,
+            seed,
+            salt,
+        )
+    };
     // (which slab: RD_HEAVE_N round it, uneven, their seams wandering a little)
     let n = RD_HEAVE_N as f64;
     let a = (f64::from(dz).atan2(f64::from(dx)) - TAU * mh(1, seed, 0xe1)).rem_euclid(TAU);
     let v = a / TAU * n;
     let seam = |j: i64| j as f64 + 0.75 * (h(j, 0xe2) - 0.5);
     let k0 = v.floor() as i64;
-    let k = if v < seam(k0) { k0 - 1 } else if v >= seam(k0 + 1) { k0 + 1 } else { k0 };
+    let k = if v < seam(k0) {
+        k0 - 1
+    } else if v >= seam(k0 + 1) {
+        k0 + 1
+    } else {
+        k0
+    };
     let (s0, s1) = (seam(k), seam(k + 1));
     let f = (v - s0) / (s1 - s0);
     // (the cracks between them, opening a little outward; none where it is a hair's width)
@@ -1168,7 +1523,11 @@ fn rd_heave(dx: i32, dz: i32, seed: u32) -> Option<(i32, i32)> {
         return None;
     }
     // (split across, now and then, its two pieces tilted their own ways)
-    let mut lift = if against { 3.0 + 2.5 * h(k, 0xe7) } else { 3.0 + 4.0 * h(k, 0xe7) };
+    let mut lift = if against {
+        3.0 + 2.5 * h(k, 0xe7)
+    } else {
+        3.0 + 4.0 * h(k, 0xe7)
+    };
     let (mut lo, mut hi, mut up_in) = (ri, ro, against);
     if ro - ri > 8.0 && h(k, 0xe8) < 0.65 {
         let rm = ri + (ro - ri) * (0.4 + 0.2 * h(k, 0xe9));
@@ -1188,7 +1547,12 @@ fn rd_heave(dx: i32, dz: i32, seed: u32) -> Option<(i32, i32)> {
     // (tipped to one side as well, and broken on top: its edges crumbled lower)
     let side = 2.4 * (h(k, 0xeb) - 0.5) * (2.0 * f - 1.0);
     let edge = t.min(1.0 - t) * (hi - lo) < 1.2 || arc < 1.6;
-    let jag = (cell(dx, dz, 0xec) * 1.6).floor() - if edge { (cell(dx, dz, 0xed) * 2.2).floor() } else { 0.0 };
+    let jag = (cell(dx, dz, 0xec) * 1.6).floor()
+        - if edge {
+            (cell(dx, dz, 0xed) * 2.2).floor()
+        } else {
+            0.0
+        };
     let top = (1.0 + lift * tilt + side + jag).round().max(1.0) as i32;
     let thick = 2 + i32::from(h(k, 0xee) < 0.5);
     Some((top, (top - thick).max(0)))
@@ -1213,7 +1577,15 @@ impl Due {
 /// One part of a ring of the blast: its edits as the wave reaches it, what they leave hanging tidied the tick after,
 /// and the trees standing in it felled (lying out over the land past it, once the wave has swept that too).
 /// How much more than its estimate it cost (1 for land of the usual height: tall forest is dearer).
-fn rd_blast_part(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, cache: &mut [u8], wave: &Wave, sec: &Sector) -> f64 {
+fn rd_blast_part(
+    q: &mut Plan,
+    land: &Land,
+    s: &Shape,
+    used: &mut Used,
+    cache: &mut [u8],
+    wave: &Wave,
+    sec: &Sector,
+) -> f64 {
     let (bx, bz) = (q.bx, q.bz);
     let (cells, [x0, z0, x1, z1]) = sec.cells(s.cx, s.cz);
     let t = sec.when(wave);
@@ -1222,7 +1594,17 @@ fn rd_blast_part(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, cache: &
     let gw = (x1 - x0 + 1) as usize;
     let mut grid = vec![false; gw * (z1 - z0 + 1) as usize];
     for &(x, z) in &cells {
-        rd_blast_col(&mut b, &mut cv, land, s, bx, bz, x, z, grid.get_mut((z - z0) as usize * gw + (x - x0) as usize));
+        rd_blast_col(
+            &mut b,
+            &mut cv,
+            land,
+            s,
+            bx,
+            bz,
+            x,
+            z,
+            grid.get_mut((z - z0) as usize * gw + (x - x0) as usize),
+        );
     }
     // (each chunk's edits on the tick each wave has swept all of it: its sections redrawn once a wave; the crater's dug
     // out on the carve's, as it reaches the chunk's middle, well before the lining's)
@@ -1237,40 +1619,60 @@ fn rd_blast_part(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, cache: &
     // (well within the flattened land, where every column is cleared through, nothing is left hanging: only by water,
     // lava or a column not read)
     let inner = sec.r1 + f64::from(TIDY_BORDER) + 1.0 < 0.86 * RD_FLAT;
-    let need = !inner || grid.iter().zip(0..).any(|(&k, i)| !k && sec.holds(f64::from(x0 + i % gw as i32) + 0.5 - s.cx, f64::from(z0 + i / gw as i32) + 0.5 - s.cz)) || {
-        let b = TIDY_BORDER;
-        (z0 - b..=z1 + b).any(|z| (x0 - b..=x1 + b).any(|x| at(land, bx, bz, x, z).is_none_or(|c| c.fluid)))
-    };
+    let need = !inner
+        || grid.iter().zip(0..).any(|(&k, i)| {
+            !k && sec.holds(
+                f64::from(x0 + i % gw as i32) + 0.5 - s.cx,
+                f64::from(z0 + i / gw as i32) + 0.5 - s.cz,
+            )
+        })
+        || {
+            let b = TIDY_BORDER;
+            (z0 - b..=z1 + b)
+                .any(|z| (x0 - b..=x1 + b).any(|x| at(land, bx, bz, x, z).is_none_or(|c| c.fluid)))
+        };
     // (the columns round it, outside it, as the wave leaves them: so nothing is tidied twice; what each is made of
     // worked out once and kept)
     for &(x, z) in &cells {
         let i = ((z - bz + RD_READ) * RD_GW + x - bx + RD_READ) as usize;
         if let Some(k) = cache.get_mut(i) {
-            *k = if grid[(z - z0) as usize * gw + (x - x0) as usize] { 1 } else { 2 };
+            *k = if grid[(z - z0) as usize * gw + (x - x0) as usize] {
+                1
+            } else {
+                2
+            };
         }
     }
-    let tb = if !need { Blocks::default() } else { tidy(x0, z0, x1, z1, 40, -1, |x, z| {
-        let (i, k) = (x - bx + RD_READ, z - bz + RD_READ);
-        if i < 0 || k < 0 || i >= RD_GW || k >= RD_GW {
-            return Col::Kept;
-        }
-        let ix = (k * RD_GW + i) as usize;
-        if cache[ix] == 0 {
-            let (dx, dz) = (f64::from(x) + 0.5 - s.cx, f64::from(z) + 0.5 - s.cz);
-            let cleared = match at(land, bx, bz, x, z) {
-                Some(c) if c.fluid => false,
-                // (well within the flattened land: cleared through, whatever its edge does)
-                Some(_) if dx * dx + dz * dz < (0.86 * RD_FLAT).powi(2) => true,
-                // (well past it: only a tree knocked flat)
-                Some(c) if dx * dx + dz * dz > (1.14 * RD_FLAT).powi(2) && c.trunk < 3 => false,
-                Some(c) => new_ground(c, s, x, z).is_some(),
-                None => false,
-            };
-            // (3, 4: what the wave will make of it, not reached yet)
-            cache[ix] = if cleared { 3 } else { 4 };
-        }
-        if cache[ix] == 1 || cache[ix] == 3 { Col::Cleared } else { Col::Kept }
-    }) };
+    let tb = if !need {
+        Blocks::default()
+    } else {
+        tidy(x0, z0, x1, z1, 40, -1, |x, z| {
+            let (i, k) = (x - bx + RD_READ, z - bz + RD_READ);
+            if i < 0 || k < 0 || i >= RD_GW || k >= RD_GW {
+                return Col::Kept;
+            }
+            let ix = (k * RD_GW + i) as usize;
+            if cache[ix] == 0 {
+                let (dx, dz) = (f64::from(x) + 0.5 - s.cx, f64::from(z) + 0.5 - s.cz);
+                let cleared = match at(land, bx, bz, x, z) {
+                    Some(c) if c.fluid => false,
+                    // (well within the flattened land: cleared through, whatever its edge does)
+                    Some(_) if dx * dx + dz * dz < (0.86 * RD_FLAT).powi(2) => true,
+                    // (well past it: only a tree knocked flat)
+                    Some(c) if dx * dx + dz * dz > (1.14 * RD_FLAT).powi(2) && c.trunk < 3 => false,
+                    Some(c) => new_ground(c, s, x, z).is_some(),
+                    None => false,
+                };
+                // (3, 4: what the wave will make of it, not reached yet)
+                cache[ix] = if cleared { 3 } else { 4 };
+            }
+            if cache[ix] == 1 || cache[ix] == 3 {
+                Col::Cleared
+            } else {
+                Col::Kept
+            }
+        })
+    };
     // (what hangs over a column left as it was reaches no higher than what the read saw on it: the runs cut to that, and
     // none where nothing stood over its ground)
     let mut tb = tb;
@@ -1299,7 +1701,12 @@ fn rd_blast_part(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, cache: &
     let mut due = Due::default();
     rd_fell(&mut due, land, s, used, wave, bx, bz, &cells);
     due.push(q);
-    let tall: i32 = cells.iter().filter_map(|&(x, z)| at(land, bx, bz, x, z)).filter(|c| !c.fluid).map(|c| (c.top - c.g).max(0)).sum();
+    let tall: i32 = cells
+        .iter()
+        .filter_map(|&(x, z)| at(land, bx, bz, x, z))
+        .filter(|c| !c.fluid)
+        .map(|c| (c.top - c.g).max(0))
+        .sum();
     1.0 + f64::from(tall) / cells.len().max(1) as f64 / 35.0
 }
 
@@ -1307,7 +1714,16 @@ fn rd_blast_part(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, cache: &
 /// their crowns, stripped off near it), each put in once the wave has swept the land it lies on.
 // (a cheap hash: the standard one costs far more fuel a lookup)
 type Used = crate::ground::FxSet<(i32, i32)>;
-fn rd_fell(due: &mut Due, land: &Land, s: &Shape, used: &mut Used, wave: &Wave, bx: i32, bz: i32, cells: &[(i32, i32)]) {
+fn rd_fell(
+    due: &mut Due,
+    land: &Land,
+    s: &Shape,
+    used: &mut Used,
+    wave: &Wave,
+    bx: i32,
+    bz: i32,
+    cells: &[(i32, i32)],
+) {
     // (a column a log may lie on: flattened, not the crater or its rim, dry, its ground near the last one's)
     let lie = |x: i32, z: i32, gy: i32| -> Option<i32> {
         let c = at(land, bx, bz, x, z)?;
@@ -1323,7 +1739,9 @@ fn rd_fell(due: &mut Due, land: &Land, s: &Shape, used: &mut Used, wave: &Wave, 
     };
     for &(x, z) in cells {
         crate::meter::spend(40);
-        let Some(c) = at(land, bx, bz, x, z) else { continue };
+        let Some(c) = at(land, bx, bz, x, z) else {
+            continue;
+        };
         if c.trunk < 3 || c.fluid {
             continue;
         }
@@ -1332,8 +1750,18 @@ fn rd_fell(due: &mut Due, land: &Land, s: &Shape, used: &mut Used, wave: &Wave, 
             continue;
         }
         let (dx, dz) = (a.cos(), a.sin());
-        let (sx, sz, log) = if dx.abs() > dz.abs() { (dx.signum() as i32, 0, LOG_X[c.wood as usize]) } else { (0, dz.signum() as i32, LOG_Z[c.wood as usize]) };
-        let h = |kk: u32| mh((x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32, s.seed, kk);
+        let (sx, sz, log) = if dx.abs() > dz.abs() {
+            (dx.signum() as i32, 0, LOG_X[c.wood as usize])
+        } else {
+            (0, dz.signum() as i32, LOG_Z[c.wood as usize])
+        };
+        let h = |kk: u32| {
+            mh(
+                (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32,
+                s.seed,
+                kk,
+            )
+        };
         let want = (i32::from(c.trunk) - 1).clamp(2, 4 + (h(1) * 4.0) as i32);
         let mut last = None;
         let mut gy = c.g;
@@ -1352,7 +1780,13 @@ fn rd_fell(due: &mut Due, land: &Land, s: &Shape, used: &mut Used, wave: &Wave, 
         // (the crown crushed round its end, further out where the blast has not stripped it)
         if let (Some((lx, lz)), true) = (last, r > 110.0 && c.leaves != 255) {
             let leaves = LEAVES[c.leaves as usize];
-            for (ox, oz) in [(sx, sz), (sz, sx), (-sz, -sx), (sx + sz, sz + sx), (sx - sz, sz - sx)] {
+            for (ox, oz) in [
+                (sx, sz),
+                (sz, sx),
+                (-sz, -sx),
+                (sx + sz, sz + sx),
+                (sx - sz, sz - sx),
+            ] {
                 let (fx, fz) = (lx + ox, lz + oz);
                 if used.contains(&(fx, fz)) {
                     continue;
@@ -1367,8 +1801,16 @@ fn rd_fell(due: &mut Due, land: &Land, s: &Shape, used: &mut Used, wave: &Wave, 
             continue;
         }
         // (down once the wave has swept the farthest of it, a ring past)
-        let far = put.iter().map(|&(px, pz, _, _)| (f64::from(px) + 0.5 - s.cx).hypot(f64::from(pz) + 0.5 - s.cz)).fold(0.0, f64::max);
-        let b = due.get(put.iter().map(|&(px, pz, _, _)| wave.chunk(s.cx, s.cz, px, pz)).fold(wave.at(far + RD_RING + 1.0), f32::max) + 0.05);
+        let far = put
+            .iter()
+            .map(|&(px, pz, _, _)| (f64::from(px) + 0.5 - s.cx).hypot(f64::from(pz) + 0.5 - s.cz))
+            .fold(0.0, f64::max);
+        let b = due.get(
+            put.iter()
+                .map(|&(px, pz, _, _)| wave.chunk(s.cx, s.cz, px, pz))
+                .fold(wave.at(far + RD_RING + 1.0), f32::max)
+                + 0.05,
+        );
         for (px, pz, y, m) in put {
             b.run(px, pz, y, y, m);
         }
@@ -1408,8 +1850,13 @@ fn rd_rubble(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, wave: &Wave)
         if r > RD_CRATER_R * 1.8 && (r > reach || rng.next() > 0.1 + 0.9 * ray) {
             continue;
         }
-        let (x, z) = ((s.cx + a.cos() * r).floor() as i32, (s.cz + a.sin() * r).floor() as i32);
-        let Some(c) = at(land, bx, bz, x, z) else { continue };
+        let (x, z) = (
+            (s.cx + a.cos() * r).floor() as i32,
+            (s.cz + a.sin() * r).floor() as i32,
+        );
+        let Some(c) = at(land, bx, bz, x, z) else {
+            continue;
+        };
         if c.fluid || used.contains(&(x, z)) || wet_near(land, bx, bz, x, z) {
             continue;
         }
@@ -1442,10 +1889,16 @@ fn rd_rubble(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, wave: &Wave)
     let wood = (0..9).max_by_key(|&i| woods[i]).unwrap_or(0);
     if woods[wood] > 0 {
         for n in 0..1200 {
-            let r = RD_CRATER_R * 1.45 + (RD_FLAT * 1.1 + RD_BAND - RD_CRATER_R * 1.45) * rng.next().powf(0.8);
+            let r = RD_CRATER_R * 1.45
+                + (RD_FLAT * 1.1 + RD_BAND - RD_CRATER_R * 1.45) * rng.next().powf(0.8);
             let a = rng.uniform(0.0, TAU);
-            let (x, z) = ((s.cx + a.cos() * r).floor() as i32, (s.cz + a.sin() * r).floor() as i32);
-            let Some(c) = at(land, bx, bz, x, z) else { continue };
+            let (x, z) = (
+                (s.cx + a.cos() * r).floor() as i32,
+                (s.cz + a.sin() * r).floor() as i32,
+            );
+            let Some(c) = at(land, bx, bz, x, z) else {
+                continue;
+            };
             if c.fluid || used.contains(&(x, z)) || wet_near(land, bx, bz, x, z) {
                 continue;
             }
@@ -1454,7 +1907,15 @@ fn rd_rubble(q: &mut Plan, land: &Land, s: &Shape, used: &mut Used, wave: &Wave)
                 None if c.top <= c.g + 1 && c.trunk == 0 => c.g + 1,
                 _ => continue,
             };
-            let m = if n % 6 == 0 { if rng.next() < 0.5 { LOG_X[wood] } else { LOG_Z[wood] } } else { LEAVES[wood] };
+            let m = if n % 6 == 0 {
+                if rng.next() < 0.5 {
+                    LOG_X[wood]
+                } else {
+                    LOG_Z[wood]
+                }
+            } else {
+                LEAVES[wood]
+            };
             due.get(lands(r, rng.next())).run(x, z, y, y, m);
             used.insert((x, z));
         }
@@ -1483,7 +1944,9 @@ fn rd_thrown(q: &mut Plan, land: &Land, s: &Shape, part: u64) {
         let a = rng.uniform(0.0, TAU);
         let (x, z) = (s.cx + a.cos() * r, s.cz + a.sin() * r);
         let (ix, iz) = (x.floor() as i32, z.floor() as i32);
-        let Some(c) = at(land, bx, bz, ix, iz) else { continue };
+        let Some(c) = at(land, bx, bz, ix, iz) else {
+            continue;
+        };
         if !c.known || c.fluid || wet_near(land, bx, bz, ix, iz) {
             continue;
         }
@@ -1509,7 +1972,11 @@ fn rd_thrown(q: &mut Plan, land: &Land, s: &Shape, part: u64) {
         let y = f64::from(c.g) + 1.2 + 2.5 * rng.next();
         // (as it strikes, with the shock and the carve)
         let t = RD_HIT + 0.1 + (r / 343.0) as f32 + 1.25 * rng.next().powf(1.3) as f32;
-        let keep = if rng.next() < 0.45 { "" } else { ",CancelDrop:1b" };
+        let keep = if rng.next() < 0.45 {
+            ""
+        } else {
+            ",CancelDrop:1b"
+        };
         q.ev.push((t, Act::Cmd(format!("summon minecraft:falling_block {x:.2} {y:.2} {z:.2} {{BlockState:{{Name:\"{blk}\"}},Time:1,DropItem:0b{keep},Motion:[{vx:.3}d,{vy:.3}d,{vz:.3}d]}}"))));
         n += 1;
     }
@@ -1569,7 +2036,12 @@ impl Work {
             jobs.push_back(Job::Blast(sec));
         }
         Work {
-            land: Land { cols: vec![Column::default(); (RD_GW * RD_GW) as usize], missing: vec![Vec::new(); RD_PARTS as usize], woods: [0; 9], done: false },
+            land: Land {
+                cols: vec![Column::default(); (RD_GW * RD_GW) as usize],
+                missing: vec![Vec::new(); RD_PARTS as usize],
+                woods: [0; 9],
+                done: false,
+            },
             s,
             wave: Wave::new(),
             used: Default::default(),
@@ -1594,20 +2066,34 @@ impl Work {
             return f64::INFINITY;
         }
         crate::meter::spend(400);
-        let r = if self.taken == 0 { 0.0 } else { read_reach(self.taken as i32 - 1) };
-        let mut first = self.land.missing.iter().position(|m| !m.is_empty()).unwrap_or(usize::MAX);
+        let r = if self.taken == 0 {
+            0.0
+        } else {
+            read_reach(self.taken as i32 - 1)
+        };
+        let mut first = self
+            .land
+            .missing
+            .iter()
+            .position(|m| !m.is_empty())
+            .unwrap_or(usize::MAX);
         if let Some((_, part, _, _)) = &self.retry {
             first = first.min(*part);
         }
         if first == usize::MAX {
             return r;
         }
-        let inner = if first == 0 { 0.0 } else { read_reach(first as i32 - 1) };
+        let inner = if first == 0 {
+            0.0
+        } else {
+            read_reach(first as i32 - 1)
+        };
         r.min(inner - 1.0)
     }
     /// Columns still not loaded.
     fn unloaded(&self) -> usize {
-        self.land.missing.iter().map(Vec::len).sum::<usize>() + self.retry.as_ref().map_or(0, |r| r.2.len())
+        self.land.missing.iter().map(Vec::len).sum::<usize>()
+            + self.retry.as_ref().map_or(0, |r| r.2.len())
     }
     /// Whether job `j` can be done now; and whether the jobs after it must wait for it (the wave's parts go in order).
     fn can(&self, j: &Job) -> (bool, bool) {
@@ -1653,7 +2139,15 @@ fn rd_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f32) {
             // (two a stage: the parts are small, so none is much to take in on a tick)
             for _ in 0..2.min(wk.tags.len() - wk.asked) {
                 let part = wk.asked;
-                q.ev.push((now, Act::Read { tag: wk.tags[part], columns: read_columns(bx, bz, part as i32), below: RD_BELOW, above: RD_ABOVE }));
+                q.ev.push((
+                    now,
+                    Act::Read {
+                        tag: wk.tags[part],
+                        columns: read_columns(bx, bz, part as i32),
+                        below: RD_BELOW,
+                        above: RD_ABOVE,
+                    },
+                ));
                 wk.asked += 1;
                 spent += 75.0;
             }
@@ -1670,7 +2164,12 @@ fn rd_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f32) {
                 if part == 0 {
                     // (the burst's ground from the land read, not from where the designator's ray met it: far off that is
                     // the far terrain's rough copy of it)
-                    if let Some(c) = wk.land.cols.get((RD_READ * RD_GW + RD_READ) as usize).filter(|c| c.known) {
+                    if let Some(c) = wk
+                        .land
+                        .cols
+                        .get((RD_READ * RD_GW + RD_READ) as usize)
+                        .filter(|c| c.known)
+                    {
                         wk.gy = if c.fluid { c.wtop } else { c.g } + 1;
                     }
                 }
@@ -1707,15 +2206,31 @@ fn rd_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f32) {
             if left == 0 {
                 wk.land.done = true;
             } else if now > RD_LAND_BY || stalled {
-                crate::sdk::log::write(crate::sdk::log::Level::Info, &format!("rod: {left} columns of the land never loaded; the terrain left out there"));
+                crate::sdk::log::write(
+                    crate::sdk::log::Level::Info,
+                    &format!(
+                        "rod: {left} columns of the land never loaded; the terrain left out there"
+                    ),
+                );
                 wk.land.done = true;
             } else if wk.retry.is_none() && now >= wk.rat {
                 let n = wk.land.missing.len();
-                if let Some(part) = (0..n).map(|j| (wk.rnext + j) % n).find(|&j| !wk.land.missing[j].is_empty()) {
+                if let Some(part) = (0..n)
+                    .map(|j| (wk.rnext + j) % n)
+                    .find(|&j| !wk.land.missing[j].is_empty())
+                {
                     let cols = std::mem::take(&mut wk.land.missing[part]);
                     crate::meter::spend(40 * cols.len() as u64);
                     let tag = crate::columns::new_tag();
-                    q.ev.push((now, Act::Read { tag, columns: cols.clone(), below: RD_BELOW, above: RD_ABOVE }));
+                    q.ev.push((
+                        now,
+                        Act::Read {
+                            tag,
+                            columns: cols.clone(),
+                            below: RD_BELOW,
+                            above: RD_ABOVE,
+                        },
+                    ));
                     wk.retry = Some((tag, part, cols, now));
                     wk.rnext = part + 1;
                     // (the next a little later: the world given time to load them)
@@ -1749,7 +2264,11 @@ fn rd_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f32) {
             // (what the job is expected to cost, on top of what its loops count: `meter` reads high, not low)
             crate::meter::spend((c * RD_UNIT) as u64);
             let job = wk.jobs.remove(i).unwrap_or(Job::Rubble);
-            let job_kind = match &job { Job::Thrown(_) => 0, Job::Rubble => 1, Job::Blast(_) => 2 };
+            let job_kind = match &job {
+                Job::Thrown(_) => 0,
+                Job::Rubble => 1,
+                Job::Blast(_) => 2,
+            };
             match job {
                 Job::Thrown(part) => rd_thrown(q, &wk.land, &wk.s, part),
                 Job::Rubble => {
@@ -1758,11 +2277,16 @@ fn rd_work(q: &mut Plan, w: Rc<RefCell<Work>>, now: f32) {
                 }
                 Job::Blast(sec) => {
                     let wave = wk.wave.clone();
-                    let k = rd_blast_part(q, &wk.land, &wk.s, &mut wk.used, &mut wk.made, &wave, &sec);
+                    let k =
+                        rd_blast_part(q, &wk.land, &wk.s, &mut wk.used, &mut wk.made, &wave, &sec);
                     spent += c * (k - 1.0);
                 }
             }
-            crate::trace(match &job_kind { 0 => "rd thrown", 1 => "rd rubble", _ => "rd blast" });
+            crate::trace(match &job_kind {
+                0 => "rd thrown",
+                1 => "rd rubble",
+                _ => "rd blast",
+            });
         }
         !wk.jobs.is_empty()
     };
@@ -1807,10 +2331,25 @@ fn rd_far(dist: f64) -> f32 {
 /// (silent), the shockwave, the fountain of rock and the column of dust, the dust ring racing out over the land and
 /// over the player late by how far they are, with the crack-boom, its jolt and its push, the debris coming down, the
 /// rumble after; the column falling back and spreading.
-pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _dimension: &str, shader_seed: f32, me: [f64; 3]) -> Vec<(f32, Act)> {
+pub(super) fn rod_plan(
+    laser: &'static Laser,
+    target: &Target,
+    terrain: bool,
+    _dimension: &str,
+    shader_seed: f32,
+    me: [f64; 3],
+) -> Vec<(f32, Act)> {
     let [bx, by, bz] = target.block;
-    let seed = (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
-    let mut p = Plan { laser, ev: Vec::new(), rng: Rng::new(seed as u64), bx, by, bz };
+    let seed =
+        (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
+    let mut p = Plan {
+        laser,
+        ev: Vec::new(),
+        rng: Rng::new(seed as u64),
+        bx,
+        by,
+        bz,
+    };
     let (cx, cz) = (f64::from(bx) + 0.5, f64::from(bz) + 0.5);
     let gy = f64::from(by) + 1.0;
     let rel = [me[0] - cx, me[1] - gy, me[2] - cz];
@@ -1823,7 +2362,13 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
         let s = shader_seed;
         p.later(0.05, move |q| {
             q.ev.push((0.05, Act::Table(rd_table(s, rel))));
-            q.ev.push((0.05, Act::Words { index: RD_DB as u32, words: rd_debris_words(s as u32) }));
+            q.ev.push((
+                0.05,
+                Act::Words {
+                    index: RD_DB as u32,
+                    words: rd_debris_words(s as u32),
+                },
+            ));
         });
     }
     // (and the land's shape round it, asked of the world as it starts, the heightfield on a later tick)
@@ -1832,8 +2377,18 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
         let columns = Rc::new(rd_hf_columns(bx, bz, reach));
         let tag = crate::ground::new_tag();
         let cols = columns.clone();
-        p.later(0.1, move |q| q.ev.push((0.1, Act::Survey { tag, columns: cols.to_vec() })));
-        p.later(0.4, move |q| rd_hf_step(q, tag, columns, reach, rel, by + 1, 0.4));
+        p.later(0.1, move |q| {
+            q.ev.push((
+                0.1,
+                Act::Survey {
+                    tag,
+                    columns: cols.to_vec(),
+                },
+            ))
+        });
+        p.later(0.4, move |q| {
+            rd_hf_step(q, tag, columns, reach, rel, by + 1, 0.4)
+        });
     }
 
     // ---- the fall: silent, but for a faint hiss right at the end, cut dead on the impact ----------------------------
@@ -1841,10 +2396,15 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
     // ---- the impact: the flash is silent; the ground's answer first, felt more than heard ---------------------------
     let tg = RD_HIT + (dist / RD_GROUND_V) as f32;
     let gap = RD_HIT + late - tg;
-    let gv = ((1.0 / (1.0 + dist / 1200.0)).clamp(0.35, 1.0) * (f64::from(gap - 0.05) / 0.9).clamp(0.3, 1.0).powf(1.2)) as f32;
+    let gv = ((1.0 / (1.0 + dist / 1200.0)).clamp(0.35, 1.0)
+        * (f64::from(gap - 0.05) / 0.9).clamp(0.3, 1.0).powf(1.2)) as f32;
     p.csound(tg - 0.02, "ground", 10.0 * gv, 1.0);
     if gap > 0.08 {
-        p.shake(tg, 0.45 * (2.0 / (1.0 + dist / 400.0)).clamp(0.35, 1.0) as f32, 0.5);
+        p.shake(
+            tg,
+            0.45 * (2.0 / (1.0 + dist / 400.0)).clamp(0.35, 1.0) as f32,
+            0.5,
+        );
     }
     // ---- the air's: the crack-boom, the jolt and the push as the front passes, the rumble after ---------------------
     let arrive = RD_HIT + late;
@@ -1853,13 +2413,38 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
         p.csound(arrive - 0.02, "blast", 10.0 * (1.0 - far), 1.0);
     }
     if far > 0.0 {
-        p.csound(arrive - 0.02, "blast_far", 10.0 * far * ((1.25 / (1.0 + dist / 2000.0)).min(1.0) as f32), 1.0);
+        p.csound(
+            arrive - 0.02,
+            "blast_far",
+            10.0 * far * ((1.25 / (1.0 + dist / 2000.0)).min(1.0) as f32),
+            1.0,
+        );
     }
     p.csound(arrive + 1.0, "rumble", 10.0, 1.0);
     // (the rod left standing in the crater humming as it cools: heard round it, where it stands, not in the ears)
-    p.ev.push((arrive + 1.0, Act::Sound { event: laser.sound("hum"), at: Some([cx, gy - 20.0, cz]), volume: 1.0, pitch: 1.0 }));
-    rd_jolt(&mut p, arrive, (2.0 / (1.0 + dist / 400.0)).clamp(0.3, 1.0) as f32);
-    p.ev.push((arrive, Act::Shove { from: [cx, gy, cz], out: RD_KNOCK_OUT, up: RD_KNOCK_UP, reach: RD_KNOCK_REACH }));
+    p.ev.push((
+        arrive + 1.0,
+        Act::Sound {
+            event: laser.sound("hum"),
+            at: Some([cx, gy - 20.0, cz]),
+            volume: 1.0,
+            pitch: 1.0,
+        },
+    ));
+    rd_jolt(
+        &mut p,
+        arrive,
+        (2.0 / (1.0 + dist / 400.0)).clamp(0.3, 1.0) as f32,
+    );
+    p.ev.push((
+        arrive,
+        Act::Shove {
+            from: [cx, gy, cz],
+            out: RD_KNOCK_OUT,
+            up: RD_KNOCK_UP,
+            reach: RD_KNOCK_REACH,
+        },
+    ));
     let mut ts = arrive + 6.0;
     while ts < arrive + 12.0 {
         let s = p.rng.uniform(0.04, 0.11) as f32 * fo;
@@ -1886,7 +2471,13 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
         p.at(t, format!("execute positioned {cx:.1} {gy} {cz:.1} run kill @e[type=!minecraft:player,type=!minecraft:falling_block,distance=..{RD_KILL}]"));
     }
     // (real dust and grit round the crater, for anyone close)
-    p.at(RD_HIT + 0.05, format!("particle minecraft:explosion_emitter {cx:.1} {:.1} {cz:.1} 12 4 12 0 12 force", gy + 2.0));
+    p.at(
+        RD_HIT + 0.05,
+        format!(
+            "particle minecraft:explosion_emitter {cx:.1} {:.1} {cz:.1} 12 4 12 0 12 force",
+            gy + 2.0
+        ),
+    );
     p.at(RD_HIT + 0.1, format!(r#"particle minecraft:block{{block_state:"minecraft:stone"}} {cx:.1} {:.1} {cz:.1} 25 10 25 1.2 800 force"#, gy + 4.0));
     for i in 0..8 {
         let t = RD_HIT + 1.0 + i as f32 * 1.5;
@@ -1900,10 +2491,22 @@ pub(super) fn rod_plan(laser: &'static Laser, target: &Target, terrain: bool, _d
             p.at(0.0, format!("forceload add {x0} {z0} {x1} {z1}"));
         }
         for [x0, z0, x1, z1] in &load {
-            p.ev.push((laser.length - 1.0, Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}"))));
+            p.ev.push((
+                laser.length - 1.0,
+                Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}")),
+            ));
         }
         // the land's work, one chain of stages from as it starts: its changes going in from the middle out with the wave
-        let shape = Shape { cx, cz, ph: [TAU * mh(1, geo.seed, 0xc1), TAU * mh(2, geo.seed, 0xc1), TAU * mh(3, geo.seed, 0xc1)], seed: geo.seed };
+        let shape = Shape {
+            cx,
+            cz,
+            ph: [
+                TAU * mh(1, geo.seed, 0xc1),
+                TAU * mh(2, geo.seed, 0xc1),
+                TAU * mh(3, geo.seed, 0xc1),
+            ],
+            seed: geo.seed,
+        };
         // (its state made on a stage of its own, not as it fires: the land's square of columns is some megabytes)
         p.later(0.15, move |q| {
             crate::meter::spend(9_000_000);
@@ -1924,15 +2527,25 @@ mod table {
     #[ignore]
     fn rd_write_table() {
         let seed: f32 = std::env::var("CB_SEED").map_or(37.0, |v| v.parse().unwrap());
-        let me: Vec<f64> = std::env::var("PL_ME").map_or(vec![0.0, 70.0, 300.0], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+        let me: Vec<f64> = std::env::var("PL_ME").map_or(vec![0.0, 70.0, 300.0], |v| {
+            v.split(',').map(|x| x.parse().unwrap()).collect()
+        });
         let rel = [me[0] - 0.5, me[1] - 65.0, me[2] - 0.5];
         let mut w = super::rd_table(seed, rel);
         // (the land's shape, as tools/preview draws it: RD_HILLS=H its hills (main.rs's hills_h), flat otherwise)
         let hills: f64 = std::env::var("PL_HILLS").map_or(0.0, |v| v.parse().unwrap());
         let reach = super::rd_hf_reach(rel[0].hypot(rel[2]));
-        let f = |x: f64, z: f64| hills * (0.5 * (x * 0.045 + 0.7).sin() * (z * 0.038).cos() + 0.5 * (x * 0.013 - z * 0.017).sin());
+        let f = |x: f64, z: f64| {
+            hills
+                * (0.5 * (x * 0.045 + 0.7).sin() * (z * 0.038).cos()
+                    + 0.5 * (x * 0.013 - z * 0.017).sin())
+        };
         // (PL_FLUSH=1: moved so the target's own ground is the target's, as the preview's `flush=1` draws it)
-        let f0 = if std::env::var("PL_FLUSH").is_ok_and(|v| v == "1") { f(0.5, 0.5) } else { 0.0 };
+        let f0 = if std::env::var("PL_FLUSH").is_ok_and(|v| v == "1") {
+            f(0.5, 0.5)
+        } else {
+            0.0
+        };
         let heights: Vec<Option<f64>> = super::rd_hf_columns(0, 0, reach)
             .iter()
             .map(|&(x, z)| Some(f(f64::from(x) + 0.5, f64::from(z) + 0.5) - f0))
@@ -1943,7 +2556,11 @@ mod table {
         let db = super::rd_debris_words(seed as u32);
         w.resize(super::RD_DB + db.len(), 0);
         w[super::RD_DB..].copy_from_slice(&db);
-        let text: String = w.iter().enumerate().map(|(i, v)| format!("{i} {v}u\n")).collect();
+        let text: String = w
+            .iter()
+            .enumerate()
+            .map(|(i, v)| format!("{i} {v}u\n"))
+            .collect();
         std::fs::write(std::env::var("CB_OUT").unwrap(), text).unwrap();
     }
 }
@@ -1955,29 +2572,61 @@ mod tests {
 
     #[test]
     fn rod_sounds_are_its_own_and_arrive_late_by_the_distance() {
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
         let sounds = |z: f64| -> Vec<(f32, String, f32)> {
-            plan(&crate::lasers::ROD, &target, false, "minecraft:overworld", 37.0, [10.5, 66.0, z], 0)
-                .into_iter()
-                .filter_map(|(t, a)| if let Act::Sound { event, volume, .. } = a { Some((t, event, volume)) } else { None })
-                .collect()
+            plan(
+                &crate::lasers::ROD,
+                &target,
+                false,
+                "minecraft:overworld",
+                37.0,
+                [10.5, 66.0, z],
+                0,
+            )
+            .into_iter()
+            .filter_map(|(t, a)| {
+                if let Act::Sound { event, volume, .. } = a {
+                    Some((t, event, volume))
+                } else {
+                    None
+                }
+            })
+            .collect()
         };
         let near = sounds(200.0);
-        let has = |v: &[(f32, String, f32)], s: &str| v.iter().find(|e| e.1 == format!("orbital:rod.{s}")).map(|e| e.0);
+        let has = |v: &[(f32, String, f32)], s: &str| {
+            v.iter()
+                .find(|e| e.1 == format!("orbital:rod.{s}"))
+                .map(|e| e.0)
+        };
         for s in ["hiss", "blast", "ground", "debris", "rumble", "hum"] {
             assert!(has(&near, s).is_some(), "{s}");
         }
         assert!(has(&near, "blast_far").is_none());
         // (the fall is silent but for the hiss, cut on the impact; the flash too: nothing of the impact is heard until
         // the ground and the air carry it)
-        assert!(near.iter().all(|e| e.1.ends_with("hiss") || e.0 > RD_HIT), "{near:?}");
+        assert!(
+            near.iter().all(|e| e.1.ends_with("hiss") || e.0 > RD_HIT),
+            "{near:?}"
+        );
         assert!((has(&near, "hiss").unwrap() - (RD_HIT - RD_HISS)).abs() < 1e-4);
         let far = sounds(1500.0);
-        assert!(has(&far, "blast").is_none() && has(&far, "blast_far").is_some() && has(&far, "debris").is_none());
+        assert!(
+            has(&far, "blast").is_none()
+                && has(&far, "blast_far").is_some()
+                && has(&far, "debris").is_none()
+        );
         assert!(has(&far, "blast_far").unwrap() > has(&near, "blast").unwrap() + 3.0);
         assert!(has(&far, "ground").unwrap() < has(&far, "blast_far").unwrap());
         // (the crack-boom from 200 blocks off as far behind the impact as the sound takes)
-        assert!((has(&near, "blast").unwrap() - (RD_HIT + (200.0f64.hypot(1.0) / 343.0) as f32 - 0.02)).abs() < 0.02);
+        assert!(
+            (has(&near, "blast").unwrap() - (RD_HIT + (200.0f64.hypot(1.0) / 343.0) as f32 - 0.02))
+                .abs()
+                < 0.02
+        );
     }
 
     #[test]
@@ -1996,7 +2645,10 @@ mod tests {
             while t < f64::from(RD_HIT) {
                 t += 0.02;
                 let q = g.pos(t.min(f64::from(RD_HIT)));
-                assert!(q[1] <= last[1] + 1e-9 && q[1] >= RD_BURST - 1e-6, "{t} {q:?}");
+                assert!(
+                    q[1] <= last[1] + 1e-9 && q[1] >= RD_BURST - 1e-6,
+                    "{t} {q:?}"
+                );
                 last = q;
             }
             // (the last second very fast: over a third of the fall, ending at over 1,500 blocks a second)
@@ -2008,7 +2660,11 @@ mod tests {
             let v = |t: f64| (g.pos(t - 0.01)[1] - g.pos(t + 0.01)[1]) / 0.02;
             let hit = f64::from(RD_HIT);
             let end = v(hit - 0.01);
-            assert!((2000.0..2600.0).contains(&end) && end > 1.45 * v(hit - 0.5), "{end} {}", v(hit - 0.5));
+            assert!(
+                (2000.0..2600.0).contains(&end) && end > 1.45 * v(hit - 0.5),
+                "{end} {}",
+                v(hit - 0.5)
+            );
             assert!(end / 60.0 < 45.0);
             let mut t = hit - 1.0;
             while t < hit - 0.06 {
@@ -2046,17 +2702,30 @@ mod tests {
         assert_eq!(f32::from_bits(w[0]), RD_HN as f32);
         let cell = |x: f64, z: f64| {
             let step = 2.0 * reach / (RD_HN - 1) as f64;
-            let (i, k) = (((x + reach) / step).round() as usize, ((z + reach) / step).round() as usize);
+            let (i, k) = (
+                ((x + reach) / step).round() as usize,
+                ((z + reach) / step).round() as usize,
+            );
             let v = w[8 + k * RD_HN + i];
-            (f64::from(v & 0xffff) / 8.0 - 512.0, f64::from((v >> 16) & 0xff) / 255.0)
+            (
+                f64::from(v & 0xffff) / 8.0 - 512.0,
+                f64::from((v >> 16) & 0xff) / 255.0,
+            )
         };
         let step = 2.0 * reach / (RD_HN - 1) as f64;
-        assert!(cell(-reach + 10.0 * step, -reach + 10.0 * step).0.abs() < 1.0, "the trunk stays");
+        assert!(
+            cell(-reach + 10.0 * step, -reach + 10.0 * step).0.abs() < 1.0,
+            "the trunk stays"
+        );
         assert!((cell(0.0, 150.0).0 - 30.0).abs() < 4.0);
         assert!(cell(0.0, 200.0).1 > 0.5, "{:?}", cell(0.0, 200.0));
         assert!(cell(0.0, -200.0).1 < 0.05 && cell(0.0, 60.0).1 < 0.05);
         // (the land not loaded: the mean of what was, a little over the flat with the ridge in it)
-        assert!(cell(reach, reach).0 > 0.0 && cell(reach, reach).0 < 5.0, "{:?}", cell(reach, reach));
+        assert!(
+            cell(reach, reach).0 > 0.0 && cell(reach, reach).0 < 5.0,
+            "{:?}",
+            cell(reach, reach)
+        );
     }
 
     /// A forest on rolling land (its ground about 64): oaks now and then, a pond south-west of the target.
@@ -2092,20 +2761,55 @@ mod tests {
     /// the forest only half loaded (nothing east of x 150).
     fn worst(land: u8, x: i32, z: i32, below: u32, above: u32) -> Option<(i32, Vec<&'static str>)> {
         let (below, above) = (below as i32, above as i32);
-        let make = |top: i32, f: &dyn Fn(i32) -> &'static str| Some((top, (top - below..top + above).map(f).collect()));
+        let make = |top: i32, f: &dyn Fn(i32) -> &'static str| {
+            Some((top, (top - below..top + above).map(f).collect()))
+        };
         match land {
-            5 => make(62, &|y| if y < 20 { "minecraft:stone" } else if y <= 62 { "minecraft:water" } else { "minecraft:air" }),
+            5 => make(62, &|y| {
+                if y < 20 {
+                    "minecraft:stone"
+                } else if y <= 62 {
+                    "minecraft:water"
+                } else {
+                    "minecraft:air"
+                }
+            }),
             6 => {
                 let wet = (f64::from(x) * 0.031).sin() * (f64::from(z) * 0.027).cos() > 0.3;
                 if wet {
-                    make(62, &|y| if y < 52 { "minecraft:sand" } else if y <= 62 { "minecraft:water" } else { "minecraft:air" })
+                    make(62, &|y| {
+                        if y < 52 {
+                            "minecraft:sand"
+                        } else if y <= 62 {
+                            "minecraft:water"
+                        } else {
+                            "minecraft:air"
+                        }
+                    })
                 } else {
-                    make(66, &|y| if y < 66 { "minecraft:dirt" } else if y == 66 { "minecraft:grass_block" } else { "minecraft:air" })
+                    make(66, &|y| {
+                        if y < 66 {
+                            "minecraft:dirt"
+                        } else if y == 66 {
+                            "minecraft:grass_block"
+                        } else {
+                            "minecraft:air"
+                        }
+                    })
                 }
             }
             7 => {
-                let g = (100.0 + 60.0 * (f64::from(x) * 0.02).sin() * (f64::from(z) * 0.025).cos()).round() as i32;
-                make(g, &move |y| if y < g { "minecraft:stone" } else if y == g { "minecraft:snow_block" } else { "minecraft:air" })
+                let g = (100.0 + 60.0 * (f64::from(x) * 0.02).sin() * (f64::from(z) * 0.025).cos())
+                    .round() as i32;
+                make(g, &move |y| {
+                    if y < g {
+                        "minecraft:stone"
+                    } else if y == g {
+                        "minecraft:snow_block"
+                    } else {
+                        "minecraft:air"
+                    }
+                })
             }
             8 => {
                 let g = 70;
@@ -2139,12 +2843,22 @@ mod tests {
             return worst(land, x, z, below, above);
         }
         let wet = water_at(x, z);
-        let g = if land == 0 { ground_h(x, z) } else { wet.map_or(64, |w| w.0) };
+        let g = if land == 0 {
+            ground_h(x, z)
+        } else {
+            wet.map_or(64, |w| w.0)
+        };
         // (10: flat open land, its ground at 64, nothing on it)
         let t = wet.is_none() && tree(x, z) && land != 10;
         let block = |y: i32| -> &'static str {
             if let Some((bed, top)) = wet {
-                return if y < bed { "minecraft:dirt" } else if y <= top { "minecraft:water" } else { "minecraft:air" };
+                return if y < bed {
+                    "minecraft:dirt"
+                } else if y <= top {
+                    "minecraft:water"
+                } else {
+                    "minecraft:air"
+                };
             }
             if land == 1 && y < g - 8 && y >= g - 14 {
                 return "minecraft:water";
@@ -2165,7 +2879,13 @@ mod tests {
                 "minecraft:air"
             }
         };
-        let top = if let Some((_, w)) = wet { w } else if t { g + 9 } else { g + 2 };
+        let top = if let Some((_, w)) = wet {
+            w
+        } else if t {
+            g + 9
+        } else {
+            g + 2
+        };
         let (below, above) = (below as i32, above as i32);
         Some((top, (top - below..top + above).map(block).collect()))
     }
@@ -2176,14 +2896,32 @@ mod tests {
     fn played_all(terrain: bool) -> (Vec<(f32, Blocks)>, Vec<(f32, String)>) {
         crate::columns::clear();
         let mut cmds = Vec::new();
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let mut ev = plan(&crate::lasers::ROD, &target, terrain, "minecraft:overworld", 37.0, [10.5, 66.0, 400.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let mut ev = plan(
+            &crate::lasers::ROD,
+            &target,
+            terrain,
+            "minecraft:overworld",
+            37.0,
+            [10.5, 66.0, 400.0],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut out = Vec::new();
         let mut table = false;
         while let Some((t, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| column(x, z, below, above)),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                    column(x, z, below, above)
+                }),
                 Act::Blocks(b) => out.push((t, *b)),
                 Act::Cmd(c) => cmds.push((t, c)),
                 Act::Table(w) => {
@@ -2210,28 +2948,72 @@ mod tests {
         // nothing that burns or flows is placed; no water placed at all
         for f in &fills {
             for bad in ["lava ", "magma", "sand ", "concrete_powder", "water "] {
-                assert!(!f.contains(&format!(" minecraft:{bad}")) || f.contains(" replace "), "{f}");
+                assert!(
+                    !f.contains(&format!(" minecraft:{bad}")) || f.contains(" replace "),
+                    "{f}"
+                );
             }
         }
         // the middle dug about RD_CRATER_D deep
-        let mid = fills.iter().find(|f| f.starts_with("fill 10 ") && f.contains(" -3 10 ") && f.ends_with("minecraft:air strict")).expect("the middle dug");
+        let mid = fills
+            .iter()
+            .find(|f| {
+                f.starts_with("fill 10 ")
+                    && f.contains(" -3 10 ")
+                    && f.ends_with("minecraft:air strict")
+            })
+            .expect("the middle dug");
         let y0: i32 = mid.split_whitespace().nth(2).unwrap().parse().unwrap();
-        assert!((ground_h(10, -3) - y0 + 1 - RD_CRATER_D as i32).abs() <= 1, "{mid}");
+        assert!(
+            (ground_h(10, -3) - y0 + 1 - RD_CRATER_D as i32).abs() <= 1,
+            "{mid}"
+        );
         // a punch, not a bowl: still most of its depth most of the way out to its edge
         assert!(bowl(0.8) > 0.75 * RD_CRATER_D && bowl(0.97) < 0.4 * RD_CRATER_D);
         // its floor fractured and fused into dark glass in patches; its rim heaped with the deep rock turned over on top
-        assert!(fills.iter().any(|f| f.ends_with("minecraft:tinted_glass strict") || f.ends_with("minecraft:obsidian strict")));
+        assert!(
+            fills
+                .iter()
+                .any(|f| f.ends_with("minecraft:tinted_glass strict")
+                    || f.ends_with("minecraft:obsidian strict"))
+        );
         // hallowed: its lining white and gold, lit by veins of light; its rim bleached; the grass round it blessed
-        let count = |m: &str| fills.iter().filter(|f| f.contains(&format!("minecraft:{m} "))).count();
-        assert!(count("quartz_block") + count("smooth_quartz") + count("quartz_pillar") + count("chiseled_quartz_block") > 200);
-        assert!(count("gold_block") > 20 && count("glowstone") + count("shroomlight") > 20 && count("calcite") > 100);
-        assert!(count("white_concrete") > 50 && count("pale_moss_block") > 100 && count("lily_of_the_valley") + count("oxeye_daisy") > 5);
+        let count = |m: &str| {
+            fills
+                .iter()
+                .filter(|f| f.contains(&format!("minecraft:{m} ")))
+                .count()
+        };
+        assert!(
+            count("quartz_block")
+                + count("smooth_quartz")
+                + count("quartz_pillar")
+                + count("chiseled_quartz_block")
+                > 200
+        );
+        assert!(
+            count("gold_block") > 20
+                && count("glowstone") + count("shroomlight") > 20
+                && count("calcite") > 100
+        );
+        assert!(
+            count("white_concrete") > 50
+                && count("pale_moss_block") > 100
+                && count("lily_of_the_valley") + count("oxeye_daisy") > 5
+        );
         // rubble strewn in rays far out, past the flattened land's middle
         let far_rubble = fills
             .iter()
             .filter(|f| {
-                let w: Vec<f64> = f.split_whitespace().skip(1).take(6).map(|v| v.parse().unwrap_or(0.0)).collect();
-                w[1] == w[4] && (w[0] - 10.0).hypot(w[2] + 3.0) > 180.0 && (f.ends_with("calcite strict") || f.ends_with("quartz_block strict"))
+                let w: Vec<f64> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(6)
+                    .map(|v| v.parse().unwrap_or(0.0))
+                    .collect();
+                w[1] == w[4]
+                    && (w[0] - 10.0).hypot(w[2] + 3.0) > 180.0
+                    && (f.ends_with("calcite strict") || f.ends_with("quartz_block strict"))
             })
             .count();
         assert!(far_rubble > 10, "{far_rubble}");
@@ -2239,13 +3021,21 @@ mod tests {
         let lying = fills.iter().filter(|f| f.contains("_log[axis=")).count();
         assert!(lying > 20, "{lying}");
         // past the flattened land: crowns stripped, and some trees knocked flat there (logs lying beyond RD_FLAT)
-        let stripped = fills.iter().filter(|f| f.ends_with("minecraft:air replace minecraft:oak_leaves strict")).count();
+        let stripped = fills
+            .iter()
+            .filter(|f| f.ends_with("minecraft:air replace minecraft:oak_leaves strict"))
+            .count();
         assert!(stripped > 10, "{stripped}");
         let far_logs = fills
             .iter()
             .filter(|f| f.contains("_log[axis="))
             .filter(|f| {
-                let w: Vec<f64> = f.split_whitespace().skip(1).take(3).map(|v| v.parse().unwrap_or(0.0)).collect();
+                let w: Vec<f64> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(3)
+                    .map(|v| v.parse().unwrap_or(0.0))
+                    .collect();
                 (w[0] - 10.0).hypot(w[2] + 3.0) > RD_FLAT * 1.15
             })
             .count();
@@ -2260,7 +3050,13 @@ mod tests {
                 // (in the crater and over the flattened land past its rim; on the rim the heap may bury the crown)
                 if (r < 50.0 || (r > 100.0 && r < 140.0)) && water_at(x, z).is_none() {
                     let g = ground_h(x, z);
-                    assert!(fills.iter().any(|f| f.starts_with(&format!("fill {x} ")) && f.contains(&format!(" {z} {x} ")) && f.contains("minecraft:air") && f.contains(&format!(" {} {z} ", g + 8))), "tree at {x} {z} left standing");
+                    assert!(
+                        fills.iter().any(|f| f.starts_with(&format!("fill {x} "))
+                            && f.contains(&format!(" {z} {x} "))
+                            && f.contains("minecraft:air")
+                            && f.contains(&format!(" {} {z} ", g + 8))),
+                        "tree at {x} {z} left standing"
+                    );
                 }
             }
         }
@@ -2278,8 +3074,17 @@ mod tests {
             .iter()
             .flat_map(|(_, b)| b.as_fills())
             .filter(|f| {
-                let w: Vec<i32> = f.split_whitespace().skip(1).take(6).filter_map(|v| v.parse().ok()).collect();
-                w.len() == 6 && w[0].min(w[3]) <= bx + 8 && w[0].max(w[3]) >= bx - 8 && w[2].min(w[5]) <= bz + 8 && w[2].max(w[5]) >= bz - 8
+                let w: Vec<i32> = f
+                    .split_whitespace()
+                    .skip(1)
+                    .take(6)
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                w.len() == 6
+                    && w[0].min(w[3]) <= bx + 8
+                    && w[0].max(w[3]) >= bx - 8
+                    && w[2].min(w[5]) <= bz + 8
+                    && w[2].max(w[5]) >= bz - 8
             })
             .collect();
         let floor = ground_h(bx, bz) - RD_CRATER_D as i32;
@@ -2291,15 +3096,42 @@ mod tests {
                 cols += i32::from(rod);
                 for y in floor - RD_ROD_DOWN..=top + 2 {
                     let last = fills.iter().rev().find(|f| {
-                        let w: Vec<i32> = f.split_whitespace().skip(1).take(6).filter_map(|v| v.parse().ok()).collect();
-                        w.len() == 6 && !f.contains(" replace ") && (w[0].min(w[3])..=w[0].max(w[3])).contains(&x) && (w[1].min(w[4])..=w[1].max(w[4])).contains(&y) && (w[2].min(w[5])..=w[2].max(w[5])).contains(&z)
+                        let w: Vec<i32> = f
+                            .split_whitespace()
+                            .skip(1)
+                            .take(6)
+                            .filter_map(|v| v.parse().ok())
+                            .collect();
+                        w.len() == 6
+                            && !f.contains(" replace ")
+                            && (w[0].min(w[3])..=w[0].max(w[3])).contains(&x)
+                            && (w[1].min(w[4])..=w[1].max(w[4])).contains(&y)
+                            && (w[2].min(w[5])..=w[2].max(w[5])).contains(&z)
                     });
-                    let is_rod = last.is_some_and(|f| ["polished_blackstone", "gold_block", "chiseled_polished_blackstone", "ochre_froglight"].iter().any(|m| f.contains(&format!("minecraft:{m} "))));
+                    let is_rod = last.is_some_and(|f| {
+                        [
+                            "polished_blackstone",
+                            "gold_block",
+                            "chiseled_polished_blackstone",
+                            "ochre_froglight",
+                        ]
+                        .iter()
+                        .any(|m| f.contains(&format!("minecraft:{m} ")))
+                    });
                     let d2 = (x - bx).pow(2) + (z - bz).pow(2);
                     if !rod && d2 <= RD_ROD_RING2 && (y - floor).abs() <= 1 {
                         // (the ring of light round its foot, in its own column's floor: the land a block higher or
                         // lower there)
-                        let light = |y: i32| fills.iter().rev().find(|f| f.starts_with(&format!("fill {x} {y} {z} {x} {y} {z} "))).is_some_and(|f| f.contains("minecraft:glowstone ") || f.contains("minecraft:shroomlight "));
+                        let light = |y: i32| {
+                            fills
+                                .iter()
+                                .rev()
+                                .find(|f| f.starts_with(&format!("fill {x} {y} {z} {x} {y} {z} ")))
+                                .is_some_and(|f| {
+                                    f.contains("minecraft:glowstone ")
+                                        || f.contains("minecraft:shroomlight ")
+                                })
+                        };
                         if y == floor {
                             assert!((-1..=1).any(|k| light(floor + k)), "{x} {y} {z}: no light");
                         }
@@ -2308,7 +3140,10 @@ mod tests {
                     if rod {
                         assert_eq!(is_rod, y <= top, "{x} {y} {z}: {last:?}");
                     } else {
-                        assert!(!last.is_some_and(|f| f.contains("minecraft:polished_blackstone ")), "{x} {y} {z}: {last:?}");
+                        assert!(
+                            !last.is_some_and(|f| f.contains("minecraft:polished_blackstone ")),
+                            "{x} {y} {z}: {last:?}"
+                        );
                     }
                 }
             }
@@ -2316,19 +3151,42 @@ mod tests {
         // (round, thirteen wide; its top light; standing 80 over the land round it)
         assert_eq!(cols, 121);
         assert_eq!(RD_ROD_UP - RD_CRATER_D as i32, 80);
-        assert!(fills.iter().any(|f| f.starts_with(&format!("fill {bx} {top} {bz} ")) && f.contains("minecraft:ochre_froglight")));
+        assert!(
+            fills
+                .iter()
+                .any(|f| f.starts_with(&format!("fill {bx} {top} {bz} "))
+                    && f.contains("minecraft:ochre_froglight"))
+        );
         assert_eq!(top - ground_h(bx, bz), RD_ROD_UP - RD_CRATER_D as i32);
         // (all of it in a moment after the pit is dug, and well before the pass lets go of the rod it draws)
         let rod_in = blocks
             .iter()
-            .filter(|(_, b)| b.as_fills().iter().any(|f| ["polished_blackstone ", "ochre_froglight "].iter().any(|m| f.contains(&format!("minecraft:{m}")))))
+            .filter(|(_, b)| {
+                b.as_fills().iter().any(|f| {
+                    ["polished_blackstone ", "ochre_froglight "]
+                        .iter()
+                        .any(|m| f.contains(&format!("minecraft:{m}")))
+                })
+            })
             .map(|(t, _)| *t)
             .fold(0.0f32, f32::max);
-        assert!(rod_in > Wave::new().dug() && rod_in < RD_HIT + let_go() - 0.5, "the rod in at {rod_in:.2}, let go from {:.2}", RD_HIT + let_go());
+        assert!(
+            rod_in > Wave::new().dug() && rod_in < RD_HIT + let_go() - 0.5,
+            "the rod in at {rod_in:.2}, let go from {:.2}",
+            RD_HIT + let_go()
+        );
         // (nothing thrown out of the crater from round it, to come down on it)
         let (_, cmds) = played_all(true);
-        for (_, c) in cmds.iter().filter(|(_, c)| c.starts_with("summon minecraft:falling_block")) {
-            let w: Vec<f64> = c.split_whitespace().skip(2).take(3).map(|v| v.parse().unwrap()).collect();
+        for (_, c) in cmds
+            .iter()
+            .filter(|(_, c)| c.starts_with("summon minecraft:falling_block"))
+        {
+            let w: Vec<f64> = c
+                .split_whitespace()
+                .skip(2)
+                .take(3)
+                .map(|v| v.parse().unwrap())
+                .collect();
             assert!((w[0] - 10.5).hypot(w[2] + 2.5) >= 13.9, "{c}");
         }
     }
@@ -2337,8 +3195,17 @@ mod tests {
     /// to the rod's blocks.
     fn let_go() -> f32 {
         let src = include_str!("../../data/shaders/rod.wgsl");
-        let l = src.lines().find(|l| l.starts_with("const RD_LET_GO: f32 = ")).expect("RD_LET_GO");
-        l.trim_start_matches("const RD_LET_GO: f32 = ").split(';').next().unwrap().trim().parse().unwrap()
+        let l = src
+            .lines()
+            .find(|l| l.starts_with("const RD_LET_GO: f32 = "))
+            .expect("RD_LET_GO");
+        l.trim_start_matches("const RD_LET_GO: f32 = ")
+            .split(';')
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
     }
 
     #[test]
@@ -2348,13 +3215,27 @@ mod tests {
         // out, never a column before it was dug; the rod's blocks in well before the pass lets go of the drawn one
         for land in [0u8, 1, 3, 10] {
             LAND.with(|l| l.set(land));
-            let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-            let ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 37.0, [10.5, 66.0, 500.0], 0);
+            let target = Target {
+                block: [10, 64, -3],
+                point: [10.5, 65.0, -2.5],
+            };
+            let ev = plan(
+                &crate::lasers::ROD,
+                &target,
+                true,
+                "minecraft:overworld",
+                37.0,
+                [10.5, 66.0, 500.0],
+                0,
+            );
             let p = crate::strike::sim::play(ev, 30.0, &column);
             let wave = Wave::new();
             let open = wave.dug() + 0.5 * RD_LINE_GAP as f32;
             let mut dug: std::collections::HashMap<(i32, i32), (f32, i32)> = Default::default();
-            let mut chunk_ticks: std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>> = Default::default();
+            let mut chunk_ticks: std::collections::HashMap<
+                (i32, i32),
+                std::collections::HashSet<i32>,
+            > = Default::default();
             let (mut first, mut last) = (f32::MAX, 0.0f32);
             for (t, due, b) in &p.edits {
                 if *due > open {
@@ -2364,23 +3245,47 @@ mod tests {
                     let r = (f64::from(u.x) + 0.5 - 10.5).hypot(f64::from(u.z) + 0.5 + 2.5);
                     assert!(r < RD_CAVE as f64, "land {land}: dug at {r:.0}: {f}");
                     let air = f.ends_with(" minecraft:air strict");
-                    assert!(air || f.ends_with(" minecraft:stone replace minecraft:lava strict"), "land {land}: in the carve: {f}");
+                    assert!(
+                        air || f.ends_with(" minecraft:stone replace minecraft:lava strict"),
+                        "land {land}: in the carve: {f}"
+                    );
                     if air {
                         dug.insert((u.x, u.z), (*t, u.y));
                     }
-                    chunk_ticks.entry((u.x >> 4, u.z >> 4)).or_default().insert((t / 0.05).round() as i32);
+                    chunk_ticks
+                        .entry((u.x >> 4, u.z >> 4))
+                        .or_default()
+                        .insert((t / 0.05).round() as i32);
                     first = first.min(*t);
                     last = last.max(*t);
                 }
             }
             // (all of the crater: every column dug out down to its floor, deep in the middle)
             let crater = dug.len();
-            eprintln!("land {land}: {crater} columns dug from {first:.2} to {last:.2}, {} chunks", chunk_ticks.len());
-            assert!(crater as f64 > 0.9 * PI * RD_CRATER_R * RD_CRATER_R, "land {land}: {crater} columns dug");
-            assert!(dug.get(&(10, -3)).is_some_and(|d| d.1 <= 64 - RD_CRATER_D as i32 + 2), "land {land}: {:?}", dug.get(&(10, -3)));
-            assert!(first >= RD_HIT && last <= RD_HIT + 1.0, "land {land}: dug from {first:.2} to {last:.2}");
+            eprintln!(
+                "land {land}: {crater} columns dug from {first:.2} to {last:.2}, {} chunks",
+                chunk_ticks.len()
+            );
+            assert!(
+                crater as f64 > 0.9 * PI * RD_CRATER_R * RD_CRATER_R,
+                "land {land}: {crater} columns dug"
+            );
+            assert!(
+                dug.get(&(10, -3))
+                    .is_some_and(|d| d.1 <= 64 - RD_CRATER_D as i32 + 2),
+                "land {land}: {:?}",
+                dug.get(&(10, -3))
+            );
+            assert!(
+                first >= RD_HIT && last <= RD_HIT + 1.0,
+                "land {land}: dug from {first:.2} to {last:.2}"
+            );
             for (c, ticks) in &chunk_ticks {
-                assert_eq!(ticks.len(), 1, "land {land}: chunk {c:?} dug over the ticks {ticks:?}");
+                assert_eq!(
+                    ticks.len(),
+                    1,
+                    "land {land}: chunk {c:?} dug over the ticks {ticks:?}"
+                );
             }
             // (each dug column lined after it was dug: every block it gets other than air)
             let mut lined: std::collections::HashMap<(i32, i32), f32> = Default::default();
@@ -2401,19 +3306,41 @@ mod tests {
             }
             assert_eq!(lined.len(), crater, "land {land}: every column dug lined");
             let lined_from = lined.values().copied().fold(f32::MAX, f32::min);
-            assert!(lined_from > last, "land {land}: lined from {lined_from:.2}, before the pit was dug ({last:.2})");
+            assert!(
+                lined_from > last,
+                "land {land}: lined from {lined_from:.2}, before the pit was dug ({last:.2})"
+            );
             // (the rod and the heave first: in within a second and a quarter of the strike, the pass drawing the rod
             // well past it)
-            let rod = lined.iter().filter(|((x, z), _)| (x - 10).pow(2) + (z + 3).pow(2) < (RD_HEAVE_R * RD_HEAVE_R) as i32).map(|(_, t)| *t).fold(0.0f32, f32::max);
-            assert!(rod < RD_HIT + 1.25, "land {land}: the rod and the heave in by {rod:.2}");
-            assert!(rod + 0.5 < RD_HIT + let_go(), "land {land}: the rod in by {rod:.2}, let go from {:.2}", RD_HIT + let_go());
+            let rod = lined
+                .iter()
+                .filter(|((x, z), _)| {
+                    (x - 10).pow(2) + (z + 3).pow(2) < (RD_HEAVE_R * RD_HEAVE_R) as i32
+                })
+                .map(|(_, t)| *t)
+                .fold(0.0f32, f32::max);
+            assert!(
+                rod < RD_HIT + 1.25,
+                "land {land}: the rod and the heave in by {rod:.2}"
+            );
+            assert!(
+                rod + 0.5 < RD_HIT + let_go(),
+                "land {land}: the rod in by {rod:.2}, let go from {:.2}",
+                RD_HIT + let_go()
+            );
         }
         LAND.with(|l| l.set(0));
     }
 
     /// What the strike's edits leave in the box round the target (`r` columns round it, y0..=y1), each block the last
     /// put there (filtered edits left out).
-    fn left_in_box(blocks: &[(f32, Blocks)], (bx, bz): (i32, i32), r: i32, y0: i32, y1: i32) -> std::collections::HashMap<(i32, i32, i32), String> {
+    fn left_in_box(
+        blocks: &[(f32, Blocks)],
+        (bx, bz): (i32, i32),
+        r: i32,
+        y0: i32,
+        y1: i32,
+    ) -> std::collections::HashMap<(i32, i32, i32), String> {
         let mut out = std::collections::HashMap::new();
         let mut blocks: Vec<&(f32, Blocks)> = blocks.iter().collect();
         blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -2421,11 +3348,21 @@ mod tests {
             if f.contains(" replace ") {
                 continue;
             }
-            let w: Vec<i32> = f.split_whitespace().skip(1).take(6).filter_map(|v| v.parse().ok()).collect();
+            let w: Vec<i32> = f
+                .split_whitespace()
+                .skip(1)
+                .take(6)
+                .filter_map(|v| v.parse().ok())
+                .collect();
             if w.len() != 6 || (w[0] - bx).abs() > r || (w[2] - bz).abs() > r {
                 continue;
             }
-            let m = f.split_whitespace().nth(7).unwrap().trim_start_matches("minecraft:").to_string();
+            let m = f
+                .split_whitespace()
+                .nth(7)
+                .unwrap()
+                .trim_start_matches("minecraft:")
+                .to_string();
             for y in w[1].max(y0)..=w[4].min(y1) {
                 out.insert((w[0] - bx, y, w[2] - bz), m.clone());
             }
@@ -2447,7 +3384,12 @@ mod tests {
         // (each column's own floor, as dug (the land under it not quite level): under where it was dug out)
         let mut dug = std::collections::HashMap::new();
         for f in blocks.iter().flat_map(|(_, b)| b.as_fills()) {
-            let w: Vec<i32> = f.split_whitespace().skip(1).take(6).filter_map(|v| v.parse().ok()).collect();
+            let w: Vec<i32> = f
+                .split_whitespace()
+                .skip(1)
+                .take(6)
+                .filter_map(|v| v.parse().ok())
+                .collect();
             if w.len() == 6 && f.ends_with("minecraft:air strict") && w[4] - w[1] > 20 {
                 dug.insert((w[0] - bx, w[2] - bz), w[1] - 1);
             }
@@ -2468,8 +3410,17 @@ mod tests {
                 let h = (1..=14).rev().find(|&k| solid(x, fl + k, z)).unwrap_or(0);
                 if d2 <= RD_ROD_RING2 {
                     // (its ring of light clear: nothing over it)
-                    assert_eq!(h, 0, "{x} {z}: over the ring of light: {:?}", left.get(&(x, fl + h, z)));
-                    assert!(left.get(&(x, fl, z)).is_some_and(|m| m == "glowstone" || m == "shroomlight"), "{x} {z}");
+                    assert_eq!(
+                        h,
+                        0,
+                        "{x} {z}: over the ring of light: {:?}",
+                        left.get(&(x, fl + h, z))
+                    );
+                    assert!(
+                        left.get(&(x, fl, z))
+                            .is_some_and(|m| m == "glowstone" || m == "shroomlight"),
+                        "{x} {z}"
+                    );
                     continue;
                 }
                 let r = f64::from(d2).sqrt();
@@ -2497,7 +3448,9 @@ mod tests {
         }
         // (a broad ring of it, some ten blocks wide; a few blocks high, the highest some eight; cracks through it; the
         // lifted edges of slabs standing clear of the floor)
-        eprintln!("heave: {lifted} columns lifted, {highest} high, {cracks} cracks, {over_air} overhangs");
+        eprintln!(
+            "heave: {lifted} columns lifted, {highest} high, {cracks} cracks, {over_air} overhangs"
+        );
         // (heaved after the pit is dug, with the rod, first of the lining)
         let wave = Wave::new();
         for (t, b) in &blocks {
@@ -2515,9 +3468,28 @@ mod tests {
         assert!(over_air > 60, "{over_air} overhangs");
         // (of the crater's own lining: quartz, calcite and gold, dark patches near the rod)
         for k in &kinds {
-            assert!(["quartz", "calcite", "gold", "glowstone", "shroomlight", "terracotta", "amethyst", "obsidian", "blackstone", "tinted_glass"].iter().any(|m| k.contains(m)), "{k}");
+            assert!(
+                [
+                    "quartz",
+                    "calcite",
+                    "gold",
+                    "glowstone",
+                    "shroomlight",
+                    "terracotta",
+                    "amethyst",
+                    "obsidian",
+                    "blackstone",
+                    "tinted_glass"
+                ]
+                .iter()
+                .any(|m| k.contains(m)),
+                "{k}"
+            );
         }
-        assert!(kinds.iter().any(|k| k.contains("quartz")) && kinds.iter().any(|k| k.contains("gold")), "{kinds:?}");
+        assert!(
+            kinds.iter().any(|k| k.contains("quartz")) && kinds.iter().any(|k| k.contains("gold")),
+            "{kinds:?}"
+        );
         // (`RD_VOX_OUT=path`: the heave and the ring of light as tools/preview's voxels (`x y z r g b`), each column's
         // floor put at the preview's crater floor (its top at 15, the target at 0.5 65 0.5))
         if let Ok(path) = std::env::var("RD_VOX_OUT") {
@@ -2541,7 +3513,9 @@ mod tests {
             };
             let mut text = String::new();
             for (&(x, y, z), m) in &left {
-                let Some(&fl) = dug.get(&(x, z)) else { continue };
+                let Some(&fl) = dug.get(&(x, z)) else {
+                    continue;
+                };
                 let d2 = x * x + z * z;
                 if m == "air" || d2 <= RD_ROD_R2 || y < fl || (y == fl && d2 > RD_ROD_RING2) {
                     continue;
@@ -2569,10 +3543,26 @@ mod tests {
     fn rod_crater_digs_water_like_any_block() {
         // (at the sea: the crater cuts into it as into the land, places no water and seals none; only lava is sealed)
         LAND.with(|l| l.set(2));
-        let fills: Vec<String> = played(true).iter().flat_map(|(_, b)| b.as_fills()).collect();
-        assert!(!fills.iter().any(|f| f.contains("minecraft:water")), "{:?}", fills.iter().find(|f| f.contains("minecraft:water")));
-        assert!(fills.iter().any(|f| f.starts_with("fill -40 ") && f.ends_with("minecraft:air strict")), "the sea dug");
-        assert!(fills.iter().any(|f| f.ends_with("minecraft:stone replace minecraft:lava strict")));
+        let fills: Vec<String> = played(true)
+            .iter()
+            .flat_map(|(_, b)| b.as_fills())
+            .collect();
+        assert!(
+            !fills.iter().any(|f| f.contains("minecraft:water")),
+            "{:?}",
+            fills.iter().find(|f| f.contains("minecraft:water"))
+        );
+        assert!(
+            fills
+                .iter()
+                .any(|f| f.starts_with("fill -40 ") && f.ends_with("minecraft:air strict")),
+            "the sea dug"
+        );
+        assert!(
+            fills
+                .iter()
+                .any(|f| f.ends_with("minecraft:stone replace minecraft:lava strict"))
+        );
         LAND.with(|l| l.set(0));
     }
 
@@ -2593,32 +3583,62 @@ mod tests {
         if timed && cfg!(debug_assertions) {
             return;
         }
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
         for land in [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
             LAND.with(|l| l.set(land));
             let mut best: Vec<f64> = Vec::new();
             let mut late_all = 0.0f32;
             for _ in 0..2 {
-                let ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 37.0, [10.5, 66.0, 500.0], 0);
+                let ev = plan(
+                    &crate::lasers::ROD,
+                    &target,
+                    true,
+                    "minecraft:overworld",
+                    37.0,
+                    [10.5, 66.0, 500.0],
+                    0,
+                );
                 let p = crate::strike::sim::play(ev, 30.0, &column);
                 let late = p.edits.iter().map(|e| e.0 - e.1).fold(0.0f32, f32::max);
                 // (each tick's middle further out than the last's, less what lands a moment behind the wave: felled
                 // trees, rubble; in the crater, further in)
                 sweeps(&p.edits, 80.0, 30.0, &format!("land {land}"));
                 let ms = p.stages.iter().map(|s| s.2).fold(0.0, f64::max);
-                eprintln!("LAND {land}: {} stages, edits {late:.2} s late at most, heaviest {ms:.2} ms", p.stages.len());
+                eprintln!(
+                    "LAND {land}: {} stages, edits {late:.2} s late at most, heaviest {ms:.2} ms",
+                    p.stages.len()
+                );
                 late_all = late_all.max(late);
                 let ms: Vec<f64> = p.stages.iter().map(|s| s.2).collect();
-                best = if best.is_empty() { ms } else { best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect() };
+                best = if best.is_empty() {
+                    ms
+                } else {
+                    best.iter().zip(&ms).map(|(a, b)| a.min(*b)).collect()
+                };
             }
             let worst = best.iter().copied().fold(0.0, f64::max);
             let mut idx: Vec<usize> = (0..best.len()).collect();
             idx.sort_by(|a, b| best[*b].total_cmp(&best[*a]));
-            eprintln!("LAND {land} heaviest: {:?}", idx.iter().take(4).map(|&i| (i, best[i])).collect::<Vec<_>>());
-            assert!(!timed || worst < 1.3, "land {land}: a stage took {worst:.2} ms");
+            eprintln!(
+                "LAND {land} heaviest: {:?}",
+                idx.iter()
+                    .take(4)
+                    .map(|&i| (i, best[i]))
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                !timed || worst < 1.3,
+                "land {land}: a stage took {worst:.2} ms"
+            );
             // (a jungle of tall trees over every column is more work than the chain keeps up with the wave: its edits
             // trail it, still in order, by a few seconds)
-            assert!(late_all < if land == 8 { 5.0 } else { 0.3 }, "land {land}: an edit {late_all:.2} s late");
+            assert!(
+                late_all < if land == 8 { 5.0 } else { 0.3 },
+                "land {land}: an edit {late_all:.2} s late"
+            );
         }
         LAND.with(|l| l.set(0));
     }
@@ -2658,20 +3678,33 @@ mod tests {
                 ro.sort_by(f64::total_cmp);
                 let m = ro[ro.len() / 2];
                 if t < end {
-                    assert!(m >= last - out, "{what}: tick {k}: the lining at {m:.0} after {last:.0}");
+                    assert!(
+                        m >= last - out,
+                        "{what}: tick {k}: the lining at {m:.0} after {last:.0}"
+                    );
                 }
                 last = last.max(m);
             }
             if !ri.is_empty() {
                 ri.sort_by(f64::total_cmp);
                 let m = ri[ri.len() / 2];
-                assert!(m >= carved - inw, "{what}: tick {k}: the carve at {m:.0} after {carved:.0}");
+                assert!(
+                    m >= carved - inw,
+                    "{what}: tick {k}: the carve at {m:.0} after {carved:.0}"
+                );
                 carved = carved.max(m);
             }
         }
         // (none at all where there is no ground to dig, as over the deep sea)
-        assert!(dug_least == f64::MAX || dug_least < 12.0 && dug_to > 55.0 && dug_by > RD_HIT && dug_by <= RD_HIT + 1.0, "{what}: the crater dug from {dug_least:.0} to {dug_to:.0} by {dug_by:.2}");
-        assert!(dug_least == f64::MAX || rod_by > dug_by && rod_by < RD_HIT + 1.5, "{what}: the rod lined at {rod_by:.2}, the pit dug by {dug_by:.2}");
+        assert!(
+            dug_least == f64::MAX
+                || dug_least < 12.0 && dug_to > 55.0 && dug_by > RD_HIT && dug_by <= RD_HIT + 1.0,
+            "{what}: the crater dug from {dug_least:.0} to {dug_to:.0} by {dug_by:.2}"
+        );
+        assert!(
+            dug_least == f64::MAX || rod_by > dug_by && rod_by < RD_HIT + 1.5,
+            "{what}: the rod lined at {rod_by:.2}, the pit dug by {dug_by:.2}"
+        );
         last
     }
 
@@ -2680,8 +3713,19 @@ mod tests {
         // played as the mod plays it (one stage a tick): nothing changes before the wave reaches it, the wave keeps up
         // (no edit goes in late), and it sweeps out from the middle
         LAND.with(|l| l.set(0));
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 37.0, [10.5, 66.0, 500.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let ev = plan(
+            &crate::lasers::ROD,
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [10.5, 66.0, 500.0],
+            0,
+        );
         let p = crate::strike::sim::play(ev, 30.0, &column);
         let wave = Wave::new();
         for (t, due, b) in &p.edits {
@@ -2690,8 +3734,12 @@ mod tests {
                 let r = (f64::from(u.x) + 0.5 - 10.5).hypot(f64::from(u.z) + 0.5 + 2.5);
                 let d = 4.0 * RD_RING + 4.0;
                 if *t < wave.first(r - d, r + d) - 0.06 {
-                    let f = b.as_fills()[b.runs.iter().position(|v| std::ptr::eq(v, u)).unwrap()].clone();
-                    panic!("at {r:.0} at {t:.2}, before the wave ({:.2}): {f}", wave.at(r));
+                    let f = b.as_fills()[b.runs.iter().position(|v| std::ptr::eq(v, u)).unwrap()]
+                        .clone();
+                    panic!(
+                        "at {r:.0} at {t:.2}, before the wave ({:.2}): {f}",
+                        wave.at(r)
+                    );
                 }
             }
         }
@@ -2705,36 +3753,65 @@ mod tests {
     fn rod_leaves_the_land_alone_with_the_terrain_off() {
         let (blocks, cmds) = played_all(false);
         assert!(blocks.is_empty());
-        assert!(!cmds.iter().any(|(_, c)| c.contains("falling_block {")), "no blocks thrown with the terrain off");
+        assert!(
+            !cmds.iter().any(|(_, c)| c.contains("falling_block {")),
+            "no blocks thrown with the terrain off"
+        );
     }
 
     #[test]
     fn rod_throws_real_blocks_out_of_the_crater() {
         let (_, cmds) = played_all(true);
-        let thrown: Vec<&(f32, String)> = cmds.iter().filter(|(_, c)| c.starts_with("summon minecraft:falling_block")).collect();
+        let thrown: Vec<&(f32, String)> = cmds
+            .iter()
+            .filter(|(_, c)| c.starts_with("summon minecraft:falling_block"))
+            .collect();
         // a fair number, over the second and a half after it strikes, a few a tick at most
-        assert!(thrown.len() >= 60 && thrown.len() <= RD_THROWN, "{} thrown", thrown.len());
+        assert!(
+            thrown.len() >= 60 && thrown.len() <= RD_THROWN,
+            "{} thrown",
+            thrown.len()
+        );
         let mut per_tick = std::collections::HashMap::new();
         for (t, c) in &thrown {
             assert!(*t > RD_HIT && *t < RD_HIT + 1.6, "{t}");
             *per_tick.entry((t * 20.0) as i32).or_insert(0) += 1;
             // never dropping an item; out of the crater (the target at 10 -3), outward and up
             assert!(c.contains("DropItem:0b"), "{c}");
-            let w: Vec<f64> = c.split_whitespace().skip(2).take(3).map(|v| v.parse().unwrap()).collect();
+            let w: Vec<f64> = c
+                .split_whitespace()
+                .skip(2)
+                .take(3)
+                .map(|v| v.parse().unwrap())
+                .collect();
             assert!((w[0] - 10.5).hypot(w[2] + 2.5) < RD_CRATER_R, "{c}");
             let m = c.split("Motion:[").nth(1).unwrap();
-            let v: Vec<f64> = m.trim_end_matches("]}").split(',').map(|v| v.trim_end_matches('d').parse().unwrap()).collect();
+            let v: Vec<f64> = m
+                .trim_end_matches("]}")
+                .split(',')
+                .map(|v| v.trim_end_matches('d').parse().unwrap())
+                .collect();
             assert!(v[1] > 0.5, "{c}");
             assert!((w[0] - 10.5) * v[0] + (w[2] + 2.5) * v[2] >= -1.0e-6, "{c}");
             // of the ground that was there: no grass or leaves of a plant, nothing that flows
-            assert!(!c.contains("water") && !c.contains("lava") && !c.contains("sand\""), "{c}");
+            assert!(
+                !c.contains("water") && !c.contains("lava") && !c.contains("sand\""),
+                "{c}"
+            );
         }
         assert!(per_tick.values().all(|&k| k <= 24), "{per_tick:?}");
         // some land as blocks, some break up where they land
-        let breaks = thrown.iter().filter(|(_, c)| c.contains("CancelDrop:1b")).count();
+        let breaks = thrown
+            .iter()
+            .filter(|(_, c)| c.contains("CancelDrop:1b"))
+            .count();
         assert!(breaks > 10 && breaks < thrown.len() - 10, "{breaks}");
         // and they are not killed in the air as the land round it is cleared of what lives there
-        assert!(cmds.iter().filter(|(_, c)| c.contains("kill @e")).all(|(_, c)| c.contains("type=!minecraft:falling_block")));
+        assert!(
+            cmds.iter()
+                .filter(|(_, c)| c.contains("kill @e"))
+                .all(|(_, c)| c.contains("type=!minecraft:falling_block"))
+        );
     }
     /// `RD_CAVE_OUT=path cargo test --release rd_cave_order -- --ignored --nocapture`: the crater dug out, then lined,
     /// as the mod plays it: a tick at a time while either goes on in the crater (and on out to 1.6 s after the strike),
@@ -2747,8 +3824,19 @@ mod tests {
     #[ignore]
     fn rd_cave_order() {
         LAND.with(|l| l.set(0));
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 37.0, [10.5, 66.0, 500.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let ev = plan(
+            &crate::lasers::ROD,
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [10.5, 66.0, 500.0],
+            0,
+        );
         let p = crate::strike::sim::play(ev, 30.0, &column);
         let wave = Wave::new();
         let open = wave.dug() + 0.5 * RD_LINE_GAP as f32;
@@ -2784,7 +3872,9 @@ mod tests {
                     carve_blocks += u64::from(u.height);
                 }
                 if r < RD_CAVE as f64 || *t < RD_HIT + 1.6 {
-                    let e = bins.entry(((t / 0.05).round() as i32, u8::from(!carve))).or_default();
+                    let e = bins
+                        .entry(((t / 0.05).round() as i32, u8::from(!carve)))
+                        .or_default();
                     e.0.push(r);
                     e.1.insert((u.x >> 4, u.z >> 4));
                     e.2 += u64::from(u.height);
@@ -2795,17 +3885,55 @@ mod tests {
         for ((k, ph), (mut rs, ch, n)) in bins {
             rs.sort_by(f64::total_cmp);
             let pc = |f: f64| rs[((rs.len() - 1) as f64 * f) as usize];
-            println!("{:6.2} s {}: {:4.0} [{:4.0} {:5.0} {:5.0}] {:4.0} {:6} {:8}", k as f32 * 0.05, if ph == 0 { "dig " } else { "line" }, pc(0.0), pc(0.1), pc(0.5), pc(0.9), pc(1.0), ch.len(), n);
+            println!(
+                "{:6.2} s {}: {:4.0} [{:4.0} {:5.0} {:5.0}] {:4.0} {:6} {:8}",
+                k as f32 * 0.05,
+                if ph == 0 { "dig " } else { "line" },
+                pc(0.0),
+                pc(0.1),
+                pc(0.5),
+                pc(0.9),
+                pc(1.0),
+                ch.len(),
+                n
+            );
         }
-        println!("the carve: {c0:.2} to {c1:.2} s ({:.2} s, done {:.2} s after the strike), {} chunks, {carve_blocks} blocks", c1 - c0, c1 - RD_HIT, carve_chunks.len());
-        let rod = lined.iter().filter(|(k, _)| k.0 * k.0 + k.1 * k.1 <= RD_ROD_R2).map(|(_, t)| *t).fold(0.0f32, f32::max);
-        println!("the rod's columns all lined by {rod:.2} s ({:.2} after the strike); the lining begins {:.2}", rod - RD_HIT, wave.at(0.0));
+        println!(
+            "the carve: {c0:.2} to {c1:.2} s ({:.2} s, done {:.2} s after the strike), {} chunks, {carve_blocks} blocks",
+            c1 - c0,
+            c1 - RD_HIT,
+            carve_chunks.len()
+        );
+        let rod = lined
+            .iter()
+            .filter(|(k, _)| k.0 * k.0 + k.1 * k.1 <= RD_ROD_R2)
+            .map(|(_, t)| *t)
+            .fold(0.0f32, f32::max);
+        println!(
+            "the rod's columns all lined by {rod:.2} s ({:.2} after the strike); the lining begins {:.2}",
+            rod - RD_HIT,
+            wave.at(0.0)
+        );
         if let Ok(path) = std::env::var("RD_CAVE_OUT") {
             let mut keys: Vec<(i32, i32)> = dug.keys().chain(changed.keys()).copied().collect();
             keys.sort_unstable();
             keys.dedup();
-            let get = |m: &std::collections::HashMap<(i32, i32), f32>, k| m.get(k).copied().unwrap_or(-1.0);
-            let text: String = keys.iter().map(|k| format!("{} {} {:.3} {:.3} {:.3}\n", k.0, k.1, get(&dug, k), get(&lined, k), get(&changed, k))).collect();
+            let get = |m: &std::collections::HashMap<(i32, i32), f32>, k| {
+                m.get(k).copied().unwrap_or(-1.0)
+            };
+            let text: String = keys
+                .iter()
+                .map(|k| {
+                    format!(
+                        "{} {} {:.3} {:.3} {:.3}\n",
+                        k.0,
+                        k.1,
+                        get(&dug, k),
+                        get(&lined, k),
+                        get(&changed, k)
+                    )
+                })
+                .collect();
             std::fs::write(path, text).unwrap();
         }
     }
@@ -2814,23 +3942,47 @@ mod tests {
     #[test]
     #[ignore]
     fn rd_wave_profile() {
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 37.0, [10.5, 66.0, 500.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let ev = plan(
+            &crate::lasers::ROD,
+            &target,
+            true,
+            "minecraft:overworld",
+            37.0,
+            [10.5, 66.0, 500.0],
+            0,
+        );
         let p = crate::strike::sim::play(ev, 30.0, &column);
-        let mut bins: std::collections::BTreeMap<i32, (u64, usize, f64, f64, Vec<f64>)> = Default::default();
+        let mut bins: std::collections::BTreeMap<i32, (u64, usize, f64, f64, Vec<f64>)> =
+            Default::default();
         let mut per_tick: std::collections::BTreeMap<i32, u64> = Default::default();
         let mut all_tick: std::collections::BTreeMap<i32, (u64, u64)> = Default::default();
         let mut late = 0.0f32;
         // (the chunks each quarter second's and each tick's edits touch: a chunk changed is sent whole to the client)
-        let mut chunks: std::collections::BTreeMap<i32, std::collections::HashSet<(i32, i32)>> = Default::default();
-        let mut tick_chunks: std::collections::BTreeMap<i32, std::collections::HashSet<(i32, i32)>> = Default::default();
+        let mut chunks: std::collections::BTreeMap<i32, std::collections::HashSet<(i32, i32)>> =
+            Default::default();
+        let mut tick_chunks: std::collections::BTreeMap<
+            i32,
+            std::collections::HashSet<(i32, i32)>,
+        > = Default::default();
         for (t, due, b) in &p.edits {
             late = late.max(t - due);
             for u in &b.runs {
-                chunks.entry((t / 0.25) as i32).or_default().insert((u.x >> 4, u.z >> 4));
-                tick_chunks.entry((t / 0.05).round() as i32).or_default().insert((u.x >> 4, u.z >> 4));
+                chunks
+                    .entry((t / 0.25) as i32)
+                    .or_default()
+                    .insert((u.x >> 4, u.z >> 4));
+                tick_chunks
+                    .entry((t / 0.05).round() as i32)
+                    .or_default()
+                    .insert((u.x >> 4, u.z >> 4));
             }
-            let e = bins.entry((t / 0.25) as i32).or_insert((0, 0, f64::MAX, 0.0, Vec::new()));
+            let e = bins
+                .entry((t / 0.25) as i32)
+                .or_insert((0, 0, f64::MAX, 0.0, Vec::new()));
             for u in &b.runs {
                 let r = (f64::from(u.x) - 10.0).hypot(f64::from(u.z) + 3.0);
                 if u.only.is_none() && u.surface.is_none() {
@@ -2852,7 +4004,13 @@ mod tests {
             rs.sort_by(f64::total_cmp);
             let pc = |f: f64| rs[((rs.len() - 1) as f64 * f) as usize];
             let n = chunks.get(&k).map_or(0, |c| c.len());
-            println!("{:6.2} s: {blocks:8} blocks {runs:7} runs {n:5} chunks, r {lo:5.0} [{:5.0} {:5.0} {:5.0}] {hi:5.0}", k as f32 * 0.25, pc(0.1), pc(0.5), pc(0.9));
+            println!(
+                "{:6.2} s: {blocks:8} blocks {runs:7} runs {n:5} chunks, r {lo:5.0} [{:5.0} {:5.0} {:5.0}] {hi:5.0}",
+                k as f32 * 0.25,
+                pc(0.1),
+                pc(0.5),
+                pc(0.9)
+            );
         }
         let worst = p.stages.iter().map(|s| s.1 - s.0).fold(0.0f32, f32::max);
         let heavy = p.stages.iter().map(|s| s.2).fold(0.0f64, f64::max);
@@ -2865,7 +4023,14 @@ mod tests {
                     continue;
                 }
                 for (u, f) in b.runs.iter().zip(b.as_fills()) {
-                    let key = f.split(" run ").last().unwrap().split_whitespace().skip(7).collect::<Vec<_>>().join(" ");
+                    let key = f
+                        .split(" run ")
+                        .last()
+                        .unwrap()
+                        .split_whitespace()
+                        .skip(7)
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     let e = by.entry(key).or_default();
                     e.0 += u64::from(u.height);
                     e.1 += 1;
@@ -2873,17 +4038,28 @@ mod tests {
             }
             let mut v: Vec<_> = by.into_iter().collect();
             v.sort_by(|a, b| b.1.0.cmp(&a.1.0));
-            println!("BUSY tick {:.2}: {:?}", k as f32 * 0.05, &v[..v.len().min(8)]);
+            println!(
+                "BUSY tick {:.2}: {:?}",
+                k as f32 * 0.05,
+                &v[..v.len().min(8)]
+            );
         }
         if std::env::var("RD_STAGES").is_ok() {
             for st in p.stages.iter().take(400) {
                 println!("stage due {:6.2} ran {:6.2} {:.3} ms", st.0, st.1, st.2);
             }
         }
-        println!("busiest tick {} chunks", tick_chunks.values().map(|c| c.len()).max().unwrap_or(0));
-        println!("{} stages, the latest {worst:.2} s late, the heaviest {heavy:.3} ms; edits at most {late:.2} s late; busiest tick {busiest} blocks set (unfiltered), {} blocks touched, {} runs", p.stages.len(), all_tick.values().map(|v| v.0).max().unwrap_or(0), all_tick.values().map(|v| v.1).max().unwrap_or(0));
+        println!(
+            "busiest tick {} chunks",
+            tick_chunks.values().map(|c| c.len()).max().unwrap_or(0)
+        );
+        println!(
+            "{} stages, the latest {worst:.2} s late, the heaviest {heavy:.3} ms; edits at most {late:.2} s late; busiest tick {busiest} blocks set (unfiltered), {} blocks touched, {} runs",
+            p.stages.len(),
+            all_tick.values().map(|v| v.0).max().unwrap_or(0),
+            all_tick.values().map(|v| v.1).max().unwrap_or(0)
+        );
     }
-
 }
 
 #[cfg(test)]
@@ -2895,20 +4071,52 @@ mod stage_cost {
     #[test]
     #[ignore]
     fn rd_stage_cost() {
-        let target = Target { block: [-1041, 64, 860], point: [-1040.5, 65.0, 860.5] };
+        let target = Target {
+            block: [-1041, 64, 860],
+            point: [-1040.5, 65.0, 860.5],
+        };
         let t0 = std::time::Instant::now();
-        let mut ev = plan(&crate::lasers::ROD, &target, true, "minecraft:overworld", 19.0, [-1040.5, 70.0, 1160.5], 0);
-        println!("plan: {:.3} ms, {} acts", t0.elapsed().as_secs_f64() * 1000.0, ev.len());
+        let mut ev = plan(
+            &crate::lasers::ROD,
+            &target,
+            true,
+            "minecraft:overworld",
+            19.0,
+            [-1040.5, 70.0, 1160.5],
+            0,
+        );
+        println!(
+            "plan: {:.3} ms, {} acts",
+            t0.elapsed().as_secs_f64() * 1000.0,
+            ev.len()
+        );
         let mut out = Vec::new();
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((t, a)) = ev.pop() {
             match a {
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
                     let g = 64 + ((x + z) % 3);
                     let tree = (x * 7 + z * 13) % 41 == 0;
                     let top = if tree { g + 9 } else { g + 1 };
                     let b = (top - below as i32..top + above as i32)
-                        .map(|y| if y < g { "minecraft:dirt" } else if y == g { "minecraft:grass_block" } else if tree && y <= g + 6 { "minecraft:oak_log" } else if tree { "minecraft:oak_leaves" } else { "minecraft:air" })
+                        .map(|y| {
+                            if y < g {
+                                "minecraft:dirt"
+                            } else if y == g {
+                                "minecraft:grass_block"
+                            } else if tree && y <= g + 6 {
+                                "minecraft:oak_log"
+                            } else if tree {
+                                "minecraft:oak_leaves"
+                            } else {
+                                "minecraft:air"
+                            }
+                        })
                         .collect();
                     Some((top, b))
                 }),
@@ -2934,12 +4142,25 @@ mod wave_t {
     #[ignore]
     fn rd_wave_times() {
         let w = super::Wave::new();
-        println!("the pit dug by {:.2} s after the burst", w.dug() - super::RD_HIT);
-        for r in [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 71.0, 75.0, 100.0, 140.0, 180.0, 230.0, 300.0, 380.0, 480.0] {
+        println!(
+            "the pit dug by {:.2} s after the burst",
+            w.dug() - super::RD_HIT
+        );
+        for r in [
+            0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 71.0, 75.0, 100.0, 140.0, 180.0, 230.0, 300.0,
+            380.0, 480.0,
+        ] {
             let shock = ((r * r + super::RD_BURST * super::RD_BURST) as f64).sqrt() / 343.0;
-            let carve = if r < super::RD_CAVE as f64 { format!("dug {:.2}, ", w.carve_at(r) - super::RD_HIT) } else { String::new() };
-            println!("r {r:4}: {carve}lined {:.2} s after the burst (the shock {:.2})", w.at(r) - super::RD_HIT, shock);
+            let carve = if r < super::RD_CAVE as f64 {
+                format!("dug {:.2}, ", w.carve_at(r) - super::RD_HIT)
+            } else {
+                String::new()
+            };
+            println!(
+                "r {r:4}: {carve}lined {:.2} s after the burst (the shock {:.2})",
+                w.at(r) - super::RD_HIT,
+                shock
+            );
         }
     }
-
 }

@@ -94,9 +94,17 @@ impl<K: Clone> AutoRequestData<K> {
             self.target_offset[1] - position[1],
             self.target_offset[2] - position[2],
         ];
-        let dist_sqr: i64 = data.target_offset.iter().map(|c| i64::from(*c) * i64::from(*c)).sum();
+        let dist_sqr: i64 = data
+            .target_offset
+            .iter()
+            .map(|c| i64::from(*c) * i64::from(*c))
+            .sum();
         data.is_valid = dist_sqr < RANGE * RANGE && self.target_dim == dimension;
-        let message = if data.is_valid { Message::KeeperConnected } else { Message::KeeperTooFarAway };
+        let message = if data.is_valid {
+            Message::KeeperConnected
+        } else {
+            Message::KeeperTooFarAway
+        };
         (data, message)
     }
 
@@ -120,7 +128,11 @@ pub enum Trigger<K> {
     Denied,
     /// The order is broadcast (`RequestType.REDSTONE`) to the address; the effect is a success
     /// when at least one stack of the order was in stock whole.
-    Send { order: Context<K>, address: String, success_effect: bool },
+    Send {
+        order: Context<K>,
+        address: String,
+        success_effect: bool,
+    },
 }
 
 /// The state of a `RedstoneRequesterBlockEntity`.
@@ -178,12 +190,22 @@ impl<K: PartialEq + Clone> Requester<K> {
         accurate_summary: impl FnOnce() -> Summary<K>,
     ) -> PowerChange<K> {
         if self.redstone_powered == has_neighbor_signal {
-            return PowerChange { changed: false, trigger: Trigger::Nothing };
+            return PowerChange {
+                changed: false,
+                trigger: Trigger::Nothing,
+            };
         }
         self.last_request_succeeded = false;
-        let trigger = if has_neighbor_signal { self.trigger_request(&accurate_summary()) } else { Trigger::Nothing };
+        let trigger = if has_neighbor_signal {
+            self.trigger_request(&accurate_summary())
+        } else {
+            Trigger::Nothing
+        };
         self.redstone_powered = has_neighbor_signal;
-        PowerChange { changed: true, trigger }
+        PowerChange {
+            changed: true,
+            trigger,
+        }
     }
 
     /// `triggerRequest`: an empty order does nothing; every stack of the order (equal items
@@ -224,14 +246,22 @@ impl<K: PartialEq + Clone> Requester<K> {
             stack.1 = (*amount).max(0) as u32;
         }
         if !self.encoded_request.ordered_stacks_match_ordered_recipes() {
-            self.encoded_request = Context { stacks: self.encoded_request.stacks.clone(), crafts: Vec::new() };
+            self.encoded_request = Context {
+                stacks: self.encoded_request.stacks.clone(),
+                crafts: Vec::new(),
+            };
         }
         self.allow_partial_requests = allow_partial;
     }
 
     /// `RedstoneRequesterMenu.createGhostInventory`: the nine ghost slots, one of each item.
     pub fn ghost_slots(&self) -> [Option<K>; GHOST_SLOTS] {
-        std::array::from_fn(|i| self.encoded_request.stacks.get(i).map(|(key, _)| key.clone()))
+        std::array::from_fn(|i| {
+            self.encoded_request
+                .stacks
+                .get(i)
+                .map(|(key, _)| key.clone())
+        })
     }
 
     /// `RedstoneRequesterMenu.saveData`: the ghost slots become the request's stacks, each
@@ -243,14 +273,24 @@ impl<K: PartialEq + Clone> Requester<K> {
             let Some(key) = slot else {
                 continue;
             };
-            let count = self.encoded_request.stacks.get(i).map_or(1, |(_, count)| *count);
+            let count = self
+                .encoded_request
+                .stacks
+                .get(i)
+                .map_or(1, |(_, count)| *count);
             list.push((key.clone(), count));
         }
-        let new_request = Context { stacks: list, crafts: self.encoded_request.crafts.clone() };
+        let new_request = Context {
+            stacks: list,
+            crafts: self.encoded_request.crafts.clone(),
+        };
         self.encoded_request = if new_request.ordered_stacks_match_ordered_recipes() {
             new_request
         } else {
-            Context { stacks: new_request.stacks, crafts: Vec::new() }
+            Context {
+                stacks: new_request.stacks,
+                crafts: Vec::new(),
+            }
         };
     }
 }
@@ -270,7 +310,10 @@ mod tests {
 
     fn requester(stacks: &[(&'static str, u32)]) -> Requester<&'static str> {
         Requester {
-            encoded_request: Context { stacks: stacks.to_vec(), crafts: Vec::new() },
+            encoded_request: Context {
+                stacks: stacks.to_vec(),
+                crafts: Vec::new(),
+            },
             encoded_target_address: "Base".to_owned(),
             ..Requester::default()
         }
@@ -285,11 +328,17 @@ mod tests {
         assert!(change.changed);
         assert_eq!(
             change.trigger,
-            Trigger::Send { order: r.encoded_request.clone(), address: "Base".into(), success_effect: true }
+            Trigger::Send {
+                order: r.encoded_request.clone(),
+                address: "Base".into(),
+                success_effect: true
+            }
         );
         assert!(r.last_request_succeeded && r.redstone_powered);
         // Held: nothing happens, however often the neighbours update, and the summary isn't read.
-        let held = r.on_redstone_power_changed(true, || panic!("the summary is read only on a rising signal"));
+        let held = r.on_redstone_power_changed(true, || {
+            panic!("the summary is read only on a rising signal")
+        });
         assert!(!held.changed);
         assert_eq!(held.trigger, Trigger::Nothing);
         assert!(r.last_request_succeeded);
@@ -316,13 +365,25 @@ mod tests {
         let mut r = requester(&[("iron", 10), ("gold", 4)]);
         r.allow_partial_requests = true;
         let change = r.on_redstone_power_changed(true, || stock.clone());
-        assert!(matches!(change.trigger, Trigger::Send { success_effect: true, .. }));
+        assert!(matches!(
+            change.trigger,
+            Trigger::Send {
+                success_effect: true,
+                ..
+            }
+        ));
         assert!(r.last_request_succeeded);
         // Partial with nothing whole is still sent, as a failure effect.
         let mut r = requester(&[("gold", 4)]);
         r.allow_partial_requests = true;
         let change = r.on_redstone_power_changed(true, || stock.clone());
-        assert!(matches!(change.trigger, Trigger::Send { success_effect: false, .. }));
+        assert!(matches!(
+            change.trigger,
+            Trigger::Send {
+                success_effect: false,
+                ..
+            }
+        ));
         // Equal items of an order are added up before checking: 2 + 2 gold is 4.
         let mut r = requester(&[("gold", 2), ("gold", 2)]);
         let change = r.on_redstone_power_changed(true, || stock.clone());
@@ -337,7 +398,10 @@ mod tests {
     #[test]
     fn configuring_sets_amounts_and_drops_recipes_that_no_longer_match() {
         let mut r = requester(&[("planks", 4), ("stick", 2)]);
-        r.encoded_request.crafts = vec![Craft { pattern: vec![("planks", 2), ("stick", 1)], count: 2 }];
+        r.encoded_request.crafts = vec![Craft {
+            pattern: vec![("planks", 2), ("stick", 1)],
+            count: 2,
+        }];
         assert!(r.encoded_request.ordered_stacks_match_ordered_recipes());
         // The same amounts keep the recipes.
         r.apply_configuration("Shop", true, &[4, 2]);
@@ -364,8 +428,16 @@ mod tests {
 
     #[test]
     fn a_programmed_requester_knows_its_ticker_while_in_range() {
-        let order = Context { stacks: vec![("iron", 4)], crafts: Vec::new() };
-        let item = AutoRequestData::programmed(order, "Base".into(), [100, 64, 100], "minecraft:overworld");
+        let order = Context {
+            stacks: vec![("iron", 4)],
+            crafts: Vec::new(),
+        };
+        let item = AutoRequestData::programmed(
+            order,
+            "Base".into(),
+            [100, 64, 100],
+            "minecraft:overworld",
+        );
         assert!(!item.is_valid);
         // Placed 3 blocks away: offset (97, 64 - y, ...) is in range.
         let (placed, message) = item.read_from_item("minecraft:overworld", [10, 64, 10]);
@@ -383,7 +455,10 @@ mod tests {
         let (nether, _) = item.read_from_item("minecraft:the_nether", [100, 64, 100]);
         assert!(!nether.is_valid);
         // Broken out of a Table Cloth, the offset is made absolute again.
-        assert_eq!(placed.write_to_item([10, 64, 10]).target_offset, [100, 64, 100]);
+        assert_eq!(
+            placed.write_to_item([10, 64, 10]).target_offset,
+            [100, 64, 100]
+        );
         // A requester placed from it takes the order and the address.
         assert_eq!(Requester::from_item(&placed).encoded_target_address, "Base");
         assert_eq!(AutoRequestData::<&str>::default().target_dim, "null");

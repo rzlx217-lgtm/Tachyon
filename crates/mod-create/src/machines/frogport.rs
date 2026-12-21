@@ -27,17 +27,17 @@
 //! lets a hopper take only packages that match the port's address; here the container is
 //! plain (any package can be taken out, only a non-matching one can be put in).
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    Compound, ContainerAcceptsEvent, DisplayContext, Flow, Hooks, Host, ItemStack,
+    MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent, RandomSource,
+    RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::chain_conveyor::{self as chain, Target};
 use create_kinetics::rules::frogport::{self as rules, Effect, Port};
 use create_kinetics::rules::package as package_rules;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    DisplayContext, Flow, Hooks, Host, ItemStack, MenuInputClosedEvent, ModBlockEntity, ModContainer, PlaceBlockEvent,
-    RandomSource,
-    RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
-};
 
 use super::chute_inv as inv;
 use super::package as items;
@@ -76,7 +76,9 @@ static LOOKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i3
     std::sync::LazyLock::new(Default::default);
 
 fn looked() -> std::sync::MutexGuard<'static, std::collections::HashMap<i32, Looked>> {
-    LOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    LOOKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Opens the view of the port at `pos` for a player: `PackagePortMenu`.
@@ -90,8 +92,22 @@ fn open_view(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity)
     };
     let dimension = host.dimension().to_owned();
     let now = util::game_time(&*host);
-    if let Some(window) = host.open_menu_with_input(uuid, 2, Text::literal(title), snapshot.clone(), 0..rules::SLOTS) {
-        looked().insert(window, Looked { pos, dimension, snapshot, opened: now });
+    if let Some(window) = host.open_menu_with_input(
+        uuid,
+        2,
+        Text::literal(title),
+        snapshot.clone(),
+        0..rules::SLOTS,
+    ) {
+        looked().insert(
+            window,
+            Looked {
+                pos,
+                dimension,
+                snapshot,
+                opened: now,
+            },
+        );
         // `FrogportSounds.open`: 0.5, 1.
         util::create_sound_at(host, "frogport_open", pos, 0.5, 1.0);
     }
@@ -99,7 +115,9 @@ fn open_view(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity)
 
 /// Whether a player is looking into the port at `pos` (it holds still).
 fn is_looked_into(pos: Pos, now: i64) -> bool {
-    looked().values().any(|l| l.pos == pos && rules::menu_pauses(l.opened, now))
+    looked()
+        .values()
+        .any(|l| l.pos == pos && rules::menu_pauses(l.opened, now))
 }
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -114,7 +132,10 @@ pub fn hooks() -> Box<dyn Hooks> {
 fn target_tag(target: &Target) -> Tag {
     let mut tag = Compound::new();
     tag.insert("type".into(), Tag::String("create:chain_conveyor".into()));
-    tag.insert("relative_pos".into(), Tag::IntArray(target.relative_pos.to_vec()));
+    tag.insert(
+        "relative_pos".into(),
+        Tag::IntArray(target.relative_pos.to_vec()),
+    );
     tag.insert("chain_pos".into(), Tag::Float(target.chain_pos.to_bits()));
     if let Some(connection) = target.connection {
         tag.insert("connection".into(), Tag::IntArray(connection.to_vec()));
@@ -175,12 +196,20 @@ fn read(entity: &ModBlockEntity) -> Port<ItemStack> {
 /// Writes the port back, only what differs. Whether anything did.
 fn store(entity: &mut ModBlockEntity, port: &Port<ItemStack>) -> bool {
     let mut changed = false;
-    if entity.items.len() != rules::SLOTS || entity.items.iter().zip(&port.slots).any(|(a, b)| a != b) {
+    if entity.items.len() != rules::SLOTS
+        || entity.items.iter().zip(&port.slots).any(|(a, b)| a != b)
+    {
         entity.items = port.slots.clone();
         changed = true;
     }
     let (start, deposit, animated) = match &port.animation {
-        Some(a) => (a.start, a.depositing, a.item.as_ref().map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag)),
+        Some(a) => (
+            a.start,
+            a.depositing,
+            a.item
+                .as_ref()
+                .map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag),
+        ),
         None => (-1, false, Tag::Compound(Compound::new())),
     };
     let wanted = [
@@ -257,18 +286,31 @@ fn wake(host: &mut dyn Host, pos: Pos) {
 // --- working ------------------------------------------------------------------------------------------
 
 /// `tryPullingFromOwnAndAdjacentInventories`: starts sending the first package that should go.
-fn try_pull(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, port: &mut Port<ItemStack>, now: i64) -> bool {
+fn try_pull(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &ModBlockEntity,
+    port: &mut Port<ItemStack>,
+    now: i64,
+) -> bool {
     let Some(target) = target_of(&entity.nbt) else {
         return false;
     };
     let conveyor = conveyor_of(pos, &target);
-    let sample = ItemStack { item: package_rules::default_box().into(), count: 1, damage: 0, extra: None };
+    let sample = ItemStack {
+        item: package_rules::default_box().into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
     if !chain_conveyor_accepts(host, conveyor, &target, &sample) {
         return false;
     }
     let nbt = &entity.nbt;
     // Its own inventory.
-    let own = port.first_slot(&mut |stack| rules::pulls(items::is_package(stack), matches_own(nbt, stack), false));
+    let own = port.first_slot(&mut |stack| {
+        rules::pulls(items::is_package(stack), matches_own(nbt, stack), false)
+    });
     if let Some(slot) = own {
         let boxed = port.slots[slot].take().expect("the slot held the box");
         port.start_animation(boxed, true, now);
@@ -278,12 +320,20 @@ fn try_pull(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, port: &mut P
     // The inventory below.
     let below = util::add(pos, Dir::Down.normal());
     let from_packager = target_inv::is_packager(&host.block(below));
-    let Some(mut held) = (if from_packager { inv::items_of(host, below) } else { target_inv::read(host, below) }) else {
+    let Some(mut held) = (if from_packager {
+        inv::items_of(host, below)
+    } else {
+        target_inv::read(host, below)
+    }) else {
         return false;
     };
     held.sort_by_key(|(slot, _)| *slot);
     for (slot, stack) in held {
-        if !rules::pulls(items::is_package(&stack), matches_own(nbt, &stack), from_packager) {
+        if !rules::pulls(
+            items::is_package(&stack),
+            matches_own(nbt, &stack),
+            from_packager,
+        ) {
             continue;
         }
         if target_inv::take(host, below, Dir::Up, slot, 1, &stack) != 1 {
@@ -304,7 +354,12 @@ fn deposit_sound(host: &mut dyn Host, pos: Pos) {
     util::create_sound_at(host, "frogport_deposit", pos, 1.0, 1.0);
 }
 
-fn chain_conveyor_accepts(host: &mut dyn Host, conveyor: Pos, target: &Target, sample: &ItemStack) -> bool {
+fn chain_conveyor_accepts(
+    host: &mut dyn Host,
+    conveyor: Pos,
+    target: &Target,
+    sample: &ItemStack,
+) -> bool {
     super::chain_conveyor::export_from_port(host, conveyor, target, sample, true)
 }
 
@@ -323,7 +378,10 @@ fn try_push(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, port: &mut P
         let Some(stack) = port.slots[slot].clone() else {
             continue;
         };
-        if !rules::automation_can_extract(items::is_package(&stack), matches_own(&entity.nbt, &stack)) {
+        if !rules::automation_can_extract(
+            items::is_package(&stack),
+            matches_own(&entity.nbt, &stack),
+        ) {
             continue;
         }
         match inv::insert(host, below, Dir::Up, &stack, false) {
@@ -348,7 +406,11 @@ impl Hooks for Frogports {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
@@ -359,10 +421,20 @@ impl Hooks for Frogports {
     }
 
     /// The inventory: 18 slots, reachable from every side.
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         (event.block == ID).then(|| {
             let all: Vec<usize> = (0..rules::SLOTS).collect();
-            ModContainer { slots: rules::SLOTS, faces: [(); 6].map(|()| all.clone()), inputs: all.clone(), outputs: all, menu: None }
+            ModContainer {
+                slots: rules::SLOTS,
+                faces: [(); 6].map(|()| all.clone()),
+                inputs: all.clone(),
+                outputs: all,
+                menu: None,
+            }
         })
     }
 
@@ -373,7 +445,10 @@ impl Hooks for Frogports {
             return Flow::Continue;
         }
         let stack = event.stack;
-        if rules::automation_can_insert(items::is_package(stack), matches_own(&event.entity.nbt, stack)) {
+        if rules::automation_can_insert(
+            items::is_package(stack),
+            matches_own(&event.entity.nbt, stack),
+        ) {
             Flow::Continue
         } else {
             Flow::Cancel
@@ -398,7 +473,9 @@ impl Hooks for Frogports {
         // for the nearest one now and then.
         let phase = i64::from(pos[0] + pos[1] + pos[2]);
         if rules::attach_due(target.is_some(), now, phase) {
-            if let Some(found) = chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos)) {
+            if let Some(found) =
+                chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos))
+            {
                 util::put(&mut event.entity.nbt, TARGET, target_tag(&found));
                 host.block_entity_sync(pos);
                 target = Some(found);
@@ -408,9 +485,15 @@ impl Hooks for Frogports {
         for effect in port.tick(now) {
             match effect {
                 Effect::Send(boxed) => {
-                    let sent = target
-                        .as_ref()
-                        .is_some_and(|t| super::chain_conveyor::export_from_port(host, conveyor_of(pos, t), t, &boxed, false));
+                    let sent = target.as_ref().is_some_and(|t| {
+                        super::chain_conveyor::export_from_port(
+                            host,
+                            conveyor_of(pos, t),
+                            t,
+                            &boxed,
+                            false,
+                        )
+                    });
                     if !sent {
                         drop_box(host, pos, &boxed);
                     }
@@ -424,10 +507,15 @@ impl Hooks for Frogports {
         }
 
         // `lazyTick`: registers with the conveyor, then works.
-        if (now + i64::from(pos[0] + pos[1] + pos[2]).rem_euclid(rules::LAZY_PERIOD)) % rules::LAZY_PERIOD == 0 {
+        if (now + i64::from(pos[0] + pos[1] + pos[2]).rem_euclid(rules::LAZY_PERIOD))
+            % rules::LAZY_PERIOD
+            == 0
+        {
             // A port on a chain whose wheel turns the other way jumps to the opposite chain.
             if let (Some(old), Some(filter)) = (&target, filter_of(&event.entity.nbt)) {
-                if let Some(jumped) = super::chain_conveyor::jump_if_reversed(&*host, pos, old, &filter) {
+                if let Some(jumped) =
+                    super::chain_conveyor::jump_if_reversed(&*host, pos, old, &filter)
+                {
                     util::put(&mut event.entity.nbt, TARGET, target_tag(&jumped));
                     host.block_entity_sync(pos);
                     target = Some(jumped);
@@ -436,7 +524,11 @@ impl Hooks for Frogports {
             if let Some(target) = &target {
                 if let Some(filter) = filter_of(&event.entity.nbt) {
                     let conveyor = conveyor_of(pos, target);
-                    let offset = [-target.relative_pos[0], -target.relative_pos[1], -target.relative_pos[2]];
+                    let offset = [
+                        -target.relative_pos[0],
+                        -target.relative_pos[1],
+                        -target.relative_pos[2],
+                    ];
                     super::chain_conveyor::register_port(&*host, conveyor, offset, target, &filter);
                 }
             }
@@ -452,7 +544,10 @@ impl Hooks for Frogports {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
@@ -463,15 +558,29 @@ impl Hooks for Frogports {
                 tag.insert(key.into(), value.clone());
             }
         }
-        tag.insert(START.into(), Tag::Long(if util::has(nbt, START) { util::long(nbt, START) } else { -1 }));
+        tag.insert(
+            START.into(),
+            Tag::Long(if util::has(nbt, START) {
+                util::long(nbt, START)
+            } else {
+                -1
+            }),
+        );
         for key in [DEPOSIT, GOGGLES] {
             tag.insert(key.into(), Tag::Byte(i8::from(util::boolean(nbt, key))));
         }
-        tag.insert(YAW.into(), Tag::Float(crate::float(nbt, YAW).unwrap_or(0.0).to_bits()));
+        tag.insert(
+            YAW.into(),
+            Tag::Float(crate::float(nbt, YAW).unwrap_or(0.0).to_bits()),
+        );
         Some(tag)
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block == ID {
             *event.bounds = [-6.0, -2.0, -6.0, 7.0, 7.0, 7.0];
         }
@@ -507,11 +616,23 @@ impl Hooks for Frogports {
         let mut diff = [0.0; 3];
         if let Some(target) = &target {
             if let Some(at) = super::chain_conveyor::exact_location(host, pos, target) {
-                let lower = if progress.is_some() && depositing { 0.0 } else { 0.75 };
-                diff = [at[0] - (f64::from(pos[0]) + 0.5), at[1] - lower - (f64::from(pos[1]) + 0.5), at[2] - (f64::from(pos[2]) + 0.5)];
+                let lower = if progress.is_some() && depositing {
+                    0.0
+                } else {
+                    0.75
+                };
+                diff = [
+                    at[0] - (f64::from(pos[0]) + 0.5),
+                    at[1] - lower - (f64::from(pos[1]) + 0.5),
+                    at[2] - (f64::from(pos[2]) + 0.5),
+                ];
             }
         }
-        let yaw = if target.is_some() { rules::yaw_towards(diff[0], diff[2]) } else { passive_yaw };
+        let yaw = if target.is_some() {
+            rules::yaw_towards(diff[0], diff[2])
+        } else {
+            passive_yaw
+        };
         let pose = rules::pose(diff, progress, depositing, 0.0);
 
         let draw = &mut *event.draw;
@@ -540,7 +661,9 @@ impl Hooks for Frogports {
         if let (Some(animation), Some(progress)) = (&port.animation, progress) {
             if let Some(boxed) = &animation.item {
                 if pose.scale >= 0.45 {
-                    let norm = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt().max(1e-6);
+                    let norm = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2])
+                        .sqrt()
+                        .max(1e-6);
                     let along = f64::from(pose.item_distance);
                     let lowered = if depositing { 0.75 } else { 0.0 };
                     draw.push();
@@ -565,9 +688,12 @@ impl Hooks for Frogports {
             return;
         }
         let pos = event.pos;
-        let yaw = host
-            .acting_player()
-            .map(|p| rules::placed_yaw(f64::from(pos[0]) + 0.5 - p.position[0], f64::from(pos[2]) + 0.5 - p.position[2]));
+        let yaw = host.acting_player().map(|p| {
+            rules::placed_yaw(
+                f64::from(pos[0]) + 0.5 - p.position[0],
+                f64::from(pos[2]) + 0.5 - p.position[2],
+            )
+        });
         let target = chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos));
         host.change_mod_block_entity(pos, &mut |entity| {
             if let Some(yaw) = yaw {
@@ -579,22 +705,39 @@ impl Hooks for Frogports {
         });
         host.block_entity_sync(pos);
         if let Some(player) = host.acting_player() {
-            let line = if target.is_some() { "Frogport attached to a chain" } else { "No chain in range: use the Wrench near one" };
+            let line = if target.is_some() {
+                "Frogport attached to a chain"
+            } else {
+                "No chain in range: use the Wrench near one"
+            };
             host.action_bar(player.uuid, Text::literal(line.to_owned()));
         }
     }
 
     /// A broken port drops its packages (the container's items drop on their own) and tells its
     /// conveyor it is gone.
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut crate::compat::DestroyBlockEvent) -> Flow {
+    fn destroy_block(
+        &self,
+        host: &mut dyn Host,
+        event: &mut crate::compat::DestroyBlockEvent,
+    ) -> Flow {
         let pos = event.pos;
         if host.block(pos) != ID {
             return Flow::Continue;
         }
         if let Some(entity) = host.mod_block_entity(pos) {
             if let (Some(target), Some(filter)) = (target_of(&entity.nbt), filter_of(&entity.nbt)) {
-                let offset = [-target.relative_pos[0], -target.relative_pos[1], -target.relative_pos[2]];
-                super::chain_conveyor::deregister_port(&*host, conveyor_of(pos, &target), offset, &filter);
+                let offset = [
+                    -target.relative_pos[0],
+                    -target.relative_pos[1],
+                    -target.relative_pos[2],
+                ];
+                super::chain_conveyor::deregister_port(
+                    &*host,
+                    conveyor_of(pos, &target),
+                    offset,
+                    &filter,
+                );
             }
             // A box in the middle of the animation.
             if let Some(animation) = read(&entity).animation {
@@ -617,7 +760,9 @@ impl Hooks for Frogports {
         };
         if player.game_mode == util::SPECTATOR
             || host.held_stack(player.uuid).is_some()
-            || host.player_equipment(player.uuid, crate::compat::EquipmentSlot::OffHand).is_some()
+            || host
+                .player_equipment(player.uuid, crate::compat::EquipmentSlot::OffHand)
+                .is_some()
         {
             return Flow::Continue;
         }
@@ -656,7 +801,12 @@ impl Hooks for Frogports {
         let Some(open) = looked().remove(&event.window) else {
             return;
         };
-        let view: Vec<Option<ItemStack>> = event.slots.iter_mut().take(rules::SLOTS).map(Option::take).collect();
+        let view: Vec<Option<ItemStack>> = event
+            .slots
+            .iter_mut()
+            .take(rules::SLOTS)
+            .map(Option::take)
+            .collect();
         let (slots, back) = match host.mod_block_entity(open.pos).filter(|e| e.id == ID) {
             Some(entity) => {
                 let mut block = entity.items.clone();
@@ -683,8 +833,16 @@ impl Hooks for Frogports {
         for rest in back {
             util::spawn_item(host, util::centre(open.pos), &rest, [0.0; 3], 10);
         }
-        let roll = host.level_random(&open.dimension).map_or(0.5, |random| random.next_float());
-        util::create_sound_at(host, "frogport_close", open.pos, 1.0, rules::close_pitch(roll));
+        let roll = host
+            .level_random(&open.dimension)
+            .map_or(0.5, |random| random.next_float());
+        util::create_sound_at(
+            host,
+            "frogport_close",
+            open.pos,
+            1.0,
+            rules::close_pitch(roll),
+        );
     }
 
     /// A package goes into it; the Wrench picks the chain point again; a Name Tag sets the
@@ -708,7 +866,8 @@ impl Hooks for Frogports {
             if !util::first_click(host, player.uuid, pos) {
                 return Flow::Cancel;
             }
-            let target = chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos));
+            let target =
+                chain::nearest_target(&super::chain_conveyor::candidates_near(&*host, pos));
             let line = match &target {
                 Some(_) => "Frogport attached to the nearest chain point",
                 None => "No chain in range",
@@ -719,7 +878,8 @@ impl Hooks for Frogports {
             host.action_bar(player.uuid, Text::literal(line.to_owned()));
             return Flow::Cancel;
         }
-        let consumed = matches!(&*stack.item, "minecraft:name_tag" | "create:goggles") || items::is_package(stack);
+        let consumed = matches!(&*stack.item, "minecraft:name_tag" | "create:goggles")
+            || items::is_package(stack);
         if !consumed {
             return Flow::Continue;
         }
@@ -730,9 +890,16 @@ impl Hooks for Frogports {
             return Flow::Cancel;
         }
         if &*stack.item == "minecraft:name_tag" {
-            let name = stack.data().and_then(|d| d.custom_name_plain()).unwrap_or_default();
+            let name = stack
+                .data()
+                .and_then(|d| d.custom_name_plain())
+                .unwrap_or_default();
             rebind(host, pos, None, Some(&name));
-            let line = if name.is_empty() { "Address cleared".to_owned() } else { format!("Address: {name}") };
+            let line = if name.is_empty() {
+                "Address cleared".to_owned()
+            } else {
+                format!("Address: {name}")
+            };
             host.action_bar(player.uuid, Text::literal(line));
         } else if &*stack.item == "create:goggles" {
             host.change_mod_block_entity(pos, &mut |e| {
@@ -762,7 +929,11 @@ impl Hooks for Frogports {
 fn rebind(host: &mut dyn Host, pos: Pos, target: Option<&Target>, address: Option<&str>) {
     if let Some(entity) = host.mod_block_entity(pos) {
         if let (Some(old), Some(filter)) = (target_of(&entity.nbt), filter_of(&entity.nbt)) {
-            let offset = [-old.relative_pos[0], -old.relative_pos[1], -old.relative_pos[2]];
+            let offset = [
+                -old.relative_pos[0],
+                -old.relative_pos[1],
+                -old.relative_pos[2],
+            ];
             super::chain_conveyor::deregister_port(&*host, conveyor_of(pos, &old), offset, &filter);
         }
     }
@@ -783,11 +954,21 @@ mod tests {
 
     #[test]
     fn a_target_survives_being_saved_and_read() {
-        let target = Target { relative_pos: [-3, 1, 2], chain_pos: 4.5, connection: Some([10, 0, 0]), flipped: true };
+        let target = Target {
+            relative_pos: [-3, 1, 2],
+            chain_pos: 4.5,
+            connection: Some([10, 0, 0]),
+            flipped: true,
+        };
         let mut nbt = Compound::new();
         util::put(&mut nbt, TARGET, target_tag(&target));
         assert_eq!(target_of(&nbt), Some(target));
-        let wheel = Target { relative_pos: [1, 0, 0], chain_pos: 90.0, connection: None, flipped: false };
+        let wheel = Target {
+            relative_pos: [1, 0, 0],
+            chain_pos: 90.0,
+            connection: None,
+            flipped: false,
+        };
         util::put(&mut nbt, TARGET, target_tag(&wheel));
         assert_eq!(target_of(&nbt), Some(wheel));
         assert_eq!(target_of(&Compound::new()), None);

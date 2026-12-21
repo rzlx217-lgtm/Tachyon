@@ -74,7 +74,10 @@ pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> S
         Behaviour::Amount => Board {
             max_value: max_stack,
             milestone_interval: 16,
-            rows: vec![translate("create.logistics.filter.up_to"), translate("create.logistics.filter.exactly")],
+            rows: vec![
+                translate("create.logistics.filter.up_to"),
+                translate("create.logistics.filter.exactly"),
+            ],
             icon_mode: false,
         },
     }
@@ -95,16 +98,27 @@ pub struct Values {
 
 impl Default for Values {
     fn default() -> Self {
-        Self { scroll: 0, count: 64, up_to: true, max_stack: 64 }
+        Self {
+            scroll: 0,
+            count: 64,
+            up_to: true,
+            max_stack: 64,
+        }
     }
 }
 
 /// `ValueSettingsBehaviour.getValueSettings`.
 pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
     match behaviour {
-        Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings { row: 0, value: v.scroll },
+        Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings {
+            row: 0,
+            value: v.scroll,
+        },
         // `KineticScrollValueBehaviour.getValueSettings`: the row is 0 for a negative (clockwise) value.
-        Behaviour::Kinetic { .. } => Settings { row: i32::from(v.scroll >= 0), value: v.scroll.abs() },
+        Behaviour::Kinetic { .. } => Settings {
+            row: i32::from(v.scroll >= 0),
+            value: v.scroll.abs(),
+        },
         // `FilteringBehaviour.getValueSettings`: an amount of 0 means a full stack.
         Behaviour::Amount => Settings {
             row: i32::from(!v.up_to),
@@ -131,7 +145,9 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
             };
             next.scroll = value.clamp(min, max);
         }
-        Behaviour::Options { options } => next.scroll = settings.value.clamp(0, options.len() as i32 - 1),
+        Behaviour::Options { options } => {
+            next.scroll = settings.value.clamp(0, options.len() as i32 - 1)
+        }
         Behaviour::Amount => {
             next.count = settings.value.clamp(1, v.max_stack.max(1));
             next.up_to = settings.row == 0;
@@ -154,15 +170,27 @@ pub fn count_label(shown: bool, v: &Values) -> String {
 }
 
 /// `ValueSettingsFormatter.format` of `settings`: the text on the board's cursor. `translate` words a key.
-pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translate: &dyn Fn(&str) -> String) -> String {
+pub fn format(
+    behaviour: Behaviour,
+    max_stack: i32,
+    settings: Settings,
+    translate: &dyn Fn(&str) -> String,
+) -> String {
     match behaviour {
         Behaviour::Scroll { .. } => settings.value.to_string(),
         Behaviour::Kinetic { .. } => {
-            let arrow = if settings.row == 0 { "\u{27f3}" } else { "\u{27f2}" };
+            let arrow = if settings.row == 0 {
+                "\u{27f3}"
+            } else {
+                "\u{27f2}"
+            };
             format!("{}{arrow}", settings.value.max(1))
         }
         Behaviour::Options { options } => {
-            let key = options.get(settings.value.max(0) as usize).copied().unwrap_or("");
+            let key = options
+                .get(settings.value.max(0) as usize)
+                .copied()
+                .unwrap_or("");
             translate(key)
         }
         Behaviour::Amount => {
@@ -266,7 +294,11 @@ impl Layout {
         let mut column = 0;
         best = f32::MAX;
         while column <= self.board.max_value {
-            let at = if milestones_only { column * interval } else { column };
+            let at = if milestones_only {
+                column * interval
+            } else {
+                column
+            };
             let diff = (self.coordinate_of(row, at)[0] - mouse[0]).abs();
             if best < diff {
                 break;
@@ -278,15 +310,26 @@ impl Layout {
         let column = column.max(0);
         Settings {
             row,
-            value: if milestones_only { (column * interval).min(self.board.max_value) } else { column },
+            value: if milestones_only {
+                (column * interval).min(self.board.max_value)
+            } else {
+                column
+            },
         }
     }
 
     /// `ValueSettingsScreen.mouseScrolled`: the value one wheel step (or one milestone with Shift) from `from`.
     pub fn scrolled(&self, from: Settings, steps: f64, milestones: bool) -> Settings {
-        let step = if milestones { self.board.milestone_interval } else { 1 };
+        let step = if milestones {
+            self.board.milestone_interval
+        } else {
+            1
+        };
         let value = (from.value + steps.signum() as i32 * step).clamp(0, self.board.max_value);
-        Settings { row: from.row, value }
+        Settings {
+            row: from.row,
+            value,
+        }
     }
 }
 
@@ -303,18 +346,41 @@ mod tests {
         }
     }
 
-    const MODES: &[&str] = &["create.x.split", "create.x.forced_split", "create.x.round_robin"];
+    const MODES: &[&str] = &[
+        "create.x.split",
+        "create.x.forced_split",
+        "create.x.round_robin",
+    ];
 
     #[test]
     fn a_scroll_value_board_runs_zero_to_max_with_every_tenth_marked() {
-        let b = board(Behaviour::Scroll { min: 0, max: 64, default: 0 }, 64, &words);
-        assert_eq!((b.max_value, b.milestone_interval, b.icon_mode), (64, 10, false));
+        let b = board(
+            Behaviour::Scroll {
+                min: 0,
+                max: 64,
+                default: 0,
+            },
+            64,
+            &words,
+        );
+        assert_eq!(
+            (b.max_value, b.milestone_interval, b.icon_mode),
+            (64, 10, false)
+        );
         assert_eq!(b.rows, vec!["Value"]);
     }
 
     #[test]
     fn a_motor_board_is_two_bars_of_256_with_arrows() {
-        let b = board(Behaviour::Kinetic { min: -256, max: 256, default: 16 }, 64, &words);
+        let b = board(
+            Behaviour::Kinetic {
+                min: -256,
+                max: 256,
+                default: 16,
+            },
+            64,
+            &words,
+        );
         assert_eq!((b.max_value, b.milestone_interval), (256, 32));
         assert_eq!(b.rows.len(), 2);
         let layout = Layout::new(b, 10, [320, 180]);
@@ -325,7 +391,10 @@ mod tests {
     #[test]
     fn an_option_board_is_a_row_of_icons() {
         let b = board(Behaviour::Options { options: MODES }, 64, &words);
-        assert_eq!((b.max_value, b.milestone_interval, b.icon_mode), (2, 1, true));
+        assert_eq!(
+            (b.max_value, b.milestone_interval, b.icon_mode),
+            (2, 1, true)
+        );
         let layout = Layout::new(b, 40, [320, 180]);
         assert_eq!((layout.max_label_width, layout.milestone_size), (-18, 8));
     }
@@ -339,48 +408,109 @@ mod tests {
 
     #[test]
     fn the_motor_sign_is_the_row() {
-        let b = Behaviour::Kinetic { min: -256, max: 256, default: 16 };
-        let v = |scroll| Values { scroll, ..Values::default() };
+        let b = Behaviour::Kinetic {
+            min: -256,
+            max: 256,
+            default: 16,
+        };
+        let v = |scroll| Values {
+            scroll,
+            ..Values::default()
+        };
         assert_eq!(settings_of(b, &v(16)), Settings { row: 1, value: 16 });
         assert_eq!(settings_of(b, &v(-16)), Settings { row: 0, value: 16 });
         // Row 0 is clockwise: negative.
-        assert_eq!(apply(b, &v(16), Settings { row: 0, value: 32 }).unwrap().scroll, -32);
-        assert_eq!(apply(b, &v(16), Settings { row: 1, value: 64 }).unwrap().scroll, 64);
+        assert_eq!(
+            apply(b, &v(16), Settings { row: 0, value: 32 })
+                .unwrap()
+                .scroll,
+            -32
+        );
+        assert_eq!(
+            apply(b, &v(16), Settings { row: 1, value: 64 })
+                .unwrap()
+                .scroll,
+            64
+        );
         // Zero can't be set: `Math.max(1, value)`.
-        assert_eq!(apply(b, &v(16), Settings { row: 1, value: 0 }).unwrap().scroll, 1);
+        assert_eq!(
+            apply(b, &v(16), Settings { row: 1, value: 0 })
+                .unwrap()
+                .scroll,
+            1
+        );
         // Nothing changes: nothing is saved.
         assert_eq!(apply(b, &v(16), Settings { row: 1, value: 16 }), None);
     }
 
     #[test]
     fn a_scroll_value_is_clamped_to_its_range() {
-        let b = Behaviour::Scroll { min: 1, max: 16, default: 5 };
-        let v = Values { scroll: 5, ..Values::default() };
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 0 }).unwrap().scroll, 1);
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 9 }).unwrap().scroll, 9);
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 99 }).unwrap().scroll, 16);
+        let b = Behaviour::Scroll {
+            min: 1,
+            max: 16,
+            default: 5,
+        };
+        let v = Values {
+            scroll: 5,
+            ..Values::default()
+        };
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 0 }).unwrap().scroll,
+            1
+        );
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 9 }).unwrap().scroll,
+            9
+        );
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 99 }).unwrap().scroll,
+            16
+        );
         assert_eq!(apply(b, &v, Settings { row: 0, value: 5 }), None);
     }
 
     #[test]
     fn an_option_is_one_of_the_list() {
         let b = Behaviour::Options { options: MODES };
-        let v = Values { scroll: 0, ..Values::default() };
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 2 }).unwrap().scroll, 2);
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 7 }).unwrap().scroll, 2);
-        assert_eq!(format(b, 64, Settings { row: 0, value: 1 }, &words), "forced_split");
+        let v = Values {
+            scroll: 0,
+            ..Values::default()
+        };
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 2 }).unwrap().scroll,
+            2
+        );
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 7 }).unwrap().scroll,
+            2
+        );
+        assert_eq!(
+            format(b, 64, Settings { row: 0, value: 1 }, &words),
+            "forced_split"
+        );
     }
 
     #[test]
     fn a_filter_amount_is_one_to_the_stack_size() {
         let b = Behaviour::Amount;
-        let v = Values { count: 64, up_to: true, max_stack: 16, scroll: 0 };
+        let v = Values {
+            count: 64,
+            up_to: true,
+            max_stack: 16,
+            scroll: 0,
+        };
         assert_eq!(settings_of(b, &v), Settings { row: 0, value: 64 });
         let exact = apply(b, &v, Settings { row: 1, value: 5 }).unwrap();
         assert_eq!((exact.count, exact.up_to), (5, false));
         // `Mth.clamp(value, 1, getMaxStackSize())`.
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 0 }).unwrap().count, 1);
-        assert_eq!(apply(b, &v, Settings { row: 0, value: 40 }).unwrap().count, 16);
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 0 }).unwrap().count,
+            1
+        );
+        assert_eq!(
+            apply(b, &v, Settings { row: 0, value: 40 }).unwrap().count,
+            16
+        );
         // An amount of 0 (an old save) reads as a full stack.
         let old = Values { count: 0, ..v };
         assert_eq!(settings_of(b, &old), Settings { row: 0, value: 16 });
@@ -390,18 +520,45 @@ mod tests {
     fn the_amount_is_worded_as_create_does() {
         let b = Behaviour::Amount;
         assert_eq!(format(b, 64, Settings { row: 0, value: 64 }, &words), "Any");
-        assert_eq!(format(b, 64, Settings { row: 0, value: 12 }, &words), "\u{2264}12");
+        assert_eq!(
+            format(b, 64, Settings { row: 0, value: 12 }, &words),
+            "\u{2264}12"
+        );
         assert_eq!(format(b, 64, Settings { row: 1, value: 12 }, &words), "=12");
         assert_eq!(format(b, 64, Settings { row: 1, value: 0 }, &words), "=1");
-        let motor = Behaviour::Kinetic { min: -256, max: 256, default: 16 };
-        assert_eq!(format(motor, 64, Settings { row: 0, value: 48 }, &words), "48\u{27f3}");
-        assert_eq!(format(motor, 64, Settings { row: 1, value: 0 }, &words), "1\u{27f2}");
-        assert_eq!(box_text(motor, &Values { scroll: -48, ..Values::default() }), "48");
+        let motor = Behaviour::Kinetic {
+            min: -256,
+            max: 256,
+            default: 16,
+        };
+        assert_eq!(
+            format(motor, 64, Settings { row: 0, value: 48 }, &words),
+            "48\u{27f3}"
+        );
+        assert_eq!(
+            format(motor, 64, Settings { row: 1, value: 0 }, &words),
+            "1\u{27f2}"
+        );
+        assert_eq!(
+            box_text(
+                motor,
+                &Values {
+                    scroll: -48,
+                    ..Values::default()
+                }
+            ),
+            "48"
+        );
     }
 
     #[test]
     fn the_count_label_is_a_star_for_any_amount() {
-        let v = Values { count: 64, up_to: true, max_stack: 64, scroll: 0 };
+        let v = Values {
+            count: 64,
+            up_to: true,
+            max_stack: 64,
+            scroll: 0,
+        };
         assert_eq!(count_label(true, &v), "*");
         assert_eq!(count_label(true, &Values { count: 12, ..v }), "12");
         assert_eq!(count_label(true, &Values { up_to: false, ..v }), "64");
@@ -411,7 +568,15 @@ mod tests {
     #[test]
     fn the_layout_is_createss() {
         // A scroll board of 0 to 64 with the label "Value" (width 26) on a 320 x 180 screen.
-        let b = board(Behaviour::Scroll { min: 0, max: 64, default: 0 }, 64, &words);
+        let b = board(
+            Behaviour::Scroll {
+                min: 0,
+                max: 64,
+                default: 0,
+            },
+            64,
+            &words,
+        );
         let l = Layout::new(b, 26, [320, 180]);
         // 7 milestones (0, 10 .. 60) of 4 pixels, 65 values of 2: 130 + 1 + 28 = 159.
         assert_eq!(l.value_bar_width, 159);
@@ -430,11 +595,23 @@ mod tests {
 
     #[test]
     fn the_pointer_picks_the_nearest_value() {
-        let b = board(Behaviour::Scroll { min: 0, max: 64, default: 0 }, 64, &words);
+        let b = board(
+            Behaviour::Scroll {
+                min: 0,
+                max: 64,
+                default: 0,
+            },
+            64,
+            &words,
+        );
         let l = Layout::new(b, 26, [320, 180]);
         for value in [0, 1, 9, 10, 11, 37, 64] {
             let [x, y] = l.coordinate_of(0, value);
-            assert_eq!(l.closest([x, y], false), Settings { row: 0, value }, "value {value}");
+            assert_eq!(
+                l.closest([x, y], false),
+                Settings { row: 0, value },
+                "value {value}"
+            );
             // A pixel either side still rounds to it.
             assert_eq!(l.closest([x + 0.4, y + 3.0], false).value, value);
         }
@@ -445,7 +622,15 @@ mod tests {
 
     #[test]
     fn two_rows_are_picked_by_height() {
-        let b = board(Behaviour::Kinetic { min: -256, max: 256, default: 16 }, 64, &words);
+        let b = board(
+            Behaviour::Kinetic {
+                min: -256,
+                max: 256,
+                default: 16,
+            },
+            64,
+            &words,
+        );
         let l = Layout::new(b, 8, [640, 360]);
         let [x, y0] = l.coordinate_of(0, 48);
         let [_, y1] = l.coordinate_of(1, 48);
@@ -457,7 +642,15 @@ mod tests {
 
     #[test]
     fn shift_snaps_to_the_marked_values() {
-        let b = board(Behaviour::Scroll { min: 0, max: 64, default: 0 }, 64, &words);
+        let b = board(
+            Behaviour::Scroll {
+                min: 0,
+                max: 64,
+                default: 0,
+            },
+            64,
+            &words,
+        );
         let l = Layout::new(b, 26, [320, 180]);
         let [x, y] = l.coordinate_of(0, 23);
         // Nearest marked values are 20 and 30: 23 is closer to 20.
@@ -470,13 +663,27 @@ mod tests {
 
     #[test]
     fn the_wheel_steps_by_one_or_a_milestone() {
-        let b = board(Behaviour::Scroll { min: 0, max: 64, default: 0 }, 64, &words);
+        let b = board(
+            Behaviour::Scroll {
+                min: 0,
+                max: 64,
+                default: 0,
+            },
+            64,
+            &words,
+        );
         let l = Layout::new(b, 26, [320, 180]);
         let at = Settings { row: 0, value: 30 };
         assert_eq!(l.scrolled(at, 1.0, false).value, 31);
         assert_eq!(l.scrolled(at, -1.0, false).value, 29);
         assert_eq!(l.scrolled(at, 1.0, true).value, 40);
-        assert_eq!(l.scrolled(Settings { row: 0, value: 64 }, 1.0, false).value, 64);
-        assert_eq!(l.scrolled(Settings { row: 0, value: 3 }, -1.0, true).value, 0);
+        assert_eq!(
+            l.scrolled(Settings { row: 0, value: 64 }, 1.0, false).value,
+            64
+        );
+        assert_eq!(
+            l.scrolled(Settings { row: 0, value: 3 }, -1.0, true).value,
+            0
+        );
     }
 }

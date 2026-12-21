@@ -38,13 +38,25 @@ fn mask_round(buf: &mut [u8], w: usize, h: usize) {
 
 #[test]
 fn mask_round_row_runs_match_the_per_pixel_loop() {
-    let mut sizes: Vec<(usize, usize)> = vec![(0, 0), (0, 5), (5, 0), (1, 1), (2, 2), (3, 7), (7, 3), (1, 64), (64, 1)];
+    let mut sizes: Vec<(usize, usize)> = vec![
+        (0, 0),
+        (0, 5),
+        (5, 0),
+        (1, 1),
+        (2, 2),
+        (3, 7),
+        (7, 3),
+        (1, 64),
+        (64, 1),
+    ];
     // Every square the game makes (GUI minimap sizes at GUI scales 1..4, the settings previews) and odd ones.
     sizes.extend((1..=520).map(|n| (n, n)));
     sizes.extend([(255, 256), (256, 255), (300, 170), (170, 300), (1023, 577)]);
     for (w, h) in sizes {
         // A longer buffer than the image (the glue passes `&mut buf[..n]` but must not touch past w * h).
-        let src: Vec<u8> = (0..w * h * 4 + 8).map(|i| (i * 31 % 251) as u8 | 1).collect();
+        let src: Vec<u8> = (0..w * h * 4 + 8)
+            .map(|i| (i * 31 % 251) as u8 | 1)
+            .collect();
         let (mut a, mut b) = (src.clone(), src.clone());
         mask_round_per_pixel(&mut a, w, h);
         mask_round(&mut b, w, h);

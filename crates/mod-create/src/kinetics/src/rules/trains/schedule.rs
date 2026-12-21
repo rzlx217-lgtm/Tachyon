@@ -24,10 +24,25 @@ use super::navigation::DiscoveredPath;
 use crate::rules::package::{Glob, is_blank, match_address};
 
 /// `Schedule.INSTRUCTION_TYPES`, in registration order (ids under `create:`).
-pub const INSTRUCTION_TYPES: [&str; 5] = ["destination", "package_delivery", "package_retrieval", "rename", "throttle"];
+pub const INSTRUCTION_TYPES: [&str; 5] = [
+    "destination",
+    "package_delivery",
+    "package_retrieval",
+    "rename",
+    "throttle",
+];
 /// `Schedule.CONDITION_TYPES`, in registration order.
-pub const CONDITION_TYPES: [&str; 9] =
-    ["delay", "time_of_day", "fluid_threshold", "item_threshold", "redstone_link", "player_count", "idle", "unloaded", "powered"];
+pub const CONDITION_TYPES: [&str; 9] = [
+    "delay",
+    "time_of_day",
+    "fluid_threshold",
+    "item_threshold",
+    "redstone_link",
+    "player_count",
+    "idle",
+    "unloaded",
+    "powered",
+];
 
 /// `ScheduleRuntime.TBD`: a transit time not known yet.
 pub const TBD: i32 = -1;
@@ -117,7 +132,10 @@ pub struct TimedWait {
 
 impl Default for TimedWait {
     fn default() -> Self {
-        TimedWait { value: 5, unit: TimeUnit::Seconds as i32 }
+        TimedWait {
+            value: 5,
+            unit: TimeUnit::Seconds as i32,
+        }
     }
 }
 
@@ -201,7 +219,12 @@ pub struct Threshold {
 
 impl Default for Threshold {
     fn default() -> Self {
-        Threshold { threshold: "10".to_string(), operator: 0, measure: 0, filter: None }
+        Threshold {
+            threshold: "10".to_string(),
+            operator: 0,
+            measure: 0,
+            filter: None,
+        }
     }
 }
 
@@ -249,7 +272,11 @@ pub struct TimeOfDay {
 
 impl Default for TimeOfDay {
     fn default() -> Self {
-        TimeOfDay { hour: 8, minute: 0, rotation: 5 }
+        TimeOfDay {
+            hour: 8,
+            minute: 0,
+            rotation: 5,
+        }
     }
 }
 
@@ -287,7 +314,10 @@ impl TimeOfDay {
             diff += self.rotation_ticks();
         }
         let departure_time = ((day_time + i64::from(diff)) as i32) % 24000;
-        ((departure_time / 1000 + 6) % 24, (departure_time % 1000) * 60 / 1000)
+        (
+            (departure_time / 1000 + 6) % 24,
+            (departure_time % 1000) * 60 / 1000,
+        )
     }
 }
 
@@ -304,9 +334,15 @@ pub enum WaitCondition {
     /// `create:item_threshold`.
     ItemThreshold(Threshold),
     /// `create:redstone_link`: the two frequency item ids, and `Inverted` (1 waits for no power).
-    RedstoneLink { frequency: [String; 2], inverted: i32 },
+    RedstoneLink {
+        frequency: [String; 2],
+        inverted: i32,
+    },
     /// `create:player_count`: `Count` and `Exact` (0 exactly, otherwise or above).
-    PlayerCount { count: i32, exact: i32 },
+    PlayerCount {
+        count: i32,
+        exact: i32,
+    },
     /// `create:unloaded`: the station's chunk is not ticking.
     Unloaded,
     /// `create:powered`: the station block has a redstone signal.
@@ -339,7 +375,10 @@ impl WaitCondition {
             "time_of_day" => WaitCondition::TimeOfDay(TimeOfDay::default()),
             "fluid_threshold" => WaitCondition::FluidThreshold(Threshold::default()),
             "item_threshold" => WaitCondition::ItemThreshold(Threshold::default()),
-            "redstone_link" => WaitCondition::RedstoneLink { frequency: [String::new(), String::new()], inverted: 0 },
+            "redstone_link" => WaitCondition::RedstoneLink {
+                frequency: [String::new(), String::new()],
+                inverted: 0,
+            },
             "player_count" => WaitCondition::PlayerCount { count: 0, exact: 0 },
             "unloaded" => WaitCondition::Unloaded,
             "powered" => WaitCondition::Powered,
@@ -357,7 +396,11 @@ impl WaitCondition {
     }
 
     /// `tickCompletion(level, train, context)`: true when the condition is met.
-    pub fn tick_completion(&mut self, world: &dyn ConditionWorld, ctx: &mut ConditionContext) -> bool {
+    pub fn tick_completion(
+        &mut self,
+        world: &dyn ConditionWorld,
+        ctx: &mut ConditionContext,
+    ) -> bool {
         match self {
             WaitCondition::Delay(t) => {
                 let time = ctx.time;
@@ -393,7 +436,10 @@ impl WaitCondition {
                 ctx.time = next + 1;
                 false
             }
-            WaitCondition::RedstoneLink { frequency, inverted } => {
+            WaitCondition::RedstoneLink {
+                frequency,
+                inverted,
+            } => {
                 let status = world.redstone_power_version();
                 if ctx.last_checked == Some(status) {
                     return false;
@@ -408,7 +454,11 @@ impl WaitCondition {
                 if prev != present {
                     ctx.request_status_to_update();
                 }
-                if *exact != 0 { present >= *count } else { present == *count }
+                if *exact != 0 {
+                    present >= *count
+                } else {
+                    present == *count
+                }
             }
             WaitCondition::Unloaded => world.station_unloaded(),
             WaitCondition::Powered => world.station_powered(),
@@ -512,16 +562,25 @@ impl ScheduleInstruction {
     pub fn from_id(id: &str) -> ScheduleInstruction {
         match id.strip_prefix("create:").unwrap_or(id) {
             "package_delivery" => ScheduleInstruction::PackageDelivery,
-            "package_retrieval" => ScheduleInstruction::PackageRetrieval { text: String::new() },
-            "rename" => ScheduleInstruction::Rename { text: String::new() },
+            "package_retrieval" => ScheduleInstruction::PackageRetrieval {
+                text: String::new(),
+            },
+            "rename" => ScheduleInstruction::Rename {
+                text: String::new(),
+            },
             "throttle" => ScheduleInstruction::Throttle { value: 100 },
-            _ => ScheduleInstruction::Destination { text: String::new() },
+            _ => ScheduleInstruction::Destination {
+                text: String::new(),
+            },
         }
     }
 
     /// `supportsConditions()`: renaming and throttling are over at once.
     pub fn supports_conditions(&self) -> bool {
-        !matches!(self, ScheduleInstruction::Rename { .. } | ScheduleInstruction::Throttle { .. })
+        !matches!(
+            self,
+            ScheduleInstruction::Rename { .. } | ScheduleInstruction::Throttle { .. }
+        )
     }
 
     /// `ChangeThrottleInstruction.getThrottle()`.
@@ -534,7 +593,11 @@ impl ScheduleInstruction {
 
     /// `start(runtime, level)`: begins the entry. A path is returned for the runtime to navigate; the
     /// other instructions act at once (and say `None`).
-    pub fn start(&self, rt: &mut ScheduleRuntime, train: &mut dyn ScheduleTrain) -> Option<DiscoveredPath> {
+    pub fn start(
+        &self,
+        rt: &mut ScheduleRuntime,
+        train: &mut dyn ScheduleTrain,
+    ) -> Option<DiscoveredPath> {
         match self {
             ScheduleInstruction::Destination { text } => {
                 if !train.has_forward_conductor() && !train.has_backward_conductor() {
@@ -579,7 +642,11 @@ impl ScheduleInstruction {
                         first_package = Some(address.clone());
                     }
                     for station in &stations {
-                        if station.ports.iter().any(|p| match_address(&address, &p.address)) {
+                        if station
+                            .ports
+                            .iter()
+                            .any(|p| match_address(&address, &p.address))
+                        {
                             any_match = true;
                             valid.push(station.id);
                         }
@@ -607,7 +674,11 @@ impl ScheduleInstruction {
             }
             ScheduleInstruction::PackageRetrieval { text } => {
                 // `getFilterForRegex()`: a blank filter is `*`.
-                let glob = if is_blank(text) { Glob::new("*") } else { Glob::new(text) };
+                let glob = if is_blank(text) {
+                    Glob::new("*")
+                } else {
+                    Glob::new(text)
+                };
                 let mut any_match = false;
                 let mut valid: Vec<Uuid> = Vec::new();
                 if !train.has_forward_conductor() && !train.has_backward_conductor() {
@@ -740,8 +811,14 @@ pub struct ScheduleEntry {
 }
 
 impl ScheduleEntry {
-    pub fn new(instruction: ScheduleInstruction, conditions: Vec<Vec<WaitCondition>>) -> ScheduleEntry {
-        ScheduleEntry { instruction, conditions }
+    pub fn new(
+        instruction: ScheduleInstruction,
+        conditions: Vec<Vec<WaitCondition>>,
+    ) -> ScheduleEntry {
+        ScheduleEntry {
+            instruction,
+            conditions,
+        }
     }
 }
 
@@ -756,7 +833,11 @@ pub struct Schedule {
 impl Default for Schedule {
     /// `new Schedule()`: no entries, cyclic.
     fn default() -> Self {
-        Schedule { entries: Vec::new(), cyclic: true, saved_progress: 0 }
+        Schedule {
+            entries: Vec::new(),
+            cyclic: true,
+            saved_progress: 0,
+        }
     }
 }
 
@@ -866,7 +947,11 @@ impl ScheduleRuntime {
     /// `setSchedule(schedule, auto)`: the train starts at the saved progress, unpaused.
     pub fn set_schedule(&mut self, schedule: Schedule, auto: bool, train: &mut dyn ScheduleTrain) {
         self.reset();
-        self.current_entry = clamp_i(schedule.saved_progress, 0, schedule.entries.len() as i32 - 1);
+        self.current_entry = clamp_i(
+            schedule.saved_progress,
+            0,
+            schedule.entries.len() as i32 - 1,
+        );
         self.paused = false;
         self.is_auto_schedule = auto;
         train.report(TrainStatusEvent::NewSchedule);
@@ -886,7 +971,11 @@ impl ScheduleRuntime {
     pub fn return_schedule(&mut self, train: &mut dyn ScheduleTrain) -> Option<Schedule> {
         let mut schedule = self.schedule.clone()?;
         schedule.saved_progress = self.current_entry;
-        let result = if self.is_auto_schedule { None } else { Some(schedule) };
+        let result = if self.is_auto_schedule {
+            None
+        } else {
+            Some(schedule)
+        };
         self.discard_schedule(train);
         result
     }
@@ -903,7 +992,11 @@ impl ScheduleRuntime {
         train.reset_idle_cargo_trackers();
 
         if self.ticks_in_transit > 0 {
-            if let Some(current) = self.prediction_ticks.get(self.current_entry.max(0) as usize).copied() {
+            if let Some(current) = self
+                .prediction_ticks
+                .get(self.current_entry.max(0) as usize)
+                .copied()
+            {
                 if current > 0 {
                     self.ticks_in_transit = (current + self.ticks_in_transit) / 2;
                 }
@@ -911,8 +1004,15 @@ impl ScheduleRuntime {
             }
         }
 
-        let Some(schedule) = &self.schedule else { return };
-        let Some(entry) = usize::try_from(self.current_entry).ok().and_then(|i| schedule.entries.get(i)) else { return };
+        let Some(schedule) = &self.schedule else {
+            return;
+        };
+        let Some(entry) = usize::try_from(self.current_entry)
+            .ok()
+            .and_then(|i| schedule.entries.get(i))
+        else {
+            return;
+        };
         for _ in 0..entry.conditions.len() {
             self.condition_progress.push(0);
             self.condition_context.push(ConditionContext::default());
@@ -931,7 +1031,9 @@ impl ScheduleRuntime {
     /// `checkEndOfScheduleReached()`: past the last entry, back to the first; a schedule that is not
     /// cyclic is done and pauses.
     fn check_end_of_schedule_reached(&mut self) -> bool {
-        let Some(schedule) = &self.schedule else { return false };
+        let Some(schedule) = &self.schedule else {
+            return false;
+        };
         if self.current_entry < schedule.entries.len() as i32 {
             return false;
         }
@@ -944,13 +1046,20 @@ impl ScheduleRuntime {
     }
 
     /// `startCurrentInstruction(level)`.
-    pub fn start_current_instruction(&mut self, train: &mut dyn ScheduleTrain) -> Option<DiscoveredPath> {
+    pub fn start_current_instruction(
+        &mut self,
+        train: &mut dyn ScheduleTrain,
+    ) -> Option<DiscoveredPath> {
         if self.check_end_of_schedule_reached() {
             return None;
         }
         let instruction = {
             let schedule = self.schedule.as_ref()?;
-            schedule.entries.get(usize::try_from(self.current_entry).ok()?)?.instruction.clone()
+            schedule
+                .entries
+                .get(usize::try_from(self.current_entry).ok()?)?
+                .instruction
+                .clone()
         };
         instruction.start(self, train)
     }
@@ -981,7 +1090,9 @@ impl ScheduleRuntime {
             return;
         }
 
-        let Some(next_path) = self.start_current_instruction(train) else { return };
+        let Some(next_path) = self.start_current_instruction(train) else {
+            return;
+        };
 
         train.report(TrainStatusEvent::SuccessfulNavigation);
         if train.current_station() == Some(next_path.destination) {
@@ -998,9 +1109,15 @@ impl ScheduleRuntime {
     /// `tickConditions(level)`: ticks the current condition of every column; the first column to
     /// run out of conditions ends the wait.
     pub fn tick_conditions(&mut self, train: &mut dyn ScheduleTrain, world: &dyn ConditionWorld) {
-        let Some(entry_index) = usize::try_from(self.current_entry).ok() else { return };
-        let Some(schedule) = &mut self.schedule else { return };
-        let Some(entry) = schedule.entries.get_mut(entry_index) else { return };
+        let Some(entry_index) = usize::try_from(self.current_entry).ok() else {
+            return;
+        };
+        let Some(schedule) = &mut self.schedule else {
+            return;
+        };
+        let Some(entry) = schedule.entries.get_mut(entry_index) else {
+            return;
+        };
 
         if !entry.instruction.supports_conditions() {
             self.state = State::PreTransit;
@@ -1009,9 +1126,10 @@ impl ScheduleRuntime {
         }
 
         for i in 0..entry.conditions.len() {
-            let (Some(progress), Some(context)) =
-                (self.condition_progress.get(i).copied(), self.condition_context.get(i).cloned())
-            else {
+            let (Some(progress), Some(context)) = (
+                self.condition_progress.get(i).copied(),
+                self.condition_context.get(i).cloned(),
+            ) else {
                 return;
             };
             let list = &mut entry.conditions[i];
@@ -1045,18 +1163,27 @@ impl ScheduleRuntime {
     /// `estimateStayDuration(index)`: the ticks the first column made only of delays adds up to, or
     /// [`INVALID`] when no column is.
     fn estimate_stay_duration(&self, mut index: i32) -> i32 {
-        let Some(schedule) = &self.schedule else { return INVALID };
+        let Some(schedule) = &self.schedule else {
+            return INVALID;
+        };
         if index >= schedule.entries.len() as i32 {
             if !schedule.cyclic {
                 return INVALID;
             }
             index = 0;
         }
-        let Some(entry) = usize::try_from(index).ok().and_then(|i| schedule.entries.get(i)) else { return INVALID };
+        let Some(entry) = usize::try_from(index)
+            .ok()
+            .and_then(|i| schedule.entries.get(i))
+        else {
+            return INVALID;
+        };
         'columns: for list in &entry.conditions {
             let mut total = 0_i32;
             for condition in list {
-                let Some(ticks) = condition.delay_ticks() else { continue 'columns };
+                let Some(ticks) = condition.delay_ticks() else {
+                    continue 'columns;
+                };
                 total = total.wrapping_add(ticks);
             }
             return total;
@@ -1065,7 +1192,13 @@ impl ScheduleRuntime {
     }
 
     /// `createPrediction(index, destination, currentTitle, time)`.
-    fn create_prediction(&self, mut index: i32, destination: &str, current_title: &str, time: i32) -> Option<DeparturePrediction> {
+    fn create_prediction(
+        &self,
+        mut index: i32,
+        destination: &str,
+        current_title: &str,
+        time: i32,
+    ) -> Option<DeparturePrediction> {
         if time == INVALID {
             return None;
         }
@@ -1073,7 +1206,11 @@ impl ScheduleRuntime {
         let size = schedule.entries.len() as i32;
         if index >= size {
             if !schedule.cyclic {
-                return Some(DeparturePrediction { ticks: time, text: " ".to_string(), destination: destination.to_string() });
+                return Some(DeparturePrediction {
+                    ticks: time,
+                    text: " ".to_string(),
+                    destination: destination.to_string(),
+                });
             }
             index %= size;
         }
@@ -1082,20 +1219,41 @@ impl ScheduleRuntime {
         if is_blank(&text) {
             for i in 1..size {
                 let j = (index + i) % size;
-                if let ScheduleInstruction::Destination { text: filter } = &schedule.entries[j as usize].instruction {
+                if let ScheduleInstruction::Destination { text: filter } =
+                    &schedule.entries[j as usize].instruction
+                {
                     text = filter.replace('*', "").trim().to_string();
                     break;
                 }
             }
         }
-        Some(DeparturePrediction { ticks: time, text, destination: destination.to_string() })
+        Some(DeparturePrediction {
+            ticks: time,
+            text,
+            destination: destination.to_string(),
+        })
     }
 
     /// `predictForEntry(index, currentTitle, accumulatedTime, predictions)`.
-    fn predict_for_entry(&self, index: i32, current_title: &str, mut accumulated: i32, out: &mut Vec<Option<DeparturePrediction>>) -> i32 {
-        let Some(schedule) = &self.schedule else { return accumulated };
-        let Some(entry) = usize::try_from(index).ok().and_then(|i| schedule.entries.get(i)) else { return accumulated };
-        let ScheduleInstruction::Destination { text: filter } = &entry.instruction else { return accumulated };
+    fn predict_for_entry(
+        &self,
+        index: i32,
+        current_title: &str,
+        mut accumulated: i32,
+        out: &mut Vec<Option<DeparturePrediction>>,
+    ) -> i32 {
+        let Some(schedule) = &self.schedule else {
+            return accumulated;
+        };
+        let Some(entry) = usize::try_from(index)
+            .ok()
+            .and_then(|i| schedule.entries.get(i))
+        else {
+            return accumulated;
+        };
+        let ScheduleInstruction::Destination { text: filter } = &entry.instruction else {
+            return accumulated;
+        };
         if self.prediction_ticks.len() as i32 <= self.current_entry {
             return accumulated;
         }
@@ -1107,7 +1265,11 @@ impl ScheduleRuntime {
             return accumulated.min(departure_time);
         }
 
-        let predicted_time = self.prediction_ticks.get(index as usize).copied().unwrap_or(TBD);
+        let predicted_time = self
+            .prediction_ticks
+            .get(index as usize)
+            .copied()
+            .unwrap_or(TBD);
         accumulated += predicted_time;
 
         if predicted_time == TBD {
@@ -1129,7 +1291,9 @@ impl ScheduleRuntime {
 
     /// `submitPredictions()`: when the train will be at the stations ahead.
     pub fn submit_predictions(&self, train: &dyn ScheduleTrain) -> Vec<DeparturePrediction> {
-        let Some(schedule) = &self.schedule else { return Vec::new() };
+        let Some(schedule) = &self.schedule else {
+            return Vec::new();
+        };
         let mut predictions: Vec<Option<DeparturePrediction>> = Vec::new();
         let entry_count = schedule.entries.len() as i32;
         let mut accumulated_time = 0;
@@ -1147,20 +1311,30 @@ impl ScheduleRuntime {
                 accumulated_time += departure_time;
             }
         } else if let Some(destination) = train.destination_name() {
-            let speed = f64::min(train.throttle() * train.max_speed(), (train.max_speed() + train.max_turn_speed()) / 2.0);
-            let mut time_remaining = ((train.distance_to_destination() / speed) as i32).wrapping_mul(2);
+            let speed = f64::min(
+                train.throttle() * train.max_speed(),
+                (train.max_speed() + train.max_turn_speed()) / 2.0,
+            );
+            let mut time_remaining =
+                ((train.distance_to_destination() / speed) as i32).wrapping_mul(2);
 
             if self.prediction_ticks.len() as i32 > current && train.distance_started_at() != 0.0 {
                 let mut predicted_time = self.prediction_ticks[current.max(0) as usize] as f32;
                 if predicted_time > 0.0 {
-                    let ratio = (train.distance_to_destination() / train.distance_started_at()).clamp(0.0, 1.0);
+                    let ratio = (train.distance_to_destination() / train.distance_started_at())
+                        .clamp(0.0, 1.0);
                     predicted_time = (f64::from(predicted_time) * ratio) as f32;
                     time_remaining = (time_remaining + predicted_time as i32) / 2;
                 }
             }
 
             accumulated_time += time_remaining;
-            predictions.push(self.create_prediction(current, &destination, &self.current_title, accumulated_time));
+            predictions.push(self.create_prediction(
+                current,
+                &destination,
+                &self.current_title,
+                accumulated_time,
+            ));
 
             let departure_time = self.estimate_stay_duration(current);
             if departure_time != INVALID {
@@ -1169,7 +1343,12 @@ impl ScheduleRuntime {
                 accumulated_time = INVALID;
             }
         } else {
-            self.predict_for_entry(current, &self.current_title, accumulated_time, &mut predictions);
+            self.predict_for_entry(
+                current,
+                &self.current_title,
+                accumulated_time,
+                &mut predictions,
+            );
         }
 
         // Upcoming.
@@ -1180,12 +1359,15 @@ impl ScheduleRuntime {
                 break;
             }
 
-            if let ScheduleInstruction::Rename { text } = &schedule.entries[index as usize].instruction {
+            if let ScheduleInstruction::Rename { text } =
+                &schedule.entries[index as usize].instruction
+            {
                 current_title = text.clone();
                 continue;
             }
 
-            accumulated_time = self.predict_for_entry(index, &current_title, accumulated_time, &mut predictions);
+            accumulated_time =
+                self.predict_for_entry(index, &current_title, accumulated_time, &mut predictions);
         }
 
         predictions.into_iter().flatten().collect()
@@ -1341,45 +1523,87 @@ mod tests {
     }
 
     fn driver() -> Train {
-        Train { forward: true, start_result: 5.0, ..Default::default() }
+        Train {
+            forward: true,
+            start_result: 5.0,
+            ..Default::default()
+        }
     }
 
     fn station(id: Uuid, name: &str) -> StationInfo {
-        StationInfo { id, name: name.to_string(), dimension_loaded: true, ports: Vec::new() }
+        StationInfo {
+            id,
+            name: name.to_string(),
+            dimension_loaded: true,
+            ports: Vec::new(),
+        }
     }
 
     fn path_to(dest: Uuid) -> DiscoveredPath {
-        DiscoveredPath { path: vec![], destination: dest, distance: 10.0, cost: 10.0 }
+        DiscoveredPath {
+            path: vec![],
+            destination: dest,
+            distance: 10.0,
+            cost: 10.0,
+        }
     }
 
     fn dest(text: &str) -> ScheduleInstruction {
-        ScheduleInstruction::Destination { text: text.to_string() }
+        ScheduleInstruction::Destination {
+            text: text.to_string(),
+        }
     }
 
     fn delay(seconds: i32) -> WaitCondition {
-        WaitCondition::Delay(TimedWait { value: seconds, unit: 1 })
+        WaitCondition::Delay(TimedWait {
+            value: seconds,
+            unit: 1,
+        })
     }
 
     #[test]
     fn defaults_and_ids() {
         assert_eq!(TimedWait::default().total_wait_ticks(), 100);
-        assert_eq!(TimeOfDay::default(), TimeOfDay { hour: 8, minute: 0, rotation: 5 });
+        assert_eq!(
+            TimeOfDay::default(),
+            TimeOfDay {
+                hour: 8,
+                minute: 0,
+                rotation: 5
+            }
+        );
         assert_eq!(Threshold::default().threshold, "10");
-        assert_eq!(ScheduleInstruction::from_id("create:throttle"), ScheduleInstruction::Throttle { value: 100 });
+        assert_eq!(
+            ScheduleInstruction::from_id("create:throttle"),
+            ScheduleInstruction::Throttle { value: 100 }
+        );
         // An unknown instruction id reads as a destination; an unknown condition as none.
         assert_eq!(ScheduleInstruction::from_id("create:nope"), dest(""));
         assert!(WaitCondition::from_id("create:nope").is_none());
         for id in CONDITION_TYPES {
-            assert_eq!(WaitCondition::from_id(&format!("create:{id}")).unwrap().id(), id);
+            assert_eq!(
+                WaitCondition::from_id(&format!("create:{id}"))
+                    .unwrap()
+                    .id(),
+                id
+            );
         }
         for id in INSTRUCTION_TYPES {
             assert_eq!(ScheduleInstruction::from_id(id).id(), id);
         }
         assert!(dest("x").supports_conditions());
         assert!(ScheduleInstruction::PackageDelivery.supports_conditions());
-        assert!(!ScheduleInstruction::Rename { text: String::new() }.supports_conditions());
+        assert!(
+            !ScheduleInstruction::Rename {
+                text: String::new()
+            }
+            .supports_conditions()
+        );
         assert!(!ScheduleInstruction::Throttle { value: 50 }.supports_conditions());
-        assert_eq!(ScheduleInstruction::Throttle { value: 50 }.throttle(), Some(0.5));
+        assert_eq!(
+            ScheduleInstruction::Throttle { value: 50 }.throttle(),
+            Some(0.5)
+        );
         let s = Schedule::default();
         assert!(s.cyclic && s.entries.is_empty() && s.saved_progress == 0);
     }
@@ -1460,20 +1684,62 @@ mod tests {
         let mut world = World::default();
         let mut ctx = ConditionContext::default();
         // Within 40 ticks after the moment (day time modulo the rotation).
-        for (dt, expected) in [(0, true), (40, true), (41, false), (1999, false), (2000, true), (4020, true), (4041, false)] {
+        for (dt, expected) in [
+            (0, true),
+            (40, true),
+            (41, false),
+            (1999, false),
+            (2000, true),
+            (4020, true),
+            (4041, false),
+        ] {
             world.day_time = dt;
-            assert_eq!(c.tick_completion(&world, &mut ctx), expected, "day time {dt}");
+            assert_eq!(
+                c.tick_completion(&world, &mut ctx),
+                expected,
+                "day time {dt}"
+            );
         }
         // 14:30 every 24 hours: 14 + 18 = 32 % 24 = 8 -> 8000, plus ceil(30/60*1000) = 500.
-        let t = TimeOfDay { hour: 14, minute: 30, rotation: 0 };
+        let t = TimeOfDay {
+            hour: 14,
+            minute: 30,
+            rotation: 0,
+        };
         assert_eq!(t.target_ticks(), 8500);
         // Minutes round up: 1 minute is ceil(16.67) = 17.
-        assert_eq!(TimeOfDay { hour: 6, minute: 1, rotation: 0 }.target_ticks(), 17);
-        assert_eq!(TimeOfDay { rotation: 9, ..t.clone() }.rotation_ticks(), 250);
-        assert_eq!(TimeOfDay { rotation: 1, ..t.clone() }.rotation_ticks(), 12000);
+        assert_eq!(
+            TimeOfDay {
+                hour: 6,
+                minute: 1,
+                rotation: 0
+            }
+            .target_ticks(),
+            17
+        );
+        assert_eq!(
+            TimeOfDay {
+                rotation: 9,
+                ..t.clone()
+            }
+            .rotation_ticks(),
+            250
+        );
+        assert_eq!(
+            TimeOfDay {
+                rotation: 1,
+                ..t.clone()
+            }
+            .rotation_ticks(),
+            12000
+        );
         assert_eq!(TimeOfDay { rotation: 99, ..t }.rotation_ticks(), 24000);
         // The next departure: 8:00 is at tick 2000 of the day (the day starts at 6:00).
-        let eight = TimeOfDay { hour: 8, minute: 0, rotation: 0 };
+        let eight = TimeOfDay {
+            hour: 8,
+            minute: 0,
+            rotation: 0,
+        };
         assert_eq!(eight.target_ticks(), 2000);
         assert_eq!(eight.next_departure(100), (8, 0));
         assert_eq!(eight.next_departure(2500), (8, 0));
@@ -1481,8 +1747,15 @@ mod tests {
 
     #[test]
     fn thresholds_look_every_20_ticks_and_only_when_cargo_changed() {
-        let mut world = World { items: vec![(64, 64), (10, 64)], cargo_version: 1, ..Default::default() };
-        let mut c = WaitCondition::ItemThreshold(Threshold { threshold: "70".to_string(), ..Default::default() });
+        let mut world = World {
+            items: vec![(64, 64), (10, 64)],
+            cargo_version: 1,
+            ..Default::default()
+        };
+        let mut c = WaitCondition::ItemThreshold(Threshold {
+            threshold: "70".to_string(),
+            ..Default::default()
+        });
         let mut ctx = ConditionContext::default();
         // First tick (time 0): a look: 74 > 70.
         assert!(c.tick_completion(&world, &mut ctx));
@@ -1515,44 +1788,92 @@ mod tests {
 
     #[test]
     fn item_thresholds_count_stacks_and_use_the_operator() {
-        let world = World { items: vec![(64, 64), (63, 64), (16, 16)], cargo_version: 5, ..Default::default() };
+        let world = World {
+            items: vec![(64, 64), (63, 64), (16, 16)],
+            cargo_version: 5,
+            ..Default::default()
+        };
         let mut ctx = ConditionContext::default();
         // Two full stacks.
-        let mut c = WaitCondition::ItemThreshold(Threshold { threshold: "2".into(), operator: 2, measure: 1, filter: None });
+        let mut c = WaitCondition::ItemThreshold(Threshold {
+            threshold: "2".into(),
+            operator: 2,
+            measure: 1,
+            filter: None,
+        });
         assert!(c.tick_completion(&world, &mut ctx));
         assert_eq!(ctx.current_display, Some(2));
         let mut ctx = ConditionContext::default();
-        let mut c = WaitCondition::ItemThreshold(Threshold { threshold: "143".into(), operator: 1, measure: 0, filter: None });
+        let mut c = WaitCondition::ItemThreshold(Threshold {
+            threshold: "143".into(),
+            operator: 1,
+            measure: 0,
+            filter: None,
+        });
         // 143 items total, "less than 143" is false.
         assert!(!c.tick_completion(&world, &mut ctx));
         let mut ctx = ConditionContext::default();
-        let mut c = WaitCondition::ItemThreshold(Threshold { threshold: "144".into(), operator: 1, measure: 0, filter: None });
+        let mut c = WaitCondition::ItemThreshold(Threshold {
+            threshold: "144".into(),
+            operator: 1,
+            measure: 0,
+            filter: None,
+        });
         assert!(c.tick_completion(&world, &mut ctx));
         // A threshold that is not a number reads as 0 and is rewritten.
-        let mut t = Threshold { threshold: "lots".into(), ..Default::default() };
+        let mut t = Threshold {
+            threshold: "lots".into(),
+            ..Default::default()
+        };
         assert_eq!(t.threshold(), 0);
         assert_eq!(t.threshold, "0");
-        assert_eq!(Threshold { threshold: "+7".into(), ..Default::default() }.threshold(), 7);
+        assert_eq!(
+            Threshold {
+                threshold: "+7".into(),
+                ..Default::default()
+            }
+            .threshold(),
+            7
+        );
     }
 
     #[test]
     fn fluid_thresholds_compare_millibuckets() {
-        let world = World { fluids: vec![1500, 600], cargo_version: 1, ..Default::default() };
-        let mut c = WaitCondition::FluidThreshold(Threshold { threshold: "2".into(), operator: 0, ..Default::default() });
+        let world = World {
+            fluids: vec![1500, 600],
+            cargo_version: 1,
+            ..Default::default()
+        };
+        let mut c = WaitCondition::FluidThreshold(Threshold {
+            threshold: "2".into(),
+            operator: 0,
+            ..Default::default()
+        });
         let mut ctx = ConditionContext::default();
         // 2100 mB > 2000.
         assert!(c.tick_completion(&world, &mut ctx));
         // The display is in whole buckets.
         assert_eq!(ctx.current_display, Some(2));
-        let mut c = WaitCondition::FluidThreshold(Threshold { threshold: "3".into(), operator: 0, ..Default::default() });
+        let mut c = WaitCondition::FluidThreshold(Threshold {
+            threshold: "3".into(),
+            operator: 0,
+            ..Default::default()
+        });
         assert!(!c.tick_completion(&world, &mut ConditionContext::default()));
     }
 
     #[test]
     fn threshold_waiting_status() {
-        let mut t = Threshold { threshold: "10".into(), operator: 0, ..Default::default() };
+        let mut t = Threshold {
+            threshold: "10".into(),
+            operator: 0,
+            ..Default::default()
+        };
         assert_eq!(t.waiting_status(&ConditionContext::default()), None);
-        let ctx = ConditionContext { current_display: Some(3), ..Default::default() };
+        let ctx = ConditionContext {
+            current_display: Some(3),
+            ..Default::default()
+        };
         assert_eq!(t.waiting_status(&ctx), Some((3, 11)));
         t.operator = 1;
         assert_eq!(t.waiting_status(&ctx), Some((3, 9)));
@@ -1565,8 +1886,15 @@ mod tests {
 
     #[test]
     fn redstone_link_checks_when_the_power_version_moves() {
-        let mut world = World { power_version: 1, power: true, ..Default::default() };
-        let mut c = WaitCondition::RedstoneLink { frequency: [String::new(), String::new()], inverted: 0 };
+        let mut world = World {
+            power_version: 1,
+            power: true,
+            ..Default::default()
+        };
+        let mut c = WaitCondition::RedstoneLink {
+            frequency: [String::new(), String::new()],
+            inverted: 0,
+        };
         let mut ctx = ConditionContext::default();
         assert!(c.tick_completion(&world, &mut ctx));
         // Same version: nothing new to look at.
@@ -1575,14 +1903,20 @@ mod tests {
         world.power = false;
         assert!(!c.tick_completion(&world, &mut ctx));
         // Inverted waits for no power.
-        let mut c = WaitCondition::RedstoneLink { frequency: [String::new(), String::new()], inverted: 1 };
+        let mut c = WaitCondition::RedstoneLink {
+            frequency: [String::new(), String::new()],
+            inverted: 1,
+        };
         let mut ctx = ConditionContext::default();
         assert!(c.tick_completion(&world, &mut ctx));
     }
 
     #[test]
     fn player_count_exactly_or_above() {
-        let mut world = World { players: 2, ..Default::default() };
+        let mut world = World {
+            players: 2,
+            ..Default::default()
+        };
         let mut ctx = ConditionContext::default();
         let mut exact = WaitCondition::PlayerCount { count: 2, exact: 0 };
         let mut above = WaitCondition::PlayerCount { count: 2, exact: 1 };
@@ -1613,7 +1947,11 @@ mod tests {
     #[test]
     fn destination_goes_to_every_station_the_glob_matches() {
         let mut train = driver();
-        train.stations = vec![station(1, "Main Station"), station(2, "Mine A"), station(3, "Mine B")];
+        train.stations = vec![
+            station(1, "Main Station"),
+            station(2, "Mine A"),
+            station(3, "Mine B"),
+        ];
         train.path = Some(path_to(2));
         let mut rt = ScheduleRuntime::new();
         let p = dest("Mine *").start(&mut rt, &mut train);
@@ -1625,7 +1963,12 @@ mod tests {
         train.path = None;
         train.asked.clear();
         assert!(dest("Port").start(&mut rt, &mut train).is_none());
-        assert_eq!(train.events, vec![TrainStatusEvent::FailedNavigationNoTarget("Port".to_string())]);
+        assert_eq!(
+            train.events,
+            vec![TrainStatusEvent::FailedNavigationNoTarget(
+                "Port".to_string()
+            )]
+        );
         assert_eq!(rt.cooldown(), INTERVAL);
 
         // A match with no way there.
@@ -1654,17 +1997,30 @@ mod tests {
         let mut train = driver();
         let mut rt = ScheduleRuntime::new();
         rt.state = State::PostTransit;
-        assert!(ScheduleInstruction::Rename { text: "Line 1".into() }.start(&mut rt, &mut train).is_none());
+        assert!(
+            ScheduleInstruction::Rename {
+                text: "Line 1".into()
+            }
+            .start(&mut rt, &mut train)
+            .is_none()
+        );
         assert_eq!(rt.current_title, "Line 1");
         assert_eq!(rt.state, State::PreTransit);
         assert_eq!(rt.current_entry, 1);
-        assert!(ScheduleInstruction::Throttle { value: 25 }.start(&mut rt, &mut train).is_none());
+        assert!(
+            ScheduleInstruction::Throttle { value: 25 }
+                .start(&mut rt, &mut train)
+                .is_none()
+        );
         assert_eq!(train.throttle_set, Some(0.25));
         assert_eq!(rt.current_entry, 2);
     }
 
     fn port(address: &str, waiting: &[&str]) -> PortInfo {
-        PortInfo { address: address.to_string(), waiting_packages: waiting.iter().map(|s| s.to_string()).collect() }
+        PortInfo {
+            address: address.to_string(),
+            waiting_packages: waiting.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     #[test]
@@ -1678,29 +2034,52 @@ mod tests {
         train.packages = vec!["Mine".to_string(), "Nowhere".to_string()];
         train.path = Some(path_to(2));
         let mut rt = ScheduleRuntime::new();
-        assert_eq!(ScheduleInstruction::PackageDelivery.start(&mut rt, &mut train).unwrap().destination, 2);
+        assert_eq!(
+            ScheduleInstruction::PackageDelivery
+                .start(&mut rt, &mut train)
+                .unwrap()
+                .destination,
+            2
+        );
         assert_eq!(train.asked, vec![vec![2]]);
 
         // Packages that fit no port: a failure naming the first.
         train.packages = vec!["Nowhere".to_string(), "Mine".to_string()];
         train.asked.clear();
         train.path = None;
-        assert!(ScheduleInstruction::PackageDelivery.start(&mut rt, &mut train).is_none());
+        assert!(
+            ScheduleInstruction::PackageDelivery
+                .start(&mut rt, &mut train)
+                .is_none()
+        );
         // (The second package still matches `Mine`, so a path was asked for, and none was found.)
         assert_eq!(train.asked, vec![vec![2]]);
         assert_eq!(train.events, vec![TrainStatusEvent::FailedNavigation]);
 
         train.packages = vec!["Nowhere".to_string()];
         train.events.clear();
-        assert!(ScheduleInstruction::PackageDelivery.start(&mut rt, &mut train).is_none());
-        assert_eq!(train.events, vec![TrainStatusEvent::FailedPackageNoTarget("Nowhere".to_string())]);
+        assert!(
+            ScheduleInstruction::PackageDelivery
+                .start(&mut rt, &mut train)
+                .is_none()
+        );
+        assert_eq!(
+            train.events,
+            vec![TrainStatusEvent::FailedPackageNoTarget(
+                "Nowhere".to_string()
+            )]
+        );
         assert_eq!(rt.cooldown(), INTERVAL);
 
         // No packages at all: the entry is skipped.
         train.packages.clear();
         let mut rt = ScheduleRuntime::new();
         rt.state = State::PostTransit;
-        assert!(ScheduleInstruction::PackageDelivery.start(&mut rt, &mut train).is_none());
+        assert!(
+            ScheduleInstruction::PackageDelivery
+                .start(&mut rt, &mut train)
+                .is_none()
+        );
         assert_eq!((rt.state, rt.current_entry), (State::PreTransit, 1));
     }
 
@@ -1718,22 +2097,41 @@ mod tests {
         train.path = Some(path_to(1));
         let mut rt = ScheduleRuntime::new();
         // A blank filter is `*`: A holds a package for Mine (the one for Farm is its own), B one for Town.
-        let p = ScheduleInstruction::PackageRetrieval { text: String::new() }.start(&mut rt, &mut train);
+        let p = ScheduleInstruction::PackageRetrieval {
+            text: String::new(),
+        }
+        .start(&mut rt, &mut train);
         assert_eq!(p.unwrap().destination, 1);
         assert_eq!(train.asked, vec![vec![1, 2]]);
         // A filter.
         train.asked.clear();
-        ScheduleInstruction::PackageRetrieval { text: "Tow*".into() }.start(&mut rt, &mut train);
+        ScheduleInstruction::PackageRetrieval {
+            text: "Tow*".into(),
+        }
+        .start(&mut rt, &mut train);
         assert_eq!(train.asked, vec![vec![2]]);
         // Nothing matches: skipped, with the cooldown too.
         train.asked.clear();
-        assert!(ScheduleInstruction::PackageRetrieval { text: "Nope".into() }.start(&mut rt, &mut train).is_none());
-        assert_eq!((rt.state, rt.current_entry, rt.cooldown()), (State::PreTransit, 1, INTERVAL));
+        assert!(
+            ScheduleInstruction::PackageRetrieval {
+                text: "Nope".into()
+            }
+            .start(&mut rt, &mut train)
+            .is_none()
+        );
+        assert_eq!(
+            (rt.state, rt.current_entry, rt.cooldown()),
+            (State::PreTransit, 1, INTERVAL)
+        );
         assert!(train.asked.is_empty());
     }
 
     fn schedule_of(entries: Vec<ScheduleEntry>) -> Schedule {
-        Schedule { entries, cyclic: true, saved_progress: 0 }
+        Schedule {
+            entries,
+            cyclic: true,
+            saved_progress: 0,
+        }
     }
 
     fn stop(name: &str, seconds: i32) -> ScheduleEntry {
@@ -1769,7 +2167,11 @@ mod tests {
         // Paused until given a schedule.
         rt.tick(&mut train, &world);
         assert!(train.asked.is_empty());
-        rt.set_schedule(schedule_of(vec![stop("A", 1), stop("B", 1)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![stop("A", 1), stop("B", 1)]),
+            false,
+            &mut train,
+        );
         train.events.clear();
 
         // Tick 1: the instruction starts, the navigation begins.
@@ -1906,12 +2308,25 @@ mod tests {
     #[test]
     fn columns_of_conditions_race_and_each_runs_in_order() {
         let mut train = driver();
-        let world = World { players: 1, ..Default::default() };
+        let world = World {
+            players: 1,
+            ..Default::default()
+        };
         let mut rt = ScheduleRuntime::new();
         // Column 0: a 3 tick delay (value 3, unit ticks) then a player count; column 1: a long delay.
-        let col0 = vec![WaitCondition::Delay(TimedWait { value: 3, unit: 0 }), WaitCondition::PlayerCount { count: 1, exact: 0 }];
+        let col0 = vec![
+            WaitCondition::Delay(TimedWait { value: 3, unit: 0 }),
+            WaitCondition::PlayerCount { count: 1, exact: 0 },
+        ];
         let col1 = vec![WaitCondition::Delay(TimedWait { value: 9, unit: 2 })];
-        rt.set_schedule(schedule_of(vec![ScheduleEntry::new(dest("A"), vec![col0, col1]), stop("B", 1)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![
+                ScheduleEntry::new(dest("A"), vec![col0, col1]),
+                stop("B", 1),
+            ]),
+            false,
+            &mut train,
+        );
         rt.state = State::InTransit;
         rt.destination_reached(&mut train);
         assert_eq!(rt.condition_progress, vec![0, 0]);
@@ -1936,14 +2351,25 @@ mod tests {
         let mut train = driver();
         let world = World::default();
         let mut rt = ScheduleRuntime::new();
-        rt.set_schedule(schedule_of(vec![ScheduleEntry::new(dest("A"), vec![]), stop("B", 1)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![ScheduleEntry::new(dest("A"), vec![]), stop("B", 1)]),
+            false,
+            &mut train,
+        );
         rt.state = State::InTransit;
         rt.destination_reached(&mut train);
         // No columns: nothing can be met, so the wait never ends by itself (Java: the loop is empty).
         rt.tick_conditions(&mut train, &world);
         assert_eq!(rt.state, State::PostTransit);
         // A rename is not a stop: it moves on.
-        rt.set_schedule(schedule_of(vec![ScheduleEntry::new(ScheduleInstruction::Rename { text: "x".into() }, vec![])]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![ScheduleEntry::new(
+                ScheduleInstruction::Rename { text: "x".into() },
+                vec![],
+            )]),
+            false,
+            &mut train,
+        );
         rt.state = State::PostTransit;
         rt.tick_conditions(&mut train, &world);
         assert_eq!((rt.state, rt.current_entry), (State::PreTransit, 1));
@@ -1954,7 +2380,11 @@ mod tests {
         let mut train = driver();
         let mut rt = ScheduleRuntime::new();
         assert!(rt.return_schedule(&mut train).is_none());
-        rt.set_schedule(schedule_of(vec![stop("A", 1), stop("B", 1)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![stop("A", 1), stop("B", 1)]),
+            false,
+            &mut train,
+        );
         rt.current_entry = 1;
         let back = rt.return_schedule(&mut train).unwrap();
         assert_eq!(back.saved_progress, 1);
@@ -1978,7 +2408,14 @@ mod tests {
                 vec![delay(10)],
             ],
         );
-        rt.set_schedule(schedule_of(vec![entry, ScheduleEntry::new(dest("B"), vec![vec![WaitCondition::Powered]])]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![
+                entry,
+                ScheduleEntry::new(dest("B"), vec![vec![WaitCondition::Powered]]),
+            ]),
+            false,
+            &mut train,
+        );
         assert_eq!(rt.estimate_stay_duration(0), 60);
         assert_eq!(rt.estimate_stay_duration(1), INVALID);
         // Past the end: wraps when cyclic.
@@ -1986,7 +2423,10 @@ mod tests {
         rt.schedule.as_mut().unwrap().cyclic = false;
         assert_eq!(rt.estimate_stay_duration(2), INVALID);
         // An idle condition is not a delay.
-        let idle = ScheduleEntry::new(dest("A"), vec![vec![WaitCondition::Idle(TimedWait::default())]]);
+        let idle = ScheduleEntry::new(
+            dest("A"),
+            vec![vec![WaitCondition::Idle(TimedWait::default())]],
+        );
         rt.schedule = Some(schedule_of(vec![idle]));
         assert_eq!(rt.estimate_stay_duration(0), INVALID);
     }
@@ -1995,14 +2435,32 @@ mod tests {
     fn predictions_for_a_train_at_a_station() {
         let mut train = driver();
         let mut rt = ScheduleRuntime::new();
-        rt.set_schedule(schedule_of(vec![stop("A*", 5), stop("B", 10), stop("C", 1)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![stop("A*", 5), stop("B", 10), stop("C", 1)]),
+            false,
+            &mut train,
+        );
         rt.state = State::PostTransit;
         rt.prediction_ticks = vec![100, 200, 300];
         train.current_name = Some("A Central".to_string());
         let p = rt.submit_predictions(&train);
         // Here now (0), then B after A's 100 ticks of waiting plus its 200 of travel, then C.
-        assert_eq!(p[0], DeparturePrediction { ticks: 0, text: "B".to_string(), destination: "A Central".to_string() });
-        assert_eq!(p[1], DeparturePrediction { ticks: 100 + 200, text: "C".to_string(), destination: "B".to_string() });
+        assert_eq!(
+            p[0],
+            DeparturePrediction {
+                ticks: 0,
+                text: "B".to_string(),
+                destination: "A Central".to_string()
+            }
+        );
+        assert_eq!(
+            p[1],
+            DeparturePrediction {
+                ticks: 100 + 200,
+                text: "C".to_string(),
+                destination: "B".to_string()
+            }
+        );
         assert_eq!(p[2].ticks, 100 + 200 + 200 + 300);
         assert_eq!(p[2].destination, "C");
         assert_eq!(p.len(), 3);
@@ -2012,7 +2470,11 @@ mod tests {
     fn predictions_for_a_moving_train() {
         let mut train = driver();
         let mut rt = ScheduleRuntime::new();
-        rt.set_schedule(schedule_of(vec![stop("A", 5), stop("B", 10)]), false, &mut train);
+        rt.set_schedule(
+            schedule_of(vec![stop("A", 5), stop("B", 10)]),
+            false,
+            &mut train,
+        );
         rt.state = State::InTransit;
         train.destination_name = Some("A".to_string());
         train.to_destination = 90.0;
@@ -2038,8 +2500,17 @@ mod tests {
     fn predictions_skip_renames_and_use_titles() {
         let mut train = driver();
         let mut rt = ScheduleRuntime::new();
-        let rename = ScheduleEntry::new(ScheduleInstruction::Rename { text: "Express".to_string() }, vec![]);
-        rt.set_schedule(schedule_of(vec![stop("A", 5), rename, stop("B", 5)]), false, &mut train);
+        let rename = ScheduleEntry::new(
+            ScheduleInstruction::Rename {
+                text: "Express".to_string(),
+            },
+            vec![],
+        );
+        rt.set_schedule(
+            schedule_of(vec![stop("A", 5), rename, stop("B", 5)]),
+            false,
+            &mut train,
+        );
         rt.state = State::PostTransit;
         rt.prediction_ticks = vec![0, 0, 50];
         train.current_name = Some("A".to_string());

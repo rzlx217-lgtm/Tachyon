@@ -47,7 +47,9 @@ pub fn wanted_log(assembling: bool, changes: &[(i64, Change)]) -> Vec<(i64, bool
 pub fn flag_at(log: &[(i64, bool)], tick: f64) -> Flag {
     log.iter()
         .take_while(|(at, _)| *at as f64 <= tick)
-        .fold(Flag::lowered(), |flag, &(at, wanted)| flag.follow(wanted, at as f64))
+        .fold(Flag::lowered(), |flag, &(at, wanted)| {
+            flag.follow(wanted, at as f64)
+        })
 }
 
 #[cfg(test)]
@@ -71,7 +73,10 @@ mod tests {
 
     #[test]
     fn a_train_arriving_raises_the_flag_over_ten_ticks_and_leaving_lowers_it() {
-        let log = wanted_log(false, &[(40, Change::Forced(true)), (120, Change::Forced(false))]);
+        let log = wanted_log(
+            false,
+            &[(40, Change::Forced(true)), (120, Change::Forced(false))],
+        );
         assert_eq!(log, vec![(40, true), (120, false)]);
         assert_eq!(flag_at(&log, 39.0).value_at(39.0), 0.0);
         let rising = flag_at(&log, 45.0).value_at(45.0);
@@ -84,7 +89,12 @@ mod tests {
 
     #[test]
     fn assembling_keeps_the_flag_up_when_the_train_leaves() {
-        let changes = [(10, Change::Assembling(true)), (50, Change::Forced(true)), (90, Change::Forced(false)), (150, Change::Assembling(false))];
+        let changes = [
+            (10, Change::Assembling(true)),
+            (50, Change::Forced(true)),
+            (90, Change::Forced(false)),
+            (150, Change::Assembling(false)),
+        ];
         let log = wanted_log(false, &changes);
         // The train's coming and going changes nothing while the station assembles.
         assert_eq!(log, vec![(10, true), (150, false)]);

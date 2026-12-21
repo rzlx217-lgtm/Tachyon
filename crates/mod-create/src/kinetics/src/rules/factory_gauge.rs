@@ -27,8 +27,8 @@
 //!   caller's.
 
 use super::logistics_network::{
-    Dispatch, Freq, LinkView, Networks, PackagerId, Random, dispatches, find_packagers_for_request, stock_of,
-    any_too_busy,
+    Dispatch, Freq, LinkView, Networks, PackagerId, Random, any_too_busy, dispatches,
+    find_packagers_for_request, stock_of,
 };
 use super::package::{Context, Craft, Summary};
 use super::packager::RequestType;
@@ -63,7 +63,12 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub const ALL: [Slot; 4] = [Slot::TopLeft, Slot::TopRight, Slot::BottomLeft, Slot::BottomRight];
+    pub const ALL: [Slot; 4] = [
+        Slot::TopLeft,
+        Slot::TopRight,
+        Slot::BottomLeft,
+        Slot::BottomRight,
+    ];
 
     /// `xOffset`.
     pub const fn x_offset(self) -> i32 {
@@ -102,7 +107,11 @@ pub struct Connection {
 impl Connection {
     /// `new FactoryPanelConnection(from, amount)`.
     pub fn new(from: PanelPosition, amount: i32) -> Self {
-        Self { from, amount, arrow_bend_mode: -1 }
+        Self {
+            from,
+            amount,
+            arrow_bend_mode: -1,
+        }
     }
 }
 
@@ -222,7 +231,12 @@ pub struct StorageTick {
 impl<K: PartialEq + Clone> Gauge<K> {
     /// `getAmount() * (upTo ? 1 : maxStackSize)`.
     pub fn demand(&self, max_stack_size: u32) -> i64 {
-        i64::from(self.count) * if self.up_to { 1 } else { i64::from(max_stack_size) }
+        i64::from(self.count)
+            * if self.up_to {
+                1
+            } else {
+                i64::from(max_stack_size)
+            }
     }
 
     /// `getPromiseExpiryTimeInTicks`.
@@ -242,7 +256,12 @@ impl<K: PartialEq + Clone> Gauge<K> {
     /// `getPromised`: what is promised of the item, from the network's queue (`network_queue`,
     /// none when the network isn't known) or a restocker's own. A forced clear drops the item's
     /// promises first (and shortens the timer); expired ones are dropped as they are counted.
-    pub fn promised(&mut self, restocker: bool, network_queue: Option<&mut Queue<K>>, interval: i32) -> u32 {
+    pub fn promised(
+        &mut self,
+        restocker: bool,
+        network_queue: Option<&mut Queue<K>>,
+        interval: i32,
+    ) -> u32 {
         let Some(item) = self.filter.clone() else {
             return 0;
         };
@@ -253,7 +272,9 @@ impl<K: PartialEq + Clone> Gauge<K> {
                 self.reset_timer_slightly(interval);
             }
             self.force_clear_promises = false;
-            return self.restocker_promises.total_promised_and_remove_expired(&item, expiry);
+            return self
+                .restocker_promises
+                .total_promised_and_remove_expired(&item, expiry);
         }
         let Some(promises) = network_queue else {
             return 0;
@@ -279,7 +300,8 @@ impl<K: PartialEq + Clone> Gauge<K> {
         let in_storage = reads.level_in_storage;
         let demand = self.demand(reads.max_stack_size);
         let should_satisfy = self.filter.is_none() || i64::from(in_storage) >= demand;
-        let should_promise_satisfy = self.filter.is_none() || i64::from(in_storage) + i64::from(promised) >= demand;
+        let should_promise_satisfy =
+            self.filter.is_none() || i64::from(in_storage) + i64::from(promised) >= demand;
         let should_wait = reads.unloaded_links > 0;
 
         if self.last_reported_level_in_storage == in_storage
@@ -300,12 +322,18 @@ impl<K: PartialEq + Clone> Gauge<K> {
         self.promised_satisfied = should_promise_satisfy;
         self.last_reported_unloaded_links = reads.unloaded_links;
         self.waiting_for_network = should_wait;
-        StorageTick { changed: true, confirm, notify_outputs }
+        StorageTick {
+            changed: true,
+            confirm,
+            notify_outputs,
+        }
     }
 
     /// `isMissingAddress`.
     pub fn is_missing_address(&self, restocker: bool) -> bool {
-        (!self.targeted_by.is_empty() || restocker) && self.count != 0 && self.recipe_address.trim().is_empty()
+        (!self.targeted_by.is_empty() || restocker)
+            && self.count != 0
+            && self.recipe_address.trim().is_empty()
     }
 }
 
@@ -354,17 +382,30 @@ pub struct RequestOutcome<K> {
 
 impl<K> Default for RequestOutcome<K> {
     fn default() -> Self {
-        Self { effects: Vec::new(), dispatches: Vec::new(), promised: None, advancement: false }
+        Self {
+            effects: Vec::new(),
+            dispatches: Vec::new(),
+            promised: None,
+            advancement: false,
+        }
     }
 }
 
 impl<K: PartialEq + Clone> Gauge<K> {
     pub fn position(&self, pos: Pos) -> PanelPosition {
-        PanelPosition { pos, slot: self.slot }
+        PanelPosition {
+            pos,
+            slot: self.slot,
+        }
     }
 
     /// `tickRequests`. `pos` is the block entity's position.
-    pub fn tick_requests(&mut self, pos: Pos, reads: &Reads, env: &mut RequestEnv<'_, K>) -> RequestOutcome<K> {
+    pub fn tick_requests(
+        &mut self,
+        pos: Pos,
+        reads: &Reads,
+        env: &mut RequestEnv<'_, K>,
+    ) -> RequestOutcome<K> {
         let mut out = RequestOutcome::default();
         if self.targeted_by.is_empty() && !reads.restocker {
             return out;
@@ -372,7 +413,11 @@ impl<K: PartialEq + Clone> Gauge<K> {
         if reads.restocker {
             self.restocker_promises.tick();
         }
-        if self.satisfied || self.promised_satisfied || self.waiting_for_network || self.redstone_powered {
+        if self.satisfied
+            || self.promised_satisfied
+            || self.waiting_for_network
+            || self.redstone_powered
+        {
             return out;
         }
         if self.timer > 0 {
@@ -408,7 +453,10 @@ impl<K: PartialEq + Clone> Gauge<K> {
             let Some(source) = (env.source)(&connection.from) else {
                 return out;
             };
-            match consolidated.iter_mut().find(|c| c.network == source.network && c.item == source.filter) {
+            match consolidated
+                .iter_mut()
+                .find(|c| c.network == source.network && c.item == source.filter)
+            {
                 Some(c) => {
                     c.from.push(connection.from);
                     c.total_amount += i64::from(connection.amount);
@@ -429,14 +477,25 @@ impl<K: PartialEq + Clone> Gauge<K> {
             if !summaries.iter().any(|(n, _)| *n == entry.network) {
                 summaries.push((entry.network, (env.accurate_summary)(entry.network)));
             }
-            let summary = &summaries.iter().find(|(n, _)| *n == entry.network).expect("summary read").1;
+            let summary = &summaries
+                .iter()
+                .find(|(n, _)| *n == entry.network)
+                .expect("summary read")
+                .1;
             let enough = match &entry.item {
-                Some(item) => entry.total_amount != 0 && i64::from(summary.count_of(item)) >= entry.total_amount,
+                Some(item) => {
+                    entry.total_amount != 0
+                        && i64::from(summary.count_of(item)) >= entry.total_amount
+                }
                 None => false,
             };
             if !enough {
                 for from in &entry.from {
-                    out.effects.push(Effect { from: *from, to: here, success: false });
+                    out.effects.push(Effect {
+                        from: *from,
+                        to: here,
+                        success: false,
+                    });
                 }
                 failed = true;
                 continue;
@@ -448,7 +507,11 @@ impl<K: PartialEq + Clone> Gauge<K> {
                 None => to_request.push((entry.network, vec![stack])),
             }
             for from in &entry.from {
-                out.effects.push(Effect { from: *from, to: here, success: true });
+                out.effects.push(Effect {
+                    from: *from,
+                    to: here,
+                    success: true,
+                });
             }
         }
 
@@ -460,25 +523,43 @@ impl<K: PartialEq + Clone> Gauge<K> {
         let crafts: Vec<Craft<K>> = if self.active_crafting_arrangement.is_empty() {
             Vec::new()
         } else {
-            vec![Craft { pattern: self.active_crafting_arrangement.iter().map(|k| (k.clone(), 1)).collect(), count: 1 }]
+            vec![Craft {
+                pattern: self
+                    .active_crafting_arrangement
+                    .iter()
+                    .map(|k| (k.clone(), 1))
+                    .collect(),
+                count: 1,
+            }]
         };
 
         // Collect request distributions.
         let mut plans = Vec::new();
         let mut busy_check: Vec<(PackagerId, usize)> = Vec::new();
         for (network, stacks) in &to_request {
-            let order = Context { stacks: stacks.clone(), crafts: crafts.clone() };
+            let order = Context {
+                stacks: stacks.clone(),
+                crafts: crafts.clone(),
+            };
             let links = (env.links)(*network);
             for link in &links {
                 if let Some(p) = &link.packager {
                     busy_check.push((p.id, p.queued));
                 }
             }
-            plans.push(find_packagers_for_request(&links, &order, &self.recipe_address, env.rng));
+            plans.push(find_packagers_for_request(
+                &links,
+                &order,
+                &self.recipe_address,
+                env.rng,
+            ));
         }
 
         // "Check if any packager is busy - cancel all".
-        if plans.iter().any(|plan| any_too_busy(plan, &busy_check, RequestType::Restock)) {
+        if plans
+            .iter()
+            .any(|plan| any_too_busy(plan, &busy_check, RequestType::Restock))
+        {
             return out;
         }
 
@@ -488,7 +569,10 @@ impl<K: PartialEq + Clone> Gauge<K> {
         }
 
         // Keep the output promise.
-        if let (Some(item), Some(queue)) = (self.filter.clone(), env.networks.queued_promises(self.network)) {
+        if let (Some(item), Some(queue)) = (
+            self.filter.clone(),
+            env.networks.queued_promises(self.network),
+        ) {
             let promise = Promise::new((item, self.recipe_output));
             queue.add(promise.clone());
             out.promised = Some(promise);
@@ -498,7 +582,13 @@ impl<K: PartialEq + Clone> Gauge<K> {
     }
 
     /// `tryRestock`.
-    fn try_restock(&mut self, pos: Pos, reads: &Reads, env: &mut RequestEnv<'_, K>, out: &mut RequestOutcome<K>) {
+    fn try_restock(
+        &mut self,
+        pos: Pos,
+        reads: &Reads,
+        env: &mut RequestEnv<'_, K>,
+        out: &mut RequestOutcome<K>,
+    ) {
         let Some(item) = self.filter.clone() else {
             return;
         };
@@ -509,7 +599,11 @@ impl<K: PartialEq + Clone> Gauge<K> {
         let links = (env.links)(self.network);
         let available_on_network = stock_of(&links, &item);
         if available_on_network == 0 {
-            out.effects.push(Effect { from: here, to: here, success: false });
+            out.effects.push(Effect {
+                from: here,
+                to: here,
+                success: false,
+            });
             return;
         }
 
@@ -517,17 +611,31 @@ impl<K: PartialEq + Clone> Gauge<K> {
         let promised = self.promised(true, None, env.interval);
         let max_stack_size = i64::from(reads.max_stack_size);
         let demand = self.demand(reads.max_stack_size);
-        let amount_to_order = (demand - i64::from(promised) - i64::from(in_storage)).clamp(0, max_stack_size * RESTOCK_STACKS);
+        let amount_to_order = (demand - i64::from(promised) - i64::from(in_storage))
+            .clamp(0, max_stack_size * RESTOCK_STACKS);
 
-        let ordered = (item, amount_to_order.min(i64::from(available_on_network)) as u32);
-        let order = Context { stacks: vec![ordered.clone()], crafts: Vec::new() };
+        let ordered = (
+            item,
+            amount_to_order.min(i64::from(available_on_network)) as u32,
+        );
+        let order = Context {
+            stacks: vec![ordered.clone()],
+            crafts: Vec::new(),
+        };
 
-        out.effects.push(Effect { from: here, to: here, success: true });
+        out.effects.push(Effect {
+            from: here,
+            to: here,
+            success: true,
+        });
 
         // `broadcastPackageRequest(network, RESTOCK, order, ignored, address)`.
         let plan = find_packagers_for_request(&links, &order, &self.recipe_address, env.rng);
-        let busy: Vec<(PackagerId, usize)> =
-            links.iter().filter_map(|l| l.packager.as_ref()).map(|p| (p.id, p.queued)).collect();
+        let busy: Vec<(PackagerId, usize)> = links
+            .iter()
+            .filter_map(|l| l.packager.as_ref())
+            .map(|p| (p.id, p.queued))
+            .collect();
         if any_too_busy(&plan, &busy, RequestType::Restock) {
             return;
         }
@@ -629,7 +737,13 @@ impl<K: PartialEq + Clone> Gauge<K> {
     /// A link is attached; a panel becomes an input unless this gauge is a restocker or already
     /// has nine inputs, and the source's `targeting` gets this panel (returned: the caller
     /// adds it).
-    pub fn add_connection(&mut self, here: PanelPosition, from: PanelPosition, at: ConnectionSource, restocker: bool) -> Added {
+    pub fn add_connection(
+        &mut self,
+        here: PanelPosition,
+        from: PanelPosition,
+        at: ConnectionSource,
+        restocker: bool,
+    ) -> Added {
         match at {
             ConnectionSource::Link => {
                 self.targeted_by_links.retain(|c| c.from.pos != from.pos);
@@ -642,30 +756,60 @@ impl<K: PartialEq + Clone> Gauge<K> {
                 }
                 self.targeted_by.retain(|c| c.from != from);
                 self.targeted_by.push(Connection::new(from, 1));
-                Added::Panel { source_targets: here }
+                Added::Panel {
+                    source_targets: here,
+                }
             }
             ConnectionSource::None => Added::No,
         }
     }
 
     /// `FactoryPanelConfigurationPacket.applySettings` for this panel.
-    pub fn apply_configuration(&mut self, here: PanelPosition, packet: &Configuration<K>) -> ConfigurationEffect {
-        self.recipe_address = if packet.reset { String::new() } else { packet.address.clone() };
-        self.recipe_output = if packet.reset { 1 } else { packet.output_amount };
-        self.promise_clearing_interval = if packet.reset { -1 } else { packet.promise_clearing_interval };
-        self.active_crafting_arrangement = if packet.reset { Vec::new() } else { packet.crafting_arrangement.clone() };
+    pub fn apply_configuration(
+        &mut self,
+        here: PanelPosition,
+        packet: &Configuration<K>,
+    ) -> ConfigurationEffect {
+        self.recipe_address = if packet.reset {
+            String::new()
+        } else {
+            packet.address.clone()
+        };
+        self.recipe_output = if packet.reset {
+            1
+        } else {
+            packet.output_amount
+        };
+        self.promise_clearing_interval = if packet.reset {
+            -1
+        } else {
+            packet.promise_clearing_interval
+        };
+        self.active_crafting_arrangement = if packet.reset {
+            Vec::new()
+        } else {
+            packet.crafting_arrangement.clone()
+        };
 
         if packet.reset {
             self.force_clear_promises = true;
             let disconnected = self.disconnect_all(here);
             self.filter = None;
             self.count = 0;
-            return ConfigurationEffect { disconnected: Some(disconnected), links_disconnected: Vec::new(), source_forgets: None };
+            return ConfigurationEffect {
+                disconnected: Some(disconnected),
+                links_disconnected: Vec::new(),
+                source_forgets: None,
+            };
         }
 
         if packet.redstone_reset {
             let links = self.disconnect_all_links();
-            return ConfigurationEffect { disconnected: None, links_disconnected: links, source_forgets: None };
+            return ConfigurationEffect {
+                disconnected: None,
+                links_disconnected: links,
+                source_forgets: None,
+            };
         }
 
         for (key, amount) in &packet.input_amounts {
@@ -683,7 +827,11 @@ impl<K: PartialEq + Clone> Gauge<K> {
         if packet.clear_promises {
             self.force_clear_promises = true;
         }
-        ConfigurationEffect { disconnected: None, links_disconnected: Vec::new(), source_forgets }
+        ConfigurationEffect {
+            disconnected: None,
+            links_disconnected: Vec::new(),
+            source_forgets,
+        }
     }
 
     /// `disconnectAllLinks`: the links' positions (each is told to `disconnect`).
@@ -700,7 +848,12 @@ impl<K: PartialEq + Clone> Gauge<K> {
         let targets: Vec<PanelPosition> = self.targeting.clone();
         self.targeted_by.clear();
         self.targeting.clear();
-        Disconnected { here, links, sources_stop_targeting: sources, targets_stop_being_targeted_by: targets }
+        Disconnected {
+            here,
+            links,
+            sources_stop_targeting: sources,
+            targets_stop_being_targeted_by: targets,
+        }
     }
 }
 
@@ -737,7 +890,9 @@ pub enum Added {
     /// The link's `connect(this)` is called.
     Link,
     /// The source panel's `targeting` gets this panel.
-    Panel { source_targets: PanelPosition },
+    Panel {
+        source_targets: PanelPosition,
+    },
 }
 
 /// `FactoryPanelConfigurationPacket`.
@@ -824,7 +979,10 @@ impl Issue {
 /// `FactoryPanelBlock.getStateForPlacement`: `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` (`look` is the first of
 /// `getNearestLookingDirections`, `horizontal` is `getHorizontalDirection`: looking up attaches to the ceiling, down to the floor, any
 /// other way to a wall facing back at the player), then a gauge on the floor faces the opposite way.
-pub fn placement(look: crate::Dir, horizontal: crate::Dir) -> (super::stock_link::AttachFace, crate::Dir) {
+pub fn placement(
+    look: crate::Dir,
+    horizontal: crate::Dir,
+) -> (super::stock_link::AttachFace, crate::Dir) {
     use super::stock_link::AttachFace;
     match look {
         crate::Dir::Up => (AttachFace::Ceiling, horizontal),
@@ -836,9 +994,14 @@ pub fn placement(look: crate::Dir, horizontal: crate::Dir) -> (super::stock_link
 /// The panel a gauge item put on a block goes into when the click's spot can't be read (Create picks the slot nearest to the click,
 /// `FactoryPanelBlock.getTargetedSlot`): the first free one, bottom row first.
 pub fn next_free_slot(active: [bool; 4]) -> Option<Slot> {
-    [Slot::BottomLeft, Slot::BottomRight, Slot::TopLeft, Slot::TopRight]
-        .into_iter()
-        .find(|slot| !active[Slot::ALL.iter().position(|s| s == slot).unwrap_or(0)])
+    [
+        Slot::BottomLeft,
+        Slot::BottomRight,
+        Slot::TopLeft,
+        Slot::TopRight,
+    ]
+    .into_iter()
+    .find(|slot| !active[Slot::ALL.iter().position(|s| s == slot).unwrap_or(0)])
 }
 
 /// `checkForIssues(from, to)` for two panels: connecting `from` as an input to `to`.
@@ -862,7 +1025,10 @@ pub struct PanelPair {
 }
 
 fn closer_than_zero(diff: Pos, range: i64) -> bool {
-    diff.iter().map(|c| i64::from(*c) * i64::from(*c)).sum::<i64>() < range * range
+    diff.iter()
+        .map(|c| i64::from(*c) * i64::from(*c))
+        .sum::<i64>()
+        < range * range
 }
 
 /// `FactoryPanelConnectionHandler.checkForIssues(from, to)`: the first refusal, in Create's order.
@@ -895,7 +1061,12 @@ pub fn check_panels(pair: &PanelPair) -> Option<Issue> {
 }
 
 /// `checkForIssues(from, FactoryPanelSupportBehaviour to)`: a redstone or display link.
-pub fn check_link(from_missing: bool, same_facing: bool, diff: Pos, diff_along_face_axis: i32) -> Option<Issue> {
+pub fn check_link(
+    from_missing: bool,
+    same_facing: bool,
+    diff: Pos,
+    diff_along_face_axis: i32,
+) -> Option<Issue> {
     if from_missing {
         return Some(Issue::ConnectionAborted);
     }
@@ -919,7 +1090,10 @@ pub enum PanelRead {
     Unloaded,
     /// No active panel there: it is forgotten.
     Missing,
-    Present { satisfied: bool, count: i32 },
+    Present {
+        satisfied: bool,
+        count: i32,
+    },
 }
 
 /// `FactoryPanelSupportBehaviour`'s list of linked panels.
@@ -949,7 +1123,10 @@ impl Support {
     /// `shouldBePoweredTristate`: true when any linked panel is satisfied with a target, false
     /// when none is, none (`null`: the link keeps its signal) while a panel is unloaded; panels
     /// that are gone are dropped from the list on the way.
-    pub fn should_be_powered(&mut self, read: &dyn Fn(&PanelPosition) -> PanelRead) -> Option<bool> {
+    pub fn should_be_powered(
+        &mut self,
+        read: &dyn Fn(&PanelPosition) -> PanelRead,
+    ) -> Option<bool> {
         let mut i = 0;
         while i < self.linked_panels.len() {
             match read(&self.linked_panels[i]) {
@@ -1000,10 +1177,17 @@ pub fn status_symbol(demand: i64, satisfied: bool, promised: u32) -> char {
 
 /// `FactoryGaugeDisplaySource.createEntry`: the row for one linked panel, as the name the list shows and the value (`getLevelInStorage`).
 /// Create colours the mark with `getIngredientStatusColor`; the text here is plain. `item_name` is the filter's hover name.
-pub fn display_entry<K: PartialEq + Clone>(panel: &Gauge<K>, max_stack_size: u32, item_name: &str) -> (String, i64) {
+pub fn display_entry<K: PartialEq + Clone>(
+    panel: &Gauge<K>,
+    max_stack_size: u32,
+    item_name: &str,
+) -> (String, i64) {
     let demand = panel.demand(max_stack_size);
     let mark = status_symbol(demand, panel.satisfied, panel.last_reported_promises);
-    (format!("{mark} {item_name}"), i64::from(panel.last_reported_level_in_storage))
+    (
+        format!("{mark} {item_name}"),
+        i64::from(panel.last_reported_level_in_storage),
+    )
 }
 
 #[cfg(test)]
@@ -1032,32 +1216,65 @@ mod tests {
         panel.up_to = false;
         panel.last_reported_level_in_storage = 130;
         // Two stacks of 16 is a demand of 32, so a panel with nothing promised and not satisfied is a small square.
-        assert_eq!(display_entry(&panel, 16, "Ender Pearl"), ("\u{25aa} Ender Pearl".to_owned(), 130));
+        assert_eq!(
+            display_entry(&panel, 16, "Ender Pearl"),
+            ("\u{25aa} Ender Pearl".to_owned(), 130)
+        );
         panel.satisfied = true;
-        assert_eq!(display_entry(&panel, 16, "Ender Pearl").0, "\u{2714} Ender Pearl");
+        assert_eq!(
+            display_entry(&panel, 16, "Ender Pearl").0,
+            "\u{2714} Ender Pearl"
+        );
         panel.count = 0;
         assert_eq!(display_entry(&panel, 16, "Ender Pearl").0, "  Ender Pearl");
     }
 
     #[test]
     fn a_panel_connects_to_a_link_once_and_the_link_remembers_it() {
-        let here = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomLeft };
-        let link = PanelPosition { pos: [3, 64, 0], slot: Slot::TopLeft };
+        let here = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomLeft,
+        };
+        let link = PanelPosition {
+            pos: [3, 64, 0],
+            slot: Slot::TopLeft,
+        };
         let mut panel: Gauge<&str> = Gauge::new(Slot::BottomLeft, 1);
         panel.enable();
-        assert_eq!(panel.add_connection(here, link, ConnectionSource::Link, false), Added::Link);
-        let again = PanelPosition { pos: [3, 64, 0], slot: Slot::BottomRight };
-        assert_eq!(panel.add_connection(here, again, ConnectionSource::Link, false), Added::Link);
+        assert_eq!(
+            panel.add_connection(here, link, ConnectionSource::Link, false),
+            Added::Link
+        );
+        let again = PanelPosition {
+            pos: [3, 64, 0],
+            slot: Slot::BottomRight,
+        };
+        assert_eq!(
+            panel.add_connection(here, again, ConnectionSource::Link, false),
+            Added::Link
+        );
         assert_eq!(panel.targeted_by_links.len(), 1);
         assert_eq!(panel.targeted_by_links[0].from, again);
         // A powered Redstone Link receiving a signal pauses the panel, until it stops.
-        let reads = [LinkRead::Link { is_output: true, powers_panel: true }];
+        let reads = [LinkRead::Link {
+            is_output: true,
+            powers_panel: true,
+        }];
         assert!(panel.check_for_redstone_input(&reads));
         assert!(panel.redstone_powered);
         assert!(!panel.check_for_redstone_input(&reads));
-        assert!(panel.check_for_redstone_input(&[LinkRead::Link { is_output: true, powers_panel: false }]));
+        assert!(panel.check_for_redstone_input(&[LinkRead::Link {
+            is_output: true,
+            powers_panel: false
+        }]));
         // A transmitting link or a Display Link (not an output) never pauses it, and is told when the panel changes.
-        let display = [(link.pos, LinkRead::Link { is_output: false, powers_panel: false })];
+        let display = [(
+            link.pos,
+            LinkRead::Link {
+                is_output: false,
+                powers_panel: false,
+            },
+        )];
         assert_eq!(panel.links_to_notify(&display), vec![link.pos]);
         assert_eq!(panel.disconnect_all_links(), vec![link.pos]);
     }
@@ -1066,17 +1283,32 @@ mod tests {
     fn a_gauge_faces_back_at_the_player_and_a_floor_gauge_the_other_way() {
         use crate::Dir;
         use crate::rules::stock_link::AttachFace;
-        assert_eq!(placement(Dir::North, Dir::South), (AttachFace::Wall, Dir::South));
-        assert_eq!(placement(Dir::Up, Dir::East), (AttachFace::Ceiling, Dir::East));
-        assert_eq!(placement(Dir::Down, Dir::East), (AttachFace::Floor, Dir::West));
+        assert_eq!(
+            placement(Dir::North, Dir::South),
+            (AttachFace::Wall, Dir::South)
+        );
+        assert_eq!(
+            placement(Dir::Up, Dir::East),
+            (AttachFace::Ceiling, Dir::East)
+        );
+        assert_eq!(
+            placement(Dir::Down, Dir::East),
+            (AttachFace::Floor, Dir::West)
+        );
     }
 
     #[test]
     fn a_new_panel_takes_the_first_free_slot_bottom_row_first() {
         // `Slot::ALL` order: top left, top right, bottom left, bottom right.
         assert_eq!(next_free_slot([false; 4]), Some(Slot::BottomLeft));
-        assert_eq!(next_free_slot([false, false, true, false]), Some(Slot::BottomRight));
-        assert_eq!(next_free_slot([false, false, true, true]), Some(Slot::TopLeft));
+        assert_eq!(
+            next_free_slot([false, false, true, false]),
+            Some(Slot::BottomRight)
+        );
+        assert_eq!(
+            next_free_slot([false, false, true, true]),
+            Some(Slot::TopLeft)
+        );
         assert_eq!(next_free_slot([true; 4]), None);
     }
 
@@ -1118,11 +1350,19 @@ mod tests {
     }
 
     fn panel(x: i32, slot: Slot) -> PanelPosition {
-        PanelPosition { pos: [x, 64, 0], slot }
+        PanelPosition {
+            pos: [x, 64, 0],
+            slot,
+        }
     }
 
     fn reads(in_storage: u32) -> Reads {
-        Reads { restocker: false, unloaded_links: 0, level_in_storage: in_storage, max_stack_size: 64 }
+        Reads {
+            restocker: false,
+            unloaded_links: 0,
+            level_in_storage: in_storage,
+            max_stack_size: 64,
+        }
     }
 
     fn gauge(filter: &'static str, count: i32) -> Gauge<&'static str> {
@@ -1138,16 +1378,31 @@ mod tests {
         let mut g = gauge("gear", 10);
         // 4 of 10: not satisfied, nothing promised. The first reading is a change.
         let tick = g.tick_storage_monitor(&reads(4), 0);
-        assert_eq!(tick, StorageTick { changed: true, confirm: false, notify_outputs: false });
+        assert_eq!(
+            tick,
+            StorageTick {
+                changed: true,
+                confirm: false,
+                notify_outputs: false
+            }
+        );
         assert!(!g.satisfied && !g.promised_satisfied);
         // The same reading again changes nothing.
         assert_eq!(g.tick_storage_monitor(&reads(4), 0), StorageTick::default());
         // Reaching 10: satisfied, the confirm sounds play and the outputs are told.
         let tick = g.tick_storage_monitor(&reads(10), 0);
-        assert_eq!(tick, StorageTick { changed: true, confirm: true, notify_outputs: true });
+        assert_eq!(
+            tick,
+            StorageTick {
+                changed: true,
+                confirm: true,
+                notify_outputs: true
+            }
+        );
         assert!(g.satisfied && g.promised_satisfied);
         // A satisfied gauge asks for nothing, however long it waits.
-        g.targeted_by.push(Connection::new(panel(1, Slot::TopLeft), 2));
+        g.targeted_by
+            .push(Connection::new(panel(1, Slot::TopLeft), 2));
         g.recipe_address = "Gears".into();
         let mut networks: Networks<&'static str> = Networks::default();
         let mut rng = Fixed;
@@ -1161,7 +1416,10 @@ mod tests {
             restocked_packager_has_inventory: None,
         };
         for _ in 0..500 {
-            assert_eq!(g.tick_requests([0, 64, 0], &reads(10), &mut env), RequestOutcome::default());
+            assert_eq!(
+                g.tick_requests([0, 64, 0], &reads(10), &mut env),
+                RequestOutcome::default()
+            );
         }
         // In stacks mode the target is multiplied by the stack size: 1 stack needs 64.
         let mut stacks = gauge("gear", 1);
@@ -1183,8 +1441,18 @@ mod tests {
     fn a_gauge_with_promised_items_waits() {
         let mut g = gauge("gear", 10);
         let mut networks: Networks<&'static str> = Networks::default();
-        networks.link_added(NET, crate::rules::logistics_network::GlobalPos { dimension: "o".into(), pos: [0, 0, 0] }, None);
-        networks.queued_promises(NET).unwrap().add(Promise::new(("gear", 6)));
+        networks.link_added(
+            NET,
+            crate::rules::logistics_network::GlobalPos {
+                dimension: "o".into(),
+                pos: [0, 0, 0],
+            },
+            None,
+        );
+        networks
+            .queued_promises(NET)
+            .unwrap()
+            .add(Promise::new(("gear", 6)));
         let promised = g.promised(false, networks.queued_promises(NET), 100);
         assert_eq!(promised, 6);
         // 4 in storage and 6 promised: promised-satisfied, not satisfied.
@@ -1192,7 +1460,8 @@ mod tests {
         assert!(tick.changed && !tick.confirm);
         assert!(!g.satisfied && g.promised_satisfied);
         // It asks for nothing while promised-satisfied.
-        g.targeted_by.push(Connection::new(panel(1, Slot::TopLeft), 2));
+        g.targeted_by
+            .push(Connection::new(panel(1, Slot::TopLeft), 2));
         g.recipe_address = "Gears".into();
         let mut rng = Fixed;
         let mut env = RequestEnv {
@@ -1204,7 +1473,10 @@ mod tests {
             interval: 100,
             restocked_packager_has_inventory: None,
         };
-        assert_eq!(g.tick_requests([0, 64, 0], &reads(4), &mut env), RequestOutcome::default());
+        assert_eq!(
+            g.tick_requests([0, 64, 0], &reads(4), &mut env),
+            RequestOutcome::default()
+        );
         // 30 seconds on (interval 0 = 600 ticks) the promise expires, and the gauge is short again.
         g.promise_clearing_interval = 0;
         for _ in 0..600 {
@@ -1215,7 +1487,10 @@ mod tests {
         g.tick_storage_monitor(&reads(4), promised);
         assert!(!g.promised_satisfied);
         // Unloaded links make it wait, and it asks the network for a fresh summary once they load.
-        let loading = Reads { unloaded_links: 2, ..reads(0) };
+        let loading = Reads {
+            unloaded_links: 2,
+            ..reads(0)
+        };
         let tick = g.tick_storage_monitor(&loading, 0);
         assert!(tick.changed && g.waiting_for_network);
         assert!(g.wants_fresh_summary(false, 0));
@@ -1231,11 +1506,21 @@ mod tests {
         assert!(!cleared.force_clear_promises);
     }
 
-    fn links_with(stock: &[(&'static str, u32)], id: PackagerId, queued: usize) -> Vec<LinkView<&'static str>> {
+    fn links_with(
+        stock: &[(&'static str, u32)],
+        id: PackagerId,
+        queued: usize,
+    ) -> Vec<LinkView<&'static str>> {
         vec![LinkView {
             id: 1,
             power: 0,
-            packager: Some(PackagerView { id, inventory: Some(id), targets_ignored: false, queued, available: summary(stock) }),
+            packager: Some(PackagerView {
+                id,
+                inventory: Some(id),
+                targets_ignored: false,
+                queued,
+                available: summary(stock),
+            }),
         }]
     }
 
@@ -1253,10 +1538,20 @@ mod tests {
         g.tick_storage_monitor(&reads(0), 0);
 
         let mut networks: Networks<&'static str> = Networks::default();
-        networks.link_added(NET, crate::rules::logistics_network::GlobalPos { dimension: "o".into(), pos: [0, 0, 0] }, None);
+        networks.link_added(
+            NET,
+            crate::rules::logistics_network::GlobalPos {
+                dimension: "o".into(),
+                pos: [0, 0, 0],
+            },
+            None,
+        );
         let mut rng = Fixed;
         let source = |p: &PanelPosition| {
-            Some(Source { filter: Some(if *p == plate { "plate" } else { "cog" }), network: NET })
+            Some(Source {
+                filter: Some(if *p == plate { "plate" } else { "cog" }),
+                network: NET,
+            })
         };
         let stock = summary(&[("plate", 40), ("cog", 5)]);
         let accurate = |_: Freq| stock.clone();
@@ -1276,32 +1571,63 @@ mod tests {
         let here = g.position([0, 64, 0]);
         assert_eq!(
             out.effects,
-            vec![Effect { from: plate, to: here, success: true }, Effect { from: cog, to: here, success: true }]
+            vec![
+                Effect {
+                    from: plate,
+                    to: here,
+                    success: true
+                },
+                Effect {
+                    from: cog,
+                    to: here,
+                    success: true
+                }
+            ]
         );
         assert_eq!(out.dispatches.len(), 1);
         let requests = &out.dispatches[0].requests;
-        assert_eq!(requests.iter().map(|r| (r.item, r.count)).collect::<Vec<_>>(), vec![("plate", 2), ("cog", 1)]);
+        assert_eq!(
+            requests
+                .iter()
+                .map(|r| (r.item, r.count))
+                .collect::<Vec<_>>(),
+            vec![("plate", 2), ("cog", 1)]
+        );
         assert!(requests.iter().all(|r| r.address == "Press"));
         // The first request carries the order and the gauge's crafting arrangement as one recipe.
         let context = requests[0].context.as_ref().unwrap();
         assert_eq!(context.stacks, vec![("plate", 2), ("cog", 1)]);
         assert_eq!(context.crafts.len(), 1);
-        assert_eq!(context.crafts[0].pattern, vec![("plate", 1), ("plate", 1), ("cog", 1)]);
+        assert_eq!(
+            context.crafts[0].pattern,
+            vec![("plate", 1), ("plate", 1), ("cog", 1)]
+        );
         assert!(requests[1].final_link);
         // A promise for the gear is kept on the network, and the timer restarts.
         assert_eq!(out.promised, Some(Promise::new(("gear", 1))));
-        assert_eq!(env.networks.queued_promises(NET).unwrap().flatten(false), vec![Promise::new(("gear", 1))]);
+        assert_eq!(
+            env.networks.queued_promises(NET).unwrap().flatten(false),
+            vec![Promise::new(("gear", 1))]
+        );
         assert!(out.advancement);
         assert_eq!(g.timer, 100);
         // It waits an interval before asking again: 100 ticks of counting down (101st asks).
         let mut asked = None;
         for tick in 1..=101 {
-            if !g.tick_requests([0, 64, 0], &reads(0), &mut env).dispatches.is_empty() {
+            if !g
+                .tick_requests([0, 64, 0], &reads(0), &mut env)
+                .dispatches
+                .is_empty()
+            {
                 asked = Some(tick);
                 break;
             }
         }
-        assert_eq!(asked, Some(101), "100 ticks of waiting, then it asks on the next");
+        assert_eq!(
+            asked,
+            Some(101),
+            "100 ticks of waiting, then it asks on the next"
+        );
     }
 
     #[test]
@@ -1313,7 +1639,12 @@ mod tests {
         let mut networks: Networks<&'static str> = Networks::default();
         let mut rng = Fixed;
         let stock = summary(&[("plate", 1)]);
-        let source = |_: &PanelPosition| Some(Source { filter: Some("plate"), network: NET });
+        let source = |_: &PanelPosition| {
+            Some(Source {
+                filter: Some("plate"),
+                network: NET,
+            })
+        };
         let accurate = |_: Freq| stock.clone();
         let links = |_: Freq| links_with(&[("plate", 1)], 9, 0);
         let mut env = RequestEnv {
@@ -1326,19 +1657,32 @@ mod tests {
             restocked_packager_has_inventory: None,
         };
         let out = g.tick_requests([0, 64, 0], &reads(0), &mut env);
-        assert_eq!(out.effects, vec![Effect { from: plate, to: g.position([0, 64, 0]), success: false }]);
+        assert_eq!(
+            out.effects,
+            vec![Effect {
+                from: plate,
+                to: g.position([0, 64, 0]),
+                success: false
+            }]
+        );
         assert!(out.dispatches.is_empty() && out.promised.is_none());
         assert_eq!(g.timer, 100, "the timer was reset anyway");
         // No address: it does nothing (but resets the timer).
         g.timer = 0;
         g.recipe_address = "  ".into();
-        assert_eq!(g.tick_requests([0, 64, 0], &reads(0), &mut env), RequestOutcome::default());
+        assert_eq!(
+            g.tick_requests([0, 64, 0], &reads(0), &mut env),
+            RequestOutcome::default()
+        );
         // A missing input panel cancels the request.
         g.timer = 0;
         g.recipe_address = "Press".into();
         let gone = |_: &PanelPosition| None;
         env.source = &gone;
-        assert_eq!(g.tick_requests([0, 64, 0], &reads(0), &mut env), RequestOutcome::default());
+        assert_eq!(
+            g.tick_requests([0, 64, 0], &reads(0), &mut env),
+            RequestOutcome::default()
+        );
         // A busy packager (10 boxes queued) cancels it all.
         g.timer = 0;
         let rich = summary(&[("plate", 40)]);
@@ -1373,10 +1717,22 @@ mod tests {
             interval: 100,
             restocked_packager_has_inventory: Some(true),
         };
-        let restocker = Reads { restocker: true, unloaded_links: 0, level_in_storage: 20, max_stack_size: 64 };
+        let restocker = Reads {
+            restocker: true,
+            unloaded_links: 0,
+            level_in_storage: 20,
+            max_stack_size: 64,
+        };
         let out = g.tick_requests([0, 64, 0], &restocker, &mut env);
         let here = g.position([0, 64, 0]);
-        assert_eq!(out.effects, vec![Effect { from: here, to: here, success: true }]);
+        assert_eq!(
+            out.effects,
+            vec![Effect {
+                from: here,
+                to: here,
+                success: true
+            }]
+        );
         assert_eq!(out.dispatches[0].requests[0].count, 78);
         assert_eq!(out.promised, Some(Promise::new(("cobble", 78))));
         assert_eq!(g.restocker_promises.flatten(false).len(), 2);
@@ -1384,14 +1740,28 @@ mod tests {
         let mut big = gauge("cobble", 100);
         big.up_to = false;
         big.recipe_address = "Self".into();
-        let out = big.tick_requests([0, 64, 0], &Reads { level_in_storage: 0, ..restocker }, &mut env);
+        let out = big.tick_requests(
+            [0, 64, 0],
+            &Reads {
+                level_in_storage: 0,
+                ..restocker
+            },
+            &mut env,
+        );
         assert_eq!(out.dispatches[0].requests[0].count, 576);
         let few = |_: Freq| links_with(&[("cobble", 10)], 9, 0);
         env.links = &few;
         let mut small = gauge("cobble", 100);
         small.up_to = false;
         small.recipe_address = "Self".into();
-        let out = small.tick_requests([0, 64, 0], &Reads { level_in_storage: 0, ..restocker }, &mut env);
+        let out = small.tick_requests(
+            [0, 64, 0],
+            &Reads {
+                level_in_storage: 0,
+                ..restocker
+            },
+            &mut env,
+        );
         assert_eq!(out.dispatches[0].requests[0].count, 10);
         // Nothing on the network: a failure effect, no promise.
         let none = |_: Freq| links_with(&[], 9, 0);
@@ -1405,15 +1775,24 @@ mod tests {
         env.restocked_packager_has_inventory = Some(false);
         let mut idle = gauge("cobble", 100);
         idle.recipe_address = "Self".into();
-        assert_eq!(idle.tick_requests([0, 64, 0], &restocker, &mut env), RequestOutcome::default());
+        assert_eq!(
+            idle.tick_requests([0, 64, 0], &restocker, &mut env),
+            RequestOutcome::default()
+        );
     }
 
     #[test]
     fn redstone_links_pause_a_gauge_and_are_told_when_it_is_satisfied() {
         let mut g = gauge("gear", 10);
         g.targeted_by_links = vec![Connection::new(panel(5, Slot::BottomLeft), 1)];
-        let on = LinkRead::Link { is_output: true, powers_panel: true };
-        let off = LinkRead::Link { is_output: true, powers_panel: false };
+        let on = LinkRead::Link {
+            is_output: true,
+            powers_panel: true,
+        };
+        let off = LinkRead::Link {
+            is_output: true,
+            powers_panel: false,
+        };
         assert!(g.check_for_redstone_input(&[on]));
         assert!(g.redstone_powered);
         assert_eq!(g.timer, 1);
@@ -1426,7 +1805,8 @@ mod tests {
         // A paused gauge doesn't ask.
         g.redstone_powered = true;
         g.recipe_address = "x".into();
-        g.targeted_by.push(Connection::new(panel(1, Slot::TopLeft), 1));
+        g.targeted_by
+            .push(Connection::new(panel(1, Slot::TopLeft), 1));
         let mut networks: Networks<&'static str> = Networks::default();
         let mut rng = Fixed;
         let mut env = RequestEnv {
@@ -1438,12 +1818,24 @@ mod tests {
             interval: 100,
             restocked_packager_has_inventory: None,
         };
-        assert_eq!(g.tick_requests([0, 64, 0], &reads(0), &mut env), RequestOutcome::default());
+        assert_eq!(
+            g.tick_requests([0, 64, 0], &reads(0), &mut env),
+            RequestOutcome::default()
+        );
         // Links are told of a change of satisfaction, up to the first output or missing one.
-        let input = LinkRead::Link { is_output: false, powers_panel: false };
+        let input = LinkRead::Link {
+            is_output: false,
+            powers_panel: false,
+        };
         let p = |x| [x, 64, 0];
-        assert_eq!(g.links_to_notify(&[(p(1), input), (p(2), input), (p(3), on), (p(4), input)]), vec![p(1), p(2)]);
-        assert_eq!(g.links_to_notify(&[(p(1), LinkRead::Missing), (p(2), input)]), Vec::<Pos>::new());
+        assert_eq!(
+            g.links_to_notify(&[(p(1), input), (p(2), input), (p(3), on), (p(4), input)]),
+            vec![p(1), p(2)]
+        );
+        assert_eq!(
+            g.links_to_notify(&[(p(1), LinkRead::Missing), (p(2), input)]),
+            Vec::<Pos>::new()
+        );
         // The link's view of its panels.
         let mut support = Support::default();
         support.connect(panel(0, Slot::TopLeft));
@@ -1451,11 +1843,26 @@ mod tests {
         support.connect(panel(0, Slot::TopRight));
         assert_eq!(support.linked_panels.len(), 2);
         let read = |p: &PanelPosition| match p.slot {
-            Slot::TopLeft => PanelRead::Present { satisfied: true, count: 0 },
-            _ => PanelRead::Present { satisfied: true, count: 5 },
+            Slot::TopLeft => PanelRead::Present {
+                satisfied: true,
+                count: 0,
+            },
+            _ => PanelRead::Present {
+                satisfied: true,
+                count: 5,
+            },
         };
         assert_eq!(support.should_be_powered(&read), Some(true));
-        let gone = |p: &PanelPosition| if p.slot == Slot::TopLeft { PanelRead::Missing } else { PanelRead::Present { satisfied: false, count: 5 } };
+        let gone = |p: &PanelPosition| {
+            if p.slot == Slot::TopLeft {
+                PanelRead::Missing
+            } else {
+                PanelRead::Present {
+                    satisfied: false,
+                    count: 5,
+                }
+            }
+        };
         assert_eq!(support.should_be_powered(&gone), Some(false));
         assert_eq!(support.linked_panels, vec![panel(0, Slot::TopRight)]);
         assert_eq!(support.should_be_powered(&|_| PanelRead::Unloaded), None);
@@ -1475,20 +1882,82 @@ mod tests {
             from_filter_empty: false,
         };
         assert_eq!(check_panels(&ok), None);
-        assert_eq!(check_panels(&PanelPair { from_missing: true, ..ok }), Some(Issue::ConnectionAborted));
-        assert_eq!(check_panels(&PanelPair { from_targeted_by_to: true, from_inputs: 9, ..ok }), Some(Issue::AlreadyConnected));
-        assert_eq!(check_panels(&PanelPair { from_inputs: 9, ..ok }), Some(Issue::CannotAddMoreInputs));
-        assert_eq!(check_panels(&PanelPair { same_orientation: false, ..ok }), Some(Issue::SameOrientation));
-        assert_eq!(check_panels(&PanelPair { diff_along_face_axis: 1, ..ok }), Some(Issue::SameSurface));
+        assert_eq!(
+            check_panels(&PanelPair {
+                from_missing: true,
+                ..ok
+            }),
+            Some(Issue::ConnectionAborted)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                from_targeted_by_to: true,
+                from_inputs: 9,
+                ..ok
+            }),
+            Some(Issue::AlreadyConnected)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                from_inputs: 9,
+                ..ok
+            }),
+            Some(Issue::CannotAddMoreInputs)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                same_orientation: false,
+                ..ok
+            }),
+            Some(Issue::SameOrientation)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                diff_along_face_axis: 1,
+                ..ok
+            }),
+            Some(Issue::SameSurface)
+        );
         // `closerThan(ZERO, 16)`: 15 blocks away is in, 16 is out.
-        assert_eq!(check_panels(&PanelPair { diff: [15, 0, 0], ..ok }), None);
-        assert_eq!(check_panels(&PanelPair { diff: [16, 0, 0], ..ok }), Some(Issue::TooFarApart));
-        assert_eq!(check_panels(&PanelPair { to_restocker: true, to_filter_empty: true, ..ok }), Some(Issue::InputInRestockMode));
-        assert_eq!(check_panels(&PanelPair { from_filter_empty: true, ..ok }), Some(Issue::NoItem));
+        assert_eq!(
+            check_panels(&PanelPair {
+                diff: [15, 0, 0],
+                ..ok
+            }),
+            None
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                diff: [16, 0, 0],
+                ..ok
+            }),
+            Some(Issue::TooFarApart)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                to_restocker: true,
+                to_filter_empty: true,
+                ..ok
+            }),
+            Some(Issue::InputInRestockMode)
+        );
+        assert_eq!(
+            check_panels(&PanelPair {
+                from_filter_empty: true,
+                ..ok
+            }),
+            Some(Issue::NoItem)
+        );
         assert_eq!(Issue::TooFarApart.lang_key(), "factory_panel.too_far_apart");
         assert_eq!(check_link(false, true, [1, 0, 0], 0), None);
-        assert_eq!(check_link(false, false, [1, 0, 0], 0), Some(Issue::SameOrientation));
-        assert_eq!(check_link(false, true, [0, 16, 0], 0), Some(Issue::TooFarApart));
+        assert_eq!(
+            check_link(false, false, [1, 0, 0], 0),
+            Some(Issue::SameOrientation)
+        );
+        assert_eq!(
+            check_link(false, true, [0, 16, 0], 0),
+            Some(Issue::TooFarApart)
+        );
     }
 
     #[test]
@@ -1496,14 +1965,44 @@ mod tests {
         let here = panel(0, Slot::TopLeft);
         let mut g = gauge("gear", 10);
         for x in 1..=9 {
-            assert_eq!(g.add_connection(here, panel(x, Slot::TopLeft), ConnectionSource::Panel, false), Added::Panel { source_targets: here });
+            assert_eq!(
+                g.add_connection(
+                    here,
+                    panel(x, Slot::TopLeft),
+                    ConnectionSource::Panel,
+                    false
+                ),
+                Added::Panel {
+                    source_targets: here
+                }
+            );
         }
-        assert_eq!(g.add_connection(here, panel(10, Slot::TopLeft), ConnectionSource::Panel, false), Added::No, "nine inputs at most");
-        assert_eq!(g.add_connection(here, panel(1, Slot::BottomLeft), ConnectionSource::Link, false), Added::Link);
+        assert_eq!(
+            g.add_connection(
+                here,
+                panel(10, Slot::TopLeft),
+                ConnectionSource::Panel,
+                false
+            ),
+            Added::No,
+            "nine inputs at most"
+        );
+        assert_eq!(
+            g.add_connection(
+                here,
+                panel(1, Slot::BottomLeft),
+                ConnectionSource::Link,
+                false
+            ),
+            Added::Link
+        );
         assert_eq!(g.targeted_by.len(), 9);
         assert_eq!(g.targeted_by_links.len(), 1);
         let mut restocker = gauge("gear", 10);
-        assert_eq!(restocker.add_connection(here, panel(1, Slot::TopLeft), ConnectionSource::Panel, true), Added::No);
+        assert_eq!(
+            restocker.add_connection(here, panel(1, Slot::TopLeft), ConnectionSource::Panel, true),
+            Added::No
+        );
         // Configuration sets the address, output, arrangement and amounts, and removes an input.
         let packet = Configuration {
             address: "Press".into(),
@@ -1520,16 +2019,36 @@ mod tests {
         assert_eq!(effect.source_forgets, Some(panel(2, Slot::TopLeft)));
         assert_eq!(g.targeted_by.len(), 8);
         assert_eq!(g.targeted_by[0].amount, 4);
-        assert_eq!((g.recipe_address.as_str(), g.recipe_output, g.promise_clearing_interval), ("Press", 3, 2));
+        assert_eq!(
+            (
+                g.recipe_address.as_str(),
+                g.recipe_output,
+                g.promise_clearing_interval
+            ),
+            ("Press", 3, 2)
+        );
         assert!(g.force_clear_promises);
         assert_eq!(g.promise_expiry_time(), 2 * 20 * 60);
         // A reset disconnects everything and empties the panel.
-        let effect = g.apply_configuration(here, &Configuration { reset: true, ..packet.clone() });
+        let effect = g.apply_configuration(
+            here,
+            &Configuration {
+                reset: true,
+                ..packet.clone()
+            },
+        );
         let gone = effect.disconnected.unwrap();
         assert_eq!(gone.sources_stop_targeting.len(), 8);
         assert_eq!(gone.links, vec![[1, 64, 0]]);
         assert!(g.targeted_by.is_empty() && g.filter.is_none() && g.count == 0);
-        assert_eq!((g.recipe_address.as_str(), g.recipe_output, g.promise_clearing_interval), ("", 1, -1));
+        assert_eq!(
+            (
+                g.recipe_address.as_str(),
+                g.recipe_output,
+                g.promise_clearing_interval
+            ),
+            ("", 1, -1)
+        );
         // Target settings: never below zero, the row picks items or stacks.
         assert!(g.set_value_settings(1, -5, 100));
         assert_eq!((g.count, g.up_to), (0, false));
@@ -1554,6 +2073,9 @@ mod tests {
         g.recipe_address.clear();
         assert!(!g.is_missing_address(true), "no target set");
         assert_eq!(Slot::TopLeft.x_offset() + Slot::TopLeft.y_offset(), 2);
-        assert_eq!(Slot::BottomRight.x_offset() + Slot::BottomRight.y_offset(), 0);
+        assert_eq!(
+            Slot::BottomRight.x_offset() + Slot::BottomRight.y_offset(),
+            0
+        );
     }
 }

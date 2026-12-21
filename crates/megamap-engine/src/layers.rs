@@ -16,7 +16,12 @@ pub enum LayerMode {
 }
 
 impl LayerMode {
-    pub const ALL: [LayerMode; 4] = [LayerMode::Auto, LayerMode::Surface, LayerMode::Cave, LayerMode::FixedY];
+    pub const ALL: [LayerMode; 4] = [
+        LayerMode::Auto,
+        LayerMode::Surface,
+        LayerMode::Cave,
+        LayerMode::FixedY,
+    ];
     pub fn index(self) -> u8 {
         LayerMode::ALL.iter().position(|&m| m == self).unwrap_or(0) as u8
     }
@@ -92,7 +97,9 @@ pub fn evidence(p: Probe, rule: u8) -> Evidence {
         // Either sign of open sky wins; a cave needs both (or the one that is known).
         _ => match (sky, height) {
             (Evidence::Surface, _) | (_, Evidence::Surface) => Evidence::Surface,
-            (Evidence::Cave, Evidence::Cave) | (Evidence::Cave, Evidence::Unsure) | (Evidence::Unsure, Evidence::Cave) => Evidence::Cave,
+            (Evidence::Cave, Evidence::Cave)
+            | (Evidence::Cave, Evidence::Unsure)
+            | (Evidence::Unsure, Evidence::Cave) => Evidence::Cave,
             _ => Evidence::Unsure,
         },
     }
@@ -144,7 +151,13 @@ pub fn solid(table: &ColorTable, id: u32) -> bool {
 
 /// Looks up from the `size` x `size` columns centred on the player's feet `pos`, at most `reach` blocks over the
 /// head. `size` 0 looks at nothing. About `size² * reach` block lookups, a few microseconds.
-pub fn roof_probe(src: &dyn ChunkSource, table: &ColorTable, pos: [i32; 3], size: u8, reach: i32) -> Roof {
+pub fn roof_probe(
+    src: &dyn ChunkSource,
+    table: &ColorTable,
+    pos: [i32; 3],
+    size: u8,
+    reach: i32,
+) -> Roof {
     let mut roof = Roof::default();
     if size == 0 {
         return roof;
@@ -161,7 +174,10 @@ pub fn roof_probe(src: &dyn ChunkSource, table: &ColorTable, pos: [i32; 3], size
             let to = (pos[1] + ROOF_FROM + reach.max(1)).min(top);
             let (mut run, mut any, mut thick) = (0, false, false);
             // The head block too: in water to the eyes counts as wet.
-            let mut wet = matches!(table.get(src.block([x, pos[1] + 1, z])), Some((MC_WATER, _)));
+            let mut wet = matches!(
+                table.get(src.block([x, pos[1] + 1, z])),
+                Some((MC_WATER, _))
+            );
             for y in pos[1] + ROOF_FROM..to {
                 let id = src.block([x, y, z]);
                 if solid(table, id) {
@@ -410,7 +426,15 @@ pub const HOLD_MAX_S: f32 = 1.5;
 /// Blends `old`, an image (`w` x `h` RGBA) drawn under view `ov`, into `img` drawn under view `v` at fade
 /// progress `k` (0 old, 1 `img`), with the old image moved to where its ground is now: it turns and slides with
 /// the camera instead of standing still over the live map. Pixels the old image did not cover keep `img`.
-pub fn crossfade_warped(img: &mut [u8], w: usize, h: usize, v: &super::view::View, old: &[u8], ov: &super::view::View, k: f32) {
+pub fn crossfade_warped(
+    img: &mut [u8],
+    w: usize,
+    h: usize,
+    v: &super::view::View,
+    old: &[u8],
+    ov: &super::view::View,
+    k: f32,
+) {
     if k >= 1.0 || old.len() < w * h * 4 || img.len() < w * h * 4 || w == 0 || h == 0 {
         return;
     }
@@ -423,7 +447,10 @@ pub fn crossfade_warped(img: &mut [u8], w: usize, h: usize, v: &super::view::Vie
     };
     let o0 = map(0.0, 0.0);
     let (ox, oy) = (map(1.0, 0.0), map(0.0, 1.0));
-    let (dx, dy) = ([ox[0] - o0[0], ox[1] - o0[1]], [oy[0] - o0[0], oy[1] - o0[1]]);
+    let (dx, dy) = (
+        [ox[0] - o0[0], ox[1] - o0[1]],
+        [oy[0] - o0[0], oy[1] - o0[1]],
+    );
     let (wf, hf) = ((w - 1) as f64, (h - 1) as f64);
     for y in 0..h {
         let row = &mut img[y * w * 4..(y + 1) * w * 4];
@@ -438,7 +465,10 @@ pub fn crossfade_warped(img: &mut [u8], w: usize, h: usize, v: &super::view::Vie
             let (cu, ct) = (fu.clamp(0.0, wf), ft.clamp(0.0, hf));
             let (x0, y0) = (cu.floor() as usize, ct.floor() as usize);
             let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-            let (ax, ay) = (((cu - x0 as f64) * 256.0) as u32, ((ct - y0 as f64) * 256.0) as u32);
+            let (ax, ay) = (
+                ((cu - x0 as f64) * 256.0) as u32,
+                ((ct - y0 as f64) * 256.0) as u32,
+            );
             let at = |x: usize, y: usize, c: usize| old[(y * w + x) * 4 + c] as u32;
             for c in 0..4 {
                 let top = at(x0, y0, c) * (256 - ax) + at(x1, y0, c) * ax;

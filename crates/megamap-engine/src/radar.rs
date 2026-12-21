@@ -2,15 +2,40 @@
 //! (what the player's client already tracks; nothing a server hides is revealed).
 
 pub const HOSTILE: &[&str] = &[
-    "minecraft:zombie", "minecraft:zombie_villager", "minecraft:husk", "minecraft:drowned",
-    "minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:wither_skeleton",
-    "minecraft:creeper", "minecraft:spider", "minecraft:cave_spider", "minecraft:enderman",
-    "minecraft:witch", "minecraft:slime", "minecraft:magma_cube", "minecraft:phantom",
-    "minecraft:blaze", "minecraft:ghast", "minecraft:piglin_brute", "minecraft:hoglin",
-    "minecraft:zoglin", "minecraft:pillager", "minecraft:vindicator", "minecraft:evoker",
-    "minecraft:ravager", "minecraft:vex", "minecraft:silverfish", "minecraft:endermite",
-    "minecraft:guardian", "minecraft:elder_guardian", "minecraft:shulker", "minecraft:warden",
-    "minecraft:breeze", "minecraft:creaking",
+    "minecraft:zombie",
+    "minecraft:zombie_villager",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:wither_skeleton",
+    "minecraft:creeper",
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:enderman",
+    "minecraft:witch",
+    "minecraft:slime",
+    "minecraft:magma_cube",
+    "minecraft:phantom",
+    "minecraft:blaze",
+    "minecraft:ghast",
+    "minecraft:piglin_brute",
+    "minecraft:hoglin",
+    "minecraft:zoglin",
+    "minecraft:pillager",
+    "minecraft:vindicator",
+    "minecraft:evoker",
+    "minecraft:ravager",
+    "minecraft:vex",
+    "minecraft:silverfish",
+    "minecraft:endermite",
+    "minecraft:guardian",
+    "minecraft:elder_guardian",
+    "minecraft:shulker",
+    "minecraft:warden",
+    "minecraft:breeze",
+    "minecraft:creaking",
 ];
 
 pub fn is_hostile(kind: &str) -> bool {
@@ -40,11 +65,21 @@ pub struct Radar {
 
 impl Radar {
     pub fn new(range: f64) -> Self {
-        Radar { range, blips: Vec::with_capacity(64), hostile_count: 0, nearest: None }
+        Radar {
+            range,
+            blips: Vec::with_capacity(64),
+            hostile_count: 0,
+            nearest: None,
+        }
     }
 
     /// Refills the blips (buffer reused) from `(kind, position, alive)` entities around `me`.
-    pub fn scan<'a>(&mut self, me: [f64; 3], entities: impl Iterator<Item = (&'a str, [f64; 3], bool)>, passive: bool) {
+    pub fn scan<'a>(
+        &mut self,
+        me: [f64; 3],
+        entities: impl Iterator<Item = (&'a str, [f64; 3], bool)>,
+        passive: bool,
+    ) {
         self.blips.clear();
         self.hostile_count = 0;
         self.nearest = None;
@@ -69,7 +104,15 @@ impl Radar {
             }
             let urgent = kind == "minecraft:creeper" && d2 < 36.0;
             if self.blips.len() < 256 {
-                self.blips.push(Blip { kind: kind.to_string(), x: p[0], y: p[1], z: p[2], hostile, urgent, idx });
+                self.blips.push(Blip {
+                    kind: kind.to_string(),
+                    x: p[0],
+                    y: p[1],
+                    z: p[2],
+                    hostile,
+                    urgent,
+                    idx,
+                });
             }
         }
     }

@@ -1955,7 +1955,7 @@ impl Game<'_> {
         }
     }
     /// Baked block-state faces with default block tints and terrain shade or diffuse lighting.
-    pub(super) fn block_model_vertices(
+    pub(in crate::game) fn block_model_vertices(
         &self,
         state: BlockStateId,
         seed: i64,

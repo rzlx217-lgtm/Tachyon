@@ -35,7 +35,11 @@ pub trait TrackQuery: TrackWorld {
 
 /// `Vec3.atBottomCenterOf(pos).add(0, elevation, 0)`.
 fn centre_at(pos: Pos, elevation: f64) -> Vec3 {
-    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + elevation, f64::from(pos[2]) + 0.5]
+    [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + elevation,
+        f64::from(pos[2]) + 0.5,
+    ]
 }
 
 fn flat(v: Vec3, x: f64, z: f64) -> Vec3 {
@@ -77,7 +81,11 @@ pub fn graph_location_at(
                     continue;
                 }
                 let back_node = g.get_node(*back)?;
-                return Some(TrackGraphLocation { graph: found, edge: [node.location, back_node.location], position: 0.0 });
+                return Some(TrackGraphLocation {
+                    graph: found,
+                    edge: [node.location, back_node.location],
+                    position: 0.0,
+                });
             }
         }
     }
@@ -92,8 +100,10 @@ pub fn graph_location_at(
     for end in ends {
         let offset = scale(normalize(sub(end.loc.location(), start)), axis_length);
         let compare_offset = normalize(flat(offset, 1.0, 1.0));
-        let forward = distance_sqr(compare_offset, normalize(flat(axis, -1.0, -1.0))) < SQR_TOLERANCE;
-        let backwards = distance_sqr(compare_offset, normalize(flat(axis, 1.0, 1.0))) < SQR_TOLERANCE;
+        let forward =
+            distance_sqr(compare_offset, normalize(flat(axis, -1.0, -1.0))) < SQR_TOLERANCE;
+        let backwards =
+            distance_sqr(compare_offset, normalize(flat(axis, 1.0, 1.0))) < SQR_TOLERANCE;
         if !forward && !backwards {
             continue;
         }
@@ -107,7 +117,9 @@ pub fn graph_location_at(
             if graph.is_none() {
                 graph = nets.get_graph(&loc.loc);
             }
-            let node = graph.and_then(|g| nets.graphs.get(&g)).and_then(|g| g.locate_node(&loc.loc));
+            let node = graph
+                .and_then(|g| nets.graphs.get(&g))
+                .and_then(|g| g.locate_node(&loc.loc));
             let Some(node) = node else {
                 single_track_piece = false;
                 for next in walk_connected_tracks(world, &loc.loc, true) {
@@ -140,7 +152,11 @@ pub fn graph_location_at(
     if single_track_piece {
         position = distance_to(front.location(), back.location()) / 2.0;
     }
-    Some(TrackGraphLocation { graph: graph?, edge: [back, front], position })
+    Some(TrackGraphLocation {
+        graph: graph?,
+        edge: [back, front],
+        position,
+    })
 }
 
 /// `getBezierGraphLocationAt(level, pos, targetDirection, targetBezier)`.
@@ -163,11 +179,19 @@ pub fn bezier_graph_location_at(
         target_location.y_offset_pixels = smoothing[1];
     }
     for location in world.connected(pos, true, None) {
-        let Some(graph_id) = nets.get_graph(&location.loc) else { continue };
+        let Some(graph_id) = nets.get_graph(&location.loc) else {
+            continue;
+        };
         let graph = nets.graphs.get(&graph_id)?;
-        let Some(target_node) = graph.locate_node(&target_location) else { continue };
-        let Some(node) = graph.locate_node(&location.loc) else { continue };
-        let Some(edge) = graph.edge(node.net_id, target_node.net_id) else { continue };
+        let Some(target_node) = graph.locate_node(&target_location) else {
+            continue;
+        };
+        let Some(node) = graph.locate_node(&location.loc) else {
+            continue;
+        };
+        let Some(edge) = graph.edge(node.net_id, target_node.net_id) else {
+            continue;
+        };
         let mut found = TrackGraphLocation {
             graph: graph_id,
             edge: [location.loc, target_location],
@@ -224,13 +248,22 @@ pub fn with_graph_location(
         Some(bezier) => bezier_graph_location_at(world, nets, pos, front, bezier),
         None => graph_location_at(world, nets, pos, if front { 1 } else { -1 }, axes[0]),
     };
-    let Some(location) = location else { return (OverlapResult::NoTrack, None) };
-    let Some(graph) = nets.graphs.get(&location.graph) else { return (OverlapResult::NoTrack, None) };
-    let (Some(node1), Some(node2)) = (graph.locate_node(&location.edge[0]), graph.locate_node(&location.edge[1])) else {
+    let Some(location) = location else {
+        return (OverlapResult::NoTrack, None);
+    };
+    let Some(graph) = nets.graphs.get(&location.graph) else {
+        return (OverlapResult::NoTrack, None);
+    };
+    let (Some(node1), Some(node2)) = (
+        graph.locate_node(&location.edge[0]),
+        graph.locate_node(&location.edge[1]),
+    ) else {
         return (OverlapResult::NoTrack, None);
     };
     // Java returns without calling back when there is no edge; the item then reads a null result.
-    let Some(edge) = graph.edge(node1.net_id, node2.net_id) else { return (OverlapResult::NoTrack, None) };
+    let Some(edge) = graph.edge(node1.net_id, node2.net_id) else {
+        return (OverlapResult::NoTrack, None);
+    };
     for point in &edge.edge_data.points {
         let distance = (location.position - point.location_on).abs();
         if distance > 0.75 {
@@ -248,7 +281,7 @@ pub fn with_graph_location(
 #[cfg(test)]
 mod tests {
     use super::super::graph::{DiscoveredLocation, Uuid};
-        use super::super::propagator::{StraightTrack, connected_straight};
+    use super::super::propagator::{StraightTrack, connected_straight};
     use super::*;
 
     /// A row of straight blocks along x at y 64, z 0, from `from` to `to` (inclusive).
@@ -264,7 +297,12 @@ mod tests {
     }
 
     impl TrackWorld for Row {
-        fn connected(&self, pos: Pos, _: bool, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation> {
+        fn connected(
+            &self,
+            pos: Pos,
+            _: bool,
+            connected_to: Option<&TrackNodeLocation>,
+        ) -> Vec<DiscoveredLocation> {
             if !self.has(pos) {
                 return Vec::new();
             }
@@ -284,7 +322,11 @@ mod tests {
 
     impl TrackQuery for Row {
         fn axes(&self, pos: Pos) -> Vec<Vec3> {
-            if self.has(pos) { vec![[1.0, 0.0, 0.0]] } else { Vec::new() }
+            if self.has(pos) {
+                vec![[1.0, 0.0, 0.0]]
+            } else {
+                Vec::new()
+            }
         }
         fn elevation_at_center(&self, _: Pos) -> f64 {
             0.0
@@ -322,12 +364,14 @@ mod tests {
         let row = Row { from: 0, to: 4 };
         // Facing east (+x) the front node is the one behind the axis, the west one; the edge runs from the back
         // node (east) to the front, and the position is measured from the back: two blocks walked plus half one.
-        let at = graph_location_at(&row, &nets, [2, 64, 0], 1, [1.0, 0.0, 0.0]).expect("a location");
+        let at =
+            graph_location_at(&row, &nets, [2, 64, 0], 1, [1.0, 0.0, 0.0]).expect("a location");
         assert_eq!(at.graph, g);
         assert_eq!(at.edge, [node(5.0), node(0.0)]);
         assert!((at.position - 2.5).abs() < 1e-9, "{}", at.position);
         // The other direction swaps the edge's ends.
-        let at = graph_location_at(&row, &nets, [2, 64, 0], -1, [1.0, 0.0, 0.0]).expect("a location");
+        let at =
+            graph_location_at(&row, &nets, [2, 64, 0], -1, [1.0, 0.0, 0.0]).expect("a location");
         assert_eq!(at.edge, [node(0.0), node(5.0)]);
         assert!((at.position - 2.5).abs() < 1e-9, "{}", at.position);
     }
@@ -337,7 +381,8 @@ mod tests {
         let (nets, _) = graph_with_row();
         let row = Row { from: 0, to: 4 };
         assert!(graph_location_at(&row, &nets, [9, 64, 0], 1, [1.0, 0.0, 0.0]).is_none());
-        let (result, location) = with_graph_location(&row, &nets, [9, 64, 0], true, None, EdgePointType::Station);
+        let (result, location) =
+            with_graph_location(&row, &nets, [9, 64, 0], true, None, EdgePointType::Station);
         assert_eq!(result, OverlapResult::NoTrack);
         assert!(location.is_none());
     }
@@ -346,26 +391,40 @@ mod tests {
     fn a_point_near_another_is_occupied_unless_signals_share_a_spot() {
         let (mut nets, g) = graph_with_row();
         let row = Row { from: 0, to: 4 };
-        let (result, location) = with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Station);
+        let (result, location) =
+            with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Station);
         assert_eq!(result, OverlapResult::Valid);
         let location = location.unwrap();
         // A station where the item would go: occupied.
-        let point = super::super::graph::TrackEdgePoint::new_station(7, location.edge, location.position);
+        let point =
+            super::super::graph::TrackEdgePoint::new_station(7, location.edge, location.position);
         nets.add_point(g, point);
-        let (result, _) = with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Station);
+        let (result, _) =
+            with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Station);
         assert_eq!(result, OverlapResult::Occupied);
-        let (result, _) = with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Signal);
+        let (result, _) =
+            with_graph_location(&row, &nets, [2, 64, 0], true, None, EdgePointType::Signal);
         assert_eq!(result, OverlapResult::Occupied);
         // A block further away (more than three quarters of a block) is free.
-        let (result, _) = with_graph_location(&row, &nets, [4, 64, 0], true, None, EdgePointType::Station);
+        let (result, _) =
+            with_graph_location(&row, &nets, [4, 64, 0], true, None, EdgePointType::Station);
         assert_eq!(result, OverlapResult::Valid);
     }
 
     #[test]
     fn feedback_keys() {
         assert_eq!(OverlapResult::Valid.feedback(), None);
-        assert_eq!(OverlapResult::Occupied.feedback(), Some("create.track_target.occupied"));
-        assert_eq!(OverlapResult::Junction.feedback(), Some("create.track_target.no_junctions"));
-        assert_eq!(OverlapResult::NoTrack.feedback(), Some("create.track_target.invalid"));
+        assert_eq!(
+            OverlapResult::Occupied.feedback(),
+            Some("create.track_target.occupied")
+        );
+        assert_eq!(
+            OverlapResult::Junction.feedback(),
+            Some("create.track_target.no_junctions")
+        );
+        assert_eq!(
+            OverlapResult::NoTrack.feedback(),
+            Some("create.track_target.invalid")
+        );
     }
 }

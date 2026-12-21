@@ -7,9 +7,9 @@
 //!   tooltip here lists the options for the type and the speed.
 //! - The program is sent when the screen closes (`removed()`), and again nowhere else, as in Create.
 
-use super::sequenced_gearshift::{Instruction, Modifier, Op, MAX_INSTRUCTIONS};
 use super::gui_textures::Gui;
 use super::gui_textures_screens as art;
+use super::sequenced_gearshift::{Instruction, MAX_INSTRUCTIONS, Modifier, Op};
 use super::trains::station_screen::Rect;
 
 /// The server tells the client to open the screen; the client sends the program back when it closes.
@@ -23,7 +23,10 @@ pub const ROW_HEIGHT: i32 = 22;
 
 /// The window's corner (`AbstractSimiScreen.guiLeft`, `guiTop`).
 pub fn corner(screen: [i32; 2]) -> (i32, i32) {
-    ((screen[0] - art::SEQUENCER.w) / 2 + OFFSET.0, (screen[1] - art::SEQUENCER.h) / 2 + OFFSET.1)
+    (
+        (screen[0] - art::SEQUENCER.w) / 2 + OFFSET.0,
+        (screen[1] - art::SEQUENCER.h) / 2 + OFFSET.1,
+    )
 }
 
 /// The three inputs of a row (`initInputsOfRow`), from the window's corner.
@@ -105,7 +108,9 @@ pub fn screen_program(program: &[Instruction]) -> Vec<Instruction> {
 /// `instructionUpdated`: row `index` gets type `op` with its default value; an `End` cuts the rows below, any other type
 /// makes the next row an `End` when it was the last one.
 pub fn set_type(program: &mut Vec<Instruction>, index: usize, op: Op) {
-    let Some(row) = program.get_mut(index) else { return };
+    let Some(row) = program.get_mut(index) else {
+        return;
+    };
     row.op = op;
     row.value = op.default_value();
     if op == Op::End {
@@ -118,13 +123,24 @@ pub fn set_type(program: &mut Vec<Instruction>, index: usize, op: Op) {
 /// The type `ScrollInput` moves to from `op`: one step through the enum's order, clamped (`SelectionScrollInput`).
 pub fn scroll_type(op: Op, forward: bool) -> Op {
     let index = Op::ALL.iter().position(|o| *o == op).unwrap_or(0);
-    let next = if forward { (index + 1).min(Op::ALL.len() - 1) } else { index.saturating_sub(1) };
+    let next = if forward {
+        (index + 1).min(Op::ALL.len() - 1)
+    } else {
+        index.saturating_sub(1)
+    };
     Op::ALL[next]
 }
 
 pub fn scroll_speed(modifier: Modifier, forward: bool) -> Modifier {
-    let index = Modifier::ALL.iter().position(|m| *m == modifier).unwrap_or(1);
-    let next = if forward { (index + 1).min(Modifier::ALL.len() - 1) } else { index.saturating_sub(1) };
+    let index = Modifier::ALL
+        .iter()
+        .position(|m| *m == modifier)
+        .unwrap_or(1);
+    let next = if forward {
+        (index + 1).min(Modifier::ALL.len() - 1)
+    } else {
+        index.saturating_sub(1)
+    };
     Modifier::ALL[next]
 }
 
@@ -182,19 +198,33 @@ impl Message {
             .iter()
             .map(|i| format!("{}:{}:{}", i.op.name(), i.modifier.name(), i.value))
             .collect();
-        format!("{}{SEP}{}{SEP}{}{SEP}{}", self.pos[0], self.pos[1], self.pos[2], program.join(","))
+        format!(
+            "{}{SEP}{}{SEP}{}{SEP}{}",
+            self.pos[0],
+            self.pos[1],
+            self.pos[2],
+            program.join(",")
+        )
     }
 
     pub fn decode(text: &str) -> Option<Message> {
         let mut parts = text.splitn(4, SEP);
-        let pos = [parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
+        let pos = [
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ];
         let mut program = Vec::new();
         for entry in parts.next()?.split(',').filter(|e| !e.is_empty()) {
             let mut f = entry.split(':');
             let op = Op::from_name(f.next()?)?;
             let modifier = Modifier::from_name(f.next()?)?;
             let value = f.next()?.parse().ok()?;
-            program.push(Instruction { op, modifier, value });
+            program.push(Instruction {
+                op,
+                modifier,
+                value,
+            });
         }
         if program.len() > MAX_INSTRUCTIONS {
             return None;
@@ -220,7 +250,11 @@ mod tests {
 
     #[test]
     fn a_program_shows_up_to_its_first_end() {
-        let p = vec![Instruction::with(Op::TurnAngle, 90), Instruction::new(Op::End), Instruction::with(Op::Delay, 5)];
+        let p = vec![
+            Instruction::with(Op::TurnAngle, 90),
+            Instruction::new(Op::End),
+            Instruction::with(Op::Delay, 5),
+        ];
         assert_eq!(screen_program(&p).len(), 2);
         let open = vec![Instruction::with(Op::TurnAngle, 90)];
         let shown = screen_program(&open);
@@ -232,7 +266,10 @@ mod tests {
 
     #[test]
     fn a_new_type_starts_from_its_default_and_keeps_an_end_below() {
-        let mut p = vec![Instruction::with(Op::TurnAngle, 90), Instruction::new(Op::End)];
+        let mut p = vec![
+            Instruction::with(Op::TurnAngle, 90),
+            Instruction::new(Op::End),
+        ];
         set_type(&mut p, 0, Op::Delay);
         assert_eq!((p[0].op, p[0].value), (Op::Delay, 10));
         assert_eq!(p.len(), 2);
@@ -254,7 +291,10 @@ mod tests {
         assert_eq!(scroll_type(Op::TurnAngle, true), Op::TurnDistance);
         assert_eq!(scroll_type(Op::End, true), Op::End);
         assert_eq!(scroll_speed(Modifier::Forward, true), Modifier::Back);
-        assert_eq!(scroll_speed(Modifier::ForwardFast, false), Modifier::ForwardFast);
+        assert_eq!(
+            scroll_speed(Modifier::ForwardFast, false),
+            Modifier::ForwardFast
+        );
     }
 
     #[test]
@@ -289,7 +329,11 @@ mod tests {
         let message = Message {
             pos: [-3, 70, 12],
             program: vec![
-                Instruction { op: Op::TurnAngle, modifier: Modifier::BackFast, value: 270 },
+                Instruction {
+                    op: Op::TurnAngle,
+                    modifier: Modifier::BackFast,
+                    value: 270,
+                },
                 Instruction::with(Op::Delay, 40),
                 Instruction::new(Op::End),
             ],
@@ -297,7 +341,16 @@ mod tests {
         assert_eq!(Message::decode(&message.encode()), Some(message));
         assert_eq!(Message::decode("1\u{1f}2\u{1f}3\u{1f}NOPE:FORWARD:1"), None);
         let six = vec!["DELAY:FORWARD:1"; 6].join(",");
-        assert_eq!(Message::decode(&format!("1\u{1f}2\u{1f}3\u{1f}{six}")), None);
-        assert_eq!(Message::decode("1\u{1f}2\u{1f}3\u{1f}").unwrap().program.len(), 0);
+        assert_eq!(
+            Message::decode(&format!("1\u{1f}2\u{1f}3\u{1f}{six}")),
+            None
+        );
+        assert_eq!(
+            Message::decode("1\u{1f}2\u{1f}3\u{1f}")
+                .unwrap()
+                .program
+                .len(),
+            0
+        );
     }
 }

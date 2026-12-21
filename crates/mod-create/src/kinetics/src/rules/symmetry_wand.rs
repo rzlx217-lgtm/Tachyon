@@ -97,7 +97,12 @@ pub struct Mirror {
 
 impl Mirror {
     /// `checkComponents`: a wand with no mirror holds an empty one at the origin.
-    pub const EMPTY: Mirror = Mirror { kind: Kind::Empty, orientation: 0, position: [0; 3], enable: true };
+    pub const EMPTY: Mirror = Mirror {
+        kind: Kind::Empty,
+        orientation: 0,
+        position: [0; 3],
+        enable: true,
+    };
 
     /// `SymmetryMirror.create(orientationIndex, position, type, enable)`: the index is kept inside the type's range.
     pub fn from_fields(orientation: i32, position: [f64; 3], kind: &str, enable: bool) -> Mirror {
@@ -105,14 +110,23 @@ impl Mirror {
         Mirror {
             kind,
             orientation: orientation.clamp(0, kind.orientations() - 1),
-            position: [position[0].floor() as i32, position[1].floor() as i32, position[2].floor() as i32],
+            position: [
+                position[0].floor() as i32,
+                position[1].floor() as i32,
+                position[2].floor() as i32,
+            ],
             enable,
         }
     }
 
     /// A fresh mirror of `kind` at `position` (`new PlaneMirror(pos)`): orientation 0, enabled.
     pub fn new(kind: Kind, position: [i32; 3]) -> Mirror {
-        Mirror { kind, orientation: 0, position, enable: true }
+        Mirror {
+            kind,
+            orientation: 0,
+            position,
+            enable: true,
+        }
     }
 
     /// `getAlignToolTips().get(orientation)`'s wording.
@@ -145,14 +159,32 @@ pub fn direction_of_yaw(yaw: f32) -> &'static str {
 
 /// `SymmetryWandItem.useOn` without a sneak: the mirror after a click on the block `clicked` from `face`, `previous`
 /// being what the wand held. `facing` is `player.getDirection()` and `head_yaw` `getYHeadRot`.
-pub fn click(previous: Mirror, clicked: [i32; 3], face: [i32; 3], facing: &str, head_yaw: f32) -> Mirror {
-    let position = [clicked[0] + face[0], clicked[1] + face[1], clicked[2] + face[2]];
+pub fn click(
+    previous: Mirror,
+    clicked: [i32; 3],
+    face: [i32; 3],
+    facing: &str,
+    head_yaw: f32,
+) -> Mirror {
+    let position = [
+        clicked[0] + face[0],
+        clicked[1] + face[1],
+        clicked[2] + face[2],
+    ];
     let along_z = facing == "north" || facing == "south";
     if previous.kind == Kind::Empty {
         // A new plane mirror: XY when the player faces north or south, YZ otherwise.
-        return Mirror { kind: Kind::Plane, orientation: i32::from(!along_z), position, enable: true };
+        return Mirror {
+            kind: Kind::Plane,
+            orientation: i32::from(!along_z),
+            position,
+            enable: true,
+        };
     }
-    let mut mirror = Mirror { position, ..previous };
+    let mut mirror = Mirror {
+        position,
+        ..previous
+    };
     match previous.kind {
         Kind::Plane => mirror.orientation = i32::from(!along_z),
         Kind::CrossPlane => {
@@ -181,7 +213,10 @@ pub fn next_kind(mirror: Mirror) -> Mirror {
 /// (`SymmetryMirror.rotate`, wrapping).
 pub fn next_orientation(mirror: Mirror) -> Mirror {
     let count = mirror.kind.orientations();
-    Mirror { orientation: (mirror.orientation + 1).rem_euclid(count), ..mirror }
+    Mirror {
+        orientation: (mirror.orientation + 1).rem_euclid(count),
+        ..mirror
+    }
 }
 
 // ---- Copies ---------------------------------------------------------------------------------------------------------
@@ -218,7 +253,15 @@ fn recipes(kind: Kind, orientation: i32) -> Vec<Vec<Turn>> {
         (Kind::CrossPlane, _) => vec![vec![D1], vec![D2], vec![D2, D1]],
         // `TriplePlaneMirror`.
         (Kind::TriplePlane, _) => {
-            vec![vec![X], vec![Z], vec![Z, X], vec![D1], vec![X, D1], vec![Z, D1], vec![Z, X, D1]]
+            vec![
+                vec![X],
+                vec![Z],
+                vec![Z, X],
+                vec![D1],
+                vec![X, D1],
+                vec![Z, D1],
+                vec![Z, X, D1],
+            ]
         }
     }
 }
@@ -244,8 +287,15 @@ pub fn copies(mirror: &Mirror, pos: [i32; 3]) -> Vec<Copy> {
 }
 
 /// The copies of a placed state: where each goes and the state's text turned.
-pub fn copies_of_state(mirror: &Mirror, pos: [i32; 3], state_text: &str) -> Vec<([i32; 3], String)> {
-    copies(mirror, pos).into_iter().map(|c| (c.pos, state::turned(state_text, &c.turns))).collect()
+pub fn copies_of_state(
+    mirror: &Mirror,
+    pos: [i32; 3],
+    state_text: &str,
+) -> Vec<([i32; 3], String)> {
+    copies(mirror, pos)
+        .into_iter()
+        .map(|c| (c.pos, state::turned(state_text, &c.turns)))
+        .collect()
 }
 
 /// `mirrorPos.distanceTo(Vec3.atLowerCornerOf(pos)) > range` returns without doing anything.
@@ -341,12 +391,27 @@ pub fn plane_directions(mirror: &Mirror) -> Vec<[f64; 2]> {
 /// The mirror as lines: each plane is a square a block wide (the models are 1 block, `symmetry_effect/plane`),
 /// 14 pixels across, standing 0.2 above the block's floor and bobbing by `bob`.
 pub fn outline(mirror: &Mirror, bob: f64) -> Vec<Segment> {
-    let centre = [f64::from(mirror.position[0]) + 0.5, f64::from(mirror.position[1]) + 0.2 + bob, f64::from(mirror.position[2]) + 0.5];
+    let centre = [
+        f64::from(mirror.position[0]) + 0.5,
+        f64::from(mirror.position[1]) + 0.2 + bob,
+        f64::from(mirror.position[2]) + 0.5,
+    ];
     let (half, low, high) = (7.0 / 16.0, 1.0 / 16.0, 15.0 / 16.0);
     let mut lines = Vec::new();
     for [dx, dz] in plane_directions(mirror) {
-        let at = |across: f64, up: f64| [centre[0] + dx * across, centre[1] + up, centre[2] + dz * across];
-        let corners = [at(-half, low), at(half, low), at(half, high), at(-half, high)];
+        let at = |across: f64, up: f64| {
+            [
+                centre[0] + dx * across,
+                centre[1] + up,
+                centre[2] + dz * across,
+            ]
+        };
+        let corners = [
+            at(-half, low),
+            at(half, low),
+            at(half, high),
+            at(-half, high),
+        ];
         for i in 0..4 {
             lines.push((corners[i], corners[(i + 1) % 4]));
         }
@@ -362,7 +427,12 @@ mod tests {
     use super::*;
 
     fn at(kind: Kind, orientation: i32) -> Mirror {
-        Mirror { kind, orientation, position: [10, 64, 10], enable: true }
+        Mirror {
+            kind,
+            orientation,
+            position: [10, 64, 10],
+            enable: true,
+        }
     }
 
     fn positions(m: &Mirror, pos: [i32; 3]) -> Vec<[i32; 3]> {
@@ -374,17 +444,29 @@ mod tests {
     #[test]
     fn a_plane_reflects_across_its_block() {
         // XY flips z: the plane stands through the block at z = 10.
-        assert_eq!(positions(&at(Kind::Plane, 0), [12, 65, 13]), vec![[12, 65, 7]]);
-        assert_eq!(positions(&at(Kind::Plane, 1), [12, 65, 13]), vec![[8, 65, 13]]);
+        assert_eq!(
+            positions(&at(Kind::Plane, 0), [12, 65, 13]),
+            vec![[12, 65, 7]]
+        );
+        assert_eq!(
+            positions(&at(Kind::Plane, 1), [12, 65, 13]),
+            vec![[8, 65, 13]]
+        );
         // A block on the plane has no copy.
         assert!(positions(&at(Kind::Plane, 0), [12, 65, 10]).is_empty());
     }
 
     #[test]
     fn a_cross_copies_to_every_quarter() {
-        assert_eq!(positions(&at(Kind::CrossPlane, 0), [12, 65, 13]), vec![[8, 65, 7], [8, 65, 13], [12, 65, 7]]);
+        assert_eq!(
+            positions(&at(Kind::CrossPlane, 0), [12, 65, 13]),
+            vec![[8, 65, 7], [8, 65, 13], [12, 65, 7]]
+        );
         // Diagonal: swapping (dx, dz), (-dz, -dx) and (-dx, -dz).
-        assert_eq!(positions(&at(Kind::CrossPlane, 1), [12, 65, 13]), vec![[7, 65, 8], [8, 65, 7], [13, 65, 12]]);
+        assert_eq!(
+            positions(&at(Kind::CrossPlane, 1), [12, 65, 13]),
+            vec![[7, 65, 8], [8, 65, 7], [13, 65, 12]]
+        );
     }
 
     #[test]
@@ -410,7 +492,16 @@ mod tests {
         offsets.sort();
         assert_eq!(
             offsets,
-            vec![[-3, -1], [-3, 1], [-1, -3], [-1, 3], [1, -3], [1, 3], [3, -1], [3, 1]]
+            vec![
+                [-3, -1],
+                [-3, 1],
+                [-1, -3],
+                [-1, 3],
+                [1, -3],
+                [1, 3],
+                [3, -1],
+                [3, 1]
+            ]
         );
     }
 
@@ -421,10 +512,27 @@ mod tests {
 
     #[test]
     fn states_are_turned_with_their_copies() {
-        let found = copies_of_state(&at(Kind::Plane, 0), [12, 65, 13], "minecraft:furnace[facing=north,lit=false]");
-        assert_eq!(found, vec![([12, 65, 7], "minecraft:furnace[facing=south,lit=false]".to_owned())]);
-        let found = copies_of_state(&at(Kind::Plane, 1), [12, 65, 13], "minecraft:oak_log[axis=x]");
-        assert_eq!(found, vec![([8, 65, 13], "minecraft:oak_log[axis=x]".to_owned())]);
+        let found = copies_of_state(
+            &at(Kind::Plane, 0),
+            [12, 65, 13],
+            "minecraft:furnace[facing=north,lit=false]",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                [12, 65, 7],
+                "minecraft:furnace[facing=south,lit=false]".to_owned()
+            )]
+        );
+        let found = copies_of_state(
+            &at(Kind::Plane, 1),
+            [12, 65, 13],
+            "minecraft:oak_log[axis=x]",
+        );
+        assert_eq!(
+            found,
+            vec![([8, 65, 13], "minecraft:oak_log[axis=x]".to_owned())]
+        );
     }
 
     #[test]
@@ -439,24 +547,48 @@ mod tests {
     #[test]
     fn a_first_click_makes_a_plane_facing_the_player() {
         let made = click(Mirror::EMPTY, [5, 64, 5], [0, 1, 0], "north", 180.0);
-        assert_eq!((made.kind, made.orientation, made.position), (Kind::Plane, 0, [5, 65, 5]));
+        assert_eq!(
+            (made.kind, made.orientation, made.position),
+            (Kind::Plane, 0, [5, 65, 5])
+        );
         let made = click(Mirror::EMPTY, [5, 64, 5], [1, 0, 0], "east", -90.0);
-        assert_eq!((made.kind, made.orientation, made.position), (Kind::Plane, 1, [6, 64, 5]));
+        assert_eq!(
+            (made.kind, made.orientation, made.position),
+            (Kind::Plane, 1, [6, 64, 5])
+        );
     }
 
     #[test]
     fn a_later_click_keeps_the_type_and_moves_the_mirror() {
         let tri = at(Kind::TriplePlane, 0);
-        assert_eq!(click(tri, [0, 0, 0], [0, 1, 0], "west", 90.0).position, [0, 1, 0]);
+        assert_eq!(
+            click(tri, [0, 0, 0], [0, 1, 0], "west", 90.0).position,
+            [0, 1, 0]
+        );
         // A cross: diagonal when the head yaw is a diagonal one.
         let cross = at(Kind::CrossPlane, 0);
-        assert_eq!(click(cross, [0, 0, 0], [0, 1, 0], "south", 45.0).orientation, 1);
-        assert_eq!(click(cross, [0, 0, 0], [0, 1, 0], "south", 90.0).orientation, 0);
-        assert_eq!(click(cross, [0, 0, 0], [0, 1, 0], "south", -135.0).orientation, 1);
-        assert_eq!(click(cross, [0, 0, 0], [0, 1, 0], "south", 20.0).orientation, 0);
+        assert_eq!(
+            click(cross, [0, 0, 0], [0, 1, 0], "south", 45.0).orientation,
+            1
+        );
+        assert_eq!(
+            click(cross, [0, 0, 0], [0, 1, 0], "south", 90.0).orientation,
+            0
+        );
+        assert_eq!(
+            click(cross, [0, 0, 0], [0, 1, 0], "south", -135.0).orientation,
+            1
+        );
+        assert_eq!(
+            click(cross, [0, 0, 0], [0, 1, 0], "south", 20.0).orientation,
+            0
+        );
         // A plane follows the facing again.
         let plane = at(Kind::Plane, 0);
-        assert_eq!(click(plane, [0, 0, 0], [0, 1, 0], "east", -90.0).orientation, 1);
+        assert_eq!(
+            click(plane, [0, 0, 0], [0, 1, 0], "east", -90.0).orientation,
+            1
+        );
     }
 
     #[test]
@@ -473,7 +605,10 @@ mod tests {
     #[test]
     fn the_stand_ins_step_the_type_and_the_orientation() {
         let m = next_kind(at(Kind::Plane, 1));
-        assert_eq!((m.kind, m.orientation, m.position), (Kind::CrossPlane, 0, [10, 64, 10]));
+        assert_eq!(
+            (m.kind, m.orientation, m.position),
+            (Kind::CrossPlane, 0, [10, 64, 10])
+        );
         assert_eq!(next_kind(m).kind, Kind::TriplePlane);
         assert_eq!(next_kind(next_kind(m)).kind, Kind::Plane);
         assert_eq!(next_kind(Mirror::EMPTY).kind, Kind::Plane);
@@ -485,9 +620,23 @@ mod tests {
     #[test]
     fn fields_round_trip_and_stay_in_range() {
         let m = Mirror::from_fields(1, [3.0, 70.0, -4.0], "cross_plane", true);
-        assert_eq!(m, Mirror { kind: Kind::CrossPlane, orientation: 1, position: [3, 70, -4], enable: true });
-        assert_eq!(Mirror::from_fields(9, [0.0; 3], "triple_plane", false).orientation, 0);
-        assert_eq!(Mirror::from_fields(0, [0.0; 3], "nonsense", true).kind, Kind::Empty);
+        assert_eq!(
+            m,
+            Mirror {
+                kind: Kind::CrossPlane,
+                orientation: 1,
+                position: [3, 70, -4],
+                enable: true
+            }
+        );
+        assert_eq!(
+            Mirror::from_fields(9, [0.0; 3], "triple_plane", false).orientation,
+            0
+        );
+        assert_eq!(
+            Mirror::from_fields(0, [0.0; 3], "nonsense", true).kind,
+            Kind::Empty
+        );
         assert_eq!(Kind::from_name(Kind::TriplePlane.name()), Kind::TriplePlane);
     }
 
@@ -497,7 +646,10 @@ mod tests {
         assert_eq!(item_cost("minecraft:oak_slab[type=double]"), 2);
         assert_eq!(item_cost("minecraft:oak_slab[type=bottom]"), 1);
         assert_eq!(item_cost("minecraft:candle[candles=3,lit=false]"), 3);
-        assert_eq!(item_cost("minecraft:vine[up=true,north=true,east=false,south=true,west=false]"), 3);
+        assert_eq!(
+            item_cost("minecraft:vine[up=true,north=true,east=false,south=true,west=false]"),
+            3
+        );
         assert_eq!(item_cost("minecraft:vine[up=false,north=true]"), 1);
     }
 
@@ -532,6 +684,9 @@ mod tests {
     #[test]
     fn it_describes_itself() {
         assert_eq!(Mirror::EMPTY.describe(), "No mirror set");
-        assert_eq!(at(Kind::Plane, 0).describe(), "Mirror Once (Along Z) at 10 64 10");
+        assert_eq!(
+            at(Kind::Plane, 0).describe(),
+            "Mirror Once (Along Z) at 10 64 10"
+        );
     }
 }

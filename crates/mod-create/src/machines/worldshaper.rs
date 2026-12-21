@@ -16,12 +16,14 @@
 
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::worldshaper::{self as rules, Brush, Edit, Placement, Pos, Terrain, Tool};
-use create_kinetics::{Dir, rules::worldshaper::UNBREAKABLE};
 use crate::compat::{
     ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LeftClickBlockEvent,
     LevelTickPostEvent, NativeInventoryKind, Tag, Text, UseItemEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::worldshaper::{
+    self as rules, Brush, Edit, Placement, Pos, Terrain, Tool,
+};
+use create_kinetics::{Dir, rules::worldshaper::UNBREAKABLE};
 
 use super::diodes_signal as signal;
 use crate::util;
@@ -61,8 +63,12 @@ fn string(stack: &ItemStack, id: &str) -> Option<String> {
 
 fn read(stack: &ItemStack) -> Settings {
     Settings {
-        brush: string(stack, BRUSH).and_then(|n| Brush::from_name(&n)).unwrap_or(Brush::Cuboid),
-        tool: string(stack, TOOL).and_then(|n| Tool::from_name(&n)).unwrap_or(Tool::Fill),
+        brush: string(stack, BRUSH)
+            .and_then(|n| Brush::from_name(&n))
+            .unwrap_or(Brush::Cuboid),
+        tool: string(stack, TOOL)
+            .and_then(|n| Tool::from_name(&n))
+            .unwrap_or(Tool::Fill),
         placement: string(stack, PLACEMENT)
             .and_then(|n| Placement::from_name(&n))
             .unwrap_or(Placement::Merged),
@@ -80,7 +86,11 @@ fn write(host: &dyn Host, stack: &mut ItemStack, settings: &Settings) {
     };
     set(stack, BRUSH, Tag::String(settings.brush.name().into()));
     set(stack, TOOL, Tag::String(settings.tool.name().into()));
-    set(stack, PLACEMENT, Tag::String(settings.placement.name().into()));
+    set(
+        stack,
+        PLACEMENT,
+        Tag::String(settings.placement.name().into()),
+    );
     set(stack, SIZE, Tag::Int(settings.size));
     if let Some(block) = &settings.block {
         set(stack, BLOCK, Tag::String(block.as_str().into()));
@@ -146,12 +156,26 @@ fn activate(host: &mut dyn Host, settings: &Settings) {
     };
     if settings.tool.requires_block() && settings.block.is_none() {
         util::create_sound(host, "deny", player.position, 1.0, 1.0);
-        tell(host, "Left-click a block to choose the block to use".to_owned());
+        tell(
+            host,
+            "Left-click a block to choose the block to use".to_owned(),
+        );
         return;
     }
-    let eye = [player.position[0], player.position[1] + 1.62, player.position[2]];
-    let (yaw, pitch) = (f64::from(player.yaw).to_radians(), f64::from(player.pitch).to_radians());
-    let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    let eye = [
+        player.position[0],
+        player.position[1] + 1.62,
+        player.position[2],
+    ];
+    let (yaw, pitch) = (
+        f64::from(player.yaw).to_radians(),
+        f64::from(player.pitch).to_radians(),
+    );
+    let look = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
     let hit = {
         let world = &*host;
         rules::raycast(eye, look, RANGE, &|p| !signal::replaceable(&world.block(p)))
@@ -175,7 +199,11 @@ fn activate(host: &mut dyn Host, settings: &Settings) {
         ),
         brush => {
             let centre = rules::offset(brush, params, face, settings.placement);
-            let at = [target[0] + centre[0], target[1] + centre[1], target[2] + centre[2]];
+            let at = [
+                target[0] + centre[0],
+                target[1] + centre[1],
+                target[2] + centre[2],
+            ];
             rules::shape(brush, params)
                 .into_iter()
                 .map(|p| [at[0] + p[0], at[1] + p[1], at[2] + p[2]])
@@ -183,9 +211,14 @@ fn activate(host: &mut dyn Host, settings: &Settings) {
         }
     };
     let painted = settings.block.clone().unwrap_or_default();
-    let edits = rules::run(&world, tool, &positions, &|p| world.host.block(p) == painted);
+    let edits = rules::run(&world, tool, &positions, &|p| {
+        world.host.block(p) == painted
+    });
     let dimension = host.dimension();
-    let (Some(air), paint) = (host.default_state("minecraft:air"), host.default_state(&painted)) else {
+    let (Some(air), paint) = (
+        host.default_state("minecraft:air"),
+        host.default_state(&painted),
+    ) else {
         return;
     };
     for edit in edits {
@@ -230,7 +263,11 @@ fn click(host: &mut dyn Host, stack: &ItemStack) -> Flow {
         Some(util::WRENCH) => settings.tool = rules::next_tool(settings.brush, settings.tool),
         Some("minecraft:stick") => {
             let (min, max) = settings.brush.size_range();
-            settings.size = if settings.size >= max { min } else { settings.size.max(min) + 1 };
+            settings.size = if settings.size >= max {
+                min
+            } else {
+                settings.size.max(min) + 1
+            };
         }
         Some("minecraft:paper") => settings.placement = settings.placement.next(),
         Some(_) => return Flow::Continue,
@@ -309,7 +346,13 @@ impl Hooks for Worldshaper {
             let Some(held) = host.held_stack(uuid).filter(|held| &*held.item == ID) else {
                 continue;
             };
-            let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
+            let _ = host.set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot,
+                Some(&held),
+                Some(edited),
+            );
         }
     }
 }

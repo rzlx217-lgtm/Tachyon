@@ -26,12 +26,12 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::compat::serde_json::Value;
+use crate::compat::{Flow, Hooks, Host, Ingredient, ItemStack, RightClickBlockEvent};
 use create_kinetics::rules::deployer as rules;
 use create_kinetics::rules::drill;
 use create_kinetics::rules::sandpaper;
 use create_kinetics::rules::sequenced::Machine;
-use crate::compat::serde_json::Value;
-use crate::compat::{Flow, Hooks, Host, Ingredient, ItemStack, RightClickBlockEvent};
 
 use super::sand_paper::POLISHING;
 use super::sequenced;
@@ -66,7 +66,11 @@ fn cache(host: &dyn Host) -> MutexGuard<'static, Option<Cache>> {
         + host.recipes_of_type(ITEM_APPLICATION).len()
         + host.recipes_of_type(POLISHING).len();
     if guard.as_ref().is_none_or(|c| c.recipes != count) {
-        *guard = Some(Cache { recipes: count, deploying: HashMap::new(), manual: HashMap::new() });
+        *guard = Some(Cache {
+            recipes: count,
+            deploying: HashMap::new(),
+            manual: HashMap::new(),
+        });
     }
     guard
 }
@@ -124,7 +128,10 @@ fn search(host: &dyn Host, stack: &ItemStack, held: &ItemStack) -> Found {
 /// ingredient). The sandpaper's polishing outranks it.
 fn sequenced_step(host: &dyn Host, stack: &ItemStack, held: &ItemStack) -> Option<sequenced::Step> {
     sequenced::find(host, stack, Machine::Deploying, &|step| {
-        step.recipe.ingredients.get(1).is_some_and(|tool| tool.test(held))
+        step.recipe
+            .ingredients
+            .get(1)
+            .is_some_and(|tool| tool.test(held))
     })
 }
 
@@ -165,7 +172,11 @@ pub(super) fn apply(host: &mut dyn Host, stack: &ItemStack, held: &ItemStack) ->
         for out in step.roll(host) {
             util::merge(&*host, &mut results, out);
         }
-        return Some(Applied { results, keep_held: step.keep_held, polishing: false });
+        return Some(Applied {
+            results,
+            keep_held: step.keep_held,
+            polishing: false,
+        });
     }
     let (kind, id) = found?;
     let (processing, keep_held) = resolve(&*host, kind, &id)?;
@@ -175,12 +186,20 @@ pub(super) fn apply(host: &mut dyn Host, stack: &ItemStack, held: &ItemStack) ->
     for out in rolled {
         util::merge(&*host, &mut results, out);
     }
-    Some(Applied { results, keep_held, polishing: kind == POLISHING })
+    Some(Applied {
+        results,
+        keep_held,
+        polishing: kind == POLISHING,
+    })
 }
 
 fn resolve(host: &dyn Host, kind: &str, id: &str) -> Option<(Processing, bool)> {
     let recipe = host.recipes_of_type(kind).iter().find(|r| r.id == id)?;
-    let keep = recipe.json.get("keep_held_item").and_then(Value::as_bool).unwrap_or(false);
+    let keep = recipe
+        .json
+        .get("keep_held_item")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Some((recipes::parse(host, &recipe.id, &recipe.json)?, keep))
 }
 
@@ -202,15 +221,25 @@ pub(super) fn manual_for(host: &mut dyn Host, block: &str, held: &ItemStack) -> 
         return None;
     }
     let key = (block.to_owned(), held.item.to_string());
-    let remembered = cache(&*host).as_ref().and_then(|c| c.manual.get(&key).cloned());
+    let remembered = cache(&*host)
+        .as_ref()
+        .and_then(|c| c.manual.get(&key).cloned());
     let id = match remembered {
         Some(id) => id,
         None => {
-            let as_item = ItemStack { item: block.into(), count: 1, damage: 0, extra: None };
-            let found = host.recipes_of_type(ITEM_APPLICATION).iter().find_map(|recipe| {
-                let (processed, tool) = ingredients(&*host, &recipe.json)?;
-                (processed.test(&as_item) && tool.test(held)).then(|| recipe.id.clone())
-            });
+            let as_item = ItemStack {
+                item: block.into(),
+                count: 1,
+                damage: 0,
+                extra: None,
+            };
+            let found = host
+                .recipes_of_type(ITEM_APPLICATION)
+                .iter()
+                .find_map(|recipe| {
+                    let (processed, tool) = ingredients(&*host, &recipe.json)?;
+                    (processed.test(&as_item) && tool.test(held)).then(|| recipe.id.clone())
+                });
             if let Some(c) = cache(&*host).as_mut() {
                 c.manual.insert(key, found.clone());
             }
@@ -228,9 +257,17 @@ pub(super) fn manual_for(host: &mut dyn Host, block: &str, held: &ItemStack) -> 
         .filter(|stack| host.default_state(&stack.item).is_some())
         .map(|stack| stack.item.to_string());
     // `rollResults(getRollableResultsExceptBlock)`.
-    let rest = if main_is_block { &processing.results[1..] } else { &processing.results[..] };
+    let rest = if main_is_block {
+        &processing.results[1..]
+    } else {
+        &processing.results[..]
+    };
     let pops = recipes::roll(host, dimension, rest);
-    Some(Manual { block, pops, keep_held })
+    Some(Manual {
+        block,
+        pops,
+        keep_held,
+    })
 }
 
 /// `manualApplicationRecipesApplyInWorld` once the recipe is found and the held item paid for:
@@ -294,7 +331,10 @@ impl Hooks for Apply {
         let keep = manual.keep_held || player.game_mode == util::CREATIVE;
         if !keep {
             // `heldItem.shrink(1)`, for what `take_items` can take (a plain stack).
-            if held.extra.is_some() || rules::max_damage(&held.item) > 0 || host.take_items(&held.item, 1) == 0 {
+            if held.extra.is_some()
+                || rules::max_damage(&held.item) > 0
+                || host.take_items(&held.item, 1) == 0
+            {
                 return Flow::Continue;
             }
         }

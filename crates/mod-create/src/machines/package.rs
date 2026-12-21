@@ -34,12 +34,12 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::package::{self as rules, Big, Context, Contents, Craft, OrderData};
 use crate::compat::{
     ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
     PerformCommandEvent, RegisterCommandsEvent, ReleaseUsingEvent, Tag, Text, TooltipEvent,
     UseAnimation, UseAnimationEvent, UseDurationEvent, UseItemEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::package::{self as rules, Big, Contents, Context, Craft, OrderData};
 
 use crate::util;
 
@@ -116,7 +116,10 @@ pub fn contents_of(stack: &ItemStack) -> Vec<ItemStack> {
 
 /// A package's contents as the rules' slots.
 pub fn contents_big(stack: &ItemStack) -> Vec<Big<ItemStack>> {
-    contents_of(stack).iter().map(|s| (key(s), s.count)).collect()
+    contents_of(stack)
+        .iter()
+        .map(|s| (key(s), s.count))
+        .collect()
 }
 
 fn contents_tag(contents: &Contents<ItemStack>) -> Tag {
@@ -140,7 +143,12 @@ fn contents_tag(contents: &Contents<ItemStack>) -> Tag {
 /// `PackageItem.containing(ItemStackHandler)`: a box of a random style holding `contents`.
 pub fn containing(host: &dyn Host, contents: &Contents<ItemStack>) -> ItemStack {
     let item = random_box();
-    let mut stack = ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
+    let mut stack = ItemStack {
+        item: item.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
     let _ = host.set_component(&mut stack, rules::CONTENTS, contents_tag(contents));
     stack
 }
@@ -221,18 +229,27 @@ pub fn context_of(tag: &Tag) -> Option<Context<ItemStack>> {
                 .collect(),
             _ => Vec::new(),
         };
-        return Some(Context { stacks: big_of(Some(stacks)), crafts });
+        return Some(Context {
+            stacks: big_of(Some(stacks)),
+            crafts,
+        });
     }
     // Legacy format (6.0.0 - 6.0.2): `entries` straight under the context.
     tag.get("entries")?;
-    Some(Context { stacks: big_of(Some(tag)), crafts: Vec::new() })
+    Some(Context {
+        stacks: big_of(Some(tag)),
+        crafts: Vec::new(),
+    })
 }
 
 fn order_tag(order: &OrderData<ItemStack>) -> Tag {
     let mut tag = Compound::new();
     tag.insert("order_id".into(), Tag::Int(order.order_id));
     tag.insert("link_index".into(), Tag::Int(order.link_index));
-    tag.insert("is_final_link".into(), Tag::Byte(i8::from(order.is_final_link)));
+    tag.insert(
+        "is_final_link".into(),
+        Tag::Byte(i8::from(order.is_final_link)),
+    );
     tag.insert("fragment_index".into(), Tag::Int(order.fragment_index));
     tag.insert("is_final".into(), Tag::Byte(i8::from(order.is_final)));
     if let Some(context) = &order.context {
@@ -294,7 +311,9 @@ static PENDING: Mutex<BTreeMap<u128, Vec<Edit>>> = Mutex::new(BTreeMap::new());
 static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn pending() -> std::sync::MutexGuard<'static, BTreeMap<u128, Vec<Edit>>> {
-    PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn queue(uuid: u128, edit: Edit) {
@@ -309,8 +328,12 @@ const NEUTRAL: usize = 6;
 /// Blocks that take a package from the player's hand themselves (`useItemOn` of the Packager,
 /// the Repackager, the Frogport and the Postboxes): the package's own click leaves them alone.
 pub fn takes_packages(block: &str) -> bool {
-    matches!(block, "create:packager" | "create:repackager" | "create:package_frogport")
-        || block.strip_prefix("create:").is_some_and(|rest| rest.ends_with("_postbox"))
+    matches!(
+        block,
+        "create:packager" | "create:repackager" | "create:package_frogport"
+    ) || block
+        .strip_prefix("create:")
+        .is_some_and(|rest| rest.ends_with("_postbox"))
 }
 
 /// One package less in the main hand of `uuid`, on the next inventory tick (for a click that
@@ -375,7 +398,11 @@ impl Hooks for Packages {
             if util::click_repeated_anywhere(host, player.uuid) {
                 return Flow::Cancel;
             }
-            let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+            let at = [
+                player.position[0] as i32,
+                player.position[1] as i32,
+                player.position[2] as i32,
+            ];
             util::click_taken(host, player.uuid, at);
             open(host, player.uuid, player.position, event.stack);
             return Flow::Cancel;
@@ -420,7 +447,8 @@ impl Hooks for Packages {
         let face = normal(event.face);
         let at = [
             f64::from(pos[0]) + 0.5 + f64::from(face[0]) * 0.6,
-            f64::from(pos[1]) + 0.5 + f64::from(face[1]) * 0.55 - if face[1] == 0 { 0.4 } else { 0.0 },
+            f64::from(pos[1]) + 0.5 + f64::from(face[1]) * 0.55
+                - if face[1] == 0 { 0.4 } else { 0.0 },
             f64::from(pos[2]) + 0.5 + f64::from(face[2]) * 0.6,
         ];
         let mut one = event.stack.clone();
@@ -445,13 +473,27 @@ impl Hooks for Packages {
         let velocity = rules::throw_velocity(held);
         let yaw = f64::from(player.yaw).to_radians();
         let pitch = f64::from(player.pitch).to_radians();
-        let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+        let look = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ];
         let Some(motion) = rules::throw_motion(look, velocity) else {
             return;
         };
-        host.play_sound("minecraft:entity.snowball.throw", player.position, NEUTRAL, 0.5, 0.5);
+        host.play_sound(
+            "minecraft:entity.snowball.throw",
+            player.position,
+            NEUTRAL,
+            0.5,
+            0.5,
+        );
         // The box starts at the middle of the player's body, a motion ahead.
-        let at = [player.position[0] + motion[0], player.position[1] + 0.9 + motion[1], player.position[2] + motion[2]];
+        let at = [
+            player.position[0] + motion[0],
+            player.position[1] + 0.9 + motion[1],
+            player.position[2] + motion[2],
+        ];
         let mut one = event.stack.clone();
         one.count = 1;
         util::spawn_item(host, at, &one, motion, 20);
@@ -469,7 +511,9 @@ impl Hooks for Packages {
             if !rules::is_blank(&address) {
                 // `-> ` in grey, the address in gold.
                 event.lines.push((Text::literal(String::new()), u32::MAX));
-                event.lines.push((Text::literal(format!("-> {address}")), 0xFFFF_AA00));
+                event
+                    .lines
+                    .push((Text::literal(format!("-> {address}")), 0xFFFF_AA00));
             }
             return;
         }
@@ -477,7 +521,9 @@ impl Hooks for Packages {
             return;
         }
         if let Some(address) = address_of(stack) {
-            event.lines.push((Text::literal(format!("\u{2192} {address}")), 0xFFFF_AA00));
+            event
+                .lines
+                .push((Text::literal(format!("\u{2192} {address}")), 0xFFFF_AA00));
         }
         let (mut shown, mut skipped) = (0, 0);
         for held in contents_of(stack) {
@@ -493,23 +539,34 @@ impl Hooks for Packages {
                 .data()
                 .and_then(|data| data.custom_name_plain())
                 .unwrap_or_else(|| create_kinetics::rules::filter::display_name(&held.item));
-            event.lines.push((Text::literal(format!("{name} x{}", held.count)), 0xFFAA_AAAA));
+            event.lines.push((
+                Text::literal(format!("{name} x{}", held.count)),
+                0xFFAA_AAAA,
+            ));
         }
         if skipped > 0 {
-            event.lines.push((Text::literal(format!("and {skipped} more...")), 0xFFAA_AAAA));
+            event
+                .lines
+                .push((Text::literal(format!("and {skipped} more...")), 0xFFAA_AAAA));
         }
         let _ = host;
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(NativeCommand::new("address"));
-        event.commands.push(NativeCommand::new("address <text:text>"));
+        event
+            .commands
+            .push(NativeCommand::new("address <text:text>"));
     }
 
     /// `/address <text>`: the stand-in for the address field of Create's Package Filter screen.
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "address" { Some("") } else { line.strip_prefix("address ") }) else {
+        let Some(rest) = (if line == "address" {
+            Some("")
+        } else {
+            line.strip_prefix("address ")
+        }) else {
             return Flow::Continue;
         };
         let uuid = event.player.uuid;
@@ -554,11 +611,15 @@ impl Hooks for Packages {
         };
         for edit in edits {
             match edit {
-                Edit::Shrink(item) if *stack.item == *item => stack.count = stack.count.saturating_sub(1),
-                Edit::Address(address) if &*stack.item == FILTER || is_package(&stack) => match address {
-                    Some(text) => set_address(&*host, &mut stack, &text),
-                    None => clear_address(&*host, &mut stack),
-                },
+                Edit::Shrink(item) if *stack.item == *item => {
+                    stack.count = stack.count.saturating_sub(1)
+                }
+                Edit::Address(address) if &*stack.item == FILTER || is_package(&stack) => {
+                    match address {
+                        Some(text) => set_address(&*host, &mut stack, &text),
+                        None => clear_address(&*host, &mut stack),
+                    }
+                }
                 _ => {}
             }
         }
@@ -582,7 +643,11 @@ impl Packages {
             if util::click_repeated_anywhere(host, player.uuid) {
                 return Flow::Cancel;
             }
-            let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+            let at = [
+                player.position[0] as i32,
+                player.position[1] as i32,
+                player.position[2] as i32,
+            ];
             util::click_taken(host, player.uuid, at);
         }
         let address = address(stack);
@@ -610,10 +675,18 @@ mod tests {
 
     #[test]
     fn an_order_context_round_trips() {
-        let egg = ItemStack { item: "minecraft:egg".into(), count: 1, damage: 0, extra: None };
+        let egg = ItemStack {
+            item: "minecraft:egg".into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         let context = Context {
             stacks: vec![(egg.clone(), 20)],
-            crafts: vec![Craft { pattern: vec![(egg, 2)], count: 3 }],
+            crafts: vec![Craft {
+                pattern: vec![(egg, 2)],
+                count: 3,
+            }],
         };
         assert_eq!(context_of(&context_tag(&context)), Some(context));
     }

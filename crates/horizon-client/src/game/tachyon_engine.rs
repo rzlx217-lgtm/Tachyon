@@ -15,36 +15,36 @@
 //! block entity phase, [`Game::tachyon_tick`] from the native tick hook,
 //! [`Game::tachyon_payload`] for a payload, [`Game::tachyon_render`] with the
 //! block entities, [`Game::tachyon_engine_hud`] from the HUD hook.
-pub(super) mod chronicles;
-pub(crate) mod kinetic;
 mod application;
 mod arm;
 mod assist;
 mod basin;
+mod belt;
 mod bracket;
 mod burner;
-mod belt;
+pub(super) mod chronicles;
 pub(in crate::game) mod chute;
 mod clock;
+mod create_belt;
 mod create_recipes;
 mod crusher;
+mod deployer;
+mod drill;
 mod fan;
+mod fluids;
 mod girder;
+mod hose;
+pub(crate) mod kinetic;
+mod link;
 pub(super) mod loading;
 mod millstone;
 mod obj_model;
 mod press;
-mod deployer;
-mod drill;
-mod create_belt;
-mod fluids;
-mod hose;
-mod link;
 mod redstone;
-mod vault;
-mod steam;
 mod saw;
 mod speed_controller;
+mod steam;
+mod vault;
 mod water_wheel;
 mod wrench;
 
@@ -58,6 +58,7 @@ mod touch_input;
 
 use super::Game;
 use glam::{DVec3, Mat4, Vec3};
+use horizon_client::items::ItemStack;
 use horizon_client::{
     extras::Corner,
     extras_hud::Corners,
@@ -65,7 +66,6 @@ use horizon_client::{
     item_render::{ItemRenderState, LayerGeometry, LayerRender},
     mesher::Vertex,
 };
-use horizon_client::items::ItemStack;
 use horizon_core::random::RandomSource;
 use horizon_world::registry::{BlockRegistry, BlockStateId};
 use kinetic::{Axis, ChuteShape, Dir, Part};
@@ -111,8 +111,8 @@ impl Kinds {
         let mut brass_funnel = Vec::with_capacity(registry.len());
         for id in 0..registry.len() {
             let state = registry.state(BlockStateId(id as u32));
-            let part = state
-                .and_then(|s| part_of(&s.name, |k| s.properties.get(k).map(String::as_str)));
+            let part =
+                state.and_then(|s| part_of(&s.name, |k| s.properties.get(k).map(String::as_str)));
             parts.push(part);
             create.push(state.is_some_and(|s| s.name.starts_with("create:")));
             brass_funnel.push(state.is_some_and(|s| s.name == "create:brass_funnel"));
@@ -135,7 +135,10 @@ impl Kinds {
     }
     /// Whether the state is `create:brass_funnel`.
     fn brass_funnel(&self, state: u32) -> bool {
-        self.brass_funnel.get(state as usize).copied().unwrap_or(false)
+        self.brass_funnel
+            .get(state as usize)
+            .copied()
+            .unwrap_or(false)
     }
 }
 
@@ -266,7 +269,11 @@ fn create_part<'a>(block: &str, property: impl Fn(&str) -> Option<&'a str>) -> O
         // The stair template keeps four horizontal facings. Its bottom
         // half means down, its top half the diagonal chute's facing.
         "chute" => {
-            let dir = if property("half") == Some("bottom") { Dir::Down } else { facing()? };
+            let dir = if property("half") == Some("bottom") {
+                Dir::Down
+            } else {
+                facing()?
+            };
             if dir == Dir::Up {
                 return None;
             }
@@ -557,11 +564,12 @@ impl Owner {
         let parts = &self.index.parts;
         let known = &self.index.known;
         self.controllers.retain(|p, _| {
-            !removed.contains(p) && match parts.get(p) {
-                Some(Part::SpeedController(_)) => true,
-                Some(_) => false,
-                None => !known.contains(&(p[0] >> 4, p[2] >> 4)),
-            }
+            !removed.contains(p)
+                && match parts.get(p) {
+                    Some(Part::SpeedController(_)) => true,
+                    Some(_) => false,
+                    None => !known.contains(&(p[0] >> 4, p[2] >> 4)),
+                }
         });
         let mut changed = self.controllers.len() != before;
         for (&p, part) in parts {
@@ -590,7 +598,8 @@ impl Owner {
             return;
         };
         let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        let rows: Vec<[f64; 4]> = serde_json::from_value(value["motors"].clone()).unwrap_or_default();
+        let rows: Vec<[f64; 4]> =
+            serde_json::from_value(value["motors"].clone()).unwrap_or_default();
         self.motors = rows
             .into_iter()
             .map(|[x, y, z, s]| ([x as i32, y as i32, z as i32], s as f32))
@@ -613,7 +622,8 @@ impl Owner {
         let burners: Vec<([i32; 3], burner::Burner)> =
             serde_json::from_value(value["burners"].clone()).unwrap_or_default();
         self.burners = burners.into_iter().collect();
-        let funnels: Vec<[i32; 3]> = serde_json::from_value(value["funnels"].clone()).unwrap_or_default();
+        let funnels: Vec<[i32; 3]> =
+            serde_json::from_value(value["funnels"].clone()).unwrap_or_default();
         self.funnels_out = funnels.into_iter().collect();
         let crushers: Vec<([i32; 3], crusher::Inside)> =
             serde_json::from_value(value["crushers"].clone()).unwrap_or_default();
@@ -622,9 +632,11 @@ impl Owner {
         let deployers: Vec<([i32; 3], deployer::Deployer)> =
             serde_json::from_value(value["deployers"].clone()).unwrap_or_default();
         self.deployers = deployers.into_iter().collect();
-        let tanks: Vec<([i32; 3], fluids::Tank)> = serde_json::from_value(value["tanks"].clone()).unwrap_or_default();
+        let tanks: Vec<([i32; 3], fluids::Tank)> =
+            serde_json::from_value(value["tanks"].clone()).unwrap_or_default();
         self.tanks = tanks.into_iter().collect();
-        let hoses: Vec<([i32; 3], hose::Hose)> = serde_json::from_value(value["hoses"].clone()).unwrap_or_default();
+        let hoses: Vec<([i32; 3], hose::Hose)> =
+            serde_json::from_value(value["hoses"].clone()).unwrap_or_default();
         self.hoses = hoses.into_iter().collect();
         let vaults: Vec<([i32; 3], vault::Vault)> =
             serde_json::from_value(value["vaults"].clone()).unwrap_or_default();
@@ -632,9 +644,11 @@ impl Owner {
         let diodes: Vec<([i32; 3], redstone::Diode)> =
             serde_json::from_value(value["diodes"].clone()).unwrap_or_default();
         self.diodes = diodes.into_iter().collect();
-        let links: Vec<([i32; 3], link::Frequency)> = serde_json::from_value(value["links"].clone()).unwrap_or_default();
+        let links: Vec<([i32; 3], link::Frequency)> =
+            serde_json::from_value(value["links"].clone()).unwrap_or_default();
         self.links = links.into_iter().collect();
-        let filters: Vec<([i32; 3], String)> = serde_json::from_value(value["filters"].clone()).unwrap_or_default();
+        let filters: Vec<([i32; 3], String)> =
+            serde_json::from_value(value["filters"].clone()).unwrap_or_default();
         self.filters = filters.into_iter().collect();
         for (pos, chute) in &self.chutes {
             if let Some(f) = &chute.filter {
@@ -643,7 +657,10 @@ impl Owner {
         }
         let sequenced: Vec<([i32; 3], String, u32)> =
             serde_json::from_value(value["sequenced_progress"].clone()).unwrap_or_default();
-        self.sequenced_progress = sequenced.into_iter().map(|(p, item, step)| (p, (item, step))).collect();
+        self.sequenced_progress = sequenced
+            .into_iter()
+            .map(|(p, item, step)| (p, (item, step)))
+            .collect();
         self.dirty = true;
     }
     fn save(&self, root: &std::path::Path, dimension: &str) {
@@ -676,25 +693,38 @@ impl Owner {
         funnels.sort();
         let mut crushers: Vec<(&[i32; 3], &crusher::Inside)> = self.crushers.iter().collect();
         crushers.sort_by_key(|(p, _)| **p);
-        let mut chutes: Vec<(&[i32; 3], &chute::Chute)> =
-            self.chutes.iter().filter(|(_, c)| c.item.is_some() || c.filter.is_some()).collect();
+        let mut chutes: Vec<(&[i32; 3], &chute::Chute)> = self
+            .chutes
+            .iter()
+            .filter(|(_, c)| c.item.is_some() || c.filter.is_some())
+            .collect();
         chutes.sort_by_key(|(p, _)| **p);
-        let mut deployers: Vec<(&[i32; 3], &deployer::Deployer)> =
-            self.deployers.iter().filter(|(_, d)| d.has_state()).collect();
+        let mut deployers: Vec<(&[i32; 3], &deployer::Deployer)> = self
+            .deployers
+            .iter()
+            .filter(|(_, d)| d.has_state())
+            .collect();
         deployers.sort_by_key(|(p, _)| **p);
         let file = Self::file(root, dimension);
-        let mut tanks: Vec<(&[i32; 3], &fluids::Tank)> = self.tanks.iter().filter(|(_, t)| t.amount > 0).collect();
+        let mut tanks: Vec<(&[i32; 3], &fluids::Tank)> =
+            self.tanks.iter().filter(|(_, t)| t.amount > 0).collect();
         tanks.sort_by_key(|(p, _)| **p);
-        let mut hoses: Vec<(&[i32; 3], &hose::Hose)> = self.hoses.iter().filter(|(_, h)| h.offset > 0.0).collect();
+        let mut hoses: Vec<(&[i32; 3], &hose::Hose)> =
+            self.hoses.iter().filter(|(_, h)| h.offset > 0.0).collect();
         hoses.sort_by_key(|(p, _)| **p);
-        let mut vaults: Vec<(&[i32; 3], &vault::Vault)> = self.vaults.iter().filter(|(_, v)| !v.is_empty()).collect();
+        let mut vaults: Vec<(&[i32; 3], &vault::Vault)> =
+            self.vaults.iter().filter(|(_, v)| !v.is_empty()).collect();
         vaults.sort_by_key(|(p, _)| **p);
         let mut diodes: Vec<(&[i32; 3], &redstone::Diode)> = self.diodes.iter().collect();
         diodes.sort_by_key(|(p, _)| **p);
-        let mut links: Vec<(&[i32; 3], &link::Frequency)> =
-            self.links.iter().filter(|(_, f)| **f != link::Frequency::default()).collect();
+        let mut links: Vec<(&[i32; 3], &link::Frequency)> = self
+            .links
+            .iter()
+            .filter(|(_, f)| **f != link::Frequency::default())
+            .collect();
         links.sort_by_key(|(p, _)| **p);
-        let mut filters: Vec<(&[i32; 3], &str)> = self.filters.iter().map(|(p, f)| (p, f.as_str())).collect();
+        let mut filters: Vec<(&[i32; 3], &str)> =
+            self.filters.iter().map(|(p, f)| (p, f.as_str())).collect();
         filters.sort_by_key(|(p, _)| **p);
         let mut sequenced: Vec<(&[i32; 3], &str, u32)> = self
             .sequenced_progress
@@ -888,15 +918,20 @@ fn gauge_readout(
         return Some(if over {
             translate("kinetica.hud.overstressed", "overstressed")
         } else {
-            translate("kinetica.hud.rpm", "%s RPM")
-                .replace("%s", &speed.abs().round().to_string())
+            translate("kinetica.hud.rpm", "%s RPM").replace("%s", &speed.abs().round().to_string())
         });
     }
     let Some(s) = stress else {
-        return Some(translate("create.gui.stressometer.no_rotation", "No Rotation"));
+        return Some(translate(
+            "create.gui.stressometer.no_rotation",
+            "No Rotation",
+        ));
     };
     if speed == 0.0 && s.load == 0.0 && s.capacity == 0.0 {
-        return Some(translate("create.gui.stressometer.no_rotation", "No Rotation"));
+        return Some(translate(
+            "create.gui.stressometer.no_rotation",
+            "No Rotation",
+        ));
     }
     let capacity = f64::from(s.capacity);
     let load = f64::from(s.load);
@@ -963,9 +998,20 @@ pub(in crate::game) fn processing() -> [Vec<Processing>; 4] {
         .collect();
     // A fan's air works an item in the same ticks whatever its speed.
     let washing = (fan::washing().iter())
-        .map(|r| (vec![(r.input.clone(), 1)], fan::time(1) as f32, outputs(&r.outputs)))
+        .map(|r| {
+            (
+                vec![(r.input.clone(), 1)],
+                fan::time(1) as f32,
+                outputs(&r.outputs),
+            )
+        })
         .collect();
-    [list(millstone::recipes()), list(millstone::pressing()), mixing, washing]
+    [
+        list(millstone::recipes()),
+        list(millstone::pressing()),
+        mixing,
+        washing,
+    ]
 }
 
 /// Create's recipe categories for the recipe viewer, as JEI shows them (Create's
@@ -976,18 +1022,37 @@ pub(in crate::game) const CREATE_CATEGORIES: usize = 11;
 /// A Create recipe for the viewer: its category (`CREATE_CATEGORIES`' order), each input
 /// slot's items (a tag's several) and count, its work in ticks, its outputs, and a note
 /// (heat needed, a held item kept).
-pub(in crate::game) type CreateShown = (usize, Vec<(Vec<String>, u32)>, f32, Vec<(String, u32, f32)>, String);
+pub(in crate::game) type CreateShown = (
+    usize,
+    Vec<(Vec<String>, u32)>,
+    f32,
+    Vec<(String, u32, f32)>,
+    String,
+);
 
 impl Game<'_> {
     pub(in crate::game) fn tachyon_jei_machines(&self) -> Vec<jei_horizon::MachineRecipe> {
         use jei_horizon::MachineRecipe;
         const CREATE_TYPES: [&str; CREATE_CATEGORIES] = [
-            "create:milling", "create:crushing", "create:pressing", "create:mixing",
-            "create:compacting", "create:bulk_washing", "create:bulk_haunting", "create:sawing",
-            "create:item_application", "create:filling", "create:emptying",
+            "create:milling",
+            "create:crushing",
+            "create:pressing",
+            "create:mixing",
+            "create:compacting",
+            "create:bulk_washing",
+            "create:bulk_haunting",
+            "create:sawing",
+            "create:item_application",
+            "create:filling",
+            "create:emptying",
         ];
         let mut recipes = Vec::new();
-        let kinds = ["kinetica:milling", "kinetica:pressing", "kinetica:mixing", "kinetica:washing"];
+        let kinds = [
+            "kinetica:milling",
+            "kinetica:pressing",
+            "kinetica:mixing",
+            "kinetica:washing",
+        ];
         for (kind, group) in kinds.into_iter().zip(processing()) {
             for (inputs, ticks, outputs) in group {
                 recipes.push(MachineRecipe {
@@ -1001,7 +1066,13 @@ impl Game<'_> {
         }
         for (category, inputs, ticks, outputs, note) in self.tachyon_create_shown() {
             if let Some(&kind) = CREATE_TYPES.get(category) {
-                recipes.push(MachineRecipe { kind, inputs, ticks, outputs, note });
+                recipes.push(MachineRecipe {
+                    kind,
+                    inputs,
+                    ticks,
+                    outputs,
+                    note,
+                });
             }
         }
         recipes
@@ -1012,18 +1083,21 @@ impl Game<'_> {
     pub(in crate::game) fn tachyon_create_shown(&self) -> Vec<CreateShown> {
         let r = self.tachyon_create_recipes();
         let outputs = |list: &[millstone::Output]| -> Vec<(String, u32, f32)> {
-            list.iter().map(|o| (o.item.clone(), o.count, o.chance)).collect()
+            list.iter()
+                .map(|o| (o.item.clone(), o.count, o.chance))
+                .collect()
         };
         // A fluid shows as its bucket, its amount in the note (JEI draws the fluid itself).
-        let fluid = |item: &str, count: u32, note: &mut Vec<String>| -> Option<(Vec<String>, u32)> {
-            match item.strip_prefix(fluids::FLUID) {
-                Some(f) => {
-                    note.push(format!("{count} mB {}", fluids::fluid_name(f)));
-                    Some((vec![fluids::bucket_of(f)?.to_owned()], 1))
+        let fluid =
+            |item: &str, count: u32, note: &mut Vec<String>| -> Option<(Vec<String>, u32)> {
+                match item.strip_prefix(fluids::FLUID) {
+                    Some(f) => {
+                        note.push(format!("{count} mB {}", fluids::fluid_name(f)));
+                        Some((vec![fluids::bucket_of(f)?.to_owned()], 1))
+                    }
+                    None => Some((vec![item.to_owned()], count)),
                 }
-                None => Some((vec![item.to_owned()], count)),
-            }
-        };
+            };
         let mut out = Vec::new();
         let singles: [(usize, &Vec<millstone::Milling>); 6] = [
             (0, &r.milling),
@@ -1035,7 +1109,13 @@ impl Game<'_> {
         ];
         for (category, list) in singles {
             for m in list {
-                out.push((category, vec![(vec![m.input.clone()], 1)], m.time, outputs(&m.outputs), String::new()));
+                out.push((
+                    category,
+                    vec![(vec![m.input.clone()], 1)],
+                    m.time,
+                    outputs(&m.outputs),
+                    String::new(),
+                ));
             }
         }
         for (category, list) in [(3, &r.mixing), (4, &r.compacting)] {
@@ -1049,12 +1129,19 @@ impl Game<'_> {
                 if !heat.is_empty() {
                     note.push(heat.to_owned());
                 }
-                let inputs: Option<Vec<(Vec<String>, u32)>> =
-                    m.inputs.iter().map(|i| fluid(&i.item, i.count, &mut note)).collect();
-                let made: Option<Vec<(String, u32, f32)>> = (m.outputs.iter())
-                    .map(|o| fluid(&o.item, o.count, &mut note).map(|(i, n)| (i[0].clone(), n, o.chance)))
+                let inputs: Option<Vec<(Vec<String>, u32)>> = m
+                    .inputs
+                    .iter()
+                    .map(|i| fluid(&i.item, i.count, &mut note))
                     .collect();
-                let (Some(inputs), Some(made)) = (inputs, made) else { continue };
+                let made: Option<Vec<(String, u32, f32)>> = (m.outputs.iter())
+                    .map(|o| {
+                        fluid(&o.item, o.count, &mut note).map(|(i, n)| (i[0].clone(), n, o.chance))
+                    })
+                    .collect();
+                let (Some(inputs), Some(made)) = (inputs, made) else {
+                    continue;
+                };
                 out.push((category, inputs, m.time, made, note.join(", ")));
             }
         }
@@ -1062,10 +1149,18 @@ impl Game<'_> {
             let mut made = vec![(a.result.clone(), 1, 1.0)];
             made.extend(outputs(&a.extra));
             let note = if a.keep { "Held item kept" } else { "" };
-            out.push((8, vec![(a.on.clone(), 1), (a.held.clone(), 1)], 0.0, made, note.to_owned()));
+            out.push((
+                8,
+                vec![(a.on.clone(), 1), (a.held.clone(), 1)],
+                0.0,
+                made,
+                note.to_owned(),
+            ));
         }
         for f in &r.filling {
-            let Some(bucket) = fluids::bucket_of(&f.fluid) else { continue };
+            let Some(bucket) = fluids::bucket_of(&f.fluid) else {
+                continue;
+            };
             let note = format!("{} mB {}", f.amount, fluids::fluid_name(&f.fluid));
             let inputs = vec![(f.input.clone(), 1), (vec![bucket.to_owned()], 1)];
             out.push((9, inputs, 0.0, outputs(&f.outputs), note));
@@ -1073,7 +1168,9 @@ impl Game<'_> {
         for e in &r.emptying {
             let mut note = Vec::new();
             let made: Option<Vec<(String, u32, f32)>> = (e.outputs.iter())
-                .map(|o| fluid(&o.item, o.count, &mut note).map(|(i, n)| (i[0].clone(), n, o.chance)))
+                .map(|o| {
+                    fluid(&o.item, o.count, &mut note).map(|(i, n)| (i[0].clone(), n, o.chance))
+                })
                 .collect();
             let Some(made) = made else { continue };
             out.push((10, vec![(e.input.clone(), 1)], 0.0, made, note.join(", ")));
@@ -1294,17 +1391,23 @@ fn decode(data: &[u8]) -> Option<Shown> {
     for _ in 0..count {
         let p = pos(next(12)?);
         let b = next(12)?;
-        chutes.insert(p, [
-            f32::from_le_bytes(word(&b[0..4])),
-            f32::from_le_bytes(word(&b[4..8])),
-            f32::from_le_bytes(word(&b[8..12])),
-        ]);
+        chutes.insert(
+            p,
+            [
+                f32::from_le_bytes(word(&b[0..4])),
+                f32::from_le_bytes(word(&b[4..8])),
+                f32::from_le_bytes(word(&b[8..12])),
+            ],
+        );
     }
     let count = u32::from_le_bytes(word(next(4)?)) as usize;
     let mut targets = HashMap::with_capacity(count.min(1 << 10));
     for _ in 0..count {
         let b = next(16)?;
-        targets.insert(pos(b), speed_controller::limit(i32::from_le_bytes(word(&b[12..16]))));
+        targets.insert(
+            pos(b),
+            speed_controller::limit(i32::from_le_bytes(word(&b[12..16]))),
+        );
     }
     let count = u32::from_le_bytes(word(next(4)?)) as usize;
     let mut arms = HashMap::with_capacity(count.min(1 << 10));
@@ -1318,7 +1421,10 @@ fn decode(data: &[u8]) -> Option<Shown> {
     let mut deployers = HashMap::with_capacity(count.min(1 << 10));
     for _ in 0..count {
         let b = next(20)?;
-        let stroke = [i32::from_le_bytes(word(&b[12..16])), i32::from_le_bytes(word(&b[16..20]))];
+        let stroke = [
+            i32::from_le_bytes(word(&b[12..16])),
+            i32::from_le_bytes(word(&b[16..20])),
+        ];
         deployers.insert(pos(b), stroke);
     }
     let count = u32::from_le_bytes(word(next(4)?)) as usize;
@@ -1378,9 +1484,21 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
         }
         Part::Cog(a) => vec![("create:block/cogwheel", positive(a), 1.0, 0, Dir::Up)],
         Part::LargeCog(a) => vec![("create:block/large_cogwheel", positive(a), 1.0, 0, Dir::Up)],
-        Part::EncasedCog(a) => vec![("create:block/cogwheel_shaftless", positive(a), 1.0, 0, Dir::Up)],
+        Part::EncasedCog(a) => vec![(
+            "create:block/cogwheel_shaftless",
+            positive(a),
+            1.0,
+            0,
+            Dir::Up,
+        )],
         Part::EncasedLargeCog(a) => {
-            vec![("create:block/large_cogwheel_shaftless", positive(a), 1.0, 0, Dir::Up)]
+            vec![(
+                "create:block/large_cogwheel_shaftless",
+                positive(a),
+                1.0,
+                0,
+                Dir::Up,
+            )]
         }
         Part::Gearbox(_) => Dir::ALL
             .into_iter()
@@ -1391,10 +1509,19 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
         Part::Motor(out) | Part::Clock(out, _) => vec![(HALF, out, 1.0, 0, Dir::South)],
         // HAND_CRANK_HANDLE is modelled pointing north (its base on the south side, as item.json's
         // axis): it points out of the crank's facing.
-        Part::Crank(out) => vec![("create:block/hand_crank/handle", out.opposite(), 1.0, 0, Dir::North)],
+        Part::Crank(out) => vec![(
+            "create:block/hand_crank/handle",
+            out.opposite(),
+            1.0,
+            0,
+            Dir::North,
+        )],
         Part::Clutch(a) | Part::Gearshift(a) => {
             let [neg, pos] = a.dirs();
-            vec![(HALF, neg, 1.0, 0, Dir::South), (HALF, pos, 1.0, 1, Dir::South)]
+            vec![
+                (HALF, neg, 1.0, 0, Dir::South),
+                (HALF, pos, 1.0, 1, Dir::South),
+            ]
         }
         Part::Millstone => vec![("create:block/millstone/inner", Dir::Up, 1.0, 0, Dir::Up)],
         // SawRenderer's shaft: out of the back, or across an upward blade.
@@ -1402,9 +1529,21 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
             vec![(HALF, facing.opposite(), 1.0, 0, Dir::South)]
         }
         // DrillRenderer's head, by partialFacing: modelled facing south.
-        Part::Drill(facing) => vec![("create:block/mechanical_drill/head", facing, 1.0, 0, Dir::South)],
+        Part::Drill(facing) => vec![(
+            "create:block/mechanical_drill/head",
+            facing,
+            1.0,
+            0,
+            Dir::South,
+        )],
         // PumpRenderer's cog, by partialFacing: modelled facing south.
-        Part::Pump(facing) => vec![("create:block/mechanical_pump/cog", facing, 1.0, 0, Dir::South)],
+        Part::Pump(facing) => vec![(
+            "create:block/mechanical_pump/cog",
+            facing,
+            1.0,
+            0,
+            Dir::South,
+        )],
         Part::Pipe(_)
         | Part::Tank
         | Part::Spout
@@ -1419,25 +1558,73 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
         | Part::CreativeTank
         | Part::Vault(_) => Vec::new(),
         // FluidValveRenderer's and HosePulleyRenderer's shaft through them.
-        Part::Valve { facing, along_first } => {
-            vec![(SHAFT, positive(deployer::shaft_axis(facing, along_first)), 1.0, 0, Dir::Up)]
+        Part::Valve {
+            facing,
+            along_first,
+        } => {
+            vec![(
+                SHAFT,
+                positive(deployer::shaft_axis(facing, along_first)),
+                1.0,
+                0,
+                Dir::Up,
+            )]
         }
-        Part::HosePulley(facing) => vec![(SHAFT, positive(hose::clockwise(facing).axis()), 1.0, 0, Dir::Up)],
+        Part::HosePulley(facing) => vec![(
+            SHAFT,
+            positive(hose::clockwise(facing).axis()),
+            1.0,
+            0,
+            Dir::Up,
+        )],
         // DeployerRenderer's shaft through it; the pole and hand are drawn with its stroke.
-        Part::Deployer { facing, along_first } => {
-            vec![(SHAFT, positive(deployer::shaft_axis(facing, along_first)), 1.0, 0, Dir::Up)]
+        Part::Deployer {
+            facing,
+            along_first,
+        } => {
+            vec![(
+                SHAFT,
+                positive(deployer::shaft_axis(facing, along_first)),
+                1.0,
+                0,
+                Dir::Up,
+            )]
         }
         Part::Saw { along_first, .. } => {
-            vec![(SHAFT, positive(if along_first { Axis::X } else { Axis::Z }), 1.0, 0, Dir::Up)]
+            vec![(
+                SHAFT,
+                positive(if along_first { Axis::X } else { Axis::Z }),
+                1.0,
+                0,
+                Dir::Up,
+            )]
         }
         // Its cogwheel; the head is drawn as it mixes.
         Part::Mixer => vec![("create:block/cogwheel_shaftless", Dir::Up, 1.0, 0, Dir::Up)],
         // ArmRenderer's cog; the jointed bodies are drawn separately.
         Part::Arm => vec![("create:block/mechanical_arm/cog", Dir::Up, 1.0, 0, Dir::Up)],
-        Part::Fan(a) => vec![("create:block/encased_fan/propeller", positive(a), 1.0, 0, Dir::South)],
+        Part::Fan(a) => vec![(
+            "create:block/encased_fan/propeller",
+            positive(a),
+            1.0,
+            0,
+            Dir::South,
+        )],
         // Their OBJ models (`obj_model.rs`), about Y.
-        Part::CrushingWheel(a) => vec![("create:block/crushing_wheel/block", positive(a), 1.0, 0, Dir::Up)],
-        Part::WaterWheel(a) => vec![("create:block/water_wheel/wheel", positive(a), 1.0, 0, Dir::Up)],
+        Part::CrushingWheel(a) => vec![(
+            "create:block/crushing_wheel/block",
+            positive(a),
+            1.0,
+            0,
+            Dir::Up,
+        )],
+        Part::WaterWheel(a) => vec![(
+            "create:block/water_wheel/wheel",
+            positive(a),
+            1.0,
+            0,
+            Dir::Up,
+        )],
         // FlywheelRenderer: the shaftless wheel (OBJ, about Y) on a shaft.
         Part::Flywheel(a) => vec![
             (SHAFT, positive(a), 1.0, 0, Dir::Up),
@@ -1463,7 +1650,9 @@ fn kinetica_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize)> {
     // Out of a casing's face a hair, not in it.
     const CASED: &str = "kinetica:block/shaft_half_cased";
     match part {
-        Part::Shaft(a) | Part::PoweredShaft(a) => vec![("kinetica:block/shaft", positive(a), 1.0, 0)],
+        Part::Shaft(a) | Part::PoweredShaft(a) => {
+            vec![("kinetica:block/shaft", positive(a), 1.0, 0)]
+        }
         Part::Cog(a) => vec![("kinetica:block/cogwheel", positive(a), 1.0, 0)],
         Part::LargeCog(a) => vec![("kinetica:block/large_cogwheel", positive(a), 1.0, 0)],
         Part::WaterWheel(a) => vec![("kinetica:block/water_wheel", positive(a), 1.0, 0)],
@@ -1626,7 +1815,9 @@ impl Game<'_> {
     fn tachyon_create_recipes(&self) -> Arc<create_recipes::Recipes> {
         let registry = self.pack.assets.registry;
         let at = std::ptr::from_ref(registry) as usize;
-        if let Some(recipes) = CREATE.with_borrow(|c| c.as_ref().filter(|c| c.0 == at).map(|c| c.1.clone())) {
+        if let Some(recipes) =
+            CREATE.with_borrow(|c| c.as_ref().filter(|c| c.0 == at).map(|c| c.1.clone()))
+        {
             return recipes;
         }
         let any = self
@@ -1732,20 +1923,28 @@ impl Game<'_> {
                     .or_else(|| owner.basins.remove(p).map(|mut b| b.take_all()))
                     .or_else(|| owner.vaults.remove(p).map(|v| v.slots));
                 if let Some(held) = held {
-                    drops.extend(held.into_iter().map(|h| (*p, ItemStack::new(&h.item, h.count))));
+                    drops.extend(
+                        held.into_iter()
+                            .map(|h| (*p, ItemStack::new(&h.item, h.count))),
+                    );
                     owner.save(&root, dimension);
                 }
             }
             owner.belt_removed.extend(removed.iter().copied());
             // A broken chute, or one replaced by another engine part,
             // drops its full stack. Unloaded chunks keep their contents.
-            let gone: Vec<[i32; 3]> = owner.chutes.keys().copied().filter(|p| {
-                owner.index.known.contains(&(p[0] >> 4, p[2] >> 4))
-                    && !matches!(
-                        owner.index.parts.get(p),
-                        Some(Part::Chute(_, _) | Part::SmartChute)
-                    )
-            }).collect();
+            let gone: Vec<[i32; 3]> = owner
+                .chutes
+                .keys()
+                .copied()
+                .filter(|p| {
+                    owner.index.known.contains(&(p[0] >> 4, p[2] >> 4))
+                        && !matches!(
+                            owner.index.parts.get(p),
+                            Some(Part::Chute(_, _) | Part::SmartChute)
+                        )
+                })
+                .collect();
             for p in gone {
                 if let Some(item) = owner.chutes.remove(&p).and_then(|c| c.item) {
                     drops.push((p, item));
@@ -1769,8 +1968,8 @@ impl Game<'_> {
                 })
                 .map(|(p, part)| (*p, matches!(part, Part::ChainGearshift(_))))
                 .collect();
-            let nature: Option<Vec<([i32; 3], Part)>> = (owner.ticks % NATURE_TICKS == 1)
-                .then(|| {
+            let nature: Option<Vec<([i32; 3], Part)>> =
+                (owner.ticks % NATURE_TICKS == 1).then(|| {
                     owner
                         .index
                         .parts
@@ -1831,7 +2030,10 @@ impl Game<'_> {
         self.tachyon_fluids();
         self.tachyon_steam();
         let removed = OWNERS.with_borrow_mut(|owners| {
-            owners.get_mut(dimension).map(|o| std::mem::take(&mut o.belt_removed)).unwrap_or_default()
+            owners
+                .get_mut(dimension)
+                .map(|o| std::mem::take(&mut o.belt_removed))
+                .unwrap_or_default()
         });
         if !removed.is_empty() {
             self.tachyon_belts_broken(&removed);
@@ -1909,7 +2111,9 @@ impl Game<'_> {
                 let targets: HashMap<[i32; 3], i32> = owner
                     .controllers
                     .iter()
-                    .filter(|(p, _)| matches!(owner.index.parts.get(*p), Some(Part::SpeedController(_))))
+                    .filter(|(p, _)| {
+                        matches!(owner.index.parts.get(*p), Some(Part::SpeedController(_)))
+                    })
                     .map(|(p, s)| (*p, *s))
                     .collect();
                 let shown = &mut owner.shown;
@@ -1990,12 +2194,15 @@ impl Game<'_> {
                         }
                     }
                     Some(Part::Depot) => {
-                        if let Some(at) = worker(&owner.index.parts, *p, |q| matches!(q, Part::Press(_))) {
+                        if let Some(at) =
+                            worker(&owner.index.parts, *p, |q| matches!(q, Part::Press(_)))
+                        {
                             let speed = owner.shown.speeds.get(&at).map_or(0.0, |s| s[0]);
                             if speed == 0.0 {
                                 continue;
                             }
-                            let (ours, theirs) = (millstone::press_recipe(&item), create.pressing(&item));
+                            let (ours, theirs) =
+                                (millstone::press_recipe(&item), create.pressing(&item));
                             let r = if owner.index.create.contains(&at) {
                                 theirs.or(ours)
                             } else {
@@ -2036,12 +2243,24 @@ impl Game<'_> {
                                 work.insert(at, item);
                             }
                         } else if let Some(at) = worker(&owner.index.parts, *p, |q| {
-                            matches!(q, Part::Saw { facing: Dir::Down, .. })
+                            matches!(
+                                q,
+                                Part::Saw {
+                                    facing: Dir::Down,
+                                    ..
+                                }
+                            )
                         }) {
                             let speed = owner.shown.speeds.get(&at).map_or(0.0, |s| s[0]);
                             let act = create_recipes::SequencedAction::Cutting;
                             if speed != 0.0
-                                && sequenced_depot_step_ready(mill, &owner.sequenced_progress, *p, &create, act)
+                                && sequenced_depot_step_ready(
+                                    mill,
+                                    &owner.sequenced_progress,
+                                    *p,
+                                    &create,
+                                    act,
+                                )
                             {
                                 mill.progress += (speed.abs() / 16.0).max(1.0);
                                 if mill.progress >= 20.0 {
@@ -2080,24 +2299,27 @@ impl Game<'_> {
                 // when it holds none of these), then Mechanical Crafting
                 // recipes (`create:mechanical_crafting`). A press over one
                 // compacts, by Create's, once a cycle.
-                let (at, recipes, pressing) = if let Some(at) = worker(&owner.index.parts, *p, |q| *q == Part::Mixer) {
-                    let (mut first, mut second) = (basin::recipes(), create.mixing.as_slice());
-                    if owner.index.create.contains(&at) {
-                        std::mem::swap(&mut first, &mut second);
-                    }
-                    let chosen = if b.ready(first, heat).is_some() {
-                        first
-                    } else if b.ready(second, heat).is_some() {
-                        second
+                let (at, recipes, pressing) =
+                    if let Some(at) = worker(&owner.index.parts, *p, |q| *q == Part::Mixer) {
+                        let (mut first, mut second) = (basin::recipes(), create.mixing.as_slice());
+                        if owner.index.create.contains(&at) {
+                            std::mem::swap(&mut first, &mut second);
+                        }
+                        let chosen = if b.ready(first, heat).is_some() {
+                            first
+                        } else if b.ready(second, heat).is_some() {
+                            second
+                        } else {
+                            create.mechanical_crafting.as_slice()
+                        };
+                        (at, chosen, false)
+                    } else if let Some(at) =
+                        worker(&owner.index.parts, *p, |q| matches!(q, Part::Press(_)))
+                    {
+                        (at, create.compacting.as_slice(), true)
                     } else {
-                        create.mechanical_crafting.as_slice()
+                        continue;
                     };
-                    (at, chosen, false)
-                } else if let Some(at) = worker(&owner.index.parts, *p, |q| matches!(q, Part::Press(_))) {
-                    (at, create.compacting.as_slice(), true)
-                } else {
-                    continue;
-                };
                 let speed = owner.shown.speeds.get(&at).map_or(0.0, |s| s[0]);
                 let roll = &mut || random.next_float();
                 let made = if pressing {
@@ -2127,24 +2349,36 @@ impl Game<'_> {
             }
             for (p, v) in &owner.vaults {
                 if !v.is_empty() {
-                    held.insert(*p, v.slots.iter().map(|h| (h.item.clone(), h.count)).collect());
+                    held.insert(
+                        *p,
+                        v.slots.iter().map(|h| (h.item.clone(), h.count)).collect(),
+                    );
                 }
             }
             for (p, chute) in &owner.chutes {
-                if !matches!(owner.index.parts.get(p), Some(Part::Chute(_, _) | Part::SmartChute)) {
+                if !matches!(
+                    owner.index.parts.get(p),
+                    Some(Part::Chute(_, _) | Part::SmartChute)
+                ) {
                     continue;
                 }
                 if let Some(item) = &chute.item {
                     held.insert(*p, vec![(item.item.to_string(), item.count)]);
-                    chutes.insert(*p, [chute.previous, chute.position, chute.bottom_pull_distance]);
+                    chutes.insert(
+                        *p,
+                        [chute.previous, chute.position, chute.bottom_pull_distance],
+                    );
                 }
             }
             work.extend(owner.fan_work.iter().map(|(p, w)| (*p, w.clone())));
             work.extend(owner.press_work.iter().map(|(p, w)| (*p, w.clone())));
             work.extend(owner.funnel_work.iter().map(|(p, w)| (*p, w.clone())));
-            work.extend(owner.arms.iter().filter_map(|(p, a)| {
-                a.held.as_ref().map(|h| (*p, h.item.to_string()))
-            }));
+            work.extend(
+                owner
+                    .arms
+                    .iter()
+                    .filter_map(|(p, a)| a.held.as_ref().map(|h| (*p, h.item.to_string()))),
+            );
             if work != owner.shown.work {
                 owner.shown.work = work;
                 send = true;
@@ -2180,8 +2414,11 @@ impl Game<'_> {
                 owner.shown.deployers = strokes;
                 send = true;
             }
-            let hoses: HashMap<[i32; 3], i32> =
-                owner.hoses.iter().map(|(p, h)| (*p, (h.offset * 1000.0).round() as i32)).collect();
+            let hoses: HashMap<[i32; 3], i32> = owner
+                .hoses
+                .iter()
+                .map(|(p, h)| (*p, (h.offset * 1000.0).round() as i32))
+                .collect();
             if hoses != owner.shown.hoses {
                 owner.shown.hoses = hoses;
                 send = true;
@@ -2242,7 +2479,9 @@ impl Game<'_> {
             let speed = match part {
                 Part::WaterWheel(axis) | Part::LargeWaterWheel(axis) => {
                     let large = matches!(part, Part::LargeWaterWheel(_));
-                    water_wheel::speed(axis, large, |offset| self.tachyon_water_flow(add(p, offset)))
+                    water_wheel::speed(axis, large, |offset| {
+                        self.tachyon_water_flow(add(p, offset))
+                    })
                 }
                 Part::Windmill(_) => {
                     let above = self.world.light(p[0], p[1] + 1, p[2]) >> 4;
@@ -2280,7 +2519,11 @@ impl Game<'_> {
             let n = add(w, d.offset());
             let there = facts.get(self.world.block(n[0], n[1], n[2]));
             let lower = if there.fluid == Fluid::Water {
-                if there.fluid_falling { 0.0 } else { f32::from(there.fluid_level) }
+                if there.fluid_falling {
+                    0.0
+                } else {
+                    f32::from(there.fluid_level)
+                }
             } else if there.replaceable {
                 0.0
             } else {
@@ -2335,7 +2578,10 @@ impl Game<'_> {
     fn tachyon_belt_takes(&self, stack: &ItemStack) -> bool {
         belt_accepts_item(
             &stack.item,
-            self.res.items().get(&stack.item).is_some_and(|i| i.block.is_some()),
+            self.res
+                .items()
+                .get(&stack.item)
+                .is_some_and(|i| i.block.is_some()),
         )
     }
 
@@ -2378,7 +2624,9 @@ impl Game<'_> {
         let sneaking = self.keys.held(super::Mapping::Sneak);
         if !crate::tachyon_native_mods::create_active()
             && !sneaking
-            && self.held().is_some_and(|s| &*s.item == "create:mechanical_arm" && s.count > 0)
+            && self
+                .held()
+                .is_some_and(|s| &*s.item == "create:mechanical_arm" && s.count > 0)
             && let Some(kind) = arm::kind_at(self, &kinds, pos)
         {
             let dimension = self.dim.id();
@@ -2400,18 +2648,25 @@ impl Game<'_> {
         }
         if let Some(p @ (Part::Tank | Part::CreativeTank | Part::Spout)) = part {
             let (dimension, root) = (self.dim.id(), self.save.root.clone());
-            OWNERS.with_borrow_mut(|owners| owners.entry(dimension).or_default().load(&root, dimension));
+            OWNERS.with_borrow_mut(|owners| {
+                owners.entry(dimension).or_default().load(&root, dimension)
+            });
             return self.tachyon_use_tank(pos, p);
         }
         if matches!(part, Some(Part::Deployer { .. })) {
             let (dimension, root) = (self.dim.id(), self.save.root.clone());
-            OWNERS.with_borrow_mut(|owners| owners.entry(dimension).or_default().load(&root, dimension));
+            OWNERS.with_borrow_mut(|owners| {
+                owners.entry(dimension).or_default().load(&root, dimension)
+            });
             return self.tachyon_use_deployer(pos);
         }
         if let Some(Part::Link(_)) = part {
             return self.tachyon_use_link(pos, sneaking);
         }
-        if matches!(part, Some(Part::AnalogLever | Part::Latch(_) | Part::ToggleLatch(_) | Part::Diode(_, _))) {
+        if matches!(
+            part,
+            Some(Part::AnalogLever | Part::Latch(_) | Part::ToggleLatch(_) | Part::Diode(_, _))
+        ) {
             return self.tachyon_use_redstone(pos, sneaking);
         }
         let dimension = self.dim.id();
@@ -2509,7 +2764,9 @@ impl Game<'_> {
         if let Some(Part::Funnel(_)) = part {
             let held = self.held().map(|s| s.item.to_string());
             let is_brass = OWNERS.with_borrow(|owners| {
-                owners.get(dimension).is_some_and(|o| o.index.brass_funnels.contains(&pos))
+                owners
+                    .get(dimension)
+                    .is_some_and(|o| o.index.brass_funnels.contains(&pos))
             });
             let setting_filter = is_brass && held.as_deref().is_some_and(|i| i != "create:wrench");
             if !setting_filter && !funnel_accepts_use(held.as_deref()) {
@@ -2520,7 +2777,11 @@ impl Game<'_> {
                 owner.load(&root, dimension);
                 if setting_filter && let Some(item) = held {
                     owner.filters.insert(pos, item);
-                } else if sneaking && is_brass && held.is_none() && owner.filters.remove(&pos).is_some() {
+                } else if sneaking
+                    && is_brass
+                    && held.is_none()
+                    && owner.filters.remove(&pos).is_some()
+                {
                 } else if !owner.funnels_out.remove(&pos) {
                     owner.funnels_out.insert(pos);
                 }
@@ -2620,7 +2881,8 @@ impl Game<'_> {
         };
         let dimension = self.dim.id();
         let is_remote = self.remote.is_some();
-        let shown_held = || CLIENT.with_borrow(|c| c.shown.held.get(&pos).cloned().unwrap_or_default());
+        let shown_held =
+            || CLIENT.with_borrow(|c| c.shown.held.get(&pos).cloned().unwrap_or_default());
         match part {
             Part::Burner | Part::LitBurner => {
                 self.tachyon_burner_takes_use(pos, part == Part::LitBurner, held)
@@ -2687,7 +2949,11 @@ impl Game<'_> {
             }
             Part::Link(_) => held.is_some_and(|s| &*s.item != "minecraft:air") || sneaking,
             Part::Latch(_) | Part::ToggleLatch(_) => !sneaking,
-            Part::AnalogLever | Part::Diode(_, _) | Part::Motor(_) | Part::Crank(_) | Part::SpeedController(_) => true,
+            Part::AnalogLever
+            | Part::Diode(_, _)
+            | Part::Motor(_)
+            | Part::Crank(_)
+            | Part::SpeedController(_) => true,
             Part::Belt(_) => held.is_some_and(|s| self.tachyon_belt_takes(s)),
             Part::Chute(_, _) | Part::SmartChute => {
                 if held.is_some_and(|s| &*s.item == "create:wrench") {
@@ -2701,9 +2967,12 @@ impl Game<'_> {
                     !shown_held().is_empty()
                 } else {
                     OWNERS.with_borrow(|owners| {
-                        owners.get(dimension).and_then(|o| o.chutes.get(&pos)).is_some_and(|c| {
-                            c.item.is_some() || (smart && sneaking && c.filter.is_some())
-                        })
+                        owners
+                            .get(dimension)
+                            .and_then(|o| o.chutes.get(&pos))
+                            .is_some_and(|c| {
+                                c.item.is_some() || (smart && sneaking && c.filter.is_some())
+                            })
                     })
                 }
             }
@@ -2717,7 +2986,9 @@ impl Game<'_> {
                 sneaking
                     && !is_remote
                     && OWNERS.with_borrow(|owners| {
-                        owners.get(dimension).is_some_and(|o| o.filters.contains_key(&pos))
+                        owners
+                            .get(dimension)
+                            .is_some_and(|o| o.filters.contains_key(&pos))
                     })
             }
             Part::Funnel(_) => {
@@ -2762,10 +3033,7 @@ impl Game<'_> {
                 });
                 if is_remote {
                     let shown = shown_held();
-                    return millstone::remote_millstone_takes(
-                        &shown,
-                        grinds.map(|s| &*s.item),
-                    );
+                    return millstone::remote_millstone_takes(&shown, grinds.map(|s| &*s.item));
                 }
                 OWNERS.with_borrow(|owners| {
                     let mut mill = owners
@@ -2927,7 +3195,12 @@ impl Game<'_> {
             if let Some(Part::Vault(_)) = part {
                 let into = vault::joined(&owner.index.parts, pos)
                     .into_iter()
-                    .find(|p| owner.vaults.get(p).is_none_or(|v| v.room(&one.item, 1) == 1));
+                    .find(|p| {
+                        owner
+                            .vaults
+                            .get(p)
+                            .is_none_or(|v| v.room(&one.item, 1) == 1)
+                    });
                 let Some(into) = into else { return false };
                 let took = owner.vaults.entry(into).or_default().put(&one.item, 1) == 1;
                 owner.mills_changed |= took;
@@ -2961,7 +3234,11 @@ impl Game<'_> {
 
     /// A chute checks the machine's room halfway through, without putting
     /// anything in it. The same rules as `tachyon_machine_put`, on a copy.
-    pub(super) fn tachyon_machine_preview(&self, pos: [i32; 3], mut stack: ItemStack) -> Option<ItemStack> {
+    pub(super) fn tachyon_machine_preview(
+        &self,
+        pos: [i32; 3],
+        mut stack: ItemStack,
+    ) -> Option<ItemStack> {
         let Some(kinds) = self.tachyon_kinds() else {
             return Some(stack);
         };
@@ -2975,23 +3252,40 @@ impl Game<'_> {
             if let (Some(Part::Vault(_)), Some(o)) = (part, owner) {
                 let blocks = vault::joined(&o.index.parts, pos);
                 let room: u32 = (blocks.iter())
-                    .map(|p| o.vaults.get(p).cloned().unwrap_or_default().room(&stack.item, stack.count))
+                    .map(|p| {
+                        o.vaults
+                            .get(p)
+                            .cloned()
+                            .unwrap_or_default()
+                            .room(&stack.item, stack.count)
+                    })
                     .sum();
                 return room.min(stack.count);
             }
             if part == Some(Part::Basin) {
-                let mut basin = owner.and_then(|o| o.basins.get(&pos)).cloned().unwrap_or_default();
+                let mut basin = owner
+                    .and_then(|o| o.basins.get(&pos))
+                    .cloned()
+                    .unwrap_or_default();
                 return basin.put(&stack.item, stack.count);
             }
-            let mut mill = owner.and_then(|o| o.mills.get(&pos)).cloned().unwrap_or_default();
+            let mut mill = owner
+                .and_then(|o| o.mills.get(&pos))
+                .cloned()
+                .unwrap_or_default();
             let fits = match part {
                 Some(Part::Millstone) => {
-                    millstone::recipe(&stack.item).is_some() || create.milling(&stack.item).is_some()
+                    millstone::recipe(&stack.item).is_some()
+                        || create.milling(&stack.item).is_some()
                 }
                 Some(Part::Depot | Part::Drain) => mill.outputs.is_empty(),
                 _ => false,
             };
-            if fits { mill.put(&stack.item, stack.count) } else { 0 }
+            if fits {
+                mill.put(&stack.item, stack.count)
+            } else {
+                0
+            }
         });
         stack.count -= count;
         (stack.count > 0).then_some(stack)
@@ -3031,22 +3325,27 @@ impl Game<'_> {
                 return Some((ItemStack::new(&one.item, one.count), false));
             }
             let mill = owner.mills.get_mut(&pos)?;
-            let pressed = mill
-                .input
-                .as_ref()
-                .is_some_and(|h| {
-                    millstone::press_recipe(&h.item).is_some() || create.pressing(&h.item).is_some()
-                });
+            let pressed = mill.input.as_ref().is_some_and(|h| {
+                millstone::press_recipe(&h.item).is_some() || create.pressing(&h.item).is_some()
+            });
             let worked = || worker(&owner.index.parts, pos, |q| matches!(q, Part::Press(_)));
             // BeltDeployerCallbacks holds an item a deployer two blocks up has a recipe for.
             let above = [pos[0], pos[1] + 2, pos[2]];
-            let deployed = matches!(owner.index.parts.get(&above), Some(Part::Deployer { facing: Dir::Down, .. }))
-                && (owner.deployers.get(&above).and_then(|d| d.held.as_ref()))
-                    .zip(mill.input.as_ref())
-                    .is_some_and(|(held, input)| create.deploying(&input.item, &held.item).is_some());
+            let deployed = matches!(
+                owner.index.parts.get(&above),
+                Some(Part::Deployer {
+                    facing: Dir::Down,
+                    ..
+                })
+            ) && (owner.deployers.get(&above).and_then(|d| d.held.as_ref()))
+                .zip(mill.input.as_ref())
+                .is_some_and(|(held, input)| create.deploying(&input.item, &held.item).is_some());
             // A spout two blocks up holds the depot's item too (SpoutBlockEntity's BeltProcessingBehaviour).
             let spouted = owner.index.parts.get(&above) == Some(&Part::Spout);
-            let input_too = part == Some(Part::Depot) && !(pressed && worked().is_some()) && !deployed && !spouted;
+            let input_too = part == Some(Part::Depot)
+                && !(pressed && worked().is_some())
+                && !deployed
+                && !spouted;
             let (one, input) = mill.take_one(input_too)?;
             if mill.is_empty() {
                 owner.mills.remove(&pos);
@@ -3242,7 +3541,10 @@ impl Game<'_> {
             let above = [pos[0], pos[1] + 2, pos[2]];
             let deployed = matches!(
                 owner.index.parts.get(&above),
-                Some(Part::Deployer { facing: Dir::Down, .. })
+                Some(Part::Deployer {
+                    facing: Dir::Down,
+                    ..
+                })
             ) && owner
                 .deployers
                 .get(&above)
@@ -3285,11 +3587,15 @@ impl Game<'_> {
         let create = self.tachyon_create_recipes();
         let dimension = self.dim.id();
         OWNERS.with_borrow(|owners| {
-            let Some(owner) = owners.get(dimension) else { return false };
+            let Some(owner) = owners.get(dimension) else {
+                return false;
+            };
             if owner.index.parts.get(&depot) != Some(&Part::Depot) {
                 return false;
             }
-            let Some(mill) = owner.mills.get(&depot) else { return false };
+            let Some(mill) = owner.mills.get(&depot) else {
+                return false;
+            };
             sequenced_depot_step_ready(mill, &owner.sequenced_progress, depot, &create, action)
         })
     }
@@ -3412,8 +3718,16 @@ impl Game<'_> {
                 // Large cogwheels reach a block past their own. A large
                 // water wheel uses WaterWheelBlockEntity's bounds inflated
                 // by its size.
-                let radius = if *part == Part::Arm { 3.0 } else if matches!(part, Part::LargeWaterWheel(_)) { 2.0 } else { 1.5 };
-                if view.is_some_and(|v| !v.intersects(o - Vec3::splat(radius), o + Vec3::splat(radius + 1.0))) {
+                let radius = if *part == Part::Arm {
+                    3.0
+                } else if matches!(part, Part::LargeWaterWheel(_)) {
+                    2.0
+                } else {
+                    1.5
+                };
+                if view.is_some_and(|v| {
+                    !v.intersects(o - Vec3::splat(radius), o + Vec3::splat(radius + 1.0))
+                }) {
                     continue;
                 }
                 let speed = shown.speeds.get(pos).copied().unwrap_or([0.0; 2]);
@@ -3425,21 +3739,34 @@ impl Game<'_> {
                 }
                 if let Part::SteamEngine(facing) = *part {
                     let dir = facing.offset();
-                    let shaft_pos = [pos[0] + dir[0] * 2, pos[1] + dir[1] * 2, pos[2] + dir[2] * 2];
-                    if let Some(Part::PoweredShaft(a) | Part::Shaft(a)) = index.parts.get(&shaft_pos) {
+                    let shaft_pos = [
+                        pos[0] + dir[0] * 2,
+                        pos[1] + dir[1] * 2,
+                        pos[2] + dir[2] * 2,
+                    ];
+                    if let Some(Part::PoweredShaft(a) | Part::Shaft(a)) =
+                        index.parts.get(&shaft_pos)
+                    {
                         let s = shown.speeds.get(&shaft_pos).map_or(0.0, |v| v[0]);
                         steam_shafts.insert(*pos, (*a, s));
                     }
                 }
                 if matches!(part, Part::HosePulley(_)) {
-                    hoses.insert(*pos, shown.hoses.get(pos).map_or(0.0, |o| *o as f32 / 1000.0));
+                    hoses.insert(
+                        *pos,
+                        shown.hoses.get(pos).map_or(0.0, |o| *o as f32 / 1000.0),
+                    );
                 }
                 if matches!(part, Part::Deployer { .. }) {
                     let stroke = shown.deployers.get(pos).copied().unwrap_or([0, 0]);
                     strokes.insert(*pos, (stroke, shown.held.contains_key(pos)));
                 }
                 if *part == Part::Arm {
-                    let arm = shown.arms.get(pos).cloned().unwrap_or_else(|| arm::Arm::default().snapshot(*pos));
+                    let arm = shown
+                        .arms
+                        .get(pos)
+                        .cloned()
+                        .unwrap_or_else(|| arm::Arm::default().snapshot(*pos));
                     arms.push((*pos, speed[0], arm));
                 }
                 if shown.work.contains_key(pos) {
@@ -3449,8 +3776,10 @@ impl Game<'_> {
                             // lies on the ground a block down (as if on a
                             // depot as high as that ground is low).
                             let under = |d: i32| index.parts.get(&[pos[0], pos[1] - d, pos[2]]);
-                            let works = |q: Option<&Part>| matches!(q, Some(Part::Depot | Part::Basin));
-                            let ground = !(works(under(1)) || (under(1).is_none() && works(under(2))));
+                            let works =
+                                |q: Option<&Part>| matches!(q, Some(Part::Depot | Part::Basin));
+                            let ground =
+                                !(works(under(1)) || (under(1).is_none() && works(under(2))));
                             let drop = if ground {
                                 1.0 + if create { 13.0 / 16.0 } else { 9.0 / 16.0 }
                             } else {
@@ -3509,8 +3838,17 @@ impl Game<'_> {
             // BeltRenderer's belt, top and bottom (modelled facing south), and the pulley at an end.
             if create && let Part::Belt(axis) = part {
                 let state = self.world.block(pos[0], pos[1], pos[2]);
-                let props = self.pack.assets.registry.state(state).map(|s| s.properties.clone()).unwrap_or_default();
-                let facing = props.get("facing").and_then(|f| Dir::parse(f)).unwrap_or(Dir::South);
+                let props = self
+                    .pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .map(|s| s.properties.clone())
+                    .unwrap_or_default();
+                let facing = props
+                    .get("facing")
+                    .and_then(|f| Dir::parse(f))
+                    .unwrap_or(Dir::South);
                 let belt_part = props.get("part").cloned().unwrap_or_default();
                 let turn = match facing {
                     Dir::North => std::f32::consts::PI,
@@ -3537,12 +3875,21 @@ impl Game<'_> {
                 }
             }
             // FluidValveRenderer's pointer, a quarter turn round while open.
-            if create && let Part::Valve { facing, along_first } = part {
+            if create
+                && let Part::Valve {
+                    facing,
+                    along_first,
+                } = part
+            {
                 use std::f32::consts::{FRAC_PI_2, PI};
                 let pipe = fluids::valve_axis(facing, along_first);
                 let shaft = deployer::shaft_axis(facing, along_first);
                 let open = self.native_block_property(pos, "enabled").as_deref() == Some("true");
-                let offset = if (pipe != Axis::Y && shaft == Axis::X) || pipe == Axis::Y { 90.0 } else { 0.0 };
+                let offset = if (pipe != Axis::Y && shaft == Axis::X) || pipe == Axis::Y {
+                    90.0
+                } else {
+                    0.0
+                };
                 let turn = offset + if open { -90.0f32 } else { 0.0 };
                 // AngleHelper.horizontalAngle, then up 0, down 180, else 90 about x.
                 let yaw = match facing {
@@ -3568,8 +3915,14 @@ impl Game<'_> {
             if create && part == Part::AnalogLever {
                 use std::f32::consts::{FRAC_PI_2, PI};
                 let face = self.native_block_property(pos, "face").unwrap_or_default();
-                let facing = self.native_block_property(pos, "facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::North);
-                let power: f32 = self.native_block_property(pos, "power").and_then(|p| p.parse().ok()).unwrap_or(0.0);
+                let facing = self
+                    .native_block_property(pos, "facing")
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::North);
+                let power: f32 = self
+                    .native_block_property(pos, "power")
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(0.0);
                 let r_x = match face.as_str() {
                     "floor" => 0.0,
                     "wall" => FRAC_PI_2,
@@ -3616,7 +3969,12 @@ impl Game<'_> {
                 let f = offset % 1.0;
                 if offset > 0.75 && !(0.25..=0.75).contains(&f) {
                     let state = self.tachyon_model("create:block/hose_pulley/rope_half");
-                    self.submit_item_world(&state, at(if f > 0.75 { f - 1.0 } else { f }), light, out);
+                    self.submit_item_world(
+                        &state,
+                        at(if f > 0.75 { f - 1.0 } else { f }),
+                        light,
+                        out,
+                    );
                 }
                 let rope = self.tachyon_model("create:block/hose_pulley/rope");
                 let mut i = 0.0;
@@ -3627,7 +3985,8 @@ impl Game<'_> {
             }
             // DeployerRenderer's pole and hand, out by its stroke.
             if create && let Part::Deployer { facing, .. } = part {
-                let ([state, timer], holding) = strokes.get(&pos).copied().unwrap_or(([0, 0], false));
+                let ([state, timer], holding) =
+                    strokes.get(&pos).copied().unwrap_or(([0, 0], false));
                 let state = match state {
                     1 => deployer::State::Expanding,
                     2 => deployer::State::Retracting,
@@ -3635,17 +3994,23 @@ impl Game<'_> {
                 };
                 let out_by = deployer::hand_offset(state, timer, alpha as f32, speed[0], holding);
                 let o = facing.offset().map(|c| c as f32 * out_by);
-                let pose = Mat4::from_translation(origin + Vec3::splat(0.5) + Vec3::new(o[0], o[1], o[2]))
-                    * point(facing)
-                    * point(Dir::South).inverse()
-                    * Mat4::from_translation(Vec3::splat(-0.5));
+                let pose =
+                    Mat4::from_translation(origin + Vec3::splat(0.5) + Vec3::new(o[0], o[1], o[2]))
+                        * point(facing)
+                        * point(Dir::South).inverse()
+                        * Mat4::from_translation(Vec3::splat(-0.5));
                 for model in deployer::arm_models(holding) {
                     let state = self.tachyon_model(model);
                     self.submit_item_world(&state, pose, light, out);
                 }
             }
             // SawRenderer's blade.
-            if create && let Part::Saw { facing, along_first } = part {
+            if create
+                && let Part::Saw {
+                    facing,
+                    along_first,
+                } = part
+            {
                 let (model, inner) = saw::blade(facing, along_first, speed[0]);
                 let state = self.tachyon_model(model);
                 self.submit_item_world(&state, Mat4::from_translation(origin) * inner, light, out);
@@ -3655,11 +4020,22 @@ impl Game<'_> {
                 let day = self.world.day_time as f64 + alpha;
                 let natural = clock::natural(self.dim.id());
                 let turning = speed[0] != 0.0;
-                for (model, inner) in
-                    clock::parts(pos, back.opposite(), turning, ticks, day, natural, mysterious)
-                {
+                for (model, inner) in clock::parts(
+                    pos,
+                    back.opposite(),
+                    turning,
+                    ticks,
+                    day,
+                    natural,
+                    mysterious,
+                ) {
                     let state = self.tachyon_model(model);
-                    self.submit_item_world(&state, Mat4::from_translation(origin) * inner, light, out);
+                    self.submit_item_world(
+                        &state,
+                        Mat4::from_translation(origin) * inner,
+                        light,
+                        out,
+                    );
                 }
             }
             // SpeedControllerRenderer's bracket is stationary, one block
@@ -3679,9 +4055,11 @@ impl Game<'_> {
                 let pose = Mat4::from_translation(origin + Vec3::new(0.5, 1.5, 0.5))
                     * Mat4::from_rotation_y(turn)
                     * Mat4::from_translation(Vec3::splat(-0.5));
-                let light = horizon_client::block_entity_render::vertex_light(
-                    self.world.light(pos[0], pos[1] + 1, pos[2]),
-                );
+                let light = horizon_client::block_entity_render::vertex_light(self.world.light(
+                    pos[0],
+                    pos[1] + 1,
+                    pos[2],
+                ));
                 let state = self.tachyon_model(speed_controller::BRACKET_MODEL);
                 self.submit_item_world(&state, pose, light, out);
             }
@@ -3761,7 +4139,8 @@ impl Game<'_> {
                     );
                     if charge >= 2 {
                         let offset1 = (render_tick / 16.0 + std::f32::consts::PI).sin() / mult;
-                        let offset2 = (render_tick / 16.0 + std::f32::consts::FRAC_PI_2).sin() / mult;
+                        let offset2 =
+                            (render_tick / 16.0 + std::f32::consts::FRAC_PI_2).sin() / mult;
                         let (small, large) = if charge >= 4 {
                             (
                                 "create:block/blaze_burner/superheated_rods_small",
@@ -3800,7 +4179,11 @@ impl Game<'_> {
                 let roll90 = (facing_axis != Axis::Y && shaft_axis == Axis::Y)
                     || (facing_axis == Axis::Y && shaft_axis == Axis::Z);
                 let dir = facing.offset();
-                let shaft_pos = [pos[0] + dir[0] * 2, pos[1] + dir[1] * 2, pos[2] + dir[2] * 2];
+                let shaft_pos = [
+                    pos[0] + dir[0] * 2,
+                    pos[1] + dir[1] * 2,
+                    pos[2] + dir[2] * 2,
+                ];
                 let angle_deg = kinetic::angle(
                     Part::PoweredShaft(shaft_axis),
                     shaft_pos,
@@ -3853,8 +4236,17 @@ impl Game<'_> {
         }
         for (pos, speed, arm) in arms {
             let at = DVec3::from_array(pos.map(f64::from));
-            let light = horizon_client::block_entity_render::vertex_light(self.world.light(pos[0], pos[1], pos[2]));
-            self.tachyon_render_arm((at - camera).as_vec3(), &arm, speed, alpha as f32, light, out);
+            let light = horizon_client::block_entity_render::vertex_light(
+                self.world.light(pos[0], pos[1], pos[2]),
+            );
+            self.tachyon_render_arm(
+                (at - camera).as_vec3(),
+                &arm,
+                speed,
+                alpha as f32,
+                light,
+                out,
+            );
         }
         // A press at work: its head down onto what lies on the depot under
         // it (`drop` blocks down) and up, by its cycle (`press.rs`). A mixer
@@ -3879,14 +4271,26 @@ impl Game<'_> {
                     * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
                 // The blades a quarter block over the basin's bottom.
                 let whisk = "kinetica:block/mechanical_mixer_whisk";
-                (4.0 / 16.0 - drop, 8.0 / 16.0, turn, whisk, "kinetica:block/mechanical_mixer_pole")
+                (
+                    4.0 / 16.0 - drop,
+                    8.0 / 16.0,
+                    turn,
+                    whisk,
+                    "kinetica:block/mechanical_mixer_pole",
+                )
             } else {
                 // From inside the press to the top of what lies on the tray.
                 let rest = 1.0 / 64.0;
                 let lowest = 9.0 / 16.0 + 1.0 / 32.0 - drop;
                 let bottom = rest + down * (lowest - rest);
                 let head = "kinetica:block/mechanical_press_head";
-                (bottom, 2.0 / 16.0, Mat4::IDENTITY, head, "kinetica:block/mechanical_press_stem")
+                (
+                    bottom,
+                    2.0 / 16.0,
+                    Mat4::IDENTITY,
+                    head,
+                    "kinetica:block/mechanical_press_stem",
+                )
             };
             let pose = Mat4::from_translation(origin + Vec3::new(0.0, bottom, 0.0)) * turn;
             let state = self.tachyon_model(head);
@@ -3921,7 +4325,10 @@ impl Game<'_> {
                 let (lo, hi) = state.bounding_box();
                 let (spot, scale) = if part == Part::Basin {
                     let (x, z) = QUARTERS[i];
-                    (Vec3::new(0.5 + x, 2.0 / 16.0 + i as f32 / 64.0, 0.5 + z), 0.75)
+                    (
+                        Vec3::new(0.5 + x, 2.0 / 16.0 + i as f32 / 64.0, 0.5 + z),
+                        0.75,
+                    )
                 } else {
                     // Create's depot is 13 high, Kinetica's 9.
                     let top = if create { 13.0 } else { 9.0 } / 16.0;
@@ -4111,14 +4518,20 @@ impl Game<'_> {
         };
         // Create's blocks by Create's names.
         let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
-        let name = self.pack.assets.registry.state(state).map(|s| s.name.clone());
+        let name = self
+            .pack
+            .assets
+            .registry
+            .state(state)
+            .map(|s| s.name.clone());
         let what = match name.as_deref().and_then(|n| n.strip_prefix("create:")) {
             Some(create) => self.tachyon_tr(&format!("block.create.{create}"), english),
             None => self.tachyon_tr(&format!("block.kinetica.{block}"), english),
         };
-        let mut state = if let Some(gauge) = gauge_readout(part, speed, jammed, stress, |k, fallback| {
-            self.tachyon_tr(k, fallback)
-        }) {
+        let mut state = if let Some(gauge) =
+            gauge_readout(part, speed, jammed, stress, |k, fallback| {
+                self.tachyon_tr(k, fallback)
+            }) {
             gauge
         } else {
             let mut state = if jammed {
@@ -4132,12 +4545,13 @@ impl Game<'_> {
                     .replace("%s", &speed.abs().round().to_string())
             };
             // Other parts show the network's load, not its remaining capacity.
-        if matches!(part, Part::SpeedController(_)) {
-            let target = target.unwrap_or(speed_controller::DEFAULT_SPEED);
-            let text = self.tachyon_tr("kinetica.hud.target", "target %s RPM")
-                .replace("%s", &target.to_string());
-            state = format!("{state} | {text}");
-        }
+            if matches!(part, Part::SpeedController(_)) {
+                let target = target.unwrap_or(speed_controller::DEFAULT_SPEED);
+                let text = self
+                    .tachyon_tr("kinetica.hud.target", "target %s RPM")
+                    .replace("%s", &target.to_string());
+                state = format!("{state} | {text}");
+            }
             if let Some(s) = stress {
                 let su = self
                     .tachyon_tr("kinetica.hud.stress", "%s / %s SU")
@@ -4205,8 +4619,10 @@ impl Game<'_> {
             });
             (filter, dep)
         });
-        if matches!(part, Part::SmartChute | Part::Funnel(_) | Part::SmartPipe(_))
-            && let Some(f) = owner_filter
+        if matches!(
+            part,
+            Part::SmartChute | Part::Funnel(_) | Part::SmartPipe(_)
+        ) && let Some(f) = owner_filter
         {
             let label = if matches!(part, Part::SmartPipe(_)) {
                 fluids::fluid_name(&fluids::stack_name(&f)).to_owned()
@@ -4255,16 +4671,38 @@ impl Game<'_> {
         match part {
             Part::AnalogLever => state = property("power"),
             Part::Link(_) => {
-                let mode = if property("receiver") == "true" { "receiver" } else { "transmitter" };
+                let mode = if property("receiver") == "true" {
+                    "receiver"
+                } else {
+                    "transmitter"
+                };
                 let frequency = OWNERS.with_borrow(|owners| {
-                    owners.get(self.dim.id()).and_then(|o| o.links.get(&hit.pos)).cloned().unwrap_or_default()
+                    owners
+                        .get(self.dim.id())
+                        .and_then(|o| o.links.get(&hit.pos))
+                        .cloned()
+                        .unwrap_or_default()
                 });
-                let name = |i: &str| if i.is_empty() { "-".to_owned() } else { self.tachyon_item_name(i) };
-                state = format!("{mode} {} | {} + {}", property("power"), name(&frequency.0), name(&frequency.1));
+                let name = |i: &str| {
+                    if i.is_empty() {
+                        "-".to_owned()
+                    } else {
+                        self.tachyon_item_name(i)
+                    }
+                };
+                state = format!(
+                    "{mode} {} | {} + {}",
+                    property("power"),
+                    name(&frequency.0),
+                    name(&frequency.1)
+                );
             }
             Part::Diode(_, kind) => {
                 let max = OWNERS.with_borrow(|owners| {
-                    owners.get(self.dim.id()).and_then(|o| o.diodes.get(&hit.pos)).map(|d| d.max)
+                    owners
+                        .get(self.dim.id())
+                        .and_then(|o| o.diodes.get(&hit.pos))
+                        .map(|d| d.max)
                 });
                 state = format!("{} ticks", max.unwrap_or_else(|| kind.default_interval()));
             }
@@ -4314,7 +4752,12 @@ impl Game<'_> {
             .cloned()
     }
 
-    pub(self) fn native_set_block_property(&mut self, pos: [i32; 3], key: &str, value: &str) -> bool {
+    pub(self) fn native_set_block_property(
+        &mut self,
+        pos: [i32; 3],
+        key: &str,
+        value: &str,
+    ) -> bool {
         self.set_block_property(pos, key, value)
     }
 
@@ -4362,7 +4805,11 @@ impl Game<'_> {
 
     pub(self) fn native_held(&self) -> Option<(String, u32, bool)> {
         let s = self.inventory.get(self.selected)?.as_ref()?;
-        Some((s.item.to_string(), s.count, s.damage == 0 && s.extra.is_none()))
+        Some((
+            s.item.to_string(),
+            s.count,
+            s.damage == 0 && s.extra.is_none(),
+        ))
     }
 
     pub(self) fn native_take_items(&mut self, item: &str, count: u32) -> u32 {
@@ -4426,10 +4873,7 @@ impl Game<'_> {
                 let slot = &mut *slots[i];
                 let n = match slot {
                     Some(s)
-                        if pass == 0
-                            && &*s.item == item
-                            && s.damage == 0
-                            && s.extra.is_none() =>
+                        if pass == 0 && &*s.item == item && s.damage == 0 && s.extra.is_none() =>
                     {
                         let n = max.saturating_sub(s.count).min(count - added);
                         s.count += n;
@@ -4468,7 +4912,10 @@ mod tests {
     #[test]
     fn speeds_go_and_come_back() {
         let mut arm = arm::Arm::default();
-        let mut stack = ItemStack { damage: 7, ..ItemStack::new("minecraft:iron_pickaxe", 1) };
+        let mut stack = ItemStack {
+            damage: 7,
+            ..ItemStack::new("minecraft:iron_pickaxe", 1)
+        };
         stack.enchant("minecraft:unbreaking", 2);
         stack.data_mut().custom_name = Some(horizon_core::nbt::Tag::String("Held pickaxe".into()));
         arm.held = Some(stack);
@@ -4485,7 +4932,10 @@ mod tests {
             work: HashMap::from([([2, 64, 2], "minecraft:cobblestone".to_owned())]),
             held: HashMap::from([(
                 [3, 64, 2],
-                vec![("kinetica:iron_sheet".to_owned(), 5), ("x:y".to_owned(), 64)],
+                vec![
+                    ("kinetica:iron_sheet".to_owned(), 5),
+                    ("x:y".to_owned(), 64),
+                ],
             )]),
             crushers: HashMap::from([
                 ([1, -20, 3], "minecraft:cobblestone".to_owned()),
@@ -4517,7 +4967,13 @@ mod tests {
     fn overstressed_stress_goes_and_comes_back_without_speed() {
         let pos = [2, 64, -3];
         let shown = Shown {
-            stress: HashMap::from([(pos, kinetic::Stress { load: 384.0, capacity: 256.0 })]),
+            stress: HashMap::from([(
+                pos,
+                kinetic::Stress {
+                    load: 384.0,
+                    capacity: 256.0,
+                },
+            )]),
             ..Shown::default()
         };
         let data = encode(&shown);
@@ -4599,17 +5055,32 @@ mod tests {
         assert_eq!(part_of("kinetica:millstone", facing), Some(Part::Millstone));
         assert_eq!(part_of("kinetica:depot", facing), Some(Part::Depot));
         assert_eq!(part_of("kinetica:basin", facing), Some(Part::Basin));
-        assert_eq!(part_of("kinetica:mechanical_mixer", facing), Some(Part::Mixer));
+        assert_eq!(
+            part_of("kinetica:mechanical_mixer", facing),
+            Some(Part::Mixer)
+        );
         assert_eq!(
             part_of("kinetica:encased_fan", props("x")),
             Some(Part::Fan(Axis::X))
         );
         assert_eq!(part_of("kinetica:belt", facing), Some(Part::Belt(Axis::Z)));
         // Create's, by the properties of the templates create_port.rs gives.
-        assert_eq!(part_of("create:shaft", props("y")), Some(Part::Shaft(Axis::Y)));
-        assert_eq!(part_of("create:creative_motor", facing), Some(Part::Motor(Dir::North)));
-        assert_eq!(part_of("create:hand_crank", facing), Some(Part::Crank(Dir::South)));
-        assert_eq!(part_of("create:mechanical_press", facing), Some(Part::Press(Axis::Z)));
+        assert_eq!(
+            part_of("create:shaft", props("y")),
+            Some(Part::Shaft(Axis::Y))
+        );
+        assert_eq!(
+            part_of("create:creative_motor", facing),
+            Some(Part::Motor(Dir::North))
+        );
+        assert_eq!(
+            part_of("create:hand_crank", facing),
+            Some(Part::Crank(Dir::South))
+        );
+        assert_eq!(
+            part_of("create:mechanical_press", facing),
+            Some(Part::Press(Axis::Z))
+        );
         assert_eq!(part_of("create:mechanical_arm", |_| None), Some(Part::Arm));
         assert_eq!(part_of("create:andesite_casing", facing), None);
         let chute = |k: &str| match k {
@@ -4618,10 +5089,17 @@ mod tests {
             "shape" => Some("inner_left"),
             _ => None,
         };
-        assert_eq!(part_of("create:chute", chute), Some(Part::Chute(Dir::Down, ChuteShape::Window)));
+        assert_eq!(
+            part_of("create:chute", chute),
+            Some(Part::Chute(Dir::Down, ChuteShape::Window))
+        );
         assert_eq!(part_of("create:smart_chute", chute), Some(Part::SmartChute));
         assert!(pieces(Part::Chute(Dir::Down, ChuteShape::Normal), true).is_empty());
-        assert!(Dir::ALL.into_iter().all(|d| !Part::Chute(Dir::Down, ChuteShape::Normal).shaft_toward(d)));
+        assert!(
+            Dir::ALL
+                .into_iter()
+                .all(|d| !Part::Chute(Dir::Down, ChuteShape::Normal).shaft_toward(d))
+        );
         assert_eq!(
             part_of("kinetica:funnel", facing),
             Some(Part::Funnel(Dir::North))
@@ -4640,9 +5118,19 @@ mod tests {
         // Create's gearbox: four half shafts pointing south in the model.
         let create = pieces(Part::Gearbox(Axis::Y), true);
         assert_eq!(create.len(), 4);
-        assert!(create.iter().all(|p| p.0 == "create:block/shaft_half" && p.4 == Dir::South));
-        assert_eq!(pieces(Part::Arm, true), vec![("create:block/mechanical_arm/cog", Dir::Up, 1.0, 0, Dir::Up)]);
-        let halves: Vec<usize> = pieces(Part::Clutch(Axis::X), false).iter().map(|p| p.3).collect();
+        assert!(
+            create
+                .iter()
+                .all(|p| p.0 == "create:block/shaft_half" && p.4 == Dir::South)
+        );
+        assert_eq!(
+            pieces(Part::Arm, true),
+            vec![("create:block/mechanical_arm/cog", Dir::Up, 1.0, 0, Dir::Up)]
+        );
+        let halves: Vec<usize> = pieces(Part::Clutch(Axis::X), false)
+            .iter()
+            .map(|p| p.3)
+            .collect();
         assert_eq!(halves, [0, 1]);
     }
 
@@ -4690,7 +5178,10 @@ mod tests {
                 ),
             ] {
                 assert_eq!(part_of(id, props), Some(part));
-                assert_eq!(pieces(part, true), vec![(model, positive(axis), 1.0, 0, Dir::Up)]);
+                assert_eq!(
+                    pieces(part, true),
+                    vec![(model, positive(axis), 1.0, 0, Dir::Up)]
+                );
                 assert!(pieces(part, false).is_empty());
                 assert_eq!(part_of(id, |_| None), None);
                 for invalid in ["", "north", "Y"] {
@@ -4726,7 +5217,8 @@ mod tests {
                 assert_eq!(part_of(&id, |k| (k == "axis").then_some(invalid)), None);
             }
             assert_eq!(
-                part_of(&format!("kinetica:{block}"), |k| (k == "axis").then_some("x")),
+                part_of(&format!("kinetica:{block}"), |k| (k == "axis")
+                    .then_some("x")),
                 None
             );
         }
@@ -4745,12 +5237,18 @@ mod tests {
             gauge_readout(part, 0.0, false, None, english).as_deref(),
             Some("0 RPM")
         );
-        let stress = kinetic::Stress { load: 128.0, capacity: 512.0 };
+        let stress = kinetic::Stress {
+            load: 128.0,
+            capacity: 512.0,
+        };
         assert_eq!(
             gauge_readout(part, -32.0, false, Some(stress), english).as_deref(),
             Some("32 RPM")
         );
-        let over = kinetic::Stress { load: 384.0, capacity: 256.0 };
+        let over = kinetic::Stress {
+            load: 384.0,
+            capacity: 256.0,
+        };
         assert_eq!(
             gauge_readout(part, 0.0, false, Some(over), english).as_deref(),
             Some("overstressed")
@@ -4762,9 +5260,24 @@ mod tests {
         let part = Part::StressGauge(Axis::Z);
         for (load, capacity, speed, expected) in [
             (128.0, 512.0, 32.0, "25% | Remaining Capacity: 384 / 512 SU"),
-            (129.0, 512.0, -32.0, "25% | Remaining Capacity: 383 / 512 SU"),
-            (384.0, 256.0, 0.0, "150% | Remaining Capacity: -128 / 256 SU | overstressed"),
-            (16.0, 0.0, 0.0, "1600% | Remaining Capacity: -16 / 0 SU | overstressed"),
+            (
+                129.0,
+                512.0,
+                -32.0,
+                "25% | Remaining Capacity: 383 / 512 SU",
+            ),
+            (
+                384.0,
+                256.0,
+                0.0,
+                "150% | Remaining Capacity: -128 / 256 SU | overstressed",
+            ),
+            (
+                16.0,
+                0.0,
+                0.0,
+                "1600% | Remaining Capacity: -16 / 0 SU | overstressed",
+            ),
             (0.0, 512.0, 0.0, "0% | Remaining Capacity: 512 / 512 SU"),
             (0.0, 0.0, 32.0, "0% | Remaining Capacity: 0 / 0 SU"),
         ] {
@@ -4788,7 +5301,10 @@ mod tests {
 
     #[test]
     fn gauges_keep_jammed_precedence_and_use_translations() {
-        let over = Some(kinetic::Stress { load: 384.0, capacity: 256.0 });
+        let over = Some(kinetic::Stress {
+            load: 384.0,
+            capacity: 256.0,
+        });
         let text = |key: &str, fallback: &str| match key {
             "kinetica.hud.jammed" => "macet".to_owned(),
             "kinetica.hud.overstressed" => "kelebihan beban".to_owned(),
@@ -4808,7 +5324,10 @@ mod tests {
                 Some("macet")
             );
         }
-        assert_eq!(gauge_readout(Part::Shaft(Axis::X), 32.0, true, over, text), None);
+        assert_eq!(
+            gauge_readout(Part::Shaft(Axis::X), 32.0, true, over, text),
+            None
+        );
         assert_eq!(
             gauge_readout(Part::SpeedGauge(Axis::X), -32.0, false, None, text).as_deref(),
             Some("32 putaran")
@@ -4828,7 +5347,10 @@ mod tests {
         assert!(is_goggles_item("create:goggles"));
         assert!(is_goggles_item("kinetica:engineers_goggles"));
         for item in [
-            "minecraft:leather_helmet", "minecraft:iron_helmet", "minecraft:stick", "create:shaft",
+            "minecraft:leather_helmet",
+            "minecraft:iron_helmet",
+            "minecraft:stick",
+            "create:shaft",
         ] {
             assert!(!is_goggles_item(item));
         }
@@ -4836,15 +5358,30 @@ mod tests {
 
     #[test]
     fn a_controller_uses_a_horizontal_template_and_creates_shaft() {
-        for (facing, axis) in [("north", Axis::X), ("south", Axis::X), ("west", Axis::Z), ("east", Axis::Z)] {
+        for (facing, axis) in [
+            ("north", Axis::X),
+            ("south", Axis::X),
+            ("west", Axis::Z),
+            ("east", Axis::Z),
+        ] {
             let props = |k: &str| (k == "facing").then_some(facing);
             let part = Part::SpeedController(axis);
-            assert_eq!(part_of("create:rotation_speed_controller", props), Some(part));
-            assert_eq!(pieces(part, true), vec![("create:block/shaft", positive(axis), 1.0, 0, Dir::Up)]);
+            assert_eq!(
+                part_of("create:rotation_speed_controller", props),
+                Some(part)
+            );
+            assert_eq!(
+                pieces(part, true),
+                vec![("create:block/shaft", positive(axis), 1.0, 0, Dir::Up)]
+            );
             assert!(pieces(part, false).is_empty());
             assert!(takes_use(part));
         }
-        assert_eq!(part_of("create:rotation_speed_controller", |k| (k == "facing").then_some("up")), None);
+        assert_eq!(
+            part_of("create:rotation_speed_controller", |k| (k == "facing")
+                .then_some("up")),
+            None
+        );
         assert_eq!(part_of("create:rotation_speed_controller", |_| None), None);
     }
 
@@ -4881,7 +5418,8 @@ mod tests {
 
     #[test]
     fn controller_targets_are_saved_per_block_and_old_files_get_the_default() {
-        let root = std::env::temp_dir().join(format!("tachyon-controller-save-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("tachyon-controller-save-{}", std::process::id()));
         let dimension = "minecraft:overworld";
         let (a, b, c) = ([1, 64, 3], [-5, -20, 9], [9, 64, 9]);
         let mut owner = Owner::default();
@@ -4890,10 +5428,17 @@ mod tests {
         owner.save(&root, dimension);
         let mut loaded = Owner::default();
         loaded.load(&root, dimension);
-        assert_eq!(loaded.controllers, HashMap::from([(a, -64), (b, 0), (c, 256)]));
+        assert_eq!(
+            loaded.controllers,
+            HashMap::from([(a, -64), (b, 0), (c, 256)])
+        );
         assert_eq!(loaded.motors, owner.motors);
         let legacy_dimension = "minecraft:the_nether";
-        std::fs::write(Owner::file(&root, legacy_dimension), r#"{"motors":[[0,64,0,32]]}"#).unwrap();
+        std::fs::write(
+            Owner::file(&root, legacy_dimension),
+            r#"{"motors":[[0,64,0,32]]}"#,
+        )
+        .unwrap();
         let mut legacy = Owner::default();
         legacy.load(&root, legacy_dimension);
         assert!(legacy.controllers.is_empty());
@@ -4926,12 +5471,18 @@ mod tests {
     #[test]
     fn a_press_works_the_depot_under_it_or_one_lower() {
         let press = |q: &Part| matches!(q, Part::Press(_));
-        let p = HashMap::from([([0, 1, 0], Part::Press(Axis::X)), ([5, 2, 0], Part::Press(Axis::X))]);
+        let p = HashMap::from([
+            ([0, 1, 0], Part::Press(Axis::X)),
+            ([5, 2, 0], Part::Press(Axis::X)),
+        ]);
         assert_eq!(worker(&p, [0, 0, 0], press), Some([0, 1, 0]));
         assert_eq!(worker(&p, [5, 0, 0], press), Some([5, 2, 0]));
         assert_eq!(reach(&p, [0, 1, 0], Part::Depot), 2.0);
         // A part between: not that one.
-        let p = HashMap::from([([0, 2, 0], Part::Press(Axis::X)), ([0, 1, 0], Part::Shaft(Axis::X))]);
+        let p = HashMap::from([
+            ([0, 2, 0], Part::Press(Axis::X)),
+            ([0, 1, 0], Part::Shaft(Axis::X)),
+        ]);
         assert_eq!(worker(&p, [0, 0, 0], press), None);
     }
 
@@ -4946,14 +5497,26 @@ mod tests {
 
     #[test]
     fn pick_block_resolves_itemless_create_blocks() {
-        assert_eq!(tachyon_pick_block_item("create:belt"), Some("create:belt_connector"));
-        assert_eq!(tachyon_pick_block_item("create:powered_shaft"), Some("create:shaft"));
+        assert_eq!(
+            tachyon_pick_block_item("create:belt"),
+            Some("create:belt_connector")
+        );
+        assert_eq!(
+            tachyon_pick_block_item("create:powered_shaft"),
+            Some("create:shaft")
+        );
         assert_eq!(
             tachyon_pick_block_item("create:metal_girder_encased_shaft"),
             Some("create:metal_girder")
         );
-        assert_eq!(tachyon_pick_block_item("create:water_wheel_structure"), Some("create:large_water_wheel"));
-        assert_eq!(tachyon_pick_block_item("create:lit_blaze_burner"), Some("create:blaze_burner"));
+        assert_eq!(
+            tachyon_pick_block_item("create:water_wheel_structure"),
+            Some("create:large_water_wheel")
+        );
+        assert_eq!(
+            tachyon_pick_block_item("create:lit_blaze_burner"),
+            Some("create:blaze_burner")
+        );
         assert_eq!(tachyon_pick_block_item("create:shaft"), None);
     }
 
@@ -4971,7 +5534,10 @@ mod tests {
         assert!(suppresses_vanilla_use("create:blaze_burner", None));
         assert!(suppresses_vanilla_use("create:basin", Some(Part::Basin)));
         assert!(suppresses_vanilla_use("create:depot", Some(Part::Depot)));
-        assert!(suppresses_vanilla_use("create:fluid_tank", Some(Part::Tank)));
+        assert!(suppresses_vanilla_use(
+            "create:fluid_tank",
+            Some(Part::Tank)
+        ));
         assert!(!suppresses_vanilla_use("minecraft:stone", None));
     }
 }

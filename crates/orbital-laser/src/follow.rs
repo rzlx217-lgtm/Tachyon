@@ -53,8 +53,28 @@ struct Shot {
     floor: f64,
     end: f64,
 }
-const NUKE: Shot = Shot { safe_from: 2.6, safe_by: 0.3, safe: 380.0, grow: 1.3, settle: 22.0, low: 12.0, high: 200.0, floor: 10.0, end: 40.0 };
-const PAYLOAD: Shot = Shot { safe_from: 1.6, safe_by: 0.2, safe: 170.0, grow: 1.25, settle: 18.0, low: 4.0, high: 90.0, floor: 8.0, end: 32.0 };
+const NUKE: Shot = Shot {
+    safe_from: 2.6,
+    safe_by: 0.3,
+    safe: 380.0,
+    grow: 1.3,
+    settle: 22.0,
+    low: 12.0,
+    high: 200.0,
+    floor: 10.0,
+    end: 40.0,
+};
+const PAYLOAD: Shot = Shot {
+    safe_from: 1.6,
+    safe_by: 0.2,
+    safe: 170.0,
+    grow: 1.25,
+    settle: 18.0,
+    low: 4.0,
+    high: 90.0,
+    floor: 8.0,
+    end: 32.0,
+};
 
 fn add(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
@@ -82,7 +102,15 @@ pub fn look(yaw: f32, pitch: f32) -> [f64; 3] {
 /// The player's motion as the game works it out after it moves them (`Player.travel`): the air's drag (0.91 level),
 /// and up and down gravity and drag, or in creative flight 0.6 of it kept.
 pub fn drag(v: [f64; 3], flying: bool) -> [f64; 3] {
-    [v[0] * 0.91, if flying { v[1] * 0.6 } else { (v[1] - 0.08) * 0.98 }, v[2] * 0.91]
+    [
+        v[0] * 0.91,
+        if flying {
+            v[1] * 0.6
+        } else {
+            (v[1] - 0.08) * 0.98
+        },
+        v[2] * 0.91,
+    ]
 }
 
 pub struct Follow {
@@ -138,10 +166,22 @@ impl Drive {
                         self.flying = (m[1] - fly).abs() < (m[1] - fall).abs();
                     }
                     // (flight against falling, slow falling's too: an eighth of the air's gravity once falling)
-                    let slow = if pm[1] <= 0.0 { (pm[1] - 0.01) * 0.98 } else { (pm[1] - 0.08) * 0.98 } + self.kick[1];
-                    let (df, dn) = ((m[1] - fly).abs(), (m[1] - fall).abs().min((m[1] - slow).abs()));
+                    let slow = if pm[1] <= 0.0 {
+                        (pm[1] - 0.01) * 0.98
+                    } else {
+                        (pm[1] - 0.08) * 0.98
+                    } + self.kick[1];
+                    let (df, dn) = (
+                        (m[1] - fly).abs(),
+                        (m[1] - fall).abs().min((m[1] - slow).abs()),
+                    );
                     if (fly - fall).abs().min((fly - slow).abs()) > 0.006 {
-                        self.flight = if df < dn { self.flight.max(0) + 1 } else { self.flight.min(0) - 1 }.clamp(-60, 60);
+                        self.flight = if df < dn {
+                            self.flight.max(0) + 1
+                        } else {
+                            self.flight.min(0) - 1
+                        }
+                        .clamp(-60, 60);
                     }
                 }
                 self.miss = len(sub(m, had));
@@ -166,7 +206,9 @@ impl Drive {
         }
         self.kick = kick;
         let n = (big.min(most) / KICK).ceil().max(1.0) as usize;
-        (0..n).map(|_| kick.map(|v| (v / n as f64) as f32)).collect()
+        (0..n)
+            .map(|_| kick.map(|v| (v / n as f64) as f32))
+            .collect()
     }
     /// How many ticks running it has seen them fly (or, negative, fall), and how far their last move missed what it
     /// expected of it.
@@ -195,7 +237,15 @@ impl Follow {
             }
             t += 0.05;
         }
-        Follow { path, shot, distance: distance.clamp(DISTANCE_MIN, DISTANCE_MAX), feet0: feet, join, from: None, drive: Drive::default() }
+        Follow {
+            path,
+            shot,
+            distance: distance.clamp(DISTANCE_MIN, DISTANCE_MAX),
+            feet0: feet,
+            join,
+            from: None,
+            drive: Drive::default(),
+        }
     }
     fn bomb_of(path: &BombPath, t: f64) -> [f64; 3] {
         let p = &path.pts;
@@ -244,7 +294,11 @@ impl Follow {
         }
         let from = *self.from.get_or_insert(add(feet, [0.0, EYE, 0.0], 1.0));
         let next = t + 0.05;
-        let eye = lerp(from, self.orbit(next, dir), ease(self.join, self.join + JOIN, next));
+        let eye = lerp(
+            from,
+            self.orbit(next, dir),
+            ease(self.join, self.join + JOIN, next),
+        );
         let want = sub(sub(eye, [0.0, EYE, 0.0]), feet);
         self.drive.kicks(feet, want)
     }
@@ -261,8 +315,15 @@ mod tests {
     use crate::strike::{Target, bomb_path};
 
     fn follow(key: &str, me: [f64; 3]) -> Follow {
-        let target = Target { block: [100, 70, -40], point: [100.5, 71.0, -39.5] };
-        Follow::new(bomb_path(key, &target, 211.0, me).expect("a bomb"), me, DISTANCE)
+        let target = Target {
+            block: [100, 70, -40],
+            point: [100.5, 71.0, -39.5],
+        };
+        Follow::new(
+            bomb_path(key, &target, 211.0, me).expect("a bomb"),
+            me,
+            DISTANCE,
+        )
     }
 
     /// A player as the game moves them each tick (their velocity, the kicks added, then moved and dragged), flying or
@@ -275,7 +336,11 @@ mod tests {
     fn play(key: &str, flying: bool, frozen: impl Fn(u32) -> bool, off: f64) -> (Follow, f64, f64) {
         let me = [400.0, 72.0, -40.0];
         let mut f = follow(key, me);
-        let mut p = Player { feet: me, velocity: [0.0; 3], flying };
+        let mut p = Player {
+            feet: me,
+            velocity: [0.0; 3],
+            flying,
+        };
         let (mut worst, mut nearest) = (0.0f64, f64::MAX);
         let mut before = look(90.0, 10.0);
         let mut k = 0u32;
@@ -310,14 +375,23 @@ mod tests {
                 p.velocity = add(p.velocity, kick.map(f64::from), 1.0);
             }
             // never a move the game's collision sweep can't take (its budget a million blocks)
-            let sweep = (p.velocity[0].abs() + 0.6) * (p.velocity[1].abs() + 1.8) * (p.velocity[2].abs() + 0.6);
-            assert!(sweep < 100_000.0, "{key} at {t}: velocity {:?} sweeps {sweep:.0}", p.velocity);
+            let sweep = (p.velocity[0].abs() + 0.6)
+                * (p.velocity[1].abs() + 1.8)
+                * (p.velocity[2].abs() + 0.6);
+            assert!(
+                sweep < 100_000.0,
+                "{key} at {t}: velocity {:?} sweeps {sweep:.0}",
+                p.velocity
+            );
             // how near the blast
             if t >= f.path.hit - 0.1 && t <= f.path.hit + 15.0 {
                 nearest = nearest.min(len(sub(eye, f.centre(f.path.hit))));
             }
             // and never far from where they stood (the land loaded round them)
-            assert!((eye[0] - me[0]).hypot(eye[2] - me[2]) < 900.0, "{key} at {t}: {eye:?}");
+            assert!(
+                (eye[0] - me[0]).hypot(eye[2] - me[2]) < 900.0,
+                "{key} at {t}: {eye:?}"
+            );
         }
         (f, worst, nearest)
     }
@@ -327,12 +401,22 @@ mod tests {
         for key in ["nuke", "payload"] {
             for flying in [false, true] {
                 let (f, worst, nearest) = play(key, flying, |_| false, 0.0);
-                eprintln!("{key} flying {flying}: joins at {:.2} s, at most {worst:.2} off the orbit, {nearest:.0} from the burst at the nearest", f.join);
+                eprintln!(
+                    "{key} flying {flying}: joins at {:.2} s, at most {worst:.2} off the orbit, {nearest:.0} from the burst at the nearest",
+                    f.join
+                );
                 // (where the eye is against where the orbit wanted it, with the view as it was a tick before)
-                assert!(worst < 3.0, "{key} flying {flying}: {worst} blocks off the orbit");
+                assert!(
+                    worst < 3.0,
+                    "{key} flying {flying}: {worst} blocks off the orbit"
+                );
                 let safe = if key == "nuke" { 350.0 } else { 150.0 };
                 assert!(nearest > safe, "{key}: {nearest} from the burst");
-                assert!(f.join > f.path.seen && f.join < f.path.hit - 2.0, "{key}: joins at {}", f.join);
+                assert!(
+                    f.join > f.path.seen && f.join < f.path.hit - 2.0,
+                    "{key}: joins at {}",
+                    f.join
+                );
             }
         }
         // held still a few ticks (their chunk not ready): catching back up at no more than VMAX a tick, a tick or two

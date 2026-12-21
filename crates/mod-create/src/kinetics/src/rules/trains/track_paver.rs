@@ -36,7 +36,11 @@ pub struct Pavement {
 
 /// `BlockPos.containing(vec)`.
 fn containing(v: Vec3) -> Pos {
-    [v[0].floor() as i32, v[1].floor() as i32, v[2].floor() as i32]
+    [
+        v[0].floor() as i32,
+        v[1].floor() as i32,
+        v[2].floor() as i32,
+    ]
 }
 
 /// `if (Vec3.atLowerCornerOf(d.getNormal()).equals(direction))` over the horizontal directions: the axis of a run that points
@@ -57,7 +61,11 @@ pub fn beam_axis(direction: Vec3) -> Option<Axis> {
 
 /// The blocks `paveStraight` puts a wall-like block (a girder) on: both sides of the run, at each step.
 pub fn straight_spots(run: &Straight) -> Vec<Pos> {
-    let start = [f64::from(run.start[0]) + 0.5, f64::from(run.start[1]) + 0.5, f64::from(run.start[2]) + 0.5];
+    let start = [
+        f64::from(run.start[0]) + 0.5,
+        f64::from(run.start[1]) + 0.5,
+        f64::from(run.start[2]) + 0.5,
+    ];
     // `direction.cross(new Vec3(0, 1, 0))`, not normalised.
     let main_normal = cross(run.direction, [0.0, 1.0, 0.0]);
     let mut out: Vec<Pos> = Vec::new();
@@ -81,7 +89,11 @@ pub fn curve_cost(segment_count: usize) -> usize {
 /// `paveTracks` for a girder: the runs (end 1's then end 2's, each `extent` long, plus one when a curve joins them) and the curve
 /// (`curve_segments`). `free` is `placeBlockIfFree`'s test (not a girder already and replaceable). A spot a run reached is
 /// visited once, free or not, as the shared `visited` set does.
-pub fn pave(runs: &[Straight], curve_segments: Option<usize>, free: impl Fn(Pos) -> bool) -> Pavement {
+pub fn pave(
+    runs: &[Straight],
+    curve_segments: Option<usize>,
+    free: impl Fn(Pos) -> bool,
+) -> Pavement {
     let mut visited: Vec<Pos> = Vec::new();
     let mut out = Pavement::default();
     for run in runs {
@@ -128,12 +140,19 @@ mod tests {
 
     #[test]
     fn a_run_along_x_has_girders_at_both_sides() {
-        let run = Straight { start: [10, 63, 10], direction: [1.0, 0.0, 0.0], extent: 3 };
+        let run = Straight {
+            start: [10, 63, 10],
+            direction: [1.0, 0.0, 0.0],
+            extent: 3,
+        };
         let spots = straight_spots(&run);
         // cross((1,0,0), up) = (0,0,1): one block either side of each of the three.
         assert_eq!(spots.len(), 6);
         for x in 10..13 {
-            assert!(spots.contains(&[x, 63, 9]) && spots.contains(&[x, 63, 11]), "{spots:?}");
+            assert!(
+                spots.contains(&[x, 63, 9]) && spots.contains(&[x, 63, 11]),
+                "{spots:?}"
+            );
         }
         assert_eq!(beam_axis(run.direction), Some(Axis::X));
         assert_eq!(beam_axis([0.0, 0.0, -1.0]), Some(Axis::Z));
@@ -143,8 +162,16 @@ mod tests {
     #[test]
     fn the_two_ends_share_what_they_have_visited_and_a_taken_spot_costs_nothing() {
         // Two runs side by side touch the same blocks between them.
-        let a = Straight { start: [0, 5, 0], direction: [1.0, 0.0, 0.0], extent: 2 };
-        let b = Straight { start: [0, 5, 2], direction: [1.0, 0.0, 0.0], extent: 2 };
+        let a = Straight {
+            start: [0, 5, 0],
+            direction: [1.0, 0.0, 0.0],
+            extent: 2,
+        };
+        let b = Straight {
+            start: [0, 5, 2],
+            direction: [1.0, 0.0, 0.0],
+            extent: 2,
+        };
         let all = pave(&[a, b], None, |_| true);
         // a: z -1 and 1; b: z 1 and 3: z = 1 only once (2 x 2 + 2 x 2 - 2).
         assert_eq!(all.spots.len(), 6);

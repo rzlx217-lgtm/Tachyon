@@ -112,7 +112,10 @@ impl Pulse {
 
 /// The interval after `max` a sneaking use steps to.
 pub(super) fn next_interval(max: u32) -> u32 {
-    INTERVALS.into_iter().find(|i| *i > max).unwrap_or(INTERVALS[0])
+    INTERVALS
+        .into_iter()
+        .find(|i| *i > max)
+        .unwrap_or(INTERVALS[0])
 }
 
 /// `FaceAttachedHorizontalDirectionalBlock.getConnectedDirection`: the way from the block a
@@ -127,12 +130,22 @@ pub(super) fn connected(face: &str, facing: Dir) -> Dir {
 
 /// `AnalogLeverBlockEntity.changeState`: the next strength.
 pub(super) fn next_power(power: u8, sneaking: bool) -> u8 {
-    if sneaking { power.saturating_sub(1) } else { (power + 1).min(15) }
+    if sneaking {
+        power.saturating_sub(1)
+    } else {
+        (power + 1).min(15)
+    }
 }
 
 /// `PoweredLatchBlock.tick`: `powering` after the back (`back`, was `was_back`) and sides (`side`,
 /// was `was_side`) changed.
-pub(super) fn latch(powering: bool, was_back: bool, back: bool, was_side: bool, side: bool) -> bool {
+pub(super) fn latch(
+    powering: bool,
+    was_back: bool,
+    back: bool,
+    was_side: bool,
+    side: bool,
+) -> bool {
     let mut out = powering;
     if back != was_back {
         if back {
@@ -153,18 +166,34 @@ pub(super) fn latch(powering: bool, was_back: bool, back: bool, was_side: bool, 
 
 /// The signal one of these blocks gives toward `direction` (vanilla's: from the block asking to
 /// it), `direct` for what passes through the block it touches; None for another block.
-pub(super) fn signal(name: &str, property: impl Fn(&str) -> Option<String>, direction: Dir, direct: bool) -> Option<i32> {
+pub(super) fn signal(
+    name: &str,
+    property: impl Fn(&str) -> Option<String>,
+    direction: Dir,
+    direct: bool,
+) -> Option<i32> {
     let facing = property("facing").and_then(|f| Dir::parse(&f));
     match name {
         ANALOG_LEVER => {
-            let power = property("power").and_then(|p| p.parse::<i32>().ok()).unwrap_or(0);
+            let power = property("power")
+                .and_then(|p| p.parse::<i32>().ok())
+                .unwrap_or(0);
             let toward = connected(&property("face").unwrap_or_default(), facing?);
-            Some(if !direct || direction == toward { power } else { 0 })
+            Some(if !direct || direction == toward {
+                power
+            } else {
+                0
+            })
         }
         LATCH | TOGGLE_LATCH | PULSE_REPEATER | PULSE_EXTENDER | PULSE_TIMER => {
             // BrassDiodeBlock.getOutputSignal: powering, unless inverted.
-            let on = (property("powering").as_deref() == Some("true")) ^ (property("inverted").as_deref() == Some("true"));
-            Some(if on && Some(direction) == facing { 15 } else { 0 })
+            let on = (property("powering").as_deref() == Some("true"))
+                ^ (property("inverted").as_deref() == Some("true"));
+            Some(if on && Some(direction) == facing {
+                15
+            } else {
+                0
+            })
         }
         _ => None,
     }
@@ -197,20 +226,41 @@ impl super::super::GameLevel<'_> {
     pub(in crate::game) fn tachyon_signal_source(&self, state: BlockStateId, source: &mut bool) {
         if matches!(
             self.native_state_block(state),
-            Some(ANALOG_LEVER | LATCH | TOGGLE_LATCH | PULSE_REPEATER | PULSE_EXTENDER | PULSE_TIMER | super::link::LINK)
+            Some(
+                ANALOG_LEVER
+                    | LATCH
+                    | TOGGLE_LATCH
+                    | PULSE_REPEATER
+                    | PULSE_EXTENDER
+                    | PULSE_TIMER
+                    | super::link::LINK
+            )
         ) {
             *source = true;
         }
     }
 
     /// `getSignal` and `getDirectSignal` for these blocks, `direction` vanilla's.
-    pub(in crate::game) fn tachyon_block_signal(&self, state: BlockStateId, direction: Direction, direct: bool, signal: &mut i32) {
-        let Some(s) = self.registry.state(state) else { return };
+    pub(in crate::game) fn tachyon_block_signal(
+        &self,
+        state: BlockStateId,
+        direction: Direction,
+        direct: bool,
+        signal: &mut i32,
+    ) {
+        let Some(s) = self.registry.state(state) else {
+            return;
+        };
         if s.name == super::link::LINK {
             *signal = super::link::signal(|k| s.properties.get(k).cloned(), of(direction), direct);
             return;
         }
-        if let Some(n) = self::signal(&s.name, |k| s.properties.get(k).cloned(), of(direction), direct) {
+        if let Some(n) = self::signal(
+            &s.name,
+            |k| s.properties.get(k).cloned(),
+            of(direction),
+            direct,
+        ) {
             *signal = n;
         }
     }
@@ -239,7 +289,9 @@ impl super::super::GameLevel<'_> {
                     .and_then(|s| self.native_state_with_property(s, "power", "0"))
             }
             // RedstoneLinkBlock.getStateForPlacement: facing out of the face clicked.
-            Some(super::link::LINK) => self.native_state_with_property(state, "facing", of(context.face).name()),
+            Some(super::link::LINK) => {
+                self.native_state_with_property(state, "facing", of(context.face).name())
+            }
             Some(LATCH | TOGGLE_LATCH | PULSE_REPEATER | PULSE_EXTENDER | PULSE_TIMER) => {
                 self.native_state_with_property(state, "facing", horizontal.opposite().name())
             }
@@ -256,7 +308,9 @@ impl super::super::Game<'_> {
     pub(super) fn tachyon_redstone_set(&mut self, p: [i32; 3], values: &[(&str, String)]) {
         let registry = self.pack.assets.registry;
         let state = self.world.block(p[0], p[1], p[2]);
-        let Some(mut s) = registry.state(state).cloned() else { return };
+        let Some(mut s) = registry.state(state).cloned() else {
+            return;
+        };
         for (k, v) in values {
             s.properties.insert((*k).into(), v.clone());
         }
@@ -283,8 +337,14 @@ impl super::super::Game<'_> {
     pub(super) fn tachyon_use_redstone(&mut self, pos: [i32; 3], sneaking: bool) -> bool {
         match self.native_block(pos).as_str() {
             ANALOG_LEVER => {
-                let power = self.native_block_property(pos, "power").and_then(|p| p.parse().ok()).unwrap_or(0);
-                self.tachyon_redstone_set(pos, &[("power", next_power(power, sneaking).to_string())]);
+                let power = self
+                    .native_block_property(pos, "power")
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(0);
+                self.tachyon_redstone_set(
+                    pos,
+                    &[("power", next_power(power, sneaking).to_string())],
+                );
                 true
             }
             LATCH | TOGGLE_LATCH if !sneaking => {
@@ -306,7 +366,10 @@ impl super::super::Game<'_> {
                 let dimension = self.native_dimension();
                 let max = super::OWNERS.with_borrow_mut(|owners| {
                     let o = owners.entry(dimension).or_default();
-                    let d = o.diodes.entry(pos).or_insert(Diode { max: kind.default_interval(), state: 0 });
+                    let d = o.diodes.entry(pos).or_insert(Diode {
+                        max: kind.default_interval(),
+                        state: 0,
+                    });
                     d.max = next_interval(d.max);
                     d.state = d.state.min(d.max);
                     o.mills_changed = true;
@@ -327,7 +390,9 @@ impl super::super::Game<'_> {
         }
         let dimension = self.native_dimension();
         let latches: Vec<([i32; 3], Dir, bool)> = super::OWNERS.with_borrow(|owners| {
-            let Some(o) = owners.get(dimension) else { return Vec::new() };
+            let Some(o) = owners.get(dimension) else {
+                return Vec::new();
+            };
             (o.index.parts.iter())
                 .filter_map(|(p, part)| match *part {
                     Part::Latch(facing) => Some((*p, facing, false)),
@@ -337,9 +402,12 @@ impl super::super::Game<'_> {
                 .collect()
         });
         let diodes: Vec<([i32; 3], Dir, Pulse)> = super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return Vec::new() };
+            let Some(o) = owners.get_mut(dimension) else {
+                return Vec::new();
+            };
             let parts = &o.index.parts;
-            o.diodes.retain(|p, _| matches!(parts.get(p), Some(Part::Diode(_, _))));
+            o.diodes
+                .retain(|p, _| matches!(parts.get(p), Some(Part::Diode(_, _))));
             (parts.iter())
                 .filter_map(|(p, part)| match *part {
                     Part::Diode(facing, kind) => Some((*p, facing, kind)),
@@ -350,12 +418,17 @@ impl super::super::Game<'_> {
         for (p, facing, kind) in diodes {
             let at = BlockPos::new(p[0], p[1], p[2]);
             let o = facing.offset();
-            let powered = self.with_level(|b, level, ticks| b.signal(level, ticks, at.offset(o[0], o[1], o[2]), core(facing)) > 0);
+            let powered = self.with_level(|b, level, ticks| {
+                b.signal(level, ticks, at.offset(o[0], o[1], o[2]), core(facing)) > 0
+            });
             let powering = self.native_block_property(p, "powering").as_deref() == Some("true");
             let was = self.native_block_property(p, "powered").as_deref() == Some("true");
             let next = super::OWNERS.with_borrow_mut(|owners| {
                 let o = owners.get_mut(dimension)?;
-                let d = o.diodes.entry(p).or_insert(Diode { max: kind.default_interval(), state: 0 });
+                let d = o.diodes.entry(p).or_insert(Diode {
+                    max: kind.default_interval(),
+                    state: 0,
+                });
                 let before = *d;
                 let next = kind.tick(d, powered, powering);
                 o.mills_changed |= *d != before && d.state == 0;
@@ -363,7 +436,13 @@ impl super::super::Game<'_> {
             });
             let Some(next) = next else { continue };
             if next != powering || powered != was {
-                self.tachyon_redstone_set(p, &[("powered", powered.to_string()), ("powering", next.to_string())]);
+                self.tachyon_redstone_set(
+                    p,
+                    &[
+                        ("powered", powered.to_string()),
+                        ("powering", next.to_string()),
+                    ],
+                );
             }
         }
         for (p, facing, toggle) in latches {
@@ -373,18 +452,34 @@ impl super::super::Game<'_> {
                 (at.offset(o[0], o[1], o[2]), core(d))
             };
             let (behind, back_way) = input(facing);
-            let sides = [super::hose::clockwise(facing), super::hose::counter_clockwise(facing)].map(input);
+            let sides = [
+                super::hose::clockwise(facing),
+                super::hose::counter_clockwise(facing),
+            ]
+            .map(input);
             let (back, side) = self.with_level(|b, level, ticks| {
                 let back = b.signal(level, ticks, behind, back_way) > 0;
-                let side = sides.iter().any(|(q, d)| b.signal(level, ticks, *q, *d) > 0);
+                let side = sides
+                    .iter()
+                    .any(|(q, d)| b.signal(level, ticks, *q, *d) > 0);
                 (back, side)
             });
             let property = |k: &str| self.native_block_property(p, k).as_deref() == Some("true");
-            let (was_back, was_side, powering) = (property("powered"), property("powered_side"), property("powering"));
+            let (was_back, was_side, powering) = (
+                property("powered"),
+                property("powered_side"),
+                property("powering"),
+            );
             if toggle {
                 if back != was_back {
                     let next = if back { !powering } else { powering };
-                    self.tachyon_redstone_set(p, &[("powered", back.to_string()), ("powering", next.to_string())]);
+                    self.tachyon_redstone_set(
+                        p,
+                        &[
+                            ("powered", back.to_string()),
+                            ("powering", next.to_string()),
+                        ],
+                    );
                 }
                 continue;
             }
@@ -392,7 +487,11 @@ impl super::super::Game<'_> {
                 let next = latch(powering, was_back, back, was_side, side);
                 self.tachyon_redstone_set(
                     p,
-                    &[("powered", back.to_string()), ("powered_side", side.to_string()), ("powering", next.to_string())],
+                    &[
+                        ("powered", back.to_string()),
+                        ("powered_side", side.to_string()),
+                        ("powering", next.to_string()),
+                    ],
                 );
             }
         }
@@ -445,7 +544,9 @@ mod tests {
         assert_eq!(count, 5);
         // A timer at 20: a pulse two ticks long every 20, none while powered.
         let mut d = Diode { max: 20, state: 0 };
-        let pulses = (0..40).filter(|_| Pulse::Timer.tick(&mut d, false, false)).count();
+        let pulses = (0..40)
+            .filter(|_| Pulse::Timer.tick(&mut d, false, false))
+            .count();
         assert_eq!(pulses, 4);
         assert!(!Pulse::Timer.tick(&mut d, true, true));
         assert_eq!(next_interval(2), 5);

@@ -400,6 +400,57 @@ CREATE_SHOWCASE = [
 ]
 
 
+def placement(control, out):
+    """Capture the same target with an empty hand and with each helper active."""
+    x, y, z = map(math.floor, control.send("status")["player"]["position"])
+    # Face south with a dark background behind the ghost. Aim east of the
+    # centre (left on screen) so the cog helpers hit teeth, not the hub.
+    y += 3
+    z += 3
+    setup = [
+        "gamerule send_command_feedback false",
+        "time set noon",
+        f"fill {x-8} {y-1} {z-5} {x+8} {y-1} {z+3} minecraft:smooth_stone",
+        f"fill {x-8} {y} {z-5} {x+8} {y+7} {z+3} minecraft:air",
+        f"fill {x-8} {y} {z+2} {x+8} {y+6} {z+2} minecraft:gray_concrete",
+        f"tp @s {x+0.5} {y} {z-2.5}",
+    ]
+    for cmd in setup:
+        if not control.send("chat /" + cmd).get("ok"):
+            return False
+    time.sleep(2)
+    good = True
+    for block, items, dy in [
+        ("red_sail[facing=north]", ["white_sail", "sail_frame"], 0),
+        ("shaft[axis=x]", ["shaft"], 0),
+        ("cogwheel[axis=z]", ["cogwheel", "large_cogwheel"], 0.12),
+    ]:
+        control.send(f"chat /setblock {x} {y+1} {z} create:{block}")
+        look_at(control, [x+0.5, y+1.62, z-2.5], [x+0.32, y+1+dy, z])
+        target = {"block": "create:" + block.split("[")[0], "pos": [x, y+1, z]}
+        for item in [None, *items]:
+            held = "create:" + item if item else None
+            control.send("chat /item replace entity @s weapon.mainhand with " + (held or "minecraft:air"))
+            # Commands are asynchronous on the server. Also let the ghost and
+            # the hand animation settle on the software renderer before capture.
+            deadline = time.monotonic() + 15
+            while True:
+                time.sleep(1)
+                status = control.send("status")
+                if status.get("target") == target and (status.get("held") or {}).get("item") == held:
+                    break
+                if time.monotonic() >= deadline:
+                    print("Unexpected target/hand:", status.get("target"), status.get("held"), target, held)
+                    control.send("chat-log 10")
+                    good = False
+                    break
+            time.sleep(1.5)
+            name = item or (items[0] + "-empty")
+            if not control.send("screenshot " + os.path.join(out, name + ".png")).get("ok"):
+                good = False
+    return good
+
+
 def create(control, out):
     """Create's blocks placed by commands and turned, in pictures; its
     millstone, press and mixer working by Create's own recipes (what they
@@ -845,6 +896,11 @@ def main():
         os.environ,
         TACHYON_GAME="1",
         HORIZON_HOME=home,
+        HORIZON_NO_AUDIO="1",
+        HORIZON_LAUNCHER_NO_SELF_UPDATE="1",
+        HORIZON_LAUNCHER_HOME=os.path.join(home, "launcher"),
+        XDG_DATA_HOME=os.path.join(home, "data"),
+        XDG_CONFIG_HOME=os.path.join(home, "config"),
         HORIZON_CONTROL=endpoint,
         HORIZON_NO_HEARTBEAT="1",
         HORIZON_NO_DISCORD="1",
@@ -852,7 +908,7 @@ def main():
     # A second run in the same home gets a fresh world by TACHYON_SCENE_WORLD.
     world = os.environ.get("TACHYON_SCENE_WORLD") or ("Create" if mode == "create" else "Scene")
     # WARP draws every pixel on the CPU. Keep the same aspect and world distance.
-    args = [game, "--world", world, "--creative", "--seed", "5", "--render-distance", "4",
+    args = [game, "--game-dir", os.path.abspath(home), "--world", world, "--creative", "--seed", "5", "--render-distance", "4",
             "--width", "800", "--height", "450", "--control", "--no-pause"]
     proc = subprocess.Popen(args, cwd=home, env=env)
     failed = []
@@ -872,11 +928,12 @@ def main():
         control.send("resume")
         time.sleep(20)
         control.send("resume")
-        if mode == "create":
-            if not create(control, out):
-                failed.append("create")
+        if mode in ("placement", "create"):
+            scene = placement if mode == "placement" else create
+            if not scene(control, out):
+                failed.append(mode)
             control.send("quit")
-            return finish(failed, "the create scene is done")
+            return finish(failed, f"the {mode} scene is done")
         for name in ["world", "world-again"]:
             reply = control.send("screenshot " + os.path.join(out, f"{name}.png"))
             if not reply.get("ok"):

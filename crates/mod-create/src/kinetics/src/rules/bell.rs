@@ -59,7 +59,11 @@ pub fn can_ring(bell: Bell, since_last: Option<i64>) -> bool {
 /// in x and z from the bell), or the redstone one when there is none.
 pub fn swing_direction(attachment: &str, facing: Dir, toward: Option<[f64; 2]>) -> Dir {
     let wall = matches!(attachment, "single_wall" | "double_wall");
-    let default = if wall { facing.clockwise_about(Axis::Y) } else { facing };
+    let default = if wall {
+        facing.clockwise_about(Axis::Y)
+    } else {
+        facing
+    };
     let Some([dx, dz]) = toward else {
         return default;
     };
@@ -69,12 +73,19 @@ pub fn swing_direction(attachment: &str, facing: Dir, toward: Option<[f64; 2]>) 
         return default;
     }
     let sign = if offset > 0.0 { 1 } else { -1 };
-    [default, default.opposite()].into_iter().find(|d| d.sign() == sign).unwrap_or(default)
+    [default, default.opposite()]
+        .into_iter()
+        .find(|d| d.sign() == sign)
+        .unwrap_or(default)
 }
 
 /// `HauntedBellBlockEntity.playSound` (the escaping soul): the volume (0.6 or none) and pitch from three rolls.
 pub fn soul_escape(roll_a: f32, roll_b: f32, roll_pitch: f32) -> (f32, f32) {
-    let volume = if roll_a * 0.4 + roll_b > 0.9 { 0.6 } else { 0.0 };
+    let volume = if roll_a * 0.4 + roll_b > 0.9 {
+        0.6
+    } else {
+        0.0
+    };
     (volume, 0.6 + roll_pitch * 0.4)
 }
 
@@ -82,7 +93,11 @@ pub fn soul_escape(roll_a: f32, roll_b: f32, roll_pitch: f32) -> (f32, f32) {
 /// (`nextDouble * .04 - .02` across, 0.1 up), from four rolls.
 pub fn soul_particle(block: [i32; 3], rolls: [f64; 4]) -> ([f64; 3], [f64; 3]) {
     (
-        [f64::from(block[0]) + rolls[0], f64::from(block[1]) + 0.5, f64::from(block[2]) + rolls[1]],
+        [
+            f64::from(block[0]) + rolls[0],
+            f64::from(block[1]) + 0.5,
+            f64::from(block[2]) + rolls[1],
+        ],
         [rolls[2] * 0.04 - 0.02, 0.1, rolls[3] * 0.04 - 0.02],
     )
 }
@@ -140,7 +155,9 @@ pub struct Pulser {
 
 impl Default for Pulser {
     fn default() -> Self {
-        Self { ticks: WARMUP_TICKS }
+        Self {
+            ticks: WARMUP_TICKS,
+        }
     }
 }
 
@@ -170,7 +187,9 @@ pub fn swing_angle(time: f32) -> f32 {
 /// `RING_DURATION` or more ticks ago (or never).
 pub fn ring_time(now: i64, rang_at: Option<i64>, partial: f32) -> Option<f32> {
     let ticks = now - rang_at?;
-    (0..RING_DURATION).contains(&ticks).then(|| ticks as f32 + partial)
+    (0..RING_DURATION)
+        .contains(&ticks)
+        .then(|| ticks as f32 + partial)
 }
 
 /// `BellRenderer.renderSafe`'s turn of the bell about +y, in degrees (counterclockwise from above):
@@ -183,7 +202,11 @@ pub fn body_turn(facing: Dir, attachment: &str) -> f32 {
         Dir::West => 270.0,
         _ => 0.0,
     };
-    if matches!(attachment, "single_wall" | "double_wall") { angle + 90.0 } else { angle }
+    if matches!(attachment, "single_wall" | "double_wall") {
+        angle + 90.0
+    } else {
+        angle
+    }
 }
 
 /// The axis the bell swings about: `ringDirection.getCounterClockWise()` as a vector.
@@ -229,10 +252,22 @@ mod tests {
         // Floor and ceiling bells swing along the facing's axis, wall bells across it.
         assert_eq!(swing_direction("floor", Dir::North, None), Dir::North);
         assert_eq!(swing_direction("single_wall", Dir::North, None), Dir::East);
-        assert_eq!(swing_direction("floor", Dir::North, Some([5.0, 3.0])), Dir::South);
-        assert_eq!(swing_direction("floor", Dir::North, Some([5.0, -3.0])), Dir::North);
-        assert_eq!(swing_direction("ceiling", Dir::East, Some([-2.0, 9.0])), Dir::West);
-        assert_eq!(swing_direction("double_wall", Dir::East, Some([9.0, -2.0])), Dir::North);
+        assert_eq!(
+            swing_direction("floor", Dir::North, Some([5.0, 3.0])),
+            Dir::South
+        );
+        assert_eq!(
+            swing_direction("floor", Dir::North, Some([5.0, -3.0])),
+            Dir::North
+        );
+        assert_eq!(
+            swing_direction("ceiling", Dir::East, Some([-2.0, 9.0])),
+            Dir::West
+        );
+        assert_eq!(
+            swing_direction("double_wall", Dir::East, Some([9.0, -2.0])),
+            Dir::North
+        );
     }
 
     #[test]
@@ -241,7 +276,11 @@ mod tests {
         assert_eq!(soul_escape(1.0, 0.6, 1.0), (0.6, 1.0));
         let (spot, motion) = soul_particle([10, 64, -3], [0.5, 0.25, 0.0, 1.0]);
         assert_eq!(spot, [10.5, 64.5, -2.75]);
-        assert!((motion[0] + 0.02).abs() < 1e-12 && motion[1] == 0.1 && (motion[2] - 0.02).abs() < 1e-12);
+        assert!(
+            (motion[0] + 0.02).abs() < 1e-12
+                && motion[1] == 0.1
+                && (motion[2] - 0.02).abs() < 1e-12
+        );
     }
 
     #[test]

@@ -77,13 +77,20 @@ impl Builder {
 
     /// `LangBuilder.text`.
     pub fn text(mut self, text: impl Into<String>) -> Self {
-        self.parts.push(Part { text: text.into(), ..Part::default() });
+        self.parts.push(Part {
+            text: text.into(),
+            ..Part::default()
+        });
         self
     }
 
     /// `LangBuilder.text(ChatFormatting, String)`.
     pub fn text_in(mut self, color: u32, text: impl Into<String>) -> Self {
-        self.parts.push(Part { text: text.into(), color: Some(color), strike: false });
+        self.parts.push(Part {
+            text: text.into(),
+            color: Some(color),
+            strike: false,
+        });
         self
     }
 
@@ -112,7 +119,11 @@ impl Builder {
         };
         for (text, arg) in format_parts(format, &plain) {
             let color = arg.and_then(|i| args[i].1);
-            self.parts.push(Part { text, color, strike: false });
+            self.parts.push(Part {
+                text,
+                color,
+                strike: false,
+            });
         }
         self
     }
@@ -162,7 +173,11 @@ impl Builder {
 
     /// `LangBuilder.forGoggles(tooltip, indents)`: four spaces and one for each indent in front.
     pub fn for_goggles_at(self, tooltip: &mut Vec<Line>, indents: usize) {
-        let mut line = vec![Seg { text: " ".repeat(4 + indents), color: WHITE, strike: false }];
+        let mut line = vec![Seg {
+            text: " ".repeat(4 + indents),
+            color: WHITE,
+            strike: false,
+        }];
         line.extend(self.line());
         tooltip.push(line);
     }
@@ -224,7 +239,9 @@ impl Lang {
         // A potion fluid is named by its potion (`PotionFluidType.getDescriptionId`).
         if let Some(potion) = super::potion_fluid::parse(id) {
             let key = super::potion_fluid::name_key(&potion);
-            return self.get(&key).map_or_else(|| "Potion".to_owned(), str::to_owned);
+            return self
+                .get(&key)
+                .map_or_else(|| "Potion".to_owned(), str::to_owned);
         }
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         for kind in ["fluid_type", "block", "fluid"] {
@@ -259,7 +276,10 @@ fn title_case(path: &str) -> String {
 
 /// Minecraft's `TranslatableContents` formatting: `%s`, `%1$s` and `%%`.
 fn format_args(format: &str, args: &[String]) -> String {
-    format_parts(format, args).into_iter().map(|(text, _)| text).collect()
+    format_parts(format, args)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
 }
 
 /// The pieces of a formatted translation: the text between the placeholders (no argument) and
@@ -327,7 +347,9 @@ fn format_parts(format: &str, args: &[String]) -> Vec<(String, Option<usize>)> {
 pub fn number(value: f64) -> String {
     let value = if value.abs() < 1.0e-5 { 0.0 } else { value };
     let fixed = format!("{value:.2}");
-    let (sign, digits) = fixed.strip_prefix('-').map_or(("", fixed.as_str()), |d| ("-", d));
+    let (sign, digits) = fixed
+        .strip_prefix('-')
+        .map_or(("", fixed.as_str()), |d| ("-", d));
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let mut grouped = String::new();
     for (i, c) in whole.chars().enumerate() {
@@ -337,7 +359,11 @@ pub fn number(value: f64) -> String {
         grouped.push(c);
     }
     let fraction = fraction.trim_end_matches('0');
-    let sign = if grouped == "0" && fraction.is_empty() { "" } else { sign };
+    let sign = if grouped == "0" && fraction.is_empty() {
+        ""
+    } else {
+        sign
+    };
     if fraction.is_empty() {
         format!("{sign}{grouped}")
     } else {
@@ -386,7 +412,9 @@ fn words(text: &str) -> Vec<&str> {
         if c == '-'
             && i > 0
             && chars[i - 1].1.is_alphanumeric()
-            && chars.get(i + 1).is_some_and(|(_, next)| next.is_alphanumeric())
+            && chars
+                .get(i + 1)
+                .is_some_and(|(_, next)| next.is_alphanumeric())
         {
             out.push(&text[start..end_of(i + 1)]);
             start = end_of(i + 1);
@@ -437,7 +465,11 @@ pub fn cut_text(
     for line in lines {
         let mut segs = Line::new();
         if indent > 0 {
-            segs.push(Seg { text: " ".repeat(indent), color: primary, strike: false });
+            segs.push(Seg {
+                text: " ".repeat(indent),
+                color: primary,
+                strike: false,
+            });
         }
         for part in line.split('_') {
             if !part.is_empty() {
@@ -463,7 +495,11 @@ pub fn cut_gray_and_white(text: &str, width: &dyn Fn(&str) -> f32) -> Vec<Line> 
 /// `CreateLang.builder().add(component).forGoggles(tooltip)` for each line of `lines`.
 pub fn push_for_goggles(tooltip: &mut Vec<Line>, lines: Vec<Line>) {
     for line in lines {
-        let mut full = vec![Seg { text: "    ".to_owned(), color: WHITE, strike: false }];
+        let mut full = vec![Seg {
+            text: "    ".to_owned(),
+            color: WHITE,
+            strike: false,
+        }];
         full.extend(line);
         tooltip.push(full);
     }
@@ -511,7 +547,11 @@ impl Layout {
 
 /// The height of the text of `lines` lines: 8 for one, then the gap and ten for each more.
 pub fn text_height(lines: usize) -> f32 {
-    if lines > 1 { 8.0 + 2.0 + (lines - 1) as f32 * 10.0 } else { 8.0 }
+    if lines > 1 {
+        8.0 + 2.0 + (lines - 1) as f32 * 10.0
+    } else {
+        8.0
+    }
 }
 
 /// How far a box that has been up for `frames` frames is still to slide in
@@ -521,7 +561,12 @@ pub fn slide(frames: f32) -> f32 {
     if fade >= 1.0 {
         return 0.0;
     }
-    (1.0 - fade).powi(3) * if OFFSET[0] as f32 + 0.5 < 0.0 { -8.0 } else { 8.0 }
+    (1.0 - fade).powi(3)
+        * if OFFSET[0] as f32 + 0.5 < 0.0 {
+            -8.0
+        } else {
+            8.0
+        }
 }
 
 /// `GoggleOverlayRenderer.renderOverlay`'s placing and `RemovedGuiUtils.drawHoveringText`'s box,
@@ -557,12 +602,44 @@ pub fn layout(screen: [f32; 2], text_width: f32, lines: usize) -> Layout {
         fill(x - 3.0, y - 3.0, x + tw + 3.0, y + th + 3.0, bg, bg),
         fill(x - 4.0, y - 3.0, x - 3.0, y + th + 3.0, bg, bg),
         fill(x + tw + 3.0, y - 3.0, x + tw + 4.0, y + th + 3.0, bg, bg),
-        fill(x - 3.0, y - 2.0, x - 2.0, y + th + 2.0, BORDER_TOP, BORDER_BOTTOM),
-        fill(x + tw + 2.0, y - 2.0, x + tw + 3.0, y + th + 2.0, BORDER_TOP, BORDER_BOTTOM),
-        fill(x - 3.0, y - 3.0, x + tw + 3.0, y - 2.0, BORDER_TOP, BORDER_TOP),
-        fill(x - 3.0, y + th + 2.0, x + tw + 3.0, y + th + 3.0, BORDER_BOTTOM, BORDER_BOTTOM),
+        fill(
+            x - 3.0,
+            y - 2.0,
+            x - 2.0,
+            y + th + 2.0,
+            BORDER_TOP,
+            BORDER_BOTTOM,
+        ),
+        fill(
+            x + tw + 2.0,
+            y - 2.0,
+            x + tw + 3.0,
+            y + th + 2.0,
+            BORDER_TOP,
+            BORDER_BOTTOM,
+        ),
+        fill(
+            x - 3.0,
+            y - 3.0,
+            x + tw + 3.0,
+            y - 2.0,
+            BORDER_TOP,
+            BORDER_TOP,
+        ),
+        fill(
+            x - 3.0,
+            y + th + 2.0,
+            x + tw + 3.0,
+            y + th + 3.0,
+            BORDER_BOTTOM,
+            BORDER_BOTTOM,
+        ),
     ];
-    Layout { rects, text: [x, y], icon: [pos_x + 10.0, pos_y - 16.0] }
+    Layout {
+        rects,
+        text: [x, y],
+        icon: [pos_x + 10.0, pos_y - 16.0],
+    }
 }
 
 /// The colour at row `row` of `rows` of a vertical gradient from `top` to `bottom`
@@ -586,9 +663,18 @@ mod tests {
 
     fn lang() -> Lang {
         Lang::new(BTreeMap::from([
-            ("create.gui.goggles.kinetic_stats".to_owned(), "Kinetic Stats:".to_owned()),
-            ("create.tooltip.analogStrength".to_owned(), "Analog Strength: %1$s/15".to_owned()),
-            ("create.chute.contains".to_owned(), "Contains: %1$s x%2$s".to_owned()),
+            (
+                "create.gui.goggles.kinetic_stats".to_owned(),
+                "Kinetic Stats:".to_owned(),
+            ),
+            (
+                "create.tooltip.analogStrength".to_owned(),
+                "Analog Strength: %1$s/15".to_owned(),
+            ),
+            (
+                "create.chute.contains".to_owned(),
+                "Contains: %1$s x%2$s".to_owned(),
+            ),
             ("item.create.cogwheel".to_owned(), "Cogwheel".to_owned()),
             ("block.minecraft.water".to_owned(), "Water".to_owned()),
         ]))
@@ -652,13 +738,33 @@ mod tests {
         assert_eq!(
             line,
             vec![
-                Seg { text: "512".into(), color: AQUA, strike: false },
-                Seg { text: "su".into(), color: AQUA, strike: false },
-                Seg { text: " ".into(), color: AQUA, strike: false },
-                Seg { text: "at current speed".into(), color: DARK_GRAY, strike: false },
+                Seg {
+                    text: "512".into(),
+                    color: AQUA,
+                    strike: false
+                },
+                Seg {
+                    text: "su".into(),
+                    color: AQUA,
+                    strike: false
+                },
+                Seg {
+                    text: " ".into(),
+                    color: AQUA,
+                    strike: false
+                },
+                Seg {
+                    text: "at current speed".into(),
+                    color: DARK_GRAY,
+                    strike: false
+                },
             ]
         );
-        let struck = Builder::new().text("x").style(DARK_GRAY).strikethrough().line();
+        let struck = Builder::new()
+            .text("x")
+            .style(DARK_GRAY)
+            .strikethrough()
+            .line();
         assert!(struck[0].strike);
         assert_eq!(struck[0].color, DARK_GRAY);
     }
@@ -690,7 +796,11 @@ mod tests {
         let lines = cut_gray_and_white(hint, &six);
         assert!(lines.len() > 1);
         for line in &lines {
-            assert!(six(&plain(line)) <= MAX_WIDTH_PER_LINE + 6.0, "{}", plain(line));
+            assert!(
+                six(&plain(line)) <= MAX_WIDTH_PER_LINE + 6.0,
+                "{}",
+                plain(line)
+            );
         }
         let joined: String = lines.iter().map(|l| plain(l)).collect();
         assert_eq!(joined, hint.replace('_', ""));
@@ -701,7 +811,10 @@ mod tests {
             .map(|seg| (seg.text.as_str(), seg.color))
             .collect();
         let highlighted: Vec<&str> = words.iter().map(|w| w.0).collect();
-        assert_eq!(highlighted, ["overstressed", "slow", "down", "stress", "impact"]);
+        assert_eq!(
+            highlighted,
+            ["overstressed", "slow", "down", "stress", "impact"]
+        );
     }
 
     #[test]
@@ -709,8 +822,10 @@ mod tests {
         // 36 characters a line at six pixels: the highlighted span runs over the break.
         let wide = |s: &str| s.chars().count() as f32 * 34.0;
         let lines = cut_text("aa _bb cc_ dd", GRAY, WHITE, 0, &wide);
-        let colours: Vec<Vec<u32>> =
-            lines.iter().map(|l| l.iter().map(|s| s.color).collect()).collect();
+        let colours: Vec<Vec<u32>> = lines
+            .iter()
+            .map(|l| l.iter().map(|s| s.color).collect())
+            .collect();
         // "aa " | "bb " (highlighted) | "cc" (highlighted) + " dd".
         assert_eq!(plain(&lines[0]), "aa ");
         assert_eq!(colours[1][0], WHITE);
@@ -720,7 +835,10 @@ mod tests {
 
     #[test]
     fn a_hyphen_between_letters_is_a_place_to_break() {
-        assert_eq!(words("Right-click the bearing"), ["Right-", "click ", "the ", "bearing"]);
+        assert_eq!(
+            words("Right-click the bearing"),
+            ["Right-", "click ", "the ", "bearing"]
+        );
         assert_eq!(words("a - b"), ["a ", "- ", "b"]);
     }
 

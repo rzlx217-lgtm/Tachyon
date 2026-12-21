@@ -36,7 +36,14 @@ pub enum Info {
 }
 
 impl Info {
-    pub const ALL: [Info; 6] = [Info::Coords, Info::Biome, Info::Time, Info::Light, Info::Facing, Info::Dimension];
+    pub const ALL: [Info; 6] = [
+        Info::Coords,
+        Info::Biome,
+        Info::Time,
+        Info::Light,
+        Info::Facing,
+        Info::Dimension,
+    ];
     pub fn key(self) -> &'static str {
         match self {
             Info::Coords => "coords",
@@ -389,11 +396,18 @@ fn b(v: bool) -> &'static str {
 }
 
 fn fps(v: u32) -> String {
-    if v == 0 { "as game".into() } else { format!("{v}") }
+    if v == 0 {
+        "as game".into()
+    } else {
+        format!("{v}")
+    }
 }
 
 fn next<T: Copy + PartialEq>(list: &[T], v: T) -> T {
-    let i = list.iter().position(|&x| x == v).map_or(0, |p| (p + 1) % list.len());
+    let i = list
+        .iter()
+        .position(|&x| x == v)
+        .map_or(0, |p| (p + 1) % list.len());
     list[i]
 }
 
@@ -409,7 +423,11 @@ impl Settings {
 
     /// Moves the info line at `pos` one place up (`up`) or down; returns whether it moved.
     pub fn info_move(&mut self, pos: usize, up: bool) -> bool {
-        let to = if up { pos.checked_sub(1) } else { Some(pos + 1) };
+        let to = if up {
+            pos.checked_sub(1)
+        } else {
+            Some(pos + 1)
+        };
         match to {
             Some(t) if pos < self.info.len() && t < self.info.len() => {
                 self.info.swap(pos, t);
@@ -421,7 +439,10 @@ impl Settings {
 
     /// The entity look for `kind`: the override, else the default.
     pub fn entity_style(&self, kind: &str) -> super::entities::Style {
-        self.entities.get(kind).copied().unwrap_or_else(|| super::entities::default_style(kind))
+        self.entities
+            .get(kind)
+            .copied()
+            .unwrap_or_else(|| super::entities::default_style(kind))
     }
 
     /// Sets a look; one equal to the default drops the override so the file stays short.
@@ -435,7 +456,11 @@ impl Settings {
 
     /// The flat button indices of a settings tab (0 minimap, 1 map); the reset button is in both.
     pub fn tab_items(tab: usize) -> Vec<usize> {
-        let mut v: Vec<usize> = CATEGORIES.iter().filter(|c| c.tab == tab).flat_map(|c| c.items()).collect();
+        let mut v: Vec<usize> = CATEGORIES
+            .iter()
+            .filter(|c| c.tab == tab)
+            .flat_map(|c| c.items())
+            .collect();
         let mut seen = [false; BUTTON_COUNT];
         v.retain(|&i| !std::mem::replace(&mut seen[i], true));
         v
@@ -477,7 +502,11 @@ impl Settings {
 
     /// Items of a category whose value differs from the default.
     pub fn changed_in(&self, cat: usize, labels: &[String], defaults: &[String]) -> usize {
-        CATEGORIES.get(cat).map_or(0, |c| c.items().filter(|&i| i != RESET_ALL && labels[i] != defaults[i]).count())
+        CATEGORIES.get(cat).map_or(0, |c| {
+            c.items()
+                .filter(|&i| i != RESET_ALL && labels[i] != defaults[i])
+                .count()
+        })
     }
 
     pub fn zoom_bpp(&self) -> f64 {
@@ -514,10 +543,24 @@ impl Settings {
         match i {
             46 => Some((self.az_near.min(ZOOMS.len() - 1), ZOOMS.len())),
             47 => Some((self.az_far.min(ZOOMS.len() - 1), ZOOMS.len())),
-            FACE_FRAME => Some((FRAME_STEPS.iter().position(|&f| f == self.face_frame).unwrap_or(0), FRAME_STEPS.len())),
+            FACE_FRAME => Some((
+                FRAME_STEPS
+                    .iter()
+                    .position(|&f| f == self.face_frame)
+                    .unwrap_or(0),
+                FRAME_STEPS.len(),
+            )),
             MAP_REACH | MINI_REACH => {
-                let v = if i == MAP_REACH { self.cloud_reach } else { self.mini_reach };
-                Some(if self.reach_chunks { ((v / 16) as usize, (REACH_MAX / 16 + 1) as usize) } else { (v as usize, REACH_MAX as usize + 1) })
+                let v = if i == MAP_REACH {
+                    self.cloud_reach
+                } else {
+                    self.mini_reach
+                };
+                Some(if self.reach_chunks {
+                    ((v / 16) as usize, (REACH_MAX / 16 + 1) as usize)
+                } else {
+                    (v as usize, REACH_MAX as usize + 1)
+                })
             }
             _ => None,
         }
@@ -536,8 +579,17 @@ impl Settings {
             }
             FACE_FRAME => self.face_frame = FRAME_STEPS[pos.min(FRAME_STEPS.len() - 1)],
             MAP_REACH | MINI_REACH => {
-                let v = if self.reach_chunks { pos as u32 * 16 } else { pos as u32 }.min(REACH_MAX);
-                *if i == MAP_REACH { &mut self.cloud_reach } else { &mut self.mini_reach } = v;
+                let v = if self.reach_chunks {
+                    pos as u32 * 16
+                } else {
+                    pos as u32
+                }
+                .min(REACH_MAX);
+                *if i == MAP_REACH {
+                    &mut self.cloud_reach
+                } else {
+                    &mut self.mini_reach
+                } = v;
             }
             _ => {}
         }
@@ -545,7 +597,12 @@ impl Settings {
 
     /// The hard cloud reach in blocks the engine gets: the value, rounded down to whole chunks in chunk mode.
     pub fn reach_blocks(&self, minimap: bool) -> u32 {
-        let v = if minimap { self.mini_reach } else { self.cloud_reach }.min(REACH_MAX);
+        let v = if minimap {
+            self.mini_reach
+        } else {
+            self.cloud_reach
+        }
+        .min(REACH_MAX);
         if self.reach_chunks { v / 16 * 16 } else { v }
     }
 
@@ -558,35 +615,65 @@ impl Settings {
         };
     }
     pub fn cycle_opacity(&mut self) {
-        let i = OPACITIES.iter().position(|&o| o == self.opacity).unwrap_or(0);
+        let i = OPACITIES
+            .iter()
+            .position(|&o| o == self.opacity)
+            .unwrap_or(0);
         self.opacity = OPACITIES[(i + 1) % OPACITIES.len()];
     }
 
     fn reach_value(&self, tr: &Tr, minimap: bool) -> String {
         let v = self.reach_blocks(minimap);
-        if self.reach_chunks { tr.f("megamap.v.chunks_blocks", &[&(v / 16), &v]) } else { tr.f("megamap.v.blocks", &[&v]) }
+        if self.reach_chunks {
+            tr.f("megamap.v.chunks_blocks", &[&(v / 16), &v])
+        } else {
+            tr.f("megamap.v.blocks", &[&v])
+        }
     }
 
     /// Item `i` as `(name, value)` in `tr`'s language; the value may be empty (a plain action button).
     pub fn item(&self, i: usize, tr: &Tr) -> (String, String) {
         let on = |v: bool| tr.t(if v { "megamap.on" } else { "megamap.off" });
-        let fps = |v: u32| if v == 0 { tr.t("megamap.v.as_game") } else { v.to_string() };
+        let fps = |v: u32| {
+            if v == 0 {
+                tr.t("megamap.v.as_game")
+            } else {
+                v.to_string()
+            }
+        };
         let pct = |v: u32| format!("{v}%");
         let zx = |z: usize| format!("{}x", 1.0 / ZOOMS[z.min(ZOOMS.len() - 1)]);
         let k = |name: &str| tr.t(&format!("megamap.set.{name}"));
         let named = |name: &str, v: String| (k(name), v);
         match i {
-            0 => named("shape", tr.t(if self.shape == Shape::Round { "megamap.v.round" } else { "megamap.v.square" })),
+            0 => named(
+                "shape",
+                tr.t(if self.shape == Shape::Round {
+                    "megamap.v.round"
+                } else {
+                    "megamap.v.square"
+                }),
+            ),
             1 => named("north_lock", on(self.north_lock)),
             2 => named("size", self.size_px().to_string()),
             3 => named("zoom", format!("{}x", 1.0 / self.zoom_bpp())),
-            4 => named("mode", tr.t(if self.mode == Mode::Hidden { "megamap.v.hidden" } else { "megamap.v.shown" })),
-            5 => named("corner", tr.t(match self.corner {
-                Corner::TopLeft => "megamap.corner.top_left",
-                Corner::TopRight => "megamap.corner.top_right",
-                Corner::BottomLeft => "megamap.corner.bottom_left",
-                Corner::BottomRight => "megamap.corner.bottom_right",
-            })),
+            4 => named(
+                "mode",
+                tr.t(if self.mode == Mode::Hidden {
+                    "megamap.v.hidden"
+                } else {
+                    "megamap.v.shown"
+                }),
+            ),
+            5 => named(
+                "corner",
+                tr.t(match self.corner {
+                    Corner::TopLeft => "megamap.corner.top_left",
+                    Corner::TopRight => "megamap.corner.top_right",
+                    Corner::BottomLeft => "megamap.corner.bottom_left",
+                    Corner::BottomRight => "megamap.corner.bottom_right",
+                }),
+            ),
             6 => named("opacity", pct(self.opacity)),
             7 => named("compass", on(self.compass)),
             8 => named("mini_fps", fps(self.mini_fps)),
@@ -595,13 +682,32 @@ impl Settings {
             11 => named("trail", on(self.trail)),
             12 => named("deaths", self.max_deaths.to_string()),
             13..=18 => match self.info.get(i - INFO_FIRST) {
-                Some(&(inf, v)) => (tr.f("megamap.set.info", &[&(i - INFO_FIRST + 1), &tr.t(inf.name_key())]), on(v)),
-                None => (tr.f("megamap.set.info", &[&(i - INFO_FIRST + 1), &"-"]), on(false)),
+                Some(&(inf, v)) => (
+                    tr.f(
+                        "megamap.set.info",
+                        &[&(i - INFO_FIRST + 1), &tr.t(inf.name_key())],
+                    ),
+                    on(v),
+                ),
+                None => (
+                    tr.f("megamap.set.info", &[&(i - INFO_FIRST + 1), &"-"]),
+                    on(false),
+                ),
             },
             19 => named("map_fps", fps(self.map_fps)),
             20 => named("fog", on(self.fog)),
-            21 => named("relief", tr.t(&format!("megamap.relief.{}", self.relief.min(3)))),
-            22 => named("contours", if self.contours == 0 { on(false) } else { tr.f("megamap.v.every", &[&self.contours]) }),
+            21 => named(
+                "relief",
+                tr.t(&format!("megamap.relief.{}", self.relief.min(3))),
+            ),
+            22 => named(
+                "contours",
+                if self.contours == 0 {
+                    on(false)
+                } else {
+                    tr.f("megamap.v.every", &[&self.contours])
+                },
+            ),
             23 => named("grid", tr.t(&format!("megamap.grid.{}", self.grid.min(3)))),
             24 => named("day_night", on(self.day_night)),
             25 => named("far", on(self.far)),
@@ -609,55 +715,144 @@ impl Settings {
             27 => named("cloud_density", pct(self.cloud_density)),
             28 => named("cloud_speed", pct(self.cloud_speed)),
             29 => named("cloud_puff", pct(self.cloud_puff)),
-            30 => named("cloud_theme", tr.t(&format!("megamap.theme.{}", super::clouds::Theme::from_index(self.cloud_theme).name()))),
+            30 => named(
+                "cloud_theme",
+                tr.t(&format!(
+                    "megamap.theme.{}",
+                    super::clouds::Theme::from_index(self.cloud_theme).name()
+                )),
+            ),
             31 => named("cloud_weather", on(self.cloud_weather)),
-            32 => named("cloud_quality", tr.t(&format!("megamap.quality.{}", self.cloud_quality.min(3)))),
+            32 => named(
+                "cloud_quality",
+                tr.t(&format!("megamap.quality.{}", self.cloud_quality.min(3))),
+            ),
             33 => named("cloud_fps", fps(self.cloud_fps)),
-            34 => named("cloud_dim", tr.t(&format!("megamap.cloud_dim.{}", self.cloud_dim.min(3)))),
+            34 => named(
+                "cloud_dim",
+                tr.t(&format!("megamap.cloud_dim.{}", self.cloud_dim.min(3))),
+            ),
             35 => named("nether", pct(self.nether_intensity)),
             36 => named("end", pct(self.end_intensity)),
-            37 => named("lightning", tr.t(&format!("megamap.lightning.{}", self.lightning.min(2)))),
+            37 => named(
+                "lightning",
+                tr.t(&format!("megamap.lightning.{}", self.lightning.min(2))),
+            ),
             38 => named("lightning_rate", pct(self.lightning_rate)),
             39 => named("god_rays", on(self.god_rays)),
-            40 => named("ui_theme", tr.t(&format!("megamap.ui_theme.{}", self.ui_theme.min(2)))),
+            40 => named(
+                "ui_theme",
+                tr.t(&format!("megamap.ui_theme.{}", self.ui_theme.min(2))),
+            ),
             41 => named("animations", on(self.animations)),
             MAP_REACH => named("map_reach", self.reach_value(tr, false)),
-            43 => named("far_threads", if self.far_threads == 0 { tr.t("megamap.v.auto") } else { self.far_threads.to_string() }),
+            43 => named(
+                "far_threads",
+                if self.far_threads == 0 {
+                    tr.t("megamap.v.auto")
+                } else {
+                    self.far_threads.to_string()
+                },
+            ),
             RESET_ALL => named("reset_all", String::new()),
             45 => named("autozoom", on(self.autozoom)),
             46 => named("az_near", zx(self.az_near)),
             47 => named("az_far", zx(self.az_far)),
             48..=51 => {
                 let c = super::entities::Category::ALL[i - ENT_MODE_FIRST];
-                (tr.t(c.name_key()), tr.t(&format!("megamap.ent_mode.{}", self.ent_mode[i - ENT_MODE_FIRST].min(2))))
+                (
+                    tr.t(c.name_key()),
+                    tr.t(&format!(
+                        "megamap.ent_mode.{}",
+                        self.ent_mode[i - ENT_MODE_FIRST].min(2)
+                    )),
+                )
             }
-            FACE_FRAME => named("face_frame", if self.face_frame == 0 { tr.t("megamap.v.none") } else { tr.f("megamap.v.px", &[&self.frame_px()]) }),
-            LAYER => named("layer", tr.t(&format!("megamap.layer.{}", self.layer_mode().key()))),
+            FACE_FRAME => named(
+                "face_frame",
+                if self.face_frame == 0 {
+                    tr.t("megamap.v.none")
+                } else {
+                    tr.f("megamap.v.px", &[&self.frame_px()])
+                },
+            ),
+            LAYER => named(
+                "layer",
+                tr.t(&format!("megamap.layer.{}", self.layer_mode().key())),
+            ),
             FIXED_Y => named("fixed_y", tr.f("megamap.v.y", &[&self.fixed_y])),
             CAVE_DEPTH => named("cave_depth", tr.f("megamap.v.blocks", &[&self.cave_depth])),
-            SURFACE_RULE => named("surface_rule", tr.t(&format!("megamap.surface_rule.{}", self.surface_rule.min(2)))),
+            SURFACE_RULE => named(
+                "surface_rule",
+                tr.t(&format!(
+                    "megamap.surface_rule.{}",
+                    self.surface_rule.min(2)
+                )),
+            ),
             UI_FIXED => named("ui_fixed", on(self.ui_fixed)),
-            COLOR_STYLE => named("color_style", tr.t(["megamap.color.vanilla", "megamap.color.pack", "megamap.color.auto"][(self.color_style as usize).min(2)])),
-            LANG => named("lang", tr.t(super::lang::LANGS[(self.lang as usize).min(2)])),
-            REACH_UNIT => named("reach_unit", tr.t(if self.reach_chunks { "megamap.v.unit_chunks" } else { "megamap.v.unit_blocks" })),
+            COLOR_STYLE => named(
+                "color_style",
+                tr.t([
+                    "megamap.color.vanilla",
+                    "megamap.color.pack",
+                    "megamap.color.auto",
+                ][(self.color_style as usize).min(2)]),
+            ),
+            LANG => named(
+                "lang",
+                tr.t(super::lang::LANGS[(self.lang as usize).min(2)]),
+            ),
+            REACH_UNIT => named(
+                "reach_unit",
+                tr.t(if self.reach_chunks {
+                    "megamap.v.unit_chunks"
+                } else {
+                    "megamap.v.unit_blocks"
+                }),
+            ),
             MINI_REACH => named("mini_reach", self.reach_value(tr, true)),
-            ROOF_SIZE => named("roof_size", if self.roof_size == 0 { on(false) } else { tr.f("megamap.v.roof", &[&self.roof_size]) }),
+            ROOF_SIZE => named(
+                "roof_size",
+                if self.roof_size == 0 {
+                    on(false)
+                } else {
+                    tr.f("megamap.v.roof", &[&self.roof_size])
+                },
+            ),
             ROOF_REACH => named("roof_reach", tr.f("megamap.v.blocks", &[&self.roof_reach])),
-            LAYER_DELAY => named("layer_delay", tr.f("megamap.v.seconds", &[&(self.layer_delay as f32 / 10.0)])),
+            LAYER_DELAY => named(
+                "layer_delay",
+                tr.f("megamap.v.seconds", &[&(self.layer_delay as f32 / 10.0)]),
+            ),
             CAVE_STEP => named("cave_step", tr.f("megamap.v.blocks", &[&self.cave_step])),
-            INDOOR => named("indoor", match self.indoor {
-                0 => on(false),
-                1 => tr.t("megamap.v.indoor_cut"),
-                z => tr.f("megamap.v.indoor_zoom", &[&z]),
-            }),
+            INDOOR => named(
+                "indoor",
+                match self.indoor {
+                    0 => on(false),
+                    1 => tr.t("megamap.v.indoor_cut"),
+                    z => tr.f("megamap.v.indoor_zoom", &[&z]),
+                },
+            ),
             SMOOTH => named("smooth", on(self.smooth)),
             TEXTURES => named("textures", on(self.textures)),
             BLOCK_LIGHT => named("block_light", on(self.block_light)),
-            REVEAL => named("reveal", tr.t(&format!("megamap.v.reveal_{}", self.reveal.min(3)))),
+            REVEAL => named(
+                "reveal",
+                tr.t(&format!("megamap.v.reveal_{}", self.reveal.min(3))),
+            ),
             FAR_FOG => named("far_fog", on(self.far_fog)),
-            BADGE => named("badge", tr.t(&format!("megamap.v.badge_{}", self.badge.min(2)))),
-            HOSTILE => named("hostile", tr.t(&format!("megamap.v.hostile_{}", self.hostile.min(2)))),
-            INFO_ALIGN => named("info_align", tr.t(&format!("megamap.v.info_align_{}", self.info_align.min(2)))),
+            BADGE => named(
+                "badge",
+                tr.t(&format!("megamap.v.badge_{}", self.badge.min(2))),
+            ),
+            HOSTILE => named(
+                "hostile",
+                tr.t(&format!("megamap.v.hostile_{}", self.hostile.min(2))),
+            ),
+            INFO_ALIGN => named(
+                "info_align",
+                tr.t(&format!("megamap.v.info_align_{}", self.info_align.min(2))),
+            ),
             _ => (String::new(), String::new()),
         }
     }
@@ -680,7 +875,13 @@ impl Settings {
 
     pub fn click(&mut self, i: usize) {
         match i {
-            0 => self.shape = if self.shape == Shape::Round { Shape::Square } else { Shape::Round },
+            0 => {
+                self.shape = if self.shape == Shape::Round {
+                    Shape::Square
+                } else {
+                    Shape::Round
+                }
+            }
             1 => self.north_lock = !self.north_lock,
             2 => self.cycle_size(),
             3 => self.cycle_zoom(),
@@ -692,7 +893,12 @@ impl Settings {
             9 => self.radar = !self.radar,
             10 => self.beams = !self.beams,
             11 => self.trail = !self.trail,
-            12 => self.max_deaths = [1, 3, 5, 10, 0][[1, 3, 5, 10, 0].iter().position(|&n| n == self.max_deaths).map_or(0, |p| (p + 1) % 5)],
+            12 => {
+                self.max_deaths = [1, 3, 5, 10, 0][[1, 3, 5, 10, 0]
+                    .iter()
+                    .position(|&n| n == self.max_deaths)
+                    .map_or(0, |p| (p + 1) % 5)]
+            }
             13..=18 => {
                 if let Some(e) = self.info.get_mut(i - INFO_FIRST) {
                     e.1 = !e.1;
@@ -732,7 +938,9 @@ impl Settings {
                     self.az_far = self.az_near;
                 }
             }
-            48..=51 => self.ent_mode[i - ENT_MODE_FIRST] = (self.ent_mode[i - ENT_MODE_FIRST] + 1) % 3,
+            48..=51 => {
+                self.ent_mode[i - ENT_MODE_FIRST] = (self.ent_mode[i - ENT_MODE_FIRST] + 1) % 3
+            }
             52 => self.face_frame = next(&FRAME_STEPS, self.face_frame),
             53 => self.cycle_layer(),
             54 => self.fixed_y = next(&FIXED_YS, self.fixed_y),
@@ -771,11 +979,18 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = format!(
             "version={VERSION}\nshape={}\nnorth_lock={}\nzoom={}\nsize={}\nmode={}\ncorner={}\nopacity={}\nbeams={}\nradar={}\ntrail={}\nfog={}\nmax_deaths={}\n",
-            if self.shape == Shape::Round { "round" } else { "square" },
+            if self.shape == Shape::Round {
+                "round"
+            } else {
+                "square"
+            },
             self.north_lock,
             self.zoom,
             self.size,
-            match self.mode { Mode::Shown => "shown", Mode::Hidden => "hidden" },
+            match self.mode {
+                Mode::Shown => "shown",
+                Mode::Hidden => "hidden",
+            },
             match self.corner {
                 Corner::TopLeft => "top_left",
                 Corner::TopRight => "top_right",
@@ -789,7 +1004,11 @@ impl Settings {
             self.fog,
             self.max_deaths,
         );
-        let info: Vec<String> = self.info.iter().map(|(k, on)| format!("{}:{}", k.key(), b(*on))).collect();
+        let info: Vec<String> = self
+            .info
+            .iter()
+            .map(|(k, on)| format!("{}:{}", k.key(), b(*on)))
+            .collect();
         t += &format!("info={}\n", info.join(","));
         t += &format!(
             "relief={}\ncontours={}\ngrid={}\nday_night={}\nfar={}\nclouds={}\ncloud_density={}\ncloud_speed={}\ncloud_puff={}\ncloud_theme={}\ncloud_weather={}\ncloud_quality={}\ncloud_fps={}\n",
@@ -830,7 +1049,11 @@ impl Settings {
             self.autozoom,
             self.az_near,
             self.az_far,
-            self.ent_mode.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
+            self.ent_mode
+                .iter()
+                .map(|m| m.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
             self.face_frame,
             self.ui_cat,
         );
@@ -912,7 +1135,11 @@ impl Settings {
             Look::Nether => self.nether_intensity as f32 / 100.0,
             Look::End => self.end_intensity as f32 / 100.0,
         };
-        super::clouds::Params { look, intensity, ..self.cloud_params() }
+        super::clouds::Params {
+            look,
+            intensity,
+            ..self.cloud_params()
+        }
     }
 
     pub fn from_text(text: &str) -> Settings {
@@ -924,9 +1151,13 @@ impl Settings {
         let mut info_line = None;
         let mut old_cave = false;
         let mut frame_raw: Option<u8> = None;
-        let mut reach_new = text.lines().any(|l| l.trim_start().starts_with("cloud_reach_blocks="));
+        let mut reach_new = text
+            .lines()
+            .any(|l| l.trim_start().starts_with("cloud_reach_blocks="));
         for line in text.lines() {
-            let Some((k, v)) = line.split_once('=') else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
             let (k, v) = (k.trim(), v.trim());
             let flag = |d: bool| match v {
                 "true" => true,
@@ -943,12 +1174,22 @@ impl Settings {
             }
             match k {
                 "version" => version = v.parse().unwrap_or(0),
-                "shape" => s.shape = if v == "round" { Shape::Round } else { Shape::Square },
+                "shape" => {
+                    s.shape = if v == "round" {
+                        Shape::Round
+                    } else {
+                        Shape::Square
+                    }
+                }
                 "north_lock" => s.north_lock = flag(s.north_lock),
                 "zoom" => s.zoom = v.parse().unwrap_or(s.zoom).min(ZOOMS.len() - 1),
                 "size" => s.size = v.parse().unwrap_or(s.size).min(SIZES.len() - 1),
                 "mode" => {
-                    s.mode = if v == "hidden" { Mode::Hidden } else { Mode::Shown };
+                    s.mode = if v == "hidden" {
+                        Mode::Hidden
+                    } else {
+                        Mode::Shown
+                    };
                     old_cave = v == "cave";
                 }
                 "corner" => {
@@ -978,18 +1219,31 @@ impl Settings {
                 "day_night" => s.day_night = flag(s.day_night),
                 "far" => s.far = flag(s.far),
                 "clouds" => s.clouds = flag(s.clouds),
-                "cloud_density" => s.cloud_density = pick(&CLOUD_DENSITIES, v.parse().unwrap_or(85), 85),
+                "cloud_density" => {
+                    s.cloud_density = pick(&CLOUD_DENSITIES, v.parse().unwrap_or(85), 85)
+                }
                 "cloud_speed" => s.cloud_speed = pick(&CLOUD_SPEEDS, v.parse().unwrap_or(100), 100),
                 "cloud_puff" => s.cloud_puff = pick(&CLOUD_PUFFS, v.parse().unwrap_or(60), 60),
-                "cloud_theme" => s.cloud_theme = v.parse().unwrap_or(0u8).min(super::clouds::Theme::ALL.len() as u8 - 1),
+                "cloud_theme" => {
+                    s.cloud_theme = v
+                        .parse()
+                        .unwrap_or(0u8)
+                        .min(super::clouds::Theme::ALL.len() as u8 - 1)
+                }
                 "cloud_weather" => s.cloud_weather = flag(s.cloud_weather),
                 "cloud_quality" => s.cloud_quality = v.parse().unwrap_or(1u8).min(3),
                 "cloud_fps" => s.cloud_fps = pick(&CLOUD_FPS, v.parse().unwrap_or(0), 0),
                 "cloud_dim" => s.cloud_dim = v.parse().unwrap_or(0u8).min(3),
-                "nether_intensity" => s.nether_intensity = pick(&INTENSITIES, v.parse().unwrap_or(100), 100),
-                "end_intensity" => s.end_intensity = pick(&INTENSITIES, v.parse().unwrap_or(100), 100),
+                "nether_intensity" => {
+                    s.nether_intensity = pick(&INTENSITIES, v.parse().unwrap_or(100), 100)
+                }
+                "end_intensity" => {
+                    s.end_intensity = pick(&INTENSITIES, v.parse().unwrap_or(100), 100)
+                }
                 "lightning" => s.lightning = v.parse().unwrap_or(2u8).min(2),
-                "lightning_rate" => s.lightning_rate = pick(&LIGHTNING_RATES, v.parse().unwrap_or(100), 100),
+                "lightning_rate" => {
+                    s.lightning_rate = pick(&LIGHTNING_RATES, v.parse().unwrap_or(100), 100)
+                }
                 "god_rays" => s.god_rays = flag(s.god_rays),
                 // 0.3.2: chunks of feather width; both maps take the migrated value unless the file has new ones.
                 "cloud_reach" if !reach_new => {
@@ -1023,7 +1277,9 @@ impl Settings {
                 "layer" => s.layer = super::layers::LayerMode::from_key(v).map_or(0, |m| m.index()),
                 "fixed_y" => s.fixed_y = pick(&FIXED_YS, v.parse().unwrap_or(64), 64),
                 "cave_depth" => s.cave_depth = pick(&CAVE_DEPTHS, v.parse().unwrap_or(16), 16),
-                "surface_rule" => s.surface_rule = v.parse().unwrap_or(0u8).min(super::layers::RULES as u8 - 1),
+                "surface_rule" => {
+                    s.surface_rule = v.parse().unwrap_or(0u8).min(super::layers::RULES as u8 - 1)
+                }
                 "ui_fixed" => s.ui_fixed = flag(s.ui_fixed),
                 "color_style" => s.color_style = v.parse().unwrap_or(2u8).min(2),
                 "lang" => s.lang = v.parse().unwrap_or(0u8).min(2),
@@ -1031,7 +1287,9 @@ impl Settings {
                 "roof_reach" => s.roof_reach = pick(&ROOF_REACHES, v.parse().unwrap_or(24), 24),
                 "layer_delay" => s.layer_delay = pick(&LAYER_DELAYS, v.parse().unwrap_or(10), 10),
                 "cave_step" => s.cave_step = pick(&CAVE_STEPS, v.parse().unwrap_or(8), 8),
-                "indoor" => s.indoor = pick(&super::layers::INDOOR_MODES, v.parse().unwrap_or(2), 2),
+                "indoor" => {
+                    s.indoor = pick(&super::layers::INDOOR_MODES, v.parse().unwrap_or(2), 2)
+                }
                 "smooth" => s.smooth = flag(s.smooth),
                 "textures" => s.textures = flag(s.textures),
                 "block_light" => s.block_light = flag(s.block_light),
@@ -1099,7 +1357,10 @@ impl Settings {
                 s.cloud_fps = 0;
             }
             if old_passive == Some(true) {
-                for e in super::entities::CATALOG.iter().filter(|e| e.1 == super::entities::Category::Passive) {
+                for e in super::entities::CATALOG
+                    .iter()
+                    .filter(|e| e.1 == super::entities::Category::Passive)
+                {
                     let mut st = s.entity_style(e.0);
                     st.mini = true;
                     s.set_entity_style(e.0, st);
@@ -1113,7 +1374,10 @@ impl Settings {
 /// A settings category: a tab (0 minimap, 1 map), a name, a nav icon and its item groups under headers.
 /// Items in the group under header `h` of category `cat` (for the folded header's count).
 pub fn group_len(cat: usize, h: &str) -> usize {
-    CATEGORIES.get(cat).and_then(|c| c.groups.iter().find(|g| g.0 == h)).map_or(0, |g| g.1.len())
+    CATEGORIES
+        .get(cat)
+        .and_then(|c| c.groups.iter().find(|g| g.0 == h))
+        .map_or(0, |g| g.1.len())
 }
 
 pub struct Category {
@@ -1142,14 +1406,60 @@ pub const CATEGORIES: [Category; 13] = [
             ("megamap.group.shape", &[0, 2, 5, 6]),
             ("megamap.group.orient", &[1, 7, 3, 4]),
             ("megamap.group.layers", &[53, 54, 55, 56]),
-            ("megamap.group.auto_layer", &[ROOF_SIZE, ROOF_REACH, LAYER_DELAY, CAVE_STEP, INDOOR, BADGE]),
+            (
+                "megamap.group.auto_layer",
+                &[ROOF_SIZE, ROOF_REACH, LAYER_DELAY, CAVE_STEP, INDOOR, BADGE],
+            ),
         ],
     },
-    Category { tab: 0, name: "megamap.cat.info", icon: &ic::INFO, groups: &[("megamap.group.info_lines", &[13, 14, 15, 16, 17, 18, HOSTILE, INFO_ALIGN]), ("megamap.group.marks", &[10, 11, 12])] },
-    Category { tab: 0, name: "megamap.cat.entities", icon: &ic::ENTITIES, groups: &[("megamap.group.radar", &[9]), ("megamap.group.display", &[50, 48, 49, 51, 52])] },
-    Category { tab: 0, name: "megamap.cat.autozoom", icon: &ic::AUTOZOOM, groups: &[("megamap.group.autozoom", &[45, 46, 47])] },
-    Category { tab: 0, name: "megamap.cat.clouds", icon: &ic::CLOUDS, groups: &[("megamap.group.fog", &[20, 61, 60, REVEAL, FAR_FOG]), ("megamap.group.clouds", &[26, 27, 28, 30])] },
-    Category { tab: 0, name: "megamap.cat.perf", icon: &ic::PERF, groups: &[("megamap.group.fps", &[8, 33]), ("megamap.group.quality", &[32, SMOOTH, TEXTURES, BLOCK_LIGHT])] },
+    Category {
+        tab: 0,
+        name: "megamap.cat.info",
+        icon: &ic::INFO,
+        groups: &[
+            (
+                "megamap.group.info_lines",
+                &[13, 14, 15, 16, 17, 18, HOSTILE, INFO_ALIGN],
+            ),
+            ("megamap.group.marks", &[10, 11, 12]),
+        ],
+    },
+    Category {
+        tab: 0,
+        name: "megamap.cat.entities",
+        icon: &ic::ENTITIES,
+        groups: &[
+            ("megamap.group.radar", &[9]),
+            ("megamap.group.display", &[50, 48, 49, 51, 52]),
+        ],
+    },
+    Category {
+        tab: 0,
+        name: "megamap.cat.autozoom",
+        icon: &ic::AUTOZOOM,
+        groups: &[("megamap.group.autozoom", &[45, 46, 47])],
+    },
+    Category {
+        tab: 0,
+        name: "megamap.cat.clouds",
+        icon: &ic::CLOUDS,
+        groups: &[
+            ("megamap.group.fog", &[20, 61, 60, REVEAL, FAR_FOG]),
+            ("megamap.group.clouds", &[26, 27, 28, 30]),
+        ],
+    },
+    Category {
+        tab: 0,
+        name: "megamap.cat.perf",
+        icon: &ic::PERF,
+        groups: &[
+            ("megamap.group.fps", &[8, 33]),
+            (
+                "megamap.group.quality",
+                &[32, SMOOTH, TEXTURES, BLOCK_LIGHT],
+            ),
+        ],
+    },
     Category {
         tab: 1,
         name: "megamap.cat.view",
@@ -1158,12 +1468,31 @@ pub const CATEGORIES: [Category; 13] = [
             ("megamap.group.relief", &[21, 22]),
             ("megamap.group.grid_light", &[23, 24, BLOCK_LIGHT]),
             ("megamap.group.layers", &[53, 54, 55, 56]),
-            ("megamap.group.auto_layer", &[ROOF_SIZE, ROOF_REACH, LAYER_DELAY, CAVE_STEP, INDOOR, BADGE]),
+            (
+                "megamap.group.auto_layer",
+                &[ROOF_SIZE, ROOF_REACH, LAYER_DELAY, CAVE_STEP, INDOOR, BADGE],
+            ),
             ("megamap.group.colors", &[58]),
         ],
     },
-    Category { tab: 1, name: "megamap.cat.waypoints", icon: &ic::FLAG, groups: &[("megamap.group.waypoints", &[10, 12]), ("megamap.group.trail", &[11])] },
-    Category { tab: 1, name: "megamap.cat.entities", icon: &ic::ENTITIES, groups: &[("megamap.group.display", &[50, 48, 49, 51, 52]), ("megamap.group.radar", &[9])] },
+    Category {
+        tab: 1,
+        name: "megamap.cat.waypoints",
+        icon: &ic::FLAG,
+        groups: &[
+            ("megamap.group.waypoints", &[10, 12]),
+            ("megamap.group.trail", &[11]),
+        ],
+    },
+    Category {
+        tab: 1,
+        name: "megamap.cat.entities",
+        icon: &ic::ENTITIES,
+        groups: &[
+            ("megamap.group.display", &[50, 48, 49, 51, 52]),
+            ("megamap.group.radar", &[9]),
+        ],
+    },
     Category {
         tab: 1,
         name: "megamap.cat.clouds",
@@ -1175,9 +1504,30 @@ pub const CATEGORIES: [Category; 13] = [
             ("megamap.group.storm", &[37, 38, 39]),
         ],
     },
-    Category { tab: 1, name: "megamap.cat.data", icon: &ic::DATA, groups: &[("megamap.group.far", &[25, 43])] },
-    Category { tab: 1, name: "megamap.cat.perf", icon: &ic::PERF, groups: &[("megamap.group.fps", &[19, 33]), ("megamap.group.quality", &[32, SMOOTH, TEXTURES])] },
-    Category { tab: 1, name: "megamap.cat.ui", icon: &ic::WINDOW, groups: &[("megamap.group.look", &[57, 40, 41, 59]), ("megamap.group.reset", &[44])] },
+    Category {
+        tab: 1,
+        name: "megamap.cat.data",
+        icon: &ic::DATA,
+        groups: &[("megamap.group.far", &[25, 43])],
+    },
+    Category {
+        tab: 1,
+        name: "megamap.cat.perf",
+        icon: &ic::PERF,
+        groups: &[
+            ("megamap.group.fps", &[19, 33]),
+            ("megamap.group.quality", &[32, SMOOTH, TEXTURES]),
+        ],
+    },
+    Category {
+        tab: 1,
+        name: "megamap.cat.ui",
+        icon: &ic::WINDOW,
+        groups: &[
+            ("megamap.group.look", &[57, 40, 41, 59]),
+            ("megamap.group.reset", &[44]),
+        ],
+    },
 ];
 
 /// Global category indices of a tab, in order.
@@ -1198,7 +1548,14 @@ pub enum Row {
 /// The content rows: the category's groups under their headers, or, with a search, every matching item (label or
 /// hint, case-insensitive) of the whole settings, each once.
 /// A group whose header is in `collapsed` shows the header alone (a click on it folds and unfolds the group).
-pub fn rows(cat: usize, search: &str, labels: &[String], tr: &Tr, collapsed: &[&'static str], out: &mut Vec<Row>) {
+pub fn rows(
+    cat: usize,
+    search: &str,
+    labels: &[String],
+    tr: &Tr,
+    collapsed: &[&'static str],
+    out: &mut Vec<Row>,
+) {
     out.clear();
     let q = search.trim().to_lowercase();
     if q.is_empty() {
@@ -1215,7 +1572,8 @@ pub fn rows(cat: usize, search: &str, labels: &[String], tr: &Tr, collapsed: &[&
     let mut seen = [false; BUTTON_COUNT];
     for c in CATEGORIES.iter() {
         for i in c.items() {
-            let hit = labels.get(i).is_some_and(|l| l.to_lowercase().contains(&q)) || tr.t(hint(i)).to_lowercase().contains(&q);
+            let hit = labels.get(i).is_some_and(|l| l.to_lowercase().contains(&q))
+                || tr.t(hint(i)).to_lowercase().contains(&q);
             if hit && !std::mem::replace(&mut seen[i], true) {
                 out.push(Row::Item(i));
             }

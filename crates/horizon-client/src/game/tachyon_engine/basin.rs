@@ -125,8 +125,7 @@ impl Basin {
     /// The first of `recipes` it holds all the items and has the heat for.
     pub fn ready<'a>(&self, recipes: &'a [Mixing], heat: Heat) -> Option<&'a Mixing> {
         recipes.iter().find(|r| {
-            r.heat_requirement.test(heat)
-                && r.inputs.iter().all(|i| self.has(&i.item) >= i.count)
+            r.heat_requirement.test(heat) && r.inputs.iter().all(|i| self.has(&i.item) >= i.count)
         })
     }
     /// How much of a fluid (`fluid:` stack name) its tanks still take, in mB.
@@ -150,7 +149,10 @@ impl Basin {
     /// A bucket of the fluid it made, else of a fluid it holds to mix: the fluid's id.
     pub fn bucket_out(&mut self) -> Option<String> {
         for list in [&mut self.outputs, &mut self.inputs] {
-            if let Some(h) = list.iter_mut().find(|h| is_fluid(&h.item) && h.count >= FLUID_TANK) {
+            if let Some(h) = list
+                .iter_mut()
+                .find(|h| is_fluid(&h.item) && h.count >= FLUID_TANK)
+            {
                 h.count -= FLUID_TANK;
                 let fluid = h.item[super::fluids::FLUID.len()..].to_owned();
                 list.retain(|h| h.count > 0);
@@ -169,7 +171,10 @@ impl Basin {
             }
             match self.inputs.iter_mut().find(|h| h.item == item) {
                 Some(h) => h.count += n,
-                None => self.inputs.push(Held { item: item.to_owned(), count: n }),
+                None => self.inputs.push(Held {
+                    item: item.to_owned(),
+                    count: n,
+                }),
             }
             return n;
         }
@@ -193,7 +198,9 @@ impl Basin {
     pub fn take(&mut self) -> Vec<Held> {
         // Fluids stay in its tanks (a bucket or a pump takes them).
         let items = |list: &mut Vec<Held>| {
-            let (fluids, items): (Vec<Held>, Vec<Held>) = std::mem::take(list).into_iter().partition(|h| is_fluid(&h.item));
+            let (fluids, items): (Vec<Held>, Vec<Held>) = std::mem::take(list)
+                .into_iter()
+                .partition(|h| is_fluid(&h.item));
             *list = fluids;
             items
         };
@@ -400,7 +407,11 @@ mod tests {
 
     #[test]
     fn a_basin_mixes_once_it_holds_all_a_recipe_asks_for() {
-        let bronze = [recipe(&[("x:copper", 3), ("x:tin", 1)], ("x:bronze", 4), 100.0)];
+        let bronze = [recipe(
+            &[("x:copper", 3), ("x:tin", 1)],
+            ("x:bronze", 4),
+            100.0,
+        )];
         let mut b = Basin::default();
         assert_eq!(b.put("x:copper", 5), 5);
         // No tin yet: nothing to mix.
@@ -418,8 +429,20 @@ mod tests {
             assert!(b.outputs.is_empty());
         }
         b.mix(32.0, &bronze, Heat::None, &mut || 0.0);
-        assert_eq!(b.outputs, [Held { item: "x:bronze".into(), count: 4 }]);
-        assert_eq!(b.inputs, [Held { item: "x:copper".into(), count: 2 }]);
+        assert_eq!(
+            b.outputs,
+            [Held {
+                item: "x:bronze".into(),
+                count: 4
+            }]
+        );
+        assert_eq!(
+            b.inputs,
+            [Held {
+                item: "x:copper".into(),
+                count: 2
+            }]
+        );
         // What was mixed comes out first, then the rest.
         assert_eq!(b.take_one().unwrap().item, "x:bronze");
         assert_eq!(b.take()[0].count, 3);
@@ -450,7 +473,10 @@ mod tests {
                 HeatRequirement::Heated.test(heat),
                 matches!(heat, Heat::Kindled | Heat::Seething)
             );
-            assert_eq!(HeatRequirement::Superheated.test(heat), heat == Heat::Seething);
+            assert_eq!(
+                HeatRequirement::Superheated.test(heat),
+                heat == Heat::Seething
+            );
         }
         let r: Mixing = serde_json::from_str(
             r#"{"inputs": [{"item": "x:copper"}], "outputs": [{"item": "x:alloy"}]}"#,
@@ -461,7 +487,11 @@ mod tests {
 
     #[test]
     fn a_heated_mixing_waits_for_kindled_heat_and_rechecks_before_finishing() {
-        let mut brass = [recipe(&[("x:copper", 1), ("x:zinc", 1)], ("x:brass", 2), 100.0)];
+        let mut brass = [recipe(
+            &[("x:copper", 1), ("x:zinc", 1)],
+            ("x:brass", 2),
+            100.0,
+        )];
         brass[0].heat_requirement = HeatRequirement::Heated;
         let mut b = Basin::default();
         b.put("x:copper", 1);
@@ -488,7 +518,13 @@ mod tests {
         assert!(b.outputs.is_empty());
         b.mix(32.0, &brass, Heat::Kindled, &mut || 0.0);
         assert!(b.inputs.is_empty());
-        assert_eq!(b.outputs, [Held { item: "x:brass".into(), count: 2 }]);
+        assert_eq!(
+            b.outputs,
+            [Held {
+                item: "x:brass".into(),
+                count: 2
+            }]
+        );
     }
 
     #[test]
@@ -516,7 +552,13 @@ mod tests {
             b.compact(32.0, &hot, Heat::Seething, &mut || 0.0);
         }
         assert!(b.inputs.is_empty());
-        assert_eq!(b.outputs, [Held { item: "x:ingot".into(), count: 1 }]);
+        assert_eq!(
+            b.outputs,
+            [Held {
+                item: "x:ingot".into(),
+                count: 1
+            }]
+        );
     }
 
     #[test]
@@ -526,8 +568,17 @@ mod tests {
         let recipes = [first, recipe(&[("x:ore", 1)], ("x:cold", 1), 100.0)];
         let mut b = Basin::default();
         b.put("x:ore", 1);
-        assert_eq!(b.ready(&recipes, Heat::None).unwrap().outputs[0].item, "x:cold");
-        assert_eq!(b.ready(&recipes, Heat::Kindled).unwrap().outputs[0].item, "x:hot");
-        assert_eq!(b.ready(&recipes, Heat::Seething).unwrap().outputs[0].item, "x:hot");
+        assert_eq!(
+            b.ready(&recipes, Heat::None).unwrap().outputs[0].item,
+            "x:cold"
+        );
+        assert_eq!(
+            b.ready(&recipes, Heat::Kindled).unwrap().outputs[0].item,
+            "x:hot"
+        );
+        assert_eq!(
+            b.ready(&recipes, Heat::Seething).unwrap().outputs[0].item,
+            "x:hot"
+        );
     }
 }

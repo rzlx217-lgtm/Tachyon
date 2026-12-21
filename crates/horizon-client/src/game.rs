@@ -2192,12 +2192,8 @@ impl Game<'_> {
         let fx = pos.x - f64::from(bx);
         let fy = pos.y - f64::from(by);
         let fz = pos.z - f64::from(bz);
-        let near_boundary = fx < 0.25
-            || fx > 0.75
-            || fy < 0.25
-            || fy > 0.75
-            || fz < 0.25
-            || fz > 0.75;
+        let near_boundary =
+            fx < 0.25 || fx > 0.75 || fy < 0.25 || fy > 0.75 || fz < 0.25 || fz > 0.75;
         if center == 0 || near_boundary {
             for [dx, dy, dz] in [
                 [1, 0, 0],
@@ -2237,8 +2233,12 @@ impl Game<'_> {
             * Mat4::from_translation(Vec3::new(0.0, 0.0, -0.248))
             * Mat4::from_scale(Vec3::new(scale, -scale, scale));
         let ink = match plate.block_id.as_str() {
-            "simulated:black_nameplate" | "simulated:blue_nameplate" | "simulated:brown_nameplate"
-            | "simulated:gray_nameplate" | "simulated:green_nameplate" | "simulated:purple_nameplate"
+            "simulated:black_nameplate"
+            | "simulated:blue_nameplate"
+            | "simulated:brown_nameplate"
+            | "simulated:gray_nameplate"
+            | "simulated:green_nameplate"
+            | "simulated:purple_nameplate"
             | "simulated:red_nameplate" => 0xFF_FFF6DD,
             _ => 0xFF_191617,
         };
@@ -2303,7 +2303,11 @@ impl Game<'_> {
             if !vessel_mat.is_finite() {
                 continue;
             }
-            let fallback_state = self.pack.assets.registry.default_state("minecraft:oak_planks");
+            let fallback_state = self
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:oak_planks");
             let mut states = std::collections::HashMap::new();
             let mut block_lights = std::collections::HashMap::new();
             for (index, b) in vessel.blocks.iter().enumerate() {
@@ -2324,29 +2328,32 @@ impl Game<'_> {
                 let light = horizon_client::block_entity_render::vertex_light(packed_light);
                 let registry = &self.pack.assets.registry;
                 let captured = b.state.as_deref().and_then(|text| {
-                    *states.entry(text).or_insert_with(|| self.block_state_id(text))
+                    *states
+                        .entry(text)
+                        .or_insert_with(|| self.block_state_id(text))
                 });
-                let state_id = captured.or_else(|| registry
-                    .default_state(&b.block_id)
-                    .and_then(|def_id| {
-                        let mut st = registry.state(def_id)?.clone();
-                        if let Some(v) = st.properties.get_mut("facing") {
-                            *v = b.facing.as_str().to_owned();
-                            registry.id(&st).or(Some(def_id))
-                        } else if let Some(v) = st.properties.get_mut("axis") {
-                            *v = match b.facing {
-                                mod_aeronautics::solid::Facing::East
-                                | mod_aeronautics::solid::Facing::West => "x",
-                                mod_aeronautics::solid::Facing::Up
-                                | mod_aeronautics::solid::Facing::Down => "y",
-                                _ => "z",
+                let state_id = captured
+                    .or_else(|| {
+                        registry.default_state(&b.block_id).and_then(|def_id| {
+                            let mut st = registry.state(def_id)?.clone();
+                            if let Some(v) = st.properties.get_mut("facing") {
+                                *v = b.facing.as_str().to_owned();
+                                registry.id(&st).or(Some(def_id))
+                            } else if let Some(v) = st.properties.get_mut("axis") {
+                                *v = match b.facing {
+                                    mod_aeronautics::solid::Facing::East
+                                    | mod_aeronautics::solid::Facing::West => "x",
+                                    mod_aeronautics::solid::Facing::Up
+                                    | mod_aeronautics::solid::Facing::Down => "y",
+                                    _ => "z",
+                                }
+                                .to_owned();
+                                registry.id(&st).or(Some(def_id))
+                            } else {
+                                Some(def_id)
                             }
-                            .to_owned();
-                            registry.id(&st).or(Some(def_id))
-                        } else {
-                            Some(def_id)
-                        }
-                    }))
+                        })
+                    })
                     .or(fallback_state);
                 let offset = glam::Vec3::new(
                     b.local[0] as f32 - com[0] as f32,
@@ -2359,33 +2366,62 @@ impl Game<'_> {
                     // Resolve both halves together so a missing partial falls back to
                     // the complete stationary model. Use one pose and light sample.
                     let catalog = &self.pack.render.model_catalog;
-                    let drive = vessel.drives.binary_search_by_key(&(index as u16), |r| r.index)
-                        .ok().map(|i| vessel.drives[i]);
+                    let drive = vessel
+                        .drives
+                        .binary_search_by_key(&(index as u16), |r| r.index)
+                        .ok()
+                        .map(|i| vessel.drives[i]);
                     let replacement = if b.block_id == "simulated:physics_assembler" {
-                        catalog.standalone(mod_aeronautics::ACTIVE_ASSEMBLER).map(|base| (base, None))
+                        catalog
+                            .standalone(mod_aeronautics::ACTIVE_ASSEMBLER)
+                            .map(|base| (base, None))
                     } else {
                         mod_aeronautics::rotor_models(b).and_then(|(base, rotor)| {
                             Some((catalog.standalone(base)?, Some(catalog.standalone(rotor)?)))
                         })
                     };
                     let center = glam::Vec3::splat(0.5);
-                    let around = |m| glam::Mat4::from_translation(center) * m * glam::Mat4::from_translation(-center);
+                    let around = |m| {
+                        glam::Mat4::from_translation(center)
+                            * m
+                            * glam::Mat4::from_translation(-center)
+                    };
                     if let Some((active, rotor)) = replacement
                         && let Ok(models) = catalog.collect_seeded(sid, 42)
                         && let Some((variant, _)) = models.first()
                     {
-                        let rows = horizon_assets::bake::BlockModelTransform::new(variant.rotations, false)
-                            .matrix_rows();
-                        let rotation = horizon_client::world_geometry::row_major_3x4(rows.as_flattened().try_into().unwrap());
+                        let rows = horizon_assets::bake::BlockModelTransform::new(
+                            variant.rotations,
+                            false,
+                        )
+                        .matrix_rows();
+                        let rotation = horizon_client::world_geometry::row_major_3x4(
+                            rows.as_flattened().try_into().unwrap(),
+                        );
                         let pose = block_mat * around(rotation);
                         self.baked_model_vertices([active], pose, |_| light, true, |_| None, out);
                         if let Some(rotor) = rotor {
-                            let angle = drive.map_or(vessel.propeller_angle, |r| r.rotation(partial as f32));
+                            let angle = drive
+                                .map_or(vessel.propeller_angle, |r| r.rotation(partial as f32));
                             let spin = around(glam::Mat4::from_rotation_y(angle));
-                            self.baked_model_vertices([rotor], pose * spin, |_| light, true, |_| None, out);
+                            self.baked_model_vertices(
+                                [rotor],
+                                pose * spin,
+                                |_| light,
+                                true,
+                                |_| None,
+                                out,
+                            );
                         }
-                    } else if matches!(b.block_id.as_str(), "create:shaft" | "create:cogwheel" | "create:large_cogwheel"
-                        | "create:mechanical_press" | "create:mechanical_mixer" | "create:millstone") {
+                    } else if matches!(
+                        b.block_id.as_str(),
+                        "create:shaft"
+                            | "create:cogwheel"
+                            | "create:large_cogwheel"
+                            | "create:mechanical_press"
+                            | "create:mechanical_mixer"
+                            | "create:millstone"
+                    ) {
                         use glam::{Mat4, Vec3};
                         let reading = drive.unwrap_or_default();
                         let id = b.block_id.as_str();
@@ -2394,17 +2430,46 @@ impl Game<'_> {
                             (_, f) => Vec3::from_array(f.unit().map(|n| n.abs() as f32)),
                         };
                         let [x, y, z] = b.local;
-                        let plane = if axis == Vec3::X { y + z } else if axis == Vec3::Y { x + z } else { x + y };
-                        let phase: f32 = if plane % 2 == 0 { 22.5 } else if id == "create:large_cogwheel" { 11.25 } else { 0.0 };
+                        let plane = if axis == Vec3::X {
+                            y + z
+                        } else if axis == Vec3::Y {
+                            x + z
+                        } else {
+                            x + y
+                        };
+                        let phase: f32 = if plane % 2 == 0 {
+                            22.5
+                        } else if id == "create:large_cogwheel" {
+                            11.25
+                        } else {
+                            0.0
+                        };
                         let angle = reading.rotation(partial as f32) + phase.to_radians();
                         let spin = around(Mat4::from_axis_angle(axis, angle));
                         let part = |name: &str, pose: Mat4, out: &mut Vec<_>| {
                             if let Some(model) = catalog.standalone(name) {
-                                self.baked_model_vertices([model], block_mat * pose, |_| light, true, |_| None, out);
+                                self.baked_model_vertices(
+                                    [model],
+                                    block_mat * pose,
+                                    |_| light,
+                                    true,
+                                    |_| None,
+                                    out,
+                                );
                             }
                         };
-                        let moving = matches!(id, "create:shaft" | "create:cogwheel" | "create:large_cogwheel");
-                        self.block_model_vertices(sid, 42, if moving { block_mat * spin } else { block_mat }, light, true, out);
+                        let moving = matches!(
+                            id,
+                            "create:shaft" | "create:cogwheel" | "create:large_cogwheel"
+                        );
+                        self.block_model_vertices(
+                            sid,
+                            42,
+                            if moving { block_mat * spin } else { block_mat },
+                            light,
+                            true,
+                            out,
+                        );
                         match id {
                             "create:millstone" => part("create:block/millstone/inner", spin, out),
                             "create:mechanical_mixer" => {
@@ -2412,20 +2477,45 @@ impl Game<'_> {
                                 let down = Mat4::from_translation(-Vec3::Y * drop);
                                 part("create:block/cogwheel_shaftless", spin, out);
                                 part("create:block/mechanical_mixer/pole", down, out);
-                                part("create:block/mechanical_mixer/head", down * around(Mat4::from_rotation_y(turn)), out);
+                                part(
+                                    "create:block/mechanical_mixer/head",
+                                    down * around(Mat4::from_rotation_y(turn)),
+                                    out,
+                                );
                             }
                             "create:mechanical_press" => {
                                 let yaw = match b.facing {
-                                    mod_aeronautics::solid::Facing::East => -std::f32::consts::FRAC_PI_2,
+                                    mod_aeronautics::solid::Facing::East => {
+                                        -std::f32::consts::FRAC_PI_2
+                                    }
                                     mod_aeronautics::solid::Facing::South => std::f32::consts::PI,
-                                    mod_aeronautics::solid::Facing::West => std::f32::consts::FRAC_PI_2,
+                                    mod_aeronautics::solid::Facing::West => {
+                                        std::f32::consts::FRAC_PI_2
+                                    }
                                     _ => 0.0,
                                 };
-                                let down = Mat4::from_translation(-Vec3::Y * reading.press_offset(partial as f32));
-                                part("create:block/mechanical_press/head", down * around(Mat4::from_rotation_y(yaw)), out);
-                                let shaft = if axis == Vec3::X { "create:shaft[axis=x]" } else { "create:shaft[axis=z]" };
+                                let down = Mat4::from_translation(
+                                    -Vec3::Y * reading.press_offset(partial as f32),
+                                );
+                                part(
+                                    "create:block/mechanical_press/head",
+                                    down * around(Mat4::from_rotation_y(yaw)),
+                                    out,
+                                );
+                                let shaft = if axis == Vec3::X {
+                                    "create:shaft[axis=x]"
+                                } else {
+                                    "create:shaft[axis=z]"
+                                };
                                 if let Some(sid) = self.block_state_id(shaft) {
-                                    self.block_model_vertices(sid, 42, block_mat * spin, light, true, out);
+                                    self.block_model_vertices(
+                                        sid,
+                                        42,
+                                        block_mat * spin,
+                                        light,
+                                        true,
+                                        out,
+                                    );
                                 }
                             }
                             _ => {}
@@ -2444,7 +2534,8 @@ impl Game<'_> {
                         self.special_block_model(sid, block_mat, packed_light, out);
                     }
                     self.lit_entity(start..out.len());
-                    if !vessel.name.is_empty() && mod_aeronautics::is_nameplate(&b.block_id)
+                    if !vessel.name.is_empty()
+                        && mod_aeronautics::is_nameplate(&b.block_id)
                         && block_world.distance_squared(camera) < 64.0 * 64.0
                     {
                         self.aeronautics_nameplate_text(b, &vessel.name, block_mat, light, out);
@@ -2580,12 +2671,16 @@ impl Game<'_> {
         let forward = pick_view_vector(self.yaw, self.pitch);
         if let Some(point) = self.touch_aim
             && self.camera_type == horizon_client::camera::CameraType::FirstPerson
-            && let Some(size) = self.renderer.as_ref().map(|r| [r.config.width, r.config.height])
+            && let Some(size) = self
+                .renderer
+                .as_ref()
+                .map(|r| [r.config.width, r.config.height])
         {
             let fov = self.locator_camera.map_or(70.0, |c| f64::from(c.3));
             let up = view_vector(self.yaw, self.pitch - 90.0);
             let aspect = f64::from(size[0]) / f64::from(size[1].max(1));
-            let dir = horizon_client::tachyon_touch::screen_direction(forward, up, point, aspect, fov);
+            let dir =
+                horizon_client::tachyon_touch::screen_direction(forward, up, point, aspect, fov);
             return Some((self.eye_position()?, dir));
         }
         Some((self.eye_position()?, forward))
@@ -9320,8 +9415,8 @@ impl Game<'_> {
                 (_, false) => KeyAction::Press,
                 (_, true) => KeyAction::Repeat,
             };
-            let last_owner = key_event.state != ElementState::Released
-                || !self.physical_keys.contains(&key);
+            let last_owner =
+                key_event.state != ElementState::Released || !self.physical_keys.contains(&key);
             if last_owner && self.debug_key(key, action) {
                 return;
             }
@@ -11523,9 +11618,7 @@ pub(in crate::game) fn bootstrap_mods(
 ) -> Result<()> {
     crate::entry::runtime_environment::capture_client_if_unset();
     native_hooks::install_block_contact_hooks();
-    options
-        .mods
-        .capture_code_switches(&settings.mods.disabled);
+    options.mods.capture_code_switches(&settings.mods.disabled);
     options.mods.select(game_dir, &settings.mods.enabled);
     static PROCESS_BOOTSTRAPPED: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);

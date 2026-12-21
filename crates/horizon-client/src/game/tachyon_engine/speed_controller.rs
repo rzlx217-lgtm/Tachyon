@@ -130,7 +130,10 @@ mod tests {
                     assert!(s.jammed.is_empty());
                 }
                 let s = kinetic::solve(
-                    &parts, &HashMap::from([(source, input)]), &HashSet::new(), &HashMap::new(),
+                    &parts,
+                    &HashMap::from([(source, input)]),
+                    &HashSet::new(),
+                    &HashMap::new(),
                 );
                 assert_eq!(s.speeds[&[0, 1, 0]], [DEFAULT_SPEED as f32; 2]);
             }
@@ -203,7 +206,10 @@ mod tests {
         assert_eq!(connection(controller, wheel, [0, 1, 0]), Some(false));
         assert_eq!(connection(wheel, controller, [0, -1, 0]), Some(true));
         for other in [
-            Part::Cog(Axis::Z), Part::LargeCog(Axis::X), Part::LargeCog(Axis::Y), Part::Shaft(Axis::Z),
+            Part::Cog(Axis::Z),
+            Part::LargeCog(Axis::X),
+            Part::LargeCog(Axis::Y),
+            Part::Shaft(Axis::Z),
         ] {
             assert_eq!(connection(controller, other, [0, 1, 0]), None);
         }

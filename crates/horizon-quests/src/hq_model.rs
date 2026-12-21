@@ -234,9 +234,9 @@ impl TaskKind {
     /// The progress at which the task is done.
     pub fn goal(&self) -> u64 {
         match self {
-            TaskKind::Item { count, .. } | TaskKind::Kill { count, .. } | TaskKind::Craft { count, .. } => {
-                u64::from(*count)
-            }
+            TaskKind::Item { count, .. }
+            | TaskKind::Kill { count, .. }
+            | TaskKind::Craft { count, .. } => u64::from(*count),
             TaskKind::XpLevels { levels } => u64::from(*levels),
             TaskKind::KineticSpeed { rpm } => u64::from(*rpm),
             TaskKind::Checkmark
@@ -265,8 +265,13 @@ impl TryFrom<String> for ItemMatch {
             Some(name) => (true, name),
             None => (false, text.as_str()),
         };
-        let id = resource_id(name).ok_or_else(|| format!("`{text}` is not an item id or a #tag"))?;
-        Ok(if tag { ItemMatch::Tag(id) } else { ItemMatch::Id(id) })
+        let id =
+            resource_id(name).ok_or_else(|| format!("`{text}` is not an item id or a #tag"))?;
+        Ok(if tag {
+            ItemMatch::Tag(id)
+        } else {
+            ItemMatch::Id(id)
+        })
     }
 }
 
@@ -309,11 +314,17 @@ pub enum RewardKind {
         max_count: Option<u32>,
     },
     /// Experience points.
-    Xp { points: u32 },
-    XpLevels { levels: u32 },
+    Xp {
+        points: u32,
+    },
+    XpLevels {
+        levels: u32,
+    },
     /// A console command, run with op level 4. `{player}` is the player's
     /// name and `{uuid}` their UUID.
-    Command { command: String },
+    Command {
+        command: String,
+    },
     /// A toast on the player's screen (a chat line for a client without the
     /// mod): the reward's `title`, with `text` under it.
     Toast {
@@ -321,9 +332,13 @@ pub enum RewardKind {
         text: String,
     },
     /// One entry of a reward table, drawn by weight.
-    Random { table: String },
+    Random {
+        table: String,
+    },
     /// One entry of a reward table, picked by the player in the book.
-    Choice { table: String },
+    Choice {
+        table: String,
+    },
 }
 
 impl RewardKind {
@@ -430,27 +445,42 @@ impl Progress {
     }
 
     pub fn has_claimed(&self, reward: &str, player: &str) -> bool {
-        self.claimed.get(reward).is_some_and(|players| players.contains(player))
+        self.claimed
+            .get(reward)
+            .is_some_and(|players| players.contains(player))
     }
 
     /// The table entry a random or choice reward gave `player` (anyone of
     /// the team for a team reward), when known.
     pub fn picked_for(&self, reward: &str, player: &str, team: bool) -> Option<u32> {
         let picks = self.picked.get(reward)?;
-        if team { picks.values().next().copied() } else { picks.get(player).copied() }
+        if team {
+            picks.values().next().copied()
+        } else {
+            picks.get(player).copied()
+        }
     }
 
     /// Whether reward `reward` is claimed as far as `player` goes: by them,
     /// or by anyone of the team for a team reward.
     pub fn claimed_for(&self, reward: &str, player: &str, team: bool) -> bool {
-        if team { self.claimed.get(reward).is_some_and(|players| !players.is_empty()) } else { self.has_claimed(reward, player) }
+        if team {
+            self.claimed
+                .get(reward)
+                .is_some_and(|players| !players.is_empty())
+        } else {
+            self.has_claimed(reward, player)
+        }
     }
 }
 
 /// Whether `id` can name a chapter, quest, task or reward: lowercase
 /// letters, digits, `_`, `-` and `.`.
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c))
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c))
 }
 
 /// `apple` or `minecraft:apple` → `minecraft:apple`. None when `text` is not
@@ -459,9 +489,12 @@ pub fn resource_id(text: &str) -> Option<String> {
     let (namespace, path) = text.split_once(':').unwrap_or(("minecraft", text));
     let ok = |part: &str, slash: bool| {
         !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c) || (slash && c == '/'))
+            && part.chars().all(|c| {
+                c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || "_-.".contains(c)
+                    || (slash && c == '/')
+            })
     };
     (ok(namespace, false) && ok(path, true)).then(|| format!("{namespace}:{path}"))
 }
@@ -491,8 +524,14 @@ mod tests {
 
     #[test]
     fn an_old_octagon_reads_as_a_hexagon() {
-        assert_eq!(serde_json::from_str::<Shape>(r#""octagon""#).unwrap(), Shape::Hexagon);
-        assert_eq!(serde_json::to_string(&Shape::Hexagon).unwrap(), r#""hexagon""#);
+        assert_eq!(
+            serde_json::from_str::<Shape>(r#""octagon""#).unwrap(),
+            Shape::Hexagon
+        );
+        assert_eq!(
+            serde_json::to_string(&Shape::Hexagon).unwrap(),
+            r#""hexagon""#
+        );
     }
 
     #[test]
@@ -525,16 +564,31 @@ mod tests {
         assert_eq!(wood.visibility, Visibility::Always);
         assert_eq!(
             wood.tasks[0].kind,
-            TaskKind::Item { item: ItemMatch::Tag("minecraft:logs".into()), count: 8, consume: false }
+            TaskKind::Item {
+                item: ItemMatch::Tag("minecraft:logs".into()),
+                count: 8,
+                consume: false
+            }
         );
-        assert_eq!(wood.rewards[0].kind, RewardKind::Item { item: "minecraft:apple".into(), count: 2, max_count: None });
+        assert_eq!(
+            wood.rewards[0].kind,
+            RewardKind::Item {
+                item: "minecraft:apple".into(),
+                count: 2,
+                max_count: None
+            }
+        );
         assert_eq!(wood.rewards[0].auto_claim, AutoClaim::Default);
         let table = &chapter.quests[1];
         assert_eq!((table.x, table.y), (2.0, -1.5));
         assert_eq!(table.visibility, Visibility::UntilDepsComplete);
         assert_eq!(
             table.tasks[0].kind,
-            TaskKind::Item { item: ItemMatch::Id("minecraft:crafting_table".into()), count: 1, consume: true }
+            TaskKind::Item {
+                item: ItemMatch::Id("minecraft:crafting_table".into()),
+                count: 1,
+                consume: true
+            }
         );
         assert_eq!(table.tasks[1].kind, TaskKind::Checkmark);
         assert_eq!(table.tasks[1].title.as_deref(), Some("Ready?"));
@@ -551,7 +605,11 @@ mod tests {
                 tasks: vec![Task {
                     id: "t".into(),
                     title: None,
-                    kind: TaskKind::Item { item: ItemMatch::Tag("minecraft:logs".into()), count: 4, consume: true },
+                    kind: TaskKind::Item {
+                        item: ItemMatch::Tag("minecraft:logs".into()),
+                        count: 4,
+                        consume: true,
+                    },
                 }],
                 rewards: vec![Reward {
                     id: "r".into(),
@@ -581,13 +639,20 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Task>(bad).is_err(), "{bad}");
         }
-        let err = serde_json::from_str::<Task>(r#"{ "type": "item", "item": "Oak Log" }"#).unwrap_err();
-        assert!(err.to_string().contains("`Oak Log` is not an item id"), "{err}");
+        let err =
+            serde_json::from_str::<Task>(r#"{ "type": "item", "item": "Oak Log" }"#).unwrap_err();
+        assert!(
+            err.to_string().contains("`Oak Log` is not an item id"),
+            "{err}"
+        );
     }
 
     #[test]
     fn settings_default_when_fields_are_missing() {
-        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), Settings::default());
+        assert_eq!(
+            serde_json::from_str::<Settings>("{}").unwrap(),
+            Settings::default()
+        );
         let settings: Settings = serde_json::from_str(
             r#"{ "progression": "flexible", "auto_claim_rewards": true,
                  "groups": [ { "id": "main", "title": "Main story" } ] }"#,
@@ -605,10 +670,17 @@ mod tests {
         progress.started.insert("c/q".into(), 10);
         progress.tasks.insert("c/q/t".into(), 3);
         progress.completed.insert("c/done".into(), 20);
-        progress.claimed.entry("c/done/r".into()).or_default().insert("steve".into());
+        progress
+            .claimed
+            .entry("c/done/r".into())
+            .or_default()
+            .insert("steve".into());
         let text = serde_json::to_string(&progress).unwrap();
         assert_eq!(serde_json::from_str::<Progress>(&text).unwrap(), progress);
-        assert_eq!(serde_json::from_str::<Progress>("{}").unwrap(), Progress::default());
+        assert_eq!(
+            serde_json::from_str::<Progress>("{}").unwrap(),
+            Progress::default()
+        );
 
         assert!(progress.is_started("c/q") && !progress.is_completed("c/q"));
         assert!(progress.is_started("c/done") && progress.is_completed("c/done"));
@@ -636,20 +708,50 @@ mod tests {
         assert_eq!(quest.repeat_cooldown, 300);
         let goals: Vec<u64> = quest.tasks.iter().map(|task| task.kind.goal()).collect();
         assert_eq!(goals, [8, 5, 1, 1, 1]);
-        assert_eq!(quest.tasks[0].kind, TaskKind::Craft { item: ItemMatch::Tag("minecraft:planks".into()), count: 8 });
-        assert_eq!(quest.tasks[3].kind, TaskKind::Location { dimension: None, from: [0, 60, 0], to: [16, 80, 16] });
-        assert_eq!(quest.rewards[1].kind, RewardKind::Toast { text: String::new() });
+        assert_eq!(
+            quest.tasks[0].kind,
+            TaskKind::Craft {
+                item: ItemMatch::Tag("minecraft:planks".into()),
+                count: 8
+            }
+        );
+        assert_eq!(
+            quest.tasks[3].kind,
+            TaskKind::Location {
+                dimension: None,
+                from: [0, 60, 0],
+                to: [16, 80, 16]
+            }
+        );
+        assert_eq!(
+            quest.rewards[1].kind,
+            RewardKind::Toast {
+                text: String::new()
+            }
+        );
         assert_eq!(quest.rewards[1].title.as_deref(), Some("Well done"));
-        let tables: Vec<Option<&str>> = quest.rewards.iter().map(|reward| reward.kind.table()).collect();
+        let tables: Vec<Option<&str>> = quest
+            .rewards
+            .iter()
+            .map(|reward| reward.kind.table())
+            .collect();
         assert_eq!(tables, [None, None, Some("loot"), Some("picks")]);
         // A quest that says nothing of it is done once, in any order.
         let plain = Quest::default();
         assert!(!plain.sequential_tasks && !plain.repeatable && plain.repeat_cooldown == 0);
         // A task or a reward missing what its type needs is refused.
-        for bad in [r#"{ "type": "xp_levels" }"#, r#"{ "type": "location", "from": [0, 0, 0] }"#, r#"{ "type": "dimension" }"#] {
+        for bad in [
+            r#"{ "type": "xp_levels" }"#,
+            r#"{ "type": "location", "from": [0, 0, 0] }"#,
+            r#"{ "type": "dimension" }"#,
+        ] {
             assert!(serde_json::from_str::<Task>(bad).is_err(), "{bad}");
         }
-        for bad in [r#"{ "type": "command" }"#, r#"{ "type": "random" }"#, r#"{ "type": "choice", "table": 3 }"#] {
+        for bad in [
+            r#"{ "type": "command" }"#,
+            r#"{ "type": "random" }"#,
+            r#"{ "type": "choice", "table": 3 }"#,
+        ] {
             assert!(serde_json::from_str::<Reward>(bad).is_err(), "{bad}");
         }
 
@@ -660,20 +762,34 @@ mod tests {
         .unwrap();
         assert_eq!((table.entries[0].weight, table.entries[1].weight), (1, 3));
         assert_eq!(table.entries[1].title.as_deref(), Some("Shiny"));
-        assert_eq!(table.entries[1].kind, RewardKind::Item { item: "minecraft:diamond".into(), count: 1, max_count: None });
+        assert_eq!(
+            table.entries[1].kind,
+            RewardKind::Item {
+                item: "minecraft:diamond".into(),
+                count: 1,
+                max_count: None
+            }
+        );
     }
 
     #[test]
     fn a_quest_that_started_over_still_counts_as_completed_once() {
         // A progress file written before repeats and advancements existed.
-        let mut progress: Progress = serde_json::from_str(r#"{ "completed": { "c/q": 5 } }"#).unwrap();
+        let mut progress: Progress =
+            serde_json::from_str(r#"{ "completed": { "c/q": 5 } }"#).unwrap();
         assert!(progress.repeats.is_empty() && progress.advancements.is_empty());
         assert!(progress.ever_completed("c/q") && !progress.ever_completed("c/other"));
         progress.completed.clear();
         assert!(!progress.ever_completed("c/q") && !progress.is_started("c/q"));
         progress.repeats.insert("c/q".into(), 2);
-        progress.advancements.insert("minecraft:story/mine_stone".into());
-        assert!(progress.ever_completed("c/q") && progress.is_started("c/q") && !progress.is_completed("c/q"));
+        progress
+            .advancements
+            .insert("minecraft:story/mine_stone".into());
+        assert!(
+            progress.ever_completed("c/q")
+                && progress.is_started("c/q")
+                && !progress.is_completed("c/q")
+        );
         let text = serde_json::to_string(&progress).unwrap();
         assert_eq!(serde_json::from_str::<Progress>(&text).unwrap(), progress);
     }
@@ -687,7 +803,10 @@ mod tests {
             assert!(!valid_id(bad), "{bad}");
         }
         assert_eq!(resource_id("apple").as_deref(), Some("minecraft:apple"));
-        assert_eq!(resource_id("create:gears/big").as_deref(), Some("create:gears/big"));
+        assert_eq!(
+            resource_id("create:gears/big").as_deref(),
+            Some("create:gears/big")
+        );
         for bad in ["", ":", "a:", ":b", "a:b:c", "Apple", "a b", "a/b:c"] {
             assert_eq!(resource_id(bad), None, "{bad}");
         }

@@ -34,17 +34,17 @@
 //! - Saved: Create's `GroupedItems`, `Phase`, `CountDown`, `Cover` and `ConnectedInput`, and
 //!   `Powered`, `BeforeCraft`, `Anchor` and `Since` of this port (`crafter_world.rs`).
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    ContainerAcceptsEvent, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack,
+    LevelHost, ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::crafter::{self as rules, Pointing, Use, UseCase};
 use create_kinetics::rules::crafter_grid::{Crafter, Phase};
 use create_kinetics::rules::redstone_link::view_vector;
 use create_kinetics::{Dir, Kind, Node, Pos};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, ContainerAcceptsEvent,
-    DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity,
-    ModContainer, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
-};
 
 use super::crafter_draw as draw;
 use super::crafter_world::{
@@ -126,8 +126,10 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         && own.slot.is_some()
         && (now + offset(pos)).rem_euclid(IDLE_CHECK) == 0;
     let insert_check = own.phase == Phase::Inserting && (now + offset(pos)).rem_euclid(LAZY) == 0;
-    let working = matches!(own.phase, Phase::Assembling | Phase::Exporting | Phase::Crafting)
-        && own.speed != 0.0
+    let working = matches!(
+        own.phase,
+        Phase::Assembling | Phase::Exporting | Phase::Crafting
+    ) && own.speed != 0.0
         || own.phase == Phase::Inserting;
     let edge = own.was_powered != powered;
     let gather = working || edge || idle_check;
@@ -169,8 +171,15 @@ fn update_tag(entity: &ModBlockEntity) -> Compound {
     if let Some(phase) = util::get(nbt, PHASE) {
         tag.insert(PHASE.into(), phase.clone());
     }
-    tag.insert(COVERED.into(), Tag::Byte(i8::from(util::boolean(nbt, COVERED))));
-    let anchor = if util::has(nbt, ANCHOR) { util::int(nbt, ANCHOR) } else { util::int(nbt, world::COUNT_DOWN) };
+    tag.insert(
+        COVERED.into(),
+        Tag::Byte(i8::from(util::boolean(nbt, COVERED))),
+    );
+    let anchor = if util::has(nbt, ANCHOR) {
+        util::int(nbt, ANCHOR)
+    } else {
+        util::int(nbt, world::COUNT_DOWN)
+    };
     tag.insert(ANCHOR.into(), Tag::Int(anchor));
     tag.insert(SINCE.into(), Tag::Long(util::long(nbt, SINCE)));
     for key in [GROUPED, BEFORE] {
@@ -179,7 +188,9 @@ fn update_tag(entity: &ModBlockEntity) -> Compound {
         }
     }
     let slot = entity.items.first().cloned().flatten();
-    let inventory = slot.as_ref().map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag);
+    let inventory = slot
+        .as_ref()
+        .map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag);
     tag.insert(draw::INVENTORY.into(), inventory);
     tag
 }
@@ -208,14 +219,20 @@ fn click(host: &mut dyn Host, pos: Pos, event_face: [i32; 3]) -> Flow {
     let main = hand(&*host, uuid, EquipmentSlot::MainHand);
     let off = hand(&*host, uuid, EquipmentSlot::OffHand);
     // The Wrench joins and turns (`use_item_on`); the arm selects the block (its own module).
-    if main.as_ref().is_some_and(|s| &*s.item == util::WRENCH || &*s.item == MECHANICAL_ARM) {
+    if main
+        .as_ref()
+        .is_some_and(|s| &*s.item == util::WRENCH || &*s.item == MECHANICAL_ARM)
+    {
         return Flow::Continue;
     }
     // Sneaking with anything in a hand skips the block's own use.
     if player.sneaking && (main.is_some() || off.is_some()) {
         return Flow::Continue;
     }
-    let (Some(entity), Some(facing)) = (host.mod_block_entity(pos), util::facing(&*host, pos, "facing")) else {
+    let (Some(entity), Some(facing)) = (
+        host.mod_block_entity(pos),
+        util::facing(&*host, pos, "facing"),
+    ) else {
         return Flow::Continue;
     };
     let slot = entity.items.first().cloned().flatten();
@@ -292,7 +309,8 @@ fn click(host: &mut dyn Host, pos: Pos, event_face: [i32; 3]) -> Flow {
 /// `EdgeInteractionHandler.onBlockActivated` with the Wrench: the direction of the strip the
 /// player's eye ray meets on the face clicked, if it joins a neighbour; joins or parts it.
 fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
-    let (Some(player), Some(facing)) = (host.acting_player(), util::facing(&*host, pos, "facing")) else {
+    let (Some(player), Some(facing)) = (host.acting_player(), util::facing(&*host, pos, "facing"))
+    else {
         return false;
     };
     let eye = [
@@ -303,7 +321,8 @@ fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
     let Some(hit) = rules::face_hit(pos, face, eye, view_vector(player.yaw, player.pitch)) else {
         return false;
     };
-    let solid = |host: &dyn Host, at: Pos| rules::face_covered(&host.block_collision(at), face.opposite());
+    let solid =
+        |host: &dyn Host, at: Pos| rules::face_covered(&host.block_collision(at), face.opposite());
     // `getConnectiveSides`: nothing if the face itself is covered.
     if solid(&*host, util::add(pos, face.normal())) {
         return false;
@@ -317,7 +336,9 @@ fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
         if solid(&*host, util::add(neighbour, face.normal())) {
             continue;
         }
-        let beside = (host.block(neighbour) == ID).then(|| util::facing(&*host, neighbour, "facing")).flatten();
+        let beside = (host.block(neighbour) == ID)
+            .then(|| util::facing(&*host, neighbour, "facing"))
+            .flatten();
         if rules::should_connect(facing, face, direction, beside) {
             candidates.push(direction);
         }
@@ -326,13 +347,25 @@ fn edge_click(host: &mut dyn Host, pos: Pos, face: Dir) -> bool {
         return false;
     };
     world::toggle_connection(host, pos, util::add(pos, direction.normal()));
-    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 0.1);
+    host.play_sound(
+        "minecraft:entity.item_frame.add_item",
+        util::centre(pos),
+        BLOCKS,
+        0.25,
+        0.1,
+    );
     true
 }
 
 impl Hooks for Crafters {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        for model in [draw::LID, draw::ARROW, draw::BELT_FRAME, draw::BELT, draw::COG] {
+        for model in [
+            draw::LID,
+            draw::ARROW,
+            draw::BELT_FRAME,
+            draw::BELT,
+            draw::COG,
+        ] {
             if !event.models.iter().any(|m| m == model) {
                 event.models.push(model.to_owned());
             }
@@ -384,7 +417,10 @@ impl Hooks for Crafters {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| update_tag(event.entity))
     }
 
@@ -413,11 +449,19 @@ impl Hooks for Crafters {
             let facing = level.state_with_property(event.state, "facing", facing.name())?;
             level.state_with_property(facing, "pointing", pointing.name())
         };
-        let placed_on = level.block_state(util::add([context.pos.x, context.pos.y, context.pos.z], clicked.opposite().normal()));
-        let behind = [Dir::North, Dir::South, Dir::West, Dir::East].into_iter().find(|facing| {
-            Pointing::ALL.iter().any(|p| state(*facing, *p) == Some(placed_on))
-        });
-        let (facing, pointing) = rules::placement(clicked, towards_player, context.sneaking, behind);
+        let placed_on = level.block_state(util::add(
+            [context.pos.x, context.pos.y, context.pos.z],
+            clicked.opposite().normal(),
+        ));
+        let behind = [Dir::North, Dir::South, Dir::West, Dir::East]
+            .into_iter()
+            .find(|facing| {
+                Pointing::ALL
+                    .iter()
+                    .any(|p| state(*facing, *p) == Some(placed_on))
+            });
+        let (facing, pointing) =
+            rules::placement(clicked, towards_player, context.sneaking, behind);
         state(facing, pointing).map(Some)
     }
 
@@ -441,9 +485,16 @@ impl Hooks for Crafters {
             if edge_click(host, pos, face) {
                 return;
             }
-            let Some(facing) = util::facing(&*host, pos, "facing") else { return };
-            let pointing = host.block_property(pos, "pointing").as_deref().and_then(Pointing::from_name);
-            if face == facing && let Some(pointing) = pointing {
+            let Some(facing) = util::facing(&*host, pos, "facing") else {
+                return;
+            };
+            let pointing = host
+                .block_property(pos, "pointing")
+                .as_deref()
+                .and_then(Pointing::from_name);
+            if face == facing
+                && let Some(pointing) = pointing
+            {
                 host.set_block_property(pos, "pointing", pointing.cycle().name());
             }
         })
@@ -459,9 +510,17 @@ impl Hooks for Crafters {
         let Some(facing) = util::facing(&*host, pos, "facing") else {
             return Flow::Continue;
         };
-        let covered = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, COVERED));
+        let covered = host
+            .mod_block_entity(pos)
+            .is_some_and(|e| util::boolean(&e.nbt, COVERED));
         if covered {
-            util::spawn_item(host, util::centre(pos), &ItemStack::new(COVER, 1), [0.0; 3], 10);
+            util::spawn_item(
+                host,
+                util::centre(pos),
+                &ItemStack::new(COVER, 1),
+                [0.0; 3],
+                10,
+            );
         }
         world::eject_whole_grid(host, pos);
         world::part_from_neighbours(host, pos, facing);

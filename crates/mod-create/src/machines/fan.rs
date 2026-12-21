@@ -34,22 +34,22 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::fan_particles::{self as particles, Particle};
-use create_kinetics::rules::fan::{
-    self, Aabb, Cell, Flame, Heat, Kind, Known, Passage, Progress, Segment,
-};
-use create_kinetics::{Dir, Kind as NodeKind, Node, Pos, looking};
 use crate::compat::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
-    EntityRef, Flow, Hooks, Holder, Host, ItemStack, LevelHost, NativeEffect, NativeServerPlayer,
-    NetFromServerEvent, ParticleOptions, ParticleType, RandomSource, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
+    EntityRef, Flow, Holder, Hooks, Host, ItemStack, LevelHost, NativeEffect, NativeServerPlayer,
+    NetFromServerEvent, ParticleOptions, ParticleType, RandomSource, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::fan::{
+    self, Aabb, Cell, Flame, Heat, Kind, Known, Passage, Progress, Segment,
+};
+use create_kinetics::rules::fan_particles::{self as particles, Particle};
+use create_kinetics::{Dir, Kind as NodeKind, Node, Pos, looking};
 
 use crate::compat::recipe_lookup::{self, Found, Input};
-use create_kinetics::rules::vanilla_recipes;
 use crate::{kinetic, util};
+use create_kinetics::rules::vanilla_recipes;
 
 pub const ID: &str = "create:encased_fan";
 const PROPELLER: &str = "create:block/encased_fan/propeller";
@@ -196,7 +196,13 @@ impl Hooks for Fan {
         else {
             return;
         };
-        draw(host, &mut *event.draw, facing, kinetic::speed(event.entity), event.pos);
+        draw(
+            host,
+            &mut *event.draw,
+            facing,
+            kinetic::speed(event.entity),
+            event.pos,
+        );
     }
 
     /// `EncasedFanBlock.getStateForPlacement`, without the chute and the shaft beside it: the
@@ -211,7 +217,11 @@ impl Hooks for Fan {
             return None;
         }
         let look = looking(context.yaw, context.pitch);
-        let facing = if context.sneaking { look } else { look.opposite() };
+        let facing = if context.sneaking {
+            look
+        } else {
+            look.opposite()
+        };
         level
             .state_with_property(event.state, "facing", facing.name())
             .map(Some)
@@ -285,7 +295,11 @@ pub(super) fn draw(
 
 fn offset(pos: Pos, direction: Dir, steps: i32) -> Pos {
     let n = direction.normal();
-    [pos[0] + n[0] * steps, pos[1] + n[1] * steps, pos[2] + n[2] * steps]
+    [
+        pos[0] + n[0] * steps,
+        pos[1] + n[1] * steps,
+        pos[2] + n[2] * steps,
+    ]
 }
 
 /// One server tick of the fan's current at `pos`.
@@ -325,7 +339,14 @@ fn tick_current(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32) {
 }
 
 /// `AirCurrent.rebuild`: how far the air gets, what it passes through, and where it is.
-fn rebuild(host: &dyn Host, dimension: &'static str, pos: Pos, facing: Dir, speed: f32, c: &mut Current) {
+fn rebuild(
+    host: &dyn Host,
+    dimension: &'static str,
+    pos: Pos,
+    facing: Dir,
+    speed: f32,
+    c: &mut Current,
+) {
     let max = fan::max_distance(speed);
     c.pushing = fan::pushing(speed, facing);
     let level = host.level(dimension);
@@ -359,7 +380,10 @@ fn probe(
     const E: f64 = 1e-4;
     let [x, y, z] = at.map(f64::from);
     let boxes: Vec<Aabb> = host
-        .collision_boxes(dimension, [x + E, y + E, z + E, x + 1.0 - E, y + 1.0 - E, z + 1.0 - E])
+        .collision_boxes(
+            dimension,
+            [x + E, y + E, z + E, x + 1.0 - E, y + 1.0 - E, z + 1.0 - E],
+        )
         .into_iter()
         .map(|b| [b[0] - x, b[1] - y, b[2] - z, b[3] - x, b[4] - y, b[5] - z])
         .collect();
@@ -456,7 +480,9 @@ pub(super) fn set_velocity(host: &mut dyn Host, body: &Body, velocity: [f64; 3])
         Some(player) => {
             let mut data = Vec::with_capacity(12);
             for axis in 0..3 {
-                data.extend_from_slice(&((velocity[axis] - body.velocity[axis]) as f32).to_le_bytes());
+                data.extend_from_slice(
+                    &((velocity[axis] - body.velocity[axis]) as f32).to_le_bytes(),
+                );
             }
             let _ = host.net_send_to_player(player.uuid, PUSH_CHANNEL, &data);
         }
@@ -488,9 +514,9 @@ fn find_entities(host: &mut dyn Host, dimension: &str, min: [f64; 3], max: [f64;
         }
         let touching = match host.entity_bounding_box(entity) {
             Some(bounds) => meets(bounds, min, max),
-            None => host.entity_position(entity).is_some_and(|p| {
-                (0..3).all(|i| min[i] <= p[i] && p[i] <= max[i])
-            }),
+            None => host
+                .entity_position(entity)
+                .is_some_and(|p| (0..3).all(|i| min[i] <= p[i] && p[i] <= max[i])),
         };
         if touching {
             ids.push(id);
@@ -531,8 +557,14 @@ fn affect_entities(
             .map(|i| (body.position[i] - centre[i]).powi(2))
             .sum::<f64>()
             .sqrt();
-        let velocity =
-            fan::push_velocity(body.velocity, flow, speed, body.sneaking, from_centre, c.reach);
+        let velocity = fan::push_velocity(
+            body.velocity,
+            flow,
+            speed,
+            body.sneaking,
+            from_centre,
+            c.reach,
+        );
         set_velocity(host, &body, velocity);
 
         let distance = fan::aligned_distance_to_face(pos, facing, body.position);
@@ -562,7 +594,8 @@ fn players_near(host: &mut dyn Host, dimension: &str, at: [f64; 3]) -> bool {
     players.is_empty()
         || players.iter().any(|p| {
             p.dimension == dimension
-                && (0..3).map(|i| (p.position[i] - at[i]).powi(2)).sum::<f64>() <= PARTICLE_RANGE * PARTICLE_RANGE
+                && (0..3).map(|i| (p.position[i] - at[i]).powi(2)).sum::<f64>()
+                    <= PARTICLE_RANGE * PARTICLE_RANGE
         })
 }
 
@@ -570,9 +603,14 @@ fn players_near(host: &mut dyn Host, dimension: &str, at: [f64; 3]) -> bool {
 fn send_particle(host: &mut dyn Host, particle: Particle, at: [f64; 3], velocity: [f64; 3]) {
     let simple = |ty| (ParticleOptions::simple(ty), None);
     let (options, state) = match particle {
-        Particle::Dust(colour, scale) => (ParticleOptions::dust(particles::rgb(colour), scale), None),
+        Particle::Dust(colour, scale) => {
+            (ParticleOptions::dust(particles::rgb(colour), scale), None)
+        }
         Particle::Flame => simple(ParticleType::Flame),
-        Particle::LavaBlock => (ParticleOptions::simple(ParticleType::Block), host.default_state("minecraft:lava")),
+        Particle::LavaBlock => (
+            ParticleOptions::simple(ParticleType::Block),
+            host.default_state("minecraft:lava"),
+        ),
         Particle::Bubble => simple(ParticleType::Bubble),
         Particle::BubblePop => simple(ParticleType::BubblePop),
         Particle::Smoke => simple(ParticleType::Smoke),
@@ -596,7 +634,9 @@ fn spawn_flow(host: &mut dyn Host, dimension: &str, pos: Pos, facing: Dir, c: &C
         bounds,
     };
     let runs = {
-        let Some(random) = host.level_random(dimension) else { return };
+        let Some(random) = host.level_random(dimension) else {
+            return;
+        };
         particles::spawn(&flow, &mut || random.next_float())
     };
     if runs.is_empty() || !players_near(host, dimension, util::centre(pos)) {
@@ -614,7 +654,9 @@ fn spawn_flow(host: &mut dyn Host, dimension: &str, pos: Pos, facing: Dir, c: &C
 /// not the engine can process the stack, as Create's client does).
 fn item_sparks(host: &mut dyn Host, dimension: &str, kind: Kind, at: [f64; 3]) {
     let sparks = {
-        let Some(random) = host.level_random(dimension) else { return };
+        let Some(random) = host.level_random(dimension) else {
+            return;
+        };
         particles::processing_particles(kind, at, &mut || random.next_float())
     };
     for spark in sparks {
@@ -626,13 +668,22 @@ fn item_sparks(host: &mut dyn Host, dimension: &str, kind: Kind, at: [f64; 3]) {
 
 /// `getRecipeFor(type, new SingleRecipeInput(stack), level).filter(CAN_BE_AUTOMATED)`: the engine's
 /// recipe matcher, `LevelRef::recipe_for`, for a vanilla cooking type (data packs included).
-fn cooking(host: &dyn Host, dimension: &str, recipe_type: &str, stack: &ItemStack) -> Option<Option<Found>> {
+fn cooking(
+    host: &dyn Host,
+    dimension: &str,
+    recipe_type: &str,
+    stack: &ItemStack,
+) -> Option<Option<Found>> {
     let found = recipe_lookup::lookup(host, dimension, recipe_type, &Input::Single(stack)).ok()?;
     Some(found.filter(|found| vanilla_recipes::can_be_automated(&found.id)))
 }
 
 /// `BlastingType`'s `getRecipeFor(SMELTING).or(BLASTING)`, either lookup possibly unanswered.
-fn smelting_or_blasting(host: &dyn Host, dimension: &str, stack: &ItemStack) -> Option<Option<Found>> {
+fn smelting_or_blasting(
+    host: &dyn Host,
+    dimension: &str,
+    stack: &ItemStack,
+) -> Option<Option<Found>> {
     match cooking(host, dimension, SMELTING, stack)? {
         Some(found) => Some(Some(found)),
         None => cooking(host, dimension, BLASTING, stack),
@@ -640,20 +691,27 @@ fn smelting_or_blasting(host: &dyn Host, dimension: &str, stack: &ItemStack) -> 
 }
 
 /// `type.canProcess(stack, level)`; `None` where the engine could not answer (asked again next tick).
-fn type_can_process(host: &dyn Host, dimension: &str, kind: Kind, stack: &ItemStack) -> Option<bool> {
+fn type_can_process(
+    host: &dyn Host,
+    dimension: &str,
+    kind: Kind,
+    stack: &ItemStack,
+) -> Option<bool> {
     match kind {
         Kind::Smoking => Some(cooking(host, dimension, SMOKING, stack)?.is_some()),
         Kind::Blasting => {
             let smelting = cooking(host, dimension, SMELTING, stack).map(|found| found.is_some());
             let blasting = cooking(host, dimension, BLASTING, stack).map(|found| found.is_some());
             // `stack.has(DataComponents.FIRE_RESISTANT)`, asked only when no recipe takes it.
-            let resistant = || host.server_item_in_tag(stack, fan::FIRE_RESISTANT_TAG).unwrap_or(false);
+            let resistant = || {
+                host.server_item_in_tag(stack, fan::FIRE_RESISTANT_TAG)
+                    .unwrap_or(false)
+            };
             fan::blasting_can_process_if_known(smelting, blasting, resistant)
         }
-        Kind::Splashing | Kind::Haunting => Some(
-            kind.recipe_type()
-                .is_some_and(|recipe_type| crate::recipes::for_stack(host, recipe_type, stack).is_some()),
-        ),
+        Kind::Splashing | Kind::Haunting => Some(kind.recipe_type().is_some_and(|recipe_type| {
+            crate::recipes::for_stack(host, recipe_type, stack).is_some()
+        })),
     }
 }
 
@@ -664,7 +722,10 @@ fn cooked(host: &dyn Host, stack: &ItemStack, recipe: &Found) -> Vec<ItemStack> 
     let max = host.max_stack_size(&out.item).unwrap_or(64);
     fan::multiplied(stack.count, out.count, max)
         .into_iter()
-        .map(|count| ItemStack { count, ..out.clone() })
+        .map(|count| ItemStack {
+            count,
+            ..out.clone()
+        })
         .collect()
 }
 
@@ -688,12 +749,12 @@ fn type_process(
             let smoking = cooking(host, dimension, SMOKING, stack);
             let smelting = smelting_or_blasting(host, dimension, stack);
             // `ItemStack.isSameItem` of the two results.
-            let same = || {
-                matches!((&smoking, &smelting), (Some(Some(a)), Some(Some(b))) if a.output.item == b.output.item)
-            };
+            let same = || matches!((&smoking, &smelting), (Some(Some(a)), Some(Some(b))) if a.output.item == b.output.item);
             let known = |answer: &Option<Option<Found>>| answer.as_ref().map(Option::is_some);
             match fan::blast_if_known(known(&smelting), known(&smoking), same)? {
-                fan::Blast::Smelt => smelting.flatten().map(|recipe| cooked(host, stack, &recipe)),
+                fan::Blast::Smelt => smelting
+                    .flatten()
+                    .map(|recipe| cooked(host, stack, &recipe)),
                 fan::Blast::Destroy => Some(Vec::new()),
             }
         }
@@ -715,14 +776,21 @@ fn type_process(
 /// `FanProcessing.canProcess` and `applyProcessing` for an item entity, one tick.
 fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, velocity: [f64; 3]) {
     let holder = Holder::Entity(body.id);
-    let mut progress = PROCESSING.get_existing(host.new_server(), holder).ok().flatten();
+    let mut progress = PROCESSING
+        .get_existing(host.new_server(), holder)
+        .ok()
+        .flatten();
     let known = fan::can_process(progress.as_ref(), kind);
     if known == Known::No {
         return;
     }
     // The stack itself, from the item entities (`Body` has none).
     let Some(item) = host
-        .item_entities(dimension, body.position.map(|v| v - 0.01), body.position.map(|v| v + 0.01))
+        .item_entities(
+            dimension,
+            body.position.map(|v| v - 0.01),
+            body.position.map(|v| v + 0.01),
+        )
         .into_iter()
         .find(|item| item.id == body.id)
     else {
@@ -731,7 +799,9 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
     let stack = item.stack;
     if known == Known::Ask {
         // The engine could not answer: leave the item alone, ask again next tick, remember nothing.
-        let Some(can) = type_can_process(host, dimension, kind, &stack) else { return };
+        let Some(can) = type_can_process(host, dimension, kind, &stack) else {
+            return;
+        };
         if !can {
             // Create asks again every tick; remembering the answer for this type (`Time` -1, as a
             // belt remembers it) saves the recipe lookups.
@@ -751,7 +821,11 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
     let Some(mut stacks) = type_process(host, dimension, kind, &stack) else {
         // Nothing decided (the engine could not answer): keep the last tick of processing time so
         // the next tick asks again, and not the -1 that would make the item "not processable".
-        let mut state = PROCESSING.get_existing(host.new_server(), holder).ok().flatten().unwrap_or_default();
+        let mut state = PROCESSING
+            .get_existing(host.new_server(), holder)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         state.time = 1;
         let _ = PROCESSING.set(host.new_server(), holder, state);
         return;
@@ -792,8 +866,22 @@ fn affect_entity(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body) 
                 );
             }
         }
-        Kind::Blasting => burn(host, dimension, body, fan::BLASTING_FIRE_TICKS, fan::BLASTING_DAMAGE, "create:fan_lava"),
-        Kind::Smoking => burn(host, dimension, body, fan::SMOKING_FIRE_TICKS, fan::SMOKING_DAMAGE, "create:fan_fire"),
+        Kind::Blasting => burn(
+            host,
+            dimension,
+            body,
+            fan::BLASTING_FIRE_TICKS,
+            fan::BLASTING_DAMAGE,
+            "create:fan_lava",
+        ),
+        Kind::Smoking => burn(
+            host,
+            dimension,
+            body,
+            fan::SMOKING_FIRE_TICKS,
+            fan::SMOKING_DAMAGE,
+            "create:fan_fire",
+        ),
         Kind::Haunting => {
             // Only a player's effects can be changed through the `Host`.
             if let Some(player) = &body.player {

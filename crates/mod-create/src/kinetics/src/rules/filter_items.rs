@@ -963,16 +963,25 @@ pub fn is_equipable(item: &str) -> bool {
 }
 
 pub fn max_damage(item: &str) -> Option<u32> {
-    MAX_DAMAGE.iter().find(|(id, _)| *id == item).map(|(_, damage)| *damage)
+    MAX_DAMAGE
+        .iter()
+        .find(|(id, _)| *id == item)
+        .map(|(_, damage)| *damage)
 }
 
 pub fn enchant_max(id: &str) -> Option<u32> {
-    ENCHANT_MAX.iter().find(|(name, _)| *name == id).map(|(_, level)| *level)
+    ENCHANT_MAX
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, level)| *level)
 }
 
 /// The fluid a bucket holds: `Some("")` for an empty bucket, none for another item.
 pub fn bucket_fluid(item: &str) -> Option<&'static str> {
-    BUCKETS.iter().find(|(id, _)| *id == item).map(|(_, fluid)| *fluid)
+    BUCKETS
+        .iter()
+        .find(|(id, _)| *id == item)
+        .map(|(_, fluid)| *fluid)
 }
 
 #[cfg(test)]
@@ -988,7 +997,10 @@ mod tests {
         assert!(!is_equipable("minecraft:shield"));
         assert_eq!(max_damage("minecraft:diamond_sword"), Some(1561));
         assert_eq!(enchant_max("minecraft:sharpness"), Some(5));
-        assert_eq!(bucket_fluid("minecraft:water_bucket"), Some("minecraft:water"));
+        assert_eq!(
+            bucket_fluid("minecraft:water_bucket"),
+            Some("minecraft:water")
+        );
         assert!(ITEM_TAGS.contains(&"minecraft:logs"));
     }
 }

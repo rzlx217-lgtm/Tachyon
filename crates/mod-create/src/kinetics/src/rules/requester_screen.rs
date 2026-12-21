@@ -20,7 +20,7 @@
 use super::gui_textures::Gui;
 use super::gui_textures_logistics as art;
 use super::item_screen::{ADDRESS_LENGTH, INVENTORY_SLOTS, LIST_SEP, PART_SEP, SEP};
-use super::redstone_requester::{Requester, GHOST_SLOTS};
+use super::redstone_requester::{GHOST_SLOTS, Requester};
 use super::trains::station_screen::{Rect, TextField};
 use crate::Pos;
 
@@ -73,7 +73,12 @@ pub fn ghost_rect(i: usize) -> Rect {
 /// The confirm button (`x + bgWidth - 30`, `y + bgHeight - 25`), the "allow partial" button (`x + 12`) and the "must send all" button
 /// (`x + 12 + 18`), all 18 x 18.
 pub fn confirm_button() -> Rect {
-    Rect::new(art::REDSTONE_REQUESTER.w - 30, art::REDSTONE_REQUESTER.h - 25, 18, 18)
+    Rect::new(
+        art::REDSTONE_REQUESTER.w - 30,
+        art::REDSTONE_REQUESTER.h - 25,
+        18,
+        18,
+    )
 }
 
 pub fn partial_button() -> Rect {
@@ -146,7 +151,12 @@ pub fn scrolled_amount(amount: i32, scroll: f64, shift: bool) -> i32 {
 
 /// The part of the text the box shows: from where it starts to where it ends, in characters, so the cursor stays in view and the line
 /// fits `width` (`EditBox.displayPos`). `measure` is the width of a piece of text.
-pub fn visible_text(text: &[char], cursor: usize, width: f32, measure: &dyn Fn(&str) -> f32) -> (usize, usize) {
+pub fn visible_text(
+    text: &[char],
+    cursor: usize,
+    width: f32,
+    measure: &dyn Fn(&str) -> f32,
+) -> (usize, usize) {
     let cursor = cursor.min(text.len());
     let piece = |a: usize, b: usize| -> String { text[a..b].iter().collect() };
     let mut start = 0;
@@ -191,11 +201,22 @@ impl View {
     }
 
     /// The screen's view of a requester's state: the stacks fill the slots in order (`createGhostInventory`).
-    pub fn of<K>(pos: Pos, state: &Requester<K>, id_of: &dyn Fn(&K) -> String, inventory: Vec<Option<(String, u32)>>) -> View {
+    pub fn of<K>(
+        pos: Pos,
+        state: &Requester<K>,
+        id_of: &dyn Fn(&K) -> String,
+        inventory: Vec<Option<(String, u32)>>,
+    ) -> View {
         let mut view = View::new(pos);
         view.address = state.encoded_target_address.clone();
         view.allow_partial = state.allow_partial_requests;
-        for (i, (key, count)) in state.encoded_request.stacks.iter().enumerate().take(GHOST_SLOTS) {
+        for (i, (key, count)) in state
+            .encoded_request
+            .stacks
+            .iter()
+            .enumerate()
+            .take(GHOST_SLOTS)
+        {
             view.ghosts[i] = Some(id_of(key));
             view.amounts[i] = (*count).clamp(1, i32::MAX as u32) as i32;
         }
@@ -209,7 +230,10 @@ impl View {
     }
 
     pub fn inventory_item(&self, slot: usize) -> Option<&str> {
-        self.inventory.get(slot).and_then(|s| s.as_ref()).map(|(id, _)| id.as_str())
+        self.inventory
+            .get(slot)
+            .and_then(|s| s.as_ref())
+            .map(|(id, _)| id.as_str())
     }
 
     pub fn encode(&self) -> String {
@@ -218,7 +242,12 @@ impl View {
             format!("{},{},{}", self.pos[0], self.pos[1], self.pos[2]),
             self.address.clone(),
             u8::from(self.allow_partial).to_string(),
-            join(self.ghosts.iter().map(|g| g.clone().unwrap_or_default()).collect()),
+            join(
+                self.ghosts
+                    .iter()
+                    .map(|g| g.clone().unwrap_or_default())
+                    .collect(),
+            ),
             join(self.amounts.iter().map(i32::to_string).collect()),
             encode_inventory(&self.inventory),
         ]
@@ -228,11 +257,24 @@ impl View {
     pub fn decode(text: &str) -> Option<View> {
         let mut parts = text.splitn(6, SEP);
         let pos = decode_pos(parts.next()?)?;
-        let address: String = parts.next()?.chars().filter(|c| !c.is_control()).take(ADDRESS_LENGTH).collect();
+        let address: String = parts
+            .next()?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(ADDRESS_LENGTH)
+            .collect();
         let allow_partial = parts.next()? == "1";
-        let mut ghosts: Vec<Option<String>> = parts.next()?.split(LIST_SEP).map(|g| (!g.is_empty()).then(|| g.to_owned())).collect();
+        let mut ghosts: Vec<Option<String>> = parts
+            .next()?
+            .split(LIST_SEP)
+            .map(|g| (!g.is_empty()).then(|| g.to_owned()))
+            .collect();
         ghosts.resize(GHOST_SLOTS, None);
-        let mut amounts: Vec<i32> = parts.next()?.split(LIST_SEP).map(|a| a.parse().unwrap_or(1).max(1)).collect();
+        let mut amounts: Vec<i32> = parts
+            .next()?
+            .split(LIST_SEP)
+            .map(|a| a.parse().unwrap_or(1).max(1))
+            .collect();
         amounts.resize(GHOST_SLOTS, 1);
         let mut view = View::new(pos);
         view.address = address;
@@ -252,7 +294,11 @@ fn decode_pos(text: &str) -> Option<Pos> {
 pub fn encode_inventory(inventory: &[Option<(String, u32)>]) -> String {
     inventory
         .iter()
-        .map(|s| s.as_ref().map(|(id, n)| format!("{id}*{n}")).unwrap_or_default())
+        .map(|s| {
+            s.as_ref()
+                .map(|(id, n)| format!("{id}*{n}"))
+                .unwrap_or_default()
+        })
         .collect::<Vec<_>>()
         .join(&LIST_SEP.to_string())
 }
@@ -293,7 +339,9 @@ impl Slot {
 
     fn decode(text: &str) -> Slot {
         let mut p = text.splitn(3, PART_SEP);
-        let (Some(tag), Some(index), Some(id)) = (p.next(), p.next().and_then(|i| i.parse().ok()), p.next()) else {
+        let (Some(tag), Some(index), Some(id)) =
+            (p.next(), p.next().and_then(|i| i.parse().ok()), p.next())
+        else {
             return Slot::Empty;
         };
         match tag {
@@ -327,13 +375,27 @@ impl Edit {
 
     pub fn decode(text: &str) -> Option<Edit> {
         let mut parts = text.splitn(4, SEP);
-        let address = parts.next()?.chars().filter(|c| !c.is_control()).take(ADDRESS_LENGTH).collect();
+        let address = parts
+            .next()?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(ADDRESS_LENGTH)
+            .collect();
         let allow_partial = parts.next()? == "1";
         let mut slots: Vec<Slot> = parts.next()?.split(LIST_SEP).map(Slot::decode).collect();
         slots.resize(GHOST_SLOTS, Slot::Empty);
-        let mut amounts: Vec<i32> = parts.next()?.split(LIST_SEP).map(|a| a.parse().unwrap_or(1).max(AMOUNT_MIN)).collect();
+        let mut amounts: Vec<i32> = parts
+            .next()?
+            .split(LIST_SEP)
+            .map(|a| a.parse().unwrap_or(1).max(AMOUNT_MIN))
+            .collect();
         amounts.resize(GHOST_SLOTS, 1);
-        Some(Edit { address, allow_partial, slots, amounts })
+        Some(Edit {
+            address,
+            allow_partial,
+            slots,
+            amounts,
+        })
     }
 }
 
@@ -353,7 +415,11 @@ pub fn apply_edit<K: Clone + PartialEq>(
     for (i, slot) in edit.slots.iter().enumerate().take(GHOST_SLOTS) {
         let key = match slot {
             Slot::Empty => None,
-            Slot::Keep(index, id) => current.get(*index).map(|(key, _)| key).filter(|key| id_of(key) == *id).cloned(),
+            Slot::Keep(index, id) => current
+                .get(*index)
+                .map(|(key, _)| key)
+                .filter(|key| id_of(key) == *id)
+                .cloned(),
             Slot::Inventory(index, id) => from_inventory(*index, id),
         };
         if key.is_some() {
@@ -394,7 +460,11 @@ impl Screen {
             .ghosts
             .iter()
             .enumerate()
-            .map(|(i, ghost)| ghost.as_ref().map_or(Slot::Empty, |id| Slot::Keep(i, id.clone())))
+            .map(|(i, ghost)| {
+                ghost
+                    .as_ref()
+                    .map_or(Slot::Empty, |id| Slot::Keep(i, id.clone()))
+            })
             .collect();
         Screen {
             amounts: view.amounts.iter().map(|a| (*a).max(AMOUNT_MIN)).collect(),
@@ -445,20 +515,31 @@ impl Screen {
 
     /// `GhostItemMenu.clicked` on a ghost slot: with an item on the cursor the slot becomes one of it, without it empties.
     fn click_ghost(&mut self, i: usize) {
-        let from = self.carried.and_then(|c| self.view.inventory_item(c).map(|id| (c, id.to_owned())));
+        let from = self
+            .carried
+            .and_then(|c| self.view.inventory_item(c).map(|id| (c, id.to_owned())));
         self.set_ghost(i, from);
     }
 
     /// `quickMoveStack` of an inventory slot: the first empty ghost slot takes a copy (repeats are allowed).
     fn quick_move(&mut self, slot: usize) {
-        let Some(id) = self.view.inventory_item(slot).map(str::to_owned) else { return };
+        let Some(id) = self.view.inventory_item(slot).map(str::to_owned) else {
+            return;
+        };
         if let Some(i) = (0..GHOST_SLOTS).find(|i| self.ghost(*i).is_none()) {
             self.set_ghost(i, Some((slot, id)));
         }
     }
 
     /// A click at `mouse` with the window's corner at `(left, top)`; `button` 0 left, 1 right.
-    pub fn click(&mut self, left: i32, top: i32, mouse: [f32; 2], button: i32, shift: bool) -> Click {
+    pub fn click(
+        &mut self,
+        left: i32,
+        top: i32,
+        mouse: [f32; 2],
+        button: i32,
+        shift: bool,
+    ) -> Click {
         let hit = |r: Rect| r.contains(left, top, mouse);
         // `AddressEditBox.mouseClicked`: the right button clears the box; the first click selects everything; a click outside lets go.
         if hit(ADDRESS_BOX) {
@@ -491,7 +572,11 @@ impl Screen {
                 self.quick_move(slot);
             } else if self.view.inventory_item(slot).is_some() {
                 // Picking the same one up again puts it down.
-                self.carried = if self.carried == Some(slot) { None } else { Some(slot) };
+                self.carried = if self.carried == Some(slot) {
+                    None
+                } else {
+                    Some(slot)
+                };
             } else {
                 self.carried = None;
             }
@@ -504,8 +589,17 @@ impl Screen {
     }
 
     /// `mouseScrolled`: over a ghost slot the amount changes (an empty one just takes the wheel). True when the wheel was taken.
-    pub fn scroll(&mut self, left: i32, top: i32, mouse: [f32; 2], scroll: f64, shift: bool) -> bool {
-        let Some(i) = ghost_slot_at(left, top, mouse) else { return false };
+    pub fn scroll(
+        &mut self,
+        left: i32,
+        top: i32,
+        mouse: [f32; 2],
+        scroll: f64,
+        shift: bool,
+    ) -> bool {
+        let Some(i) = ghost_slot_at(left, top, mouse) else {
+            return false;
+        };
         if self.ghost(i).is_some() {
             self.amounts[i] = scrolled_amount(self.amounts[i], scroll, shift);
         }
@@ -539,7 +633,12 @@ impl Screen {
 
     /// What the screen says when it closes (`removed()`).
     pub fn edit(&self) -> Edit {
-        Edit { address: self.address.value(), allow_partial: self.allow_partial, slots: self.slots.clone(), amounts: self.amounts.clone() }
+        Edit {
+            address: self.address.value(),
+            allow_partial: self.allow_partial,
+            slots: self.slots.clone(),
+            amounts: self.amounts.clone(),
+        }
     }
 }
 
@@ -550,7 +649,10 @@ mod tests {
 
     fn requester(stacks: &[(&'static str, u32)]) -> Requester<&'static str> {
         Requester {
-            encoded_request: Context { stacks: stacks.to_vec(), crafts: Vec::new() },
+            encoded_request: Context {
+                stacks: stacks.to_vec(),
+                crafts: Vec::new(),
+            },
             encoded_target_address: "Base".to_owned(),
             ..Requester::default()
         }
@@ -560,7 +662,12 @@ mod tests {
         let mut inventory = vec![None; INVENTORY_SLOTS];
         inventory[0] = Some(("minecraft:iron_ingot".to_owned(), 12));
         inventory[9] = Some(("minecraft:apple".to_owned(), 3));
-        View::of([1, 2, 3], &requester(stacks), &|k| (*k).to_owned(), inventory)
+        View::of(
+            [1, 2, 3],
+            &requester(stacks),
+            &|k| (*k).to_owned(),
+            inventory,
+        )
     }
 
     /// A pointer at the middle of a window-relative rectangle, with the window at (10, 20).
@@ -578,7 +685,10 @@ mod tests {
         assert_eq!((partial_button().x, partial_button().y), (12, 95));
         assert_eq!((full_button().x, full_button().y), (30, 95));
         // The menu's first inventory slot is the texture's own (8, 18) in: (-3 + 8, 124 + 18).
-        assert_eq!(INVENTORY_SLOTS_AT, (INVENTORY_AT.0 + 8, INVENTORY_AT.1 + 18));
+        assert_eq!(
+            INVENTORY_SLOTS_AT,
+            (INVENTORY_AT.0 + 8, INVENTORY_AT.1 + 18)
+        );
         assert_eq!(inventory_slot_origin(0), (5, 200));
         assert_eq!(inventory_slot_origin(9), (5, 142));
         assert_eq!(inventory_slot_origin(35), (5 + 8 * 18, 142 + 2 * 18));
@@ -616,7 +726,14 @@ mod tests {
     #[test]
     fn the_view_and_the_edit_survive_the_wire() {
         let v = view(&[("minecraft:gold_ingot", 12), ("minecraft:coal", 300)]);
-        assert_eq!(v.ghosts[..3], [Some("minecraft:gold_ingot".to_owned()), Some("minecraft:coal".to_owned()), None]);
+        assert_eq!(
+            v.ghosts[..3],
+            [
+                Some("minecraft:gold_ingot".to_owned()),
+                Some("minecraft:coal".to_owned()),
+                None
+            ]
+        );
         assert_eq!(v.amounts[..3], [12, 300, 1]);
         assert_eq!(View::decode(&v.encode()), Some(v.clone()));
         let mut s = Screen::new(v);
@@ -633,11 +750,17 @@ mod tests {
         let mut s = Screen::new(view(&[("minecraft:gold_ingot", 12)]));
         // Pick up the iron, put it in slot 3: the amount stays what it was.
         let (ix, iy) = inventory_slot_origin(0);
-        assert_eq!(s.click(10, 20, at(Rect::new(ix, iy, 16, 16)), 0, false), Click::Nothing);
+        assert_eq!(
+            s.click(10, 20, at(Rect::new(ix, iy, 16, 16)), 0, false),
+            Click::Nothing
+        );
         assert_eq!(s.carried, Some(0));
         s.click(10, 20, at(ghost_rect(3)), 0, false);
         assert_eq!(s.ghost(3), Some("minecraft:iron_ingot"));
-        assert_eq!(s.slots[3], Slot::Inventory(0, "minecraft:iron_ingot".to_owned()));
+        assert_eq!(
+            s.slots[3],
+            Slot::Inventory(0, "minecraft:iron_ingot".to_owned())
+        );
         // Repeats are allowed: the same item in another slot, with the right button too.
         s.click(10, 20, at(ghost_rect(4)), 1, false);
         assert_eq!(s.ghost(4), Some("minecraft:iron_ingot"));
@@ -655,7 +778,10 @@ mod tests {
 
     #[test]
     fn shift_click_fills_the_first_empty_slot_even_with_repeats() {
-        let mut s = Screen::new(view(&[("minecraft:gold_ingot", 2), ("minecraft:iron_ingot", 5)]));
+        let mut s = Screen::new(view(&[
+            ("minecraft:gold_ingot", 2),
+            ("minecraft:iron_ingot", 5),
+        ]));
         let (ix, iy) = inventory_slot_origin(0);
         s.click(10, 20, at(Rect::new(ix, iy, 16, 16)), 0, true);
         assert_eq!(s.ghost(2), Some("minecraft:iron_ingot"));
@@ -673,12 +799,19 @@ mod tests {
         let mut s = Screen::new(view(&[("minecraft:gold_ingot", 12)]));
         assert!(s.scroll(10, 20, at(ghost_rect(0)), 1.0, true));
         assert_eq!(s.amounts[0], 22);
-        assert!(s.scroll(10, 20, at(ghost_rect(5)), 1.0, false), "an empty slot still takes the wheel");
+        assert!(
+            s.scroll(10, 20, at(ghost_rect(5)), 1.0, false),
+            "an empty slot still takes the wheel"
+        );
         assert_eq!(s.amounts[5], 1);
         assert!(!s.scroll(10, 20, [0.0, 0.0], 1.0, false));
         assert_eq!(
             s.ghost_tooltip(0, &|id| id.to_owned()).unwrap(),
-            vec!["Send minecraft:gold_ingot x22", "Scroll to change amount", "Shift to Scroll Faster"]
+            vec![
+                "Send minecraft:gold_ingot x22",
+                "Scroll to change amount",
+                "Shift to Scroll Faster"
+            ]
         );
         assert!(s.ghost_tooltip(1, &|id| id.to_owned()).is_none());
     }
@@ -694,7 +827,10 @@ mod tests {
         // A right click does nothing to a button.
         s.click(10, 20, at(partial_button()), 1, false);
         assert!(!s.allow_partial);
-        assert_eq!(s.click(10, 20, at(confirm_button()), 0, false), Click::Close);
+        assert_eq!(
+            s.click(10, 20, at(confirm_button()), 0, false),
+            Click::Close
+        );
     }
 
     #[test]
@@ -744,13 +880,19 @@ mod tests {
             amounts: vec![6, 1, 32, 1, 1, 1, 1, 1, 1],
         };
         apply_edit(&mut state, &edit, &id, &inventory);
-        assert_eq!(state.encoded_request.stacks, vec![("gold", 6), ("iron", 32)]);
+        assert_eq!(
+            state.encoded_request.stacks,
+            vec![("gold", 6), ("iron", 32)]
+        );
         assert_eq!(state.encoded_target_address, "Shop");
         assert!(state.allow_partial_requests);
         // An item that is no longer where the screen saw it is left out; so is a kept stack that changed.
         let mut state = requester(&[("gold", 4)]);
         let edit = Edit {
-            slots: vec![Slot::Keep(0, "coal".to_owned()), Slot::Inventory(3, "iron".to_owned())],
+            slots: vec![
+                Slot::Keep(0, "coal".to_owned()),
+                Slot::Inventory(3, "iron".to_owned()),
+            ],
             amounts: vec![9, 9],
             ..edit
         };
@@ -763,18 +905,27 @@ mod tests {
         let id = |k: &&'static str| (*k).to_owned();
         let nothing = |_: usize, _: &str| None;
         let mut state = requester(&[("planks", 4), ("stick", 2)]);
-        state.encoded_request.crafts = vec![Craft { pattern: vec![("planks", 2), ("stick", 1)], count: 2 }];
+        state.encoded_request.crafts = vec![Craft {
+            pattern: vec![("planks", 2), ("stick", 1)],
+            count: 2,
+        }];
         let mut edit = Edit {
             address: "Base".to_owned(),
             allow_partial: false,
-            slots: vec![Slot::Keep(0, "planks".to_owned()), Slot::Keep(1, "stick".to_owned())],
+            slots: vec![
+                Slot::Keep(0, "planks".to_owned()),
+                Slot::Keep(1, "stick".to_owned()),
+            ],
             amounts: vec![4, 2],
         };
         apply_edit(&mut state, &edit, &id, &nothing);
         assert_eq!(state.encoded_request.crafts.len(), 1);
         edit.amounts = vec![8, 2];
         apply_edit(&mut state, &edit, &id, &nothing);
-        assert_eq!(state.encoded_request.stacks, vec![("planks", 8), ("stick", 2)]);
+        assert_eq!(
+            state.encoded_request.stacks,
+            vec![("planks", 8), ("stick", 2)]
+        );
         assert!(state.encoded_request.crafts.is_empty());
     }
 }

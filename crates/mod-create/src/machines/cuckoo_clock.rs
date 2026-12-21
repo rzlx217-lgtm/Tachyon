@@ -21,13 +21,14 @@
 //! - No shaft preference on placement (`getPreferredHorizontalFacing`), and no "Is it Time?"
 //!   advancement or time-of-day display source.
 
-use create_kinetics::rules::cuckoo_clock::{self as rules, Animation};
-use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, ParticleOptions,
-    ParticleType, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
+    ParticleOptions, ParticleType, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
 };
+use create_kinetics::rules::cuckoo_clock::{self as rules, Animation};
+use create_kinetics::{Dir, Kind, Node};
 
 use crate::{kinetic, util};
 
@@ -58,7 +59,9 @@ fn is_clock(block: &str) -> bool {
 
 fn animation(entity: &crate::compat::ModBlockEntity) -> Animation {
     match util::get(&entity.nbt, ANIMATION) {
-        Some(Tag::String(name)) => Animation::from_name(&name.to_string_lossy()).unwrap_or(Animation::None),
+        Some(Tag::String(name)) => {
+            Animation::from_name(&name.to_string_lossy()).unwrap_or(Animation::None)
+        }
         _ => Animation::None,
     }
 }
@@ -76,9 +79,9 @@ fn clockwise(facing: Dir) -> Dir {
 
 impl Hooks for Clock {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        event
-            .models
-            .extend([HOUR_HAND, MINUTE_HAND, LEFT_DOOR, RIGHT_DOOR, PIG, CREEPER].map(str::to_owned));
+        event.models.extend(
+            [HOUR_HAND, MINUTE_HAND, LEFT_DOOR, RIGHT_DOOR, PIG, CREEPER].map(str::to_owned),
+        );
     }
 
     fn block_entity(
@@ -142,7 +145,10 @@ impl Hooks for Clock {
             if let Some(due) = rules::due(hours, minutes) {
                 // `startAnimation`.
                 let kind = rules::started(due, mysterious);
-                event.entity.nbt.insert(ANIMATION.into(), Tag::String(kind.name().into()));
+                event
+                    .entity
+                    .nbt
+                    .insert(ANIMATION.into(), Tag::String(kind.name().into()));
                 event.entity.nbt.insert(START.into(), Tag::Long(now));
                 host.block_entity_sync(pos);
                 return;
@@ -157,7 +163,10 @@ impl Hooks for Clock {
         let value = (now - util::long(&event.entity.nbt, START) - 1).max(0) as f32;
         if value > rules::LAST_PROGRESS {
             animation = Animation::None;
-            event.entity.nbt.insert(ANIMATION.into(), Tag::String(animation.name().into()));
+            event
+                .entity
+                .nbt
+                .insert(ANIMATION.into(), Tag::String(animation.name().into()));
             host.block_entity_sync(pos);
             return;
         }
@@ -187,11 +196,20 @@ impl Hooks for Clock {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         is_clock(&event.entity.id).then(|| {
             let mut tag = kinetic::update_tag(event.entity);
-            tag.insert(ANIMATION.into(), Tag::String(animation(event.entity).name().into()));
-            tag.insert(START.into(), Tag::Long(util::long(&event.entity.nbt, START)));
+            tag.insert(
+                ANIMATION.into(),
+                Tag::String(animation(event.entity).name().into()),
+            );
+            tag.insert(
+                START.into(),
+                Tag::Long(util::long(&event.entity.nbt, START)),
+            );
             tag
         })
     }
@@ -201,7 +219,10 @@ impl Hooks for Clock {
         if !is_clock(event.block) {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let rpm = kinetic::speed(event.entity);
@@ -209,7 +230,11 @@ impl Hooks for Clock {
         kinetic::draw_shaft_half(host, draw, facing.opposite(), rpm, event.pos);
 
         let natural = host.dimension() == OVERWORLD;
-        let (hours, minutes) = if rpm != 0.0 { rules::clock_time(host.day_time(), natural) } else { (0, 0) };
+        let (hours, minutes) = if rpm != 0.0 {
+            rules::clock_time(host.day_time(), natural)
+        } else {
+            (0, 0)
+        };
         let (hour, minute) = rules::hand_angles(hours, minutes);
         let turn = rules::model_angle(facing.name());
         let y = [0.0, 1.0, 0.0];
@@ -225,16 +250,28 @@ impl Hooks for Clock {
 
         // The doors open at each phase of the animation, and the bird comes out between them.
         let kind = match util::get(&event.entity.nbt, ANIMATION) {
-            Some(Tag::String(name)) => Animation::from_name(&name.to_string_lossy()).unwrap_or(Animation::None),
+            Some(Tag::String(name)) => {
+                Animation::from_name(&name.to_string_lossy()).unwrap_or(Animation::None)
+            }
             _ => Animation::None,
         };
-        let progress = (draw.game_time - util::long(&event.entity.nbt, START)) as f32 + draw.partial - 1.0;
-        let live = kind != Animation::None && (0.0..=rules::LAST_PROGRESS + 1.0).contains(&progress);
-        let door = if live { rules::door_angle(kind, progress.max(0.0)) } else { 0.0 };
+        let progress =
+            (draw.game_time - util::long(&event.entity.nbt, START)) as f32 + draw.partial - 1.0;
+        let live =
+            kind != Animation::None && (0.0..=rules::LAST_PROGRESS + 1.0).contains(&progress);
+        let door = if live {
+            rules::door_angle(kind, progress.max(0.0))
+        } else {
+            0.0
+        };
         for (model, left, z) in [(LEFT_DOOR, true, 6.0), (RIGHT_DOOR, false, 10.0)] {
             draw.push();
             draw.rotate_about(y, turn, CENTRE);
-            draw.rotate_about(y, door * if left { -1.0 } else { 1.0 }, [2.0 / 16.0, 0.0, z / 16.0]);
+            draw.rotate_about(
+                y,
+                door * if left { -1.0 } else { 1.0 },
+                [2.0 / 16.0, 0.0, z / 16.0],
+            );
             host.draw_model(draw, model, 0xFF_FFFF);
             draw.pop();
         }
@@ -242,7 +279,11 @@ impl Hooks for Clock {
             draw.push();
             draw.rotate_about(y, turn, CENTRE);
             draw.translate([rules::figure_offset(door), 0.0, 0.0]);
-            host.draw_model(draw, if kind == Animation::Pig { PIG } else { CREEPER }, 0xFF_FFFF);
+            host.draw_model(
+                draw,
+                if kind == Animation::Pig { PIG } else { CREEPER },
+                0xFF_FFFF,
+            );
             draw.pop();
         }
         // Not kept: the hands read the time of day and the doors the game time.
@@ -259,7 +300,9 @@ impl Hooks for Clock {
             return None;
         }
         let facing = create_kinetics::looking(event.context.yaw, 0.0).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {

@@ -14,6 +14,8 @@ use super::value_box::{Props, Slot, Vec3};
 use super::value_box_board::Behaviour;
 use crate::Dir;
 
+pub mod swivel;
+
 /// What a filter slot filters (`FilteringBehaviour.forRecipes`, `forFluids`): its label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterKind {
@@ -44,16 +46,23 @@ impl FilterKind {
 pub enum Kind {
     /// A filter slot: an item to filter by (`Filter`), and, where `count` says so, an amount (`FilterAmount`,
     /// `UpTo`): `FilteringBehaviour.showCountWhen`.
-    Filter { kind: FilterKind, count: fn(&Props) -> bool },
+    Filter {
+        kind: FilterKind,
+        count: fn(&Props) -> bool,
+    },
     /// A number or an option (`ScrollValue`).
-    Value { label: &'static str, behaviour: Behaviour },
+    Value {
+        label: &'static str,
+        behaviour: Behaviour,
+    },
 }
 
 /// One value box of a block.
 #[derive(Clone, Copy)]
 pub struct BoxDef {
     /// `ValueSettingsBehaviour.netId`: 0 for a scroll value or option, 1 for a filter. Says which of a block's
-    /// boxes a message is about.
+    /// boxes a message is about. The state-backed swivel uses 2 so a stale edit cannot
+    /// change an RPM box that replaced it or vice versa.
     pub net_id: u8,
     pub slot: Slot,
     pub kind: Kind,
@@ -140,15 +149,39 @@ pub const ARM_MODES: &[&str] = &[
 
 /// `CreativeMotorBlockEntity` and `SpeedControllerBlockEntity`: -256 to 256, 16 to start
 /// (`MAX_SPEED`, `DEFAULT_SPEED`; the controller's maximum is the config's `maxRotationSpeed`, 256).
-const SPEED: Behaviour = Behaviour::Kinetic { min: -256, max: 256, default: 16 };
+const SPEED: Behaviour = Behaviour::Kinetic {
+    min: -256,
+    max: 256,
+    default: 16,
+};
 
-const fn filter(slot: Slot, kind: FilterKind, count: fn(&Props) -> bool, active: fn(&Props) -> bool) -> BoxDef {
-    BoxDef { net_id: 1, slot, kind: Kind::Filter { kind, count }, active }
+const fn filter(
+    slot: Slot,
+    kind: FilterKind,
+    count: fn(&Props) -> bool,
+    active: fn(&Props) -> bool,
+) -> BoxDef {
+    BoxDef {
+        net_id: 1,
+        slot,
+        kind: Kind::Filter { kind, count },
+        active,
+    }
 }
 
-static SMART_CHUTE: [BoxDef; 1] = [filter(Slot::SmartChute, FilterKind::Items, smart_chute_extracts, always)];
+static SMART_CHUTE: [BoxDef; 1] = [filter(
+    Slot::SmartChute,
+    FilterKind::Items,
+    smart_chute_extracts,
+    always,
+)];
 // `FunnelBlockEntity`: only the brass ones filter (`supportsFiltering`), so the andesite funnels have no row.
-static BRASS_FUNNEL: [BoxDef; 1] = [filter(Slot::Funnel, FilterKind::Items, funnel_supports_amount, always)];
+static BRASS_FUNNEL: [BoxDef; 1] = [filter(
+    Slot::Funnel,
+    FilterKind::Items,
+    funnel_supports_amount,
+    always,
+)];
 static BRASS_TUNNEL: [BoxDef; 2] = [
     // `BrassTunnelBlockEntity.selectionMode`: `ScrollOptionBehaviour`, active only with a distribution.
     BoxDef {
@@ -156,7 +189,9 @@ static BRASS_TUNNEL: [BoxDef; 2] = [
         slot: Slot::BrassTunnelMode,
         kind: Kind::Value {
             label: "create.logistics.when_multiple_outputs_available",
-            behaviour: Behaviour::Options { options: TUNNEL_MODES },
+            behaviour: Behaviour::Options {
+                options: TUNNEL_MODES,
+            },
         },
         active: tunnel_distributes,
     },
@@ -167,13 +202,19 @@ static SAW: [BoxDef; 1] = [filter(Slot::Saw, FilterKind::Recipes, never, always)
 static MOTOR: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::Motor,
-    kind: Kind::Value { label: "create.kinetics.creative_motor.rotation_speed", behaviour: SPEED },
+    kind: Kind::Value {
+        label: "create.kinetics.creative_motor.rotation_speed",
+        behaviour: SPEED,
+    },
     active: always,
 }];
 static SPEED_CONTROLLER: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::SpeedController,
-    kind: Kind::Value { label: "create.kinetics.speed_controller.rotation_speed", behaviour: SPEED },
+    kind: Kind::Value {
+        label: "create.kinetics.speed_controller.rotation_speed",
+        behaviour: SPEED,
+    },
     active: always,
 }];
 static ARM: [BoxDef; 1] = [BoxDef {
@@ -191,32 +232,55 @@ static CART_ASSEMBLER: [BoxDef; 1] = [BoxDef {
     slot: Slot::CartAssembler,
     kind: Kind::Value {
         label: super::cart_assembler::MODE_LABEL,
-        behaviour: Behaviour::Options { options: &super::cart_assembler::MODE_KEYS },
+        behaviour: Behaviour::Options {
+            options: &super::cart_assembler::MODE_KEYS,
+        },
     },
     active: always,
 }];
 static DEPLOYER: [BoxDef; 1] = [filter(Slot::Deployer, FilterKind::Items, never, always)];
-static OBSERVER: [BoxDef; 1] = [filter(Slot::FilteredDetector { bottom: false }, FilterKind::Items, never, always)];
-static STOCKPILE_SWITCH: [BoxDef; 1] =
-    [filter(Slot::FilteredDetector { bottom: true }, FilterKind::Items, never, always)];
+static OBSERVER: [BoxDef; 1] = [filter(
+    Slot::FilteredDetector { bottom: false },
+    FilterKind::Items,
+    never,
+    always,
+)];
+static STOCKPILE_SWITCH: [BoxDef; 1] = [filter(
+    Slot::FilteredDetector { bottom: true },
+    FilterKind::Items,
+    never,
+    always,
+)];
 static SMART_FLUID_PIPE: [BoxDef; 1] = [filter(Slot::SmartPipe, FilterKind::Fluids, never, always)];
 // `RollerBlockEntity.addBehaviours`: the paving filter (`RollerValueBox(3)`) and the mode (`RollerValueBox(-3)`), a
 // `ScrollOptionBehaviour<RollingMode>`.
 static ROLLER: [BoxDef; 2] = [
-    filter(Slot::Roller { h_offset: 3 }, FilterKind::Paving, never, always),
+    filter(
+        Slot::Roller { h_offset: 3 },
+        FilterKind::Paving,
+        never,
+        always,
+    ),
     BoxDef {
         net_id: 0,
         slot: Slot::Roller { h_offset: -3 },
         kind: Kind::Value {
             label: super::roller::MODE_LABEL,
-            behaviour: Behaviour::Options { options: &super::roller::MODE_KEYS },
+            behaviour: Behaviour::Options {
+                options: &super::roller::MODE_KEYS,
+            },
         },
         active: always,
     },
 ];
 
 // `TrackObserverBlockEntity.addBehaviours`: the cargo filter (`logistics.train_observer.cargo_filter`), on top.
-static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Cargo, never, always)];
+static TRACK_OBSERVER: [BoxDef; 1] = [filter(
+    Slot::TrackObserver,
+    FilterKind::Cargo,
+    never,
+    always,
+)];
 
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
@@ -226,6 +290,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:brass_tunnel" => &BRASS_TUNNEL,
         "create:mechanical_saw" => &SAW,
         "create:creative_motor" => &MOTOR,
+        swivel::BLOCK => &swivel::PANEL,
         "create:rotation_speed_controller" => &SPEED_CONTROLLER,
         "create:mechanical_arm" => &ARM,
         "create:cart_assembler" => &CART_ASSEMBLER,
@@ -247,7 +312,9 @@ pub fn has_boxes(block: &str) -> bool {
 /// The first of the block's boxes that `local_hit` (on the face `side`) lands on and that is active
 /// (`ValueSettingsInputHandler.onBlockActivated`: the behaviours in order, the first that is active and hit).
 pub fn hit_box(block: &str, p: &Props, side: Dir, local_hit: Vec3) -> Option<&'static BoxDef> {
-    boxes(block).iter().find(|def| (def.active)(p) && def.slot.test_hit(p, side, local_hit))
+    boxes(block)
+        .iter()
+        .find(|def| (def.active)(p) && def.slot.test_hit(p, side, local_hit))
 }
 
 /// `BlockState.canBeReplaced` for the blocks that matter to `SmartChuteBlockEntity.isExtracting`: air, fluids and the
@@ -255,20 +322,43 @@ pub fn hit_box(block: &str, p: &Props, side: Dir, local_hit: Vec3) -> Option<&'s
 /// of vanilla's `replaceable` blocks a chute can sit next to.)
 pub fn is_replaceable(block: &str) -> bool {
     const BASE: &[&str] = &[
-        "air", "cave_air", "void_air", "water", "lava", "short_grass", "tall_grass", "fern", "large_fern",
-        "dead_bush", "vine", "seagrass", "tall_seagrass", "snow", "fire", "soul_fire", "light", "bubble_column",
-        "glow_lichen", "hanging_roots",
+        "air",
+        "cave_air",
+        "void_air",
+        "water",
+        "lava",
+        "short_grass",
+        "tall_grass",
+        "fern",
+        "large_fern",
+        "dead_bush",
+        "vine",
+        "seagrass",
+        "tall_seagrass",
+        "snow",
+        "fire",
+        "soul_fire",
+        "light",
+        "bubble_column",
+        "glow_lichen",
+        "hanging_roots",
     ];
-    block.strip_prefix("minecraft:").is_some_and(|name| BASE.contains(&name))
+    block
+        .strip_prefix("minecraft:")
+        .is_some_and(|name| BASE.contains(&name))
 }
 
 /// The value a box starts with before anything is saved: `ScrollValueBehaviour`'s `value` (0 unless the block
 /// sets it).
 pub fn default_value(def: &BoxDef) -> i32 {
+    if def.slot == Slot::Swivel {
+        return 1; // locked_default
+    }
     match def.kind {
-        Kind::Value { behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. }, .. } => {
-            default
-        }
+        Kind::Value {
+            behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. },
+            ..
+        } => default,
         _ => 0,
     }
 }
@@ -311,11 +401,18 @@ mod tests {
         let defs = boxes("create:cart_assembler");
         assert_eq!(defs.len(), 1);
         assert_eq!(defs[0].label(), "create.contraptions.cart_movement_mode");
-        let Kind::Value { behaviour: Behaviour::Options { options }, .. } = defs[0].kind else {
+        let Kind::Value {
+            behaviour: Behaviour::Options { options },
+            ..
+        } = defs[0].kind
+        else {
             panic!("an option box")
         };
         assert_eq!(options.len(), 3);
-        assert_eq!(options[2], "create.contraptions.cart_movement_mode.rotation_locked");
+        assert_eq!(
+            options[2],
+            "create.contraptions.cart_movement_mode.rotation_locked"
+        );
         let get = |key: &str| (key == "shape").then(|| "east_west".to_owned());
         let p = props("create:cart_assembler", &get);
         let slot = defs[0].slot;
@@ -336,7 +433,11 @@ mod tests {
         assert_eq!(default_value(def), 16);
         assert!(!def.is_filter());
         assert_eq!(def.label(), "create.kinetics.creative_motor.rotation_speed");
-        let Kind::Value { behaviour: Behaviour::Kinetic { min, max, .. }, .. } = def.kind else {
+        let Kind::Value {
+            behaviour: Behaviour::Kinetic { min, max, .. },
+            ..
+        } = def.kind
+        else {
             panic!("a kinetic value")
         };
         assert_eq!((min, max), (-256, 256));
@@ -353,10 +454,17 @@ mod tests {
         assert_eq!(defs.len(), 2);
         assert!(defs[0].is_filter());
         assert_eq!(defs[0].net_id, 1);
-        assert_eq!(defs[0].label(), "create.contraptions.mechanical_roller.pave_material");
+        assert_eq!(
+            defs[0].label(),
+            "create.contraptions.mechanical_roller.pave_material"
+        );
         assert_eq!(defs[1].net_id, 0);
         assert_eq!(defs[1].label(), "create.contraptions.roller_mode");
-        let Kind::Value { behaviour: Behaviour::Options { options }, .. } = defs[1].kind else {
+        let Kind::Value {
+            behaviour: Behaviour::Options { options },
+            ..
+        } = defs[1].kind
+        else {
             panic!("an option box")
         };
         assert_eq!(options.len(), 3);
@@ -369,11 +477,31 @@ mod tests {
     fn the_roller_boxes_are_hit_on_top_whatever_face_the_ray_names() {
         let get = |key: &str| (key == "facing").then(|| "north".to_owned());
         let p = props("create:mechanical_roller", &get);
-        let filter = hit_box("create:mechanical_roller", &p, Dir::Up, [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]).unwrap();
+        let filter = hit_box(
+            "create:mechanical_roller",
+            &p,
+            Dir::Up,
+            [11.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0],
+        )
+        .unwrap();
         assert_eq!(filter.net_id, 1);
-        let mode = hit_box("create:mechanical_roller", &p, Dir::Up, [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0]).unwrap();
+        let mode = hit_box(
+            "create:mechanical_roller",
+            &p,
+            Dir::Up,
+            [5.0 / 16.0, 15.5 / 16.0, 11.0 / 16.0],
+        )
+        .unwrap();
         assert_eq!(mode.net_id, 0);
-        assert!(hit_box("create:mechanical_roller", &p, Dir::Up, [0.5, 15.5 / 16.0, 0.5]).is_none());
+        assert!(
+            hit_box(
+                "create:mechanical_roller",
+                &p,
+                Dir::Up,
+                [0.5, 15.5 / 16.0, 0.5]
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -381,7 +509,10 @@ mod tests {
         assert_eq!(TUNNEL_MODES.len(), 7);
         assert_eq!(TUNNEL_MODES[6], "create.tunnel.selection_mode.synchronize");
         assert_eq!(ARM_MODES.len(), 3);
-        assert_eq!(ARM_MODES[2], "create.mechanical_arm.selection_mode.prefer_first");
+        assert_eq!(
+            ARM_MODES[2],
+            "create.mechanical_arm.selection_mode.prefer_first"
+        );
     }
 
     #[test]
@@ -418,10 +549,24 @@ mod tests {
         let p = props("create:brass_tunnel", &get);
         let top = hit_box("create:brass_tunnel", &p, Dir::Up, [0.5, 1.0, 0.5]).unwrap();
         assert_eq!(top.net_id, 0);
-        let south = hit_box("create:brass_tunnel", &p, Dir::South, [0.5, 13.0 / 16.0, 1.0]).unwrap();
+        let south = hit_box(
+            "create:brass_tunnel",
+            &p,
+            Dir::South,
+            [0.5, 13.0 / 16.0, 1.0],
+        )
+        .unwrap();
         assert_eq!(south.net_id, 1);
         // No opening on the west: no filter box there.
-        assert!(hit_box("create:brass_tunnel", &p, Dir::West, [0.0, 13.0 / 16.0, 0.5]).is_none());
+        assert!(
+            hit_box(
+                "create:brass_tunnel",
+                &p,
+                Dir::West,
+                [0.0, 13.0 / 16.0, 0.5]
+            )
+            .is_none()
+        );
         // Without a distribution the mode box is inactive.
         let none = |_: &str| None;
         let p = props("create:brass_tunnel", &none);

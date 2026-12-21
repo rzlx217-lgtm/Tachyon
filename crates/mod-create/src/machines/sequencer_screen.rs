@@ -9,13 +9,16 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    ClientTickPostEvent, Flow, Hooks, Host, LevelTickPostEvent, NetFromClientEvent,
+    NetFromServerEvent, ScreenClosingEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+};
 use create_kinetics::rules::gui_textures::{self as tex};
 use create_kinetics::rules::gui_textures_screens as art;
 use create_kinetics::rules::sequenced_gearshift::{Instruction, Modifier, Op};
-use create_kinetics::rules::sequencer_screen::{self as rules, Input, Message, EDIT_CHANNEL, OPEN_CHANNEL};
-use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, LevelTickPostEvent, NetFromClientEvent, NetFromServerEvent, ScreenClosingEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+use create_kinetics::rules::sequencer_screen::{
+    self as rules, EDIT_CHANNEL, Input, Message, OPEN_CHANNEL,
 };
 
 use super::gui_draw::{blit, blit_all};
@@ -46,7 +49,10 @@ pub(super) fn open(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) -> bool {
         return false;
     };
     let message = Message { pos, program };
-    if host.net_send_to_player(uuid, OPEN_CHANNEL, message.encode().as_bytes()).is_err() {
+    if host
+        .net_send_to_player(uuid, OPEN_CHANNEL, message.encode().as_bytes())
+        .is_err()
+    {
         return false;
     }
     lock(&VIEWERS).insert(uuid, (host.dimension(), pos));
@@ -84,9 +90,19 @@ impl Hooks for Screen {
         if event.channel != OPEN_CHANNEL {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Message::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data)
+            .ok()
+            .and_then(Message::decode)
+        else {
+            return;
+        };
         if host.mod_screen_open(MOD) {
-            *client() = Some(Open { pos: message.pos, program: rules::screen_program(&message.program), size: [0, 0], close: false });
+            *client() = Some(Open {
+                pos: message.pos,
+                program: rules::screen_program(&message.program),
+                size: [0, 0],
+                close: false,
+            });
         }
     }
 
@@ -95,7 +111,12 @@ impl Hooks for Screen {
         if event.channel != EDIT_CHANNEL {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(Message::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data)
+            .ok()
+            .and_then(Message::decode)
+        else {
+            return;
+        };
         lock(&INBOX).insert(event.player, vec![message]);
     }
 
@@ -105,7 +126,9 @@ impl Hooks for Screen {
         }
         let waiting = std::mem::take(&mut *lock(&INBOX));
         for (uuid, messages) in waiting {
-            let Some((dimension, pos)) = lock(&VIEWERS).remove(&uuid) else { continue };
+            let Some((dimension, pos)) = lock(&VIEWERS).remove(&uuid) else {
+                continue;
+            };
             if dimension != host.dimension() {
                 // Another level's tick will not see it either: put it back for that one.
                 lock(&VIEWERS).insert(uuid, (dimension, pos));
@@ -132,7 +155,10 @@ impl Hooks for Screen {
         if !shown(&*host) {
             // Another screen took its place: the edits still go.
             let open = c.take().expect("just seen");
-            lock(&OUTBOX).push(Message { pos: open.pos, program: open.program });
+            lock(&OUTBOX).push(Message {
+                pos: open.pos,
+                program: open.program,
+            });
             return;
         }
         if open.close {
@@ -147,7 +173,10 @@ impl Hooks for Screen {
             return;
         }
         if let Some(open) = client().take() {
-            lock(&OUTBOX).push(Message { pos: open.pos, program: open.program });
+            lock(&OUTBOX).push(Message {
+                pos: open.pos,
+                program: open.program,
+            });
         }
     }
 
@@ -161,12 +190,18 @@ impl Hooks for Screen {
         draw(host, event, open);
     }
 
-    fn screen_mouse_button_pressed_pre(&self, host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if open.size[0] != 0 && event.button == 0 {
             let (left, top) = open.corner();
             if rules::confirm_button().contains(left, top, event.screen.mouse) {
@@ -177,12 +212,18 @@ impl Hooks for Screen {
     }
 
     /// `ScrollInput.mouseScrolled` over one of a row's inputs.
-    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         let (left, top) = open.corner();
         let forward = event.scroll[1] > 0.0;
         let shift = host.has_shift_down();
@@ -195,7 +236,8 @@ impl Hooks for Screen {
                     rules::set_type(&mut open.program, row, op);
                 }
             } else if on(Input::Value) && instruction.op.has_value() {
-                open.program[row].value = rules::scroll_value(instruction.op, instruction.value, forward, shift);
+                open.program[row].value =
+                    rules::scroll_value(instruction.op, instruction.value, forward, shift);
             } else if on(Input::Speed) && instruction.op.has_speed() {
                 open.program[row].modifier = rules::scroll_speed(instruction.modifier, forward);
             } else {
@@ -218,13 +260,37 @@ const INPUT: u32 = 0x60_000000;
 const BUTTON: u32 = 0xFF_B3A488;
 const BUTTON_HOVER: u32 = 0xFF_E6DABF;
 
-fn rect(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, x: i32, y: i32, w: i32, h: i32, argb: u32) {
+fn rect(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    argb: u32,
+) {
     host.fill(event.batch, [x as f32, y as f32, w as f32, h as f32], argb);
 }
 
 /// `label(x, y, text)`: white-ish text with a shadow.
-fn label(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, corner: (i32, i32), x: i32, row: usize, text: &str) {
-    host.text(event.batch, text, [(corner.0 + x) as f32, (corner.1 + rules::label_y(row)) as f32], 0xFF_FFEE, true);
+fn label(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    corner: (i32, i32),
+    x: i32,
+    row: usize,
+    text: &str,
+) {
+    host.text(
+        event.batch,
+        text,
+        [
+            (corner.0 + x) as f32,
+            (corner.1 + rules::label_y(row)) as f32,
+        ],
+        0xFF_FFEE,
+        true,
+    );
 }
 
 fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open) {
@@ -246,7 +312,11 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         if textured {
             blit(host, event.batch, &art::SEQUENCER_EMPTY.render(left, y));
             if let Some(instruction) = instruction {
-                blit(host, event.batch, &rules::row_background(instruction.op).render(left, y));
+                blit(
+                    host,
+                    event.batch,
+                    &rules::row_background(instruction.op).render(left, y),
+                );
             }
         } else {
             let colour = match instruction {
@@ -257,11 +327,27 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         }
     }
     let title = rules::TITLE;
-    host.text(event.batch, title, [(left + (bg.w - 8) / 2) as f32 - host.text_width(title) / 2.0, (top + 4) as f32], 0x59_2424, false);
+    host.text(
+        event.batch,
+        title,
+        [
+            (left + (bg.w - 8) / 2) as f32 - host.text_width(title) / 2.0,
+            (top + 4) as f32,
+        ],
+        0x59_2424,
+        false,
+    );
 
     let mut tip: Option<Vec<String>> = None;
     for (row, instruction) in open.program.iter().enumerate() {
-        label(host, event, corner, rules::TYPE_LABEL_X, row, rules::type_label(instruction.op));
+        label(
+            host,
+            event,
+            corner,
+            rules::TYPE_LABEL_X,
+            row,
+            rules::type_label(instruction.op),
+        );
         if !textured {
             for input in [Input::Type, Input::Value, Input::Speed] {
                 let usable = match input {
@@ -277,15 +363,35 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         }
         if instruction.op.has_value() {
             let text = instruction.format_value();
-            label(host, event, corner, rules::value_x(host.text_width(&text)), row, &text);
+            label(
+                host,
+                event,
+                corner,
+                rules::value_x(host.text_width(&text)),
+                row,
+                &text,
+            );
         }
         if instruction.op.has_speed() {
-            label(host, event, corner, rules::SPEED_LABEL_X, row, instruction.modifier.arrows());
+            label(
+                host,
+                event,
+                corner,
+                rules::SPEED_LABEL_X,
+                row,
+                instruction.modifier.arrows(),
+            );
         }
         let on = |input| rules::input_rect(row, input).contains(left, top, mouse);
         if on(Input::Type) {
             let mut lines = vec!["Instruction Type".to_owned()];
-            lines.extend(Op::ALL.iter().map(|op| format!("{}{}", if *op == instruction.op { "> " } else { "  " }, op.label())));
+            lines.extend(Op::ALL.iter().map(|op| {
+                format!(
+                    "{}{}",
+                    if *op == instruction.op { "> " } else { "  " },
+                    op.label()
+                )
+            }));
             tip = Some(lines);
         } else if on(Input::Value) && instruction.op.has_value() {
             let name = match instruction.op {
@@ -293,10 +399,24 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                 Op::TurnDistance => "Distance",
                 _ => "Duration",
             };
-            tip = Some(vec![name.to_owned(), "Scroll to modify".to_owned(), "Hold [Shift] to scroll faster".to_owned()]);
+            tip = Some(vec![
+                name.to_owned(),
+                "Scroll to modify".to_owned(),
+                "Hold [Shift] to scroll faster".to_owned(),
+            ]);
         } else if on(Input::Speed) && instruction.op.has_speed() {
             let mut lines = vec!["Speed".to_owned()];
-            lines.extend(Modifier::ALL.iter().map(|m| format!("{}{}", if *m == instruction.modifier { "> " } else { "  " }, m.label())));
+            lines.extend(Modifier::ALL.iter().map(|m| {
+                format!(
+                    "{}{}",
+                    if *m == instruction.modifier {
+                        "> "
+                    } else {
+                        "  "
+                    },
+                    m.label()
+                )
+            }));
             tip = Some(lines);
         }
     }
@@ -306,14 +426,45 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     let hovered = at.contains(left, top, mouse);
     if textured {
         let background = tex::button_background(true, hovered, false, false);
-        blit_all(host, event.batch, &tex::icon_button(left + at.x, top + at.y, false, background, tex::I_CONFIRM));
+        blit_all(
+            host,
+            event.batch,
+            &tex::icon_button(left + at.x, top + at.y, false, background, tex::I_CONFIRM),
+        );
     } else {
-        rect(host, event, left + at.x - 1, top + at.y - 1, at.w + 2, at.h + 2, FRAME);
-        rect(host, event, left + at.x, top + at.y, at.w, at.h, if hovered { BUTTON_HOVER } else { BUTTON });
-        host.text(event.batch, "OK", [(left + at.x + 3) as f32, (top + at.y + 5) as f32], 0x30_2820, false);
+        rect(
+            host,
+            event,
+            left + at.x - 1,
+            top + at.y - 1,
+            at.w + 2,
+            at.h + 2,
+            FRAME,
+        );
+        rect(
+            host,
+            event,
+            left + at.x,
+            top + at.y,
+            at.w,
+            at.h,
+            if hovered { BUTTON_HOVER } else { BUTTON },
+        );
+        host.text(
+            event.batch,
+            "OK",
+            [(left + at.x + 3) as f32, (top + at.y + 5) as f32],
+            0x30_2820,
+            false,
+        );
     }
     // `renderAdditional`: the block beside the window.
-    host.item(event.batch, block::ID, [(left + bg.w + 6) as f32, (top + bg.h - 56) as f32], 80.0);
+    host.item(
+        event.batch,
+        block::ID,
+        [(left + bg.w + 6) as f32, (top + bg.h - 56) as f32],
+        80.0,
+    );
     if let Some(lines) = tip {
         let lines: Vec<Text> = lines.into_iter().map(Text::literal).collect();
         host.gui_tooltip(event.batch, &lines, mouse);

@@ -26,12 +26,21 @@ pub trait TrackWorld {
     /// block at `pos`, empty when it is not track. With `connected_to`, only when that location is
     /// one of the block's ends, and then the other end(s). `ignore_turns` is Java's `linear`: leave
     /// out the curves attached to the block.
-    fn connected(&self, pos: Pos, ignore_turns: bool, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation>;
+    fn connected(
+        &self,
+        pos: Pos,
+        ignore_turns: bool,
+        connected_to: Option<&TrackNodeLocation>,
+    ) -> Vec<DiscoveredLocation>;
 }
 
 /// `ITrackBlock.walkConnectedTracks(world, location, linear)`: the ends reachable from a node, over
 /// every block next to it.
-pub fn walk_connected_tracks(world: &dyn TrackWorld, location: &TrackNodeLocation, linear: bool) -> Vec<DiscoveredLocation> {
+pub fn walk_connected_tracks(
+    world: &dyn TrackWorld,
+    location: &TrackNodeLocation,
+    linear: bool,
+) -> Vec<DiscoveredLocation> {
     let mut list = Vec::new();
     for pos in location.all_adjacent() {
         list.extend(world.connected(pos, linear, Some(location)));
@@ -86,7 +95,10 @@ pub struct StraightTrack<'a> {
 }
 
 /// `ITrackBlock.getConnected` for a block with straight axes.
-pub fn connected_straight(t: &StraightTrack, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation> {
+pub fn connected_straight(
+    t: &StraightTrack,
+    connected_to: Option<&TrackNodeLocation>,
+) -> Vec<DiscoveredLocation> {
     let mut list = Vec::new();
     for axis in &t.axes {
         let offset = |d: f64, b: bool| add(scale(*axis, if b { d } else { -d }), t.center);
@@ -114,7 +126,11 @@ struct FrontierEntry {
 }
 
 /// `TrackPropagator.isValidGraphNodeLocation(location, next, first)`: whether a node belongs here.
-pub fn is_valid_graph_node_location(location: &DiscoveredLocation, next: &[DiscoveredLocation], first: bool) -> bool {
+pub fn is_valid_graph_node_location(
+    location: &DiscoveredLocation,
+    next: &[DiscoveredLocation],
+    first: bool,
+) -> bool {
     let size = next.len() as i64 - i64::from(first);
     if size != 1 {
         return true;
@@ -157,7 +173,12 @@ fn continue_search(
 ) {
     for location in ends {
         if visited.insert(location.loc) {
-            frontier.push_back(FrontierEntry { prev: Some(entry.current.clone()), current: location, parent: None, is_start: false });
+            frontier.push_back(FrontierEntry {
+                prev: Some(entry.current.clone()),
+                current: location,
+                parent: None,
+                is_start: false,
+            });
         }
     }
 }
@@ -183,15 +204,29 @@ impl RailNetworks {
     /// `TrackPropagator.onRailRemoved(reader, pos, state)`. `removed_ends` is what
     /// `getConnected(pos, removedState, false, null)` gave for the block that was there (the world no
     /// longer has it).
-    pub fn on_rail_removed(&mut self, world: &dyn TrackWorld, pos: Pos, removed_ends: &[DiscoveredLocation]) {
+    pub fn on_rail_removed(
+        &mut self,
+        world: &dyn TrackWorld,
+        pos: Pos,
+        removed_ends: &[DiscoveredLocation],
+    ) {
         // 1. Remove any nodes this rail was part of
         for removed in removed_ends {
             for graph in self.get_graphs(&removed.loc) {
-                let Some(node) = self.graphs.get(&graph).and_then(|g| g.locate_node(&removed.loc)).map(|n| n.net_id) else {
+                let Some(node) = self
+                    .graphs
+                    .get(&graph)
+                    .and_then(|g| g.locate_node(&removed.loc))
+                    .map(|n| n.net_id)
+                else {
                     continue;
                 };
                 self.remove_node(graph, &removed.loc, true);
-                self.events.push(RailEvent::NodeRemoved { graph, node, location: removed.loc });
+                self.events.push(RailEvent::NodeRemoved {
+                    graph,
+                    node,
+                    location: removed.loc,
+                });
                 if !self.graphs.get(&graph).is_some_and(|g| g.is_empty()) {
                     continue;
                 }
@@ -237,7 +272,12 @@ impl RailNetworks {
         let mut visited: HashSet<TrackNodeLocation> = HashSet::new();
         let mut connected_graphs: BTreeSet<Uuid> = BTreeSet::new();
         for i in initial {
-            frontier.push_back(FrontierEntry { prev: None, current: i, parent: None, is_start: false });
+            frontier.push_back(FrontierEntry {
+                prev: None,
+                current: i,
+                parent: None,
+                is_start: false,
+            });
         }
 
         let mut emergency_exit = 1000;
@@ -249,10 +289,18 @@ impl RailNetworks {
 
             let intersecting = self.get_graphs(&entry.current.loc);
             for graph in &intersecting {
-                let node = self.graphs.get(graph).and_then(|g| g.locate_node(&entry.current.loc)).map(|n| n.net_id);
+                let node = self
+                    .graphs
+                    .get(graph)
+                    .and_then(|g| g.locate_node(&entry.current.loc))
+                    .map(|n| n.net_id);
                 self.remove_node(*graph, &entry.current.loc, true);
                 if let Some(node) = node {
-                    self.events.push(RailEvent::NodeRemoved { graph: *graph, node, location: entry.current.loc });
+                    self.events.push(RailEvent::NodeRemoved {
+                        graph: *graph,
+                        node,
+                        location: entry.current.loc,
+                    });
                 }
                 connected_graphs.insert(*graph);
             }
@@ -290,7 +338,10 @@ impl RailNetworks {
                 match target {
                     None => target = Some(other),
                     Some(t) => {
-                        self.events.push(RailEvent::GraphMerged { from: other, into: t });
+                        self.events.push(RailEvent::GraphMerged {
+                            from: other,
+                            into: t,
+                        });
                         self.transfer_all(other, t);
                         self.remove_graph_and_group(other);
                         self.events.push(RailEvent::GraphRemoved { graph: other });
@@ -309,7 +360,12 @@ impl RailNetworks {
         // 2. Find the first graph node candidate nearby
         let mut start_node: Option<DiscoveredLocation> = None;
         for i in world.connected(pos, true, None) {
-            frontier.push_back(FrontierEntry { prev: None, current: i, parent: None, is_start: false });
+            frontier.push_back(FrontierEntry {
+                prev: None,
+                current: i,
+                parent: None,
+                is_start: false,
+            });
         }
 
         emergency_exit = 1000;
@@ -362,8 +418,18 @@ impl RailNetworks {
 
             if is_valid_graph_node_location(&entry.current, &ends, first) && !entry.is_start {
                 let node_is_new = self.create_node_if_absent(graph, &entry.current);
-                self.connect_nodes(graph, &parent_node, &entry.current, entry.current.turn.clone());
-                if let Some(n) = self.graphs.get(&graph).and_then(|g| g.locate_node(&entry.current.loc)).map(|n| n.net_id) {
+                self.connect_nodes(
+                    graph,
+                    &parent_node,
+                    &entry.current,
+                    entry.current.turn.clone(),
+                );
+                if let Some(n) = self
+                    .graphs
+                    .get(&graph)
+                    .and_then(|g| g.locate_node(&entry.current.loc))
+                    .map(|n| n.net_id)
+                {
                     added_nodes.push(n);
                 }
                 parent_node = entry.current.clone();
@@ -394,9 +460,20 @@ mod tests {
     }
 
     impl TrackWorld for Straights {
-        fn connected(&self, pos: Pos, _ignore_turns: bool, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation> {
-            let Some(axis) = self.blocks.get(&pos) else { return Vec::new() };
-            let center = [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5];
+        fn connected(
+            &self,
+            pos: Pos,
+            _ignore_turns: bool,
+            connected_to: Option<&TrackNodeLocation>,
+        ) -> Vec<DiscoveredLocation> {
+            let Some(axis) = self.blocks.get(&pos) else {
+                return Vec::new();
+            };
+            let center = [
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]),
+                f64::from(pos[2]) + 0.5,
+            ];
             let material = |_: Vec3| Some("create:andesite".to_string());
             let t = StraightTrack {
                 center,
@@ -414,7 +491,9 @@ mod tests {
     const Z: Vec3 = [0.0, 0.0, 1.0];
 
     fn row(n: i32) -> Straights {
-        let mut s = Straights { blocks: HashMap::new() };
+        let mut s = Straights {
+            blocks: HashMap::new(),
+        };
         for x in 0..n {
             s.blocks.insert([x, 64, 0], X);
         }
@@ -436,8 +515,14 @@ mod tests {
         assert_eq!(nets.graphs.len(), 1, "{:?}", nets.graphs.keys());
         let g = &nets.graphs[&last.unwrap()];
         assert_eq!(g.node_count(), 2);
-        let a = g.locate_node(&loc(0.0, 0.5)).expect("node at the west end").net_id;
-        let b = g.locate_node(&loc(6.0, 0.5)).expect("node at the east end").net_id;
+        let a = g
+            .locate_node(&loc(0.0, 0.5))
+            .expect("node at the west end")
+            .net_id;
+        let b = g
+            .locate_node(&loc(6.0, 0.5))
+            .expect("node at the east end")
+            .net_id;
         assert_eq!(g.edge(a, b).unwrap().length(), 6.0);
         assert_eq!(g.edge(b, a).unwrap().length(), 6.0);
     }
@@ -456,8 +541,18 @@ mod tests {
         nets.on_rail_removed(&world, [3, 64, 0], &ends);
         assert_eq!(nets.graphs.len(), 2);
         world.blocks.insert([3, 64, 0], X);
-        let graph = nets.on_rail_added(&world, [3, 64, 0]).expect("the block is track again");
-        assert_eq!(nets.graphs.len(), 1, "{:?}", nets.graphs.values().map(|g| g.node_count()).collect::<Vec<_>>());
+        let graph = nets
+            .on_rail_added(&world, [3, 64, 0])
+            .expect("the block is track again");
+        assert_eq!(
+            nets.graphs.len(),
+            1,
+            "{:?}",
+            nets.graphs
+                .values()
+                .map(|g| g.node_count())
+                .collect::<Vec<_>>()
+        );
         let g = &nets.graphs[&graph];
         let a = g.locate_node(&loc(0.0, 0.5)).expect("west end").net_id;
         let b = g.locate_node(&loc(6.0, 0.5)).expect("east end").net_id;
@@ -486,7 +581,15 @@ mod tests {
         let ends = world.connected([3, 64, 0], false, None);
         world.blocks.remove(&[3, 64, 0]);
         nets.on_rail_removed(&world, [3, 64, 0], &ends);
-        assert_eq!(nets.graphs.len(), 2, "{:?}", nets.graphs.values().map(|g| g.node_count()).collect::<Vec<_>>());
+        assert_eq!(
+            nets.graphs.len(),
+            2,
+            "{:?}",
+            nets.graphs
+                .values()
+                .map(|g| g.node_count())
+                .collect::<Vec<_>>()
+        );
         let mut lens: Vec<f64> = Vec::new();
         for g in nets.graphs.values() {
             assert_eq!(g.node_count(), 2);
@@ -551,11 +654,23 @@ mod tests {
         assert!(is_valid_graph_node_location(&d(16.0, 0.5), &ahead, false));
         // A dead end and a fork are always nodes.
         assert!(is_valid_graph_node_location(&d(1.0, 0.5), &[], false));
-        assert!(is_valid_graph_node_location(&d(1.0, 0.5), &[d(2.0, 0.5), d(1.0, 1.5)], false));
+        assert!(is_valid_graph_node_location(
+            &d(1.0, 0.5),
+            &[d(2.0, 0.5), d(1.0, 1.5)],
+            false
+        ));
         // The first location counts its own neighbour: one other means an end.
-        assert!(!is_valid_graph_node_location(&d(1.0, 0.5), &[d(2.0, 0.5), d(0.0, 0.5)], true));
+        assert!(!is_valid_graph_node_location(
+            &d(1.0, 0.5),
+            &[d(2.0, 0.5), d(0.0, 0.5)],
+            true
+        ));
         // A forced node, a change of material and a bend.
-        assert!(is_valid_graph_node_location(&d(1.0, 0.5).force_node(), &ahead, false));
+        assert!(is_valid_graph_node_location(
+            &d(1.0, 0.5).force_node(),
+            &ahead,
+            false
+        ));
         let m = d(1.0, 0.5).materials(Some("a".into()), Some("b".into()));
         assert!(is_valid_graph_node_location(&m, &ahead, false));
         let bend = vec![DiscoveredLocation::new(0, [2.0, 64.0, 0.5]).with_direction(Some(Z))];

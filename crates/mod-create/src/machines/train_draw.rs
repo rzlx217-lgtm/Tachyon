@@ -34,16 +34,18 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Hooks, Host,
+    ModBlockEntity, NetFromServerEvent, PlayerTickEvent, StandaloneModelsEvent, Tag,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::burner_head as aim_rules;
-use create_kinetics::rules::trains::carriage_pose::{self as pose, BogeyNews, BogeyPart, CENTRE, Motion, Op, CarriagePose, PoseNews};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::ponder_bogey;
 use create_kinetics::rules::trains::bogey;
-use create_kinetics::Pos;
-use crate::compat::{
-    BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Hooks, Host, ModBlockEntity, NetFromServerEvent,
-    PlayerTickEvent, StandaloneModelsEvent, Tag,
+use create_kinetics::rules::trains::carriage_pose::{
+    self as pose, BogeyNews, BogeyPart, CENTRE, CarriagePose, Motion, Op, PoseNews,
 };
 
 use super::contraption as engine;
@@ -110,7 +112,15 @@ pub struct BogeyData {
 }
 
 /// The pose news and the bogeys, written by `trains.rs` into the anchor's data.
-pub fn write_pose(nbt: &mut Compound, motion: &Motion, initial_yaw: f32, spacing: i32, index: i32, bogeys: &[BogeyData], derailed: bool) {
+pub fn write_pose(
+    nbt: &mut Compound,
+    motion: &Motion,
+    initial_yaw: f32,
+    spacing: i32,
+    index: i32,
+    bogeys: &[BogeyData],
+    derailed: bool,
+) {
     nbt.insert(INDEX.into(), Tag::Int(index));
     nbt.insert(POSITION.into(), doubles(motion.position));
     nbt.insert(VELOCITY.into(), doubles(motion.velocity));
@@ -171,7 +181,9 @@ fn motion_of(nbt: &Compound) -> Option<Motion> {
 }
 
 fn bogeys_of(nbt: &Compound) -> Vec<BogeyData> {
-    let Some(Tag::List(list)) = util::get(nbt, BOGEYS) else { return Vec::new() };
+    let Some(Tag::List(list)) = util::get(nbt, BOGEYS) else {
+        return Vec::new();
+    };
     list.iter()
         .filter_map(|t| {
             let Tag::Compound(c) = t else { return None };
@@ -210,12 +222,25 @@ fn apply(draw: &mut BlockEntityDraw, ops: &[Op], pivot: [f32; 3]) {
     }
 }
 
-fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::Parsed, hats: &[Pos], aim: Option<&super::burner::Aim>) {
+fn draw_structure(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &engine::Parsed,
+    hats: &[Pos],
+    aim: Option<&super::burner::Aim>,
+) {
     for block in &parsed.moving.blocks {
         draw.push();
-        draw.translate([block.local[0] as f32, block.local[1] as f32, block.local[2] as f32]);
+        draw.translate([
+            block.local[0] as f32,
+            block.local[1] as f32,
+            block.local[2] as f32,
+        ]);
         // `ControlsBlock.updateShape`: the block is `open` in a contraption.
-        if block.state.is(create_kinetics::rules::trains::carriage_contraption::CONTROLS) {
+        if block
+            .state
+            .is(create_kinetics::rules::trains::carriage_contraption::CONTROLS)
+        {
             let mut open: State = block.state.clone();
             open.set("open", "true");
             engine::draw_state(host, draw, &open);
@@ -223,8 +248,19 @@ fn draw_structure(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &engine::
             engine::draw_state(host, draw, &block.state);
         }
         // The burner's head, in a hat when it conducts a train that has a schedule (`Hats`, written by `trains.rs`).
-        let goggles = block.data.as_ref().is_some_and(|data| util::get(data, "Goggles").is_some());
-        super::burner::draw_in_structure(host, draw, &block.state, block.local, hats.contains(&block.local), goggles, aim);
+        let goggles = block
+            .data
+            .as_ref()
+            .is_some_and(|data| util::get(data, "Goggles").is_some());
+        super::burner::draw_in_structure(
+            host,
+            draw,
+            &block.state,
+            block.local,
+            hats.contains(&block.local),
+            goggles,
+            aim,
+        );
         draw.pop();
     }
 }
@@ -234,15 +270,29 @@ fn draw_bogey_parts(host: &dyn Host, draw: &mut BlockEntityDraw, large: bool, wh
     for part in pose::standard_bogey(large, wheel_angle) {
         draw.push();
         match part {
-            BogeyPart::Shaft { axis, at, angle, .. } => {
+            BogeyPart::Shaft {
+                axis, at, angle, ..
+            } => {
                 draw.translate(f32s(at));
                 // `center().rotateZDegrees(angle).uncenter()` (or X for the secondary shaft).
-                let about = if axis == 'x' { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] };
+                let about = if axis == 'x' {
+                    [1.0, 0.0, 0.0]
+                } else {
+                    [0.0, 0.0, 1.0]
+                };
                 draw.rotate_about(about, angle, CENTRE.map(|v| v as f32));
                 let axis_name = if axis == 'x' { "x" } else { "z" };
                 host.draw_block(draw, "create:shaft", &[("axis", axis_name)]);
             }
-            BogeyPart::Model { model, at, angle_x, then, unturn, scale, .. } => {
+            BogeyPart::Model {
+                model,
+                at,
+                angle_x,
+                then,
+                unturn,
+                scale,
+                ..
+            } => {
                 draw.translate(f32s(at));
                 draw.rotate_about([1.0, 0.0, 0.0], angle_x, [0.0; 3]);
                 draw.translate(f32s(then));
@@ -263,7 +313,9 @@ fn draw_bogey_parts(host: &dyn Host, draw: &mut BlockEntityDraw, large: bool, wh
 /// X. In a Ponder scene the wheels are at the angle `animateBogey` has brought them to (`rules::ponder_bogey`); a bogey placed in
 /// the world, waiting to be assembled, stands still. Once assembled its carriage draws it.
 fn submit_ponder_bogey(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
-    let Some(size) = ponder_bogey::size_of(event.block) else { return };
+    let Some(size) = ponder_bogey::size_of(event.block) else {
+        return;
+    };
     let distance = crate::float(&event.entity.nbt, crate::ponder::ANIMATED).unwrap_or(0.0);
     let along_x = host.block_state_property(event.state, "axis").as_deref() == Some("x");
     let draw = &mut *event.draw;
@@ -272,7 +324,12 @@ fn submit_ponder_bogey(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) 
     if along_x {
         draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.0; 3]);
     }
-    draw_bogey_parts(host, draw, size.id == bogey::LARGE.id, ponder_bogey::wheel_angle(distance, size));
+    draw_bogey_parts(
+        host,
+        draw,
+        size.id == bogey::LARGE.id,
+        ponder_bogey::wheel_angle(distance, size),
+    );
     draw.pop();
 }
 
@@ -334,10 +391,27 @@ fn lock<T>(m: &'static LazyLock<Mutex<T>>) -> MutexGuard<'static, T> {
 }
 
 /// The server: a carriage's new pose, for the players near its anchor (sent from their own ticks).
-pub fn publish(dimension: &str, anchor: Pos, motion: &Motion, bogeys: &[BogeyData], derailed: bool) {
-    let news = PoseNews { anchor, motion: *motion, derailed, bogeys: bogeys.iter().map(BogeyNews::from).collect() };
+pub fn publish(
+    dimension: &str,
+    anchor: Pos,
+    motion: &Motion,
+    bogeys: &[BogeyData],
+    derailed: bool,
+) {
+    let news = PoseNews {
+        anchor,
+        motion: *motion,
+        derailed,
+        bogeys: bogeys.iter().map(BogeyNews::from).collect(),
+    };
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let entry = Published { dimension: dimension.to_owned(), seq, position: motion.position, time: motion.time, bytes: news.encode() };
+    let entry = Published {
+        dimension: dimension.to_owned(),
+        seq,
+        position: motion.position,
+        time: motion.time,
+        bytes: news.encode(),
+    };
     lock(&PUBLISHED).insert(anchor, entry);
 }
 
@@ -348,7 +422,9 @@ pub fn forget(_dimension: &str, anchor: Pos) {
 
 /// The server, in a player's tick: the news near them they haven't had.
 fn send_news(host: &mut dyn Host) {
-    let Some(player) = host.acting_player() else { return };
+    let Some(player) = host.acting_player() else {
+        return;
+    };
     let dimension = host.dimension();
     let now = util::game_time(&*host);
     let mut out = Vec::new();
@@ -383,10 +459,14 @@ pub(super) fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>
     let saved = motion_of(nbt);
     let received = lock(&RECEIVED);
     match (saved, received.get(&pos)) {
-        (Some(saved), Some(news)) if news.motion.time > saved.time => {
-            Some((news.motion, news.bogeys.iter().map(BogeyData::from).collect()))
-        }
-        (None, Some(news)) => Some((news.motion, news.bogeys.iter().map(BogeyData::from).collect())),
+        (Some(saved), Some(news)) if news.motion.time > saved.time => Some((
+            news.motion,
+            news.bogeys.iter().map(BogeyData::from).collect(),
+        )),
+        (None, Some(news)) => Some((
+            news.motion,
+            news.bogeys.iter().map(BogeyData::from).collect(),
+        )),
         (Some(saved), _) => Some((saved, bogeys_of(nbt))),
         (None, None) => None,
     }
@@ -394,8 +474,12 @@ pub(super) fn latest(pos: Pos, nbt: &Compound) -> Option<(Motion, Vec<BogeyData>
 
 fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let nbt = &event.entity.nbt;
-    let Some(parsed) = engine::parsed(event.pos, event.entity) else { return };
-    let Some((motion, bogeys)) = latest(event.pos, nbt) else { return };
+    let Some(parsed) = engine::parsed(event.pos, event.entity) else {
+        return;
+    };
+    let Some((motion, bogeys)) = latest(event.pos, nbt) else {
+        return;
+    };
     let draw = &mut *event.draw;
     let now = draw.game_time as f64 + f64::from(draw.partial);
     let at: CarriagePose = motion.at(now);
@@ -412,19 +496,25 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     apply(draw, &ops, CENTRE.map(|v| v as f32));
     // Where the camera and the carriage's motion are in the structure's own frame, for the burners' heads
     // (`BlazeBurnerMovementBehaviour.getTargetAngle`: `reverseRotation` of both).
-    let aim = host.client_state().and_then(|client| client.eye_position).map(|eye| {
-        let from_block = [0, 1, 2].map(|i| eye[i] - f64::from(event.pos[i]) - origin[i]);
-        super::burner::Aim {
-            camera: Some(aim_rules::to_local(from_block, &ops, CENTRE)),
-            motion: Some(aim_rules::vector_to_local(motion.velocity, &ops)),
-            initial_along_x: (initial_yaw.rem_euclid(180.0) - 90.0).abs() < 1.0,
-            owner: event.pos,
-        }
-    });
+    let aim = host
+        .client_state()
+        .and_then(|client| client.eye_position)
+        .map(|eye| {
+            let from_block = [0, 1, 2].map(|i| eye[i] - f64::from(event.pos[i]) - origin[i]);
+            super::burner::Aim {
+                camera: Some(aim_rules::to_local(from_block, &ops, CENTRE)),
+                motion: Some(aim_rules::vector_to_local(motion.velocity, &ops)),
+                initial_along_x: (initial_yaw.rem_euclid(180.0) - 90.0).abs() < 1.0,
+                owner: event.pos,
+            }
+        });
     draw_structure(host, draw, &parsed, &hats_of(nbt), aim.as_ref());
     draw.pop();
     // The bogeys (`translateBogey`) from the entity's position.
-    let leading_upside_down = bogeys.iter().find(|b| b.leading).is_some_and(|b| b.upside_down);
+    let leading_upside_down = bogeys
+        .iter()
+        .find(|b| b.leading)
+        .is_some_and(|b| b.upside_down);
     for b in &bogeys {
         draw.push();
         let ops = pose::bogey_ops(
@@ -456,24 +546,41 @@ impl Hooks for Draw {
         if event.channel != POSE_CHANNEL {
             return;
         }
-        let Some(news) = PoseNews::decode(event.data) else { return };
+        let Some(news) = PoseNews::decode(event.data) else {
+            return;
+        };
         let mut received = lock(&RECEIVED);
         if received.len() > 1024 {
             let newest = news.motion.time;
             received.retain(|_, old| newest - old.motion.time <= NEWS_LIFE);
         }
-        if received.get(&news.anchor).is_none_or(|old| old.motion.time < news.motion.time) {
+        if received
+            .get(&news.anchor)
+            .is_none_or(|old| old.motion.time < news.motion.time)
+        {
             received.insert(news.anchor, news);
         }
     }
 
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        for model in [pose::FRAME, pose::SMALL_WHEELS, pose::PIN, pose::PISTON, pose::DRIVE, pose::LARGE_WHEELS, pose::BELT] {
+        for model in [
+            pose::FRAME,
+            pose::SMALL_WHEELS,
+            pose::PIN,
+            pose::PISTON,
+            pose::DRIVE,
+            pose::LARGE_WHEELS,
+            pose::BELT,
+        ] {
             event.models.push(model.to_owned());
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         // A placed bogey draws its frame and wheels from a block entity, as Create's `AbstractBogeyBlockEntity` does.
         (event.block == ANCHOR || ponder_bogey::size_of(event.block).is_some())
             .then(|| (event.block.to_owned(), Compound::new()))
@@ -494,12 +601,18 @@ impl Hooks for Draw {
     }
 
     /// The whole data: the structure (the form a client reads, with the shapes the server knows) and the pose.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ANCHOR {
             return None;
         }
         let mut tag = event.entity.nbt.clone();
-        tag.insert(engine::CONTRAPTION.into(), engine::client_contraption(event.entity));
+        tag.insert(
+            engine::CONTRAPTION.into(),
+            engine::client_contraption(event.entity),
+        );
         Some(tag)
     }
 
@@ -512,7 +625,11 @@ impl Hooks for Draw {
     }
 
     /// The anchor may be [`ANCHOR_RADIUS`] blocks from the carriage and the carriage reaches its extent further.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if ponder_bogey::size_of(event.block).is_some() {
             // The large bogey's wheels reach past the block on every side.
             for i in 0..3 {
@@ -524,8 +641,9 @@ impl Hooks for Draw {
         if event.block != ANCHOR {
             return;
         }
-        let reach = engine::parsed(event.pos, event.entity)
-            .map_or(8, |p| p.extent.iter().map(|e| e.abs()).max().unwrap_or(0) + 4) as f32
+        let reach = engine::parsed(event.pos, event.entity).map_or(8, |p| {
+            p.extent.iter().map(|e| e.abs()).max().unwrap_or(0) + 4
+        }) as f32
             + ANCHOR_RADIUS as f32
             + 2.0;
         for i in 0..3 {
@@ -556,5 +674,9 @@ pub fn solid_sample(entity: &ModBlockEntity, t: f64) -> Option<crate::solid::Sam
 
 /// The cell a block of `pos` is in, as a `Pos`.
 pub fn cell(position: [f64; 3]) -> Pos {
-    [position[0].floor() as i32, position[1].floor() as i32, position[2].floor() as i32]
+    [
+        position[0].floor() as i32,
+        position[1].floor() as i32,
+        position[2].floor() as i32,
+    ]
 }

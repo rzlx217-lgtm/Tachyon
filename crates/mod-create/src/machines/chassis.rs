@@ -17,14 +17,15 @@
 //!   it is placed along the look or the neighbour (`LinearChassisBlock.getStateForPlacement`).
 //! - No waterlogging, no connected textures (the chassis draws its plain model).
 
+use crate::compat::{
+    BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
+    LevelTicksHost, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UpdateShapeEvent,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::chassis::{self as rules, DEFAULT_RANGE, RANGE_KEY};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::funnel::nearest_looking;
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost, LevelTicksHost,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UpdateShapeEvent, UseItemOnEvent,
-};
 
 use crate::util;
 
@@ -99,7 +100,10 @@ fn glue_click(
     }
     let allowed = |side: Dir| {
         let other = neighbour(host, util::add(pos, side.normal()));
-        rules::glue_allowed(&state, other.as_ref().map(|(name, axis)| (name.as_str(), *axis)))
+        rules::glue_allowed(
+            &state,
+            other.as_ref().map(|(name, axis)| (name.as_str(), *axis)),
+        )
     };
     let Some(changes) = rules::use_item(&state, face, glue_item, empty, sneaking, &allowed) else {
         return false;
@@ -140,13 +144,21 @@ impl Hooks for Chassis {
         let against = [context.pos.x, context.pos.y, context.pos.z];
         let n = face.normal();
         let on = level.block_state([against[0] - n[0], against[1] - n[1], against[2] - n[2]]);
-        let placed_on = level.state_with_property(on, "sticky_top", "true").and_then(|_| {
-            Axis::ALL
-                .into_iter()
-                .find(|axis| level.state_with_property(on, "axis", axis.name()) == Some(on))
-        });
+        let placed_on = level
+            .state_with_property(on, "sticky_top", "true")
+            .and_then(|_| {
+                Axis::ALL
+                    .into_iter()
+                    .find(|axis| level.state_with_property(on, "axis", axis.name()) == Some(on))
+            });
         let nearest = nearest_looking(context.yaw, context.pitch)[0];
-        let axis = rules::placement_axis(item == rules::RADIAL, placed_on, nearest, face, context.sneaking);
+        let axis = rules::placement_axis(
+            item == rules::RADIAL,
+            placed_on,
+            nearest,
+            face,
+            context.sneaking,
+        );
         level
             .state_with_property(event.state, "axis", axis.name())
             .map(Some)
@@ -154,7 +166,11 @@ impl Hooks for Chassis {
 
     /// `LinearChassisBlock.updateShape`: two chassis of one kind and axis joined lose the glue
     /// between them.
-    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockStateId> {
+    fn update_shape(
+        &self,
+        level: &mut dyn LevelTicksHost,
+        event: &mut UpdateShapeEvent,
+    ) -> Option<BlockStateId> {
         let level: &dyn LevelHost = &*level;
         let own = event.state;
         level.state_with_property(own, "sticky_top", "true")?;
@@ -164,8 +180,18 @@ impl Hooks for Chassis {
             .find(|axis| level.state_with_property(own, "axis", axis.name()) == Some(own))?;
         let state = State::new(rules::LINEAR)
             .with("axis", axis.name())
-            .with("sticky_top", if flag("sticky_top") { "true" } else { "false" })
-            .with("sticky_bottom", if flag("sticky_bottom") { "true" } else { "false" });
+            .with(
+                "sticky_top",
+                if flag("sticky_top") { "true" } else { "false" },
+            )
+            .with(
+                "sticky_bottom",
+                if flag("sticky_bottom") {
+                    "true"
+                } else {
+                    "false"
+                },
+            );
         // The neighbour is the same kind when it is one of this block's own states.
         let mut other = None;
         for a in Axis::ALL {
@@ -198,13 +224,22 @@ impl Hooks for Chassis {
         };
         if item == util::WRENCH {
             return util::wrench(host, pos, |host| {
-                let Some(current) = range_at(host, pos) else { return };
+                let Some(current) = range_at(host, pos) else {
+                    return;
+                };
                 let next = rules::step_range(current);
                 host.change_mod_block_entity(pos, &mut |entity| {
                     entity.nbt.insert(RANGE_KEY.into(), Tag::Int(next));
                 });
                 let radial = host.block(pos) == rules::RADIAL;
-                let line = format!("{}: {next}", if radial { "Radius when Sticky" } else { "Range of Sticky Sides" });
+                let line = format!(
+                    "{}: {next}",
+                    if radial {
+                        "Radius when Sticky"
+                    } else {
+                        "Range of Sticky Sides"
+                    }
+                );
                 host.action_bar(player.uuid, Text::literal(line));
             });
         }

@@ -22,16 +22,36 @@ const BURNER_FIRE: &str = "aeronautics:block/adjustable_burner/fire";
 pub const ACTIVE_ASSEMBLER: &str = "simulated:block/physics_assembler/tachyon_active";
 
 const ROTORS: [(&str, &str, &str, &str); 5] = [
-    ("aeronautics:wooden_propeller", "aeronautics:block/wooden_propeller/tachyon_base",
-        PROPELLER_WOOD, "aeronautics:block/wooden_propeller/propeller_reversed"),
-    ("aeronautics:andesite_propeller", "aeronautics:block/andesite_propeller/tachyon_base",
-        PROPELLER_ANDESITE, "aeronautics:block/andesite_propeller/propeller_reversed"),
-    ("aeronautics:smart_propeller", "aeronautics:block/smart_propeller/tachyon_base",
-        PROPELLER_SMART, "aeronautics:block/smart_propeller/propeller_reversed"),
-    ("aeronautics:propeller_bearing", "aeronautics:block/propeller_bearing/tachyon_base",
-        PROPELLER_PLATE, PROPELLER_PLATE),
-    ("aeronautics:gyroscopic_propeller_bearing", "aeronautics:block/gyroscopic_propeller_bearing/tachyon_base",
-        PROPELLER_GYRO_PLATE, PROPELLER_GYRO_PLATE),
+    (
+        "aeronautics:wooden_propeller",
+        "aeronautics:block/wooden_propeller/tachyon_base",
+        PROPELLER_WOOD,
+        "aeronautics:block/wooden_propeller/propeller_reversed",
+    ),
+    (
+        "aeronautics:andesite_propeller",
+        "aeronautics:block/andesite_propeller/tachyon_base",
+        PROPELLER_ANDESITE,
+        "aeronautics:block/andesite_propeller/propeller_reversed",
+    ),
+    (
+        "aeronautics:smart_propeller",
+        "aeronautics:block/smart_propeller/tachyon_base",
+        PROPELLER_SMART,
+        "aeronautics:block/smart_propeller/propeller_reversed",
+    ),
+    (
+        "aeronautics:propeller_bearing",
+        "aeronautics:block/propeller_bearing/tachyon_base",
+        PROPELLER_PLATE,
+        PROPELLER_PLATE,
+    ),
+    (
+        "aeronautics:gyroscopic_propeller_bearing",
+        "aeronautics:block/gyroscopic_propeller_bearing/tachyon_base",
+        PROPELLER_GYRO_PLATE,
+        PROPELLER_GYRO_PLATE,
+    ),
 ];
 
 pub(crate) fn rotor_id(id: &str) -> bool {
@@ -40,19 +60,23 @@ pub(crate) fn rotor_id(id: &str) -> bool {
 
 pub fn rotor_models(block: &crate::net::RenderBlock) -> Option<(&'static str, &'static str)> {
     let &(_, base, normal, reversed) = ROTORS.iter().find(|r| r.0 == block.block_id)?;
-    let flipped = block.state.as_deref().is_some_and(|s| s.contains("reversed=true"));
+    let flipped = block
+        .state
+        .as_deref()
+        .is_some_and(|s| s.contains("reversed=true"));
     Some((base, if flipped { reversed } else { normal }))
 }
 
-const STANDALONE_MODELS: [&str; 2] = [
-    BURNER_FIRE,
-    ACTIVE_ASSEMBLER,
-];
+const STANDALONE_MODELS: [&str; 2] = [BURNER_FIRE, ACTIVE_ASSEMBLER];
 
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
-    for id in STANDALONE_MODELS.into_iter().chain(ROTORS.into_iter().flat_map(|(_, base, rotor, reversed)| [base, rotor, reversed])) {
+    for id in STANDALONE_MODELS.into_iter().chain(
+        ROTORS
+            .into_iter()
+            .flat_map(|(_, base, rotor, reversed)| [base, rotor, reversed]),
+    ) {
         let s = id.to_owned();
         if !event.models.contains(&s) {
             event.models.push(s);
@@ -85,15 +109,26 @@ fn centered_transform(q: Quat, scale: f32) -> [f32; 12] {
     let c1 = q_rotate(q, [0.0, 1.0, 0.0]);
     let c2 = q_rotate(q, [0.0, 0.0, 1.0]);
     let m = [
-        [c0[0] as f32 * scale, c1[0] as f32 * scale, c2[0] as f32 * scale],
-        [c0[1] as f32 * scale, c1[1] as f32 * scale, c2[1] as f32 * scale],
-        [c0[2] as f32 * scale, c1[2] as f32 * scale, c2[2] as f32 * scale],
+        [
+            c0[0] as f32 * scale,
+            c1[0] as f32 * scale,
+            c2[0] as f32 * scale,
+        ],
+        [
+            c0[1] as f32 * scale,
+            c1[1] as f32 * scale,
+            c2[1] as f32 * scale,
+        ],
+        [
+            c0[2] as f32 * scale,
+            c1[2] as f32 * scale,
+            c2[2] as f32 * scale,
+        ],
     ];
     let t = [0, 1, 2].map(|r| -0.5 * (m[r][0] + m[r][1] + m[r][2]));
     [
-        m[0][0], m[0][1], m[0][2], t[0],
-        m[1][0], m[1][1], m[1][2], t[1],
-        m[2][0], m[2][1], m[2][2], t[2],
+        m[0][0], m[0][1], m[0][2], t[0], m[1][0], m[1][1], m[1][2], t[1], m[2][0], m[2][1],
+        m[2][2], t[2],
     ]
 }
 
@@ -102,6 +137,9 @@ pub(crate) fn draw_animated_parts(
     event: &mut SubmitCustomGeometryEvent<'_>,
 ) {
     let vessels = solid::render_vessels(host.dimension(), f64::from(event.view.partial_tick));
+    crate::spring::draw(host, event, &vessels);
+    crate::rope::draw(host, event, &vessels);
+    crate::plunger::draw(host, event, &vessels);
     if vessels.is_empty() {
         return;
     }
@@ -139,13 +177,16 @@ pub(crate) fn draw_animated_parts(
                 } else {
                     0xFFFF_FFFF
                 };
-                by_model.entry(BURNER_FIRE).or_default().push(ModelInstance::new(
-                    origin,
-                    centered_transform(vessel.orientation, heat_scale),
-                    tint,
-                    LightCoords::FULL_BRIGHT,
-                    Overlay::NONE,
-                ));
+                by_model
+                    .entry(BURNER_FIRE)
+                    .or_default()
+                    .push(ModelInstance::new(
+                        origin,
+                        centered_transform(vessel.orientation, heat_scale),
+                        tint,
+                        LightCoords::FULL_BRIGHT,
+                        Overlay::NONE,
+                    ));
             }
         }
     }
@@ -176,7 +217,12 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         let [x, y, w, h] = button.rect;
         // Inset the face inside the finger target. The opaque contrast behind
         // the label keeps it legible over map annotations and chat.
-        let (x, y, w, h) = (width*x+1., height*y+1., width*w-2., height*h-2.);
+        let (x, y, w, h) = (
+            width * x + 1.,
+            height * y + 1.,
+            width * w - 2.,
+            height * h - 2.,
+        );
         let accent = match button.label {
             _ if pressed => 0xFF_60F1DA,
             "exit" | "brake" => 0xFF_F08B71,
@@ -185,14 +231,17 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         };
         let bg = if pressed { 0xF0_155651 } else { 0xDE_101923 };
         let lift = if pressed { 1. } else { 0. };
-        draw.fill([x+1., y+lift, w-2., h-lift], bg);
-        draw.fill([x, y+1.+lift, 1., h-2.-lift], accent);
-        draw.fill([x+w-1., y+1.+lift, 1., h-2.-lift], accent);
-        draw.fill([x+1., y+lift, w-2., 1.], accent);
-        draw.fill([x+1., y+h-2., w-2., 2.], if pressed { accent } else { 0xBB_536473 });
+        draw.fill([x + 1., y + lift, w - 2., h - lift], bg);
+        draw.fill([x, y + 1. + lift, 1., h - 2. - lift], accent);
+        draw.fill([x + w - 1., y + 1. + lift, 1., h - 2. - lift], accent);
+        draw.fill([x + 1., y + lift, w - 2., 1.], accent);
+        draw.fill(
+            [x + 1., y + h - 2., w - 2., 2.],
+            if pressed { accent } else { 0xBB_536473 },
+        );
         let text = tr(button.label);
-        let tx = x + (w-draw.text_width(&text))*0.5;
-        draw.text(&text, [tx, y+(h-8.)*0.5+lift], 0xFF_F6FAFF, true);
+        let tx = x + (w - draw.text_width(&text)) * 0.5;
+        draw.text(&text, [tx, y + (h - 8.) * 0.5 + lift], 0xFF_F6FAFF, true);
     }
     let Some(id) = solid::local_pilot_vessel_id() else {
         if let Some((count, mass, limited)) = crate::glue::status(host.dimension()) {
@@ -200,38 +249,79 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
                 let key = format!("tachyon_aeronautics.smart.{name}");
                 host.translate(&key).unwrap_or(key)
             };
-            let title = label("summary").replacen("%s", &count.to_string(), 1).replacen("%s", &mass.to_string(), 1);
-            let keys = label(if limited { "limit" } else if count < 2 { "single" } else { "keys" });
+            let title = label("summary")
+                .replacen("%s", &count.to_string(), 1)
+                .replacen("%s", &mass.to_string(), 1);
+            let keys = label(if limited {
+                "limit"
+            } else if count < 2 {
+                "single"
+            } else {
+                "keys"
+            });
             let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);
             let y = (height - 90.).max(2.);
-            let color = if limited || count < 2 { 0xFFFF7783 } else { 0xFF57F3CE };
-            crate::ui::draw_box(draw, [(width-w)*0.5, y, w, 28.], 0xE0162027, color);
-            centered(draw, &title, y+5., color);
-            centered(draw, &keys, y+16., 0xFFFFDD8D);
+            let color = if limited || count < 2 {
+                0xFFFF7783
+            } else {
+                0xFF57F3CE
+            };
+            crate::ui::draw_box(draw, [(width - w) * 0.5, y, w, 28.], 0xE0162027, color);
+            centered(draw, &title, y + 5., color);
+            centered(draw, &keys, y + 16., 0xFFFFDD8D);
         } else if let Some((grab_id, count)) = solid::local_grab_info() {
-            let title = tr("staff").replacen("%s", &grab_id.to_string(), 1).replacen("%s", &count.to_string(), 1);
+            let title = tr("staff")
+                .replacen("%s", &grab_id.to_string(), 1)
+                .replacen("%s", &count.to_string(), 1);
             let keys = tr("staff_keys");
             let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);
             let y = (height - 86.).max(2.);
-            crate::ui::draw_box(draw, [(width-w)*0.5, y, w, 28.], 0xD8_131B24, 0xFF_64D4FF);
-            centered(draw, &title, y+5., 0xFF_83DDFF);
-            centered(draw, &keys, y+16., 0xFF_E6F7FF);
+            crate::ui::draw_box(
+                draw,
+                [(width - w) * 0.5, y, w, 28.],
+                0xD8_131B24,
+                0xFF_64D4FF,
+            );
+            centered(draw, &title, y + 5., 0xFF_83DDFF);
+            centered(draw, &keys, y + 16., 0xFF_E6F7FF);
         }
         return;
     };
-    let Some(s) = solid::instruments(id, host.dimension()) else { return };
+    let Some(s) = solid::instruments(id, host.dimension()) else {
+        return;
+    };
     let t = &s.telemetry;
     let mode = tr(if t.grounded { "ground" } else { "air" });
     let braking = crate::BRAKING.load(std::sync::atomic::Ordering::Relaxed);
-    let thrust = if braking { tr("brake") } else { format!("{} {:+.0}%", tr("throttle"), t.throttle * 100.) };
-    let status = format!("{mode}  {:.1} m/s  {} {:.0} m  {thrust}", t.speed_mps, tr("alt"), t.altitude);
+    let thrust = if braking {
+        tr("brake")
+    } else {
+        format!("{} {:+.0}%", tr("throttle"), t.throttle * 100.)
+    };
+    let status = format!(
+        "{mode}  {:.1} m/s  {} {:.0} m  {thrust}",
+        t.speed_mps,
+        tr("alt"),
+        t.altitude
+    );
     let lift = format!("  {} {:.0}%", tr("lift"), t.lift_ratio * 100.);
     let status = if draw.text_width(&status) + draw.text_width(&lift) + 16. <= width {
         status + &lift
-    } else { status };
+    } else {
+        status
+    };
     let drive = match s.drive {
-        Some(r) => format!("{:+.0} RPM   {:.0}/{:.0} SU{}", r.rpm, r.stress, r.capacity,
-            if r.stalled { format!("   {}", tr("stalled")) } else { String::new() }),
+        Some(r) => format!(
+            "{:+.0} RPM   {:.0}/{:.0} SU{}",
+            r.rpm,
+            r.stress,
+            r.capacity,
+            if r.stalled {
+                format!("   {}", tr("stalled"))
+            } else {
+                String::new()
+            }
+        ),
         None => format!("{}   {:+.0} RPM", tr("manual"), s.engine_rpm),
     };
     let power = format!("{drive}   {} {}/15", tr("burner"), s.heat);
@@ -243,7 +333,9 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
                 if !line.is_empty() && draw.text_width(&format!("{line}  {group}")) + 16. > width {
                     lines.push(std::mem::take(&mut line));
                 }
-                if !line.is_empty() { line.push_str("  "); }
+                if !line.is_empty() {
+                    line.push_str("  ");
+                }
                 line.push_str(group);
             }
             lines.push(line);
@@ -251,10 +343,19 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
     }
     let w = (lines.iter().map(|l| draw.text_width(l)).fold(0., f32::max) + 16.).min(width - 4.);
     let h = 11. * lines.len() as f32 + 11.;
-    let x = (width-w)*0.5;
-    let y = if mobile { (height * 0.27 - h).clamp(1., 24.) } else { 5. };
+    let x = (width - w) * 0.5;
+    let y = if mobile {
+        (height * 0.27 - h).clamp(1., 24.)
+    } else {
+        5.
+    };
     let warn = s.drive.is_some_and(|r| r.stalled);
-    crate::ui::draw_box(draw, [x, y, w, h], 0xD8_151C23, if warn { 0xFF_E55E48 } else { 0xFF_C9A257 });
+    crate::ui::draw_box(
+        draw,
+        [x, y, w, h],
+        0xD8_151C23,
+        if warn { 0xFF_E55E48 } else { 0xFF_C9A257 },
+    );
     for (i, line) in lines.iter().enumerate() {
         let color = match i {
             0 if braking => 0xFF_FFA57F,
@@ -263,12 +364,20 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
             1 => 0xFF_8BE3F9,
             _ => 0xFF_DFD7C4,
         };
-        centered(draw, line, y+5.+i as f32*11., color);
+        centered(draw, line, y + 5. + i as f32 * 11., color);
     }
     let half = (w - 22.) / 2.;
     let bar_y = y + h - 5.;
     for (left, fraction, color) in [
-        (x + 8., t.lift_ratio as f32 / 1.5, if t.lift_ratio >= 1. { 0xFF_6BD17D } else { 0xFF_D6A64A }),
+        (
+            x + 8.,
+            t.lift_ratio as f32 / 1.5,
+            if t.lift_ratio >= 1. {
+                0xFF_6BD17D
+            } else {
+                0xFF_D6A64A
+            },
+        ),
         (x + half + 14., f32::from(s.heat) / 15., 0xFF_F78832),
     ] {
         draw.fill([left, bar_y, half, 2.], 0xFF_514B3E);

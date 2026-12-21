@@ -74,7 +74,21 @@ fn ease(a: f64, b: f64, t: f64) -> f64 {
 
 impl Surge {
     pub fn new(geo: TsGeo) -> Surge {
-        Surge { geo, lift: None, done: false, free: false, grounded: 0, asked: [false; 2], sway: 0.0, n: 0, last: (0.0, 0.0), held_up: 0, drift: [0.0; 2], freed_at: None, left_at: None }
+        Surge {
+            geo,
+            lift: None,
+            done: false,
+            free: false,
+            grounded: 0,
+            asked: [false; 2],
+            sway: 0.0,
+            n: 0,
+            last: (0.0, 0.0),
+            held_up: 0,
+            drift: [0.0; 2],
+            freed_at: None,
+            left_at: None,
+        }
     }
     /// Whether it is over: the water gone from them, or the strike's end near.
     pub fn over(&self, t: f64) -> bool {
@@ -113,7 +127,15 @@ impl Surge {
     /// One tick, the strike `t` seconds in, the player's feet at `feet`, their yaw; `held`: the game's last answer (about the
     /// carry asked two ticks ago; false: they broke free); `flying`: whether the game has them flying; `turn`: whether their
     /// view turns and sways with them.
-    pub fn tick(&mut self, t: f64, feet: [f64; 3], yaw: f64, held: bool, flying: bool, turn: bool) -> CarryTick {
+    pub fn tick(
+        &mut self,
+        t: f64,
+        feet: [f64; 3],
+        yaw: f64,
+        held: bool,
+        flying: bool,
+        turn: bool,
+    ) -> CarryTick {
         let mut out = CarryTick::default();
         if self.done {
             return out;
@@ -134,8 +156,16 @@ impl Surge {
             // (taken: the water over their head and rising or holding, not a thin film)
             let (s, u) = self.geo.su(feet[0], feet[2]);
             let tau = t - self.geo.arr(s, u);
-            if depth.is_some_and(|d| d >= TAKE) && tau < TsGeo::rise_t(s) + crate::strike::TS_HOLD + 2.0 {
-                self.lift = Some(Lift { t0: t, y0: feet[1], home: [feet[0], feet[2]], ph: f64::from(self.n), flew: flying });
+            if depth.is_some_and(|d| d >= TAKE)
+                && tau < TsGeo::rise_t(s) + crate::strike::TS_HOLD + 2.0
+            {
+                self.lift = Some(Lift {
+                    t0: t,
+                    y0: feet[1],
+                    home: [feet[0], feet[2]],
+                    ph: f64::from(self.n),
+                    flew: flying,
+                });
                 // (a soft landing wherever it sets them down; the creative and spectators need none)
                 out.cmds.push("effect give @s[gamemode=!creative,gamemode=!spectator] minecraft:resistance 28 4 true".into());
                 out.cmds.push("effect give @s[gamemode=!creative,gamemode=!spectator] minecraft:slow_falling 26 0 true".into());
@@ -164,7 +194,12 @@ impl Surge {
             self.held_up = 0;
         }
         let down = l.y0 + SET;
-        if ((draining && (self.held_up >= 4 || (feet[1] <= down + 0.2 && feet[1] + d - RIDE < down))) || depth.is_none() || late) && tau > SURF + 1.0 {
+        if ((draining
+            && (self.held_up >= 4 || (feet[1] <= down + 0.2 && feet[1] + d - RIDE < down)))
+            || depth.is_none()
+            || late)
+            && tau > SURF + 1.0
+        {
             out.throw = self.set_down();
             self.done = true;
             self.left_at = Some(t);
@@ -175,15 +210,23 @@ impl Surge {
         // hauled the rest; from SURF they stay with the surface
         let v = self.flow(feet[0], feet[2], t);
         let up = ease(SURF - 0.6, SURF + 0.4, tau);
-        let buffet = [(1.7 * (2.3 * tau + l.ph).sin() + 0.8 * (4.1 * tau + 2.0).sin()) * 0.4, (1.5 * (1.9 * tau + 1.0 + l.ph).sin() + 0.7 * (3.7 * tau).sin()) * 0.4];
+        let buffet = [
+            (1.7 * (2.3 * tau + l.ph).sin() + 0.8 * (4.1 * tau + 2.0).sin()) * 0.4,
+            (1.5 * (1.9 * tau + 1.0 + l.ph).sin() + 0.7 * (3.7 * tau).sin()) * 0.4,
+        ];
         let (nx, nz) = (-self.geo.m[1], self.geo.m[0]);
         let shake = 1.0 - 0.8 * up;
         // (from the surface on, the backwash brings them home)
         let back = ease(SURF - 0.5, SURF + 3.5, tau);
-        let home = [((l.home[0] - feet[0]) * 0.06).clamp(-1.2, 1.2), ((l.home[1] - feet[2]) * 0.06).clamp(-1.2, 1.2)];
+        let home = [
+            ((l.home[0] - feet[0]) * 0.06).clamp(-1.2, 1.2),
+            ((l.home[1] - feet[2]) * 0.06).clamp(-1.2, 1.2),
+        ];
         let want_h = [
-            (v[0] * 0.05 * k + nx * buffet[0] * 0.05 * 6.0 * k * shake) * (1.0 - back) + home[0] * back,
-            (v[1] * 0.05 * k + nz * buffet[0] * 0.05 * 6.0 * k * shake) * (1.0 - back) + home[1] * back,
+            (v[0] * 0.05 * k + nx * buffet[0] * 0.05 * 6.0 * k * shake) * (1.0 - back)
+                + home[0] * back,
+            (v[1] * 0.05 * k + nz * buffet[0] * 0.05 * 6.0 * k * shake) * (1.0 - back)
+                + home[1] * back,
         ];
         // (where the surface will be a tick on: following it, not chasing it)
         let d1 = self.depth(feet[0], feet[1], feet[2], t + 0.05).unwrap_or(d);
@@ -191,7 +234,11 @@ impl Surge {
         let frac = 0.42 * ease(0.6, SURF - 1.3, tau) + 0.58 * ease(SURF - 1.75, SURF - 0.05, tau);
         let bob = 0.25 * (1.3 * tau).sin() * up;
         let y_t = l.y0 + (surf - l.y0).max(0.0) * frac + bob;
-        let dy = if tau >= SURF { y_t.min(surf + 0.6).max(down) - feet[1] } else { (y_t - feet[1]) * 0.5 };
+        let dy = if tau >= SURF {
+            y_t.min(surf + 0.6).max(down) - feet[1]
+        } else {
+            (y_t - feet[1]) * 0.5
+        };
         let dy = dy.clamp(-2.6, STEP) + buffet[1] * 0.05 * shake;
         let mut want = [want_h[0], dy, want_h[1]];
         let m = want.iter().fold(0.0f64, |m, v| m.max(v.abs()));
@@ -231,7 +278,14 @@ mod tests {
     use crate::strike::Target;
 
     fn geo(dp: f64) -> TsGeo {
-        TsGeo::new(&Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] }, [0.5, 65.0, dp], 37.0)
+        TsGeo::new(
+            &Target {
+                block: [0, 64, 0],
+                point: [0.5, 65.0, 0.5],
+            },
+            [0.5, 65.0, dp],
+            37.0,
+        )
     }
     #[test]
     fn the_water_takes_the_player_carries_them_and_puts_them_down() {
@@ -251,7 +305,10 @@ mod tests {
                 yaw += f64::from(o.turn);
                 taken.get_or_insert(t);
                 let head = feet[1] + 1.62 - g.t[1];
-                if surfaced.is_none() && g.level(g.su(feet[0], feet[2]).0, g.su(feet[0], feet[2]).1, t).is_some_and(|l| head >= l) {
+                if surfaced.is_none()
+                    && g.level(g.su(feet[0], feet[2]).0, g.su(feet[0], feet[2]).1, t)
+                        .is_some_and(|l| head >= l)
+                {
                     surfaced = Some(t);
                 }
                 ticks += 1;
@@ -265,7 +322,10 @@ mod tests {
         }
         let (a, imm) = g.at_player(65.0);
         let taken = taken.expect("taken");
-        assert!(taken >= imm.unwrap() - 0.1 && taken < a + 3.0, "taken at {taken}, the face reached them at {a}");
+        assert!(
+            taken >= imm.unwrap() - 0.1 && taken < a + 3.0,
+            "taken at {taken}, the face reached them at {a}"
+        );
         assert!(max_step <= STEP + 1e-9, "steps of {max_step}");
         assert!(ticks > 100, "{ticks} ticks carried");
         let left = s.left_at.expect("put down");
@@ -273,16 +333,34 @@ mod tests {
         // (their head breaks the surface when the sounds say, they end looking the way the water went, and on the land
         // it has been over)
         let surfaced = surfaced.expect("surfaced");
-        assert!((surfaced - (imm.unwrap() + SURF)).abs() < 0.5, "surfaced at {surfaced}, the water closed at {}", imm.unwrap());
+        assert!(
+            (surfaced - (imm.unwrap() + SURF)).abs() < 0.5,
+            "surfaced at {surfaced}, the water closed at {}",
+            imm.unwrap()
+        );
         let (dx, dz) = (-yaw.to_radians().sin(), yaw.to_radians().cos());
         assert!(dx * g.m[0] + dz * g.m[1] < -0.95, "looking {dx} {dz}");
         // (put down about where it took them, just over it)
-        assert!((feet[0] - 0.5).hypot(feet[2] - 400.0) < 12.0 && (feet[1] - 67.0).abs() < 1.0, "put down at {feet:?}");
+        assert!(
+            (feet[0] - 0.5).hypot(feet[2] - 400.0) < 12.0 && (feet[1] - 67.0).abs() < 1.0,
+            "put down at {feet:?}"
+        );
         // (it never carries them when the water is not over them: far past its reach)
         let far = geo(900.0);
         let mut s = Surge::new(far);
         for i in 0..800 {
-            assert!(s.tick(f64::from(i) * 0.05, [0.5, 65.0, 900.0], 0.0, true, false, true).carry.is_none());
+            assert!(
+                s.tick(
+                    f64::from(i) * 0.05,
+                    [0.5, 65.0, 900.0],
+                    0.0,
+                    true,
+                    false,
+                    true
+                )
+                .carry
+                .is_none()
+            );
         }
     }
     /// The water lets go of a creative player with a throw, which keeps the game from putting them into flight; of one who
@@ -308,7 +386,10 @@ mod tests {
             }
             assert!(s.left_at.is_some());
             match thrown {
-                Some(v) => assert!(!flew && v[1] < 0.0 && f64::from(v[0]).hypot(f64::from(v[2])) <= RELEASE + 1e-6, "{v:?}"),
+                Some(v) => assert!(
+                    !flew && v[1] < 0.0 && f64::from(v[0]).hypot(f64::from(v[2])) <= RELEASE + 1e-6,
+                    "{v:?}"
+                ),
                 None => assert!(flew),
             }
         }
@@ -319,7 +400,11 @@ mod tests {
         let mut s = Surge::new(g.clone());
         let (a, imm) = g.at_player(65.0);
         let mut t = imm.unwrap() + 0.1;
-        assert!(s.tick(t, [0.5, 65.0, 300.0], 0.0, true, false, false).carry.is_some());
+        assert!(
+            s.tick(t, [0.5, 65.0, 300.0], 0.0, true, false, false)
+                .carry
+                .is_some()
+        );
         let mut free = false;
         for _ in 0..6 {
             t += 0.05;

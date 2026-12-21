@@ -120,6 +120,31 @@ impl WorldGeometry {
     pub fn view(&self) -> Mat4 {
         self.view
     }
+    /// Append a complete pre-tessellated camera-relative batch, or leave the view unchanged.
+    pub fn push_raw_quads_atomic(
+        &mut self,
+        through_walls: bool,
+        verts: &[Vertex],
+    ) -> Result<(), DrawError> {
+        if verts.len() % 4 != 0 {
+            return Err(DrawError::InvalidVertexCount);
+        }
+        if verts.iter().any(|vertex| {
+            vertex
+                .pos
+                .iter()
+                .chain(vertex.uv.iter())
+                .any(|value| !value.is_finite())
+        }) {
+            return Err(DrawError::NonFinite);
+        }
+        let count = verts.len() / 4;
+        if count > (CAPACITY - self.usage().quads) as usize {
+            return Err(DrawError::CapacityExceeded);
+        }
+        self.quads[usize::from(through_walls)].extend_from_slice(verts);
+        Ok(())
+    }
     /// Appends pre-tessellated camera-relative quads (4 vertices per quad), staying within capacity.
     pub fn push_raw_quads(&mut self, through_walls: bool, verts: &[Vertex]) {
         let count = verts.len() / 4;
@@ -807,6 +832,45 @@ mod tests {
             incoming.origin
         );
     }
+    #[test]
+    fn raw_preview_quads_validate_and_append_atomically() {
+        let vertex = Vertex {
+            pos: [1.0, 2.0, 3.0],
+            uv: [0.25, 0.75],
+            layer: 0,
+            color: u32::MAX,
+            light: 0,
+            normal: [0; 4],
+            glint_uv: [0.0; 2],
+        };
+        let quad = [vertex; 4];
+        let mut draw = WorldGeometry::default();
+        draw.push_raw_quads_atomic(false, &quad).unwrap();
+        assert_eq!(draw.usage().quads, 1);
+
+        let before = draw.usage();
+        assert_eq!(
+            draw.push_raw_quads_atomic(false, &quad[..3]),
+            Err(DrawError::InvalidVertexCount)
+        );
+        let mut invalid = quad;
+        invalid[2].uv[0] = f32::NAN;
+        assert_eq!(
+            draw.push_raw_quads_atomic(false, &invalid),
+            Err(DrawError::NonFinite)
+        );
+        let too_many = vec![vertex; (CAPACITY as usize + 1) * 4];
+        assert_eq!(
+            draw.push_raw_quads_atomic(false, &too_many),
+            Err(DrawError::CapacityExceeded)
+        );
+        assert_eq!(
+            draw.usage(),
+            before,
+            "every refused batch leaves output unchanged"
+        );
+    }
+
     #[test]
     fn directly_staged_models_share_the_view_budget() {
         let mut draw = WorldGeometry::default();

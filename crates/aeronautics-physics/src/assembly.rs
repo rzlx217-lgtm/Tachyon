@@ -69,11 +69,7 @@ pub fn assemble_connected(
             return Err(AssemblyError::TooLarge { limit });
         }
 
-        let local = [
-            pos[0] - origin[0],
-            pos[1] - origin[1],
-            pos[2] - origin[2],
-        ];
+        let local = [pos[0] - origin[0], pos[1] - origin[1], pos[2] - origin[2]];
         cells.push(BlockCell {
             machine: None,
             local,
@@ -120,6 +116,10 @@ pub fn assemble_connected(
         return Err(AssemblyError::Empty);
     }
 
-    let world_origin = [f64::from(origin[0]), f64::from(origin[1]), f64::from(origin[2])];
+    let world_origin = [
+        f64::from(origin[0]),
+        f64::from(origin[1]),
+        f64::from(origin[2]),
+    ];
     Ok(RigidContraption::from_blocks(id, world_origin, cells))
 }

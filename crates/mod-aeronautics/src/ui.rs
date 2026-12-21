@@ -6,16 +6,16 @@ mod nameplate;
 mod typewriter;
 use altitude::{AltitudeSensor, ClickAction as AltitudeClickAction};
 use diagram::Diagram;
-use nameplate::{NameplateScreen, EditAction};
-use typewriter::LinkedTypewriter;
 pub(crate) use diagram::DiagramData;
+use nameplate::{EditAction, NameplateScreen};
+use typewriter::LinkedTypewriter;
 
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use mod_api::{
     ClientHost, DrawContext, Flow, Identifier, PayloadBytes, PayloadId, ScreenClosingEvent,
-    ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenMouseButtonReleasedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
+    ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
 };
 
 use crate::interact::{
@@ -97,7 +97,12 @@ pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue
     if matches!(s.active, Some(ActiveUi::Cargo(_))) {
         s.outbox.push(ClientMsg::CargoClose);
     }
-    s.active = Some(ActiveUi::Diagram(Diagram::new(vessel_id, block_index, mass_kg, glue_zones)));
+    s.active = Some(ActiveUi::Diagram(Diagram::new(
+        vessel_id,
+        block_index,
+        mass_kg,
+        glue_zones,
+    )));
     s.want_open = true;
     s.want_close = false;
 }
@@ -126,12 +131,7 @@ pub(crate) fn queue_value_box(
     s.want_close = false;
 }
 
-pub(crate) fn queue_altitude_sensor(
-    vessel_id: u64,
-    block_index: u32,
-    min_y: i32,
-    max_y: i32,
-) {
+pub(crate) fn queue_altitude_sensor(vessel_id: u64, block_index: u32, min_y: i32, max_y: i32) {
     let mut s = lock();
     if matches!(s.active, Some(ActiveUi::Cargo(_))) {
         s.outbox.push(ClientMsg::CargoClose);
@@ -182,7 +182,9 @@ pub fn nameplate_typing() -> bool {
 pub fn nameplate_pad_click(host: &dyn ClientHost, at: [f32; 2]) -> bool {
     let mut s = lock();
     let view = s.last_screen;
-    let Some(ActiveUi::Nameplate(plate)) = s.active.as_mut() else { return false };
+    let Some(ActiveUi::Nameplate(plate)) = s.active.as_mut() else {
+        return false;
+    };
     if view[0] > 1.0 && view[1] > 1.0 {
         let action = plate.click(host, view, at, LEFT_MOUSE, 0);
         plate.widgets.mouse_released(LEFT_MOUSE);
@@ -195,7 +197,9 @@ impl UiState {
     fn close_active(&mut self) {
         match self.active.take() {
             Some(ActiveUi::Cargo(_)) => self.outbox.push(ClientMsg::CargoClose),
-            Some(ActiveUi::LinkedTypewriter(mut typewriter)) => self.outbox.extend(typewriter.release_all()),
+            Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
+                self.outbox.extend(typewriter.release_all())
+            }
             _ => {}
         }
     }
@@ -211,12 +215,22 @@ impl UiState {
     }
 }
 
-pub(crate) fn update_cargo(id: u64, index: u32, revision: u64, slots: Vec<(u8, String, u32)>, player: Option<Vec<(u8, String, u32)>>) {
+pub(crate) fn update_cargo(
+    id: u64,
+    index: u32,
+    revision: u64,
+    slots: Vec<(u8, String, u32)>,
+    player: Option<Vec<(u8, String, u32)>>,
+) {
     if let Some(ActiveUi::Cargo(cargo)) = lock().active.as_mut()
-        && (cargo.vessel_id, cargo.block_index) == (id, index) && revision >= cargo.revision {
+        && (cargo.vessel_id, cargo.block_index) == (id, index)
+        && revision >= cargo.revision
+    {
         cargo.revision = revision;
         cargo.cargo_slots = slots;
-        if let Some(player) = player { cargo.player_slots = player; }
+        if let Some(player) = player {
+            cargo.player_slots = player;
+        }
     }
 }
 
@@ -298,7 +312,9 @@ fn format_value(kind: u8, value: i32) -> (&'static str, String) {
     }
 }
 
-fn value_box_rects(screen: [f32; 2]) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
+fn value_box_rects(
+    screen: [f32; 2],
+) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
     let pw = 256.0_f32.min((screen[0] - 24.0).max(196.0));
     let ph = 98.0_f32;
     let x = ((screen[0] - pw) * 0.5).floor();
@@ -374,13 +390,22 @@ pub(super) fn draw_box(draw: &mut dyn DrawContext, rect: [f32; 4], bg: u32, bord
     draw.fill([x + w - 1.0, y, 1.0, h], border);
 }
 
-pub(super) fn draw_button(draw: &mut dyn DrawContext, rect: [f32; 4], label: &str, bg: u32, hovered: bool) {
+pub(super) fn draw_button(
+    draw: &mut dyn DrawContext,
+    rect: [f32; 4],
+    label: &str,
+    bg: u32,
+    hovered: bool,
+) {
     let border = if hovered { 0xFF_FFF0C2 } else { BRASS };
     draw_box(draw, rect, bg, border);
     let tw = draw.text_width(label);
     draw.text(
         label,
-        [rect[0] + (rect[2] - tw) * 0.5, rect[1] + (rect[3] - 8.0) * 0.5],
+        [
+            rect[0] + (rect[2] - tw) * 0.5,
+            rect[1] + (rect[3] - 8.0) * 0.5,
+        ],
         TEXT_LIGHT,
         true,
     );
@@ -396,7 +421,9 @@ fn draw_slot_grid(
     mouse: [f32; 2],
 ) {
     for idx in range {
-        let Some(r) = cargo_slot_rect(panel, from_player, idx) else { continue };
+        let Some(r) = cargo_slot_rect(panel, from_player, idx) else {
+            continue;
+        };
         draw_box(draw, r, SLOT_BG, 0xFF_5C4936);
         if in_rect(mouse, r) {
             draw.fill([r[0] + 1.0, r[1] + 1.0, r[2] - 2.0, r[3] - 2.0], SLOT_HOVER);
@@ -412,7 +439,12 @@ fn draw_slot_grid(
             if *count > 1 {
                 let txt = count.to_string();
                 let tw = draw.text_width(&txt);
-                draw.text(&txt, [r[0] + r[2] - tw - 1.5, r[1] + r[3] - 9.0], TEXT_LIGHT, true);
+                draw.text(
+                    &txt,
+                    [r[0] + r[2] - tw - 1.5, r[1] + r[3] - 9.0],
+                    TEXT_LIGHT,
+                    true,
+                );
             }
         }
     }
@@ -453,15 +485,26 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
             let translated;
             let (title, val_label) = match vb.kind {
                 crate::interact::VALUE_RPM | crate::interact::VALUE_SIGNAL => {
-                    let key = if vb.kind == crate::interact::VALUE_RPM { "tachyon_aeronautics.drive.rpm" } else { "tachyon_aeronautics.drive.signal" };
+                    let key = if vb.kind == crate::interact::VALUE_RPM {
+                        "tachyon_aeronautics.drive.rpm"
+                    } else {
+                        "tachyon_aeronautics.drive.signal"
+                    };
                     translated = host.translate(key).unwrap_or_else(|| key.into());
                     (translated.as_str(), vb.value.to_string())
                 }
                 _ => format_value(vb.kind, vb.value),
             };
-            event.draw.text(title, [panel[0] + 20.0, panel[1] + 8.0], TEXT_LIGHT, true);
+            event
+                .draw
+                .text(title, [panel[0] + 20.0, panel[1] + 8.0], TEXT_LIGHT, true);
             let vw = event.draw.text_width(&val_label);
-            event.draw.text(&val_label, [panel[0] + panel[2] - vw - 14.0, panel[1] + 8.0], BAR_FILL, true);
+            event.draw.text(
+                &val_label,
+                [panel[0] + panel[2] - vw - 14.0, panel[1] + 8.0],
+                BAR_FILL,
+                true,
+            );
 
             let frac = if vb.max > vb.min {
                 (vb.value - vb.min) as f32 / (vb.max - vb.min) as f32
@@ -471,16 +514,41 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
             .clamp(0.0, 1.0);
             draw_box(event.draw, bar, BAR_BG, 0xFF_6E5333);
             event.draw.fill(
-                [bar[0] + 2.0, bar[1] + 2.0, (bar[2] - 4.0) * frac, bar[3] - 4.0],
+                [
+                    bar[0] + 2.0,
+                    bar[1] + 2.0,
+                    (bar[2] - 4.0) * frac,
+                    bar[3] - 4.0,
+                ],
                 BAR_FILL,
             );
             let knob_x = bar[0] + 2.0 + (bar[2] - 8.0) * frac;
-            event.draw.fill([knob_x, bar[1] - 2.0, 4.0, bar[3] + 4.0], TEXT_LIGHT);
+            event
+                .draw
+                .fill([knob_x, bar[1] - 2.0, 4.0, bar[3] + 4.0], TEXT_LIGHT);
 
-            draw_button(event.draw, minus_btn, "-", BTN_NEUTRAL, in_rect(mouse, minus_btn));
-            draw_button(event.draw, plus_btn, "+", BTN_NEUTRAL, in_rect(mouse, plus_btn));
+            draw_button(
+                event.draw,
+                minus_btn,
+                "-",
+                BTN_NEUTRAL,
+                in_rect(mouse, minus_btn),
+            );
+            draw_button(
+                event.draw,
+                plus_btn,
+                "+",
+                BTN_NEUTRAL,
+                in_rect(mouse, plus_btn),
+            );
             draw_button(event.draw, ok_btn, "OK", BTN_OK, in_rect(mouse, ok_btn));
-            draw_button(event.draw, cancel_btn, "X", BTN_CLOSE, in_rect(mouse, cancel_btn));
+            draw_button(
+                event.draw,
+                cancel_btn,
+                "X",
+                BTN_CLOSE,
+                in_rect(mouse, cancel_btn),
+            );
 
             if vb.dragging && in_rect(mouse, [bar[0], bar[1] - 8.0, bar[2], bar[3] + 16.0]) {
                 let f = ((mouse[0] - bar[0]) / bar[2]).clamp(0.0, 1.0);
@@ -496,14 +564,64 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
         ActiveUi::Cargo(cargo) => {
             let (panel, close_btn) = cargo_panel_rect(screen);
             draw_box(event.draw, panel, PANEL_BG, BRASS);
-            draw_box(event.draw, [panel[0] + 6.0, panel[1] + 21.0, panel[2] - 12.0, 152.0], PANEL_INNER, 0xFF_5A452C);
-            event.draw.text(&cargo.title, [panel[0] + 12.0, panel[1] + 8.0], TEXT_LIGHT, true);
-            draw_button(event.draw, close_btn, "X", BTN_CLOSE, in_rect(mouse, close_btn));
-            draw_slot_grid(host, event.draw, panel, false, &cargo.cargo_slots, 0..27, mouse);
-            event.draw.text("Inventory", [panel[0] + 12.0, panel[1] + 81.0], TEXT_MUTED, true);
-            draw_slot_grid(host, event.draw, panel, true, &cargo.player_slots, 9..36, mouse);
-            draw_slot_grid(host, event.draw, panel, true, &cargo.player_slots, 0..9, mouse);
-            event.draw.text("L-Click: Stack | R-Click: 1/2", [panel[0] + 12.0, panel[1] + 178.0], TEXT_MUTED, false);
+            draw_box(
+                event.draw,
+                [panel[0] + 6.0, panel[1] + 21.0, panel[2] - 12.0, 152.0],
+                PANEL_INNER,
+                0xFF_5A452C,
+            );
+            event.draw.text(
+                &cargo.title,
+                [panel[0] + 12.0, panel[1] + 8.0],
+                TEXT_LIGHT,
+                true,
+            );
+            draw_button(
+                event.draw,
+                close_btn,
+                "X",
+                BTN_CLOSE,
+                in_rect(mouse, close_btn),
+            );
+            draw_slot_grid(
+                host,
+                event.draw,
+                panel,
+                false,
+                &cargo.cargo_slots,
+                0..27,
+                mouse,
+            );
+            event.draw.text(
+                "Inventory",
+                [panel[0] + 12.0, panel[1] + 81.0],
+                TEXT_MUTED,
+                true,
+            );
+            draw_slot_grid(
+                host,
+                event.draw,
+                panel,
+                true,
+                &cargo.player_slots,
+                9..36,
+                mouse,
+            );
+            draw_slot_grid(
+                host,
+                event.draw,
+                panel,
+                true,
+                &cargo.player_slots,
+                0..9,
+                mouse,
+            );
+            event.draw.text(
+                "L-Click: Stack | R-Click: 1/2",
+                [panel[0] + 12.0, panel[1] + 178.0],
+                TEXT_MUTED,
+                false,
+            );
         }
     }
 }
@@ -608,7 +726,8 @@ pub(crate) fn screen_char_typed_pre(
     host: &dyn ClientHost,
     event: &mut mod_api::ScreenCharTypedPreEvent<'_>,
 ) -> Flow {
-    if event.screen.id == "mod" && host.mod_screen() == Some(crate::ID)
+    if event.screen.id == "mod"
+        && host.mod_screen() == Some(crate::ID)
         && let Some(ActiveUi::Nameplate(plate)) = lock().active.as_mut()
     {
         plate.type_char(host, event.c);
@@ -621,10 +740,13 @@ pub(crate) fn screen_mouse_dragged_pre(
     host: &dyn ClientHost,
     event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
 ) -> Flow {
-    if event.screen.id == "mod" && host.mod_screen() == Some(crate::ID)
+    if event.screen.id == "mod"
+        && host.mod_screen() == Some(crate::ID)
         && let Some(ActiveUi::Nameplate(plate)) = lock().active.as_mut()
     {
-        plate.widgets.mouse_dragged(host, event.screen.mouse, event.button);
+        plate
+            .widgets
+            .mouse_dragged(host, event.screen.mouse, event.button);
         return Flow::Cancel;
     }
     Flow::Continue
@@ -814,7 +936,11 @@ pub(crate) fn screen_mouse_scrolled_pre(
         return Flow::Cancel;
     }
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
-        let delta = if event.scroll[1] > 0.0 { vb.step } else { -vb.step };
+        let delta = if event.scroll[1] > 0.0 {
+            vb.step
+        } else {
+            -vb.step
+        };
         vb.value = snap_value(vb.value + delta, vb.min, vb.max, vb.step);
         return Flow::Cancel;
     }
@@ -838,14 +964,29 @@ mod tests {
         assert_eq!(snap_value(200, 15, 180, 15), 180);
         assert_eq!(snap_value(-5, 15, 180, 15), 15);
         assert_eq!(snap_value(-19, -64, 384, 8), -16);
-        assert_eq!(format_value(VALUE_ALTITUDE_MIN, -16), ("Altitude Min (Y)", "Y -16".to_owned()));
-        assert_eq!(format_value(VALUE_ALTITUDE_MAX, 320), ("Altitude Max (Y)", "Y 320".to_owned()));
-        assert_eq!(format_value(VALUE_VELOCITY_MAX, 24), ("Velocity Max", "24 b/s".to_owned()));
+        assert_eq!(
+            format_value(VALUE_ALTITUDE_MIN, -16),
+            ("Altitude Min (Y)", "Y -16".to_owned())
+        );
+        assert_eq!(
+            format_value(VALUE_ALTITUDE_MAX, 320),
+            ("Altitude Max (Y)", "Y 320".to_owned())
+        );
+        assert_eq!(
+            format_value(VALUE_VELOCITY_MAX, 24),
+            ("Velocity Max", "24 b/s".to_owned())
+        );
 
         let (panel, _) = cargo_panel_rect([640.0, 360.0]);
         let r_cargo = cargo_slot_rect(panel, false, 5).expect("cargo slot 5");
-        assert_eq!(cargo_slot_at(panel, [r_cargo[0] + 4.0, r_cargo[1] + 4.0]), Some((false, 5)));
+        assert_eq!(
+            cargo_slot_at(panel, [r_cargo[0] + 4.0, r_cargo[1] + 4.0]),
+            Some((false, 5))
+        );
         let r_hotbar = cargo_slot_rect(panel, true, 3).expect("hotbar slot 3");
-        assert_eq!(cargo_slot_at(panel, [r_hotbar[0] + 4.0, r_hotbar[1] + 4.0]), Some((true, 3)));
+        assert_eq!(
+            cargo_slot_at(panel, [r_hotbar[0] + 4.0, r_hotbar[1] + 4.0]),
+            Some((true, 3))
+        );
     }
 }

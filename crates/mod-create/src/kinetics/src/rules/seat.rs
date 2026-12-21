@@ -5,8 +5,22 @@
 
 /// `DyeColor` in its ordinal order, which is `AllBlocks.SEATS`' (`DyedBlockList`).
 pub const COLOURS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
-    "purple", "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 /// `SeatEntity.setPos` is given the block's corner at its centre and `positionRider` puts a player
@@ -22,7 +36,8 @@ pub const MARKER_HEIGHT: f64 = 0.35 + 1.0 / 16.0;
 pub const SEAT_ENTITY: &str = "minecraft:armor_stand";
 
 /// The byte tags that keep that armor stand inert: no hitbox (`Marker`), unseen, no gravity, silent, unharmed.
-pub const SEAT_ENTITY_FLAGS: [&str; 5] = ["Marker", "Invisible", "NoGravity", "Silent", "Invulnerable"];
+pub const SEAT_ENTITY_FLAGS: [&str; 5] =
+    ["Marker", "Invisible", "NoGravity", "Silent", "Invulnerable"];
 
 /// Game ticks a new seat is left alone while its rider is still being put on it.
 pub const GRACE_TICKS: i64 = 20;
@@ -75,7 +90,11 @@ pub fn click(sneaking: bool, held: Option<&str>, seat_colour: &str, occupied: bo
 
 /// The seat's place on `pos`: the centre of the block, `MARKER_HEIGHT` up.
 pub fn marker_position(pos: [i32; 3]) -> [f64; 3] {
-    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + MARKER_HEIGHT, f64::from(pos[2]) + 0.5]
+    [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + MARKER_HEIGHT,
+        f64::from(pos[2]) + 0.5,
+    ]
 }
 
 /// Whether the one on a seat still is, as far as the server can tell.
@@ -105,12 +124,23 @@ pub fn marker_uuid(n: u64) -> u128 {
 /// A UUID as commands write it.
 pub fn uuid_text(uuid: u128) -> String {
     let h = format!("{uuid:032x}");
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// `startRiding` the seat: Horizon seats a player on a marker through `/ride`.
 pub fn ride_command(dimension: &str, rider: u128, vehicle: u128) -> String {
-    format!("execute in {dimension} run ride {} mount {}", uuid_text(rider), uuid_text(vehicle))
+    format!(
+        "execute in {dimension} run ride {} mount {}",
+        uuid_text(rider),
+        uuid_text(vehicle)
+    )
 }
 
 /// A seat carried by a structure (`Contraption.getSeats`, `AbstractContraptionEntity.addSittingPassenger`):
@@ -166,16 +196,31 @@ mod tests {
 
     #[test]
     fn a_dye_recolours_and_anything_else_sits() {
-        assert_eq!(click(false, Some("minecraft:blue_dye"), "red", false), Click::Recolour("create:blue_seat".into()));
+        assert_eq!(
+            click(false, Some("minecraft:blue_dye"), "red", false),
+            Click::Recolour("create:blue_seat".into())
+        );
         // The same colour, or any other item, or nothing: sit.
-        assert_eq!(click(false, Some("minecraft:red_dye"), "red", false), Click::Sit);
-        assert_eq!(click(false, Some("minecraft:stick"), "red", false), Click::Sit);
+        assert_eq!(
+            click(false, Some("minecraft:red_dye"), "red", false),
+            Click::Sit
+        );
+        assert_eq!(
+            click(false, Some("minecraft:stick"), "red", false),
+            Click::Sit
+        );
         assert_eq!(click(false, None, "red", false), Click::Sit);
         // A taken seat can still be dyed, but nobody else sits.
         assert_eq!(click(false, None, "red", true), Click::Occupied);
-        assert!(matches!(click(false, Some("minecraft:blue_dye"), "red", true), Click::Recolour(_)));
+        assert!(matches!(
+            click(false, Some("minecraft:blue_dye"), "red", true),
+            Click::Recolour(_)
+        ));
         // Sneaking leaves the click to the block placed or the item used.
-        assert_eq!(click(true, Some("minecraft:blue_dye"), "red", false), Click::Pass);
+        assert_eq!(
+            click(true, Some("minecraft:blue_dye"), "red", false),
+            Click::Pass
+        );
     }
 
     #[test]
@@ -209,7 +254,10 @@ mod tests {
     #[test]
     fn a_set_down_rider_takes_the_nearest_free_seat() {
         let marker = marker_position([4, 70, 4]);
-        assert_eq!(settle_cell(marker, &[[4, 71, 4], [4, 70, 4]]), Some([4, 70, 4]));
+        assert_eq!(
+            settle_cell(marker, &[[4, 71, 4], [4, 70, 4]]),
+            Some([4, 70, 4])
+        );
         assert_eq!(settle_cell(marker, &[[9, 70, 4]]), None);
         assert_eq!(settle_cell(marker, &[]), None);
         assert!(carried_lift()[1] < 0.0);

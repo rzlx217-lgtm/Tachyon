@@ -2,8 +2,8 @@
 //! cuts. It shares everything with the Gearshift (`machines/gearshift.rs`); only the rule for
 //! what a powered one does with its two ends differs (`create_kinetics::rules::gearshift`).
 
-use create_kinetics::rules::gearshift::Split;
 use crate::compat::Hooks;
+use create_kinetics::rules::gearshift::Split;
 
 use super::gearshift::SplitShaft;
 

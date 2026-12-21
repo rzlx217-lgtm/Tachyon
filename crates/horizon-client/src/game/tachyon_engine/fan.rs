@@ -179,7 +179,11 @@ fn push(v: &mut Vec3, way: [f64; 3]) {
     const ACCELERATION: f64 = 0.06;
     let along = v.x * way[0] + v.y * way[1] + v.z * way[2];
     if along < 0.4 {
-        let a = if way[1] > 0.0 { ACCELERATION + 0.04 } else { ACCELERATION };
+        let a = if way[1] > 0.0 {
+            ACCELERATION + 0.04
+        } else {
+            ACCELERATION
+        };
         v.x += way[0] * a;
         v.y += way[1] * a;
         v.z += way[2] * a;
@@ -227,7 +231,12 @@ impl Fan {
 impl Game<'_> {
     /// The cells a fan at `pos` blows through out of `front` at `speed`,
     /// each with the process the air carries there.
-    fn tachyon_stream(&self, pos: [i32; 3], front: Dir, speed: f32) -> Vec<([i32; 3], Option<Process>)> {
+    fn tachyon_stream(
+        &self,
+        pos: [i32; 3],
+        front: Dir,
+        speed: f32,
+    ) -> Vec<([i32; 3], Option<Process>)> {
         let registry = self.pack.assets.registry;
         let o = front.offset();
         let mut process = None;
@@ -260,9 +269,13 @@ impl Game<'_> {
             let Some(owner) = owners.get(dimension) else {
                 return (Vec::new(), HashMap::new());
             };
-            let chutes: HashMap<[i32; 3], Part> = owner.index.parts.iter()
+            let chutes: HashMap<[i32; 3], Part> = owner
+                .index
+                .parts
+                .iter()
                 .filter(|(_, part)| matches!(part, Part::Chute(_, _)))
-                .map(|(p, part)| (*p, *part)).collect();
+                .map(|(p, part)| (*p, *part))
+                .collect();
             (turning(&owner.index.parts, &owner.shown.speeds), chutes)
         });
         // The cells blown through: the air's way and its process there.
@@ -277,9 +290,17 @@ impl Game<'_> {
             if fan.front.axis() == Axis::Y
                 && let Some((at, _)) = stream.iter().find(|(at, _)| chutes.contains_key(at))
             {
-                chute_feeds.push((*at, fan.front == Dir::Down, fan.speed.abs() * fan.way()[1] as f32));
+                chute_feeds.push((
+                    *at,
+                    fan.front == Dir::Down,
+                    fan.speed.abs() * fan.way()[1] as f32,
+                ));
             }
-            let process = stream.iter().rev().find_map(|c| c.1).map_or("air", Process::name);
+            let process = stream
+                .iter()
+                .rev()
+                .find_map(|c| c.1)
+                .map_or("air", Process::name);
             let shown = if fan.push {
                 process.to_owned()
             } else {
@@ -376,11 +397,17 @@ impl Game<'_> {
     /// (the outputs by their chances), or cooked by a smoker's recipe
     /// (smoking) or a blast furnace's, else a furnace's (blasting). None when
     /// nothing works it.
-    pub(super) fn tachyon_process(&mut self, process: Process, stack: &ItemStack) -> Option<Vec<ItemStack>> {
+    pub(super) fn tachyon_process(
+        &mut self,
+        process: Process,
+        stack: &ItemStack,
+    ) -> Option<Vec<ItemStack>> {
         let n = stack.count;
         if matches!(process, Process::Washing | Process::Haunting) {
             let create = self.tachyon_create_recipes();
-            return work(process, stack, &create, &mut || self.world.random.next_float());
+            return work(process, stack, &create, &mut || {
+                self.world.random.next_float()
+            });
         }
         let recipes = self.res.recipes();
         let cooked = if process == Process::Smoking {
@@ -443,7 +470,8 @@ impl Game<'_> {
                 }
                 let speed = 0.15 + f64::from(fan.speed.abs()) / 1024.0;
                 let v = way.map(|w| w * speed);
-                self.particles.add(&ParticleOptions::simple(ParticleType::Cloud), at, v);
+                self.particles
+                    .add(&ParticleOptions::simple(ParticleType::Cloud), at, v);
             }
             for (cell, process) in stream {
                 let Some(process) = process else {
@@ -474,7 +502,8 @@ impl Game<'_> {
                     Process::Smoking => ParticleType::Smoke,
                     Process::Blasting => ParticleType::Flame,
                 };
-                let smoke = process == Process::Haunting && random.next_int_bound(2).unwrap_or(1) == 0;
+                let smoke =
+                    process == Process::Haunting && random.next_int_bound(2).unwrap_or(1) == 0;
                 let v = if process == Process::Haunting {
                     [0.0; 3]
                 } else {
@@ -501,16 +530,31 @@ mod tests {
     fn soul_fire_and_a_lit_soul_campfire_haunt_the_air() {
         let lit = |k: &str| (k == "lit").then_some("true");
         let unlit = |k: &str| (k == "lit").then_some("false");
-        assert_eq!(Process::of("minecraft:soul_fire", |_| None), Some(Process::Haunting));
-        assert_eq!(Process::of("minecraft:soul_campfire", lit), Some(Process::Haunting));
+        assert_eq!(
+            Process::of("minecraft:soul_fire", |_| None),
+            Some(Process::Haunting)
+        );
+        assert_eq!(
+            Process::of("minecraft:soul_campfire", lit),
+            Some(Process::Haunting)
+        );
         assert_eq!(Process::of("minecraft:soul_campfire", unlit), None);
         assert_eq!(Process::of("minecraft:soul_campfire", |_| None), None);
         assert_eq!(Process::Haunting.name(), "haunting");
         // Ordinary fire still smokes; lava still blasts.
-        assert_eq!(Process::of("minecraft:fire", |_| None), Some(Process::Smoking));
-        assert_eq!(Process::of("minecraft:campfire", lit), Some(Process::Smoking));
+        assert_eq!(
+            Process::of("minecraft:fire", |_| None),
+            Some(Process::Smoking)
+        );
+        assert_eq!(
+            Process::of("minecraft:campfire", lit),
+            Some(Process::Smoking)
+        );
         assert_eq!(Process::of("minecraft:campfire", unlit), None);
-        assert_eq!(Process::of("minecraft:lava", |_| None), Some(Process::Blasting));
+        assert_eq!(
+            Process::of("minecraft:lava", |_| None),
+            Some(Process::Blasting)
+        );
         assert_eq!(Process::of("minecraft:stone", |_| None), None);
     }
 
@@ -562,12 +606,14 @@ mod tests {
     #[test]
     fn haunting_rolls_each_items_outputs_by_their_chances() {
         let create = Recipes {
-            haunting: vec![serde_json::from_str(
-                r#"{"input": "minecraft:lapis_lazuli", "outputs": [
+            haunting: vec![
+                serde_json::from_str(
+                    r#"{"input": "minecraft:lapis_lazuli", "outputs": [
                     {"item": "minecraft:prismarine_shard", "chance": 0.75},
                     {"item": "minecraft:prismarine_crystals", "chance": 0.125}]}"#,
-            )
-            .unwrap()],
+                )
+                .unwrap(),
+            ],
             ..Recipes::default()
         };
         let lapis = ItemStack::new("minecraft:lapis_lazuli", 4);
@@ -577,18 +623,24 @@ mod tests {
             [ItemStack::new("minecraft:prismarine_shard", 4)]
         );
         let mut roll = || 0.9;
-        assert!(work(Process::Haunting, &lapis, &create, &mut roll).unwrap().is_empty());
+        assert!(
+            work(Process::Haunting, &lapis, &create, &mut roll)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn haunting_rolls_each_output_item_before_the_next_input_item() {
         let create = Recipes {
-            haunting: vec![serde_json::from_str(
-                r#"{"input": "minecraft:lapis_lazuli", "outputs": [
+            haunting: vec![
+                serde_json::from_str(
+                    r#"{"input": "minecraft:lapis_lazuli", "outputs": [
                     {"item": "minecraft:prismarine_shard", "count": 2, "chance": 0.75},
                     {"item": "minecraft:prismarine_crystals", "chance": 0.125}]}"#,
-            )
-            .unwrap()],
+                )
+                .unwrap(),
+            ],
             ..Recipes::default()
         };
         let mut rolls = [0.75, 0.9, 0.125, 0.8, 0.2, 0.5].into_iter();
@@ -618,7 +670,10 @@ mod tests {
         for _ in 1..time(17) - 1 {
             assert!(tick(&mut timers, vec![(7, Process::Haunting, 17)]).is_empty());
         }
-        assert_eq!(tick(&mut timers, vec![(7, Process::Haunting, 17)]), [(7, Process::Haunting)]);
+        assert_eq!(
+            tick(&mut timers, vec![(7, Process::Haunting, 17)]),
+            [(7, Process::Haunting)]
+        );
     }
 
     #[test]
@@ -639,12 +694,18 @@ mod tests {
     fn what_stays_in_the_air_long_enough_is_worked() {
         let mut timers = HashMap::new();
         // Up to 16 items: 151 ticks; 17 to 32: 301.
-        assert_eq!((time(1), time(16), time(17), time(64)), (151, 151, 301, 601));
+        assert_eq!(
+            (time(1), time(16), time(17), time(64)),
+            (151, 151, 301, 601)
+        );
         for _ in 0..time(16) - 1 {
             assert!(tick(&mut timers, vec![(7u32, Process::Washing, 16)]).is_empty());
         }
         // Due when it began, though the stack grew since.
-        assert_eq!(tick(&mut timers, vec![(7, Process::Washing, 17)]), [(7, Process::Washing)]);
+        assert_eq!(
+            tick(&mut timers, vec![(7, Process::Washing, 17)]),
+            [(7, Process::Washing)]
+        );
         // Out of the air, it starts again.
         tick(&mut timers, vec![(7, Process::Washing, 16)]);
         assert!(tick(&mut timers, Vec::new()).is_empty());

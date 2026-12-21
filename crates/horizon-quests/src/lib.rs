@@ -41,14 +41,14 @@ mod tests;
 use hq_client_glue as client;
 use hq_server_glue as server;
 use mod_api::{
-    AddServerReloadListenersEvent, ClientHost, ClientTickPostEvent, ConfigLoadingEvent, ConfigReloadingEvent,
-    ConfigUnloadingEvent, Flow, FurnaceExtractEvent, Hooks, Host, HostSide, ItemCraftedEvent, MobKilledEvent,
-    PlayerAdvancementDoneEvent, PlayerInventoryChangedEvent, PlayerLevelChangeEvent, PlayerLoggedInEvent,
-    PlayerLoggedOutEvent, RegisterCommandsEvent, RegisterConfigsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RunModCommandEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent, ScreenMouseDraggedPreEvent,
-    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, ServerHost, ServerStartedEvent, ServerStoppedEvent,
-    ServerTickEvent,
+    AddServerReloadListenersEvent, ClientHost, ClientTickPostEvent, ConfigLoadingEvent,
+    ConfigReloadingEvent, ConfigUnloadingEvent, Flow, FurnaceExtractEvent, Hooks, Host, HostSide,
+    ItemCraftedEvent, MobKilledEvent, PlayerAdvancementDoneEvent, PlayerInventoryChangedEvent,
+    PlayerLevelChangeEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, RegisterCommandsEvent,
+    RegisterConfigsEvent, Registrar, RegistrationContext, RenderGuiPostEvent, RunModCommandEvent,
+    ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseButtonReleasedPreEvent, ScreenMouseDraggedPreEvent, ScreenMouseScrolledPreEvent,
+    ScreenRenderPostEvent, ServerHost, ServerStartedEvent, ServerStoppedEvent, ServerTickEvent,
 };
 
 #[derive(Default)]
@@ -90,7 +90,11 @@ impl Hooks for Mod {
 
     // ---- Server: the quest engine ----
 
-    fn add_server_reload_listeners(&self, _host: &dyn Host, event: &mut AddServerReloadListenersEvent<'_>) {
+    fn add_server_reload_listeners(
+        &self,
+        _host: &dyn Host,
+        event: &mut AddServerReloadListenersEvent<'_>,
+    ) {
         server::reload_listeners(event.listeners);
     }
 
@@ -114,7 +118,11 @@ impl Hooks for Mod {
         server::logged_out(event.player);
     }
 
-    fn player_inventory_changed(&self, _host: &mut dyn ServerHost, event: &mut PlayerInventoryChangedEvent<'_>) {
+    fn player_inventory_changed(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut PlayerInventoryChangedEvent<'_>,
+    ) {
         server::poke(event.player);
     }
 
@@ -131,11 +139,19 @@ impl Hooks for Mod {
         server::crafted(event.player, event.item, event.count);
     }
 
-    fn player_level_change(&self, _host: &mut dyn ServerHost, event: &mut PlayerLevelChangeEvent<'_>) {
+    fn player_level_change(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut PlayerLevelChangeEvent<'_>,
+    ) {
         server::level_changed(event.player, event.to);
     }
 
-    fn player_advancement_done(&self, _host: &mut dyn ServerHost, event: &mut PlayerAdvancementDoneEvent<'_>) {
+    fn player_advancement_done(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut PlayerAdvancementDoneEvent<'_>,
+    ) {
         server::advancement_done(event.player, event.advancement);
     }
 
@@ -143,7 +159,11 @@ impl Hooks for Mod {
         server::commands(event.commands);
     }
 
-    fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
+    fn run_mod_command(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut RunModCommandEvent<'_>,
+    ) -> Flow {
         flow(server::perform(host, event.source, event.command))
     }
 
@@ -161,27 +181,51 @@ impl Hooks for Mod {
         client::render(host, event.draw, event.screen);
     }
 
-    fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
         flow(client::pressed(host, event.screen, event.button))
     }
 
-    fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
         flow(client::released(host, event.screen, event.button))
     }
 
-    fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseDraggedPreEvent<'_>,
+    ) -> Flow {
         flow(client::dragged(host, event.screen, event.delta))
     }
 
-    fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         flow(client::scrolled(host, event.screen, event.scroll))
     }
 
-    fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
         flow(client::screen_key(host, event.screen, event.key))
     }
 
-    fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
         flow(client::typed(host, event.c))
     }
 }
@@ -192,7 +236,9 @@ impl Hooks for Mod {
 mod hq_net_glue {
     use super::hq_meta as meta;
     use super::hq_net as net;
-    use mod_api::{IPayloadContext, IPayloadHandler, PayloadBytes, PayloadHandleError, PayloadId, Registrar};
+    use mod_api::{
+        IPayloadContext, IPayloadHandler, PayloadBytes, PayloadHandleError, PayloadId, Registrar,
+    };
     use std::sync::Arc;
 
     pub(super) fn channel() -> PayloadId {
@@ -201,7 +247,11 @@ mod hq_net_glue {
 
     pub(super) fn register(r: &mut dyn Registrar) {
         let version = net::PROTOCOL.to_string();
-        r.payload_handlers().registrar(&version).play_bidirectional(channel(), Arc::new(FromClient), Some(Arc::new(FromServer)));
+        r.payload_handlers().registrar(&version).play_bidirectional(
+            channel(),
+            Arc::new(FromClient),
+            Some(Arc::new(FromServer)),
+        );
     }
 
     fn failed(e: impl std::fmt::Debug) -> PayloadHandleError {
@@ -210,7 +260,11 @@ mod hq_net_glue {
 
     struct FromClient;
     impl IPayloadHandler for FromClient {
-        fn handle(&self, payload: PayloadBytes, context: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
+        fn handle(
+            &self,
+            payload: PayloadBytes,
+            context: &mut dyn IPayloadContext,
+        ) -> Result<(), PayloadHandleError> {
             let player = context.player().map_err(failed)?.uuid();
             let host = context.server_host().map_err(failed)?;
             super::server::from_client(host, player, &payload.0);
@@ -220,7 +274,11 @@ mod hq_net_glue {
 
     struct FromServer;
     impl IPayloadHandler for FromServer {
-        fn handle(&self, payload: PayloadBytes, context: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
+        fn handle(
+            &self,
+            payload: PayloadBytes,
+            context: &mut dyn IPayloadContext,
+        ) -> Result<(), PayloadHandleError> {
             let host = context.client_host().map_err(failed)?;
             super::client::from_server(host, &payload.0);
             Ok(())

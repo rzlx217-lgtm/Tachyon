@@ -309,8 +309,14 @@ mod tests {
     #[test]
     fn heat_levels_follow_create() {
         assert_eq!(HeatLevel::None.next_active_level(), HeatLevel::Smouldering);
-        assert_eq!(HeatLevel::Smouldering.next_active_level(), HeatLevel::Fading);
-        assert_eq!(HeatLevel::Seething.next_active_level(), HeatLevel::Smouldering);
+        assert_eq!(
+            HeatLevel::Smouldering.next_active_level(),
+            HeatLevel::Fading
+        );
+        assert_eq!(
+            HeatLevel::Seething.next_active_level(),
+            HeatLevel::Smouldering
+        );
         assert_eq!(HeatLevel::from_name("kindled"), Some(HeatLevel::Kindled));
         assert_eq!(HeatLevel::None.light(), 0);
         assert_eq!(HeatLevel::Smouldering.light(), 8);
@@ -341,9 +347,15 @@ mod tests {
     #[test]
     fn input_slots_keep_one_stack_per_item_and_fill_in_order() {
         let empty = [false, true, true, false, true, true, true, true, true];
-        assert!(may_insert_input(0, &empty, false), "topping up a held stack");
+        assert!(
+            may_insert_input(0, &empty, false),
+            "topping up a held stack"
+        );
         assert!(may_insert_input(1, &empty, false), "the first free slot");
-        assert!(!may_insert_input(2, &empty, false), "not the first free slot");
+        assert!(
+            !may_insert_input(2, &empty, false),
+            "not the first free slot"
+        );
         assert!(!may_insert_input(0, &empty, true), "the item is elsewhere");
         assert!(!may_insert_input(9, &empty, false), "outputs take nothing");
     }
@@ -380,7 +392,14 @@ mod tests {
     }
 
     fn put(slots: &mut [Option<(char, u32)>], item: char, count: u32) -> Option<(char, u32)> {
-        insert_stacked(slots, (item, count), |s| s.1, |s, n| s.1 = n, |a, b| a.0 == b.0, 64)
+        insert_stacked(
+            slots,
+            (item, count),
+            |s| s.1,
+            |s, n| s.1 = n,
+            |a, b| a.0 == b.0,
+            64,
+        )
     }
 
     #[test]
@@ -396,11 +415,17 @@ mod tests {
     fn the_spout_goes_to_the_last_open_side_unless_one_is_preferred() {
         let mut spout = Spout::default();
         assert_eq!(spout.facing(|_| false), Dir::Down);
-        assert_eq!(spout.facing(|d| d == Dir::North || d == Dir::West), Dir::West);
+        assert_eq!(
+            spout.facing(|d| d == Dir::North || d == Dir::West),
+            Dir::West
+        );
         // Wrenching a side that is not the spout prefers it.
         spout.wrenched(Dir::Down, Dir::North);
         assert_eq!(spout.preferred, Some(Dir::North));
-        assert_eq!(spout.facing(|d| d == Dir::North || d == Dir::West), Dir::North);
+        assert_eq!(
+            spout.facing(|d| d == Dir::North || d == Dir::West),
+            Dir::North
+        );
         // Wrenching the side it faces turns that side off and drops the preference.
         spout.wrenched(Dir::North, Dir::North);
         assert_eq!(spout.preferred, None);

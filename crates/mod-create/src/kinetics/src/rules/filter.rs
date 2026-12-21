@@ -354,7 +354,9 @@ impl Attribute {
 
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// An item's or an enchantment's name for a line of text: `minecraft:fire_aspect` is `Fire Aspect`.
@@ -364,7 +366,10 @@ pub fn display_name(id: &str) -> String {
 
 fn pretty(id: &str) -> String {
     let path = id.rsplit(':').next().unwrap_or(id);
-    path.split('_').map(capitalize).collect::<Vec<_>>().join(" ")
+    path.split('_')
+        .map(capitalize)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What an attribute asks of an item. The glue answers from the stack and the game.
@@ -586,7 +591,11 @@ pub fn next_attribute(
 ) -> Option<Attribute> {
     candidates
         .iter()
-        .find(|candidate| !selected.iter().any(|(have, flag)| have == *candidate && *flag == inverted))
+        .find(|candidate| {
+            !selected
+                .iter()
+                .any(|(have, flag)| have == *candidate && *flag == inverted)
+        })
         .cloned()
 }
 
@@ -636,7 +645,11 @@ mod tests {
     }
 
     fn stack(item: &'static str, data: u32) -> S {
-        S { item, data, attributes: Vec::new() }
+        S {
+            item,
+            data,
+            attributes: Vec::new(),
+        }
     }
 
     struct World;
@@ -654,12 +667,20 @@ mod tests {
     }
 
     fn list(items: Vec<Filter<S>>, respect_nbt: bool, blacklist: bool) -> Filter<S> {
-        Filter::List(ListFilter { items, respect_nbt, blacklist })
+        Filter::List(ListFilter {
+            items,
+            respect_nbt,
+            blacklist,
+        })
     }
 
     #[test]
     fn an_allow_list_passes_what_it_holds_and_an_empty_one_nothing() {
-        let filter = list(vec![Filter::Item(stack("a", 0)), Filter::Item(stack("b", 0))], false, false);
+        let filter = list(
+            vec![Filter::Item(stack("a", 0)), Filter::Item(stack("b", 0))],
+            false,
+            false,
+        );
         assert!(filter.test(&World, &stack("a", 5), false));
         assert!(filter.test(&World, &stack("b", 0), false));
         assert!(!filter.test(&World, &stack("c", 0), false));
@@ -693,17 +714,27 @@ mod tests {
         });
         let outer = list(vec![inner], false, false);
         let mut block = stack("stone", 0);
-        block.attributes.push(Attribute::Singleton(Singleton::Placeable));
+        block
+            .attributes
+            .push(Attribute::Singleton(Singleton::Placeable));
         assert!(outer.test(&World, &block, false));
         assert!(!outer.test(&World, &stack("stick", 0), false));
     }
 
     fn with(attributes: &[Attribute]) -> S {
-        S { item: "x", data: 0, attributes: attributes.to_vec() }
+        S {
+            item: "x",
+            data: 0,
+            attributes: attributes.to_vec(),
+        }
     }
 
     fn test(mode: Mode, tests: &[(Attribute, bool)], stack: &S) -> bool {
-        AttributeFilter { mode, tests: tests.to_vec() }.test(&World, stack)
+        AttributeFilter {
+            mode,
+            tests: tests.to_vec(),
+        }
+        .test(&World, stack)
     }
 
     #[test]
@@ -772,14 +803,35 @@ mod tests {
 
     #[test]
     fn attributes_read_as_create_s_sentences() {
-        assert_eq!(Attribute::Singleton(Singleton::Consumable).describe(false), "can be eaten");
-        assert_eq!(Attribute::Singleton(Singleton::Consumable).describe(true), "cannot be eaten");
-        assert_eq!(Attribute::InTag("minecraft:logs".into()).describe(false), "is tagged #minecraft:logs");
-        assert_eq!(Attribute::InTag("minecraft:logs".into()).describe(true), "is not tagged #minecraft:logs");
-        assert_eq!(Attribute::HasEnchant("minecraft:fire_aspect".into()).describe(false), "is enchanted with Fire Aspect");
-        assert_eq!(Attribute::ShulkerFill(Fill::Partial).describe(false), "is shulker partially filled");
+        assert_eq!(
+            Attribute::Singleton(Singleton::Consumable).describe(false),
+            "can be eaten"
+        );
+        assert_eq!(
+            Attribute::Singleton(Singleton::Consumable).describe(true),
+            "cannot be eaten"
+        );
+        assert_eq!(
+            Attribute::InTag("minecraft:logs".into()).describe(false),
+            "is tagged #minecraft:logs"
+        );
+        assert_eq!(
+            Attribute::InTag("minecraft:logs".into()).describe(true),
+            "is not tagged #minecraft:logs"
+        );
+        assert_eq!(
+            Attribute::HasEnchant("minecraft:fire_aspect".into()).describe(false),
+            "is enchanted with Fire Aspect"
+        );
+        assert_eq!(
+            Attribute::ShulkerFill(Fill::Partial).describe(false),
+            "is shulker partially filled"
+        );
         assert_eq!(Attribute::BookCopy(3).describe(false), "is a tattered mess");
-        assert_eq!(Attribute::AddedBy("create".into()).describe(true), "was not added by Create");
+        assert_eq!(
+            Attribute::AddedBy("create".into()).describe(true),
+            "was not added by Create"
+        );
     }
 
     #[test]
@@ -803,8 +855,14 @@ mod tests {
             state = next_list_mode(state.0, state.1);
             seen.push(state);
         }
-        assert_eq!(seen, [(false, true), (true, false), (true, true), (false, false)]);
-        assert_eq!(Mode::WhitelistDisj.next().next().next(), Mode::WhitelistDisj);
+        assert_eq!(
+            seen,
+            [(false, true), (true, false), (true, true), (false, false)]
+        );
+        assert_eq!(
+            Mode::WhitelistDisj.next().next().next(),
+            Mode::WhitelistDisj
+        );
     }
 
     #[test]
@@ -813,10 +871,19 @@ mod tests {
         let b = Attribute::Singleton(Singleton::Damaged);
         let candidates = [a.clone(), b.clone()];
         assert_eq!(next_attribute(&candidates, &[], false), Some(a.clone()));
-        assert_eq!(next_attribute(&candidates, &[(a.clone(), false)], false), Some(b.clone()));
+        assert_eq!(
+            next_attribute(&candidates, &[(a.clone(), false)], false),
+            Some(b.clone())
+        );
         // The same attribute may be added once inverted.
-        assert_eq!(next_attribute(&candidates, &[(a.clone(), false)], true), Some(a.clone()));
-        assert_eq!(next_attribute(&candidates, &[(a, false), (b, false)], false), None);
+        assert_eq!(
+            next_attribute(&candidates, &[(a.clone(), false)], true),
+            Some(a.clone())
+        );
+        assert_eq!(
+            next_attribute(&candidates, &[(a, false), (b, false)], false),
+            None
+        );
     }
 
     #[test]
@@ -832,7 +899,10 @@ mod tests {
             mode: Mode::WhitelistConj,
             tests: vec![(Attribute::Singleton(Singleton::Placeable), false)],
         };
-        assert_eq!(attribute_summary(&filter), ["Allow-List (All)", "- is placeable"]);
+        assert_eq!(
+            attribute_summary(&filter),
+            ["Allow-List (All)", "- is placeable"]
+        );
     }
 
     #[test]

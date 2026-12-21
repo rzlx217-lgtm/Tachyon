@@ -62,7 +62,12 @@ impl StackData {
 
 impl ItemStack {
     pub fn new(item: &str, count: u32) -> Self {
-        Self { item: Arc::from(item), count, damage: 0, extra: None }
+        Self {
+            item: Arc::from(item),
+            count,
+            damage: 0,
+            extra: None,
+        }
     }
     pub fn data(&self) -> Option<&StackData> {
         self.extra.as_deref()
@@ -79,14 +84,21 @@ impl ItemStack {
         self.count == 0
     }
     pub fn with_count(&self, count: u32) -> Self {
-        Self { count, ..self.clone() }
+        Self {
+            count,
+            ..self.clone()
+        }
     }
     /// The NBT form `{id, count, components}` the new API converts stacks through.
     pub fn to_tag(&self) -> Compound {
         let mut tag = Compound::default();
         tag.insert("id".into(), Tag::String(self.item.as_ref().into()));
         tag.insert("count".into(), Tag::Int(self.count as i32));
-        let mut components = self.extra.as_ref().map(|d| d.patch.clone()).unwrap_or_default();
+        let mut components = self
+            .extra
+            .as_ref()
+            .map(|d| d.patch.clone())
+            .unwrap_or_default();
         if self.damage != 0 {
             components.insert("minecraft:damage".into(), Tag::Int(self.damage as i32));
         }
@@ -112,7 +124,10 @@ impl ItemStack {
                 stack.damage = damage.max(0) as u32;
             }
             if !components.is_empty() {
-                stack.extra = Some(Box::new(StackData { patch: components, ..Default::default() }));
+                stack.extra = Some(Box::new(StackData {
+                    patch: components,
+                    ..Default::default()
+                }));
             }
         }
         Some(stack)
@@ -133,11 +148,19 @@ pub mod item_data {
     use super::*;
 
     pub fn encode_components(stack: &ItemStack) -> Option<Tag> {
-        let mut components = stack.extra.as_ref().map(|d| d.patch.clone()).unwrap_or_default();
+        let mut components = stack
+            .extra
+            .as_ref()
+            .map(|d| d.patch.clone())
+            .unwrap_or_default();
         if stack.damage != 0 {
             components.insert("minecraft:damage".into(), Tag::Int(stack.damage as i32));
         }
-        if components.is_empty() { None } else { Some(Tag::Compound(components)) }
+        if components.is_empty() {
+            None
+        } else {
+            Some(Tag::Compound(components))
+        }
     }
 
     pub fn decode_components(components: Option<&Tag>) -> (u32, Option<Box<StackData>>) {
@@ -149,7 +172,12 @@ pub mod item_data {
             Some(Tag::Int(n)) => n.max(0) as u32,
             _ => 0,
         };
-        let extra = (!components.is_empty()).then(|| Box::new(StackData { patch: components, ..Default::default() }));
+        let extra = (!components.is_empty()).then(|| {
+            Box::new(StackData {
+                patch: components,
+                ..Default::default()
+            })
+        });
         (damage, extra)
     }
 }
@@ -211,7 +239,13 @@ impl BlockEntityDraw {
         let (partial, game_time, light) = (ctx.partial(), ctx.game_time(), ctx.light());
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, light, ctx: std::ptr::NonNull::from(ctx), spun: false }
+        Self {
+            partial,
+            game_time,
+            light,
+            ctx: std::ptr::NonNull::from(ctx),
+            spun: false,
+        }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.
@@ -378,7 +412,10 @@ impl ClientResources {
     pub(crate) unsafe fn of(host: &dyn mod_api::Host) -> Self {
         // SAFETY: lifetime erased as in `BlockEntityDraw::new`; see above.
         let host: &(dyn mod_api::Host + 'static) = unsafe { std::mem::transmute(host) };
-        Self { root: PathBuf::new(), host: Some(std::ptr::NonNull::from(host)) }
+        Self {
+            root: PathBuf::new(),
+            host: Some(std::ptr::NonNull::from(host)),
+        }
     }
 }
 
@@ -501,9 +538,16 @@ pub enum NativeInventoryError {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NativeUseTarget {
-    Block { pos: [i32; 3], face: Direction, point: [f64; 3] },
+    Block {
+        pos: [i32; 3],
+        face: Direction,
+        point: [f64; 3],
+    },
     Item,
-    Entity { id: i32, location: [f64; 3] },
+    Entity {
+        id: i32,
+        location: [f64; 3],
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -676,11 +720,15 @@ pub struct HudBatch {
 static GUI_SIZE: std::sync::Mutex<[f32; 2]> = std::sync::Mutex::new([0.0, 0.0]);
 
 fn set_gui_size(size: [f32; 2]) {
-    *GUI_SIZE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = size;
+    *GUI_SIZE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = size;
 }
 
 pub(crate) fn gui_size() -> [f32; 2] {
-    *GUI_SIZE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    *GUI_SIZE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl HudBatch {
@@ -735,12 +783,18 @@ use std::sync::Mutex;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockStateId(pub u32);
 
-static STATES: std::sync::LazyLock<Mutex<(Vec<mod_api::BlockState>, std::collections::HashMap<mod_api::BlockState, u32>)>> =
-    std::sync::LazyLock::new(Mutex::default);
+static STATES: std::sync::LazyLock<
+    Mutex<(
+        Vec<mod_api::BlockState>,
+        std::collections::HashMap<mod_api::BlockState, u32>,
+    )>,
+> = std::sync::LazyLock::new(Mutex::default);
 
 impl From<mod_api::BlockState> for BlockStateId {
     fn from(state: mod_api::BlockState) -> Self {
-        let mut table = STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut table = STATES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(&id) = table.1.get(&state) {
             return Self(id);
         }
@@ -754,7 +808,12 @@ impl From<mod_api::BlockState> for BlockStateId {
 impl BlockStateId {
     /// The new API's state this id stands for.
     pub fn state(self) -> Option<mod_api::BlockState> {
-        STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.get(self.0 as usize).copied()
+        STATES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .get(self.0 as usize)
+            .copied()
     }
 }
 
@@ -762,7 +821,12 @@ impl BlockStateId {
 pub trait LevelHost {
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId;
     fn is_client_side(&self) -> bool;
-    fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId>;
+    fn state_with_property(
+        &self,
+        state: BlockStateId,
+        key: &str,
+        value: &str,
+    ) -> Option<BlockStateId>;
 }
 pub trait LevelRandomHost: LevelHost {}
 pub trait LevelTicksHost: LevelHost {
@@ -813,7 +877,10 @@ impl Default for NativeInventoryError {
 }
 impl Default for ClientResources {
     fn default() -> Self {
-        Self { root: PathBuf::new(), host: None }
+        Self {
+            root: PathBuf::new(),
+            host: None,
+        }
     }
 }
 impl ClientResources {
@@ -836,7 +903,12 @@ impl NativeInventoryKind {
 
 impl NativeCommand {
     pub fn new(usage: &str) -> Self {
-        Self { usage: usage.to_owned(), level: 0, permission: None, replace_vanilla: false }
+        Self {
+            usage: usage.to_owned(),
+            level: 0,
+            permission: None,
+            replace_vanilla: false,
+        }
     }
 }
 
@@ -934,10 +1006,18 @@ pub struct ParticleOptions {
 
 impl ParticleOptions {
     pub fn simple(ty: ParticleType) -> Self {
-        Self { ty, color: [1.0; 4], scale: 1.0 }
+        Self {
+            ty,
+            color: [1.0; 4],
+            scale: 1.0,
+        }
     }
     pub fn dust(rgb: [f32; 3], scale: f32) -> Self {
-        Self { ty: ParticleType::Dust, color: [rgb[0], rgb[1], rgb[2], 1.0], scale }
+        Self {
+            ty: ParticleType::Dust,
+            color: [rgb[0], rgb[1], rgb[2], 1.0],
+            scale,
+        }
     }
 }
 
@@ -948,14 +1028,22 @@ impl KeyCode {
 
 impl WorldPrimitives {
     pub fn line(&mut self, a: [f64; 3], b: [f64; 3], argb: u32, width: f32) {
-        self.lines.push(mod_api::WorldLine::new(a, b, argb, width, mod_api::WorldDepth::Tested));
+        self.lines.push(mod_api::WorldLine::new(
+            a,
+            b,
+            argb,
+            width,
+            mod_api::WorldDepth::Tested,
+        ));
     }
     pub fn box_outline(&mut self, min: [f64; 3], max: [f64; 3], argb: u32, width: f32) {
-        let corner = |i: usize| [
-            if i & 1 == 0 { min[0] } else { max[0] },
-            if i & 2 == 0 { min[1] } else { max[1] },
-            if i & 4 == 0 { min[2] } else { max[2] },
-        ];
+        let corner = |i: usize| {
+            [
+                if i & 1 == 0 { min[0] } else { max[0] },
+                if i & 2 == 0 { min[1] } else { max[1] },
+                if i & 4 == 0 { min[2] } else { max[2] },
+            ]
+        };
         // The 12 edges: corners that differ in exactly one of the three bits.
         for a in 0..8usize {
             for bit in [1usize, 2, 4] {
@@ -978,7 +1066,11 @@ impl WorldPrimitives {
             [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
         ];
         for corners in faces {
-            self.quads.push(mod_api::WorldQuad::new(corners, argb, mod_api::WorldDepth::Tested));
+            self.quads.push(mod_api::WorldQuad::new(
+                corners,
+                argb,
+                mod_api::WorldDepth::Tested,
+            ));
         }
     }
     /// No text in the world on the new API (`WorldDrawContext` draws lines and quads): dropped.
@@ -1032,7 +1124,10 @@ impl<'a> CubeFace<'a> {
         Self { sprite, uv: None }
     }
     pub const fn with_uv(self, uv: [f32; 4]) -> Self {
-        Self { uv: Some(uv), ..self }
+        Self {
+            uv: Some(uv),
+            ..self
+        }
     }
 }
 

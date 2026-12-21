@@ -54,7 +54,12 @@ impl Faces {
 
     /// A straight pipe along `axis` (`AxisPipeBlock`).
     pub fn axis(axis: Axis) -> Self {
-        Self::of(&Dir::ALL.into_iter().filter(|d| d.axis() == axis).collect::<Vec<_>>())
+        Self::of(
+            &Dir::ALL
+                .into_iter()
+                .filter(|d| d.axis() == axis)
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -182,7 +187,14 @@ fn search(
         if flag != pull {
             continue;
         }
-        if !search(graph, targets, valid, (add(current.0, next), next.opposite()), pull, depth + 1) {
+        if !search(
+            graph,
+            targets,
+            valid,
+            (add(current.0, next), next.opposite()),
+            pull,
+            depth + 1,
+        ) {
             continue;
         }
         valid.entry(*distance).or_default().insert(local);
@@ -268,7 +280,14 @@ pub fn solve_side(
     }
 
     let mut valid: BTreeMap<i32, BTreeSet<(Pos, Dir)>> = BTreeMap::new();
-    search(&graph, &targets, &mut valid, (pump, side.opposite()), pull, 0);
+    search(
+        &graph,
+        &targets,
+        &mut valid,
+        (pump, side.opposite()),
+        pull,
+        0,
+    );
 
     for (distance, set) in &valid {
         let parallel = (set.len() as i32 - 1).max(1) as f32;
@@ -388,7 +407,11 @@ mod tests {
     fn a_still_pump_reaches_nothing() {
         let (mut world, pump) = line(1, 1);
         let mut cells = |p| world.cell(p);
-        assert!(solve_side(&mut cells, pump, Dir::East, false, 0.0, RANGE).endpoints.is_empty());
+        assert!(
+            solve_side(&mut cells, pump, Dir::East, false, 0.0, RANGE)
+                .endpoints
+                .is_empty()
+        );
     }
 
     #[test]
@@ -411,7 +434,10 @@ mod tests {
         let mut map = HashMap::new();
         map.insert([0, 0, 0], Cell::Handler);
         map.insert([1, 0, 0], Cell::Pump(Dir::East));
-        map.insert([2, 0, 0], Cell::Pipe(Faces::of(&[Dir::West, Dir::Up, Dir::Down])));
+        map.insert(
+            [2, 0, 0],
+            Cell::Pipe(Faces::of(&[Dir::West, Dir::Up, Dir::Down])),
+        );
         map.insert([2, 1, 0], Cell::Handler);
         map.insert([2, -1, 0], Cell::Handler);
         let mut world = World(map);
@@ -460,8 +486,14 @@ mod tests {
 
     #[test]
     fn a_faster_pump_starts_the_flow_sooner() {
-        let slow = Side { endpoints: vec![], pressures: vec![(1, 8.0), (2, 8.0)] };
-        let fast = Side { endpoints: vec![], pressures: vec![(1, 256.0), (2, 256.0)] };
+        let slow = Side {
+            endpoints: vec![],
+            pressures: vec![(1, 8.0), (2, 8.0)],
+        };
+        let fast = Side {
+            endpoints: vec![],
+            pressures: vec![(1, 256.0), (2, 256.0)],
+        };
         assert!(warmup_ticks(&[&slow]) > warmup_ticks(&[&fast]));
         assert!((flow_speed(256.0) - 1.0).abs() < 1e-6);
         assert!((flow_speed(0.0) - 1.0 / 32.0).abs() < 1e-6);

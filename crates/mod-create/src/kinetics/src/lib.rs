@@ -416,7 +416,8 @@ impl Kind {
             faces: Self::face_bits(&Self::axis_ends(axis)),
             joint: Joint::SpeedController {
                 axis,
-                target: target.clamp(-i32::from(MAX_SPEED as i16), i32::from(MAX_SPEED as i16)) as i16,
+                target: target.clamp(-i32::from(MAX_SPEED as i16), i32::from(MAX_SPEED as i16))
+                    as i16,
             },
         })
     }
@@ -592,7 +593,9 @@ pub fn ratio(a: Kind, b: Kind, diff: Pos) -> Option<f32> {
                         joint: Joint::GantryShaft { facing: shaft },
                         ..
                     }),
-                ) if face == pinion.opposite() => Some(rules::gantry::pinion_modifier(shaft, pinion)),
+                ) if face == pinion.opposite() => {
+                    Some(rules::gantry::pinion_modifier(shaft, pinion))
+                }
                 _ => None,
             }
         }
@@ -723,7 +726,9 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>) -> Solution {
 /// Chain Conveyors (`propagateRotationTo` answers 0 for any other block).
 pub fn solve_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<Pos>>) -> Solution {
     let plain = solve_once_with_links(nodes, links);
-    rules::speed_controller::resolve_with(nodes, plain, &|driven| solve_once_with_links(driven, links))
+    rules::speed_controller::resolve_with(nodes, plain, &|driven| {
+        solve_once_with_links(driven, links)
+    })
 }
 
 /// How a Sequenced Gearshift's end `face` turns relative to the end the rotation comes in by:
@@ -762,7 +767,10 @@ fn is_conveyor(kind: Kind) -> bool {
 }
 
 /// [`solve_once`] with the chains of [`solve_with_links`].
-pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<Pos>>) -> Solution {
+pub(crate) fn solve_once_with_links(
+    nodes: &BTreeMap<Pos, Node>,
+    links: &BTreeMap<Pos, Vec<Pos>>,
+) -> Solution {
     // Chains join both ways, whichever end lists them.
     let mut chained: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
     for (from, targets) in links {
@@ -804,14 +812,24 @@ pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMa
                 continue;
             }
             // The six faces and twelve edges, then the chains of a Chain Conveyor.
-            let chains = chained.get(&pos).into_iter().flatten().map(|to| (*to, [to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]], true));
-            let candidates = offsets().map(|offset| (add(pos, offset), offset, false)).chain(chains);
+            let chains = chained
+                .get(&pos)
+                .into_iter()
+                .flatten()
+                .map(|to| (*to, [to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]], true));
+            let candidates = offsets()
+                .map(|offset| (add(pos, offset), offset, false))
+                .chain(chains);
             for (next, offset, chain) in candidates {
                 let Some(node) = nodes.get(&next) else {
                     continue;
                 };
                 // `ChainConveyorBlockEntity.propagateRotationTo`: 1 between two conveyors.
-                let found = if chain { Some(1.0) } else { ratio(kind, node.kind, offset) };
+                let found = if chain {
+                    Some(1.0)
+                } else {
+                    ratio(kind, node.kind, offset)
+                };
                 let Some(mut ratio) = found else {
                     continue;
                 };
@@ -829,7 +847,9 @@ pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMa
                 }
                 // A Sequenced Gearshift turns its output end by its modifier: going out through
                 // it, and coming in by it (a modifier of 0 joins nothing: the output stands still).
-                if let (Some(modifier), Some(face)) = (sequenced_modifier(kind), Dir::from_normal(offset)) {
+                if let (Some(modifier), Some(face)) =
+                    (sequenced_modifier(kind), Dir::from_normal(offset))
+                {
                     ratio *= split_end(modifier, inputs.get(&pos).copied(), face);
                 }
                 let mut entered = None;
@@ -987,7 +1007,10 @@ mod tests {
         let links = BTreeMap::from([([5, 2, -3], vec![[0, 0, 0]])]);
         assert_eq!(solve_with_links(&nodes, &links).speeds[&[5, 2, -3]], 16.0);
         // A chain to anything that isn't a conveyor joins nothing, and a chain runs on to the next.
-        let links = BTreeMap::from([([0, 0, 0], vec![[5, 2, 5], [5, 2, -3]]), ([5, 2, -3], vec![[9, 0, 0]])]);
+        let links = BTreeMap::from([
+            ([0, 0, 0], vec![[5, 2, 5], [5, 2, -3]]),
+            ([5, 2, -3], vec![[9, 0, 0]]),
+        ]);
         let speeds = solve_with_links(&nodes, &links).speeds;
         assert_eq!(speeds[&[5, 2, 5]], 0.0);
         assert_eq!(speeds[&[9, 0, 0]], 16.0);
@@ -1002,12 +1025,22 @@ mod tests {
         assert_eq!(ratio(conveyor, Kind::Shaft(Axis::Y), [0, 1, 0]), Some(1.0));
         let mut load = Node::passive(conveyor);
         load.impact = 1.0;
-        let nodes = world([([0, -1, 0], motor(Dir::Up, 16.0)), ([0, 0, 0], load), ([4, 0, 0], load)]);
+        let nodes = world([
+            ([0, -1, 0], motor(Dir::Up, 16.0)),
+            ([0, 0, 0], load),
+            ([4, 0, 0], load),
+        ]);
         let links = BTreeMap::from([([0, 0, 0], vec![[4, 0, 0]])]);
         let solution = solve_with_links(&nodes, &links);
         // Both conveyors are one network, and both cost their stress.
-        assert_eq!(solution.network_of[&[0, 0, 0]], solution.network_of[&[4, 0, 0]]);
-        assert_eq!(solution.networks[solution.network_of[&[0, 0, 0]]].stress, 2.0 * 16.0);
+        assert_eq!(
+            solution.network_of[&[0, 0, 0]],
+            solution.network_of[&[4, 0, 0]]
+        );
+        assert_eq!(
+            solution.networks[solution.network_of[&[0, 0, 0]]].stress,
+            2.0 * 16.0
+        );
     }
 
     #[test]

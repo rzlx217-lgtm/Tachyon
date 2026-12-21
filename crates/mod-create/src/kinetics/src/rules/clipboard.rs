@@ -64,9 +64,14 @@ pub const USAGES: [&str; 11] = [
 
 /// A `/clipboard` line without the slash, to an edit.
 pub fn parse(line: &str) -> Result<Edit, String> {
-    let rest = line.trim().strip_prefix("clipboard").ok_or_else(|| "not a clipboard command".to_owned())?;
+    let rest = line
+        .trim()
+        .strip_prefix("clipboard")
+        .ok_or_else(|| "not a clipboard command".to_owned())?;
     let rest = rest.trim();
-    let (action, args) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(a, b)| (a, b.trim()));
+    let (action, args) = rest
+        .split_once(char::is_whitespace)
+        .map_or((rest, ""), |(a, b)| (a, b.trim()));
     let number = |text: &str| -> Result<usize, String> {
         text.split_whitespace()
             .next()
@@ -82,8 +87,14 @@ pub fn parse(line: &str) -> Result<Edit, String> {
         "remove" => Ok(Edit::Remove(number(args)?)),
         "edit" => {
             let n = number(args)?;
-            let text = args.split_once(char::is_whitespace).map_or("", |(_, t)| t.trim());
-            if text.is_empty() { Err("give the new text".to_owned()) } else { Ok(Edit::Edit(n, text.to_owned())) }
+            let text = args
+                .split_once(char::is_whitespace)
+                .map_or("", |(_, t)| t.trim());
+            if text.is_empty() {
+                Err("give the new text".to_owned())
+            } else {
+                Ok(Edit::Edit(n, text.to_owned()))
+            }
         }
         "page" => Ok(Edit::Page(number(args)?)),
         "newpage" => Ok(Edit::NewPage),
@@ -102,7 +113,10 @@ pub struct Reply {
 }
 
 fn fail(message: &str) -> Reply {
-    Reply { changed: false, error: Some(message.to_owned()) }
+    Reply {
+        changed: false,
+        error: Some(message.to_owned()),
+    }
 }
 
 impl Content {
@@ -125,7 +139,10 @@ pub fn apply(content: &mut Content, edit: Edit) -> Reply {
     if content.read_only && edit != Edit::Show && !matches!(edit, Edit::Page(_)) {
         return fail("This clipboard is read only");
     }
-    let ok = Reply { changed: true, error: None };
+    let ok = Reply {
+        changed: true,
+        error: None,
+    };
     match edit {
         Edit::Show => Reply::default(),
         Edit::Add(text) => {
@@ -139,10 +156,18 @@ pub fn apply(content: &mut Content, edit: Edit) -> Reply {
                 Some(rest) => (true, rest.trim().to_owned()),
                 None => (false, text),
             };
-            page.push(Entry { checked, text, icon: None });
+            page.push(Entry {
+                checked,
+                text,
+                icon: None,
+            });
             ok
         }
-        Edit::Check(n) | Edit::Uncheck(n) | Edit::Toggle(n) | Edit::Remove(n) | Edit::Edit(n, _) => {
+        Edit::Check(n)
+        | Edit::Uncheck(n)
+        | Edit::Toggle(n)
+        | Edit::Remove(n)
+        | Edit::Edit(n, _) => {
             let page = content.current();
             if n > page.len() {
                 return fail("No such entry on this page");
@@ -198,8 +223,17 @@ pub fn render(content: &Content) -> Vec<String> {
     match content.pages.get(page) {
         Some(entries) if !entries.is_empty() => {
             for (i, entry) in entries.iter().enumerate() {
-                let item = entry.icon.as_ref().map_or(String::new(), |(id, n)| format!(" ({n} x {id})"));
-                lines.push(format!("{}. {} {}{}", i + 1, if entry.checked { "[x]" } else { "[ ]" }, entry.text, item));
+                let item = entry
+                    .icon
+                    .as_ref()
+                    .map_or(String::new(), |(id, n)| format!(" ({n} x {id})"));
+                lines.push(format!(
+                    "{}. {} {}{}",
+                    i + 1,
+                    if entry.checked { "[x]" } else { "[ ]" },
+                    entry.text,
+                    item
+                ));
             }
         }
         _ => lines.push("(empty: /clipboard add <text>)".to_owned()),
@@ -255,8 +289,14 @@ pub fn placement(clicked: [i32; 3], player_facing: &str) -> (Face, String) {
 
 /// Whether the entry an edit names is ticked (`Check`, `Uncheck`, `Toggle` of entry `n`, 1-based, on the open page).
 pub fn checked_of(content: &Content, edit: &Edit) -> Option<bool> {
-    let (Edit::Check(n) | Edit::Uncheck(n) | Edit::Toggle(n)) = edit else { return None };
-    content.pages.get(content.page.min(content.pages.len().saturating_sub(1)))?.get(n.checked_sub(1)?).map(|e| e.checked)
+    let (Edit::Check(n) | Edit::Uncheck(n) | Edit::Toggle(n)) = edit else {
+        return None;
+    };
+    content
+        .pages
+        .get(content.page.min(content.pages.len().saturating_sub(1)))?
+        .get(n.checked_sub(1)?)
+        .map(|e| e.checked)
 }
 
 /// `ClipboardScreen.mouseClicked`'s ticking sound: `CLIPBOARD_CHECKMARK` at pitch `0.95 + random * 0.05` when an
@@ -305,9 +345,15 @@ mod tests {
 
     #[test]
     fn commands_parse() {
-        assert_eq!(parse("clipboard add buy iron"), Ok(Edit::Add("buy iron".into())));
+        assert_eq!(
+            parse("clipboard add buy iron"),
+            Ok(Edit::Add("buy iron".into()))
+        );
         assert_eq!(parse("clipboard check 2"), Ok(Edit::Check(2)));
-        assert_eq!(parse("clipboard edit 3 new words"), Ok(Edit::Edit(3, "new words".into())));
+        assert_eq!(
+            parse("clipboard edit 3 new words"),
+            Ok(Edit::Edit(3, "new words".into()))
+        );
         assert_eq!(parse("clipboard"), Ok(Edit::Show));
         assert_eq!(parse("clipboard page 2"), Ok(Edit::Page(2)));
         assert!(parse("clipboard check").is_err());
@@ -362,7 +408,10 @@ mod tests {
 
     #[test]
     fn a_read_only_clipboard_can_only_be_read_and_turned() {
-        let mut c = Content { read_only: true, ..Content::default() };
+        let mut c = Content {
+            read_only: true,
+            ..Content::default()
+        };
         assert!(add(&mut c, "no").error.is_some());
         assert!(!apply(&mut c, Edit::Show).changed);
         c.pages = vec![vec![], vec![]];
@@ -402,7 +451,10 @@ mod tests {
     #[test]
     fn placement_picks_the_surface() {
         assert_eq!(placement([0, 1, 0], "north"), (Face::Floor, "south".into()));
-        assert_eq!(placement([0, -1, 0], "east"), (Face::Ceiling, "west".into()));
+        assert_eq!(
+            placement([0, -1, 0], "east"),
+            (Face::Ceiling, "west".into())
+        );
         assert_eq!(placement([0, 0, -1], "south"), (Face::Wall, "north".into()));
         assert_eq!(placement([1, 0, 0], "west"), (Face::Wall, "east".into()));
         assert_eq!(placement([-1, 0, 0], "east"), (Face::Wall, "west".into()));

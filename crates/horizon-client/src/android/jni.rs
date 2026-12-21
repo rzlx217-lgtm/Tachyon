@@ -89,7 +89,10 @@ extern "system" fn Java_com_tachyon_game_TachyonActivity_nativeKeyboard<'caller>
 #[derive(Debug, PartialEq)]
 pub enum Picked {
     /// Copied into the app's cache at `path`; `name` is what it was called.
-    File { path: String, name: String },
+    File {
+        path: String,
+        name: String,
+    },
     Failed(String),
     Cancelled,
 }
@@ -167,7 +170,10 @@ pub fn gyroscope(on: bool) {
 static ACTIVITY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub fn set_activity(app: &winit::platform::android::activity::AndroidApp) {
-    ACTIVITY.store(app.activity_as_ptr() as usize, std::sync::atomic::Ordering::Relaxed);
+    ACTIVITY.store(
+        app.activity_as_ptr() as usize,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// Calls `TachyonActivity.platform(op, arg)`; `None` when it returned null or failed.

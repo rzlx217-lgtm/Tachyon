@@ -16,9 +16,9 @@
 //!   Create's chutes and funnels happen for belts, depots and chutes only.
 //! - The filter is Create's filter slot (a value box, `value_box.rs`); this file keeps what it saves.
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
 use create_kinetics::rules::chute::{self as rules, Amount, Mode, Plan, Slot};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
 
 use crate::{int, util};
 
@@ -228,7 +228,11 @@ pub(crate) fn vault_parts(host: &dyn Host, pos: Pos) -> Option<Vec<(Pos, usize)>
         Some(Tag::IntArray(at)) if at.len() == 3 => [at[0], at[1], at[2]],
         _ => pos,
     };
-    let lead = if controller == pos { own } else { host.mod_block_entity(controller)? };
+    let lead = if controller == pos {
+        own
+    } else {
+        host.mod_block_entity(controller)?
+    };
     let size = util::int(&lead.nbt, "Size").max(1);
     let length = util::int(&lead.nbt, "Length").max(1);
     let along_z = host.block_property(controller, "axis").as_deref() == Some("z");
@@ -273,7 +277,12 @@ fn slots(host: &mut dyn Host, pos: Pos) -> Vec<Slot<ItemStack>> {
             let count = stack.count;
             let mut key = stack;
             key.count = 1;
-            Slot { slot, key, count, max }
+            Slot {
+                slot,
+                key,
+                count,
+                max,
+            }
         })
         .collect()
 }
@@ -315,7 +324,8 @@ pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, plan: &Plan<ItemStack>) ->
     let interface = host.block(pos) == super::portable_interface::ITEMS;
     for (slot, count) in &plan.takes {
         if interface {
-            let Some(got) = super::portable_interface::extract_slot(host, pos, *slot, *count) else {
+            let Some(got) = super::portable_interface::extract_slot(host, pos, *slot, *count)
+            else {
                 break;
             };
             match &mut taken {
@@ -390,15 +400,21 @@ pub fn insert(
     // A Mechanical Crafter is the inventory of its whole grid (`ConnectedInput.getItemHandler`),
     // and answers a simulation too.
     if host.block(pos) == super::crafter_world::ID {
-        return Some(super::crafter_world::handler_insert(host, pos, stack, simulate));
+        return Some(super::crafter_world::handler_insert(
+            host, pos, stack, simulate,
+        ));
     }
     // The linked interface answers for the structure, simulations included.
     if host.block(pos) == super::portable_interface::ITEMS {
-        return Some(super::portable_interface::insert(host, pos, stack, simulate));
+        return Some(super::portable_interface::insert(
+            host, pos, stack, simulate,
+        ));
     }
     // The Item Drain's item handler (`ItemDrainItemHandler`), which answers a simulation too.
     if host.block(pos) == super::item_drain::ID {
-        return Some(super::item_drain::handler_insert(host, pos, face, stack, simulate));
+        return Some(super::item_drain::handler_insert(
+            host, pos, face, stack, simulate,
+        ));
     }
     if !is_inventory(host, pos) {
         return None;
@@ -420,9 +436,12 @@ pub fn insert(
         }
         return Some(rest);
     }
-    Some(host.insert_item(pos, util::direction(face), stack.clone()).unwrap_or_else(|| {
-        let mut none = stack.clone();
-        none.count = 0;
-        none
-    }))
+    Some(
+        host.insert_item(pos, util::direction(face), stack.clone())
+            .unwrap_or_else(|| {
+                let mut none = stack.clone();
+                none.count = 0;
+                none
+            }),
+    )
 }

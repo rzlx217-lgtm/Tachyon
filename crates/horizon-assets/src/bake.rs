@@ -804,8 +804,7 @@ mod loader_tests {
 
     #[test]
     fn separate_transforms_bakes_base_or_perspective_fallback() {
-        let cube_parent =
-            r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#all"}}}]}"##;
+        let cube_parent = r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#all"}}}]}"##;
         let sep = r##"{
             "loader": "neoforge:separate_transforms",
             "textures": {"all": "t:block/base", "icon": "t:item/gui"},
@@ -829,7 +828,10 @@ mod loader_tests {
             ]
         );
         let mut models = BTreeMap::from([
-            ("t:cube".to_owned(), CuboidModel::from_json(cube_parent).unwrap()),
+            (
+                "t:cube".to_owned(),
+                CuboidModel::from_json(cube_parent).unwrap(),
+            ),
             ("t:sep".to_owned(), decoded),
             (
                 "t:gui_only".to_owned(),
@@ -847,13 +849,11 @@ mod loader_tests {
 
     #[test]
     fn item_layers_and_empty_loaders_bake_as_specified() {
-        let base =
-            r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#all"}}}]}"##;
-        let neo_layers =
-            r#"{"loader":"neoforge:item_layers","textures":{"layer0":"t:item/a","layer1":"t:item/b"}}"#;
-        let forge_layers =
-            r#"{"loader":"forge:item_layers","textures":{"layer0":"t:item/c"}}"#;
-        let empty = r#"{"parent":"t:base","loader":"neoforge:empty","textures":{"all":"t:block/x"}}"#;
+        let base = r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#all"}}}]}"##;
+        let neo_layers = r#"{"loader":"neoforge:item_layers","textures":{"layer0":"t:item/a","layer1":"t:item/b"}}"#;
+        let forge_layers = r#"{"loader":"forge:item_layers","textures":{"layer0":"t:item/c"}}"#;
+        let empty =
+            r#"{"parent":"t:base","loader":"neoforge:empty","textures":{"all":"t:block/x"}}"#;
         let forge_empty = r#"{"loader":"forge:empty"}"#;
         let library = library(
             &[
@@ -872,11 +872,18 @@ mod loader_tests {
         );
         assert_eq!(quads[0].tint_index, 0);
         assert_eq!(quads[2].tint_index, 1);
-        assert_eq!(sprites(&bake(&library, "t:forge_layers")), vec!["t:item/c", "t:item/c"]);
+        assert_eq!(
+            sprites(&bake(&library, "t:forge_layers")),
+            vec!["t:item/c", "t:item/c"]
+        );
         let resolved_layers = library.resolve("t:neo_layers").unwrap();
         assert!(resolved_layers.uses_item_generator());
         assert_eq!(
-            resolved_layers.material("particle").unwrap().unwrap().sprite,
+            resolved_layers
+                .material("particle")
+                .unwrap()
+                .unwrap()
+                .sprite,
             "t:item/a"
         );
         assert!(bake(&library, "t:empty").is_empty());

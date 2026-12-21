@@ -50,15 +50,33 @@ pub struct Integration {
 }
 
 pub const DEFAULTS: [Integration; 4] = [
-    Integration { portal: NETHER_PORTAL, dimension: NETHER, requires_mod: None },
-    Integration { portal: "aether:aether_portal", dimension: "aether:the_aether", requires_mod: Some("aether") },
-    Integration { portal: "aether_ii:aether_portal", dimension: "aether_ii:aether_highlands", requires_mod: Some("aether_ii") },
-    Integration { portal: "betterend:end_portal_block", dimension: END, requires_mod: Some("betterend") },
+    Integration {
+        portal: NETHER_PORTAL,
+        dimension: NETHER,
+        requires_mod: None,
+    },
+    Integration {
+        portal: "aether:aether_portal",
+        dimension: "aether:the_aether",
+        requires_mod: Some("aether"),
+    },
+    Integration {
+        portal: "aether_ii:aether_portal",
+        dimension: "aether_ii:aether_highlands",
+        requires_mod: Some("aether_ii"),
+    },
+    Integration {
+        portal: "betterend:end_portal_block",
+        dimension: END,
+        requires_mod: Some("betterend"),
+    },
 ];
 
 /// `PortalTrackProvider.isSupportedPortal` / `REGISTRY.get(block)`: the integration of a portal block, if its mod is there.
 pub fn integration(block: &str, mod_loaded: &dyn Fn(&str) -> bool) -> Option<Integration> {
-    DEFAULTS.into_iter().find(|i| i.portal == block && i.requires_mod.is_none_or(mod_loaded))
+    DEFAULTS
+        .into_iter()
+        .find(|i| i.portal == block && i.requires_mod.is_none_or(mod_loaded))
 }
 
 pub fn is_supported_portal(block: &str, mod_loaded: &dyn Fn(&str) -> bool) -> bool {
@@ -108,7 +126,13 @@ pub trait PortalWorld {
     /// The block at a position of a dimension and, if it has a `horizontal_axis`, whether that axis is X (a portal block).
     fn portal_block(&self, dimension: &str, pos: Pos) -> Option<PortalBlock>;
     /// Every block named `block` in the loaded part of `dimension` within `radius` blocks of the column `centre` (a square).
-    fn portals_around(&self, dimension: &str, block: &str, centre: [i32; 2], radius: i32) -> Vec<Pos>;
+    fn portals_around(
+        &self,
+        dimension: &str,
+        block: &str,
+        centre: [i32; 2],
+        radius: i32,
+    ) -> Vec<Pos>;
     /// `DimensionType.coordinateScale()`: 1 for the Overworld, 8 for the Nether.
     fn coordinate_scale(&self, dimension: &str) -> f64;
 }
@@ -139,7 +163,13 @@ fn step(pos: Pos, axis: Axis, n: i32) -> Pos {
 }
 
 /// `BlockUtil.getLimit`: how many steps from `start` along `direction` (`+1` or `-1` on `axis`) pass `test`, up to `limit`.
-fn limit_of(test: &mut impl FnMut(Pos) -> bool, start: Pos, axis: Axis, sign: i32, limit: i32) -> i32 {
+fn limit_of(
+    test: &mut impl FnMut(Pos) -> bool,
+    start: Pos,
+    axis: Axis,
+    sign: i32,
+    limit: i32,
+) -> i32 {
     let mut max = 0;
     let mut pos = start;
     while max < limit {
@@ -157,7 +187,11 @@ fn max_rectangle_location(columns: &[i32]) -> (i32, i32, i32) {
     let (mut max_start, mut max_end, mut max_height) = (0usize, 0usize, 0i32);
     let mut stack: Vec<usize> = vec![0];
     for column in 1..=columns.len() {
-        let height = if column == columns.len() { 0 } else { columns[column] };
+        let height = if column == columns.len() {
+            0
+        } else {
+            columns[column]
+        };
         while let Some(&top) = stack.last() {
             let stack_height = columns[top];
             if height >= stack_height {
@@ -166,7 +200,9 @@ fn max_rectangle_location(columns: &[i32]) -> (i32, i32, i32) {
             }
             stack.pop();
             let start = stack.last().map_or(0, |t| t + 1);
-            if i64::from(stack_height) * (column - start) as i64 > i64::from(max_height) * (max_end - max_start) as i64 {
+            if i64::from(stack_height) * (column - start) as i64
+                > i64::from(max_height) * (max_end - max_start) as i64
+            {
                 max_end = column;
                 max_start = start;
                 max_height = stack_height;
@@ -193,18 +229,26 @@ pub fn largest_rectangle_around(
     let positive_delta1 = limit_of(&mut test, center, axis1, 1, limit1);
     let center_index1 = negative_delta1 as usize;
     let mut bounds = vec![(0, 0); center_index1 + 1 + positive_delta1 as usize];
-    bounds[center_index1] =
-        (limit_of(&mut test, center, axis2, -1, limit2), limit_of(&mut test, center, axis2, 1, limit2));
+    bounds[center_index1] = (
+        limit_of(&mut test, center, axis2, -1, limit2),
+        limit_of(&mut test, center, axis2, 1, limit2),
+    );
     let center_index2 = bounds[center_index1].0;
     for i in 1..=negative_delta1 as usize {
         let last = bounds[center_index1 - (i - 1)];
         let at = step(center, axis1, -(i as i32));
-        bounds[center_index1 - i] = (limit_of(&mut test, at, axis2, -1, last.0), limit_of(&mut test, at, axis2, 1, last.1));
+        bounds[center_index1 - i] = (
+            limit_of(&mut test, at, axis2, -1, last.0),
+            limit_of(&mut test, at, axis2, 1, last.1),
+        );
     }
     for i in 1..=positive_delta1 as usize {
         let last = bounds[center_index1 + i - 1];
         let at = step(center, axis1, i as i32);
-        bounds[center_index1 + i] = (limit_of(&mut test, at, axis2, -1, last.0), limit_of(&mut test, at, axis2, 1, last.1));
+        bounds[center_index1 + i] = (
+            limit_of(&mut test, at, axis2, -1, last.0),
+            limit_of(&mut test, at, axis2, 1, last.1),
+        );
     }
     let (mut min_axis1, mut min_axis2, mut size_axis1, mut size_axis2) = (0, 0, 0, 0);
     let mut columns = vec![0; bounds.len()];
@@ -212,7 +256,11 @@ pub fn largest_rectangle_around(
         for (i1, b) in bounds.iter().enumerate() {
             let min2 = center_index2 - b.0;
             let max2 = center_index2 + b.1;
-            columns[i1] = if i2 >= min2 && i2 <= max2 { max2 + 1 - i2 } else { 0 };
+            columns[i1] = if i2 >= min2 && i2 <= max2 {
+                max2 + 1 - i2
+            } else {
+                0
+            };
         }
         let (start, end, height) = max_rectangle_location(&columns);
         let new_size1 = 1 + end - start;
@@ -225,13 +273,24 @@ pub fn largest_rectangle_around(
     }
     let corner = step(center, axis1, min_axis1 - center_index1 as i32);
     let corner = step(corner, axis2, min_axis2 - center_index2);
-    FoundRectangle { min_corner: corner, axis1_size: size_axis1, axis2_size: size_axis2 }
+    FoundRectangle {
+        min_corner: corner,
+        axis1_size: size_axis1,
+        axis2_size: size_axis2,
+    }
 }
 
 /// The rectangle of portal blocks (`getLargestRectangleAround(pos, axis, 21, Y, 21, same state)`) around a portal block.
-fn portal_rectangle(world: &dyn PortalWorld, dimension: &str, pos: Pos, block: &PortalBlock) -> FoundRectangle {
+fn portal_rectangle(
+    world: &dyn PortalWorld,
+    dimension: &str,
+    pos: Pos,
+    block: &PortalBlock,
+) -> FoundRectangle {
     let axis = if block.axis_x { Axis::X } else { Axis::Z };
-    largest_rectangle_around(pos, axis, 21, Axis::Y, 21, |p| world.portal_block(dimension, p).as_ref() == Some(block))
+    largest_rectangle_around(pos, axis, 21, Axis::Y, 21, |p| {
+        world.portal_block(dimension, p).as_ref() == Some(block)
+    })
 }
 
 /// A probe of Create's `SuperGlueEntity` (`EntityType` default size).
@@ -240,21 +299,49 @@ pub const PROBE_HEIGHT: f64 = 1.8;
 
 /// `PortalShape.getRelativePosition` for an entity of `width` by `height` whose feet are at `position`: how far right and up
 /// in the portal rectangle it stands (fractions), and its forward offset in blocks.
-pub fn relative_position(rect: FoundRectangle, axis_x: bool, position: Vec3, width: f64, height: f64) -> Vec3 {
+pub fn relative_position(
+    rect: FoundRectangle,
+    axis_x: bool,
+    position: Vec3,
+    width: f64,
+    height: f64,
+) -> Vec3 {
     let room_width = f64::from(rect.axis1_size) - width;
     let room_height = f64::from(rect.axis2_size) - height;
     let bottom = rect.min_corner;
     let clamp = |v: f64| v.clamp(0.0, 1.0);
-    let (along, forward_at) = if axis_x { (position[0], position[2]) } else { (position[2], position[0]) };
-    let (bottom_along, bottom_forward) = if axis_x { (bottom[0], bottom[2]) } else { (bottom[2], bottom[0]) };
-    let right = if room_width > 0.0 { clamp((along - (f64::from(bottom_along) + width / 2.0)) / room_width) } else { 0.5 };
-    let up = if room_height > 0.0 { clamp((position[1] - f64::from(bottom[1])) / room_height) } else { 0.0 };
+    let (along, forward_at) = if axis_x {
+        (position[0], position[2])
+    } else {
+        (position[2], position[0])
+    };
+    let (bottom_along, bottom_forward) = if axis_x {
+        (bottom[0], bottom[2])
+    } else {
+        (bottom[2], bottom[0])
+    };
+    let right = if room_width > 0.0 {
+        clamp((along - (f64::from(bottom_along) + width / 2.0)) / room_width)
+    } else {
+        0.5
+    };
+    let up = if room_height > 0.0 {
+        clamp((position[1] - f64::from(bottom[1])) / room_height)
+    } else {
+        0.0
+    };
     [right, up, forward_at - (f64::from(bottom_forward) + 0.5)]
 }
 
 /// `NetherPortalBlock.createDimensionTransition` before the collision-free step: where an entity with the relative position
 /// `offset` stands in the exit rectangle.
-pub fn exit_position(exit: FoundRectangle, exit_axis_x: bool, offset: Vec3, width: f64, height: f64) -> Vec3 {
+pub fn exit_position(
+    exit: FoundRectangle,
+    exit_axis_x: bool,
+    offset: Vec3,
+    width: f64,
+    height: f64,
+) -> Vec3 {
     let right = width / 2.0 + (f64::from(exit.axis1_size) - width) * offset[0];
     let up = (f64::from(exit.axis2_size) - height) * offset[1];
     let forward = 0.5 + offset[2];
@@ -275,7 +362,9 @@ pub fn closest_portal(portals: &[Pos], approximate: Pos, to_nether: bool) -> Opt
         if (p[0] - approximate[0]).abs() > radius || (p[2] - approximate[2]).abs() > radius {
             continue;
         }
-        let d: i64 = (0..3).map(|i| i64::from(p[i] - approximate[i]).pow(2)).sum();
+        let d: i64 = (0..3)
+            .map(|i| i64::from(p[i] - approximate[i]).pow(2))
+            .sum();
         let better = match best {
             None => true,
             Some((bd, bp)) => d < bd || (d == bd && (p[1], p[0], p[2]) < (bp[1], bp[0], bp[2])),
@@ -291,18 +380,32 @@ pub fn closest_portal(portals: &[Pos], approximate: Pos, to_nether: bool) -> Opt
 /// (`DimensionType.getTeleportationScale`), `y` unchanged.
 pub fn approximate_position(from_scale: f64, to_scale: f64, pos: Pos) -> Pos {
     let s = from_scale / to_scale;
-    [((f64::from(pos[0]) + 0.5) * s).floor() as i32, pos[1], ((f64::from(pos[2]) + 0.5) * s).floor() as i32]
+    [
+        ((f64::from(pos[0]) + 0.5) * s).floor() as i32,
+        pos[1],
+        ((f64::from(pos[2]) + 0.5) * s).floor() as i32,
+    ]
 }
 
 /// The block that contains a position (`BlockPos.containing`).
 fn containing(v: Vec3) -> Pos {
-    [v[0].floor() as i32, v[1].floor() as i32, v[2].floor() as i32]
+    [
+        v[0].floor() as i32,
+        v[1].floor() as i32,
+        v[2].floor() as i32,
+    ]
 }
 
 /// `AllPortalTracks.fromPortal`: where the track on the other side of the portal goes, for the track block face `inbound` in
 /// `dimension` and a portal that leads between `first` and `second` (`PortalTrackProvider.fromPortal`). `None` when the other
 /// dimension isn't there, the portal leads nowhere, or what stands where the probe arrives isn't the same portal block.
-pub fn find_exit(world: &dyn PortalWorld, dimension: &str, inbound: BlockFace, first: &str, second: &str) -> Option<Exit> {
+pub fn find_exit(
+    world: &dyn PortalWorld,
+    dimension: &str,
+    inbound: BlockFace,
+    first: &str,
+    second: &str,
+) -> Option<Exit> {
     let other = if dimension == second { first } else { second };
     if !world.dimension_enabled(other) {
         return None;
@@ -311,15 +414,34 @@ pub fn find_exit(world: &dyn PortalWorld, dimension: &str, inbound: BlockFace, f
     let portal = world.portal_block(dimension, portal_pos)?;
     // `portal.getPortalDestination(level, probe, probe.blockPosition())`.
     let entry = portal_rectangle(world, dimension, portal_pos, &portal);
-    let probe = [f64::from(portal_pos[0]) + 0.5, f64::from(portal_pos[1]), f64::from(portal_pos[2]) + 0.5];
+    let probe = [
+        f64::from(portal_pos[0]) + 0.5,
+        f64::from(portal_pos[1]),
+        f64::from(portal_pos[2]) + 0.5,
+    ];
     let rel_pos = relative_position(entry, portal.axis_x, probe, PROBE_WIDTH, PROBE_HEIGHT);
-    let approximate = approximate_position(world.coordinate_scale(dimension), world.coordinate_scale(other), portal_pos);
+    let approximate = approximate_position(
+        world.coordinate_scale(dimension),
+        world.coordinate_scale(other),
+        portal_pos,
+    );
     let to_nether = other == NETHER;
-    let candidates = world.portals_around(other, &portal.name, [approximate[0], approximate[2]], if to_nether { 16 } else { 128 });
+    let candidates = world.portals_around(
+        other,
+        &portal.name,
+        [approximate[0], approximate[2]],
+        if to_nether { 16 } else { 128 },
+    );
     let found = closest_portal(&candidates, approximate, to_nether)?;
     let found_block = world.portal_block(other, found)?;
     let exit_rect = portal_rectangle(world, other, found, &found_block);
-    let at = exit_position(exit_rect, found_block.axis_x, rel_pos, PROBE_WIDTH, PROBE_HEIGHT);
+    let at = exit_position(
+        exit_rect,
+        found_block.axis_x,
+        rel_pos,
+        PROBE_WIDTH,
+        PROBE_HEIGHT,
+    );
     let other_portal_pos = containing(at);
     // `otherPortalState.is(portalState.getBlock())`.
     let other_state = world.portal_block(other, other_portal_pos)?;
@@ -332,7 +454,13 @@ pub fn find_exit(world: &dyn PortalWorld, dimension: &str, inbound: BlockFace, f
         target = clockwise(target);
     }
     let other_pos = relative(other_portal_pos, target);
-    Some(Exit { dimension: other.to_owned(), face: BlockFace { pos: other_pos, face: target.opposite() } })
+    Some(Exit {
+        dimension: other.to_owned(),
+        face: BlockFace {
+            pos: other_pos,
+            face: target.opposite(),
+        },
+    })
 }
 
 // --- TrackBlock.connectToPortal --------------------------------------------------------------------------------------
@@ -395,13 +523,27 @@ pub fn connect_to_portal(
     };
     let mut plan = Plan::default();
     // `Iterate.directionsInAxis(axis)`.
-    let directions = if axis == Axis::X { [Dir::East, Dir::West] } else { [Dir::South, Dir::North] };
+    let directions = if axis == Axis::X {
+        [Dir::East, Dir::West]
+    } else {
+        [Dir::South, Dir::North]
+    };
     for d in directions {
         let portal_pos = relative(pos, d);
-        let Some(portal) = world.portal_block(dimension, portal_pos) else { continue };
-        let Some(integration) = integration(&portal.name, mod_loaded) else { continue };
+        let Some(portal) = world.portal_block(dimension, portal_pos) else {
+            continue;
+        };
+        let Some(integration) = integration(&portal.name, mod_loaded) else {
+            continue;
+        };
         plan.pop = true;
-        let Some(exit) = find_exit(world, dimension, BlockFace { pos, face: d }, OVERWORLD, integration.dimension) else {
+        let Some(exit) = find_exit(
+            world,
+            dimension,
+            BlockFace { pos, face: d },
+            OVERWORLD,
+            integration.dimension,
+        ) else {
             plan.failure = Some(Failure::Missing);
             continue;
         };
@@ -410,8 +552,15 @@ pub fn connect_to_portal(
             plan.failure = Some(Failure::Blocked(other_pos));
             continue;
         }
-        let (Some(f), Some(partner)) = (facing_of(d), facing_of(exit.face.face)) else { continue };
-        plan.links.push(Link { direction: d, shape: TrackShape::as_portal(f), partner_shape: TrackShape::as_portal(partner), exit });
+        let (Some(f), Some(partner)) = (facing_of(d), facing_of(exit.face.face)) else {
+            continue;
+        };
+        plan.links.push(Link {
+            direction: d,
+            shape: TrackShape::as_portal(f),
+            partner_shape: TrackShape::as_portal(partner),
+            exit,
+        });
         plan.pop = false;
     }
     plan
@@ -424,7 +573,10 @@ pub fn failure_lines(failure: Failure) -> [String; 2] {
         Failure::Missing => "Target portal not generated yet".to_owned(),
         Failure::Blocked(p) => format!("Target location blocked ({},{},{})", p[0], p[1], p[2]),
     };
-    ["<!> Cannot place portal track:".to_owned(), format!(" - {reason}")]
+    [
+        "<!> Cannot place portal track:".to_owned(),
+        format!(" - {reason}"),
+    ]
 }
 
 /// `TrackBlock.updateShape`: a portal track whose portal is gone from the side it faces becomes air. `changed` is the side of
@@ -469,13 +621,24 @@ pub fn bound_ends(
     connected_to: Option<&TrackNodeLocation>,
     material: &dyn Fn(bool, Vec3) -> String,
 ) -> Vec<DiscoveredLocation> {
-    let bottom_centre = |p: Pos| [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5];
+    let bottom_centre = |p: Pos| {
+        [
+            f64::from(p[0]) + 0.5,
+            f64::from(p[1]),
+            f64::from(p[2]) + 0.5,
+        ]
+    };
     let center = add(bottom_centre(pos), [0.0, elevation(shape), 0.0]);
     let bound_center = add(bottom_centre(bound.pos), [0.0, elevation(bound.shape), 0.0]);
     let bound_axis = bound.shape.axes()[0];
     let mut list = Vec::new();
     for axis in shape.axes() {
-        let offset = |d: f64, b: bool| add(scale(if b { axis } else { bound_axis }, d), if b { center } else { bound_center });
+        let offset = |d: f64, b: bool| {
+            add(
+                scale(if b { axis } else { bound_axis }, d),
+                if b { center } else { bound_center },
+            )
+        };
         let make = |b: bool| {
             let simple = |v: Vec3| Some(material(b, v));
             DiscoveredLocation::new(if b { dimension } else { bound.dimension }, offset(0.5, b))
@@ -506,8 +669,18 @@ mod tests {
         fn portal(&mut self, dim: &str, at: Pos, axis_x: bool, w: i32, h: i32) {
             for i in 0..w {
                 for j in 0..h {
-                    let p = if axis_x { [at[0] + i, at[1] + j, at[2]] } else { [at[0], at[1] + j, at[2] + i] };
-                    self.blocks.insert((dim.to_owned(), p), PortalBlock { name: NETHER_PORTAL.into(), axis_x });
+                    let p = if axis_x {
+                        [at[0] + i, at[1] + j, at[2]]
+                    } else {
+                        [at[0], at[1] + j, at[2] + i]
+                    };
+                    self.blocks.insert(
+                        (dim.to_owned(), p),
+                        PortalBlock {
+                            name: NETHER_PORTAL.into(),
+                            axis_x,
+                        },
+                    );
                 }
             }
         }
@@ -523,7 +696,12 @@ mod tests {
         fn portals_around(&self, d: &str, block: &str, c: [i32; 2], r: i32) -> Vec<Pos> {
             self.blocks
                 .iter()
-                .filter(|((dim, p), b)| dim == d && b.name == block && (p[0] - c[0]).abs() <= r && (p[2] - c[1]).abs() <= r)
+                .filter(|((dim, p), b)| {
+                    dim == d
+                        && b.name == block
+                        && (p[0] - c[0]).abs() <= r
+                        && (p[2] - c[1]).abs() <= r
+                })
                 .map(|((_, p), _)| *p)
                 .collect()
         }
@@ -542,7 +720,10 @@ mod tests {
         assert!(!is_supported_portal("aether:aether_portal", &mods));
         assert!(is_supported_portal("aether:aether_portal", &|m| m == "aether"));
         assert!(!is_supported_portal("aether:aether_portal", &|m| m == "aether_ii"));
-        assert_eq!(integration("betterend:end_portal_block", &|_| true).map(|i| i.dimension), Some(END));
+        assert_eq!(
+            integration("betterend:end_portal_block", &|_| true).map(|i| i.dimension),
+            Some(END)
+        );
         assert!(!is_supported_portal("minecraft:end_portal", &|_| true));
     }
 
@@ -550,36 +731,80 @@ mod tests {
     fn the_largest_rectangle_is_the_portal_interior() {
         let mut w = World::default();
         w.portal("a", [100, 64, 50], true, 2, 3);
-        let rect = portal_rectangle(&w, "a", [101, 65, 50], &w.portal_block("a", [101, 65, 50]).unwrap());
-        assert_eq!(rect, FoundRectangle { min_corner: [100, 64, 50], axis1_size: 2, axis2_size: 3 });
+        let rect = portal_rectangle(
+            &w,
+            "a",
+            [101, 65, 50],
+            &w.portal_block("a", [101, 65, 50]).unwrap(),
+        );
+        assert_eq!(
+            rect,
+            FoundRectangle {
+                min_corner: [100, 64, 50],
+                axis1_size: 2,
+                axis2_size: 3
+            }
+        );
         let mut z = World::default();
         z.portal("a", [7, 70, 20], false, 3, 3);
-        let rect = portal_rectangle(&z, "a", [7, 71, 21], &z.portal_block("a", [7, 71, 21]).unwrap());
-        assert_eq!(rect, FoundRectangle { min_corner: [7, 70, 20], axis1_size: 3, axis2_size: 3 });
+        let rect = portal_rectangle(
+            &z,
+            "a",
+            [7, 71, 21],
+            &z.portal_block("a", [7, 71, 21]).unwrap(),
+        );
+        assert_eq!(
+            rect,
+            FoundRectangle {
+                min_corner: [7, 70, 20],
+                axis1_size: 3,
+                axis2_size: 3
+            }
+        );
     }
 
     #[test]
     fn a_probe_at_the_bottom_left_of_a_portal_has_zero_relative_position_but_for_the_width() {
-        let rect = FoundRectangle { min_corner: [100, 64, 50], axis1_size: 2, axis2_size: 3 };
+        let rect = FoundRectangle {
+            min_corner: [100, 64, 50],
+            axis1_size: 2,
+            axis2_size: 3,
+        };
         let r = relative_position(rect, true, [100.5, 64.0, 50.5], PROBE_WIDTH, PROBE_HEIGHT);
         assert!((r[0] - 0.2 / 1.4).abs() < 1e-9 && r[1] == 0.0 && r[2] == 0.0);
         // The far column and the top row.
         let r = relative_position(rect, true, [101.5, 66.0, 50.5], PROBE_WIDTH, PROBE_HEIGHT);
         assert!(r[0] > 0.85 && r[1] == 1.0);
         // A portal as narrow as the probe has no room: the middle.
-        let narrow = FoundRectangle { min_corner: [0, 0, 0], axis1_size: 1, axis2_size: 2 };
-        assert_eq!(relative_position(narrow, true, [0.5, 0.0, 0.5], PROBE_WIDTH, PROBE_HEIGHT)[0], 0.5);
+        let narrow = FoundRectangle {
+            min_corner: [0, 0, 0],
+            axis1_size: 1,
+            axis2_size: 2,
+        };
+        assert_eq!(
+            relative_position(narrow, true, [0.5, 0.0, 0.5], PROBE_WIDTH, PROBE_HEIGHT)[0],
+            0.5
+        );
     }
 
     #[test]
     fn the_closest_portal_is_nearest_then_lowest() {
         let portals = [[12, 70, 6], [13, 70, 6], [12, 71, 6], [200, 70, 6]];
-        assert_eq!(closest_portal(&portals, [12, 64, 6], true), Some([12, 70, 6]));
+        assert_eq!(
+            closest_portal(&portals, [12, 64, 6], true),
+            Some([12, 70, 6])
+        );
         // Out of the Nether the search reaches 128; into it, 16.
         assert_eq!(closest_portal(&[[100, 64, 0]], [0, 64, 0], true), None);
-        assert_eq!(closest_portal(&[[100, 64, 0]], [0, 64, 0], false), Some([100, 64, 0]));
+        assert_eq!(
+            closest_portal(&[[100, 64, 0]], [0, 64, 0], false),
+            Some([100, 64, 0])
+        );
         // A tie goes to the lower block.
-        assert_eq!(closest_portal(&[[1, 66, 0], [1, 62, 0]], [1, 64, 0], true), Some([1, 62, 0]));
+        assert_eq!(
+            closest_portal(&[[1, 66, 0], [1, 62, 0]], [1, 64, 0], true),
+            Some([1, 62, 0])
+        );
     }
 
     #[test]
@@ -599,11 +824,27 @@ mod tests {
     #[test]
     fn a_track_beside_an_overworld_portal_finds_its_partner_beside_the_nether_one() {
         let w = two_worlds();
-        let exit = find_exit(&w, OVERWORLD, BlockFace { pos: [99, 64, 50], face: Dir::East }, OVERWORLD, NETHER).expect("exit");
+        let exit = find_exit(
+            &w,
+            OVERWORLD,
+            BlockFace {
+                pos: [99, 64, 50],
+                face: Dir::East,
+            },
+            OVERWORLD,
+            NETHER,
+        )
+        .expect("exit");
         // The probe stood at the left of the bottom row, so it arrives at the left of the bottom row; the exit portal's axis is x,
         // as the track's direction is, so the exit turns a quarter clockwise: east becomes south.
         assert_eq!(exit.dimension, NETHER);
-        assert_eq!(exit.face, BlockFace { pos: [12, 70, 7], face: Dir::North });
+        assert_eq!(
+            exit.face,
+            BlockFace {
+                pos: [12, 70, 7],
+                face: Dir::North
+            }
+        );
     }
 
     #[test]
@@ -612,7 +853,17 @@ mod tests {
         w.portal(OVERWORLD, [100, 64, 50], true, 2, 3);
         // The Nether portal's plane is along z: an eastward track doesn't turn.
         w.portal(NETHER, [12, 70, 6], false, 2, 3);
-        let exit = find_exit(&w, OVERWORLD, BlockFace { pos: [99, 64, 50], face: Dir::East }, OVERWORLD, NETHER).expect("exit");
+        let exit = find_exit(
+            &w,
+            OVERWORLD,
+            BlockFace {
+                pos: [99, 64, 50],
+                face: Dir::East,
+            },
+            OVERWORLD,
+            NETHER,
+        )
+        .expect("exit");
         assert_eq!(exit.face.face, Dir::West);
         assert_eq!(exit.face.pos, [13, 70, 6]);
     }
@@ -621,20 +872,66 @@ mod tests {
     fn there_is_no_exit_without_a_portal_on_the_other_side_or_a_dimension() {
         let mut w = World::default();
         w.portal(OVERWORLD, [100, 64, 50], true, 2, 3);
-        assert_eq!(find_exit(&w, OVERWORLD, BlockFace { pos: [99, 64, 50], face: Dir::East }, OVERWORLD, NETHER), None);
+        assert_eq!(
+            find_exit(
+                &w,
+                OVERWORLD,
+                BlockFace {
+                    pos: [99, 64, 50],
+                    face: Dir::East
+                },
+                OVERWORLD,
+                NETHER
+            ),
+            None
+        );
         let mut w = two_worlds();
         w.disabled.push(NETHER.into());
-        assert_eq!(find_exit(&w, OVERWORLD, BlockFace { pos: [99, 64, 50], face: Dir::East }, OVERWORLD, NETHER), None);
+        assert_eq!(
+            find_exit(
+                &w,
+                OVERWORLD,
+                BlockFace {
+                    pos: [99, 64, 50],
+                    face: Dir::East
+                },
+                OVERWORLD,
+                NETHER
+            ),
+            None
+        );
         // No portal block where the face looks.
         let w = two_worlds();
-        assert_eq!(find_exit(&w, OVERWORLD, BlockFace { pos: [90, 64, 50], face: Dir::East }, OVERWORLD, NETHER), None);
+        assert_eq!(
+            find_exit(
+                &w,
+                OVERWORLD,
+                BlockFace {
+                    pos: [90, 64, 50],
+                    face: Dir::East
+                },
+                OVERWORLD,
+                NETHER
+            ),
+            None
+        );
     }
 
     #[test]
     fn and_back_from_the_nether() {
         let w = two_worlds();
         // The other way: the track beside the Nether portal, to the Overworld one at 8 times the coordinates.
-        let exit = find_exit(&w, NETHER, BlockFace { pos: [11, 70, 6], face: Dir::East }, OVERWORLD, NETHER).expect("exit");
+        let exit = find_exit(
+            &w,
+            NETHER,
+            BlockFace {
+                pos: [11, 70, 6],
+                face: Dir::East,
+            },
+            OVERWORLD,
+            NETHER,
+        )
+        .expect("exit");
         assert_eq!(exit.dimension, OVERWORLD);
         assert_eq!(exit.face.face, Dir::North);
         assert_eq!(exit.face.pos, [100, 64, 51]);
@@ -663,9 +960,15 @@ mod tests {
         let plan = connect_to_portal(&w, OVERWORLD, [90, 64, 50], TrackShape::Xo, &free, &mods);
         assert_eq!(plan, Plan::default());
         // A track that isn't straight along an axis doesn't look.
-        assert_eq!(connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Pd, &free, &mods), Plan::default());
+        assert_eq!(
+            connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Pd, &free, &mods),
+            Plan::default()
+        );
         // A track along z beside an x portal's end has no portal on its own axis.
-        assert_eq!(connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Zo, &free, &mods), Plan::default());
+        assert_eq!(
+            connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Zo, &free, &mods),
+            Plan::default()
+        );
     }
 
     #[test]
@@ -675,24 +978,49 @@ mod tests {
         let plan = connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Xo, &free, &mods);
         assert!(plan.pop && plan.links.is_empty());
         assert_eq!(plan.failure, Some(Failure::Missing));
-        assert_eq!(failure_lines(Failure::Missing)[1], " - Target portal not generated yet");
+        assert_eq!(
+            failure_lines(Failure::Missing)[1],
+            " - Target portal not generated yet"
+        );
     }
 
     #[test]
     fn a_blocked_exit_says_where() {
         let w = two_worlds();
-        let plan = connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Xo, &|_, p| p != [12, 70, 7], &mods);
+        let plan = connect_to_portal(
+            &w,
+            OVERWORLD,
+            [99, 64, 50],
+            TrackShape::Xo,
+            &|_, p| p != [12, 70, 7],
+            &mods,
+        );
         assert!(plan.pop);
         assert_eq!(plan.failure, Some(Failure::Blocked([12, 70, 7])));
-        assert_eq!(failure_lines(Failure::Blocked([12, 70, 7]))[1], " - Target location blocked (12,70,7)");
-        assert_eq!(failure_lines(Failure::Missing)[0], "<!> Cannot place portal track:");
+        assert_eq!(
+            failure_lines(Failure::Blocked([12, 70, 7]))[1],
+            " - Target location blocked (12,70,7)"
+        );
+        assert_eq!(
+            failure_lines(Failure::Missing)[0],
+            "<!> Cannot place portal track:"
+        );
     }
 
     #[test]
     fn a_portal_of_a_mod_that_is_not_loaded_is_not_a_portal() {
         let mut w = World::default();
-        w.blocks.insert((OVERWORLD.into(), [100, 64, 50]), PortalBlock { name: "aether:aether_portal".into(), axis_x: true });
-        assert_eq!(connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Xo, &free, &mods), Plan::default());
+        w.blocks.insert(
+            (OVERWORLD.into(), [100, 64, 50]),
+            PortalBlock {
+                name: "aether:aether_portal".into(),
+                axis_x: true,
+            },
+        );
+        assert_eq!(
+            connect_to_portal(&w, OVERWORLD, [99, 64, 50], TrackShape::Xo, &free, &mods),
+            Plan::default()
+        );
     }
 
     #[test]
@@ -707,8 +1035,14 @@ mod tests {
 
     #[test]
     fn bound_ends_join_the_two_dimensions_with_forced_nodes() {
-        let bound = Bound { dimension: 1, pos: [12, 70, 7], shape: TrackShape::Tn };
-        let ends = bound_ends(0, [99, 64, 50], TrackShape::Te, &bound, None, &|_, _| "create:andesite".into());
+        let bound = Bound {
+            dimension: 1,
+            pos: [12, 70, 7],
+            shape: TrackShape::Tn,
+        };
+        let ends = bound_ends(0, [99, 64, 50], TrackShape::Te, &bound, None, &|_, _| {
+            "create:andesite".into()
+        });
         assert_eq!(ends.len(), 2);
         // This block's end half a block east of its centre; the partner's, half a block north of its own.
         assert_eq!(ends[0].loc.location(), [100.0, 64.0, 50.5]);
@@ -718,7 +1052,14 @@ mod tests {
         assert!(ends.iter().all(|e| e.force_node));
         // From one end only the other is offered.
         let from = ends[0].loc.clone();
-        let only = bound_ends(0, [99, 64, 50], TrackShape::Te, &bound, Some(&from), &|_, _| "create:andesite".into());
+        let only = bound_ends(
+            0,
+            [99, 64, 50],
+            TrackShape::Te,
+            &bound,
+            Some(&from),
+            &|_, _| "create:andesite".into(),
+        );
         assert_eq!(only.len(), 1);
         assert_eq!(only[0].loc.dimension, 1);
     }

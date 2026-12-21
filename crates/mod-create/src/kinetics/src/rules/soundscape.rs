@@ -99,8 +99,16 @@ pub struct Repeating {
 /// What a group's `SoundScape` is made of (`SoundScapes.kinetic`, `cogwheel`, `crushing`, `milling`).
 pub fn continuous(group: Group) -> &'static [Continuous] {
     match group {
-        Group::Kinetic => &[Continuous { event: "minecraft:entity.minecart.inside", volume: 0.25, pitch: 1.0 }],
-        Group::Cog => &[Continuous { event: "create:cogs", volume: 1.5, pitch: 1.0 }],
+        Group::Kinetic => &[Continuous {
+            event: "minecraft:entity.minecart.inside",
+            volume: 0.25,
+            pitch: 1.0,
+        }],
+        Group::Cog => &[Continuous {
+            event: "create:cogs",
+            volume: 1.5,
+            pitch: 1.0,
+        }],
         Group::Crushing | Group::Milling => &[],
     }
 }
@@ -108,13 +116,38 @@ pub fn continuous(group: Group) -> &'static [Continuous] {
 pub fn repeating(group: Group) -> &'static [Repeating] {
     match group {
         Group::Crushing => &[
-            Repeating { event: "create:crushing_1", volume: 1.545, pitch: 0.75, delay: 1 },
-            Repeating { event: "create:crushing_2", volume: 0.425, pitch: 0.75, delay: 2 },
-            Repeating { event: "create:crushing_3", volume: 2.0, pitch: 1.75, delay: 2 },
+            Repeating {
+                event: "create:crushing_1",
+                volume: 1.545,
+                pitch: 0.75,
+                delay: 1,
+            },
+            Repeating {
+                event: "create:crushing_2",
+                volume: 0.425,
+                pitch: 0.75,
+                delay: 2,
+            },
+            Repeating {
+                event: "create:crushing_3",
+                volume: 2.0,
+                pitch: 1.75,
+                delay: 2,
+            },
         ],
         Group::Milling => &[
-            Repeating { event: "create:crushing_1", volume: 1.545, pitch: 0.75, delay: 1 },
-            Repeating { event: "create:crushing_2", volume: 0.425, pitch: 0.75, delay: 2 },
+            Repeating {
+                event: "create:crushing_1",
+                volume: 1.545,
+                pitch: 0.75,
+                delay: 1,
+            },
+            Repeating {
+                event: "create:crushing_2",
+                volume: 0.425,
+                pitch: 0.75,
+                delay: 2,
+            },
         ],
         Group::Kinetic | Group::Cog => &[],
     }
@@ -340,15 +373,34 @@ type Key = (Group, PitchGroup);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Start a looping sound (`ContinuousSound` played): `index` is its place in [`continuous`].
-    StartLoop { key: Key, index: usize, event: &'static str, volume: f32, pitch: f32, at: [f64; 3] },
+    StartLoop {
+        key: Key,
+        index: usize,
+        event: &'static str,
+        volume: f32,
+        pitch: f32,
+        at: [f64; 3],
+    },
     /// Fade a running loop to a new volume.
     FadeLoop { key: Key, index: usize, volume: f32 },
     /// The loop's mean position moved: start it again at `at` (the glue stops the old one).
-    MoveLoop { key: Key, index: usize, event: &'static str, volume: f32, pitch: f32, at: [f64; 3] },
+    MoveLoop {
+        key: Key,
+        index: usize,
+        event: &'static str,
+        volume: f32,
+        pitch: f32,
+        at: [f64; 3],
+    },
     /// Stop a loop for good (`ContinuousSound.remove`).
     StopLoop { key: Key, index: usize },
     /// One play of a repeating sound (`RepeatingSound.tick`: `playLocalSound`).
-    Once { event: &'static str, volume: f32, pitch: f32, at: [f64; 3] },
+    Once {
+        event: &'static str,
+        volume: f32,
+        pitch: f32,
+        at: [f64; 3],
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -375,12 +427,17 @@ impl Scapes {
         }
         let key = (group, pitch_group(pitch));
         self.counter.entry(key).or_default().insert(pos);
-        self.active.entry(key).or_insert_with(|| Scape { pitch, loops: vec![None; continuous(group).len()] });
+        self.active.entry(key).or_insert_with(|| Scape {
+            pitch,
+            loops: vec![None; continuous(group).len()],
+        });
     }
 
     /// The machines counted for a scape.
     pub fn count(&self, group: Group, pitch_group: PitchGroup) -> usize {
-        self.counter.get(&(group, pitch_group)).map_or(0, BTreeSet::len)
+        self.counter
+            .get(&(group, pitch_group))
+            .map_or(0, BTreeSet::len)
     }
 
     /// Scapes that exist.
@@ -418,7 +475,10 @@ impl Scapes {
                 continue;
             }
             let mean = mean_pos(positions);
-            let distance = ((camera[0] - mean[0]).powi(2) + (camera[1] - mean[1]).powi(2) + (camera[2] - mean[2]).powi(2)).sqrt();
+            let distance = ((camera[0] - mean[0]).powi(2)
+                + (camera[1] - mean[1]).powi(2)
+                + (camera[2] - mean[2]).powi(2))
+            .sqrt();
             let volume = volume(count, distance, cap);
             let scape = self.active.get_mut(&key).expect("key came from the map");
             for (i, sound) in repeating(key.0).iter().enumerate() {
@@ -438,16 +498,37 @@ impl Scapes {
                 match scape.loops[index] {
                     None => {
                         scape.loops[index] = Some((mean, target));
-                        out.push(Action::StartLoop { key, index, event: sound.event, volume: target, pitch, at: mean });
+                        out.push(Action::StartLoop {
+                            key,
+                            index,
+                            event: sound.event,
+                            volume: target,
+                            pitch,
+                            at: mean,
+                        });
                     }
                     Some((at, last)) if update => {
-                        let moved = ((at[0] - mean[0]).powi(2) + (at[1] - mean[1]).powi(2) + (at[2] - mean[2]).powi(2)).sqrt();
+                        let moved = ((at[0] - mean[0]).powi(2)
+                            + (at[1] - mean[1]).powi(2)
+                            + (at[2] - mean[2]).powi(2))
+                        .sqrt();
                         if moved >= MOVE_RESTART {
                             scape.loops[index] = Some((mean, target));
-                            out.push(Action::MoveLoop { key, index, event: sound.event, volume: target, pitch, at: mean });
+                            out.push(Action::MoveLoop {
+                                key,
+                                index,
+                                event: sound.event,
+                                volume: target,
+                                pitch,
+                                at: mean,
+                            });
                         } else if (target - last).abs() > VOLUME_STEP {
                             scape.loops[index] = Some((at, target));
-                            out.push(Action::FadeLoop { key, index, volume: target });
+                            out.push(Action::FadeLoop {
+                                key,
+                                index,
+                                volume: target,
+                            });
                         }
                     }
                     Some(_) => {}
@@ -484,7 +565,12 @@ fn stop_all(out: &mut Vec<Action>, key: Key, scape: &Scape) {
 pub fn names_known_events() -> bool {
     [Group::Cog, Group::Crushing, Group::Milling]
         .iter()
-        .flat_map(|&g| continuous(g).iter().map(|c| c.event).chain(repeating(g).iter().map(|r| r.event)))
+        .flat_map(|&g| {
+            continuous(g)
+                .iter()
+                .map(|c| c.event)
+                .chain(repeating(g).iter().map(|r| r.event))
+        })
         .filter_map(|event| event.strip_prefix("create:"))
         .all(|name| sound_entries::entry(name).is_some())
 }
@@ -552,17 +638,35 @@ mod tests {
     #[test]
     fn quiet_blocks_do_not_make_the_kinetic_noise_but_cogs_and_gearboxes_rumble() {
         assert!(kinetic_reports("create:shaft", 64.0).is_empty());
-        assert_eq!(kinetic_reports("create:cogwheel", 64.0), vec![(Group::Cog, speed_pitch(64.0))]);
-        assert_eq!(kinetic_reports("create:large_cogwheel", 64.0), vec![(Group::Cog, speed_pitch(64.0))]);
-        assert_eq!(kinetic_reports("create:gearbox", 64.0), vec![(Group::Cog, speed_pitch(64.0))]);
-        assert_eq!(kinetic_reports("create:mechanical_press", 64.0), vec![(Group::Kinetic, speed_pitch(64.0))]);
+        assert_eq!(
+            kinetic_reports("create:cogwheel", 64.0),
+            vec![(Group::Cog, speed_pitch(64.0))]
+        );
+        assert_eq!(
+            kinetic_reports("create:large_cogwheel", 64.0),
+            vec![(Group::Cog, speed_pitch(64.0))]
+        );
+        assert_eq!(
+            kinetic_reports("create:gearbox", 64.0),
+            vec![(Group::Cog, speed_pitch(64.0))]
+        );
+        assert_eq!(
+            kinetic_reports("create:mechanical_press", 64.0),
+            vec![(Group::Kinetic, speed_pitch(64.0))]
+        );
         // an ICogWheel that is also noisy makes both
         assert_eq!(
             kinetic_reports("create:mechanical_mixer", 64.0),
-            vec![(Group::Kinetic, speed_pitch(64.0)), (Group::Cog, speed_pitch(64.0))]
+            vec![
+                (Group::Kinetic, speed_pitch(64.0)),
+                (Group::Cog, speed_pitch(64.0))
+            ]
         );
         // a display board is a cog but not noisy
-        assert_eq!(kinetic_reports("create:display_board", 64.0), vec![(Group::Cog, speed_pitch(64.0))]);
+        assert_eq!(
+            kinetic_reports("create:display_board", 64.0),
+            vec![(Group::Cog, speed_pitch(64.0))]
+        );
         assert!(kinetic_reports("create:mechanical_press", 0.0).is_empty());
         assert!(kinetic_reports("create:gantry_shaft", 64.0).is_empty());
     }
@@ -582,7 +686,10 @@ mod tests {
         assert_eq!(crushing_report(16.0, true), Some((Group::Crushing, 0.85)));
         assert_eq!(crushing_report(0.0, true), None);
         assert_eq!(crushing_report(16.0, false), None);
-        assert_eq!(reports("create:crushing_wheel_controller", 16.0, true), vec![(Group::Crushing, 0.85)]);
+        assert_eq!(
+            reports("create:crushing_wheel_controller", 16.0, true),
+            vec![(Group::Crushing, 0.85)]
+        );
         assert!(reports("create:crushing_wheel_controller", 16.0, false).is_empty());
     }
 
@@ -602,7 +709,13 @@ mod tests {
         let actions = scapes.tick(1, EYE, true, DEFAULT_VOLUME_CAP);
         assert_eq!(actions.len(), 1);
         match &actions[0] {
-            Action::StartLoop { event, pitch, at, volume, .. } => {
+            Action::StartLoop {
+                event,
+                pitch,
+                at,
+                volume,
+                ..
+            } => {
                 assert_eq!(*event, "create:cogs");
                 assert!((pitch - 0.85).abs() < 1e-6);
                 assert_eq!(*at, [3.5, 64.5, 0.5]);
@@ -614,11 +727,19 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // Tick 5: the interval ends; the machine reported in it, so the scape stays and the counter resets.
-        assert!(scapes.tick(5, EYE, true, DEFAULT_VOLUME_CAP).iter().all(|a| !matches!(a, Action::StopLoop { .. })));
+        assert!(
+            scapes
+                .tick(5, EYE, true, DEFAULT_VOLUME_CAP)
+                .iter()
+                .all(|a| !matches!(a, Action::StopLoop { .. }))
+        );
         assert_eq!(scapes.len(), 1);
         // No report in the next interval: it ends at tick 10.
         let end = scapes.tick(10, EYE, true, DEFAULT_VOLUME_CAP);
-        assert!(end.contains(&Action::StopLoop { key: (Group::Cog, PitchGroup::Low), index: 0 }));
+        assert!(end.contains(&Action::StopLoop {
+            key: (Group::Cog, PitchGroup::Low),
+            index: 0
+        }));
         assert!(scapes.is_empty());
     }
 
@@ -638,7 +759,11 @@ mod tests {
         // the scape keeps the first reporter's pitch
         let actions = scapes.tick(1, EYE, true, DEFAULT_VOLUME_CAP);
         let low = actions.iter().find_map(|a| match a {
-            Action::StartLoop { key: (_, PitchGroup::Low), pitch, .. } => Some(*pitch),
+            Action::StartLoop {
+                key: (_, PitchGroup::Low),
+                pitch,
+                ..
+            } => Some(*pitch),
             _ => None,
         });
         assert_eq!(low, Some(0.85));
@@ -657,16 +782,46 @@ mod tests {
         let mut scapes = Scapes::default();
         scapes.report(true, CAMERA, Group::Crushing, [2, 64, 0], 0.85);
         let odd = scapes.tick(1, EYE, true, DEFAULT_VOLUME_CAP);
-        let events: Vec<_> = odd.iter().filter_map(|a| if let Action::Once { event, .. } = a { Some(*event) } else { None }).collect();
+        let events: Vec<_> = odd
+            .iter()
+            .filter_map(|a| {
+                if let Action::Once { event, .. } = a {
+                    Some(*event)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(events, vec!["create:crushing_1"]);
         let even = scapes.tick(2, EYE, true, DEFAULT_VOLUME_CAP);
-        let events: Vec<_> = even.iter().filter_map(|a| if let Action::Once { event, .. } = a { Some(*event) } else { None }).collect();
-        assert_eq!(events, vec!["create:crushing_1", "create:crushing_2", "create:crushing_3"]);
+        let events: Vec<_> = even
+            .iter()
+            .filter_map(|a| {
+                if let Action::Once { event, .. } = a {
+                    Some(*event)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                "create:crushing_1",
+                "create:crushing_2",
+                "create:crushing_3"
+            ]
+        );
         // crushing_3 is at pitch 1.75 relative, volume 2 relative
         let third = even
             .iter()
             .find_map(|a| match a {
-                Action::Once { event: "create:crushing_3", volume, pitch, .. } => Some((*volume, *pitch)),
+                Action::Once {
+                    event: "create:crushing_3",
+                    volume,
+                    pitch,
+                    ..
+                } => Some((*volume, *pitch)),
                 _ => None,
             })
             .expect("crushing_3");
@@ -687,12 +842,18 @@ mod tests {
         // The player walks away from it: at the next update the volume fades.
         scapes.report(true, CAMERA, Group::Kinetic, [3, 64, 0], 0.85);
         let walked = scapes.tick(5, [10.5, 64.0, 0.5], true, DEFAULT_VOLUME_CAP);
-        assert!(walked.iter().any(|a| matches!(a, Action::FadeLoop { .. })), "{walked:?}");
+        assert!(
+            walked.iter().any(|a| matches!(a, Action::FadeLoop { .. })),
+            "{walked:?}"
+        );
         // A second machine far from the first moves the mean by more than a block.
         scapes.report(true, CAMERA, Group::Kinetic, [3, 64, 0], 0.85);
         scapes.report(true, CAMERA, Group::Kinetic, [9, 64, 0], 0.85);
         let moved = scapes.tick(10, EYE, true, DEFAULT_VOLUME_CAP);
-        assert!(moved.iter().any(|a| matches!(a, Action::MoveLoop { .. })), "{moved:?}");
+        assert!(
+            moved.iter().any(|a| matches!(a, Action::MoveLoop { .. })),
+            "{moved:?}"
+        );
     }
 
     #[test]

@@ -53,7 +53,12 @@ pub const CREATE: Fetch = Fetch {
     file: "create-1.21.1-6.0.10.jar",
     size: 19_123_767,
     sha512: "11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b",
-    take: &["assets/create/", "data/create/", "data/c/", "data/minecraft/"],
+    take: &[
+        "assets/create/",
+        "data/create/",
+        "data/c/",
+        "data/minecraft/",
+    ],
     inner: &[],
     needs: None,
 };
@@ -75,15 +80,30 @@ pub const AERONAUTICS: Fetch = Fetch {
     inner: &[
         Inner {
             jar: "META-INF/jarjar/dev.simulated_team.simulated.simulated-neoforge-1.21.1-1.3.3.jar",
-            take: &["assets/simulated/", "data/simulated/", "data/c/", "data/minecraft/"],
+            take: &[
+                "assets/simulated/",
+                "data/simulated/",
+                "data/c/",
+                "data/minecraft/",
+            ],
         },
         Inner {
             jar: "META-INF/jarjar/dev.eriksonn.aeronautics.aeronautics-neoforge-1.21.1-1.3.3.jar",
-            take: &["assets/aeronautics/", "data/aeronautics/", "data/c/", "data/minecraft/"],
+            take: &[
+                "assets/aeronautics/",
+                "data/aeronautics/",
+                "data/c/",
+                "data/minecraft/",
+            ],
         },
         Inner {
             jar: "META-INF/jarjar/dev.ryanhcode.offroad.offroad-neoforge-1.21.1-1.3.3.jar",
-            take: &["assets/offroad/", "data/offroad/", "data/c/", "data/minecraft/"],
+            take: &[
+                "assets/offroad/",
+                "data/offroad/",
+                "data/c/",
+                "data/minecraft/",
+            ],
         },
     ],
     needs: Some(&CREATE),
@@ -115,7 +135,12 @@ pub fn installed(f: &Fetch, home: &Path) -> bool {
 /// Gets `f` into the game folder `home`: its file from `cache` if it is
 /// there and whole, else from Modrinth (kept in `cache`), then ported.
 /// `report` hears what it is doing.
-pub fn get(f: &Fetch, home: &Path, cache: &Path, report: &dyn Fn(String)) -> Result<Imported, String> {
+pub fn get(
+    f: &Fetch,
+    home: &Path,
+    cache: &Path,
+    report: &dyn Fn(String),
+) -> Result<Imported, String> {
     fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let mut first = None;
     if let Some(needs) = f.needs
@@ -170,7 +195,8 @@ pub fn get(f: &Fetch, home: &Path, cache: &Path, report: &dyn Fn(String)) -> Res
     }
     report(format!("Taking {}'s content out of its file", f.name));
     let taken = cache.join(format!("{}-content.jar", f.id));
-    let result = take(&jar, &taken, f.take).and_then(|()| import::import(&taken, f.file, home, report));
+    let result =
+        take(&jar, &taken, f.take).and_then(|()| import::import(&taken, f.file, home, report));
     let _ = fs::remove_file(&taken);
     let imported = result?;
     // Create's machines, for Kinetica's engine to turn.
@@ -237,13 +263,19 @@ fn download(f: &Fetch, to: &Path, report: &dyn Fn(String)) -> Result<(), String>
         if done > f.size {
             drop(out);
             let _ = fs::remove_file(&part);
-            return Err(format!("{} from Modrinth is bigger than it should be: not used.", f.file));
+            return Err(format!(
+                "{} from Modrinth is bigger than it should be: not used.",
+                f.file
+            ));
         }
         hasher.update(&buffer[..n]);
         out.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
         if done >> 20 != said {
             said = done >> 20;
-            report(format!("Downloading {} from Modrinth: {said} / {total} MB", f.name));
+            report(format!(
+                "Downloading {} from Modrinth: {said} / {total} MB",
+                f.name
+            ));
         }
     }
     drop(out);
@@ -296,7 +328,8 @@ fn take(jar: &Path, out: &Path, take: &[&str]) -> Result<(), String> {
     let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     let target = fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut writer = zip::ZipWriter::new(target);
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let mut bytes = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
@@ -305,8 +338,12 @@ fn take(jar: &Path, out: &Path, take: &[&str]) -> Result<(), String> {
             continue;
         }
         bytes.clear();
-        entry.read_to_end(&mut bytes).map_err(|e| format!("{name}: {e}"))?;
-        writer.start_file(name.as_str(), options).map_err(|e| e.to_string())?;
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{name}: {e}"))?;
+        writer
+            .start_file(name.as_str(), options)
+            .map_err(|e| e.to_string())?;
         writer.write_all(&bytes).map_err(|e| e.to_string())?;
     }
     writer.finish().map_err(|e| e.to_string())?;
@@ -320,7 +357,10 @@ mod tests {
     #[test]
     fn only_the_taken_paths_and_the_metadata_come_along() {
         let take = CREATE.take;
-        assert!(taken("assets/create/textures/block/andesite_casing.png", take));
+        assert!(taken(
+            "assets/create/textures/block/andesite_casing.png",
+            take
+        ));
         assert!(taken("data/create/recipe/crushing/iron_ore.json", take));
         assert!(taken("META-INF/neoforge.mods.toml", take));
         assert!(taken("pack.mcmeta", take));
@@ -338,7 +378,12 @@ mod tests {
         assert_eq!(CREATE.sha512.len(), 128);
         assert!(CREATE.ask().contains("about 19 MB"));
         assert_eq!(AERONAUTICS.sha512.len(), 128);
-        assert!(AERONAUTICS.sha512.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            AERONAUTICS
+                .sha512
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 
     #[test]
@@ -347,13 +392,23 @@ mod tests {
         let ids: Vec<&str> = AERONAUTICS
             .inner
             .iter()
-            .map(|i| i.take[0].trim_start_matches("assets/").trim_end_matches('/'))
+            .map(|i| {
+                i.take[0]
+                    .trim_start_matches("assets/")
+                    .trim_end_matches('/')
+            })
             .collect();
         assert_eq!(ids, ["simulated", "aeronautics", "offroad"]);
         let simulated = AERONAUTICS.inner[0].take;
-        assert!(taken("assets/simulated/models/block/swivel_bearing.json", simulated));
+        assert!(taken(
+            "assets/simulated/models/block/swivel_bearing.json",
+            simulated
+        ));
         assert!(taken("META-INF/neoforge.mods.toml", simulated));
-        assert!(!taken("dev/simulated_team/simulated/Simulated.class", simulated));
+        assert!(!taken(
+            "dev/simulated_team/simulated/Simulated.class",
+            simulated
+        ));
         assert!(!taken("assets/aeronautics/lang/en_us.json", simulated));
     }
 }

@@ -29,7 +29,14 @@ pub fn target_code(t: Target) -> &'static str {
 }
 
 pub fn target_of(code: &str) -> Option<Target> {
-    [Target::Sign, Target::Lectern, Target::DisplayBoard, Target::NixieTube].into_iter().find(|t| target_code(*t) == code)
+    [
+        Target::Sign,
+        Target::Lectern,
+        Target::DisplayBoard,
+        Target::NixieTube,
+    ]
+    .into_iter()
+    .find(|t| target_code(*t) == code)
 }
 
 /// What the server tells the screen: the link, what it reads and writes, what the source block offers and the saved settings.
@@ -62,13 +69,21 @@ impl View {
             flag(&self.target_block),
             flag(&self.source_title),
             flag(&self.target_title),
-            self.sources.iter().map(|s| s.id()).collect::<Vec<_>>().join(","),
-            self.target.map_or(String::new(), |t| target_code(t).to_owned()),
+            self.sources
+                .iter()
+                .map(|s| s.id())
+                .collect::<Vec<_>>()
+                .join(","),
+            self.target
+                .map_or(String::new(), |t| target_code(t).to_owned()),
             self.rows.to_string(),
             self.active.map_or(String::new(), |s| s.id().to_owned()),
             flag(&self.config.label),
             self.config.option.to_string(),
-            self.config.filter.as_deref().map_or("-".to_owned(), |f| format!("={}", flag(f))),
+            self.config
+                .filter
+                .as_deref()
+                .map_or("-".to_owned(), |f| format!("={}", flag(f))),
             self.line.to_string(),
         ];
         parts.join(&SEP.to_string())
@@ -81,7 +96,11 @@ impl View {
         }
         let mut at = p[0].split(' ').map(|n| n.parse::<i32>());
         let pos = [at.next()?.ok()?, at.next()?.ok()?, at.next()?.ok()?];
-        let sources = p[5].split(',').filter(|s| !s.is_empty()).filter_map(Source::from_id).collect();
+        let sources = p[5]
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .filter_map(Source::from_id)
+            .collect();
         Some(View {
             pos,
             source_block: p[1].to_owned(),
@@ -121,7 +140,9 @@ impl Edit {
             self.source.map_or(String::new(), |s| s.id().to_owned()),
             flag(&self.label),
             self.option.to_string(),
-            self.filter.as_deref().map_or("-".to_owned(), |f| format!("={}", flag(f))),
+            self.filter
+                .as_deref()
+                .map_or("-".to_owned(), |f| format!("={}", flag(f))),
             self.line.to_string(),
         ]
         .join(&SEP.to_string())
@@ -139,7 +160,9 @@ impl Edit {
             source: Source::from_id(p[1]),
             label: p[2].chars().take(LABEL_LENGTH).collect(),
             option: p[3].parse().ok()?,
-            filter: p[4].strip_prefix('=').map(|f| f.chars().take(LABEL_LENGTH).collect()),
+            filter: p[4]
+                .strip_prefix('=')
+                .map(|f| f.chars().take(LABEL_LENGTH).collect()),
             line: p[5].parse().ok()?,
         })
     }
@@ -151,12 +174,24 @@ pub fn checked(edit: &Edit, offered: &[Source], rows: usize) -> (Option<(Source,
     let line = edit.line.min(rows.saturating_sub(1));
     let source = edit.source.filter(|s| offered.contains(s)).map(|s| {
         let options = s.option().map_or(0, |(_, values)| values.len() as i32);
-        let option = if options > 0 { edit.option.clamp(0, options - 1) } else { 0 };
+        let option = if options > 0 {
+            edit.option.clamp(0, options - 1)
+        } else {
+            0
+        };
         let config = Config {
-            label: if s.is_single_line() && s != Source::StationSummary { edit.label.clone() } else { String::new() },
+            label: if s.is_single_line() && s != Source::StationSummary {
+                edit.label.clone()
+            } else {
+                String::new()
+            },
             option,
             start_time: None,
-            filter: if s == Source::StationSummary { edit.filter.clone() } else { None },
+            filter: if s == Source::StationSummary {
+                edit.filter.clone()
+            } else {
+                None
+            },
         };
         (s, config)
     });
@@ -185,7 +220,14 @@ pub fn option_width(s: Source) -> i32 {
 }
 
 pub fn option_row(s: Source) -> Row {
-    if matches!(s, Source::ListItems | Source::ListFluids | Source::GaugeStatus) { Row::First } else { Row::Second }
+    if matches!(
+        s,
+        Source::ListItems | Source::ListFluids | Source::GaugeStatus
+    ) {
+        Row::First
+    } else {
+        Row::Second
+    }
 }
 
 /// One setting widget on a line.
@@ -200,7 +242,8 @@ pub enum Setting {
 /// The widgets a source has: `(row, setting, width)`.
 pub fn settings(source: Source, target: Option<Target>) -> Vec<(Row, Setting, i32)> {
     let mut out = Vec::new();
-    let labels = source == Source::StationSummary || target.is_some_and(|t| source.allows_labeling(t)) && source.is_single_line();
+    let labels = source == Source::StationSummary
+        || target.is_some_and(|t| source.allows_labeling(t)) && source.is_single_line();
     if labels {
         out.push((Row::First, Setting::Text, 137));
     }
@@ -230,14 +273,24 @@ pub enum Hit {
 
 impl DisplayLinkScreen {
     pub fn new(view: View) -> DisplayLinkScreen {
-        let source_index = view.active.and_then(|a| view.sources.iter().position(|s| *s == a)).unwrap_or(0);
+        let source_index = view
+            .active
+            .and_then(|a| view.sources.iter().position(|s| *s == a))
+            .unwrap_or(0);
         let mut text = TextField::new(LABEL_LENGTH);
         let source = view.sources.get(source_index).copied();
         text.set(&match source {
             Some(Source::StationSummary) => view.config.filter.clone().unwrap_or_default(),
             _ => view.config.label.clone(),
         });
-        DisplayLinkScreen { option: view.config.option, line: view.line.min(view.rows.saturating_sub(1)), source_index, text, view, closed: false }
+        DisplayLinkScreen {
+            option: view.config.option,
+            line: view.line.min(view.rows.saturating_sub(1)),
+            source_index,
+            text,
+            view,
+            closed: false,
+        }
     }
 
     pub fn source(&self) -> Option<Source> {
@@ -245,21 +298,36 @@ impl DisplayLinkScreen {
     }
 
     pub fn settings(&self) -> Vec<(Row, Setting, i32)> {
-        self.source().map_or(Vec::new(), |s| settings(s, self.view.target))
+        self.source()
+            .map_or(Vec::new(), |s| settings(s, self.view.target))
     }
 
     /// The rectangle of a setting from the window's corner.
     pub fn setting_rect(row: Row, width: i32, x: i32) -> Rect {
-        Rect::new(LINE_X + x, LINE_Y[if row == Row::First { 0 } else { 1 }] - 5, width, 18)
+        Rect::new(
+            LINE_X + x,
+            LINE_Y[if row == Row::First { 0 } else { 1 }] - 5,
+            width,
+            18,
+        )
     }
 
     /// The option's name now shown.
     pub fn option_label(&self) -> String {
-        self.source().and_then(|s| s.option()).and_then(|(_, values)| values.get(self.option.max(0) as usize).map(|v| (*v).to_owned())).unwrap_or_default()
+        self.source()
+            .and_then(|s| s.option())
+            .and_then(|(_, values)| {
+                values
+                    .get(self.option.max(0) as usize)
+                    .map(|v| (*v).to_owned())
+            })
+            .unwrap_or_default()
     }
 
     pub fn line_label(&self) -> String {
-        self.view.target.map_or(String::new(), |t| t.line_text(self.line))
+        self.view
+            .target
+            .map_or(String::new(), |t| t.line_text(self.line))
     }
 
     pub fn source_label(&self) -> String {
@@ -274,7 +342,11 @@ impl DisplayLinkScreen {
         }
         for (row, kind, w) in self.settings() {
             if at(DisplayLinkScreen::setting_rect(row, w, 0)) {
-                return Some(if kind == Setting::Text { Hit::Text } else { Hit::Option });
+                return Some(if kind == Setting::Text {
+                    Hit::Text
+                } else {
+                    Hit::Option
+                });
             }
         }
         if self.view.sources.len() > 1 && at(SOURCE_SELECT) {
@@ -296,15 +368,24 @@ impl DisplayLinkScreen {
         self.source_index = (self.source_index as i32 + delta).rem_euclid(n) as usize;
         self.option = 0;
         // The text box now holds the other kind of text (label or filter).
-        let (was_filter, now_filter) = (was == Some(Source::StationSummary), self.source() == Some(Source::StationSummary));
+        let (was_filter, now_filter) = (
+            was == Some(Source::StationSummary),
+            self.source() == Some(Source::StationSummary),
+        );
         if was_filter != now_filter {
-            let keep = if now_filter { self.view.config.filter.clone().unwrap_or_default() } else { self.view.config.label.clone() };
+            let keep = if now_filter {
+                self.view.config.filter.clone().unwrap_or_default()
+            } else {
+                self.view.config.label.clone()
+            };
             self.text.set(&keep);
         }
     }
 
     pub fn step_option(&mut self, delta: i32) {
-        let Some((_, values)) = self.source().and_then(|s| s.option()) else { return };
+        let Some((_, values)) = self.source().and_then(|s| s.option()) else {
+            return;
+        };
         self.option = (self.option + delta).rem_euclid(values.len() as i32);
     }
 
@@ -366,9 +447,17 @@ impl DisplayLinkScreen {
         Edit {
             pos: self.view.pos,
             source,
-            label: if summary { self.view.config.label.clone() } else { text.clone() },
+            label: if summary {
+                self.view.config.label.clone()
+            } else {
+                text.clone()
+            },
             option: self.option,
-            filter: if summary { Some(text) } else { self.view.config.filter.clone() },
+            filter: if summary {
+                Some(text)
+            } else {
+                self.view.config.filter.clone()
+            },
             line: self.line,
         }
     }
@@ -389,7 +478,12 @@ mod tests {
             target: Some(Target::Sign),
             rows: 4,
             active: Some(Source::Stopwatch),
-            config: Config { label: "Time".into(), option: 1, start_time: None, filter: None },
+            config: Config {
+                label: "Time".into(),
+                option: 1,
+                start_time: None,
+                filter: None,
+            },
             line: 2,
         }
     }
@@ -402,7 +496,14 @@ mod tests {
         v2.config.filter = Some("Home *".into());
         v2.active = None;
         assert_eq!(View::decode(&v2.encode()), Some(v2));
-        let e = Edit { pos: [-1, 64, 9], source: Some(Source::StationSummary), label: String::new(), option: 2, filter: Some("A*".into()), line: 1 };
+        let e = Edit {
+            pos: [-1, 64, 9],
+            source: Some(Source::StationSummary),
+            label: String::new(),
+            option: 2,
+            filter: Some("A*".into()),
+            line: 1,
+        };
         assert_eq!(Edit::decode(&e.encode()), Some(e));
         assert_eq!(Edit::decode("junk"), None);
         assert_eq!(View::decode("junk"), None);
@@ -423,7 +524,13 @@ mod tests {
         let mut s = DisplayLinkScreen::new(view());
         s.step_source(1);
         assert_eq!(s.source(), Some(Source::TimeOfDay));
-        assert_eq!(s.settings(), vec![(Row::First, Setting::Text, 137), (Row::Second, Setting::Option, 60)]);
+        assert_eq!(
+            s.settings(),
+            vec![
+                (Row::First, Setting::Text, 137),
+                (Row::Second, Setting::Option, 60)
+            ]
+        );
         s.step_option(1);
         assert_eq!(s.option_label(), "24-hour");
         s.step_option(1);
@@ -468,7 +575,12 @@ mod tests {
         let mut v = view();
         v.sources = vec![Source::StationSummary];
         v.active = Some(Source::StationSummary);
-        v.config = Config { label: "x".into(), option: 0, start_time: None, filter: Some("Home".into()) };
+        v.config = Config {
+            label: "x".into(),
+            option: 0,
+            start_time: None,
+            filter: Some("Home".into()),
+        };
         let mut s = DisplayLinkScreen::new(v);
         assert_eq!(s.text.value(), "Home");
         s.click((100, 50), 0);
@@ -480,7 +592,14 @@ mod tests {
 
     #[test]
     fn an_edit_is_held_to_what_the_block_offers() {
-        let e = Edit { pos: [0; 3], source: Some(Source::KineticStress), label: "L".into(), option: 9, filter: Some("f".into()), line: 7 };
+        let e = Edit {
+            pos: [0; 3],
+            source: Some(Source::KineticStress),
+            label: "L".into(),
+            option: 9,
+            filter: Some("f".into()),
+            line: 7,
+        };
         let (source, line) = checked(&e, &[Source::KineticStress], 4);
         let (src, cfg) = source.unwrap();
         assert_eq!(src, Source::KineticStress);
@@ -491,7 +610,13 @@ mod tests {
         // A source the block does not have is ignored.
         assert_eq!(checked(&e, &[Source::TimeOfDay], 1), (None, 0));
         // A list takes no label.
-        let list = Edit { source: Some(Source::ListItems), ..e };
-        assert_eq!(checked(&list, &[Source::ListItems], 4).0.unwrap().1.label, "");
+        let list = Edit {
+            source: Some(Source::ListItems),
+            ..e
+        };
+        assert_eq!(
+            checked(&list, &[Source::ListItems], 4).0.unwrap().1.label,
+            ""
+        );
     }
 }

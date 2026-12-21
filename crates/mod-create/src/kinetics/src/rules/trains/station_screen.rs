@@ -52,7 +52,10 @@ impl Rect {
     /// Whether the point is in the rectangle once the window sits at `(left, top)`.
     pub fn contains(&self, left: i32, top: i32, point: [f32; 2]) -> bool {
         let (x, y) = (point[0], point[1]);
-        x >= (left + self.x) as f32 && x < (left + self.x + self.w) as f32 && y >= (top + self.y) as f32 && y < (top + self.y + self.h) as f32
+        x >= (left + self.x) as f32
+            && x < (left + self.x + self.w) as f32
+            && y >= (top + self.y) as f32
+            && y < (top + self.y + self.h) as f32
     }
 }
 
@@ -62,7 +65,7 @@ const WIDE: i32 = 26;
 
 /// Where `StationScreen.init` puts its widgets.
 pub mod station_layout {
-    use super::{Rect, ICON, STATION_WIDTH, WIDE};
+    use super::{ICON, Rect, STATION_WIDTH, WIDE};
     /// `confirmButton` of `AbstractStationScreen.init`: `x + width - 33, y + height - 24`.
     pub const CONFIRM: Rect = Rect::new(STATION_WIDTH - 33, super::STATION_HEIGHT - 24, ICON, ICON);
     /// `newTrainButton` and `disassembleTrainButton` share the row of `dropScheduleButton`.
@@ -86,7 +89,7 @@ pub mod station_layout {
 
 /// Where `AssemblyScreen.init` puts its widgets.
 pub mod assembly_layout {
-    use super::{Rect, ICON, WIDE};
+    use super::{ICON, Rect, WIDE};
     const BY: i32 = super::ASSEMBLY_HEIGHT - 24;
     pub const CONFIRM: Rect = Rect::new(super::STATION_WIDTH - 33, BY, ICON, ICON);
     /// `quitAssembly` (`x + 73`) and `toggleAssemblyButton` (`x + 94`).
@@ -145,7 +148,11 @@ pub fn wrap(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split(' ') {
-        let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        let candidate = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
         if line.is_empty() || measure(&candidate) <= width {
             line = candidate;
         } else {
@@ -170,9 +177,21 @@ pub struct IconType {
 
 /// `TrainIconType`'s static block, in the order they are registered.
 pub const ICON_TYPES: [IconType; 3] = [
-    IconType { id: "create:traditional", x: 2, y: 205 },
-    IconType { id: "create:electric", x: 2, y: 216 },
-    IconType { id: "create:modern", x: 2, y: 227 },
+    IconType {
+        id: "create:traditional",
+        x: 2,
+        y: 205,
+    },
+    IconType {
+        id: "create:electric",
+        x: 2,
+        y: 216,
+    },
+    IconType {
+        id: "create:modern",
+        x: 2,
+        y: 227,
+    },
 ];
 
 /// `TrainIconType.ENGINE` and `FLIPPED_ENGINE`.
@@ -181,7 +200,11 @@ pub const FLIPPED_ENGINE: i32 = -2;
 
 /// `TrainIconType.byId`: an id nobody registered is the default (`traditional`).
 pub fn icon_type(id: &str) -> IconType {
-    ICON_TYPES.iter().copied().find(|i| i.id == id).unwrap_or(ICON_TYPES[0])
+    ICON_TYPES
+        .iter()
+        .copied()
+        .find(|i| i.id == id)
+        .unwrap_or(ICON_TYPES[0])
 }
 
 /// The index of `id` in [`ICON_TYPES`] (the scroll's state).
@@ -202,7 +225,10 @@ pub fn icon_step(standard: i32) -> i32 {
 /// A word for `/train icon <word>`: `traditional` or `create:traditional`.
 pub fn icon_by_word(word: &str) -> Option<IconType> {
     let word = word.trim().to_ascii_lowercase();
-    ICON_TYPES.iter().copied().find(|i| i.id == word || i.id.strip_prefix("create:") == Some(word.as_str()))
+    ICON_TYPES
+        .iter()
+        .copied()
+        .find(|i| i.id == word || i.id.strip_prefix("create:") == Some(word.as_str()))
 }
 
 /// `TrainIconType.getIconWidth`.
@@ -235,7 +261,12 @@ pub fn icon_offset(length_or_engine: i32) -> i32 {
 
 /// `TrainIconType.render`'s blit source: `(sheet x, sheet y, width, height)`.
 pub fn icon_source(icon: IconType, length_or_engine: i32) -> (i32, i32, i32, i32) {
-    (icon.x + icon_offset(length_or_engine), icon.y, icon_width(length_or_engine), 10)
+    (
+        icon.x + icon_offset(length_or_engine),
+        icon.y,
+        icon_width(length_or_engine),
+        10,
+    )
 }
 
 /// `AbstractStationScreen.getTrainIconWidth`: the engine, then every carriage after the first (the last of a double ended
@@ -267,18 +298,37 @@ pub struct IconPiece {
 }
 
 /// The pieces of the displayed train, the last carriage first and the engine at the end (`StationScreen.renderWindow`).
-pub fn icon_strip(spacings: &[i32], backwards: bool, position: f32, bg_width: i32) -> Vec<IconPiece> {
-    let fade = |offset: i32| ((position + offset as f32 - 10.0) / 30.0).min((bg_width as f32 - 40.0 - position - offset as f32) / 30.0).min(1.0);
+pub fn icon_strip(
+    spacings: &[i32],
+    backwards: bool,
+    position: f32,
+    bg_width: i32,
+) -> Vec<IconPiece> {
+    let fade = |offset: i32| {
+        ((position + offset as f32 - 10.0) / 30.0)
+            .min((bg_width as f32 - 40.0 - position - offset as f32) / 30.0)
+            .min(1.0)
+    };
     let mut pieces = Vec::new();
     let mut offset = 0;
     let n = spacings.len();
     for i in (1..n).rev() {
         let carriage = if backwards { n - i - 1 } else { i };
         let width = icon_width(spacings[carriage]);
-        pieces.push(IconPiece { length_or_engine: spacings[carriage], x: offset, width, alpha: fade(offset) });
+        pieces.push(IconPiece {
+            length_or_engine: spacings[carriage],
+            x: offset,
+            width,
+            alpha: fade(offset),
+        });
         offset += width + 1;
     }
-    pieces.push(IconPiece { length_or_engine: ENGINE, x: offset, width: icon_width(ENGINE), alpha: fade(offset) });
+    pieces.push(IconPiece {
+        length_or_engine: ENGINE,
+        x: offset,
+        width: icon_width(ENGINE),
+        alpha: fade(offset),
+    });
     pieces
 }
 
@@ -303,12 +353,19 @@ pub struct TextField {
 
 impl TextField {
     pub fn new(max_len: usize) -> TextField {
-        TextField { max_len, ..TextField::default() }
+        TextField {
+            max_len,
+            ..TextField::default()
+        }
     }
 
     /// `setValue`: cut to the length and the cursor at the end.
     pub fn set(&mut self, value: &str) {
-        self.chars = value.chars().filter(|c| !c.is_control()).take(self.max_len).collect();
+        self.chars = value
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(self.max_len)
+            .collect();
         self.cursor = self.chars.len();
         self.selected = false;
     }
@@ -530,7 +587,13 @@ impl StationView {
                 f.push(clean(&t.id));
                 f.push(clean(&t.name));
                 f.push(clean(&t.icon));
-                f.push(t.spacings.iter().map(i32::to_string).collect::<Vec<_>>().join(","));
+                f.push(
+                    t.spacings
+                        .iter()
+                        .map(i32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
                 f.push(flag(t.double_ended).into());
                 f.push(t.distance.to_string());
                 f.push(t.map_color.to_string());
@@ -567,11 +630,23 @@ impl StationView {
             let id = next()?.to_owned();
             let name = next()?.to_owned();
             let icon = next()?.to_owned();
-            let spacings = next()?.split(',').filter(|s| !s.is_empty()).map(|s| s.parse().ok()).collect::<Option<Vec<i32>>>()?;
+            let spacings = next()?
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.parse().ok())
+                .collect::<Option<Vec<i32>>>()?;
             let double_ended = next()? == "1";
             let distance = next()?.parse().ok()?;
             let map_color = next()?.parse().ok()?;
-            Some(TrainInfo { id, name, icon, spacings, double_ended, distance, map_color })
+            Some(TrainInfo {
+                id,
+                name,
+                icon,
+                spacings,
+                double_ended,
+                distance,
+                map_color,
+            })
         } else {
             None
         };
@@ -597,22 +672,36 @@ impl StationView {
 
 /// `StationEditPacket.dropSchedule`.
 pub fn drop_schedule() -> StationEdit {
-    StationEdit { drop_schedule: true, ..StationEdit::default() }
+    StationEdit {
+        drop_schedule: true,
+        ..StationEdit::default()
+    }
 }
 
 /// `StationEditPacket.tryAssemble`.
 pub fn try_assemble() -> StationEdit {
-    StationEdit { try_assemble: Some(true), ..StationEdit::default() }
+    StationEdit {
+        try_assemble: Some(true),
+        ..StationEdit::default()
+    }
 }
 
 /// `StationEditPacket.tryDisassemble`.
 pub fn try_disassemble() -> StationEdit {
-    StationEdit { try_assemble: Some(false), ..StationEdit::default() }
+    StationEdit {
+        try_assemble: Some(false),
+        ..StationEdit::default()
+    }
 }
 
 /// `StationEditPacket.configure(pos, assemble, name, doorControl)`.
 pub fn configure(assemble: bool, name: &str, door: Option<DoorControl>) -> StationEdit {
-    StationEdit { assembly_mode: assemble, name: Some(name.to_owned()), door_control: door, ..StationEdit::default() }
+    StationEdit {
+        assembly_mode: assemble,
+        name: Some(name.to_owned()),
+        door_control: door,
+        ..StationEdit::default()
+    }
 }
 
 /// `TrainEditPacket.Serverbound`'s fields.
@@ -649,7 +738,14 @@ impl Message {
         let sep = SEP.to_string();
         match self {
             Message::Closed => "closed".to_owned(),
-            Message::Train(t) => ["train".to_owned(), clean(&t.id), clean(&t.name), clean(&t.icon), t.map_color.to_string()].join(&sep),
+            Message::Train(t) => [
+                "train".to_owned(),
+                clean(&t.id),
+                clean(&t.name),
+                clean(&t.icon),
+                t.map_color.to_string(),
+            ]
+            .join(&sep),
             Message::Station { pos, edit } => [
                 "station".to_owned(),
                 pos[0].to_string(),
@@ -663,7 +759,8 @@ impl Message {
                     Some(false) => "2",
                 }
                 .into(),
-                edit.door_control.map_or(String::new(), |d| d.constant().to_owned()),
+                edit.door_control
+                    .map_or(String::new(), |d| d.constant().to_owned()),
                 clean(edit.name.as_deref().unwrap_or("")),
             ]
             .join(&sep),
@@ -679,10 +776,19 @@ impl Message {
                 let name = it.next()?.to_owned();
                 let icon = it.next()?.to_owned();
                 let map_color = it.next()?.parse().ok()?;
-                Some(Message::Train(TrainEdit { id, name, icon, map_color }))
+                Some(Message::Train(TrainEdit {
+                    id,
+                    name,
+                    icon,
+                    map_color,
+                }))
             }
             "station" => {
-                let pos = [it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?];
+                let pos = [
+                    it.next()?.parse().ok()?,
+                    it.next()?.parse().ok()?,
+                    it.next()?.parse().ok()?,
+                ];
                 let drop_schedule = it.next()? == "1";
                 let assembly_mode = it.next()? == "1";
                 let try_assemble = match it.next()? {
@@ -763,9 +869,18 @@ impl StationScreen {
             displayed: None,
             leaving: 0,
             position: 0.0,
-            new_train: Button { active: true, visible: true },
-            disassemble: Button { active: false, visible: false },
-            drop_schedule: Button { active: false, visible: false },
+            new_train: Button {
+                active: true,
+                visible: true,
+            },
+            disassemble: Button {
+                active: false,
+                visible: false,
+            },
+            drop_schedule: Button {
+                active: false,
+                visible: false,
+            },
             train_name_active: false,
             door,
             switching: false,
@@ -789,15 +904,31 @@ impl StationScreen {
                 name_box = Some(NameBox::Hide);
             }
             self.leaving = 0;
-            self.new_train = Button { active: view.orthogonal, visible: true };
+            self.new_train = Button {
+                active: view.orthogonal,
+                visible: true,
+            };
             if let Some(imminent) = view.train.clone() {
-                self.new_train = Button { active: false, visible: false };
-                self.disassemble = Button { active: false, visible: true };
-                self.drop_schedule = Button { active: view.train_has_schedule, visible: true };
+                self.new_train = Button {
+                    active: false,
+                    visible: false,
+                };
+                self.disassemble = Button {
+                    active: false,
+                    visible: true,
+                };
+                self.drop_schedule = Button {
+                    active: view.train_has_schedule,
+                    visible: true,
+                };
                 self.train_name_active = true;
                 let icon_width = train_icon_width(&imminent.spacings, imminent.double_ended);
                 let target = StationScreen::target_pos(icon_width);
-                let f = if view.train_present { 0.0 } else { imminent.distance / 15.0 };
+                let f = if view.train_present {
+                    0.0
+                } else {
+                    imminent.distance / 15.0
+                };
                 self.position = target - (target + 5.0) * f;
                 name_box = Some(NameBox::Show(imminent.name.clone()));
                 self.displayed = Some(imminent);
@@ -818,7 +949,10 @@ impl StationScreen {
             }
             self.displayed = None;
             self.disassemble.visible = false;
-            self.drop_schedule = Button { active: false, visible: false };
+            self.drop_schedule = Button {
+                active: false,
+                visible: false,
+            };
             return None;
         }
 
@@ -834,7 +968,11 @@ impl StationScreen {
         let at_station = view.train_present;
         self.disassemble.active = at_station && view.train_can_disassemble && view.orthogonal;
         self.drop_schedule.active = view.train_has_schedule;
-        let f = if at_station { 0.0 } else { shown.distance / 30.0 };
+        let f = if at_station {
+            0.0
+        } else {
+            shown.distance / 30.0
+        };
         let icon_width = train_icon_width(&shown.spacings, shown.double_ended);
         let target = StationScreen::target_pos(icon_width);
         self.position = target - (target + icon_width as f32) * f;
@@ -843,7 +981,12 @@ impl StationScreen {
 
     /// The tooltip key of the schedule button: what it does with the train's schedule.
     pub fn drop_schedule_tooltip(view: &StationView) -> Option<&'static str> {
-        view.train_has_schedule.then_some(if view.train_has_auto_schedule { "remove_auto_schedule" } else { "remove_schedule" })
+        view.train_has_schedule
+            .then_some(if view.train_has_auto_schedule {
+                "remove_auto_schedule"
+            } else {
+                "remove_schedule"
+            })
     }
 
     /// The tooltip lines of "new train" / "disassemble": the reason one can't be used, else their own name.
@@ -871,7 +1014,10 @@ impl StationScreen {
 
     /// `removed()`: what goes to the server when the screen closes, `name` being the station name field.
     pub fn closing(&self, name: &str, train_name: &str, pos: [i32; 3]) -> Vec<Message> {
-        let mut out = vec![Message::Station { pos, edit: configure(self.switching, name, Some(self.door)) }];
+        let mut out = vec![Message::Station {
+            pos,
+            edit: configure(self.switching, name, Some(self.door)),
+        }];
         if let Some(train) = &self.displayed
             && !self.switching
         {
@@ -889,13 +1035,21 @@ impl StationScreen {
     pub fn sync_train(&self, train_name: &str) -> Option<Message> {
         let train = self.displayed.as_ref()?;
         (train_name != train.name).then(|| {
-            Message::Train(TrainEdit { id: train.id.clone(), name: train_name.to_owned(), icon: train.icon.clone(), map_color: train.map_color })
+            Message::Train(TrainEdit {
+                id: train.id.clone(),
+                name: train_name.to_owned(),
+                icon: train.icon.clone(),
+                map_color: train.map_color,
+            })
         })
     }
 
     /// `syncStationName`: sent (with the door) when the name differs from the station's.
     pub fn sync_station(&self, name: &str, station_name: &str, pos: [i32; 3]) -> Option<Message> {
-        (name != station_name).then(|| Message::Station { pos, edit: configure(false, name, Some(self.door)) })
+        (name != station_name).then(|| Message::Station {
+            pos,
+            edit: configure(false, name, Some(self.door)),
+        })
     }
 }
 
@@ -950,21 +1104,56 @@ pub struct Line {
 
 /// The body of the assembly window: the failure (`failed`, the carriage, the message, `retry`) or the count and the help.
 pub fn assembly_body(view: &StationView, measure: &dyn Fn(&str) -> f32) -> Vec<Line> {
-    let line = |text: String, centred: bool, x: i32, y: i32, color: u32, wrap: Option<i32>| Line { text, centred, x, y, color, wrap };
+    let line = |text: String, centred: bool, x: i32, y: i32, color: u32, wrap: Option<i32>| Line {
+        text,
+        centred,
+        x,
+        y,
+        color,
+        wrap,
+    };
     if let Some((message, carriage)) = &view.exception {
         let mut out = vec![line(say("failed", &[]), true, 97, 47, 0x77_5B5B, None)];
         let mut offset = 0;
         if *carriage != -1 {
-            out.push(line(say("carriage_number", &[carriage.to_string()]), false, 30, 67, 0x7A_7A7A, None));
+            out.push(line(
+                say("carriage_number", &[carriage.to_string()]),
+                false,
+                30,
+                67,
+                0x7A_7A7A,
+                None,
+            ));
             offset += 10;
         }
-        out.push(line(message.clone(), false, 30, 67 + offset, 0x77_5B5B, Some(134)));
+        out.push(line(
+            message.clone(),
+            false,
+            30,
+            67 + offset,
+            0x77_5B5B,
+            Some(134),
+        ));
         offset += wrap(message, 134.0, measure).len() as i32 * 9 + 5;
-        out.push(line(say("retry", &[]), false, 30, 67 + offset, 0x7A_7A7A, Some(134)));
+        out.push(line(
+            say("retry", &[]),
+            false,
+            30,
+            67 + offset,
+            0x7A_7A7A,
+            Some(134),
+        ));
         return out;
     }
     vec![
-        line(AssemblyScreen::bogey_text(view.bogey_count), true, 97, 47, 0x7A_7A7A, None),
+        line(
+            AssemblyScreen::bogey_text(view.bogey_count),
+            true,
+            97,
+            47,
+            0x7A_7A7A,
+            None,
+        ),
         line(say("how_to", &[]), false, 28, 62, 0x7A_7A7A, Some(134)),
         line(say("how_to_1", &[]), false, 28, 94, 0x7A_7A7A, Some(134)),
         line(say("how_to_2", &[]), false, 28, 117, 0x7A_7A7A, Some(138)),
@@ -988,13 +1177,37 @@ mod tests {
     }
 
     fn with_train(spacings: &[i32]) -> StationView {
-        StationView { train: Some(train(spacings)), train_present: true, train_can_disassemble: true, ..StationView::default() }
+        StationView {
+            train: Some(train(spacings)),
+            train_present: true,
+            train_can_disassemble: true,
+            ..StationView::default()
+        }
     }
 
     #[test]
     fn icon_widths_follow_the_bogey_spacing() {
-        assert_eq!([icon_width(ENGINE), icon_width(FLIPPED_ENGINE), icon_width(2), icon_width(3), icon_width(8), icon_width(9)], [19, 19, 7, 13, 13, 19]);
-        assert_eq!([icon_offset(FLIPPED_ENGINE), icon_offset(ENGINE), icon_offset(2), icon_offset(5), icon_offset(12)], [0, 62, 34, 20, 42]);
+        assert_eq!(
+            [
+                icon_width(ENGINE),
+                icon_width(FLIPPED_ENGINE),
+                icon_width(2),
+                icon_width(3),
+                icon_width(8),
+                icon_width(9)
+            ],
+            [19, 19, 7, 13, 13, 19]
+        );
+        assert_eq!(
+            [
+                icon_offset(FLIPPED_ENGINE),
+                icon_offset(ENGINE),
+                icon_offset(2),
+                icon_offset(5),
+                icon_offset(12)
+            ],
+            [0, 62, 34, 20, 42]
+        );
     }
 
     #[test]
@@ -1010,10 +1223,19 @@ mod tests {
     #[test]
     fn the_icon_strip_runs_from_the_last_carriage_to_the_engine() {
         let strip = icon_strip(&[5, 2, 9], false, 40.0, STATION_WIDTH);
-        assert_eq!(strip.iter().map(|p| (p.length_or_engine, p.x)).collect::<Vec<_>>(), vec![(9, 0), (2, 20), (ENGINE, 28)]);
+        assert_eq!(
+            strip
+                .iter()
+                .map(|p| (p.length_or_engine, p.x))
+                .collect::<Vec<_>>(),
+            vec![(9, 0), (2, 20), (ENGINE, 28)]
+        );
         // Backwards takes them from the front (`size - i - 1`), as Create does.
         let back = icon_strip(&[5, 2, 9], true, 40.0, STATION_WIDTH);
-        assert_eq!(back.iter().map(|p| p.length_or_engine).collect::<Vec<_>>(), vec![5, 2, ENGINE]);
+        assert_eq!(
+            back.iter().map(|p| p.length_or_engine).collect::<Vec<_>>(),
+            vec![5, 2, ENGINE]
+        );
         // The ends fade: inside the window it is solid, near the edge it is not.
         assert_eq!(strip[0].alpha, 1.0);
         assert!(icon_strip(&[5, 5], false, -10.0, STATION_WIDTH)[0].alpha < 1.0);
@@ -1032,12 +1254,18 @@ mod tests {
         assert_eq!(icon_type("nothing").id, "create:traditional");
         assert_eq!(icon_index("create:electric"), 1);
         assert_eq!(icon_by_word("Modern").map(|i| i.id), Some("create:modern"));
-        assert_eq!(icon_by_word("create:electric").map(|i| i.id), Some("create:electric"));
+        assert_eq!(
+            icon_by_word("create:electric").map(|i| i.id),
+            Some("create:electric")
+        );
         assert_eq!(icon_by_word("steam"), None);
         assert_eq!(icon_at(-3).id, "create:traditional");
         assert_eq!(icon_at(9).id, "create:modern");
         assert_eq!(icon_step(1), -1);
-        assert_eq!(icon_source(icon_type("create:electric"), ENGINE), (64, 216, 19, 10));
+        assert_eq!(
+            icon_source(icon_type("create:electric"), ENGINE),
+            (64, 216, 19, 10)
+        );
     }
 
     #[test]
@@ -1123,19 +1351,36 @@ mod tests {
             configure(true, "Central", Some(DoorControl::North)),
             configure(false, "Hub", None),
         ] {
-            let message = Message::Station { pos: [3, -4, 5], edit };
+            let message = Message::Station {
+                pos: [3, -4, 5],
+                edit,
+            };
             assert_eq!(Message::decode(&message.encode()), Some(message));
         }
-        let train = Message::Train(TrainEdit { id: "9".into(), name: "Fast".into(), icon: "create:modern".into(), map_color: 2 });
+        let train = Message::Train(TrainEdit {
+            id: "9".into(),
+            name: "Fast".into(),
+            icon: "create:modern".into(),
+            map_color: 2,
+        });
         assert_eq!(Message::decode(&train.encode()), Some(train));
-        assert_eq!(Message::decode(&Message::Closed.encode()), Some(Message::Closed));
+        assert_eq!(
+            Message::decode(&Message::Closed.encode()),
+            Some(Message::Closed)
+        );
         assert_eq!(Message::decode("nothing"), None);
         assert_eq!(Message::decode("station\u{1f}1"), None);
     }
 
     #[test]
     fn the_packets_are_built_as_create_builds_them() {
-        assert_eq!(drop_schedule(), StationEdit { drop_schedule: true, ..StationEdit::default() });
+        assert_eq!(
+            drop_schedule(),
+            StationEdit {
+                drop_schedule: true,
+                ..StationEdit::default()
+            }
+        );
         assert_eq!(try_assemble().try_assemble, Some(true));
         assert_eq!(try_disassemble().try_assemble, Some(false));
         let c = configure(true, "A", Some(DoorControl::None));
@@ -1145,11 +1390,38 @@ mod tests {
 
     #[test]
     fn a_train_edit_keeps_the_name_when_blank() {
-        let (mut name, mut icon, mut color) = ("Old".to_owned(), "create:traditional".to_owned(), 0);
-        apply_train_edit(&mut name, &mut icon, &mut color, &TrainEdit { id: "1".into(), name: "  ".into(), icon: "create:modern".into(), map_color: 5 });
-        assert_eq!((name.as_str(), icon.as_str(), color), ("Old", "create:modern", 5));
-        apply_train_edit(&mut name, &mut icon, &mut color, &TrainEdit { id: "1".into(), name: "New".into(), icon: "bogus".into(), map_color: 1 });
-        assert_eq!((name.as_str(), icon.as_str(), color), ("New", "create:traditional", 1));
+        let (mut name, mut icon, mut color) =
+            ("Old".to_owned(), "create:traditional".to_owned(), 0);
+        apply_train_edit(
+            &mut name,
+            &mut icon,
+            &mut color,
+            &TrainEdit {
+                id: "1".into(),
+                name: "  ".into(),
+                icon: "create:modern".into(),
+                map_color: 5,
+            },
+        );
+        assert_eq!(
+            (name.as_str(), icon.as_str(), color),
+            ("Old", "create:modern", 5)
+        );
+        apply_train_edit(
+            &mut name,
+            &mut icon,
+            &mut color,
+            &TrainEdit {
+                id: "1".into(),
+                name: "New".into(),
+                icon: "bogus".into(),
+                map_color: 1,
+            },
+        );
+        assert_eq!(
+            (name.as_str(), icon.as_str(), color),
+            ("New", "create:traditional", 1)
+        );
     }
 
     #[test]
@@ -1160,15 +1432,41 @@ mod tests {
         assert_eq!(assembly_tooltip(&view), Some("no_assembly_diagonal"));
         view.on_curve = true;
         assert_eq!(assembly_tooltip(&view), Some("no_assembly_curve"));
-        view = StationView { train_present: true, train_can_disassemble: false, ..StationView::default() };
+        view = StationView {
+            train_present: true,
+            train_can_disassemble: false,
+            ..StationView::default()
+        };
         assert_eq!(assembly_tooltip(&view), Some("train_not_aligned"));
-        assert_eq!(StationScreen::assembly_tooltip_lines(&view, "disassemble_train"), vec!["Cannot disassemble,", "not all carriages aligned"]);
-        assert_eq!(StationScreen::assembly_tooltip_lines(&StationView::default(), "create_train"), vec!["Create new Train"]);
-        assert_eq!(StationScreen::drop_schedule_tooltip(&StationView::default()), None);
-        let auto = StationView { train_has_schedule: true, train_has_auto_schedule: true, ..StationView::default() };
-        assert_eq!(StationScreen::drop_schedule_tooltip(&auto), Some("remove_auto_schedule"));
-        let manual = StationView { train_has_schedule: true, ..StationView::default() };
-        assert_eq!(StationScreen::drop_schedule_tooltip(&manual), Some("remove_schedule"));
+        assert_eq!(
+            StationScreen::assembly_tooltip_lines(&view, "disassemble_train"),
+            vec!["Cannot disassemble,", "not all carriages aligned"]
+        );
+        assert_eq!(
+            StationScreen::assembly_tooltip_lines(&StationView::default(), "create_train"),
+            vec!["Create new Train"]
+        );
+        assert_eq!(
+            StationScreen::drop_schedule_tooltip(&StationView::default()),
+            None
+        );
+        let auto = StationView {
+            train_has_schedule: true,
+            train_has_auto_schedule: true,
+            ..StationView::default()
+        };
+        assert_eq!(
+            StationScreen::drop_schedule_tooltip(&auto),
+            Some("remove_auto_schedule")
+        );
+        let manual = StationView {
+            train_has_schedule: true,
+            ..StationView::default()
+        };
+        assert_eq!(
+            StationScreen::drop_schedule_tooltip(&manual),
+            Some("remove_schedule")
+        );
     }
 
     #[test]
@@ -1176,10 +1474,22 @@ mod tests {
         let mut screen = StationScreen::new(DoorControl::All);
         let mut view = StationView::default();
         assert_eq!(screen.tick_train_display(&view), None);
-        assert_eq!(screen.new_train, Button { active: true, visible: true });
+        assert_eq!(
+            screen.new_train,
+            Button {
+                active: true,
+                visible: true
+            }
+        );
         view.orthogonal = false;
         screen.tick_train_display(&view);
-        assert_eq!(screen.new_train, Button { active: false, visible: true });
+        assert_eq!(
+            screen.new_train,
+            Button {
+                active: false,
+                visible: true
+            }
+        );
     }
 
     #[test]
@@ -1187,10 +1497,31 @@ mod tests {
         let mut screen = StationScreen::new(DoorControl::All);
         let mut view = with_train(&[5, 5]);
         view.train_has_schedule = true;
-        assert_eq!(screen.tick_train_display(&view), Some(NameBox::Show("Express".into())));
-        assert_eq!(screen.new_train, Button { active: false, visible: false });
-        assert_eq!(screen.disassemble, Button { active: false, visible: true });
-        assert_eq!(screen.drop_schedule, Button { active: true, visible: true });
+        assert_eq!(
+            screen.tick_train_display(&view),
+            Some(NameBox::Show("Express".into()))
+        );
+        assert_eq!(
+            screen.new_train,
+            Button {
+                active: false,
+                visible: false
+            }
+        );
+        assert_eq!(
+            screen.disassemble,
+            Button {
+                active: false,
+                visible: true
+            }
+        );
+        assert_eq!(
+            screen.drop_schedule,
+            Button {
+                active: true,
+                visible: true
+            }
+        );
         assert!(screen.train_name_active);
         // Standing at the station: at its place, and the next tick lets it be disassembled.
         let width = train_icon_width(&[5, 5], false);
@@ -1214,7 +1545,10 @@ mod tests {
         assert_eq!(screen.position, -5.0);
         view.train.as_mut().unwrap().distance = 0.0;
         screen.tick_train_display(&view);
-        assert_eq!(screen.position, (STATION_WIDTH / 2 - train_icon_width(&[5, 5], false) / 2) as f32);
+        assert_eq!(
+            screen.position,
+            (STATION_WIDTH / 2 - train_icon_width(&[5, 5], false) / 2) as f32
+        );
     }
 
     #[test]
@@ -1274,14 +1608,28 @@ mod tests {
         assert_eq!(
             sent,
             vec![
-                Message::Station { pos: [1, 2, 3], edit: configure(false, "Central", Some(DoorControl::South)) },
-                Message::Train(TrainEdit { id: "7".into(), name: "Express 2".into(), icon: "create:electric".into(), map_color: 3 }),
+                Message::Station {
+                    pos: [1, 2, 3],
+                    edit: configure(false, "Central", Some(DoorControl::South))
+                },
+                Message::Train(TrainEdit {
+                    id: "7".into(),
+                    name: "Express 2".into(),
+                    icon: "create:electric".into(),
+                    map_color: 3
+                }),
             ]
         );
         // Going on to the assembly screen asks to enter assembly mode and leaves the train alone.
         screen.switching = true;
         let sent = screen.closing("Central", "Express 2", [1, 2, 3]);
-        assert_eq!(sent, vec![Message::Station { pos: [1, 2, 3], edit: configure(true, "Central", Some(DoorControl::South)) }]);
+        assert_eq!(
+            sent,
+            vec![Message::Station {
+                pos: [1, 2, 3],
+                edit: configure(true, "Central", Some(DoorControl::South))
+            }]
+        );
     }
 
     #[test]
@@ -1292,13 +1640,23 @@ mod tests {
         assert_eq!(screen.sync_train("Express"), None);
         assert!(screen.sync_train("Slow").is_some());
         assert_eq!(screen.sync_station("A", "A", [0; 3]), None);
-        assert_eq!(screen.sync_station("B", "A", [0; 3]), Some(Message::Station { pos: [0; 3], edit: configure(false, "B", Some(DoorControl::All)) }));
+        assert_eq!(
+            screen.sync_station("B", "A", [0; 3]),
+            Some(Message::Station {
+                pos: [0; 3],
+                edit: configure(false, "B", Some(DoorControl::All))
+            })
+        );
     }
 
     #[test]
     fn the_assembly_screen_goes_back_when_a_train_appears() {
         let mut screen = AssemblyScreen::default();
-        let mut view = StationView { bogey_count: 2, assembling: true, ..StationView::default() };
+        let mut view = StationView {
+            bogey_count: 2,
+            assembling: true,
+            ..StationView::default()
+        };
         assert_eq!(screen.tick(&view), AssemblyTick::Stay);
         assert!(screen.toggle_active);
         view.bogey_count = 0;
@@ -1319,24 +1677,42 @@ mod tests {
     fn words_are_wrapped_greedily() {
         let measure = |s: &str| s.chars().count() as f32;
         assert_eq!(wrap("aa bb cc dd", 5.0, &measure), vec!["aa bb", "cc dd"]);
-        assert_eq!(wrap("toolongword x", 4.0, &measure), vec!["toolongword", "x"]);
+        assert_eq!(
+            wrap("toolongword x", 4.0, &measure),
+            vec!["toolongword", "x"]
+        );
         assert_eq!(wrap("", 4.0, &measure), vec![String::new()]);
     }
 
     #[test]
     fn the_assembly_body_shows_the_failure_below_the_title() {
         let measure = |s: &str| s.chars().count() as f32 * 6.0;
-        let body = assembly_body(&StationView { bogey_count: 3, ..StationView::default() }, &measure);
+        let body = assembly_body(
+            &StationView {
+                bogey_count: 3,
+                ..StationView::default()
+            },
+            &measure,
+        );
         assert_eq!(body[0].text, "3 Bogeys");
         assert_eq!(body.len(), 4);
-        let failed = StationView { exception: Some(("Carriages too long to fit".into(), 1)), ..StationView::default() };
+        let failed = StationView {
+            exception: Some(("Carriages too long to fit".into(), 1)),
+            ..StationView::default()
+        };
         let body = assembly_body(&failed, &measure);
         assert_eq!(body[0].text, "Assembly Failed");
         assert_eq!(body[1].text, "Carriage 1:");
         assert_eq!((body[2].y, body[2].color), (77, 0x77_5B5B));
         // 134 pixels is 22 characters: the message takes two lines, and the retry text follows them.
         assert_eq!(body[3].y, 77 + 2 * 9 + 5);
-        let first = assembly_body(&StationView { exception: Some(("Bad".into(), -1)), ..StationView::default() }, &measure);
+        let first = assembly_body(
+            &StationView {
+                exception: Some(("Bad".into(), -1)),
+                ..StationView::default()
+            },
+            &measure,
+        );
         assert_eq!(first[1].y, 67);
     }
 

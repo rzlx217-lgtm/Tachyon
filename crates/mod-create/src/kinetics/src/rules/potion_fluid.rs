@@ -93,7 +93,10 @@ pub fn parse(fluid: &str) -> Option<Potion> {
     let rest = fluid.strip_prefix(POTION_FLUID)?;
     if rest.is_empty() {
         // The bare fluid: a regular bottle of nothing.
-        return Some(Potion { bottle: Bottle::Regular, potion: None });
+        return Some(Potion {
+            bottle: Bottle::Regular,
+            potion: None,
+        });
     }
     let inner = rest.strip_prefix('[')?.strip_suffix(']')?;
     let mut bottle = Bottle::Regular;
@@ -146,7 +149,12 @@ pub fn filled_bottle(fluid: &str) -> Option<(&'static str, Option<String>)> {
 /// strict): the fluid must be the potion fluid and carry the components the recipe names. `bottle` is its
 /// `create:potion_fluid_bottle_type` and `potion` the `potion` of its `minecraft:potion_contents`; one the recipe
 /// doesn't name is not asked.
-pub fn ingredient_matches(fluid: &str, ingredient_fluid: &str, bottle: Option<&str>, potion: Option<&str>) -> bool {
+pub fn ingredient_matches(
+    fluid: &str,
+    ingredient_fluid: &str,
+    bottle: Option<&str>,
+    potion: Option<&str>,
+) -> bool {
     if ingredient_fluid != POTION_FLUID {
         return false;
     }
@@ -174,7 +182,10 @@ pub fn name_key(potion: &Potion) -> String {
     let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));
     let id = potion.potion.as_deref().unwrap_or("empty");
     let id = id.split_once(':').map_or(id, |(_, path)| path);
-    let name = id.strip_prefix("long_").or_else(|| id.strip_prefix("strong_")).unwrap_or(id);
+    let name = id
+        .strip_prefix("long_")
+        .or_else(|| id.strip_prefix("strong_"))
+        .unwrap_or(id);
     format!("item.{namespace}.{path}.effect.{name}")
 }
 
@@ -185,16 +196,43 @@ mod tests {
     #[test]
     fn a_potion_fluid_id_round_trips() {
         let id = fluid_id(Bottle::Splash, Some("minecraft:night_vision"));
-        assert_eq!(id, "create:potion[bottle=splash,potion=minecraft:night_vision]");
-        assert_eq!(parse(&id), Some(Potion { bottle: Bottle::Splash, potion: Some("minecraft:night_vision".into()) }));
+        assert_eq!(
+            id,
+            "create:potion[bottle=splash,potion=minecraft:night_vision]"
+        );
+        assert_eq!(
+            parse(&id),
+            Some(Potion {
+                bottle: Bottle::Splash,
+                potion: Some("minecraft:night_vision".into())
+            })
+        );
         let empty = fluid_id(Bottle::Lingering, None);
-        assert_eq!(parse(&empty), Some(Potion { bottle: Bottle::Lingering, potion: None }));
-        assert_eq!(parse("create:potion"), Some(Potion { bottle: Bottle::Regular, potion: None }));
+        assert_eq!(
+            parse(&empty),
+            Some(Potion {
+                bottle: Bottle::Lingering,
+                potion: None
+            })
+        );
+        assert_eq!(
+            parse("create:potion"),
+            Some(Potion {
+                bottle: Bottle::Regular,
+                potion: None
+            })
+        );
     }
 
     #[test]
     fn other_fluids_are_no_potions() {
-        for fluid in ["minecraft:water", "create:honey", "create:potions", "create:potion[bottle=huge]", "create:potion[x=1]"] {
+        for fluid in [
+            "minecraft:water",
+            "create:honey",
+            "create:potions",
+            "create:potion[bottle=huge]",
+            "create:potion[x=1]",
+        ] {
             assert_eq!(parse(fluid), None, "{fluid}");
             assert!(!is_potion_fluid(fluid));
         }
@@ -202,7 +240,10 @@ mod tests {
 
     #[test]
     fn a_regular_bottle_of_water_is_plain_water() {
-        assert_eq!(from_potion(Some("minecraft:water"), Bottle::Regular), "minecraft:water");
+        assert_eq!(
+            from_potion(Some("minecraft:water"), Bottle::Regular),
+            "minecraft:water"
+        );
         // A splash bottle of water stays a potion fluid.
         assert_eq!(
             from_potion(Some("minecraft:water"), Bottle::Splash),
@@ -214,13 +255,22 @@ mod tests {
     fn a_potion_item_holds_a_bottles_worth() {
         assert_eq!(
             from_item("minecraft:potion", Some("minecraft:harming")),
-            Some(("create:potion[bottle=regular,potion=minecraft:harming]".to_owned(), 250))
+            Some((
+                "create:potion[bottle=regular,potion=minecraft:harming]".to_owned(),
+                250
+            ))
         );
         assert_eq!(
             from_item("minecraft:lingering_potion", Some("minecraft:strength")),
-            Some(("create:potion[bottle=lingering,potion=minecraft:strength]".to_owned(), 250))
+            Some((
+                "create:potion[bottle=lingering,potion=minecraft:strength]".to_owned(),
+                250
+            ))
         );
-        assert_eq!(from_item("minecraft:potion", Some("minecraft:water")), Some(("minecraft:water".to_owned(), 250)));
+        assert_eq!(
+            from_item("minecraft:potion", Some("minecraft:water")),
+            Some(("minecraft:water".to_owned(), 250))
+        );
         assert_eq!(from_item("minecraft:stick", None), None);
     }
 
@@ -228,7 +278,9 @@ mod tests {
     fn an_empty_bottle_takes_water_tea_and_potions() {
         assert!(fills_a_glass_bottle("minecraft:water"));
         assert!(fills_a_glass_bottle("create:tea"));
-        assert!(fills_a_glass_bottle("create:potion[bottle=regular,potion=minecraft:luck]"));
+        assert!(fills_a_glass_bottle(
+            "create:potion[bottle=regular,potion=minecraft:luck]"
+        ));
         assert!(!fills_a_glass_bottle("create:honey"));
         assert!(!fills_a_glass_bottle("minecraft:lava"));
     }
@@ -237,7 +289,10 @@ mod tests {
     fn a_filled_bottle_is_the_item_of_its_type() {
         assert_eq!(
             filled_bottle("create:potion[bottle=splash,potion=minecraft:poison]"),
-            Some(("minecraft:splash_potion", Some("minecraft:poison".to_owned())))
+            Some((
+                "minecraft:splash_potion",
+                Some("minecraft:poison".to_owned())
+            ))
         );
         assert_eq!(filled_bottle("minecraft:water"), None);
     }
@@ -245,12 +300,32 @@ mod tests {
     #[test]
     fn a_components_ingredient_asks_the_bottle_and_the_potion() {
         let fluid = "create:potion[bottle=regular,potion=minecraft:night_vision]";
-        assert!(ingredient_matches(fluid, "create:potion", Some("regular"), Some("minecraft:night_vision")));
-        assert!(!ingredient_matches(fluid, "create:potion", Some("regular"), Some("minecraft:strength")));
-        assert!(!ingredient_matches(fluid, "create:potion", Some("splash"), Some("minecraft:night_vision")));
+        assert!(ingredient_matches(
+            fluid,
+            "create:potion",
+            Some("regular"),
+            Some("minecraft:night_vision")
+        ));
+        assert!(!ingredient_matches(
+            fluid,
+            "create:potion",
+            Some("regular"),
+            Some("minecraft:strength")
+        ));
+        assert!(!ingredient_matches(
+            fluid,
+            "create:potion",
+            Some("splash"),
+            Some("minecraft:night_vision")
+        ));
         assert!(ingredient_matches(fluid, "create:potion", None, None));
         assert!(!ingredient_matches(fluid, "minecraft:water", None, None));
-        assert!(!ingredient_matches("minecraft:water", "create:potion", Some("regular"), None));
+        assert!(!ingredient_matches(
+            "minecraft:water",
+            "create:potion",
+            Some("regular"),
+            None
+        ));
         // A long potion is a different potion.
         assert!(!ingredient_matches(
             "create:potion[bottle=regular,potion=minecraft:long_night_vision]",
@@ -262,10 +337,20 @@ mod tests {
 
     #[test]
     fn the_name_follows_the_bottle_and_drops_the_length() {
-        let regular = parse("create:potion[bottle=regular,potion=minecraft:long_night_vision]").unwrap();
-        assert_eq!(name_key(&regular), "item.minecraft.potion.effect.night_vision");
+        let regular =
+            parse("create:potion[bottle=regular,potion=minecraft:long_night_vision]").unwrap();
+        assert_eq!(
+            name_key(&regular),
+            "item.minecraft.potion.effect.night_vision"
+        );
         let splash = parse("create:potion[bottle=splash,potion=minecraft:strong_healing]").unwrap();
-        assert_eq!(name_key(&splash), "item.minecraft.splash_potion.effect.healing");
-        assert_eq!(name_key(&parse("create:potion").unwrap()), "item.minecraft.potion.effect.empty");
+        assert_eq!(
+            name_key(&splash),
+            "item.minecraft.splash_potion.effect.healing"
+        );
+        assert_eq!(
+            name_key(&parse("create:potion").unwrap()),
+            "item.minecraft.potion.effect.empty"
+        );
     }
 }

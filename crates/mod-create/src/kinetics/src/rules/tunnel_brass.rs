@@ -271,7 +271,11 @@ pub struct Member {
 /// `addValidOutputsOf`: the outputs of one tunnel, in the order Create tries them. The tunnel
 /// the stack sits in (`origin`) puts its sides across the belt first and then the ones along it;
 /// every other tunnel of the group is tried in compass order. `look` reads what is beyond a side.
-pub fn valid_outputs(member: &Member, origin: bool, look: &mut dyn FnMut(Dir) -> Neighbour) -> Vec<Dir> {
+pub fn valid_outputs(
+    member: &Member,
+    origin: bool,
+    look: &mut dyn FnMut(Dir) -> Neighbour,
+) -> Vec<Dir> {
     let mut out = Vec::new();
     for side_pass in [true, false] {
         if !origin && side_pass {
@@ -413,7 +417,8 @@ pub fn tick(
     if state.progress == -1 {
         state.targets = [Vec::new(), Vec::new()];
         let gathered = group.gather();
-        let usable = gathered.complete && !(mode == Mode::Synchronize && !state.synced_output_active);
+        let usable =
+            gathered.complete && !(mode == Mode::Synchronize && !state.synced_output_active);
         if mode == Mode::Synchronize {
             let all_empty = gathered.holding.iter().all(|h| !h);
             let all_full = gathered.holding.iter().all(|h| *h);
@@ -495,12 +500,19 @@ mod tests {
 
     impl Rooms {
         fn new(room: &[Option<u32>]) -> Self {
-            Self { room: room.to_vec(), given: vec![0; room.len()], offered: Vec::new() }
+            Self {
+                room: room.to_vec(),
+                given: vec![0; room.len()],
+                offered: Vec::new(),
+            }
         }
     }
 
     fn target(i: usize) -> Output {
-        Output { tunnel: [i as i32, 0, 0], side: Dir::North }
+        Output {
+            tunnel: [i as i32, 0, 0],
+            side: Dir::North,
+        }
     }
 
     fn targets(n: usize) -> Vec<Output> {
@@ -581,7 +593,10 @@ mod tests {
     #[test]
     fn forced_split_waits_rather_than_skip() {
         let mut rooms = Rooms::new(&[Some(0), Some(64)]);
-        assert_eq!(distribute(&targets(2), 8, Mode::ForcedSplit, 0, no_random, &mut rooms), None);
+        assert_eq!(
+            distribute(&targets(2), 8, Mode::ForcedSplit, 0, no_random, &mut rooms),
+            None
+        );
         // Nothing was given while it waited.
         assert_eq!(rooms.given, vec![0, 0]);
         // With every output willing it splits as Split does.
@@ -596,7 +611,8 @@ mod tests {
         let mut rooms = Rooms::new(&[Some(64), Some(64), Some(64)]);
         let mut at = 0;
         for _ in 0..4 {
-            let done = distribute(&targets(3), 5, Mode::RoundRobin, at, no_random, &mut rooms).unwrap();
+            let done =
+                distribute(&targets(3), 5, Mode::RoundRobin, at, no_random, &mut rooms).unwrap();
             assert_eq!(done.left, 0);
             at = done.previous_index;
         }
@@ -612,7 +628,15 @@ mod tests {
         assert_eq!(rooms.given, vec![0, 0, 0]);
         assert_eq!(done.left, 5);
         assert_eq!(done.previous_index, 1);
-        let done = distribute(&targets(3), 5, Mode::RoundRobin, done.previous_index, no_random, &mut rooms).unwrap();
+        let done = distribute(
+            &targets(3),
+            5,
+            Mode::RoundRobin,
+            done.previous_index,
+            no_random,
+            &mut rooms,
+        )
+        .unwrap();
         assert_eq!(rooms.given, vec![0, 5, 0]);
         assert_eq!(done.left, 0);
     }
@@ -621,12 +645,27 @@ mod tests {
     fn forced_round_robin_waits_for_its_turn() {
         let mut rooms = Rooms::new(&[Some(0), Some(64)]);
         assert_eq!(
-            distribute(&targets(2), 5, Mode::ForcedRoundRobin, 0, no_random, &mut rooms),
+            distribute(
+                &targets(2),
+                5,
+                Mode::ForcedRoundRobin,
+                0,
+                no_random,
+                &mut rooms
+            ),
             None
         );
         assert_eq!(rooms.given, vec![0, 0]);
         // Its turn is the next output.
-        let done = distribute(&targets(2), 5, Mode::ForcedRoundRobin, 1, no_random, &mut rooms).unwrap();
+        let done = distribute(
+            &targets(2),
+            5,
+            Mode::ForcedRoundRobin,
+            1,
+            no_random,
+            &mut rooms,
+        )
+        .unwrap();
         assert_eq!(rooms.given, vec![0, 5]);
         assert_eq!(done.previous_index, 0);
     }
@@ -635,22 +674,45 @@ mod tests {
     fn prefer_nearest_always_tries_the_first_output_first() {
         let mut rooms = Rooms::new(&[Some(64), Some(64)]);
         for at in 0..3 {
-            distribute(&targets(2), 3, Mode::PreferNearest, at, no_random, &mut rooms).unwrap();
+            distribute(
+                &targets(2),
+                3,
+                Mode::PreferNearest,
+                at,
+                no_random,
+                &mut rooms,
+            )
+            .unwrap();
         }
         assert_eq!(rooms.given, vec![9, 0]);
         // A full first output hands on to the next.
         let mut rooms = Rooms::new(&[Some(0), Some(64)]);
-        distribute(&targets(2), 3, Mode::PreferNearest, 0, no_random, &mut rooms).unwrap();
+        distribute(
+            &targets(2),
+            3,
+            Mode::PreferNearest,
+            0,
+            no_random,
+            &mut rooms,
+        )
+        .unwrap();
         assert_eq!(rooms.given, vec![0, 3]);
     }
 
     #[test]
     fn randomize_starts_at_the_output_picked() {
         let mut rooms = Rooms::new(&[Some(64), Some(64), Some(64)]);
-        distribute(&targets(3), 3, Mode::Randomize, 0, |n| {
-            assert_eq!(n, 3);
-            2
-        }, &mut rooms)
+        distribute(
+            &targets(3),
+            3,
+            Mode::Randomize,
+            0,
+            |n| {
+                assert_eq!(n, 3);
+                2
+            },
+            &mut rooms,
+        )
         .unwrap();
         assert_eq!(rooms.given, vec![0, 0, 3]);
     }
@@ -658,7 +720,10 @@ mod tests {
     #[test]
     fn no_outputs_means_nothing_happens() {
         let mut rooms = Rooms::new(&[]);
-        assert_eq!(distribute(&[], 3, Mode::Split, 0, no_random, &mut rooms), None);
+        assert_eq!(
+            distribute(&[], 3, Mode::Split, 0, no_random, &mut rooms),
+            None
+        );
     }
 
     #[test]
@@ -670,13 +735,21 @@ mod tests {
     }
 
     fn member(movement: Dir, stopped: bool, sides: &[Dir]) -> Member {
-        Member { movement, stopped, sides: sides.to_vec() }
+        Member {
+            movement,
+            stopped,
+            sides: sides.to_vec(),
+        }
     }
 
     #[test]
     fn the_stack_leaves_across_the_belt_before_along_it() {
         // A tunnel over a belt moving south, open west, east and at both ends.
-        let m = member(Dir::South, false, &[Dir::North, Dir::South, Dir::West, Dir::East]);
+        let m = member(
+            Dir::South,
+            false,
+            &[Dir::North, Dir::South, Dir::West, Dir::East],
+        );
         let outs = valid_outputs(&m, true, &mut |_| Neighbour::Input(true));
         // The sides first (west, east), then ahead (south); never back (north).
         assert_eq!(outs, vec![Dir::West, Dir::East, Dir::South]);
@@ -684,7 +757,11 @@ mod tests {
 
     #[test]
     fn other_tunnels_of_the_group_are_tried_in_compass_order() {
-        let m = member(Dir::South, false, &[Dir::North, Dir::South, Dir::West, Dir::East]);
+        let m = member(
+            Dir::South,
+            false,
+            &[Dir::North, Dir::South, Dir::West, Dir::East],
+        );
         let outs = valid_outputs(&m, false, &mut |_| Neighbour::Input(true));
         assert_eq!(outs, vec![Dir::South, Dir::West, Dir::East]);
     }
@@ -698,7 +775,11 @@ mod tests {
 
     #[test]
     fn a_side_must_take_items_from_that_side() {
-        let m = member(Dir::South, false, &[Dir::North, Dir::South, Dir::West, Dir::East]);
+        let m = member(
+            Dir::South,
+            false,
+            &[Dir::North, Dir::South, Dir::West, Dir::East],
+        );
         let outs = valid_outputs(&m, true, &mut |d| Neighbour::Input(d != Dir::West));
         assert_eq!(outs, vec![Dir::East, Dir::South]);
     }
@@ -715,9 +796,17 @@ mod tests {
 
     #[test]
     fn a_funnel_pulling_into_the_tunnel_is_not_an_exit() {
-        let m = member(Dir::South, false, &[Dir::North, Dir::South, Dir::West, Dir::East]);
+        let m = member(
+            Dir::South,
+            false,
+            &[Dir::North, Dir::South, Dir::West, Dir::East],
+        );
         let outs = valid_outputs(&m, true, &mut |d| {
-            if d == Dir::West { Neighbour::PullingFunnel } else { Neighbour::Input(true) }
+            if d == Dir::West {
+                Neighbour::PullingFunnel
+            } else {
+                Neighbour::Input(true)
+            }
         });
         assert_eq!(outs, vec![Dir::East, Dir::South]);
     }
@@ -769,7 +858,9 @@ mod tests {
     }
 
     fn run(state: &mut State, mode: Mode, group: &mut One, ticks: usize) -> Vec<Tick> {
-        (0..ticks).map(|_| tick(state, mode, TIMER, group, |_| 0)).collect()
+        (0..ticks)
+            .map(|_| tick(state, mode, TIMER, group, |_| 0))
+            .collect()
     }
 
     #[test]
@@ -869,8 +960,14 @@ mod tests {
         let mut group = one(&[Some(64), Some(64)]);
         // Output 0 is this tunnel's own north side, where the stack came in.
         group.outputs = vec![
-            Output { tunnel: [0, 0, 0], side: Dir::North },
-            Output { tunnel: [1, 0, 0], side: Dir::North },
+            Output {
+                tunnel: [0, 0, 0],
+                side: Dir::North,
+            },
+            Output {
+                tunnel: [1, 0, 0],
+                side: Dir::North,
+            },
         ];
         state.set_stack(4, Some(Dir::North));
         run(&mut state, Mode::Split, &mut group, 3);
@@ -896,7 +993,11 @@ mod tests {
         group.holding = vec![true, false];
         state.set_stack(2, None);
         let ticks = run(&mut state, Mode::Synchronize, &mut group, 6);
-        assert!(ticks.iter().all(|t| t.sync_group.is_none() && !t.distributed));
+        assert!(
+            ticks
+                .iter()
+                .all(|t| t.sync_group.is_none() && !t.distributed)
+        );
         assert!(!state.synced_output_active);
         assert_eq!(group.rooms.given, vec![0]);
         // The other fills: all full, so the group's outputs open.

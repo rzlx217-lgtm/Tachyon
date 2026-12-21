@@ -29,14 +29,15 @@
 
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    EquipmentSlot, Flow, Hand, Hooks, Host, ItemStack, LevelTickPostEvent,
+    LivingEntityUseItemFinishEvent, LivingEntityUseItemTickEvent, NativeInventoryKind,
+    NativeServerPlayer, RandomSource, UseAnimation, UseAnimationEvent, UseDurationEvent,
+    UseItemEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::copper_weathering as copper;
 use create_kinetics::rules::drill::is_air;
 use create_kinetics::rules::sandpaper::{self as rules, Wear};
-use crate::compat::{
-    EquipmentSlot, Flow, Hand, Hooks, Host, ItemStack, LivingEntityUseItemFinishEvent,
-    LevelTickPostEvent, LivingEntityUseItemTickEvent, NativeInventoryKind, NativeServerPlayer, RandomSource, UseAnimation,
-    UseAnimationEvent, UseDurationEvent, UseItemEvent, UseItemOnEvent,
-};
 
 use crate::{recipes, util};
 
@@ -109,16 +110,25 @@ fn find_target(host: &mut dyn Host, player: &NativeServerPlayer, main: bool) -> 
     {
         return Some(Target::Hand(stack));
     }
-    let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
+    let eye = [
+        player.position[0],
+        player.position[1] + f64::from(player.eye_height),
+        player.position[2],
+    ];
     let direction = rules::view_vector(player.yaw, player.pitch);
     let hit = rules::hit_point(eye, direction, hit_distance(&*host, eye, direction));
     let (min, max) = rules::pick_up_box(hit);
     let dimension = host.dimension();
     let items = host.item_entities(dimension, min, max);
     let positions: Vec<[f64; 3]> = items.iter().map(|item| item.position).collect();
-    let index = rules::pick_item(player.position, &positions, |i| polished(&*host, &items[i].stack).is_some())?;
+    let index = rules::pick_item(player.position, &positions, |i| {
+        polished(&*host, &items[i].stack).is_some()
+    })?;
     let item = items.into_iter().nth(index)?;
-    Some(Target::Floor { id: item.id, stack: item.stack })
+    Some(Target::Floor {
+        id: item.id,
+        stack: item.stack,
+    })
 }
 
 impl Hooks for SandPaper {
@@ -159,20 +169,45 @@ impl Hooks for SandPaper {
         }
         // The same state of the other block: its text with the name swapped.
         let dimension = host.dimension();
-        let text = host.level(dimension).and_then(|level| crate::compat::state_text(&*host, level, pos));
-        let properties = text.as_deref().and_then(|t| t.find('[').map(|at| &t[at..])).unwrap_or("");
+        let text = host
+            .level(dimension)
+            .and_then(|level| crate::compat::state_text(&*host, level, pos));
+        let properties = text
+            .as_deref()
+            .and_then(|t| t.find('[').map(|at| &t[at..]))
+            .unwrap_or("");
         let Some(state) = host.default_state(&format!("{to}{properties}")) else {
             return Flow::Continue;
         };
         host.set_block(dimension, pos, state, util::UPDATE_ALL);
         // `AllSoundEvents.SANDING_LONG.play(level, player, pos, 1, 1 + (nextFloat * .5 - 1) / 5)`.
-        let roll = host.level_random(dimension).map_or(0.5, |random| random.next_float());
-        util::create_sound_at(host, "sanding_long", pos, 1.0, 1.0 + (roll * 0.5 - 1.0) / 5.0);
+        let roll = host
+            .level_random(dimension)
+            .map_or(0.5, |random| random.next_float());
+        util::create_sound_at(
+            host,
+            "sanding_long",
+            pos,
+            1.0,
+            1.0 + (roll * 0.5 - 1.0) / 5.0,
+        );
         if player.game_mode != util::CREATIVE {
             // The paper is in the main hand unless that holds something else.
-            let main = host.held_stack(player.uuid).is_some_and(|held| rules::is_sand_paper(&held.item));
-            let slot = if main { usize::from(player.selected_slot) } else { rules::OFF_HAND_SLOT as usize };
-            lock(&WORN).push(Worn { uuid: player.uuid, main, slot, at: player.position, tries: 0 });
+            let main = host
+                .held_stack(player.uuid)
+                .is_some_and(|held| rules::is_sand_paper(&held.item));
+            let slot = if main {
+                usize::from(player.selected_slot)
+            } else {
+                rules::OFF_HAND_SLOT as usize
+            };
+            lock(&WORN).push(Worn {
+                uuid: player.uuid,
+                main,
+                slot,
+                at: player.position,
+                tries: 0,
+            });
         }
         Flow::Cancel
     }
@@ -194,8 +229,14 @@ impl Hooks for SandPaper {
             return Flow::Continue;
         };
         // The paper is in the main hand unless the main hand holds something else.
-        let main = host.held_stack(player.uuid).is_some_and(|held| rules::is_sand_paper(&held.item));
-        if find_target(host, &player, main).is_some() { Flow::Continue } else { Flow::Cancel }
+        let main = host
+            .held_stack(player.uuid)
+            .is_some_and(|held| rules::is_sand_paper(&held.item));
+        if find_target(host, &player, main).is_some() {
+            Flow::Continue
+        } else {
+            Flow::Cancel
+        }
     }
 
     /// `SandPaperItem.triggerUseEffects`: the sanding sound after six ticks, every seventh.
@@ -251,9 +292,16 @@ impl Hooks for SandPaper {
                     // The hand's slot can't be written from inside the player's own turn (and `take_items` looks
                     // in the main inventory only, never the off hand): owe the take and the polished item to
                     // `level_tick_post`, where the slot is read again and written.
-                    let slot = rules::other_hand_slot(event.hand == Hand::Main, player.selected_slot);
+                    let slot =
+                        rules::other_hand_slot(event.hand == Hand::Main, player.selected_slot);
                     if let Some(made) = polished(&*host, stack) {
-                        lock(&OWED).push(Owed { uuid: player.uuid, slot, expected: stack.clone(), made, at: player.position });
+                        lock(&OWED).push(Owed {
+                            uuid: player.uuid,
+                            slot,
+                            expected: stack.clone(),
+                            made,
+                            at: player.position,
+                        });
                     }
                     wear_paper(host, &player, event);
                     return;
@@ -278,7 +326,11 @@ impl Hooks for SandPaper {
 }
 
 /// `stack.hurtAndBreak(1, ..)` on the paper in use: no wear for a creative player.
-fn wear_paper(host: &mut dyn Host, player: &NativeServerPlayer, event: &mut LivingEntityUseItemFinishEvent<'_>) {
+fn wear_paper(
+    host: &mut dyn Host,
+    player: &NativeServerPlayer,
+    event: &mut LivingEntityUseItemFinishEvent<'_>,
+) {
     if player.game_mode == crate::util::CREATIVE {
         return;
     }
@@ -291,7 +343,13 @@ fn wear_paper(host: &mut dyn Host, player: &NativeServerPlayer, event: &mut Livi
         }
         Wear::Broken => {
             *event.result = None;
-            host.play_sound("minecraft:entity.item.break", player.position, PLAYERS, 0.8, 1.0);
+            host.play_sound(
+                "minecraft:entity.item.break",
+                player.position,
+                PLAYERS,
+                0.8,
+                1.0,
+            );
         }
     }
 }
@@ -340,7 +398,16 @@ fn settle_worn(host: &mut dyn Host) {
             Wear::Broken => None,
         };
         let broke = new.is_none();
-        if host.set_inventory_slot_typed(worn.uuid, NativeInventoryKind::Player, worn.slot, Some(&paper), new).is_ok() {
+        if host
+            .set_inventory_slot_typed(
+                worn.uuid,
+                NativeInventoryKind::Player,
+                worn.slot,
+                Some(&paper),
+                new,
+            )
+            .is_ok()
+        {
             if broke {
                 host.play_sound("minecraft:entity.item.break", worn.at, PLAYERS, 0.8, 1.0);
             }
@@ -359,10 +426,24 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Settles the polishes owed: takes one from the slot (only if it still holds what was seen), then gives the result.
 fn settle_owed(host: &mut dyn Host) {
     let owed: Vec<Owed> = std::mem::take(&mut *lock(&OWED));
-    for Owed { uuid, slot, expected, made, at } in owed {
-        let left = rules::left_in_hand(expected.count).map(|count| expected.clone().with_count(count));
+    for Owed {
+        uuid,
+        slot,
+        expected,
+        made,
+        at,
+    } in owed
+    {
+        let left =
+            rules::left_in_hand(expected.count).map(|count| expected.clone().with_count(count));
         let done = host
-            .set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot as usize, Some(&expected), left)
+            .set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot as usize,
+                Some(&expected),
+                left,
+            )
             .is_ok();
         if !done {
             continue;

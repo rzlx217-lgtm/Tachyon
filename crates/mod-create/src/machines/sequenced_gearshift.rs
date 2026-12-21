@@ -22,18 +22,18 @@
 
 use std::collections::BTreeMap;
 
-use create_kinetics::generators::preferred_shaft;
-use create_kinetics::rules::gearshift::{clutch_input, ends};
-use create_kinetics::rules::sequenced_gearshift::{
-    self as rules, Cursor, Instruction, Modifier, Op, Sequence, TRIMMED_OVERSHOOT,
-};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign, looking};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow,
     HasAnalogOutputEvent, Hooks, Host, LevelHost, PlaceBlockEvent, RightClickBlockEvent,
     StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::generators::preferred_shaft;
+use create_kinetics::rules::gearshift::{clutch_input, ends};
+use create_kinetics::rules::sequenced_gearshift::{
+    self as rules, Cursor, Instruction, Modifier, Op, Sequence, TRIMMED_OVERSHOOT,
+};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, face_sign, looking};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -56,11 +56,14 @@ const INPUT: &str = "InputFace";
 const STOPPED_TICKS: u32 = 5;
 
 /// How long each running sequencer has had no input speed, by position: only those that have none.
-static STOPPED: std::sync::Mutex<BTreeMap<(&'static str, Pos), u32>> = std::sync::Mutex::new(BTreeMap::new());
+static STOPPED: std::sync::Mutex<BTreeMap<(&'static str, Pos), u32>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
 /// Counts another tick of no speed at `pos` (`stopped`), or forgets the count; the count so far.
 fn stopped_for(host: &dyn Host, pos: Pos, stopped: bool) -> u32 {
-    let mut map = STOPPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut map = STOPPED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let key = (host.dimension(), pos);
     if stopped {
         let count = map.entry(key).or_insert(0);
@@ -94,13 +97,20 @@ fn read_instruction(tag: &Tag) -> Option<Instruction> {
         Some(Tag::Int(value)) => *value,
         _ => 0,
     };
-    Some(Instruction { op, modifier, value })
+    Some(Instruction {
+        op,
+        modifier,
+        value,
+    })
 }
 
 fn write_instruction(instruction: &Instruction) -> Tag {
     let mut tag = Compound::new();
     tag.insert("Type".into(), Tag::String(instruction.op.name().into()));
-    tag.insert("Modifier".into(), Tag::String(instruction.modifier.name().into()));
+    tag.insert(
+        "Modifier".into(),
+        Tag::String(instruction.modifier.name().into()),
+    );
     tag.insert("Value".into(), Tag::Int(instruction.value));
     Tag::Compound(tag)
 }
@@ -111,9 +121,19 @@ pub(crate) fn read_sequence(nbt: &Compound) -> Sequence {
         Some(Tag::List(list)) => list.iter().filter_map(read_instruction).collect(),
         _ => Vec::new(),
     };
-    let int_or = |key: &str| if util::has(nbt, key) { util::int(nbt, key) } else { -1 };
+    let int_or = |key: &str| {
+        if util::has(nbt, key) {
+            util::int(nbt, key)
+        } else {
+            -1
+        }
+    };
     Sequence {
-        instructions: if instructions.is_empty() { rules::default_program() } else { instructions },
+        instructions: if instructions.is_empty() {
+            rules::default_program()
+        } else {
+            instructions
+        },
         current: int_or(INDEX),
         duration: int_or(DURATION),
         progress: util::float(nbt, PROGRESS).unwrap_or(0.0),
@@ -138,7 +158,10 @@ pub(crate) fn write_sequence(nbt: &mut Compound, now: &Sequence, before: &Sequen
         nbt.insert(TIMER.into(), Tag::Int(now.timer));
     }
     if now.powered_previously != before.powered_previously {
-        nbt.insert(PREV_POWERED.into(), Tag::Byte(i8::from(now.powered_previously)));
+        nbt.insert(
+            PREV_POWERED.into(),
+            Tag::Byte(i8::from(now.powered_previously)),
+        );
     }
     if now.instructions != before.instructions {
         let list = now.instructions.iter().map(write_instruction).collect();
@@ -162,7 +185,10 @@ fn set_state(host: &mut dyn Host, pos: Pos, value: Option<u8>) {
 
 /// `getRotationAxis`: the state's `axis`, or up when `vertical`.
 fn axis_at(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    let horizontal = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)?;
+    let horizontal = host
+        .block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)?;
     let vertical = host.block_property(pos, "vertical").as_deref() == Some("true");
     Some(rules::rotation_axis(horizontal, vertical))
 }
@@ -177,7 +203,9 @@ fn neighbour_speed(host: &dyn Host, pos: Pos, side: Dir) -> Option<f32> {
     if !kind.has_shaft(end) {
         return None;
     }
-    networks.speed_at(dimension, at).map(|speed| speed * face_sign(kind, end))
+    networks
+        .speed_at(dimension, at)
+        .map(|speed| speed * face_sign(kind, end))
 }
 
 fn input_of(nbt: &Compound) -> Option<Dir> {
@@ -210,7 +238,9 @@ impl Hooks for Sequencer {
             return;
         }
         let pos = event.pos;
-        let Some(axis) = axis_at(host, pos) else { return };
+        let Some(axis) = axis_at(host, pos) else {
+            return;
+        };
         let before = read_sequence(&event.entity.nbt);
         let mut seq = before.clone();
         let previous = kinetic::speed(event.entity);
@@ -253,13 +283,21 @@ impl Hooks for Sequencer {
         // What clients draw: which end is the input, and what the other turns at.
         let new_modifier = seq.modifier();
         let old_input = input_of(&event.entity.nbt);
-        let input = clutch_input(axis, speed, old_input, |side| neighbour_speed(host, pos, side));
+        let input = clutch_input(axis, speed, old_input, |side| {
+            neighbour_speed(host, pos, side)
+        });
         if input != old_input {
-            event.entity.nbt.insert(INPUT.into(), Tag::String(input.map_or("", Dir::name).into()));
+            event.entity.nbt.insert(
+                INPUT.into(),
+                Tag::String(input.map_or("", Dir::name).into()),
+            );
             changed = true;
         }
         if util::int(&event.entity.nbt, MODIFIER) != new_modifier {
-            event.entity.nbt.insert(MODIFIER.into(), Tag::Int(new_modifier));
+            event
+                .entity
+                .nbt
+                .insert(MODIFIER.into(), Tag::Int(new_modifier));
             changed = true;
         }
         if changed {
@@ -275,7 +313,10 @@ impl Hooks for Sequencer {
             return None;
         }
         let mut tag = kinetic::update_tag(event.entity);
-        tag.insert(MODIFIER.into(), Tag::Int(util::int(&event.entity.nbt, MODIFIER)));
+        tag.insert(
+            MODIFIER.into(),
+            Tag::Int(util::int(&event.entity.nbt, MODIFIER)),
+        );
         let name = input_of(&event.entity.nbt).map_or("", Dir::name);
         tag.insert(INPUT.into(), Tag::String(name.into()));
         Some(tag)
@@ -286,13 +327,25 @@ impl Hooks for Sequencer {
         if event.block != ID {
             return;
         }
-        let Some(axis) = axis_at_state(host, event.state) else { return };
+        let Some(axis) = axis_at_state(host, event.state) else {
+            return;
+        };
         let rpm = kinetic::speed(event.entity);
         let modifier = util::int(&event.entity.nbt, MODIFIER) as f32;
         let input = input_of(&event.entity.nbt);
         for face in ends(axis) {
-            let speed = if input.is_none_or(|input| input == face) { rpm } else { rpm * modifier };
-            encased::draw_half(host, &mut *event.draw, face, speed, encased::shaft_phase(axis, event.pos));
+            let speed = if input.is_none_or(|input| input == face) {
+                rpm
+            } else {
+                rpm * modifier
+            };
+            encased::draw_half(
+                host,
+                &mut *event.draw,
+                face,
+                speed,
+                encased::shaft_phase(axis, event.pos),
+            );
         }
         event.draw.keep();
     }
@@ -322,12 +375,15 @@ impl Hooks for Sequencer {
         if &*event.stack.item != ID {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         if player.sneaking {
             return;
         }
         let pos = event.pos;
-        let Some(preferred) = preferred_shaft(|side| encased::neighbour_kind(host, pos, side)).map(Dir::axis)
+        let Some(preferred) =
+            preferred_shaft(|side| encased::neighbour_kind(host, pos, side)).map(Dir::axis)
         else {
             return;
         };
@@ -347,11 +403,16 @@ impl Hooks for Sequencer {
         if host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
@@ -384,8 +445,12 @@ impl Hooks for Sequencer {
         if &*event.stack.item != util::WRENCH || host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(face) = Dir::from_normal(event.face) else { return Flow::Continue };
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(face) = Dir::from_normal(event.face) else {
+            return Flow::Continue;
+        };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }
@@ -433,7 +498,9 @@ fn state_of(level: &dyn LevelHost, state: BlockStateId) -> Option<u8> {
 }
 
 fn axis_at_state(host: &dyn Host, state: BlockStateId) -> Option<Axis> {
-    let horizontal = host.block_state_property(state, "axis").and_then(Axis::from_name)?;
+    let horizontal = host
+        .block_state_property(state, "axis")
+        .and_then(Axis::from_name)?;
     let vertical = host.block_state_property(state, "vertical") == Some("true");
     Some(rules::rotation_axis(horizontal, vertical))
 }

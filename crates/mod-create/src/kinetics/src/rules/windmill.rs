@@ -38,8 +38,22 @@ pub const DIRECTION_KEY: &str = "ScrollValue";
 
 /// `DyeColor`'s names, in its order.
 pub const COLOURS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
-    "purple", "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 /// `RotationDirection`: the saved value is its ordinal.
@@ -51,7 +65,11 @@ pub enum Rotation {
 
 impl Rotation {
     pub fn from_value(value: i32) -> Self {
-        if value == 1 { Rotation::CounterClockwise } else { Rotation::Clockwise }
+        if value == 1 {
+            Rotation::CounterClockwise
+        } else {
+            Rotation::Clockwise
+        }
     }
 
     pub fn value(self) -> i32 {
@@ -97,12 +115,15 @@ pub fn generated_speed(running: bool, sails: i32, rotation: Rotation) -> f32 {
 /// The `create:windmill_sails` tag: wool and Create's sails and sail frame.
 pub fn is_sail(state: &State) -> bool {
     if let Some(path) = state.name.strip_prefix("simulated:") {
-        return path.strip_suffix("_symmetric_sail").is_some_and(|dye| COLOURS.contains(&dye));
+        return path
+            .strip_suffix("_symmetric_sail")
+            .is_some_and(|dye| COLOURS.contains(&dye));
     }
     if state.name.starts_with("minecraft:") {
         return state.path().ends_with("_wool");
     }
-    state.name.starts_with("create:") && (state.path() == "sail_frame" || state.path().ends_with("_sail"))
+    state.name.starts_with("create:")
+        && (state.path() == "sail_frame" || state.path().ends_with("_sail"))
 }
 
 /// `BearingContraption.sailBlocks` over the blocks a structure holds.
@@ -112,7 +133,11 @@ pub fn count_sails<'a>(states: impl IntoIterator<Item = &'a State>) -> i32 {
 
 /// `BearingContraption.assemble`: a windmill with too few sails doesn't assemble.
 pub fn check_sails(sails: i32) -> Result<(), Fail> {
-    if sails < MINIMUM_SAILS { Err(Fail::NotEnoughSails(sails)) } else { Ok(()) }
+    if sails < MINIMUM_SAILS {
+        Err(Fail::NotEnoughSails(sails))
+    } else {
+        Ok(())
+    }
 }
 
 /// What a Wrench click on the bearing does: a side toggles the rotation direction (the stand-in
@@ -124,7 +149,11 @@ pub enum Wrench {
 }
 
 pub fn wrench(facing: Dir, clicked: Dir) -> Wrench {
-    if clicked.axis() == facing.axis() { Wrench::Turn } else { Wrench::ToggleDirection }
+    if clicked.axis() == facing.axis() {
+        Wrench::Turn
+    } else {
+        Wrench::ToggleDirection
+    }
 }
 
 // --- the sails ------------------------------------------------------------------------------------
@@ -141,7 +170,8 @@ pub fn dye_colour(item: &str) -> Option<&'static str> {
 }
 
 fn is_sail_block(state: &State) -> bool {
-    state.name.starts_with("create:") && (state.path() == "sail_frame" || state.path().ends_with("_sail"))
+    state.name.starts_with("create:")
+        && (state.path() == "sail_frame" || state.path().ends_with("_sail"))
 }
 
 /// `SailBlock.frame`.
@@ -158,8 +188,12 @@ pub fn apply_dye(
     hit: [f64; 3],
     colour: Option<&str>,
 ) -> Vec<(Pos, State)> {
-    let Some(state) = read(pos) else { return Vec::new() };
-    let Some(facing) = state.dir("facing") else { return Vec::new() };
+    let Some(state) = read(pos) else {
+        return Vec::new();
+    };
+    let Some(facing) = state.dir("facing") else {
+        return Vec::new();
+    };
     let new_name = colour.map_or_else(|| FRAME.to_owned(), |c| dyed_sail(c));
     let new_state = State::new(&new_name).with("facing", facing.name());
 
@@ -169,10 +203,15 @@ pub fn apply_dye(
     }
 
     // Dye one adjacent block, the nearest to the click.
-    let others: Vec<Dir> = Dir::ALL.into_iter().filter(|d| d.axis() != facing.axis()).collect();
+    let others: Vec<Dir> = Dir::ALL
+        .into_iter()
+        .filter(|d| d.axis() != facing.axis())
+        .collect();
     for d in ordered_by_distance(hit, &others) {
         let offset = crate::rules::contraption::relative(pos, d, 1);
-        let Some(adjacent) = read(offset) else { continue };
+        let Some(adjacent) = read(offset) else {
+            continue;
+        };
         if !is_sail_block(&adjacent) || is_frame(&adjacent) {
             continue;
         }
@@ -202,7 +241,9 @@ pub fn apply_dye(
             if visited.contains(&offset) {
                 continue;
             }
-            let Some(adjacent) = read(offset) else { continue };
+            let Some(adjacent) = read(offset) else {
+                continue;
+            };
             if !is_sail_block(&adjacent) || (is_frame(&adjacent) && colour.is_some()) {
                 continue;
             }
@@ -230,7 +271,10 @@ pub fn row_offset(
 ) -> Option<(Pos, Dir)> {
     let others: Vec<Dir> = Dir::ALL
         .into_iter()
-        .filter(|d| d.axis() != facing.axis() && replaceable(crate::rules::contraption::relative(pos, *d, 1)))
+        .filter(|d| {
+            d.axis() != facing.axis()
+                && replaceable(crate::rules::contraption::relative(pos, *d, 1))
+        })
         .collect();
     ordered_by_distance(hit, &others)
         .first()
@@ -295,7 +339,11 @@ pub fn placement_facing(nearest: Dir) -> Dir {
 
 /// `WrenchableDirectionalBlock.getRotatedBlockState`: a quarter turn about the face clicked.
 pub fn wrenched_facing(facing: Dir, clicked: Dir) -> Dir {
-    if facing.axis() == clicked.axis() { facing } else { facing.clockwise_about(clicked.axis()) }
+    if facing.axis() == clicked.axis() {
+        facing
+    } else {
+        facing.clockwise_about(clicked.axis())
+    }
 }
 
 /// Which axis a sail's plate lies across (the plate is perpendicular to its facing).
@@ -326,13 +374,29 @@ mod tests {
 
     #[test]
     fn wool_and_every_sail_count_but_other_blocks_dont() {
-        for name in ["minecraft:red_wool", "create:sail_frame", "create:white_sail", "create:black_sail", "simulated:light_blue_symmetric_sail"] {
+        for name in [
+            "minecraft:red_wool",
+            "create:sail_frame",
+            "create:white_sail",
+            "create:black_sail",
+            "simulated:light_blue_symmetric_sail",
+        ] {
             assert!(is_sail(&State::new(name)), "{name}");
         }
-        for name in ["minecraft:red_carpet", "minecraft:stone", "create:andesite_casing", "minecraft:sail", "simulated:fake_symmetric_sail"] {
+        for name in [
+            "minecraft:red_carpet",
+            "minecraft:stone",
+            "create:andesite_casing",
+            "minecraft:sail",
+            "simulated:fake_symmetric_sail",
+        ] {
             assert!(!is_sail(&State::new(name)), "{name}");
         }
-        let states = [State::new("minecraft:white_wool"), State::new("minecraft:stone"), State::new("create:sail_frame")];
+        let states = [
+            State::new("minecraft:white_wool"),
+            State::new("minecraft:stone"),
+            State::new("create:sail_frame"),
+        ];
         assert_eq!(count_sails(&states), 2);
     }
 
@@ -363,14 +427,29 @@ mod tests {
             .iter()
             .map(|(p, name)| (*p, State::new(name).with("facing", "up")))
             .collect();
-        move |p| Some(map.get(&p).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+        move |p| {
+            Some(
+                map.get(&p)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
+        }
     }
 
     #[test]
     fn dyeing_changes_the_block_itself_first() {
-        let read = sails(&[([0, 0, 0], "create:white_sail"), ([1, 0, 0], "create:white_sail")]);
+        let read = sails(&[
+            ([0, 0, 0], "create:white_sail"),
+            ([1, 0, 0], "create:white_sail"),
+        ]);
         let changes = apply_dye(&read, [0, 0, 0], [0.0; 3], Some("red"));
-        assert_eq!(changes, vec![([0, 0, 0], State::new("create:red_sail").with("facing", "up"))]);
+        assert_eq!(
+            changes,
+            vec![(
+                [0, 0, 0],
+                State::new("create:red_sail").with("facing", "up")
+            )]
+        );
         // Shears take the canvas off.
         let changes = apply_dye(&read, [0, 0, 0], [0.0; 3], None);
         assert_eq!(changes[0].1.name, FRAME);
@@ -416,9 +495,19 @@ mod tests {
         let (at, facing) = row_offset(Dir::Up, [0, 0, 0], [0.0, 0.0, 0.45], &free).unwrap();
         assert_eq!(facing, Dir::Up);
         assert_ne!(at, [0, 0, 1]);
-        assert_eq!(row_offset(Dir::Up, [0, 0, 0], [0.45, 0.0, 0.0], &|_| true).unwrap().0, [1, 0, 0]);
+        assert_eq!(
+            row_offset(Dir::Up, [0, 0, 0], [0.45, 0.0, 0.0], &|_| true)
+                .unwrap()
+                .0,
+            [1, 0, 0]
+        );
         // Never along the facing.
-        assert!(row_offset(Dir::Up, [0, 0, 0], [0.0, 0.5, 0.0], &|_| true).unwrap().0[1] == 0);
+        assert!(
+            row_offset(Dir::Up, [0, 0, 0], [0.0, 0.5, 0.0], &|_| true)
+                .unwrap()
+                .0[1]
+                == 0
+        );
         assert!(row_offset(Dir::Up, [0, 0, 0], [0.0; 3], &|_| false).is_none());
     }
 

@@ -52,10 +52,16 @@ pub fn body(facing: Dir, slope: Slope, part: Part) -> Body {
         std::mem::swap(&mut start, &mut end);
     }
     Body {
-        y: (horizontal_angle(facing) + if upward { 180.0 } else { 0.0 } + if sideways { 270.0 } else { 0.0 })
+        y: (horizontal_angle(facing)
+            + if upward { 180.0 } else { 0.0 }
+            + if sideways { 270.0 } else { 0.0 })
             % 360.0,
         z: if sideways { 90.0 } else { 0.0 },
-        x: if !diagonal && slope != Slope::Horizontal { 90.0 } else { 0.0 },
+        x: if !diagonal && slope != Slope::Horizontal {
+            90.0
+        } else {
+            0.0
+        },
         start,
         end,
         diagonal,
@@ -126,8 +132,14 @@ pub fn casing(facing: Dir, slope: Slope, part: Part) -> CasingPose {
         + if vertical { 90 } else { 0 })
     .rem_euclid(360);
     let mut part = part;
-    if (vertical && negative || downward || sideways && negative) && !matches!(part, Part::Middle | Part::Pulley) {
-        part = if part == Part::End { Part::Start } else { Part::End };
+    if (vertical && negative || downward || sideways && negative)
+        && !matches!(part, Part::Middle | Part::Pulley)
+    {
+        part = if part == Part::End {
+            Part::Start
+        } else {
+            Part::End
+        };
     }
     // A vertical casing is the sideways model, turned.
     let kind = match slope {
@@ -179,7 +191,12 @@ mod tests {
 
     #[test]
     fn a_horizontal_belt_is_only_turned_to_its_facing() {
-        for (facing, angle) in [(Dir::South, 0.0), (Dir::East, 90.0), (Dir::North, 180.0), (Dir::West, 270.0)] {
+        for (facing, angle) in [
+            (Dir::South, 0.0),
+            (Dir::East, 90.0),
+            (Dir::North, 180.0),
+            (Dir::West, 270.0),
+        ] {
             let b = body(facing, Slope::Horizontal, Part::Middle);
             assert_eq!((b.y, b.z, b.x), (angle, 0.0, 0.0));
             assert!(!b.diagonal && !b.start && !b.end);
@@ -215,11 +232,26 @@ mod tests {
 
     #[test]
     fn the_models_follow_the_part_and_the_slope() {
-        assert_eq!(partial(false, true, false, false), "create:block/belt/start");
-        assert_eq!(partial(false, false, true, true), "create:block/belt/end_bottom");
-        assert_eq!(partial(false, false, false, true), "create:block/belt/middle_bottom");
-        assert_eq!(partial(true, true, false, false), "create:block/belt/diagonal_start");
-        assert_eq!(partial(true, false, false, true), "create:block/belt/diagonal_middle");
+        assert_eq!(
+            partial(false, true, false, false),
+            "create:block/belt/start"
+        );
+        assert_eq!(
+            partial(false, false, true, true),
+            "create:block/belt/end_bottom"
+        );
+        assert_eq!(
+            partial(false, false, false, true),
+            "create:block/belt/middle_bottom"
+        );
+        assert_eq!(
+            partial(true, true, false, false),
+            "create:block/belt/diagonal_start"
+        );
+        assert_eq!(
+            partial(true, false, false, true),
+            "create:block/belt/diagonal_middle"
+        );
         let models = body_models();
         assert_eq!(models.len(), 9, "{models:?}");
         assert!(models.contains(&"create:block/belt/diagonal_end".to_owned()));
@@ -290,7 +322,11 @@ mod tests {
             );
             assert_eq!(
                 got,
-                CasingPose { model: format!("create:block/belt_casing/{model}"), x: *x, y: *y },
+                CasingPose {
+                    model: format!("create:block/belt_casing/{model}"),
+                    x: *x,
+                    y: *y
+                },
                 "{facing} {slope} {part}"
             );
         }
@@ -309,7 +345,10 @@ mod tests {
                     assert!(listed.contains(&casing(facing, slope, part).model));
                     let b = body(facing, slope, part);
                     assert!(body_models().contains(&partial(b.diagonal, b.start, b.end, false)));
-                    assert!(body_models().contains(&partial(b.diagonal, b.start, b.end, true)) || b.diagonal);
+                    assert!(
+                        body_models().contains(&partial(b.diagonal, b.start, b.end, true))
+                            || b.diagonal
+                    );
                 }
             }
         }

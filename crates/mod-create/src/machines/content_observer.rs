@@ -26,13 +26,13 @@
 //!   tick after its countdown ends, as Create's scheduled tick does, but neighbour updates come
 //!   from Horizon's `set_block_property`.
 
-use create_kinetics::rules::content_observer::{self as rules, BLOCK_DELAY, DEFAULT_DELAY};
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
     Compound, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, PlaceBlockEvent,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::content_observer::{self as rules, BLOCK_DELAY, DEFAULT_DELAY};
+use create_kinetics::{Dir, Pos};
 
 use super::chute_inv::Filter;
 use super::content_observer_target::{self as target, OBSERVER, Which};
@@ -57,7 +57,10 @@ fn new_entity() -> Compound {
     let mut nbt = Compound::new();
     super::chute_inv::write_filter(
         &mut nbt,
-        &Filter { item: None, amount: create_kinetics::rules::chute::Amount::default() },
+        &Filter {
+            item: None,
+            amount: create_kinetics::rules::chute::Amount::default(),
+        },
     );
     nbt.insert(TURN_OFF.into(), Tag::Int(0));
     nbt
@@ -82,9 +85,9 @@ fn detect(host: &mut dyn Host, pos: Pos, now: i64, turn_off: i32, filter: &Filte
     if name == belt::ID {
         let mut found = false;
         belt::edit_items(host, at, &mut |_, lane, items| {
-            found = items
-                .iter()
-                .any(|item| rules::on_block(lane.index, item.pos) && filter.test_static(&item.stack));
+            found = items.iter().any(|item| {
+                rules::on_block(lane.index, item.pos) && filter.test_static(&item.stack)
+            });
             false
         });
         // `turnOffTicks == 6`: an item seen the tick the block lit does not light it again.
@@ -114,7 +117,10 @@ fn detect(host: &mut dyn Host, pos: Pos, now: i64, turn_off: i32, filter: &Filte
     if let Some(tanks) = target::read_tanks(host, at)
         && tanks.iter().any(|tank| {
             tank.amount > 0
-                && tank.fluid.as_deref().is_some_and(|fluid| target::passes_fluid(&filter, fluid))
+                && tank
+                    .fluid
+                    .as_deref()
+                    .is_some_and(|fluid| target::passes_fluid(&filter, fluid))
         })
     {
         return Some(DEFAULT_DELAY);

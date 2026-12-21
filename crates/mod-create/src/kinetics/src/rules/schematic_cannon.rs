@@ -16,8 +16,8 @@
 use crate::rules::contraption::State;
 use crate::rules::schematic_nbt::Nbt;
 use crate::rules::schematic_printer::{
-    Candidate, Checklist, Existing, Printer, Requirement, conductor, has_block_entity, is_air, placement_state,
-    should_ignore,
+    Candidate, Checklist, Existing, Printer, Requirement, conductor, has_block_entity, is_air,
+    placement_state, should_ignore,
 };
 use crate::rules::schematic_structure::Pos;
 
@@ -59,7 +59,12 @@ impl RunState {
 }
 
 /// `ConfigureSchematicannonPacket.Option` for the replace mode (its ordinals are the mode).
-pub const REPLACE_MODES: [&str; 4] = ["dont_replace", "replace_solid", "replace_any", "replace_empty"];
+pub const REPLACE_MODES: [&str; 4] = [
+    "dont_replace",
+    "replace_solid",
+    "replace_any",
+    "replace_empty",
+];
 
 /// What the Schematicannon's screen says for each status, in `en_us` (`create.schematicannon.status.*`).
 pub fn status_text(status: &str) -> &'static str {
@@ -178,33 +183,66 @@ impl Flying {
 
 /// Where a flying block is drawn, relative to the cannon's block, and how far it has turned
 /// (`SchematicannonRenderer.renderLaunchedBlocks`). `None` once it has landed.
-pub fn flight_pose(cannon: Pos, flying: &Flying, now: i64, partial: f64) -> Option<([f64; 3], f64)> {
+pub fn flight_pose(
+    cannon: Pos,
+    flying: &Flying,
+    now: i64,
+    partial: f64,
+) -> Option<([f64; 3], f64)> {
     let remaining = flying.remaining(now);
     if remaining == 0 {
         return None;
     }
     let total = f64::from(flying.total_ticks);
-    let start = [f64::from(cannon[0]) + 0.5, f64::from(cannon[1]) + 1.5, f64::from(cannon[2]) + 0.5];
+    let start = [
+        f64::from(cannon[0]) + 0.5,
+        f64::from(cannon[1]) + 1.5,
+        f64::from(cannon[2]) + 0.5,
+    ];
     let target = [
         f64::from(flying.target[0]) + 0.5,
         f64::from(flying.target[1]) + 0.5,
         f64::from(flying.target[2]) + 0.5,
     ];
-    let distance = [target[0] - start[0], target[1] - start[1], target[2] - start[2]];
+    let distance = [
+        target[0] - start[0],
+        target[1] - start[1],
+        target[2] - start[2],
+    ];
     let y_difference = target[1] - start[1];
     let length = (distance[0].powi(2) + distance[1].powi(2) + distance[2].powi(2)).sqrt();
     let throw_height = length * 0.6 + y_difference;
     let lift = [distance[0], distance[1] + throw_height, distance[2]];
-    let lift_length = (lift[0].powi(2) + lift[1].powi(2) + lift[2].powi(2)).sqrt().max(1e-9);
-    let offset = [lift[0] / lift_length * 2.0, lift[1] / lift_length * 2.0, lift[2] / lift_length * 2.0];
-    let start = [start[0] + offset[0], start[1] + offset[1], start[2] + offset[2]];
+    let lift_length = (lift[0].powi(2) + lift[1].powi(2) + lift[2].powi(2))
+        .sqrt()
+        .max(1e-9);
+    let offset = [
+        lift[0] / lift_length * 2.0,
+        lift[1] / lift_length * 2.0,
+        lift[2] / lift_length * 2.0,
+    ];
+    let start = [
+        start[0] + offset[0],
+        start[1] + offset[1],
+        start[2] + offset[2],
+    ];
     let y_difference = target[1] - start[1];
     let progress = (total - (f64::from(remaining) + 1.0 - partial)) / total;
-    let xz = [(target[0] - start[0]) * progress, (target[2] - start[2]) * progress];
+    let xz = [
+        (target[0] - start[0]) * progress,
+        (target[2] - start[2]) * progress,
+    ];
     // A bezier for the height.
     let t = progress;
     let y = 2.0 * (1.0 - t) * t * throw_height + t * t * y_difference;
-    Some(([xz[0] + 0.5 + offset[0], y + 1.5 + offset[1], xz[1] + 0.5 + offset[2]], 360.0 * t))
+    Some((
+        [
+            xz[0] + 0.5 + offset[0],
+            y + 1.5 + offset[1],
+            xz[1] + 0.5 + offset[2],
+        ],
+        360.0 * t,
+    ))
 }
 
 /// `SchematicannonRenderer.getCannonAngles`: the yaw and pitch in degrees. `target` is the
@@ -219,11 +257,21 @@ pub fn cannon_angles(
     let Some(target) = target else {
         return (default_yaw, 40.0);
     };
-    let at = |p: Pos| [f64::from(p[0] - cannon[0]), f64::from(p[1] - cannon[1]), f64::from(p[2] - cannon[2])];
+    let at = |p: Pos| {
+        [
+            f64::from(p[0] - cannon[0]),
+            f64::from(p[1] - cannon[1]),
+            f64::from(p[2] - cannon[2]),
+        ]
+    };
     let mut diff = at(target);
     if let Some(previous) = previous {
         let (a, b) = (at(previous), at(target));
-        diff = [a[0] + (b[0] - a[0]) * partial, a[1] + (b[1] - a[1]) * partial, a[2] + (b[2] - a[2]) * partial];
+        diff = [
+            a[0] + (b[0] - a[0]) * partial,
+            a[1] + (b[1] - a[1]) * partial,
+            a[2] + (b[2] - a[2]) * partial,
+        ];
     }
     let yaw = diff[0].atan2(diff[2]).to_degrees();
     let distance = (diff[0] * diff[0] + diff[2] * diff[2]).sqrt();
@@ -264,7 +312,8 @@ pub fn safe_block_entity_data(state: &State, nbt: &Nbt) -> Option<Nbt> {
             | "create:sticky_mechanical_piston"
             | "create:windmill_bearing"
     );
-    let sign = name.starts_with("minecraft:") && (path.ends_with("_sign") || path.ends_with("_hanging_sign"));
+    let sign = name.starts_with("minecraft:")
+        && (path.ends_with("_sign") || path.ends_with("_hanging_sign"));
     if !create_safe && !sign {
         return None;
     }
@@ -333,7 +382,11 @@ impl Cannon {
 
     /// `getShotsPerGunpowder`.
     pub fn shots_per_gunpowder(&self) -> i32 {
-        if self.has_creative_crate { 0 } else { SHOTS_PER_GUNPOWDER }
+        if self.has_creative_crate {
+            0
+        } else {
+            SHOTS_PER_GUNPOWDER
+        }
     }
 
     /// `ConfigureSchematicannonPacket`'s play, pause and stop.
@@ -359,7 +412,10 @@ impl Cannon {
         if d < 4 {
             return false;
         }
-        let other_entity = c.to_replace_other.as_ref().is_some_and(|o| o.has_block_entity);
+        let other_entity = c
+            .to_replace_other
+            .as_ref()
+            .is_some_and(|o| o.has_block_entity);
         if !self.replace_block_entities && (c.to_replace.has_block_entity || other_entity) {
             return false;
         }
@@ -368,7 +424,10 @@ impl Cannon {
         }
         let placing_air = is_air(&c.state);
         let replace_conductor = conductor(&c.to_replace.state);
-        let other_conductor = c.to_replace_other.as_ref().is_some_and(|o| conductor(&o.state));
+        let other_conductor = c
+            .to_replace_other
+            .as_ref()
+            .is_some_and(|o| conductor(&o.state));
         match self.replace_mode {
             3 => true,
             2 => !placing_air,
@@ -389,8 +448,12 @@ impl Cannon {
                 let mut io = io_cell.borrow_mut();
                 io.is_loaded(pos).then(|| io.world(pos))
             };
-            let placed =
-                printer.count_requirements(&mut world, &|c| cannon.should_place(c, &exists), &exists, &mut checklist);
+            let placed = printer.count_requirements(
+                &mut world,
+                &|c| cannon.should_place(c, &exists),
+                &exists,
+                &mut checklist,
+            );
             self.blocks_to_place = self.blocks_placed + placed;
         }
         self.checklist = checklist;
@@ -445,7 +508,12 @@ impl Cannon {
     }
 
     /// `initializePrinter`.
-    fn initialize_printer(&mut self, printer: &mut Option<Printer>, io: &mut dyn Io, effects: &mut Vec<Effect>) {
+    fn initialize_printer(
+        &mut self,
+        printer: &mut Option<Printer>,
+        io: &mut dyn Io,
+        effects: &mut Vec<Effect>,
+    ) {
         match io.blueprint() {
             // `!blueprint.has(SCHEMATIC_ANCHOR)`: an empty slot has none either.
             Blueprint::Invalid | Blueprint::Empty => {
@@ -482,7 +550,9 @@ impl Cannon {
             return;
         };
         // `printer.getAnchor().closerThan(getBlockPos(), MAX_ANCHOR_DISTANCE)`.
-        let d: i64 = (0..3).map(|i| i64::from(loaded.anchor[i] - self.pos[i]).pow(2)).sum();
+        let d: i64 = (0..3)
+            .map(|i| i64::from(loaded.anchor[i] - self.pos[i]).pow(2))
+            .sum();
         if d >= i64::from(MAX_ANCHOR_DISTANCE) * i64::from(MAX_ANCHOR_DISTANCE) {
             self.state = RunState::Stopped;
             self.status = "targetOutsideRange".to_owned();
@@ -514,7 +584,12 @@ impl Cannon {
 
     /// `tickPrinter`: one step. The glue calls it again, up to [`SKIPS_PER_TICK`] times, while
     /// `block_skipped` is set.
-    pub fn tick_printer(&mut self, printer: &mut Option<Printer>, io: &mut dyn Io, now: i64) -> Vec<Effect> {
+    pub fn tick_printer(
+        &mut self,
+        printer: &mut Option<Printer>,
+        io: &mut dyn Io,
+        now: i64,
+    ) -> Vec<Effect> {
         let mut effects = Vec::new();
         self.block_skipped = false;
         let blueprint = io.blueprint();
@@ -594,7 +669,9 @@ impl Cannon {
         let place = {
             let mut world = |pos: Pos| io_cell.borrow_mut().world(pos);
             let item_exists = |item: &str| io_cell.borrow().item_exists(item);
-            print.should_place(target, true, &mut world, &|c| cannon.should_place(c, &item_exists))
+            print.should_place(target, true, &mut world, &|c| {
+                cannon.should_place(c, &item_exists)
+            })
         };
         let io = io_cell.into_inner();
         if needs == Requirement::Invalid || !place {
@@ -633,9 +710,21 @@ impl Cannon {
         // Success: launch the block.
         self.state = RunState::Running;
         let state = crate::rules::schematic_printer::zero_age(&print.state_at(target));
-        let rel = [target[0] - print.anchor[0], target[1] - print.anchor[1], target[2] - print.anchor[2]];
-        let data = print.layout.nbt(rel).and_then(|nbt| safe_block_entity_data(&state, nbt));
-        self.status = if state.name != "minecraft:air" { "placing" } else { "clearing" }.to_owned();
+        let rel = [
+            target[0] - print.anchor[0],
+            target[1] - print.anchor[1],
+            target[2] - print.anchor[2],
+        ];
+        let data = print
+            .layout
+            .nbt(rel)
+            .and_then(|nbt| safe_block_entity_data(&state, nbt));
+        self.status = if state.name != "minecraft:air" {
+            "placing"
+        } else {
+            "clearing"
+        }
+        .to_owned();
         self.launch(target, icon.unwrap_or_default(), state, data, now);
         effects.push(Effect::Fired);
         self.printer_cooldown = DELAY;
@@ -651,13 +740,22 @@ impl Cannon {
             self.blocks_placed += 1;
         }
         let total = Flying::ticks_for_distance(self.pos, target);
-        self.flying.push(Flying { launched: now, total_ticks: total, target, icon, state, data });
+        self.flying.push(Flying {
+            launched: now,
+            total_ticks: total,
+            target,
+            icon,
+            state,
+            data,
+        });
     }
 
     /// `tickFlyingBlocks` on the server: the blocks that have landed, to be placed
     /// (`LaunchedItem.place`).
     pub fn landed(&mut self, now: i64) -> Vec<Flying> {
-        let (done, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying).into_iter().partition(|f| f.landed(now));
+        let (done, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)
+            .into_iter()
+            .partition(|f| f.landed(now));
         self.flying = flying;
         done
     }
@@ -670,7 +768,10 @@ impl Cannon {
     /// Whether a block entity is held by this block: used for `Existing`.
     pub fn existing(state: State, own_block_entity: bool) -> Existing {
         let has_block_entity = has_block_entity(&state, own_block_entity);
-        Existing { state, has_block_entity }
+        Existing {
+            state,
+            has_block_entity,
+        }
     }
 
     /// The counts the summary shows: the running ones, or after a print the totals it finished with (Create's own
@@ -692,7 +793,11 @@ impl Cannon {
             self.state.name().to_lowercase(),
             placed,
             total,
-            if self.has_creative_crate { "unlimited".to_owned() } else { self.remaining_fuel.max(0).to_string() },
+            if self.has_creative_crate {
+                "unlimited".to_owned()
+            } else {
+                self.remaining_fuel.max(0).to_string()
+            },
         )];
         if let Some(item) = &self.missing_item {
             lines.push(format!("Missing: {item}"));
@@ -700,8 +805,16 @@ impl Cannon {
         lines.push(format!(
             "Settings: {}, {} missing blocks, {} block entities",
             REPLACE_MODES[self.replace_mode.clamp(0, 3) as usize],
-            if self.skip_missing { "skip" } else { "wait for" },
-            if self.replace_block_entities { "replace" } else { "keep" },
+            if self.skip_missing {
+                "skip"
+            } else {
+                "wait for"
+            },
+            if self.replace_block_entities {
+                "replace"
+            } else {
+                "keep"
+            },
         ));
         lines
     }
@@ -729,14 +842,25 @@ mod tests {
 
     impl Fake {
         fn new(blocks: &[(Pos, &str)]) -> Self {
-            let mut template = Template { size: [3, 1, 3], ..Template::default() };
+            let mut template = Template {
+                size: [3, 1, 3],
+                ..Template::default()
+            };
             for (pos, text) in blocks {
                 let state = State::parse(text);
-                let index = template.palette.iter().position(|s| *s == state).unwrap_or_else(|| {
-                    template.palette.push(state.clone());
-                    template.palette.len() - 1
+                let index = template
+                    .palette
+                    .iter()
+                    .position(|s| *s == state)
+                    .unwrap_or_else(|| {
+                        template.palette.push(state.clone());
+                        template.palette.len() - 1
+                    });
+                template.blocks.push(Block {
+                    pos: *pos,
+                    state: index,
+                    nbt: None,
                 });
-                template.blocks.push(Block { pos: *pos, state: index, nbt: None });
             }
             Fake {
                 blueprint: Blueprint::Deployed,
@@ -759,13 +883,23 @@ mod tests {
             self.output_empty
         }
         fn load(&mut self) -> Result<Printer, LoadError> {
-            Ok(Printer::new(self.anchor, Layout::new(&self.template, Rotation::None, Mirror::None)))
+            Ok(Printer::new(
+                self.anchor,
+                Layout::new(&self.template, Rotation::None, Mirror::None),
+            ))
         }
         fn is_loaded(&self, pos: Pos) -> bool {
             !self.unloaded.contains(&pos)
         }
         fn world(&mut self, pos: Pos) -> Existing {
-            Existing { state: self.world.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")), has_block_entity: false }
+            Existing {
+                state: self
+                    .world
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+                has_block_entity: false,
+            }
         }
         fn item_exists(&self, _: &str) -> bool {
             true
@@ -790,11 +924,18 @@ mod tests {
     }
 
     /// Runs the cannon for `ticks` game ticks like the block entity does, placing what lands.
-    fn run(cannon: &mut Cannon, printer: &mut Option<Printer>, io: &mut Fake, from: i64, ticks: i64) -> Vec<Effect> {
+    fn run(
+        cannon: &mut Cannon,
+        printer: &mut Option<Printer>,
+        io: &mut Fake,
+        from: i64,
+        ticks: i64,
+    ) -> Vec<Effect> {
         let mut all = Vec::new();
         for now in from..from + ticks {
             for landed in cannon.landed(now) {
-                io.world.insert(landed.target, Cannon::landing_state(&landed));
+                io.world
+                    .insert(landed.target, Cannon::landing_state(&landed));
             }
             let mut step = cannon.tick_loader(printer, io);
             cannon.refill_fuel_if_possible(io, &mut step);
@@ -818,7 +959,10 @@ mod tests {
 
     #[test]
     fn a_cannon_starts_paused_then_prints_when_played_and_stops_when_done() {
-        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:dirt")]);
+        let mut io = Fake::new(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([1, 0, 0], "minecraft:dirt"),
+        ]);
         io.stock.insert("minecraft:stone".into(), 5);
         io.stock.insert("minecraft:dirt".into(), 5);
         io.fuel = 1;
@@ -834,8 +978,14 @@ mod tests {
         assert_eq!(cannon.status, "ready");
         cannon.play();
         let effects = run(&mut cannon, &mut printer, &mut io, 2, 200);
-        assert_eq!(io.world.get(&[10, 0, 10]).map(|s| s.name.as_str()), Some("minecraft:stone"));
-        assert_eq!(io.world.get(&[11, 0, 10]).map(|s| s.name.as_str()), Some("minecraft:dirt"));
+        assert_eq!(
+            io.world.get(&[10, 0, 10]).map(|s| s.name.as_str()),
+            Some("minecraft:stone")
+        );
+        assert_eq!(
+            io.world.get(&[11, 0, 10]).map(|s| s.name.as_str()),
+            Some("minecraft:dirt")
+        );
         // Two shots, the finish and the schematic put into the output.
         assert_eq!(effects.iter().filter(|e| **e == Effect::Fired).count(), 2);
         assert!(effects.contains(&Effect::FinishSound));
@@ -845,7 +995,11 @@ mod tests {
         // Create's counters are back to 0 once finished; the summary keeps what the print did (play-test 2026-11-30:
         // it read "0 / 0 blocks placed").
         assert_eq!((cannon.blocks_placed, cannon.blocks_to_place), (0, 0));
-        assert!(cannon.summary()[0].contains("2 / 2 blocks placed"), "{}", cannon.summary()[0]);
+        assert!(
+            cannon.summary()[0].contains("2 / 2 blocks placed"),
+            "{}",
+            cannon.summary()[0]
+        );
         assert_eq!(io.stock["minecraft:stone"], 4);
         // One gunpowder was burned.
         assert_eq!(io.fuel, 0);
@@ -854,7 +1008,11 @@ mod tests {
 
     #[test]
     fn shots_are_ten_ticks_apart() {
-        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:stone"), ([2, 0, 0], "minecraft:stone")]);
+        let mut io = Fake::new(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([1, 0, 0], "minecraft:stone"),
+            ([2, 0, 0], "minecraft:stone"),
+        ]);
         io.stock.insert("minecraft:stone".into(), 5);
         io.fuel = 1;
         let mut cannon = Cannon::new([0, 0, 0]);
@@ -871,12 +1029,20 @@ mod tests {
         }
         assert_eq!(shots.len(), 3);
         // `schematicannonDelay` ticks of cooldown between shots.
-        assert!(shots.windows(2).all(|w| w[1] - w[0] == i64::from(DELAY) + 1), "{shots:?}");
+        assert!(
+            shots
+                .windows(2)
+                .all(|w| w[1] - w[0] == i64::from(DELAY) + 1),
+            "{shots:?}"
+        );
     }
 
     #[test]
     fn a_missing_item_pauses_it_and_a_skip_goes_on() {
-        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:dirt")]);
+        let mut io = Fake::new(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([1, 0, 0], "minecraft:dirt"),
+        ]);
         io.stock.insert("minecraft:dirt".into(), 1);
         io.fuel = 1;
         let mut cannon = Cannon::new([0, 0, 0]);
@@ -895,7 +1061,10 @@ mod tests {
         run(&mut cannon, &mut printer, &mut io, 52, 100);
         assert_eq!(io.world.len(), 2);
         // The same with skipping on: it passes the block it can't make.
-        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:dirt")]);
+        let mut io = Fake::new(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([1, 0, 0], "minecraft:dirt"),
+        ]);
         io.stock.insert("minecraft:dirt".into(), 1);
         io.fuel = 1;
         let mut cannon = Cannon::new([0, 0, 0]);
@@ -906,7 +1075,10 @@ mod tests {
         cannon.play();
         run(&mut cannon, &mut printer, &mut io, 2, 100);
         assert_eq!(io.world.len(), 1);
-        assert_eq!(io.world.get(&[11, 0, 10]).map(|s| s.name.as_str()), Some("minecraft:dirt"));
+        assert_eq!(
+            io.world.get(&[11, 0, 10]).map(|s| s.name.as_str()),
+            Some("minecraft:dirt")
+        );
         assert_eq!(cannon.status, "finished");
     }
 
@@ -984,7 +1156,11 @@ mod tests {
         // The next tick settles it at idle, as Create's does.
         let effects = [effects, run(&mut cannon, &mut printer, &mut io, 1, 2)].concat();
         assert_eq!(cannon.status, "idle");
-        assert!(!effects.iter().any(|e| matches!(e, Effect::ClearBlueprint { .. })));
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::ClearBlueprint { .. }))
+        );
     }
 
     #[test]
@@ -996,7 +1172,10 @@ mod tests {
         let candidate = |wanted: &State, there: &State| Candidate {
             target: [10, 0, 10],
             state: wanted.clone(),
-            to_replace: Existing { state: there.clone(), has_block_entity: false },
+            to_replace: Existing {
+                state: there.clone(),
+                has_block_entity: false,
+            },
             to_replace_other: None,
             is_normal_cube: conductor(wanted),
         };
@@ -1039,7 +1218,10 @@ mod tests {
         let (yaw, _) = cannon_angles([0, 0, 0], Some([10, 0, 0]), None, 0.0, 0.0);
         assert!((yaw - 90.0).abs() < 1e-9);
         // With no target it rests at its yaw and 40 degrees.
-        assert_eq!(cannon_angles([0, 0, 0], None, None, 0.0, 135.0), (135.0, 40.0));
+        assert_eq!(
+            cannon_angles([0, 0, 0], None, None, 0.0, 135.0),
+            (135.0, 40.0)
+        );
         // The previous target blends in.
         let (yaw, _) = cannon_angles([0, 0, 0], Some([0, 0, 10]), Some([10, 0, 0]), 0.5, 0.0);
         assert!((yaw - 45.0).abs() < 1e-9);

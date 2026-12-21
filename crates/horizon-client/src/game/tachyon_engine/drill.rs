@@ -16,8 +16,14 @@ pub(super) const DRILL: &str = "create:mechanical_drill";
 /// `BlockBreakingKineticBlockEntity.isBreakable`: not air, not a fluid, not
 /// unbreakable (hardness -1).
 pub(super) fn breakable(name: &str, hardness: f32) -> bool {
-    let air = matches!(name, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air");
-    let fluid = matches!(name, "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column");
+    let air = matches!(
+        name,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    );
+    let fluid = matches!(
+        name,
+        "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
+    );
     !air && !fluid && hardness >= 0.0
 }
 
@@ -64,7 +70,9 @@ impl super::super::GameLevel<'_> {
         for d in Dir::ALL {
             let o = d.offset();
             let there = self.world.block(p.x + o[0], p.y + o[1], p.z + o[2]);
-            let Some(s) = self.registry.state(there) else { continue };
+            let Some(s) = self.registry.state(there) else {
+                continue;
+            };
             let part = super::part_of(&s.name, |k| s.properties.get(k).map(String::as_str));
             if !part.is_some_and(|part| part.shaft_toward(d.opposite())) {
                 continue;
@@ -75,7 +83,11 @@ impl super::super::GameLevel<'_> {
             }
             preferred = Some(d);
         }
-        let facing = facing(preferred, looking(context.yaw, context.pitch), context.sneaking);
+        let facing = facing(
+            preferred,
+            looking(context.yaw, context.pitch),
+            context.sneaking,
+        );
         if let Some(placed) = self.native_state_with_property(state, "facing", facing.name()) {
             *answer = Some(Some(placed));
         }

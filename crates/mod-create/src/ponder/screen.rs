@@ -346,7 +346,11 @@ impl Viewer {
                     && contains(grid.main_tile(), at)
                     && let Some(Open::Story(scene, item)) = card.action
                 {
-                    self.push(Page::Imported(Showing::new(scene, now, Some((scene, item)))));
+                    self.push(Page::Imported(Showing::new(
+                        scene,
+                        now,
+                        Some((scene, item)),
+                    )));
                     return false;
                 }
                 if page > 0 && contains(layout.page(false), at) {
@@ -943,8 +947,7 @@ pub fn draw(
                         &tag.icon,
                         Some(&tag.id),
                     );
-                    let y = (grid.center + 14.0 * grid.rows as f32 + 13.0)
-                        .min(h - 66.0);
+                    let y = (grid.center + 14.0 * grid.rows as f32 + 13.0).min(h - 66.0);
                     centered_box(host, batch, w * 0.5, y, w * 0.45, &tag.description);
                 }
                 _ => heading(

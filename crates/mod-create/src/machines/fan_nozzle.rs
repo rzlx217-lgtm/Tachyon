@@ -12,12 +12,12 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::{fan, fan_nozzle as nozzle};
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow,
     Hooks, Host, LevelHost, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::{fan, fan_nozzle as nozzle};
+use create_kinetics::{Dir, Pos};
 
 use super::fan::{ID as FAN, body, meets, set_velocity};
 use crate::{kinetic, util};
@@ -104,7 +104,8 @@ fn tick(host: &mut dyn Host, pos: Pos) {
     };
     // `NozzleBlock.canSurvive`: a fan behind it whose air leaves by the nozzle's side.
     let fan_pos = offset(pos, facing.opposite());
-    let on_fan = host.block(fan_pos) == FAN && util::facing(host, fan_pos, "facing") == Some(facing);
+    let on_fan =
+        host.block(fan_pos) == FAN && util::facing(host, fan_pos, "facing") == Some(facing);
     if !on_fan {
         nozzles().remove(&key);
         host.destroy_block(pos, None, false);
@@ -116,7 +117,11 @@ fn tick(host: &mut dyn Host, pos: Pos) {
     let speed = host
         .mod_block_entity(fan_pos)
         .map_or(0.0, |entity| kinetic::speed(&entity));
-    let range = if speed == 0.0 { nozzle::NO_RANGE } else { fan::max_distance(speed) };
+    let range = if speed == 0.0 {
+        nozzle::NO_RANGE
+    } else {
+        fan::max_distance(speed)
+    };
     let pushing = fan::flow_direction(speed, facing) == Some(facing);
 
     let mut state = nozzles().remove(&key).unwrap_or_default();
@@ -136,7 +141,10 @@ fn tick(host: &mut dyn Host, pos: Pos) {
         if !pushing && state.entities.len() > nozzle::MAX_PULLED {
             // Create explodes (without damaging blocks) and discards them all.
             for id in std::mem::take(&mut state.entities) {
-                if host.entity(id).is_some_and(|e| host.entity_kind(e).as_deref() != Some("minecraft:player")) {
+                if host
+                    .entity(id)
+                    .is_some_and(|e| host.entity_kind(e).as_deref() != Some("minecraft:player"))
+                {
                     host.remove_entity(dimension, id);
                 }
             }
@@ -234,7 +242,11 @@ fn look_for_entities(
 
 /// `NozzleBlockEntity.canSee`: a ray from the entity to the nozzle's centre reaches the nozzle.
 fn can_see(host: &dyn Host, pos: Pos, centre: [f64; 3], from: [f64; 3]) -> bool {
-    let dir = [centre[0] - from[0], centre[1] - from[1], centre[2] - from[2]];
+    let dir = [
+        centre[0] - from[0],
+        centre[1] - from[1],
+        centre[2] - from[2],
+    ];
     let length = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
     host.pick_block(from, dir, length + 1.0, false)
         .is_some_and(|hit| [hit.block_x, hit.block_y, hit.block_z] == pos)

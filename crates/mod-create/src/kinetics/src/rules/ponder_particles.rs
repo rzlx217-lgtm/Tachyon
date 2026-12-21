@@ -104,7 +104,9 @@ impl Kind {
     /// (large smoke) rises at gravity -0.1 with friction 0.96, `DustParticleBase` has no gravity and friction 0.96.
     const fn physics(self) -> (f64, f64) {
         match self {
-            Self::Slime | Self::Item | Self::Terrain | Self::Honey | Self::Chocolate => (0.04, 0.98),
+            Self::Slime | Self::Item | Self::Terrain | Self::Honey | Self::Chocolate => {
+                (0.04, 0.98)
+            }
             Self::Spit => (0.04 * 0.5, 0.9),
             Self::LargeSmoke => (-0.04 * 0.1, 0.96),
             Self::Redstone => (0.0, 0.96),
@@ -163,18 +165,31 @@ pub fn glue_burst(pos: [i32; 3], normal: [i32; 3], full_block: bool, rng: &mut R
     let vec = normal.map(f64::from);
     let plane = plane_of(vec);
     let face: [f64; 3] = std::array::from_fn(|i| f64::from(pos[i]) + 0.5 + vec[i] * 0.5);
-    let distance = if full_block { 1.0 } else { 0.25 + 0.25 * (rng.float() - 0.5) };
+    let distance = if full_block {
+        1.0
+    } else {
+        0.25 + 0.25 * (rng.float() - 0.5)
+    };
     let plane = plane.map(|v| v * distance);
     let axis = normal.iter().position(|&v| v != 0).unwrap_or(1);
     (0..if full_block { 40 } else { 15 })
         .map(|_| {
             let mut offset = rotate(plane, 360.0 * rng.float(), axis);
             let length = offset.iter().map(|v| v * v).sum::<f64>().sqrt();
-            let motion = offset.map(|v| if length == 0.0 { 0.0 } else { v / length / 16.0 });
+            let motion = offset.map(|v| {
+                if length == 0.0 {
+                    0.0
+                } else {
+                    v / length / 16.0
+                }
+            });
             if full_block {
                 offset = offset.map(|v| v.clamp(-0.5, 0.5));
             }
-            Spawn { pos: std::array::from_fn(|i| face[i] + offset[i]), motion }
+            Spawn {
+                pos: std::array::from_fn(|i| face[i] + offset[i]),
+                motion,
+            }
         })
         .collect()
 }
@@ -225,20 +240,33 @@ pub fn within_block(centre: [f64; 3], rng: &mut Rng) -> [f64; 3] {
 /// tenth; spit ignores it and moves by the motion plus `(random * 2 - 1) * 0.05`.
 pub fn particle(kind: Kind, spawn: Spawn, rng: &mut Rng) -> Particle {
     let lifetime = kind.lifetime(rng.float());
-    let into_scatter = if matches!(kind, Kind::Redstone | Kind::Terrain) { spawn.motion } else { [0.0; 3] };
-    let scatter: [f64; 3] = std::array::from_fn(|i| into_scatter[i] + (rng.float() * 2.0 - 1.0) * 0.4);
+    let into_scatter = if matches!(kind, Kind::Redstone | Kind::Terrain) {
+        spawn.motion
+    } else {
+        [0.0; 3]
+    };
+    let scatter: [f64; 3] =
+        std::array::from_fn(|i| into_scatter[i] + (rng.float() * 2.0 - 1.0) * 0.4);
     let speed = (rng.float() + rng.float() + 1.0) * 0.15;
     let length = scatter.iter().map(|v| v * v).sum::<f64>().max(1e-18).sqrt();
-    let own: [f64; 3] = std::array::from_fn(|i| scatter[i] / length * speed * 0.4 + if i == 1 { 0.1 } else { 0.0 });
+    let own: [f64; 3] =
+        std::array::from_fn(|i| scatter[i] / length * speed * 0.4 + if i == 1 { 0.1 } else { 0.0 });
     let velocity = match kind {
-        Kind::Slime | Kind::Item | Kind::LargeSmoke => std::array::from_fn(|i| own[i] * 0.1 + spawn.motion[i]),
+        Kind::Slime | Kind::Item | Kind::LargeSmoke => {
+            std::array::from_fn(|i| own[i] * 0.1 + spawn.motion[i])
+        }
         Kind::Redstone => own.map(|v| v * 0.1),
         Kind::Terrain => own,
         // `FluidStackParticle` sets `xd = vx` after the constructor scattered it.
         Kind::Honey | Kind::Chocolate => spawn.motion,
         Kind::Spit => std::array::from_fn(|i| spawn.motion[i] + (rng.float() * 2.0 - 1.0) * 0.05),
     };
-    Particle { kind, pos: spawn.pos, velocity, lifetime }
+    Particle {
+        kind,
+        pos: spawn.pos,
+        velocity,
+        lifetime,
+    }
 }
 
 impl Particle {
@@ -275,7 +303,14 @@ mod tests {
         for _ in 0..100 {
             let motion = jittered([0.0; 3], 0.1, &mut rng);
             assert!(motion.iter().all(|v| v.abs() <= 0.1));
-            let p = particle(Kind::Honey, Spawn { pos: [0.0; 3], motion: motion.map(f64::from) }, &mut rng);
+            let p = particle(
+                Kind::Honey,
+                Spawn {
+                    pos: [0.0; 3],
+                    motion: motion.map(f64::from),
+                },
+                &mut rng,
+            );
             assert_eq!(p.velocity, motion.map(f64::from));
         }
         assert_eq!(jittered([1.0, 2.0, 3.0], 0.0, &mut rng), [1.0, 2.0, 3.0]);
@@ -295,7 +330,11 @@ mod tests {
     fn a_broken_block_throws_64_crumbs_out_of_its_cells() {
         let burst = destroy_burst([2, 1, 3]);
         assert_eq!(burst.len(), 64);
-        assert!(burst.iter().all(|s| (2.0..3.0).contains(&s.pos[0]) && (1.0..2.0).contains(&s.pos[1])));
+        assert!(
+            burst
+                .iter()
+                .all(|s| (2.0..3.0).contains(&s.pos[0]) && (1.0..2.0).contains(&s.pos[1]))
+        );
         // The corner cells go the furthest, each away from the middle.
         assert_eq!(burst[0].motion, [-0.375; 3]);
         assert_eq!(burst[63].motion, [0.375; 3]);
@@ -304,7 +343,14 @@ mod tests {
     #[test]
     fn a_crumb_lives_as_a_break_particle_and_falls_with_gravity_one() {
         let mut rng = Rng::seeded(&[8]);
-        let p = particle(Kind::Terrain, Spawn { pos: [0.0; 3], motion: [0.0; 3] }, &mut rng);
+        let p = particle(
+            Kind::Terrain,
+            Spawn {
+                pos: [0.0; 3],
+                motion: [0.0; 3],
+            },
+            &mut rng,
+        );
         assert!((4.0..=40.0).contains(&p.lifetime));
         assert_eq!(Kind::Terrain.physics(), (0.04, 0.98));
     }
@@ -327,7 +373,14 @@ mod tests {
     #[test]
     fn a_break_particle_keeps_a_tenth_of_its_scatter_and_the_motion_given() {
         let mut rng = Rng::seeded(&[2]);
-        let p = particle(Kind::Item, Spawn { pos: [0.0; 3], motion: [0.5, 0.0, 0.0] }, &mut rng);
+        let p = particle(
+            Kind::Item,
+            Spawn {
+                pos: [0.0; 3],
+                motion: [0.5, 0.0, 0.0],
+            },
+            &mut rng,
+        );
         // The scatter is at most (1 + 1 + 1) * 0.15 * 0.4 = 0.18 long, lifted 0.1: a tenth of it moves the motion little.
         assert!((p.velocity[0] - 0.5).abs() <= 0.018 + 1e-9);
         assert!(p.velocity[1].abs() <= 0.1 * 0.28 + 1e-9);
@@ -373,14 +426,28 @@ mod tests {
     #[test]
     fn a_particle_falls_slows_and_ends_with_its_lifetime() {
         let mut rng = Rng::seeded(&[5]);
-        let p = particle(Kind::Slime, Spawn { pos: [0.0; 3], motion: [0.0625, 0.0, 0.0] }, &mut rng);
+        let p = particle(
+            Kind::Slime,
+            Spawn {
+                pos: [0.0; 3],
+                motion: [0.0625, 0.0, 0.0],
+            },
+            &mut rng,
+        );
         assert!((4.0..=40.0).contains(&p.lifetime));
         let early = p.at(1.0).unwrap();
         let later = p.at(3.0).unwrap();
         assert!(later[1] < early[1] && later[0] > early[0]);
         assert_eq!(p.at(p.lifetime), None);
         // Smoke rises.
-        let smoke = particle(Kind::LargeSmoke, Spawn { pos: [0.0; 3], motion: [0.0; 3] }, &mut rng);
+        let smoke = particle(
+            Kind::LargeSmoke,
+            Spawn {
+                pos: [0.0; 3],
+                motion: [0.0; 3],
+            },
+            &mut rng,
+        );
         assert!(smoke.at(5.0).unwrap()[1] > 0.0 || smoke.lifetime < 6.0);
     }
 

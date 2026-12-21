@@ -41,15 +41,15 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity,
+    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::arm::{self as rules, Angles, Arm, Motion, Phase, SelectionMode};
 use create_kinetics::rules::arm_points::{Mode, Point, PointType};
 use create_kinetics::{Axis, Kind, Node, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent,
-    EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, RightClickBlockEvent,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::arm_world::{self, ArmWorld};
 use crate::{belt, float, int, kinetic, util};
@@ -96,10 +96,13 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// The arms that have filtered their points once since the server started (`updateInteractionPoints`).
-static STARTED: LazyLock<Mutex<HashSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static STARTED: LazyLock<Mutex<HashSet<(String, Pos)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn started() -> std::sync::MutexGuard<'static, HashSet<(String, Pos)>> {
-    STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 // --- the saved state ----------------------------------------------------------------------------
@@ -131,7 +134,9 @@ pub(super) fn floats_of(nbt: &Compound, key: &str) -> Option<[f32; 4]> {
 }
 
 fn floats_tag(values: Option<[f32; 4]>) -> Tag {
-    Tag::List(values.map_or_else(Vec::new, |v| v.iter().map(|f| Tag::Float(f.to_bits())).collect()))
+    Tag::List(values.map_or_else(Vec::new, |v| {
+        v.iter().map(|f| Tag::Float(f.to_bits())).collect()
+    }))
 }
 
 /// The state saved in `nbt` (a client's has what the update tag sent). `now` stands in for a
@@ -144,11 +149,23 @@ pub(super) fn read_saved(nbt: &Compound, now: i64) -> Saved {
     };
     let arm = Arm {
         phase,
-        index: if util::has(nbt, TARGET_INDEX) { int(nbt, TARGET_INDEX) } else { -1 },
+        index: if util::has(nbt, TARGET_INDEX) {
+            int(nbt, TARGET_INDEX)
+        } else {
+            -1
+        },
         progress: float(nbt, PROGRESS).unwrap_or(0.0),
         held,
-        last_input: if util::has(nbt, LAST_INPUT) { int(nbt, LAST_INPUT) } else { -1 },
-        last_output: if util::has(nbt, LAST_OUTPUT) { int(nbt, LAST_OUTPUT) } else { -1 },
+        last_input: if util::has(nbt, LAST_INPUT) {
+            int(nbt, LAST_INPUT)
+        } else {
+            -1
+        },
+        last_output: if util::has(nbt, LAST_OUTPUT) {
+            int(nbt, LAST_OUTPUT)
+        } else {
+            -1
+        },
         mode: SelectionMode::from_ordinal(int(nbt, SCROLL)),
         locked: util::boolean(nbt, POWERED),
     };
@@ -160,13 +177,18 @@ pub(super) fn read_saved(nbt: &Compound, now: i64) -> Saved {
     Saved {
         start: arm.progress,
         arm,
-        since: if util::has(nbt, SYNC_TIME) { util::long(nbt, SYNC_TIME) } else { now },
+        since: if util::has(nbt, SYNC_TIME) {
+            util::long(nbt, SYNC_TIME)
+        } else {
+            now
+        },
         motion,
     }
 }
 
 fn held_tag(held: &Option<ItemStack>) -> Tag {
-    held.as_ref().map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag)
+    held.as_ref()
+        .map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag)
 }
 
 /// Writes the cycle's state, with `progress` as of `now`, key by key where it differs.
@@ -186,7 +208,11 @@ fn write_saved(nbt: &mut Compound, arm: &Arm<ItemStack>, motion: &Motion, now: i
     put(nbt, PROGRESS, Tag::Float(arm.progress.to_bits()));
     put(nbt, SYNC_TIME, Tag::Long(now));
     put(nbt, PREVIOUS, floats_tag(Some(motion.previous.to_array())));
-    put(nbt, PREVIOUS_BASE, Tag::Float(motion.previous_base.to_bits()));
+    put(
+        nbt,
+        PREVIOUS_BASE,
+        Tag::Float(motion.previous_base.to_bits()),
+    );
     put(nbt, TARGET, floats_tag(motion.target.map(Angles::to_array)));
 }
 
@@ -228,7 +254,11 @@ fn read_points(nbt: &Compound, arm: Pos) -> Vec<Point> {
                 Some(Tag::String(name)) => Mode::from_name(&name.to_string_lossy()),
                 _ => Mode::Deposit,
             };
-            Some(Point { ty, pos: [arm[0] + x, arm[1] + y, arm[2] + z], mode })
+            Some(Point {
+                ty,
+                pos: [arm[0] + x, arm[1] + y, arm[2] + z],
+                mode,
+            })
         })
         .collect()
 }
@@ -274,7 +304,10 @@ fn salt(pos: Pos) -> i64 {
 fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     let old_speed = kinetic::speed(entity);
     // `ArmBlock implements ICogWheel` on the Y axis, costing 2 su per RPM.
-    let node = Node { impact: rules::IMPACT, ..Node::passive(Kind::Cogwheel(Axis::Y)) };
+    let node = Node {
+        impact: rules::IMPACT,
+        ..Node::passive(Kind::Cogwheel(Axis::Y))
+    };
     let Some((speed, speed_changed)) = kinetic::tick(host, pos, entity, node) else {
         return; // The network jammed and the block broke.
     };
@@ -333,7 +366,13 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     host.block_entity_sync(pos);
     if events.picked_up {
         let pitch = 0.5 + (util::random() % 1000) as f32 / 4000.0;
-        host.play_sound("minecraft:entity.item.pickup", util::centre(pos), BLOCKS, 0.125, pitch);
+        host.play_sound(
+            "minecraft:entity.item.pickup",
+            util::centre(pos),
+            BLOCKS,
+            0.125,
+            pitch,
+        );
     }
 }
 
@@ -341,7 +380,16 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
 fn update_tag(entity: &ModBlockEntity) -> Compound {
     let nbt = &entity.nbt;
     let mut tag = kinetic::update_tag(entity);
-    for key in [PHASE, POWERED, GOGGLES, TARGET_INDEX, PROGRESS, SYNC_TIME, PREVIOUS_BASE, SCROLL] {
+    for key in [
+        PHASE,
+        POWERED,
+        GOGGLES,
+        TARGET_INDEX,
+        PROGRESS,
+        SYNC_TIME,
+        PREVIOUS_BASE,
+        SCROLL,
+    ] {
         if let Some(value) = util::get(nbt, key) {
             tag.insert(key.into(), value.clone());
         }
@@ -350,9 +398,19 @@ fn update_tag(entity: &ModBlockEntity) -> Compound {
     let targets = matches!(util::get(nbt, POINTS), Some(Tag::List(points)) if !points.is_empty());
     tag.insert("HasTargets".into(), Tag::Byte(i8::from(targets)));
     // Always sent, empty when there is none, so a client drops what it had.
-    tag.insert(HELD.into(), util::get(nbt, HELD).cloned().unwrap_or_else(|| Tag::Compound(Compound::new())));
+    tag.insert(
+        HELD.into(),
+        util::get(nbt, HELD)
+            .cloned()
+            .unwrap_or_else(|| Tag::Compound(Compound::new())),
+    );
     for key in [PREVIOUS, TARGET] {
-        tag.insert(key.into(), util::get(nbt, key).cloned().unwrap_or(Tag::List(Vec::new())));
+        tag.insert(
+            key.into(),
+            util::get(nbt, key)
+                .cloned()
+                .unwrap_or(Tag::List(Vec::new())),
+        );
     }
     tag
 }
@@ -363,7 +421,11 @@ impl Hooks for Arms {
         event.models.extend(MODELS.iter().map(|m| (*m).to_owned()));
     }
 
-    fn block_entity(&self, host: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        host: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| {
             // The constructor: searching, nothing held, progress 0.
             let mut nbt = kinetic::new_entity();
@@ -392,12 +454,19 @@ impl Hooks for Arms {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| update_tag(event.entity))
     }
 
     /// `ArmBlockEntity.createRenderBoundingBox().inflate(3)`.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block == ID {
             for i in 0..3 {
                 event.bounds[i] -= 3.0;
@@ -423,7 +492,11 @@ impl Hooks for Arms {
         }
         let ceiling = util::dir(event.context.face) == create_kinetics::Dir::Down;
         level
-            .state_with_property(event.state, "ceiling", if ceiling { "true" } else { "false" })
+            .state_with_property(
+                event.state,
+                "ceiling",
+                if ceiling { "true" } else { "false" },
+            )
             .map(Some)
     }
 
@@ -453,7 +526,9 @@ impl Hooks for Arms {
             stack.as_ref().is_some_and(|s| &*s.item == "create:goggles")
         };
         if is_goggles(&main) || (main.is_none() && is_goggles(&off)) {
-            let has = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
+            let has = host
+                .mod_block_entity(pos)
+                .is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
             if !has {
                 util::click_taken(host, player.uuid, pos);
                 host.change_mod_block_entity(pos, &mut |e| {
@@ -477,7 +552,8 @@ impl Hooks for Arms {
         // `be.heldItem = EMPTY; be.phase = SEARCH_INPUTS`.
         host.change_mod_block_entity(pos, &mut |e| {
             e.nbt.insert(HELD.into(), Tag::Compound(Compound::new()));
-            e.nbt.insert(PHASE.into(), Tag::String(Phase::SearchInputs.name().into()));
+            e.nbt
+                .insert(PHASE.into(), Tag::String(Phase::SearchInputs.name().into()));
         });
         host.block_entity_sync(pos);
         Flow::Cancel
@@ -525,24 +601,50 @@ mod tests {
         arm.last_input = 1;
         arm.mode = SelectionMode::PreferFirst;
         arm.held = Some(ItemStack::new("minecraft:iron_ingot", 5));
-        let target = Angles { base: 10.0, lower: 20.0, upper: 30.0, head: 40.0 };
-        let motion = Motion { previous: rules::NO_TARGET, previous_base: 7.0, target: Some(target) };
+        let target = Angles {
+            base: 10.0,
+            lower: 20.0,
+            upper: 30.0,
+            head: 40.0,
+        };
+        let motion = Motion {
+            previous: rules::NO_TARGET,
+            previous_base: 7.0,
+            target: Some(target),
+        };
         write_saved(&mut nbt, &arm, &motion, 99);
         let back = read_saved(&nbt, 0);
-        assert_eq!((back.arm.phase, back.arm.index, back.arm.last_input), (Phase::MoveToOutput, 2, 1));
-        assert_eq!((back.start, back.since, back.arm.mode), (0.25, 99, SelectionMode::PreferFirst));
+        assert_eq!(
+            (back.arm.phase, back.arm.index, back.arm.last_input),
+            (Phase::MoveToOutput, 2, 1)
+        );
+        assert_eq!(
+            (back.start, back.since, back.arm.mode),
+            (0.25, 99, SelectionMode::PreferFirst)
+        );
         assert_eq!(back.arm.held.map(|s| s.count), Some(5));
         assert_eq!(back.motion, motion);
         // A bare entity is a new arm.
         let fresh = read_saved(&Compound::new(), 5);
-        assert_eq!((fresh.arm.phase, fresh.arm.index, fresh.since), (Phase::SearchInputs, -1, 5));
+        assert_eq!(
+            (fresh.arm.phase, fresh.arm.index, fresh.since),
+            (Phase::SearchInputs, -1, 5)
+        );
     }
 
     #[test]
     fn the_points_save_relative_to_the_arm_and_read_back() {
         let points = vec![
-            Point { ty: PointType::Depot, pos: [11, 5, 3], mode: Mode::Take },
-            Point { ty: PointType::Funnel, pos: [9, 6, 4], mode: Mode::Deposit },
+            Point {
+                ty: PointType::Depot,
+                pos: [11, 5, 3],
+                mode: Mode::Take,
+            },
+            Point {
+                ty: PointType::Funnel,
+                pos: [9, 6, 4],
+                mode: Mode::Deposit,
+            },
         ];
         let mut nbt = Compound::new();
         nbt.insert(POINTS.into(), points_tag(&points, [10, 5, 4]));

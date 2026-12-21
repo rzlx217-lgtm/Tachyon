@@ -16,7 +16,11 @@ pub const MOVEMENT: f32 = 1.0 / 8.0;
 /// many go in and how many come back. An item that can be emptied goes in one at a time; any other
 /// stack goes in whole (the handler returns `limitCountToMaxStackSize`, which the glue applies).
 pub fn accept(count: u32, can_be_emptied: bool) -> (u32, u32) {
-    if count > 1 && can_be_emptied { (1, count - 1) } else { (count, 0) }
+    if count > 1 && can_be_emptied {
+        (1, count - 1)
+    } else {
+        (count, 0)
+    }
 }
 
 /// Which way an item that a hopper, a chute or a dropper puts in by `face` (the drain's side that touches the giver)
@@ -37,7 +41,12 @@ pub fn handler_motion(face: Option<crate::Dir>) -> Option<crate::Dir> {
 /// `DirectBeltInputBehaviour.tryExportingToBeltFunnel`: whether the funnel above the drain takes the item that has
 /// reached the far end. It must be a belt funnel in its pulling shape that faces `side` (the way the item came from).
 /// `None` when it doesn't apply and the item goes on as usual.
-pub fn belt_funnel_applies(is_belt_funnel: bool, pulling: bool, funnel_facing: crate::Dir, side: crate::Dir) -> bool {
+pub fn belt_funnel_applies(
+    is_belt_funnel: bool,
+    pulling: bool,
+    funnel_facing: crate::Dir,
+    side: crate::Dir,
+) -> bool {
     is_belt_funnel && pulling && funnel_facing == side
 }
 
@@ -54,7 +63,11 @@ pub enum Export {
 
 pub fn export_result(held: u32, rest: u32) -> Export {
     if rest != held {
-        if rest == 0 { Export::Gone } else { Export::Left(rest) }
+        if rest == 0 {
+            Export::Gone
+        } else {
+            Export::Left(rest)
+        }
     } else {
         Export::Wait
     }
@@ -106,7 +119,11 @@ pub fn continue_processing(processing_ticks: i32, can_be_emptied: bool, fits: bo
         return Processing::Stop;
     }
     if processing_ticks > 5 {
-        return if fits { Processing::Wait } else { Processing::Restart };
+        return if fits {
+            Processing::Wait
+        } else {
+            Processing::Restart
+        };
     }
     Processing::Empty
 }
@@ -142,9 +159,15 @@ mod tests {
     #[test]
     fn a_pulling_belt_funnel_facing_the_arrival_side_takes_the_output() {
         assert!(belt_funnel_applies(true, true, Dir::West, Dir::West));
-        assert!(!belt_funnel_applies(true, false, Dir::West, Dir::West), "an extended or retracted funnel pulls nothing");
+        assert!(
+            !belt_funnel_applies(true, false, Dir::West, Dir::West),
+            "an extended or retracted funnel pulls nothing"
+        );
         assert!(!belt_funnel_applies(true, true, Dir::East, Dir::West));
-        assert!(!belt_funnel_applies(false, true, Dir::West, Dir::West), "a plain funnel isn't a belt funnel");
+        assert!(
+            !belt_funnel_applies(false, true, Dir::West, Dir::West),
+            "a plain funnel isn't a belt funnel"
+        );
     }
 
     #[test]

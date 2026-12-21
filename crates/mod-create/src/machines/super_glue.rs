@@ -35,18 +35,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::compat::TextExt;
+use crate::compat::{
+    AttachmentCodec, AttachmentType, Compound, Flow, Holder, Hooks, Host, LeftClickBlockEvent,
+    LevelTickPostEvent, NativeInventoryKind, ParticleOptions, PlayerTickEvent,
+    RightClickBlockEvent, Tag, Text,
+};
 use create_kinetics::rules::chassis;
 use create_kinetics::rules::contraption::{State, Transform};
 use create_kinetics::rules::super_glue::{
     self as rules, Click, GlueBox, GlueSet, ITEM, closer_than, has_charge, search_group, use_charge,
 };
 use create_kinetics::{Dir, Pos};
-use crate::compat::TextExt;
-use crate::compat::{
-    AttachmentCodec, AttachmentType, Compound, Flow, Hooks, Holder, Host, LeftClickBlockEvent,
-    LevelTickPostEvent, NativeInventoryKind, ParticleOptions, PlayerTickEvent, RightClickBlockEvent,
-    Tag, Text,
-};
 
 use super::contraption::HostWorld;
 use crate::util;
@@ -119,7 +119,9 @@ pub fn load(host: &mut dyn Host) -> GlueSet {
 }
 
 /// The level's saved glue, for a native assembler running with this level in place.
-pub fn read_super_glue(host: &mut dyn mod_api::ServerHost) -> Result<GlueSet, mod_api::AttachmentError> {
+pub fn read_super_glue(
+    host: &mut dyn mod_api::ServerHost,
+) -> Result<GlueSet, mod_api::AttachmentError> {
     Ok(GLUE
         .get_existing(host, Holder::Level)?
         .as_ref()
@@ -129,7 +131,10 @@ pub fn read_super_glue(host: &mut dyn mod_api::ServerHost) -> Result<GlueSet, mo
 
 /// Replace the attachment and the search snapshot together. Report write errors
 /// to assemblers that must roll a block transfer back if the glue cannot move.
-pub fn write_super_glue(host: &mut dyn mod_api::ServerHost, set: &GlueSet) -> Result<(), mod_api::AttachmentError> {
+pub fn write_super_glue(
+    host: &mut dyn mod_api::ServerHost,
+    set: &GlueSet,
+) -> Result<(), mod_api::AttachmentError> {
     GLUE.set(host, Holder::Level, boxes_to_nbt(set))?;
     lock(&SNAPSHOT).insert(host.dimension().to_owned(), Arc::new(set.clone()));
     Ok(())
@@ -218,7 +223,16 @@ fn holds_glue(host: &dyn Host, uuid: u128) -> Option<u32> {
 
 fn dust(host: &mut dyn Host, uuid: u128, colour: u32, at: [f64; 3]) {
     let [r, g, b] = [16, 8, 0].map(|shift| ((colour >> shift) & 0xFF) as f32 / 255.0);
-    host.send_particles_to(uuid, &ParticleOptions::dust([r, g, b], 0.5), None, at, [0.0; 3], 0.0, 1, false);
+    host.send_particles_to(
+        uuid,
+        &ParticleOptions::dust([r, g, b], 0.5),
+        None,
+        at,
+        [0.0; 3],
+        0.0,
+        1,
+        false,
+    );
 }
 
 /// The dust that outlines a box (`Outliner.showAABB`): along each of its twelve edges.
@@ -230,28 +244,50 @@ fn outline(host: &mut dyn Host, uuid: u128, glue: &GlueBox, colour: u32, step: f
 
 fn eye_and_look(player: &crate::compat::NativeServerPlayer) -> ([f64; 3], [f64; 3]) {
     let height = if player.sneaking { 1.27 } else { 1.62 };
-    let (yaw, pitch) = (f64::from(player.yaw).to_radians(), f64::from(player.pitch).to_radians());
+    let (yaw, pitch) = (
+        f64::from(player.yaw).to_radians(),
+        f64::from(player.pitch).to_radians(),
+    );
     (
-        [player.position[0], player.position[1] + height, player.position[2]],
-        [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()],
+        [
+            player.position[0],
+            player.position[1] + height,
+            player.position[2],
+        ],
+        [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ],
     )
 }
 
 /// A chassis side that takes the slime: the click is the chassis' (`SuperGlueItem
 /// .glueItemAlwaysPlacesWhenUsed`).
 fn chassis_takes_it(host: &dyn Host, pos: Pos, face: Dir) -> bool {
-    let Some(level) = host.level(host.dimension()) else { return false };
-    let Some(text) = crate::compat::state_text(host, level, pos) else { return false };
+    let Some(level) = host.level(host.dimension()) else {
+        return false;
+    };
+    let Some(text) = crate::compat::state_text(host, level, pos) else {
+        return false;
+    };
     let state = State::parse(&text);
     chassis::is_chassis(&state.name)
-        && chassis::glueable_side(state.is(chassis::RADIAL), chassis::axis_of(&state), face).is_some()
+        && chassis::glueable_side(state.is(chassis::RADIAL), chassis::axis_of(&state), face)
+            .is_some()
 }
 
 fn spawn_effect(host: &mut dyn Host, glue: &GlueBox, uuid: u128) {
     outline(host, uuid, glue, 0xB5_F2C6, 0.5);
     let at = [0, 1, 2].map(|i| f64::from(glue.min[i] + glue.max[i]) / 2.0 + 0.5);
     util::create_sound(host, "slime_added", at, 0.5, 0.95);
-    host.play_sound("minecraft:entity.item_frame.add_item", at, BLOCKS, 0.75, 1.0);
+    host.play_sound(
+        "minecraft:entity.item_frame.add_item",
+        at,
+        BLOCKS,
+        0.75,
+        1.0,
+    );
 }
 
 impl Hooks for Glue {
@@ -289,7 +325,13 @@ impl Hooks for Glue {
                 return Flow::Cancel;
             };
             let group = |a: Pos, b: Pos| search_group(&world, &set, a, b, false);
-            rules::click(first, pos, player.sneaking, &group, creative || has_charge(damage))
+            rules::click(
+                first,
+                pos,
+                player.sneaking,
+                &group,
+                creative || has_charge(damage),
+            )
         };
         match outcome {
             Click::Ignore => {}
@@ -298,7 +340,13 @@ impl Hooks for Glue {
                 say(host, player.uuid, "First position selected", PASSIVE);
                 let at = util::centre(corner);
                 util::create_sound(host, "slime_added", at, 0.5, 0.85);
-                host.play_sound("minecraft:entity.item_frame.add_item", at, BLOCKS, 0.75, 1.0);
+                host.play_sound(
+                    "minecraft:entity.item_frame.add_item",
+                    at,
+                    BLOCKS,
+                    0.75,
+                    1.0,
+                );
             }
             Click::Discard => {
                 lock(&FIRST).remove(&player.uuid);
@@ -365,10 +413,18 @@ impl Hooks for Glue {
         }
         let set = load(host);
         let (eye, look) = eye_and_look(&player);
-        let picked = set.picked(eye, look, rules::removal_range(player.game_mode == util::CREATIVE));
+        let picked = set.picked(
+            eye,
+            look,
+            rules::removal_range(player.game_mode == util::CREATIVE),
+        );
         let mut near = set.near(player.position, [32.0, 16.0, 32.0]);
         near.sort_by(|a, b| {
-            let d = |g: &GlueBox| (0..3).map(|i| (f64::from(g.min[i] + g.max[i]) / 2.0 - player.position[i]).powi(2)).sum::<f64>();
+            let d = |g: &GlueBox| {
+                (0..3)
+                    .map(|i| (f64::from(g.min[i] + g.max[i]) / 2.0 - player.position[i]).powi(2))
+                    .sum::<f64>()
+            };
             d(a).total_cmp(&d(b))
         });
         for glue in near.iter().take(24) {
@@ -386,7 +442,15 @@ impl Hooks for Glue {
         if let Some(first) = first {
             let marker = GlueBox::span(first, first);
             // Out of reach of the next click: the colour of a failure.
-            let colour = if closer_than(first, [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32], rules::MAX_DISTANCE) {
+            let colour = if closer_than(
+                first,
+                [
+                    player.position[0] as i32,
+                    player.position[1] as i32,
+                    player.position[2] as i32,
+                ],
+                rules::MAX_DISTANCE,
+            ) {
                 HIGHLIGHT
             } else {
                 FAIL
@@ -408,7 +472,13 @@ impl Hooks for Glue {
                 worn
             });
             let done = host
-                .set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&stack), new)
+                .set_inventory_slot_typed(
+                    uuid,
+                    NativeInventoryKind::Player,
+                    slot,
+                    Some(&stack),
+                    new,
+                )
                 .is_ok();
             if !done {
                 // The slot changed under us: try the next tick.

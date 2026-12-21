@@ -51,7 +51,11 @@ pub enum Message {
     /// Bind a key to the Redstone Link at the position.
     Bind { key: usize, pos: [i32; 3] },
     /// `LinkedControllerInputPacket` with a lectern position: the keys of the controller on that lectern.
-    LecternInput { lectern: [i32; 3], keys: Vec<usize>, pressed: bool },
+    LecternInput {
+        lectern: [i32; 3],
+        keys: Vec<usize>,
+        pressed: bool,
+    },
     /// `LinkedControllerStopLecternPacket`: the player is done with the Lectern Controller.
     StopLectern { lectern: [i32; 3] },
 }
@@ -71,7 +75,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }
             out
         }
-        Message::LecternInput { lectern, keys, pressed } => {
+        Message::LecternInput {
+            lectern,
+            keys,
+            pressed,
+        } => {
             let mask = keys.iter().filter(|k| **k < 6).fold(0u8, |m, k| m | 1 << k);
             let mut out = vec![2, u8::from(*pressed), mask];
             for v in lectern {
@@ -100,9 +108,10 @@ pub fn decode(data: &[u8]) -> Option<Message> {
             keys: (0..6).filter(|k| mask & (1 << k) != 0).collect(),
             pressed: *pressed == 1,
         }),
-        [1, key, rest @ ..] if *key < 6 && rest.len() == 12 => {
-            Some(Message::Bind { key: usize::from(*key), pos: position(rest) })
-        }
+        [1, key, rest @ ..] if *key < 6 && rest.len() == 12 => Some(Message::Bind {
+            key: usize::from(*key),
+            pos: position(rest),
+        }),
         [2, pressed, mask, rest @ ..] if *pressed <= 1 && *mask < 64 && rest.len() == 12 => {
             Some(Message::LecternInput {
                 lectern: position(rest),
@@ -110,7 +119,9 @@ pub fn decode(data: &[u8]) -> Option<Message> {
                 pressed: *pressed == 1,
             })
         }
-        [3, rest @ ..] if rest.len() == 12 => Some(Message::StopLectern { lectern: position(rest) }),
+        [3, rest @ ..] if rest.len() == 12 => Some(Message::StopLectern {
+            lectern: position(rest),
+        }),
         _ => None,
     }
 }
@@ -154,8 +165,15 @@ impl Client {
             // Create sends the release without the lectern's position; here it keeps it, so the lectern's own
             // controller (and not whatever is in the hand) is the one that lets go.
             out.push(match lectern {
-                Some(lectern) => Message::LecternInput { lectern, keys: released, pressed: false },
-                None => Message::Input { keys: released, pressed: false },
+                Some(lectern) => Message::LecternInput {
+                    lectern,
+                    keys: released,
+                    pressed: false,
+                },
+                None => Message::Input {
+                    keys: released,
+                    pressed: false,
+                },
             });
         }
         if let Some(lectern) = lectern {
@@ -173,7 +191,11 @@ impl Client {
 
     /// `deactivateInLectern`: the server says the player no longer uses their lectern.
     pub fn deactivate_in_lectern(&mut self) -> Vec<Message> {
-        if matches!(self.mode, Mode::Lectern(_)) { self.reset() } else { Vec::new() }
+        if matches!(self.mode, Mode::Lectern(_)) {
+            self.reset()
+        } else {
+            Vec::new()
+        }
     }
 
     /// `inLectern`.
@@ -237,7 +259,11 @@ impl Client {
                     _ => None,
                 };
                 let input = |keys: Vec<usize>, pressed: bool| match lectern {
-                    Some(lectern) => Message::LecternInput { lectern, keys, pressed },
+                    Some(lectern) => Message::LecternInput {
+                        lectern,
+                        keys,
+                        pressed,
+                    },
                     None => Message::Input { keys, pressed },
                 };
                 if !released.is_empty() {
@@ -254,7 +280,10 @@ impl Client {
             }
             Mode::Bind(link) => {
                 if let Some(key) = new.first() {
-                    out.push(Message::Bind { key: *key, pos: link });
+                    out.push(Message::Bind {
+                        key: *key,
+                        pos: link,
+                    });
                     self.mode = Mode::Idle;
                 }
             }
@@ -273,7 +302,11 @@ pub enum Effect<K> {
     /// A new transmitter of 15 at the position.
     Add { key: K, pos: [i32; 3] },
     /// The player moved: the transmitter is at a new position.
-    Move { key: K, from: [i32; 3], to: [i32; 3] },
+    Move {
+        key: K,
+        from: [i32; 3],
+        to: [i32; 3],
+    },
     /// The transmitter is gone.
     Remove { key: K, pos: [i32; 3] },
 }
@@ -295,7 +328,9 @@ pub struct Server<K> {
 
 impl<K> Default for Server<K> {
     fn default() -> Self {
-        Self { entries: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
 }
 
@@ -310,7 +345,11 @@ impl<K: Clone + PartialEq> Server<K> {
                 } else {
                     // `updatePosition`
                     if entry.pos != pos {
-                        out.push(Effect::Move { key: key.clone(), from: entry.pos, to: pos });
+                        out.push(Effect::Move {
+                            key: key.clone(),
+                            from: entry.pos,
+                            to: pos,
+                        });
                         entry.pos = pos;
                     }
                     entry.life = TIMEOUT;
@@ -320,8 +359,16 @@ impl<K: Clone + PartialEq> Server<K> {
             if !pressed {
                 continue;
             }
-            self.entries.push(Entry { key: key.clone(), slot: *slot, pos, life: TIMEOUT });
-            out.push(Effect::Add { key: key.clone(), pos });
+            self.entries.push(Entry {
+                key: key.clone(),
+                slot: *slot,
+                pos,
+                life: TIMEOUT,
+            });
+            out.push(Effect::Add {
+                key: key.clone(),
+                pos,
+            });
         }
         out
     }
@@ -335,7 +382,10 @@ impl<K: Clone + PartialEq> Server<K> {
         self.entries.retain(|entry| {
             let alive = entry.life > 0;
             if !alive {
-                out.push(Effect::Remove { key: entry.key.clone(), pos: entry.pos });
+                out.push(Effect::Remove {
+                    key: entry.key.clone(),
+                    pos: entry.pos,
+                });
             }
             alive
         });
@@ -353,7 +403,13 @@ impl<K: Clone + PartialEq> Server<K> {
 
     /// Everything goes (the player left, or put the controller away).
     pub fn clear(&mut self) -> Vec<Effect<K>> {
-        self.entries.drain(..).map(|e| Effect::Remove { key: e.key, pos: e.pos }).collect()
+        self.entries
+            .drain(..)
+            .map(|e| Effect::Remove {
+                key: e.key,
+                pos: e.pos,
+            })
+            .collect()
     }
 
     /// The key slots that are open (for tests).
@@ -380,11 +436,20 @@ mod tests {
 
     #[test]
     fn messages_round_trip() {
-        let m = Message::Input { keys: vec![0, 2, 5], pressed: true };
+        let m = Message::Input {
+            keys: vec![0, 2, 5],
+            pressed: true,
+        };
         assert_eq!(decode(&encode(&m)), Some(m));
-        let m = Message::Input { keys: vec![], pressed: false };
+        let m = Message::Input {
+            keys: vec![],
+            pressed: false,
+        };
         assert_eq!(decode(&encode(&m)), Some(m));
-        let m = Message::Bind { key: 3, pos: [-12, 64, 9000] };
+        let m = Message::Bind {
+            key: 3,
+            pos: [-12, 64, 9000],
+        };
         assert_eq!(decode(&encode(&m)), Some(m));
         assert_eq!(decode(&[]), None);
         assert_eq!(decode(&[0, 2, 1]), None);
@@ -400,10 +465,22 @@ mod tests {
         assert_eq!(c.mode, Mode::Active);
         c.key(0, true);
         let sent = c.tick(true, false);
-        assert_eq!(sent, vec![Message::Input { keys: vec![0], pressed: true }]);
+        assert_eq!(
+            sent,
+            vec![Message::Input {
+                keys: vec![0],
+                pressed: true
+            }]
+        );
         // Using it again puts it away and releases what is pressed.
         let sent = c.toggle();
-        assert_eq!(sent, vec![Message::Input { keys: vec![0], pressed: false }]);
+        assert_eq!(
+            sent,
+            vec![Message::Input {
+                keys: vec![0],
+                pressed: false
+            }]
+        );
         assert_eq!(c.mode, Mode::Idle);
     }
 
@@ -419,7 +496,13 @@ mod tests {
         }
         assert_eq!(keepalives, 2);
         c.key(1, false);
-        assert_eq!(c.tick(true, false), vec![Message::Input { keys: vec![1], pressed: false }]);
+        assert_eq!(
+            c.tick(true, false),
+            vec![Message::Input {
+                keys: vec![1],
+                pressed: false
+            }]
+        );
         assert!(c.tick(true, false).is_empty());
     }
 
@@ -430,7 +513,13 @@ mod tests {
         c.key(4, true);
         c.tick(true, false);
         let sent = c.tick(false, false);
-        assert_eq!(sent, vec![Message::Input { keys: vec![4], pressed: false }]);
+        assert_eq!(
+            sent,
+            vec![Message::Input {
+                keys: vec![4],
+                pressed: false
+            }]
+        );
         assert_eq!(c.mode, Mode::Idle);
         c.toggle();
         c.key(4, true);
@@ -441,12 +530,21 @@ mod tests {
 
     #[test]
     fn lectern_messages_round_trip() {
-        let m = Message::LecternInput { lectern: [-4, 70, 12], keys: vec![1, 5], pressed: true };
+        let m = Message::LecternInput {
+            lectern: [-4, 70, 12],
+            keys: vec![1, 5],
+            pressed: true,
+        };
         assert_eq!(decode(&encode(&m)), Some(m));
-        let m = Message::StopLectern { lectern: [100, -3, 0] };
+        let m = Message::StopLectern {
+            lectern: [100, -3, 0],
+        };
         assert_eq!(decode(&encode(&m)), Some(m));
         assert_eq!(decode(&[3, 0, 0]), None);
-        assert_eq!(decode(&[2, 1, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), None);
+        assert_eq!(
+            decode(&[2, 1, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            None
+        );
     }
 
     #[test]
@@ -458,14 +556,27 @@ mod tests {
         c.key(2, true);
         // Nothing in a hand, still active.
         let sent = c.tick(false, false);
-        assert_eq!(sent, vec![Message::LecternInput { lectern: [5, 64, 5], keys: vec![2], pressed: true }]);
+        assert_eq!(
+            sent,
+            vec![Message::LecternInput {
+                lectern: [5, 64, 5],
+                keys: vec![2],
+                pressed: true
+            }]
+        );
         // The server lets go: the keys are released on the lectern, and the stop follows.
         let sent = c.deactivate_in_lectern();
         assert_eq!(
             sent,
             vec![
-                Message::LecternInput { lectern: [5, 64, 5], keys: vec![2], pressed: false },
-                Message::StopLectern { lectern: [5, 64, 5] }
+                Message::LecternInput {
+                    lectern: [5, 64, 5],
+                    keys: vec![2],
+                    pressed: false
+                },
+                Message::StopLectern {
+                    lectern: [5, 64, 5]
+                }
             ]
         );
         assert_eq!(c.mode, Mode::Idle);
@@ -475,7 +586,10 @@ mod tests {
     fn a_screen_ends_a_lectern_session_and_an_active_controller_ignores_a_lectern_stop() {
         let mut c = Client::default();
         c.activate_in_lectern([1, 2, 3]);
-        assert_eq!(c.tick(false, true), vec![Message::StopLectern { lectern: [1, 2, 3] }]);
+        assert_eq!(
+            c.tick(false, true),
+            vec![Message::StopLectern { lectern: [1, 2, 3] }]
+        );
         // Not on a lectern: the server's "stop using" changes nothing.
         let mut c = Client::default();
         c.toggle();
@@ -493,7 +607,13 @@ mod tests {
         assert!(c.captures_keys());
         assert!(c.tick(true, false).is_empty());
         c.key(3, true);
-        assert_eq!(c.tick(true, false), vec![Message::Bind { key: 3, pos: [1, 2, 3] }]);
+        assert_eq!(
+            c.tick(true, false),
+            vec![Message::Bind {
+                key: 3,
+                pos: [1, 2, 3]
+            }]
+        );
         assert_eq!(c.mode, Mode::Idle);
         // A second use while in bind mode cancels it.
         c.toggle_bind([1, 2, 3]);
@@ -506,7 +626,13 @@ mod tests {
         let mut s: Server<&str> = Server::default();
         let at = [0, 64, 0];
         let fx = s.receive(at, &[(0, "a"), (1, "b")], true);
-        assert_eq!(fx, vec![Effect::Add { key: "a", pos: at }, Effect::Add { key: "b", pos: at }]);
+        assert_eq!(
+            fx,
+            vec![
+                Effect::Add { key: "a", pos: at },
+                Effect::Add { key: "b", pos: at }
+            ]
+        );
         // Without keepalives the entry runs out after the timeout.
         let mut removed = 0;
         for tick in 0..TIMEOUT {
@@ -529,7 +655,13 @@ mod tests {
         let mut s: Server<u8> = Server::default();
         s.receive([0; 3], &[(0, 7)], true);
         assert!(s.receive([0; 3], &[(0, 7)], false).is_empty());
-        assert_eq!(s.tick(), vec![Effect::Remove { key: 7, pos: [0; 3] }]);
+        assert_eq!(
+            s.tick(),
+            vec![Effect::Remove {
+                key: 7,
+                pos: [0; 3]
+            }]
+        );
         assert!(s.is_empty());
         // A release for a key never pressed does nothing.
         assert!(s.receive([0; 3], &[(1, 9)], false).is_empty());
@@ -540,7 +672,14 @@ mod tests {
         let mut s: Server<u8> = Server::default();
         s.receive([0, 0, 0], &[(0, 1)], true);
         let fx = s.receive([5, 0, 0], &[(0, 1)], true);
-        assert_eq!(fx, vec![Effect::Move { key: 1, from: [0, 0, 0], to: [5, 0, 0] }]);
+        assert_eq!(
+            fx,
+            vec![Effect::Move {
+                key: 1,
+                from: [0, 0, 0],
+                to: [5, 0, 0]
+            }]
+        );
         assert_eq!(s.alive().next(), Some((&1, [5, 0, 0])));
     }
 

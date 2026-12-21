@@ -52,7 +52,13 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 5] = [Op::TurnAngle, Op::TurnDistance, Op::Delay, Op::Await, Op::End];
+    pub const ALL: [Op; 5] = [
+        Op::TurnAngle,
+        Op::TurnDistance,
+        Op::Delay,
+        Op::Await,
+        Op::End,
+    ];
 
     /// The enum constant's name, as `NBTHelper.writeEnum` saves it.
     pub const fn name(self) -> &'static str {
@@ -291,7 +297,10 @@ impl Instruction {
 
 /// `Instruction.createDefault`: turn 90 degrees, end.
 pub fn default_program() -> Vec<Instruction> {
-    vec![Instruction::with(Op::TurnAngle, 90), Instruction::new(Op::End)]
+    vec![
+        Instruction::with(Op::TurnAngle, 90),
+        Instruction::new(Op::End),
+    ]
 }
 
 /// A program as the screen holds it: five slots, the unused ones `End`.
@@ -355,7 +364,8 @@ impl Sequence {
         if self.current >= self.instructions.len() as i32 || self.is_idle() {
             return 0;
         }
-        self.instruction(self.current).map_or(0, Instruction::speed_modifier)
+        self.instruction(self.current)
+            .map_or(0, Instruction::speed_modifier)
     }
 
     /// `run`: starts instruction `index`, or ends the sequence when there is none or it is `End`.
@@ -389,7 +399,8 @@ impl Sequence {
             self.timer += 1;
             if let Some(instruction) = self.instruction(self.current) {
                 // Counted at the output's speed (see the header).
-                self.progress += instruction.tick_progress((speed * instruction.modifier.value() as f32).abs());
+                self.progress +=
+                    instruction.tick_progress((speed * instruction.modifier.value() as f32).abs());
             }
             return None;
         }
@@ -398,7 +409,13 @@ impl Sequence {
 
     /// `onSpeedChanged`: the rest of the instruction is timed again at the new speed, and
     /// a block that has stopped turning ends the sequence.
-    pub fn speed_changed(&mut self, previous: f32, speed: f32, theoretical: f32, signal: bool) -> State {
+    pub fn speed_changed(
+        &mut self,
+        previous: f32,
+        speed: f32,
+        theoretical: f32,
+        signal: bool,
+    ) -> State {
         if self.is_idle() || previous.abs() == speed.abs() {
             return None;
         }
@@ -426,7 +443,13 @@ impl Sequence {
 
     /// `onRedstoneUpdate`: `powered` is the signal now, `running` whether the block's `state`
     /// shows an instruction (`STATE != 0`), `speed` its own speed.
-    pub fn redstone(&mut self, powered: bool, running: bool, speed: f32, theoretical: f32) -> State {
+    pub fn redstone(
+        &mut self,
+        powered: bool,
+        running: bool,
+        speed: f32,
+        theoretical: f32,
+    ) -> State {
         let mut state = None;
         if !self.powered_previously && powered {
             state = self.rising_flank(theoretical, powered);
@@ -487,12 +510,21 @@ pub fn positions(program: &[Instruction]) -> Vec<Cursor> {
     let program = padded(program);
     let mut out = Vec::new();
     for (slot, instruction) in program.iter().enumerate() {
-        out.push(Cursor { slot, field: Field::Type });
+        out.push(Cursor {
+            slot,
+            field: Field::Type,
+        });
         if instruction.op.has_value() {
-            out.push(Cursor { slot, field: Field::Value });
+            out.push(Cursor {
+                slot,
+                field: Field::Value,
+            });
         }
         if instruction.op.has_speed() {
-            out.push(Cursor { slot, field: Field::Modifier });
+            out.push(Cursor {
+                slot,
+                field: Field::Modifier,
+            });
         }
         if instruction.op == Op::End {
             break;
@@ -513,14 +545,25 @@ pub fn move_cursor(program: &[Instruction], cursor: Cursor, forward: bool) -> Cu
             .unwrap_or(all[0]);
     };
     let count = all.len();
-    all[if forward { (index + 1) % count } else { (index + count - 1) % count }]
+    all[if forward {
+        (index + 1) % count
+    } else {
+        (index + count - 1) % count
+    }]
 }
 
 fn step_in(list: &[i32], current: i32, forward: bool) -> i32 {
     if forward {
-        list.iter().copied().find(|v| *v > current).unwrap_or(list[0])
+        list.iter()
+            .copied()
+            .find(|v| *v > current)
+            .unwrap_or(list[0])
     } else {
-        list.iter().rev().copied().find(|v| *v < current).unwrap_or(list[list.len() - 1])
+        list.iter()
+            .rev()
+            .copied()
+            .find(|v| *v < current)
+            .unwrap_or(list[list.len() - 1])
     }
 }
 
@@ -530,12 +573,23 @@ pub fn step_field(program: &mut Vec<Instruction>, cursor: Cursor, forward: bool)
     let instruction = &mut program[cursor.slot];
     match cursor.field {
         Field::Type => {
-            let index = Op::ALL.iter().position(|op| *op == instruction.op).unwrap_or(0);
+            let index = Op::ALL
+                .iter()
+                .position(|op| *op == instruction.op)
+                .unwrap_or(0);
             let count = Op::ALL.len();
-            let next = Op::ALL[if forward { (index + 1) % count } else { (index + count - 1) % count }];
+            let next = Op::ALL[if forward {
+                (index + 1) % count
+            } else {
+                (index + count - 1) % count
+            }];
             instruction.op = next;
             // `SequencedGearshiftScreen`: a new type starts from its default value.
-            instruction.value = if next.has_value() { next.default_value() } else { 1 };
+            instruction.value = if next.has_value() {
+                next.default_value()
+            } else {
+                1
+            };
         }
         Field::Value => {
             if instruction.op.has_value() {
@@ -549,8 +603,11 @@ pub fn step_field(program: &mut Vec<Instruction>, cursor: Cursor, forward: bool)
                     .position(|m| *m == instruction.modifier)
                     .unwrap_or(1);
                 let count = Modifier::ALL.len();
-                instruction.modifier =
-                    Modifier::ALL[if forward { (index + 1) % count } else { (index + count - 1) % count }];
+                instruction.modifier = Modifier::ALL[if forward {
+                    (index + 1) % count
+                } else {
+                    (index + count - 1) % count
+                }];
             }
         }
     }
@@ -569,14 +626,21 @@ pub fn describe(program: &[Instruction], cursor: Cursor) -> String {
                 text
             }
         };
-        let mut line = format!("{}: {}", slot + 1, focus(Field::Type, instruction.op.label().to_owned()));
+        let mut line = format!(
+            "{}: {}",
+            slot + 1,
+            focus(Field::Type, instruction.op.label().to_owned())
+        );
         if instruction.op.has_value() {
             line.push(' ');
             line.push_str(&focus(Field::Value, instruction.format_value()));
         }
         if instruction.op.has_speed() {
             line.push(' ');
-            line.push_str(&focus(Field::Modifier, instruction.modifier.arrows().to_owned()));
+            line.push_str(&focus(
+                Field::Modifier,
+                instruction.modifier.arrows().to_owned(),
+            ));
         }
         parts.push(line);
         if instruction.op == Op::End {
@@ -637,9 +701,15 @@ mod tests {
         assert_eq!(turn.duration(0.0, 16.0, OVERSHOOT), 21);
         assert_eq!(turn.duration(0.0, 16.0, TRIMMED_OVERSHOOT), 19);
         // Double speed halves it, back turns at the same rate, a half done turn is half as long.
-        let fast = Instruction { modifier: Modifier::ForwardFast, ..turn };
+        let fast = Instruction {
+            modifier: Modifier::ForwardFast,
+            ..turn
+        };
         assert_eq!(fast.duration(0.0, 16.0, 0), 10);
-        let back = Instruction { modifier: Modifier::BackFast, ..turn };
+        let back = Instruction {
+            modifier: Modifier::BackFast,
+            ..turn
+        };
         assert_eq!(back.duration(0.0, -16.0, 0), 10);
         assert_eq!(turn.duration(45.0, 16.0, 0), 10);
         // A distance: 5 blocks at 512 / 512 = 1 block a tick at 512 RPM would be 5 ticks;
@@ -658,10 +728,16 @@ mod tests {
     #[test]
     fn only_turning_instructions_turn_the_output() {
         let mut seq = sequence(vec![
-            Instruction { modifier: Modifier::Back, ..Instruction::with(Op::TurnAngle, 90) },
+            Instruction {
+                modifier: Modifier::Back,
+                ..Instruction::with(Op::TurnAngle, 90)
+            },
             Instruction::with(Op::Delay, 20),
             Instruction::new(Op::Await),
-            Instruction { modifier: Modifier::ForwardFast, ..Instruction::with(Op::TurnDistance, 2) },
+            Instruction {
+                modifier: Modifier::ForwardFast,
+                ..Instruction::with(Op::TurnDistance, 2)
+            },
             Instruction::new(Op::End),
         ]);
         assert_eq!(seq.modifier(), 0);
@@ -781,10 +857,22 @@ mod tests {
         assert_eq!(
             all,
             vec![
-                Cursor { slot: 0, field: Field::Type },
-                Cursor { slot: 0, field: Field::Value },
-                Cursor { slot: 0, field: Field::Modifier },
-                Cursor { slot: 1, field: Field::Type },
+                Cursor {
+                    slot: 0,
+                    field: Field::Type
+                },
+                Cursor {
+                    slot: 0,
+                    field: Field::Value
+                },
+                Cursor {
+                    slot: 0,
+                    field: Field::Modifier
+                },
+                Cursor {
+                    slot: 1,
+                    field: Field::Type
+                },
             ]
         );
         let mut cursor = Cursor::default();
@@ -793,20 +881,38 @@ mod tests {
             cursor = move_cursor(&program, cursor, true);
             seen.push(cursor);
         }
-        assert_eq!(seen[2], Cursor { slot: 1, field: Field::Type });
+        assert_eq!(
+            seen[2],
+            Cursor {
+                slot: 1,
+                field: Field::Type
+            }
+        );
         // Round to the start, and backwards from it round to the end.
         assert_eq!(seen[3], Cursor::default());
-        assert_eq!(move_cursor(&program, Cursor::default(), false), Cursor { slot: 1, field: Field::Type });
+        assert_eq!(
+            move_cursor(&program, Cursor::default(), false),
+            Cursor {
+                slot: 1,
+                field: Field::Type
+            }
+        );
     }
 
     #[test]
     fn a_cursor_off_its_field_goes_back_to_the_slot() {
         let mut program = default_program();
-        let cursor = Cursor { slot: 0, field: Field::Modifier };
+        let cursor = Cursor {
+            slot: 0,
+            field: Field::Modifier,
+        };
         program[0].op = Op::Delay;
         assert_eq!(
             move_cursor(&program, cursor, true),
-            Cursor { slot: 0, field: Field::Type }
+            Cursor {
+                slot: 0,
+                field: Field::Type
+            }
         );
         assert_eq!(Cursor::from_int(cursor.to_int()), cursor);
         assert_eq!(Cursor::from_int(99).slot, 4);
@@ -815,7 +921,10 @@ mod tests {
     #[test]
     fn a_click_steps_the_field_under_the_cursor() {
         let mut program = default_program();
-        let value = Cursor { slot: 0, field: Field::Value };
+        let value = Cursor {
+            slot: 0,
+            field: Field::Value,
+        };
         step_field(&mut program, value, true);
         assert_eq!(program[0].value, 135);
         step_field(&mut program, value, false);
@@ -831,7 +940,10 @@ mod tests {
         step_field(&mut program, value, true);
         assert_eq!(program[0].value, 135);
 
-        let modifier = Cursor { slot: 0, field: Field::Modifier };
+        let modifier = Cursor {
+            slot: 0,
+            field: Field::Modifier,
+        };
         step_field(&mut program, modifier, true);
         assert_eq!(program[0].modifier, Modifier::Back);
         step_field(&mut program, modifier, false);
@@ -857,7 +969,10 @@ mod tests {
         step_field(&mut program, kind, false);
         assert_eq!((program[0].op, program[0].value), (Op::TurnAngle, 90));
         // A slot after the End can be given an instruction, and the cursor then reaches it.
-        let second = Cursor { slot: 1, field: Field::Type };
+        let second = Cursor {
+            slot: 1,
+            field: Field::Type,
+        };
         step_field(&mut program, second, false); // End -> Await
         assert_eq!(program[1].op, Op::Await);
         assert_eq!(positions(&program).last().unwrap().slot, 2);
@@ -866,9 +981,21 @@ mod tests {
     #[test]
     fn the_action_bar_line_marks_the_field() {
         let program = default_program();
-        let line = describe(&program, Cursor { slot: 0, field: Field::Value });
+        let line = describe(
+            &program,
+            Cursor {
+                slot: 0,
+                field: Field::Value,
+            },
+        );
         assert_eq!(line, "1: Turn by angle [90\u{b0}] ->  2: End");
-        let line = describe(&program, Cursor { slot: 1, field: Field::Type });
+        let line = describe(
+            &program,
+            Cursor {
+                slot: 1,
+                field: Field::Type,
+            },
+        );
         assert_eq!(line, "1: Turn by angle 90\u{b0} ->  2: [End]");
         assert_eq!(Instruction::with(Op::Delay, 60).format_value(), "3s");
         assert_eq!(Instruction::with(Op::Delay, 10).format_value(), "10t");
@@ -885,10 +1012,7 @@ mod tests {
             assert_eq!(Modifier::by_value(modifier.value()), modifier);
         }
         assert_eq!(Modifier::by_value(7), Modifier::Forward);
-        assert_eq!(
-            Modifier::ALL.map(Modifier::value),
-            [2, 1, -1, -2],
-        );
+        assert_eq!(Modifier::ALL.map(Modifier::value), [2, 1, -1, -2],);
     }
 
     // --- the gearshift in a network ---

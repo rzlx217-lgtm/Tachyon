@@ -14,14 +14,14 @@
 //! - The tube glows by `Host::draw_text`'s full-bright text, in the front and back colours with
 //!   Create's flicker; there is no additive glow.
 
-use create_kinetics::rules::nixie_tube::{self as rules, Face};
-use create_kinetics::rules::steam_engine::horizontal_angle;
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
     PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::rules::nixie_tube::{self as rules, Face};
+use create_kinetics::rules::steam_engine::horizontal_angle;
+use create_kinetics::{Dir, Pos};
 
 use super::diodes_signal as signal;
 use super::encased;
@@ -56,7 +56,9 @@ fn custom_text(nbt: &Compound) -> Option<String> {
 
 /// The face and facing of the tube block at `pos`.
 fn face_of(host: &dyn Host, pos: Pos) -> Option<(Face, Dir)> {
-    let face = host.block_property(pos, "double_face").and_then(|f| Face::from_name(&f))?;
+    let face = host
+        .block_property(pos, "double_face")
+        .and_then(|f| Face::from_name(&f))?;
     let facing = util::facing(host, pos, "facing")?;
     Some((face, facing))
 }
@@ -74,7 +76,10 @@ pub fn row_of(host: &dyn Host, start: Pos) -> Vec<Pos> {
 /// What a Display Link reads from the tube at `pos` (`getFullText`), `None` where there is none.
 pub fn text_at(host: &dyn Host, pos: Pos) -> Option<String> {
     let entity = host.mod_block_entity(pos)?;
-    Some(rules::full_text(custom_text(&entity.nbt).as_deref(), util::int(&entity.nbt, STRENGTH)))
+    Some(rules::full_text(
+        custom_text(&entity.nbt).as_deref(),
+        util::int(&entity.nbt, STRENGTH),
+    ))
 }
 
 /// `displayCustomText`: a tube takes `text` for the characters from `index` in its row, unless it
@@ -121,7 +126,10 @@ fn dye_of(stack: &ItemStack) -> Option<&'static str> {
 
 /// The name on a name tag (`DataComponents.CUSTOM_NAME`).
 fn name_of(stack: &ItemStack) -> Option<String> {
-    stack.extra.as_ref().and_then(|data| data.custom_name_plain())
+    stack
+        .extra
+        .as_ref()
+        .and_then(|data| data.custom_name_plain())
 }
 
 /// The same tube in another colour (`NixieTubeBlock.withColor`), keeping its text.
@@ -134,7 +142,12 @@ fn recolour(host: &mut dyn Host, pos: Pos, dye: &str) {
     }
     let saved = host.mod_block_entity(pos).map(|e| e.nbt.clone());
     let block = rules::block_id(dye);
-    if !encased::switch_block(host, pos, &block, &[("double_face", face.name()), ("facing", facing.name())]) {
+    if !encased::switch_block(
+        host,
+        pos,
+        &block,
+        &[("double_face", face.name()), ("facing", facing.name())],
+    ) {
         return;
     }
     if let Some(saved) = saved {
@@ -143,7 +156,11 @@ fn recolour(host: &mut dyn Host, pos: Pos, dye: &str) {
 }
 
 impl Hooks for Nixie {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_tube(event.block).then(|| {
             let mut nbt = Compound::new();
             nbt.insert(STRENGTH.into(), Tag::Int(0));
@@ -172,7 +189,10 @@ impl Hooks for Nixie {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_tube(&event.entity.id) {
             return None;
         }
@@ -182,7 +202,10 @@ impl Hooks for Nixie {
         // A key that can empty is always sent: a client merges what it is given into what it has.
         let text = custom_text(nbt);
         tag.insert("HasText".into(), Tag::Byte(i8::from(text.is_some())));
-        tag.insert(TEXT.into(), Tag::String(text.unwrap_or_default().as_str().into()));
+        tag.insert(
+            TEXT.into(),
+            Tag::String(text.unwrap_or_default().as_str().into()),
+        );
         tag.insert(INDEX.into(), Tag::Int(util::int(nbt, INDEX)));
         Some(tag)
     }
@@ -192,20 +215,31 @@ impl Hooks for Nixie {
         let Some(dye) = rules::dye_of_block(event.block) else {
             return;
         };
-        let face = host.block_state_property(event.state, "double_face").and_then(|f| Face::from_name(&f));
-        let facing = host.block_state_property(event.state, "facing").and_then(|f| Dir::from_name(&f));
+        let face = host
+            .block_state_property(event.state, "double_face")
+            .and_then(|f| Face::from_name(&f));
+        let facing = host
+            .block_state_property(event.state, "facing")
+            .and_then(|f| Dir::from_name(&f));
         let (Some(face), Some(facing)) = (face, facing) else {
             return;
         };
         let nbt = &event.entity.nbt;
-        let text = (util::int(nbt, "HasText") != 0).then(|| custom_text(nbt)).flatten();
+        let text = (util::int(nbt, "HasText") != 0)
+            .then(|| custom_text(nbt))
+            .flatten();
         let (first, second) = rules::displayed(
             text.as_deref(),
             util::int(nbt, STRENGTH),
             util::int(nbt, INDEX).max(0) as usize,
         );
         let draw = &mut *event.draw;
-        let y_rot = horizontal_angle(facing) - 90.0 + if face == Face::WallReversed { 180.0 } else { 0.0 };
+        let y_rot = horizontal_angle(facing) - 90.0
+            + if face == Face::WallReversed {
+                180.0
+            } else {
+                0.0
+            };
         let z_rot = match face {
             Face::Wall => -90.0,
             Face::WallReversed => 90.0,
@@ -219,7 +253,11 @@ impl Hooks for Nixie {
         // `random.nextFloat()` each frame: a flicker that changes every tick.
         let seed = (draw.game_time as u64)
             .wrapping_mul(0x9E37_79B9)
-            .wrapping_add((x as u64).wrapping_mul(73_856_093) ^ (y as u64).wrapping_mul(19_349_663) ^ (z as u64).wrapping_mul(83_492_791));
+            .wrapping_add(
+                (x as u64).wrapping_mul(73_856_093)
+                    ^ (y as u64).wrapping_mul(19_349_663)
+                    ^ (z as u64).wrapping_mul(83_492_791),
+            );
         let flicker = ((seed >> 7) & 0xFF) as f32 / 255.0;
         for (shift, glyph) in [(-4.0 / 16.0, first), (4.0 / 16.0, second)] {
             draw.push();
@@ -240,11 +278,22 @@ impl Hooks for Nixie {
         if &*context.item != "create:nixie_tube" {
             return None;
         }
-        let nearest = rules::nearest_looking(context.yaw, context.pitch, util::dir(context.face), context.replace_clicked);
+        let nearest = rules::nearest_looking(
+            context.yaw,
+            context.pitch,
+            util::dir(context.face),
+            context.replace_clicked,
+        );
         let horizontal = create_kinetics::looking(context.yaw, 0.0);
-        let (face, facing) = rules::placement(nearest, horizontal, rules::look_vector(context.yaw, context.pitch));
+        let (face, facing) = rules::placement(
+            nearest,
+            horizontal,
+            rules::look_vector(context.yaw, context.pitch),
+        );
         let state = level.state_with_property(event.state, "double_face", face.name())?;
-        level.state_with_property(state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(state, "facing", facing.name())
+            .map(Some)
     }
 
     /// A tube put down takes the redstone at once.
@@ -273,7 +322,9 @@ impl Hooks for Nixie {
         if player.sneaking || player.game_mode == util::SPECTATOR || !signal::hands_empty(host) {
             return Flow::Continue;
         }
-        let shows_text = host.mod_block_entity(pos).is_some_and(|e| custom_text(&e.nbt).is_some());
+        let shows_text = host
+            .mod_block_entity(pos)
+            .is_some_and(|e| custom_text(&e.nbt).is_some());
         if !shows_text {
             return Flow::Continue;
         }
@@ -305,7 +356,9 @@ impl Hooks for Nixie {
         if player.sneaking || player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        let name = (&*event.stack.item == NAME_TAG).then(|| name_of(event.stack)).flatten();
+        let name = (&*event.stack.item == NAME_TAG)
+            .then(|| name_of(event.stack))
+            .flatten();
         let dye = dye_of(event.stack);
         if name.is_none() && dye.is_none() {
             return Flow::Continue;

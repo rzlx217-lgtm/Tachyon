@@ -24,7 +24,9 @@
 
 use std::collections::HashMap;
 
-use super::logistics_network::{Broadcast, Freq, LinkView, Networks, PlayerId, Random, broadcast_package_request};
+use super::logistics_network::{
+    Broadcast, Freq, LinkView, Networks, PlayerId, Random, broadcast_package_request,
+};
 use super::package::{Big, Context, Craft, Summary};
 use super::packager::RequestType;
 use crate::{Dir, Pos};
@@ -69,7 +71,11 @@ pub fn recipe_pattern<K: PartialEq + Clone>(
 
     let mut width = ingredients.len().min(3);
     let mut height = (ingredients.len() / 3 + 1).min(3);
-    if let Shape::Shaped { width: w, height: h } = shape {
+    if let Shape::Shaped {
+        width: w,
+        height: h,
+    } = shape
+    {
         width = w;
         height = h;
     }
@@ -170,7 +176,10 @@ pub fn craft_entries<K: PartialEq + Clone>(
             if available_crafts == 0 {
                 break;
             }
-            crafts.push(Craft { pattern, count: available_crafts });
+            crafts.push(Craft {
+                pattern,
+                count: available_crafts,
+            });
             crafted_count += available_crafts;
         }
     }
@@ -197,7 +206,10 @@ impl<K: PartialEq + Clone> Context<K> {
         if stacks.stacks.len() != crafts.stacks.len() {
             return false;
         }
-        stacks.stacks.iter().all(|(key, count)| crafts.count_of(key) == *count)
+        stacks
+            .stacks
+            .iter()
+            .all(|(key, count)| crafts.count_of(key) == *count)
     }
 }
 
@@ -253,13 +265,25 @@ impl<K: PartialEq + Clone> OrderList<K> {
     /// left button adds up to `transfer` of it, never past what the last stock snapshot holds
     /// (`stock`); the right button, or a click on the order, takes it off, and an item whose
     /// count falls to zero leaves the order. A tenth different item isn't added.
-    pub fn click(&mut self, key: &K, stock: u32, right: bool, from_order: bool, transfer: i32) -> Change {
+    pub fn click(
+        &mut self,
+        key: &K,
+        stock: u32,
+        right: bool,
+        from_order: bool,
+        transfer: i32,
+    ) -> Change {
         self.change(key, stock, right || from_order, transfer)
     }
 
     /// `mouseScrolled` on an item: up adds, down takes off.
     pub fn scroll(&mut self, key: &K, stock: u32, scroll_y: f64, control: bool) -> Change {
-        self.change(key, stock, scroll_y < 0.0, Self::scroll_transfer(scroll_y, control))
+        self.change(
+            key,
+            stock,
+            scroll_y < 0.0,
+            Self::scroll_transfer(scroll_y, control),
+        )
     }
 
     fn change(&mut self, key: &K, stock: u32, remove: bool, transfer: i32) -> Change {
@@ -302,14 +326,23 @@ impl<K: PartialEq + Clone> OrderList<K> {
             return;
         };
         for entry in &mut self.items {
-            entry.1 = entry.1.min(snapshot.count_of(&entry.0).min(i32::MAX as u32) as i32);
+            entry.1 = entry
+                .1
+                .min(snapshot.count_of(&entry.0).min(i32::MAX as u32) as i32);
         }
         self.items.retain(|(_, count)| *count > 0);
     }
 
     /// `PackageOrderWithCrafts.simple(itemsToOrder)`.
     pub fn to_order(&self) -> Context<K> {
-        Context { stacks: self.items.iter().map(|(k, c)| (k.clone(), (*c).max(0) as u32)).collect(), crafts: Vec::new() }
+        Context {
+            stacks: self
+                .items
+                .iter()
+                .map(|(k, c)| (k.clone(), (*c).max(0) as u32))
+                .collect(),
+            crafts: Vec::new(),
+        }
     }
 }
 
@@ -378,7 +411,10 @@ pub enum Access {
     /// "stock_keeper.locked": the network is locked to someone else.
     Locked,
     /// Opens the request menu, sending the lock options (`showLockOption`, `isCurrentlyLocked`).
-    Open { show_lock_option: bool, locked: bool },
+    Open {
+        show_lock_option: bool,
+        locked: bool,
+    },
 }
 
 /// The state of a `StockTickerBlockEntity`.
@@ -441,7 +477,8 @@ impl<K: PartialEq + Clone, F> Ticker<K, F> {
             return Access::Locked;
         }
         Access::Open {
-            show_lock_option: networks.may_administrate(network, player) && networks.is_lockable(network),
+            show_lock_option: networks.may_administrate(network, player)
+                && networks.is_lockable(network),
             locked: networks.is_locked(network),
         }
     }
@@ -460,7 +497,9 @@ impl<K: PartialEq + Clone, F> Ticker<K, F> {
 
     /// The categories a player has hidden (`hiddenCategories`; -1 is the unsorted list).
     pub fn hidden_categories(&self, player: PlayerId) -> &[i32] {
-        self.hidden_categories_by_player.get(&player).map_or(&[], Vec::as_slice)
+        self.hidden_categories_by_player
+            .get(&player)
+            .map_or(&[], Vec::as_slice)
     }
 
     /// `StockKeeperCategoryEditPacket.applySettings`.
@@ -471,7 +510,8 @@ impl<K: PartialEq + Clone, F> Ticker<K, F> {
     /// `StockTickerBlockEntity.read`: a category that isn't a filter item is dropped
     /// (`categories.removeIf(stack -> !stack.isEmpty() && !(item instanceof FilterItem))`).
     pub fn retain_filters(&mut self, is_filter: impl Fn(&F) -> bool) {
-        self.categories.retain(|c| c.as_ref().is_none_or(&is_filter));
+        self.categories
+            .retain(|c| c.as_ref().is_none_or(&is_filter));
     }
 
     /// `StockTickerBlockEntity.addToTooltip`'s list: what the shop was paid, the most first.
@@ -494,7 +534,11 @@ pub fn keeper_present(
     for y_offset in [0, 1] {
         for side in [Dir::North, Dir::South, Dir::West, Dir::East] {
             let n = side.normal();
-            let seat = [ticker[0] + n[0], ticker[1] - y_offset + n[1], ticker[2] + n[2]];
+            let seat = [
+                ticker[0] + n[0],
+                ticker[1] - y_offset + n[1],
+                ticker[2] + n[2],
+            ];
             if occupied_seat_at(seat) {
                 return true;
             }
@@ -542,7 +586,11 @@ pub enum OrderRequest<K> {
 }
 
 /// `PackageOrderRequestPacket.applySettings`.
-pub fn apply_order_packet<K>(order: Context<K>, address: String, encode_requester: bool) -> OrderRequest<K> {
+pub fn apply_order_packet<K>(
+    order: Context<K>,
+    address: String,
+    encode_requester: bool,
+) -> OrderRequest<K> {
     if encode_requester {
         OrderRequest::Program { order, address }
     } else {
@@ -675,7 +723,14 @@ pub fn sell<K: PartialEq + Clone>(
         insert_stacked(&mut received_after, key, *count, max_stack(key), 64);
     }
 
-    Sale::Sold { removed, received: received_after, order: Context { stacks: goods, crafts: Vec::new() } }
+    Sale::Sold {
+        removed,
+        received: received_after,
+        order: Context {
+            stacks: goods,
+            crafts: Vec::new(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -702,7 +757,16 @@ mod tests {
         assert_eq!(order.click(&"iron", 3, false, false, 1), Change::Added);
         assert_eq!(order.click(&"iron", 3, false, false, 1), Change::Counted);
         // Shift takes a stack's worth but the stock caps it at 3.
-        assert_eq!(order.click(&"iron", 3, false, false, OrderList::<&str>::click_transfer(true, false, 64)), Change::Counted);
+        assert_eq!(
+            order.click(
+                &"iron",
+                3,
+                false,
+                false,
+                OrderList::<&str>::click_transfer(true, false, 64)
+            ),
+            Change::Counted
+        );
         assert_eq!(order.items, vec![("iron", 3)]);
         assert_eq!(order.click(&"iron", 3, false, false, 1), Change::None);
         // Control takes ten.
@@ -731,7 +795,9 @@ mod tests {
 
     #[test]
     fn a_stale_order_is_cut_to_the_stock_when_sent() {
-        let mut order: OrderList<&str> = OrderList { items: vec![("iron", 30), ("gold", 5), ("coal", 2)] };
+        let mut order: OrderList<&str> = OrderList {
+            items: vec![("iron", 30), ("gold", 5), ("coal", 2)],
+        };
         let snapshot = summary(&[("iron", 12), ("coal", 9)]);
         order.revalidate(Some(&snapshot));
         assert_eq!(order.items, vec![("iron", 12), ("coal", 2)]);
@@ -747,7 +813,13 @@ mod tests {
             s.add(&i, i64::from(i) + 1);
         }
         let parts = divide_for_sending(&s);
-        assert_eq!(parts.iter().map(|(end, list)| (*end, list.len())).collect::<Vec<_>>(), vec![(false, 100), (false, 100), (true, 50)]);
+        assert_eq!(
+            parts
+                .iter()
+                .map(|(end, list)| (*end, list.len()))
+                .collect::<Vec<_>>(),
+            vec![(false, 100), (false, 100), (true, 50)]
+        );
         assert_eq!(parts[0].1[0], (249, 250), "the most first");
         // Exactly a hundred is one last list.
         let mut hundred: Summary<u32> = Summary::default();
@@ -755,33 +827,76 @@ mod tests {
             hundred.add(&i, 1);
         }
         let parts = divide_for_sending(&hundred);
-        assert_eq!(parts.iter().map(|(end, list)| (*end, list.len())).collect::<Vec<_>>(), vec![(true, 100)]);
-        assert_eq!(divide_for_sending(&Summary::<u32>::default()), vec![(true, Vec::new())]);
+        assert_eq!(
+            parts
+                .iter()
+                .map(|(end, list)| (*end, list.len()))
+                .collect::<Vec<_>>(),
+            vec![(true, 100)]
+        );
+        assert_eq!(
+            divide_for_sending(&Summary::<u32>::default()),
+            vec![(true, Vec::new())]
+        );
     }
 
     #[test]
     fn categories_take_what_their_filter_passes_in_turn() {
-        let snapshot = vec![("iron_ingot", 5), ("iron_nugget", 9), ("gold_ingot", 1), ("dirt", 40)];
+        let snapshot = vec![
+            ("iron_ingot", 5),
+            ("iron_nugget", 9),
+            ("gold_ingot", 1),
+            ("dirt", 40),
+        ];
         let categories: Vec<Option<&str>> = vec![Some("ingot"), None, Some("iron")];
         let lists = categorize(&snapshot, &categories, |f, k| k.contains(f));
         assert_eq!(lists.len(), 4);
         assert_eq!(lists[0], vec![("iron_ingot", 5), ("gold_ingot", 1)]);
         assert!(lists[1].is_empty(), "an empty filter takes nothing");
-        assert_eq!(lists[2], vec![("iron_nugget", 9)], "what the first took is no longer there");
+        assert_eq!(
+            lists[2],
+            vec![("iron_nugget", 9)],
+            "what the first took is no longer there"
+        );
         assert_eq!(lists[3], vec![("dirt", 40)]);
     }
 
     #[test]
     fn the_lock_and_hidden_categories() {
         let mut networks: Networks<&'static str> = Networks::default();
-        networks.link_added(1, GlobalPos { dimension: "overworld".into(), pos: [0, 0, 0] }, Some(10));
+        networks.link_added(
+            1,
+            GlobalPos {
+                dimension: "overworld".into(),
+                pos: [0, 0, 0],
+            },
+            Some(10),
+        );
         let mut ticker: Ticker<&'static str, &'static str> = Ticker::default();
         // Open: the owner may lock it, a stranger may not.
-        assert_eq!(ticker.access(&networks, 1, 10), Access::Open { show_lock_option: true, locked: false });
-        assert_eq!(ticker.access(&networks, 1, 20), Access::Open { show_lock_option: false, locked: false });
+        assert_eq!(
+            ticker.access(&networks, 1, 10),
+            Access::Open {
+                show_lock_option: true,
+                locked: false
+            }
+        );
+        assert_eq!(
+            ticker.access(&networks, 1, 20),
+            Access::Open {
+                show_lock_option: false,
+                locked: false
+            }
+        );
         networks.set_locked(1, 10, true);
         assert_eq!(ticker.access(&networks, 1, 20), Access::Locked);
-        assert_eq!(ticker.access(&networks, 1, 10), Access::Open { show_lock_option: true, locked: true });
+        assert_eq!(
+            ticker.access(&networks, 1, 10),
+            Access::Open {
+                show_lock_option: true,
+                locked: true
+            }
+        );
         // Hidden categories: stored per player, empty clears.
         assert!(ticker.set_hidden_categories(10, vec![0, -1]));
         assert_eq!(ticker.hidden_categories(10), &[0, -1]);
@@ -813,14 +928,35 @@ mod tests {
         let links = vec![LinkView {
             id: 1,
             power: 0,
-            packager: Some(PackagerView { id: 5, inventory: Some(1), targets_ignored: false, queued: 0, available: summary(&[("iron", 9)]) }),
+            packager: Some(PackagerView {
+                id: 5,
+                inventory: Some(1),
+                targets_ignored: false,
+                queued: 0,
+                available: summary(&[("iron", 9)]),
+            }),
         }];
-        let order = Context { stacks: vec![("iron", 4)], crafts: Vec::new() };
-        let sent = ticker.broadcast_package_request(&links, RequestType::Player, &order, "Workshop", &mut Fixed);
+        let order = Context {
+            stacks: vec![("iron", 4)],
+            crafts: Vec::new(),
+        };
+        let sent = ticker.broadcast_package_request(
+            &links,
+            RequestType::Player,
+            &order,
+            "Workshop",
+            &mut Fixed,
+        );
         assert!(sent.accepted);
         assert_eq!(ticker.previously_used_address, "Workshop");
         // Refused (an empty order) still remembers.
-        let refused = ticker.broadcast_package_request(&links, RequestType::Player, &Context::default(), "Home", &mut Fixed);
+        let refused = ticker.broadcast_package_request(
+            &links,
+            RequestType::Player,
+            &Context::default(),
+            "Home",
+            &mut Fixed,
+        );
         assert!(!refused.accepted);
         assert_eq!(ticker.previously_used_address, "Home");
     }
@@ -838,9 +974,15 @@ mod tests {
         assert!(!keeper_present(ticker, &|p| p == [12, 64, 10], &|_| false));
         // The shopkeeper's ticker: exactly one beside them.
         let keeper = [5, 64, 5];
-        assert_eq!(ticker_position(keeper, &|p| p == [5, 65, 6]), Some([5, 65, 6]));
+        assert_eq!(
+            ticker_position(keeper, &|p| p == [5, 65, 6]),
+            Some([5, 65, 6])
+        );
         assert_eq!(ticker_position(keeper, &|_| false), None);
-        assert_eq!(ticker_position(keeper, &|p| p == [5, 64, 6] || p == [4, 64, 5]), None);
+        assert_eq!(
+            ticker_position(keeper, &|p| p == [5, 64, 6] || p == [4, 64, 5]),
+            None
+        );
     }
 
     #[test]
@@ -850,7 +992,16 @@ mod tests {
         // The stick recipe: two planks above each other, 1 wide and 2 high.
         let ingredients: Vec<Ingredient<&str>> = vec![Some(&planks), Some(&planks)];
         let inputs = [("planks", 4), ("stick", 1)];
-        let pattern = recipe_pattern(Shape::Shaped { width: 1, height: 2 }, &ingredients, &inputs, false, &"");
+        let pattern = recipe_pattern(
+            Shape::Shaped {
+                width: 1,
+                height: 2,
+            },
+            &ingredients,
+            &inputs,
+            false,
+            &"",
+        );
         let names: Vec<&str> = pattern.iter().map(|p| p.0).collect();
         // `width == 1` puts one empty first; each row of the 1-wide recipe is padded by two.
         assert_eq!(names, vec!["", "planks", "", "", "planks", "", "", "", ""]);
@@ -869,7 +1020,11 @@ mod tests {
         // Two crafts of a recipe of 2 planks + 1 stick (shapeless): ordered 4 planks and 2 sticks.
         let recipe = OrderedRecipe {
             shape: Shape::Shapeless,
-            ingredients: vec![Some(&planks as &dyn Fn(&&str) -> bool), Some(&planks), Some(&stick)],
+            ingredients: vec![
+                Some(&planks as &dyn Fn(&&str) -> bool),
+                Some(&planks),
+                Some(&stick),
+            ],
             output_count: 1,
             count: 2,
         };
@@ -888,32 +1043,71 @@ mod tests {
         // and the second can only be laid out from what is left (1 plank, 1 stick).
         let recipe = OrderedRecipe {
             shape: Shape::Shapeless,
-            ingredients: vec![Some(&planks as &dyn Fn(&&str) -> bool), Some(&planks), Some(&stick)],
+            ingredients: vec![
+                Some(&planks as &dyn Fn(&&str) -> bool),
+                Some(&planks),
+                Some(&stick),
+            ],
             output_count: 1,
             count: 2,
         };
         let crafts = craft_entries(&[recipe], &[("planks", 3), ("stick", 2)], &"");
-        assert_eq!(crafts.iter().map(|c| c.count).collect::<Vec<_>>(), vec![1, 1]);
-        assert_eq!(crafts[1].pattern.iter().take(3).map(|p| p.0).collect::<Vec<_>>(), vec!["planks", "", "stick"]);
+        assert_eq!(
+            crafts.iter().map(|c| c.count).collect::<Vec<_>>(),
+            vec![1, 1]
+        );
+        assert_eq!(
+            crafts[1]
+                .pattern
+                .iter()
+                .take(3)
+                .map(|p| p.0)
+                .collect::<Vec<_>>(),
+            vec!["planks", "", "stick"]
+        );
 
         // Orders whose crafts use up the ordered stacks exactly match.
-        let context = Context { stacks: vec![("planks", 4), ("stick", 2)], crafts: vec![Craft { pattern: vec![("planks", 2), ("stick", 1)], count: 2 }] };
+        let context = Context {
+            stacks: vec![("planks", 4), ("stick", 2)],
+            crafts: vec![Craft {
+                pattern: vec![("planks", 2), ("stick", 1)],
+                count: 2,
+            }],
+        };
         assert!(context.ordered_stacks_match_ordered_recipes());
-        let short = Context { stacks: vec![("planks", 5), ("stick", 2)], crafts: context.crafts.clone() };
+        let short = Context {
+            stacks: vec![("planks", 5), ("stick", 2)],
+            crafts: context.crafts.clone(),
+        };
         assert!(!short.ordered_stacks_match_ordered_recipes());
-        assert!(!Context { stacks: vec![("planks", 4)], crafts: Vec::new() }.ordered_stacks_match_ordered_recipes());
+        assert!(
+            !Context {
+                stacks: vec![("planks", 4)],
+                crafts: Vec::new()
+            }
+            .ordered_stacks_match_ordered_recipes()
+        );
     }
 
     #[test]
     fn the_order_packet_programs_or_sends() {
-        let order = Context { stacks: vec![("iron", 4)], crafts: Vec::new() };
+        let order = Context {
+            stacks: vec![("iron", 4)],
+            crafts: Vec::new(),
+        };
         assert_eq!(
             apply_order_packet(order.clone(), "Home".into(), true),
-            OrderRequest::Program { order: order.clone(), address: "Home".into() }
+            OrderRequest::Program {
+                order: order.clone(),
+                address: "Home".into()
+            }
         );
         assert_eq!(
             apply_order_packet(order.clone(), "Home".into(), false),
-            OrderRequest::Broadcast { order, address: "Home".into() }
+            OrderRequest::Broadcast {
+                order,
+                address: "Home".into()
+            }
         );
     }
 
@@ -939,7 +1133,11 @@ mod tests {
         let player = inventory(&[(0, "dirt", 30), (2, "nugget", 7), (5, "nugget", 9)]);
         let sale = sell(1, 1, (&order, &payment), &stock, &register(), &player, &max);
         match sale {
-            Sale::Sold { removed, received, order } => {
+            Sale::Sold {
+                removed,
+                received,
+                order,
+            } => {
                 // 7 from slot 2, then the 3 still owed from slot 5.
                 assert_eq!(removed, vec![(2, 7), (5, 3)]);
                 assert_eq!(received[0], Some(("nugget", 10)));
@@ -956,27 +1154,66 @@ mod tests {
         let payment = summary(&[("nugget", 10)]);
         let stock = summary(&[("cog", 20)]);
         let rich = inventory(&[(0, "nugget", 64)]);
-        assert_eq!(sell(1, 2, (&order, &payment), &stock, &register(), &rich, &max), Sale::WrongNetwork);
-        assert_eq!(sell(1, 1, (&order, &payment), &summary(&[("cog", 5)]), &register(), &rich, &max), Sale::StockTooLow);
+        assert_eq!(
+            sell(1, 2, (&order, &payment), &stock, &register(), &rich, &max),
+            Sale::WrongNetwork
+        );
+        assert_eq!(
+            sell(
+                1,
+                1,
+                (&order, &payment),
+                &summary(&[("cog", 5)]),
+                &register(),
+                &rich,
+                &max
+            ),
+            Sale::StockTooLow
+        );
         // The cash register: 27 full slots of other things leave no room for one more stack.
         let mut full = register();
         for slot in full.iter_mut() {
             *slot = Some(("junk", 64));
         }
-        assert_eq!(sell(1, 1, (&order, &payment), &stock, &full, &rich, &max), Sale::CashRegisterFull);
+        assert_eq!(
+            sell(1, 1, (&order, &payment), &stock, &full, &rich, &max),
+            Sale::CashRegisterFull
+        );
         // Not counting stacks it could add to: 26 full slots and one holding nuggets still
         // refuse a price of one more stack ... but an empty slot makes room.
         let mut nearly = full.clone();
         nearly[26] = None;
-        assert!(matches!(sell(1, 1, (&order, &payment), &stock, &nearly, &rich, &max), Sale::Sold { .. }));
+        assert!(matches!(
+            sell(1, 1, (&order, &payment), &stock, &nearly, &rich, &max),
+            Sale::Sold { .. }
+        ));
         // 9 nuggets can't pay 10.
-        assert_eq!(sell(1, 1, (&order, &payment), &stock, &register(), &inventory(&[(0, "nugget", 9)]), &max), Sale::TooBroke);
+        assert_eq!(
+            sell(
+                1,
+                1,
+                (&order, &payment),
+                &stock,
+                &register(),
+                &inventory(&[(0, "nugget", 9)]),
+                &max
+            ),
+            Sale::TooBroke
+        );
         // A price of 2 stacks (eggs stack to 16: 20 eggs are 2 slots) in a register with one free slot.
         let eggs = summary(&[("egg", 20)]);
         let mut one_free = full.clone();
         one_free[0] = None;
         assert_eq!(
-            sell(1, 1, (&order, &eggs), &stock, &one_free, &inventory(&[(0, "egg", 20)]), &max),
+            sell(
+                1,
+                1,
+                (&order, &eggs),
+                &stock,
+                &one_free,
+                &inventory(&[(0, "egg", 20)]),
+                &max
+            ),
             Sale::CashRegisterFull
         );
     }

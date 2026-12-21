@@ -107,7 +107,12 @@ pub struct Timeline<S> {
 
 impl<S> Default for Timeline<S> {
     fn default() -> Self {
-        Timeline { states: BTreeMap::new(), inputs: Vec::new(), drops: Vec::new(), outputs: Vec::new() }
+        Timeline {
+            states: BTreeMap::new(),
+            inputs: Vec::new(),
+            drops: Vec::new(),
+            outputs: Vec::new(),
+        }
     }
 }
 
@@ -123,7 +128,9 @@ impl<S> Timeline<S> {
     /// The joined inventories as they were after `tick`.
     pub fn inputs_at(&self, tick: i64) -> Option<&Inputs> {
         let index = self.inputs.partition_point(|(from, _)| *from <= tick);
-        self.inputs.get(index.checked_sub(1)?).map(|(_, inputs)| inputs)
+        self.inputs
+            .get(index.checked_sub(1)?)
+            .map(|(_, inputs)| inputs)
     }
 }
 
@@ -160,7 +167,9 @@ impl<S: Clone, G: Setting<S>> Sim<'_, S, G> {
     }
 
     fn kind(&self, pos: Pos) -> Target {
-        self.aim(pos).map_or(Target::Nothing, |(at, _)| self.setting.target(at, self.tick))
+        self.aim(pos).map_or(Target::Nothing, |(at, _)| {
+            self.setting.target(at, self.tick)
+        })
     }
 }
 
@@ -189,7 +198,12 @@ impl<S: Clone, G: Setting<S>> Env<S> for Sim<'_, S, G> {
             Target::Depot if !self.full.insert(at) => return Some(stack),
             _ => {}
         }
-        self.outputs.push(Output { tick: self.tick, at, kind, stack });
+        self.outputs.push(Output {
+            tick: self.tick,
+            at,
+            kind,
+            stack,
+        });
         None
     }
 }
@@ -214,7 +228,12 @@ fn group<S>(world: &World<S>, pos: Pos) -> Vec<Pos> {
                 continue;
             }
             let next = step(at, dir);
-            if world.crafters.get(&next).is_some_and(|c| c.facing == facing) && found.insert(next) {
+            if world
+                .crafters
+                .get(&next)
+                .is_some_and(|c| c.facing == facing)
+                && found.insert(next)
+            {
                 queue.push(next);
             }
         }
@@ -224,7 +243,12 @@ fn group<S>(world: &World<S>, pos: Pos) -> Vec<Pos> {
 
 /// Runs the scene's crafter instructions up to `until`. `candidates` are the positions a crafter may stand at (the
 /// structure's, and any a scene's block change turns into one); `actions` are in the order they run.
-pub fn run<S, G>(setting: &G, candidates: &[Pos], actions: &[(i64, Action<S>)], until: i64) -> Timeline<S>
+pub fn run<S, G>(
+    setting: &G,
+    candidates: &[Pos],
+    actions: &[(i64, Action<S>)],
+    until: i64,
+) -> Timeline<S>
 where
     S: Clone + PartialEq,
     G: Setting<S>,
@@ -266,7 +290,11 @@ where
                 }
             }
         }
-        sim.aims = world.crafters.iter().map(|(pos, c)| (*pos, c.target_direction())).collect();
+        sim.aims = world
+            .crafters
+            .iter()
+            .map(|(pos, c)| (*pos, c.target_direction()))
+            .collect();
         let mut effects: Vec<Effect<S>> = Vec::new();
         while let Some((_, action)) = actions.get(next).filter(|(at, _)| *at <= tick) {
             next += 1;
@@ -295,7 +323,9 @@ where
                         if left == 0 {
                             break;
                         }
-                        let Some(c) = world.crafters.get_mut(&member) else { continue };
+                        let Some(c) = world.crafters.get_mut(&member) else {
+                            continue;
+                        };
                         if c.phase != Phase::Idle || c.covered || c.slot.is_some() {
                             continue;
                         }
@@ -340,7 +370,12 @@ where
             if let Effect::Drop(pos, stack) = effect
                 && let Some(c) = world.crafters.get(&pos)
             {
-                timeline.drops.push(Dropped { tick, pos, facing: c.facing, stack });
+                timeline.drops.push(Dropped {
+                    tick,
+                    pos,
+                    facing: c.facing,
+                    stack,
+                });
             }
         }
         timeline.outputs.append(&mut sim.outputs);
@@ -384,16 +419,25 @@ mod tests {
 
     impl Column {
         fn new(target: Target) -> Self {
-            Column { target, rpm: 32.0, powered_from: None, gone: None }
+            Column {
+                target,
+                rpm: 32.0,
+                powered_from: None,
+                gone: None,
+            }
         }
     }
 
     impl Setting<Stack> for Column {
         fn crafter(&self, pos: Pos, tick: i64) -> Option<(Dir, Pointing)> {
-            if self.gone.is_some_and(|(at, until)| at == pos && tick < until) {
+            if self
+                .gone
+                .is_some_and(|(at, until)| at == pos && tick < until)
+            {
                 return None;
             }
-            ((0..3).contains(&pos[1]) && pos[0] == 0 && pos[2] == 0).then_some((Dir::North, Pointing::Down))
+            ((0..3).contains(&pos[1]) && pos[0] == 0 && pos[2] == 0)
+                .then_some((Dir::North, Pointing::Down))
         }
         fn rpm(&self, _: Pos, _: i64) -> f32 {
             self.rpm
@@ -402,7 +446,11 @@ mod tests {
             pos == [0, 2, 0] && self.powered_from.is_some_and(|from| tick >= from)
         }
         fn target(&self, pos: Pos, _: i64) -> Target {
-            if pos == [0, -1, 0] { self.target } else { Target::Nothing }
+            if pos == [0, -1, 0] {
+                self.target
+            } else {
+                Target::Nothing
+            }
         }
         fn remainder(&self, stack: &Stack) -> Option<Stack> {
             (*stack == "milk").then_some("bucket")
@@ -412,16 +460,31 @@ mod tests {
     const COLUMN: [Pos; 3] = [[0, 0, 0], [0, 1, 0], [0, 2, 0]];
 
     fn insert(tick: i64, y: i32, stack: Stack) -> (i64, Action<Stack>) {
-        (tick, Action::Insert { pos: [0, y, 0], stack })
+        (
+            tick,
+            Action::Insert {
+                pos: [0, y, 0],
+                stack,
+            },
+        )
     }
 
     fn state(timeline: &Timeline<Stack>, y: i32, tick: i64) -> Crafter<Stack> {
-        timeline.at([0, y, 0], tick).map(|(_, c)| c.clone()).expect("a crafter")
+        timeline
+            .at([0, y, 0], tick)
+            .map(|(_, c)| c.clone())
+            .expect("a crafter")
     }
 
     fn fill(first: i64) -> Vec<(i64, Action<Stack>)> {
         vec![
-            (0, Action::Result { pos: [0, 0, 0], stack: "pickaxe" }),
+            (
+                0,
+                Action::Result {
+                    pos: [0, 0, 0],
+                    stack: "pickaxe",
+                },
+            ),
             insert(first, 2, "a"),
             insert(first + 1, 1, "b"),
             insert(first + 2, 0, "c"),
@@ -444,7 +507,11 @@ mod tests {
         let mut column = Column::new(Target::Depot);
         column.rpm = 0.0;
         let timeline = run(&column, &COLUMN, &fill(5), 100);
-        assert!(COLUMN.iter().all(|pos| timeline.at(*pos, 100).unwrap().1.phase == Phase::Idle));
+        assert!(
+            COLUMN
+                .iter()
+                .all(|pos| timeline.at(*pos, 100).unwrap().1.phase == Phase::Idle)
+        );
     }
 
     #[test]
@@ -475,7 +542,11 @@ mod tests {
         let output = &timeline.outputs[0];
         assert_eq!(output.stack, "pickaxe");
         // It tries again at its next lazy tick, so a little after the depot was emptied, not before.
-        assert!(output.tick >= 300 && output.tick < 300 + LAZY_PERIOD, "{}", output.tick);
+        assert!(
+            output.tick >= 300 && output.tick < 300 + LAZY_PERIOD,
+            "{}",
+            output.tick
+        );
         assert_eq!(timeline.outputs.len(), 1);
         assert_eq!(state(&timeline, 0, 400).phase, Phase::Idle);
     }
@@ -495,17 +566,40 @@ mod tests {
     fn a_container_takes_the_result_and_never_fills() {
         let column = Column::new(Target::Container);
         let mut actions = fill(5);
-        actions.push((300, Action::Result { pos: [0, 0, 0], stack: "again" }));
-        actions.extend([insert(310, 2, "a"), insert(311, 1, "b"), insert(312, 0, "c")]);
+        actions.push((
+            300,
+            Action::Result {
+                pos: [0, 0, 0],
+                stack: "again",
+            },
+        ));
+        actions.extend([
+            insert(310, 2, "a"),
+            insert(311, 1, "b"),
+            insert(312, 0, "c"),
+        ]);
         let timeline = run(&column, &COLUMN, &actions, 800);
-        assert_eq!(timeline.outputs.iter().map(|o| o.stack).collect::<Vec<_>>(), ["pickaxe", "again"]);
+        assert_eq!(
+            timeline.outputs.iter().map(|o| o.stack).collect::<Vec<_>>(),
+            ["pickaxe", "again"]
+        );
     }
 
     #[test]
     fn a_redstone_pulse_starts_a_chain_that_is_not_full() {
         let mut column = Column::new(Target::Container);
         column.powered_from = Some(50);
-        let actions = vec![(0, Action::Result { pos: [0, 0, 0], stack: "pickaxe" }), insert(5, 2, "a"), insert(6, 1, "b")];
+        let actions = vec![
+            (
+                0,
+                Action::Result {
+                    pos: [0, 0, 0],
+                    stack: "pickaxe",
+                },
+            ),
+            insert(5, 2, "a"),
+            insert(6, 1, "b"),
+        ];
         let timeline = run(&column, &COLUMN, &actions, 49);
         assert_eq!(state(&timeline, 2, 49).phase, Phase::Idle);
         let pulsed = run(&column, &COLUMN, &actions, 55);
@@ -517,8 +611,20 @@ mod tests {
     fn a_cover_counts_as_an_item_and_refuses_one() {
         let column = Column::new(Target::Container);
         let actions = vec![
-            (0, Action::Result { pos: [0, 0, 0], stack: "bucket" }),
-            (1, Action::Cover { pos: [0, 1, 0], covered: true }),
+            (
+                0,
+                Action::Result {
+                    pos: [0, 0, 0],
+                    stack: "bucket",
+                },
+            ),
+            (
+                1,
+                Action::Cover {
+                    pos: [0, 1, 0],
+                    covered: true,
+                },
+            ),
             insert(2, 1, "refused"),
             insert(3, 2, "a"),
             insert(4, 0, "c"),
@@ -531,7 +637,14 @@ mod tests {
     #[test]
     fn a_stacked_insertion_gives_each_joined_crafter_one_item() {
         let column = Column::new(Target::Container);
-        let actions = vec![(0, Action::Stacked { pos: [0, 1, 0], stack: "iron", count: 2 })];
+        let actions = vec![(
+            0,
+            Action::Stacked {
+                pos: [0, 1, 0],
+                stack: "iron",
+                count: 2,
+            },
+        )];
         let timeline = run(&column, &COLUMN, &actions, 0);
         // Top row first: the highest crafter, then the next.
         assert_eq!(state(&timeline, 2, 0).slot, Some("iron"));
@@ -555,8 +668,20 @@ mod tests {
     fn joining_two_crafters_is_recorded_and_toggles_back() {
         let column = Column::new(Target::Container);
         let actions = vec![
-            (3, Action::Connect { first: [0, 0, 0], second: [0, 1, 0] }),
-            (6, Action::Connect { first: [0, 0, 0], second: [0, 1, 0] }),
+            (
+                3,
+                Action::Connect {
+                    first: [0, 0, 0],
+                    second: [0, 1, 0],
+                },
+            ),
+            (
+                6,
+                Action::Connect {
+                    first: [0, 0, 0],
+                    second: [0, 1, 0],
+                },
+            ),
         ];
         let timeline = run(&column, &COLUMN, &actions, 9);
         assert_eq!(timeline.inputs_at(2).unwrap()[&[0, 1, 0]], Input::default());
@@ -568,7 +693,13 @@ mod tests {
     fn a_remainder_stays_in_the_grid_beside_the_result() {
         let column = Column::new(Target::Container);
         let actions = vec![
-            (0, Action::Result { pos: [0, 0, 0], stack: "cake" }),
+            (
+                0,
+                Action::Result {
+                    pos: [0, 0, 0],
+                    stack: "cake",
+                },
+            ),
             insert(2, 2, "milk"),
             insert(3, 1, "b"),
             insert(4, 0, "c"),

@@ -26,7 +26,10 @@ pub struct Teams {
 
 impl Default for Teams {
     fn default() -> Self {
-        Self { version: FORMAT_VERSION, parties: BTreeMap::new() }
+        Self {
+            version: FORMAT_VERSION,
+            parties: BTreeMap::new(),
+        }
     }
 }
 
@@ -67,7 +70,9 @@ impl Refusal {
         match self {
             Refusal::BadName => "A party name is 1 to 16 letters, digits, `_` or `-`.",
             Refusal::NameTaken => "A party already has that name.",
-            Refusal::AlreadyInParty => "You are already in a party: leave it first (/quests team leave).",
+            Refusal::AlreadyInParty => {
+                "You are already in a party: leave it first (/quests team leave)."
+            }
             Refusal::NotInParty => "You are not in a party.",
             Refusal::NotOwner => "Only the party's owner can do that.",
             Refusal::NoSuchParty => "There is no party with that name.",
@@ -93,13 +98,19 @@ pub struct Departure {
 
 /// Whether `name` can name a party.
 pub fn valid_name(name: &str) -> bool {
-    (1..=NAME_MAX).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    (1..=NAME_MAX).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 impl Teams {
     /// The party player `player` is a member of.
     pub fn party_of(&self, player: &str) -> Option<&str> {
-        self.parties.iter().find(|(_, party)| party.members.contains_key(player)).map(|(id, _)| id.as_str())
+        self.parties
+            .iter()
+            .find(|(_, party)| party.members.contains_key(player))
+            .map(|(id, _)| id.as_str())
     }
 
     /// The team whose progress player `player` plays on: their party, else
@@ -110,7 +121,10 @@ impl Teams {
 
     /// The party named `name`, ignoring case.
     pub fn find(&self, name: &str) -> Option<&str> {
-        self.parties.iter().find(|(_, party)| party.name.eq_ignore_ascii_case(name)).map(|(id, _)| id.as_str())
+        self.parties
+            .iter()
+            .find(|(_, party)| party.name.eq_ignore_ascii_case(name))
+            .map(|(id, _)| id.as_str())
     }
 
     pub fn party(&self, id: &str) -> Option<&Party> {
@@ -128,7 +142,14 @@ impl Teams {
 
     /// A new party named `name`, owned by `owner` (named `owner_name`). Its
     /// id is made from `seed`; another seed is drawn while it is taken.
-    pub fn create(&mut self, owner: &str, owner_name: &str, name: &str, now: u64, seed: &mut dyn FnMut() -> u64) -> Result<String, Refusal> {
+    pub fn create(
+        &mut self,
+        owner: &str,
+        owner_name: &str,
+        name: &str,
+        now: u64,
+        seed: &mut dyn FnMut() -> u64,
+    ) -> Result<String, Refusal> {
         if !valid_name(name) {
             return Err(Refusal::BadName);
         }
@@ -145,7 +166,13 @@ impl Teams {
             }
         };
         let members = BTreeMap::from([(owner.to_owned(), owner_name.to_owned())]);
-        let party = Party { name: name.to_owned(), owner: owner.to_owned(), members, invites: BTreeMap::new(), created: now };
+        let party = Party {
+            name: name.to_owned(),
+            owner: owner.to_owned(),
+            members,
+            invites: BTreeMap::new(),
+            created: now,
+        };
         self.parties.insert(id.clone(), party);
         Ok(id)
     }
@@ -153,7 +180,13 @@ impl Teams {
     /// The owner of `by`'s party invites player `target` (named
     /// `target_name`): the party's id. `max` is the most members a party may
     /// have (0: no limit).
-    pub fn invite(&mut self, by: &str, target: &str, target_name: &str, max: usize) -> Result<String, Refusal> {
+    pub fn invite(
+        &mut self,
+        by: &str,
+        target: &str,
+        target_name: &str,
+        max: usize,
+    ) -> Result<String, Refusal> {
         if by == target {
             return Err(Refusal::Yourself);
         }
@@ -168,7 +201,11 @@ impl Teams {
         if full(party, max) {
             return Err(Refusal::Full);
         }
-        if party.invites.insert(target.to_owned(), target_name.to_owned()).is_some() {
+        if party
+            .invites
+            .insert(target.to_owned(), target_name.to_owned())
+            .is_some()
+        {
             return Err(Refusal::AlreadyInvited);
         }
         Ok(id)
@@ -193,11 +230,19 @@ impl Teams {
 
     /// Player `player` (named `player_name`) accepts the invitation of the
     /// party named `name`: its id.
-    pub fn join(&mut self, player: &str, player_name: &str, name: &str, max: usize) -> Result<String, Refusal> {
+    pub fn join(
+        &mut self,
+        player: &str,
+        player_name: &str,
+        name: &str,
+        max: usize,
+    ) -> Result<String, Refusal> {
         let id = self.can_join(player, name, max)?;
         if let Some(party) = self.parties.get_mut(&id) {
             party.invites.remove(player);
-            party.members.insert(player.to_owned(), player_name.to_owned());
+            party
+                .members
+                .insert(player.to_owned(), player_name.to_owned());
         }
         Ok(id)
     }
@@ -227,7 +272,11 @@ impl Teams {
     /// The member named `name` (ignoring case) of `by`'s party: their id.
     pub fn member_named(&self, by: &str, name: &str) -> Option<String> {
         let party = self.parties.get(self.party_of(by)?)?;
-        party.members.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(id, _)| id.clone())
+        party
+            .members
+            .iter()
+            .find(|(_, n)| n.eq_ignore_ascii_case(name))
+            .map(|(id, _)| id.clone())
     }
 
     /// The name a member is shown under, as they were last seen: whether it
@@ -246,7 +295,11 @@ impl Teams {
     }
 
     fn remove(&mut self, id: &str, player: &str) -> Departure {
-        let mut departure = Departure { party: id.to_owned(), disbanded: false, new_owner: None };
+        let mut departure = Departure {
+            party: id.to_owned(),
+            disbanded: false,
+            new_owner: None,
+        };
         let Some(party) = self.parties.get_mut(id) else {
             return departure;
         };
@@ -275,7 +328,9 @@ fn full(party: &Party, max: usize) -> bool {
 pub fn merge_progress(into: &mut Progress, from: &Progress) {
     let earliest = |map: &mut BTreeMap<String, u64>, other: &BTreeMap<String, u64>| {
         for (key, &time) in other {
-            map.entry(key.clone()).and_modify(|t| *t = (*t).min(time)).or_insert(time);
+            map.entry(key.clone())
+                .and_modify(|t| *t = (*t).min(time))
+                .or_insert(time);
         }
     };
     earliest(&mut into.started, &from.started);
@@ -285,7 +340,10 @@ pub fn merge_progress(into: &mut Progress, from: &Progress) {
         *known = (*known).max(value);
     }
     for (reward, players) in &from.claimed {
-        into.claimed.entry(reward.clone()).or_default().extend(players.iter().cloned());
+        into.claimed
+            .entry(reward.clone())
+            .or_default()
+            .extend(players.iter().cloned());
     }
     for (reward, picks) in &from.picked {
         let known = into.picked.entry(reward.clone()).or_default();
@@ -306,12 +364,20 @@ pub fn merge_progress(into: &mut Progress, from: &Progress) {
 pub fn keep_claims(personal: &mut Progress, party: &Progress, player: &str) {
     for (reward, players) in &party.claimed {
         if players.contains(player) {
-            personal.claimed.entry(reward.clone()).or_default().insert(player.to_owned());
+            personal
+                .claimed
+                .entry(reward.clone())
+                .or_default()
+                .insert(player.to_owned());
         }
     }
     for (reward, picks) in &party.picked {
         if let Some(&entry) = picks.get(player) {
-            personal.picked.entry(reward.clone()).or_default().insert(player.to_owned(), entry);
+            personal
+                .picked
+                .entry(reward.clone())
+                .or_default()
+                .insert(player.to_owned(), entry);
         }
     }
     personal.book_given |= party.book_given;
@@ -334,29 +400,59 @@ mod tests {
         let mut teams = Teams::default();
         let mut seed = seeds();
         assert_eq!(teams.team_of("steve"), "steve");
-        let id = teams.create("steve", "Steve", "Miners", 10, &mut seed).unwrap();
+        let id = teams
+            .create("steve", "Steve", "Miners", 10, &mut seed)
+            .unwrap();
         assert_eq!(id, "party-0000000000000001");
         assert_eq!(teams.team_of("steve"), id);
         assert_eq!(teams.find("miners"), Some(id.as_str()));
 
         // Alex needs an invitation, from the owner.
-        assert_eq!(teams.join("alex", "Alex", "Miners", 0), Err(Refusal::NotInvited));
-        assert_eq!(teams.invite("alex", "steve", "Steve", 0), Err(Refusal::NotInParty));
-        assert_eq!(teams.invite("steve", "steve", "Steve", 0), Err(Refusal::Yourself));
+        assert_eq!(
+            teams.join("alex", "Alex", "Miners", 0),
+            Err(Refusal::NotInvited)
+        );
+        assert_eq!(
+            teams.invite("alex", "steve", "Steve", 0),
+            Err(Refusal::NotInParty)
+        );
+        assert_eq!(
+            teams.invite("steve", "steve", "Steve", 0),
+            Err(Refusal::Yourself)
+        );
         assert_eq!(teams.invite("steve", "alex", "Alex", 0), Ok(id.clone()));
-        assert_eq!(teams.invite("steve", "alex", "Alex", 0), Err(Refusal::AlreadyInvited));
+        assert_eq!(
+            teams.invite("steve", "alex", "Alex", 0),
+            Err(Refusal::AlreadyInvited)
+        );
         assert_eq!(teams.invitations("alex"), [(id.as_str(), "Miners")]);
-        assert_eq!(teams.join("alex", "Alex", "Nobody", 0), Err(Refusal::NoSuchParty));
+        assert_eq!(
+            teams.join("alex", "Alex", "Nobody", 0),
+            Err(Refusal::NoSuchParty)
+        );
         assert_eq!(teams.join("alex", "Alex", "MINERS", 0), Ok(id.clone()));
         assert!(teams.invitations("alex").is_empty());
         assert_eq!(teams.team_of("alex"), id);
-        assert_eq!(teams.invite("steve", "alex", "Alex", 0), Err(Refusal::AlreadyMember));
-        assert_eq!(teams.invite("alex", "kim", "Kim", 0), Err(Refusal::NotOwner));
+        assert_eq!(
+            teams.invite("steve", "alex", "Alex", 0),
+            Err(Refusal::AlreadyMember)
+        );
+        assert_eq!(
+            teams.invite("alex", "kim", "Kim", 0),
+            Err(Refusal::NotOwner)
+        );
         assert_eq!(teams.member_named("steve", "ALEX").as_deref(), Some("alex"));
 
         // The owner leaves: Alex owns it; Alex leaves: it is gone.
         let left = teams.leave("steve").unwrap();
-        assert_eq!(left, Departure { party: id.clone(), disbanded: false, new_owner: Some("alex".into()) });
+        assert_eq!(
+            left,
+            Departure {
+                party: id.clone(),
+                disbanded: false,
+                new_owner: Some("alex".into())
+            }
+        );
         assert_eq!(teams.team_of("steve"), "steve");
         assert_eq!(teams.party(&id).unwrap().owner, "alex");
         assert_eq!(teams.leave("steve"), Err(Refusal::NotInParty));
@@ -369,32 +465,58 @@ mod tests {
         let mut teams = Teams::default();
         let mut seed = || 7;
         for bad in ["", "two words", "seventeen_letters", "é"] {
-            assert_eq!(teams.create("steve", "Steve", bad, 0, &mut seed), Err(Refusal::BadName), "{bad}");
+            assert_eq!(
+                teams.create("steve", "Steve", bad, 0, &mut seed),
+                Err(Refusal::BadName),
+                "{bad}"
+            );
         }
-        let first = teams.create("steve", "Steve", "A-team_1", 0, &mut seed).unwrap();
-        assert_eq!(teams.create("alex", "Alex", "a-TEAM_1", 0, &mut seed), Err(Refusal::NameTaken));
-        assert_eq!(teams.create("steve", "Steve", "Other", 0, &mut seed), Err(Refusal::AlreadyInParty));
+        let first = teams
+            .create("steve", "Steve", "A-team_1", 0, &mut seed)
+            .unwrap();
+        assert_eq!(
+            teams.create("alex", "Alex", "a-TEAM_1", 0, &mut seed),
+            Err(Refusal::NameTaken)
+        );
+        assert_eq!(
+            teams.create("steve", "Steve", "Other", 0, &mut seed),
+            Err(Refusal::AlreadyInParty)
+        );
         // A taken id draws another seed.
         let mut seeds = [7, 7, 8].into_iter();
-        let second = teams.create("alex", "Alex", "Other", 0, &mut || seeds.next().unwrap()).unwrap();
+        let second = teams
+            .create("alex", "Alex", "Other", 0, &mut || seeds.next().unwrap())
+            .unwrap();
         assert_ne!(first, second);
         assert_eq!(second, "party-0000000000000008");
 
         // In a party already: no joining another.
         teams.invite("alex", "steve", "Steve", 0).unwrap();
-        assert_eq!(teams.join("steve", "Steve", "Other", 0), Err(Refusal::AlreadyInParty));
+        assert_eq!(
+            teams.join("steve", "Steve", "Other", 0),
+            Err(Refusal::AlreadyInParty)
+        );
     }
 
     #[test]
     fn the_owner_kicks_members() {
         let mut teams = Teams::default();
-        let id = teams.create("steve", "Steve", "Miners", 0, &mut seeds()).unwrap();
+        let id = teams
+            .create("steve", "Steve", "Miners", 0, &mut seeds())
+            .unwrap();
         teams.invite("steve", "alex", "Alex", 0).unwrap();
         teams.join("alex", "Alex", "Miners", 0).unwrap();
         assert_eq!(teams.kick("alex", "steve"), Err(Refusal::NotOwner));
         assert_eq!(teams.kick("steve", "steve"), Err(Refusal::Yourself));
         assert_eq!(teams.kick("steve", "kim"), Err(Refusal::NotMember));
-        assert_eq!(teams.kick("steve", "alex"), Ok(Departure { party: id, disbanded: false, new_owner: None }));
+        assert_eq!(
+            teams.kick("steve", "alex"),
+            Ok(Departure {
+                party: id,
+                disbanded: false,
+                new_owner: None
+            })
+        );
         assert_eq!(teams.team_of("alex"), "alex");
         assert_eq!(teams.kick("kim", "alex"), Err(Refusal::NotInParty));
     }
@@ -402,7 +524,9 @@ mod tests {
     #[test]
     fn a_full_party_takes_nobody_more() {
         let mut teams = Teams::default();
-        teams.create("steve", "Steve", "Miners", 0, &mut seeds()).unwrap();
+        teams
+            .create("steve", "Steve", "Miners", 0, &mut seeds())
+            .unwrap();
         teams.invite("steve", "alex", "Alex", 2).unwrap();
         teams.invite("steve", "kim", "Kim", 2).unwrap();
         teams.join("alex", "Alex", "Miners", 2).unwrap();
@@ -416,7 +540,9 @@ mod tests {
     #[test]
     fn names_follow_the_members() {
         let mut teams = Teams::default();
-        let id = teams.create("steve", "Steve", "Miners", 0, &mut seeds()).unwrap();
+        let id = teams
+            .create("steve", "Steve", "Miners", 0, &mut seeds())
+            .unwrap();
         assert!(teams.saw("steve", "Steve2"));
         assert!(!teams.saw("steve", "Steve2"));
         assert!(!teams.saw("alex", "Alex"));
@@ -427,10 +553,15 @@ mod tests {
     #[test]
     fn the_registry_round_trips_through_json() {
         let mut teams = Teams::default();
-        teams.create("steve", "Steve", "Miners", 5, &mut seeds()).unwrap();
+        teams
+            .create("steve", "Steve", "Miners", 5, &mut seeds())
+            .unwrap();
         let text = serde_json::to_string(&teams).unwrap();
         assert_eq!(serde_json::from_str::<Teams>(&text).unwrap(), teams);
-        assert_eq!(serde_json::from_str::<Teams>("{}").unwrap(), Teams::default());
+        assert_eq!(
+            serde_json::from_str::<Teams>("{}").unwrap(),
+            Teams::default()
+        );
     }
 
     #[test]
@@ -439,7 +570,11 @@ mod tests {
         party.started.insert("a/q".into(), 50);
         party.completed.insert("a/q".into(), 60);
         party.tasks.insert("a/q/t".into(), 3);
-        party.claimed.entry("a/q/r".into()).or_default().insert("steve".into());
+        party
+            .claimed
+            .entry("a/q/r".into())
+            .or_default()
+            .insert("steve".into());
         party.repeats.insert("a/again".into(), 1);
 
         let mut alex = Progress::default();
@@ -447,9 +582,13 @@ mod tests {
         alex.started.insert("a/other".into(), 70);
         alex.tasks.insert("a/q/t".into(), 2);
         alex.tasks.insert("a/other/t".into(), 5);
-        alex.claimed.entry("a/q/r".into()).or_default().insert("alex".into());
+        alex.claimed
+            .entry("a/q/r".into())
+            .or_default()
+            .insert("alex".into());
         alex.repeats.insert("a/again".into(), 3);
-        alex.advancements.insert("minecraft:story/mine_stone".into());
+        alex.advancements
+            .insert("minecraft:story/mine_stone".into());
         alex.book_given = true;
 
         merge_progress(&mut party, &alex);
@@ -462,7 +601,11 @@ mod tests {
         assert!(party.advancements.contains("minecraft:story/mine_stone") && party.book_given);
 
         // Steve leaves: his own progress gets back what he claimed in the party, nothing else.
-        party.claimed.entry("a/z/r".into()).or_default().insert("steve".into());
+        party
+            .claimed
+            .entry("a/z/r".into())
+            .or_default()
+            .insert("steve".into());
         let mut steve = Progress::default();
         keep_claims(&mut steve, &party, "steve");
         assert!(steve.has_claimed("a/q/r", "steve") && steve.has_claimed("a/z/r", "steve"));

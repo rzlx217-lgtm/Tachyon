@@ -171,7 +171,10 @@ pub const JUKEBOX_PLAYABLE: &[&str] = &[
 
 /// The `cookingtime` of the campfire recipe for `item`.
 pub fn cooking_time(item: &str) -> Option<u32> {
-    CAMPFIRE_COOKING.iter().find(|(name, _)| *name == item).map(|(_, time)| *time)
+    CAMPFIRE_COOKING
+        .iter()
+        .find(|(name, _)| *name == item)
+        .map(|(_, time)| *time)
 }
 
 pub fn compostable(item: &str) -> bool {
@@ -191,6 +194,8 @@ mod tests {
         assert_eq!(cooking_time("minecraft:potato"), Some(600));
         assert_eq!(cooking_time("minecraft:stone"), None);
         assert!(compostable("minecraft:wheat") && !compostable("minecraft:diamond"));
-        assert!(jukebox_playable("minecraft:music_disc_13") && !jukebox_playable("minecraft:stick"));
+        assert!(
+            jukebox_playable("minecraft:music_disc_13") && !jukebox_playable("minecraft:stick")
+        );
     }
 }

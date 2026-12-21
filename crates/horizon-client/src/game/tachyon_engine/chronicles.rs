@@ -42,7 +42,8 @@ impl Game<'_> {
         let wanted = horizon_quests::tachyon_bridge::wanted_structures();
         let here = self.dim.id();
         for g in &host.hub.guests {
-            let max_rpm = Self::tachyon_fastest_near(&g.dimension, g.position, NEAR).max(0.0) as u32;
+            let max_rpm =
+                Self::tachyon_fastest_near(&g.dimension, g.position, NEAR).max(0.0) as u32;
             let structures = if wanted.is_empty() || g.dimension != here {
                 Vec::new()
             } else {

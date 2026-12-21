@@ -13,14 +13,13 @@
 //!   (`TrainWorld::item_matches`).
 //! - The overlay on the track (`TRACK_OBSERVER_OVERLAY`) is drawn by `train_overlay.rs` (see `track_signal.rs`).
 
-
+use crate::compat::{
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, Compound,
+    Hooks, Host, IsSignalSourceEvent, LevelHost,
+};
 use create_kinetics::rules::trains::edge_blocks as rules;
 use create_kinetics::rules::trains::graph::EdgePointType;
 use create_kinetics::rules::trains::targeting::BlockEntityInfo;
-use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, Compound, Hooks, Host, IsSignalSourceEvent,
-    LevelHost,
-};
 
 use super::chute_inv;
 use super::diodes_signal as signal;
@@ -41,7 +40,9 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let level = signal::host_level(&*host);
     let mut nbt = event.entity.nbt.clone();
     let mut target = net::load(&nbt, EdgePointType::Observer, pos);
-    let filter = chute_inv::filter_of(&nbt).item.map(|stack| stack.item.to_string());
+    let filter = chute_inv::filter_of(&nbt)
+        .item
+        .map(|stack| stack.item.to_string());
 
     let info = BlockEntityInfo {
         pos,
@@ -55,7 +56,9 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
     // `onFilterChanged`: the point follows the block entity's filter.
     let observer = net::with_point(&*host, EdgePointType::Observer, target.id, |point| {
-        let Some(observer) = point.observer_mut() else { return None };
+        let Some(observer) = point.observer_mut() else {
+            return None;
+        };
         if observer.filter != filter {
             observer.set_filter(filter.clone());
         }
@@ -80,7 +83,11 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 }
 
 impl Hooks for Observers {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == OBSERVER).then(|| (OBSERVER.to_owned(), Compound::new()))
     }
 
@@ -114,7 +121,9 @@ impl Hooks for Observers {
     /// `TrackObserverBlock.isSignalSource`.
     fn is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
         // A state with only `powered` (a pressure plate has it too, and is a source already).
-        if signal::boolean(level, event.state, "powered") == Some(true) && !signal::takes(level, event.state, "facing", "north") {
+        if signal::boolean(level, event.state, "powered") == Some(true)
+            && !signal::takes(level, event.state, "facing", "north")
+        {
             event.source = true;
         }
     }

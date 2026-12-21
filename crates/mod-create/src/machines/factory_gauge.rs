@@ -37,33 +37,36 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, ItemStack, LevelHost, NativeCommand, NativeServerPlayer,
+    PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::factory_gauge::{
-    self as rules, Added, Configuration, Connection, ConnectionSource, Disconnected, Gauge, LinkRead, PanelPair, PanelPosition, PanelRead,
-    Reads, RequestEnv, Slot, Source,
+    self as rules, Added, Configuration, Connection, ConnectionSource, Disconnected, Gauge,
+    LinkRead, PanelPair, PanelPosition, PanelRead, Reads, RequestEnv, Slot, Source,
 };
 use create_kinetics::rules::factory_gauge_geometry as geometry;
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::logistics_item as item_rules;
 use create_kinetics::rules::logistics_network::{Freq, Network, Networks};
-use create_kinetics::rules::stock_link::AttachFace;
-use create_kinetics::rules::value_box::{Vec3, view_vector};
 use create_kinetics::rules::package::Big;
 use create_kinetics::rules::request_promises::{Promise, Queue};
-use create_kinetics::rules::shop_commands::{self as commands, Gauge as Command, ItemArg, slot_name};
-use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks, Host, ItemStack, LevelHost, NativeCommand,
-    NativeServerPlayer, PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+use create_kinetics::rules::shop_commands::{
+    self as commands, Gauge as Command, ItemArg, slot_name,
 };
+use create_kinetics::rules::stock_link::AttachFace;
+use create_kinetics::rules::value_box::{Vec3, view_vector};
+use create_kinetics::{Dir, Pos};
 
-use super::logistics as network;
-use super::panel_support as support;
 use super::display_link;
+use super::logistics as network;
 use super::package as items;
 use super::packager::PACKAGER;
 use super::packager_inv as target_inv;
+use super::panel_support as support;
 use crate::{int, util};
 
 pub const ID: &str = network::FACTORY_GAUGE;
@@ -72,7 +75,11 @@ const RESTOCKER: &str = "Restocker";
 /// `CLogistics.factoryGaugeTimer`.
 const INTERVAL: i32 = rules::DEFAULT_REQUEST_INTERVAL;
 /// A filter, which a panel can't watch (`FilterItem`).
-const FILTERS: [&str; 3] = ["create:filter", "create:attribute_filter", "create:package_filter"];
+const FILTERS: [&str; 3] = [
+    "create:filter",
+    "create:attribute_filter",
+    "create:package_filter",
+];
 
 struct Gauges;
 
@@ -87,18 +94,26 @@ fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
 /// The panel each player has open, for `/gauge`.
 static OPEN: LazyLock<Mutex<BTreeMap<u128, PanelPosition>>> = LazyLock::new(Mutex::default);
 /// A gauge just placed, until its block entity ticks: the network its first panel starts with and the slot the click meant.
-static PLACED: LazyLock<Mutex<BTreeMap<(String, Pos), (Freq, Option<Slot>)>>> = LazyLock::new(Mutex::default);
+static PLACED: LazyLock<Mutex<BTreeMap<(String, Pos), (Freq, Option<Slot>)>>> =
+    LazyLock::new(Mutex::default);
 /// `AllPartialModels.FACTORY_PANEL_ARROWS`, `_LINES`, `_DOTTED`, by the direction they are named after.
 const CONNECTION_MODELS: [&str; 3] = ["arrow", "line", "dotted"];
 /// The paths found for the arrows, kept while the bend mode is the one they were found with (`FactoryPanelConnection.path`).
-static PATHS: LazyLock<Mutex<BTreeMap<(Pos, Slot, PanelPosition, i32), Vec<Dir>>>> = LazyLock::new(Mutex::default);
+static PATHS: LazyLock<Mutex<BTreeMap<(Pos, Slot, PanelPosition, i32), Vec<Dir>>>> =
+    LazyLock::new(Mutex::default);
 
 fn connection_model(kind: &str, dir: Dir) -> String {
-    format!("create:block/factory_gauge/connections/{kind}_{}", dir.name())
+    format!(
+        "create:block/factory_gauge/connections/{kind}_{}",
+        dir.name()
+    )
 }
 
 fn face_and_facing(host: &dyn Host, pos: Pos) -> Option<(AttachFace, Dir)> {
-    let face = host.block_property(pos, "face").as_deref().and_then(AttachFace::from_name)?;
+    let face = host
+        .block_property(pos, "face")
+        .as_deref()
+        .and_then(AttachFace::from_name)?;
     Some((face, util::facing(host, pos, "facing")?))
 }
 
@@ -106,10 +121,18 @@ fn face_and_facing(host: &dyn Host, pos: Pos) -> Option<(AttachFace, Dir)> {
 fn hit_slot(host: &dyn Host, player: &NativeServerPlayer, pos: Pos) -> Option<Slot> {
     let (face, facing) = face_and_facing(host, pos)?;
     let side = connected_direction(host, pos)?;
-    let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
+    let eye = [
+        player.position[0],
+        player.position[1] + f64::from(player.eye_height),
+        player.position[2],
+    ];
     let look = view_vector(f64::from(player.yaw), f64::from(player.pitch));
     let at = create_kinetics::rules::display_link::hit_on_face(eye, look, pos, side.normal());
-    let local: Vec3 = [at[0] - f64::from(pos[0]), at[1] - f64::from(pos[1]), at[2] - f64::from(pos[2])];
+    let local: Vec3 = [
+        at[0] - f64::from(pos[0]),
+        at[1] - f64::from(pos[1]),
+        at[2] - f64::from(pos[2]),
+    ];
     Some(geometry::targeted_slot(face, facing, local))
 }
 
@@ -122,11 +145,21 @@ fn status(host: &mut dyn Host, uuid: u128, line: impl Into<String>) {
 }
 
 fn gauge_item() -> ItemStack {
-    ItemStack { item: ID.into(), count: 1, damage: 0, extra: None }
+    ItemStack {
+        item: ID.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    }
 }
 
 fn key_of(id: &str) -> ItemStack {
-    ItemStack { item: id.into(), count: 1, damage: 0, extra: None }
+    ItemStack {
+        item: id.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    }
 }
 
 fn random_freq() -> Freq {
@@ -149,7 +182,10 @@ pub(super) fn pos_of(tag: &Tag) -> Option<PanelPosition> {
     let Some(Tag::String(name)) = tag.get("slot") else {
         return None;
     };
-    Some(PanelPosition { pos: [*ints.first()?, *ints.get(1)?, *ints.get(2)?], slot: commands::parse_slot(&name.to_string_lossy()).ok()? })
+    Some(PanelPosition {
+        pos: [*ints.first()?, *ints.get(1)?, *ints.get(2)?],
+        slot: commands::parse_slot(&name.to_string_lossy()).ok()?,
+    })
 }
 
 /// `FactoryPanelConnection.CODEC`.
@@ -158,7 +194,10 @@ fn connection_tag(connection: &Connection) -> Tag {
         unreachable!("a position is a compound");
     };
     tag.insert("amount".into(), Tag::Int(connection.amount));
-    tag.insert("arrow_bend_mode".into(), Tag::Int(connection.arrow_bend_mode));
+    tag.insert(
+        "arrow_bend_mode".into(),
+        Tag::Int(connection.arrow_bend_mode),
+    );
     Tag::Compound(tag)
 }
 
@@ -168,7 +207,11 @@ fn connection_of(tag: &Tag) -> Option<Connection> {
         Some(Tag::Int(value)) => *value,
         _ => default,
     };
-    Some(Connection { from, amount: number("amount", 1), arrow_bend_mode: number("arrow_bend_mode", -1) })
+    Some(Connection {
+        from,
+        amount: number("amount", 1),
+        arrow_bend_mode: number("arrow_bend_mode", -1),
+    })
 }
 
 fn list_of<T>(nbt: &Compound, key: &str, read: impl Fn(&Tag) -> Option<T>) -> Vec<T> {
@@ -179,7 +222,10 @@ fn list_of<T>(nbt: &Compound, key: &str, read: impl Fn(&Tag) -> Option<T>) -> Ve
 }
 
 fn sized(key: &ItemStack, count: u32) -> ItemStack {
-    ItemStack { count, ..key.clone() }
+    ItemStack {
+        count,
+        ..key.clone()
+    }
 }
 
 /// `FactoryPanelBehaviour.write`, for an active panel.
@@ -191,21 +237,57 @@ fn write_panel(panel: &Gauge<ItemStack>) -> Compound {
     tag.insert("UpTo".into(), Tag::Byte(i8::from(panel.up_to)));
     tag.insert("FilterAmount".into(), Tag::Int(panel.count));
     tag.insert("Timer".into(), Tag::Int(panel.timer));
-    tag.insert("LastLevel".into(), Tag::Int(panel.last_reported_level_in_storage as i32));
-    tag.insert("LastPromised".into(), Tag::Int(panel.last_reported_promises as i32));
-    tag.insert("LastUnloadedLinks".into(), Tag::Int(panel.last_reported_unloaded_links as i32));
+    tag.insert(
+        "LastLevel".into(),
+        Tag::Int(panel.last_reported_level_in_storage as i32),
+    );
+    tag.insert(
+        "LastPromised".into(),
+        Tag::Int(panel.last_reported_promises as i32),
+    );
+    tag.insert(
+        "LastUnloadedLinks".into(),
+        Tag::Int(panel.last_reported_unloaded_links as i32),
+    );
     tag.insert("Satisfied".into(), Tag::Byte(i8::from(panel.satisfied)));
-    tag.insert("PromisedSatisfied".into(), Tag::Byte(i8::from(panel.promised_satisfied)));
-    tag.insert("Waiting".into(), Tag::Byte(i8::from(panel.waiting_for_network)));
-    tag.insert("RedstonePowered".into(), Tag::Byte(i8::from(panel.redstone_powered)));
-    tag.insert("Targeting".into(), Tag::List(panel.targeting.iter().map(pos_tag).collect()));
-    tag.insert("TargetedBy".into(), Tag::List(panel.targeted_by.iter().map(connection_tag).collect()));
-    tag.insert("TargetedByLinks".into(), Tag::List(panel.targeted_by_links.iter().map(connection_tag).collect()));
-    tag.insert("RecipeAddress".into(), Tag::String(panel.recipe_address.as_str().into()));
+    tag.insert(
+        "PromisedSatisfied".into(),
+        Tag::Byte(i8::from(panel.promised_satisfied)),
+    );
+    tag.insert(
+        "Waiting".into(),
+        Tag::Byte(i8::from(panel.waiting_for_network)),
+    );
+    tag.insert(
+        "RedstonePowered".into(),
+        Tag::Byte(i8::from(panel.redstone_powered)),
+    );
+    tag.insert(
+        "Targeting".into(),
+        Tag::List(panel.targeting.iter().map(pos_tag).collect()),
+    );
+    tag.insert(
+        "TargetedBy".into(),
+        Tag::List(panel.targeted_by.iter().map(connection_tag).collect()),
+    );
+    tag.insert(
+        "TargetedByLinks".into(),
+        Tag::List(panel.targeted_by_links.iter().map(connection_tag).collect()),
+    );
+    tag.insert(
+        "RecipeAddress".into(),
+        Tag::String(panel.recipe_address.as_str().into()),
+    );
     tag.insert("RecipeOutput".into(), Tag::Int(panel.recipe_output as i32));
-    tag.insert("PromiseClearingInterval".into(), Tag::Int(panel.promise_clearing_interval));
+    tag.insert(
+        "PromiseClearingInterval".into(),
+        Tag::Int(panel.promise_clearing_interval),
+    );
     tag.insert("Freq".into(), network::freq_tag(panel.network));
-    tag.insert("Craft".into(), util::stacks_tag(&panel.active_crafting_arrangement));
+    tag.insert(
+        "Craft".into(),
+        util::stacks_tag(&panel.active_crafting_arrangement),
+    );
     let promises: Vec<Tag> = panel
         .restocker_promises
         .flatten(false)
@@ -213,7 +295,10 @@ fn write_panel(panel: &Gauge<ItemStack>) -> Compound {
         .map(|promise| {
             let mut entry = Compound::new();
             entry.insert("ticks".into(), Tag::Int(promise.ticks_existed));
-            entry.insert("stack".into(), util::stack_tag(&sized(&promise.stack.0, promise.stack.1)));
+            entry.insert(
+                "stack".into(),
+                util::stack_tag(&sized(&promise.stack.0, promise.stack.1)),
+            );
             Tag::Compound(entry)
         })
         .collect();
@@ -228,7 +313,9 @@ fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
     };
     let mut panel = Gauge::new(slot, network::freq_of(tag).unwrap_or(0));
     panel.active = true;
-    panel.filter = util::get(tag, "Filter").and_then(util::stack_of).map(|stack| items::key(&stack));
+    panel.filter = util::get(tag, "Filter")
+        .and_then(util::stack_of)
+        .map(|stack| items::key(&stack));
     panel.up_to = !util::has(tag, "UpTo") || util::boolean(tag, "UpTo");
     panel.count = int(tag, "FilterAmount");
     panel.timer = int(tag, "Timer");
@@ -247,8 +334,15 @@ fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
         _ => String::new(),
     };
     panel.recipe_output = int(tag, "RecipeOutput").max(1) as u32;
-    panel.promise_clearing_interval = if util::has(tag, "PromiseClearingInterval") { int(tag, "PromiseClearingInterval") } else { -1 };
-    panel.active_crafting_arrangement = util::stacks_of(tag, "Craft").iter().map(items::key).collect();
+    panel.promise_clearing_interval = if util::has(tag, "PromiseClearingInterval") {
+        int(tag, "PromiseClearingInterval")
+    } else {
+        -1
+    };
+    panel.active_crafting_arrangement = util::stacks_of(tag, "Craft")
+        .iter()
+        .map(items::key)
+        .collect();
     let mut queue: Queue<ItemStack> = Queue::default();
     for entry in list_of(tag, "Promises", |entry| {
         let stack = entry.get("stack").and_then(util::stack_of)?;
@@ -256,7 +350,10 @@ fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
             Some(Tag::Int(ticks)) => *ticks,
             _ => 0,
         };
-        Some(Promise { ticks_existed: ticks, stack: (items::key(&stack), stack.count) })
+        Some(Promise {
+            ticks_existed: ticks,
+            stack: (items::key(&stack), stack.count),
+        })
     }) {
         queue.add(entry);
     }
@@ -266,7 +363,10 @@ fn read_panel(nbt: &Compound, slot: Slot) -> Gauge<ItemStack> {
 }
 
 fn read_panels(nbt: &Compound) -> Vec<Gauge<ItemStack>> {
-    Slot::ALL.iter().map(|slot| read_panel(nbt, *slot)).collect()
+    Slot::ALL
+        .iter()
+        .map(|slot| read_panel(nbt, *slot))
+        .collect()
 }
 
 fn index(slot: Slot) -> usize {
@@ -305,9 +405,14 @@ fn active_count(panels: &[Gauge<ItemStack>]) -> usize {
 
 /// `FactoryPanelBlock.connectedDirection`.
 pub fn connected_direction(host: &dyn Host, pos: Pos) -> Option<Dir> {
-    let face = host.block_property(pos, "face").as_deref().and_then(create_kinetics::rules::stock_link::AttachFace::from_name)?;
+    let face = host
+        .block_property(pos, "face")
+        .as_deref()
+        .and_then(create_kinetics::rules::stock_link::AttachFace::from_name)?;
     let facing = util::facing(host, pos, "facing")?;
-    Some(create_kinetics::rules::stock_link::connected_direction(face, facing))
+    Some(create_kinetics::rules::stock_link::connected_direction(
+        face, facing,
+    ))
 }
 
 /// `FactoryPanelBlockEntity.getRestockedPackager`: the Packager the gauge is on (a Re-Packager doesn't count).
@@ -337,7 +442,9 @@ fn panel_at(host: &dyn Host, at: &PanelPosition) -> Option<(Gauge<ItemStack>, bo
     }
     let entity = host.mod_block_entity(at.pos)?;
     let panel = read_panel(&entity.nbt, at.slot);
-    panel.active.then(|| (panel, util::boolean(&entity.nbt, RESTOCKER)))
+    panel
+        .active
+        .then(|| (panel, util::boolean(&entity.nbt, RESTOCKER)))
 }
 
 /// What a link's `FactoryPanelSupportBehaviour` sees of a panel (`shouldBePoweredTristate`): not loaded, gone, or its state.
@@ -346,7 +453,10 @@ pub(super) fn panel_read(host: &dyn Host, at: &PanelPosition) -> PanelRead {
         return PanelRead::Unloaded;
     }
     match panel_at(host, at) {
-        Some((panel, _)) => PanelRead::Present { satisfied: panel.satisfied, count: panel.count },
+        Some((panel, _)) => PanelRead::Present {
+            satisfied: panel.satisfied,
+            count: panel.count,
+        },
         None => PanelRead::Missing,
     }
 }
@@ -358,7 +468,10 @@ pub fn status_entries(host: &dyn Host, panels: &[PanelPosition]) -> Vec<(String,
         .filter_map(|at| {
             let (panel, _) = panel_at(host, at)?;
             let (name, max_stack) = match &panel.filter {
-                Some(key) => (display_name(&key.item), host.max_stack_size(&key.item).unwrap_or(64)),
+                Some(key) => (
+                    display_name(&key.item),
+                    host.max_stack_size(&key.item).unwrap_or(64),
+                ),
                 None => ("Air".to_owned(), 64),
             };
             Some(rules::display_entry(&panel, max_stack, &name))
@@ -367,7 +480,11 @@ pub fn status_entries(host: &dyn Host, panels: &[PanelPosition]) -> Vec<(String,
 }
 
 /// Changes the panel at `at` and saves it; whether there was one.
-fn update_panel(host: &mut dyn Host, at: &PanelPosition, change: impl FnOnce(&mut Gauge<ItemStack>)) -> bool {
+fn update_panel(
+    host: &mut dyn Host,
+    at: &PanelPosition,
+    change: impl FnOnce(&mut Gauge<ItemStack>),
+) -> bool {
     if host.block(at.pos) != ID {
         return false;
     }
@@ -398,10 +515,14 @@ fn apply_disconnected(host: &mut dyn Host, gone: &Disconnected) {
         unlink(host, *link, gone.here);
     }
     for source in &gone.sources_stop_targeting {
-        update_panel(host, source, |panel| panel.targeting.retain(|p| *p != gone.here));
+        update_panel(host, source, |panel| {
+            panel.targeting.retain(|p| *p != gone.here)
+        });
     }
     for target in &gone.targets_stop_being_targeted_by {
-        update_panel(host, target, |panel| panel.targeted_by.retain(|c| c.from != gone.here));
+        update_panel(host, target, |panel| {
+            panel.targeted_by.retain(|c| c.from != gone.here)
+        });
     }
 }
 
@@ -415,12 +536,20 @@ fn unlink(host: &mut dyn Host, link: Pos, panel: PanelPosition) {
 
 /// `FactoryPanelBehaviour.addConnection` to a link (`FactoryPanelConnectionHandler` after a click on a Redstone Link or Display Link):
 /// the panel at `at` keeps the link, and the link keeps the panel.
-fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: Pos) -> Result<String, String> {
+fn connect_link(
+    host: &mut dyn Host,
+    at: &PanelPosition,
+    restocker: bool,
+    link: Pos,
+) -> Result<String, String> {
     let block = host.block(link);
     if !support::is_support(&block) {
         return Err("There is no Redstone Link or Display Link there".to_owned());
     }
-    let (Some((face, facing)), Some(connected)) = (face_and_facing(&*host, at.pos), connected_direction(&*host, at.pos)) else {
+    let (Some((face, facing)), Some(connected)) = (
+        face_and_facing(&*host, at.pos),
+        connected_direction(&*host, at.pos),
+    ) else {
         return Err(rules::Issue::ConnectionAborted.message().to_owned());
     };
     // `checkForIssues(from, FactoryPanelSupportBehaviour to)`: the link's own `FACING` must be the gauge's connected direction.
@@ -428,7 +557,11 @@ fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: 
         Some(f) => f == connected,
         None => true,
     };
-    let diff = [link[0] - at.pos[0], link[1] - at.pos[1], link[2] - at.pos[2]];
+    let diff = [
+        link[0] - at.pos[0],
+        link[1] - at.pos[1],
+        link[2] - at.pos[2],
+    ];
     let along = match connected.axis().name() {
         "x" => diff[0],
         "y" => diff[1],
@@ -437,7 +570,10 @@ fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: 
     if let Some(issue) = rules::check_link(false, same_facing, diff, along) {
         return Err(issue.message().to_owned());
     }
-    let from = PanelPosition { pos: link, slot: geometry::best_link_slot(face, facing, link, *at) };
+    let from = PanelPosition {
+        pos: link,
+        slot: geometry::best_link_slot(face, facing, link, *at),
+    };
     let mut added = Added::No;
     update_panel(host, at, |panel| {
         added = panel.add_connection(*at, from, ConnectionSource::Link, restocker);
@@ -449,14 +585,20 @@ fn connect_link(host: &mut dyn Host, at: &PanelPosition, restocker: bool, link: 
     if block == display_link::ID {
         display_link::refresh(host, link);
     }
-    Ok(format!("Connected to {}", create_kinetics::rules::arm_points::block_title(&block)))
+    Ok(format!(
+        "Connected to {}",
+        create_kinetics::rules::arm_points::block_title(&block)
+    ))
 }
 
 /// `FactoryPanelBehaviour.checkForRedstoneInput` for the panels with links: every attached link is read, and a link that is gone is
 /// forgotten (Create's `FactoryPanelSupportBehaviour.destroy` does that when the link is broken).
 fn check_redstone_input(host: &mut dyn Host, panels: &mut [Gauge<ItemStack>]) -> bool {
     let mut dirty = false;
-    for panel in panels.iter_mut().filter(|p| p.active && !p.targeted_by_links.is_empty()) {
+    for panel in panels
+        .iter_mut()
+        .filter(|p| p.active && !p.targeted_by_links.is_empty())
+    {
         let mut reads = Vec::new();
         let mut gone = Vec::new();
         for connection in &panel.targeted_by_links {
@@ -467,10 +609,15 @@ fn check_redstone_input(host: &mut dyn Host, panels: &mut [Gauge<ItemStack>]) ->
             reads.push(read);
         }
         if !gone.is_empty() {
-            panel.targeted_by_links.retain(|c| !gone.contains(&c.from.pos));
+            panel
+                .targeted_by_links
+                .retain(|c| !gone.contains(&c.from.pos));
             dirty = true;
         }
-        let present: Vec<LinkRead> = reads.into_iter().filter(|r| *r != LinkRead::Missing).collect();
+        let present: Vec<LinkRead> = reads
+            .into_iter()
+            .filter(|r| *r != LinkRead::Missing)
+            .collect();
         dirty |= panel.check_for_redstone_input(&present);
     }
     dirty
@@ -479,16 +626,32 @@ fn check_redstone_input(host: &mut dyn Host, panels: &mut [Gauge<ItemStack>]) ->
 // --- the tick ---------------------------------------------------------------------------------------------------
 
 /// `FactoryPanelBehaviour.tickStorageMonitor` and `tickRequests` for the panel at index `i`; whether it changed what is saved or shown.
-fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i: usize, restocker: bool) -> bool {
+fn tick_panel(
+    host: &mut dyn Host,
+    pos: Pos,
+    panels: &mut [Gauge<ItemStack>],
+    i: usize,
+    restocker: bool,
+) -> bool {
     let mut dirty = false;
     let freq = panels[i].network;
-    let packager = if restocker { restocked_packager(&*host, pos) } else { None };
-    let unloaded = if restocker { u32::from(packager.is_none()) } else { network::unloaded_links(freq) };
+    let packager = if restocker {
+        restocked_packager(&*host, pos)
+    } else {
+        None
+    };
+    let unloaded = if restocker {
+        u32::from(packager.is_none())
+    } else {
+        network::unloaded_links(freq)
+    };
     if panels[i].wants_fresh_summary(restocker, unloaded) {
         network::invalidate_summary(freq);
     }
     let filter = panels[i].filter.clone();
-    let max_stack = filter.as_ref().map_or(64, |key| host.max_stack_size(&key.item).unwrap_or(64));
+    let max_stack = filter
+        .as_ref()
+        .map_or(64, |key| host.max_stack_size(&key.item).unwrap_or(64));
     // `getLevelInStorage`.
     let level = match &filter {
         None => 0,
@@ -502,7 +665,12 @@ fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i:
         let panel = &mut panels[i];
         network::with_queue(freq, |queue| panel.promised(false, queue, INTERVAL))
     };
-    let reads = Reads { restocker, unloaded_links: unloaded, level_in_storage: level, max_stack_size: max_stack };
+    let reads = Reads {
+        restocker,
+        unloaded_links: unloaded,
+        level_in_storage: level,
+        max_stack_size: max_stack,
+    };
     let tick = panels[i].tick_storage_monitor(&reads, promised);
     if tick.confirm {
         util::create_sound_at(host, "confirm", pos, 0.075, 1.0);
@@ -531,11 +699,15 @@ fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i:
             if at.pos == pos {
                 return None;
             }
-            panel_at(&mut **cell.borrow_mut(), at).map(|(panel, _)| Source { filter: panel.filter, network: panel.network })
+            panel_at(&mut **cell.borrow_mut(), at).map(|(panel, _)| Source {
+                filter: panel.filter,
+                network: panel.network,
+            })
         };
         let summary = |freq: Freq| network::summary(&mut **cell.borrow_mut(), freq, true);
         let links = |freq: Freq| {
-            let (views, found) = network::links_with_packagers(&mut **cell.borrow_mut(), freq, ignored);
+            let (views, found) =
+                network::links_with_packagers(&mut **cell.borrow_mut(), freq, ignored);
             packagers.borrow_mut().extend(found);
             views
         };
@@ -575,8 +747,15 @@ fn tick_panel(host: &mut dyn Host, pos: Pos, panels: &mut [Gauge<ItemStack>], i:
 // --- commands ---------------------------------------------------------------------------------------------------
 
 fn describe(panel: &Gauge<ItemStack>, restocker: bool) -> String {
-    let item = panel.filter.as_ref().map_or("no item".to_owned(), |key| display_name(&key.item));
-    let amount = format!("{} {}", panel.count, if panel.up_to { "items" } else { "stacks" });
+    let item = panel
+        .filter
+        .as_ref()
+        .map_or("no item".to_owned(), |key| display_name(&key.item));
+    let amount = format!(
+        "{} {}",
+        panel.count,
+        if panel.up_to { "items" } else { "stacks" }
+    );
     let state = if panel.filter.is_none() {
         "New factory task"
     } else if panel.waiting_for_network {
@@ -600,7 +779,11 @@ fn describe(panel: &Gauge<ItemStack>, restocker: bool) -> String {
         if restocker { " (restocker)" } else { "" },
         panel.last_reported_level_in_storage,
         panel.last_reported_promises,
-        if panel.recipe_address.is_empty() { "none" } else { panel.recipe_address.as_str() },
+        if panel.recipe_address.is_empty() {
+            "none"
+        } else {
+            panel.recipe_address.as_str()
+        },
         panel.recipe_output,
         panel.targeted_by.len()
     )
@@ -620,7 +803,11 @@ fn open_panel(host: &mut dyn Host, uuid: u128) -> Option<(PanelPosition, Gauge<I
 fn unchanged(panel: &Gauge<ItemStack>) -> Configuration<ItemStack> {
     Configuration {
         address: panel.recipe_address.clone(),
-        input_amounts: panel.targeted_by.iter().map(|c| (c.from, c.amount)).collect(),
+        input_amounts: panel
+            .targeted_by
+            .iter()
+            .map(|c| (c.from, c.amount))
+            .collect(),
         crafting_arrangement: panel.active_crafting_arrangement.clone(),
         output_amount: panel.recipe_output,
         promise_clearing_interval: panel.promise_clearing_interval,
@@ -636,14 +823,24 @@ fn is_filter(item: &str) -> bool {
 }
 
 /// `FactoryPanelConnectionHandler.checkForIssues(from, to)` for connecting `source` as an input of `at`.
-fn connect_issue(host: &mut dyn Host, at: &PanelPosition, target: &Gauge<ItemStack>, source: &PanelPosition) -> Option<rules::Issue> {
+fn connect_issue(
+    host: &mut dyn Host,
+    at: &PanelPosition,
+    target: &Gauge<ItemStack>,
+    source: &PanelPosition,
+) -> Option<rules::Issue> {
     let found = panel_at(host, source);
     let Some((from, from_restocker)) = found else {
         return Some(rules::Issue::ConnectionAborted);
     };
-    let same_state = |key: &str| host.block_property(at.pos, key) == host.block_property(source.pos, key);
+    let same_state =
+        |key: &str| host.block_property(at.pos, key) == host.block_property(source.pos, key);
     let same_orientation = same_state("face") && same_state("facing");
-    let diff = [source.pos[0] - at.pos[0], source.pos[1] - at.pos[1], source.pos[2] - at.pos[2]];
+    let diff = [
+        source.pos[0] - at.pos[0],
+        source.pos[1] - at.pos[1],
+        source.pos[2] - at.pos[2],
+    ];
     let along = match connected_direction(&*host, at.pos).map(|d| d.axis()) {
         Some(axis) => match axis.name() {
             "x" => diff[0],
@@ -667,11 +864,22 @@ fn connect_issue(host: &mut dyn Host, at: &PanelPosition, target: &Gauge<ItemSta
 
 /// `FactoryPanelBehaviour.moveTo`: the panel at `at` goes to the free slot `to` of a Factory Gauge in the same state (this port doesn't
 /// place a new gauge block for the target), and its connections follow it.
-fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>, to: PanelPosition) -> Result<String, &'static str> {
+fn move_panel(
+    host: &mut dyn Host,
+    at: &PanelPosition,
+    panel: &Gauge<ItemStack>,
+    to: PanelPosition,
+) -> Result<String, &'static str> {
     let target_is_gauge = host.block(to.pos) == ID;
     let target_active = panel_at(host, &to).is_some();
-    let same_state = ["face", "facing"].iter().all(|key| host.block_property(at.pos, key) == host.block_property(to.pos, key));
-    let diff = [to.pos[0] - at.pos[0], to.pos[1] - at.pos[1], to.pos[2] - at.pos[2]];
+    let same_state = ["face", "facing"]
+        .iter()
+        .all(|key| host.block_property(at.pos, key) == host.block_property(to.pos, key));
+    let diff = [
+        to.pos[0] - at.pos[0],
+        to.pos[1] - at.pos[1],
+        to.pos[2] - at.pos[2],
+    ];
     let along = match connected_direction(&*host, at.pos).map(|d| d.axis()) {
         Some(axis) => match axis.name() {
             "x" => diff[0],
@@ -681,15 +889,22 @@ fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>,
         None => 0,
     };
     let packager_behind = restocked_packager(&*host, to.pos).is_some();
-    let connected: Vec<Pos> =
-        panel
-            .targeting
-            .iter()
-            .map(|p| p.pos)
-            .chain(panel.targeted_by.iter().map(|c| c.from.pos))
-            .chain(panel.targeted_by_links.iter().map(|c| c.from.pos))
-            .collect();
-    if let Some(why) = geometry::check_move(target_active, target_is_gauge, same_state, &connected, to.pos, along, packager_behind) {
+    let connected: Vec<Pos> = panel
+        .targeting
+        .iter()
+        .map(|p| p.pos)
+        .chain(panel.targeted_by.iter().map(|c| c.from.pos))
+        .chain(panel.targeted_by_links.iter().map(|c| c.from.pos))
+        .collect();
+    if let Some(why) = geometry::check_move(
+        target_active,
+        target_is_gauge,
+        same_state,
+        &connected,
+        to.pos,
+        along,
+        packager_behind,
+    ) {
         return Err(match why {
             geometry::MoveRefusal::Occupied => "That panel slot is taken",
             geometry::MoveRefusal::NotAGauge => "Move it to a slot of another Factory Gauge",
@@ -747,8 +962,20 @@ fn move_panel(host: &mut dyn Host, at: &PanelPosition, panel: &Gauge<ItemStack>,
     }
     host.block_entity_sync(from.pos);
     host.block_entity_sync(to.pos);
-    host.play_sound("minecraft:block.copper.place", util::centre(to.pos), 2, 1.0, 0.8);
-    Ok(format!("Panel moved to {} {} {} [{}]", to.pos[0], to.pos[1], to.pos[2], slot_name(to.slot)))
+    host.play_sound(
+        "minecraft:block.copper.place",
+        util::centre(to.pos),
+        2,
+        1.0,
+        0.8,
+    );
+    Ok(format!(
+        "Panel moved to {} {} {} [{}]",
+        to.pos[0],
+        to.pos[1],
+        to.pos[2],
+        slot_name(to.slot)
+    ))
 }
 
 fn run(host: &mut dyn Host, uuid: u128, line: &str) {
@@ -788,7 +1015,11 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                 ItemArg::Held => match host.held_stack(uuid) {
                     Some(stack) => Some(items::key(&stack)),
                     None => {
-                        tell(host, uuid, "Hold the item to monitor, or name it: /gauge item <item>");
+                        tell(
+                            host,
+                            uuid,
+                            "Hold the item to monitor, or name it: /gauge item <item>",
+                        );
                         return;
                     }
                 },
@@ -851,8 +1082,14 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                         from.targeting.push(source_targets);
                     }
                 });
-                let name = |p: &Gauge<ItemStack>| p.filter.as_ref().map_or("?".to_owned(), |k| display_name(&k.item));
-                let from = panel_at(host, &source).map(|(p, _)| name(&p)).unwrap_or_default();
+                let name = |p: &Gauge<ItemStack>| {
+                    p.filter
+                        .as_ref()
+                        .map_or("?".to_owned(), |k| display_name(&k.item))
+                };
+                let from = panel_at(host, &source)
+                    .map(|(p, _)| name(&p))
+                    .unwrap_or_default();
                 message = Some(format!("Now using {from} to create {}", name(&panel)));
             } else {
                 message = Some("Nothing was connected".to_owned());
@@ -872,7 +1109,11 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
             for link in &links {
                 unlink(host, *link, at);
             }
-            message = Some(if links.is_empty() { "Nothing is linked to this panel".to_owned() } else { "Links removed".to_owned() });
+            message = Some(if links.is_empty() {
+                "Nothing is linked to this panel".to_owned()
+            } else {
+                "Links removed".to_owned()
+            });
         }
         Command::Input { pos, slot, amount } => {
             let source = PanelPosition { pos, slot };
@@ -928,7 +1169,10 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
                 }
             }
             // The links attached to this panel take the same mode (`targetedByLinks`).
-            let links_mode = panel.targeted_by_links.first().map(|c| rules::cycle_arrow_bend(c.arrow_bend_mode));
+            let links_mode = panel
+                .targeted_by_links
+                .first()
+                .map(|c| rules::cycle_arrow_bend(c.arrow_bend_mode));
             if mode == -1
                 && let Some(first) = links_mode
             {
@@ -996,7 +1240,10 @@ fn clicked_panel(host: &mut dyn Host, uuid: u128, pos: Pos) -> Option<PanelPosit
     }
     let entity = host.mod_block_entity(pos)?;
     let panels = read_panels(&entity.nbt);
-    panels.iter().find(|p| p.active).map(|p| PanelPosition { pos, slot: p.slot })
+    panels
+        .iter()
+        .find(|p| p.active)
+        .map(|p| PanelPosition { pos, slot: p.slot })
 }
 
 fn open(host: &mut dyn Host, uuid: u128, pos: Pos) {
@@ -1011,7 +1258,11 @@ fn open(host: &mut dyn Host, uuid: u128, pos: Pos) {
     }
     lock(&OPEN).insert(uuid, at);
     tell(host, uuid, describe(&panel, restocker));
-    tell(host, uuid, "/gauge slot, item, amount, address, output, promises, clearpromises, connect, unlink, input, disconnect, bend, reset");
+    tell(
+        host,
+        uuid,
+        "/gauge slot, item, amount, address, output, promises, clearpromises, connect, unlink, input, disconnect, bend, reset",
+    );
 }
 
 /// `FactoryPanelBlock.useItemOn`: a gauge item used on the block adds a panel at the slot the click is nearest to, on the network the
@@ -1026,10 +1277,20 @@ fn add_panel(host: &mut dyn Host, uuid: u128, pos: Pos, creative: bool, stack: &
         return;
     };
     let panels = read_panels(&entity.nbt);
-    let active = [panels[0].active, panels[1].active, panels[2].active, panels[3].active];
+    let active = [
+        panels[0].active,
+        panels[1].active,
+        panels[2].active,
+        panels[3].active,
+    ];
     // `canBeReplaced`/`addPanel`: the clicked slot has to be free; where the click can't be read, the first free one.
-    let clicked = host.acting_player().and_then(|player| hit_slot(&*host, &player, pos));
-    let Some(slot) = clicked.filter(|slot| !active[index(*slot)]).or_else(|| rules::next_free_slot(active)) else {
+    let clicked = host
+        .acting_player()
+        .and_then(|player| hit_slot(&*host, &player, pos));
+    let Some(slot) = clicked
+        .filter(|slot| !active[index(*slot)])
+        .or_else(|| rules::next_free_slot(active))
+    else {
         return;
     };
     let at = PanelPosition { pos, slot };
@@ -1041,7 +1302,13 @@ fn add_panel(host: &mut dyn Host, uuid: u128, pos: Pos, creative: bool, stack: &
         store(&mut entity.nbt, &panels, restocker);
     });
     host.block_entity_sync(pos);
-    host.play_sound("minecraft:block.copper.place", util::centre(pos), 2, 1.0, 0.8);
+    host.play_sound(
+        "minecraft:block.copper.place",
+        util::centre(pos),
+        2,
+        1.0,
+        0.8,
+    );
     lock(&OPEN).insert(uuid, at);
     status(host, uuid, "Connected to the network");
     if !creative {
@@ -1081,7 +1348,13 @@ fn remove_panel(host: &mut dyn Host, uuid: u128, pos: Pos, creative: bool) -> bo
     if !creative {
         host.give_stack(uuid, gauge_item());
     }
-    host.play_sound("minecraft:block.copper.break", util::centre(pos), 2, 1.0, 0.8);
+    host.play_sound(
+        "minecraft:block.copper.break",
+        util::centre(pos),
+        2,
+        1.0,
+        0.8,
+    );
     if left == 0 {
         host.destroy_block(pos, None, false);
     }
@@ -1118,8 +1391,16 @@ pub fn restock_arrivals(host: &mut dyn Host, pos: Pos, arrivals: &[Big<ItemStack
 
 /// Whether the point is inside a block's collision boxes (`level.noCollision(AABB(v, v).inflate(1/128))`).
 fn point_blocked(host: &dyn Host, point: Vec3) -> bool {
-    let cell = [point[0].floor() as i32, point[1].floor() as i32, point[2].floor() as i32];
-    let local = [point[0] - f64::from(cell[0]), point[1] - f64::from(cell[1]), point[2] - f64::from(cell[2])];
+    let cell = [
+        point[0].floor() as i32,
+        point[1].floor() as i32,
+        point[2].floor() as i32,
+    ];
+    let local = [
+        point[0] - f64::from(cell[0]),
+        point[1] - f64::from(cell[1]),
+        point[2] - f64::from(cell[2]),
+    ];
     let pad = 1.0 / 128.0;
     host.block_collision(cell)
         .iter()
@@ -1131,7 +1412,10 @@ fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some((face, facing)) = host
         .block_state_property(event.state, "face")
         .and_then(AttachFace::from_name)
-        .zip(host.block_state_property(event.state, "facing").and_then(Dir::from_name))
+        .zip(
+            host.block_state_property(event.state, "facing")
+                .and_then(Dir::from_name),
+        )
     else {
         return;
     };
@@ -1164,8 +1448,19 @@ fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
                 None => {
                     let diff = geometry::path_diff(face, facing, connection.from, to);
                     let centre = geometry::center_of_slot(face, facing, panel.slot);
-                    let start = [centre[0] + f64::from(pos[0]), centre[1] + f64::from(pos[1]), centre[2] + f64::from(pos[2])];
-                    let path = geometry::connection_path(diff, connection.arrow_bend_mode, start, face, facing, &|p| point_blocked(host, p));
+                    let start = [
+                        centre[0] + f64::from(pos[0]),
+                        centre[1] + f64::from(pos[1]),
+                        centre[2] + f64::from(pos[2]),
+                    ];
+                    let path = geometry::connection_path(
+                        diff,
+                        connection.arrow_bend_mode,
+                        start,
+                        face,
+                        facing,
+                        &|p| point_blocked(host, p),
+                    );
                     lock(&PATHS).insert(key, path.clone());
                     path
                 }
@@ -1177,7 +1472,18 @@ fn draw_arrows(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
                 draw.rotate_about(EAST, (x_rot + 90.0) as f32, CENTRE);
                 draw.rotate_about(UP, 180.0, CENTRE);
                 draw.translate([offset[0] as f32, offset[1] as f32, offset[2] as f32]);
-                host.draw_model(draw, &connection_model(if i == 0 { CONNECTION_MODELS[0] } else { CONNECTION_MODELS[1] }, model), colour);
+                host.draw_model(
+                    draw,
+                    &connection_model(
+                        if i == 0 {
+                            CONNECTION_MODELS[0]
+                        } else {
+                            CONNECTION_MODELS[1]
+                        },
+                        model,
+                    ),
+                    colour,
+                );
                 draw.pop();
                 any = true;
             }
@@ -1199,12 +1505,19 @@ impl Hooks for Gauges {
     }
 
     /// The panels' state reaches the client, which draws the arrows from it.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| event.entity.nbt.clone())
     }
 
     /// A connection is at most 16 blocks long (`CONNECTION_RANGE`).
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block == ID {
             *event.bounds = [-16.0, -16.0, -16.0, 17.0, 17.0, 17.0];
         }
@@ -1216,7 +1529,11 @@ impl Hooks for Gauges {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -1227,13 +1544,20 @@ impl Hooks for Gauges {
     }
 
     /// `FactoryPanelBlock.getStateForPlacement` (the part that needs no neighbours): the face it is on and the way it faces.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockStateId>> {
         let context = event.context;
         if &*context.item != ID {
             return None;
         }
         let look = create_kinetics::rules::packager::nearest_looking(context.yaw, context.pitch)[0];
-        let (face, facing) = rules::placement(look, create_kinetics::rules::deployer::horizontal_direction(context.yaw));
+        let (face, facing) = rules::placement(
+            look,
+            create_kinetics::rules::deployer::horizontal_direction(context.yaw),
+        );
         let state = level.state_with_property(event.state, "face", face.name())?;
         Some(level.state_with_property(state, "facing", facing.name()))
     }
@@ -1245,7 +1569,9 @@ impl Hooks for Gauges {
         }
         let dimension = host.dimension().to_owned();
         let freq = network::stack_freq(event.stack).unwrap_or_else(random_freq);
-        let slot = host.acting_player().and_then(|player| hit_slot(&*host, &player, event.pos));
+        let slot = host
+            .acting_player()
+            .and_then(|player| hit_slot(&*host, &player, event.pos));
         lock(&PLACED).insert((dimension, event.pos), (freq, slot));
     }
 
@@ -1262,7 +1588,9 @@ impl Hooks for Gauges {
         if active_count(&panels) == 0
             && let Some((freq, clicked)) = lock(&PLACED).remove(&(dimension, pos))
         {
-            let slot = clicked.or_else(|| rules::next_free_slot([false; 4])).unwrap_or(Slot::BottomLeft);
+            let slot = clicked
+                .or_else(|| rules::next_free_slot([false; 4]))
+                .unwrap_or(Slot::BottomLeft);
             panels[index(slot)].enable();
             panels[index(slot)].network = freq;
             dirty = true;
@@ -1333,7 +1661,10 @@ impl Hooks for Gauges {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        if player.sneaking
+            || player.game_mode == util::SPECTATOR
+            || host.held_stack(player.uuid).is_some()
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
@@ -1391,7 +1722,13 @@ impl Hooks for Gauges {
             return Flow::Cancel;
         }
         if item == ID {
-            add_panel(host, player.uuid, pos, player.game_mode == util::CREATIVE, event.stack);
+            add_panel(
+                host,
+                player.uuid,
+                pos,
+                player.game_mode == util::CREATIVE,
+                event.stack,
+            );
             return Flow::Cancel;
         }
         let Some(at) = clicked_panel(host, player.uuid, pos) else {
@@ -1426,7 +1763,11 @@ impl Hooks for Gauges {
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "gauge" { Some("") } else { line.strip_prefix("gauge ") }) else {
+        let Some(rest) = (if line == "gauge" {
+            Some("")
+        } else {
+            line.strip_prefix("gauge ")
+        }) else {
             return Flow::Continue;
         };
         run(host, event.player.uuid, rest);
@@ -1454,10 +1795,23 @@ mod tests {
         panel.promise_clearing_interval = 5;
         panel.timer = 37;
         panel.satisfied = true;
-        let from = PanelPosition { pos: [1, 64, -3], slot: Slot::BottomLeft };
-        panel.targeted_by.push(Connection { from, amount: 3, arrow_bend_mode: 2 });
-        panel.targeting.push(PanelPosition { pos: [2, 64, -3], slot: Slot::TopLeft });
-        panel.restocker_promises.add(Promise { ticks_existed: 9, stack: (stack("minecraft:iron_ingot"), 5) });
+        let from = PanelPosition {
+            pos: [1, 64, -3],
+            slot: Slot::BottomLeft,
+        };
+        panel.targeted_by.push(Connection {
+            from,
+            amount: 3,
+            arrow_bend_mode: 2,
+        });
+        panel.targeting.push(PanelPosition {
+            pos: [2, 64, -3],
+            slot: Slot::TopLeft,
+        });
+        panel.restocker_promises.add(Promise {
+            ticks_existed: 9,
+            stack: (stack("minecraft:iron_ingot"), 5),
+        });
         let mut nbt = Compound::new();
         assert!(store(&mut nbt, &[panel.clone()], true));
         let back = read_panel(&nbt, Slot::TopRight);
@@ -1469,7 +1823,10 @@ mod tests {
         assert_eq!((back.recipe_output, back.promise_clearing_interval), (2, 5));
         assert_eq!(back.targeted_by, panel.targeted_by);
         assert_eq!(back.targeting, panel.targeting);
-        assert_eq!(back.restocker_promises.flatten(false), panel.restocker_promises.flatten(false));
+        assert_eq!(
+            back.restocker_promises.flatten(false),
+            panel.restocker_promises.flatten(false)
+        );
         assert!(util::boolean(&nbt, RESTOCKER));
         // A panel that is not active is not saved, and reads as inactive.
         assert!(!read_panel(&nbt, Slot::TopLeft).active);

@@ -96,7 +96,10 @@ impl SequencedStep {
                     fluids,
                     amount: need,
                 },
-                SequencedAction::Filling { fluid, amount: have },
+                SequencedAction::Filling {
+                    fluid,
+                    amount: have,
+                },
             ) if have >= *need => {
                 let fluid = fluid.strip_prefix(super::fluids::FLUID).unwrap_or(fluid);
                 fluids.iter().any(|f| f == fluid).then_some((false, *need))
@@ -154,7 +157,9 @@ const AMOUNT: char = '#';
 
 /// An ingredient's fluid and amount, from an alternative `alternatives` gave.
 fn fluid_part(item: &str) -> Option<(&str, u32)> {
-    let (fluid, amount) = item.strip_prefix(super::fluids::FLUID)?.split_once(AMOUNT)?;
+    let (fluid, amount) = item
+        .strip_prefix(super::fluids::FLUID)?
+        .split_once(AMOUNT)?;
     Some((fluid, amount.parse().ok()?))
 }
 
@@ -265,9 +270,17 @@ impl Recipes {
             return;
         };
         // Fluids only where Tachyon's fluids go: a basin's, a spout's and a drain's.
-        let fluid = ingredients.iter().flatten().any(|i| super::fluids::is_fluid(i))
+        let fluid = ingredients
+            .iter()
+            .flatten()
+            .any(|i| super::fluids::is_fluid(i))
             || outputs.iter().any(|o| super::fluids::is_fluid(&o.item));
-        if fluid && !matches!(kind, "create:mixing" | "create:compacting" | "create:filling" | "create:emptying") {
+        if fluid
+            && !matches!(
+                kind,
+                "create:mixing" | "create:compacting" | "create:filling" | "create:emptying"
+            )
+        {
             return;
         }
         let single = |list: &mut Vec<Milling>, default: f32| {
@@ -322,7 +335,9 @@ impl Recipes {
                     return;
                 };
                 for f in fluids {
-                    let Some((fluid, amount)) = fluid_part(f) else { continue };
+                    let Some((fluid, amount)) = fluid_part(f) else {
+                        continue;
+                    };
                     self.filling.push(Filling {
                         input: items.clone(),
                         fluid: fluid.to_owned(),
@@ -578,8 +593,9 @@ fn valid_item_ingredients(step: &Value, game: &Lookup) -> bool {
         return false;
     };
     arr.iter().all(|ing| {
-        alternatives(ing, game)
-            .is_some_and(|items| !items.is_empty() && !items.iter().any(|i| super::fluids::is_fluid(i)))
+        alternatives(ing, game).is_some_and(|items| {
+            !items.is_empty() && !items.iter().any(|i| super::fluids::is_fluid(i))
+        })
     })
 }
 
@@ -589,7 +605,11 @@ fn pick_weighted(results: &[Output], roll: f32) -> Option<&Output> {
     if total <= 0.0 {
         return results.first();
     }
-    let r = if roll.is_nan() { 0.0 } else { roll.clamp(0.0, 1.0) };
+    let r = if roll.is_nan() {
+        0.0
+    } else {
+        roll.clamp(0.0, 1.0)
+    };
     let mut target = r * total;
     for entry in results {
         let weight = entry.chance.max(0.0);
@@ -601,12 +621,19 @@ fn pick_weighted(results: &[Output], roll: f32) -> Option<&Output> {
             return Some(entry);
         }
     }
-    results.iter().rfind(|o| o.chance > 0.0).or_else(|| results.last())
+    results
+        .iter()
+        .rfind(|o| o.chance > 0.0)
+        .or_else(|| results.last())
 }
 
 /// Parses a `create:mechanical_crafting` recipe into [`Mixing`] entries with aggregated
 /// pattern symbol counts.
-fn parse_mechanical_crafting(recipe: &Value, game: &Lookup, time: Option<f32>) -> Option<Vec<Mixing>> {
+fn parse_mechanical_crafting(
+    recipe: &Value,
+    game: &Lookup,
+    time: Option<f32>,
+) -> Option<Vec<Mixing>> {
     if let Some(mirrored) = recipe.get("accept_mirrored") {
         mirrored.as_bool()?;
     }
@@ -705,13 +732,18 @@ fn conditions_hold(recipe: &Value, game: &Lookup) -> bool {
 fn holds(condition: &Value, game: &Lookup) -> bool {
     match condition["type"].as_str().unwrap_or("") {
         "neoforge:mod_loaded" => {
-            matches!(condition["modid"].as_str(), Some("create" | "minecraft" | "neoforge"))
+            matches!(
+                condition["modid"].as_str(),
+                Some("create" | "minecraft" | "neoforge")
+            )
         }
         "neoforge:not" => !holds(&condition["value"], game),
-        "neoforge:and" => (condition["values"].as_array())
-            .is_some_and(|v| v.iter().all(|c| holds(c, game))),
-        "neoforge:or" => (condition["values"].as_array())
-            .is_some_and(|v| v.iter().any(|c| holds(c, game))),
+        "neoforge:and" => {
+            (condition["values"].as_array()).is_some_and(|v| v.iter().all(|c| holds(c, game)))
+        }
+        "neoforge:or" => {
+            (condition["values"].as_array()).is_some_and(|v| v.iter().any(|c| holds(c, game)))
+        }
         "neoforge:tag_empty" => condition["tag"]
             .as_str()
             .is_none_or(|t| tagged(t, game).is_empty()),
@@ -782,19 +814,31 @@ fn alternatives(ingredient: &Value, game: &Lookup) -> Option<Vec<String>> {
     if ingredient.get("fluid").is_some() || ingredient.get("amount").is_some() {
         let amount = ingredient["amount"].as_u64().unwrap_or(1000);
         let fluids: Vec<&str> = if let Some(f) = ingredient["fluid"].as_str() {
-            super::fluids::FLUIDS.into_iter().filter(|k| *k == f).collect()
+            super::fluids::FLUIDS
+                .into_iter()
+                .filter(|k| *k == f)
+                .collect()
         } else if let Some(tag) = ingredient["tag"].as_str() {
             super::fluids::tagged(tag)
         } else {
             Vec::new()
         };
-        return Some(fluids.into_iter().map(|f| format!("{}{f}{AMOUNT}{amount}", super::fluids::FLUID)).collect());
+        return Some(
+            fluids
+                .into_iter()
+                .map(|f| format!("{}{f}{AMOUNT}{amount}", super::fluids::FLUID))
+                .collect(),
+        );
     }
     if ingredient.get("type").is_some() {
         return None;
     }
     if let Some(item) = ingredient["item"].as_str() {
-        return Some(if (game.known)(item) { vec![item.to_owned()] } else { Vec::new() });
+        return Some(if (game.known)(item) {
+            vec![item.to_owned()]
+        } else {
+            Vec::new()
+        });
     }
     if let Some(tag) = ingredient["tag"].as_str() {
         let mut items = tagged(tag, game);
@@ -807,7 +851,11 @@ fn alternatives(ingredient: &Value, game: &Lookup) -> Option<Vec<String>> {
             items.sort();
             return Some(items);
         }
-        return Some(if (game.known)(s) { vec![s.to_owned()] } else { Vec::new() });
+        return Some(if (game.known)(s) {
+            vec![s.to_owned()]
+        } else {
+            Vec::new()
+        });
     }
     None
 }
@@ -824,7 +872,9 @@ fn tagged(tag: &str, game: &Lookup) -> Vec<String> {
 }
 
 /// The overworld's woods, as their logs are named.
-const WOODS: [&str; 9] = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
+const WOODS: [&str; 9] = [
+    "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+];
 
 /// NeoForge's convention tags (`c:ingots/iron`) are the loader's: a port
 /// gets only those an oracle saw. Their likely members by the tag's name,
@@ -842,7 +892,11 @@ fn convention(tag: &str, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         ("plates", m) => vec![format!("{m}_sheet"), format!("{m}_plate")],
         ("raw_materials", m) => vec![format!("raw_{m}")],
         ("storage_blocks", m) => vec![format!("{m}_block")],
-        ("ores", m) => vec![format!("{m}_ore"), format!("deepslate_{m}_ore"), format!("nether_{m}_ore")],
+        ("ores", m) => vec![
+            format!("{m}_ore"),
+            format!("deepslate_{m}_ore"),
+            format!("nether_{m}_ore"),
+        ],
         ("gems", "lapis") => vec!["lapis_lazuli".to_owned()],
         ("gems", "amethyst") => vec!["amethyst_shard".to_owned()],
         ("gems", m) => vec![m.to_owned()],
@@ -850,9 +904,16 @@ fn convention(tag: &str, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         ("dusts", "obsidian") => vec!["powdered_obsidian".to_owned()],
         ("dusts", m) => vec![m.to_owned()],
         ("rods", "wooden") => vec!["stick".to_owned()],
-        ("stones", "") => ["stone", "andesite", "diorite", "granite", "deepslate", "tuff"]
-            .map(str::to_owned)
-            .to_vec(),
+        ("stones", "") => [
+            "stone",
+            "andesite",
+            "diorite",
+            "granite",
+            "deepslate",
+            "tuff",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
         ("ender_pearls", "") => vec!["ender_pearl".to_owned()],
         ("glass_blocks", "") => [
             "glass",
@@ -865,13 +926,22 @@ fn convention(tag: &str, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         .map(str::to_owned)
         .to_vec(),
         ("obsidians", "") => ["obsidian", "crying_obsidian"].map(str::to_owned).to_vec(),
-        ("cobblestones", "") => ["cobblestone", "cobbled_deepslate", "mossy_cobblestone"].map(str::to_owned).to_vec(),
+        ("cobblestones", "") => ["cobblestone", "cobbled_deepslate", "mossy_cobblestone"]
+            .map(str::to_owned)
+            .to_vec(),
         ("eggs", "") => ["egg", "blue_egg", "brown_egg"].map(str::to_owned).to_vec(),
         ("strings", "") => vec!["string".to_owned()],
         ("stripped_logs", "") => WOODS
             .iter()
             .map(|w| format!("stripped_{w}_log"))
-            .chain(["stripped_crimson_stem", "stripped_warped_stem", "stripped_bamboo_block"].map(str::to_owned))
+            .chain(
+                [
+                    "stripped_crimson_stem",
+                    "stripped_warped_stem",
+                    "stripped_bamboo_block",
+                ]
+                .map(str::to_owned),
+            )
             .collect(),
         ("stripped_woods", "") => WOODS
             .iter()
@@ -1049,7 +1119,10 @@ mod tests {
         let alloy = &r.mixing[0];
         assert_eq!(alloy.inputs[1].item, "minecraft:iron_nugget");
         let ice = &r.compacting[0];
-        assert_eq!((r.mixing.len(), ice.inputs.len(), ice.inputs[0].count), (1, 1, 2));
+        assert_eq!(
+            (r.mixing.len(), ice.inputs.len(), ice.inputs[0].count),
+            (1, 1, 2)
+        );
         assert_eq!(alloy.heat_requirement, HeatRequirement::None);
         assert_eq!(ice.heat_requirement, HeatRequirement::None);
     }
@@ -1078,7 +1151,10 @@ mod tests {
         );
         assert_eq!((r.mixing.len(), r.compacting.len()), (1, 1));
         assert_eq!(r.mixing[0].heat_requirement, HeatRequirement::Heated);
-        assert_eq!(r.compacting[0].heat_requirement, HeatRequirement::Superheated);
+        assert_eq!(
+            r.compacting[0].heat_requirement,
+            HeatRequirement::Superheated
+        );
         let mut basin = Basin::default();
         basin.put("minecraft:copper_ingot", 1);
         basin.put("create:zinc_ingot", 1);
@@ -1100,7 +1176,10 @@ mod tests {
         let mut basin = Basin::default();
         basin.put("x:ore", 1);
         for _ in 0..62 {
-            assert_eq!(basin.compact(32.0, &r.compacting, Heat::Kindled, &mut || 0.0), None);
+            assert_eq!(
+                basin.compact(32.0, &r.compacting, Heat::Kindled, &mut || 0.0),
+                None
+            );
         }
         assert_eq!(basin.inputs[0].count, 1);
         for _ in 0..31 {
@@ -1167,14 +1246,20 @@ mod tests {
         let m = &r.mixing[0];
         assert_eq!(m.inputs[1].item, "fluid:minecraft:milk");
         assert_eq!(m.inputs[1].count, 250);
-        assert_eq!((m.outputs[0].item.as_str(), m.outputs[0].count), ("fluid:create:chocolate", 250));
+        assert_eq!(
+            (m.outputs[0].item.as_str(), m.outputs[0].count),
+            ("fluid:create:chocolate", 250)
+        );
         r.add(
             &json!({"type": "create:filling", "ingredients": [{"item": "minecraft:glass_bottle"},
                 {"type": "neoforge:tag", "amount": 250, "tag": "c:honey"}],
                 "results": [{"id": "minecraft:honey_bottle"}]}),
             &game,
         );
-        assert_eq!((r.filling[0].fluid.as_str(), r.filling[0].amount), ("create:honey", 250));
+        assert_eq!(
+            (r.filling[0].fluid.as_str(), r.filling[0].amount),
+            ("create:honey", 250)
+        );
         r.add(
             &json!({"type": "create:emptying", "ingredients": [{"item": "minecraft:honey_bottle"}],
                 "results": [{"id": "minecraft:glass_bottle"}, {"amount": 250, "id": "create:honey"}]}),
@@ -1193,14 +1278,28 @@ mod tests {
     #[test]
     fn a_convention_tag_the_game_lacks_stands_for_its_likely_items() {
         let tagged = |_: &str| Vec::new();
-        let known = |item: &str| matches!(item, "minecraft:iron_ingot" | "minecraft:raw_iron" | "create:zinc_nugget");
+        let known = |item: &str| {
+            matches!(
+                item,
+                "minecraft:iron_ingot" | "minecraft:raw_iron" | "create:zinc_nugget"
+            )
+        };
         let game = Lookup {
             tagged: &tagged,
             known: &known,
         };
-        assert_eq!(tagged_in_game("c:ingots/iron", &game), ["minecraft:iron_ingot"]);
-        assert_eq!(tagged_in_game("c:raw_materials/iron", &game), ["minecraft:raw_iron"]);
-        assert_eq!(tagged_in_game("c:nuggets/zinc", &game), ["create:zinc_nugget"]);
+        assert_eq!(
+            tagged_in_game("c:ingots/iron", &game),
+            ["minecraft:iron_ingot"]
+        );
+        assert_eq!(
+            tagged_in_game("c:raw_materials/iron", &game),
+            ["minecraft:raw_iron"]
+        );
+        assert_eq!(
+            tagged_in_game("c:nuggets/zinc", &game),
+            ["create:zinc_nugget"]
+        );
         assert!(tagged_in_game("c:ingots/tin", &game).is_empty());
         assert!(tagged_in_game("minecraft:logs", &game).is_empty());
     }
@@ -1312,12 +1411,7 @@ mod tests {
         ];
         for i in 0..14 {
             let held = step_items[i % 3];
-            let res = r.advance_sequenced(
-                &item,
-                step,
-                SequencedAction::Deploying { held },
-                0.0,
-            );
+            let res = r.advance_sequenced(&item, step, SequencedAction::Deploying { held }, 0.0);
             assert_eq!(
                 res,
                 Some(SequencedStepResult::NextStep {
@@ -1335,7 +1429,9 @@ mod tests {
             r.advance_sequenced(
                 &item,
                 14,
-                SequencedAction::Deploying { held: "minecraft:iron_nugget" },
+                SequencedAction::Deploying {
+                    held: "minecraft:iron_nugget"
+                },
                 0.5,
             ),
             Some(SequencedStepResult::Complete {
@@ -1349,7 +1445,9 @@ mod tests {
             r.advance_sequenced(
                 &item,
                 14,
-                SequencedAction::Deploying { held: "minecraft:iron_nugget" },
+                SequencedAction::Deploying {
+                    held: "minecraft:iron_nugget"
+                },
                 0.995,
             ),
             Some(SequencedStepResult::Complete {
@@ -1365,7 +1463,10 @@ mod tests {
             r.advance_sequenced(
                 "create:powdered_obsidian",
                 0,
-                SequencedAction::Filling { fluid: "fluid:minecraft:lava", amount: 500 },
+                SequencedAction::Filling {
+                    fluid: "fluid:minecraft:lava",
+                    amount: 500
+                },
                 0.0
             ),
             Some(SequencedStepResult::NextStep {
@@ -1376,7 +1477,10 @@ mod tests {
             })
         );
         assert_eq!(
-            r.find_sequenced_step("create:unprocessed_obsidian_sheet", SequencedAction::Pressing),
+            r.find_sequenced_step(
+                "create:unprocessed_obsidian_sheet",
+                SequencedAction::Pressing
+            ),
             Some(1)
         );
         assert_eq!(
@@ -1398,10 +1502,15 @@ mod tests {
     #[test]
     fn mechanical_crafting_aggregates_pattern_counts_into_mixing_recipes() {
         let tagged = |_: &str| Vec::new();
-        let known = |item: &str| matches!(
-            item,
-            "create:andesite_alloy" | "minecraft:stone" | "minecraft:oak_planks" | "create:crushing_wheel"
-        );
+        let known = |item: &str| {
+            matches!(
+                item,
+                "create:andesite_alloy"
+                    | "minecraft:stone"
+                    | "minecraft:oak_planks"
+                    | "create:crushing_wheel"
+            )
+        };
         let game = Lookup {
             tagged: &tagged,
             known: &known,

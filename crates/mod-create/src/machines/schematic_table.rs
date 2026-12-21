@@ -15,12 +15,12 @@
 //!   can't carry a mod's data component (`Unknown item component`), so the command is the way to get
 //!   one without the table.
 
-use create_kinetics::looking;
-use create_kinetics::rules::schematic_table::pick;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host,
     LevelHost, ModContainer, RightClickBlockEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::looking;
+use create_kinetics::rules::schematic_table::pick;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -54,9 +54,18 @@ fn container() -> ModContainer {
 
 /// `/schematic write`: the upload button of Create's table screen.
 pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
-    let target = TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&uuid).cloned();
-    let Some((dimension, pos)) = target.filter(|(d, pos)| d == host.dimension() && host.block(*pos) == TABLE) else {
-        host.tell(uuid, crate::compat::Text::literal("Right-click a Schematic Table first".to_owned()));
+    let target = TARGETS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&uuid)
+        .cloned();
+    let Some((dimension, pos)) =
+        target.filter(|(d, pos)| d == host.dimension() && host.block(*pos) == TABLE)
+    else {
+        host.tell(
+            uuid,
+            crate::compat::Text::literal("Right-click a Schematic Table first".to_owned()),
+        );
         return;
     };
     let reply = |host: &mut dyn Host, line: String| {
@@ -65,7 +74,10 @@ pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
     let Some(player) = host.acting_player() else {
         return;
     };
-    let near = (0..3).map(|i| (player.position[i] - f64::from(pos[i])).powi(2)).sum::<f64>() < 12.0 * 12.0;
+    let near = (0..3)
+        .map(|i| (player.position[i] - f64::from(pos[i])).powi(2))
+        .sum::<f64>()
+        < 12.0 * 12.0;
     if !near {
         reply(host, "That Schematic Table is too far away".to_owned());
         return;
@@ -75,13 +87,21 @@ pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
     };
     let mut slots = entity.items.clone();
     slots.resize(SLOTS, None);
-    let accepts = slots[INPUT].as_ref().is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
+    let accepts = slots[INPUT]
+        .as_ref()
+        .is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
     if !accepts {
-        reply(host, "Put an Empty Schematic in the first slot of the table".to_owned());
+        reply(
+            host,
+            "Put an Empty Schematic in the first slot of the table".to_owned(),
+        );
         return;
     }
     if slots[OUTPUT].is_some() {
-        reply(host, "Take the Schematic out of the second slot first".to_owned());
+        reply(
+            host,
+            "Take the Schematic out of the second slot first".to_owned(),
+        );
         return;
     }
     let names = files::list(&*host);
@@ -100,7 +120,13 @@ pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
                 e.items[OUTPUT] = Some(stack.clone());
             });
             host.block_entity_sync(pos);
-            host.play_sound("minecraft:entity.item.pickup", util::centre(pos), 4, 0.5, 1.0);
+            host.play_sound(
+                "minecraft:entity.item.pickup",
+                util::centre(pos),
+                4,
+                0.5,
+                1.0,
+            );
             reply(host, format!("Upload Finished! {file}"));
         }
         Err(error) => reply(host, format!("Schematic failed to Load: {error}")),
@@ -137,11 +163,19 @@ pub fn give(host: &mut dyn Host, uuid: u128, name: &str) {
 }
 
 impl Hooks for Tables {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == TABLE).then(|| (TABLE.to_owned(), Compound::new()))
     }
 
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         (event.block == TABLE).then(container)
     }
 
@@ -156,7 +190,9 @@ impl Hooks for Tables {
             return None;
         }
         let facing = looking(context.yaw, 0.0).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// Remembers the table for the command; the menu opens as it always does.
@@ -171,7 +207,10 @@ impl Hooks for Tables {
             return Flow::Continue;
         }
         let dimension = host.dimension().to_owned();
-        TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(player.uuid, (dimension, event.pos));
+        TARGETS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(player.uuid, (dimension, event.pos));
         Flow::Continue
     }
 
@@ -191,11 +230,16 @@ impl Hooks for Tables {
 // ---- the screen (`schematic_screen.rs`) ------------------------------------------------------------------
 
 /// What the table tells its screen: the files, and the state of its two slots.
-pub(super) fn screen_view(host: &dyn Host, pos: [i32; 3]) -> Option<create_kinetics::rules::schematic_screen::TableView> {
+pub(super) fn screen_view(
+    host: &dyn Host,
+    pos: [i32; 3],
+) -> Option<create_kinetics::rules::schematic_screen::TableView> {
     let entity = host.mod_block_entity(pos)?;
     let mut slots = entity.items.clone();
     slots.resize(SLOTS, None);
-    let accepts = slots[INPUT].as_ref().is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
+    let accepts = slots[INPUT]
+        .as_ref()
+        .is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
     Some(create_kinetics::rules::schematic_screen::TableView {
         files: files::list(host),
         can_write: accepts && slots[OUTPUT].is_none(),
@@ -209,15 +253,25 @@ pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name
     if host.block(pos) != TABLE {
         return "That Schematic Table is gone".to_owned();
     }
-    let Some(player) = host.acting_player().filter(|p| p.uuid == uuid) else { return String::new() };
-    let near = (0..3).map(|i| (player.position[i] - f64::from(pos[i])).powi(2)).sum::<f64>() < 12.0 * 12.0;
+    let Some(player) = host.acting_player().filter(|p| p.uuid == uuid) else {
+        return String::new();
+    };
+    let near = (0..3)
+        .map(|i| (player.position[i] - f64::from(pos[i])).powi(2))
+        .sum::<f64>()
+        < 12.0 * 12.0;
     if !near {
         return "That Schematic Table is too far away".to_owned();
     }
-    let Some(entity) = host.mod_block_entity(pos) else { return String::new() };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return String::new();
+    };
     let mut slots = entity.items.clone();
     slots.resize(SLOTS, None);
-    if !slots[INPUT].as_ref().is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC)) {
+    if !slots[INPUT]
+        .as_ref()
+        .is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC))
+    {
         return "Put an Empty Schematic in the first slot of the table".to_owned();
     }
     if slots[OUTPUT].is_some() {
@@ -236,7 +290,13 @@ pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name
                 e.items[OUTPUT] = Some(stack.clone());
             });
             host.block_entity_sync(pos);
-            host.play_sound("minecraft:entity.item.pickup", util::centre(pos), 4, 0.5, 1.0);
+            host.play_sound(
+                "minecraft:entity.item.pickup",
+                util::centre(pos),
+                4,
+                0.5,
+                1.0,
+            );
             format!("Upload Finished! {file}")
         }
         Err(error) => format!("Schematic failed to Load: {error}"),

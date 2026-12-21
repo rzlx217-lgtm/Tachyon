@@ -32,16 +32,17 @@
 
 use std::sync::OnceLock;
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    BlockStateId, Compound, ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext,
+    EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer,
+    PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent, serde_json,
+};
 use create_kinetics::rules::package::{self as package_rules, Slot, empty_contents};
 use create_kinetics::rules::packager::{self as rules, Cue, Edge, State};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
-    ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, ModContainer, PlaceBlockEvent, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent, serde_json,
-};
 
 use super::chute_inv as inv;
 use super::package as items;
@@ -183,7 +184,11 @@ fn store(entity: &mut ModBlockEntity, state: &State<ItemStack>, sign: Option<&st
             util::put(&mut entity.nbt, key, value);
         }
     }
-    let want = if state.start.is_none() { state.held.clone() } else { None };
+    let want = if state.start.is_none() {
+        state.held.clone()
+    } else {
+        None
+    };
     if entity.items.first() != Some(&want) {
         changed = true;
         entity.items = vec![want];
@@ -246,12 +251,20 @@ fn side_lines(data: &Tag, side: &str) -> Vec<String> {
 pub fn sign_address(host: &mut dyn Host, pos: Pos) -> String {
     let dimension = host.dimension();
     let mut signs: Vec<Option<String>> = Vec::new();
-    for dir in [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East] {
+    for dir in [
+        Dir::Down,
+        Dir::Up,
+        Dir::North,
+        Dir::South,
+        Dir::West,
+        Dir::East,
+    ] {
         let at = util::add(pos, dir.normal());
         let sign = match host.block_entity_tag(dimension, at) {
-            Some(data) if data.get("front_text").is_some() => {
-                rules::sign_text(&side_lines(&data, "front_text"), &side_lines(&data, "back_text"))
-            }
+            Some(data) if data.get("front_text").is_some() => rules::sign_text(
+                &side_lines(&data, "front_text"),
+                &side_lines(&data, "back_text"),
+            ),
             _ => None,
         };
         signs.push(sign);
@@ -275,7 +288,14 @@ fn is_bulky(stack: &ItemStack) -> bool {
 
 /// `PackagerBlockEntity.attemptToSend(null)`: packs the inventory behind into a box and starts
 /// it out (or queues it). Returns whether a box was made.
-fn attempt_to_send(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, now: i64, sign: &str, repackager: bool) -> bool {
+fn attempt_to_send(
+    host: &mut dyn Host,
+    pos: Pos,
+    state: &mut State<ItemStack>,
+    now: i64,
+    sign: &str,
+    repackager: bool,
+) -> bool {
     if !state.can_send(now) || !state.queued.is_empty() && repackager {
         return false;
     }
@@ -292,9 +312,14 @@ fn attempt_to_send(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, 
 /// Factory Gauge's orders, as the network rules planned them for this packager. The first request is
 /// served (finished ones leave the list), and the box is addressed and carries its place in the order.
 /// Returns whether a box was made; a request that finds nothing is dropped, as Create does.
-pub(crate) fn attempt_requests(host: &mut dyn Host, pos: Pos, requests: &mut Vec<package_rules::Request<ItemStack>>) -> bool {
+pub(crate) fn attempt_requests(
+    host: &mut dyn Host,
+    pos: Pos,
+    requests: &mut Vec<package_rules::Request<ItemStack>>,
+) -> bool {
     let now = util::game_time(&*host);
-    let (Some(entity), Some((target, face))) = (host.mod_block_entity(pos), target_of(&*host, pos)) else {
+    let (Some(entity), Some((target, face))) = (host.mod_block_entity(pos), target_of(&*host, pos))
+    else {
         requests.clear();
         return false;
     };
@@ -389,7 +414,14 @@ fn rules_blank(text: &str) -> bool {
 /// `PackagerBlockEntity.unwrapBox(box, false)`: unpacks a box into the inventory behind (the
 /// Re-Packager puts it in whole). The state gets the box going in, or keeps it held when it
 /// couldn't go. Whether it went.
-fn unwrap(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, boxed: &ItemStack, now: i64, repackager: bool) -> bool {
+fn unwrap(
+    host: &mut dyn Host,
+    pos: Pos,
+    state: &mut State<ItemStack>,
+    boxed: &ItemStack,
+    now: i64,
+    repackager: bool,
+) -> bool {
     let Some((target, face)) = target_of(&*host, pos) else {
         return false;
     };
@@ -398,7 +430,8 @@ fn unwrap(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, boxed: &I
     } else {
         let contents = items::contents_of(boxed);
         // `items.isEmpty()`: an empty package is accepted without a word.
-        contents.is_empty() || target_inv::unpack(host, target, face, &contents, pos) == target_inv::Unpack::Done
+        contents.is_empty()
+            || target_inv::unpack(host, target, face, &contents, pos) == target_inv::Unpack::Done
     };
     if ok {
         let mut one = boxed.clone();
@@ -411,7 +444,8 @@ fn unwrap(host: &mut dyn Host, pos: Pos, state: &mut State<ItemStack>, boxed: &I
 /// Whether the packager at `pos` takes a box now (`PackagerItemHandler.insertItem`'s guards).
 fn accepts_now(host: &dyn Host, pos: Pos) -> bool {
     let now = util::game_time(host);
-    host.mod_block_entity(pos).is_some_and(|entity| read(&entity.nbt).accepts(now))
+    host.mod_block_entity(pos)
+        .is_some_and(|entity| read(&entity.nbt).accepts(now))
 }
 
 /// A box handed in from outside (a belt, a click): unpacks it, or leaves it held when it can't
@@ -447,7 +481,11 @@ impl Hooks for Packagers {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_ours(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -458,7 +496,11 @@ impl Hooks for Packagers {
     }
 
     /// The one slot is the held box (`PackagerItemHandler`): reachable from every side.
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         is_ours(event.block).then(|| ModContainer {
             slots: 1,
             faces: [(); 6].map(|()| vec![0]),
@@ -476,7 +518,10 @@ impl Hooks for Packagers {
         }
         let now = util::game_time(host);
         let state = read(&event.entity.nbt);
-        if items::is_package(event.stack) && state.accepts(now) && event.entity.items.first().is_none_or(Option::is_none) {
+        if items::is_package(event.stack)
+            && state.accepts(now)
+            && event.entity.items.first().is_none_or(Option::is_none)
+        {
             Flow::Continue
         } else {
             Flow::Cancel
@@ -523,7 +568,13 @@ impl Hooks for Packagers {
                 util::create_sound_at(host, "packager", pos, 1.0, 1.0);
             }
             Some(Cue::Trapdoor) => {
-                host.play_sound("minecraft:block.iron_trapdoor.close", util::centre(pos), 2, 0.25, 0.75);
+                host.play_sound(
+                    "minecraft:block.iron_trapdoor.close",
+                    util::centre(pos),
+                    2,
+                    0.25,
+                    0.75,
+                );
             }
             None => {}
         }
@@ -550,7 +601,8 @@ impl Hooks for Packagers {
             Edge::None => {}
         }
         // `lazyTick`.
-        let salt = (i64::from(pos[0]) * 31 + i64::from(pos[1]) * 17 + i64::from(pos[2]) * 7).rem_euclid(rules::LAZY_PERIOD);
+        let salt = (i64::from(pos[0]) * 31 + i64::from(pos[1]) * 17 + i64::from(pos[2]) * 7)
+            .rem_euclid(rules::LAZY_PERIOD);
         if (now + salt) % rules::LAZY_PERIOD == 0 && state.powered {
             state.powered = signal;
             if (state.powered && !linked) || repackager {
@@ -566,7 +618,9 @@ impl Hooks for Packagers {
             sign = Some(address);
         }
 
-        let sign_text = sign.as_deref().filter(|text| *text != sign_of(&event.entity.nbt));
+        let sign_text = sign
+            .as_deref()
+            .filter(|text| *text != sign_of(&event.entity.nbt));
         if store(event.entity, &state, sign_text) || tick.changed {
             host.block_entity_sync(pos);
         }
@@ -581,21 +635,43 @@ impl Hooks for Packagers {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_ours(&event.entity.id) {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();
         for key in [HELD, INSERTED] {
-            tag.insert(key.into(), util::get(nbt, key).cloned().unwrap_or_else(empty));
+            tag.insert(
+                key.into(),
+                util::get(nbt, key).cloned().unwrap_or_else(empty),
+            );
         }
-        tag.insert(START.into(), Tag::Long(if util::has(nbt, START) { util::long(nbt, START) } else { -1 }));
-        tag.insert(INWARD.into(), Tag::Byte(i8::from(!util::has(nbt, INWARD) || util::boolean(nbt, INWARD))));
+        tag.insert(
+            START.into(),
+            Tag::Long(if util::has(nbt, START) {
+                util::long(nbt, START)
+            } else {
+                -1
+            }),
+        );
+        tag.insert(
+            INWARD.into(),
+            Tag::Byte(i8::from(
+                !util::has(nbt, INWARD) || util::boolean(nbt, INWARD),
+            )),
+        );
         Some(tag)
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if is_ours(event.block) {
             *event.bounds = [-1.0, -1.0, -1.0, 2.0, 2.0, 2.0];
         }
@@ -631,16 +707,36 @@ impl Hooks for Packagers {
         draw.translate(normal.map(|n| n * 0.49999));
         draw.rotate_about(UP, angle, CENTRE);
         if matches!(towards, Dir::Up | Dir::Down) {
-            draw.rotate_about([1.0, 0.0, 0.0], if towards == Dir::Up { -90.0 } else { 90.0 }, CENTRE);
+            draw.rotate_about(
+                [1.0, 0.0, 0.0],
+                if towards == Dir::Up { -90.0 } else { 90.0 },
+                CENTRE,
+            );
         }
-        host.draw_model(draw, if state.hatch_open(now) { HATCH_OPEN } else { HATCH_CLOSED }, 0xFF_FFFF);
+        host.draw_model(
+            draw,
+            if state.hatch_open(now) {
+                HATCH_OPEN
+            } else {
+                HATCH_CLOSED
+            },
+            0xFF_FFFF,
+        );
         draw.pop();
 
         let block = host.block(event.pos);
         draw.push();
         draw.translate(normal.map(|n| n * offset));
         draw.rotate_about(UP, angle, CENTRE);
-        host.draw_model(draw, if block == REPACKAGER { TRAY_DEFRAG } else { TRAY }, 0xFF_FFFF);
+        host.draw_model(
+            draw,
+            if block == REPACKAGER {
+                TRAY_DEFRAG
+            } else {
+                TRAY
+            },
+            0xFF_FFFF,
+        );
         draw.pop();
 
         if let Some(boxed) = state.rendered_box(now) {
@@ -657,14 +753,20 @@ impl Hooks for Packagers {
 
     /// `PackagerBlock.getStateForPlacement` (the part that needs no neighbours): the way the
     /// player looks. The inventory it turns its back on is found when it is placed.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockStateId>> {
         let context = event.context;
         if &*context.item != PACKAGER && &*context.item != REPACKAGER {
             return None;
         }
         let order = rules::nearest_looking(context.yaw, context.pitch);
         let facing = rules::preferred_facing(order, &|_| false, context.sneaking);
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `PackagerBlock.getStateForPlacement`'s inventory search, and `POWERED` from the neighbour
@@ -733,7 +835,11 @@ impl Hooks for Packagers {
             return Flow::Continue;
         }
         // A click with something in either hand is the item's (`use_item_on`).
-        if host.held_stack(player.uuid).is_some() || host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some() {
+        if host.held_stack(player.uuid).is_some()
+            || host
+                .player_equipment(player.uuid, EquipmentSlot::OffHand)
+                .is_some()
+        {
             return Flow::Continue;
         }
         if !util::first_click(host, player.uuid, pos) {
@@ -754,7 +860,9 @@ impl Hooks for Packagers {
         if &*stack.item == util::WRENCH {
             return util::wrench(host, pos, |host| {
                 let clicked = Dir::from_normal(event.face).map(Dir::axis);
-                if let (Some(facing), Some(clicked)) = (util::facing(&*host, pos, "facing"), clicked) {
+                if let (Some(facing), Some(clicked)) =
+                    (util::facing(&*host, pos, "facing"), clicked)
+                {
                     let next = create_kinetics::rules::creative_crate::wrenched(facing, clicked);
                     if next != facing {
                         host.set_block_property(pos, "facing", next.name());
@@ -763,7 +871,10 @@ impl Hooks for Packagers {
             });
         }
         // The Stock Link, the Factory Gauge and the Frogport are placed against it.
-        if matches!(&*stack.item, "create:stock_link" | "create:factory_gauge" | "create:package_frogport") {
+        if matches!(
+            &*stack.item,
+            "create:stock_link" | "create:factory_gauge" | "create:package_frogport"
+        ) {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else {
@@ -821,7 +932,12 @@ mod tests {
     use super::*;
 
     fn stack(item: &str) -> ItemStack {
-        ItemStack { item: item.into(), count: 1, damage: 0, extra: None }
+        ItemStack {
+            item: item.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        }
     }
 
     #[test]
@@ -854,7 +970,10 @@ mod tests {
     fn sign_lines_are_read_from_strings_and_text_components() {
         assert_eq!(line_text(&Tag::String("Farm".into())), "Farm");
         assert_eq!(line_text(&Tag::String("\"Mill\"".into())), "Mill");
-        assert_eq!(line_text(&Tag::String("{\"text\":\"Mine\"}".into())), "Mine");
+        assert_eq!(
+            line_text(&Tag::String("{\"text\":\"Mine\"}".into())),
+            "Mine"
+        );
         let mut compound = Compound::new();
         compound.insert("text".into(), Tag::String("Pit".into()));
         assert_eq!(line_text(&Tag::Compound(compound)), "Pit");

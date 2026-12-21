@@ -482,6 +482,15 @@ pub trait WorldDrawContext {
     fn usage(&self) -> WorldDrawUsage {
         unimplemented!("WorldDrawContext::world_draw_usage")
     }
+    /// Draw active resource-pack block models as one translucent batch. Each model uses its
+    /// position's vanilla seed, atlas UVs, face shading and default block tints. Alpha multiplies
+    /// every face, including untinted faces. Models with translucent textures are accepted. A
+    /// missing model or atlas material, invalid scale or alpha, or insufficient shared capacity
+    /// leaves the view unchanged.
+    fn block_previews(&mut self, previews: &[BlockPreview]) -> Result<(), DrawError> {
+        let _ = previews;
+        unimplemented!("WorldDrawContext::block_previews")
+    }
     /// Draw every copy in `instances` of the resolved `model`.
     ///
     /// One batch per model. The engine uploads only the instance records on the opaque

@@ -25,6 +25,7 @@ pub(crate) mod recipes;
 pub(crate) mod signals;
 pub mod solid;
 pub mod sublevel;
+pub use machines::potato_cannon::fire_mounted_potato;
 pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
 pub(crate) mod util;
@@ -32,18 +33,19 @@ pub(crate) mod util;
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    BlockStateId, Compound, ContainerAcceptsEvent, DestroyBlockEvent, Direction, EquipmentSlot,
+    Flow, Hooks, Host, LevelHost, ModContainer, PlaceBlockEvent, RightClickBlockEvent,
+    ServerTickEvent, ServerTickPhase, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
+};
 use create_kinetics::generators::{
     CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, preferred_shaft,
     wheel_score, wheel_speed,
 };
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, looking};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, ContainerAcceptsEvent, BlockEntityRenderBoundingBoxEvent, DestroyBlockEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Direction,
-    EquipmentSlot, Flow, Hooks, Host, LevelHost, ModContainer, PlaceBlockEvent,
-    RightClickBlockEvent, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 pub(crate) fn create_hooks() -> Box<dyn Hooks> {
     let mut modules: Vec<Box<dyn Hooks>> = vec![Box::new(Core)];
@@ -77,24 +79,113 @@ pub(crate) fn networks() -> MutexGuard<'static, Networks> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The swivel's rim meshes with cogs. Its rear shaft is a separate input
-/// and must never couple the world's two networks together.
-pub fn swivel_inputs(
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SwivelInputs {
+    /// A newly reported rim has no speed until the next network solve.
+    pub cog_rpm: Option<f32>,
+    /// RPM and spare stress capacity on the independent rear shaft.
+    pub shaft: Option<(f32, f32)>,
+}
+
+/// A connected world winch passes rotation through both ends of its axle.
+pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32 {
+    report_shaft(&mut networks(), dimension, pos, axis, 0.)
+}
+
+const CANNON_IMPACT: f32 = 2.;
+
+/// A stationary mounted cannon transmits rotation and costs 2 SU per RPM.
+pub fn mounted_cannon_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32 {
+    report_shaft(&mut networks(), dimension, pos, axis, CANNON_IMPACT)
+}
+
+fn report_shaft(
+    table: &mut Networks,
     dimension: &'static str,
     pos: [i32; 3],
-    face: Dir,
-) -> (f32, Option<(f32, f32)>) {
+    axis: Axis,
+    impact: f32,
+) -> f32 {
+    let kind = Kind::Shaft(axis);
+    let same = table.kind_at(dimension, pos) == Some(kind);
+    let (rpm, broken) = table.report(
+        dimension,
+        pos,
+        Node {
+            impact,
+            ..Node::passive(kind)
+        },
+    );
+    if same && !broken { rpm } else { 0.0 }
+}
+
+#[test]
+fn stationary_cannon_reads_signed_speed_and_draws_two_su_per_rpm() {
+    let dim = "test:mounted_cannon";
+    let mut table = Networks::default();
+    table.report(
+        dim,
+        [0; 3],
+        Node {
+            generated: -64.,
+            capacity: 12.,
+            ..Node::passive(Kind::Motor(Dir::East))
+        },
+    );
+    let pos = [1, 0, 0];
+    assert_eq!(
+        report_shaft(&mut table, dim, pos, Axis::X, CANNON_IMPACT),
+        0.
+    );
+    table.advance();
+    assert_eq!(
+        report_shaft(&mut table, dim, pos, Axis::X, CANNON_IMPACT),
+        -64.
+    );
+    assert_eq!(table.network_at(dim, pos).unwrap().stress, 128.);
+}
+
+#[test]
+fn winch_uses_signed_world_speed_and_never_inherits_an_old_axis() {
+    let mut table = Networks::default();
+    let dim = "test:winch";
+    let read = |table: &mut Networks, axis| report_shaft(table, dim, [1, 0, 0], axis, 0.);
+    let motor = Node {
+        generated: -64.,
+        capacity: 12.,
+        ..Node::passive(Kind::Motor(Dir::East))
+    };
+    table.report(dim, [0; 3], motor);
+    assert_eq!(read(&mut table, Axis::X), 0.);
+    table.advance();
+    assert_eq!(read(&mut table, Axis::X), -64.);
+    assert_eq!(read(&mut table, Axis::Y), 0.);
+    table.advance();
+    assert_eq!(read(&mut table, Axis::Y), 0.);
+}
+
+/// The swivel's rim meshes with cogs. Its rear shaft is a separate input
+/// and must never couple the world's two networks together.
+pub fn swivel_inputs(dimension: &'static str, pos: [i32; 3], face: Dir) -> SwivelInputs {
     report_swivel(&mut networks(), dimension, pos, face)
 }
 
-fn report_swivel(
+/// Report a swivel to a specific Create network table.
+pub fn report_swivel(
     table: &mut Networks,
     dimension: &'static str,
     pos: [i32; 3],
     face: Dir,
-) -> (f32, Option<(f32, f32)>) {
+) -> SwivelInputs {
     let rim = Kind::encased_cog(face.axis(), false, false, false);
-    let (speed, breaks) = table.report(dimension, pos, Node::passive(rim));
+    // A block replaced at the same coordinates may still have a solved speed.
+    let same_rim = table.kind_at(dimension, pos) == Some(rim);
+    let (_, breaks) = table.report(dimension, pos, Node::passive(rim));
+    let cog_rpm = if same_rim && !breaks {
+        table.speed_at(dimension, pos)
+    } else {
+        None
+    };
     let rear = [0, 1, 2].map(|i| pos[i] - face.normal()[i]);
     let shaft = table
         .kind_at(dimension, rear)
@@ -104,7 +195,26 @@ fn report_swivel(
             let net = table.network_at(dimension, rear)?;
             Some((rpm, (net.capacity - net.stress).max(0.0)))
         });
-    (if breaks { 0.0 } else { speed }, shaft)
+    SwivelInputs { cog_rpm, shaft }
+}
+
+#[test]
+fn replacing_a_motor_with_a_swivel_does_not_drive_the_new_rim() {
+    let mut table = Networks::default();
+    let dim = "test:replacement";
+    let motor = Node {
+        kind: Kind::Motor(Dir::Up),
+        generated: 64.0,
+        capacity: 10.0,
+        impact: 0.0,
+    };
+    table.report(dim, [0; 3], motor);
+    table.advance();
+    assert_eq!(table.speed_at(dim, [0; 3]), Some(64.0));
+    let read = |table: &mut Networks| report_swivel(table, dim, [0; 3], Dir::Up).cog_rpm;
+    assert_eq!(read(&mut table), None);
+    table.advance();
+    assert_eq!(read(&mut table), Some(0.0));
 }
 
 #[test]
@@ -118,14 +228,26 @@ fn swivel_keeps_rim_and_rear_independent_and_forgets_removed_sources() {
         impact: 0.0,
     };
     let read = |table: &mut Networks| report_swivel(table, dim, [0; 3], Dir::Up);
-    assert_eq!(read(&mut table), (0.0, None));
+    assert_eq!(read(&mut table), SwivelInputs::default());
     table.report(dim, [1, 0, 0], Node::passive(Kind::Cogwheel(Axis::Y)));
     table.report(dim, [1, -1, 0], motor(16.0));
     table.report(dim, [0, -1, 0], motor(32.0));
     table.advance();
-    assert_eq!(read(&mut table), (-16.0, Some((32.0, 320.0))));
+    assert_eq!(
+        read(&mut table),
+        SwivelInputs {
+            cog_rpm: Some(-16.0),
+            shaft: Some((32.0, 320.0)),
+        }
+    );
     table.advance();
-    assert_eq!(read(&mut table), (0.0, None));
+    assert_eq!(
+        read(&mut table),
+        SwivelInputs {
+            cog_rpm: Some(0.0),
+            shaft: None,
+        }
+    );
 }
 
 /// The block entity's speed in RPM, saved and sent to clients.
@@ -238,15 +360,21 @@ fn connected_orientation(
     let mut connects = |side: Dir| neighbour(side).is_some_and(|k| k.has_shaft(side.opposite()));
     match block {
         Block::Motor => create_kinetics::rules::funnel::nearest_looking(yaw, pitch)
-            .into_iter().find(|&side| connects(side)).map(Dir::name),
+            .into_iter()
+            .find(|&side| connects(side))
+            .map(Dir::name),
         Block::Gearbox => {
             let mut sockets = [0usize; 3];
             for side in Dir::ALL {
-                if connects(side) { sockets[side.axis().index()] += 1; }
+                if connects(side) {
+                    sockets[side.axis().index()] += 1;
+                }
             }
             let look = looking(yaw, 0.0);
             [Axis::Y, look.clockwise_about(Axis::Y).axis(), look.axis()]
-                .into_iter().min_by_key(|a| sockets[a.index()]).map(Axis::name)
+                .into_iter()
+                .min_by_key(|a| sockets[a.index()])
+                .map(Axis::name)
         }
         Block::HandCrank => preferred_shaft(neighbour).map(|s| s.opposite().name()),
         Block::WaterWheel => preferred_shaft(neighbour).map(|s| s.axis().name()),
@@ -261,21 +389,35 @@ fn motor_and_gearbox_connect_in_either_placement_order_on_every_side() {
         let at = side.normal();
         let axis = connected_orientation(Block::Gearbox, 0., 0., |s| {
             (s == side.opposite()).then_some(Kind::Motor(side))
-        }).and_then(Axis::from_name).unwrap();
+        })
+        .and_then(Axis::from_name)
+        .unwrap();
         assert_ne!(side.axis(), axis);
         for receiver in [Kind::Gearbox(axis), Kind::Shaft(side.axis())] {
-            let facing = connected_orientation(Block::Motor, 0., 0., |s| {
-                (s == side).then_some(receiver)
-            }).and_then(Dir::from_name).unwrap();
+            let facing =
+                connected_orientation(Block::Motor, 0., 0., |s| (s == side).then_some(receiver))
+                    .and_then(Dir::from_name)
+                    .unwrap();
             assert_eq!(facing, side);
-            let motor = Node { kind: Kind::Motor(facing), generated: -48., capacity: MOTOR_CAPACITY, impact: 0. };
-            let net = create_kinetics::solve(&BTreeMap::from([([0; 3], motor), (at, Node::passive(receiver))]));
+            let motor = Node {
+                kind: Kind::Motor(facing),
+                generated: -48.,
+                capacity: MOTOR_CAPACITY,
+                impact: 0.,
+            };
+            let net = create_kinetics::solve(&BTreeMap::from([
+                ([0; 3], motor),
+                (at, Node::passive(receiver)),
+            ]));
             assert_eq!(net.speeds[&at].abs(), 48.);
             assert!(net.breaks.is_empty());
         }
-        assert_eq!(connected_orientation(Block::Motor, 0., 0., |s| {
-            (s == side).then_some(Kind::Gearbox(side.axis()))
-        }), None);
+        assert_eq!(
+            connected_orientation(Block::Motor, 0., 0., |s| {
+                (s == side).then_some(Kind::Gearbox(side.axis()))
+            }),
+            None
+        );
     }
 }
 
@@ -301,7 +443,9 @@ impl Core {
             return;
         }
         if name == belt::ID {
-            let facing = host.block_state_property(state, "facing").and_then(Dir::from_name);
+            let facing = host
+                .block_state_property(state, "facing")
+                .and_then(Dir::from_name);
             let part = host
                 .block_state_property(state, "part")
                 .and_then(create_kinetics::belt::Part::from_name);
@@ -333,14 +477,24 @@ impl Core {
             Some(Tag::String(id)) => Some(id.to_string_lossy()),
             _ => None,
         };
-        draw::block(host, draw, kind, pos, speed, float(&entity.nbt, ponder::ANGLE), material.as_deref());
+        draw::block(
+            host,
+            draw,
+            kind,
+            pos,
+            speed,
+            float(&entity.nbt, ponder::ANGLE),
+            material.as_deref(),
+        );
     }
 }
 
 impl Hooks for Core {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
         event.models.extend(draw::MODELS.map(str::to_owned));
-        event.models.extend(create_kinetics::rules::wheel_material::models(draw::WHEEL));
+        event
+            .models
+            .extend(create_kinetics::rules::wheel_material::models(draw::WHEEL));
         event.models.extend(press::MODELS.map(str::to_owned));
         event.models.extend(belt::models());
     }
@@ -545,7 +699,14 @@ impl Hooks for Core {
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
-        Self::draw_entity(host, event.draw, event.block, event.pos, event.state, event.entity);
+        Self::draw_entity(
+            host,
+            event.draw,
+            event.block,
+            event.pos,
+            event.state,
+            event.entity,
+        );
     }
 
     fn state_for_placement(
@@ -561,7 +722,14 @@ impl Hooks for Core {
             }
             // The regular gearbox has four horizontal sockets. Sneaking chooses
             // the closed axis directly, including when beside a motor.
-            Block::Gearbox => ("axis", if context.sneaking { dir(context.face).axis().name() } else { "y" }),
+            Block::Gearbox => (
+                "axis",
+                if context.sneaking {
+                    dir(context.face).axis().name()
+                } else {
+                    "y"
+                },
+            ),
             // The handle points out of the face clicked; its shaft goes into that block.
             Block::HandCrank => ("facing", dir(context.face).name()),
             // Facing the player (`HorizontalKineticBlock.getStateForPlacement`). Create first
@@ -589,7 +757,9 @@ impl Hooks for Core {
             Some(b @ (Block::WaterWheel | Block::Gearbox)) => (b, "axis"),
             _ => return,
         };
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         if player.sneaking
             || matches!(event.stack.data().and_then(|data| data.other("minecraft:block_state")),
                 Some(Tag::Compound(properties)) if matches!(properties.get(&key.into()), Some(Tag::String(_))))
@@ -774,7 +944,9 @@ const OLD_ID: &str = "create";
 
 /// Whether a world names the old id as a mod that is no longer loaded.
 fn renamed_from_old_id(mismatches: &[mod_api::ModMismatch]) -> bool {
-    mismatches.iter().any(|m| m.mod_id == OLD_ID && m.current_version.is_none())
+    mismatches
+        .iter()
+        .any(|m| m.mod_id == OLD_ID && m.current_version.is_none())
 }
 
 #[mod_api::horizon_mod]
@@ -820,19 +992,41 @@ impl mod_api::Hooks for Mod {
         }
     }
 
-    fn standalone_models(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
+    fn standalone_models(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::StandaloneModelsEvent<'_>,
+    ) {
         compat::events::standalone_models(event)
     }
 
-    fn component_types(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ComponentTypesEvent<'_>) {
+    fn component_types(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::ComponentTypesEvent<'_>,
+    ) {
         compat::events::component_types(event)
     }
 
-    fn server_tick(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::ServerTickEvent<'_>) {
+    fn server_started(&self, _: &mut dyn mod_api::ServerHost, _: &mut mod_api::ServerStartedEvent) {
+        // The global table is keyed by dimension and position, which repeat across saves.
+        *networks() = Networks::default();
+        machines::potato_cannon::clear_shots();
+    }
+
+    fn server_tick(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::ServerTickEvent<'_>,
+    ) {
         compat::events::server_tick(host, event)
     }
 
-    fn level_tick_post(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::LevelTickPostEvent) {
+    fn level_tick_post(
+        &self,
+        mut host: mod_api::HostSide<'_>,
+        event: &mut mod_api::LevelTickPostEvent,
+    ) {
         // Create's `ContraptionHandler.tick`: the entities near each moving structure, at the end of the level tick.
         if let mod_api::HostSide::Server(server) = &mut host {
             solid::server::level_tick(&mut **server, event.level);
@@ -841,9 +1035,13 @@ impl mod_api::Hooks for Mod {
         compat::events::level_tick_post(host)
     }
 
-    fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
-        machines::sail_placement::client_tick(&*host);
-        machines::cog_placement::client_tick(&*host);
+    fn client_tick_post(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        _: &mut mod_api::ClientTickPostEvent,
+    ) {
+        let sail_target = machines::sail_placement::client_tick(&*host);
+        machines::cog_placement::client_tick(&*host, sail_target);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
@@ -851,14 +1049,22 @@ impl mod_api::Hooks for Mod {
         compat::events::client_tick_post(host)
     }
 
-    fn right_click_block(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
-        if let mod_api::Flow::Cancel = machines::train_overlay::right_click_block(&mut host, event) {
+    fn right_click_block(
+        &self,
+        mut host: mod_api::HostSide<'_>,
+        event: &mut mod_api::RightClickBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        if let mod_api::Flow::Cancel = machines::train_overlay::right_click_block(&mut host, event)
+        {
             return mod_api::Flow::Cancel;
         }
-        if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event) {
+        if let mod_api::Flow::Cancel = machines::cog_placement::right_click_block(&mut host, event)
+        {
             return mod_api::Flow::Cancel;
         }
-        if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
+        if let mod_api::Flow::Cancel =
+            machines::structure_click::right_click_block(&mut host, event)
+        {
             return mod_api::Flow::Cancel;
         }
         let flow = compat::events::right_click_block(host, event);
@@ -873,26 +1079,46 @@ impl mod_api::Hooks for Mod {
         flow
     }
 
-    fn right_click_item(&self, mut host: mod_api::HostSide<'_>, event: &mut mod_api::RightClickItemEvent<'_>) -> mod_api::Flow {
+    fn right_click_item(
+        &self,
+        mut host: mod_api::HostSide<'_>,
+        event: &mut mod_api::RightClickItemEvent<'_>,
+    ) -> mod_api::Flow {
         if let mod_api::Flow::Cancel = machines::train_overlay::right_click_item(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
         machines::structure_click::right_click_item(&mut host, event)
     }
 
-    fn right_click_empty(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
+    fn right_click_empty(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::RightClickEmptyEvent,
+    ) {
         machines::structure_click::right_click_empty(host, event)
     }
 
-    fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+    fn mouse_scrolling(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::MouseScrollingEvent,
+    ) -> mod_api::Flow {
         machines::structure_click::mouse_scrolling(host, event)
     }
 
-    fn left_click_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
+    fn left_click_block(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::LeftClickBlockEvent,
+    ) -> mod_api::Flow {
         compat::events::left_click_block(host, event)
     }
 
-    fn model_baking_completed(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ModelBakingCompletedEvent) {
+    fn model_baking_completed(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        _: &mut mod_api::ModelBakingCompletedEvent,
+    ) {
         compat::events::model_baking_completed(host)
     }
 
@@ -900,12 +1126,20 @@ impl mod_api::Hooks for Mod {
         compat::events::block_step_on(event)
     }
 
-    fn render_gui_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderGuiPostEvent<'_>) {
+    fn render_gui_post(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::RenderGuiPostEvent<'_>,
+    ) {
         machines::cog_placement::render_gui_post(host, event);
         compat::client::render_gui_post(host, event)
     }
 
-    fn submit_custom_geometry(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
+    fn submit_custom_geometry(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::SubmitCustomGeometryEvent<'_>,
+    ) {
         machines::sail_placement::submit_custom_geometry(host, event);
         machines::cog_placement::submit_custom_geometry(host, event);
         machines::train_overlay::submit_custom_geometry(host, event)
@@ -919,7 +1153,11 @@ impl mod_api::Hooks for Mod {
         machines::sail_placement::register_render_pipelines(event)
     }
 
-    fn render_living_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {
+    fn render_living_pre(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::RenderLivingPreEvent<'_>,
+    ) -> mod_api::Flow {
         machines::minecart_view::render_living_pre(host, event)
     }
 
@@ -931,16 +1169,24 @@ impl mod_api::Hooks for Mod {
         compat::client::render_tooltip_pre(host, event)
     }
 
-    fn input_key(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InputKeyEvent<'_>) {
+    fn input_key(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InputKeyEvent<'_>,
+    ) {
         compat::client::input_key(host, event)
     }
 
     fn interaction_key_mapping_triggered(
-        &self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
     ) -> mod_api::Flow {
-        if event.key == mod_api::InteractionKey::Use && event.hand == mod_api::Hand::Main
+        if event.key == mod_api::InteractionKey::Use
+            && event.hand == mod_api::Hand::Main
             && machines::value_box_screen::kinetic_use(
-                &compat::Adapter::Client(host), event.attempt == mod_api::InteractionAttempt::Press,
+                &compat::Adapter::Client(host),
+                event.attempt == mod_api::InteractionAttempt::Press,
             )
         {
             event.swing_hand = false;
@@ -949,19 +1195,35 @@ impl mod_api::Hooks for Mod {
         mod_api::Flow::Continue
     }
 
-    fn mouse_button_post(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseButtonPostEvent) {
+    fn mouse_button_post(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::MouseButtonPostEvent,
+    ) {
         compat::client::mouse_button_post(host, event)
     }
 
-    fn movement_input(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::MovementInputEvent) {
+    fn movement_input(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::MovementInputEvent,
+    ) {
         compat::client::movement_input(host, event)
     }
 
-    fn screen_render_post(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+    fn screen_render_post(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::ScreenRenderPostEvent<'_>,
+    ) {
         compat::client::screen_render_post(host, event)
     }
 
-    fn screen_closing(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::ScreenClosingEvent<'_>) {
+    fn screen_closing(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::ScreenClosingEvent<'_>,
+    ) {
         compat::client::screen_closing(host, event)
     }
 
@@ -1005,11 +1267,19 @@ impl mod_api::Hooks for Mod {
         compat::client::screen_mouse_scrolled_pre(host, event)
     }
 
-    fn break_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
+    fn break_block(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::BreakBlockEvent<'_>,
+    ) -> mod_api::Flow {
         compat::world::break_block(host, event)
     }
 
-    fn entity_place(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+    fn entity_place(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::EntityPlaceEvent,
+    ) -> mod_api::Flow {
         compat::world::entity_place(host, event)
     }
 
@@ -1021,19 +1291,35 @@ impl mod_api::Hooks for Mod {
         compat::world::entity_interact(host, event)
     }
 
-    fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
+    fn player_tick_pre(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::PlayerTickPreEvent,
+    ) {
         compat::world::player_tick_pre(host, event)
     }
 
-    fn entity_tick_listened(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
+    fn entity_tick_listened(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::EntityTickListenedEvent,
+    ) {
         compat::world::entity_tick_listened(host, event)
     }
 
-    fn entity_tick_post(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+    fn entity_tick_post(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::EntityTickPostEvent<'_>,
+    ) {
         compat::world::entity_tick_post(host, event)
     }
 
-    fn living_breathe(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::LivingBreatheEvent<'_>) {
+    fn living_breathe(
+        &self,
+        _: &dyn mod_api::LoopContext,
+        event: &mut mod_api::LivingBreatheEvent<'_>,
+    ) {
         compat::world::living_breathe(event)
     }
 
@@ -1054,11 +1340,19 @@ impl mod_api::Hooks for Mod {
     }
 
     /// A bell at `pos` is about to ring: a Create bell's ring is taken over (`machines/bell.rs`).
-    fn bell_ring(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BellRingEvent) -> mod_api::Flow {
+    fn bell_ring(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::BellRingEvent,
+    ) -> mod_api::Flow {
         machines::bell::bell_ring(level, event)
     }
 
-    fn hears_projectile_impacts(&self, host: &dyn mod_api::Host, event: &mut mod_api::HearsProjectileImpactsEvent) {
+    fn hears_projectile_impacts(
+        &self,
+        host: &dyn mod_api::Host,
+        event: &mut mod_api::HearsProjectileImpactsEvent,
+    ) {
         compat::world::hears_projectile_impacts(host, event)
     }
 
@@ -1070,19 +1364,35 @@ impl mod_api::Hooks for Mod {
         compat::world::projectile_impact(host, event)
     }
 
-    fn loot_drops(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LootDropsEvent<'_>) {
+    fn loot_drops(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::LootDropsEvent<'_>,
+    ) {
         compat::world::loot_drops(host, event)
     }
 
-    fn menu_clicked(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::MenuClickedEvent) {
+    fn menu_clicked(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::MenuClickedEvent,
+    ) {
         compat::world::menu_clicked(host, event)
     }
 
-    fn menu_closed(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::MenuClosedEvent) {
+    fn menu_closed(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::MenuClosedEvent,
+    ) {
         compat::world::menu_closed(host, event)
     }
 
-    fn register_commands(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
+    fn register_commands(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::RegisterCommandsEvent<'_>,
+    ) {
         compat::world::register_commands(host, event)
     }
 
@@ -1098,12 +1408,19 @@ impl mod_api::Hooks for Mod {
         machines::train_hat::client_setup(host)
     }
 
-    fn register_entity_layers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterEntityLayersEvent<'_>) {
+    fn register_entity_layers(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterEntityLayersEvent<'_>,
+    ) {
         machines::train_hat::register_entity_layers(event)
     }
 
-    fn render_level_stage(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLevelStageEvent<'_>) {
-
+    fn render_level_stage(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::RenderLevelStageEvent<'_>,
+    ) {
         compat::client::render_level_stage(host, event)
     }
 
@@ -1145,7 +1462,10 @@ mod old_id {
 
     #[test]
     fn a_world_saved_with_the_old_id_is_this_mods() {
-        assert!(renamed_from_old_id(&[mismatch("other", None), mismatch("create", None)]));
+        assert!(renamed_from_old_id(&[
+            mismatch("other", None),
+            mismatch("create", None)
+        ]));
     }
 
     #[test]
@@ -1176,8 +1496,10 @@ mod dump_block_entities {
                 names.push(id);
             }
         }
-        let text = names.join("
-") + "
+        let text = names.join(
+            "
+",
+        ) + "
 ";
         match std::env::var("CREATE_BLOCK_ENTITIES_OUT") {
             Ok(path) => std::fs::write(path, text).expect("writing the list"),

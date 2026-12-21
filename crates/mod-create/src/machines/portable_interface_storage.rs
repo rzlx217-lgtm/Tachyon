@@ -10,10 +10,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 use create_kinetics::Pos;
 use create_kinetics::rules::fluid_tank::CAPACITY;
-use create_kinetics::rules::portable_interface::{self as rules, Inventory, Slot, Stack, StorageTank, Tanks};
-use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
+use create_kinetics::rules::portable_interface::{
+    self as rules, Inventory, Slot, Stack, StorageTank, Tanks,
+};
 
 use super::contraption::{self as engine, CONTRAPTION, Moving, RUNNING};
 use crate::util;
@@ -78,7 +80,9 @@ fn list_at<'a>(data: &'a Compound, path: &[&str]) -> Option<&'a Vec<Tag>> {
     let (last, parents) = path.split_last()?;
     let mut at = data;
     for key in parents {
-        let Some(Tag::Compound(inner)) = util::get(at, key) else { return None };
+        let Some(Tag::Compound(inner)) = util::get(at, key) else {
+            return None;
+        };
         at = inner;
     }
     match util::get(at, last) {
@@ -114,7 +118,11 @@ pub(crate) fn items_of_with(
                 }
                 let key = key_of(&stack);
                 let max = host.max_stack_size(&stack.item).unwrap_or(64) as i32;
-                slots[index] = Some(Stack { key: key.clone(), count: stack.count as i32, max });
+                slots[index] = Some(Stack {
+                    key: key.clone(),
+                    count: stack.count as i32,
+                    max,
+                });
                 templates.entry(key).or_insert(stack);
             }
         }
@@ -123,10 +131,17 @@ pub(crate) fn items_of_with(
     let mut inventory = Inventory::default();
     for (local, (_, slots)) in blocks {
         for (index, stack) in slots.into_iter().enumerate() {
-            inventory.slots.push(Slot { block: local, index, stack });
+            inventory.slots.push(Slot {
+                block: local,
+                index,
+                stack,
+            });
         }
     }
-    Items { inventory, templates }
+    Items {
+        inventory,
+        templates,
+    }
 }
 
 impl Items {
@@ -140,8 +155,14 @@ impl Items {
     /// The rules' view of a game stack, remembering what it is.
     pub fn from_stack(&mut self, host: &dyn Host, stack: &ItemStack) -> Stack {
         let key = key_of(stack);
-        self.templates.entry(key.clone()).or_insert_with(|| stack.clone());
-        Stack { key, count: stack.count as i32, max: host.max_stack_size(&stack.item).unwrap_or(64) as i32 }
+        self.templates
+            .entry(key.clone())
+            .or_insert_with(|| stack.clone());
+        Stack {
+            key,
+            count: stack.count as i32,
+            max: host.max_stack_size(&stack.item).unwrap_or(64) as i32,
+        }
     }
 }
 
@@ -152,7 +173,11 @@ pub(crate) fn apply_items(moving: &mut Moving, items: &Items) {
 
 /// [`apply_items`] for storages saved at another path. Entries of the saved list past the slots the inventory has for a
 /// block (a Depot's eight output slots, behind its one stored slot) are kept as they were.
-pub(crate) fn apply_items_with(moving: &mut Moving, items: &Items, path_of: &dyn Fn(&str) -> &'static [&'static str]) {
+pub(crate) fn apply_items_with(
+    moving: &mut Moving,
+    items: &Items,
+    path_of: &dyn Fn(&str) -> &'static [&'static str],
+) {
     let mut managed: BTreeMap<Pos, usize> = BTreeMap::new();
     for slot in &items.inventory.slots {
         let n = managed.entry(slot.block).or_default();
@@ -162,8 +187,12 @@ pub(crate) fn apply_items_with(moving: &mut Moving, items: &Items, path_of: &dyn
     for slot in &items.inventory.slots {
         let entries = by_block.entry(slot.block).or_default();
         let Some(stack) = &slot.stack else { continue };
-        let Some(game) = items.to_stack(stack) else { continue };
-        let Tag::Compound(mut tag) = util::stack_tag(&game) else { continue };
+        let Some(game) = items.to_stack(stack) else {
+            continue;
+        };
+        let Tag::Compound(mut tag) = util::stack_tag(&game) else {
+            continue;
+        };
         tag.insert("Slot".into(), Tag::Byte(slot.index as i8));
         entries.push(Tag::Compound(tag));
     }
@@ -176,7 +205,11 @@ pub(crate) fn apply_items_with(moving: &mut Moving, items: &Items, path_of: &dyn
         let data = block.data.get_or_insert_with(Compound::new);
         // Keep what lies past the managed slots.
         if let Some(old) = list_at(data, path) {
-            entries.extend(old.iter().filter(|e| slot_index(e).is_some_and(|i| i >= count)).cloned());
+            entries.extend(
+                old.iter()
+                    .filter(|e| slot_index(e).is_some_and(|i| i >= count))
+                    .cloned(),
+            );
         }
         set_list_at(data, path, entries);
     }
@@ -189,7 +222,9 @@ fn set_list_at(data: &mut Compound, path: &[&str], list: Vec<Tag>) {
             data.insert((*last).into(), Tag::List(list));
         }
         [first, rest @ ..] => {
-            let entry = data.entry((*first).into()).or_insert_with(|| Tag::Compound(Compound::new()));
+            let entry = data
+                .entry((*first).into())
+                .or_insert_with(|| Tag::Compound(Compound::new()));
             if let Tag::Compound(inner) = entry {
                 set_list_at(inner, rest, list);
             }
@@ -202,7 +237,10 @@ fn set_list_at(data: &mut Compound, path: &[&str], list: Vec<Tag>) {
 /// A Fluid Tank's controller block has no `Controller` of its own.
 fn is_tank_controller(block: &super::contraption::MovedBlock) -> bool {
     block.state.name == "create:fluid_tank"
-        && block.data.as_ref().is_none_or(|data| !util::has(data, "Controller"))
+        && block
+            .data
+            .as_ref()
+            .is_none_or(|data| !util::has(data, "Controller"))
 }
 
 /// The structure's tanks (each a Fluid Tank's controller): the fluid and its amount, the
@@ -237,10 +275,17 @@ pub(crate) fn tanks_of(moving: &Moving) -> Tanks {
         };
         tanks.insert(
             block.local,
-            StorageTank { block: block.local, capacity: width * width * height * CAPACITY, fluid, amount },
+            StorageTank {
+                block: block.local,
+                capacity: width * width * height * CAPACITY,
+                fluid,
+                amount,
+            },
         );
     }
-    Tanks { tanks: tanks.into_values().collect() }
+    Tanks {
+        tanks: tanks.into_values().collect(),
+    }
 }
 
 /// Writes the tanks' contents into the blocks' saved `TankContent`.
@@ -250,8 +295,14 @@ pub(crate) fn apply_tanks(moving: &mut Moving, tanks: &Tanks) {
             continue;
         };
         let mut content = Compound::new();
-        content.insert("id".into(), Tag::String(tank.fluid.as_deref().unwrap_or("minecraft:empty").into()));
-        content.insert("amount".into(), Tag::Int(if tank.fluid.is_some() { tank.amount } else { 0 }));
+        content.insert(
+            "id".into(),
+            Tag::String(tank.fluid.as_deref().unwrap_or("minecraft:empty").into()),
+        );
+        content.insert(
+            "amount".into(),
+            Tag::Int(if tank.fluid.is_some() { tank.amount } else { 0 }),
+        );
         let data = block.data.get_or_insert_with(Compound::new);
         data.insert("TankContent".into(), Tag::Compound(content));
     }
@@ -259,12 +310,16 @@ pub(crate) fn apply_tanks(moving: &mut Moving, tanks: &Tanks) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::contraption::MovedBlock;
+    use super::*;
     use create_kinetics::rules::contraption::State;
 
     fn block(local: Pos, name: &str, data: Option<Compound>) -> MovedBlock {
-        MovedBlock { local, state: State::parse(name), data }
+        MovedBlock {
+            local,
+            state: State::parse(name),
+            data,
+        }
     }
 
     fn tank_data(size: i32, height: i32, fluid: &str, amount: i32) -> Compound {
@@ -285,7 +340,11 @@ mod tests {
         let moving = Moving {
             anchor: [0, 0, 0],
             blocks: vec![
-                block([0, 0, 0], "create:fluid_tank", Some(tank_data(2, 2, "minecraft:water", 3000))),
+                block(
+                    [0, 0, 0],
+                    "create:fluid_tank",
+                    Some(tank_data(2, 2, "minecraft:water", 3000)),
+                ),
                 block([1, 0, 0], "create:fluid_tank", Some(part)),
                 block([2, 0, 0], "minecraft:stone", None),
             ],
@@ -302,7 +361,11 @@ mod tests {
     fn fluid_written_to_the_tanks_comes_back_out_of_the_structure() {
         let mut moving = Moving {
             anchor: [0, 0, 0],
-            blocks: vec![block([0, 0, 0], "create:fluid_tank", Some(tank_data(1, 1, "minecraft:empty", 0)))],
+            blocks: vec![block(
+                [0, 0, 0],
+                "create:fluid_tank",
+                Some(tank_data(1, 1, "minecraft:empty", 0)),
+            )],
             ..Moving::default()
         };
         let mut tanks = tanks_of(&moving);
@@ -339,7 +402,11 @@ mod tests {
         let chest = chest_with(&[(3, "minecraft:stone", 5), (0, "minecraft:dirt", 1)]);
         let moving = Moving {
             anchor: [0, 0, 0],
-            blocks: vec![block([2, 0, 0], "minecraft:chest[facing=north,type=single]", Some(chest))],
+            blocks: vec![block(
+                [2, 0, 0],
+                "minecraft:chest[facing=north,type=single]",
+                Some(chest),
+            )],
             ..Moving::default()
         };
         let slots: Vec<(usize, i32)> = moving.blocks[0]
@@ -347,11 +414,17 @@ mod tests {
             .as_ref()
             .and_then(|d| util::get(d, "Items"))
             .map(|items| match items {
-                Tag::List(list) => list.iter().filter_map(|e| Some((slot_index(e)?, 1))).collect(),
+                Tag::List(list) => list
+                    .iter()
+                    .filter_map(|e| Some((slot_index(e)?, 1)))
+                    .collect(),
                 _ => Vec::new(),
             })
             .unwrap_or_default();
         assert_eq!(slots, vec![(3, 1), (0, 1)]);
-        assert_eq!(rules::slots_of_block(&moving.blocks[0].state.name), Some(27));
+        assert_eq!(
+            rules::slots_of_block(&moving.blocks[0].state.name),
+            Some(27)
+        );
     }
 }

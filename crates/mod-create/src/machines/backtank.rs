@@ -19,14 +19,14 @@
 //!   the block when used on a block (the content item's `place_block`), and equips when used in
 //!   the air, as `BacktankItem.useOn` does.
 
-use create_kinetics::rules::backtank::{self as rules, Fill};
-use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, ComponentTypesEvent, Compound, Hooks, Host, ItemBarEvent,
-    ItemStack, LevelHost, LootDropsEvent, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent,
-    Tag,
+    BlockEntityUpdateTagEvent, BlockStateId, ComponentTypesEvent, Compound, Hooks, Host,
+    ItemBarEvent, ItemStack, LevelHost, LootDropsEvent, PlaceBlockEvent, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag,
 };
+use create_kinetics::rules::backtank::{self as rules, Fill};
+use create_kinetics::{Dir, Kind, Node};
 
 use crate::{kinetic, util};
 
@@ -38,7 +38,9 @@ static REMEMBERED: std::sync::Mutex<std::collections::BTreeMap<(String, [i32; 3]
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 fn remember(dimension: &str, pos: [i32; 3], air: i32) {
-    let mut table = REMEMBERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut table = REMEMBERED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     table.insert((dimension.to_owned(), pos), air);
 }
 const TIMER: &str = "Timer";
@@ -62,11 +64,17 @@ fn is_block(id: &str) -> bool {
 }
 
 fn cogs(block: &str) -> String {
-    format!("create:block/{}/block_cogs", block.trim_start_matches("create:"))
+    format!(
+        "create:block/{}/block_cogs",
+        block.trim_start_matches("create:")
+    )
 }
 
 fn shaft(block: &str) -> String {
-    format!("create:block/{}/block_shaft_input", block.trim_start_matches("create:"))
+    format!(
+        "create:block/{}/block_shaft_input",
+        block.trim_start_matches("create:")
+    )
 }
 
 /// A state's facing as the rotation (counterclockwise about +y) that the model's block state gives.
@@ -99,10 +107,17 @@ impl Hooks for Backtanks {
         if !rules::is_backtank(&event.stack.item) {
             return;
         }
-        *event.bar = Some((rules::bar_width(air_of(event.stack), rules::max_air(0)), rules::BAR_COLOR));
+        *event.bar = Some((
+            rules::bar_width(air_of(event.stack), rules::max_air(0)),
+            rules::BAR_COLOR,
+        ));
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_block(event.block).then(|| {
             let mut nbt = kinetic::new_entity();
             nbt.insert(AIR.into(), Tag::Int(0));
@@ -124,7 +139,10 @@ impl Hooks for Backtanks {
         }
         let pos = event.pos;
         // `hasShaftTowards`: the shaft comes out of the top.
-        let node = Node { impact: rules::IMPACT, ..Node::passive(Kind::shafts(&[Dir::Up])) };
+        let node = Node {
+            impact: rules::IMPACT,
+            ..Node::passive(Kind::shafts(&[Dir::Up]))
+        };
         let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else {
             return; // The network jammed and the block broke.
         };
@@ -134,14 +152,20 @@ impl Hooks for Backtanks {
         let air = util::int(&event.entity.nbt, AIR);
         let timer = util::int(&event.entity.nbt, TIMER);
         remember(host.dimension(), pos, air);
-        let Fill { air: new_air, timer: new_timer } = rules::fill_tick(rpm, air, timer, rules::max_air(0));
+        let Fill {
+            air: new_air,
+            timer: new_timer,
+        } = rules::fill_tick(rpm, air, timer, rules::max_air(0));
         if new_air != air || new_timer != timer {
             event.entity.nbt.insert(AIR.into(), Tag::Int(new_air));
             event.entity.nbt.insert(TIMER.into(), Tag::Int(new_timer));
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         is_block(&event.entity.id).then(|| kinetic::update_tag(event.entity))
     }
 
@@ -177,7 +201,9 @@ impl Hooks for Backtanks {
             return None;
         }
         let facing = create_kinetics::looking(event.context.yaw, 0.0).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `BacktankBlock.setPlacedBy`: the air of the item goes into the block.
@@ -201,7 +227,9 @@ impl Hooks for Backtanks {
             if !rules::is_backtank(&drop.item) {
                 continue;
             }
-            let live = host.mod_block_entity(pos).map(|entity| util::int(&entity.nbt, AIR));
+            let live = host
+                .mod_block_entity(pos)
+                .map(|entity| util::int(&entity.nbt, AIR));
             let remembered = REMEMBERED
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -10,13 +10,25 @@
 
 use megamap_engine as engine;
 
-use engine::baker::{bake_chunk, BakedChunk, ChunkSource, ColorTable, Layer, Tints};
+use super::megamap_world::{
+    MegamapHost as Host, NativeBiomeId, NativeClientBiomes, NativeClientChunks, NativeScreenKind,
+    NativeWorldId,
+};
+use engine::autozoom::{self, AutoZoom};
+use engine::baker::{BakedChunk, ChunkSource, ColorTable, Layer, Tints, bake_chunk};
+use engine::clouds::{self, Clouds};
 use engine::color;
 use engine::detail::Detail;
-use engine::clouds::{self, Clouds};
 use engine::entities;
 use engine::far::{self, Spiral, TintTable};
 use engine::hlod::{self, HlodRegion};
+use engine::icons;
+use engine::infoblock;
+use engine::lang::{self, Lang, Tr};
+use engine::layers::{self, LayerMode};
+use engine::palette;
+use engine::portrait;
+use engine::preview;
 use engine::radar::Radar;
 use engine::region::Region;
 use engine::reveal;
@@ -24,21 +36,9 @@ use engine::settings::{self, Info, Mode, Settings, Shape};
 use engine::store::{self, Store};
 use engine::style;
 use engine::trail::Trail;
-use engine::autozoom::{self, AutoZoom};
-use engine::icons;
-use engine::infoblock;
-use engine::lang::{self, Lang, Tr};
-use engine::layers::{self, LayerMode};
-use engine::palette;
-use engine::preview;
-use engine::portrait;
-use engine::ui::{self, Action, MapUi, Rect, BUTTONS, EDIT_BUTTONS};
+use engine::ui::{self, Action, BUTTONS, EDIT_BUTTONS, MapUi, Rect};
 use engine::view::{self, Lookup, View};
-use engine::waypoints::{self, Waypoint, Waypoints, ICONS};
-use super::megamap_world::{
-    MegamapHost as Host, NativeBiomeId, NativeClientBiomes, NativeClientChunks, NativeScreenKind,
-    NativeWorldId,
-};
+use engine::waypoints::{self, ICONS, Waypoint, Waypoints};
 use horizon_client::{
     biome::BiomeColors,
     extras::Corner as HCorner,
@@ -53,7 +53,7 @@ use mod_api::ScreenView as NativeScreenView;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -80,7 +80,10 @@ static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 
 fn lock() -> MutexGuard<'static, State> {
     // A panic in one hook must not take the map down for the rest of the session.
-    STATE.get_or_init(|| Mutex::new(State::new())).lock().unwrap_or_else(|e| e.into_inner())
+    STATE
+        .get_or_init(|| Mutex::new(State::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// Far terrain: chunks around the player, in chunks, that the far filler bakes from Horizon's level-of-detail
@@ -142,7 +145,11 @@ impl Tints for BiomeTints {
         match &self.0 {
             Some(b) => {
                 let c: BiomeColors = b.colors(NativeBiomeId(biome), [x, z]);
-                (c.grass & 0xFF_FFFF, c.foliage & 0xFF_FFFF, c.water & 0xFF_FFFF)
+                (
+                    c.grass & 0xFF_FFFF,
+                    c.foliage & 0xFF_FFFF,
+                    c.water & 0xFF_FFFF,
+                )
             }
             // Plains-like defaults when the game gave no table.
             None => (0x91BD59, 0x77AB2F, 0x3F76E4),
@@ -176,9 +183,20 @@ enum Job {
 }
 
 enum Out {
-    Baked { epoch: u64, cave: bool, chunks: Vec<BakedChunk>, attempted: Vec<[i32; 2]> },
+    Baked {
+        epoch: u64,
+        cave: bool,
+        chunks: Vec<BakedChunk>,
+        attempted: Vec<[i32; 2]>,
+    },
     /// `failed`: the file is there but could not be read (tried again later, `Store::load_failed`).
-    Loaded { epoch: u64, layer: u8, key: (i32, i32), region: Option<Region>, failed: bool },
+    Loaded {
+        epoch: u64,
+        layer: u8,
+        key: (i32, i32),
+        region: Option<Region>,
+        failed: bool,
+    },
 }
 
 struct Worker {
@@ -194,7 +212,15 @@ fn spawn_worker(gens: [Arc<AtomicU64>; 2]) -> Option<Worker> {
         .spawn(move || {
             for job in jobs {
                 match job {
-                    Job::Bake { epoch, cave, chunks, biomes, table, list, layer } => {
+                    Job::Bake {
+                        epoch,
+                        cave,
+                        chunks,
+                        biomes,
+                        table,
+                        list,
+                        layer,
+                    } => {
                         let gen_now = &gens[cave as usize];
                         let src = Chunks(&chunks);
                         let tints = BiomeTints(biomes);
@@ -211,12 +237,29 @@ fn spawn_worker(gens: [Arc<AtomicU64>; 2]) -> Option<Worker> {
                             if attempted.len() == 32 {
                                 let chunks = std::mem::replace(&mut done, Vec::with_capacity(32));
                                 let att = std::mem::replace(&mut attempted, Vec::with_capacity(32));
-                                if out.send(Out::Baked { epoch, cave, chunks, attempted: att }).is_err() {
+                                if out
+                                    .send(Out::Baked {
+                                        epoch,
+                                        cave,
+                                        chunks,
+                                        attempted: att,
+                                    })
+                                    .is_err()
+                                {
                                     return;
                                 }
                             }
                         }
-                        if !attempted.is_empty() && out.send(Out::Baked { epoch, cave, chunks: done, attempted }).is_err() {
+                        if !attempted.is_empty()
+                            && out
+                                .send(Out::Baked {
+                                    epoch,
+                                    cave,
+                                    chunks: done,
+                                    attempted,
+                                })
+                                .is_err()
+                        {
                             return;
                         }
                     }
@@ -225,17 +268,37 @@ fn spawn_worker(gens: [Arc<AtomicU64>; 2]) -> Option<Worker> {
                             let _ = store::write_region(&dir, r.rx, r.rz, &r.encode());
                         }
                     }
-                    Job::Load { epoch, layer, dir, key } => {
+                    Job::Load {
+                        epoch,
+                        layer,
+                        dir,
+                        key,
+                    } => {
                         let (region, failed) = match store::read_region(&dir, key.0, key.1) {
                             // The mips here, not on the game thread (about 1 ms a region: a far-zoomed pan
                             // takes in a dozen a frame).
-                            Ok(r) => (r.map(|mut r| { r.ensure_mips(); r }), false),
+                            Ok(r) => (
+                                r.map(|mut r| {
+                                    r.ensure_mips();
+                                    r
+                                }),
+                                false,
+                            ),
                             Err(e) => {
                                 log::debug!("megamap: region {key:?} read failed: {e}");
                                 (None, true)
                             }
                         };
-                        if out.send(Out::Loaded { epoch, layer, key, region, failed }).is_err() {
+                        if out
+                            .send(Out::Loaded {
+                                epoch,
+                                layer,
+                                key,
+                                region,
+                                failed,
+                            })
+                            .is_err()
+                        {
                             return;
                         }
                     }
@@ -292,7 +355,10 @@ impl FarShared {
         }
     }
     fn focus(&self) -> [i32; 2] {
-        [self.focus[0].load(Ordering::Relaxed), self.focus[1].load(Ordering::Relaxed)]
+        [
+            self.focus[0].load(Ordering::Relaxed),
+            self.focus[1].load(Ordering::Relaxed),
+        ]
     }
 }
 
@@ -333,10 +399,18 @@ fn inflate(data: &[u8], out: &mut Vec<u8>, limit: usize) -> bool {
 }
 
 fn from_lod(s: &horizon_client::lod::Surface) -> far::Surface {
-    far::Surface { height: s.height, state: s.state.0, biome: s.biome, water: s.water.map(|(h, st)| (h, st.0)) }
+    far::Surface {
+        height: s.height,
+        state: s.state.0,
+        biome: s.biome,
+        water: s.water.map(|(h, st)| (h, st.0)),
+    }
 }
 
-fn from_columns(c: &[horizon_client::lod::Column; 256], out: &mut [Option<far::Surface>; 256]) -> bool {
+fn from_columns(
+    c: &[horizon_client::lod::Column; 256],
+    out: &mut [Option<far::Surface>; 256],
+) -> bool {
     let mut any = false;
     for (o, col) in out.iter_mut().zip(c.iter()) {
         *o = col.surface.as_ref().map(from_lod);
@@ -416,15 +490,22 @@ impl FarReaders {
 }
 
 /// Reads chunk `c` from the first source that has it into `cols`.
-fn far_read(job: &FarJob, rd: &mut FarReaders, t: far::FarTask, sampler_ok: bool, cols: &mut [Option<far::Surface>; 256]) -> bool {
+fn far_read(
+    job: &FarJob,
+    rd: &mut FarReaders,
+    t: far::FarTask,
+    sampler_ok: bool,
+    cols: &mut [Option<far::Surface>; 256],
+) -> bool {
     let [cx, cz] = t.chunk;
     cols.fill(None);
     if t.sources & far::SRC_HLOD != 0 {
         if let Some(dir) = &job.src.hlod {
-            let file = rd
-                .hlod
-                .entry((cx >> 5, cz >> 5))
-                .or_insert_with(|| std::fs::File::open(dir.join(hlod::file_name(cx, cz))).ok().and_then(HlodRegion::open));
+            let file = rd.hlod.entry((cx >> 5, cz >> 5)).or_insert_with(|| {
+                std::fs::File::open(dir.join(hlod::file_name(cx, cz)))
+                    .ok()
+                    .and_then(HlodRegion::open)
+            });
             if let Some(f) = file {
                 if f.read(cx, cz, inflate, &mut rd.buf, &mut rd.raw, cols) {
                     return true;
@@ -440,7 +521,9 @@ fn far_read(job: &FarJob, rd: &mut FarReaders, t: far::FarTask, sampler_ok: bool
                 rd.terrain = None;
                 rd.terrain_reads = 0;
             }
-            let t = rd.terrain.get_or_insert_with(|| horizon_client::server_terrain::ServerTerrain::new(dir.clone(), None));
+            let t = rd.terrain.get_or_insert_with(|| {
+                horizon_client::server_terrain::ServerTerrain::new(dir.clone(), None)
+            });
             rd.terrain_reads += 1;
             if let Some(c) = t.chunk(cx, cz) {
                 if from_columns(&c, cols) {
@@ -462,7 +545,9 @@ fn far_read(job: &FarJob, rd: &mut FarReaders, t: far::FarTask, sampler_ok: bool
                 }
             } else {
                 // Column by column: the saved chunk is decoded once and cached by the sampler; nothing is written.
-                return sample_chunk(cx, cz, 1, cols, |x, z| s.reduced_column(x, z, 1).surface.as_ref().map(from_lod));
+                return sample_chunk(cx, cz, 1, cols, |x, z| {
+                    s.reduced_column(x, z, 1).surface.as_ref().map(from_lod)
+                });
             }
         }
     }
@@ -478,8 +563,18 @@ struct FarPart {
 }
 
 /// Reads and bakes `tasks` with one reader (one of the far thread's helpers runs this on its share).
-fn far_part(job: &FarJob, rd: &mut FarReaders, tasks: &[far::FarTask], sampler_ok: bool) -> FarPart {
-    let mut out = FarPart { baked: Vec::with_capacity(tasks.len()), read: Duration::ZERO, bake: Duration::ZERO, chunks: tasks.len() };
+fn far_part(
+    job: &FarJob,
+    rd: &mut FarReaders,
+    tasks: &[far::FarTask],
+    sampler_ok: bool,
+) -> FarPart {
+    let mut out = FarPart {
+        baked: Vec::with_capacity(tasks.len()),
+        read: Duration::ZERO,
+        bake: Duration::ZERO,
+        chunks: tasks.len(),
+    };
     let mut cols = [None; 256];
     for &t in tasks {
         let a = Instant::now();
@@ -487,7 +582,9 @@ fn far_part(job: &FarJob, rd: &mut FarReaders, tasks: &[far::FarTask], sampler_o
         let b = Instant::now();
         out.read += b - a;
         if ok {
-            if let Some(c) = far::bake_surfaces(t.chunk[0], t.chunk[1], &cols, &job.table, &job.tints) {
+            if let Some(c) =
+                far::bake_surfaces(t.chunk[0], t.chunk[1], &cols, &job.table, &job.tints)
+            {
                 out.baked.push(c);
             }
             out.bake += b.elapsed();
@@ -505,7 +602,11 @@ fn far_threads(setting: u32, map_open: bool) -> usize {
     // Automatic: a quarter of the cores behind the game, half of them while the map is open (the player is
     // looking at the far terrain coming in, and the world behind the map matters less).
     let n = std::thread::available_parallelism().map_or(1, |n| n.get());
-    if map_open { (n / 2).clamp(1, 6) } else { (n / 4).clamp(1, 3) }
+    if map_open {
+        (n / 2).clamp(1, 6)
+    } else {
+        (n / 4).clamp(1, 3)
+    }
 }
 
 fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
@@ -514,8 +615,20 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
     // Chunks a source listed that came out with nothing (a file being written, a read error): planned again
     // after a while, a few times (`FAR_RETRY_*`), instead of staying done for good.
     let mut retry: HashMap<[i32; 2], (Instant, u8)> = HashMap::new();
-    let new_reader = || FarReaders { hlod: HashMap::new(), terrain: None, terrain_reads: 0, sampler: None, buf: Vec::new(), raw: Vec::new() };
-    let mut readers: Vec<FarReaders> = (0..far_threads(shared.threads.load(Ordering::Relaxed), shared.map_open.load(Ordering::Relaxed))).map(|_| new_reader()).collect();
+    let new_reader = || FarReaders {
+        hlod: HashMap::new(),
+        terrain: None,
+        terrain_reads: 0,
+        sampler: None,
+        buf: Vec::new(),
+        raw: Vec::new(),
+    };
+    let mut readers: Vec<FarReaders> = (0..far_threads(
+        shared.threads.load(Ordering::Relaxed),
+        shared.map_open.load(Ordering::Relaxed),
+    ))
+        .map(|_| new_reader())
+        .collect();
     let mut parts: Vec<Vec<far::FarTask>> = vec![Vec::new(); readers.len()];
     // Time spent reading and baking (summed over the readers) and chunks looked at, for the log.
     let mut phase = (Duration::ZERO, Duration::ZERO, 0usize);
@@ -527,7 +640,10 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
     let mut logged = Instant::now();
     let mut last_count = 0u64;
     let send = |batch: &mut Vec<BakedChunk>| -> bool {
-        batch.is_empty() || tx.send((job.epoch, std::mem::replace(batch, Vec::with_capacity(32)))).is_ok()
+        batch.is_empty()
+            || tx
+                .send((job.epoch, std::mem::replace(batch, Vec::with_capacity(32))))
+                .is_ok()
     };
     'pass: loop {
         if shared.epoch.load(Ordering::Relaxed) != job.epoch {
@@ -540,14 +656,20 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
-        let want = far_threads(shared.threads.load(Ordering::Relaxed), shared.map_open.load(Ordering::Relaxed));
+        let want = far_threads(
+            shared.threads.load(Ordering::Relaxed),
+            shared.map_open.load(Ordering::Relaxed),
+        );
         readers.truncate(want);
         while readers.len() < want {
             readers.push(new_reader());
         }
         parts.resize(want, Vec::new());
         let focus = shared.focus();
-        let radius = shared.radius.load(Ordering::Relaxed).clamp(8, FAR_MAX_RADIUS);
+        let radius = shared
+            .radius
+            .load(Ordering::Relaxed)
+            .clamp(8, FAR_MAX_RADIUS);
         let now = Instant::now();
         for (c, (at, _)) in retry.iter_mut() {
             if now >= *at {
@@ -561,10 +683,11 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
         for key in far::regions_around(focus, radius) {
             let mut present: Vec<(u8, [bool; 1024])> = Vec::with_capacity(3);
             if let Some(dir) = &job.src.hlod {
-                let f = readers[0]
-                    .hlod
-                    .entry(key)
-                    .or_insert_with(|| std::fs::File::open(dir.join(hlod::file_name(key.0 * 32, key.1 * 32))).ok().and_then(HlodRegion::open));
+                let f = readers[0].hlod.entry(key).or_insert_with(|| {
+                    std::fs::File::open(dir.join(hlod::file_name(key.0 * 32, key.1 * 32)))
+                        .ok()
+                        .and_then(HlodRegion::open)
+                });
                 if let Some(f) = f {
                     let mut p = [false; 1024];
                     for (cx, cz) in f.chunks() {
@@ -574,12 +697,16 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
                 }
             }
             if let Some(dir) = &job.src.terrain {
-                if let Some(p) = far::read_mca_present(&dir.join(format!("r.{}.{}.mca", key.0, key.1))) {
+                if let Some(p) =
+                    far::read_mca_present(&dir.join(format!("r.{}.{}.mca", key.0, key.1)))
+                {
                     present.push((far::SRC_TERRAIN, p));
                 }
             }
             if let Some(dir) = &job.src.save_regions {
-                if let Some(p) = far::read_mca_present(&dir.join(format!("r.{}.{}.mca", key.0, key.1))) {
+                if let Some(p) =
+                    far::read_mca_present(&dir.join(format!("r.{}.{}.mca", key.0, key.1)))
+                {
                     present.push((far::SRC_SAVE, p));
                 }
             }
@@ -588,11 +715,22 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
             }
             let mut skip = [0u64; 16];
             for (d, need_blocks) in &job.skip {
-                for (s, m) in skip.iter_mut().zip(store::explored_mask(d, key.0, key.1, *need_blocks)) {
+                for (s, m) in
+                    skip.iter_mut()
+                        .zip(store::explored_mask(d, key.0, key.1, *need_blocks))
+                {
                     *s |= m;
                 }
             }
-            far::plan_region(key, &present, &skip, focus, radius, &|c| done.contains(&c), &mut tasks);
+            far::plan_region(
+                key,
+                &present,
+                &skip,
+                focus,
+                radius,
+                &|c| done.contains(&c),
+                &mut tasks,
+            );
         }
         far::sort_tasks(&mut tasks, focus);
         let sampler_ok = shared.sampler_ok.load(Ordering::Relaxed);
@@ -602,14 +740,22 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
             }
         }
         for block in tasks.chunks(FAR_BLOCK) {
-            if shared.epoch.load(Ordering::Relaxed) != job.epoch || !shared.active.load(Ordering::Relaxed) {
+            if shared.epoch.load(Ordering::Relaxed) != job.epoch
+                || !shared.active.load(Ordering::Relaxed)
+            {
                 continue 'pass;
             }
             // The view moved on: plan again around the new focus (what was baked stays done).
             let f = shared.focus();
-            let r = shared.radius.load(Ordering::Relaxed).clamp(8, FAR_MAX_RADIUS);
+            let r = shared
+                .radius
+                .load(Ordering::Relaxed)
+                .clamp(8, FAR_MAX_RADIUS);
             // Or the view zoomed out (or in) a step: plan for the new size, nearest first again.
-            if far::dist2(f, focus) > (radius as i64 / 4).max(8).pow(2) || r * 4 > radius * 5 || r * 5 < radius * 4 {
+            if far::dist2(f, focus) > (radius as i64 / 4).max(8).pow(2)
+                || r * 4 > radius * 5
+                || r * 5 < radius * 4
+            {
                 if !send(&mut batch) {
                     return;
                 }
@@ -647,7 +793,10 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
                     hs.into_iter().filter_map(|h| h.join().ok()).collect()
                 })
             };
-            let got: HashSet<[i32; 2]> = results.iter().flat_map(|r| r.baked.iter().map(|b| [b.cx, b.cz])).collect();
+            let got: HashSet<[i32; 2]> = results
+                .iter()
+                .flat_map(|r| r.baked.iter().map(|b| [b.cx, b.cz]))
+                .collect();
             for t in block {
                 if got.contains(&t.chunk) {
                     retry.remove(&t.chunk);
@@ -661,7 +810,9 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
                 }
             }
             for r in results {
-                shared.baked.fetch_add(r.baked.len() as u64, Ordering::Relaxed);
+                shared
+                    .baked
+                    .fetch_add(r.baked.len() as u64, Ordering::Relaxed);
                 phase.0 += r.read;
                 phase.1 += r.bake;
                 phase.2 += r.chunks;
@@ -679,7 +830,9 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
         // generator over groups of 4 x 4 chunks, nearest first, a bounded number per pass.
         if sampler_ok && work == 0 {
             if let Some(src) = &job.src.source {
-                let s = readers[0].sampler.get_or_insert_with(|| src.clone().sampler());
+                let s = readers[0]
+                    .sampler
+                    .get_or_insert_with(|| src.clone().sampler());
                 let gr = (radius.min(FAR_COARSE_RADIUS) + 3) / 4;
                 let center = [focus[0].div_euclid(4), focus[1].div_euclid(4)];
                 let mut groups = 0;
@@ -703,8 +856,19 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
                                 continue;
                             }
                             done.insert(c);
-                            if far::spread_grid(c[0], c[1], x0, z0, FAR_COARSE_STRIDE, side, &grid_cols, &mut cols) {
-                                if let Some(b) = far::bake_surfaces(c[0], c[1], &cols, &job.table, &job.tints) {
+                            if far::spread_grid(
+                                c[0],
+                                c[1],
+                                x0,
+                                z0,
+                                FAR_COARSE_STRIDE,
+                                side,
+                                &grid_cols,
+                                &mut cols,
+                            ) {
+                                if let Some(b) =
+                                    far::bake_surfaces(c[0], c[1], &cols, &job.table, &job.tints)
+                                {
                                     batch.push(b);
                                     shared.baked.fetch_add(1, Ordering::Relaxed);
                                 }
@@ -726,7 +890,13 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
             let n = shared.baked.load(Ordering::Relaxed);
             if n != last_count {
                 let secs = logged.elapsed().as_secs_f64();
-                let per = |d: Duration| if phase.2 == 0 { 0.0 } else { d.as_secs_f64() * 1e6 / phase.2 as f64 };
+                let per = |d: Duration| {
+                    if phase.2 == 0 {
+                        0.0
+                    } else {
+                        d.as_secs_f64() * 1e6 / phase.2 as f64
+                    }
+                };
                 log::info!(
                     "megamap: far terrain {} chunks ({:.2} regions/s over the last {:.0} s, {:.0} s since start; \
                      {} readers, read+decode {:.0} us/chunk, bake {:.1} us/chunk)",
@@ -754,7 +924,10 @@ fn far_thread(shared: &FarShared, job: FarJob, tx: &Sender<FarOut>) {
             }
             for _ in 0..8 {
                 std::thread::sleep(Duration::from_millis(125));
-                let r = shared.radius.load(Ordering::Relaxed).clamp(8, FAR_MAX_RADIUS);
+                let r = shared
+                    .radius
+                    .load(Ordering::Relaxed)
+                    .clamp(8, FAR_MAX_RADIUS);
                 if far::dist2(shared.focus(), focus) > 64
                     || r != radius
                     || shared.epoch.load(Ordering::Relaxed) != job.epoch
@@ -775,7 +948,9 @@ fn pick_far(game: &crate::game::Game<'_>) -> FarSources {
     let cwd = Some(crate::game::Game::game_dir());
     if let Some(server) = game.integrated.as_ref() {
         let folder = game.integrated.as_ref().map(|s| s.save_folder.clone());
-        let root = cwd.zip(folder).map(|(c, f)| horizon_client::save::dimension_dir(&c.join("saves").join(f), dim.id()));
+        let root = cwd
+            .zip(folder)
+            .map(|(c, f)| horizon_client::save::dimension_dir(&c.join("saves").join(f), dim.id()));
         let source = server.call(move |g| g.lod_source_in(dim)).flatten();
         return FarSources {
             hlod: root.as_ref().map(|r| hlod::dir_of(r)),
@@ -784,14 +959,31 @@ fn pick_far(game: &crate::game::Game<'_>) -> FarSources {
             terrain: None,
         };
     }
-    let Some(remote) = game.remote.as_ref() else { return FarSources::default() };
-    if game.options.split_guest || remote.session.address.starts_with(horizon_client::net::FRIEND) {
+    let Some(remote) = game.remote.as_ref() else {
+        return FarSources::default();
+    };
+    if game.options.split_guest
+        || remote
+            .session
+            .address
+            .starts_with(horizon_client::net::FRIEND)
+    {
         return FarSources::default();
     }
-    let Some(cwd) = cwd else { return FarSources::default() };
+    let Some(cwd) = cwd else {
+        return FarSources::default();
+    };
     use horizon_client::server_terrain as terrain;
-    let dir = terrain::level_dir(&cwd.join("server-terrain"), &remote.session.address, remote.hashed_seed, &remote.level);
-    FarSources { terrain: Some(dir), ..Default::default() }
+    let dir = terrain::level_dir(
+        &cwd.join("server-terrain"),
+        &remote.session.address,
+        remote.hashed_seed,
+        &remote.level,
+    );
+    FarSources {
+        terrain: Some(dir),
+        ..Default::default()
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -855,7 +1047,11 @@ struct MapLayer {
 impl MapLayer {
     fn new(id: u8) -> Self {
         MapLayer {
-            store: Store::new(if id == 2 { FAR_REGION_LIMIT } else { REGION_LIMIT }),
+            store: Store::new(if id == 2 {
+                FAR_REGION_LIMIT
+            } else {
+                REGION_LIMIT
+            }),
             epoch: Arc::new(AtomicU64::new(1)),
             queued: HashSet::new(),
             baked: HashSet::new(),
@@ -902,7 +1098,12 @@ struct Look<'a> {
 
 impl<'a> Look<'a> {
     fn plain(store: &'a Store, far: Option<&'a Store>) -> Self {
-        Look { store, far, reveal: None, tex: None }
+        Look {
+            store,
+            far,
+            reveal: None,
+            tex: None,
+        }
     }
 }
 
@@ -930,7 +1131,12 @@ impl Lookup for Look<'_> {
         // Around both stores; an empty rectangle when neither holds a region.
         let b = [self.store.bounds(), self.far.and_then(|f| f.bounds())];
         Some(match (b[0], b[1]) {
-            (Some(a), Some(b)) => [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])],
+            (Some(a), Some(b)) => [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ],
             (Some(a), None) | (None, Some(a)) => a,
             (None, None) => [0, 0, -1, -1],
         })
@@ -943,7 +1149,12 @@ impl Lookup for Look<'_> {
         // Not loaded: the block saved for the column, from the explored map, else from the far terrain (only
         // where the explored map has nothing, so a texture never belongs to another surface than the colour).
         let (rx, rz) = (x >> 9, z >> 9);
-        tex.get(engine::region::saved_block(self.store.get(rx, rz), self.far.and_then(|f| f.get(rx, rz)), x, z)?)
+        tex.get(engine::region::saved_block(
+            self.store.get(rx, rz),
+            self.far.and_then(|f| f.get(rx, rz)),
+            x,
+            z,
+        )?)
     }
 }
 
@@ -1005,24 +1216,35 @@ impl TexLoader {
             let res = game.megamap_client_resources();
             let (tx, jobs) = channel::<u32>();
             let (done, rx) = channel();
-            let _ = std::thread::Builder::new().name("megamap-textures".into()).spawn(move || {
-                let mut by_name: HashMap<String, Option<Arc<Detail>>> = HashMap::new();
-                while let Ok(id) = jobs.recv() {
-                    let name = states
-                        .sprites(BlockStateId(id))
-                        .and_then(|sp| sp.sides[1].first().or_else(|| sp.sides.iter().find_map(|s| s.first())).map(|f| f.sprite))
-                        .and_then(|sprite| states.texture(sprite).map(str::to_owned));
-                    let d = name.and_then(|n| {
-                        by_name
-                            .entry(n)
-                            .or_insert_with_key(|n| res.texture(n).and_then(|t| Detail::build(t.width, t.height, &t.rgba)).map(Arc::new))
-                            .clone()
-                    });
-                    if done.send((id, d)).is_err() {
-                        break;
+            let _ = std::thread::Builder::new()
+                .name("megamap-textures".into())
+                .spawn(move || {
+                    let mut by_name: HashMap<String, Option<Arc<Detail>>> = HashMap::new();
+                    while let Ok(id) = jobs.recv() {
+                        let name = states
+                            .sprites(BlockStateId(id))
+                            .and_then(|sp| {
+                                sp.sides[1]
+                                    .first()
+                                    .or_else(|| sp.sides.iter().find_map(|s| s.first()))
+                                    .map(|f| f.sprite)
+                            })
+                            .and_then(|sprite| states.texture(sprite).map(str::to_owned));
+                        let d = name.and_then(|n| {
+                            by_name
+                                .entry(n)
+                                .or_insert_with_key(|n| {
+                                    res.texture(n)
+                                        .and_then(|t| Detail::build(t.width, t.height, &t.rgba))
+                                        .map(Arc::new)
+                                })
+                                .clone()
+                        });
+                        if done.send((id, d)).is_err() {
+                            break;
+                        }
                     }
-                }
-            });
+                });
             self.tx = Some(tx);
             self.rx = Some(Mutex::new(rx));
         }
@@ -1159,7 +1381,17 @@ struct Preview {
 
 impl Preview {
     fn new() -> Self {
-        Preview { clouds: Clouds::new(), buf: vec![0; preview::SIZE * preview::SIZE * 4], last: -1.0, dirty: false, world_off: 0, ms: 0.0, bpp: 1.0, rot: 0.0, combo: Vec::new() }
+        Preview {
+            clouds: Clouds::new(),
+            buf: vec![0; preview::SIZE * preview::SIZE * 4],
+            last: -1.0,
+            dirty: false,
+            world_off: 0,
+            ms: 0.0,
+            bpp: 1.0,
+            rot: 0.0,
+            combo: Vec::new(),
+        }
     }
 }
 
@@ -1182,7 +1414,12 @@ impl ImageKey {
     /// Whether `self` differs from `old` by new map data alone (chunks baked, far tiles streamed in): the same
     /// view, look, fades and layer.
     fn data_only(&self, old: &ImageKey) -> bool {
-        *self != *old && ImageKey { store_gen: old.store_gen, far_gen: old.far_gen, ..*self } == *old
+        *self != *old
+            && ImageKey {
+                store_gen: old.store_gen,
+                far_gen: old.far_gen,
+                ..*self
+            } == *old
     }
 }
 
@@ -1205,7 +1442,10 @@ const CLOUD_FULL_FPS: f64 = 60.0;
 /// (the flashes), and in the Nether and the End (their embers and sparkles move by the frame).
 fn auto_cloud_tick(bpp: f64, p: &clouds::Params) -> Duration {
     let fps = (CLOUD_PX_FPS / bpp.max(1e-3)).max(CLOUD_MIN_FPS);
-    if fps >= CLOUD_FULL_FPS || p.look != clouds::Look::Overworld || (p.lightning > 0 && p.thunder > 0.0) {
+    if fps >= CLOUD_FULL_FPS
+        || p.look != clouds::Look::Overworld
+        || (p.lightning > 0 && p.thunder > 0.0)
+    {
         return Duration::ZERO;
     }
     Duration::from_secs_f64(1.0 / fps)
@@ -1235,7 +1475,11 @@ const COMPASS: [&str; 8] = [
 
 const KEYS: [(&str, &str, &str); 7] = [
     ("map", "megamap.key.map", "key.keyboard.m"),
-    ("waypoint_here", "megamap.key.waypoint_here", "key.keyboard.b"),
+    (
+        "waypoint_here",
+        "megamap.key.waypoint_here",
+        "key.keyboard.b",
+    ),
     ("waypoints", "megamap.key.waypoints", "key.keyboard.u"),
     ("zoom", "megamap.key.zoom", "key.keyboard.left.bracket"),
     ("size", "megamap.key.size", "key.keyboard.right.bracket"),
@@ -1540,7 +1784,11 @@ impl State {
     /// scale that fits the known data around the player (the fixed zoom then acts as a multiplier, 1x neutral).
     fn minimap_bpp(&mut self, s: usize, cave: bool) -> f64 {
         let indoor = self.indoor_slice().is_some();
-        let target = if indoor { layers::indoor_zoom(self.settings.indoor) } else { 1.0 };
+        let target = if indoor {
+            layers::indoor_zoom(self.settings.indoor)
+        } else {
+            1.0
+        };
         let dt = self.last_indoor_k.elapsed().as_secs_f64();
         self.last_indoor_k = Instant::now();
         self.indoor_k = layers::ease_zoom(self.indoor_k, target, dt);
@@ -1555,7 +1803,10 @@ impl State {
         if !st.autozoom {
             return st.zoom_bpp();
         }
-        let (near, far) = (settings::ZOOMS[st.az_near.min(4)], settings::ZOOMS[st.az_far.min(4)]);
+        let (near, far) = (
+            settings::ZOOMS[st.az_near.min(4)],
+            settings::ZOOMS[st.az_far.min(4)],
+        );
         let mult = st.zoom_bpp() / settings::ZOOMS[1];
         if self.last_az_scan.elapsed() >= Duration::from_millis(250) {
             self.last_az_scan = Instant::now();
@@ -1566,35 +1817,50 @@ impl State {
             // few chunks baked, so the scale zoomed in and 1.5 s later back out as the bake caught up (the "pump"
             // on entering a closed room or a cave). The loaded chunks get the slice baked anyway.
             let surf = (sel != 0).then(|| &self.surface.store);
-            let (pcx, pcz) = ((self.player[0].floor() as i32) >> 4, (self.player[2].floor() as i32) >> 4);
+            let (pcx, pcz) = (
+                (self.player[0].floor() as i32) >> 4,
+                (self.player[2].floor() as i32) >> 4,
+            );
             let known = |dx: i32, dz: i32| {
                 let (cx, cz) = (pcx + dx, pcz + dz);
                 let (rx, rz) = Region::of_chunk(cx, cz);
                 let (lx, lz) = (cx.rem_euclid(32) as usize, cz.rem_euclid(32) as usize);
                 store.get(rx, rz).is_some_and(|r| r.chunk_explored(lx, lz))
-                    || surf.and_then(|f| f.get(rx, rz)).is_some_and(|r| r.chunk_explored(lx, lz))
-                    || far_store.and_then(|f| f.get(rx, rz)).is_some_and(|r| r.chunk_explored(lx, lz))
+                    || surf
+                        .and_then(|f| f.get(rx, rz))
+                        .is_some_and(|r| r.chunk_explored(lx, lz))
+                    || far_store
+                        .and_then(|f| f.get(rx, rz))
+                        .is_some_and(|r| r.chunk_explored(lx, lz))
             };
             let max = ((far * mult.max(1.0) * s as f64 / 2.0) / 16.0).ceil() as i32 + 1;
             self.az_radius = autozoom::known_radius(max.clamp(2, 96), 0.6, known);
         }
         let dt = self.last_az.elapsed().as_secs_f64();
         self.last_az = Instant::now();
-        self.autozoom.update(self.az_radius, s as u32, near, far, mult, dt)
+        self.autozoom
+            .update(self.az_radius, s as u32, near, far, mult, dt)
     }
 
     fn toast(&mut self, text: impl Into<String>) {
         if self.toasts.len() >= 4 {
             self.toasts.remove(0);
         }
-        self.toasts.push(Toast { text: text.into(), until: Instant::now() + Duration::from_secs(5) });
+        self.toasts.push(Toast {
+            text: text.into(),
+            until: Instant::now() + Duration::from_secs(5),
+        });
     }
 
     /// The top bar's layer note: " (Auto: Cave Y 9..-7)" and the like.
     fn layer_tag(&self) -> String {
         let tr = self.tr();
         let m = self.settings.layer_mode();
-        let auto = if m == LayerMode::Auto { tr.t("megamap.ui.layer_auto") } else { String::new() };
+        let auto = if m == LayerMode::Auto {
+            tr.t("megamap.ui.layer_auto")
+        } else {
+            String::new()
+        };
         let word = |b: Badge| tr.t(b.key());
         if let Some(cut) = self.indoor_slice() {
             return tr.f("megamap.ui.layer_tag_indoor", &[&word(Badge::Indoor), &cut]) + &auto;
@@ -1602,11 +1868,20 @@ impl State {
         match self.cave_slice() {
             Some(top) => {
                 let (t, f) = layers::cave_window(top, self.settings.cave_depth as i32);
-                let b = if m == LayerMode::FixedY { Badge::Slice } else { Badge::Cave };
+                let b = if m == LayerMode::FixedY {
+                    Badge::Slice
+                } else {
+                    Badge::Cave
+                };
                 tr.f("megamap.ui.layer_tag_cave", &[&word(b), &f, &t]) + &auto
             }
-            None if m == LayerMode::Auto => tr.f("megamap.ui.layer_tag", &[&word(Badge::Surface)]) + &auto,
-            None => tr.f("megamap.ui.layer_tag", &[&tr.t(&format!("megamap.layer.{}", m.key()))]),
+            None if m == LayerMode::Auto => {
+                tr.f("megamap.ui.layer_tag", &[&word(Badge::Surface)]) + &auto
+            }
+            None => tr.f(
+                "megamap.ui.layer_tag",
+                &[&tr.t(&format!("megamap.layer.{}", m.key()))],
+            ),
         }
     }
 
@@ -1615,7 +1890,10 @@ impl State {
     fn tr(&self) -> Tr {
         let l = self.lang();
         let same = self.settings.lang == 0 || Lang::from_code(&horizon_client::lang::code()) == l;
-        Tr { lang: l, game: same.then_some(game_tr as lang::GameFn) }
+        Tr {
+            lang: l,
+            game: same.then_some(game_tr as lang::GameFn),
+        }
     }
 
     /// The language of the map's words: the setting, or the game's.
@@ -1634,11 +1912,17 @@ impl State {
             ("entity", "minecraft:chest_boat") => "minecraft:oak_chest_boat",
             _ => id,
         };
-        lang::name(l, kind, id,&|k| (same && horizon_client::lang::has(k)).then(|| horizon_client::lang::get(k)))
+        lang::name(l, kind, id, &|k| {
+            (same && horizon_client::lang::has(k)).then(|| horizon_client::lang::get(k))
+        })
     }
 
     fn block_pos(&self) -> [i32; 3] {
-        [self.player[0].floor() as i32, self.player[1].floor() as i32, self.player[2].floor() as i32]
+        [
+            self.player[0].floor() as i32,
+            self.player[1].floor() as i32,
+            self.player[2].floor() as i32,
+        ]
     }
 
     /// The dimension whose map the world map shows (its clouds follow it too).
@@ -1735,13 +2019,22 @@ impl State {
         if let Some(cut) = self.indoor_slice() {
             return Some(cut);
         }
-        let top = self.slice_top.unwrap_or_else(|| layers::bucket_top(self.block_pos()[1]));
-        layers::slice_at(self.settings.layer_mode(), self.detector.cave, top, self.settings.fixed_y)
+        let top = self
+            .slice_top
+            .unwrap_or_else(|| layers::bucket_top(self.block_pos()[1]));
+        layers::slice_at(
+            self.settings.layer_mode(),
+            self.detector.cave,
+            top,
+            self.settings.fixed_y,
+        )
     }
 
     /// The indoor cut shown now: auto layer, the surface, the indoor setting on and the room detector sure.
     fn indoor_slice(&self) -> Option<i32> {
-        let on = self.settings.indoor > 0 && self.settings.layer_mode() == LayerMode::Auto && !self.detector.cave;
+        let on = self.settings.indoor > 0
+            && self.settings.layer_mode() == LayerMode::Auto
+            && !self.detector.cave;
         self.indoor_top.filter(|_| on && self.indoor_det.cave)
     }
 
@@ -1764,7 +2057,11 @@ impl State {
             let h = r.heights[((p[2] & 511) * 512 + (p[0] & 511)) as usize];
             (h != i16::MIN).then_some(h as i32)
         });
-        let probe = layers::Probe { y: p[1], sky: Some(sky as u8), ground };
+        let probe = layers::Probe {
+            y: p[1],
+            sky: Some(sky as u8),
+            ground,
+        };
         let st = &self.settings;
         // The roof check answers the default rule; "sky only" / "height only" stay as they were.
         let roof = match (&self.table, st.surface_rule, st.roof_size) {
@@ -1772,7 +2069,9 @@ impl State {
                 let (cx, cz) = (p[0] >> 4, p[2] >> 4);
                 host.client_chunks([cx - 1, cz - 1], [cx + 1, cz + 1])
                     .ok()
-                    .map(|snap| layers::roof_probe(&Chunks(&snap), table, p, size, st.roof_reach as i32))
+                    .map(|snap| {
+                        layers::roof_probe(&Chunks(&snap), table, p, size, st.roof_reach as i32)
+                    })
             }
             _ => None,
         };
@@ -1789,19 +2088,29 @@ impl State {
         // Already indoors the check is looser (`is_room_keep`); no roof data at all (the snapshot failed or the
         // chunks are not there yet) is "unsure": the view stays as it is.
         let was_in = self.indoor_det.cave;
-        let room = roof.is_some_and(|r| if was_in { layers::is_room_keep(r, p[1]) } else { layers::is_room(r, p[1]) });
+        let room = roof.is_some_and(|r| {
+            if was_in {
+                layers::is_room_keep(r, p[1])
+            } else {
+                layers::is_room(r, p[1])
+            }
+        });
         let room_ev = match roof {
             None => layers::Evidence::Unsure,
             Some(_) if room => layers::Evidence::Cave,
             Some(_) => layers::Evidence::Surface,
         };
-        self.indoor_det.step(t, room_ev, layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
+        self.indoor_det
+            .step(t, room_ev, layers::INDOOR_ENTER_S, layers::INDOOR_EXIT_S);
         // A room seen from the surface stays a room: a closed one (no window, no sky light) also reads as a cave a
         // moment later, and the cave layer took over (the minimap zoomed in for the room, then back out to the
         // cave layer's auto scale). While the indoor view is on (or a probe already says "room",
         // so a short layer delay cannot beat the indoor dwell), the cave detector hears "surface"; a room dug
         // inside a cave (the cave layer already on) is left to the cave layer.
-        let hold = (self.indoor_det.cave || room) && !self.detector.cave && self.settings.indoor > 0 && self.settings.layer_mode() == LayerMode::Auto;
+        let hold = (self.indoor_det.cave || room)
+            && !self.detector.cave
+            && self.settings.indoor > 0
+            && self.settings.layer_mode() == LayerMode::Auto;
         let ev = if hold { layers::Evidence::Surface } else { ev };
         self.detector.step(t, ev, enter, exit);
         if room {
@@ -1831,9 +2140,19 @@ impl State {
 
     /// Draws the layer badge with its top-left corner at `at` (GUI px): an icon on a dark tile, or the word.
     /// Returns its rectangle.
-    fn draw_badge(&self, host: &dyn Host, b: &mut HudBatch, badge: Badge, at: [f32; 2]) -> [f32; 4] {
+    fn draw_badge(
+        &self,
+        host: &dyn Host,
+        b: &mut HudBatch,
+        badge: Badge,
+        at: [f32; 2],
+    ) -> [f32; 4] {
         let cave = matches!(badge, Badge::Cave | Badge::Slice);
-        let (bg, ink) = if cave { (0xB040_2A10, 0xFFFF_D28A) } else { (0xA000_0000, 0xFFE8_E8E8) };
+        let (bg, ink) = if cave {
+            (0xB040_2A10, 0xFFFF_D28A)
+        } else {
+            (0xA000_0000, 0xFFE8_E8E8)
+        };
         let (x, y) = (at[0].round(), at[1].round());
         if self.settings.badge == 0 {
             let r = [x, y, 18.0, 18.0];
@@ -1870,11 +2189,23 @@ impl State {
 
     fn refresh_keys(&mut self, host: &dyn Host) {
         let k = |i: usize| host.mod_key(ID, KEYS[i].0, KEYS[i].2);
-        self.keys = Keys { map: k(0), waypoint_here: k(1), waypoints: k(2), zoom: k(3), size: k(4), mode: k(5), rotate: k(6) };
+        self.keys = Keys {
+            map: k(0),
+            waypoint_here: k(1),
+            waypoints: k(2),
+            zoom: k(3),
+            size: k(4),
+            mode: k(5),
+            rotate: k(6),
+        };
     }
 
     fn trail_path(&self) -> Option<PathBuf> {
-        Some(self.world_dir.as_ref()?.join(format!("trail_{}.txt", store::sanitize(&self.dim))))
+        Some(
+            self.world_dir
+                .as_ref()?
+                .join(format!("trail_{}.txt", store::sanitize(&self.dim))),
+        )
     }
 
     fn region_dir(&self) -> Option<PathBuf> {
@@ -1884,13 +2215,19 @@ impl State {
     /// The far layer's folder, next to the map's (`<dim>_far`): kept apart so the map's own regions stay what the
     /// player explored.
     fn far_dir(&self) -> Option<PathBuf> {
-        Some(self.world_dir.as_ref()?.join(format!("{}_far", store::sanitize(&self.dim))))
+        Some(
+            self.world_dir
+                .as_ref()?
+                .join(format!("{}_far", store::sanitize(&self.dim))),
+        )
     }
 
     /// Queues every unsaved region of the surface and far layers for the worker to write.
     fn flush_regions(&mut self) {
         for layer in [&mut self.surface, &mut self.far] {
-            let Some(dir) = layer.dir.clone() else { continue };
+            let Some(dir) = layer.dir.clone() else {
+                continue;
+            };
             let regions = layer.store.dirty_copies();
             if regions.is_empty() {
                 continue;
@@ -1905,7 +2242,9 @@ impl State {
     }
 
     fn persist_small(&mut self, force: bool) {
-        let Some(wd) = self.world_dir.clone() else { return };
+        let Some(wd) = self.world_dir.clone() else {
+            return;
+        };
         if force || self.waypoints.generation != self.wp_saved {
             let _ = std::fs::create_dir_all(&wd);
             let _ = std::fs::write(wd.join("waypoints.txt"), self.waypoints.to_text());
@@ -1949,7 +2288,10 @@ impl State {
         }
         self.dim = dim.to_string();
         self.trail.clear();
-        if let Some(t) = self.trail_path().and_then(|p| std::fs::read_to_string(p).ok()) {
+        if let Some(t) = self
+            .trail_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+        {
             self.trail.from_text(&t);
         }
         self.trail_saved = self.trail.generation;
@@ -1999,7 +2341,9 @@ impl State {
     }
 
     fn schedule(&mut self, host: &dyn Host) {
-        let (Some(table), Some(worker)) = (self.table.clone(), self.worker.as_ref()) else { return };
+        let (Some(table), Some(worker)) = (self.table.clone(), self.worker.as_ref()) else {
+            return;
+        };
         let biomes_changed = match &self.biomes {
             Some(b) => host.client_biomes_changed(b),
             None => true,
@@ -2025,11 +2369,18 @@ impl State {
             }
         }
         let window = slice.map(|top| layers::cave_window(top, self.settings.cave_depth as i32));
-        for (cave, layer, radius) in [(false, &mut self.surface, SURFACE_RADIUS), (true, &mut self.cave, CAVE_RADIUS)] {
+        for (cave, layer, radius) in [
+            (false, &mut self.surface, SURFACE_RADIUS),
+            (true, &mut self.cave, CAVE_RADIUS),
+        ] {
             if cave && !cave_on {
                 continue;
             }
-            let Ok(snap) = host.client_chunks([pcx - radius, pcz - radius], [pcx + radius, pcz + radius]) else { continue };
+            let Ok(snap) =
+                host.client_chunks([pcx - radius, pcz - radius], [pcx + radius, pcz + radius])
+            else {
+                continue;
+            };
             if let Some(old) = layer.snap.take() {
                 for c in host.client_chunks_changed(&old) {
                     layer.baked.remove(&c);
@@ -2041,7 +2392,10 @@ impl State {
                     let c = [cx, cz];
                     // A chunk is only worth baking with its north neighbour loaded too (the slope shading), except
                     // at the snapshot's edge.
-                    if snap.loaded([cx * 16, cz * 16]) && !layer.baked.contains(&c) && !layer.queued.contains(&c) {
+                    if snap.loaded([cx * 16, cz * 16])
+                        && !layer.baked.contains(&c)
+                        && !layer.queued.contains(&c)
+                    {
                         todo.push(c);
                     }
                 }
@@ -2067,18 +2421,31 @@ impl State {
             }
             if layer.baked.len() > 20000 {
                 // Far behind the player: forget, they rebake if the player comes back.
-                layer.baked.retain(|c| (c[0] - pcx).abs() <= radius * 2 && (c[1] - pcz).abs() <= radius * 2);
+                layer.baked.retain(|c| {
+                    (c[0] - pcx).abs() <= radius * 2 && (c[1] - pcz).abs() <= radius * 2
+                });
             }
             layer.snap = Some(snap);
         }
     }
 
     fn receive(&mut self) {
-        let Some(worker) = self.worker.as_ref() else { return };
+        let Some(worker) = self.worker.as_ref() else {
+            return;
+        };
         while let Ok(out) = worker.rx.try_recv() {
             match out {
-                Out::Baked { epoch, cave, chunks, attempted } => {
-                    let layer = if cave { &mut self.cave } else { &mut self.surface };
+                Out::Baked {
+                    epoch,
+                    cave,
+                    chunks,
+                    attempted,
+                } => {
+                    let layer = if cave {
+                        &mut self.cave
+                    } else {
+                        &mut self.surface
+                    };
                     if layer.epoch.load(Ordering::Relaxed) != epoch {
                         continue;
                     }
@@ -2090,7 +2457,13 @@ impl State {
                         self.pending.push_back((cave, c));
                     }
                 }
-                Out::Loaded { epoch, layer, key, region, failed } => {
+                Out::Loaded {
+                    epoch,
+                    layer,
+                    key,
+                    region,
+                    failed,
+                } => {
                     let layer = lay_mut!(self, layer);
                     if layer.epoch.load(Ordering::Relaxed) != epoch {
                         continue;
@@ -2105,8 +2478,14 @@ impl State {
         }
         // Integrate a bounded number per frame so a burst never shows up as a hitch.
         for _ in 0..INTEGRATE_PER_FRAME {
-            let Some((cave, c)) = self.pending.pop_front() else { break };
-            let layer = if cave { &mut self.cave } else { &mut self.surface };
+            let Some((cave, c)) = self.pending.pop_front() else {
+                break;
+            };
+            let layer = if cave {
+                &mut self.cave
+            } else {
+                &mut self.surface
+            };
             let key = Region::of_chunk(c.cx, c.cz);
             layer.store.put(&c);
             // A region first seen through a bake still has to merge its file before it is ever saved over it.
@@ -2154,13 +2533,25 @@ impl State {
     fn pal(&self) -> Pal {
         // Auto: light by day, dark from dusk on, unless the interface is pinned (`ui_fixed`, default on).
         let day = clouds::daylight(self.day_time).0;
-        if style::ui_light(self.settings.ui_theme, self.settings.ui_fixed, day, self.weather.0, self.weather.1) { LIGHT } else { DARK }
+        if style::ui_light(
+            self.settings.ui_theme,
+            self.settings.ui_fixed,
+            day,
+            self.weather.0,
+            self.weather.1,
+        ) {
+            LIGHT
+        } else {
+            DARK
+        }
     }
 
     /// Advances the reveal fronts of the surface and the cave slice (`reveal::Front`) by the time since the last
     /// frame; whether any ground is still coming out of the fog. The reveal setting off lets it all out at once.
     fn step_fronts(&mut self, now: Instant, player: [f64; 2]) -> bool {
-        let dt = self.front_t.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        let dt = self
+            .front_t
+            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
         self.front_t = Some(now);
         let speed = reveal::speed(self.settings.reveal).filter(|_| self.settings.fog);
         // The cave slice tracks new ground once it has settled after a rebuild (a new slice is all news).
@@ -2205,7 +2596,17 @@ impl State {
     /// at their own frame rate over a kept copy of the map. Returns false when nothing changed since the last
     /// upload (same key, and no cloud frame due). `mini`: the minimap (its own cloud reach).
     #[allow(clippy::too_many_arguments)]
-    fn compose(&mut self, key: ImageKey, shown: bool, v: &View, w: usize, h: usize, sel: u8, round: bool, mini: bool) -> bool {
+    fn compose(
+        &mut self,
+        key: ImageKey,
+        shown: bool,
+        v: &View,
+        w: usize,
+        h: usize,
+        sel: u8,
+        round: bool,
+        mini: bool,
+    ) -> bool {
         let n = w * h * 4;
         let cloudy = self.clouds_on(sel == 1);
         self.ensure_buf();
@@ -2214,7 +2615,12 @@ impl State {
         let tex = v.style.textures.then(|| (layer.snap.as_ref(), &self.tex));
         // The ramp behind the front spans at least three pixels, so it never shows a hard line at a far zoom.
         let soft = reveal::soft_for(v.bpp);
-        let look = Look { store: &layer.store, far, reveal: Some(soft), tex };
+        let look = Look {
+            store: &layer.store,
+            far,
+            reveal: Some(soft),
+            tex,
+        };
         if !cloudy {
             if shown {
                 return false;
@@ -2229,7 +2635,10 @@ impl State {
             return true;
         }
         // The hard reach is in world blocks, so it holds at any zoom.
-        let p = clouds::Params { reach: self.settings.reach_blocks(mini) as f32, ..self.cloud_params() };
+        let p = clouds::Params {
+            reach: self.settings.reach_blocks(mini) as f32,
+            ..self.cloud_params()
+        };
         // 0 = a cloud frame with every game frame, but no faster than the deck visibly moves at this zoom.
         let tick = match self.settings.cloud_fps {
             0 => auto_cloud_tick(v.bpp, &p),
@@ -2237,16 +2646,28 @@ impl State {
         };
         let fresh = self.base_key != Some(key);
         // Fog thinning out over far terrain that has just arrived: at least 30 cloud frames a second meanwhile.
-        let tick = if self.clouds.easing() { tick.min(Duration::from_millis(33)) } else { tick };
+        let tick = if self.clouds.easing() {
+            tick.min(Duration::from_millis(33))
+        } else {
+            tick
+        };
         if !fresh && shown && self.last_cloud.elapsed() < tick {
             return false;
         }
         // Same layer and look, only the view moved: a pan or zoom frame.
         let moved = fresh
             && self.base_key.is_some_and(|b| {
-                b.layer_gen == key.layer_gen && b.size == key.size && b.flags == key.flags && b.view != key.view
+                b.layer_gen == key.layer_gen
+                    && b.size == key.size
+                    && b.flags == key.flags
+                    && b.view != key.view
             });
-        if fresh && !moved && self.base_key.is_some_and(|b| b.layer_gen != key.layer_gen || b.flags != key.flags) {
+        if fresh
+            && !moved
+            && self
+                .base_key
+                .is_some_and(|b| b.layer_gen != key.layer_gen || b.flags != key.flags)
+        {
             // Another layer or world: the kept explored-flags outside the image no longer apply.
             self.clouds.forget();
         }
@@ -2286,7 +2707,11 @@ impl State {
     /// Notes a map draw started at `t0` (`data_tick`).
     fn drawn(&mut self, t0: Instant) {
         let ms = t0.elapsed().as_secs_f32() * 1e3;
-        self.render_ms = if self.render_ms == 0.0 { ms } else { self.render_ms * 0.75 + ms * 0.25 };
+        self.render_ms = if self.render_ms == 0.0 {
+            ms
+        } else {
+            self.render_ms * 0.75 + ms * 0.25
+        };
         self.base_drawn = Instant::now();
     }
 
@@ -2294,7 +2719,8 @@ impl State {
     /// the map data changed and the last draw is younger than the data tick, so streaming data redraws a few
     /// times a second instead of every frame. A pan, zoom, fade or look change draws at once.
     fn data_throttled(&self, key: ImageKey, shown: Option<ImageKey>) -> ImageKey {
-        let tick = Duration::from_secs_f32(self.render_ms * RENDER_SHARE / 1e3).clamp(DATA_TICK_MIN, DATA_TICK_MAX);
+        let tick = Duration::from_secs_f32(self.render_ms * RENDER_SHARE / 1e3)
+            .clamp(DATA_TICK_MIN, DATA_TICK_MAX);
         match shown {
             Some(old) if key.data_only(&old) && self.base_drawn.elapsed() < tick => old,
             _ => key,
@@ -2314,31 +2740,49 @@ impl State {
     /// Whether the minimap layer has its ground around the player: the surface always; the cave slice once the
     /// bake it was reset for has come back and been taken in (a layer switch holds the old image until then).
     fn layer_ready(&self, cave: bool) -> bool {
-        !cave || (self.cave.queued.is_empty() && !self.pending.iter().any(|(c, _)| *c) && self.cave.since.elapsed() > Duration::from_millis(100))
+        !cave
+            || (self.cave.queued.is_empty()
+                && !self.pending.iter().any(|(c, _)| *c)
+                && self.cave.since.elapsed() > Duration::from_millis(100))
     }
 
     fn render_minimap(&mut self, host: &mut dyn Host) {
         let s = self.settings.size_px() as usize;
         let px = (s * 2).min(MOD_IMAGE_SIZE);
-        let rotation = if self.settings.north_lock { 0.0 } else { (self.yaw as f64).to_radians() + std::f64::consts::PI };
+        let rotation = if self.settings.north_lock {
+            0.0
+        } else {
+            (self.yaw as f64).to_radians() + std::f64::consts::PI
+        };
         let slice = self.cave_slice();
         let cave = slice.is_some();
         // A layer switch: keep the last minimap image to hold it over the new layer and fade it out.
-        if self.shown_slice.is_some_and(|old| old != slice) && self.slot == Slot::Mini && self.mini_px == px && self.buf.len() >= px * px * 4 {
+        if self.shown_slice.is_some_and(|old| old != slice)
+            && self.slot == Slot::Mini
+            && self.mini_px == px
+            && self.buf.len() >= px * px * 4
+        {
             if let Some(view) = self.mini_view {
                 let mut old = self.fade_from.take().map(|f| f.old).unwrap_or_default();
                 old.clear();
                 old.extend_from_slice(&self.buf[..px * px * 4]);
-                self.fade_from = Some(LayerFade { old, view, since: Instant::now(), start: None });
+                self.fade_from = Some(LayerFade {
+                    old,
+                    view,
+                    since: Instant::now(),
+                    start: None,
+                });
             }
         }
         self.shown_slice = Some(slice);
         let ready = self.layer_ready(cave);
         let fading = self.fade_from.as_mut().map(|f| {
-            if f.start.is_none() && (ready || f.since.elapsed().as_secs_f32() >= layers::HOLD_MAX_S) {
+            if f.start.is_none() && (ready || f.since.elapsed().as_secs_f32() >= layers::HOLD_MAX_S)
+            {
                 f.start = Some(Instant::now());
             }
-            f.start.map_or(0.0, |t| layers::fade(t.elapsed().as_secs_f32()))
+            f.start
+                .map_or(0.0, |t| layers::fade(t.elapsed().as_secs_f32()))
         });
         if fading.is_some_and(|k| k >= 1.0) {
             self.fade_from = None;
@@ -2363,19 +2807,42 @@ impl State {
         let key = ImageKey {
             anim: self.anim,
             store_gen: layer.store.generation,
-            far_gen: self.far_for(sel).map_or(0, |f| self.layer(f).store.generation),
+            far_gen: self
+                .far_for(sel)
+                .map_or(0, |f| self.layer(f).store.generation),
             layer_gen: layer.epoch.load(Ordering::Relaxed),
-            view: [(v.center[0] * q) as i64, (v.center[1] * q) as i64, (rotation * 4000.0) as i64, (v.bpp * 1000.0) as i64],
+            view: [
+                (v.center[0] * q) as i64,
+                (v.center[1] * q) as i64,
+                (rotation * 4000.0) as i64,
+                (v.bpp * 1000.0) as i64,
+            ],
             size: [px, px],
-            flags: round as u32 | (v.fog as u32) << 1 | self.settings.opacity << 2 | self.style_flags(cave) << 9,
+            flags: round as u32
+                | (v.fog as u32) << 1
+                | self.settings.opacity << 2
+                | self.style_flags(cave) << 9,
         };
         let key = self.data_throttled(key, self.mini_key.filter(|_| self.slot == Slot::Mini));
         let shown = self.slot == Slot::Mini && self.mini_key == Some(key);
         // Optional cap; by default the minimap follows the game's frame rate.
-        if self.slot == Slot::Mini && self.settings.mini_fps > 0 && self.last_mini.elapsed() < Duration::from_micros(1_000_000 / self.settings.mini_fps as u64) {
+        if self.slot == Slot::Mini
+            && self.settings.mini_fps > 0
+            && self.last_mini.elapsed()
+                < Duration::from_micros(1_000_000 / self.settings.mini_fps as u64)
+        {
             return;
         }
-        if !self.compose(key, shown && self.fade_from.is_none(), &v, px, px, sel, round && cloudy, true) {
+        if !self.compose(
+            key,
+            shown && self.fade_from.is_none(),
+            &v,
+            px,
+            px,
+            sel,
+            round && cloudy,
+            true,
+        ) {
             return;
         }
         let n = px * px * 4;
@@ -2407,7 +2874,9 @@ impl State {
         if !preview::due(self.preview.last, now) {
             return;
         }
-        let Some(p) = self.ui.panel.as_ref() else { return };
+        let Some(p) = self.ui.panel.as_ref() else {
+            return;
+        };
         let (tab, weather) = (p.tab, p.preview_weather);
         self.preview.last = now;
         let t_start = Instant::now();
@@ -2415,9 +2884,18 @@ impl State {
         let (sel, bpp, rotation, round) = if tab == 0 {
             let s = self.settings.size_px() as usize;
             let cave = self.cave_active();
-            let rot = if self.settings.north_lock { 0.0 } else { (self.yaw as f64).to_radians() + std::f64::consts::PI };
+            let rot = if self.settings.north_lock {
+                0.0
+            } else {
+                (self.yaw as f64).to_radians() + std::f64::consts::PI
+            };
             // The same ground the minimap shows, squeezed into the preview.
-            (cave as u8, self.minimap_bpp(s, cave) * s as f64 / n as f64, rot, self.settings.shape == Shape::Round)
+            (
+                cave as u8,
+                self.minimap_bpp(s, cave) * s as f64 / n as f64,
+                rot,
+                self.settings.shape == Shape::Round,
+            )
         } else {
             (self.world_sel(), self.ui.bpp, 0.0, false)
         };
@@ -2441,8 +2919,16 @@ impl State {
             let base = buf.clone();
             let st = &self.settings;
             // Tab 0 previews the minimap, so its reach; the map tabs, the map's.
-            let base_p = clouds::Params { reach: st.reach_blocks(tab == 0) as f32, ..self.cloud_params() };
-            let cp = preview::weather_params(base_p, weather, st.nether_intensity as f32 / 100.0, st.end_intensity as f32 / 100.0);
+            let base_p = clouds::Params {
+                reach: st.reach_blocks(tab == 0) as f32,
+                ..self.cloud_params()
+            };
+            let cp = preview::weather_params(
+                base_p,
+                weather,
+                st.nether_intensity as f32 / 100.0,
+                st.end_intensity as f32 / 100.0,
+            );
             let t = now as f32;
             if self.preview.clouds.update(&base, n, n, &v, t, &cp) {
                 self.preview.clouds.composite(&mut buf, n, n, &cp, t);
@@ -2466,14 +2952,22 @@ impl State {
         self.preview.bpp = bpp;
         self.preview.rot = rotation;
         let ms = t_start.elapsed().as_secs_f32() * 1e3;
-        self.preview.ms = if self.preview.ms == 0.0 { ms } else { self.preview.ms * 0.95 + ms * 0.05 };
+        self.preview.ms = if self.preview.ms == 0.0 {
+            ms
+        } else {
+            self.preview.ms * 0.95 + ms * 0.05
+        };
     }
 
     /// Uploads a pending preview frame alone (a small patch over the top rows), when the image already holds the
     /// world map below the preview rows.
     fn upload_preview(&mut self, host: &mut dyn Host) {
         let n = preview::SIZE;
-        if self.preview.dirty && self.slot == Slot::World && self.preview.world_off == n && host.mod_image(n as u32, n as u32, &self.preview.buf) {
+        if self.preview.dirty
+            && self.slot == Slot::World
+            && self.preview.world_off == n
+            && host.mod_image(n as u32, n as u32, &self.preview.buf)
+        {
             self.preview.dirty = false;
         }
     }
@@ -2487,8 +2981,13 @@ impl State {
         }
         let off = if pv { preview::SIZE } else { 0 };
         // One mod image of at most 1024 x 1024 (Horizon's limit): a big GUI is drawn from fewer pixels than it has.
-        let s = (MOD_IMAGE_SIZE as f32 / w).min((MOD_IMAGE_SIZE - off) as f32 / h).min(2.0);
-        let (iw, ih) = (((w * s) as usize).clamp(1, MOD_IMAGE_SIZE), ((h * s) as usize).clamp(1, MOD_IMAGE_SIZE - off));
+        let s = (MOD_IMAGE_SIZE as f32 / w)
+            .min((MOD_IMAGE_SIZE - off) as f32 / h)
+            .min(2.0);
+        let (iw, ih) = (
+            ((w * s) as usize).clamp(1, MOD_IMAGE_SIZE),
+            ((h * s) as usize).clamp(1, MOD_IMAGE_SIZE - off),
+        );
         let sel = self.world_sel();
         let cave = sel == 1;
         let cloudy = self.clouds_on(cave);
@@ -2506,16 +3005,27 @@ impl State {
         let key = ImageKey {
             anim: self.anim,
             store_gen: layer.store.generation,
-            far_gen: self.far_for(sel).map_or(0, |f| self.layer(f).store.generation),
+            far_gen: self
+                .far_for(sel)
+                .map_or(0, |f| self.layer(f).store.generation),
             layer_gen: layer.epoch.load(Ordering::Relaxed) << 3 | sel as u64,
-            view: [(v.center[0] * q) as i64, (v.center[1] * q) as i64, 0, (v.bpp * 10000.0) as i64],
+            view: [
+                (v.center[0] * q) as i64,
+                (v.center[1] * q) as i64,
+                0,
+                (v.bpp * 10000.0) as i64,
+            ],
             size: [iw, ih + off],
             flags: v.fog as u32 | self.style_flags(cave) << 9,
         };
         let key = self.data_throttled(key, self.world_key.filter(|_| self.slot == Slot::World));
         let shown = self.slot == Slot::World && self.world_key == Some(key);
         let fresh = self.world_key != Some(key);
-        if shown && self.settings.map_fps > 0 && self.last_world.elapsed() < Duration::from_micros(1_000_000 / self.settings.map_fps as u64) {
+        if shown
+            && self.settings.map_fps > 0
+            && self.last_world.elapsed()
+                < Duration::from_micros(1_000_000 / self.settings.map_fps as u64)
+        {
             self.upload_preview(host);
             return;
         }
@@ -2525,7 +3035,8 @@ impl State {
         }
         if fresh {
             let far = self.far_for(sel).map(|f| &self.layer(f).store);
-            self.explored = view::explored_percent(&v, iw, ih, &Look::plain(&self.layer(sel).store, far));
+            self.explored =
+                view::explored_percent(&v, iw, ih, &Look::plain(&self.layer(sel).store, far));
         }
         let ok = if off == 0 {
             host.mod_image(iw as u32, ih as u32, &self.buf[..iw * ih * 4])
@@ -2536,7 +3047,8 @@ impl State {
             combo.clear();
             combo.resize(ww * (off + ih) * 4, 0);
             for y in 0..n {
-                combo[y * ww * 4..y * ww * 4 + n * 4].copy_from_slice(&self.preview.buf[y * n * 4..(y + 1) * n * 4]);
+                combo[y * ww * 4..y * ww * 4 + n * 4]
+                    .copy_from_slice(&self.preview.buf[y * n * 4..(y + 1) * n * 4]);
             }
             for y in 0..ih {
                 let o = (off + y) * ww * 4;
@@ -2579,18 +3091,29 @@ impl State {
                 Info::Time => {
                     let t = host.day_time().rem_euclid(24000);
                     // "Day 2480 · 14:21"; the period word only for morning, evening and night ("День ... День" before).
-                    let period = (!(3000..11000).contains(&t)).then(|| lang::time_of_day(l, t as u32));
-                    self.info.push(infoblock::time_line(w("megamap.day"), host.day_time().div_euclid(24000) + 1, t, period));
+                    let period =
+                        (!(3000..11000).contains(&t)).then(|| lang::time_of_day(l, t as u32));
+                    self.info.push(infoblock::time_line(
+                        w("megamap.day"),
+                        host.day_time().div_euclid(24000) + 1,
+                        t,
+                        period,
+                    ));
                 }
                 Info::Light => {
                     let (block, sky) = host.light(p);
-                    self.info.push(format!("{} {block} ({} {sky})", w("megamap.light"), w("megamap.sky")));
+                    self.info.push(format!(
+                        "{} {block} ({} {sky})",
+                        w("megamap.light"),
+                        w("megamap.sky")
+                    ));
                 }
                 Info::Facing => {
                     // Yaw 0 looks south (+z), 90 west.
                     let y = (self.yaw as f64).rem_euclid(360.0);
                     let n = w(COMPASS[(((y + 22.5) / 45.0) as usize) % 8]);
-                    self.info.push(format!("{} {n} ({y:.0})", w("megamap.facing")));
+                    self.info
+                        .push(format!("{} {n} ({y:.0})", w("megamap.facing")));
                 }
                 Info::Dimension => {
                     let d = self.tname("dimension", &self.dim.clone());
@@ -2664,7 +3187,10 @@ impl State {
                     self.mini_key = None;
                     let tr = self.tr();
                     let m = self.settings.layer_mode();
-                    let mut t = tr.f("megamap.toast.layer", &[&tr.t(&format!("megamap.layer.{}", m.key()))]);
+                    let mut t = tr.f(
+                        "megamap.toast.layer",
+                        &[&tr.t(&format!("megamap.layer.{}", m.key()))],
+                    );
                     if m == LayerMode::FixedY {
                         t += &format!(" {}", self.settings.fixed_y);
                     }
@@ -2681,21 +3207,31 @@ impl State {
                     }
                     self.save_settings();
                     self.world_key = None;
-                    self.toast(self.tr().t(if self.settings.clouds { "megamap.toast.clouds_on" } else { "megamap.toast.clouds_off" }));
+                    self.toast(self.tr().t(if self.settings.clouds {
+                        "megamap.toast.clouds_on"
+                    } else {
+                        "megamap.toast.clouds_off"
+                    }));
                 }
                 Action::CycleRelief => {
                     self.settings.relief = (self.settings.relief + 1) % 4;
                     self.save_settings();
                     self.world_key = None;
                     let tr = self.tr();
-                    self.toast(tr.f("megamap.toast.relief", &[&tr.t(&format!("megamap.relief.{}", self.settings.relief))]));
+                    self.toast(tr.f(
+                        "megamap.toast.relief",
+                        &[&tr.t(&format!("megamap.relief.{}", self.settings.relief))],
+                    ));
                 }
                 Action::CycleGrid => {
                     self.settings.grid = (self.settings.grid + 1) % 4;
                     self.save_settings();
                     self.world_key = None;
                     let tr = self.tr();
-                    self.toast(tr.f("megamap.toast.grid", &[&tr.t(&format!("megamap.grid.{}", self.settings.grid))]));
+                    self.toast(tr.f(
+                        "megamap.toast.grid",
+                        &[&tr.t(&format!("megamap.grid.{}", self.settings.grid))],
+                    ));
                 }
                 Action::SettingClick(i) => {
                     self.settings.click(i);
@@ -2727,8 +3263,11 @@ impl State {
                         ui::EntityField::Mini => st.mini = !st.mini,
                         ui::EntityField::Map => st.map = !st.map,
                         ui::EntityField::Color => {
-                            let i = entities::COLORS.iter().position(|&c| c == st.color & 0xFF_FFFF);
-                            st.color = entities::COLORS[i.map_or(0, |i| (i + 1) % entities::COLORS.len())];
+                            let i = entities::COLORS
+                                .iter()
+                                .position(|&c| c == st.color & 0xFF_FFFF);
+                            st.color =
+                                entities::COLORS[i.map_or(0, |i| (i + 1) % entities::COLORS.len())];
                         }
                         ui::EntityField::Icon => st.icon = cycle(st.icon, entities::ICONS.len()),
                         ui::EntityField::Size => st.size = cycle(st.size, entities::ICON_PX.len()),
@@ -2751,7 +3290,10 @@ impl State {
                     self.world_key = None;
                     self.base_key = None;
                     let tr = self.tr();
-                    self.toast(tr.f("megamap.toast.reset_cat", &[&tr.t(settings::CATEGORIES[c].name)]));
+                    self.toast(tr.f(
+                        "megamap.toast.reset_cat",
+                        &[&tr.t(settings::CATEGORIES[c].name)],
+                    ));
                 }
                 Action::ViewDimension(d) => {
                     self.set_view_dim(d);
@@ -2778,7 +3320,11 @@ impl State {
         self.in_world = true;
         self.gui = state.gui_size;
         self.gui_hidden = state.gui_hidden;
-        let glide = if self.settings.smooth { self.follow.update([player.x, player.z], now) } else { [player.x, player.z] };
+        let glide = if self.settings.smooth {
+            self.follow.update([player.x, player.z], now)
+        } else {
+            [player.x, player.z]
+        };
         self.player = [glide[0], player.y, glide[1]];
         self.yaw = player.yaw;
         // New ground coming out of the fog redraws the map every frame until the front has passed it.
@@ -2808,7 +3354,12 @@ impl State {
             let pos = self.block_pos();
             let dim = self.dim.clone();
             let tr = self.tr();
-            self.waypoints.add_death(pos, &dim, self.settings.max_deaths, &tr.f("megamap.toast.death_name", &[&day]));
+            self.waypoints.add_death(
+                pos,
+                &dim,
+                self.settings.max_deaths,
+                &tr.f("megamap.toast.death_name", &[&day]),
+            );
             self.toast(tr.f("megamap.toast.death", &[&pos[0], &pos[1], &pos[2]]));
         }
         self.was_dead = dead;
@@ -2839,9 +3390,24 @@ impl State {
                 let ents = host.client_entities();
                 let me = self.player;
                 // Every kind is scanned; which ones show (and how) is the per-kind entity style's call.
-                self.radar.scan(me, ents.iter().map(|e| (e.kind.as_str(), e.position, e.alive && !e.invisible)), true);
-                self.portraits.blip_tex = self.radar.blips.iter().map(|b| ents.get(b.idx).and_then(|e| e.texture.clone())).collect();
-                self.portraits.blip_ids = self.radar.blips.iter().map(|b| ents.get(b.idx).map_or(u32::MAX, |e| e.id)).collect();
+                self.radar.scan(
+                    me,
+                    ents.iter()
+                        .map(|e| (e.kind.as_str(), e.position, e.alive && !e.invisible)),
+                    true,
+                );
+                self.portraits.blip_tex = self
+                    .radar
+                    .blips
+                    .iter()
+                    .map(|b| ents.get(b.idx).and_then(|e| e.texture.clone()))
+                    .collect();
+                self.portraits.blip_ids = self
+                    .radar
+                    .blips
+                    .iter()
+                    .map(|b| ents.get(b.idx).map_or(u32::MAX, |e| e.id))
+                    .collect();
                 let ids = &self.portraits.blip_ids;
                 self.portraits.blip_follow.retain(|id, _| ids.contains(id));
                 for bl in &self.radar.blips {
@@ -2860,8 +3426,13 @@ impl State {
         }
         self.track_blips(host, now);
         // The info lines follow the player at once (coordinates, facing); the rest (biome, light, time) at 10 Hz.
-        let info_key = (self.block_pos(), ((self.yaw as f64).rem_euclid(360.0)) as i32);
-        if self.info_key != Some(info_key) || now.duration_since(self.last_info) >= Duration::from_millis(100) {
+        let info_key = (
+            self.block_pos(),
+            ((self.yaw as f64).rem_euclid(360.0)) as i32,
+        );
+        if self.info_key != Some(info_key)
+            || now.duration_since(self.last_info) >= Duration::from_millis(100)
+        {
             self.info_key = Some(info_key);
             self.last_info = now;
             self.info_lines(host);
@@ -2909,16 +3480,26 @@ impl State {
         let pt = &mut self.portraits;
         for (i, bl) in self.radar.blips.iter_mut().enumerate() {
             let Some(&id) = pt.blip_ids.get(i) else { break };
-            let e = ents.get(bl.idx).filter(|e| e.id == id).or_else(|| ents.iter().find(|e| e.id == id));
+            let e = ents
+                .get(bl.idx)
+                .filter(|e| e.id == id)
+                .or_else(|| ents.iter().find(|e| e.id == id));
             let raw = match e {
                 Some(e) => {
-                    bl.idx = ents.iter().position(|x| std::ptr::eq(x, e)).unwrap_or(bl.idx);
+                    bl.idx = ents
+                        .iter()
+                        .position(|x| std::ptr::eq(x, e))
+                        .unwrap_or(bl.idx);
                     bl.y = e.position[1];
                     [e.position[0], e.position[2]]
                 }
                 None => [bl.x, bl.z], // gone since the scan: stays put until the next one drops it
             };
-            let p = if smooth { pt.blip_follow.entry(id).or_default().update(raw, now) } else { raw };
+            let p = if smooth {
+                pt.blip_follow.entry(id).or_default().update(raw, now)
+            } else {
+                raw
+            };
             bl.x = p[0];
             bl.z = p[1];
         }
@@ -2947,7 +3528,11 @@ impl State {
     /// Takes a baked far chunk: into the far layer, whose saved file is read first (merged under it).
     fn far_put(&mut self, b: &BakedChunk) {
         self.far.store.put(b);
-        request_load(&mut self.far, self.worker.as_ref(), Region::of_chunk(b.cx, b.cz));
+        request_load(
+            &mut self.far,
+            self.worker.as_ref(),
+            Region::of_chunk(b.cx, b.cz),
+        );
     }
 
     /// The game-side half of the far terrain, run after `frame` with the game itself: tells the far thread where
@@ -2965,7 +3550,9 @@ impl State {
                 Ok((hash, table, decoded, ms)) => {
                     self.pal_rx = None;
                     if hash == self.pal_hash {
-                        log::info!("megamap: resource pack palette: {decoded} textures in {ms:.0} ms");
+                        log::info!(
+                            "megamap: resource pack palette: {decoded} textures in {ms:.0} ms"
+                        );
                         self.set_table(Arc::new(table));
                     }
                 }
@@ -2978,7 +3565,9 @@ impl State {
         if self.tex.loaded != loaded {
             self.anim += 1;
         }
-        let Some(mut vanilla) = self.table_vanilla.clone() else { return };
+        let Some(mut vanilla) = self.table_vanilla.clone() else {
+            return;
+        };
         if !self.emit_done {
             // Light sources from the block facts, once per table: the bake lights the ground around them.
             self.emit_done = true;
@@ -2991,7 +3580,10 @@ impl State {
             }
             if t.has_emitters() {
                 let t = Arc::new(t);
-                let was = self.table.as_ref().is_some_and(|c| Arc::ptr_eq(c, &vanilla));
+                let was = self
+                    .table
+                    .as_ref()
+                    .is_some_and(|c| Arc::ptr_eq(c, &vanilla));
                 self.table_vanilla = Some(t.clone());
                 vanilla = t;
                 if was {
@@ -3004,7 +3596,8 @@ impl State {
         let packs = &game.settings.resource_packs;
         let shader = &game.settings.horizon.shader_pack;
         let style = self.settings.color_style;
-        let hash = palette::pack_hash(game.megamap_block_sprites_version(), packs, shader, style).max(1);
+        let hash =
+            palette::pack_hash(game.megamap_block_sprites_version(), packs, shader, style).max(1);
         if hash == self.pal_hash {
             return;
         }
@@ -3014,7 +3607,11 @@ impl State {
         self.pal_id = palette::pack_hash(0, packs, shader, style);
         if !palette::use_pack(style, !packs.is_empty()) {
             self.pal_rx = None;
-            if !self.table.as_ref().is_some_and(|t| Arc::ptr_eq(t, &vanilla)) {
+            if !self
+                .table
+                .as_ref()
+                .is_some_and(|t| Arc::ptr_eq(t, &vanilla))
+            {
                 self.set_table(vanilla);
             }
             return;
@@ -3024,32 +3621,48 @@ impl State {
         let shader_on = !shader.is_empty();
         let (tx, rx) = channel();
         self.pal_rx = Some(rx);
-        let _ = std::thread::Builder::new().name("megamap-palette".into()).spawn(move || {
-            let t0 = Instant::now();
-            let mut cache = palette::AverageCache::default();
-            let mut samples = Vec::new();
-            for (id, _) in states.iter() {
-                if vanilla.get(id.0).is_none() {
-                    continue;
+        let _ = std::thread::Builder::new()
+            .name("megamap-palette".into())
+            .spawn(move || {
+                let t0 = Instant::now();
+                let mut cache = palette::AverageCache::default();
+                let mut samples = Vec::new();
+                for (id, _) in states.iter() {
+                    if vanilla.get(id.0).is_none() {
+                        continue;
+                    }
+                    let Some(sprites) = states.sprites(id) else {
+                        continue;
+                    };
+                    let Some(face) = sprites.sides[1].first() else {
+                        continue;
+                    };
+                    let Some(name) = states.texture(face.sprite) else {
+                        continue;
+                    };
+                    let Some(rgb) = cache.get(name, |n| {
+                        res.texture(n).map(|t| (t.width, t.height, t.rgba))
+                    }) else {
+                        continue;
+                    };
+                    use horizon_client::mesher::TintSource as T;
+                    let tint = match face.tint {
+                        None => palette::Tint::None,
+                        Some(T::Grass) => palette::Tint::Grass,
+                        Some(T::Foliage) | Some(T::DryFoliage) => palette::Tint::Foliage,
+                        Some(T::Water) => palette::Tint::Water,
+                        Some(T::Fixed(c)) => palette::Tint::Fixed(c),
+                        Some(_) => palette::Tint::None,
+                    };
+                    samples.push(palette::Sample {
+                        id: id.0,
+                        rgb,
+                        tint,
+                    });
                 }
-                let Some(sprites) = states.sprites(id) else { continue };
-                let Some(face) = sprites.sides[1].first() else { continue };
-                let Some(name) = states.texture(face.sprite) else { continue };
-                let Some(rgb) = cache.get(name, |n| res.texture(n).map(|t| (t.width, t.height, t.rgba))) else { continue };
-                use horizon_client::mesher::TintSource as T;
-                let tint = match face.tint {
-                    None => palette::Tint::None,
-                    Some(T::Grass) => palette::Tint::Grass,
-                    Some(T::Foliage) | Some(T::DryFoliage) => palette::Tint::Foliage,
-                    Some(T::Water) => palette::Tint::Water,
-                    Some(T::Fixed(c)) => palette::Tint::Fixed(c),
-                    Some(_) => palette::Tint::None,
-                };
-                samples.push(palette::Sample { id: id.0, rgb, tint });
-            }
-            let table = palette::override_table(&vanilla, &samples, shader_on);
-            let _ = tx.send((hash, table, cache.decoded, t0.elapsed().as_secs_f32() * 1e3));
-        });
+                let table = palette::override_table(&vanilla, &samples, shader_on);
+                let _ = tx.send((hash, table, cache.decoded, t0.elapsed().as_secs_f32() * 1e3));
+            });
     }
 
     /// Keeps the far layer in the colours of the palette in use (0.3.11): the far layer's folder remembers the
@@ -3057,7 +3670,9 @@ impl State {
     /// regions are dropped, in memory and on disk, and the far thread bakes them again. Before, only the loaded
     /// chunks took a pack's colours and the far terrain kept the old ones.
     fn far_palette_sync(&mut self) {
-        let Some(dir) = self.far.dir.clone() else { return };
+        let Some(dir) = self.far.dir.clone() else {
+            return;
+        };
         let want = (dir.clone(), self.pal_id);
         if self.far_pal_synced.as_ref() == Some(&want) {
             return;
@@ -3071,7 +3686,9 @@ impl State {
         let mut dropped = 0;
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
-                if e.file_name().to_string_lossy().ends_with(".mmr") && std::fs::remove_file(e.path()).is_ok() {
+                if e.file_name().to_string_lossy().ends_with(".mmr")
+                    && std::fs::remove_file(e.path()).is_ok()
+                {
                     dropped += 1;
                 }
             }
@@ -3111,10 +3728,16 @@ impl State {
         let p = self.block_pos();
         let c = [p[0] >> 4, p[2] >> 4];
         let (focus, radius) = if self.map_open && !self.cave_active() {
-            let (w, h) = (self.ui.screen.w.max(1.0) as f64, self.ui.screen.h.max(1.0) as f64);
+            let (w, h) = (
+                self.ui.screen.w.max(1.0) as f64,
+                self.ui.screen.h.max(1.0) as f64,
+            );
             // Half the view's diagonal, in chunks.
             let r = (w.hypot(h) * 0.5 * self.ui.bpp / 16.0).ceil() as i32;
-            let f = [(self.ui.center[0].floor() as i32) >> 4, (self.ui.center[1].floor() as i32) >> 4];
+            let f = [
+                (self.ui.center[0].floor() as i32) >> 4,
+                (self.ui.center[1].floor() as i32) >> 4,
+            ];
             (f, r.clamp(FAR_RADIUS / 2, FAR_MAX_RADIUS))
         } else {
             (c, FAR_RADIUS)
@@ -3127,26 +3750,42 @@ impl State {
         sh.focus[1].store(focus[1], Ordering::Relaxed);
         sh.radius.store(radius, Ordering::Relaxed);
         sh.active.store(on, Ordering::Relaxed);
-        sh.threads.store(self.settings.far_threads, Ordering::Relaxed);
+        sh.threads
+            .store(self.settings.far_threads, Ordering::Relaxed);
         sh.map_open.store(self.map_open, Ordering::Relaxed);
-        sh.sampler_ok.store(on && game.lod.is_none(), Ordering::Relaxed);
+        sh.sampler_ok
+            .store(on && game.lod.is_none(), Ordering::Relaxed);
         if !on {
             return;
         }
-        let Some(table) = self.table.clone() else { return };
+        let Some(table) = self.table.clone() else {
+            return;
+        };
         if self.tints.is_none() {
-            let Some(b) = self.biomes.as_ref() else { return };
+            let Some(b) = self.biomes.as_ref() else {
+                return;
+            };
             let tints = (0..256u16)
                 .map(|i| {
                     let c: BiomeColors = b.colors(NativeBiomeId(i), [0, 0]);
-                    (c.grass & 0xFF_FFFF, c.foliage & 0xFF_FFFF, c.water & 0xFF_FFFF)
+                    (
+                        c.grass & 0xFF_FFFF,
+                        c.foliage & 0xFF_FFFF,
+                        c.water & 0xFF_FFFF,
+                    )
                 })
                 .collect();
             self.tints = Some(Arc::new(TintTable { tints }));
         }
         let tints = self.tints.clone().unwrap();
         // Not before the pack palette is in: its table replaces this one a moment later.
-        if self.far_rx.is_none() && self.pal_rx.is_none() && self.pal_hash != 0 && self.far_picked.map_or(true, |t| t.elapsed() >= Duration::from_secs(3)) {
+        if self.far_rx.is_none()
+            && self.pal_rx.is_none()
+            && self.pal_hash != 0
+            && self
+                .far_picked
+                .map_or(true, |t| t.elapsed() >= Duration::from_secs(3))
+        {
             self.far_picked = Some(Instant::now());
             let src = pick_far(game);
             if src.any() {
@@ -3155,7 +3794,13 @@ impl State {
                 // columns' blocks texture the explored map where its surface is the same (`region::saved_block`).
                 skip.extend(self.surface.dir.clone().map(|d| (d, true)));
                 skip.extend(self.far.dir.clone().map(|d| (d, true)));
-                let job = FarJob { epoch: sh.epoch.load(Ordering::Relaxed), src, skip, table: table.clone(), tints: tints.clone() };
+                let job = FarJob {
+                    epoch: sh.epoch.load(Ordering::Relaxed),
+                    src,
+                    skip,
+                    table: table.clone(),
+                    tints: tints.clone(),
+                };
                 self.far_rx = spawn_far(sh.clone(), job);
             }
         }
@@ -3163,7 +3808,9 @@ impl State {
         let epoch = self.far_shared.epoch.load(Ordering::Relaxed);
         while t0.elapsed() < FAR_RECEIVE_BUDGET {
             let Some(rx) = &self.far_rx else { break };
-            let Ok((e, chunks)) = rx.try_recv() else { break };
+            let Ok((e, chunks)) = rx.try_recv() else {
+                break;
+            };
             if e == epoch {
                 for b in &chunks {
                     self.far_put(b);
@@ -3172,12 +3819,14 @@ impl State {
         }
         // The live tiles: what the game streams for its own far terrain (a server's offer included).
         let Some(lod) = game.lod.as_ref() else { return };
-        if (c[0] - self.far_live.center[0]).abs() > 4 || (c[1] - self.far_live.center[1]).abs() > 4 {
+        if (c[0] - self.far_live.center[0]).abs() > 4 || (c[1] - self.far_live.center[1]).abs() > 4
+        {
             self.far_live.restart(c);
             self.far_live_new = 0;
             self.far_live_wait = None;
             let keep = FAR_RADIUS * 2 + 8;
-            self.far_live_done.retain(|d| (d[0] - c[0]).abs() <= keep && (d[1] - c[1]).abs() <= keep);
+            self.far_live_done
+                .retain(|d| (d[0] - c[0]).abs() <= keep && (d[1] - c[1]).abs() <= keep);
         }
         let t0 = Instant::now();
         if self.far_live_wait.is_some_and(|t| t0 < t) {
@@ -3205,10 +3854,15 @@ impl State {
             }
             // Nothing at the chunk's middle and corners: no tile over it (tiles are whole chunks) or all but void,
             // found without asking for all 64 columns of every chunk the game has not streamed.
-            if [(8, 8), (0, 0), (15, 0), (0, 15), (15, 15)].iter().all(|&(dx, dz)| live::column(lod, cx * 16 + dx, cz * 16 + dz).is_none()) {
+            if [(8, 8), (0, 0), (15, 0), (0, 15), (15, 15)]
+                .iter()
+                .all(|&(dx, dz)| live::column(lod, cx * 16 + dx, cz * 16 + dz).is_none())
+            {
                 continue;
             }
-            let got = sample_chunk(cx, cz, FAR_STRIDE, &mut self.far_cols, |x, z| live::column(lod, x, z));
+            let got = sample_chunk(cx, cz, FAR_STRIDE, &mut self.far_cols, |x, z| {
+                live::column(lod, x, z)
+            });
             if !got {
                 continue;
             }
@@ -3216,7 +3870,11 @@ impl State {
                 self.far_live_done.insert([cx, cz]);
                 self.far_live_new += 1;
                 self.far.store.put(&b);
-                request_load(&mut self.far, self.worker.as_ref(), Region::of_chunk(cx, cz));
+                request_load(
+                    &mut self.far,
+                    self.worker.as_ref(),
+                    Region::of_chunk(cx, cz),
+                );
             }
         }
     }
@@ -3224,7 +3882,11 @@ impl State {
     fn evict(&mut self) {
         let keep = self.visible.clone();
         // Load counters: in the log at info level while the map is open (every 10 s), else at debug.
-        let lvl = if self.map_open { log::Level::Info } else { log::Level::Debug };
+        let lvl = if self.map_open {
+            log::Level::Info
+        } else {
+            log::Level::Debug
+        };
         for (name, st) in [("surface", &self.surface.store), ("far", &self.far.store)] {
             log::log!(
                 lvl,
@@ -3302,11 +3964,18 @@ impl State {
             ("wp", "add") => {
                 let pos = self.block_pos();
                 let tr = self.tr();
-                let name = if rest.is_empty() { self.waypoints.next_name(&tr.t("megamap.toast.wp_default")) } else { rest.to_string() };
+                let name = if rest.is_empty() {
+                    self.waypoints.next_name(&tr.t("megamap.toast.wp_default"))
+                } else {
+                    rest.to_string()
+                };
                 let mut w = Waypoint::new(&name, pos, &self.dim);
                 w.color = self.waypoints.list.len() % color::PALETTE.len();
                 self.waypoints.add(w);
-                self.toast(tr.f("megamap.toast.wp_added", &[&name, &pos[0], &pos[1], &pos[2]]));
+                self.toast(tr.f(
+                    "megamap.toast.wp_added",
+                    &[&name, &pos[0], &pos[1], &pos[2]],
+                ));
             }
             ("wp", "del") => match self.find_wp(rest) {
                 Some(i) => {
@@ -3326,7 +3995,11 @@ impl State {
             },
             ("wp", "import") => match self.last_shared.take() {
                 Some((name, pos, dim)) => {
-                    let dim = if dim.contains(':') { dim } else { format!("minecraft:{dim}") };
+                    let dim = if dim.contains(':') {
+                        dim
+                    } else {
+                        format!("minecraft:{dim}")
+                    };
                     let mut w = Waypoint::new(&name, pos, &dim);
                     w.color = 5;
                     w.icon = 4;
@@ -3337,8 +4010,16 @@ impl State {
             },
             ("wp", _) => {
                 let rows = self.waypoints.filter("", Some(&self.dim), self.player);
-                let names: Vec<String> = rows.iter().take(8).map(|&i| self.waypoints.list[i].name.clone()).collect();
-                self.toast(if names.is_empty() { self.tr().t("megamap.toast.no_wp_here") } else { names.join(", ") });
+                let names: Vec<String> = rows
+                    .iter()
+                    .take(8)
+                    .map(|&i| self.waypoints.list[i].name.clone())
+                    .collect();
+                self.toast(if names.is_empty() {
+                    self.tr().t("megamap.toast.no_wp_here")
+                } else {
+                    names.join(", ")
+                });
             }
             ("trail", "clear") => {
                 self.trail.clear();
@@ -3350,14 +4031,24 @@ impl State {
 
     fn find_wp(&self, name: &str) -> Option<usize> {
         let n = name.to_lowercase();
-        self.waypoints.list.iter().position(|w| w.dimension == self.dim && w.name.to_lowercase() == n)
+        self.waypoints
+            .list
+            .iter()
+            .position(|w| w.dimension == self.dim && w.name.to_lowercase() == n)
     }
 }
 
 fn request_load(layer: &mut MapLayer, worker: Option<&Worker>, key: (i32, i32)) {
-    let (Some(dir), Some(w)) = (layer.dir.as_ref(), worker) else { return };
+    let (Some(dir), Some(w)) = (layer.dir.as_ref(), worker) else {
+        return;
+    };
     if layer.store.want_load(key, Instant::now()) {
-        let _ = w.tx.send(Job::Load { epoch: layer.epoch.load(Ordering::Relaxed), layer: layer.id, dir: dir.clone(), key });
+        let _ = w.tx.send(Job::Load {
+            epoch: layer.epoch.load(Ordering::Relaxed),
+            layer: layer.id,
+            dir: dir.clone(),
+            key,
+        });
     }
 }
 
@@ -3431,7 +4122,6 @@ fn shadowed(host: &dyn Host, b: &mut HudBatch, r: [f32; 4], fill: u32) {
     host.fill(b, r, fill);
 }
 
-
 /// What the layer badge shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Badge {
@@ -3471,7 +4161,9 @@ fn snap_half(v: f32) -> f32 {
 
 fn draw_icon(host: &dyn Host, b: &mut HudBatch, icon: &[u16; 16], at: [f32; 2], argb: u32) {
     let (x0, y0) = (at[0].round(), at[1].round());
-    icons::runs(icon, |x, y, n| host.fill(b, [x0 + x as f32, y0 + y as f32, n as f32, 1.0], argb));
+    icons::runs(icon, |x, y, n| {
+        host.fill(b, [x0 + x as f32, y0 + y as f32, n as f32, 1.0], argb)
+    });
 }
 
 /// The hostile warning's red (text and skull).
@@ -3483,7 +4175,13 @@ fn draw_info_block(host: &dyn Host, b: &mut HudBatch, bl: &infoblock::Block) {
     for r in &bl.rows {
         if r.icon {
             let at = [r.x - infoblock::ICON_W, r.y];
-            draw_icon(host, b, &icons::SKULL, [at[0] + 1.0, at[1] + 1.0], 0xFF3A_0000);
+            draw_icon(
+                host,
+                b,
+                &icons::SKULL,
+                [at[0] + 1.0, at[1] + 1.0],
+                0xFF3A_0000,
+            );
             draw_icon(host, b, &icons::SKULL, at, r.color | 0xFF00_0000);
         }
         host.text(b, &r.text, [r.x, r.y], r.color & 0xFF_FFFF, true);
@@ -3503,12 +4201,26 @@ fn aa_frame(host: &dyn Host, b: &mut HudBatch, r: [f32; 4], width: f32, argb: u3
     let a0 = (argb >> 24) as f32;
     for (off, cov) in style::frame_rings(width) {
         let c = ((a0 * cov).round() as u32) << 24 | (argb & 0xFF_FFFF);
-        frame_rect(host, b, [r[0] - off, r[1] - off, r[2] + 2.0 * off, r[3] + 2.0 * off], c);
+        frame_rect(
+            host,
+            b,
+            [r[0] - off, r[1] - off, r[2] + 2.0 * off, r[3] + 2.0 * off],
+            c,
+        );
     }
 }
 
 fn diamond(host: &dyn Host, b: &mut HudBatch, c: [f32; 2], r: f32, argb: u32) {
-    host.quad(b, [[c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]]], argb);
+    host.quad(
+        b,
+        [
+            [c[0], c[1] - r],
+            [c[0] + r, c[1]],
+            [c[0], c[1] + r],
+            [c[0] - r, c[1]],
+        ],
+        argb,
+    );
 }
 
 /// An arrowhead at `c` pointing along unit `d` (GUI pixels, y down).
@@ -3524,7 +4236,16 @@ fn arrow(host: &dyn Host, b: &mut HudBatch, c: [f32; 2], d: [f32; 2], size: f32,
     let right = [c[0] + r[0] * size * 0.8, c[1] + r[1] * size * 0.8];
     // An outline first, a little larger, so the arrow reads on any terrain.
     let grow = |p: [f32; 2], k: f32| [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k];
-    host.quad(b, [grow(tip, 1.3), grow(right, 1.3), grow(notch, 1.3), grow(left, 1.3)], 0xFF00_0000);
+    host.quad(
+        b,
+        [
+            grow(tip, 1.3),
+            grow(right, 1.3),
+            grow(notch, 1.3),
+            grow(left, 1.3),
+        ],
+        0xFF00_0000,
+    );
     host.quad(b, [tip, right, notch, left], argb);
 }
 
@@ -3541,9 +4262,17 @@ fn waypoint_icon(host: &dyn Host, b: &mut HudBatch, w: &Waypoint, c: [f32; 2], b
     // The mark's own shape in the waypoint's colour, a black edge around it (0.3.11: a letter on a diamond).
     let (x0, y0) = ((c[0] - 4.0).round(), (c[1] - 4.0).round());
     for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-        icons::runs(&glyph, |x, y, n| host.fill(b, [x0 + dx + x as f32, y0 + dy + y as f32, n as f32, 1.0], 0xFF00_0000));
+        icons::runs(&glyph, |x, y, n| {
+            host.fill(
+                b,
+                [x0 + dx + x as f32, y0 + dy + y as f32, n as f32, 1.0],
+                0xFF00_0000,
+            )
+        });
     }
-    icons::runs(&glyph, |x, y, n| host.fill(b, [x0 + x as f32, y0 + y as f32, n as f32, 1.0], w.argb()));
+    icons::runs(&glyph, |x, y, n| {
+        host.fill(b, [x0 + x as f32, y0 + y as f32, n as f32, 1.0], w.argb())
+    });
 }
 
 #[allow(dead_code)]
@@ -3567,7 +4296,12 @@ fn hcorner(c: settings::Corner) -> HCorner {
 
 /// One radar blip in its kind's icon, colour and size (white while an urgent one blinks).
 fn blip(host: &dyn Host, b: &mut HudBatch, st: &entities::Style, flash: bool, c: [f32; 2]) {
-    let fill = 0xFF00_0000 | if flash { 0xFF_FFFF } else { st.color & 0xFF_FFFF };
+    let fill = 0xFF00_0000
+        | if flash {
+            0xFF_FFFF
+        } else {
+            st.color & 0xFF_FFFF
+        };
     // The whole icon moves on one grid, so its edges never round apart (a shimmering width) as it glides.
     let c = [snap_half(c[0]), snap_half(c[1])];
     for (r, outline) in entities::icon_rects(st.icon, c, st.px()) {
@@ -3576,7 +4310,11 @@ fn blip(host: &dyn Host, b: &mut HudBatch, st: &entities::Style, flash: bool, c:
 }
 
 fn distance_label(d: f64) -> String {
-    if d >= 1000.0 { format!("{:.1}km", d / 1000.0) } else { format!("{}m", d as i64) }
+    if d >= 1000.0 {
+        format!("{:.1}km", d / 1000.0)
+    } else {
+        format!("{}m", d as i64)
+    }
 }
 
 impl State {
@@ -3589,7 +4327,8 @@ impl State {
             host.fill(batch, [x - 3.0, y - 2.0, w + 6.0, 11.0], 0xA000_0000);
             host.text(batch, &t.text, [x, y], WHITE, true);
         }
-        if self.map_open || self.settings.mode == Mode::Hidden || self.gui_hidden || !self.in_world {
+        if self.map_open || self.settings.mode == Mode::Hidden || self.gui_hidden || !self.in_world
+        {
             set_last_mini_rect(None);
             return;
         }
@@ -3615,22 +4354,43 @@ impl State {
         }
         let width = |t: &str| host.text_width(t);
         let (bw, rows) = infoblock::measure(&block_lines, s + 4.0, batch.width, &width);
-        let bh = if rows > 0 { rows as f32 * infoblock::ROW_H + 2.0 } else { 0.0 };
-        let corner = if flight.is_some() { HCorner::TopRight } else { hcorner(self.settings.corner) };
+        let bh = if rows > 0 {
+            rows as f32 * infoblock::ROW_H + 2.0
+        } else {
+            0.0
+        };
+        let corner = if flight.is_some() {
+            HCorner::TopRight
+        } else {
+            hcorner(self.settings.corner)
+        };
         let (x, y) = corners.place(corner, (s + 4.0).max(bw), s + 4.0 + bh);
         if flight.is_some() && y + s + 6.0 >= batch.height * 0.282 {
             set_last_mini_rect(None);
             return;
         }
         // A block wider than the frame grows away from the screen edge, the frame stays in the corner.
-        let right = matches!(self.settings.corner, settings::Corner::TopRight | settings::Corner::BottomRight);
-        let x = if right && bw > s + 4.0 { x + bw - (s + 4.0) } else { x };
+        let right = matches!(
+            self.settings.corner,
+            settings::Corner::TopRight | settings::Corner::BottomRight
+        );
+        let x = if right && bw > s + 4.0 {
+            x + bw - (s + 4.0)
+        } else {
+            x
+        };
         set_last_mini_rect(Some([x, y, s + 4.0, s + 4.0]));
         let (mx, my) = (x + 2.0, y + 2.0);
         let round = self.settings.shape == Shape::Round;
         // The frame is one fixed designer grey bevel, always opaque (engine::style): not the minimap opacity, the
         // theme, the time of day or the weather.
-        let fc = style::frame_colors(self.settings.opacity, self.day_time, self.weather.0, self.weather.1, self.settings.ui_theme);
+        let fc = style::frame_colors(
+            self.settings.opacity,
+            self.day_time,
+            self.weather.0,
+            self.weather.1,
+            self.settings.ui_theme,
+        );
         if !round {
             let (fx, fy, fs) = (x, y, s + 4.0);
             host.fill(batch, [fx + 2.0, fy + 2.0, fs, fs], fc.shadow);
@@ -3650,15 +4410,49 @@ impl State {
             let (cx, cy, r) = (mx + s / 2.0, my + s / 2.0, s / 2.0);
             let n = 72;
             for i in 0..n {
-                let (a0, a1) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU);
+                let (a0, a1) = (
+                    i as f32 / n as f32 * std::f32::consts::TAU,
+                    (i + 1) as f32 / n as f32 * std::f32::consts::TAU,
+                );
                 let p = |a: f32, rr: f32, o: f32| [cx + o + a.cos() * rr, cy + o + a.sin() * rr];
                 // Shadow, then the outer edge, then the bevel ring shaded by its facing to the top-left light.
-                host.quad(batch, [p(a0, r + 1.0, 1.5), p(a1, r + 1.0, 1.5), p(a1, r + 3.0, 1.5), p(a0, r + 3.0, 1.5)], fc.shadow);
-                host.quad(batch, [p(a0, r + 1.0, 0.0), p(a1, r + 1.0, 0.0), p(a1, r + 2.0, 0.0), p(a0, r + 2.0, 0.0)], fc.edge);
-                host.quad(batch, [p(a0, r - 0.5, 0.0), p(a1, r - 0.5, 0.0), p(a1, r + 1.0, 0.0), p(a0, r + 1.0, 0.0)], style::ring_color((a0 + a1) / 2.0));
+                host.quad(
+                    batch,
+                    [
+                        p(a0, r + 1.0, 1.5),
+                        p(a1, r + 1.0, 1.5),
+                        p(a1, r + 3.0, 1.5),
+                        p(a0, r + 3.0, 1.5),
+                    ],
+                    fc.shadow,
+                );
+                host.quad(
+                    batch,
+                    [
+                        p(a0, r + 1.0, 0.0),
+                        p(a1, r + 1.0, 0.0),
+                        p(a1, r + 2.0, 0.0),
+                        p(a0, r + 2.0, 0.0),
+                    ],
+                    fc.edge,
+                );
+                host.quad(
+                    batch,
+                    [
+                        p(a0, r - 0.5, 0.0),
+                        p(a1, r - 0.5, 0.0),
+                        p(a1, r + 1.0, 0.0),
+                        p(a0, r + 1.0, 0.0),
+                    ],
+                    style::ring_color((a0 + a1) / 2.0),
+                );
             }
         }
-        let rotation = if self.settings.north_lock { 0.0 } else { (self.yaw as f64).to_radians() + std::f64::consts::PI };
+        let rotation = if self.settings.north_lock {
+            0.0
+        } else {
+            (self.yaw as f64).to_radians() + std::f64::consts::PI
+        };
         // The texture still covers the configured range. Match its marker projection.
         let bpp = self.mini_bpp * f64::from(original / s);
         let v = View {
@@ -3678,7 +4472,11 @@ impl State {
             let lim = half - margin;
             if round {
                 let d = (dx * dx + dy * dy).sqrt();
-                if d > lim { ([cx + dx / d * lim, cy + dy / d * lim], false) } else { ([cx + dx, cy + dy], true) }
+                if d > lim {
+                    ([cx + dx / d * lim, cy + dy / d * lim], false)
+                } else {
+                    ([cx + dx, cy + dy], true)
+                }
             } else {
                 let inside = dx.abs() <= lim && dy.abs() <= lim;
                 ([cx + dx.clamp(-lim, lim), cy + dy.clamp(-lim, lim)], inside)
@@ -3728,7 +4526,12 @@ impl State {
         arrow(host, batch, [cx, cy], d, 4.5, 0xFFFF_FFFF);
         // Compass: N always, E / S / W too with the compass on; they ride the rim as the map turns.
         let letters: &[(&str, f32, u32)] = if self.settings.compass {
-            &[(COMPASS[4], 0.0, 0xFF5555), (COMPASS[6], -0.5, 0xE0E0E0), (COMPASS[0], 1.0, 0xE0E0E0), (COMPASS[2], 0.5, 0xE0E0E0)]
+            &[
+                (COMPASS[4], 0.0, 0xFF5555),
+                (COMPASS[6], -0.5, 0xE0E0E0),
+                (COMPASS[0], 1.0, 0xE0E0E0),
+                (COMPASS[2], 0.5, 0xE0E0E0),
+            ]
         } else {
             &[(COMPASS[4], 0.0, 0xFF5555)]
         };
@@ -3739,17 +4542,32 @@ impl State {
             let (sn, cn) = (rotation as f32 + turn * std::f32::consts::PI).sin_cos();
             let p = [cx - sn * (half - 5.0), cy - cn * (half - 5.0)];
             let w = host.text_width(t);
-            host.fill(batch, [p[0] - w / 2.0 - 1.5, p[1] - 5.0, w + 3.0, 9.0], 0x9000_0000);
+            host.fill(
+                batch,
+                [p[0] - w / 2.0 - 1.5, p[1] - 5.0, w + 3.0, 9.0],
+                0x9000_0000,
+            );
             host.text(batch, t, [p[0] - w / 2.0, p[1] - 4.0], rgb, false);
         }
         // The layer badge in the minimap's top-left corner (the cave tint tells it at a glance; this says which).
         if let Some(badge) = self.layer_badge() {
-            let at = if round { [mx + s * 0.15 - 1.0, my + s * 0.15 - 1.0] } else { [mx + 1.0, my + 1.0] };
+            let at = if round {
+                [mx + s * 0.15 - 1.0, my + s * 0.15 - 1.0]
+            } else {
+                [mx + 1.0, my + 1.0]
+            };
             self.draw_badge(host, batch, badge, at);
         }
         // Info block under the map: one panel, centred under the frame or flush with one of its edges.
         if !block_lines.is_empty() {
-            let bl = infoblock::layout(&block_lines, [x, y, s + 4.0, s + 4.0], infoblock::Align::of(self.settings.info_align), true, batch.width, &width);
+            let bl = infoblock::layout(
+                &block_lines,
+                [x, y, s + 4.0, s + 4.0],
+                infoblock::Align::of(self.settings.info_align),
+                true,
+                batch.width,
+                &width,
+            );
             draw_info_block(host, batch, &bl);
         }
     }
@@ -3757,7 +4575,15 @@ impl State {
     /// The info block's lines: the switched-on info lines, then the hostile warning (`sample`: a made-up one for
     /// the settings preview when no hostile is near).
     fn info_block_lines(&self, sample: bool) -> Vec<infoblock::Line> {
-        let mut out: Vec<infoblock::Line> = self.info.iter().map(|t| infoblock::Line { text: t.clone(), icon: false, color: WHITE }).collect();
+        let mut out: Vec<infoblock::Line> = self
+            .info
+            .iter()
+            .map(|t| infoblock::Line {
+                text: t.clone(),
+                icon: false,
+                color: WHITE,
+            })
+            .collect();
         let (n, near) = match (self.radar.hostile_count, self.radar.nearest) {
             (n, Some(d)) if n > 0 && self.settings.radar => (n, d),
             _ if sample => (2, 21.0),
@@ -3766,8 +4592,13 @@ impl State {
         if n > 0 && self.settings.hostile < 2 {
             let l = self.lang();
             let unit = lang::builtin(l, "megamap.unit.m").unwrap_or("m");
-            let word = (self.settings.hostile == 1).then(|| lang::builtin(l, "megamap.hostile_word").unwrap_or("Hostile"));
-            out.push(infoblock::Line { text: infoblock::hostile_line(n, near, unit, word), icon: self.settings.hostile == 0, color: HOSTILE_RED });
+            let word = (self.settings.hostile == 1)
+                .then(|| lang::builtin(l, "megamap.hostile_word").unwrap_or("Hostile"));
+            out.push(infoblock::Line {
+                text: infoblock::hostile_line(n, near, unit, word),
+                icon: self.settings.hostile == 0,
+                color: HOSTILE_RED,
+            });
         }
         out
     }
@@ -3787,19 +4618,34 @@ impl State {
             let (c, bpp, size, img) = self.world_img;
             let k = bpp / self.ui.bpp;
             let (w, h) = (size[0] as f64 * k, size[1] as f64 * k);
-            let tl = self.ui.screen_of(c[0] - size[0] as f64 / 2.0 * bpp, c[1] - size[1] as f64 / 2.0 * bpp);
+            let tl = self.ui.screen_of(
+                c[0] - size[0] as f64 / 2.0 * bpp,
+                c[1] - size[1] as f64 / 2.0 * bpp,
+            );
             let off = self.preview.world_off as f32;
-            host.sprite(b, MOD_IMAGE, [0.0, off, img[0], img[1]], [tl[0], tl[1], w as f32, h as f32]);
+            host.sprite(
+                b,
+                MOD_IMAGE,
+                [0.0, off, img[0], img[1]],
+                [tl[0], tl[1], w as f32, h as f32],
+            );
         }
         let ui = &self.ui;
-        let inside = |p: [f32; 2]| p[0] >= sc.x && p[1] >= sc.y + 14.0 && p[0] < sc.x + sc.w && p[1] < sc.y + sc.h - 12.0;
+        let inside = |p: [f32; 2]| {
+            p[0] >= sc.x && p[1] >= sc.y + 14.0 && p[0] < sc.x + sc.w && p[1] < sc.y + sc.h - 12.0
+        };
         // Trail.
         if self.settings.trail {
             // Zoomed out, many points fall on one pixel: a dot is drawn once it is a pixel away from the last.
             let mut last = [f32::MIN; 2];
             for (a, c) in self.trail.segments() {
-                let (pa, pc) = (ui.screen_of(a[0] as f64 + 0.5, a[2] as f64 + 0.5), ui.screen_of(c[0] as f64 + 0.5, c[2] as f64 + 0.5));
-                if (inside(pa) || inside(pc)) && ((pa[0] - last[0]).abs() >= 1.0 || (pa[1] - last[1]).abs() >= 1.0) {
+                let (pa, pc) = (
+                    ui.screen_of(a[0] as f64 + 0.5, a[2] as f64 + 0.5),
+                    ui.screen_of(c[0] as f64 + 0.5, c[2] as f64 + 0.5),
+                );
+                if (inside(pa) || inside(pc))
+                    && ((pa[0] - last[0]).abs() >= 1.0 || (pa[1] - last[1]).abs() >= 1.0)
+                {
                     host.fill(b, [pa[0] - 0.5, pa[1] - 0.5, 1.5, 1.5], 0xD0FF_E082);
                     last = pa;
                 }
@@ -3808,7 +4654,10 @@ impl State {
         // Waypoints (of the dimension shown) with their names when zoomed in enough not to clutter.
         let vd = self.view_dim.as_deref();
         let wps = self.waypoints.list.iter().filter(|w| {
-            w.visible && vd.map_or(w.dimension == self.dim, |d| store::sanitize(&w.dimension) == d)
+            w.visible
+                && vd.map_or(w.dimension == self.dim, |d| {
+                    store::sanitize(&w.dimension) == d
+                })
         });
         for w in wps {
             let p = ui.screen_of(w.x as f64 + 0.5, w.z as f64 + 0.5);
@@ -3818,7 +4667,11 @@ impl State {
             waypoint_icon(host, b, w, p, true);
             if ui.bpp <= 8.0 {
                 let tw = host.text_width(&w.name);
-                host.fill(b, [p[0] - tw / 2.0 - 2.0, p[1] + 7.0, tw + 4.0, 10.0], 0x8000_0000);
+                host.fill(
+                    b,
+                    [p[0] - tw / 2.0 - 2.0, p[1] + 7.0, tw + 4.0, 10.0],
+                    0x8000_0000,
+                );
                 host.text(b, &w.name, [p[0] - tw / 2.0, p[1] + 8.0], WHITE, true);
             }
         }
@@ -3844,7 +4697,10 @@ impl State {
         host.fill(b, [sc.x, sc.y, sc.w, 14.0], pal.panel);
         let cb = ui.cursor_block();
         let shown_dim = match &self.view_dim {
-            Some(d) => tr.f("megamap.ui.viewing", &[&waypoints::short_dim(d), &waypoints::short_dim(&self.dim)]),
+            Some(d) => tr.f(
+                "megamap.ui.viewing",
+                &[&waypoints::short_dim(d), &waypoints::short_dim(&self.dim)],
+            ),
             None => self.tname("dimension", &self.dim),
         };
         let scale = if ui.bpp >= 1.0 {
@@ -3852,8 +4708,21 @@ impl State {
         } else {
             tr.f("megamap.ui.scale_frac", &[&format!("{:.0}", 1.0 / ui.bpp)])
         };
-        let tag = if self.view_dim.is_none() { self.layer_tag() } else { String::new() };
-        let top = tr.f("megamap.ui.top", &[&format!("{shown_dim}{tag}"), &cb[0], &cb[1], &format!("{:.0}", self.explored), &scale]);
+        let tag = if self.view_dim.is_none() {
+            self.layer_tag()
+        } else {
+            String::new()
+        };
+        let top = tr.f(
+            "megamap.ui.top",
+            &[
+                &format!("{shown_dim}{tag}"),
+                &cb[0],
+                &cb[1],
+                &format!("{:.0}", self.explored),
+                &scale,
+            ],
+        );
         host.text(b, &top, [sc.x + 4.0, sc.y + 3.0], pal.text, pal.shadow);
         // The layer badge under the top bar's left end, as on the minimap.
         let mut tooltip: Option<String> = None;
@@ -3873,9 +4742,21 @@ impl State {
                 ui::Button::Clouds => self.settings.clouds && self.settings.fog,
                 ui::Button::Relief => self.settings.relief > 0,
                 ui::Button::Grid => self.settings.grid > 0,
-                ui::Button::Settings => ui.panel.as_ref().is_some_and(|p| p.kind == ui::PanelKind::Settings),
-                ui::Button::Entities => ui.panel.as_ref().is_some_and(|p| p.kind == ui::PanelKind::Entities),
-                ui::Button::Dimension => self.view_dim.is_some() || ui.panel.as_ref().is_some_and(|p| p.kind == ui::PanelKind::Dimensions),
+                ui::Button::Settings => ui
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.kind == ui::PanelKind::Settings),
+                ui::Button::Entities => ui
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.kind == ui::PanelKind::Entities),
+                ui::Button::Dimension => {
+                    self.view_dim.is_some()
+                        || ui
+                            .panel
+                            .as_ref()
+                            .is_some_and(|p| p.kind == ui::PanelKind::Dimensions)
+                }
                 _ => false,
             };
             let hover = r.contains(mouse);
@@ -3888,7 +4769,13 @@ impl State {
             frame_rect(host, b, r.arr(), look.border);
             // A 16x16 line icon from the code (the .hnmod has no textures); the letter is only the tooltip's.
             let _ = label;
-            draw_icon(host, b, icons::TOOLBAR[i], [r.x + (r.w - 16.0) / 2.0, r.y + (r.h - 16.0) / 2.0], look.icon);
+            draw_icon(
+                host,
+                b,
+                icons::TOOLBAR[i],
+                [r.x + (r.w - 16.0) / 2.0, r.y + (r.h - 16.0) / 2.0],
+                look.icon,
+            );
             if on {
                 host.fill(b, [r.x + 2.0, r.y + r.h - 2.0, r.w - 4.0, 1.0], ACCENT);
             }
@@ -3898,10 +4785,16 @@ impl State {
         }
         // Waypoint list.
         if ui.list_open {
-            let key_changed = self.rows_key.0 != self.waypoints.generation || self.rows_key.1 != ui.search || self.rows_key.2 != self.dim;
+            let key_changed = self.rows_key.0 != self.waypoints.generation
+                || self.rows_key.1 != ui.search
+                || self.rows_key.2 != self.dim;
             if key_changed {
                 self.rows = ui.filtered(&self.waypoints);
-                self.rows_key = (self.waypoints.generation, ui.search.clone(), self.dim.clone());
+                self.rows_key = (
+                    self.waypoints.generation,
+                    ui.search.clone(),
+                    self.dim.clone(),
+                );
             }
             let ui = &self.ui;
             let l = ui.list_rect();
@@ -3909,18 +4802,48 @@ impl State {
             frame_rect(host, b, l.arr(), pal.border);
             let sr = ui.search_rect();
             host.fill(b, sr.arr(), 0xFF08_0A0C);
-            frame_rect(host, b, sr.arr(), if ui.search_focus { ACCENT } else { 0xFF30_3540 });
+            frame_rect(
+                host,
+                b,
+                sr.arr(),
+                if ui.search_focus { ACCENT } else { 0xFF30_3540 },
+            );
             if ui.search.is_empty() && !ui.search_focus {
-                host.text(b, &tr.t("megamap.ui.search"), [sr.x + 3.0, sr.y + 3.0], 0x707480, false);
+                host.text(
+                    b,
+                    &tr.t("megamap.ui.search"),
+                    [sr.x + 3.0, sr.y + 3.0],
+                    0x707480,
+                    false,
+                );
             } else {
-                let caret = if ui.search_focus && (now_ms() / 500) % 2 == 0 { "_" } else { "" };
-                host.text(b, &format!("{}{caret}", ui.search), [sr.x + 3.0, sr.y + 3.0], WHITE, false);
+                let caret = if ui.search_focus && (now_ms() / 500) % 2 == 0 {
+                    "_"
+                } else {
+                    ""
+                };
+                host.text(
+                    b,
+                    &format!("{}{caret}", ui.search),
+                    [sr.x + 3.0, sr.y + 3.0],
+                    WHITE,
+                    false,
+                );
             }
             // Deaths sort last: a thin rule marks where their group starts.
-            let first_death = self.rows.iter().position(|&i| self.waypoints.list.get(i).is_some_and(|w| w.kind == waypoints::Kind::Death));
+            let first_death = self.rows.iter().position(|&i| {
+                self.waypoints
+                    .list
+                    .get(i)
+                    .is_some_and(|w| w.kind == waypoints::Kind::Death)
+            });
             for slot in 0..ui.list_rows() {
-                let Some(&i) = self.rows.get(ui.scroll + slot) else { break };
-                let Some(w) = self.waypoints.list.get(i) else { break };
+                let Some(&i) = self.rows.get(ui.scroll + slot) else {
+                    break;
+                };
+                let Some(w) = self.waypoints.list.get(i) else {
+                    break;
+                };
                 let r = ui.row_rect(slot);
                 if first_death == Some(ui.scroll + slot) && ui.scroll + slot > 0 {
                     host.fill(b, [r.x + 2.0, r.y, r.w - 4.0, 1.0], 0xFF80_3030);
@@ -3929,26 +4852,62 @@ impl State {
                     host.fill(b, r.arr(), 0x40FF_FFFF);
                 }
                 host.fill(b, [r.x + 2.0, r.y + 3.0, 6.0, 6.0], w.argb());
-                let d = ((w.x as f64 + 0.5 - self.player[0]).powi(2) + (w.z as f64 + 0.5 - self.player[2]).powi(2)).sqrt();
+                let d = ((w.x as f64 + 0.5 - self.player[0]).powi(2)
+                    + (w.z as f64 + 0.5 - self.player[2]).powi(2))
+                .sqrt();
                 let dist = distance_label(d);
                 let dw = host.text_width(&dist);
                 let mut name = w.name.clone();
                 while !name.is_empty() && host.text_width(&name) > r.w - dw - 28.0 {
                     name.pop();
                 }
-                host.text(b, &name, [r.x + 11.0, r.y + 2.0], if w.visible { pal.text } else { 0x707480 }, false);
+                host.text(
+                    b,
+                    &name,
+                    [r.x + 11.0, r.y + 2.0],
+                    if w.visible { pal.text } else { 0x707480 },
+                    false,
+                );
                 host.text(b, &dist, [r.x + r.w - dw - 14.0, r.y + 2.0], pal.dim, false);
                 let e = ui.row_edit_rect(slot);
-                host.fill(b, e.arr(), if e.contains(mouse) { ACCENT } else { 0xFF30_3540 });
+                host.fill(
+                    b,
+                    e.arr(),
+                    if e.contains(mouse) {
+                        ACCENT
+                    } else {
+                        0xFF30_3540
+                    },
+                );
                 host.text(b, "e", [e.x + 2.5, e.y + 1.0], WHITE, false);
             }
             if self.rows.is_empty() {
-                host.text(b, &tr.t("megamap.ui.no_waypoints"), [l.x + 6.0, l.y + 20.0], 0x707480, false);
+                host.text(
+                    b,
+                    &tr.t("megamap.ui.no_waypoints"),
+                    [l.x + 6.0, l.y + 20.0],
+                    0x707480,
+                    false,
+                );
             }
             let nb = ui.new_button_rect();
-            host.fill(b, nb.arr(), if nb.contains(mouse) { pal.panel_hi } else { pal.field });
+            host.fill(
+                b,
+                nb.arr(),
+                if nb.contains(mouse) {
+                    pal.panel_hi
+                } else {
+                    pal.field
+                },
+            );
             let t = &tr.t("megamap.ui.new_wp");
-            host.text(b, t, [nb.x + (nb.w - host.text_width(t)) / 2.0, nb.y + 3.0], pal.text, false);
+            host.text(
+                b,
+                t,
+                [nb.x + (nb.w - host.text_width(t)) / 2.0, nb.y + 3.0],
+                pal.text,
+                false,
+            );
         }
         self.draw_panel(host, b, mouse, &pal);
         let ui = &self.ui;
@@ -3960,7 +4919,11 @@ impl State {
             let wp = m.wp.and_then(|i| self.waypoints.list.get(i));
             if let Some(w) = wp {
                 // The waypoint's name over its entries, its colour beside it.
-                host.fill(b, [r.x + 2.0, r.y + 2.0, r.w - 4.0, ui::ROW - 1.0], 0xFF24_2830);
+                host.fill(
+                    b,
+                    [r.x + 2.0, r.y + 2.0, r.w - 4.0, ui::ROW - 1.0],
+                    0xFF24_2830,
+                );
                 host.fill(b, [r.x + 5.0, r.y + 4.0, 6.0, 6.0], w.argb());
                 let (name, _) = ui::fit(&w.name, r.w - 20.0, &|t| host.text_width(t));
                 host.text(b, &name, [r.x + 14.0, r.y + 4.0], WHITE, false);
@@ -3970,14 +4933,25 @@ impl State {
                 if ir.contains(mouse) {
                     host.fill(b, ir.arr(), 0x40FF_FFFF);
                 }
-                let ink = if *item == ui::MenuItem::WpDelete { 0xFF_8A80 } else { WHITE };
-                host.text(b, &tr.t(item.key(wp.is_none_or(|w| w.visible))), [ir.x + 3.0, ir.y + 2.0], ink, false);
+                let ink = if *item == ui::MenuItem::WpDelete {
+                    0xFF_8A80
+                } else {
+                    WHITE
+                };
+                host.text(
+                    b,
+                    &tr.t(item.key(wp.is_none_or(|w| w.visible))),
+                    [ir.x + 3.0, ir.y + 2.0],
+                    ink,
+                    false,
+                );
             }
         }
         // The toolbar's tooltip over the open panel and the menu (drawn before them it hid under the panel's rows).
         // Over the toolbar: every button's name beside it at once (0.3.11), the hovered one bright, so the icons
         // need no guessing and no hunting one tooltip at a time.
-        let over_bar = ui.edit.is_none() && (0..BUTTONS.len()).any(|i| ui.button_rect(i).contains(mouse));
+        let over_bar =
+            ui.edit.is_none() && (0..BUTTONS.len()).any(|i| ui.button_rect(i).contains(mouse));
         if over_bar {
             for (i, (_, _, tip)) in BUTTONS.iter().enumerate() {
                 let r = ui.button_rect(i);
@@ -3985,14 +4959,22 @@ impl State {
                 let tw = host.text_width(&t);
                 let (tx, ty) = (r.x - tw - 7.0, r.y + (r.h - 8.0) / 2.0);
                 let hover = r.contains(mouse);
-                host.fill(b, [tx - 3.0, ty - 2.0, tw + 6.0, 12.0], if hover { 0xF020_3040 } else { 0xD010_1010 });
+                host.fill(
+                    b,
+                    [tx - 3.0, ty - 2.0, tw + 6.0, 12.0],
+                    if hover { 0xF020_3040 } else { 0xD010_1010 },
+                );
                 host.text(b, &t, [tx, ty], if hover { WHITE } else { GREY }, true);
             }
         }
         if let Some(t) = tooltip.as_deref().filter(|_| !over_bar) {
             let tw = host.text_width(t);
             let (tx, ty) = ((mouse[0] - tw - 8.0).max(sc.x + 4.0), mouse[1] + 2.0);
-            let ty = if tx > mouse[0] - tw - 8.0 { ty + 12.0 } else { ty };
+            let ty = if tx > mouse[0] - tw - 8.0 {
+                ty + 12.0
+            } else {
+                ty
+            };
             host.fill(b, [tx - 3.0, ty - 2.0, tw + 6.0, 12.0], 0xF010_1010);
             host.text(b, t, [tx, ty], WHITE, true);
         }
@@ -4002,20 +4984,45 @@ impl State {
             let d = ui.dialog_rect();
             host.fill(b, d.arr(), 0xF818_1B20);
             frame_rect(host, b, d.arr(), ACCENT);
-            let title = &tr.t(if e.index.is_some() { "megamap.ui.edit_wp" } else { "megamap.ui.new_wp_title" });
+            let title = &tr.t(if e.index.is_some() {
+                "megamap.ui.edit_wp"
+            } else {
+                "megamap.ui.new_wp_title"
+            });
             host.text(b, title, [d.x + 6.0, d.y + 5.0], WHITE, true);
             let coords = format!("{} {} {}", e.draft.x, e.draft.y, e.draft.z);
-            host.text(b, &coords, [d.x + d.w - host.text_width(&coords) - 6.0, d.y + 5.0], GREY, false);
+            host.text(
+                b,
+                &coords,
+                [d.x + d.w - host.text_width(&coords) - 6.0, d.y + 5.0],
+                GREY,
+                false,
+            );
             let caret = if (now_ms() / 500) % 2 == 0 { "_" } else { "" };
             // The name field, then the colours and the icons laid out to pick with one click, then the box.
             let f = ui.dialog_field(0);
             host.fill(b, f.arr(), 0xFF08_0A0C);
             frame_rect(host, b, f.arr(), 0xFF40_4650);
             if e.draft.name.is_empty() {
-                host.text(b, &tr.t("megamap.edit.name_label"), [f.x + 4.0, f.y + 4.0], 0x606470, false);
+                host.text(
+                    b,
+                    &tr.t("megamap.edit.name_label"),
+                    [f.x + 4.0, f.y + 4.0],
+                    0x606470,
+                    false,
+                );
             }
-            host.text(b, &format!("{}{caret}", e.draft.name), [f.x + 4.0, f.y + 4.0], WHITE, false);
-            for (row, key) in [(1usize, "megamap.edit.color_label"), (2, "megamap.edit.icon_label")] {
+            host.text(
+                b,
+                &format!("{}{caret}", e.draft.name),
+                [f.x + 4.0, f.y + 4.0],
+                WHITE,
+                false,
+            );
+            for (row, key) in [
+                (1usize, "megamap.edit.color_label"),
+                (2, "megamap.edit.icon_label"),
+            ] {
                 let f = ui.dialog_field(row);
                 host.text(b, &tr.t(key), [f.x + 1.0, f.y + 4.0], GREY, false);
             }
@@ -4023,14 +5030,28 @@ impl State {
                 let r = ui.dialog_swatch(i);
                 let on = e.draft.color % color::PALETTE.len() == i;
                 if on || r.contains(mouse) {
-                    host.fill(b, [r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0], if on { WHITE | 0xFF00_0000 } else { 0xFF70_7480 });
+                    host.fill(
+                        b,
+                        [r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0],
+                        if on { WHITE | 0xFF00_0000 } else { 0xFF70_7480 },
+                    );
                 }
                 host.fill(b, r.arr(), color::PALETTE[i]);
             }
             for i in 0..ICONS.len() {
                 let r = ui.dialog_icon(i);
                 let on = e.draft.icon % ICONS.len() == i;
-                host.fill(b, r.arr(), if on { 0xFF30_3642 } else if r.contains(mouse) { PANEL_LIGHT } else { 0xFF20_242A });
+                host.fill(
+                    b,
+                    r.arr(),
+                    if on {
+                        0xFF30_3642
+                    } else if r.contains(mouse) {
+                        PANEL_LIGHT
+                    } else {
+                        0xFF20_242A
+                    },
+                );
                 if on {
                     frame_rect(host, b, r.arr(), ACCENT);
                 }
@@ -4051,14 +5072,34 @@ impl State {
             if e.draft.visible {
                 host.fill(b, [bx[0] + 2.0, bx[1] + 2.0, 6.0, 6.0], ACCENT);
             }
-            host.text(b, &tr.t("megamap.edit.visible_label"), [f.x + 16.0, f.y + 4.0], WHITE, false);
+            host.text(
+                b,
+                &tr.t("megamap.edit.visible_label"),
+                [f.x + 16.0, f.y + 4.0],
+                WHITE,
+                false,
+            );
             for (i, label) in EDIT_BUTTONS.iter().enumerate() {
                 let label = &tr.t(label);
                 let r = ui.dialog_button(i);
                 let disabled = i == 1 && e.index.is_none();
-                host.fill(b, r.arr(), if r.contains(mouse) && !disabled { PANEL_LIGHT } else { 0xFF20_242A });
+                host.fill(
+                    b,
+                    r.arr(),
+                    if r.contains(mouse) && !disabled {
+                        PANEL_LIGHT
+                    } else {
+                        0xFF20_242A
+                    },
+                );
                 frame_rect(host, b, r.arr(), 0xFF40_4650);
-                host.text(b, label, [r.x + (r.w - host.text_width(label)) / 2.0, r.y + 3.0], if disabled { 0x606470 } else { WHITE }, false);
+                host.text(
+                    b,
+                    label,
+                    [r.x + (r.w - host.text_width(label)) / 2.0, r.y + 3.0],
+                    if disabled { 0x606470 } else { WHITE },
+                    false,
+                );
             }
         }
         // Hint line.
@@ -4066,17 +5107,19 @@ impl State {
         host.text(
             b,
             // What the mouse can do where it is.
-            &tr.t(if ui.entity_preview_rect().is_some_and(|r| r.contains(mouse)) {
-                "megamap.ui.help_preview"
-            } else if ui.list_open && ui.list_rect().contains(mouse) {
-                "megamap.ui.help_list"
-            } else if ui.panel.is_some() && ui.panel_rect().contains(mouse) {
-                "megamap.ui.help_panel"
-            } else if ui.waypoint_at(mouse, &self.waypoints).is_some() {
-                "megamap.ui.help_wp"
-            } else {
-                "megamap.ui.help"
-            }),
+            &tr.t(
+                if ui.entity_preview_rect().is_some_and(|r| r.contains(mouse)) {
+                    "megamap.ui.help_preview"
+                } else if ui.list_open && ui.list_rect().contains(mouse) {
+                    "megamap.ui.help_list"
+                } else if ui.panel.is_some() && ui.panel_rect().contains(mouse) {
+                    "megamap.ui.help_panel"
+                } else if ui.waypoint_at(mouse, &self.waypoints).is_some() {
+                    "megamap.ui.help_wp"
+                } else {
+                    "megamap.ui.help"
+                },
+            ),
             [sc.x + 4.0, sc.y + sc.h - 10.0],
             pal.dim,
             false,
@@ -4104,7 +5147,11 @@ impl State {
                     *names = (Some(l), HashMap::new());
                 }
                 entities::list_named(&self.seen, &p.search, p.category(), &mut |k| {
-                    names.1.entry(k.to_string()).or_insert_with(|| self.tname("entity", k)).clone()
+                    names
+                        .1
+                        .entry(k.to_string())
+                        .or_insert_with(|| self.tname("entity", k))
+                        .clone()
                 })
             }
             Some(p) if p.kind == ui::PanelKind::Dimensions => {
@@ -4135,7 +5182,9 @@ impl State {
         let tabs: Vec<String> = match p.kind {
             ui::PanelKind::Settings => settings::TAB_NAMES.iter().map(|t| tr.t(t)).collect(),
             ui::PanelKind::Entities if p.selected.is_none() => {
-                std::iter::once(tr.t("megamap.ui.all")).chain(entities::Category::ALL.iter().map(|c| tr.t(c.name_key()))).collect()
+                std::iter::once(tr.t("megamap.ui.all"))
+                    .chain(entities::Category::ALL.iter().map(|c| tr.t(c.name_key())))
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -4149,28 +5198,83 @@ impl State {
         for (i, t) in tabs.iter().enumerate() {
             let tb = ui.panel_tab_rect(i);
             let on = p.tab == i;
-            host.fill(b, tb.arr(), if on { pal.panel_hi } else if tb.contains(mouse) { pal.field } else { pal.panel });
+            host.fill(
+                b,
+                tb.arr(),
+                if on {
+                    pal.panel_hi
+                } else if tb.contains(mouse) {
+                    pal.field
+                } else {
+                    pal.panel
+                },
+            );
             if on {
                 host.fill(b, [tb.x, tb.y + tb.h - 1.0, tb.w, 1.0], ACCENT);
             }
             let (t, _) = ui::fit(t, tb.w - 2.0, &width);
-            host.text(b, &t, [tb.x + (tb.w - host.text_width(&t)) / 2.0, tb.y + 2.0], pal.text, false);
+            host.text(
+                b,
+                &t,
+                [tb.x + (tb.w - host.text_width(&t)) / 2.0, tb.y + 2.0],
+                pal.text,
+                false,
+            );
         }
         let cr = ui.panel_close_rect();
-        host.fill(b, cr.arr(), if cr.contains(mouse) { 0xFFC6_2828 } else { pal.field });
+        host.fill(
+            b,
+            cr.arr(),
+            if cr.contains(mouse) {
+                0xFFC6_2828
+            } else {
+                pal.field
+            },
+        );
         host.text(b, "x", [cr.x + 3.0, cr.y + 1.0], WHITE, false);
         if let Some(sr) = ui.panel_search_rect() {
             host.fill(b, sr.arr(), pal.field);
-            frame_rect(host, b, sr.arr(), if p.search_focus { ACCENT } else { pal.border });
-            let caret = if p.search_focus && (now_ms() / 500) % 2 == 0 { "_" } else { "" };
-            let hint = tr.t(if p.kind == ui::PanelKind::Settings { "megamap.ui.search_settings" } else { "megamap.ui.search" });
-            let t = if p.search.is_empty() && !p.search_focus { hint } else { format!("{}{caret}", p.search) };
-            host.text(b, &t, [sr.x + 3.0, sr.y + 2.0], if p.search.is_empty() { pal.dim } else { pal.text }, false);
+            frame_rect(
+                host,
+                b,
+                sr.arr(),
+                if p.search_focus { ACCENT } else { pal.border },
+            );
+            let caret = if p.search_focus && (now_ms() / 500) % 2 == 0 {
+                "_"
+            } else {
+                ""
+            };
+            let hint = tr.t(if p.kind == ui::PanelKind::Settings {
+                "megamap.ui.search_settings"
+            } else {
+                "megamap.ui.search"
+            });
+            let t = if p.search.is_empty() && !p.search_focus {
+                hint
+            } else {
+                format!("{}{caret}", p.search)
+            };
+            host.text(
+                b,
+                &t,
+                [sr.x + 3.0, sr.y + 2.0],
+                if p.search.is_empty() {
+                    pal.dim
+                } else {
+                    pal.text
+                },
+                false,
+            );
         }
         // The canonical (English) labels tell what differs from the defaults; the rows show the words in the map's
         // language.
         let labels = self.settings.buttons();
-        let defaults = if p.kind == ui::PanelKind::Settings { Settings::default().buttons() } else { Vec::new() };
+        let defaults = if p.kind == ui::PanelKind::Settings {
+            Settings::default().buttons()
+        } else {
+            Vec::new()
+        };
         let mut tooltip: Option<String> = None;
         let len = ui.panel_len();
         for slot in 0..ui.panel_slots() {
@@ -4185,8 +5289,24 @@ impl State {
             let boxes = |host: &dyn Host, b: &mut HudBatch, marks: [(&str, bool); 2]| {
                 for (k, (m, on)) in marks.iter().enumerate() {
                     let br = ui.panel_row_box(slot, k);
-                    host.fill(b, br.arr(), if br.contains(mouse) { pal.panel_hi } else if *on { 0xFF2E_7D32 } else { pal.field });
-                    host.text(b, m, [br.x + (br.w - host.text_width(m)) / 2.0, br.y + 1.0], WHITE, false);
+                    host.fill(
+                        b,
+                        br.arr(),
+                        if br.contains(mouse) {
+                            pal.panel_hi
+                        } else if *on {
+                            0xFF2E_7D32
+                        } else {
+                            pal.field
+                        },
+                    );
+                    host.text(
+                        b,
+                        m,
+                        [br.x + (br.w - host.text_width(m)) / 2.0, br.y + 1.0],
+                        WHITE,
+                        false,
+                    );
                 }
             };
             let text_w = rr.w - 30.0;
@@ -4204,19 +5324,56 @@ impl State {
                         if folded {
                             // Pointing right.
                             for k in 0..3 {
-                                host.fill(b, [cx - 2.0 + k as f32, cy - 2.5 + k as f32, 1.0, 5.0 - 2.0 * k as f32], ink);
+                                host.fill(
+                                    b,
+                                    [
+                                        cx - 2.0 + k as f32,
+                                        cy - 2.5 + k as f32,
+                                        1.0,
+                                        5.0 - 2.0 * k as f32,
+                                    ],
+                                    ink,
+                                );
                             }
                         } else {
                             // Pointing down.
                             for k in 0..3 {
-                                host.fill(b, [cx - 2.5 + k as f32, cy - 1.5 + k as f32, 5.0 - 2.0 * k as f32, 1.0], ink);
+                                host.fill(
+                                    b,
+                                    [
+                                        cx - 2.5 + k as f32,
+                                        cy - 1.5 + k as f32,
+                                        5.0 - 2.0 * k as f32,
+                                        1.0,
+                                    ],
+                                    ink,
+                                );
                             }
                         }
-                        let name = if folded { format!("{} ({})", tr.t(h), settings::group_len(p.cat, h)) } else { tr.t(h) };
+                        let name = if folded {
+                            format!("{} ({})", tr.t(h), settings::group_len(p.cat, h))
+                        } else {
+                            tr.t(h)
+                        };
                         let (h, _) = ui::fit(&name, rr.w - 14.0, &width);
                         let tw = host.text_width(&h);
-                        host.text(b, &h, [rr.x + 11.0, rr.y + 3.0], ACCENT & 0x00FF_FFFF, false);
-                        host.fill(b, [rr.x + tw + 15.0, rr.y + ROW_PX / 2.0 + 1.0, (rr.w - tw - 17.0).max(0.0), 1.0], pal.border);
+                        host.text(
+                            b,
+                            &h,
+                            [rr.x + 11.0, rr.y + 3.0],
+                            ACCENT & 0x00FF_FFFF,
+                            false,
+                        );
+                        host.fill(
+                            b,
+                            [
+                                rr.x + tw + 15.0,
+                                rr.y + ROW_PX / 2.0 + 1.0,
+                                (rr.w - tw - 17.0).max(0.0),
+                                1.0,
+                            ],
+                            pal.border,
+                        );
                     }
                     Some(&settings::Row::Item(flat)) => {
                         // A dot marks a setting that differs from the default.
@@ -4224,7 +5381,8 @@ impl State {
                             host.fill(b, [rr.x + 3.0, rr.y + 5.0, 3.0, 3.0], ACCENT);
                         }
                         let (name, value) = self.settings.item(flat, &tr);
-                        let boxed = (settings::INFO_FIRST..settings::INFO_FIRST + Info::ALL.len()).contains(&flat);
+                        let boxed = (settings::INFO_FIRST..settings::INFO_FIRST + Info::ALL.len())
+                            .contains(&flat);
                         let slider = self.settings.slider(flat);
                         // Name left, value right-aligned before the slider track or the arrow boxes.
                         let right = match slider {
@@ -4236,26 +5394,49 @@ impl State {
                         host.text(b, &row.name, [rr.x + 9.0, rr.y + 2.0], pal.text, false);
                         if !row.value.is_empty() {
                             let vx = right - host.text_width(&row.value);
-                            host.text(b, &row.value, [vx, rr.y + 2.0], pal.dim | 0xFF00_0000, false);
+                            host.text(
+                                b,
+                                &row.value,
+                                [vx, rr.y + 2.0],
+                                pal.dim | 0xFF00_0000,
+                                false,
+                            );
                         }
                         if row.cut && rr.contains(mouse) {
-                            tooltip = Some(if value.is_empty() { name.clone() } else { format!("{name}: {value}") });
+                            tooltip = Some(if value.is_empty() {
+                                name.clone()
+                            } else {
+                                format!("{name}: {value}")
+                            });
                         }
                         if let Some((pos, steps)) = slider {
                             // A track with the knob right; a click on the track sets the step.
                             let tr = ui.panel_slider_rect(slot);
                             let cy = (tr.y + tr.h / 2.0).round();
                             host.fill(b, [tr.x, cy - 1.0, tr.w, 2.0], pal.border);
-                            let f = if steps > 1 { pos as f32 / (steps - 1) as f32 } else { 0.0 };
+                            let f = if steps > 1 {
+                                pos as f32 / (steps - 1) as f32
+                            } else {
+                                0.0
+                            };
                             host.fill(b, [tr.x, cy - 1.0, tr.w * f, 2.0], ACCENT);
                             // Ticks only where they stay apart (the 65-step reach slider gets none).
                             for k in 0..if steps <= 17 { steps } else { 0 } {
-                                let x = (tr.x + tr.w * k as f32 / (steps - 1).max(1) as f32).round();
+                                let x =
+                                    (tr.x + tr.w * k as f32 / (steps - 1).max(1) as f32).round();
                                 host.fill(b, [x, cy + 2.0, 1.0, 2.0], pal.dim | 0xFF00_0000);
                             }
                             let kx = (tr.x + tr.w * f - 2.0).round();
                             let hot = tr.contains(mouse);
-                            host.fill(b, [kx, tr.y, 4.0, tr.h], if hot { WHITE | 0xFF00_0000 } else { 0xFFD0_D4DA });
+                            host.fill(
+                                b,
+                                [kx, tr.y, 4.0, tr.h],
+                                if hot {
+                                    WHITE | 0xFF00_0000
+                                } else {
+                                    0xFFD0_D4DA
+                                },
+                            );
                         }
                         if boxed {
                             boxes(host, b, [("^", false), ("v", false)]);
@@ -4263,8 +5444,18 @@ impl State {
                     }
                     Some(&settings::Row::ResetCategory(c)) => {
                         let n = self.settings.changed_in(c, &labels, &defaults);
-                        let t = if n > 0 { tr.f("megamap.ui.reset_cat_n", &[&n]) } else { tr.t("megamap.ui.reset_cat") };
-                        host.text(b, &clip(t), [rr.x + 9.0, rr.y + 2.0], if n > 0 { 0xFFB0_74 } else { pal.dim }, false);
+                        let t = if n > 0 {
+                            tr.f("megamap.ui.reset_cat_n", &[&n])
+                        } else {
+                            tr.t("megamap.ui.reset_cat")
+                        };
+                        host.text(
+                            b,
+                            &clip(t),
+                            [rr.x + 9.0, rr.y + 2.0],
+                            if n > 0 { 0xFFB0_74 } else { pal.dim },
+                            false,
+                        );
                     }
                     None => break,
                 },
@@ -4276,12 +5467,19 @@ impl State {
                             tr.t("megamap.ui.back")
                         } else {
                             match ui::ENTITY_FIELDS[i - 1] {
-                                ui::EntityField::Mini => tr.f("megamap.ent.mini", &[&onoff(st.mini)]),
-                                ui::EntityField::Map => tr.f("megamap.ent.map", &[&onoff(st.map)]),
-                                ui::EntityField::Color => tr.f("megamap.ent.color", &[&format!("{:06X}", st.color & 0xFF_FFFF)]),
-                                ui::EntityField::Icon => {
-                                    tr.f("megamap.ent.icon", &[&tr.t(entities::ICONS[(st.icon as usize).min(entities::ICONS.len() - 1)])])
+                                ui::EntityField::Mini => {
+                                    tr.f("megamap.ent.mini", &[&onoff(st.mini)])
                                 }
+                                ui::EntityField::Map => tr.f("megamap.ent.map", &[&onoff(st.map)]),
+                                ui::EntityField::Color => tr.f(
+                                    "megamap.ent.color",
+                                    &[&format!("{:06X}", st.color & 0xFF_FFFF)],
+                                ),
+                                ui::EntityField::Icon => tr.f(
+                                    "megamap.ent.icon",
+                                    &[&tr.t(entities::ICONS
+                                        [(st.icon as usize).min(entities::ICONS.len() - 1)])],
+                                ),
                                 ui::EntityField::Size => tr.f("megamap.ent.size", &[&st.px()]),
                                 ui::EntityField::Reset => tr.t("megamap.ent.reset"),
                             }
@@ -4290,7 +5488,11 @@ impl State {
                         host.text(b, &t, [rr.x + 3.0, rr.y + 2.0], pal.text, false);
                         if i == 1 {
                             // A preview of the current look.
-                            host.fill(b, [rr.x + rr.w - 20.0, rr.y - 0.0, 18.0, ROW_PX * 1.0], 0xFF10_1214);
+                            host.fill(
+                                b,
+                                [rr.x + rr.w - 20.0, rr.y - 0.0, 18.0, ROW_PX * 1.0],
+                                0xFF10_1214,
+                            );
                             let pc = [rr.x + rr.w - 11.0, rr.y + ROW_PX / 2.0];
                             if !self.draw_face(host, b, kind, None, pc, 1.0) {
                                 blip(host, b, &st, false, pc);
@@ -4298,17 +5500,28 @@ impl State {
                         }
                     }
                     None => {
-                        let Some(kind) = ui.panel_rows.get(i) else { break };
+                        let Some(kind) = ui.panel_rows.get(i) else {
+                            break;
+                        };
                         let st = self.settings.entity_style(kind);
                         host.fill(b, [rr.x + 1.0, rr.y + 1.0, 10.0, ROW_PX - 2.0], 0xFF10_1214);
                         // Rows show the head whatever the radar mode (the blip until the face is cached).
-                        let row_st = entities::Style { size: st.size.min(2), ..st };
+                        let row_st = entities::Style {
+                            size: st.size.min(2),
+                            ..st
+                        };
                         let rc = [rr.x + 6.0, rr.y + ROW_PX / 2.0];
                         if !self.draw_face(host, b, kind, None, rc, 1.0) {
                             blip(host, b, &row_st, false, rc);
                         }
                         let custom = self.settings.entities.contains_key(kind);
-                        let shown = self.ent_names.borrow().1.get(kind).cloned().unwrap_or_else(|| entities::display_name(kind));
+                        let shown = self
+                            .ent_names
+                            .borrow()
+                            .1
+                            .get(kind)
+                            .cloned()
+                            .unwrap_or_else(|| entities::display_name(kind));
                         let name = format!("{}{}", shown, if custom { " *" } else { "" });
                         host.text(b, &clip(name), [rr.x + 14.0, rr.y + 2.0], pal.text, false);
                         boxes(host, b, [("M", st.mini), ("W", st.map)]);
@@ -4320,9 +5533,23 @@ impl State {
                         Some(v) => v == d,
                         None => i == 0,
                     };
-                    let you = if i == 0 { tr.t("megamap.ui.you") } else { String::new() };
-                    let t = format!("{}{}{you}", if cur { "> " } else { "  " }, waypoints::short_dim(d));
-                    host.text(b, &clip(t), [rr.x + 3.0, rr.y + 2.0], if cur { 0x4FC3F7 } else { pal.text }, false);
+                    let you = if i == 0 {
+                        tr.t("megamap.ui.you")
+                    } else {
+                        String::new()
+                    };
+                    let t = format!(
+                        "{}{}{you}",
+                        if cur { "> " } else { "  " },
+                        waypoints::short_dim(d)
+                    );
+                    host.text(
+                        b,
+                        &clip(t),
+                        [rr.x + 3.0, rr.y + 2.0],
+                        if cur { 0x4FC3F7 } else { pal.text },
+                        false,
+                    );
                 }
             }
         }
@@ -4331,7 +5558,13 @@ impl State {
                 ui::PanelKind::Dimensions => "megamap.ui.no_dims",
                 _ => "megamap.ui.nothing",
             });
-            host.text(b, &t, [r.x + 6.0, ui.panel_row_rect(0).y + 2.0], pal.dim, false);
+            host.text(
+                b,
+                &t,
+                [r.x + 6.0, ui.panel_row_rect(0).y + 2.0],
+                pal.dim,
+                false,
+            );
         }
         if p.kind == ui::PanelKind::Settings {
             self.draw_settings_side(host, b, mouse, pal, &labels, &defaults);
@@ -4339,7 +5572,9 @@ impl State {
             if let Some(t) = tooltip {
                 let (t, _) = ui::fit(&t, ui.screen.w - 8.0, &width);
                 let tw = host.text_width(&t);
-                let tx = (mouse[0] + 8.0).min(ui.screen.x + ui.screen.w - tw - 4.0).max(ui.screen.x + 4.0);
+                let tx = (mouse[0] + 8.0)
+                    .min(ui.screen.x + ui.screen.w - tw - 4.0)
+                    .max(ui.screen.x + 4.0);
                 let ty = mouse[1] + 10.0;
                 host.fill(b, [tx - 3.0, ty - 2.0, tw + 6.0, 12.0], 0xF010_1010);
                 frame_rect(host, b, [tx - 3.0, ty - 2.0, tw + 6.0, 12.0], pal.border);
@@ -4353,7 +5588,12 @@ impl State {
         }
         // Scroll hint.
         if len > ui.panel_slots() {
-            let t = format!("{}-{} / {}", p.scroll + 1, (p.scroll + ui.panel_slots()).min(len), len);
+            let t = format!(
+                "{}-{} / {}",
+                p.scroll + 1,
+                (p.scroll + ui.panel_slots()).min(len),
+                len
+            );
             // Left of the rows' M/W toggles (24 px), on its own backing: over them it hid the last row's toggles.
             let tw = host.text_width(&t);
             let at = [r.x + r.w - tw - 30.0, r.y + r.h - 10.0];
@@ -4366,51 +5606,118 @@ impl State {
 impl State {
     /// The settings window around its content: the category nav, the hint line with the changed counter and the
     /// live preview with its weather switch and the highlight of what the hovered setting changes.
-    fn draw_settings_side(&self, host: &dyn Host, b: &mut HudBatch, mouse: [f32; 2], pal: &Pal, labels: &[String], defaults: &[String]) {
+    fn draw_settings_side(
+        &self,
+        host: &dyn Host,
+        b: &mut HudBatch,
+        mouse: [f32; 2],
+        pal: &Pal,
+        labels: &[String],
+        defaults: &[String],
+    ) {
         let ui = &self.ui;
         let tr = self.tr();
         let width = |t: &str| host.text_width(t);
         let Some(p) = &ui.panel else { return };
         // Nav.
         for k in 0.. {
-            let (Some(nr), Some(c)) = (ui.settings_nav_rect(k), ui.settings_nav_cat(k)) else { break };
+            let (Some(nr), Some(c)) = (ui.settings_nav_rect(k), ui.settings_nav_cat(k)) else {
+                break;
+            };
             let cat = &settings::CATEGORIES[c];
             let on = p.cat == c && p.search.trim().is_empty();
             let hover = nr.contains(mouse);
-            host.fill(b, nr.arr(), if on { pal.panel_hi } else if hover { pal.field } else { pal.panel });
+            host.fill(
+                b,
+                nr.arr(),
+                if on {
+                    pal.panel_hi
+                } else if hover {
+                    pal.field
+                } else {
+                    pal.panel
+                },
+            );
             if on {
                 host.fill(b, [nr.x, nr.y, 2.0, nr.h], ACCENT);
             }
-            let ic = if on || hover { ACCENT } else { pal.dim | 0xFF00_0000 };
-            draw_icon(host, b, cat.icon, [nr.x + 2.0, nr.y + (nr.h - 16.0) / 2.0], ic);
+            let ic = if on || hover {
+                ACCENT
+            } else {
+                pal.dim | 0xFF00_0000
+            };
+            draw_icon(
+                host,
+                b,
+                cat.icon,
+                [nr.x + 2.0, nr.y + (nr.h - 16.0) / 2.0],
+                ic,
+            );
             let n = self.settings.changed_in(c, labels, defaults);
             let badge = if n > 0 { n.to_string() } else { String::new() };
-            let bw = if n > 0 { host.text_width(&badge) + 4.0 } else { 0.0 };
+            let bw = if n > 0 {
+                host.text_width(&badge) + 4.0
+            } else {
+                0.0
+            };
             let (name, _) = ui::fit(&tr.t(cat.name), nr.w - 21.0 - bw, &width);
-            host.text(b, &name, [nr.x + 20.0, nr.y + (nr.h - 8.0) / 2.0], pal.text, false);
+            host.text(
+                b,
+                &name,
+                [nr.x + 20.0, nr.y + (nr.h - 8.0) / 2.0],
+                pal.text,
+                false,
+            );
             if n > 0 {
                 let br = [nr.x + nr.w - bw - 1.0, nr.y + (nr.h - 10.0) / 2.0, bw, 10.0];
                 host.fill(b, br, 0xFF3A_3F48);
-                host.text(b, &badge, [br[0] + 2.0, br[1] + 1.0], ACCENT & 0x00FF_FFFF, false);
+                host.text(
+                    b,
+                    &badge,
+                    [br[0] + 2.0, br[1] + 1.0],
+                    ACCENT & 0x00FF_FFFF,
+                    false,
+                );
             }
         }
         // Hint line: the hovered setting's hint, and how many settings differ from the defaults.
         let hover = ui.settings_hover();
         if let Some(hr) = ui.settings_hint_rect() {
             host.fill(b, hr.arr(), pal.field);
-            let total = (0..labels.len()).filter(|&i| i != settings::RESET_ALL && labels.get(i) != defaults.get(i)).count();
+            let total = (0..labels.len())
+                .filter(|&i| i != settings::RESET_ALL && labels.get(i) != defaults.get(i))
+                .count();
             let count = tr.f("megamap.ui.changed", &[&total]);
             let cw = host.text_width(&count);
-            host.text(b, &count, [hr.x + hr.w - cw - 3.0, hr.y + 2.0], if total > 0 { ACCENT & 0x00FF_FFFF } else { pal.dim }, false);
+            host.text(
+                b,
+                &count,
+                [hr.x + hr.w - cw - 3.0, hr.y + 2.0],
+                if total > 0 {
+                    ACCENT & 0x00FF_FFFF
+                } else {
+                    pal.dim
+                },
+                false,
+            );
             let t = tr.t(match hover {
                 Some(i) => settings::hint(i),
                 None => "megamap.ui.hover_hint",
             });
             let (t, _) = ui::fit(&t, hr.w - cw - 10.0, &width);
-            host.text(b, &t, [hr.x + 3.0, hr.y + 2.0], if hover.is_some() { pal.text } else { pal.dim }, false);
+            host.text(
+                b,
+                &t,
+                [hr.x + 3.0, hr.y + 2.0],
+                if hover.is_some() { pal.text } else { pal.dim },
+                false,
+            );
         }
         // Preview.
-        let (Some(pr), Some(img)) = (ui.settings_preview_rect(), ui.settings_preview_image()) else { return };
+        let (Some(pr), Some(img)) = (ui.settings_preview_rect(), ui.settings_preview_image())
+        else {
+            return;
+        };
         host.fill(b, pr.arr(), 0xFF0C_0E10);
         frame_rect(host, b, pr.arr(), pal.border);
         let n = preview::SIZE as f32;
@@ -4419,11 +5726,22 @@ impl State {
         if ready {
             host.sprite(b, MOD_IMAGE, [0.0, 0.0, n, n], img.arr());
             // Overlay: entity dots and the player, placed with the preview's own view.
-            let v = View { center: [self.player[0], self.player[2]], bpp: self.preview.bpp, rotation: self.preview.rot, round: false, fog: false, style: Default::default() };
+            let v = View {
+                center: [self.player[0], self.player[2]],
+                bpp: self.preview.bpp,
+                rotation: self.preview.rot,
+                round: false,
+                fog: false,
+                style: Default::default(),
+            };
             let round = p.tab == 0 && self.settings.shape == Shape::Round;
             let inside = |q: [f64; 2]| {
                 let (dx, dy) = (q[0] as f32 - half, q[1] as f32 - half);
-                if round { dx * dx + dy * dy < (half - 2.0).powi(2) } else { dx.abs() < half - 2.0 && dy.abs() < half - 2.0 }
+                if round {
+                    dx * dx + dy * dy < (half - 2.0).powi(2)
+                } else {
+                    dx.abs() < half - 2.0 && dy.abs() < half - 2.0
+                }
             };
             if self.settings.radar {
                 for (i, bl) in self.radar.blips.iter().enumerate() {
@@ -4431,7 +5749,15 @@ impl State {
                     let q = v.to_image(preview::SIZE, preview::SIZE, bl.x, bl.z);
                     if (if p.tab == 0 { st.mini } else { st.map }) && inside(q) {
                         let live = self.portraits.blip_tex.get(i).and_then(|t| t.as_deref());
-                        self.draw_entity(host, b, &st, &bl.kind, live, false, [img.x + q[0] as f32, img.y + q[1] as f32]);
+                        self.draw_entity(
+                            host,
+                            b,
+                            &st,
+                            &bl.kind,
+                            live,
+                            false,
+                            [img.x + q[0] as f32, img.y + q[1] as f32],
+                        );
                     }
                 }
             }
@@ -4444,33 +5770,77 @@ impl State {
             arrow(host, b, [cx, cy], d, 4.0, 0xFFFF_FFFF);
             if p.tab == 0 && round {
                 for i in 0..48 {
-                    let (a0, a1) = (i as f32 / 48.0 * std::f32::consts::TAU, (i + 1) as f32 / 48.0 * std::f32::consts::TAU);
+                    let (a0, a1) = (
+                        i as f32 / 48.0 * std::f32::consts::TAU,
+                        (i + 1) as f32 / 48.0 * std::f32::consts::TAU,
+                    );
                     let q = |a: f32, rr: f32| [cx + a.cos() * rr, cy + a.sin() * rr];
-                    host.quad(b, [q(a0, half - 0.5), q(a1, half - 0.5), q(a1, half + 1.0), q(a0, half + 1.0)], style::ring_color((a0 + a1) / 2.0));
+                    host.quad(
+                        b,
+                        [
+                            q(a0, half - 0.5),
+                            q(a1, half - 0.5),
+                            q(a1, half + 1.0),
+                            q(a0, half + 1.0),
+                        ],
+                        style::ring_color((a0 + a1) / 2.0),
+                    );
                 }
             } else {
-                frame_rect(host, b, [img.x - 1.0, img.y - 1.0, img.w + 2.0, img.h + 2.0], pal.border);
+                frame_rect(
+                    host,
+                    b,
+                    [img.x - 1.0, img.y - 1.0, img.w + 2.0, img.h + 2.0],
+                    pal.border,
+                );
             }
         } else {
             host.text(b, "...", [cx - 6.0, cy - 4.0], pal.dim, false);
         }
-        let tab_name = &tr.t(if p.tab == 0 { "megamap.ui.minimap" } else { "megamap.ui.map" });
+        let tab_name = &tr.t(if p.tab == 0 {
+            "megamap.ui.minimap"
+        } else {
+            "megamap.ui.map"
+        });
         host.text(b, tab_name, [img.x + 2.0, img.y + 2.0], 0xC0C0C0, true);
         // Weather switch (preview only).
         let mut last_y = img.y + img.h;
         for (k, name) in ui::PREVIEW_WEATHERS.iter().enumerate() {
-            let Some(wr) = ui.settings_weather_rect(k) else { break };
+            let Some(wr) = ui.settings_weather_rect(k) else {
+                break;
+            };
             let on = p.preview_weather == k;
-            host.fill(b, wr.arr(), if on { pal.panel_hi } else if wr.contains(mouse) { pal.field } else { 0xFF16_191D });
+            host.fill(
+                b,
+                wr.arr(),
+                if on {
+                    pal.panel_hi
+                } else if wr.contains(mouse) {
+                    pal.field
+                } else {
+                    0xFF16_191D
+                },
+            );
             if on {
                 host.fill(b, [wr.x, wr.y + wr.h - 1.0, wr.w, 1.0], ACCENT);
             }
             let (name, _) = ui::fit(&tr.t(name), wr.w - 2.0, &width);
-            host.text(b, &name, [wr.x + (wr.w - host.text_width(&name)) / 2.0, wr.y + 2.0], pal.text, false);
+            host.text(
+                b,
+                &name,
+                [wr.x + (wr.w - host.text_width(&name)) / 2.0, wr.y + 2.0],
+                pal.text,
+                false,
+            );
             last_y = wr.y + wr.h;
         }
         // Info lines as the minimap shows them.
-        let info_r = [pr.x + 3.0, last_y + 4.0, pr.w - 6.0, (pr.y + pr.h - last_y - 6.0).max(0.0)];
+        let info_r = [
+            pr.x + 3.0,
+            last_y + 4.0,
+            pr.w - 6.0,
+            (pr.y + pr.h - last_y - 6.0).max(0.0),
+        ];
         let mut ty = info_r[1];
         if p.tab == 0 {
             // The minimap's own block, laid out against the preview image as its frame (a sample warning shows
@@ -4478,7 +5848,14 @@ impl State {
             let lines = self.info_block_lines(true);
             // Laid out in the panel's own coordinates (its width is the "screen"), then moved into place.
             let frame = [img.x - 1.0 - info_r[0], -1.0, img.w + 2.0, 0.0];
-            let mut shown = infoblock::layout(&lines, frame, infoblock::Align::of(self.settings.info_align), true, info_r[2], &width);
+            let mut shown = infoblock::layout(
+                &lines,
+                frame,
+                infoblock::Align::of(self.settings.info_align),
+                true,
+                info_r[2],
+                &width,
+            );
             shown.rect[0] += info_r[0];
             shown.rect[1] += info_r[1];
             for r in &mut shown.rows {
@@ -4486,9 +5863,14 @@ impl State {
                 r.y += info_r[1];
             }
             shown.rows.retain(|r| r.y + 9.0 <= info_r[1] + info_r[3]);
-            shown.rect[3] = shown.rect[3].min(info_r[1] + info_r[3] - shown.rect[1]).max(0.0);
+            shown.rect[3] = shown.rect[3]
+                .min(info_r[1] + info_r[3] - shown.rect[1])
+                .max(0.0);
             draw_info_block(host, b, &shown);
-            ty = shown.rows.last().map_or(ty, |r| r.y - 1.0 + infoblock::ROW_H);
+            ty = shown
+                .rows
+                .last()
+                .map_or(ty, |r| r.y - 1.0 + infoblock::ROW_H);
         }
         // Legend: the kinds near the player, by head and shown name.
         let kinds = self.legend_kinds();
@@ -4503,9 +5885,24 @@ impl State {
                 let c = [info_r[0] + 6.0, ty + 5.0];
                 if !self.draw_face(host, b, &k, None, c, 1.0) {
                     let st = self.settings.entity_style(&k);
-                    blip(host, b, &entities::Style { size: st.size.min(2), ..st }, false, c);
+                    blip(
+                        host,
+                        b,
+                        &entities::Style {
+                            size: st.size.min(2),
+                            ..st
+                        },
+                        false,
+                        c,
+                    );
                 }
-                let mut name = self.ent_names.borrow().1.get(&k).cloned().unwrap_or_else(|| self.tname("entity", &k));
+                let mut name = self
+                    .ent_names
+                    .borrow()
+                    .1
+                    .get(&k)
+                    .cloned()
+                    .unwrap_or_else(|| self.tname("entity", &k));
                 while !name.is_empty() && host.text_width(&name) > info_r[2] - 16.0 {
                     name.pop();
                 }
@@ -4514,12 +5911,22 @@ impl State {
             }
         }
         if !self.clouds_on(false) {
-            host.text(b, &tr.t("megamap.ui.clouds_off"), [img.x + 2.0, img.y + img.h - 10.0], 0xA0A0A0, true);
+            host.text(
+                b,
+                &tr.t("megamap.ui.clouds_off"),
+                [img.x + 2.0, img.y + img.h - 10.0],
+                0xA0A0A0,
+                true,
+            );
         }
         // What the hovered setting changes, outlined with a slow pulse.
         if let Some(i) = hover {
             let t = settings::target(i);
-            let rect = if t == settings::Target::MiniInfo { Some(info_r) } else { preview::target_rect(t, img.arr(), 10.0) };
+            let rect = if t == settings::Target::MiniInfo {
+                Some(info_r)
+            } else {
+                preview::target_rect(t, img.arr(), 10.0)
+            };
             if let Some(r) = rect {
                 let a = 0.55 + 0.45 * (self.t0.elapsed().as_secs_f32() * 5.0).sin();
                 let c = ((a * 255.0) as u32) << 24 | (ACCENT & 0x00FF_FFFF);
@@ -4533,7 +5940,9 @@ impl State {
 const ROW_PX: f32 = ui::ROW;
 
 fn now_ms() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -4550,9 +5959,15 @@ const SPIN_DEG_S: f32 = 36.0;
 const VIEW_YAW: f32 = -35.0;
 const VIEW_PITCH: f32 = 20.0;
 
-fn to_tex(t: Option<horizon_client_render::client_resources::TexturePixels>) -> Option<Arc<portrait::Tex>> {
+fn to_tex(
+    t: Option<horizon_client_render::client_resources::TexturePixels>,
+) -> Option<Arc<portrait::Tex>> {
     let t = t?;
-    let tex = portrait::Tex { w: t.width as usize, h: t.height as usize, rgba: t.rgba };
+    let tex = portrait::Tex {
+        w: t.width as usize,
+        h: t.height as usize,
+        rgba: t.rgba,
+    };
     (tex.w > 0 && tex.h > 0 && tex.rgba.len() >= tex.w * tex.h * 4).then(|| Arc::new(tex))
 }
 
@@ -4582,7 +5997,10 @@ fn front_uv(part: &horizon_client::mobs::Part) -> Option<([f32; 4], f32)> {
     best
 }
 
-fn find_part<'a>(part: &'a horizon_client::mobs::Part, name: &str) -> Option<&'a horizon_client::mobs::Part> {
+fn find_part<'a>(
+    part: &'a horizon_client::mobs::Part,
+    name: &str,
+) -> Option<&'a horizon_client::mobs::Part> {
     if part.name == name {
         return Some(part);
     }
@@ -4592,9 +6010,17 @@ fn find_part<'a>(part: &'a horizon_client::mobs::Part, name: &str) -> Option<&'a
 /// A mob's face from its model: the head's front, with a `hat` child laid over it.
 fn mob_face(model: &horizon_client::mobs::Part, tex: &portrait::Tex) -> Option<portrait::Face> {
     let head = find_part(model, "head")?;
-    let (uv, _) = front_uv(head).or_else(|| head.children.iter().filter(|c| c.name != "hat").find_map(front_uv))?;
+    let (uv, _) = front_uv(head).or_else(|| {
+        head.children
+            .iter()
+            .filter(|c| c.name != "hat")
+            .find_map(front_uv)
+    })?;
     let mut f = portrait::crop_face(tex, uv)?;
-    if let Some(hat) = find_part(head, "hat").and_then(front_uv).and_then(|(uv, _)| portrait::crop_face(tex, uv)) {
+    if let Some(hat) = find_part(head, "hat")
+        .and_then(front_uv)
+        .and_then(|(uv, _)| portrait::crop_face(tex, uv))
+    {
         portrait::overlay_face(&mut f, &hat);
     }
     // A face with holes (an eye socket) shows the frame behind; make it opaque like the player's.
@@ -4606,7 +6032,14 @@ fn mob_face(model: &horizon_client::mobs::Part, tex: &portrait::Tex) -> Option<p
 
 /// Renders an entity: players as the skin's box model, mobs through the game's own posed geometry. `live` is the
 /// texture the live entity draws with (its variant / skin), if known. Returns RGBA8 `n` x `n` and the time.
-fn render_entity(game: &crate::game::Game<'_>, kind: &str, live: Option<&str>, n: usize, yaw: f32, pitch: f32) -> Result<(Vec<u8>, f32), String> {
+fn render_entity(
+    game: &crate::game::Game<'_>,
+    kind: &str,
+    live: Option<&str>,
+    n: usize,
+    yaw: f32,
+    pitch: f32,
+) -> Result<(Vec<u8>, f32), String> {
     let t0 = Instant::now();
     let m = entity_model(game, kind, live)?;
     let img = m.raster(n, yaw, pitch)?;
@@ -4625,26 +6058,49 @@ impl EntityModel {
     }
 
     /// `zoom`: the preview's fixed frame (`portrait::raster_fit`).
-    fn raster_fit(&self, n: usize, yaw: f32, pitch: f32, zoom: Option<f32>) -> Result<Vec<u8>, String> {
+    fn raster_fit(
+        &self,
+        n: usize,
+        yaw: f32,
+        pitch: f32,
+        zoom: Option<f32>,
+    ) -> Result<Vec<u8>, String> {
         let (img, cov) = portrait::raster_fit(&self.verts, &self.texs, n, yaw, pitch, zoom);
         if cov == 0 {
-            return Err(if self.texs.iter().all(|t| t.w == 0) { "no texture".into() } else { "empty".into() });
+            return Err(if self.texs.iter().all(|t| t.w == 0) {
+                "no texture".into()
+            } else {
+                "empty".into()
+            });
         }
         Ok(img)
     }
 }
 
-fn entity_model(game: &crate::game::Game<'_>, kind: &str, live: Option<&str>) -> Result<EntityModel, String> {
+fn entity_model(
+    game: &crate::game::Game<'_>,
+    kind: &str,
+    live: Option<&str>,
+) -> Result<EntityModel, String> {
     if kind == "minecraft:player" {
         let name = live.unwrap_or("entity/player/wide/steve");
-        let tex = to_tex(game.megamap_client_texture(name)).ok_or_else(|| format!("no skin {name}"))?;
+        let tex =
+            to_tex(game.megamap_client_texture(name)).ok_or_else(|| format!("no skin {name}"))?;
         let verts = portrait::player_model(name.contains("/slim/"), tex.h * 2 == tex.w);
-        return Ok(EntityModel { verts, texs: vec![(*tex).clone()] });
+        return Ok(EntityModel {
+            verts,
+            texs: vec![(*tex).clone()],
+        });
     }
     if let Some(r) = object_model(game, kind) {
         return r;
     }
-    let kt = game.res.mob_types().get(kind).cloned().ok_or_else(|| "no model".to_string())?;
+    let kt = game
+        .res
+        .mob_types()
+        .get(kind)
+        .cloned()
+        .ok_or_else(|| "no model".to_string())?;
     let mob = horizon_client::mobs::Mob::new(u32::MAX, kt, horizon_core::geometry::Vec3::ZERO, 0.0);
     let data = game.res.mob_data();
     let names = horizon_client::mobs::render::drawn_textures(&mob, data);
@@ -4652,13 +6108,32 @@ fn entity_model(game: &crate::game::Game<'_>, kind: &str, live: Option<&str>) ->
     let texs: Vec<portrait::Tex> = names
         .iter()
         .map(|nm| {
-            let src = if *nm == body { live.unwrap_or(nm) } else { nm.as_str() };
-            to_tex(game.megamap_client_texture(src)).map(|t| (*t).clone()).unwrap_or_default()
+            let src = if *nm == body {
+                live.unwrap_or(nm)
+            } else {
+                nm.as_str()
+            };
+            to_tex(game.megamap_client_texture(src))
+                .map(|t| (*t).clone())
+                .unwrap_or_default()
         })
         .collect();
-    let lookup = |name: &str| names.iter().position(|n| n == name).map(portrait::virtual_rect);
+    let lookup = |name: &str| {
+        names
+            .iter()
+            .position(|n| n == name)
+            .map(portrait::virtual_rect)
+    };
     let mut out = Vec::new();
-    horizon_client::mobs::render::render_posed(&mob, 0.0, glam::Mat4::IDENTITY, &lookup, 0xF0F0, data, &mut out);
+    horizon_client::mobs::render::render_posed(
+        &mob,
+        0.0,
+        glam::Mat4::IDENTITY,
+        &lookup,
+        0xF0F0,
+        data,
+        &mut out,
+    );
     if out.is_empty() {
         return Err("no geometry".into());
     }
@@ -4666,7 +6141,12 @@ fn entity_model(game: &crate::game::Game<'_>, kind: &str, live: Option<&str>) ->
         .chunks_exact(4)
         .filter(|q| q[0].layer != 13 && q[0].layer != horizon_client::mobs::render::ARMOR_GLINT)
         .flatten()
-        .map(|v| portrait::RVert { pos: v.pos, uv: v.uv, color: v.color, normal: v.normal })
+        .map(|v| portrait::RVert {
+            pos: v.pos,
+            uv: v.uv,
+            color: v.color,
+            normal: v.normal,
+        })
         .collect();
     Ok(EntityModel { verts: rv, texs })
 }
@@ -4674,7 +6154,10 @@ fn entity_model(game: &crate::game::Game<'_>, kind: &str, live: Option<&str>) ->
 /// The model part, base transform and texture of an entity that is not a mob type: boats and rafts, minecarts
 /// (the bare cart, without the block it carries), armour stands, arrows and tridents. The transforms are the
 /// game's own renderers' at yaw 0, without the world position.
-fn object_part<'g>(game: &'g crate::game::Game<'_>, kind: &str) -> Option<(&'g horizon_client::mobs::Part, glam::Mat4, String)> {
+fn object_part<'g>(
+    game: &'g crate::game::Game<'_>,
+    kind: &str,
+) -> Option<(&'g horizon_client::mobs::Part, glam::Mat4, String)> {
     use glam::{Mat4, Vec3};
     let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     let boat = match kind {
@@ -4683,27 +6166,59 @@ fn object_part<'g>(game: &'g crate::game::Game<'_>, kind: &str) -> Option<(&'g h
         k => crate::game::boats::any_boat_wood(k),
     };
     if let Some((wood, chest)) = boat {
-        let models = if chest { &game.boat_models.chest_models } else { &game.boat_models.models };
-        let base = Mat4::from_translation(Vec3::new(0.0, 0.375, 0.0)) * Mat4::from_rotation_y(180f32.to_radians()) * flip * Mat4::from_rotation_y(90f32.to_radians());
+        let models = if chest {
+            &game.boat_models.chest_models
+        } else {
+            &game.boat_models.models
+        };
+        let base = Mat4::from_translation(Vec3::new(0.0, 0.375, 0.0))
+            * Mat4::from_rotation_y(180f32.to_radians())
+            * flip
+            * Mat4::from_rotation_y(90f32.to_radians());
         let folder = if chest { "chest_boat" } else { "boat" };
         return Some((models.get(wood)?, base, format!("entity/{folder}/{wood}")));
     }
     if let Some(ck) = crate::game::minecarts::CartKind::from_id(kind) {
-        let base = Mat4::from_translation(Vec3::new(0.0, 0.375, 0.0)) * Mat4::from_rotation_y(180f32.to_radians()) * flip;
-        return Some((game.cart_models.models.get(&ck)?, base, "entity/minecart/minecart".into()));
+        let base = Mat4::from_translation(Vec3::new(0.0, 0.375, 0.0))
+            * Mat4::from_rotation_y(180f32.to_radians())
+            * flip;
+        return Some((
+            game.cart_models.models.get(&ck)?,
+            base,
+            "entity/minecart/minecart".into(),
+        ));
     }
     match kind {
         "minecraft:armor_stand" => {
-            let base = Mat4::from_rotation_y(180f32.to_radians()) * flip * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
-            Some((game.armor_stand_assets.main.as_deref()?, base, "entity/armorstand/armorstand".into()))
+            let base = Mat4::from_rotation_y(180f32.to_radians())
+                * flip
+                * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
+            Some((
+                game.armor_stand_assets.main.as_deref()?,
+                base,
+                "entity/armorstand/armorstand".into(),
+            ))
         }
         "minecraft:arrow" | "minecraft:spectral_arrow" => {
-            let tex = if kind == "minecraft:arrow" { "entity/projectiles/arrow" } else { "entity/projectiles/arrow_spectral" };
-            Some((game.arrow_model.as_ref()?, Mat4::from_rotation_y((-90f32).to_radians()), tex.into()))
+            let tex = if kind == "minecraft:arrow" {
+                "entity/projectiles/arrow"
+            } else {
+                "entity/projectiles/arrow_spectral"
+            };
+            Some((
+                game.arrow_model.as_ref()?,
+                Mat4::from_rotation_y((-90f32).to_radians()),
+                tex.into(),
+            ))
         }
         "minecraft:trident" => {
-            let base = Mat4::from_rotation_y((-90f32).to_radians()) * Mat4::from_rotation_z(90f32.to_radians());
-            Some((game.trident_model.as_ref()?, base, "entity/trident/trident".into()))
+            let base = Mat4::from_rotation_y((-90f32).to_radians())
+                * Mat4::from_rotation_z(90f32.to_radians());
+            Some((
+                game.trident_model.as_ref()?,
+                base,
+                "entity/trident/trident".into(),
+            ))
         }
         _ => None,
     }
@@ -4738,12 +6253,32 @@ fn object_model(game: &crate::game::Game<'_>, kind: &str) -> Option<Result<Entit
         }
     }
     let mut out = Vec::new();
-    horizon_client::mobs::render::draw(model, base, &poses, portrait::virtual_rect(0), 0xFFFF_FFFF, 0xF0F0, 0, &mut out);
+    horizon_client::mobs::render::draw(
+        model,
+        base,
+        &poses,
+        portrait::virtual_rect(0),
+        0xFFFF_FFFF,
+        0xF0F0,
+        0,
+        &mut out,
+    );
     if out.is_empty() {
         return Some(Err("no geometry".into()));
     }
-    let verts = out.iter().map(|v| portrait::RVert { pos: v.pos, uv: v.uv, color: v.color, normal: v.normal }).collect();
-    Some(Ok(EntityModel { verts, texs: vec![(*tex).clone()] }))
+    let verts = out
+        .iter()
+        .map(|v| portrait::RVert {
+            pos: v.pos,
+            uv: v.uv,
+            color: v.color,
+            normal: v.normal,
+        })
+        .collect();
+    Some(Ok(EntityModel {
+        verts,
+        texs: vec![(*tex).clone()],
+    }))
 }
 
 /// The item texture a thrown or flying entity is drawn with (ThrownItemRenderer and the like).
@@ -4772,13 +6307,26 @@ fn plain_model(kind: &str) -> Option<(Vec<portrait::RVert>, Vec<&'static str>)> 
         "minecraft:tnt" => {
             let mut v = Vec::new();
             portrait::block_box(&mut v, [0.0; 3], [16.0; 3], [0, 0, 0, 0, 1, 2], white);
-            Some((v, vec!["block/tnt_side", "block/tnt_top", "block/tnt_bottom"]))
+            Some((
+                v,
+                vec!["block/tnt_side", "block/tnt_top", "block/tnt_bottom"],
+            ))
         }
         "minecraft:item_frame" | "minecraft:glow_item_frame" => {
             // item_frame.json: the back plate and four birch plank bars, against the wall at z 15..16.
-            let back = if kind == "minecraft:item_frame" { "block/item_frame" } else { "block/glow_item_frame" };
+            let back = if kind == "minecraft:item_frame" {
+                "block/item_frame"
+            } else {
+                "block/glow_item_frame"
+            };
             let mut v = Vec::new();
-            portrait::block_box(&mut v, [3.0, 3.0, 15.5], [13.0, 13.0, 16.0], [0, 0, 1, 1, 1, 1], white);
+            portrait::block_box(
+                &mut v,
+                [3.0, 3.0, 15.5],
+                [13.0, 13.0, 16.0],
+                [0, 0, 1, 1, 1, 1],
+                white,
+            );
             for (from, to) in [
                 ([2.0, 2.0, 15.0], [14.0, 3.0, 16.0]),
                 ([2.0, 13.0, 15.0], [14.0, 14.0, 16.0]),
@@ -4815,7 +6363,13 @@ fn object_texture(game: &crate::game::Game<'_>, kind: &str) -> Option<String> {
 /// `None` for mobs.
 fn object_icon_view(game: &crate::game::Game<'_>, kind: &str) -> Option<(f32, f32)> {
     let flat = kind == "minecraft:experience_orb" || thrown_item_texture(kind).is_some();
-    object_texture(game, kind).map(|_| if flat { (0.0, 0.0) } else { (VIEW_YAW, VIEW_PITCH) })
+    object_texture(game, kind).map(|_| {
+        if flat {
+            (0.0, 0.0)
+        } else {
+            (VIEW_YAW, VIEW_PITCH)
+        }
+    })
 }
 
 /// Development bench (`MEGAMAP_PORTRAIT_BENCH=<file>`): renders every mob type once at the preview size and
@@ -4824,7 +6378,29 @@ fn portrait_bench(game: &crate::game::Game<'_>, path: &str) {
     let mut kinds: Vec<String> = game.res.mob_types().keys().cloned().collect();
     kinds.sort();
     kinds.insert(0, "minecraft:player".into());
-    for k in ["minecraft:boat", "minecraft:oak_boat", "minecraft:spruce_chest_boat", "minecraft:bamboo_raft", "minecraft:bamboo_chest_raft", "minecraft:minecart", "minecraft:chest_minecart", "minecraft:hopper_minecart", "minecraft:armor_stand", "minecraft:arrow", "minecraft:spectral_arrow", "minecraft:trident", "minecraft:item", "minecraft:experience_orb", "minecraft:item_frame", "minecraft:glow_item_frame", "minecraft:tnt", "minecraft:snowball", "minecraft:ender_pearl", "minecraft:fireball", "minecraft:splash_potion"] {
+    for k in [
+        "minecraft:boat",
+        "minecraft:oak_boat",
+        "minecraft:spruce_chest_boat",
+        "minecraft:bamboo_raft",
+        "minecraft:bamboo_chest_raft",
+        "minecraft:minecart",
+        "minecraft:chest_minecart",
+        "minecraft:hopper_minecart",
+        "minecraft:armor_stand",
+        "minecraft:arrow",
+        "minecraft:spectral_arrow",
+        "minecraft:trident",
+        "minecraft:item",
+        "minecraft:experience_orb",
+        "minecraft:item_frame",
+        "minecraft:glow_item_frame",
+        "minecraft:tnt",
+        "minecraft:snowball",
+        "minecraft:ender_pearl",
+        "minecraft:fireball",
+        "minecraft:splash_potion",
+    ] {
         if !kinds.iter().any(|x| x == k) {
             kinds.push(k.into());
         }
@@ -4845,9 +6421,16 @@ fn portrait_bench(game: &crate::game::Game<'_>, path: &str) {
             Err(e) => lines.push(format!("FAIL {k}: {e}")),
         }
         if let Some(kt) = game.res.mob_types().get(k) {
-            let mob = horizon_client::mobs::Mob::new(u32::MAX, kt.clone(), horizon_core::geometry::Vec3::ZERO, 0.0);
+            let mob = horizon_client::mobs::Mob::new(
+                u32::MAX,
+                kt.clone(),
+                horizon_core::geometry::Vec3::ZERO,
+                0.0,
+            );
             let body = horizon_client::mobs::render::body(&mob).1.into_owned();
-            if to_tex(game.megamap_client_texture(&body)).is_some_and(|t| mob_face(&kt.model, &t).is_some()) {
+            if to_tex(game.megamap_client_texture(&body))
+                .is_some_and(|t| mob_face(&kt.model, &t).is_some())
+            {
                 faces += 1;
             } else {
                 lines.push(format!("face-fallback {k}"));
@@ -4878,11 +6461,19 @@ impl State {
         let t = if kind == "minecraft:player" {
             Some("entity/player/wide/steve".to_string())
         } else {
-            game.res.mob_types().get(kind).map(|kt| {
-                let mob = horizon_client::mobs::Mob::new(u32::MAX, kt.clone(), horizon_core::geometry::Vec3::ZERO, 0.0);
-                horizon_client::mobs::render::body(&mob).1.into_owned()
-            })
-            .or_else(|| object_texture(game, kind))
+            game.res
+                .mob_types()
+                .get(kind)
+                .map(|kt| {
+                    let mob = horizon_client::mobs::Mob::new(
+                        u32::MAX,
+                        kt.clone(),
+                        horizon_core::geometry::Vec3::ZERO,
+                        0.0,
+                    );
+                    horizon_client::mobs::render::body(&mob).1.into_owned()
+                })
+                .or_else(|| object_texture(game, kind))
         };
         self.portraits.kind_tex.insert(kind.to_string(), t.clone());
         t
@@ -4911,7 +6502,12 @@ impl State {
             }
         }
         if self.map_open {
-            if let Some(p) = self.ui.panel.as_ref().filter(|p| p.kind == ui::PanelKind::Entities) {
+            if let Some(p) = self
+                .ui
+                .panel
+                .as_ref()
+                .filter(|p| p.kind == ui::PanelKind::Entities)
+            {
                 match &p.selected {
                     Some(k) => {
                         let k = k.clone();
@@ -4919,7 +6515,9 @@ impl State {
                         want.push((k, None, 0));
                     }
                     None => {
-                        for i in p.scroll..(p.scroll + self.ui.panel_slots()).min(self.ui.panel_rows.len()) {
+                        for i in p.scroll
+                            ..(p.scroll + self.ui.panel_slots()).min(self.ui.panel_rows.len())
+                        {
                             let k = &self.ui.panel_rows[i];
                             want.push((k.clone(), None, 0));
                         }
@@ -4945,8 +6543,13 @@ impl State {
                 if self.portraits.renders.contains_key(&key) || !render.take() {
                     continue;
                 }
-                let r = match render_entity(game, &kind, tex.as_deref(), size, VIEW_YAW, VIEW_PITCH) {
-                    Ok((img, ms)) => Some(Arc::new(Render3d { n: size, runs: portrait::image_runs(&img, size), ms })),
+                let r = match render_entity(game, &kind, tex.as_deref(), size, VIEW_YAW, VIEW_PITCH)
+                {
+                    Ok((img, ms)) => Some(Arc::new(Render3d {
+                        n: size,
+                        runs: portrait::image_runs(&img, size),
+                        ms,
+                    })),
                     Err(e) => {
                         if !self.portraits.failed.iter().any(|(k, _)| *k == kind) {
                             self.portraits.failed.push((kind.clone(), e));
@@ -4980,7 +6583,10 @@ impl State {
                 if kind == "minecraft:player" {
                     portrait::player_face(&t)
                 } else {
-                    game.res.mob_types().get(&kind).and_then(|kt| mob_face(&kt.model, &t))
+                    game.res
+                        .mob_types()
+                        .get(&kind)
+                        .and_then(|kt| mob_face(&kt.model, &t))
                 }
             });
             // No head on the model (or no texture): an 8 x 8 front render of the whole mob, if one may run now.
@@ -4992,13 +6598,18 @@ impl State {
                     }
                     // Boats, carts and the like read better at the preview's 3/4 angle.
                     let (yaw, pitch) = object_icon_view(game, &kind).unwrap_or((0.0, 0.0));
-                    render_entity(game, &kind, Some(&name), 8, yaw, pitch).ok().map(|(img, _)| {
-                        let mut f = [0u32; 64];
-                        for (i, px) in img.chunks_exact(4).enumerate().take(64) {
-                            f[i] = (px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32;
-                        }
-                        f
-                    })
+                    render_entity(game, &kind, Some(&name), 8, yaw, pitch)
+                        .ok()
+                        .map(|(img, _)| {
+                            let mut f = [0u32; 64];
+                            for (i, px) in img.chunks_exact(4).enumerate().take(64) {
+                                f[i] = (px[3] as u32) << 24
+                                    | (px[0] as u32) << 16
+                                    | (px[1] as u32) << 8
+                                    | px[2] as u32;
+                            }
+                            f
+                        })
                 }
             };
             self.portraits.faces.insert(key, face);
@@ -5032,12 +6643,25 @@ impl State {
                 }
             };
             let old = Instant::now() - Duration::from_secs(10);
-            self.portraits.spin = Some(Spin { key, model, render: None, yaw: 0.0, pitch: 0.0, zoom: 1.0, auto: 0.0, rendered: old, ticked: now, held: old });
+            self.portraits.spin = Some(Spin {
+                key,
+                model,
+                render: None,
+                yaw: 0.0,
+                pitch: 0.0,
+                zoom: 1.0,
+                auto: 0.0,
+                rendered: old,
+                ticked: now,
+                held: old,
+            });
         }
         let drag = self.ui.spin_drag;
         let (uy, up) = (self.ui.spin_yaw, self.ui.spin_pitch);
         let failed = &mut self.portraits.failed;
-        let Some(sp) = self.portraits.spin.as_mut() else { return };
+        let Some(sp) = self.portraits.spin.as_mut() else {
+            return;
+        };
         let dt = now.duration_since(sp.ticked).as_secs_f32().min(0.1);
         sp.ticked = now;
         if drag {
@@ -5045,11 +6669,16 @@ impl State {
         } else if sp.held.elapsed().as_secs_f32() > 1.2 {
             sp.auto = (sp.auto + dt * SPIN_DEG_S).rem_euclid(360.0);
         }
-        let Some(model) = sp.model.clone() else { return };
+        let Some(model) = sp.model.clone() else {
+            return;
+        };
         let (yaw, pitch) = (VIEW_YAW + sp.auto + uy, VIEW_PITCH + up);
         let turned = (yaw - sp.yaw + 180.0).rem_euclid(360.0) - 180.0;
         let zoom = self.ui.spin_zoom;
-        let moved = sp.render.is_none() || turned.abs() >= 1.0 || (pitch - sp.pitch).abs() >= 0.5 || zoom != sp.zoom;
+        let moved = sp.render.is_none()
+            || turned.abs() >= 1.0
+            || (pitch - sp.pitch).abs() >= 0.5
+            || zoom != sp.zoom;
         let last_ms = sp.render.as_ref().map_or(0.0, |r| r.ms);
         let gap = (if drag { 16.0 } else { 33.0f32 }).max(last_ms * 3.0);
         if !moved || sp.rendered.elapsed().as_secs_f32() * 1000.0 < gap {
@@ -5059,7 +6688,11 @@ impl State {
         match model.raster_fit(ENT_SPIN_PX, yaw, pitch, Some(zoom)) {
             Ok(img) => {
                 let ms = t0.elapsed().as_secs_f32() * 1000.0;
-                sp.render = Some(Render3d { n: ENT_SPIN_PX, runs: portrait::image_runs(&img, ENT_SPIN_PX), ms });
+                sp.render = Some(Render3d {
+                    n: ENT_SPIN_PX,
+                    runs: portrait::image_runs(&img, ENT_SPIN_PX),
+                    ms,
+                });
             }
             Err(e) => {
                 if sp.render.is_none() {
@@ -5078,13 +6711,24 @@ impl State {
 
     /// Draws one entity at `c` in its category's mode: the face (framed in the category colour), the 3D icon, or
     /// the blip (also while the portrait is not ready, and for a flashing urgent blip).
-    fn draw_entity(&self, host: &dyn Host, b: &mut HudBatch, st: &entities::Style, kind: &str, live: Option<&str>, flash: bool, c: [f32; 2]) {
+    fn draw_entity(
+        &self,
+        host: &dyn Host,
+        b: &mut HudBatch,
+        st: &entities::Style,
+        kind: &str,
+        live: Option<&str>,
+        flash: bool,
+        c: [f32; 2],
+    ) {
         let m = self.ent_mode(kind);
         if m == 0 || flash {
             blip(host, b, st, flash, c);
             return;
         }
-        let tex = live.map(str::to_string).or_else(|| self.portraits.kind_tex.get(kind).cloned().flatten());
+        let tex = live
+            .map(str::to_string)
+            .or_else(|| self.portraits.kind_tex.get(kind).cloned().flatten());
         let key = pkey(kind, tex.as_deref());
         let frame = self.settings.frame_px();
         let fc = entities::category(kind).frame_color();
@@ -5125,19 +6769,41 @@ impl State {
 
     /// The 8 x 8 face of `kind` (skin `tex`, else its default) centred at `c`, `px` GUI px per face pixel, in the
     /// icon frame setting's anti-aliased frame (none: a soft dark edge). False while the face is not cached.
-    fn draw_face(&self, host: &dyn Host, b: &mut HudBatch, kind: &str, tex: Option<&str>, c: [f32; 2], px: f32) -> bool {
-        let tex = tex.map(str::to_string).or_else(|| self.portraits.kind_tex.get(kind).cloned().flatten());
-        let Some(Some(face)) = self.portraits.faces.get(&pkey(kind, tex.as_deref())) else { return false };
+    fn draw_face(
+        &self,
+        host: &dyn Host,
+        b: &mut HudBatch,
+        kind: &str,
+        tex: Option<&str>,
+        c: [f32; 2],
+        px: f32,
+    ) -> bool {
+        let tex = tex
+            .map(str::to_string)
+            .or_else(|| self.portraits.kind_tex.get(kind).cloned().flatten());
+        let Some(Some(face)) = self.portraits.faces.get(&pkey(kind, tex.as_deref())) else {
+            return false;
+        };
         let side = px * 8.0;
         let (x0, y0) = (snap_half(c[0] - side / 2.0), snap_half(c[1] - side / 2.0));
         let frame = self.settings.frame_px();
         if frame > 0.0 {
-            aa_frame(host, b, [x0, y0, side, side], frame, entities::category(kind).frame_color());
+            aa_frame(
+                host,
+                b,
+                [x0, y0, side, side],
+                frame,
+                entities::category(kind).frame_color(),
+            );
         } else {
             host.fill(b, [x0 - 0.5, y0 - 0.5, side + 1.0, side + 1.0], 0xA000_0000);
         }
         for (x, y, len, col) in portrait::runs(8, 8, |x, y| face[y * 8 + x]) {
-            host.fill(b, [x0 + x as f32 * px, y0 + y as f32 * px, len as f32 * px, px], col);
+            host.fill(
+                b,
+                [x0 + x as f32 * px, y0 + y as f32 * px, len as f32 * px, px],
+                col,
+            );
         }
         true
     }
@@ -5145,7 +6811,9 @@ impl State {
     /// The entities window's detail view: the selected kind in 3D under the rows.
     fn draw_entity_preview(&self, host: &dyn Host, b: &mut HudBatch, pal: &Pal, kind: &str) {
         let r = self.ui.panel_rect();
-        let Some(pr) = self.ui.entity_preview_rect() else { return };
+        let Some(pr) = self.ui.entity_preview_rect() else {
+            return;
+        };
         let (x0, y0, side) = (pr.x, pr.y, pr.w);
         host.fill(b, [x0, y0, side, side], 0xFF10_1214);
         let fc = entities::category(kind).frame_color();
@@ -5157,12 +6825,21 @@ impl State {
             Some((_, Some(rd))) => {
                 let k = side / rd.n as f32;
                 for &(x, y, len, col) in &rd.runs {
-                    host.fill(b, [x0 + x as f32 * k, y0 + y as f32 * k, len as f32 * k, k], col);
+                    host.fill(
+                        b,
+                        [x0 + x as f32 * k, y0 + y as f32 * k, len as f32 * k, k],
+                        col,
+                    );
                 }
                 format!("3D {:.1} ms", rd.ms)
             }
             Some((false, None)) => {
-                let why = self.portraits.failed.iter().find(|(k, _)| k == kind).map_or("?", |(_, e)| e.as_str());
+                let why = self
+                    .portraits
+                    .failed
+                    .iter()
+                    .find(|(k, _)| k == kind)
+                    .map_or("?", |(_, e)| e.as_str());
                 let pc = [x0 + side / 2.0, y0 + side / 2.0];
                 if !self.draw_face(host, b, kind, tex.as_deref(), pc, 6.0) {
                     blip(host, b, &self.settings.entity_style(kind), false, pc);
@@ -5177,7 +6854,16 @@ impl State {
             if fx + 18.0 < r.x + r.w {
                 host.fill(b, [fx - 1.0, fy - 1.0, 18.0, 18.0], fc);
                 for (x, y, len, col) in portrait::runs(8, 8, |x, y| face[y * 8 + x]) {
-                    host.fill(b, [fx + x as f32 * 2.0, fy + y as f32 * 2.0, len as f32 * 2.0, 2.0], col);
+                    host.fill(
+                        b,
+                        [
+                            fx + x as f32 * 2.0,
+                            fy + y as f32 * 2.0,
+                            len as f32 * 2.0,
+                            2.0,
+                        ],
+                        col,
+                    );
                 }
             }
         }
@@ -5209,7 +6895,9 @@ pub(super) fn level_load(host: &mut dyn Host, dimension: &str) {
     // The frame notices the change too; this makes a dimension switch take effect before its first frame.
     let mut s = lock();
     if s.started && dimension != s.dim {
-        let world = host.client_state().and_then(|st| st.world.as_ref().map(world_key));
+        let world = host
+            .client_state()
+            .and_then(|st| st.world.as_ref().map(world_key));
         s.enter(world, dimension);
     }
 }
@@ -5233,35 +6921,63 @@ pub(super) fn key(host: &mut dyn Host, key: &str, pressed: bool) {
         return;
     }
     let mut s = lock();
-    if !s.in_world || !host.client_state().is_some_and(|st| st.screen == NativeScreenKind::Playing) {
+    if !s.in_world
+        || !host
+            .client_state()
+            .is_some_and(|st| st.screen == NativeScreenKind::Playing)
+    {
         return;
     }
     let k = key;
     let mut save = true;
     if k == s.keys.map {
-        s.queue.push(Queued::OpenMap { list: false, new_wp: false });
+        s.queue.push(Queued::OpenMap {
+            list: false,
+            new_wp: false,
+        });
         save = false;
     } else if k == s.keys.waypoint_here {
-        s.queue.push(Queued::OpenMap { list: false, new_wp: true });
+        s.queue.push(Queued::OpenMap {
+            list: false,
+            new_wp: true,
+        });
         save = false;
     } else if k == s.keys.waypoints {
-        s.queue.push(Queued::OpenMap { list: true, new_wp: false });
+        s.queue.push(Queued::OpenMap {
+            list: true,
+            new_wp: false,
+        });
         save = false;
     } else if k == s.keys.zoom {
         s.settings.cycle_zoom();
         let z = 1.0 / s.settings.zoom_bpp();
-        let msg = s.tr().f(if s.settings.autozoom { "megamap.toast.autozoom" } else { "megamap.toast.mini_zoom" }, &[&z]);
+        let msg = s.tr().f(
+            if s.settings.autozoom {
+                "megamap.toast.autozoom"
+            } else {
+                "megamap.toast.mini_zoom"
+            },
+            &[&z],
+        );
         s.toast(msg);
     } else if k == s.keys.size {
         s.settings.cycle_size();
     } else if k == s.keys.mode {
         s.settings.cycle_mode();
         let tr = s.tr();
-        let shown = tr.t(if s.settings.mode == Mode::Hidden { "megamap.v.hidden" } else { "megamap.v.shown" });
+        let shown = tr.t(if s.settings.mode == Mode::Hidden {
+            "megamap.v.hidden"
+        } else {
+            "megamap.v.shown"
+        });
         s.toast(tr.f("megamap.toast.mini_mode", &[&shown]));
     } else if k == s.keys.rotate {
         s.settings.north_lock = !s.settings.north_lock;
-        let msg = s.tr().t(if s.settings.north_lock { "megamap.toast.north_up" } else { "megamap.toast.rotating" });
+        let msg = s.tr().t(if s.settings.north_lock {
+            "megamap.toast.north_up"
+        } else {
+            "megamap.toast.rotating"
+        });
         s.toast(msg);
     } else {
         return;
@@ -5312,7 +7028,10 @@ pub(in crate::game) fn minimap_hud_rect() -> Option<[f32; 4]> {
 pub(in crate::game) fn open_world_map() {
     let mut s = lock();
     if s.in_world && !s.map_open {
-        s.queue.push(Queued::OpenMap { list: false, new_wp: false });
+        s.queue.push(Queued::OpenMap {
+            list: false,
+            new_wp: false,
+        });
     }
 }
 
@@ -5400,13 +7119,19 @@ pub(super) fn page_settings() -> Vec<NativeSetting> {
         choice(
             "size",
             tr.t("megamap.set.size"),
-            settings::SIZES.iter().map(|px| format!("{px} px")).collect(),
+            settings::SIZES
+                .iter()
+                .map(|px| format!("{px} px"))
+                .collect(),
             st.size.min(settings::SIZES.len() - 1),
         ),
         choice(
             "zoom",
             tr.t("megamap.set.zoom"),
-            settings::ZOOMS.iter().map(|z| format!("{}x", 1.0 / z)).collect(),
+            settings::ZOOMS
+                .iter()
+                .map(|z| format!("{}x", 1.0 / z))
+                .collect(),
             st.zoom.min(settings::ZOOMS.len() - 1),
         ),
         toggle("north_lock", tr.t("megamap.set.north_lock"), st.north_lock),
@@ -5430,7 +7155,11 @@ pub(super) fn page_settings() -> Vec<NativeSetting> {
         choice(
             "lang",
             tr.t("megamap.set.lang"),
-            vec![tr.t("megamap.v.as_game"), "English".into(), "Русский".into()], // lang-ok
+            vec![
+                tr.t("megamap.v.as_game"),
+                "English".into(),
+                "Русский".into(),
+            ], // lang-ok
             (st.lang as usize).min(2),
         ),
     ]
@@ -5444,7 +7173,11 @@ pub(super) fn setting_event(key: &str, value: &NativeSettingValue) -> bool {
             s.settings.mode = if *on { Mode::Shown } else { Mode::Hidden };
         }
         ("shape", NativeSettingValue::Choice { index, .. }) => {
-            s.settings.shape = if *index == 1 { Shape::Round } else { Shape::Square };
+            s.settings.shape = if *index == 1 {
+                Shape::Round
+            } else {
+                Shape::Square
+            };
         }
         ("corner", NativeSettingValue::Choice { index, .. }) => {
             s.settings.corner = match *index {
@@ -5529,7 +7262,11 @@ pub(super) fn screen_drag(host: &dyn Host, screen: &NativeScreenView<'_>, delta:
     true
 }
 
-pub(super) fn screen_scroll(host: &dyn Host, screen: &NativeScreenView<'_>, scroll: [f64; 2]) -> bool {
+pub(super) fn screen_scroll(
+    host: &dyn Host,
+    screen: &NativeScreenView<'_>,
+    scroll: [f64; 2],
+) -> bool {
     if !ours(host) {
         return false;
     }
@@ -5596,7 +7333,12 @@ pub(super) fn primitives(camera: [f64; 3], primitives: &mut WorldPrimitives) {
             let k = if dist > 48.0 { 48.0 / dist } else { 1.0 };
             let at = [cam[0] + dx * k, cam[1] + (dy + 1.0) * k, cam[2] + dz * k];
             primitives
-                .text(at, format!("{} ({})", w.name, distance_label(dist)), argb | 0xFF00_0000, 1.0)
+                .text(
+                    at,
+                    format!("{} ({})", w.name, distance_label(dist)),
+                    argb | 0xFF00_0000,
+                    1.0,
+                )
                 .through_walls()
                 .scale_with_distance()
                 .background();

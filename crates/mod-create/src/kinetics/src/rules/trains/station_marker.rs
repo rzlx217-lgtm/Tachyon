@@ -36,12 +36,19 @@ impl Eq for StationMarker {}
 
 impl StationMarker {
     pub fn new(source: [i32; 3], target: [i32; 3], name: &str) -> StationMarker {
-        StationMarker { source, target, name: name.to_owned() }
+        StationMarker {
+            source,
+            target,
+            name: name.to_owned(),
+        }
     }
 
     /// `getId()`: `"create:station-" + x + "," + y + "," + z` of the target.
     pub fn id(&self) -> String {
-        format!("create:station-{},{},{}", self.target[0], self.target[1], self.target[2])
+        format!(
+            "create:station-{},{},{}",
+            self.target[0], self.target[1], self.target[2]
+        )
     }
 
     /// `save`, as text: `sx,sy,sz;tx,ty,tz;name` (the name last, it may hold anything).
@@ -55,11 +62,19 @@ impl StationMarker {
         let mut parts = text.splitn(3, ';');
         let pos = |s: &str| -> Option<[i32; 3]> {
             let mut it = s.split(',');
-            Some([it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?])
+            Some([
+                it.next()?.parse().ok()?,
+                it.next()?.parse().ok()?,
+                it.next()?.parse().ok()?,
+            ])
         };
         let source = pos(parts.next()?)?;
         let target = pos(parts.next()?)?;
-        Some(StationMarker { source, target, name: parts.next()?.to_owned() })
+        Some(StationMarker {
+            source,
+            target,
+            name: parts.next()?.to_owned(),
+        })
     }
 }
 
@@ -76,11 +91,17 @@ pub fn marker_position_curve(
     segment: i32,
     position_at: Option<&dyn Fn(f64) -> [f64; 3]>,
 ) -> [i32; 3] {
-    let Some(position_at) = position_at else { return target_track };
+    let Some(position_at) = position_at else {
+        return target_track;
+    };
     let length = (curve_length * 2.0).floor();
     let t = f64::from(segment + 1) / length;
     let p = position_at(t);
-    [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
+    [
+        p[0].floor() as i32,
+        p[1].floor() as i32,
+        p[2].floor() as i32,
+    ]
 }
 
 /// `MapDecoration` of the station type: a place on the map in half pixels, and the name shown under it.
@@ -113,7 +134,12 @@ pub struct StationMarkers {
 impl StationMarkers {
     /// A map at `center` with `scale` and `tracked` decorations already counted (a banner is one, a player's pointer isn't).
     pub fn new(center: [i32; 2], scale: u8, tracked: i32) -> StationMarkers {
-        StationMarkers { center, scale, tracked, ..StationMarkers::default() }
+        StationMarkers {
+            center,
+            scale,
+            tracked,
+            ..StationMarkers::default()
+        }
     }
 
     /// The markers in id order.
@@ -160,7 +186,11 @@ impl StationMarkers {
             self.remove_decoration(&id);
             return;
         }
-        let decoration = Decoration { x: half_pixels(local_x), y: half_pixels(local_z), name };
+        let decoration = Decoration {
+            x: half_pixels(local_x),
+            y: half_pixels(local_z),
+            name,
+        };
         let old = self.decorations.insert(id, decoration.clone());
         if old.as_ref() != Some(&decoration) {
             // The station type tracks its count: the old one stops counting, the new one starts.
@@ -197,7 +227,12 @@ impl StationMarkers {
 
     /// `create$checkStations(blockGetter, x, z)`: a marker at that column whose station has changed is dropped, and put back
     /// from the station when it still targets the same block. `lookup` is `StationMarker.fromWorld` at a source.
-    pub fn check_stations(&mut self, x: i32, z: i32, lookup: &dyn Fn([i32; 3]) -> Option<StationMarker>) {
+    pub fn check_stations(
+        &mut self,
+        x: i32,
+        z: i32,
+        lookup: &dyn Fn([i32; 3]) -> Option<StationMarker>,
+    ) {
         let mut renewed = Vec::new();
         let ids: Vec<String> = self.markers.keys().cloned().collect();
         for id in ids {
@@ -246,7 +281,10 @@ mod tests {
 
     #[test]
     fn the_id_names_the_target() {
-        assert_eq!(StationMarker::new([0, 0, 0], [1, -2, 3], "A").id(), "create:station-1,-2,3");
+        assert_eq!(
+            StationMarker::new([0, 0, 0], [1, -2, 3], "A").id(),
+            "create:station-1,-2,3"
+        );
     }
 
     #[test]
@@ -261,7 +299,10 @@ mod tests {
     fn a_marker_is_saved_and_loaded() {
         let m = StationMarker::new([1, 2, 3], [4, 5, 6], "East; Gate");
         let back = StationMarker::load(&m.save()).expect("load");
-        assert_eq!((back.source, back.target, back.name.as_str()), ([1, 2, 3], [4, 5, 6], "East; Gate"));
+        assert_eq!(
+            (back.source, back.target, back.name.as_str()),
+            ([1, 2, 3], [4, 5, 6], "East; Gate")
+        );
         assert!(StationMarker::load("nope").is_none());
         assert!(StationMarker::load("1,2;3,4,5;x").is_none());
     }
@@ -270,7 +311,10 @@ mod tests {
     fn a_curve_marker_sits_one_segment_further_along() {
         let line = |t: f64| [t * 40.0, 70.5, 3.2];
         // length 10 -> 20 segments; segment 4 -> t = 5 / 20.
-        assert_eq!(marker_position_curve([0, 0, 0], 10.0, 4, Some(&line as &dyn Fn(f64) -> [f64; 3])), [10, 70, 3]);
+        assert_eq!(
+            marker_position_curve([0, 0, 0], 10.0, 4, Some(&line as &dyn Fn(f64) -> [f64; 3])),
+            [10, 70, 3]
+        );
         assert_eq!(marker_position_curve([1, 2, 3], 10.0, 4, None), [1, 2, 3]);
         assert_eq!(marker_position_straight([7, 8, 9]), [7, 8, 9]);
     }
@@ -364,11 +408,15 @@ mod tests {
         map.check_stations(6, 6, &|_| panic!("not this column"));
         assert_eq!(map.markers().count(), 1);
         // The station was renamed: the marker is made again with the new name.
-        map.check_stations(5, 5, &|source| Some(StationMarker::new(source, [5, 64, 5], "B")));
+        map.check_stations(5, 5, &|source| {
+            Some(StationMarker::new(source, [5, 64, 5], "B"))
+        });
         assert_eq!(map.markers().next().map(|m| m.name.as_str()), Some("B"));
         assert_eq!(map.decorations()["create:station-5,64,5"].name, "B");
         // The station now targets another block: the marker goes.
-        map.check_stations(5, 5, &|source| Some(StationMarker::new(source, [9, 64, 9], "B")));
+        map.check_stations(5, 5, &|source| {
+            Some(StationMarker::new(source, [9, 64, 9], "B"))
+        });
         assert_eq!(map.markers().count(), 0);
         assert_eq!(map.tracked(), 0);
         // The station is gone.

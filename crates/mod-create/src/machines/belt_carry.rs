@@ -20,11 +20,11 @@
 //! - Only players and the mobs, minecarts and boats that Horizon ticks are carried; item entities
 //!   join the belt as items instead.
 
-use create_kinetics::rules::belt_carry::{self, GROUND_FRICTION};
 use crate::compat::{
     EntityTickListenedEvent, EntityTickPostEvent, Hooks, Host, NetFromServerEvent, PlayerTickEvent,
     ServerTickEvent, ServerTickPhase,
 };
+use create_kinetics::rules::belt_carry::{self, GROUND_FRICTION};
 
 use crate::belt;
 
@@ -65,7 +65,10 @@ fn push_at(host: &dyn Host, feet: [f64; 3], on_ground: bool) -> Option<[f64; 3]>
 impl Hooks for BeltCarry {
     /// Counts server ticks, for what only matters while a belt moves (`belt::recently_moving`).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             belt::next_tick();
         }
     }
@@ -80,7 +83,10 @@ impl Hooks for BeltCarry {
 
     /// A mob, minecart or boat that ticked: if it stands on a moving belt, push it.
     fn entity_tick_post(&self, host: &mut dyn Host, event: &mut EntityTickPostEvent<'_>) {
-        if !belt::recently_moving() || event.kind == "minecraft:item" || event.kind == "minecraft:player" {
+        if !belt::recently_moving()
+            || event.kind == "minecraft:item"
+            || event.kind == "minecraft:player"
+        {
             return;
         }
         let Some(entity) = host.entity(event.entity) else {

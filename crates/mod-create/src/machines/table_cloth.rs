@@ -24,20 +24,24 @@
 //! - A list keys a cloth by its block position (Create's Y is "pixel perfect").
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, ComponentTypesEvent, Compound, DisplayContext, Flow, Hooks, Host,
+    ItemStack, NativeCommand, NativeInventoryKind, PerformCommandEvent, PlaceBlockEvent,
+    RegisterCommandsEvent, RightClickBlockEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::package::Summary;
 use create_kinetics::rules::redstone_requester::AutoRequestData;
 use create_kinetics::rules::shop_commands::{self as commands, Cloth as Command};
-use create_kinetics::rules::table_cloth::{self as rules, BlockUse, Cloth, ClothView, DisplayUse, Refusal, ShopClick, ShopUse, ShoppingList};
-use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
-    ComponentTypesEvent, Compound, DisplayContext, Flow, Hooks, Host, ItemStack, NativeCommand, NativeInventoryKind, PerformCommandEvent,
-    PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
+use create_kinetics::rules::table_cloth::{
+    self as rules, BlockUse, Cloth, ClothView, DisplayUse, Refusal, ShopClick, ShopUse,
+    ShoppingList,
 };
+use create_kinetics::{Dir, Pos};
 
 use super::logistics as network;
 use super::package as items;
@@ -67,7 +71,8 @@ fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
 }
 
 /// The shop a cloth was placed with, until its block entity ticks and takes it: its data, the owner and the way it faces.
-static INITIAL: LazyLock<Mutex<BTreeMap<(String, Pos), (AutoRequestData<ItemStack>, u128, Dir)>>> = LazyLock::new(Mutex::default);
+static INITIAL: LazyLock<Mutex<BTreeMap<(String, Pos), (AutoRequestData<ItemStack>, u128, Dir)>>> =
+    LazyLock::new(Mutex::default);
 static INITIAL_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// The cloth each player last sneak-clicked, for `/cloth`.
 static SELECTED: LazyLock<Mutex<BTreeMap<u128, Pos>>> = LazyLock::new(Mutex::default);
@@ -78,7 +83,8 @@ fn tell(host: &mut dyn Host, uuid: u128, line: impl Into<String>) {
 
 /// Whether a block or item id is one of the nineteen cloths.
 pub fn is_cloth(id: &str) -> bool {
-    id.strip_prefix("create:").is_some_and(|name| name.ends_with("_table_cloth"))
+    id.strip_prefix("create:")
+        .is_some_and(|name| name.ends_with("_table_cloth"))
 }
 
 // --- the Shopping List item ------------------------------------------------------------------------------------
@@ -89,7 +95,9 @@ fn freq_tag(freq: u128) -> Tag {
 
 fn freq_from(tag: Option<&Tag>) -> u128 {
     match tag {
-        Some(Tag::IntArray(ints)) if ints.len() == 4 => create_kinetics::rules::stock_link::freq_from_ints([ints[0], ints[1], ints[2], ints[3]]),
+        Some(Tag::IntArray(ints)) if ints.len() == 4 => {
+            create_kinetics::rules::stock_link::freq_from_ints([ints[0], ints[1], ints[2], ints[3]])
+        }
         _ => 0,
     }
 }
@@ -111,12 +119,19 @@ pub fn list_of(stack: &ItemStack) -> Option<ShoppingList> {
                     Some(Tag::Int(count)) => *count,
                     _ => return None,
                 };
-                Some(rules::Purchase { cloth: [*at.first()?, *at.get(1)?, *at.get(2)?], count })
+                Some(rules::Purchase {
+                    cloth: [*at.first()?, *at.get(1)?, *at.get(2)?],
+                    count,
+                })
             })
             .collect(),
         _ => Vec::new(),
     };
-    Some(ShoppingList { purchases, shop_owner: freq_from(tag.get("shop_owner")), shop_network: freq_from(tag.get("shop_network")) })
+    Some(ShoppingList {
+        purchases,
+        shop_owner: freq_from(tag.get("shop_owner")),
+        shop_network: freq_from(tag.get("shop_network")),
+    })
 }
 
 /// `ShoppingListItem.getAddress`.
@@ -129,7 +144,12 @@ pub fn address_of(stack: &ItemStack) -> String {
 
 /// `ShoppingListItem.saveList` on a new Shopping List.
 pub fn list_item(host: &dyn Host, list: &ShoppingList, address: &str) -> ItemStack {
-    let mut stack = ItemStack { item: SHOPPING_LIST.into(), count: 1, damage: 0, extra: None };
+    let mut stack = ItemStack {
+        item: SHOPPING_LIST.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
     let mut tag = Compound::new();
     let purchases = list
         .purchases
@@ -154,7 +174,8 @@ pub fn cloth_view(host: &mut dyn Host, pos: Pos) -> Option<ClothView<ItemStack>>
     if !is_cloth(&host.block(pos)) {
         return None;
     }
-    host.mod_block_entity(pos).map(|entity| read(&entity.nbt).view())
+    host.mod_block_entity(pos)
+        .map(|entity| read(&entity.nbt).view())
 }
 
 /// The views of every cloth the lists name, for the rules' lookups.
@@ -209,7 +230,9 @@ fn read(nbt: &Compound) -> Cloth<ItemStack> {
         Some(tag @ Tag::IntArray(_)) => Some(freq_from(Some(tag))),
         _ => None,
     };
-    cloth.price_item = util::get(nbt, PRICE_ITEM).and_then(util::stack_of).map(|stack| items::key(&stack));
+    cloth.price_item = util::get(nbt, PRICE_ITEM)
+        .and_then(util::stack_of)
+        .map(|stack| items::key(&stack));
     if util::has(nbt, PRICE_COUNT) {
         cloth.price_count = int(nbt, PRICE_COUNT).max(1);
     }
@@ -265,7 +288,13 @@ fn refusal_text(why: Refusal) -> &'static str {
 }
 
 /// `TableClothBlockEntity.useShop`.
-fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &Cloth<ItemStack>, held: Option<ItemStack>) {
+fn use_shop(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    cloth: &Cloth<ItemStack>,
+    held: Option<ItemStack>,
+) {
     let stacks = host.player_stacks(uuid).unwrap_or_default();
     let hotbar: Vec<(usize, ItemStack, ShoppingList)> = stacks
         .iter()
@@ -276,11 +305,15 @@ fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &Cloth<ItemStack>,
             list_of(stack).map(|list| (slot, stack.clone(), list))
         })
         .collect();
-    let hotbar_lists: Vec<(usize, ShoppingList)> = hotbar.iter().map(|(slot, _, list)| (*slot, list.clone())).collect();
+    let hotbar_lists: Vec<(usize, ShoppingList)> = hotbar
+        .iter()
+        .map(|(slot, _, list)| (*slot, list.clone()))
+        .collect();
     let held_list = held.as_ref().map(list_of);
     let ticker = cloth.request_data.ticker_pos(pos);
     let ticker_freq = if host.block(ticker) == network::STOCK_TICKER {
-        host.mod_block_entity(ticker).and_then(|entity| network::freq_of(&entity.nbt))
+        host.mod_block_entity(ticker)
+            .and_then(|entity| network::freq_of(&entity.nbt))
     } else {
         None
     };
@@ -303,7 +336,13 @@ fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &Cloth<ItemStack>,
     // The lists in the hotbar are taken out of the inventory whatever came of the click.
     for slot in cleared {
         if let Some((_, stack, _)) = hotbar.iter().find(|(s, _, _)| *s == slot) {
-            let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(stack), None);
+            let _ = host.set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot,
+                Some(stack),
+                None,
+            );
         }
     }
     let centre = util::centre(pos);
@@ -312,12 +351,21 @@ fn use_shop(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &Cloth<ItemStack>,
             tell(host, uuid, refusal_text(why));
             util::create_sound(host, "deny", centre, 0.5, 1.0);
             if let Some(list) = give_back {
-                let address = hotbar.iter().find(|(_, _, l)| *l == list).map(|(_, stack, _)| address_of(stack)).unwrap_or_default();
+                let address = hotbar
+                    .iter()
+                    .find(|(_, _, l)| *l == list)
+                    .map(|(_, stack, _)| address_of(stack))
+                    .unwrap_or_default();
                 let back = list_item(&*host, &list, &address);
                 give(host, uuid, back);
             }
         }
-        ShopUse::Listed { list, address, limited_stock, started_new_list } => {
+        ShopUse::Listed {
+            list,
+            address,
+            limited_stock,
+            started_new_list,
+        } => {
             if limited_stock {
                 tell(host, uuid, "Stock limit reached");
             } else {
@@ -341,20 +389,39 @@ fn give(host: &mut dyn Host, uuid: u128, stack: ItemStack) {
 }
 
 /// `TableClothBlockEntity.use` for a cloth that isn't a shop.
-fn use_display(host: &mut dyn Host, uuid: u128, pos: Pos, cloth: &mut Cloth<ItemStack>, held: Option<&ItemStack>, facing: Dir) {
+fn use_display(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    cloth: &mut Cloth<ItemStack>,
+    held: Option<&ItemStack>,
+    facing: Dir,
+) {
     let key = held.map(items::key);
     match cloth.use_display(key.as_ref(), facing, false) {
         DisplayUse::Nothing => {}
         DisplayUse::Took { item, .. } => {
             give(host, uuid, item);
-            host.play_sound("minecraft:entity.item_frame.remove_item", util::centre(pos), 2, 0.5, 1.0);
+            host.play_sound(
+                "minecraft:entity.item_frame.remove_item",
+                util::centre(pos),
+                2,
+                0.5,
+                1.0,
+            );
             save(host, pos, cloth);
         }
         DisplayUse::Put => {
             if let Some(stack) = held {
                 host.take_items(&stack.item, 1);
             }
-            host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), 2, 0.5, 1.0);
+            host.play_sound(
+                "minecraft:entity.item_frame.add_item",
+                util::centre(pos),
+                2,
+                0.5,
+                1.0,
+            );
             save(host, pos, cloth);
         }
     }
@@ -382,7 +449,12 @@ fn click(host: &mut dyn Host, pos: Pos, face: [i32; 3], held: Option<ItemStack>)
         }
         lock(&SELECTED).insert(player.uuid, pos);
         if let Some(stack) = &held {
-            let filter = ["create:filter", "create:attribute_filter", "create:package_filter"].contains(&&*stack.item);
+            let filter = [
+                "create:filter",
+                "create:attribute_filter",
+                "create:package_filter",
+            ]
+            .contains(&&*stack.item);
             if rules::may_be_price(filter, &*stack.item == SHOPPING_LIST) {
                 cloth.set_price_item(Some(items::key(stack)));
                 save(host, pos, &cloth);
@@ -392,7 +464,14 @@ fn click(host: &mut dyn Host, pos: Pos, face: [i32; 3], held: Option<ItemStack>)
         return Flow::Cancel;
     }
     let held_is_cloth = held.as_ref().map(|stack| is_cloth(&stack.item));
-    match rules::block_use(face == [0, -1, 0], may_build, held_is_cloth.unwrap_or(false), player.sneaking, held.is_none(), has_entity) {
+    match rules::block_use(
+        face == [0, -1, 0],
+        may_build,
+        held_is_cloth.unwrap_or(false),
+        player.sneaking,
+        held.is_none(),
+        has_entity,
+    ) {
         BlockUse::PassToDefault | BlockUse::PlaceNext => Flow::Continue,
         BlockUse::Use { .. } => {
             if !util::first_click(&*host, player.uuid, pos) {
@@ -410,13 +489,25 @@ fn click(host: &mut dyn Host, pos: Pos, face: [i32; 3], held: Option<ItemStack>)
 }
 
 fn describe(cloth: &Cloth<ItemStack>) -> String {
-    let goods: Vec<String> =
-        cloth.request_data.encoded_request.stacks.iter().map(|(key, count)| format!("{} x{count}", display_name(&key.item))).collect();
+    let goods: Vec<String> = cloth
+        .request_data
+        .encoded_request
+        .stacks
+        .iter()
+        .map(|(key, count)| format!("{} x{count}", display_name(&key.item)))
+        .collect();
     let price = match &cloth.price_item {
         Some(key) => format!("{} x{}", display_name(&key.item), cloth.price_count),
         None => "no price set".to_owned(),
     };
-    format!("Table Cloth shop: {} | price per order: {price}", if goods.is_empty() { "nothing".to_owned() } else { goods.join(", ") })
+    format!(
+        "Table Cloth shop: {} | price per order: {price}",
+        if goods.is_empty() {
+            "nothing".to_owned()
+        } else {
+            goods.join(", ")
+        }
+    )
 }
 
 fn run(host: &mut dyn Host, uuid: u128, line: &str) {
@@ -428,23 +519,40 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
         }
     };
     let Some(pos) = lock(&SELECTED).get(&uuid).copied() else {
-        host.tell(uuid, Text::literal("Sneak-click a Table Cloth shop first".to_owned()));
+        host.tell(
+            uuid,
+            Text::literal("Sneak-click a Table Cloth shop first".to_owned()),
+        );
         return;
     };
-    let Some(entity) = host.mod_block_entity(pos).filter(|_| is_cloth(&host.block(pos))) else {
+    let Some(entity) = host
+        .mod_block_entity(pos)
+        .filter(|_| is_cloth(&host.block(pos)))
+    else {
         lock(&SELECTED).remove(&uuid);
         host.tell(uuid, Text::literal("That cloth is gone".to_owned()));
         return;
     };
     let mut cloth = read(&entity.nbt);
-    if !rules::may_set_price(cloth.owner, uuid) && !matches!(command, Command::Show | Command::Owner) {
-        host.tell(uuid, Text::literal("This shop belongs to someone else".to_owned()));
+    if !rules::may_set_price(cloth.owner, uuid)
+        && !matches!(command, Command::Show | Command::Owner)
+    {
+        host.tell(
+            uuid,
+            Text::literal("This shop belongs to someone else".to_owned()),
+        );
         return;
     }
     match command {
         Command::Show => {}
         Command::Owner => {
-            let who = if cloth.owner == Some(uuid) { "you" } else if cloth.owner.is_some() { "another player" } else { "nobody (anyone may set the price)" };
+            let who = if cloth.owner == Some(uuid) {
+                "you"
+            } else if cloth.owner.is_some() {
+                "another player"
+            } else {
+                "nobody (anyone may set the price)"
+            };
             host.tell(uuid, Text::literal(format!("Owner: {who}")));
             return;
         }
@@ -469,7 +577,11 @@ impl Hooks for Cloths {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_cloth(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -535,11 +647,18 @@ impl Hooks for Cloths {
         host.block_entity_sync(event.pos);
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         is_cloth(&event.entity.id).then(|| event.entity.nbt.clone())
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut crate::compat::BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut crate::compat::BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if is_cloth(event.block) {
             *event.bounds = [-1.0, -1.0, -1.0, 2.0, 2.0, 2.0];
         }
@@ -552,7 +671,14 @@ impl Hooks for Cloths {
         }
         let cloth = read(&event.entity.nbt);
         let shown: Vec<ItemStack> = if cloth.is_shop() {
-            cloth.request_data.encoded_request.stacks.iter().take(rules::MANUAL_ITEMS).map(|(key, _)| key.clone()).collect()
+            cloth
+                .request_data
+                .encoded_request
+                .stacks
+                .iter()
+                .take(rules::MANUAL_ITEMS)
+                .map(|(key, _)| key.clone())
+                .collect()
         } else {
             cloth.manually_added_items.clone()
         };
@@ -619,11 +745,21 @@ impl Hooks for Cloths {
         if util::click_repeated_anywhere(&*host, player.uuid) {
             return Flow::Cancel;
         }
-        let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+        let at = [
+            player.position[0] as i32,
+            player.position[1] as i32,
+            player.position[2] as i32,
+        ];
         util::click_taken(&*host, player.uuid, at);
         items::shrink_held(player.uuid, SHOPPING_LIST);
         tell(host, player.uuid, "Shopping list discarded");
-        host.play_sound("minecraft:item.book.page_turn", player.position, 7, 1.0, 1.0);
+        host.play_sound(
+            "minecraft:item.book.page_turn",
+            player.position,
+            7,
+            1.0,
+            1.0,
+        );
         Flow::Cancel
     }
 
@@ -634,7 +770,11 @@ impl Hooks for Cloths {
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "cloth" { Some("") } else { line.strip_prefix("cloth ") }) else {
+        let Some(rest) = (if line == "cloth" {
+            Some("")
+        } else {
+            line.strip_prefix("cloth ")
+        }) else {
             return Flow::Continue;
         };
         run(host, event.player.uuid, rest);
@@ -676,7 +816,12 @@ mod tests {
     #[test]
     fn a_cloth_survives_being_saved_and_read() {
         let mut cloth: Cloth<ItemStack> = Cloth::default();
-        let key = |id: &str| ItemStack { item: id.into(), count: 1, damage: 0, extra: None };
+        let key = |id: &str| ItemStack {
+            item: id.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         cloth.manually_added_items = vec![key("minecraft:apple"), key("minecraft:bread")];
         cloth.facing = Dir::West;
         cloth.owner = Some(0x1234_5678_u128 << 40);

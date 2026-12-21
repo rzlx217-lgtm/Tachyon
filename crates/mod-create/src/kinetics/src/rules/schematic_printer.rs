@@ -20,7 +20,9 @@ use crate::rules::contraption::{State, is_brittle_name};
 use crate::rules::schematic_facts::{BLOCK_ENTITY, ITEM_OF, SOLID, UNBREAKABLE};
 use crate::rules::schematic_nbt::Nbt;
 use crate::rules::schematic_structure::{Pos, Template};
-use crate::rules::schematic_transform::{Mirror, Rotation, rotate_size, transform_pos, transform_state};
+use crate::rules::schematic_transform::{
+    Mirror, Rotation, rotate_size, transform_pos, transform_state,
+};
 
 fn has_name(list: &[&str], name: &str) -> bool {
     list.binary_search(&name).is_ok()
@@ -38,13 +40,20 @@ fn sub(a: Pos, b: Pos) -> Pos {
 
 /// `Block.isAir` of `AirBlock`: air, cave air and void air.
 pub fn is_air(state: &State) -> bool {
-    matches!(state.name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
+    matches!(
+        state.name.as_str(),
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    )
 }
 
 /// Whether the block has a block entity. Vanilla's are baked; `own` says whether the world holds
 /// one for a block of a mod (the glue asks the host).
 pub fn has_block_entity(state: &State, own: bool) -> bool {
-    if state.name.starts_with("minecraft:") { has_name(BLOCK_ENTITY, &state.name) } else { own }
+    if state.name.starts_with("minecraft:") {
+        has_name(BLOCK_ENTITY, &state.name)
+    } else {
+        own
+    }
 }
 
 /// `getDestroySpeed == -1`.
@@ -110,7 +119,11 @@ pub fn placement_state(state: &State) -> State {
 /// schematic's state lists is the same in the world's (a state from a file that leaves out a
 /// property the game fills in matches).
 pub fn same_state(wanted: &State, found: &State) -> bool {
-    wanted.name == found.name && wanted.props.iter().all(|(key, value)| found.get(key) == Some(value.as_str()))
+    wanted.name == found.name
+        && wanted
+            .props
+            .iter()
+            .all(|(key, value)| found.get(key) == Some(value.as_str()))
 }
 
 // --- what a block costs ---------------------------------------------------------------------------
@@ -129,14 +142,22 @@ pub enum Requirement {
 /// `ItemRequirement.of(state, be)`. `item_exists` says whether the game has an item of that id.
 pub fn requirement(state: &State, item_exists: &dyn Fn(&str) -> bool) -> Requirement {
     let items = |list: &[(&str, u32)]| {
-        Requirement::Items(list.iter().map(|(id, count)| ((*id).to_owned(), *count)).collect())
+        Requirement::Items(
+            list.iter()
+                .map(|(id, count)| ((*id).to_owned(), *count))
+                .collect(),
+        )
     };
     let name = state.name.as_str();
     // Create's own blocks that cost another item than their own (`getRequiredItems`).
     if let Some(path) = name.strip_prefix("create:") {
         match path {
-            "andesite_encased_shaft" | "brass_encased_shaft" => return items(&[("create:shaft", 1)]),
-            "andesite_encased_cogwheel" | "brass_encased_cogwheel" => return items(&[("create:cogwheel", 1)]),
+            "andesite_encased_shaft" | "brass_encased_shaft" => {
+                return items(&[("create:shaft", 1)]);
+            }
+            "andesite_encased_cogwheel" | "brass_encased_cogwheel" => {
+                return items(&[("create:cogwheel", 1)]);
+            }
             "andesite_encased_large_cogwheel" | "brass_encased_large_cogwheel" => {
                 return items(&[("create:large_cogwheel", 1)]);
             }
@@ -149,13 +170,24 @@ pub fn requirement(state: &State, item_exists: &dyn Fn(&str) -> bool) -> Require
                 if part == "start" {
                     list.push(("create:belt_connector", 1));
                 }
-                return if list.is_empty() { Requirement::None } else { items(&list) };
+                return if list.is_empty() {
+                    Requirement::None
+                } else {
+                    items(&list)
+                };
             }
             "andesite_belt_funnel" => return items(&[("create:andesite_funnel", 1)]),
             "brass_belt_funnel" => return items(&[("create:brass_funnel", 1)]),
             "blaze_burner" => {
                 let lit = state.get("blaze").is_some_and(|heat| heat != "none");
-                return items(&[(if lit { "create:blaze_burner" } else { "create:empty_blaze_burner" }, 1)]);
+                return items(&[(
+                    if lit {
+                        "create:blaze_burner"
+                    } else {
+                        "create:empty_blaze_burner"
+                    },
+                    1,
+                )]);
             }
             "encased_fluid_pipe" | "glass_fluid_pipe" => return items(&[("create:fluid_pipe", 1)]),
             // `NixieTubeBlock.getRequiredItems`: every colour costs the orange tube, whose id is `create:nixie_tube`.
@@ -173,7 +205,12 @@ pub fn requirement(state: &State, item_exists: &dyn Fn(&str) -> bool) -> Require
     if item.is_empty() || !item_exists(item) {
         return Requirement::Invalid;
     }
-    let count = |key: &str| state.get(key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+    let count = |key: &str| {
+        state
+            .get(key)
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1)
+    };
     // A double slab needs two, as do turtle eggs, sea pickles and snow layers by their count.
     if state.path().ends_with("_slab") && state.get("type") == Some("double") {
         return items(&[(item, 2)]);
@@ -223,7 +260,9 @@ fn is_double_block(state: &State) -> bool {
 /// `ItemRequirement` of the fragile blocks `SchematicPrinter.shouldDeferBlock` puts off: gantry
 /// carriages, mechanical arms and what `BlockMovementChecks.isBrittle` says.
 pub fn should_defer(state: &State) -> bool {
-    state.name == "create:gantry_carriage" || state.name == "create:mechanical_arm" || is_brittle_name(state)
+    state.name == "create:gantry_carriage"
+        || state.name == "create:mechanical_arm"
+        || is_brittle_name(state)
 }
 
 // --- the schematic laid out -----------------------------------------------------------------------
@@ -243,8 +282,16 @@ impl Bounds {
     /// `BBHelper.encapsulate`.
     pub fn encapsulate(self, pos: Pos) -> Self {
         Bounds {
-            min: [self.min[0].min(pos[0]), self.min[1].min(pos[1]), self.min[2].min(pos[2])],
-            max: [self.max[0].max(pos[0]), self.max[1].max(pos[1]), self.max[2].max(pos[2])],
+            min: [
+                self.min[0].min(pos[0]),
+                self.min[1].min(pos[1]),
+                self.min[2].min(pos[2]),
+            ],
+            max: [
+                self.max[0].max(pos[0]),
+                self.max[1].max(pos[1]),
+                self.max[2].max(pos[2]),
+            ],
         }
     }
 
@@ -254,7 +301,11 @@ impl Bounds {
 
     /// `getXSpan`, `getYSpan`, `getZSpan`.
     pub fn span(self) -> Pos {
-        [self.max[0] - self.min[0] + 1, self.max[1] - self.min[1] + 1, self.max[2] - self.min[2] + 1]
+        [
+            self.max[0] - self.min[0] + 1,
+            self.max[1] - self.min[1] + 1,
+            self.max[2] - self.min[2] + 1,
+        ]
     }
 }
 
@@ -286,7 +337,9 @@ impl Layout {
 
     /// The state at a position relative to the anchor: air where the schematic has no block.
     pub fn state(&self, rel: Pos) -> State {
-        self.blocks.get(&rel).map_or_else(|| State::new("minecraft:air"), |(state, _)| state.clone())
+        self.blocks
+            .get(&rel)
+            .map_or_else(|| State::new("minecraft:air"), |(state, _)| state.clone())
     }
 
     pub fn nbt(&self, rel: Pos) -> Option<&Nbt> {
@@ -333,7 +386,10 @@ pub struct Existing {
 
 impl Existing {
     pub fn air() -> Self {
-        Existing { state: State::new("minecraft:air"), has_block_entity: false }
+        Existing {
+            state: State::new("minecraft:air"),
+            has_block_entity: false,
+        }
     }
 }
 
@@ -451,7 +507,13 @@ impl Printer {
             return false;
         }
         let is_normal_cube = conductor(&state);
-        decide(&Candidate { target, state, to_replace, to_replace_other: other, is_normal_cube })
+        decide(&Candidate {
+            target,
+            state,
+            to_replace,
+            to_replace_other: other,
+            is_normal_cube,
+        })
     }
 
     /// `markAllBlockRequirements`: how many blocks would be placed and what they cost in all.
@@ -537,14 +599,25 @@ mod tests {
     use crate::rules::schematic_structure::Block;
 
     fn template(size: Pos, blocks: &[(Pos, &str)]) -> Template {
-        let mut template = Template { size, ..Template::default() };
+        let mut template = Template {
+            size,
+            ..Template::default()
+        };
         for (pos, text) in blocks {
             let state = State::parse(text);
-            let index = template.palette.iter().position(|s| *s == state).unwrap_or_else(|| {
-                template.palette.push(state.clone());
-                template.palette.len() - 1
+            let index = template
+                .palette
+                .iter()
+                .position(|s| *s == state)
+                .unwrap_or_else(|| {
+                    template.palette.push(state.clone());
+                    template.palette.len() - 1
+                });
+            template.blocks.push(Block {
+                pos: *pos,
+                state: index,
+                nbt: None,
             });
-            template.blocks.push(Block { pos: *pos, state: index, nbt: None });
         }
         template
     }
@@ -574,14 +647,26 @@ mod tests {
         }
         let template = template([2, 2, 2], &blocks);
         let layout = Layout::new(&template, Rotation::None, Mirror::None);
-        assert_eq!(layout.bounds, Bounds { min: [0, 0, 0], max: [1, 1, 1] });
+        assert_eq!(
+            layout.bounds,
+            Bounds {
+                min: [0, 0, 0],
+                max: [1, 1, 1]
+            }
+        );
         let mut printer = Printer::new([10, 64, 10], layout);
         let order = walk(&mut printer);
         assert_eq!(
             order,
             [
-                [0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1],
-                [0, 1, 0], [1, 1, 0], [0, 1, 1], [1, 1, 1],
+                [0, 0, 0],
+                [1, 0, 0],
+                [0, 0, 1],
+                [1, 0, 1],
+                [0, 1, 0],
+                [1, 1, 0],
+                [0, 1, 1],
+                [1, 1, 1],
             ]
         );
         assert_eq!(printer.stage, Stage::Entities);
@@ -606,11 +691,23 @@ mod tests {
 
     #[test]
     fn a_turned_schematic_walks_its_turned_box() {
-        let template = template([3, 1, 2], &[([0, 0, 0], "minecraft:stone"), ([2, 0, 1], "minecraft:dirt")]);
+        let template = template(
+            [3, 1, 2],
+            &[
+                ([0, 0, 0], "minecraft:stone"),
+                ([2, 0, 1], "minecraft:dirt"),
+            ],
+        );
         let layout = Layout::new(&template, Rotation::Clockwise90, Mirror::None);
         // Clockwise: (x, z) goes to (-z, x): the dirt lands at (-1, 0, 2).
         assert!(layout.has_block([-1, 0, 2]));
-        assert_eq!(layout.bounds, Bounds { min: [-1, 0, 0], max: [0, 0, 2] });
+        assert_eq!(
+            layout.bounds,
+            Bounds {
+                min: [-1, 0, 0],
+                max: [0, 0, 2]
+            }
+        );
         let mut printer = Printer::new([5, 5, 5], layout);
         // Every cell of the box is visited, air included, in the same order.
         let order = walk(&mut printer);
@@ -618,7 +715,10 @@ mod tests {
         assert_eq!(order[0], [-1, 0, 0]);
         assert_eq!(*order.last().unwrap(), [0, 0, 2]);
         // The target is the walk's position about the anchor.
-        let mut printer = Printer::new([5, 5, 5], Layout::new(&template, Rotation::Clockwise90, Mirror::None));
+        let mut printer = Printer::new(
+            [5, 5, 5],
+            Layout::new(&template, Rotation::Clockwise90, Mirror::None),
+        );
         printer.advance();
         assert_eq!(printer.target(), [4, 5, 5]);
     }
@@ -627,72 +727,118 @@ mod tests {
     fn requirements_follow_create() {
         let cost = |text: &str| requirement(&State::parse(text), &exists);
         assert_eq!(cost("minecraft:air"), Requirement::None);
-        assert_eq!(cost("minecraft:stone"), Requirement::Items(vec![("minecraft:stone".into(), 1)]));
+        assert_eq!(
+            cost("minecraft:stone"),
+            Requirement::Items(vec![("minecraft:stone".into(), 1)])
+        );
         assert_eq!(cost("minecraft:water[level=0]"), Requirement::Invalid);
         assert_eq!(
             cost("minecraft:oak_slab[type=double,waterlogged=false]"),
             Requirement::Items(vec![("minecraft:oak_slab".into(), 2)])
         );
-        assert_eq!(cost("minecraft:snow[layers=3]"), Requirement::Items(vec![("minecraft:snow".into(), 3)]));
+        assert_eq!(
+            cost("minecraft:snow[layers=3]"),
+            Requirement::Items(vec![("minecraft:snow".into(), 3)])
+        );
         assert_eq!(
             cost("minecraft:oak_wall_sign[facing=north]"),
             Requirement::Items(vec![("minecraft:oak_sign".into(), 1)])
         );
-        assert_eq!(cost("minecraft:wheat[age=7]"), Requirement::Items(vec![("minecraft:wheat_seeds".into(), 1)]));
-        assert_eq!(cost("minecraft:farmland[moisture=7]"), Requirement::Items(vec![("minecraft:dirt".into(), 1)]));
+        assert_eq!(
+            cost("minecraft:wheat[age=7]"),
+            Requirement::Items(vec![("minecraft:wheat_seeds".into(), 1)])
+        );
+        assert_eq!(
+            cost("minecraft:farmland[moisture=7]"),
+            Requirement::Items(vec![("minecraft:dirt".into(), 1)])
+        );
         assert_eq!(
             cost("create:andesite_encased_shaft[axis=x]"),
             Requirement::Items(vec![("create:shaft".into(), 1)])
         );
         assert_eq!(
             cost("create:belt[part=start,slope=horizontal]"),
-            Requirement::Items(vec![("create:shaft".into(), 1), ("create:belt_connector".into(), 1)])
+            Requirement::Items(vec![
+                ("create:shaft".into(), 1),
+                ("create:belt_connector".into(), 1)
+            ])
         );
         assert_eq!(cost("create:belt[part=middle]"), Requirement::None);
         // `NixieTubeBlock.getRequiredItems`: every colour of tube costs `create:nixie_tube`, the orange one's id.
-        for tube in ["create:nixie_tube", "create:white_nixie_tube", "create:black_nixie_tube"] {
+        for tube in [
+            "create:nixie_tube",
+            "create:white_nixie_tube",
+            "create:black_nixie_tube",
+        ] {
             assert_eq!(
                 cost(&format!("{tube}[facing=north,ceiling=false]")),
                 Requirement::Items(vec![("create:nixie_tube".into(), 1)])
             );
         }
         // A block the game has no item for can't be printed.
-        assert_eq!(requirement(&State::parse("mod:weird"), &|_| false), Requirement::Invalid);
+        assert_eq!(
+            requirement(&State::parse("mod:weird"), &|_| false),
+            Requirement::Invalid
+        );
     }
 
     #[test]
     fn halves_and_heads_are_not_placed_on_their_own() {
         let ignore = |text: &str| should_ignore(&State::parse(text), &exists);
-        assert!(ignore("minecraft:oak_door[half=upper,hinge=left,facing=north,open=false]"));
-        assert!(!ignore("minecraft:oak_door[half=lower,hinge=left,facing=north,open=false]"));
+        assert!(ignore(
+            "minecraft:oak_door[half=upper,hinge=left,facing=north,open=false]"
+        ));
+        assert!(!ignore(
+            "minecraft:oak_door[half=lower,hinge=left,facing=north,open=false]"
+        ));
         assert!(ignore("minecraft:tall_grass[half=upper]"));
-        assert!(ignore("minecraft:red_bed[part=head,facing=north,occupied=false]"));
-        assert!(!ignore("minecraft:red_bed[part=foot,facing=north,occupied=false]"));
+        assert!(ignore(
+            "minecraft:red_bed[part=head,facing=north,occupied=false]"
+        ));
+        assert!(!ignore(
+            "minecraft:red_bed[part=foot,facing=north,occupied=false]"
+        ));
         // A piston head has no item (`Items.AIR`): invalid, so the cannon skips it all the same.
         assert_eq!(
             requirement(&State::parse("minecraft:piston_head[facing=up]"), &exists),
             Requirement::Invalid
         );
-        assert!(ignore("create:belt[part=middle,slope=horizontal,facing=north]"));
+        assert!(ignore(
+            "create:belt[part=middle,slope=horizontal,facing=north]"
+        ));
         assert!(ignore("minecraft:structure_void"));
         // Air is placed (it clears).
         assert!(!ignore("minecraft:air"));
         // A stair's `half` is no double block.
-        assert!(!ignore("minecraft:oak_stairs[half=top,facing=north,shape=straight]"));
+        assert!(!ignore(
+            "minecraft:oak_stairs[half=top,facing=north,shape=straight]"
+        ));
     }
 
     #[test]
     fn what_is_worth_placing_depends_on_the_world() {
         let template = template([1, 1, 1], &[([0, 0, 0], "minecraft:stone")]);
-        let printer = Printer::new([0, 0, 0], Layout::new(&template, Rotation::None, Mirror::None));
+        let printer = Printer::new(
+            [0, 0, 0],
+            Layout::new(&template, Rotation::None, Mirror::None),
+        );
         let always = |_: &Candidate| true;
-        let mut dirt = |_: Pos| Existing { state: State::new("minecraft:dirt"), has_block_entity: false };
+        let mut dirt = |_: Pos| Existing {
+            state: State::new("minecraft:dirt"),
+            has_block_entity: false,
+        };
         assert!(printer.should_place([0, 0, 0], true, &mut dirt, &always));
         // Already stone, not loaded, or bedrock: no.
-        let mut stone = |_: Pos| Existing { state: State::new("minecraft:stone"), has_block_entity: false };
+        let mut stone = |_: Pos| Existing {
+            state: State::new("minecraft:stone"),
+            has_block_entity: false,
+        };
         assert!(!printer.should_place([0, 0, 0], true, &mut stone, &always));
         assert!(!printer.should_place([0, 0, 0], false, &mut dirt, &always));
-        let mut bedrock = |_: Pos| Existing { state: State::new("minecraft:bedrock"), has_block_entity: false };
+        let mut bedrock = |_: Pos| Existing {
+            state: State::new("minecraft:bedrock"),
+            has_block_entity: false,
+        };
         assert!(!printer.should_place([0, 0, 0], true, &mut bedrock, &always));
     }
 
@@ -701,17 +847,34 @@ mod tests {
         let wanted = State::parse("minecraft:oak_stairs[facing=north]");
         let found = State::parse("minecraft:oak_stairs[half=bottom,facing=north,shape=straight]");
         assert!(same_state(&wanted, &found));
-        assert!(!same_state(&State::parse("minecraft:oak_stairs[facing=south]"), &found));
+        assert!(!same_state(
+            &State::parse("minecraft:oak_stairs[facing=south]"),
+            &found
+        ));
     }
 
     #[test]
     fn what_is_placed_is_made_safe() {
-        let wet = placement_state(&State::parse("minecraft:oak_fence[north=true,waterlogged=true]"));
+        let wet = placement_state(&State::parse(
+            "minecraft:oak_fence[north=true,waterlogged=true]",
+        ));
         assert_eq!(wet.get("waterlogged"), Some("false"));
-        assert_eq!(placement_state(&State::parse("minecraft:water_cauldron[level=2]")), State::new("minecraft:cauldron"));
-        assert_eq!(zero_age(&State::parse("minecraft:wheat[age=7]")).get("age"), Some("0"));
-        assert_eq!(zero_age(&State::parse("minecraft:composter[level=5]")).get("level"), Some("0"));
-        assert_eq!(zero_age(&State::parse("minecraft:stone")), State::new("minecraft:stone"));
+        assert_eq!(
+            placement_state(&State::parse("minecraft:water_cauldron[level=2]")),
+            State::new("minecraft:cauldron")
+        );
+        assert_eq!(
+            zero_age(&State::parse("minecraft:wheat[age=7]")).get("age"),
+            Some("0")
+        );
+        assert_eq!(
+            zero_age(&State::parse("minecraft:composter[level=5]")).get("level"),
+            Some("0")
+        );
+        assert_eq!(
+            zero_age(&State::parse("minecraft:stone")),
+            State::new("minecraft:stone")
+        );
     }
 
     #[test]
@@ -721,16 +884,25 @@ mod tests {
         list.require("minecraft:dirt", 4);
         list.collect("minecraft:stone", 64);
         list.collect("minecraft:dirt", 1);
-        assert_eq!(list.lines(), ["minecraft:dirt: 1 / 4", "minecraft:stone: 64 / 10"]);
+        assert_eq!(
+            list.lines(),
+            ["minecraft:dirt: 1 / 4", "minecraft:stone: 64 / 10"]
+        );
     }
 
     #[test]
     fn requirements_are_counted_over_the_whole_schematic() {
         let template = template(
             [2, 1, 1],
-            &[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:oak_slab[type=double]")],
+            &[
+                ([0, 0, 0], "minecraft:stone"),
+                ([1, 0, 0], "minecraft:oak_slab[type=double]"),
+            ],
         );
-        let printer = Printer::new([0, 0, 0], Layout::new(&template, Rotation::None, Mirror::None));
+        let printer = Printer::new(
+            [0, 0, 0],
+            Layout::new(&template, Rotation::None, Mirror::None),
+        );
         let mut list = Checklist::default();
         let mut world = |_: Pos| Some(Existing::air());
         let placed = printer.count_requirements(&mut world, &|_| true, &exists, &mut list);
@@ -739,7 +911,10 @@ mod tests {
         assert!(!list.not_loaded);
         let mut nothing = |_: Pos| None;
         let mut list = Checklist::default();
-        assert_eq!(printer.count_requirements(&mut nothing, &|_| true, &exists, &mut list), 0);
+        assert_eq!(
+            printer.count_requirements(&mut nothing, &|_| true, &exists, &mut list),
+            0
+        );
         assert!(list.not_loaded);
     }
 }

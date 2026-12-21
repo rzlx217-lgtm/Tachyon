@@ -17,13 +17,14 @@
 //! the lid is never drawn open (`open` stays false: Create sets it while the screen is open), the
 //! flag rises at once and doesn't wiggle, no waterlogging, no clipboard address copying.
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
+    EquipmentSlot, Flow, Hooks, Host, ModBlockEntity, ModContainer, RightClickBlockEvent,
+    StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::frogport as rules;
 use create_kinetics::rules::package as package_rules;
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent, EquipmentSlot, Flow, Hooks, Host,
-    ModBlockEntity, ModContainer, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
-};
 
 use super::package as items;
 use crate::util;
@@ -33,8 +34,22 @@ const FLAG: &str = "create:block/package_postbox/flag";
 
 /// The dye colours, in Create's `DyeColor` order.
 pub const COLOURS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple",
-    "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 struct Postboxes;
@@ -48,7 +63,10 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 pub fn is_postbox(block: &str) -> bool {
-    block.strip_prefix("create:").and_then(|b| b.strip_suffix("_postbox")).is_some_and(|c| COLOURS.contains(&c))
+    block
+        .strip_prefix("create:")
+        .and_then(|b| b.strip_suffix("_postbox"))
+        .is_some_and(|c| COLOURS.contains(&c))
 }
 
 fn address(nbt: &Compound) -> String {
@@ -59,7 +77,10 @@ fn address(nbt: &Compound) -> String {
 }
 
 fn matches_own(nbt: &Compound, stack: &crate::compat::ItemStack) -> Option<bool> {
-    Some(package_rules::match_address(&items::address(stack), &address(nbt)))
+    Some(package_rules::match_address(
+        &items::address(stack),
+        &address(nbt),
+    ))
 }
 
 fn filled(entity: &ModBlockEntity) -> usize {
@@ -73,7 +94,11 @@ impl Hooks for Postboxes {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_postbox(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -91,7 +116,10 @@ impl Hooks for Postboxes {
             // `CONTRAPTION_DISASSEMBLE` (0.75, 1.5).
             let up = filled(event.entity) > 0;
             let key = (host.dimension().to_owned(), event.pos);
-            let before = FLAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, up);
+            let before = FLAGS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(key, up);
             if before == Some(!up) {
                 if up {
                     util::create_sound_at(host, "contraption_assemble", event.pos, 1.0, 2.0);
@@ -103,10 +131,20 @@ impl Hooks for Postboxes {
         }
     }
 
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         is_postbox(event.block).then(|| {
             let all: Vec<usize> = (0..rules::SLOTS).collect();
-            ModContainer { slots: rules::SLOTS, faces: [(); 6].map(|()| all.clone()), inputs: all.clone(), outputs: all, menu: None }
+            ModContainer {
+                slots: rules::SLOTS,
+                faces: [(); 6].map(|()| all.clone()),
+                inputs: all.clone(),
+                outputs: all,
+                menu: None,
+            }
         })
     }
 
@@ -116,21 +154,33 @@ impl Hooks for Postboxes {
             return Flow::Continue;
         }
         let stack = event.stack;
-        if rules::automation_can_insert(items::is_package(stack), matches_own(&event.entity.nbt, stack)) {
+        if rules::automation_can_insert(
+            items::is_package(stack),
+            matches_own(&event.entity.nbt, stack),
+        ) {
             Flow::Continue
         } else {
             Flow::Cancel
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_postbox(&event.entity.id) {
             return None;
         }
         let mut tag = Compound::new();
-        tag.insert(ADDRESS.into(), Tag::String(address(&event.entity.nbt).as_str().into()));
+        tag.insert(
+            ADDRESS.into(),
+            Tag::String(address(&event.entity.nbt).as_str().into()),
+        );
         // The client has no item slots: the flag needs only whether there are packages.
-        tag.insert("Filled".into(), Tag::Byte(i8::from(filled(event.entity) > 0)));
+        tag.insert(
+            "Filled".into(),
+            Tag::Byte(i8::from(filled(event.entity) > 0)),
+        );
         Some(tag)
     }
 
@@ -172,7 +222,9 @@ impl Hooks for Postboxes {
         };
         if player.game_mode == util::SPECTATOR
             || host.held_stack(player.uuid).is_some()
-            || host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some()
+            || host
+                .player_equipment(player.uuid, EquipmentSlot::OffHand)
+                .is_some()
         {
             return Flow::Continue;
         }
@@ -203,7 +255,11 @@ impl Hooks for Postboxes {
         let name = address(&entity.nbt);
         let line = format!(
             "Postbox: {}, {} of {} packages",
-            if package_rules::is_blank(&name) { "no address".to_owned() } else { format!("\u{2192} {name}") },
+            if package_rules::is_blank(&name) {
+                "no address".to_owned()
+            } else {
+                format!("\u{2192} {name}")
+            },
             filled(&entity),
             rules::SLOTS
         );
@@ -231,14 +287,21 @@ impl Hooks for Postboxes {
             return Flow::Cancel;
         }
         if is_tag {
-            let name = stack.data().and_then(|d| d.custom_name_plain()).unwrap_or_default();
+            let name = stack
+                .data()
+                .and_then(|d| d.custom_name_plain())
+                .unwrap_or_default();
             host.change_mod_block_entity(pos, &mut |e| {
                 util::put(&mut e.nbt, ADDRESS, Tag::String(name.as_str().into()));
             });
             host.block_entity_sync(pos);
             // `PackagePortBlockEntity.filterChanged`: the station's record takes the new address.
             super::train_mail::filter_changed(host, pos);
-            let line = if name.is_empty() { "Address cleared".to_owned() } else { format!("Address: {name}") };
+            let line = if name.is_empty() {
+                "Address cleared".to_owned()
+            } else {
+                format!("Address: {name}")
+            };
             host.action_bar(player.uuid, Text::literal(line));
             return Flow::Cancel;
         }

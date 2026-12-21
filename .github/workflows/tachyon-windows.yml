@@ -1,6 +1,6 @@
 # Tachyon for Windows: the launcher and the game in Tachyon.exe, with
 # Minecraft 26.3's prepared resources beside it in one zip, published as a
-# release of this private repository. Windows minutes cost twice Linux ones:
+# draft release for branch playtests. Windows minutes cost twice Linux ones:
 # it runs when the desktop's own code changes, or by hand.
 name: Tachyon Windows
 
@@ -38,7 +38,7 @@ on:
         type: choice
         options: [tachyon, fast, release]
       release_windows:
-        description: "Also publish this private branch build to Releases"
+        description: "Save this branch build as a draft Release for download"
         type: boolean
         default: false
 
@@ -185,12 +185,23 @@ jobs:
 
       # Pictures of the launcher's pages (on Windows' software renderer), to
       # look at without a Windows PC: the artifact tachyon-launcher.
+      - name: Isolate launcher and world data on the runner
+        shell: bash
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/tachyon.XXXXXXXX")
+          for key in HORIZON_HOME HORIZON_LAUNCHER_HOME XDG_DATA_HOME XDG_CONFIG_HOME HORIZON_LAUNCHER_TRASH HORIZON_LAUNCHER_CLIPBOARD HORIZON_LAUNCHER_DESKTOP; do
+            echo "$key=$root/$key" >> "$GITHUB_ENV"
+          done
+          echo 'HORIZON_NO_AUDIO=1' >> "$GITHUB_ENV"
+          echo 'HORIZON_LAUNCHER_NO_SELF_UPDATE=1' >> "$GITHUB_ENV"
+
       - name: Pictures of the launcher
         shell: bash
         env:
           TACHYON_SNAPSHOTS: ${{ github.workspace }}/snapshots
         run: |
-          timeout 180 dist/Tachyon/Tachyon.exe || echo "the launcher ended with $?"
+          mkdir -p "$HORIZON_HOME"
+          (cd "$HORIZON_HOME" && timeout 180 "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe") || echo "the launcher ended with $?"
           ls -la snapshots || true
           tail -20 "$APPDATA/.tachyon/logs/latest.log" || true
 
@@ -203,7 +214,7 @@ jobs:
           mkdir -p "$home" snapshots
           cd "$home"
           export TACHYON_GAME=1 HORIZON_HOME="$home" HORIZON_NO_HEARTBEAT=1 HORIZON_NO_DISCORD=1
-          args=(--world Smoke --creative --seed 5 --render-distance 4 --world-frames 20 --name SmokePlayer)
+          args=(--game-dir "$home" --world Smoke --creative --seed 5 --render-distance 4 --world-frames 20 --name SmokePlayer)
           code=0
           timeout 600 "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe" "${args[@]}" \
             --smoke-report "$home/report.json" || code=$?
@@ -221,6 +232,27 @@ jobs:
           if report["error"] is not None or report["frames"] < 20 or report["chunks"] < 1:
               raise SystemExit(f"Smoke world did not render: {report}")
           PY
+
+      - name: Capture Create placement helpers and matching empty hands
+        if: inputs.release_windows
+        shell: bash
+        run: |
+          home="$RUNNER_TEMP/modded"
+          exe="$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe"
+          mkdir -p "$home" snapshots/placement
+          (cd "$home" && TACHYON_FETCH=create HORIZON_HOME="$home" timeout 300 "$exe")
+          cat "$home/tachyon-import.txt"
+          TACHYON_SCENE_WORLD=Placement timeout 900 python .github/tachyon/scene.py \
+            "$exe" "$home" "$GITHUB_WORKSPACE/snapshots/placement" placement
+
+      - name: Save the placement comparisons for inspection
+        if: always() && inputs.release_windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: tachyon-placement
+          path: snapshots/placement
+          if-no-files-found: error
+          retention-days: 7
 
       # The built-in mods in a world, through the game's control socket: the
       # Minimap and Coordinates HUD in a picture, /where in chat, and their
@@ -248,7 +280,9 @@ jobs:
         run: |
           home="$RUNNER_TEMP/modded"
           mkdir -p "$home" snapshots
-          TACHYON_FETCH=create HORIZON_HOME="$home" dist/Tachyon/Tachyon.exe && echo "fetched" || echo "the fetch failed: $?"
+          if [[ ! -f "$home/tachyon-import.txt" ]]; then
+            (cd "$home" && TACHYON_FETCH=create HORIZON_HOME="$home" "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe")
+          fi
           ls -la "$home/cache" || true
           cat "$home/tachyon-import.txt" || true
           echo
@@ -268,7 +302,7 @@ jobs:
         continue-on-error: true
         run: |
           home="$RUNNER_TEMP/modded"
-          TACHYON_FETCH=aeronautics HORIZON_HOME="$home" dist/Tachyon/Tachyon.exe && echo "fetched" || echo "the fetch failed: $?"
+          (cd "$home" && TACHYON_FETCH=aeronautics HORIZON_HOME="$home" "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe")
           cat "$home/tachyon-import.txt" || true
           echo
           cat "$home/horizon-mods.txt" || true
@@ -298,15 +332,17 @@ jobs:
           retention-days: 7
 
       - name: Publish a release
-        if: github.ref == 'refs/heads/main' || (inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics' && github.event.repository.private)
+        if: github.ref == 'refs/heads/main' || (inputs.release_windows && (github.ref == 'refs/heads/tachyon-aeronautics-kinetics' || startsWith(github.ref, 'refs/heads/playtest/')))
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "tachyon-windows-${{ github.run_number }}" dist/Tachyon-windows.zip dist/Tachyon-windows.zip.sha256
-          --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest=false
-          --title "Tachyon for Windows #${{ github.run_number }}"
-          --notes "Tachyon untuk Windows (x64, DirectX 12 / Vulkan), profil ${{ env.PROFILE }}, dari commit ${{ github.sha }}. Ekstrak zip, jalankan Tachyon.exe, tambahkan akun offline (cukup nama), lalu PLAY. Folder resources harus tetap di samping Tachyon.exe. Untuk pribadi, jangan dibagikan."
+        run: |
+          mode=--latest=false
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then mode=--draft; fi
+          gh release create "tachyon-windows-${{ github.run_number }}" dist/Tachyon-windows.zip dist/Tachyon-windows.zip.sha256 \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" "$mode" \
+            --title "Tachyon for Windows #${{ github.run_number }}" \
+            --notes "Tachyon untuk Windows (x64, DirectX 12 / Vulkan), profil ${{ env.PROFILE }}, dari commit ${{ github.sha }}. Ekstrak zip, jalankan Tachyon.exe, tambahkan akun offline (cukup nama), lalu PLAY. Folder resources harus tetap di samping Tachyon.exe. Untuk pribadi, jangan dibagikan."
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -23,12 +23,13 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::backtank as tank;
-use create_kinetics::rules::diving::{self as rules, Breath};
 use crate::compat::{
     ClientTickPostEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelTickPostEvent,
-    LivingBreatheEvent, LivingIncomingDamageV3Event, NativeInventoryKind, PlayerTickEvent, Tag, Text,
+    LivingBreatheEvent, LivingIncomingDamageV3Event, NativeInventoryKind, PlayerTickEvent, Tag,
+    Text,
 };
+use create_kinetics::rules::backtank as tank;
+use create_kinetics::rules::diving::{self as rules, Breath};
 
 use super::backtank::air_of;
 use crate::util;
@@ -68,7 +69,8 @@ struct Worn {
 static WORN: Mutex<BTreeMap<u128, Worn>> = Mutex::new(BTreeMap::new());
 
 fn worn() -> std::sync::MutexGuard<'static, BTreeMap<u128, Worn>> {
-    WORN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    WORN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn id_of(host: &dyn Host, uuid: u128, slot: EquipmentSlot) -> Option<ItemStack> {
@@ -82,7 +84,10 @@ pub(crate) fn owe_air(uuid: u128, n: i32) -> bool {
     let Some(entry) = all.get_mut(&uuid) else {
         return false;
     };
-    let has_air = entry.chest.as_ref().is_some_and(|(id, air)| tank::is_backtank(id) && *air - entry.owed > 0);
+    let has_air = entry
+        .chest
+        .as_ref()
+        .is_some_and(|(id, air)| tank::is_backtank(id) && *air - entry.owed > 0);
     if has_air {
         entry.owed += n;
     }
@@ -101,11 +106,22 @@ impl Hooks for Diving {
         let legs = id_of(&*host, uuid, EquipmentSlot::Legs);
         let feet = id_of(&*host, uuid, EquipmentSlot::Feet);
         let helmet_id = helmet.as_ref().map(|s| s.item.to_string());
-        let chest_air = chest.as_ref().map(|s| (s.item.to_string(), if tank::is_backtank(&s.item) { air_of(s) } else { 0 }));
+        let chest_air = chest.as_ref().map(|s| {
+            (
+                s.item.to_string(),
+                if tank::is_backtank(&s.item) {
+                    air_of(s)
+                } else {
+                    0
+                },
+            )
+        });
         let legs_id = legs.as_ref().map(|s| s.item.to_string());
         let feet_id = feet.as_ref().map(|s| s.item.to_string());
         let relevant = helmet_id.as_deref().is_some_and(rules::is_diving_helmet)
-            || chest_air.as_ref().is_some_and(|(id, _)| tank::is_backtank(id));
+            || chest_air
+                .as_ref()
+                .is_some_and(|(id, _)| tank::is_backtank(id));
         if !relevant {
             worn().remove(&uuid);
             return;
@@ -116,9 +132,15 @@ impl Hooks for Diving {
             player.position[2].floor() as i32,
         ];
         let feet_pos = [eye[0], player.position[1].floor() as i32, eye[2]];
-        let in_lava = host.block(eye) == "minecraft:lava" || host.block(feet_pos) == "minecraft:lava";
+        let in_lava =
+            host.block(eye) == "minecraft:lava" || host.block(feet_pos) == "minecraft:lava";
         let chest_ref = chest_air.as_ref().map(|(id, air)| (id.as_str(), *air));
-        let full_set = rules::full_netherite_set(helmet_id.as_deref(), chest_ref, legs_id.as_deref(), feet_id.as_deref());
+        let full_set = rules::full_netherite_set(
+            helmet_id.as_deref(),
+            chest_ref,
+            legs_id.as_deref(),
+            feet_id.as_deref(),
+        );
         let now = util::game_time(&*host);
         let dimension = host.dimension();
         let mut all = worn();
@@ -157,7 +179,11 @@ impl Hooks for Diving {
         };
         let helmet = entry.helmet.as_deref().is_some_and(rules::is_diving_helmet);
         let air = entry.chest.as_ref().map_or(0, |(_, air)| *air) - entry.owed;
-        let Breath { can_breathe, refill, uses_air } = rules::breathe(event.can_breathe, helmet, air, entry.breathing);
+        let Breath {
+            can_breathe,
+            refill,
+            uses_air,
+        } = rules::breathe(event.can_breathe, helmet, air, entry.breathing);
         if refill.is_none() {
             entry.breathing = 0;
             return;
@@ -180,7 +206,11 @@ impl Hooks for Diving {
         let Some(uuid) = event.victim_uuid else {
             return Flow::Continue;
         };
-        if worn().get(&uuid).is_some_and(|w| w.full_set) { Flow::Cancel } else { Flow::Continue }
+        if worn().get(&uuid).is_some_and(|w| w.full_set) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 
     /// `BacktankUtil.consumeAir`: the air a worn tank owes comes out of its stack, with the warnings.
@@ -202,11 +232,20 @@ impl Hooks for Diving {
             let air = air_of(&stack);
             let new_air = tank::consume(air, max, owed);
             let mut new_stack = stack.clone();
-            if host.set_component(&mut new_stack, tank::COMPONENT, Tag::Int(new_air)).is_err() {
+            if host
+                .set_component(&mut new_stack, tank::COMPONENT, Tag::Int(new_air))
+                .is_err()
+            {
                 continue;
             }
             let done = host
-                .set_inventory_slot_typed(uuid, NativeInventoryKind::Player, CHEST, Some(&stack), Some(new_stack.clone()))
+                .set_inventory_slot_typed(
+                    uuid,
+                    NativeInventoryKind::Player,
+                    CHEST,
+                    Some(&stack),
+                    Some(new_stack.clone()),
+                )
                 .is_ok();
             if !done {
                 continue;
@@ -248,7 +287,11 @@ impl Hooks for Diving {
         let Some(player) = host.player() else {
             return;
         };
-        let at = [player.x.floor() as i32, (player.y + 0.1).floor() as i32, player.z.floor() as i32];
+        let at = [
+            player.x.floor() as i32,
+            (player.y + 0.1).floor() as i32,
+            player.z.floor() as i32,
+        ];
         if rules::sinks(true, host.block(at) == "minecraft:water", false, false) {
             host.push_player([0.0, -rules::SINK, 0.0]);
         }

@@ -15,12 +15,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use create_kinetics::rules::contraption_facts::REPLACEABLE;
-use create_kinetics::rules::schematic_printer::Layout;
-use create_kinetics::rules::schematic_transform::{Mirror, Rotation, Transformation, transform_pos};
 use crate::compat::{
     BlockStates, Hooks, Host, NetFromServerEvent, WorldPrimitivesEvent,
     serde_json::{self, Value},
+};
+use create_kinetics::rules::contraption_facts::REPLACEABLE;
+use create_kinetics::rules::schematic_printer::Layout;
+use create_kinetics::rules::schematic_transform::{
+    Mirror, Rotation, Transformation, transform_pos,
 };
 
 use super::{schematic as items, schematic_files as files};
@@ -70,7 +72,11 @@ struct State {
     selection: Option<([i32; 3], Option<[i32; 3]>)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { spec: None, hologram: None, selection: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    spec: None,
+    hologram: None,
+    selection: None,
+});
 
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -78,7 +84,11 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 
 fn triple(value: Option<&Value>) -> Option<[i32; 3]> {
     let list = value?.as_array()?;
-    Some([list.first()?.as_i64()? as i32, list.get(1)?.as_i64()? as i32, list.get(2)?.as_i64()? as i32])
+    Some([
+        list.first()?.as_i64()? as i32,
+        list.get(1)?.as_i64()? as i32,
+        list.get(2)?.as_i64()? as i32,
+    ])
 }
 
 fn spec_of(value: &Value) -> Option<Spec> {
@@ -104,7 +114,11 @@ struct Look {
 /// What one state of a block draws as: its colour and the box it fills.
 fn look_of(facts: &crate::compat::BlockStateFacts) -> Look {
     if facts.air || facts.invisible {
-        return Look { colour: 0, shape: None, full: false };
+        return Look {
+            colour: 0,
+            shape: None,
+            full: false,
+        };
     }
     let colour = facts.map_color.unwrap_or(0x0090_9090);
     let mut lo = [f64::MAX; 3];
@@ -117,10 +131,18 @@ fn look_of(facts: &crate::compat::BlockStateFacts) -> Look {
     }
     if facts.outline.is_empty() {
         // Plants and the like have no outline worth drawing: a small box in the middle.
-        return Look { colour, shape: Some([0.3, 0.0, 0.3, 0.7, 0.6, 0.7]), full: false };
+        return Look {
+            colour,
+            shape: Some([0.3, 0.0, 0.3, 0.7, 0.6, 0.7]),
+            full: false,
+        };
     }
     let full = facts.outline.len() == 1 && lo == [0.0; 3] && hi == [1.0; 3];
-    Look { colour, shape: Some([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]), full }
+    Look {
+        colour,
+        shape: Some([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]),
+        full,
+    }
 }
 
 /// What each block looks like, by name, from the game's own table of states (the first state of
@@ -134,7 +156,9 @@ fn looks(host: &dyn Host) -> std::collections::HashMap<String, Look> {
     let mut table = std::collections::HashMap::new();
     let states: BlockStates = host.block_states();
     for (_, facts) in states.iter() {
-        table.entry(facts.name.to_string()).or_insert_with(|| look_of(facts));
+        table
+            .entry(facts.name.to_string())
+            .or_insert_with(|| look_of(facts));
     }
     *lock(&LOOKS) = Some(table.clone());
     table
@@ -145,11 +169,18 @@ fn build(host: &dyn Host, spec: &Spec) -> Option<Hologram> {
     let layout = Layout::new(&template, spec.rotation, spec.mirror);
     let looks = looks(host);
     // A block the client doesn't know: a grey cube.
-    let grey = Look { colour: 0x0090_9090, shape: Some([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]), full: false };
+    let grey = Look {
+        colour: 0x0090_9090,
+        shape: Some([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]),
+        full: false,
+    };
     let mut full = std::collections::HashSet::new();
     let positions: Vec<[i32; 3]> = layout.positions().collect();
     for rel in &positions {
-        if looks.get(&layout.state(*rel).name).is_some_and(|look| look.full) {
+        if looks
+            .get(&layout.state(*rel).name)
+            .is_some_and(|look| look.full)
+        {
             full.insert(*rel);
         }
     }
@@ -162,9 +193,16 @@ fn build(host: &dyn Host, spec: &Spec) -> Option<Hologram> {
         };
         // Hidden inside the schematic: every neighbour is a full block.
         if look.full {
-            let hidden = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-                .iter()
-                .all(|d| full.contains(&[rel[0] + d[0], rel[1] + d[1], rel[2] + d[2]]));
+            let hidden = [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ]
+            .iter()
+            .all(|d| full.contains(&[rel[0] + d[0], rel[1] + d[1], rel[2] + d[2]]));
             if hidden {
                 continue;
             }
@@ -177,8 +215,16 @@ fn build(host: &dyn Host, spec: &Spec) -> Option<Hologram> {
         // A hair inside the cell so it doesn't fight the block that may stand there.
         const INSET: f64 = 0.01;
         cells.push(Cell {
-            min: [at[0] + shape[0] + INSET, at[1] + shape[1] + INSET, at[2] + shape[2] + INSET],
-            max: [at[0] + shape[3] - INSET, at[1] + shape[4] - INSET, at[2] + shape[5] - INSET],
+            min: [
+                at[0] + shape[0] + INSET,
+                at[1] + shape[1] + INSET,
+                at[2] + shape[2] + INSET,
+            ],
+            max: [
+                at[0] + shape[3] - INSET,
+                at[1] + shape[4] - INSET,
+                at[2] + shape[5] - INSET,
+            ],
             colour: (ALPHA << 24) | (look.colour & 0x00FF_FFFF),
         });
     }
@@ -195,14 +241,22 @@ fn build(host: &dyn Host, spec: &Spec) -> Option<Hologram> {
             f64::from(spec.anchor[2] + b.max[2] + 1),
         ],
     );
-    Some(Hologram { file: spec.file.clone(), cells, outline })
+    Some(Hologram {
+        file: spec.file.clone(),
+        cells,
+        outline,
+    })
 }
 
 /// The block under the cursor and the face it is hit on, from the hit point.
 fn hit(host: &dyn Host) -> Option<([i32; 3], [i32; 3])> {
     let (_, hit) = host.view_hit()?;
     let pos = [hit.block_x, hit.block_y, hit.block_z];
-    let local = [hit.x - f64::from(pos[0]), hit.y - f64::from(pos[1]), hit.z - f64::from(pos[2])];
+    let local = [
+        hit.x - f64::from(pos[0]),
+        hit.y - f64::from(pos[1]),
+        hit.z - f64::from(pos[2]),
+    ];
     let mut best = (f64::MAX, [0, 1, 0]);
     for axis in 0..3 {
         for (edge, sign) in [(0.0, -1), (1.0, 1)] {
@@ -221,7 +275,11 @@ fn hit(host: &dyn Host) -> Option<([i32; 3], [i32; 3])> {
 fn preview(host: &dyn Host, spec: &Spec) -> Option<([f64; 3], [f64; 3])> {
     let (pos, face) = hit(host)?;
     let replaceable = REPLACEABLE.binary_search(&host.block(pos).as_str()).is_ok();
-    let selected = if replaceable { pos } else { [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]] };
+    let selected = if replaceable {
+        pos
+    } else {
+        [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]]
+    };
     let mut t = Transformation::new([0; 3], spec.rotation, spec.mirror, spec.bounds);
     t.target = Transformation::deploy_target(selected, spec.bounds);
     let anchor = t.anchor();
@@ -231,8 +289,16 @@ fn preview(host: &dyn Host, spec: &Spec) -> Option<([f64; 3], [f64; 3])> {
     let min = [a[0].min(b[0]), 0, a[2].min(b[2])];
     let max = [a[0].max(b[0]), far[1], a[2].max(b[2])];
     Some((
-        [f64::from(anchor[0] + min[0]), f64::from(anchor[1]), f64::from(anchor[2] + min[2])],
-        [f64::from(anchor[0] + max[0] + 1), f64::from(anchor[1] + max[1] + 1), f64::from(anchor[2] + max[2] + 1)],
+        [
+            f64::from(anchor[0] + min[0]),
+            f64::from(anchor[1]),
+            f64::from(anchor[2] + min[2]),
+        ],
+        [
+            f64::from(anchor[0] + max[0] + 1),
+            f64::from(anchor[1] + max[1] + 1),
+            f64::from(anchor[2] + max[2] + 1),
+        ],
     ))
 }
 
@@ -244,7 +310,10 @@ impl Hooks for View {
         let Ok(message) = serde_json::from_slice::<Value>(event.data) else {
             return;
         };
-        let spec = message.get("holo").filter(|v| !v.is_null()).and_then(spec_of);
+        let spec = message
+            .get("holo")
+            .filter(|v| !v.is_null())
+            .and_then(spec_of);
         let selection = message
             .get("sel")
             .filter(|v| !v.is_null())
@@ -254,7 +323,10 @@ impl Hooks for View {
             lock(&STATE).hologram.clone()
         } else {
             // Only a positioned Schematic has a hologram to build.
-            spec.as_ref().filter(|s| s.deployed).and_then(|s| build(&*host, s)).map(Arc::new)
+            spec.as_ref()
+                .filter(|s| s.deployed)
+                .and_then(|s| build(&*host, s))
+                .map(Arc::new)
         };
         let mut state = lock(&STATE);
         state.spec = spec;
@@ -275,7 +347,11 @@ impl Hooks for View {
             };
             event.primitives.box_outline(
                 [f64::from(low[0]), f64::from(low[1]), f64::from(low[2])],
-                [f64::from(high[0] + 1), f64::from(high[1] + 1), f64::from(high[2] + 1)],
+                [
+                    f64::from(high[0] + 1),
+                    f64::from(high[1] + 1),
+                    f64::from(high[2] + 1),
+                ],
                 BLUE,
                 2.0,
             );
@@ -284,7 +360,11 @@ impl Hooks for View {
                 let at = items::picked(host, pos, face);
                 event.primitives.box_outline(
                     [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
-                    [f64::from(at[0] + 1), f64::from(at[1] + 1), f64::from(at[2] + 1)],
+                    [
+                        f64::from(at[0] + 1),
+                        f64::from(at[1] + 1),
+                        f64::from(at[2] + 1),
+                    ],
                     0x66FF_FFFF,
                     1.0,
                 );
@@ -303,7 +383,9 @@ impl Hooks for View {
             return;
         };
         drop(state);
-        event.primitives.box_outline(hologram.outline.0, hologram.outline.1, BLUE, 2.0);
+        event
+            .primitives
+            .box_outline(hologram.outline.0, hologram.outline.1, BLUE, 2.0);
         let mut drawn = 0;
         let limit = RANGE * RANGE;
         for cell in &hologram.cells {

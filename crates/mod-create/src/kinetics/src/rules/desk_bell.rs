@@ -26,7 +26,11 @@ pub fn tick(timer: i32) -> (i32, bool) {
 /// `DeskBellBlock.getSignal` and `getDirectSignal`: 15 in every direction while powered, and into
 /// the block it stands on for a direct signal (`getConnectedDirection` is its `facing`).
 pub fn signal(powered: bool, direct: bool, towards_support: bool) -> i32 {
-    if powered && (!direct || towards_support) { 15 } else { 0 }
+    if powered && (!direct || towards_support) {
+        15
+    } else {
+        0
+    }
 }
 
 /// `WrenchableDirectionalBlock.getRotatedBlockState`: a quarter turn about the axis of the face

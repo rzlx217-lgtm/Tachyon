@@ -59,7 +59,9 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// The `DyeColor` an item dyes with.
 fn dye_of(item: &str) -> Option<&'static str> {
-    DYES.iter().find(|(dye, _)| *dye == item).map(|(_, name)| *name)
+    DYES.iter()
+        .find(|(dye, _)| *dye == item)
+        .map(|(_, name)| *name)
 }
 
 impl Hooks for BeltsII {
@@ -105,7 +107,13 @@ impl Hooks for BeltsII {
         if let Some(kind) = casing {
             belt::set_casing(host, pos, kind);
             // `getSoundType().getPlaceSound()` of a casing block (`SoundType.WOOD`).
-            host.play_sound("minecraft:block.wood.place", util::centre(pos), BLOCKS, 1.0, 0.8);
+            host.play_sound(
+                "minecraft:block.wood.place",
+                util::centre(pos),
+                BLOCKS,
+                1.0,
+                0.8,
+            );
             return Flow::Cancel;
         }
         // Dye, or water to wash it off (`DyeColor.getColor(bucket)` is none).

@@ -25,8 +25,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use create_kinetics::rules::trains::train_hat::{self as rules, HeadPose, HeadSource, Mount, Op};
 use crate::compat::{Hooks, Host, NetFromServerEvent, PlayerTickEvent};
+use create_kinetics::rules::trains::train_hat::{self as rules, HeadPose, HeadSource, Mount, Op};
 
 use create_kinetics::rules::trains::train_hat_info as info;
 
@@ -54,7 +54,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn encode(ids: &[u32]) -> Vec<u8> {
-    let mut out = (ids.len().min(u16::MAX as usize) as u16).to_be_bytes().to_vec();
+    let mut out = (ids.len().min(u16::MAX as usize) as u16)
+        .to_be_bytes()
+        .to_vec();
     for id in ids.iter().take(u16::MAX as usize) {
         out.extend_from_slice(&id.to_be_bytes());
     }
@@ -67,7 +69,11 @@ fn decode(data: &[u8]) -> Option<Vec<u32>> {
     if rest.len() != count * 4 {
         return None;
     }
-    Some(rest.chunks_exact(4).map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Some(
+        rest.chunks_exact(4)
+            .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+            .collect(),
+    )
 }
 
 // --- the heads of the types Create has data for ------------------------------------------------------------------------------------
@@ -83,16 +89,34 @@ static BAKED: LazyLock<Mutex<HashMap<String, Baked>>> = LazyLock::new(Mutex::def
 
 /// A baked part as the rules' tree: its pose now (as baked), the boxes its faces make and its children.
 fn node_of(name: &str, part: &mod_api::ModelPart) -> info::ModelNode {
-    let faces: Vec<[[f32; 3]; 4]> = part.polygons.iter().map(|p| p.vertices.map(|v| v.pos)).collect();
+    let faces: Vec<[[f32; 3]; 4]> = part
+        .polygons
+        .iter()
+        .map(|p| p.vertices.map(|v| v.pos))
+        .collect();
     info::ModelNode {
         name: name.to_owned(),
-        pose: [part.x, part.y, part.z, part.x_rot, part.y_rot, part.z_rot, part.x_scale, part.y_scale, part.z_scale],
+        pose: [
+            part.x,
+            part.y,
+            part.z,
+            part.x_rot,
+            part.y_rot,
+            part.z_rot,
+            part.x_scale,
+            part.y_scale,
+            part.z_scale,
+        ],
         cubes: info::cubes_of(&faces),
         children: part.children().map(|(n, c)| node_of(n, c)).collect(),
     }
 }
 
-fn mount_of(host: &dyn mod_api::ClientHost, layer: &str, entity_type: &str) -> Option<info::ModelMount> {
+fn mount_of(
+    host: &dyn mod_api::ClientHost,
+    layer: &str,
+    entity_type: &str,
+) -> Option<info::ModelMount> {
     let root = node_of("root", &host.bake_layer(layer)?);
     info::resolve(&root, entity_type, &info::info_for(entity_type))
 }
@@ -112,7 +136,9 @@ pub(crate) fn client_setup(host: &mut dyn mod_api::ClientHost) {
 /// (`rules::ponder_entities::CONDUCTOR_SCALE`).
 fn wears(entity: &mod_api::EntityRenderState) -> bool {
     lock(&WEARERS).contains(&entity.id)
-        || entity.living.is_some_and(|living| create_kinetics::rules::ponder_entities::is_conductor_scale(living.scale))
+        || entity.living.is_some_and(|living| {
+            create_kinetics::rules::ponder_entities::is_conductor_scale(living.scale)
+        })
 }
 
 /// The layer of a type whose head is in the table: `CreateHatArmorLayer` with `TrainHatInfo`.
@@ -130,26 +156,54 @@ impl mod_api::EntityRenderLayer for ModelLayer {
         if !wears(entity) {
             return Ok(());
         }
-        let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };
+        let Some(model) = crate::compat::adapter::model(rules::MODEL) else {
+            return Ok(());
+        };
         let living = entity.living;
         let baby = living.is_some_and(|l| l.is_baby);
         let (mount, scale) = {
             let table = lock(&BAKED);
-            let Some(baked) = table.get(&self.entity_type) else { return Ok(()) };
+            let Some(baked) = table.get(&self.entity_type) else {
+                return Ok(());
+            };
             let scale = living.map_or(1.0, |l| l.scale);
             match (&baked.baby, baby) {
                 (Some(own), true) => (own.clone(), scale),
                 _ => {
-                    let Some(adult) = baked.adult.clone() else { return Ok(()) };
-                    (adult, if baby { scale * living.map_or(1.0, |l| l.age_scale) } else { scale })
+                    let Some(adult) = baked.adult.clone() else {
+                        return Ok(());
+                    };
+                    (
+                        adult,
+                        if baby {
+                            scale * living.map_or(1.0, |l| l.age_scale)
+                        } else {
+                            scale
+                        },
+                    )
                 }
             }
         };
-        let head = living.map_or([0.0; 2], |l| [f64::from(l.x_rot).to_radians(), f64::from(l.y_rot).to_radians()]);
-        let posed = parts.and_then(|p| p.get(mod_api::HumanoidPart::Head)).map(|part| HeadPose {
-            position: [f64::from(part.pose.x), f64::from(part.pose.y), f64::from(part.pose.z)],
-            angles: [f64::from(part.pose.x_rot), f64::from(part.pose.y_rot), f64::from(part.pose.z_rot)],
+        let head = living.map_or([0.0; 2], |l| {
+            [
+                f64::from(l.x_rot).to_radians(),
+                f64::from(l.y_rot).to_radians(),
+            ]
         });
+        let posed = parts
+            .and_then(|p| p.get(mod_api::HumanoidPart::Head))
+            .map(|part| HeadPose {
+                position: [
+                    f64::from(part.pose.x),
+                    f64::from(part.pose.y),
+                    f64::from(part.pose.z),
+                ],
+                angles: [
+                    f64::from(part.pose.x_rot),
+                    f64::from(part.pose.y_rot),
+                    f64::from(part.pose.z_rot),
+                ],
+            });
         draw.push();
         for op in info::mount_ops(&mount, head, posed.as_ref(), scale) {
             match op {
@@ -180,22 +234,37 @@ impl mod_api::EntityRenderLayer for HatLayer {
         if !wears(entity) {
             return Ok(());
         }
-        let Some(model) = crate::compat::adapter::model(rules::MODEL) else { return Ok(()) };
+        let Some(model) = crate::compat::adapter::model(rules::MODEL) else {
+            return Ok(());
+        };
         let head = match self.mount.source {
             HeadSource::Posed => {
-                let Some(part) = parts.and_then(|p| p.get(mod_api::HumanoidPart::Head)) else { return Ok(()) };
+                let Some(part) = parts.and_then(|p| p.get(mod_api::HumanoidPart::Head)) else {
+                    return Ok(());
+                };
                 if !part.visible {
                     return Ok(());
                 }
                 let pose = part.pose;
                 HeadPose {
                     position: [f64::from(pose.x), f64::from(pose.y), f64::from(pose.z)],
-                    angles: [f64::from(pose.x_rot), f64::from(pose.y_rot), f64::from(pose.z_rot)],
+                    angles: [
+                        f64::from(pose.x_rot),
+                        f64::from(pose.y_rot),
+                        f64::from(pose.z_rot),
+                    ],
                 }
             }
             HeadSource::Free => {
                 let (yaw, pitch) = entity.living.map_or((0.0, 0.0), |l| (l.y_rot, l.x_rot));
-                HeadPose { position: [0.0; 3], angles: [f64::from(pitch).to_radians(), f64::from(yaw).to_radians(), 0.0] }
+                HeadPose {
+                    position: [0.0; 3],
+                    angles: [
+                        f64::from(pitch).to_radians(),
+                        f64::from(yaw).to_radians(),
+                        0.0,
+                    ],
+                }
             }
         };
         let size = entity.living.map_or(1.0, |l| l.scale * l.age_scale);
@@ -216,15 +285,29 @@ impl mod_api::EntityRenderLayer for HatLayer {
 /// `CreateHatArmorLayer.registerOnAll`: the layer on every type that has a known head, and on both player models.
 pub(crate) fn register_entity_layers(event: &mut mod_api::RegisterEntityLayersEvent<'_>) {
     for target in rules::TARGETS {
-        let Some(mount) = rules::mount_for(target) else { continue };
-        let _ = event.layers.add(mod_api::LayerTarget::Entity((*target).to_owned()), Arc::new(HatLayer { mount }));
+        let Some(mount) = rules::mount_for(target) else {
+            continue;
+        };
+        let _ = event.layers.add(
+            mod_api::LayerTarget::Entity((*target).to_owned()),
+            Arc::new(HatLayer { mount }),
+        );
     }
     for entity_type in info::types().filter(|t| !rules::TARGETS.contains(t)) {
-        let layer = Arc::new(ModelLayer { entity_type: entity_type.to_owned() });
-        let _ = event.layers.add(mod_api::LayerTarget::Entity(entity_type.to_owned()), layer);
+        let layer = Arc::new(ModelLayer {
+            entity_type: entity_type.to_owned(),
+        });
+        let _ = event
+            .layers
+            .add(mod_api::LayerTarget::Entity(entity_type.to_owned()), layer);
     }
     for model in [mod_api::PlayerModel::Wide, mod_api::PlayerModel::Slim] {
-        let _ = event.layers.add(mod_api::LayerTarget::Player(model), Arc::new(HatLayer { mount: rules::PLAYER }));
+        let _ = event.layers.add(
+            mod_api::LayerTarget::Player(model),
+            Arc::new(HatLayer {
+                mount: rules::PLAYER,
+            }),
+        );
     }
 }
 
@@ -237,7 +320,9 @@ impl Hooks for Hats {
         if now % EVERY != 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let mut ids = trains::hat_wearers(&*host, host.dimension());
         ids.sort_unstable();
         let fresh = {
@@ -247,7 +332,11 @@ impl Hooks for Hats {
                 None => !ids.is_empty(),
             }
         };
-        if fresh && host.net_send_to_player(player.uuid, CHANNEL, &encode(&ids)).is_ok() {
+        if fresh
+            && host
+                .net_send_to_player(player.uuid, CHANNEL, &encode(&ids))
+                .is_ok()
+        {
             lock(&SENT).insert(player.uuid, (ids, now));
         }
     }

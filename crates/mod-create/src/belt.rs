@@ -12,6 +12,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Mutex;
 
+use crate::compat::item_data::{decode_components, encode_components};
+use crate::compat::{
+    BlockEntityDraw, Compound, DisplayContext, EquipmentSlot, Flow, Host, ItemStack,
+    ModBlockEntity, Tag,
+};
 use create_kinetics::belt::{
     self, Chain, Connection, Crossing, Ending, Insertion, Inventory, Item, Part, Processing, Slope,
     Surroundings, chain_speed, clockwise, connect, entry, foresee, movement_facing, movement_speed,
@@ -19,11 +24,6 @@ use create_kinetics::belt::{
 };
 use create_kinetics::rules::{belt_carry, belt_look, belt_slope};
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, Pos};
-use crate::compat::item_data::{decode_components, encode_components};
-use crate::compat::{
-    BlockEntityDraw, Compound, DisplayContext, EquipmentSlot, Flow, Host, ItemStack,
-    ModBlockEntity, Tag,
-};
 
 use crate::{CREATIVE, SPECTATOR, depot, float, int, press, set_float};
 
@@ -81,7 +81,10 @@ fn first_shafts() -> std::sync::MutexGuard<'static, BTreeMap<u128, (String, Pos)
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn get<'m, K: Ord + for<'a> From<&'a str>>(nbt: &'m BTreeMap<K, Tag>, key: &str) -> Option<&'m Tag> {
+fn get<'m, K: Ord + for<'a> From<&'a str>>(
+    nbt: &'m BTreeMap<K, Tag>,
+    key: &str,
+) -> Option<&'m Tag> {
     nbt.get(&K::from(key))
 }
 
@@ -241,9 +244,18 @@ pub(crate) fn seg(host: &dyn Host, pos: Pos) -> Option<Seg> {
         return None;
     }
     Some(Seg {
-        facing: host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)?,
-        slope: host.block_property(pos, "slope").as_deref().and_then(Slope::from_name)?,
-        part: host.block_property(pos, "part").as_deref().and_then(Part::from_name)?,
+        facing: host
+            .block_property(pos, "facing")
+            .as_deref()
+            .and_then(Dir::from_name)?,
+        slope: host
+            .block_property(pos, "slope")
+            .as_deref()
+            .and_then(Slope::from_name)?,
+        part: host
+            .block_property(pos, "part")
+            .as_deref()
+            .and_then(Part::from_name)?,
     })
 }
 
@@ -288,15 +300,22 @@ pub(crate) fn chain_of(host: &dyn Host, pos: Pos) -> Option<Chain> {
     let index = int(&host.mod_block_entity(pos)?.nbt, INDEX);
     let controller = Chain::controller_of(pos, s.facing, s.slope, index);
     let length = int(&host.mod_block_entity(controller)?.nbt, LENGTH);
-    Some(Chain { controller, facing: s.facing, slope: s.slope, length })
+    Some(Chain {
+        controller,
+        facing: s.facing,
+        slope: s.slope,
+        length,
+    })
 }
 
 /// Whether a block can be built over (`BlockState.canBeReplaced`), for the ones a belt meets.
 fn replaceable(host: &dyn Host, block: &str) -> bool {
-    matches!(block, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-        || host
-            .block_name_in_tag(block, "minecraft:replaceable")
-            .unwrap_or(false)
+    matches!(
+        block,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    ) || host
+        .block_name_in_tag(block, "minecraft:replaceable")
+        .unwrap_or(false)
 }
 
 /// `Block.isFaceFull` of the collision boxes of the block at `pos` on its side `side`.
@@ -385,11 +404,15 @@ static TUNNELS: Mutex<Option<TunnelHandler>> = Mutex::new(None);
 
 #[allow(dead_code)] // the tunnel module calls it; a build without it doesn't
 pub(crate) fn register_tunnels(handler: TunnelHandler) {
-    *TUNNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handler);
+    *TUNNELS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handler);
 }
 
 fn tunnels() -> Option<TunnelHandler> {
-    *TUNNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    *TUNNELS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The horizontal belt block at `pos` as a tunnel over it sees it (`BeltHelper.getSegmentBE`):
@@ -409,7 +432,11 @@ pub(crate) fn below(host: &dyn Host, pos: Pos) -> Option<Below> {
         .mod_block_entity(pos)
         .and_then(|e| float(&e.nbt, SPEED))
         .unwrap_or(0.0);
-    Some(Below { facing, rpm, movement: movement_facing(rpm, facing) })
+    Some(Below {
+        facing,
+        rpm,
+        movement: movement_facing(rpm, facing),
+    })
 }
 
 /// Something that keeps the stopped item of a belt block where it is (`TransportedItemStack.
@@ -421,7 +448,9 @@ static HOLDS: Mutex<Vec<Hold>> = Mutex::new(Vec::new());
 
 #[allow(dead_code)] // the arm module calls it; a build without it doesn't
 pub(crate) fn register_hold(hold: Hold) {
-    let mut all = HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut all = HOLDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // `hooks()` may run more than once.
     if !all.iter().any(|h| *h as usize == hold as usize) {
         all.push(hold);
@@ -429,7 +458,10 @@ pub(crate) fn register_hold(hold: Hold) {
 }
 
 fn held_externally(host: &dyn Host, at: Pos) -> bool {
-    let all: Vec<Hold> = HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let all: Vec<Hold> = HOLDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     all.iter().any(|hold| hold(host, at))
 }
 
@@ -452,9 +484,14 @@ static PROCESSORS: Mutex<Vec<BeltProcessor>> = Mutex::new(Vec::new());
 
 #[allow(dead_code)] // the spout module calls it; a build without it doesn't
 pub(crate) fn register_processor(processor: BeltProcessor) {
-    let mut all = PROCESSORS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut all = PROCESSORS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // `hooks()` may run more than once.
-    if !all.iter().any(|p| p.claims as usize == processor.claims as usize) {
+    if !all
+        .iter()
+        .any(|p| p.claims as usize == processor.claims as usize)
+    {
         all.push(processor);
     }
 }
@@ -489,7 +526,11 @@ fn resolve_ending(host: &dyn Host, chain: Chain, positive: bool) -> Ending {
     if takes_belt_input(host, next) {
         return Ending::Insert;
     }
-    let moving = if positive { chain.facing } else { chain.facing.opposite() };
+    let moving = if positive {
+        chain.facing
+    } else {
+        chain.facing.opposite()
+    };
     if face_full(host, next, moving.opposite()) {
         Ending::Blocked
     } else {
@@ -502,9 +543,14 @@ fn resolve_ending(host: &dyn Host, chain: Chain, positive: bool) -> Ending {
 fn eject(host: &mut dyn Host, chain: Chain, rpm: f32, item: &Item<ItemStack>) {
     let mut out = belt_slope::vector_for_offset(chain, item.pos);
     let speed = f64::from(movement_speed(rpm).abs().max(1.0 / 8.0));
-    let along = belt_slope::movement_direction(rpm, chain.facing, chain.slope, Part::Start, true, true)
-        .map(f64::from);
-    let motion = [along[0] * speed, along[1] * speed + 1.0 / 8.0, along[2] * speed];
+    let along =
+        belt_slope::movement_direction(rpm, chain.facing, chain.slope, Part::Start, true, true)
+            .map(f64::from);
+    let motion = [
+        along[0] * speed,
+        along[1] * speed + 1.0 / 8.0,
+        along[2] * speed,
+    ];
     let norm = motion.iter().map(|m| m * m).sum::<f64>().sqrt();
     for i in 0..3 {
         out[i] += motion[i] / norm * 0.001;
@@ -550,7 +596,12 @@ pub(crate) fn recently_moving() -> bool {
 }
 
 /// A belt block's server tick (`BeltBlockEntity.tick`).
-pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, networks: &Mutex<Networks>) {
+pub fn tick(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    networks: &Mutex<Networks>,
+) {
     let Some(s) = seg(host, pos) else {
         return;
     };
@@ -598,7 +649,12 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, networks
     if breaks {
         if index == 0 {
             let old = float(&entity.nbt, SPEED).unwrap_or(0.0);
-            let chain = Chain { controller: pos, facing: s.facing, slope: s.slope, length };
+            let chain = Chain {
+                controller: pos,
+                facing: s.facing,
+                slope: s.slope,
+                length,
+            };
             eject_all(host, chain, old, &read_all(&entity.nbt));
         }
         host.destroy_block(pos, None, false);
@@ -609,7 +665,10 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, networks
         sync = true;
     }
     if rpm != 0.0 && s.slope.transports() {
-        LAST_MOVING.store(NOW.load(std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+        LAST_MOVING.store(
+            NOW.load(std::sync::atomic::Ordering::Relaxed),
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
     if index == 0 {
         sync |= carry(host, pos, entity, s, length, rpm);
@@ -643,8 +702,16 @@ impl Around<'_> {
             return;
         }
         if let Some(tunnels) = tunnels() {
-            let last = self.at(if self.positive { self.chain.length - 1 } else { 0 });
-            (tunnels.left)(self.host, last, movement_facing(self.rpm, self.chain.facing));
+            let last = self.at(if self.positive {
+                self.chain.length - 1
+            } else {
+                0
+            });
+            (tunnels.left)(
+                self.host,
+                last,
+                movement_facing(self.rpm, self.chain.facing),
+            );
         }
     }
 }
@@ -727,7 +794,9 @@ impl Surroundings<ItemStack> for Around<'_> {
 /// `BeltProcessingBehaviour.isBlocked`: something solid over the block `space` (the block a
 /// processor works on) leaves no room for it.
 pub(crate) fn blocked(host: &dyn Host, space: Pos) -> bool {
-    !host.block_collision([space[0], space[1] + 1, space[2]]).is_empty()
+    !host
+        .block_collision([space[0], space[1] + 1, space[2]])
+        .is_empty()
 }
 
 /// `DirectBeltInputBehaviour.canInsertFromSide`: whether the block at `pos` takes items that
@@ -741,7 +810,11 @@ pub(crate) fn can_insert_from_side(host: &dyn Host, pos: Pos, side: Dir) -> Opti
                 .mod_block_entity(pos)
                 .and_then(|e| float(&e.nbt, SPEED))
                 .unwrap_or(0.0);
-            Some(s.slope.transports() && rpm != 0.0 && movement_facing(rpm, s.facing) != side.opposite())
+            Some(
+                s.slope.transports()
+                    && rpm != 0.0
+                    && movement_facing(rpm, s.facing) != side.opposite(),
+            )
         }
         depot::ID | "create:basin" => Some(true),
         // `canInsertFromSide` is always true; the side is refused by the item handler (`handle_insertion`).
@@ -770,14 +843,24 @@ pub(crate) fn handle_insertion(
                 return Some(item.stack.clone());
             }
             let face = crate::util::direction(side.opposite());
-            Some(host.insert_item(pos, face, item.stack.clone()).unwrap_or_else(|| {
-                let mut none = item.stack.clone();
-                none.count = 0;
-                none
-            }))
+            Some(
+                host.insert_item(pos, face, item.stack.clone())
+                    .unwrap_or_else(|| {
+                        let mut none = item.stack.clone();
+                        none.count = 0;
+                        none
+                    }),
+            )
         }
-        SAW if !create_kinetics::rules::belt_input::saw_takes_from(side) => Some(item.stack.clone()),
-        SAW => Some(crate::machines::saw::insert_from_side(host, pos, &item.stack, simulate)),
+        SAW if !create_kinetics::rules::belt_input::saw_takes_from(side) => {
+            Some(item.stack.clone())
+        }
+        SAW => Some(crate::machines::saw::insert_from_side(
+            host,
+            pos,
+            &item.stack,
+            simulate,
+        )),
         other => extra_input(other).map(|input| (input.insert)(host, pos, side, item, simulate)),
     }
 }
@@ -927,7 +1010,9 @@ pub(crate) fn take_centered(
         .position(|i| (i.pos - middle).abs() < 0.5 && accept(&i.stack))?;
     let item = inventory.items.remove(at);
     host.change_mod_block_entity(controller, &mut |entity| {
-        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+        entity
+            .nbt
+            .insert(INVENTORY.into(), inventory_tag(&inventory));
     });
     host.block_entity_sync(controller);
     Some(item.stack)
@@ -993,7 +1078,9 @@ pub(crate) fn edit_items(
     }
     inventory.items.retain(|item| item.stack.count > 0);
     host.change_mod_block_entity(controller, &mut |entity| {
-        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+        entity
+            .nbt
+            .insert(INVENTORY.into(), inventory_tag(&inventory));
     });
     host.block_entity_sync(controller);
     true
@@ -1056,7 +1143,9 @@ pub(crate) fn process_held(
         free.locked = false;
         inventory.items.insert(at, free);
         host.change_mod_block_entity(controller, &mut |entity| {
-            entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), inventory_tag(&inventory));
         });
         return false;
     };
@@ -1073,11 +1162,18 @@ pub(crate) fn process_held(
         let mut rest = item.clone();
         rest.stack.count = left;
         rest.locked = false;
-        rest.pos = middle - if inventory.positive { 1.0 / 512.0 } else { -1.0 / 512.0 };
+        rest.pos = middle
+            - if inventory.positive {
+                1.0 / 512.0
+            } else {
+                -1.0 / 512.0
+            };
         incoming.push(rest);
     }
     host.change_mod_block_entity(controller, &mut |entity| {
-        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+        entity
+            .nbt
+            .insert(INVENTORY.into(), inventory_tag(&inventory));
         let mut list = match get(&entity.nbt, INCOMING) {
             Some(Tag::List(list)) => list.clone(),
             _ => Vec::new(),
@@ -1139,12 +1235,19 @@ pub(crate) fn apply_held(
         // With something made, the rest waits where `held.beltPosition` puts it; with nothing
         // made it simply stays (`convertTo(left)`).
         if !incoming.is_empty() {
-            left.pos = middle - if inventory.positive { 1.0 / 512.0 } else { -1.0 / 512.0 };
+            left.pos = middle
+                - if inventory.positive {
+                    1.0 / 512.0
+                } else {
+                    -1.0 / 512.0
+                };
         }
         incoming.push(left);
     }
     host.change_mod_block_entity(controller, &mut |entity| {
-        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+        entity
+            .nbt
+            .insert(INVENTORY.into(), inventory_tag(&inventory));
         let mut list = match get(&entity.nbt, INCOMING) {
             Some(Tag::List(list)) => list.clone(),
             _ => Vec::new(),
@@ -1159,9 +1262,21 @@ pub(crate) fn apply_held(
 /// the belt get on, then everything moves (`BeltBlock.entityInside`,
 /// `ItemHandlerBeltSegment.insertItem`, `BeltInventory.tick`). True when clients need the items
 /// again.
-fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, length: i32, rpm: f32) -> bool {
+fn carry(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    s: Seg,
+    length: i32,
+    rpm: f32,
+) -> bool {
     let facing = s.facing;
-    let chain = Chain { controller: pos, facing, slope: s.slope, length };
+    let chain = Chain {
+        controller: pos,
+        facing,
+        slope: s.slope,
+        length,
+    };
     // `BeltBlock.initBelt`: a belt that only turns lets go of anything it holds.
     if !chain.transports() {
         let held = read_all(&entity.nbt);
@@ -1170,7 +1285,9 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
             eject_all(host, chain, rpm, &held);
         }
         if had {
-            entity.nbt.insert(INVENTORY.into(), inventory_tag(&Inventory::default()));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), inventory_tag(&Inventory::default()));
             crate::util::remove(&mut entity.nbt, INCOMING);
         }
         return had;
@@ -1236,7 +1353,8 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
             inventory.positive
         };
         let ending = resolve_ending(host, chain, positive);
-        if get(&entity.nbt, ENDING).is_none() || int(&entity.nbt, ENDING) != i32::from(ending.id()) {
+        if get(&entity.nbt, ENDING).is_none() || int(&entity.nbt, ENDING) != i32::from(ending.id())
+        {
             entity.nbt.insert(ENDING.into(), Tag::Byte(ending.id()));
             sync = true;
         }
@@ -1261,7 +1379,9 @@ fn carry(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, s: Seg, len
         sync |= moved.reordered;
     }
     if changed || (!had && sync) {
-        entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+        entity
+            .nbt
+            .insert(INVENTORY.into(), inventory_tag(&inventory));
         // The positions are as of now: clients move them on from here.
         entity.nbt.insert(TICK.into(), Tag::Long(game_time(host)));
     }
@@ -1317,7 +1437,10 @@ pub(crate) fn apply_color(host: &mut dyn Host, pos: Pos, color: Option<&str>) ->
         return false;
     };
     let controller = chain.controller;
-    let current = match host.mod_block_entity(controller).and_then(|e| get(&e.nbt, DYE).cloned()) {
+    let current = match host
+        .mod_block_entity(controller)
+        .and_then(|e| get(&e.nbt, DYE).cloned())
+    {
         Some(Tag::String(name)) => Some(name.to_string_lossy()),
         _ => None,
     };
@@ -1414,7 +1537,13 @@ pub fn draw(
     }
     if part.has_pulley() {
         let pulley = belt_look::pulley(facing, slope);
-        crate::draw::spin(draw, pulley.axis.unit(), rpm * 0.3, 0.0, float(&entity.nbt, crate::ponder::ANGLE));
+        crate::draw::spin(
+            draw,
+            pulley.axis.unit(),
+            rpm * 0.3,
+            0.0,
+            float(&entity.nbt, crate::ponder::ANGLE),
+        );
         draw.push();
         if pulley.y != 0.0 {
             draw.rotate_about(UP, pulley.y, CENTRE);
@@ -1424,7 +1553,8 @@ pub fn draw(
         draw.pop();
         draw.still();
     }
-    let drew_items = int(&entity.nbt, INDEX) == 0 && draw_items(host, draw, facing, slope, rpm, entity);
+    let drew_items =
+        int(&entity.nbt, INDEX) == 0 && draw_items(host, draw, facing, slope, rpm, entity);
     // Moving items and a scrolling texture read the time; a still belt without items is drawn
     // once (a new speed arrives as an update tag, which drops what was kept).
     if !drew_items && !belt::scrolls(rpm) {
@@ -1448,11 +1578,22 @@ fn draw_items(
     }
     let length = int(&entity.nbt, LENGTH).max(1);
     let margin = Ending::from_id(int(&entity.nbt, ENDING) as i8).margin();
-    let since = (draw.game_time - long(&entity.nbt, TICK).unwrap_or(draw.game_time)) as f32
-        + draw.partial;
+    let since =
+        (draw.game_time - long(&entity.nbt, TICK).unwrap_or(draw.game_time)) as f32 + draw.partial;
     let positions: Vec<f32> = inventory.items.iter().map(|i| i.pos).collect();
-    let locked: Vec<bool> = inventory.items.iter().map(|i| i.locked || i.at_tunnel).collect();
-    let drawn = foresee(&positions, &locked, chain_speed(rpm, facing), since, length, margin);
+    let locked: Vec<bool> = inventory
+        .items
+        .iter()
+        .map(|i| i.locked || i.at_tunnel)
+        .collect();
+    let drawn = foresee(
+        &positions,
+        &locked,
+        chain_speed(rpm, facing),
+        since,
+        length,
+        margin,
+    );
     let n = facing.normal().map(|v| v as f32);
     let along_x = clockwise(facing).axis() == Axis::X;
     for (item, pos) in inventory.items.iter().zip(drawn) {
@@ -1462,7 +1603,11 @@ fn draw_items(
         draw.translate(nudge(item.angle));
         draw.translate([n[0] * pos, pose.vertical, n[2] * pos]);
         let side = if along_x { item.side } else { -item.side };
-        draw.translate(if along_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
+        draw.translate(if along_x {
+            [side, 0.0, 0.0]
+        } else {
+            [0.0, 0.0, side]
+        });
         if pose.on_slope {
             draw.rotate_about(pose.tilt_axis.unit(), pose.tilt, ORIGIN);
             draw.translate([0.0, pose.lift, 0.0]);
@@ -1555,7 +1700,9 @@ pub fn right_click(host: &mut dyn Host, pos: Pos) -> Flow {
         let mut inventory = read_inventory(&entity.nbt);
         taken = inventory.take_within(index as f32 + 0.5, 0.55);
         if !taken.is_empty() {
-            entity.nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), inventory_tag(&inventory));
         }
     });
     if taken.is_empty() {
@@ -1569,7 +1716,13 @@ pub fn right_click(host: &mut dyn Host, pos: Pos) -> Flow {
         }
     }
     let pitch = 1.0 + (random() % 1_000_000) as f32 / 1_000_000.0;
-    host.play_sound("minecraft:entity.item.pickup", centre(pos), PLAYERS, 0.2, pitch);
+    host.play_sound(
+        "minecraft:entity.item.pickup",
+        centre(pos),
+        PLAYERS,
+        0.2,
+        pitch,
+    );
     Flow::Cancel
 }
 
@@ -1583,7 +1736,12 @@ pub fn destroyed(host: &mut dyn Host, pos: Pos) {
         return;
     };
     let controller = Chain::controller_of(pos, s.facing, s.slope, index);
-    let chain = Chain { controller, facing: s.facing, slope: s.slope, length };
+    let chain = Chain {
+        controller,
+        facing: s.facing,
+        slope: s.slope,
+        length,
+    };
     let Some(entity) = host.mod_block_entity(controller) else {
         return;
     };
@@ -1645,7 +1803,11 @@ pub fn use_connector(host: &mut dyn Host, pos: Pos) -> Flow {
 /// `BeltConnectorItem.canConnect`: the geometry (a flat, diagonal, vertical or sideways belt,
 /// `belt_slope::connect`), the speeds, and the blocks between.
 fn can_connect(host: &dyn Host, first: Pos, second: Pos) -> Option<Connection> {
-    let axis = |pos| host.block_property(pos, "axis").as_deref().and_then(Axis::from_name);
+    let axis = |pos| {
+        host.block_property(pos, "axis")
+            .as_deref()
+            .and_then(Axis::from_name)
+    };
     let shaft_axis = axis(first)?;
     let connection = connect(first, second, shaft_axis, axis(second)?).ok()?;
     let speed = |pos| {
@@ -1697,7 +1859,13 @@ fn create_belt(host: &mut dyn Host, connection: &Connection) {
 pub(crate) fn surface(host: &dyn Host, pos: Pos) -> Option<belt_carry::Belt> {
     let s = seg(host, pos).filter(|s| s.slope.transports())?;
     let rpm = float(&host.mod_block_entity(pos)?.nbt, SPEED)?;
-    Some(belt_carry::Belt { pos, facing: s.facing, slope: s.slope, part: s.part, rpm })
+    Some(belt_carry::Belt {
+        pos,
+        facing: s.facing,
+        slope: s.slope,
+        part: s.part,
+        rpm,
+    })
 }
 
 #[cfg(test)]
@@ -1710,7 +1878,12 @@ mod tests {
             items: Vec::new(),
             positive: true,
         };
-        inventory.insert(Item::dropped(ItemStack::new("minecraft:cobblestone", 64), 2, 37, true));
+        inventory.insert(Item::dropped(
+            ItemStack::new("minecraft:cobblestone", 64),
+            2,
+            37,
+            true,
+        ));
         let mut nbt = Compound::new();
         nbt.insert(INVENTORY.into(), inventory_tag(&inventory));
         assert_eq!(read_inventory(&nbt), inventory);
@@ -1730,7 +1903,9 @@ mod tests {
         assert_eq!(read_all(&nbt).items, vec![held]);
         // A free item saves no `Locked` key.
         let free = Item::dropped(ItemStack::new("minecraft:iron_ingot", 1), 0, 10, true);
-        let Tag::Compound(saved) = item_tag(&free) else { panic!() };
+        let Tag::Compound(saved) = item_tag(&free) else {
+            panic!()
+        };
         assert!(!saved.contains_key(&"Locked".into()));
         assert!(!saved.contains_key(&"AtTunnel".into()));
     }

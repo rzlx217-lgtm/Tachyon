@@ -92,7 +92,10 @@ pub fn untaken() {
 
 /// The local player's tick (a HEAD on it): carried by the mod's carry if one was asked and holds them (`Break`: their
 /// own motion doesn't run), else their own motion (`Continue`).
-pub fn player_tick(world: &mut MotionWorld<'_, '_, '_>, keys: Keys) -> ControlFlow<crate::Result<()>> {
+pub fn player_tick(
+    world: &mut MotionWorld<'_, '_, '_>,
+    keys: Keys,
+) -> ControlFlow<crate::Result<()>> {
     CARRY.with(|c| {
         let mut c = c.borrow_mut();
         let c = &mut *c;
@@ -103,7 +106,11 @@ pub fn player_tick(world: &mut MotionWorld<'_, '_, '_>, keys: Keys) -> ControlFl
         };
         c.refused = asked.is_some() && !held;
         c.turn = asked.filter(|_| held).map_or(0.0, |(_, turn)| turn);
-        if held { ControlFlow::Break(Ok(())) } else { ControlFlow::Continue(()) }
+        if held {
+            ControlFlow::Break(Ok(()))
+        } else {
+            ControlFlow::Continue(())
+        }
     })
 }
 
@@ -145,7 +152,11 @@ fn carry_step(
     if state.free || world.player.spectator {
         return Ok(false);
     }
-    state.sneak = if keys.shift { state.sneak.saturating_add(1) } else { 0 };
+    state.sneak = if keys.shift {
+        state.sneak.saturating_add(1)
+    } else {
+        0
+    };
     if state.sneak >= CARRY_BREAK_TICKS {
         state.free = true;
         carry_release(world);
@@ -177,7 +188,11 @@ fn carry_release(world: &mut MotionWorld<'_, '_, '_>) {
     let p = &mut *world.player;
     let v = p.velocity;
     let across = (v.x * v.x + v.z * v.z).sqrt();
-    let k = if across * 0.35 > CARRY_KEEP { CARRY_KEEP / across } else { 0.35 };
+    let k = if across * 0.35 > CARRY_KEEP {
+        CARRY_KEEP / across
+    } else {
+        0.35
+    };
     p.velocity = Vec3::new(v.x * k, (v.y * 0.3).clamp(-0.3, 0.1), v.z * k);
     p.fall_distance = 0.0;
     if p.may_fly && !p.ground.on_ground {

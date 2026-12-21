@@ -76,8 +76,18 @@ pub(super) struct Bolt {
 /// The finale's run-in, off SC_FINALE: when each crack of its sound's run-in is (tools/sounds_storm.py's `run_in`, its
 /// onsets as that sound is made, seeded: keep in step) and how many bolts strike on it. The cracks come faster and
 /// faster into the hush (FIN_SUCK), from 0.22 s apart to 0.025; the pass draws each bolt as it strikes, instantly.
-pub(super) const FIN_RUN: [(f32, u32); 10] =
-    [(-1.072, 1), (-0.854, 1), (-0.698, 2), (-0.561, 1), (-0.463, 2), (-0.38, 2), (-0.316, 2), (-0.255, 3), (-0.215, 3), (-0.19, 3)];
+pub(super) const FIN_RUN: [(f32, u32); 10] = [
+    (-1.072, 1),
+    (-0.854, 1),
+    (-0.698, 2),
+    (-0.561, 1),
+    (-0.463, 2),
+    (-0.38, 2),
+    (-0.316, 2),
+    (-0.255, 3),
+    (-0.215, 3),
+    (-0.19, 3),
+];
 const FIN_RUN_N: usize = 20;
 
 fn smooth(a: f64, b: f64, x: f64) -> f64 {
@@ -87,12 +97,19 @@ fn smooth(a: f64, b: f64, x: f64) -> f64 {
 /// How many bolts strike at once at `t`: one through the flurry, then more and more up to SC_CAP by SC_CONV.
 pub(super) fn sc_at_once(t: f64, h: f64) -> usize {
     let u = ((t - f64::from(SC_WAVES)) / f64::from(SC_CONV - SC_WAVES)).clamp(0.0, 1.0);
-    (1.0 + (SC_CAP as f64 - 1.0) * u.powf(1.3) + 0.7 * (h - 0.5)).round().clamp(1.0, SC_CAP as f64) as usize
+    (1.0 + (SC_CAP as f64 - 1.0) * u.powf(1.3) + 0.7 * (h - 0.5))
+        .round()
+        .clamp(1.0, SC_CAP as f64) as usize
 }
 /// The gap after a wave struck at `t` to the next: 1.7 s as the flurry starts, closing to 0.6 by SC_WAVES, to 0.45 by
 /// SC_CONV and 0.36 at the end.
 fn sc_gap(t: f64, h: f64) -> f64 {
-    let (s0, sw, sc, s1) = (f64::from(SC_STORM0), f64::from(SC_WAVES), f64::from(SC_CONV), f64::from(SC_STORM1));
+    let (s0, sw, sc, s1) = (
+        f64::from(SC_STORM0),
+        f64::from(SC_WAVES),
+        f64::from(SC_CONV),
+        f64::from(SC_STORM1),
+    );
     let g = if t < sw {
         1.7 * (0.6f64 / 1.7).powf(((t - s0) / (sw - s0)).clamp(0.0, 1.0))
     } else if t < sc {
@@ -138,17 +155,27 @@ pub(super) fn sc_bolts(seed: u32, me: [f64; 2]) -> Vec<Bolt> {
             }
             let i = out.len() as u32;
             // (striking closer together as they draw in)
-            let tj = t + if j == 0 { 0.0 } else { 0.02 + (0.12 - 0.08 * smooth(f64::from(SC_CONV), f64::from(SC_STORM1), t)) * mh(i, seed, 0xb3) };
+            let tj = t + if j == 0 {
+                0.0
+            } else {
+                0.02 + (0.12 - 0.08 * smooth(f64::from(SC_CONV), f64::from(SC_STORM1), t))
+                    * mh(i, seed, 0xb3)
+            };
             let a = a0 + 2.0 * PI * (j as f64 + 0.7 * mh(i, seed, 0xb1)) / k as f64;
             let reach = sc_reach(tj);
-            let r = (14.0f64).min(0.4 * reach) + (reach - (14.0f64).min(0.4 * reach)) * mh(i, seed, 0xb2).powf(0.75);
+            let r = (14.0f64).min(0.4 * reach)
+                + (reach - (14.0f64).min(0.4 * reach)) * mh(i, seed, 0xb2).powf(0.75);
             let (x, z) = away(a.cos() * r, a.sin() * r);
             out.push(Bolt { t: tj as f32, x, z });
         }
         // (and the last wave right on the finale's heels: no pause before it)
         let next = t + sc_gap(t, mh(w, seed, 0xb6));
         let end = f64::from(SC_STORM1) - 0.15;
-        t = if next > end && t < end - 0.24 { end } else { next };
+        t = if next > end && t < end - 0.24 {
+            end
+        } else {
+            next
+        };
         w += 1;
     }
     // (the run-in: on each crack its bolts within a frame of each other, spread round the target, the feet drawn in)
@@ -161,7 +188,11 @@ pub(super) fn sc_bolts(seed: u32, me: [f64; 2]) -> Vec<Bolt> {
             let a = a0 + 2.0 * PI * (f64::from(j) + 0.6 * mh(i, seed, 0xe1)) / f64::from(n);
             let r = reach * (0.55 + 0.45 * mh(i, seed, 0xe2));
             let (x, z) = away(a.cos() * r, a.sin() * r);
-            out.push(Bolt { t: SC_FINALE + at + 0.006 * j as f32, x, z });
+            out.push(Bolt {
+                t: SC_FINALE + at + 0.006 * j as f32,
+                x,
+                z,
+            });
         }
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -195,7 +226,17 @@ pub(super) fn sc_funnels(seed: u32) -> Vec<Funnel> {
             let d = 25.0 + 35.0 * r(3);
             // (heading round the middle the way the storm turns, a little outward)
             let h0 = a + PI / 2.0 - 0.35 + 0.3 * r(4);
-            vortex::wander(seed, k, [a.cos() * d, a.sin() * d], h0, 4.0 + 2.5 * r(5), t0, t0 + len, 100.0, 3.5 + 1.5 * r(6))
+            vortex::wander(
+                seed,
+                k,
+                [a.cos() * d, a.sin() * d],
+                h0,
+                4.0 + 2.5 * r(5),
+                t0,
+                t0 + len,
+                100.0,
+                3.5 + 1.5 * r(6),
+            )
         })
         .collect()
 }
@@ -232,19 +273,31 @@ pub(super) fn sc_table(seed: u32, me: [f64; 2], dy: &dyn Fn(f64, f64) -> Option<
     }
     // (for each whole second s, the first bolt struck after s - 1.1: none before it is still seen at s or later)
     for (s, word) in w[SC_I..SC_I + SC_NI].iter_mut().enumerate() {
-        *word = bolts.iter().position(|b| b.t > s as f32 - 1.1).unwrap_or(bolts.len()) as u32;
+        *word = bolts
+            .iter()
+            .position(|b| b.t > s as f32 - 1.1)
+            .unwrap_or(bolts.len()) as u32;
     }
     w
 }
 
 /// The columns whose ground the pass needs: under each bolt and along each funnel's track (and the middle).
 fn sc_columns(seed: u32, me: [f64; 2], bx: i32, bz: i32) -> Vec<(i32, i32)> {
-    let c = |x: f64, z: f64| ((f64::from(bx) + 0.5 + x).floor() as i32, (f64::from(bz) + 0.5 + z).floor() as i32);
+    let c = |x: f64, z: f64| {
+        (
+            (f64::from(bx) + 0.5 + x).floor() as i32,
+            (f64::from(bz) + 0.5 + z).floor() as i32,
+        )
+    };
     let mut out = vec![(bx, bz)];
     out.extend(sc_bolts(seed, me).iter().map(|b| c(b.x, b.z)));
     for f in sc_funnels(seed) {
         for p in &f.path {
-            out.extend(vortex::VX_PROBE.iter().map(|&(dx, dz)| c(p[0] + f64::from(dx), p[1] + f64::from(dz))));
+            out.extend(
+                vortex::VX_PROBE
+                    .iter()
+                    .map(|&(dx, dz)| c(p[0] + f64::from(dx), p[1] + f64::from(dz))),
+            );
         }
     }
     out
@@ -252,7 +305,10 @@ fn sc_columns(seed: u32, me: [f64; 2], bx: i32, bz: i32) -> Vec<(i32, i32)> {
 
 /// The ground off the middle (bx, by, bz) at (x, z), over the middle's ground (by + 1), where the world has answered.
 fn ground_dy(bx: i32, by: i32, bz: i32, x: f64, z: f64) -> Option<f64> {
-    let (ix, iz) = ((f64::from(bx) + 0.5 + x).floor() as i32, (f64::from(bz) + 0.5 + z).floor() as i32);
+    let (ix, iz) = (
+        (f64::from(bx) + 0.5 + x).floor() as i32,
+        (f64::from(bz) + 0.5 + z).floor() as i32,
+    );
     crate::ground::at(ix, iz).map(|g| f64::from(g - by - 1))
 }
 
@@ -263,7 +319,11 @@ const LINING: [(&str, f32); 5] = [
     ("minecraft:obsidian", 0.1),
     ("minecraft:basalt", 0.15),
 ];
-const CHAR: [(&str, f32); 3] = [("minecraft:coarse_dirt", 0.6), ("minecraft:podzol", 0.25), ("minecraft:blackstone", 0.15)];
+const CHAR: [(&str, f32); 3] = [
+    ("minecraft:coarse_dirt", 0.6),
+    ("minecraft:podzol", 0.25),
+    ("minecraft:blackstone", 0.15),
+];
 
 /// A bolt's pit at (x, z), struck at `t`: a few blocks dug a block or two into the ground (counted from the column's own
 /// top, read as the edit goes in), lined with fused stone and glass, a block of magma glowing at the middle, the sand
@@ -277,13 +337,35 @@ fn pit(b: &mut Blocks, rng: &mut Rng, x: i32, z: i32, r_pit: f64, r_char: f64, s
             if d <= r_pit {
                 let dig = if d < 0.45 * r_pit { 2 } else { 1 };
                 b.put(cx, cz, -dig, -1, "minecraft:air", None, true);
-                let floor = if d < 0.7 { "minecraft:magma_block" } else { rng.weighted(&LINING) };
+                let floor = if d < 0.7 {
+                    "minecraft:magma_block"
+                } else {
+                    rng.weighted(&LINING)
+                };
                 b.put(cx, cz, -dig - 1, -dig - 1, floor, None, true);
-            } else if d <= r_char * (0.75 + 0.4 * vnoise(f64::from(cx), f64::from(cz), 2.5, seed ^ 0x3c)) {
+            } else if d
+                <= r_char * (0.75 + 0.4 * vnoise(f64::from(cx), f64::from(cz), 2.5, seed ^ 0x3c))
+            {
                 if d <= r_pit + 1.5 {
-                    b.put(cx, cz, -1, -1, "minecraft:glass", Some("#minecraft:sand"), true);
+                    b.put(
+                        cx,
+                        cz,
+                        -1,
+                        -1,
+                        "minecraft:glass",
+                        Some("#minecraft:sand"),
+                        true,
+                    );
                 }
-                b.put(cx, cz, -1, -1, rng.weighted(&CHAR), Some("minecraft:grass_block"), true);
+                b.put(
+                    cx,
+                    cz,
+                    -1,
+                    -1,
+                    rng.weighted(&CHAR),
+                    Some("minecraft:grass_block"),
+                    true,
+                );
                 b.put(cx, cz, 0, 1, "minecraft:air", Some(TIDY_LOOSE), true);
             }
         }
@@ -302,7 +384,11 @@ const FC_KILL: i32 = 80;
 const FC_THROWN: usize = 60;
 /// The shockwave's front over the land, blocks a second (the pass's ring goes as fast).
 const FC_V: f64 = 140.0;
-const FC_GLASS: [(&str, f32); 3] = [("minecraft:tinted_glass", 0.45), ("minecraft:glass", 0.25), ("minecraft:obsidian", 0.3)];
+const FC_GLASS: [(&str, f32); 3] = [
+    ("minecraft:tinted_glass", 0.45),
+    ("minecraft:glass", 0.25),
+    ("minecraft:obsidian", 0.3),
+];
 const FC_RIM_TOP: [(&str, f32); 5] = [
     ("minecraft:coarse_dirt", 0.3),
     ("minecraft:dirt", 0.2),
@@ -310,7 +396,11 @@ const FC_RIM_TOP: [(&str, f32); 5] = [
     ("minecraft:gravel", 0.15),
     ("minecraft:rooted_dirt", 0.15),
 ];
-const FC_RIM_BODY: [(&str, f32); 3] = [("minecraft:dirt", 0.5), ("minecraft:stone", 0.3), ("minecraft:cobblestone", 0.2)];
+const FC_RIM_BODY: [(&str, f32); 3] = [
+    ("minecraft:dirt", 0.5),
+    ("minecraft:stone", 0.3),
+    ("minecraft:cobblestone", 0.2),
+];
 
 /// When the finale's front reaches r out.
 fn fc_wave(t: f32, r: f64) -> f32 {
@@ -320,7 +410,12 @@ fn fc_wave(t: f32, r: f64) -> f32 {
 /// stage it falls in).
 fn pick_at(items: &[(&'static str, f32)], x: i32, z: i32, seed: u32, k: u32) -> &'static str {
     let total: f32 = items.iter().map(|i| i.1).sum();
-    let mut r = mh((x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663), seed, k) as f32 * total;
+    let mut r = mh(
+        (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663),
+        seed,
+        k,
+    ) as f32
+        * total;
     for (name, w) in items {
         if r < *w {
             return name;
@@ -330,29 +425,35 @@ fn pick_at(items: &[(&'static str, f32)], x: i32, z: i32, seed: u32, k: u32) -> 
     items[items.len() - 1].0
 }
 fn chance(x: i32, z: i32, seed: u32, k: u32) -> f64 {
-    mh((x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663), seed, k)
+    mh(
+        (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663),
+        seed,
+        k,
+    )
 }
 /// The fulgurites: FC_VEINS veins of fused glass from the crater's middle out through the ground to 55-85 blocks, each
 /// wandering and forking twice, a block or two wide; magma at their hottest, nearest the strike. (x, z) off the middle
 /// -> 0 glass, 1 magma.
 fn fc_veins(seed: u32) -> crate::ground::FxMap<(i32, i32), u8> {
     let mut out: crate::ground::FxMap<(i32, i32), u8> = Default::default();
-    let trace = |a0: f64, r0: f64, r1: f64, k: u32, out: &mut crate::ground::FxMap<(i32, i32), u8>| {
-        let ph = 2.0 * PI * mh(k, seed, 0xe1);
-        let mut r = r0;
-        while r < r1 {
-            crate::meter::spend(400);
-            let a = a0 + 0.18 * (r * 0.09 + ph).sin() + 0.08 * (r * 0.31 + 2.0 * ph).sin();
-            let (x, z) = ((a.cos() * r).round() as i32, (a.sin() * r).round() as i32);
-            let hot = u8::from(r < FC_R * 0.9 || (r < FC_R + 15.0 && chance(x, z, seed, 0xe2) < 0.3));
-            let w = if r < r0 + 0.7 * (r1 - r0) { 1 } else { 0 };
-            for (dx, dz) in [(0, 0), (w, 0), (0, w)] {
-                let e = out.entry((x + dx, z + dz)).or_insert(hot);
-                *e = (*e).max(hot);
+    let trace =
+        |a0: f64, r0: f64, r1: f64, k: u32, out: &mut crate::ground::FxMap<(i32, i32), u8>| {
+            let ph = 2.0 * PI * mh(k, seed, 0xe1);
+            let mut r = r0;
+            while r < r1 {
+                crate::meter::spend(400);
+                let a = a0 + 0.18 * (r * 0.09 + ph).sin() + 0.08 * (r * 0.31 + 2.0 * ph).sin();
+                let (x, z) = ((a.cos() * r).round() as i32, (a.sin() * r).round() as i32);
+                let hot =
+                    u8::from(r < FC_R * 0.9 || (r < FC_R + 15.0 && chance(x, z, seed, 0xe2) < 0.3));
+                let w = if r < r0 + 0.7 * (r1 - r0) { 1 } else { 0 };
+                for (dx, dz) in [(0, 0), (w, 0), (0, w)] {
+                    let e = out.entry((x + dx, z + dz)).or_insert(hot);
+                    *e = (*e).max(hot);
+                }
+                r += 0.7;
             }
-            r += 0.7;
-        }
-    };
+        };
     for k in 0..FC_VEINS as u32 {
         let a0 = 2.0 * PI * (f64::from(k) + 0.6 * mh(k, seed, 0xe3)) / FC_VEINS as f64;
         let r1 = 55.0 + 30.0 * mh(k, seed, 0xe4);
@@ -360,32 +461,68 @@ fn fc_veins(seed: u32) -> crate::ground::FxMap<(i32, i32), u8> {
         for f in 0..2u32 {
             let rf = 20.0 + (r1 - 30.0) * mh(k * 3 + f, seed, 0xe5);
             let side = if f == 0 { 1.0 } else { -1.0 };
-            trace(a0 + side * (0.25 + 0.2 * mh(k * 3 + f, seed, 0xe6)), rf, rf + 12.0 + 18.0 * mh(k * 3 + f, seed, 0xe7), 50 + k * 3 + f, &mut out);
+            trace(
+                a0 + side * (0.25 + 0.2 * mh(k * 3 + f, seed, 0xe6)),
+                rf,
+                rf + 12.0 + 18.0 * mh(k * 3 + f, seed, 0xe7),
+                50 + k * 3 + f,
+                &mut out,
+            );
         }
     }
     out
 }
 /// A run counted from a column's top on heightmap `h` (`Blocks::put` counts from the one without leaves).
-fn put_on(b: &mut Blocks, x: i32, z: i32, y0: i32, y1: i32, block: &'static str, only: Option<&'static str>, h: horizon_mod_sdk::world::Heightmap) {
+fn put_on(
+    b: &mut Blocks,
+    x: i32,
+    z: i32,
+    y0: i32,
+    y1: i32,
+    block: &'static str,
+    only: Option<&'static str>,
+    h: horizon_mod_sdk::world::Heightmap,
+) {
     crate::meter::spend(60 + 8 * b.palette.len() as u64);
     let block = Blocks::index(&mut b.palette, block);
     let only = only.map(|f| Blocks::index(&mut b.filters, f));
-    b.runs.push(horizon_mod_sdk::world::BlockRun { x, z, y: y0, height: (y1 - y0 + 1) as u32, surface: Some(h), block, only });
+    b.runs.push(horizon_mod_sdk::world::BlockRun {
+        x,
+        z,
+        y: y0,
+        height: (y1 - y0 + 1) as u32,
+        surface: Some(h),
+        block,
+        only,
+    });
 }
 /// Band `k` of FC_BANDS (equal areas out to FC_SCORCH) of the finale's land, struck at `t`, going in with its front.
-fn fc_band(q: &mut Plan, k: usize, t: f32, seed: u32, veins: &crate::ground::FxMap<(i32, i32), u8>) {
+fn fc_band(
+    q: &mut Plan,
+    k: usize,
+    t: f32,
+    seed: u32,
+    veins: &crate::ground::FxMap<(i32, i32), u8>,
+) {
     use horizon_mod_sdk::world::Heightmap;
     let (bx, bz) = (q.bx, q.bz);
     let r0 = FC_SCORCH * (k as f64 / FC_BANDS as f64).sqrt();
     let r1 = FC_SCORCH * ((k + 1) as f64 / FC_BANDS as f64).sqrt();
-    let mut b = Blocks { cleanup: false, ..Default::default() };
+    let mut b = Blocks {
+        cleanup: false,
+        ..Default::default()
+    };
     // (only the band's own columns visited, a row's span either side of the middle: never the square round it)
     let ri = r1.ceil() as i32;
     let mut cols = Vec::new();
     for dz in -ri..=ri {
         let z2 = f64::from(dz) * f64::from(dz);
         let xo = (r1 * r1 - z2).max(0.0).sqrt().ceil() as i32;
-        let xi = if r0 * r0 > z2 { ((r0 * r0 - z2).sqrt().floor() as i32 - 1).max(0) } else { -1 };
+        let xi = if r0 * r0 > z2 {
+            ((r0 * r0 - z2).sqrt().floor() as i32 - 1).max(0)
+        } else {
+            -1
+        };
         crate::meter::spend(300);
         let mut span = |a: i32, c: i32| cols.extend((a..=c).map(|dx| (dx, dz)));
         if xi < 0 {
@@ -417,7 +554,15 @@ fn fc_band(q: &mut Plan, k: usize, t: f32, seed: u32, veins: &crate::ground::FxM
                     None => pick_at(&LINING, x, z, seed, 0x82),
                 };
                 b.put(x, z, -dig - 1, -dig - 1, face, None, true);
-                b.put(x, z, -dig - 2, -dig - 2, pick_at(&LINING, x, z, seed, 0x83), None, true);
+                b.put(
+                    x,
+                    z,
+                    -dig - 2,
+                    -dig - 2,
+                    pick_at(&LINING, x, z, seed, 0x83),
+                    None,
+                    true,
+                );
                 continue;
             }
             // round it: the trees blasted (crowns torn off near it; trunks charred out to 70, gone under the rim),
@@ -425,34 +570,94 @@ fn fc_band(q: &mut Plan, k: usize, t: f32, seed: u32, veins: &crate::ground::FxM
             if rr < FC_R + FC_RIM {
                 b.put(x, z, -30, -1, "minecraft:air", Some(super::TIDY_LOGS), true);
             } else if r < 70.0 && chance(x, z, seed, 0x84) < 0.8 {
-                b.put(x, z, -30, -1, "minecraft:basalt", Some(super::TIDY_LOGS), true);
+                b.put(
+                    x,
+                    z,
+                    -30,
+                    -1,
+                    "minecraft:basalt",
+                    Some(super::TIDY_LOGS),
+                    true,
+                );
             }
             if r < 62.0 {
-                b.put(x, z, 0, 30, "minecraft:air", Some("#minecraft:leaves"), true);
+                b.put(
+                    x,
+                    z,
+                    0,
+                    30,
+                    "minecraft:air",
+                    Some("#minecraft:leaves"),
+                    true,
+                );
             }
             if r < 95.0 {
                 b.put(x, z, 0, 2, "minecraft:air", Some(TIDY_LOOSE), true);
             }
-            let p = (1.0 - (rr - FC_R) / (FC_SCORCH - FC_R)).clamp(0.0, 1.0).powf(0.7);
+            let p = (1.0 - (rr - FC_R) / (FC_SCORCH - FC_R))
+                .clamp(0.0, 1.0)
+                .powf(0.7);
             if chance(x, z, seed, 0x85) < 0.25 + 0.75 * p {
-                b.put(x, z, -1, -1, pick_at(&CHAR, x, z, seed, 0x86), Some("minecraft:grass_block"), true);
+                b.put(
+                    x,
+                    z,
+                    -1,
+                    -1,
+                    pick_at(&CHAR, x, z, seed, 0x86),
+                    Some("minecraft:grass_block"),
+                    true,
+                );
             }
             // the fulgurites through the ground, glass showing at the top
             if let Some(v) = vein {
-                let core = if v == 1 { "minecraft:magma_block" } else { pick_at(&FC_GLASS, x, z, seed, 0x87) };
+                let core = if v == 1 {
+                    "minecraft:magma_block"
+                } else {
+                    pick_at(&FC_GLASS, x, z, seed, 0x87)
+                };
                 b.put(x, z, -3, -1, core, None, true);
             }
             // the rim: the ground thrown up and turned over, stone and raw earth on top
-            let h = (5.0 * (-((rr - FC_R - 3.0) / 4.5).powi(2)).exp() * (0.7 + 0.6 * vnoise(f64::from(x), f64::from(z), 4.0, seed ^ 0x72))).round() as i32;
+            let h = (5.0
+                * (-((rr - FC_R - 3.0) / 4.5).powi(2)).exp()
+                * (0.7 + 0.6 * vnoise(f64::from(x), f64::from(z), 4.0, seed ^ 0x72)))
+            .round() as i32;
             if h > 0 {
                 if h > 1 {
-                    b.put(x, z, 0, h - 2, pick_at(&FC_RIM_BODY, x, z, seed, 0x88), None, true);
+                    b.put(
+                        x,
+                        z,
+                        0,
+                        h - 2,
+                        pick_at(&FC_RIM_BODY, x, z, seed, 0x88),
+                        None,
+                        true,
+                    );
                 }
-                b.put(x, z, h - 1, h - 1, pick_at(&FC_RIM_TOP, x, z, seed, 0x89), None, true);
+                b.put(
+                    x,
+                    z,
+                    h - 1,
+                    h - 1,
+                    pick_at(&FC_RIM_TOP, x, z, seed, 0x89),
+                    None,
+                    true,
+                );
             }
             // set alight: fires on the treetops and the land round it, put out by the sweeps as the storm ends
-            if (45.0..95.0).contains(&r) && chance(x, z, seed, 0x8a) < 0.07 * (1.0 - (r - 45.0) / 60.0) {
-                put_on(&mut b, x, z, 0, 0, "minecraft:fire", Some("minecraft:air"), Heightmap::MotionBlocking);
+            if (45.0..95.0).contains(&r)
+                && chance(x, z, seed, 0x8a) < 0.07 * (1.0 - (r - 45.0) / 60.0)
+            {
+                put_on(
+                    &mut b,
+                    x,
+                    z,
+                    0,
+                    0,
+                    "minecraft:fire",
+                    Some("minecraft:air"),
+                    Heightmap::MotionBlocking,
+                );
             }
         }
     }
@@ -467,18 +672,36 @@ fn fc_thrown(q: &mut Plan, t: f32, seed: u32) {
     for i in 0..FC_THROWN as u32 {
         let a = 2.0 * PI * mh(i, seed, 0x91);
         let r = FC_R * 0.8 * mh(i, seed, 0x92).sqrt();
-        let (x, z) = (bx + (a.cos() * r).round() as i32, bz + (a.sin() * r).round() as i32);
+        let (x, z) = (
+            bx + (a.cos() * r).round() as i32,
+            bz + (a.sin() * r).round() as i32,
+        );
         let out = 0.6 + 0.9 * mh(i, seed, 0x93);
         let (vx, vz, vy) = (a.cos() * out, a.sin() * out, 0.9 + 0.8 * mh(i, seed, 0x94));
-        let blk = pick_at(&[("minecraft:dirt", 0.3), ("minecraft:stone", 0.25), ("minecraft:blackstone", 0.2), ("minecraft:coarse_dirt", 0.15), ("minecraft:magma_block", 0.1)], x, z, seed, 0x95);
-        let keep = if mh(i, seed, 0x96) < 0.5 { ",CancelDrop:1b" } else { "" };
+        let blk = pick_at(
+            &[
+                ("minecraft:dirt", 0.3),
+                ("minecraft:stone", 0.25),
+                ("minecraft:blackstone", 0.2),
+                ("minecraft:coarse_dirt", 0.15),
+                ("minecraft:magma_block", 0.1),
+            ],
+            x,
+            z,
+            seed,
+            0x95,
+        );
+        let keep = if mh(i, seed, 0x96) < 0.5 {
+            ",CancelDrop:1b"
+        } else {
+            ""
+        };
         let tk = fc_wave(t, r) + 0.02 * (i % 10) as f32;
         q.ev.push((tk, Act::Cmd(format!(
             "execute positioned {x} 0 {z} positioned over motion_blocking_no_leaves run summon minecraft:falling_block ~0.5 ~1 ~0.5 {{BlockState:{{Name:\"{blk}\"}},Time:1,DropItem:0b{keep},Motion:[{vx:.3}d,{vy:.3}d,{vz:.3}d]}}"
         ))));
     }
 }
-
 
 /// How far into the finale's sound its crack is (tools/sounds_storm.py's FIN_PRE): before it, the run-in, its bolts'
 /// cracks (`FIN_RUN`) stacking up faster and faster into it.
@@ -490,8 +713,16 @@ const FIN_SUCK: f32 = 0.16;
 const FIN_CUT: f32 = FIN_SUCK + 0.1;
 /// What the finale cuts (`stopsound`): the storm's beds and every bolt's and flicker's thunder still rolling.
 fn sc_beds() -> Vec<String> {
-    let mut v: Vec<String> = ["buildup", "gusts", "rain", "roar"].iter().map(|k| format!("orbital:supercell.{k}")).collect();
-    for (kind, n) in [("crack", 6), ("crack_mid", 5), ("crack_far", 5), ("rumble", 5)] {
+    let mut v: Vec<String> = ["buildup", "gusts", "rain", "roar"]
+        .iter()
+        .map(|k| format!("orbital:supercell.{k}"))
+        .collect();
+    for (kind, n) in [
+        ("crack", 6),
+        ("crack_mid", 5),
+        ("crack_far", 5),
+        ("rumble", 5),
+    ] {
         v.extend((1..=n).map(|k| format!("orbital:supercell.{kind}{k}")));
     }
     v
@@ -551,7 +782,14 @@ fn thunder_of(d: f64) -> (&'static str, u32, f64) {
 struct Takes(Vec<(&'static str, u32)>);
 impl Takes {
     fn pick(&mut self, kind: &'static str, n: u32, h: f64) -> u32 {
-        let recent: Vec<u32> = self.0.iter().rev().filter(|(k, _)| *k == kind).take(2).map(|(_, v)| *v).collect();
+        let recent: Vec<u32> = self
+            .0
+            .iter()
+            .rev()
+            .filter(|(k, _)| *k == kind)
+            .take(2)
+            .map(|(_, v)| *v)
+            .collect();
         let free: Vec<u32> = (1..=n).filter(|v| !recent.contains(v)).collect();
         let v = free[((h * free.len() as f64) as usize).min(free.len() - 1)];
         self.0.push((kind, v));
@@ -578,7 +816,13 @@ pub(super) struct Heard {
 /// crack), as a wave of bolts striking together is, so as the waves grow the claps come thick and loud rather than
 /// flamming or falling behind. One heard while louder thunder still rolls is let down a little, never more than 4.4 dB
 /// (the waves' close cracks come thick enough to pile up past full scale otherwise), so a fast run stays a run of claps.
-pub(super) fn sc_thunder(seed: u32, bolts: &[Bolt], me: [f64; 3], c: [f64; 3], quiet: (f32, f32)) -> Vec<Heard> {
+pub(super) fn sc_thunder(
+    seed: u32,
+    bolts: &[Bolt],
+    me: [f64; 3],
+    c: [f64; 3],
+    quiet: (f32, f32),
+) -> Vec<Heard> {
     let mut order: Vec<(f32, f64, usize)> = bolts
         .iter()
         .enumerate()
@@ -612,11 +856,16 @@ pub(super) fn sc_thunder(seed: u32, bolts: &[Bolt], me: [f64; 3], c: [f64; 3], q
         // (a clap of several as loud as their power together, the nearest's crack heard)
         let db = 10.0 * power.log10();
         let loud = 10f64.powf(db / 20.0) as f32;
-        let busy: f32 = rolling.iter().map(|(t, l)| l * (-(at - t).max(0.0) / 1.2).exp()).sum();
+        let busy: f32 = rolling
+            .iter()
+            .map(|(t, l)| l * (-(at - t).max(0.0) / 1.2).exp())
+            .sum();
         // (and, however loud it is itself, a little while the thunder before it still rolls loud: the close cracks of the
         // waves would pile up past full scale)
         let full = 10f64.powf(thunder_db(0.0) / 20.0) as f32;
-        let duck = (1.0 / (1.0 + 0.6 * busy / loud)).min(1.0 / (1.0 + 0.2 * busy / full)).max(0.6);
+        let duck = (1.0 / (1.0 + 0.6 * busy / loud))
+            .min(1.0 / (1.0 + 0.2 * busy / full))
+            .max(0.6);
         rolling.push((at, loud * duck));
         let take = takes.pick(kind, k, mh(i as u32, seed, 0xd2));
         out.push(Heard {
@@ -632,10 +881,25 @@ pub(super) fn sc_thunder(seed: u32, bolts: &[Bolt], me: [f64; 3], c: [f64; 3], q
     out
 }
 
-pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bool, _dimension: &str, shader_seed: f32, me: [f64; 3]) -> Vec<(f32, Act)> {
+pub(super) fn supercell_plan(
+    laser: &'static Laser,
+    target: &Target,
+    terrain: bool,
+    _dimension: &str,
+    shader_seed: f32,
+    me: [f64; 3],
+) -> Vec<(f32, Act)> {
     let [bx, by, bz] = target.block;
-    let seed = (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
-    let mut p = Plan { laser, ev: Vec::new(), rng: Rng::new(seed as u64), bx, by, bz };
+    let seed =
+        (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
+    let mut p = Plan {
+        laser,
+        ev: Vec::new(),
+        rng: Rng::new(seed as u64),
+        bx,
+        by,
+        bz,
+    };
     let s = shader_seed as u32;
     let (cx, cz) = (f64::from(bx) + 0.5, f64::from(bz) + 0.5);
     let gy = f64::from(by) + 1.0;
@@ -644,7 +908,9 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
 
     // ---- the pass's table, and the ground under the bolts and the funnels asked of the world, put in when answered
     // (and again a little later, for land that loads as it goes) -------------------------------------------------------
-    p.later(0.05, move |q| q.ev.push((0.05, Act::Table(sc_table(s, mer, &|_, _| None)))));
+    p.later(0.05, move |q| {
+        q.ev.push((0.05, Act::Table(sc_table(s, mer, &|_, _| None))))
+    });
     for (ask, put) in [(0.1f32, 1.0f32), (5.0, 6.5), (12.0, 13.5)] {
         let tag = crate::ground::new_tag();
         p.later(ask, move |q| {
@@ -688,8 +954,21 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
                 pit(&mut e, &mut rng, x, z, rp, rc, s);
                 // (its foot and a few blocks round it set alight, as a vanilla bolt's, and left burning)
                 for k in 0..4u32 {
-                    let (dx, dz) = if k == 0 { (0, 0) } else { ((rng.next() * 3.0) as i32 - 1, (rng.next() * 3.0) as i32 - 1) };
-                    put_on(&mut e, x + dx, z + dz, 0, 0, "minecraft:fire", Some("minecraft:air"), horizon_mod_sdk::world::Heightmap::MotionBlocking);
+                    let (dx, dz) = if k == 0 {
+                        (0, 0)
+                    } else {
+                        ((rng.next() * 3.0) as i32 - 1, (rng.next() * 3.0) as i32 - 1)
+                    };
+                    put_on(
+                        &mut e,
+                        x + dx,
+                        z + dz,
+                        0,
+                        0,
+                        "minecraft:fire",
+                        Some("minecraft:air"),
+                        horizon_mod_sdk::world::Heightmap::MotionBlocking,
+                    );
                 }
                 q.ev.push((t + 0.1, Act::Blocks(Box::new(e))));
             });
@@ -700,7 +979,13 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
     let (late, dist) = sound_from([cx, gy, cz], me);
     let arrive = SC_FINALE + 0.05 + late;
     let waves = bolts.iter().take_while(|b| b.t < SC_STORM1).count();
-    let heard = sc_thunder(s, &bolts[..waves], me, [cx, gy, cz], (arrive - FIN_PRE + 0.1, arrive + 3.0));
+    let heard = sc_thunder(
+        s,
+        &bolts[..waves],
+        me,
+        [cx, gy, cz],
+        (arrive - FIN_PRE + 0.1, arrive + 3.0),
+    );
     for h in &heard {
         p.csound(h.at, &h.event, 10.0 * h.volume, h.pitch);
         if h.d < 120.0 {
@@ -713,14 +998,24 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
     let mut takes = Takes::default();
     for (i, k) in sc_flickers(s).iter().enumerate() {
         if i % 2 == 0 {
-            let (late, d) = sound_from([cx + f64::from(k[1]), gy + 100.0, cz + f64::from(k[2])], me);
+            let (late, d) =
+                sound_from([cx + f64::from(k[1]), gy + 100.0, cz + f64::from(k[2])], me);
             let at = k[0] + late;
-            if (at > arrive - FIN_PRE - 4.0 && at < arrive + 3.0) || heard.iter().any(|h| (h.at - at).abs() < 0.4) {
+            if (at > arrive - FIN_PRE - 4.0 && at < arrive + 3.0)
+                || heard.iter().any(|h| (h.at - at).abs() < 0.4)
+            {
                 continue;
             }
-            let v = 10f64.powf((thunder_db(d) - 6.0 - RUMBLE_DB) / 20.0).min(0.9) as f32;
+            let v = 10f64
+                .powf((thunder_db(d) - 6.0 - RUMBLE_DB) / 20.0)
+                .min(0.9) as f32;
             let take = takes.pick("rumble", 5, mh(i as u32, s, 0xd3));
-            p.csound(at, &format!("rumble{take}"), 10.0 * v, 0.9 + 0.2 * mh(i as u32, s, 0xd0) as f32);
+            p.csound(
+                at,
+                &format!("rumble{take}"),
+                10.0 * v,
+                0.9 + 0.2 * mh(i as u32, s, 0xd0) as f32,
+            );
         }
     }
 
@@ -741,7 +1036,16 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
                 let t = (f.t0 + k0 as f64 * vortex::VX_DT) as f32 - 0.6;
                 p.later(t, move |q| {
                     let (bx, bz) = (q.bx, q.bz);
-                    vortex::scour(q, &f, k0, k0 + per, bx, bz, s ^ (k as u32 * 977), &mut seen.borrow_mut());
+                    vortex::scour(
+                        q,
+                        &f,
+                        k0,
+                        k0 + per,
+                        bx,
+                        bz,
+                        s ^ (k as u32 * 977),
+                        &mut seen.borrow_mut(),
+                    );
                 });
             }
         }
@@ -758,7 +1062,12 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
         p.csound(arrive - FIN_PRE, "finale", 10.0 * (1.0 - far).sqrt(), 1.0);
     }
     if far > 0.0 {
-        p.csound(arrive - FIN_PRE, "finale_far", 10.0 * far.sqrt() * ((1.25 / (1.0 + dist / 2000.0)).min(1.0) as f32), 1.0);
+        p.csound(
+            arrive - FIN_PRE,
+            "finale_far",
+            10.0 * far.sqrt() * ((1.25 / (1.0 + dist / 2000.0)).min(1.0) as f32),
+            1.0,
+        );
     }
     for e in sc_beds() {
         p.at(arrive - FIN_CUT, format!("stopsound @s * {e}"));
@@ -768,21 +1077,52 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
     let mut tq = SC_CONV + late;
     while tq < arrive - FIN_SUCK {
         let u = (tq - SC_CONV - late) / (arrive - SC_CONV - late);
-        p.shake(tq, (0.05 + 0.25 * u * u) * fo, 0.3f32.min(arrive - FIN_SUCK + 0.05 - tq));
+        p.shake(
+            tq,
+            (0.05 + 0.25 * u * u) * fo,
+            0.3f32.min(arrive - FIN_SUCK + 0.05 - tq),
+        );
         tq += 0.25;
     }
     fc_jolt(&mut p, arrive, fo);
-    p.ev.push((arrive, Act::Shove { from: [cx, gy, cz], out: 0.7, up: 0.5, reach: 450.0 }));
-    p.at(tf + 0.1, format!("particle minecraft:explosion_emitter {cx:.1} {:.1} {cz:.1} 12 3 12 0 14 force", gy + 1.0));
-    p.at(tf + 0.15, format!("particle minecraft:large_smoke {cx:.1} {:.1} {cz:.1} 20 4 20 0.08 500 force", gy + 2.0));
+    p.ev.push((
+        arrive,
+        Act::Shove {
+            from: [cx, gy, cz],
+            out: 0.7,
+            up: 0.5,
+            reach: 450.0,
+        },
+    ));
+    p.at(
+        tf + 0.1,
+        format!(
+            "particle minecraft:explosion_emitter {cx:.1} {:.1} {cz:.1} 12 3 12 0 14 force",
+            gy + 1.0
+        ),
+    );
+    p.at(
+        tf + 0.15,
+        format!(
+            "particle minecraft:large_smoke {cx:.1} {:.1} {cz:.1} 20 4 20 0.08 500 force",
+            gy + 2.0
+        ),
+    );
     p.at(tf + 0.2, format!(r#"particle minecraft:block{{block_state:"minecraft:blackstone"}} {cx:.1} {:.1} {cz:.1} 18 3 18 1.4 900 force"#, gy + 2.0));
-    p.at(tf + 0.3, format!("particle minecraft:electric_spark {cx:.1} {:.1} {cz:.1} 25 4 25 0.6 600 force", gy + 2.0));
+    p.at(
+        tf + 0.3,
+        format!(
+            "particle minecraft:electric_spark {cx:.1} {:.1} {cz:.1} 25 4 25 0.6 600 force",
+            gy + 2.0
+        ),
+    );
     for k in [0.15f32, 1.5, 4.0] {
         p.at(tf + k, format!("execute positioned {cx:.1} {gy} {cz:.1} run kill @e[type=!minecraft:player,type=!minecraft:falling_block,distance=..{FC_KILL}]"));
     }
     if terrain {
         // (its land worked out well ahead, a band a stage, going in with the front from the middle out)
-        let veins: Rc<std::cell::RefCell<Option<crate::ground::FxMap<(i32, i32), u8>>>> = Default::default();
+        let veins: Rc<std::cell::RefCell<Option<crate::ground::FxMap<(i32, i32), u8>>>> =
+            Default::default();
         {
             let v = veins.clone();
             p.later(tf - 8.0, move |_| *v.borrow_mut() = Some(fc_veins(s)));
@@ -805,7 +1145,10 @@ pub(super) fn supercell_plan(laser: &'static Laser, target: &Target, terrain: bo
             p.at(0.0, format!("forceload add {x0} {z0} {x1} {z1}"));
         }
         for [x0, z0, x1, z1] in &load {
-            p.ev.push((len - 0.5, Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}"))));
+            p.ev.push((
+                len - 0.5,
+                Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}")),
+            ));
         }
     }
     p.ev.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -820,7 +1163,9 @@ mod table {
     #[ignore]
     fn sc_write_table() {
         let seed: f32 = std::env::var("CB_SEED").map_or(37.0, |v| v.parse().unwrap());
-        let me: Vec<f64> = std::env::var("PL_ME").map_or(vec![0.0, 70.0, 300.0], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+        let me: Vec<f64> = std::env::var("PL_ME").map_or(vec![0.0, 70.0, 300.0], |v| {
+            v.split(',').map(|x| x.parse().unwrap()).collect()
+        });
         // (SC_FOREST=1: the land a wood, trunks 9 high now and then, as the world's ground counts them; SC_RAW=1: the
         // funnels' feet on the ground right under them, unsmoothed, as they were before `ground_track`)
         let forest = std::env::var("SC_FOREST").is_ok_and(|v| v == "1");
@@ -831,12 +1176,21 @@ mod table {
         let mut w = super::sc_table(seed as u32, [me[0] - 0.5, me[2] - 0.5], &ground);
         if std::env::var("SC_RAW").is_ok_and(|v| v == "1") {
             for (k, f) in super::sc_funnels(seed as u32).iter().enumerate() {
-                let raw: Vec<f64> = f.path.iter().map(|p| ground(p[0], p[1]).unwrap_or(0.0)).collect();
+                let raw: Vec<f64> = f
+                    .path
+                    .iter()
+                    .map(|p| ground(p[0], p[1]).unwrap_or(0.0))
+                    .collect();
                 let words = super::vortex::vx_words(f, &raw);
-                w[super::SC_F + super::VX_W * k..super::SC_F + super::VX_W * (k + 1)].copy_from_slice(&words);
+                w[super::SC_F + super::VX_W * k..super::SC_F + super::VX_W * (k + 1)]
+                    .copy_from_slice(&words);
             }
         }
-        let text: String = w.iter().enumerate().map(|(i, v)| format!("{i} {v}u\n")).collect();
+        let text: String = w
+            .iter()
+            .enumerate()
+            .map(|(i, v)| format!("{i} {v}u\n"))
+            .collect();
         std::fs::write(std::env::var("CB_OUT").unwrap(), text).unwrap();
     }
 }
@@ -849,18 +1203,31 @@ mod table {
 #[ignore]
 fn sc_write_sounds() {
     let z: f64 = std::env::var("SC_ME").map_or(300.0, |v| v.parse().unwrap());
-    let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
+    let target = Target {
+        block: [0, 64, 0],
+        point: [0.5, 65.0, 0.5],
+    };
     let me = [0.5, 66.0, 0.5 + z];
-    let laser = crate::lasers::LASERS.iter().find(|l| l.key == "supercell").unwrap();
+    let laser = crate::lasers::LASERS
+        .iter()
+        .find(|l| l.key == "supercell")
+        .unwrap();
     let terrain = std::env::var("SC_TERRAIN").is_ok_and(|v| v == "1");
     let mut ev = crate::strike::plan(laser, &target, terrain, "minecraft:overworld", 37.0, me, 0);
     let mut out = String::new();
     ev.sort_by(|a, b| b.0.total_cmp(&a.0));
     while let Some((t, a)) = ev.pop() {
         match a {
-            Act::Sound { event, at, volume, pitch } => {
+            Act::Sound {
+                event,
+                at,
+                volume,
+                pitch,
+            } => {
                 // (a positioned sound: as the game fades it, linearly to its range, 320 blocks)
-                let v = at.map_or(volume, |p| volume * (1.0 - ((p[0] - me[0]).hypot(p[2] - me[2]) / 320.0).min(1.0)) as f32);
+                let v = at.map_or(volume, |p| {
+                    volume * (1.0 - ((p[0] - me[0]).hypot(p[2] - me[2]) / 320.0).min(1.0)) as f32
+                });
                 out += &format!("{t:.3} {event} {v:.3} {pitch:.3}\n");
             }
             // (and the sounds the plan stops: `t stop event`)
@@ -884,12 +1251,27 @@ fn sc_write_sounds() {
 #[ignore]
 fn sc_print_bolts() {
     let b = sc_bolts(37, [0.0, 300.0]);
-    println!("{} bolts, the first {:.2}, the last {:.2}", b.len(), b[0].t, b[b.len() - 1].t);
+    println!(
+        "{} bolts, the first {:.2}, the last {:.2}",
+        b.len(),
+        b[0].t,
+        b[b.len() - 1].t
+    );
     for s in 0..30 {
-        let sec: Vec<&Bolt> = b.iter().filter(|x| x.t >= s as f32 && x.t < s as f32 + 1.0).collect();
-        let once = sec.iter().map(|x| b.iter().filter(|y| y.t >= x.t && y.t < x.t + 0.12).count()).max().unwrap_or(0);
+        let sec: Vec<&Bolt> = b
+            .iter()
+            .filter(|x| x.t >= s as f32 && x.t < s as f32 + 1.0)
+            .collect();
+        let once = sec
+            .iter()
+            .map(|x| b.iter().filter(|y| y.t >= x.t && y.t < x.t + 0.12).count())
+            .max()
+            .unwrap_or(0);
         let far = sec.iter().map(|x| x.x.hypot(x.z)).fold(0.0, f64::max);
-        println!("{s:2} s: {:2} bolts, {once} at once, out to {far:5.1}", sec.len());
+        println!(
+            "{s:2} s: {:2} bolts, {once} at once, out to {far:5.1}",
+            sec.len()
+        );
     }
 }
 
@@ -899,13 +1281,35 @@ mod tests {
     use crate::strike::plan;
 
     fn the_laser() -> &'static Laser {
-        crate::lasers::LASERS.iter().find(|l| l.key == "supercell").expect("the supercell")
+        crate::lasers::LASERS
+            .iter()
+            .find(|l| l.key == "supercell")
+            .expect("the supercell")
     }
-    fn played(terrain: bool, me: [f64; 3]) -> (Vec<(f32, Blocks)>, Vec<(f32, String)>, Vec<(f32, Act)>, usize) {
+    fn played(
+        terrain: bool,
+        me: [f64; 3],
+    ) -> (
+        Vec<(f32, Blocks)>,
+        Vec<(f32, String)>,
+        Vec<(f32, Act)>,
+        usize,
+    ) {
         crate::ground::clear();
         crate::ground::set_test(Some(|_, _| Some(65)));
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let mut ev = plan(the_laser(), &target, terrain, "minecraft:overworld", 37.0, me, 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let mut ev = plan(
+            the_laser(),
+            &target,
+            terrain,
+            "minecraft:overworld",
+            37.0,
+            me,
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let (mut blocks, mut cmds, mut other) = (Vec::new(), Vec::new(), Vec::new());
         let mut stages = 0;
@@ -935,38 +1339,98 @@ mod tests {
         // (the only sounds stopped the storm's own beds and thunder, all at once, right before the finale's crack reaches
         // the player: cut under its run-in's last cracks, so it lands out of a hush)
         let (late, _) = sound_from([10.5, 65.0, -2.5], me);
-        let stops: Vec<&(f32, String)> = cmds.iter().filter(|(_, c)| c.starts_with("stopsound")).collect();
+        let stops: Vec<&(f32, String)> = cmds
+            .iter()
+            .filter(|(_, c)| c.starts_with("stopsound"))
+            .collect();
         assert_eq!(stops.len(), sc_beds().len());
         for (t, c) in &stops {
-            assert!((*t - (SC_FINALE + 0.05 + late - FIN_CUT)).abs() < 1e-3 && c.starts_with("stopsound @s * orbital:supercell.") && !c.contains("finale"), "{t} {c}");
+            assert!(
+                (*t - (SC_FINALE + 0.05 + late - FIN_CUT)).abs() < 1e-3
+                    && c.starts_with("stopsound @s * orbital:supercell.")
+                    && !c.contains("finale"),
+                "{t} {c}"
+            );
         }
-        let bolts: Vec<&(f32, String)> = cmds.iter().filter(|(_, c)| c.contains("run damage @s 5 minecraft:lightning_bolt")).collect();
+        let bolts: Vec<&(f32, String)> = cmds
+            .iter()
+            .filter(|(_, c)| c.contains("run damage @s 5 minecraft:lightning_bolt"))
+            .collect();
         let planned = sc_bolts(37, [0.0, 300.0]);
         assert_eq!(bolts.len(), planned.len());
-        assert!(planned.len() > 80 && planned.len() <= SC_NB, "{}", planned.len());
+        assert!(
+            planned.len() > 80 && planned.len() <= SC_NB,
+            "{}",
+            planned.len()
+        );
         for (t, c) in &bolts {
             assert!(*t >= SC_STORM0 && *t < SC_FINALE - FIN_SUCK, "{t}");
-            let w: Vec<f64> = c.split_whitespace().map(|v| v.parse().unwrap_or(0.0)).collect();
+            let w: Vec<f64> = c
+                .split_whitespace()
+                .map(|v| v.parse().unwrap_or(0.0))
+                .collect();
             assert!((w[2] - 10.5).hypot(w[4] + 2.5) < SC_REACH + 2.0, "{c}");
         }
         // (faster and faster: more in the storm's second half than its first)
         let mid = 0.5 * (SC_STORM0 + SC_STORM1);
-        assert!(bolts.iter().filter(|(t, _)| *t > mid).count() > bolts.iter().filter(|(t, _)| *t < mid).count() + 10);
+        assert!(
+            bolts.iter().filter(|(t, _)| *t > mid).count()
+                > bolts.iter().filter(|(t, _)| *t < mid).count() + 10
+        );
         // (each heard, a take of its own; the world's weather left alone; the pass's table given)
-        let sounds: Vec<&str> = other.iter().filter_map(|(_, a)| if let Act::Sound { event, .. } = a { Some(event.as_str()) } else { None }).collect();
+        let sounds: Vec<&str> = other
+            .iter()
+            .filter_map(|(_, a)| {
+                if let Act::Sound { event, .. } = a {
+                    Some(event.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
         // (a wave's heard together as one clap, the last waves' in the finale's run-in: fewer claps than bolts, but most)
-        let claps = sounds.iter().filter(|e| e.contains("supercell.crack")).count();
-        assert!(claps <= planned.len() && claps * 5 > planned.len() * 2, "{claps} of {}", planned.len());
-        assert!(sounds.iter().any(|e| e.ends_with("supercell.finale")) && sounds.iter().any(|e| e.ends_with("supercell.roar")));
+        let claps = sounds
+            .iter()
+            .filter(|e| e.contains("supercell.crack"))
+            .count();
+        assert!(
+            claps <= planned.len() && claps * 5 > planned.len() * 2,
+            "{claps} of {}",
+            planned.len()
+        );
+        assert!(
+            sounds.iter().any(|e| e.ends_with("supercell.finale"))
+                && sounds.iter().any(|e| e.ends_with("supercell.roar"))
+        );
         assert!(!cmds.iter().any(|(_, c)| c.starts_with("weather")));
-        assert!(other.iter().any(|(_, a)| matches!(a, Act::Table(w) if w.len() == SC_I + SC_NI)));
+        assert!(
+            other
+                .iter()
+                .any(|(_, a)| matches!(a, Act::Table(w) if w.len() == SC_I + SC_NI))
+        );
         assert!(other.iter().any(|(_, a)| matches!(a, Act::Shove { .. })));
         // (the finale near and the rain and the wind back under its tail after the cut)
-        let at = |name: &str| other.iter().find_map(|(t, a)| matches!(a, Act::Sound { event, .. } if event.ends_with(name)).then_some(*t));
+        let at = |name: &str| {
+            other.iter().find_map(|(t, a)| {
+                matches!(a, Act::Sound { event, .. } if event.ends_with(name)).then_some(*t)
+            })
+        };
         assert!(at("supercell.after").unwrap() > stops[0].0 + 0.5);
         // (300 blocks off: mostly the near one, a little of the far one in it)
-        let vol = |name: &str| other.iter().find_map(|(_, a)| if let Act::Sound { event, volume, .. } = a { event.ends_with(name).then_some(*volume) } else { None });
-        assert!(at("supercell.finale").is_some() && vol("supercell.finale").unwrap() > 0.95 && vol("supercell.finale_far").unwrap() < 0.2);
+        let vol = |name: &str| {
+            other.iter().find_map(|(_, a)| {
+                if let Act::Sound { event, volume, .. } = a {
+                    event.ends_with(name).then_some(*volume)
+                } else {
+                    None
+                }
+            })
+        };
+        assert!(
+            at("supercell.finale").is_some()
+                && vol("supercell.finale").unwrap() > 0.95
+                && vol("supercell.finale_far").unwrap() < 0.2
+        );
     }
 
     #[test]
@@ -974,10 +1438,28 @@ mod tests {
         // (heard 900 blocks off: all of it the far finale, the beds still cut)
         let me = [0.5, 66.0, 900.5];
         let (_, cmds, other, _) = played(false, me);
-        let sounds: Vec<(&str, f32)> = other.iter().filter_map(|(_, a)| if let Act::Sound { event, volume, .. } = a { Some((event.as_str(), *volume)) } else { None }).collect();
+        let sounds: Vec<(&str, f32)> = other
+            .iter()
+            .filter_map(|(_, a)| {
+                if let Act::Sound { event, volume, .. } = a {
+                    Some((event.as_str(), *volume))
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert!(!sounds.iter().any(|(e, _)| e.ends_with("supercell.finale")));
-        assert!(sounds.iter().any(|(e, v)| e.ends_with("supercell.finale_far") && *v > 0.6));
-        assert_eq!(cmds.iter().filter(|(_, c)| c.starts_with("stopsound")).count(), sc_beds().len());
+        assert!(
+            sounds
+                .iter()
+                .any(|(e, v)| e.ends_with("supercell.finale_far") && *v > 0.6)
+        );
+        assert_eq!(
+            cmds.iter()
+                .filter(|(_, c)| c.starts_with("stopsound"))
+                .count(),
+            sc_beds().len()
+        );
     }
 
     #[test]
@@ -986,8 +1468,16 @@ mod tests {
             let me = [0.5, 66.0, 0.5 + z];
             let bolts = sc_bolts(37, [0.0, z]);
             let heard = sc_thunder(37, &bolts, me, [0.5, 65.0, 0.5], (1.0e9, 1.0e9));
-            assert!(heard.len() <= bolts.len() && heard.len() * 5 > bolts.len() * 2, "{} of {}", heard.len(), bolts.len());
-            assert_eq!(heard.iter().map(|h| h.bolts as usize).sum::<usize>(), bolts.len());
+            assert!(
+                heard.len() <= bolts.len() && heard.len() * 5 > bolts.len() * 2,
+                "{} of {}",
+                heard.len(),
+                bolts.len()
+            );
+            assert_eq!(
+                heard.iter().map(|h| h.bolts as usize).sum::<usize>(),
+                bolts.len()
+            );
             for w in heard.windows(2) {
                 // (in the order heard, never two starting together, never the same take twice running)
                 assert!(w[1].at - w[0].at >= 0.149, "{} {}", w[0].at, w[1].at);
@@ -1001,17 +1491,35 @@ mod tests {
             }
             for h in &heard {
                 // (no sooner than the sound could come, a crack only close by, a rumble only far off)
-                let b = bolts.iter().map(|b| (b.t + (h.d / 343.0) as f32 - h.at).abs()).fold(f32::MAX, f32::min);
+                let b = bolts
+                    .iter()
+                    .map(|b| (b.t + (h.d / 343.0) as f32 - h.at).abs())
+                    .fold(f32::MAX, f32::min);
                 assert!(b < 0.5, "{h:?}");
-                assert!(h.event.starts_with(thunder_of(h.d).0) && h.volume > 0.05 && h.volume <= 1.0, "{h:?}");
+                assert!(
+                    h.event.starts_with(thunder_of(h.d).0) && h.volume > 0.05 && h.volume <= 1.0,
+                    "{h:?}"
+                );
                 assert!((0.89..1.07).contains(&h.pitch));
             }
             // (and louder the nearer: the nearest lone bolt's crack louder than the farthest's)
-            let near = heard.iter().filter(|h| h.bolts == 1).min_by(|a, b| a.d.total_cmp(&b.d)).unwrap();
-            let far = heard.iter().filter(|h| h.bolts == 1).max_by(|a, b| a.d.total_cmp(&b.d)).unwrap();
-            let loud = |h: &Heard| 20.0 * f64::from(h.volume).log10() + thunder_of(h.d).2 - h.size_db;
+            let near = heard
+                .iter()
+                .filter(|h| h.bolts == 1)
+                .min_by(|a, b| a.d.total_cmp(&b.d))
+                .unwrap();
+            let far = heard
+                .iter()
+                .filter(|h| h.bolts == 1)
+                .max_by(|a, b| a.d.total_cmp(&b.d))
+                .unwrap();
+            let loud =
+                |h: &Heard| 20.0 * f64::from(h.volume).log10() + thunder_of(h.d).2 - h.size_db;
             // (by the distance's fall-off, less at most the 4.4 dB a crack is let down while louder thunder rolls)
-            assert!(loud(near) - loud(far) > thunder_db(near.d) - thunder_db(far.d) - 4.5, "{near:?} {far:?}");
+            assert!(
+                loud(near) - loud(far) > thunder_db(near.d) - thunder_db(far.d) - 4.5,
+                "{near:?} {far:?}"
+            );
             assert!(thunder_db(near.d) > thunder_db(far.d) + 1.0);
         }
     }
@@ -1022,43 +1530,94 @@ mod tests {
             let b = sc_bolts(seed, [0.0, 300.0]);
             // (the most striking within 0.12 s of one: one in the flurry, SC_CAP by the end)
             let at_once = |t0: f32, t1: f32| {
-                b.iter().filter(|x| x.t >= t0 && x.t < t1).map(|x| b.iter().filter(|y| y.t >= x.t && y.t < x.t + 0.12).count()).max().unwrap_or(0)
+                b.iter()
+                    .filter(|x| x.t >= t0 && x.t < t1)
+                    .map(|x| b.iter().filter(|y| y.t >= x.t && y.t < x.t + 0.12).count())
+                    .max()
+                    .unwrap_or(0)
             };
             assert_eq!(at_once(SC_STORM0, SC_WAVES - 0.5), 1, "{seed}");
             assert!(at_once(SC_WAVES, SC_WAVES + 3.0) <= 3, "{seed}");
-            assert!((SC_CAP..=SC_CAP + 2).contains(&at_once(SC_CONV, SC_STORM1)), "{seed}: {}", at_once(SC_CONV, SC_STORM1));
+            assert!(
+                (SC_CAP..=SC_CAP + 2).contains(&at_once(SC_CONV, SC_STORM1)),
+                "{seed}: {}",
+                at_once(SC_CONV, SC_STORM1)
+            );
             // (coming faster: each third of the flurry has more than the one before; the first early, near the start)
             assert!(b[0].t < SC_STORM0 + 0.5);
             let third = (SC_WAVES - SC_STORM0) / 3.0;
-            let n = |k: f32| b.iter().filter(|x| x.t >= SC_STORM0 + k * third && x.t < SC_STORM0 + (k + 1.0) * third).count();
-            assert!(n(0.0) < n(2.0) && n(0.0) <= n(1.0) && n(1.0) <= n(2.0) + 1, "{seed}: {} {} {}", n(0.0), n(1.0), n(2.0));
+            let n = |k: f32| {
+                b.iter()
+                    .filter(|x| x.t >= SC_STORM0 + k * third && x.t < SC_STORM0 + (k + 1.0) * third)
+                    .count()
+            };
+            assert!(
+                n(0.0) < n(2.0) && n(0.0) <= n(1.0) && n(1.0) <= n(2.0) + 1,
+                "{seed}: {} {} {}",
+                n(0.0),
+                n(1.0),
+                n(2.0)
+            );
             assert!(b.len() < SC_NB, "{seed}: the table's room all taken");
             // (no pause before the finale: the last wave within 0.7 s of it, hugging the target, and the waves drawn in
             // all through the last seconds)
             let last = b.last().unwrap();
-            assert!(last.t > SC_FINALE - 0.7 && last.t < SC_FINALE, "{seed}: {}", last.t);
+            assert!(
+                last.t > SC_FINALE - 0.7 && last.t < SC_FINALE,
+                "{seed}: {}",
+                last.t
+            );
             for x in b.iter().filter(|x| x.t > SC_FINALE - 0.6) {
                 assert!(x.x.hypot(x.z) < 16.0, "{seed}: {x:?}");
             }
-            let far = |t0: f32, t1: f32| b.iter().filter(|x| x.t >= t0 && x.t < t1).map(|x| x.x.hypot(x.z)).fold(0.0, f64::max);
-            assert!(far(SC_CONV - 3.0, SC_CONV) > 90.0 && far(SC_STORM1 - 2.0, SC_STORM1 - 1.0) < 60.0, "{seed}");
+            let far = |t0: f32, t1: f32| {
+                b.iter()
+                    .filter(|x| x.t >= t0 && x.t < t1)
+                    .map(|x| x.x.hypot(x.z))
+                    .fold(0.0, f64::max)
+            };
+            assert!(
+                far(SC_CONV - 3.0, SC_CONV) > 90.0 && far(SC_STORM1 - 2.0, SC_STORM1 - 1.0) < 60.0,
+                "{seed}"
+            );
             for w in b.windows(2) {
-                let most = if w[0].t > SC_CONV { 0.6 } else if w[0].t > SC_WAVES { 0.8 } else { 2.2 };
+                let most = if w[0].t > SC_CONV {
+                    0.6
+                } else if w[0].t > SC_WAVES {
+                    0.8
+                } else {
+                    2.2
+                };
                 assert!(w[1].t - w[0].t < most, "{seed}: a pause at {}", w[0].t);
             }
             // (the run-in: after the waves, a bolt or a few on each of its sound's cracks, then nothing in the hush; drawn
             // in closer and closer, the last right round the target)
             let run: Vec<&Bolt> = b.iter().filter(|x| x.t > SC_STORM1).collect();
-            assert_eq!(FIN_RUN.iter().map(|r| r.1 as usize).sum::<usize>(), FIN_RUN_N);
+            assert_eq!(
+                FIN_RUN.iter().map(|r| r.1 as usize).sum::<usize>(),
+                FIN_RUN_N
+            );
             assert_eq!(run.len(), FIN_RUN_N, "{seed}");
             for &(at, n) in &FIN_RUN {
-                let on: Vec<&&Bolt> = run.iter().filter(|x| x.t - SC_FINALE - at > -1e-4 && x.t - SC_FINALE - at < 0.02).collect();
+                let on: Vec<&&Bolt> = run
+                    .iter()
+                    .filter(|x| x.t - SC_FINALE - at > -1e-4 && x.t - SC_FINALE - at < 0.02)
+                    .collect();
                 assert_eq!(on.len(), n as usize, "{seed}: {at}");
             }
-            assert!(run.iter().all(|x| x.t < SC_FINALE - FIN_SUCK - 0.015), "{seed}");
+            assert!(
+                run.iter().all(|x| x.t < SC_FINALE - FIN_SUCK - 0.015),
+                "{seed}"
+            );
             let mean = |v: &[&Bolt]| v.iter().map(|x| x.x.hypot(x.z)).sum::<f64>() / v.len() as f64;
-            assert!(mean(&run[..5]) > 2.5 * mean(&run[run.len() - 5..]), "{seed}");
-            assert!(run[run.len() - 9..].iter().all(|x| x.x.hypot(x.z) < 6.1), "{seed}");
+            assert!(
+                mean(&run[..5]) > 2.5 * mean(&run[run.len() - 5..]),
+                "{seed}"
+            );
+            assert!(
+                run[run.len() - 9..].iter().all(|x| x.x.hypot(x.z) < 6.1),
+                "{seed}"
+            );
         }
     }
 
@@ -1074,39 +1633,83 @@ mod tests {
     #[test]
     fn supercell_pits_are_small_its_finale_crater_is_70_across_and_its_fires_burn_on() {
         let (blocks, cmds, _, _) = played(true, [10.5, 66.0, 297.5]);
-        let fills: Vec<(f32, String)> = blocks.iter().flat_map(|(t, b)| b.as_fills().into_iter().map(move |f| (*t, f))).collect();
+        let fills: Vec<(f32, String)> = blocks
+            .iter()
+            .flat_map(|(t, b)| b.as_fills().into_iter().map(move |f| (*t, f)))
+            .collect();
         // nothing that flows or burns placed; the digs a couple of blocks deep at a bolt, at most 6 at the finale
         for (_, f) in &fills {
             for bad in ["lava", "water", " minecraft:fire", "coal_block"] {
                 assert!(!f.contains(bad) || f.contains(" replace "), "{f}");
             }
         }
-        let crater: Vec<&(f32, String)> = fills.iter().filter(|(t, f)| (*t - SC_FINALE).abs() < 0.5 && f.contains("~ minecraft:air strict")).collect();
+        let crater: Vec<&(f32, String)> = fills
+            .iter()
+            .filter(|(t, f)| (*t - SC_FINALE).abs() < 0.5 && f.contains("~ minecraft:air strict"))
+            .collect();
         let reach = crater
             .iter()
             .map(|(_, f)| {
-                let w: Vec<f64> = f.split_whitespace().map(|v| v.parse().unwrap_or(0.0)).collect();
+                let w: Vec<f64> = f
+                    .split_whitespace()
+                    .map(|v| v.parse().unwrap_or(0.0))
+                    .collect();
                 (w[2] - 10.0).hypot(w[4] + 3.0)
             })
             .fold(0.0, f64::max);
         assert!(reach > 32.0 && reach < 40.0, "the crater reaches {reach}");
         // (and digs about FC_D deep in the middle, its front going out from the middle)
-        let deepest = crater.iter().map(|(_, f)| f.split_whitespace().nth(11).and_then(|v| v.trim_start_matches('~').parse::<i32>().ok()).unwrap_or(0)).min().unwrap();
+        let deepest = crater
+            .iter()
+            .map(|(_, f)| {
+                f.split_whitespace()
+                    .nth(11)
+                    .and_then(|v| v.trim_start_matches('~').parse::<i32>().ok())
+                    .unwrap_or(0)
+            })
+            .min()
+            .unwrap();
         assert!(deepest <= -(FC_D as i32) + 1, "{deepest}");
         // (the fulgurites: glass veins out through the ground well past the crater, an overturned rim, fires set)
-        let far_glass = fills.iter().filter(|(_, f)| f.contains("glass") && !f.contains("replace")).filter(|(_, f)| {
-            let w: Vec<f64> = f.split_whitespace().map(|v| v.parse().unwrap_or(0.0)).collect();
-            (w[2] - 10.0).hypot(w[4] + 3.0) > 50.0
-        }).count();
+        let far_glass = fills
+            .iter()
+            .filter(|(_, f)| f.contains("glass") && !f.contains("replace"))
+            .filter(|(_, f)| {
+                let w: Vec<f64> = f
+                    .split_whitespace()
+                    .map(|v| v.parse().unwrap_or(0.0))
+                    .collect();
+                (w[2] - 10.0).hypot(w[4] + 3.0) > 50.0
+            })
+            .count();
         assert!(far_glass > 40, "{far_glass}");
-        assert!(fills.iter().any(|(t, f)| (*t - SC_FINALE).abs() < 1.0 && f.contains("minecraft:fire replace minecraft:air")));
+        assert!(fills.iter().any(|(t, f)| (*t - SC_FINALE).abs() < 1.0
+            && f.contains("minecraft:fire replace minecraft:air")));
         // (its fires left burning: nothing puts them out)
-        assert!(!fills.iter().any(|(_, f)| f.contains("replace #minecraft:fire")));
+        assert!(
+            !fills
+                .iter()
+                .any(|(_, f)| f.contains("replace #minecraft:fire"))
+        );
         // (the chunks it works in forceloaded and let go)
-        assert!(cmds.iter().any(|(_, c)| c.starts_with("forceload add")) && cmds.iter().any(|(_, c)| c.starts_with("forceload remove")));
+        assert!(
+            cmds.iter().any(|(_, c)| c.starts_with("forceload add"))
+                && cmds.iter().any(|(_, c)| c.starts_with("forceload remove"))
+        );
         // (the funnels' tracks scoured: plants and leaves only, and a few blocks thrown)
-        assert!(fills.iter().filter(|(_, f)| f.contains("replace #minecraft:leaves")).count() > 300);
-        assert!(cmds.iter().filter(|(_, c)| c.contains("summon minecraft:falling_block")).count() >= 10);
+        assert!(
+            fills
+                .iter()
+                .filter(|(_, f)| f.contains("replace #minecraft:leaves"))
+                .count()
+                > 300
+        );
+        assert!(
+            cmds.iter()
+                .filter(|(_, c)| c.contains("summon minecraft:falling_block"))
+                .count()
+                >= 10
+        );
     }
 
     #[test]
@@ -1114,8 +1717,19 @@ mod tests {
         // (each stage's work, on the meter, well under a tick's: the tests' stages reset it as on a tick of their own)
         crate::ground::clear();
         crate::ground::set_test(Some(|_, _| Some(65)));
-        let target = Target { block: [-1041, 64, 860], point: [-1040.5, 65.0, 860.5] };
-        let mut ev = plan(the_laser(), &target, true, "minecraft:overworld", 19.0, [-1040.5, 70.0, 1160.5], 0);
+        let target = Target {
+            block: [-1041, 64, 860],
+            point: [-1040.5, 65.0, 860.5],
+        };
+        let mut ev = plan(
+            the_laser(),
+            &target,
+            true,
+            "minecraft:overworld",
+            19.0,
+            [-1040.5, 70.0, 1160.5],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut worst = (0u64, 0.0f32, 0usize);
         while let Some((t, a)) = ev.pop() {
@@ -1123,7 +1737,16 @@ mod tests {
                 Act::Survey { tag, columns } => crate::ground::test_answer(tag, &columns),
                 Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
                     let more = job();
-                    let made: u64 = more.iter().map(|(_, a)| if let Act::Blocks(b) = a { 1_000 * b.runs.len() as u64 } else { 1_000 }).sum();
+                    let made: u64 = more
+                        .iter()
+                        .map(|(_, a)| {
+                            if let Act::Blocks(b) = a {
+                                1_000 * b.runs.len() as u64
+                            } else {
+                                1_000
+                            }
+                        })
+                        .sum();
                     let spent = crate::meter::spent() + made;
                     if spent > worst.0 {
                         worst = (spent, t, more.len());
@@ -1135,8 +1758,18 @@ mod tests {
             }
         }
         crate::ground::set_test(None);
-        eprintln!("heaviest stage: {:.2}M at {:.2} s ({} acts)", worst.0 as f64 / 1e6, worst.1, worst.2);
-        assert!(worst.0 < crate::meter::SOFT * 3 / 4, "a stage of {:.2}M at {:.2} s", worst.0 as f64 / 1e6, worst.1);
+        eprintln!(
+            "heaviest stage: {:.2}M at {:.2} s ({} acts)",
+            worst.0 as f64 / 1e6,
+            worst.1,
+            worst.2
+        );
+        assert!(
+            worst.0 < crate::meter::SOFT * 3 / 4,
+            "a stage of {:.2}M at {:.2} s",
+            worst.0 as f64 / 1e6,
+            worst.1
+        );
     }
 
     #[test]
@@ -1144,19 +1777,28 @@ mod tests {
         let w = sc_table(37, [0.0, 300.0], &|_, _| Some(2.0));
         let b = sc_bolts(37, [0.0, 300.0]);
         assert_eq!(f32::from_bits(w[0]) as usize, b.len());
-        assert!(SC_B + SC_BW * SC_NB <= SC_F && SC_F + VX_W * SC_NF <= SC_K && SC_K + 3 * SC_NK <= SC_I);
+        assert!(
+            SC_B + SC_BW * SC_NB <= SC_F && SC_F + VX_W * SC_NF <= SC_K && SC_K + 3 * SC_NK <= SC_I
+        );
         // (the bolts in the order they strike, and each second's first still seen: none before it seen at that second)
         assert!(b.windows(2).all(|p| p[0].t <= p[1].t));
         for s in 0..SC_NI {
             let first = w[SC_I + s] as usize;
-            assert!(b[..first].iter().all(|x| x.t <= s as f32 - 1.1) && b[first..].iter().all(|x| x.t > s as f32 - 1.1), "{s}");
+            assert!(
+                b[..first].iter().all(|x| x.t <= s as f32 - 1.1)
+                    && b[first..].iter().all(|x| x.t > s as f32 - 1.1),
+                "{s}"
+            );
         }
         assert_eq!(f32::from_bits(w[SC_B + SC_BW * 5]), b[5].t);
         assert_eq!(f32::from_bits(w[SC_B + SC_BW * 5 + 3]), 2.0);
         let f = sc_funnels(37);
         assert_eq!(f32::from_bits(w[SC_F + VX_W]) as f64, f[1].t0 as f32 as f64);
         // (the funnels overlap through the storm, all touching down before the finale)
-        assert!(f.iter().all(|f| f.t1 < f64::from(SC_FINALE) && f.t0 > f64::from(SC_STORM0)));
+        assert!(
+            f.iter()
+                .all(|f| f.t1 < f64::from(SC_FINALE) && f.t0 > f64::from(SC_STORM0))
+        );
     }
 }
 
@@ -1165,14 +1807,37 @@ mod tests {
 #[test]
 fn sc_fire_cost() {
     crate::ground::clear();
-    let laser = crate::lasers::LASERS.iter().find(|l| l.key == "supercell").unwrap();
-    let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
+    let laser = crate::lasers::LASERS
+        .iter()
+        .find(|l| l.key == "supercell")
+        .unwrap();
+    let target = Target {
+        block: [0, 64, 0],
+        point: [0.5, 65.0, 0.5],
+    };
     for terrain in [false, true] {
         crate::meter::reset();
         let t = std::time::Instant::now();
-        let ev = crate::strike::plan(laser, &target, terrain, "minecraft:overworld", 37.0, [0.5, 66.0, 300.5], 0);
+        let ev = crate::strike::plan(
+            laser,
+            &target,
+            terrain,
+            "minecraft:overworld",
+            37.0,
+            [0.5, 66.0, 300.5],
+            0,
+        );
         let spent = crate::meter::spent();
-        println!("terrain {terrain}: plan {:.2}M on the meter, {:?}, {} acts", spent as f64 / 1e6, t.elapsed(), ev.len());
-        assert!(spent < 2_000_000, "the plan took {:.2}M", spent as f64 / 1e6);
+        println!(
+            "terrain {terrain}: plan {:.2}M on the meter, {:?}, {} acts",
+            spent as f64 / 1e6,
+            t.elapsed(),
+            ev.len()
+        );
+        assert!(
+            spent < 2_000_000,
+            "the plan took {:.2}M",
+            spent as f64 / 1e6
+        );
     }
 }

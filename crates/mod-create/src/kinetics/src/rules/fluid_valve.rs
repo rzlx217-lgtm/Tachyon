@@ -186,7 +186,8 @@ impl Handle {
         // `independentAngle` always 0.
         self.start_angle = 0;
         let turn = if target > 135 { 180 } else { 90 };
-        self.target_angle = ((self.start_angle + turn * value.signum()) as f32 / 90.0).round() as i32 * 90;
+        self.target_angle =
+            ((self.start_angle + turn * value.signum()) as f32 / 90.0).round() as i32 * 90;
         self.total_use_ticks = self.in_use;
         self.backwards = sneak;
         self.cooldown = COOLDOWN;
@@ -292,10 +293,16 @@ mod tests {
         assert_eq!((handle.in_use, handle.total_use_ticks), (7, 7));
         assert_eq!(handle.target_angle, 90);
         assert_eq!(handle.generated(), 32.0);
-        let mut handle = Handle { angle: 180, ..Handle::default() };
+        let mut handle = Handle {
+            angle: 180,
+            ..Handle::default()
+        };
         handle.activate(0.0, false);
         assert_eq!((handle.in_use, handle.target_angle), (21, 180));
-        let mut handle = Handle { angle: -90, ..Handle::default() };
+        let mut handle = Handle {
+            angle: -90,
+            ..Handle::default()
+        };
         handle.activate(0.0, false);
         assert_eq!((handle.in_use, handle.target_angle), (12, -90));
         assert_eq!(handle.generated(), -32.0);

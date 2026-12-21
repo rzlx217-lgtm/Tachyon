@@ -80,7 +80,10 @@ impl TouchControls {
                     bounds: [left, top, right - left, bottom - top],
                     opacity: p.opacity,
                     pressed: held
-                        || self.fingers.values().any(|(_, point)| layout::contains(rect, *point)),
+                        || self
+                            .fingers
+                            .values()
+                            .any(|(_, point)| layout::contains(rect, *point)),
                 }
             })
             .collect()
@@ -182,7 +185,10 @@ fn paint(
             button_art(b, a, bounds, button.control, state, pressed, color);
         }
     }
-    if let Some(m) = state.marker.filter(|m| m.point.iter().all(|v| v.is_finite())) {
+    if let Some(m) = state
+        .marker
+        .filter(|m| m.point.iter().all(|v| v.is_finite()))
+    {
         let center = m.point.map(|v| v / b.scale);
         let radius = if m.size.is_finite() {
             m.size.clamp(16.0, 64.0)
@@ -250,7 +256,14 @@ fn movement(b: &mut HudBatch, a: &HudAtlas, [x, y, w, h]: [f32; 4], s: &State, c
         (2.0, 1.0, "right", ">", left[0] > 0.2),
         (1.0, 2.0, "down", "v", left[1] < -0.2),
     ] {
-        if !sprite(b, a, &format!("controls/{name}"), cell(dx, dy), pressed, color) {
+        if !sprite(
+            b,
+            a,
+            &format!("controls/{name}"),
+            cell(dx, dy),
+            pressed,
+            color,
+        ) {
             fallback(b, a, cell(dx, dy), label, pressed, color);
         }
     }
@@ -487,14 +500,7 @@ fn text(
     let scale = (w * 0.8 / width.max(1.0)).min(h * 0.5 / 8.0).min(1.0);
     b.scale_since(start, x + w / 2.0, y + h / 2.0 + offset, scale, scale);
 }
-fn circle(
-    b: &mut HudBatch,
-    a: &HudAtlas,
-    center: [f32; 2],
-    radius: f32,
-    color: u32,
-    filled: bool,
-) {
+fn circle(b: &mut HudBatch, a: &HudAtlas, center: [f32; 2], radius: f32, color: u32, filled: bool) {
     static POINTS: std::sync::OnceLock<[[f32; 2]; 65]> = std::sync::OnceLock::new();
     let points = POINTS.get_or_init(|| {
         std::array::from_fn(|i| {

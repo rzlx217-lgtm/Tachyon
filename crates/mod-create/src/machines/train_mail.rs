@@ -30,14 +30,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::Pos;
 use create_kinetics::rules::portable_interface::Stack;
 use create_kinetics::rules::trains::graph::{EdgePointType, PointData, Uuid};
 use create_kinetics::rules::trains::mail::{self as rules, PORT_SLOTS, Port};
 use create_kinetics::rules::trains::station::PackagePort;
 use create_kinetics::rules::trains::train_cargo as cargo;
-use create_kinetics::Pos;
 
-use crate::compat::{Compound, Flow, Hooks, Host, ItemStack, LevelTickPostEvent, ModBlockEntity, PlaceBlockEvent, Tag, Text, UseItemOnEvent};
+use crate::compat::{
+    Compound, Flow, Hooks, Host, ItemStack, LevelTickPostEvent, ModBlockEntity, PlaceBlockEvent,
+    Tag, Text, UseItemOnEvent,
+};
 
 use super::contraption::Moving;
 use super::package as items;
@@ -78,7 +81,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 type PortKey = (String, Pos);
 
 /// `GlobalPackagePort.offlineBuffer`: each registered port's last known slots (a loaded Postbox keeps it in step: `saveOfflineBuffer`).
-static BUFFERS: LazyLock<Mutex<HashMap<PortKey, Vec<Option<ItemStack>>>>> = LazyLock::new(Mutex::default);
+static BUFFERS: LazyLock<Mutex<HashMap<PortKey, Vec<Option<ItemStack>>>>> =
+    LazyLock::new(Mutex::default);
 /// The addresses of the packages in each port, for `Fetch Packages` (`port_packages`): by dimension index and position.
 static WAITING: LazyLock<Mutex<HashMap<(u32, Pos), Vec<String>>>> = LazyLock::new(Mutex::default);
 /// The stations whose saved `Ports` were read into the graph (dimension, station id).
@@ -88,13 +92,18 @@ static SELECTED: LazyLock<Mutex<HashMap<u128, (String, Pos)>>> = LazyLock::new(M
 
 /// The addresses of the packages waiting in the port at `port` (`FetchPackagesInstruction.start` walks them slot by slot).
 pub fn waiting(port: Pos, dimension: u32) -> Vec<String> {
-    lock(&WAITING).get(&(dimension, port)).cloned().unwrap_or_default()
+    lock(&WAITING)
+        .get(&(dimension, port))
+        .cloned()
+        .unwrap_or_default()
 }
 
 // --- the Postbox's target --------------------------------------------------------------------------------------------------------
 
 fn target_of(nbt: &Compound) -> Option<Pos> {
-    let Some(Tag::Compound(target)) = util::get(nbt, TARGET) else { return None };
+    let Some(Tag::Compound(target)) = util::get(nbt, TARGET) else {
+        return None;
+    };
     match util::get(target, TYPE) {
         Some(Tag::String(t)) if t.to_string_lossy() == TRAIN_STATION => {}
         _ => return None,
@@ -132,7 +141,11 @@ fn station_id(host: &dyn Host, pos: Pos) -> Option<Uuid> {
 }
 
 /// Runs `f` on the station block at `pos`'s `GlobalStation` (`connectedPorts`).
-fn with_station<R>(host: &dyn Host, pos: Pos, f: impl FnOnce(&mut create_kinetics::rules::trains::station::GlobalStation) -> R) -> Option<R> {
+fn with_station<R>(
+    host: &dyn Host,
+    pos: Pos,
+    f: impl FnOnce(&mut create_kinetics::rules::trains::station::GlobalStation) -> R,
+) -> Option<R> {
     let id = station_id(host, pos)?;
     net::with_point(host, EdgePointType::Station, id, |p| p.station_mut().map(f)).flatten()
 }
@@ -148,7 +161,10 @@ fn save_ports(host: &mut dyn Host, station: Pos, ports: &BTreeMap<Pos, PackagePo
             c.insert(PRIMED.into(), Tag::Byte(i8::from(port.primed)));
             c.insert(POS.into(), Tag::IntArray(pos.to_vec()));
             if port.primed {
-                let buffer = lock(&BUFFERS).get(&(dimension.clone(), *pos)).cloned().unwrap_or_default();
+                let buffer = lock(&BUFFERS)
+                    .get(&(dimension.clone(), *pos))
+                    .cloned()
+                    .unwrap_or_default();
                 let slots: Vec<Tag> = buffer
                     .iter()
                     .enumerate()
@@ -184,10 +200,14 @@ fn load_ports(host: &mut dyn Host, station: Pos, id: Uuid) {
         lock(&LOADED).remove(&(dimension, id));
         return;
     };
-    let Some(Tag::List(saved)) = util::get(&entity.nbt, PORTS).cloned() else { return };
+    let Some(Tag::List(saved)) = util::get(&entity.nbt, PORTS).cloned() else {
+        return;
+    };
     let mut records: Vec<(Pos, PackagePort)> = Vec::new();
     for entry in &saved {
-        let Some(Tag::IntArray(p)) = entry.get(POS) else { continue };
+        let Some(Tag::IntArray(p)) = entry.get(POS) else {
+            continue;
+        };
         if p.len() != 3 {
             continue;
         }
@@ -231,14 +251,21 @@ fn slots_of(entity: &ModBlockEntity) -> Vec<Option<ItemStack>> {
 }
 
 fn addresses(slots: &[Option<ItemStack>]) -> Vec<String> {
-    slots.iter().flatten().filter(|s| items::is_package(s)).map(items::address).collect()
+    slots
+        .iter()
+        .flatten()
+        .filter(|s| items::is_package(s))
+        .map(items::address)
+        .collect()
 }
 
 /// `PackagePortBlockEntity.lazyTick` for a Postbox (the box's own tick calls it): registers with the station of its `Target`
 /// (`attachPackagePort`: a new record takes the address, a primed one gives its buffer back), and keeps the buffer in step with
 /// the slots (`saveOfflineBuffer`). `entity` is the Postbox's own data, which is out of the world while it ticks.
 pub fn tick_postbox(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, now: i64) {
-    let Some(relative) = target_of(&entity.nbt) else { return };
+    let Some(relative) = target_of(&entity.nbt) else {
+        return;
+    };
     if (now + i64::from(pos[0]) + i64::from(pos[2])).rem_euclid(LAZY) != 0 {
         return;
     }
@@ -255,13 +282,24 @@ pub fn tick_postbox(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, 
     match record {
         None => {
             with_station(&*host, station, |s| {
-                s.connected_ports.insert(pos, PackagePort { address: address.clone(), primed: false });
+                s.connected_ports.insert(
+                    pos,
+                    PackagePort {
+                        address: address.clone(),
+                        primed: false,
+                    },
+                );
             });
             changed_record = true;
         }
         Some(record) if record.primed => {
             let buffer = lock(&BUFFERS).get(&key).cloned().unwrap_or_default();
-            entity.items = buffer.iter().cloned().chain(std::iter::repeat(None)).take(PORT_SLOTS).collect();
+            entity.items = buffer
+                .iter()
+                .cloned()
+                .chain(std::iter::repeat(None))
+                .take(PORT_SLOTS)
+                .collect();
             with_station(&*host, station, |s| {
                 if let Some(p) = s.connected_ports.get_mut(&pos) {
                     p.primed = false;
@@ -279,7 +317,10 @@ pub fn tick_postbox(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, 
         buffers.insert(key, slots.clone());
     }
     drop(buffers);
-    lock(&WAITING).insert((super::track::dimension_id(&dimension), pos), addresses(&slots));
+    lock(&WAITING).insert(
+        (super::track::dimension_id(&dimension), pos),
+        addresses(&slots),
+    );
     if changed_record
         && let Some(ports) = with_station(&*host, station, |s| s.connected_ports.clone())
     {
@@ -289,12 +330,22 @@ pub fn tick_postbox(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, 
 
 /// `PackagePortBlockEntity.filterChanged`: the address changed, so the record is made again with the new one.
 pub fn filter_changed(host: &mut dyn Host, pos: Pos) {
-    let Some(entity) = host.mod_block_entity(pos) else { return };
-    let Some(relative) = target_of(&entity.nbt) else { return };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return;
+    };
+    let Some(relative) = target_of(&entity.nbt) else {
+        return;
+    };
     let station = add(pos, relative);
     let address = address_of_box(&entity.nbt);
     let done = with_station(&*host, station, |s| {
-        s.connected_ports.insert(pos, PackagePort { address: address.clone(), primed: false });
+        s.connected_ports.insert(
+            pos,
+            PackagePort {
+                address: address.clone(),
+                primed: false,
+            },
+        );
         s.connected_ports.clone()
     });
     if let Some(ports) = done {
@@ -309,10 +360,15 @@ pub fn filter_changed(host: &mut dyn Host, pos: Pos) {
 pub fn transfer(host: &mut dyn Host, station: Uuid, carriages: &mut [&mut Moving]) -> Vec<usize> {
     let dimension = host.dimension().to_owned();
     let located = net::with_point(&*host, EdgePointType::Station, station, |p| {
-        p.station().and_then(|s| s.block_entity_pos.map(|pos| (pos, s.connected_ports.clone())))
+        p.station().and_then(|s| {
+            s.block_entity_pos
+                .map(|pos| (pos, s.connected_ports.clone()))
+        })
     })
     .flatten();
-    let Some((station_pos, records)) = located else { return Vec::new() };
+    let Some((station_pos, records)) = located else {
+        return Vec::new();
+    };
     if records.is_empty() {
         return Vec::new();
     }
@@ -326,15 +382,26 @@ pub fn transfer(host: &mut dyn Host, station: Uuid, carriages: &mut [&mut Moving
     let mut loaded_slots: HashMap<Pos, ModBlockEntity> = HashMap::new();
     let mut lookup: HashMap<String, ItemStack> = HashMap::new();
     for (pos, record) in &records {
-        let is_loaded = host.chunk_is_loaded(&dimension, [pos[0] >> 4, pos[2] >> 4]) && is_postbox(&host.block(*pos));
-        let entity = if is_loaded { host.mod_block_entity(*pos) } else { None };
+        let is_loaded = host.chunk_is_loaded(&dimension, [pos[0] >> 4, pos[2] >> 4])
+            && is_postbox(&host.block(*pos));
+        let entity = if is_loaded {
+            host.mod_block_entity(*pos)
+        } else {
+            None
+        };
         let (slots, loaded) = match entity {
             Some(e) => {
                 let slots = slots_of(&e);
                 loaded_slots.insert(*pos, e);
                 (slots, true)
             }
-            None => (lock(&BUFFERS).get(&(dimension.clone(), *pos)).cloned().unwrap_or_else(|| vec![None; PORT_SLOTS]), false),
+            None => (
+                lock(&BUFFERS)
+                    .get(&(dimension.clone(), *pos))
+                    .cloned()
+                    .unwrap_or_else(|| vec![None; PORT_SLOTS]),
+                false,
+            ),
         };
         let converted: Vec<Option<Stack>> = slots
             .iter()
@@ -346,11 +413,18 @@ pub fn transfer(host: &mut dyn Host, station: Uuid, carriages: &mut [&mut Moving
                     for items in &mut inventories {
                         made = Some(items.from_stack(&*host, stack));
                     }
-                    made.unwrap_or_else(|| Stack { key: key_of(stack), count: stack.count as i32, max: host.max_stack_size(&stack.item).unwrap_or(64) as i32 })
+                    made.unwrap_or_else(|| Stack {
+                        key: key_of(stack),
+                        count: stack.count as i32,
+                        max: host.max_stack_size(&stack.item).unwrap_or(64) as i32,
+                    })
                 })
             })
             .collect();
-        ports.insert(*pos, Port::new(&record.address, converted, loaded, record.primed));
+        ports.insert(
+            *pos,
+            Port::new(&record.address, converted, loaded, record.primed),
+        );
     }
     // What the carriages hold, to tell a package from anything else.
     for items in &inventories {
@@ -363,9 +437,18 @@ pub fn transfer(host: &mut dyn Host, station: Uuid, carriages: &mut [&mut Moving
         }
     }
     let mut invs: Vec<_> = inventories.iter().map(|i| i.inventory.clone()).collect();
-    let is_package = |s: &Stack| lookup.get(&s.key).filter(|real| items::is_package(real)).map(|real| items::address(real));
+    let is_package = |s: &Stack| {
+        lookup
+            .get(&s.key)
+            .filter(|real| items::is_package(real))
+            .map(|real| items::address(real))
+    };
     let bottomless = |carriage: usize, local: Pos| {
-        carriages.get(carriage).is_some_and(|m| m.blocks.iter().any(|b| b.local == local && cargo::is_bottomless(&b.state.name)))
+        carriages.get(carriage).is_some_and(|m| {
+            m.blocks
+                .iter()
+                .any(|b| b.local == local && cargo::is_bottomless(&b.state.name))
+        })
     };
     let outcome = rules::run_mail_transfer(&mut invs, &mut ports, &is_package, &bottomless);
     // The carriages' structures.
@@ -399,7 +482,10 @@ pub fn transfer(host: &mut dyn Host, station: Uuid, carriages: &mut [&mut Moving
         }
         if outcome.ports_changed.contains(pos) {
             lock(&BUFFERS).insert((dimension.clone(), *pos), slots.clone());
-            lock(&WAITING).insert((super::track::dimension_id(&dimension), *pos), addresses(&slots));
+            lock(&WAITING).insert(
+                (super::track::dimension_id(&dimension), *pos),
+                addresses(&slots),
+            );
             if port.loaded {
                 let slots_now = slots.clone();
                 host.change_mod_block_entity(*pos, &mut |e| e.items = slots_now.clone());
@@ -437,7 +523,9 @@ impl Hooks for Mail {
         if !is_postbox(&event.stack.item) || host.block(event.pos) != STATION {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.sneaking || player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
@@ -450,7 +538,10 @@ impl Hooks for Mail {
         }
         let dimension = host.dimension().to_owned();
         lock(&SELECTED).insert(player.uuid, (dimension, event.pos));
-        host.action_bar(player.uuid, Text::literal("Station selected: place the Postbox within 5 blocks of it".to_owned()));
+        host.action_bar(
+            player.uuid,
+            Text::literal("Station selected: place the Postbox within 5 blocks of it".to_owned()),
+        );
         Flow::Cancel
     }
 
@@ -460,7 +551,9 @@ impl Hooks for Mail {
         if !is_postbox(&event.stack.item) || !is_postbox(&host.block(event.pos)) {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let Some((dimension, station)) = lock(&SELECTED).remove(&player.uuid) else {
             // `activePackageTarget == null`: `gui.package_port.not_targeting_anything`.
             host.action_bar(player.uuid, Text::literal("No target selected".to_owned()));
@@ -469,21 +562,35 @@ impl Hooks for Mail {
         if dimension != host.dimension() || host.block(station) != STATION {
             return;
         }
-        let centre = [f64::from(station[0]) + 0.5, f64::from(station[1]) + 0.5, f64::from(station[2]) + 0.5];
+        let centre = [
+            f64::from(station[0]) + 0.5,
+            f64::from(station[1]) + 0.5,
+            f64::from(station[2]) + 0.5,
+        ];
         if let Some(reason) = rules::validate_target(centre, event.pos) {
-            host.action_bar(player.uuid, Text::literal(rules::error_text(reason).to_owned()));
+            host.action_bar(
+                player.uuid,
+                Text::literal(rules::error_text(reason).to_owned()),
+            );
             return;
         }
         if !rules::server_accepts(centre, event.pos) {
             return;
         }
-        let relative = [station[0] - event.pos[0], station[1] - event.pos[1], station[2] - event.pos[2]];
+        let relative = [
+            station[0] - event.pos[0],
+            station[1] - event.pos[1],
+            station[2] - event.pos[2],
+        ];
         let pos = event.pos;
         host.change_mod_block_entity(pos, &mut |e| {
             e.nbt.insert(TARGET.into(), target_tag(relative));
         });
         host.block_entity_sync(pos);
-        host.action_bar(player.uuid, Text::literal("Postbox linked to the station".to_owned()));
+        host.action_bar(
+            player.uuid,
+            Text::literal("Postbox linked to the station".to_owned()),
+        );
     }
 
     /// The stations' saved ports are read once, the records of ports whose block is gone are dropped, and what `Fetch Packages`
@@ -510,7 +617,10 @@ impl Hooks for Mail {
                 continue;
             }
             load_ports(host, pos, id);
-            let records = net::with_point(&*host, EdgePointType::Station, id, |p| p.station().map(|s| s.connected_ports.clone())).flatten();
+            let records = net::with_point(&*host, EdgePointType::Station, id, |p| {
+                p.station().map(|s| s.connected_ports.clone())
+            })
+            .flatten();
             let Some(records) = records else { continue };
             let mut kept = records.clone();
             for port in records.keys() {
@@ -523,7 +633,10 @@ impl Hooks for Mail {
                     continue;
                 }
                 if !here {
-                    let buffer = lock(&BUFFERS).get(&(dimension.clone(), *port)).cloned().unwrap_or_default();
+                    let buffer = lock(&BUFFERS)
+                        .get(&(dimension.clone(), *port))
+                        .cloned()
+                        .unwrap_or_default();
                     lock(&WAITING).insert((did, *port), addresses(&buffer));
                 }
             }

@@ -33,12 +33,17 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use crate::compat::{
+    ClientTickPostEvent, Hooks, Host, KeyEvent, NativeScreenKind, NetFromClientEvent,
+    NetFromServerEvent, PlayerTickEvent, Tag,
+};
+use crate::util;
 use create_kinetics::rules::sound_entries;
 use create_kinetics::rules::trains::graph::Uuid;
 use create_kinetics::rules::trains::railways::Railways;
-use create_kinetics::rules::trains::sounds::{self as rules, Arrival, Event, HonkKey, HonkNews, HonkSend, Input, Loop, Queue, TrainSounds};
-use crate::compat::{ClientTickPostEvent, Hooks, Host, KeyEvent, NativeScreenKind, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent, Tag};
-use crate::util;
+use create_kinetics::rules::trains::sounds::{
+    self as rules, Arrival, Event, HonkKey, HonkNews, HonkSend, Input, Loop, Queue, TrainSounds,
+};
 
 use super::train_controls;
 use super::train_draw::{self as draw, ANCHOR};
@@ -112,12 +117,20 @@ pub(crate) fn listens(id: &str) -> bool {
 /// `SoundSource` by the index `sound_entries` uses.
 fn source_of(index: usize) -> mod_api::SoundSource {
     use mod_api::SoundSource::*;
-    [Master, Music, Records, Weather, Blocks, Hostile, Neutral, Players, Ambient, Voice, Ui].get(index).copied().unwrap_or(Neutral)
+    [
+        Master, Music, Records, Weather, Blocks, Hostile, Neutral, Players, Ambient, Voice, Ui,
+    ]
+    .get(index)
+    .copied()
+    .unwrap_or(Neutral)
 }
 
 fn uuid_of(tag: &Tag) -> Option<u128> {
     match tag {
-        Tag::IntArray(v) if v.len() == 4 => Some(v.iter().fold(0u128, |acc, part| (acc << 32) | u128::from(*part as u32))),
+        Tag::IntArray(v) if v.len() == 4 => Some(
+            v.iter()
+                .fold(0u128, |acc, part| (acc << 32) | u128::from(*part as u32)),
+        ),
         _ => None,
     }
 }
@@ -125,7 +138,9 @@ fn uuid_of(tag: &Tag) -> Option<u128> {
 /// One shot of a Create entry at `at` (`SoundEntry.playAt(level, at, volume, pitch, false)`): every layer, local to this player.
 fn play_entry(host: &dyn mod_api::ClientHost, name: &str, volume: f32, pitch: f32, at: [f64; 3]) {
     for play in sound_entries::plays(name, volume, pitch) {
-        let sound = mod_api::SoundPlay::at(&play.event, source_of(play.source), at).with_volume(play.volume).with_pitch(play.pitch);
+        let sound = mod_api::SoundPlay::at(&play.event, source_of(play.source), at)
+            .with_volume(play.volume)
+            .with_pitch(play.pitch);
         host.play_local_sound(&sound, 0);
     }
 }
@@ -133,13 +148,33 @@ fn play_entry(host: &dyn mod_api::ClientHost, name: &str, volume: f32, pitch: f3
 fn carry_out(host: &dyn mod_api::ClientHost, event: &Event) {
     match event {
         Event::Steam { volume, pitch, at } => play_entry(host, "steam", *volume, *pitch, *at),
-        Event::Vanilla { event, volume, pitch, at } => {
-            let sound = mod_api::SoundPlay::at(event, mod_api::SoundSource::Neutral, *at).with_volume(*volume).with_pitch(*pitch);
+        Event::Vanilla {
+            event,
+            volume,
+            pitch,
+            at,
+        } => {
+            let sound = mod_api::SoundPlay::at(event, mod_api::SoundSource::Neutral, *at)
+                .with_volume(*volume)
+                .with_pitch(*pitch);
             host.play_local_sound(&sound, 0);
         }
-        Event::HonkEnd { low, volume, pitch, at } => {
-            play_entry(host, if *low { "whistle_train_manual_low_end" } else { "whistle_train_manual_end" }, *volume, *pitch, *at)
-        }
+        Event::HonkEnd {
+            low,
+            volume,
+            pitch,
+            at,
+        } => play_entry(
+            host,
+            if *low {
+                "whistle_train_manual_low_end"
+            } else {
+                "whistle_train_manual_end"
+            },
+            *volume,
+            *pitch,
+            *at,
+        ),
     }
 }
 
@@ -166,7 +201,8 @@ fn sync_loop(
     drift: f64,
     camera: [f64; 3],
 ) {
-    let Some(target) = target.filter(|t| t.volume >= if slot.is_some() { SILENT } else { AUDIBLE }) else {
+    let Some(target) = target.filter(|t| t.volume >= if slot.is_some() { SILENT } else { AUDIBLE })
+    else {
         if let Some(old) = slot.take() {
             old.sound.stop(host);
         }
@@ -198,7 +234,13 @@ fn sync_loop(
             }
             play.relative = relative;
             if let Some(sound) = host.play_local_sound(&play, 0) {
-                *slot = Some(Playing { sound, pitch: target.pitch, at, volume: target.volume, relative });
+                *slot = Some(Playing {
+                    sound,
+                    pitch: target.pitch,
+                    at,
+                    volume: target.volume,
+                    relative,
+                });
             }
         }
     }
@@ -213,9 +255,36 @@ fn sync_train(host: &dyn mod_api::ClientHost, live: &mut Live, now: i64, camera:
         None => (None, None, None),
     };
     let handles = &mut live.handles;
-    sync_loop(host, &mut handles.esque, "create:train", esque, riding, false, DRIFT, camera);
-    sync_loop(host, &mut handles.wheel, "create:train2", wheel, riding, false, DRIFT, camera);
-    sync_loop(host, &mut handles.seated, "create:train3", seated, riding, false, DRIFT, camera);
+    sync_loop(
+        host,
+        &mut handles.esque,
+        "create:train",
+        esque,
+        riding,
+        false,
+        DRIFT,
+        camera,
+    );
+    sync_loop(
+        host,
+        &mut handles.wheel,
+        "create:train2",
+        wheel,
+        riding,
+        false,
+        DRIFT,
+        camera,
+    );
+    sync_loop(
+        host,
+        &mut handles.seated,
+        "create:train3",
+        seated,
+        riding,
+        false,
+        DRIFT,
+        camera,
+    );
     // The honk: one loop of the whistle's own sample.
     let honk = live.sounds.honk_loop;
     if let Some((low, _)) = handles.honk.as_ref() {
@@ -227,8 +296,21 @@ fn sync_train(host: &dyn mod_api::ClientHost, live: &mut Live, now: i64, camera:
     }
     if let Some(honk) = honk {
         let mut slot = handles.honk.take().map(|(_, p)| p);
-        let event = if honk.low { "create:whistle_train_manual_low" } else { "create:whistle_train_manual" };
-        sync_loop(host, &mut slot, event, Some(honk.sound), riding, true, HONK_DRIFT, camera);
+        let event = if honk.low {
+            "create:whistle_train_manual_low"
+        } else {
+            "create:whistle_train_manual"
+        };
+        sync_loop(
+            host,
+            &mut slot,
+            event,
+            Some(honk.sound),
+            riding,
+            true,
+            HONK_DRIFT,
+            camera,
+        );
         handles.honk = slot.map(|p| (honk.low, p));
     }
 }
@@ -253,26 +335,44 @@ fn stop_all(host: &dyn mod_api::ClientHost, live: &mut Live) {
 }
 
 /// A carriage anchor's client tick: `CarriageSounds.tick` for its carriage.
-pub(crate) fn observe(host: &dyn mod_api::ClientHost, event: &mod_api::BlockEntityClientTickEvent<'_>) {
+pub(crate) fn observe(
+    host: &dyn mod_api::ClientHost,
+    event: &mod_api::BlockEntityClientTickEvent<'_>,
+) {
     let entity = event.entity;
     if entity.id() != ANCHOR {
         return;
     }
     let nbt = &entity.nbt;
-    let Some(train) = util::get(nbt, draw::TRAIN).and_then(uuid_of) else { return };
-    let Some((motion, _)) = draw::latest(event.pos, nbt) else { return };
+    let Some(train) = util::get(nbt, draw::TRAIN).and_then(uuid_of) else {
+        return;
+    };
+    let Some((motion, _)) = draw::latest(event.pos, nbt) else {
+        return;
+    };
     let dimension = host.dimension();
-    let Some(game_time) = host.level(dimension).and_then(|level| level.game_time(host)) else { return };
-    let Some(camera_entity) = host.camera_entity() else { return };
-    let Some(feet) = camera_entity.position(host) else { return };
+    let Some(game_time) = host
+        .level(dimension)
+        .and_then(|level| level.game_time(host))
+    else {
+        return;
+    };
+    let Some(camera_entity) = host.camera_entity() else {
+        return;
+    };
+    let Some(feet) = camera_entity.position(host) else {
+        return;
+    };
     let riding_something = camera_entity.vehicle(host).is_some();
 
     let t = game_time as f64;
     let (now_pose, before_pose) = (motion.at(t), motion.at(t - 1.0));
     let spacing = f64::from(util::int(nbt, "Spacing"));
-    let (leading, trailing) = rules::bogey_anchors(now_pose.position, now_pose.yaw, now_pose.pitch, spacing);
+    let (leading, trailing) =
+        rules::bogey_anchors(now_pose.position, now_pose.yaw, now_pose.pitch, spacing);
     let eye = [feet[0], feet[1] + 1.62, feet[2]];
-    let seated = riding_something && distance(feet, now_pose.position) <= spacing / 2.0 + SEAT_REACH;
+    let seated =
+        riding_something && distance(feet, now_pose.position) <= spacing / 2.0 + SEAT_REACH;
 
     let events = with(|client| {
         let before = client.camera_before.unwrap_or(eye);
@@ -289,7 +389,12 @@ pub(crate) fn observe(host: &dyn mod_api::ClientHost, event: &mod_api::BlockEnti
             stalled: false,
         };
         let now = client.ticks;
-        let live = client.trains.entry(train).or_insert_with(|| Live { sounds: TrainSounds::default(), handles: Handles::default(), touched: now, riding: false });
+        let live = client.trains.entry(train).or_insert_with(|| Live {
+            sounds: TrainSounds::default(),
+            handles: Handles::default(),
+            touched: now,
+            riding: false,
+        });
         live.touched = now;
         live.riding = seated;
         let events = live.sounds.tick(now, &input);
@@ -303,7 +408,10 @@ pub(crate) fn observe(host: &dyn mod_api::ClientHost, event: &mod_api::BlockEnti
 
 /// Once a client tick: the camera's motion, and the sounds of trains whose carriages stopped ticking end.
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
-    let camera = host.camera_entity().and_then(|entity| entity.position(host)).map(|p| [p[0], p[1] + 1.62, p[2]]);
+    let camera = host
+        .camera_entity()
+        .and_then(|entity| entity.position(host))
+        .map(|p| [p[0], p[1] + 1.62, p[2]]);
     let gone: Vec<Live> = with(|client| {
         client.ticks += 1;
         client.camera_before = client.camera;
@@ -315,7 +423,10 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
             .filter(|(_, live)| camera.is_none() || now - live.touched > rules::IDLE_TICKS)
             .map(|(id, _)| *id)
             .collect();
-        stale.into_iter().filter_map(|id| client.trains.remove(&id)).collect()
+        stale
+            .into_iter()
+            .filter_map(|id| client.trains.remove(&id))
+            .collect()
     });
     for mut live in gone {
         stop_all(host, &mut live);
@@ -326,7 +437,12 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
 fn receive_news(news: HonkNews) {
     with(|client| {
         let now = client.ticks;
-        let live = client.trains.entry(news.train).or_insert_with(|| Live { sounds: TrainSounds::default(), handles: Handles::default(), touched: now, riding: false });
+        let live = client.trains.entry(news.train).or_insert_with(|| Live {
+            sounds: TrainSounds::default(),
+            handles: Handles::default(),
+            touched: now,
+            riding: false,
+        });
         live.touched = now;
         live.sounds.honk.receive(news.is_honk, news.whistle);
     });
@@ -339,10 +455,14 @@ struct Key {
     honk: HonkKey,
 }
 
-static KEY: Mutex<Key> = Mutex::new(Key { down: false, honk: HonkKey::new() });
+static KEY: Mutex<Key> = Mutex::new(Key {
+    down: false,
+    honk: HonkKey::new(),
+});
 
 fn playing(host: &dyn Host) -> bool {
-    host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
+    host.client_state()
+        .is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
 // --- the server ------------------------------------------------------------------------------------------------------------------------------
@@ -383,8 +503,18 @@ fn queue_of(rt: &CarriageRt, offset: i32) -> Queue {
     let step = rt.direction.normal();
     let mut sources = Vec::new();
     for block in &rt.structure.blocks {
-        let pitch = block.data.as_ref().map_or(0, |data| util::int(data, "Pitch"));
-        let property = |key: &str| block.state.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let pitch = block
+            .data
+            .as_ref()
+            .map_or(0, |data| util::int(data, "Pitch"));
+        let property = |key: &str| {
+            block
+                .state
+                .props
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
         if let Some(playable) = rules::playable_of(&block.state.name, &property, pitch) {
             let key = (0..3).map(|i| block.local[i] * step[i]).sum();
             sources.push((key, playable));
@@ -394,19 +524,33 @@ fn queue_of(rt: &CarriageRt, offset: i32) -> Queue {
 }
 
 /// The queues of a train's carriages, front to back.
-fn queues_of(train: &create_kinetics::rules::trains::train::Train, carriages: &BTreeMap<(Uuid, i32), CarriageRt>) -> Vec<Queue> {
+fn queues_of(
+    train: &create_kinetics::rules::trains::train::Train,
+    carriages: &BTreeMap<(Uuid, i32), CarriageRt>,
+) -> Vec<Queue> {
     let mut offset = 0;
     let mut out = Vec::new();
     for (i, carriage) in train.carriages.iter().enumerate() {
-        out.push(carriages.get(&(train.id, carriage.id)).map_or_else(Queue::default, |rt| queue_of(rt, offset)));
+        out.push(
+            carriages
+                .get(&(train.id, carriage.id))
+                .map_or_else(Queue::default, |rt| queue_of(rt, offset)),
+        );
         offset += train.carriage_spacing.get(i).copied().unwrap_or(0);
     }
     out
 }
 
-fn position_of(train: &create_kinetics::rules::trains::train::Train, carriages: &BTreeMap<(Uuid, i32), CarriageRt>, index: usize) -> Option<[f64; 3]> {
+fn position_of(
+    train: &create_kinetics::rules::trains::train::Train,
+    carriages: &BTreeMap<(Uuid, i32), CarriageRt>,
+    index: usize,
+) -> Option<[f64; 3]> {
     let carriage = train.carriages.get(index)?;
-    carriages.get(&(train.id, carriage.id))?.last_pose.map(|p| p.position)
+    carriages
+        .get(&(train.id, carriage.id))?
+        .last_pose
+        .map(|p| p.position)
 }
 
 /// The server, once a tick (`trains.rs`): the honk requests of the players driving, and the arrival walks.
@@ -428,13 +572,30 @@ pub(super) fn server_tick(
         mine
     };
     for (player, is_honk, _) in requests {
-        let Some(train) = drivers.get(&player).and_then(|id| rails.trains.get(id)) else { continue };
+        let Some(train) = drivers.get(&player).and_then(|id| rails.trains.get(id)) else {
+            continue;
+        };
         // `determineHonk`: a train with no whistle has no honk (the client doesn't send one).
-        let Some(whistle) = rules::determine_honk(&queues_of(train, carriages)) else { continue };
-        let Some(position) = position_of(train, carriages, 0) else { continue };
-        let bytes = HonkNews { train: train.id, is_honk, whistle: Some(whistle) }.encode();
+        let Some(whistle) = rules::determine_honk(&queues_of(train, carriages)) else {
+            continue;
+        };
+        let Some(position) = position_of(train, carriages, 0) else {
+            continue;
+        };
+        let bytes = HonkNews {
+            train: train.id,
+            is_honk,
+            whistle: Some(whistle),
+        }
+        .encode();
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        lock(&NEWS).push(News { seq, dimension: host.dimension().to_owned(), position, time: now, bytes });
+        lock(&NEWS).push(News {
+            seq,
+            dimension: host.dimension().to_owned(),
+            position,
+            time: now,
+            bytes,
+        });
     }
     lock(&NEWS).retain(|news| now - news.time <= NEWS_LIFE);
 
@@ -448,7 +609,13 @@ pub(super) fn server_tick(
             continue;
         }
         let front = rules::front_carriage(count, train.speed);
-        if state.announce(train.navigation.announce_arrival, train.navigation.distance_to_destination, front, count, train.speed) {
+        if state.announce(
+            train.navigation.announce_arrival,
+            train.navigation.distance_to_destination,
+            front,
+            count,
+            train.speed,
+        ) {
             train.navigation.announce_arrival = false;
         }
         if !state.playing {
@@ -456,8 +623,12 @@ pub(super) fn server_tick(
         }
         let queues = queues_of(train, carriages);
         for (index, playable) in state.tick(&queues, now) {
-            let Some((event, volume, pitch)) = rules::sound_of(playable) else { continue };
-            let Some(at) = position_of(train, carriages, index) else { continue };
+            let Some((event, volume, pitch)) = rules::sound_of(playable) else {
+                continue;
+            };
+            let Some(at) = position_of(train, carriages, index) else {
+                continue;
+            };
             host.play_sound(&event, at, NEUTRAL, ARRIVAL_VOLUME * volume, pitch);
         }
     }
@@ -526,7 +697,9 @@ impl Hooks for Sounds {
 
     /// The honk news near a player, sent from their own tick (`server_players` can be empty in single player).
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let dimension = host.dimension();
         let mut out = Vec::new();
         {
@@ -539,7 +712,9 @@ impl Hooks for Sounds {
             let had = *seen;
             for item in news.iter().filter(|n| n.seq > had) {
                 *seen = (*seen).max(item.seq);
-                if item.dimension == dimension && distance(item.position, player.position) <= NEWS_RANGE {
+                if item.dimension == dimension
+                    && distance(item.position, player.position) <= NEWS_RANGE
+                {
                     out.push(item.bytes.clone());
                 }
             }

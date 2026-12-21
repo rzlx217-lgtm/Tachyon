@@ -28,16 +28,16 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::compat::{
+    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
+    PerformCommandEvent, PlayerTickEvent, RegisterCommandsEvent, Tag, Text, TooltipEvent,
+    UseItemEvent, UseItemOnEvent, serde_json::json,
+};
+use create_kinetics::looking;
 use create_kinetics::rules::contraption_facts::REPLACEABLE;
 use create_kinetics::rules::schematic_structure::{FALLBACK_NAME, Pos};
 use create_kinetics::rules::schematic_table::block_takes_click;
 use create_kinetics::rules::schematic_transform::{Mirror, Rotation, Transformation};
-use create_kinetics::looking;
-use crate::compat::{
-    ComponentTypesEvent, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand, PerformCommandEvent,
-    PlayerTickEvent, RegisterCommandsEvent, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
-    serde_json::json,
-};
 
 use super::{schematic_files as files, schematic_world as world};
 use crate::util;
@@ -156,8 +156,14 @@ pub fn new_schematic(host: &dyn Host, file: &str, owner: &str) -> Result<ItemSta
         mirror: Mirror::None,
         bounds: template.size,
     };
-    let mut stack = ItemStack { item: SCHEMATIC.into(), count: 1, damage: 0, extra: None };
-    host.set_component(&mut stack, COMPONENT, data.to_tag()).map_err(|e| format!("{e:?}"))?;
+    let mut stack = ItemStack {
+        item: SCHEMATIC.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    host.set_component(&mut stack, COMPONENT, data.to_tag())
+        .map_err(|e| format!("{e:?}"))?;
     Ok(stack)
 }
 
@@ -218,7 +224,12 @@ pub fn picked(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
 
 /// `SchematicAndQuillHandler.saveSchematic`: reads the box and writes the file. The file name.
 fn save_selection(host: &mut dyn Host, uuid: u128, name: &str) -> Result<String, String> {
-    let Some(Selection { dimension, first, second: Some(second) }) = selection_of(uuid) else {
+    let Some(Selection {
+        dimension,
+        first,
+        second: Some(second),
+    }) = selection_of(uuid)
+    else {
         return Err("Select two corners with the Schematic And Quill first".to_owned());
     };
     let template = world::export(host, &dimension, first, second)?;
@@ -238,19 +249,42 @@ fn on_quill(host: &mut dyn Host, uuid: u128, sneaking: bool, pos: Pos, face: [i3
     let current = selection_of(uuid).filter(|s| s.dimension == dimension);
     match current {
         // A box is set: the third click saves it (Create opens the name screen).
-        Some(Selection { second: Some(_), .. }) => match save_selection(host, uuid, FALLBACK_NAME) {
+        Some(Selection {
+            second: Some(_), ..
+        }) => match save_selection(host, uuid, FALLBACK_NAME) {
             Ok(file) => bar(host, uuid, format!("Saved as {file}")),
             Err(error) => say(host, uuid, format!("Failed to save the schematic: {error}")),
         },
         Some(Selection { first, .. }) => {
             let second = picked(host, pos, face);
             let size = world::size_of(first, second);
-            lock(&SELECTIONS).insert(uuid, Selection { dimension, first, second: Some(second) });
-            bar(host, uuid, format!("Second position set. Schematic Size: {}x{}x{}", size[0], size[1], size[2]));
+            lock(&SELECTIONS).insert(
+                uuid,
+                Selection {
+                    dimension,
+                    first,
+                    second: Some(second),
+                },
+            );
+            bar(
+                host,
+                uuid,
+                format!(
+                    "Second position set. Schematic Size: {}x{}x{}",
+                    size[0], size[1], size[2]
+                ),
+            );
         }
         None => {
             let first = picked(host, pos, face);
-            lock(&SELECTIONS).insert(uuid, Selection { dimension, first, second: None });
+            lock(&SELECTIONS).insert(
+                uuid,
+                Selection {
+                    dimension,
+                    first,
+                    second: None,
+                },
+            );
             bar(host, uuid, "First position set.");
         }
     }
@@ -261,7 +295,11 @@ fn on_quill(host: &mut dyn Host, uuid: u128, sneaking: bool, pos: Pos, face: [i3
 /// `DeployTool.handleRightClick`: the footprint's centre goes on the block clicked.
 fn deploy(host: &mut dyn Host, uuid: u128, pos: Pos, face: [i32; 3]) {
     let Some(mut data) = current(&*host, uuid) else {
-        bar(host, uuid, "[!] Invalid Item - Use the Schematic Table instead");
+        bar(
+            host,
+            uuid,
+            "[!] Invalid Item - Use the Schematic Table instead",
+        );
         return;
     };
     let target = picked_for_deploy(&*host, pos, face);
@@ -269,7 +307,14 @@ fn deploy(host: &mut dyn Host, uuid: u128, pos: Pos, face: [i32; 3]) {
     t.target = Transformation::deploy_target(target, data.bounds);
     data.set_transformation(&t);
     data.deployed = true;
-    bar(host, uuid, format!("Schematic positioned at {}, {}, {}", data.anchor[0], data.anchor[1], data.anchor[2]));
+    bar(
+        host,
+        uuid,
+        format!(
+            "Schematic positioned at {}, {}, {}",
+            data.anchor[0], data.anchor[1], data.anchor[2]
+        ),
+    );
     queue(uuid, data);
 }
 
@@ -277,7 +322,11 @@ fn deploy(host: &mut dyn Host, uuid: u128, pos: Pos, face: [i32; 3]) {
 /// replaceable block itself (`SchematicToolBase.updateTargetPos`).
 fn picked_for_deploy(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
     let replaceable = REPLACEABLE.binary_search(&host.block(pos).as_str()).is_ok();
-    if replaceable { pos } else { util::add(pos, face) }
+    if replaceable {
+        pos
+    } else {
+        util::add(pos, face)
+    }
 }
 
 fn on_schematic(host: &mut dyn Host, uuid: u128, sneaking: bool, pos: Pos, face: [i32; 3]) {
@@ -299,13 +348,21 @@ fn rotate(host: &mut dyn Host, uuid: u128, clockwise: bool) {
         return;
     };
     if !data.deployed {
-        bar(host, uuid, "Position the Schematic first (right-click a block)");
+        bar(
+            host,
+            uuid,
+            "Position the Schematic first (right-click a block)",
+        );
         return;
     }
     let mut t = data.transformation();
     t.rotate90(clockwise);
     data.set_transformation(&t);
-    bar(host, uuid, format!("Rotation: {}", rotation_text(data.rotation)));
+    bar(
+        host,
+        uuid,
+        format!("Rotation: {}", rotation_text(data.rotation)),
+    );
     queue(uuid, data);
 }
 
@@ -387,11 +444,26 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
             }
         }
         "selection" => match selection_of(uuid) {
-            Some(Selection { first, second: Some(second), .. }) => {
+            Some(Selection {
+                first,
+                second: Some(second),
+                ..
+            }) => {
                 let size = world::size_of(first, second);
-                say(host, uuid, format!("Selection {first:?} to {second:?}: {}x{}x{}", size[0], size[1], size[2]));
+                say(
+                    host,
+                    uuid,
+                    format!(
+                        "Selection {first:?} to {second:?}: {}x{}x{}",
+                        size[0], size[1], size[2]
+                    ),
+                );
             }
-            Some(Selection { first, .. }) => say(host, uuid, format!("First position {first:?}; the second isn't set")),
+            Some(Selection { first, .. }) => say(
+                host,
+                uuid,
+                format!("First position {first:?}; the second isn't set"),
+            ),
             None => say(host, uuid, "Nothing is selected"),
         },
         "save" => {
@@ -411,7 +483,10 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
             super::schematic_table::give(host, uuid, name);
         }
         "rotate" => {
-            let clockwise = !matches!(words.get(1).map(|w| w.to_lowercase()).as_deref(), Some("ccw" | "counterclockwise" | "left"));
+            let clockwise = !matches!(
+                words.get(1).map(|w| w.to_lowercase()).as_deref(),
+                Some("ccw" | "counterclockwise" | "left")
+            );
             if held_schematic(host, uuid, &held) {
                 rotate(host, uuid, clockwise);
             }
@@ -426,7 +501,11 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
             }
             if let Some(mut data) = current(&*host, uuid) {
                 let mut t = data.transformation();
-                if x { t.flip_x() } else { t.flip_z() }
+                if x {
+                    t.flip_x()
+                } else {
+                    t.flip_z()
+                }
                 data.set_transformation(&t);
                 bar(host, uuid, format!("Mirror: {}", mirror_text(data.mirror)));
                 queue(uuid, data);
@@ -445,7 +524,14 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
                 let mut t = data.transformation();
                 t.shift([x, y, z]);
                 data.set_transformation(&t);
-                bar(host, uuid, format!("Schematic moved to {}, {}, {}", data.anchor[0], data.anchor[1], data.anchor[2]));
+                bar(
+                    host,
+                    uuid,
+                    format!(
+                        "Schematic moved to {}, {}, {}",
+                        data.anchor[0], data.anchor[1], data.anchor[2]
+                    ),
+                );
                 queue(uuid, data);
             }
         }
@@ -465,14 +551,23 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
                 return;
             };
             let data = current(&*host, uuid).unwrap_or(held_data);
-            say(host, uuid, format!("{} ({}x{}x{})", data.file, data.bounds[0], data.bounds[1], data.bounds[2]));
+            say(
+                host,
+                uuid,
+                format!(
+                    "{} ({}x{}x{})",
+                    data.file, data.bounds[0], data.bounds[1], data.bounds[2]
+                ),
+            );
             if data.deployed {
                 say(
                     host,
                     uuid,
                     format!(
                         "Positioned at {}, {}, {}; rotation {}, mirror {}",
-                        data.anchor[0], data.anchor[1], data.anchor[2],
+                        data.anchor[0],
+                        data.anchor[1],
+                        data.anchor[2],
                         rotation_text(data.rotation),
                         mirror_text(data.mirror)
                     ),
@@ -482,7 +577,11 @@ fn command(host: &mut dyn Host, uuid: u128, words: &[&str], text: &str, held: Op
             }
         }
         "print" => print(host, uuid),
-        other => say(host, uuid, format!("Unknown: schematic {other}. /schematic help lists what there is.")),
+        other => say(
+            host,
+            uuid,
+            format!("Unknown: schematic {other}. /schematic help lists what there is."),
+        ),
     }
 }
 
@@ -501,8 +600,14 @@ fn expand(host: &mut dyn Host, uuid: u128, amount: Option<i32>) {
         say(host, uuid, "Usage: /schematic expand <blocks>");
         return;
     };
-    let (Some(Selection { dimension, first, second: Some(second) }), Some(player)) =
-        (selection_of(uuid), host.acting_player())
+    let (
+        Some(Selection {
+            dimension,
+            first,
+            second: Some(second),
+        }),
+        Some(player),
+    ) = (selection_of(uuid), host.acting_player())
     else {
         say(host, uuid, "Select two corners first");
         return;
@@ -520,8 +625,19 @@ fn expand(host: &mut dyn Host, uuid: u128, amount: Option<i32>) {
         low[axis] = (low[axis] - amount).min(high[axis]);
     }
     let size = world::size_of(low, high);
-    lock(&SELECTIONS).insert(uuid, Selection { dimension, first: low, second: Some(high) });
-    bar(host, uuid, format!("Schematic Size: {}x{}x{}", size[0], size[1], size[2]));
+    lock(&SELECTIONS).insert(
+        uuid,
+        Selection {
+            dimension,
+            first: low,
+            second: Some(high),
+        },
+    );
+    bar(
+        host,
+        uuid,
+        format!("Schematic Size: {}x{}x{}", size[0], size[1], size[2]),
+    );
 }
 
 /// `SchematicPlacePacket`, the Print tool: Creative only, the whole schematic at once.
@@ -544,19 +660,25 @@ fn print(host: &mut dyn Host, uuid: u128) {
             return;
         }
     };
-    let layout = create_kinetics::rules::schematic_printer::Layout::new(&template, data.rotation, data.mirror);
+    let layout = create_kinetics::rules::schematic_printer::Layout::new(
+        &template,
+        data.rotation,
+        data.mirror,
+    );
     let mut placed = 0;
     let positions: Vec<Pos> = layout.positions().collect();
     for rel in positions {
         let state = layout.state(rel);
         // `CSchematics.creativePrintIncludesAir` is false: air in the file leaves the world as it is.
-        if create_kinetics::rules::schematic_printer::is_air(&state) || state.name == "minecraft:structure_void" {
+        if create_kinetics::rules::schematic_printer::is_air(&state)
+            || state.name == "minecraft:structure_void"
+        {
             continue;
         }
         let target = util::add(data.anchor, rel);
-        let data_tag = layout
-            .nbt(rel)
-            .and_then(|nbt| create_kinetics::rules::schematic_cannon::safe_block_entity_data(&state, nbt));
+        let data_tag = layout.nbt(rel).and_then(|nbt| {
+            create_kinetics::rules::schematic_cannon::safe_block_entity_data(&state, nbt)
+        });
         if world::place_schematic_block(host, target, &state, data_tag.as_ref()) {
             placed += 1;
         }
@@ -608,9 +730,10 @@ impl Hooks for Schematics {
         }
         match data_of(event.stack) {
             Some(data) => event.lines.push((Text::literal(data.file), 0xFFFF_AA00)),
-            None => event
-                .lines
-                .push((Text::literal("[!] Invalid Item - Use the Schematic Table instead".to_owned()), 0xFFFF_5555)),
+            None => event.lines.push((
+                Text::literal("[!] Invalid Item - Use the Schematic Table instead".to_owned()),
+                0xFFFF_5555,
+            )),
         }
     }
 
@@ -661,13 +784,19 @@ impl Hooks for Schematics {
                 bar(host, player.uuid, "Removed selection.");
             }
         } else if item == QUILL {
-            bar(host, player.uuid, "Click a block to select it (/schematic help)");
+            bar(
+                host,
+                player.uuid,
+                "Click a block to select it (/schematic help)",
+            );
         }
         Flow::Cancel
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
-        event.commands.extend(USAGES.iter().map(|usage| NativeCommand::new(usage)));
+        event
+            .commands
+            .extend(USAGES.iter().map(|usage| NativeCommand::new(usage)));
     }
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
@@ -703,7 +832,9 @@ impl Hooks for Schematics {
         if data_of(&stack).is_none_or(|have| have.file != data.file) {
             return;
         }
-        if host.set_component(&mut stack, COMPONENT, data.to_tag()).is_ok()
+        if host
+            .set_component(&mut stack, COMPONENT, data.to_tag())
+            .is_ok()
             && let Some(slot) = host.carried_stack(event.slot)
         {
             *slot = stack;

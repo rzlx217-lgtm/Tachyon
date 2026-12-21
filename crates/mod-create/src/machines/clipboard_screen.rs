@@ -11,15 +11,15 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{Hooks, Host, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent};
 use create_kinetics::rules::clipboard::Content;
-use create_kinetics::rules::clipboard_screen::{self as rules, at, colour, Editor, Ticked};
+use create_kinetics::rules::clipboard_screen::{self as rules, Editor, Ticked, at, colour};
 use create_kinetics::rules::gui_textures as tex;
 use create_kinetics::rules::gui_textures_logistics as gui;
 use create_kinetics::rules::ui_sounds::UiSound;
-use crate::compat::{Hooks, Host, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent};
 
 use super::clipboard as store;
-use super::screen_kit::{self as kit, Ctx, ModScreen, CONTROL, SHIFT};
+use super::screen_kit::{self as kit, CONTROL, Ctx, ModScreen, SHIFT};
 use super::soundscape::ui_sound;
 
 pub use create_kinetics::rules::clipboard_screen::Target;
@@ -37,7 +37,8 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 /// Sends the screen to the player; false when it could not be sent.
 pub fn open(host: &mut dyn Host, uuid: u128, target: Target, content: &Content) -> bool {
-    host.net_send_to_player(uuid, OPEN, rules::encode(target, content).as_bytes()).is_ok()
+    host.net_send_to_player(uuid, OPEN, rules::encode(target, content).as_bytes())
+        .is_ok()
 }
 
 static INBOX: Mutex<Option<HashMap<u128, Vec<(Target, Content)>>>> = Mutex::new(None);
@@ -48,7 +49,10 @@ impl Hooks for Screens {
         if event.channel != OPEN || !host.window() {
             return;
         }
-        let Some((target, content)) = std::str::from_utf8(event.data).ok().and_then(rules::decode) else { return };
+        let Some((target, content)) = std::str::from_utf8(event.data).ok().and_then(rules::decode)
+        else {
+            return;
+        };
         kit::open(host, Box::new(ClipboardScreen::new(target, &content)));
     }
 
@@ -57,9 +61,14 @@ impl Hooks for Screens {
         if event.channel != EDIT {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(rules::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data).ok().and_then(rules::decode) else {
+            return;
+        };
         let mut inbox = INBOX.lock().unwrap_or_else(PoisonError::into_inner);
-        let queue = inbox.get_or_insert_with(HashMap::new).entry(event.player).or_default();
+        let queue = inbox
+            .get_or_insert_with(HashMap::new)
+            .entry(event.player)
+            .or_default();
         if queue.len() < 8 {
             queue.push(message);
         }
@@ -67,7 +76,9 @@ impl Hooks for Screens {
 
     /// `ClipboardEditPacket.applySettings`: into the held clipboard or the placed one the player can reach.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let messages = {
             let mut inbox = INBOX.lock().unwrap_or_else(PoisonError::into_inner);
             match inbox.as_mut() {
@@ -78,18 +89,32 @@ impl Hooks for Screens {
         for (target, sent) in messages {
             match target {
                 Target::Held => {
-                    let Some(stack) = host.held_stack(player.uuid).filter(store::is_clipboard_item) else { continue };
+                    let Some(stack) = host
+                        .held_stack(player.uuid)
+                        .filter(store::is_clipboard_item)
+                    else {
+                        continue;
+                    };
                     if let Some(content) = rules::accept(&store::content_of_stack(&stack), sent) {
                         store::store_held(player.uuid, &content);
                     }
                 }
                 Target::Block(pos) => {
-                    let centre = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-                    let d: f64 = (0..3).map(|i| (player.position[i] - centre[i]).powi(2)).sum::<f64>().sqrt();
+                    let centre = [
+                        pos[0] as f64 + 0.5,
+                        pos[1] as f64 + 0.5,
+                        pos[2] as f64 + 0.5,
+                    ];
+                    let d: f64 = (0..3)
+                        .map(|i| (player.position[i] - centre[i]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
                     if d > REACH + 4.0 {
                         continue;
                     }
-                    let Some(existing) = store::content_of_block(&*host, pos) else { continue };
+                    let Some(existing) = store::content_of_block(&*host, pos) else {
+                        continue;
+                    };
                     if let Some(content) = rules::accept(&existing, sent) {
                         store::store_block(host, pos, &content);
                     }
@@ -111,7 +136,13 @@ struct ClipboardScreen {
 
 impl ClipboardScreen {
     fn new(target: Target, content: &Content) -> ClipboardScreen {
-        ClipboardScreen { target, editor: Editor::new(content), frame: 0, closed: false, close: false }
+        ClipboardScreen {
+            target,
+            editor: Editor::new(content),
+            frame: 0,
+            closed: false,
+            close: false,
+        }
     }
 
     fn send(&mut self) {
@@ -147,7 +178,13 @@ impl ModScreen for ClipboardScreen {
         }
         let pages = self.editor.pages.len();
         let indicator = format!("{} / {}", self.editor.page + 1, pages);
-        c.text(&indicator, x + at::PAGE_INDICATOR.0, y + at::PAGE_INDICATOR.1, 0xA8A8A8, false);
+        c.text(
+            &indicator,
+            x + at::PAGE_INDICATOR.0,
+            y + at::PAGE_INDICATOR.1,
+            0xA8A8A8,
+            false,
+        );
 
         let measure = |s: &str| c.host.text_width(s);
         let editing = self.editor.editing;
@@ -157,17 +194,41 @@ impl ModScreen for ClipboardScreen {
         for (i, entry) in entries.iter().enumerate() {
             let icon_offset = if entry.icon.is_some() { 16 } else { 0 };
             let address = rules::is_address(&entry.text);
-            let shown = if address { rules::address_text(&entry.text) } else { entry.text.as_str() };
+            let shown = if address {
+                rules::address_text(&entry.text)
+            } else {
+                entry.text.as_str()
+            };
             if address {
-                let plate = if entry.checked { gui::CLIPBOARD_ADDRESS_INACTIVE } else { gui::CLIPBOARD_ADDRESS };
+                let plate = if entry.checked {
+                    gui::CLIPBOARD_ADDRESS_INACTIVE
+                } else {
+                    gui::CLIPBOARD_ADDRESS
+                };
                 c.gui(&plate, x + at::ADDRESS.0, yy + at::ADDRESS.1);
             } else {
-                c.text("\u{25A1}", x + at::CHECKBOX.0, yy + at::CHECKBOX.1, colour::BOX, false);
+                c.text(
+                    "\u{25A1}",
+                    x + at::CHECKBOX.0,
+                    yy + at::CHECKBOX.1,
+                    colour::BOX,
+                    false,
+                );
                 if entry.checked {
-                    c.text("\u{2714}", x + at::CHECKBOX.0, yy + at::CHECKBOX.1 - 1, colour::TICKED, false);
+                    c.text(
+                        "\u{2714}",
+                        x + at::CHECKBOX.0,
+                        yy + at::CHECKBOX.1 - 1,
+                        colour::TICKED,
+                        false,
+                    );
                 }
             }
-            let width = if icon_offset > 0 { rules::TEXT_WIDTH_ICON } else { rules::TEXT_WIDTH };
+            let width = if icon_offset > 0 {
+                rules::TEXT_WIDTH_ICON
+            } else {
+                rules::TEXT_WIDTH
+            };
             let lines = rules::split_lines(shown, width, &measure);
             if lines.is_empty() {
                 if editing == Some(i) && !address {
@@ -181,7 +242,11 @@ impl ModScreen for ClipboardScreen {
             }
             let chars: Vec<char> = shown.chars().collect();
             let colour = if entry.checked {
-                if address { colour::BOX_TICKED } else { colour::TICKED }
+                if address {
+                    colour::BOX_TICKED
+                } else {
+                    colour::TICKED
+                }
             } else {
                 colour::TEXT
             };
@@ -189,12 +254,24 @@ impl ModScreen for ClipboardScreen {
             let shift = entry.text.chars().count() - chars.len();
             for (n, (s, e)) in lines.iter().enumerate() {
                 let line: String = chars[*s..*e].iter().collect();
-                c.text(&line, x + at::TEXT_X + icon_offset, yy + at::TEXT_Y, colour, false);
-                if editing == Some(i) && n == rules::line_of(&lines, self.editor.cursor.saturating_sub(shift)) {
+                c.text(
+                    &line,
+                    x + at::TEXT_X + icon_offset,
+                    yy + at::TEXT_Y,
+                    colour,
+                    false,
+                );
+                if editing == Some(i)
+                    && n == rules::line_of(&lines, self.editor.cursor.saturating_sub(shift))
+                {
                     let col = self.editor.cursor.saturating_sub(shift).clamp(*s, *e);
                     let before: String = chars[*s..col].iter().collect();
                     let at_end = col == chars.len();
-                    cursor_at = Some((x + at::TEXT_X + icon_offset + c.text_width(&before) as i32, yy + at::TEXT_Y, at_end));
+                    cursor_at = Some((
+                        x + at::TEXT_X + icon_offset + c.text_width(&before) as i32,
+                        yy + at::TEXT_Y,
+                        at_end,
+                    ));
                 }
                 yy += rules::LINE;
             }
@@ -220,10 +297,24 @@ impl ModScreen for ClipboardScreen {
             flat_button(c, close.0, close.1, 18, 18, "-");
         }
         if self.editor.can_go_forward() {
-            flat_button(c, x + at::FORWARD.0, y + at::FORWARD.1, at::PAGE_BUTTON.0, at::PAGE_BUTTON.1, ">");
+            flat_button(
+                c,
+                x + at::FORWARD.0,
+                y + at::FORWARD.1,
+                at::PAGE_BUTTON.0,
+                at::PAGE_BUTTON.1,
+                ">",
+            );
         }
         if self.editor.can_go_back() {
-            flat_button(c, x + at::BACKWARD.0, y + at::BACKWARD.1, at::PAGE_BUTTON.0, at::PAGE_BUTTON.1, "<");
+            flat_button(
+                c,
+                x + at::BACKWARD.0,
+                y + at::BACKWARD.1,
+                at::PAGE_BUTTON.0,
+                at::PAGE_BUTTON.1,
+                "<",
+            );
         }
         if c.inside(clear.0, clear.1, 18, 18) {
             c.tooltip(vec!["Remove checked entries".to_owned()]);
@@ -232,14 +323,23 @@ impl ModScreen for ClipboardScreen {
         }
     }
 
-    fn click(&mut self, host: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, _modifiers: u32) {
+    fn click(
+        &mut self,
+        host: &dyn Host,
+        size: [i32; 2],
+        mouse: [f32; 2],
+        button: i32,
+        _modifiers: u32,
+    ) {
         if button != 0 {
             return;
         }
         let measure = |s: &str| host.text_width(s);
         let (x, y) = rules::corner(size[0], size[1]);
         let (mx, my) = (mouse[0] as i32, mouse[1] as i32);
-        let on = |p: (i32, i32), w: i32, h: i32| mx >= x + p.0 && mx < x + p.0 + w && my >= y + p.1 && my < y + p.1 + h;
+        let on = |p: (i32, i32), w: i32, h: i32| {
+            mx >= x + p.0 && mx < x + p.0 + w && my >= y + p.1 && my < y + p.1 + h
+        };
         if on(at::CLOSE_BUTTON, 18, 18) {
             self.close = true;
             return;
@@ -260,27 +360,57 @@ impl ModScreen for ClipboardScreen {
             match self.editor.click(entry, check, &measure) {
                 Some(Ticked::Checked) => {
                     let dice = (crate::util::random() % 1_000_000) as f32 / 1_000_000.0;
-                    ui_sound(UiSound { event: "create:clipboard_check", volume: 1.0, pitch: 0.95 + dice * 0.05 });
+                    ui_sound(UiSound {
+                        event: "create:clipboard_check",
+                        volume: 1.0,
+                        pitch: 0.95 + dice * 0.05,
+                    });
                 }
                 Some(Ticked::Cleared) => {
                     let dice = (crate::util::random() % 1_000_000) as f32 / 1_000_000.0;
-                    ui_sound(UiSound { event: "create:clipboard_erase", volume: 1.0, pitch: 0.90 + dice * 0.2 });
+                    ui_sound(UiSound {
+                        event: "create:clipboard_erase",
+                        volume: 1.0,
+                        pitch: 0.90 + dice * 0.2,
+                    });
                 }
                 None => {}
             }
         }
-        let Some(editing) = self.editor.editing else { return };
+        let Some(editing) = self.editor.editing else {
+            return;
+        };
         // Outside the board's paper the typing stops.
         if mx < x + 58 - 8 || mx > x + 220 || my < y + 38 || my > y + 238 {
             self.editor.editing = None;
             return;
         }
-        let icon = if self.editor.entries().get(editing).is_some_and(|e| e.icon.is_some()) { 16 } else { 0 };
+        let icon = if self
+            .editor
+            .entries()
+            .get(editing)
+            .is_some_and(|e| e.icon.is_some())
+        {
+            16
+        } else {
+            0
+        };
         let text_y = self.editor.offset_of(editing, &measure);
-        self.editor.click_in_text((mx - (x + at::TEXT_X + icon)) as f32, my - (y + at::TEXT_Y + text_y), &measure);
+        self.editor.click_in_text(
+            (mx - (x + at::TEXT_X + icon)) as f32,
+            my - (y + at::TEXT_Y + text_y),
+            &measure,
+        );
     }
 
-    fn scroll(&mut self, _: &dyn Host, _size: [i32; 2], _mouse: [f32; 2], dy: f64, _modifiers: u32) {
+    fn scroll(
+        &mut self,
+        _: &dyn Host,
+        _size: [i32; 2],
+        _mouse: [f32; 2],
+        dy: f64,
+        _modifiers: u32,
+    ) {
         // `mouseScrolled`: any turn changes the page, down for the next.
         self.editor.change_page(dy < 0.0);
     }
@@ -310,7 +440,9 @@ impl ModScreen for ClipboardScreen {
             return false;
         }
         match key {
-            k if k.ends_with("enter") || k.ends_with("keypad.enter") => self.editor.enter(ctrl, &measure),
+            k if k.ends_with("enter") || k.ends_with("keypad.enter") => {
+                self.editor.enter(ctrl, &measure)
+            }
             "key.keyboard.backspace" => self.editor.backspace(ctrl),
             "key.keyboard.delete" => self.editor.delete(ctrl),
             "key.keyboard.left" => self.editor.left(ctrl),

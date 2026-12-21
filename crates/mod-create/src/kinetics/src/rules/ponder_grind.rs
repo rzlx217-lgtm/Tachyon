@@ -72,6 +72,9 @@ mod tests {
 
     #[test]
     fn the_same_seed_throws_the_same_particle() {
-        assert_eq!(spawn(&mut Rng::seeded(&[5]), true), spawn(&mut Rng::seeded(&[5]), true));
+        assert_eq!(
+            spawn(&mut Rng::seeded(&[5]), true),
+            spawn(&mut Rng::seeded(&[5]), true)
+        );
     }
 }

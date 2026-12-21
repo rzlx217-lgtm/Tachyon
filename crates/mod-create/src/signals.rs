@@ -23,7 +23,8 @@ use create_kinetics::rules::signals::should_read;
 const HEARD: &str = "HeardSignal";
 
 /// Every position a block entity has read, by dimension: whether `neighborChanged` fired there since.
-static POSITIONS: LazyLock<Mutex<HashMap<(&'static str, [i32; 3]), bool>>> = LazyLock::new(Mutex::default);
+static POSITIONS: LazyLock<Mutex<HashMap<(&'static str, [i32; 3]), bool>>> =
+    LazyLock::new(Mutex::default);
 
 /// `neighborChanged` on the block at `pos`: its next [`read`] asks the world.
 pub fn heard(dimension: &'static str, pos: [i32; 3]) {

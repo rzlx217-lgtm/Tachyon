@@ -155,7 +155,10 @@ impl Source {
             Source::KineticSpeed | Source::CountItems => Shape::Numeric,
             Source::KineticStress | Source::FillLevel | Source::RedstonePower => Shape::Percent,
             Source::TimeOfDay | Source::Stopwatch => Shape::Instant,
-            Source::CountFluids | Source::EntityName | Source::TrainStatus | Source::ObservedTrainName => Shape::Line,
+            Source::CountFluids
+            | Source::EntityName
+            | Source::TrainStatus
+            | Source::ObservedTrainName => Shape::Line,
             Source::StationSummary => Shape::Stations,
             Source::ItemNames => Shape::Names,
             Source::NixieTube => Shape::Nixie,
@@ -166,7 +169,10 @@ impl Source {
 
     /// Whether it makes a single line (`SingleLineDisplaySource`).
     pub fn is_single_line(self) -> bool {
-        !matches!(self.shape(), Shape::ValueList | Shape::FluidList | Shape::Stations)
+        !matches!(
+            self.shape(),
+            Shape::ValueList | Shape::FluidList | Shape::Stations
+        )
     }
 
     /// `getPassiveRefreshTicks`.
@@ -182,7 +188,10 @@ impl Source {
     /// `allowsLabeling` for a link writing to `target`.
     pub fn allows_labeling(self, target: Target) -> bool {
         match self {
-            Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::StationSummary => false,
+            Source::ListItems
+            | Source::ListFluids
+            | Source::GaugeStatus
+            | Source::StationSummary => false,
             // `TrainStatusDisplaySource.allowsLabeling`.
             Source::TrainStatus => false,
             Source::NixieTube => target != Target::NixieTube,
@@ -197,12 +206,20 @@ impl Source {
             Source::KineticSpeed => ("Directional", &["Ignore Direction", "Include Direction"]),
             Source::KineticStress => (
                 "Mode",
-                &["Progress Bar", "Percentage", "Stress in SU", "Total Capacity", "Remaining SU"],
+                &[
+                    "Progress Bar",
+                    "Percentage",
+                    "Stress in SU",
+                    "Total Capacity",
+                    "Remaining SU",
+                ],
             ),
             Source::TimeOfDay => ("Cycle", &["12-hour", "24-hour"]),
             Source::FillLevel => ("Mode", &["Percent", "Progress Bar"]),
             Source::RedstonePower => ("Mode", &["Number", "Progress Bar"]),
-            Source::ListItems | Source::ListFluids | Source::GaugeStatus => ("Format", &["Shortened", "Full Number"]),
+            Source::ListItems | Source::ListFluids | Source::GaugeStatus => {
+                ("Format", &["Shortened", "Full Number"])
+            }
             Source::StationSummary => ("Layout", &STATION_LAYOUT_NAMES),
             _ => return None,
         })
@@ -225,9 +242,16 @@ pub fn sources_for(block: &str) -> Vec<Source> {
     match block {
         "create:speedometer" => vec![Source::KineticSpeed],
         "create:stressometer" => vec![Source::KineticStress],
-        "create:cuckoo_clock" | "create:mysterious_cuckoo_clock" => vec![Source::TimeOfDay, Source::Stopwatch],
+        "create:cuckoo_clock" | "create:mysterious_cuckoo_clock" => {
+            vec![Source::TimeOfDay, Source::Stopwatch]
+        }
         "create:content_observer" => {
-            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids]
+            vec![
+                Source::CountItems,
+                Source::ListItems,
+                Source::CountFluids,
+                Source::ListFluids,
+            ]
         }
         "create:stockpile_switch" => vec![Source::FillLevel],
         "create:belt" | "create:depot" | "create:weighted_ejector" => vec![Source::ItemNames],
@@ -284,7 +308,9 @@ impl Target {
 /// A standing, wall or hanging sign block (`SignBlockEntity`'s blocks).
 pub fn is_sign_block(block: &str) -> bool {
     block.starts_with("minecraft:")
-        && (block.ends_with("_sign") || block.ends_with("_wall_sign") || block.ends_with("_hanging_sign"))
+        && (block.ends_with("_sign")
+            || block.ends_with("_wall_sign")
+            || block.ends_with("_hanging_sign"))
 }
 
 /// `DisplayTargetStats`.
@@ -295,8 +321,14 @@ pub struct Stats {
 }
 
 impl Stats {
-    pub const SIGN: Stats = Stats { rows: 4, columns: 15 };
-    pub const LECTERN: Stats = Stats { rows: 50, columns: 256 };
+    pub const SIGN: Stats = Stats {
+        rows: 4,
+        columns: 15,
+    };
+    pub const LECTERN: Stats = Stats {
+        rows: 50,
+        columns: 256,
+    };
 }
 
 // --- configuration -------------------------------------------------------------------------------
@@ -348,16 +380,31 @@ pub enum Reading {
     /// The block entity the source needs isn't there.
     Missing,
     Speed(f32),
-    Stress { stress: f32, capacity: f32 },
+    Stress {
+        stress: f32,
+        capacity: f32,
+    },
     /// A cuckoo clock: whether it turns, the world's time of day, whether the dimension has one
     /// (`dimensionType().natural()`), and two random numbers below 70 and 40 for one that doesn't.
-    Clock { running: bool, day_time: i64, natural: bool, random: (i32, i32) },
-    Stopwatch { running: bool, game_time: i64 },
+    Clock {
+        running: bool,
+        day_time: i64,
+        natural: bool,
+        random: (i32, i32),
+    },
+    Stopwatch {
+        running: bool,
+        game_time: i64,
+    },
     /// A sum: items counted, or fluid in millibuckets.
     Total(i64),
     /// Names and amounts, one entry for each different name.
     List(Vec<(String, i64)>),
-    Level { current: i32, min: i32, max: i32 },
+    Level {
+        current: i32,
+        min: i32,
+        max: i32,
+    },
     Names(Vec<String>),
     Name(Option<String>),
     Power(i32),
@@ -383,7 +430,11 @@ pub fn format_number(value: f64) -> String {
         grouped.push(c);
     }
     let fraction = fraction.trim_end_matches('0');
-    let mut out = if negative && (rounded != 0.0) { "-".to_owned() } else { String::new() };
+    let mut out = if negative && (rounded != 0.0) {
+        "-".to_owned()
+    } else {
+        String::new()
+    };
     out.push_str(&grouped);
     if !fraction.is_empty() {
         out.push('.');
@@ -451,7 +502,10 @@ pub fn stopwatch_text(start: i64, now: i64) -> String {
     if minutes < 10 {
         text.push_str(if hours == 0 { " " } else { "0" });
     }
-    text.push_str(&format!("{minutes}:{}{seconds}", if seconds < 10 { "0" } else { "" }));
+    text.push_str(&format!(
+        "{minutes}:{}{seconds}",
+        if seconds < 10 { "0" } else { "" }
+    ));
     text
 }
 
@@ -473,7 +527,11 @@ fn percent_or_bar(
     if !progress.bar {
         return Some(numeric(raw));
     }
-    let label_size = if label.is_empty() { 0 } else { label.chars().count() + 1 };
+    let label_size = if label.is_empty() {
+        0
+    } else {
+        label.chars().count() + 1
+    };
     let mut length = stats.columns.saturating_sub(label_size).min(128);
     if target == Target::Sign {
         length = (length as f32 * 6.0 / 9.0) as usize;
@@ -504,24 +562,50 @@ fn progress_of(source: Source, config: &Config, reading: &Reading) -> Progress {
                     _ => 0.0,
                 }
             };
-            Progress { value: Some(value), bar: config.option == 0 }
+            Progress {
+                value: Some(value),
+                bar: config.option == 0,
+            }
         }
-        (Source::KineticStress, _) => Progress { value: None, bar: config.option == 0 },
+        (Source::KineticStress, _) => Progress {
+            value: None,
+            bar: config.option == 0,
+        },
         (Source::FillLevel, Reading::Level { current, min, max }) => {
             let span = (max - min) as f32;
-            let level = if span > 0.0 { ((current - min) as f32 / span).max(0.0) } else { 0.0 };
-            Progress { value: Some(level), bar: config.option != 0 }
+            let level = if span > 0.0 {
+                ((current - min) as f32 / span).max(0.0)
+            } else {
+                0.0
+            };
+            Progress {
+                value: Some(level),
+                bar: config.option != 0,
+            }
         }
-        (Source::FillLevel, _) => Progress { value: None, bar: config.option != 0 },
-        (Source::RedstonePower, Reading::Power(power)) => {
-            Progress { value: Some(*power as f32 / 15.0), bar: config.option != 0 }
-        }
-        (_, _) => Progress { value: None, bar: config.option != 0 },
+        (Source::FillLevel, _) => Progress {
+            value: None,
+            bar: config.option != 0,
+        },
+        (Source::RedstonePower, Reading::Power(power)) => Progress {
+            value: Some(*power as f32 / 15.0),
+            bar: config.option != 0,
+        },
+        (_, _) => Progress {
+            value: None,
+            bar: config.option != 0,
+        },
     }
 }
 
 /// `provideLine` of the single-line sources.
-fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats, target: Target) -> Line {
+fn line_of(
+    source: Source,
+    config: &mut Config,
+    reading: &Reading,
+    stats: &Stats,
+    target: Target,
+) -> Line {
     match source {
         Source::KineticSpeed => Some(match reading {
             Reading::Speed(rpm) => {
@@ -536,7 +620,11 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             let mode = config.option;
             let numeric = move |level: f32| match source {
                 Source::KineticStress if mode != 1 => {
-                    format!("{}{}su", format_number(f64::from(level)), if flap { " " } else { "" })
+                    format!(
+                        "{}{}su",
+                        format_number(f64::from(level)),
+                        if flap { " " } else { "" }
+                    )
                 }
                 Source::RedstonePower => ((level * 15.0) as i32).to_string(),
                 _ => format!("{}%", ((level * 100.0) as i32).clamp(0, 100)),
@@ -544,13 +632,19 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             percent_or_bar(&progress, &config.label, stats, target, &numeric)
         }
         Source::TimeOfDay => Some(match reading {
-            Reading::Clock { running: true, day_time, natural, random } => {
-                time_text(*day_time, config.option == 0, *natural, *random)
-            }
+            Reading::Clock {
+                running: true,
+                day_time,
+                natural,
+                random,
+            } => time_text(*day_time, config.option == 0, *natural, *random),
             _ => "--:--".to_owned(),
         }),
         Source::Stopwatch => Some(match reading {
-            Reading::Stopwatch { running: true, game_time } => {
+            Reading::Stopwatch {
+                running: true,
+                game_time,
+            } => {
                 let start = *config.start_time.get_or_insert(*game_time);
                 stopwatch_text(start, *game_time)
             }
@@ -576,7 +670,9 @@ fn line_of(source: Source, config: &mut Config, reading: &Reading, stats: &Stats
             Reading::Text(text) => Some(text.clone()),
             _ => None,
         },
-        Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::StationSummary => None,
+        Source::ListItems | Source::ListFluids | Source::GaugeStatus | Source::StationSummary => {
+            None
+        }
     }
 }
 
@@ -636,13 +732,23 @@ pub fn entry_parts(source: Source, config: &Config, entry: &(String, i64)) -> Ve
         }
     } else {
         let number = format!("{} ", entry.1);
-        if value_first { vec![number, name] } else { vec![name, number] }
+        if value_first {
+            vec![number, name]
+        } else {
+            vec![name, number]
+        }
     }
 }
 
 /// `ValueListDisplaySource.provideText`: a row of text for each entry, or for a lectern a page of
 /// eight entries joined by new lines.
-fn list_text(source: Source, config: &Config, reading: &Reading, stats: &Stats, target: Target) -> Vec<String> {
+fn list_text(
+    source: Source,
+    config: &Config,
+    reading: &Reading,
+    stats: &Stats,
+    target: Target,
+) -> Vec<String> {
     let Reading::List(entries) = reading else {
         return Vec::new();
     };
@@ -655,7 +761,9 @@ fn list_text(source: Source, config: &Config, reading: &Reading, stats: &Stats, 
     if !book {
         return rows;
     }
-    rows.chunks(ENTRIES_PER_PAGE).map(|page| page.join("\n")).collect()
+    rows.chunks(ENTRIES_PER_PAGE)
+        .map(|page| page.join("\n"))
+        .collect()
 }
 
 /// `DisplaySource.provideText`: the lines a source writes to a target. An empty answer is
@@ -675,16 +783,29 @@ pub fn provide_text(
     } else {
         list_text(source, config, reading, stats, target)
     };
-    if text.is_empty() { vec![String::new()] } else { text }
+    if text.is_empty() {
+        vec![String::new()]
+    } else {
+        text
+    }
 }
 
 /// `provideFlapDisplayText`: the rows of a board, each the texts of its line's sections.
-pub fn provide_flap_text(source: Source, config: &mut Config, reading: &Reading, stats: &Stats) -> Vec<Vec<String>> {
+pub fn provide_flap_text(
+    source: Source,
+    config: &mut Config,
+    reading: &Reading,
+    stats: &Stats,
+) -> Vec<Vec<String>> {
     if source == Source::StationSummary {
         let Reading::Departures(data) = reading else {
             return Vec::new();
         };
-        return train_display::station_summary_rows(data, config.filter.as_deref().unwrap_or(""), stats.rows);
+        return train_display::station_summary_rows(
+            data,
+            config.filter.as_deref().unwrap_or(""),
+            stats.rows,
+        );
     }
     if !source.is_single_line() {
         let Reading::List(entries) = reading else {
@@ -749,7 +870,11 @@ pub fn load_flap_layout(
                 Reading::List(entries) => entries.iter().map(|e| e.1).max().unwrap_or(0),
                 _ => 0,
             };
-            let digits = if highest > 0 { 1 + (highest as f64).log10() as i32 } else { 0 };
+            let digits = if highest > 0 {
+                1 + (highest as f64).log10() as i32
+            } else {
+                0
+            };
             let value_format = if shorten { 0 } else { 4.max(digits) };
             let key = format!("ValueList_{value_first}_{value_format}");
             if layout.is_layout(&key) {
@@ -758,9 +883,19 @@ pub fn load_flap_layout(
             let max = max_chars(1);
             let number_length = max.min(3.max(value_format));
             let name_length = (max - number_length - i32::from(shorten)).max(0);
-            let name = Section::new(MONOSPACE * name_length as f32, "alphabet", false, !value_first);
-            let value = Section::new(MONOSPACE * number_length as f32, "number", false, !shorten && value_first)
-                .right_aligned();
+            let name = Section::new(
+                MONOSPACE * name_length as f32,
+                "alphabet",
+                false,
+                !value_first,
+            );
+            let value = Section::new(
+                MONOSPACE * number_length as f32,
+                "number",
+                false,
+                !shorten && value_first,
+            )
+            .right_aligned();
             if shorten {
                 let suffix = Section::new(MONOSPACE, "shortened_numbers", false, value_first);
                 layout.configure(&key, vec![value, suffix, name]);
@@ -782,7 +917,8 @@ pub fn load_flap_layout(
             let max = max_chars(1);
             let number_length = max.min(3.max(length - 2));
             let name_length = (max - number_length - 2).max(0);
-            let value = Section::new(MONOSPACE * number_length as f32, "number", false, false).right_aligned();
+            let value = Section::new(MONOSPACE * number_length as f32, "number", false, false)
+                .right_aligned();
             let unit = Section::new(MONOSPACE * 2.0, "fluid_units", true, true);
             let name = Section::new(MONOSPACE * name_length as f32, "alphabet", false, false);
             layout.configure(&key, vec![value, unit, name]);
@@ -796,7 +932,11 @@ pub fn load_flap_layout(
                 Shape::Nixie if numeric_text => "Number",
                 _ => "Default",
             };
-            let label = if source.allows_labeling(Target::DisplayBoard) { config.label.as_str() } else { "" };
+            let label = if source.allows_labeling(Target::DisplayBoard) {
+                config.label.as_str()
+            } else {
+                ""
+            };
             let max = max_chars(0);
             if label.is_empty() {
                 if !layout.is_layout(key) {
@@ -809,9 +949,20 @@ pub fn load_flap_layout(
             if layout.is_layout(&name) {
                 return;
             }
-            let label_section = Section::new((max.min(length + 1)) as f32 * MONOSPACE, "alphabet", false, false);
+            let label_section = Section::new(
+                (max.min(length + 1)) as f32 * MONOSPACE,
+                "alphabet",
+                false,
+                false,
+            );
             if length + 1 < max {
-                layout.configure(&name, vec![label_section, value_section(shape, bar, numeric_text, max - length - 1)]);
+                layout.configure(
+                    &name,
+                    vec![
+                        label_section,
+                        value_section(shape, bar, numeric_text, max - length - 1),
+                    ],
+                );
             } else {
                 layout.configure(&name, vec![label_section]);
             }
@@ -861,7 +1012,11 @@ pub fn lectern_pages(
     let mut i = 0;
     while i < 50 && (i as i64 - line as i64) < text.len() as i64 {
         if pages.len() <= i {
-            pages.push(if i < line { String::new() } else { text[i - line].clone() });
+            pages.push(if i < line {
+                String::new()
+            } else {
+                text[i - line].clone()
+            });
         } else if i >= line {
             if i - line == 0 {
                 reserve(i);
@@ -906,8 +1061,16 @@ pub fn within_range(selected: [i32; 3], placed: [i32; 3], same_dimension: bool) 
 pub fn hit_on_face(eye: [f64; 3], look: [f64; 3], pos: [i32; 3], face: [i32; 3]) -> [f64; 3] {
     let axis = (0..3).find(|&a| face[a] != 0).unwrap_or(1);
     let plane = f64::from(pos[axis]) + if face[axis] > 0 { 1.0 } else { 0.0 };
-    let t = if look[axis].abs() < 1e-9 { 0.0 } else { (plane - eye[axis]) / look[axis] };
-    let mut hit = [eye[0] + look[0] * t, eye[1] + look[1] * t, eye[2] + look[2] * t];
+    let t = if look[axis].abs() < 1e-9 {
+        0.0
+    } else {
+        (plane - eye[axis]) / look[axis]
+    };
+    let mut hit = [
+        eye[0] + look[0] * t,
+        eye[1] + look[1] * t,
+        eye[2] + look[2] * t,
+    ];
     hit[axis] = plane;
     hit
 }
@@ -954,26 +1117,49 @@ mod tests {
         assert_eq!(time_text(0, false, false, (10, 5)), "34:65");
         assert_eq!(stopwatch_text(0, 20 * 5), " 0:05");
         assert_eq!(stopwatch_text(0, 20 * 65), " 1:05");
-        assert_eq!(stopwatch_text(0, 20 * 60 * 60 * 2 + 20 * 60 * 3 + 20 * 9), " 2:03:09");
+        assert_eq!(
+            stopwatch_text(0, 20 * 60 * 60 * 2 + 20 * 60 * 3 + 20 * 9),
+            " 2:03:09"
+        );
     }
 
     #[test]
     fn a_speedometer_reads_rpm_with_or_without_the_direction() {
         let mut cfg = Config::default();
-        let line = |cfg: &mut Config, rpm| text(Source::KineticSpeed, cfg, Reading::Speed(rpm), Target::Sign);
+        let line = |cfg: &mut Config, rpm| {
+            text(Source::KineticSpeed, cfg, Reading::Speed(rpm), Target::Sign)
+        };
         assert_eq!(line(&mut cfg, -32.0), vec!["32 RPM"]);
         cfg.option = 1;
         assert_eq!(line(&mut cfg, -32.0), vec!["-32 RPM"]);
-        assert_eq!(text(Source::KineticSpeed, &mut cfg, Reading::Missing, Target::Sign), vec!["0"]);
+        assert_eq!(
+            text(
+                Source::KineticSpeed,
+                &mut cfg,
+                Reading::Missing,
+                Target::Sign
+            ),
+            vec!["0"]
+        );
         cfg.label = "Motor".to_owned();
         assert_eq!(line(&mut cfg, 8.0), vec!["Motor 8 RPM"]);
     }
 
     #[test]
     fn a_stressometer_has_five_displays() {
-        let reading = Reading::Stress { stress: 4096.0, capacity: 16384.0 };
+        let reading = Reading::Stress {
+            stress: 4096.0,
+            capacity: 16384.0,
+        };
         let mut cfg = Config::default();
-        let board = |cfg: &mut Config| text(Source::KineticStress, cfg, reading.clone(), Target::DisplayBoard);
+        let board = |cfg: &mut Config| {
+            text(
+                Source::KineticStress,
+                cfg,
+                reading.clone(),
+                Target::DisplayBoard,
+            )
+        };
         // The bar: 20 columns, 25 percent full, in the board's wide flaps (7/9 of the length).
         let bar = &board(&mut cfg)[0];
         assert_eq!(bar.chars().count(), 15);
@@ -982,53 +1168,151 @@ mod tests {
         assert_eq!(board(&mut cfg), vec!["25%"]);
         cfg.option = 2;
         assert_eq!(board(&mut cfg), vec!["4,096 su"]);
-        assert_eq!(text(Source::KineticStress, &mut cfg, reading.clone(), Target::Sign), vec!["4,096su"]);
+        assert_eq!(
+            text(
+                Source::KineticStress,
+                &mut cfg,
+                reading.clone(),
+                Target::Sign
+            ),
+            vec!["4,096su"]
+        );
         cfg.option = 3;
         assert_eq!(board(&mut cfg), vec!["16,384 su"]);
         cfg.option = 4;
         assert_eq!(board(&mut cfg), vec!["12,288 su"]);
         // No capacity reads as nothing used, and no gauge as an empty line.
         cfg.option = 2;
-        let none = Reading::Stress { stress: 10.0, capacity: 0.0 };
-        assert_eq!(text(Source::KineticStress, &mut cfg, none, Target::Sign), vec!["0su"]);
-        assert_eq!(text(Source::KineticStress, &mut cfg, Reading::Missing, Target::Sign), vec![""]);
+        let none = Reading::Stress {
+            stress: 10.0,
+            capacity: 0.0,
+        };
+        assert_eq!(
+            text(Source::KineticStress, &mut cfg, none, Target::Sign),
+            vec!["0su"]
+        );
+        assert_eq!(
+            text(
+                Source::KineticStress,
+                &mut cfg,
+                Reading::Missing,
+                Target::Sign
+            ),
+            vec![""]
+        );
     }
 
     #[test]
     fn a_bar_is_shorter_on_a_sign_and_leaves_room_for_the_label() {
-        let mut cfg = Config { option: 1, ..Config::default() };
+        let mut cfg = Config {
+            option: 1,
+            ..Config::default()
+        };
         let power = Reading::Power(15);
         let bar = text(Source::RedstonePower, &mut cfg, power.clone(), Target::Sign);
         // 15 columns * 6/9 = 10.
         assert_eq!(bar[0], "\u{2588}".repeat(10));
         cfg.label = "ab".to_owned();
-        let labelled = text(Source::RedstonePower, &mut cfg, Reading::Power(0), Target::Sign);
+        let labelled = text(
+            Source::RedstonePower,
+            &mut cfg,
+            Reading::Power(0),
+            Target::Sign,
+        );
         // 12 columns left, 8 of them as a sign shows; the label stands in front.
         assert_eq!(labelled[0], format!("ab {}", "\u{2592}".repeat(8)));
         cfg.option = 0;
-        assert_eq!(text(Source::RedstonePower, &mut cfg, Reading::Power(9), Target::Sign), vec!["ab 9"]);
+        assert_eq!(
+            text(
+                Source::RedstonePower,
+                &mut cfg,
+                Reading::Power(9),
+                Target::Sign
+            ),
+            vec!["ab 9"]
+        );
     }
 
     #[test]
     fn a_threshold_switch_reads_as_percent_or_bar() {
         let mut cfg = Config::default();
-        let level = Reading::Level { current: 30, min: 10, max: 50 };
-        assert_eq!(text(Source::FillLevel, &mut cfg, level.clone(), Target::Sign), vec!["50%"]);
-        let below = Reading::Level { current: 5, min: 10, max: 50 };
-        assert_eq!(text(Source::FillLevel, &mut cfg, below, Target::Sign), vec!["0%"]);
+        let level = Reading::Level {
+            current: 30,
+            min: 10,
+            max: 50,
+        };
+        assert_eq!(
+            text(Source::FillLevel, &mut cfg, level.clone(), Target::Sign),
+            vec!["50%"]
+        );
+        let below = Reading::Level {
+            current: 5,
+            min: 10,
+            max: 50,
+        };
+        assert_eq!(
+            text(Source::FillLevel, &mut cfg, below, Target::Sign),
+            vec!["0%"]
+        );
     }
 
     #[test]
     fn item_and_fluid_counts_and_names() {
         let mut cfg = Config::default();
-        assert_eq!(text(Source::CountItems, &mut cfg, Reading::Total(37), Target::Sign), vec!["37"]);
-        assert_eq!(text(Source::CountItems, &mut cfg, Reading::Missing, Target::Sign), vec!["0"]);
-        assert_eq!(text(Source::CountFluids, &mut cfg, Reading::Total(1500), Target::Sign), vec!["1500 mB"]);
-        assert_eq!(text(Source::CountFluids, &mut cfg, Reading::Missing, Target::Sign), vec![""]);
+        assert_eq!(
+            text(
+                Source::CountItems,
+                &mut cfg,
+                Reading::Total(37),
+                Target::Sign
+            ),
+            vec!["37"]
+        );
+        assert_eq!(
+            text(Source::CountItems, &mut cfg, Reading::Missing, Target::Sign),
+            vec!["0"]
+        );
+        assert_eq!(
+            text(
+                Source::CountFluids,
+                &mut cfg,
+                Reading::Total(1500),
+                Target::Sign
+            ),
+            vec!["1500 mB"]
+        );
+        assert_eq!(
+            text(
+                Source::CountFluids,
+                &mut cfg,
+                Reading::Missing,
+                Target::Sign
+            ),
+            vec![""]
+        );
         let names = Reading::Names(vec!["Iron Ingot".into(), "Cobblestone".into()]);
-        assert_eq!(text(Source::ItemNames, &mut cfg, names, Target::Sign), vec!["Iron IngotCobblestone"]);
-        assert_eq!(text(Source::EntityName, &mut cfg, Reading::Name(Some("Steve".into())), Target::Sign), vec!["Steve"]);
-        assert_eq!(text(Source::EntityName, &mut cfg, Reading::Name(None), Target::Sign), vec![""]);
+        assert_eq!(
+            text(Source::ItemNames, &mut cfg, names, Target::Sign),
+            vec!["Iron IngotCobblestone"]
+        );
+        assert_eq!(
+            text(
+                Source::EntityName,
+                &mut cfg,
+                Reading::Name(Some("Steve".into())),
+                Target::Sign
+            ),
+            vec!["Steve"]
+        );
+        assert_eq!(
+            text(
+                Source::EntityName,
+                &mut cfg,
+                Reading::Name(None),
+                Target::Sign
+            ),
+            vec![""]
+        );
     }
 
     #[test]
@@ -1056,15 +1340,24 @@ mod tests {
         // A fluid list writes the number, the unit and the name with no space, as Create does.
         let fluids = Reading::List(vec![("Water".into(), 1500)]);
         cfg.option = 0;
-        assert_eq!(text(Source::ListFluids, &mut cfg, fluids.clone(), Target::Sign), vec!["1.5BWater "]);
+        assert_eq!(
+            text(Source::ListFluids, &mut cfg, fluids.clone(), Target::Sign),
+            vec!["1.5BWater "]
+        );
         cfg.option = 1;
-        assert_eq!(text(Source::ListFluids, &mut cfg, fluids, Target::Sign), vec!["1500mBWater "]);
+        assert_eq!(
+            text(Source::ListFluids, &mut cfg, fluids, Target::Sign),
+            vec!["1500mBWater "]
+        );
     }
 
     #[test]
     fn gauge_status_keeps_the_panels_order_and_is_offered_by_a_gauge() {
         // `FactoryGaugeDisplaySource`: a `ValueListDisplaySource` with the value first and no sorting, found on the gauge block.
-        assert_eq!(sources_for("create:factory_gauge"), vec![Source::GaugeStatus]);
+        assert_eq!(
+            sources_for("create:factory_gauge"),
+            vec![Source::GaugeStatus]
+        );
         assert!(!Source::GaugeStatus.is_single_line());
         let list = Reading::List(vec![
             ("\u{2714} Iron".into(), 20),
@@ -1075,9 +1368,25 @@ mod tests {
         ]);
         let mut cfg = Config::default();
         let rows = text(Source::GaugeStatus, &mut cfg, list.clone(), Target::Sign);
-        assert_eq!(rows, vec!["20 \u{2714} Iron ", "3k \u{25aa} Gold ", "5   Coal ", "8 \u{2191} Sand "]);
+        assert_eq!(
+            rows,
+            vec![
+                "20 \u{2714} Iron ",
+                "3k \u{25aa} Gold ",
+                "5   Coal ",
+                "8 \u{2191} Sand "
+            ]
+        );
         // A board gets the same rows as its flap sections.
-        let flaps = provide_flap_text(Source::GaugeStatus, &mut cfg, &list, &Stats { rows: 2, columns: 12 });
+        let flaps = provide_flap_text(
+            Source::GaugeStatus,
+            &mut cfg,
+            &list,
+            &Stats {
+                rows: 2,
+                columns: 12,
+            },
+        );
         assert_eq!(flaps.len(), 2);
         assert_eq!(flaps[0].concat(), "20 \u{2714} Iron ");
     }
@@ -1085,8 +1394,14 @@ mod tests {
     #[test]
     fn a_link_with_no_text_writes_one_empty_line() {
         let mut cfg = Config::default();
-        assert_eq!(text(Source::ListItems, &mut cfg, Reading::Missing, Target::Sign), vec![""]);
-        assert_eq!(text(Source::NixieTube, &mut cfg, Reading::Missing, Target::Sign), vec![""]);
+        assert_eq!(
+            text(Source::ListItems, &mut cfg, Reading::Missing, Target::Sign),
+            vec![""]
+        );
+        assert_eq!(
+            text(Source::NixieTube, &mut cfg, Reading::Missing, Target::Sign),
+            vec![""]
+        );
     }
 
     #[test]
@@ -1096,48 +1411,116 @@ mod tests {
         let mut cfg = Config::default();
         for columns in [2, 4, 8] {
             let stats = Stats { rows: 1, columns };
-            let lines = provide_text(Source::KineticSpeed, &mut cfg, &Reading::Speed(16.0), &stats, Target::NixieTube);
+            let lines = provide_text(
+                Source::KineticSpeed,
+                &mut cfg,
+                &Reading::Speed(16.0),
+                &stats,
+                Target::NixieTube,
+            );
             assert_eq!(lines, vec!["16 RPM"]);
         }
-        let first = &provide_text(Source::KineticSpeed, &mut cfg, &Reading::Speed(16.0), &Stats { rows: 1, columns: 4 }, Target::NixieTube)[0];
+        let first = &provide_text(
+            Source::KineticSpeed,
+            &mut cfg,
+            &Reading::Speed(16.0),
+            &Stats {
+                rows: 1,
+                columns: 4,
+            },
+            Target::NixieTube,
+        )[0];
         let shown = |index: usize| super::super::nixie_tube::displayed(Some(first), 0, index);
         assert_eq!(shown(0), ("1".to_owned(), "6".to_owned()));
         assert_eq!(shown(1), (" ".to_owned(), "R".to_owned()));
         // A speedometer that isn't read writes "0", which is not what the redstone strength would show.
-        let missing = provide_text(Source::KineticSpeed, &mut cfg, &Reading::Missing, &Stats { rows: 1, columns: 2 }, Target::NixieTube);
+        let missing = provide_text(
+            Source::KineticSpeed,
+            &mut cfg,
+            &Reading::Missing,
+            &Stats {
+                rows: 1,
+                columns: 2,
+            },
+            Target::NixieTube,
+        );
         assert_eq!(missing, vec!["0"]);
     }
 
     #[test]
     fn the_stopwatch_starts_when_first_read() {
         let mut cfg = Config::default();
-        let at = |now| Reading::Stopwatch { running: true, game_time: now };
-        assert_eq!(text(Source::Stopwatch, &mut cfg, at(1000), Target::Sign), vec![" 0:00"]);
+        let at = |now| Reading::Stopwatch {
+            running: true,
+            game_time: now,
+        };
+        assert_eq!(
+            text(Source::Stopwatch, &mut cfg, at(1000), Target::Sign),
+            vec![" 0:00"]
+        );
         assert_eq!(cfg.start_time, Some(1000));
-        assert_eq!(text(Source::Stopwatch, &mut cfg, at(1000 + 20 * 7), Target::Sign), vec![" 0:07"]);
+        assert_eq!(
+            text(Source::Stopwatch, &mut cfg, at(1000 + 20 * 7), Target::Sign),
+            vec![" 0:07"]
+        );
         cfg.reset(Source::Stopwatch, 5000);
         assert_eq!(cfg.start_time, Some(5000));
-        let stopped = Reading::Stopwatch { running: false, game_time: 0 };
-        assert_eq!(text(Source::Stopwatch, &mut cfg, stopped, Target::Sign), vec!["--:--"]);
+        let stopped = Reading::Stopwatch {
+            running: false,
+            game_time: 0,
+        };
+        assert_eq!(
+            text(Source::Stopwatch, &mut cfg, stopped, Target::Sign),
+            vec!["--:--"]
+        );
     }
 
     #[test]
     fn sources_and_targets_are_found_by_block() {
-        assert_eq!(sources_for("create:speedometer"), vec![Source::KineticSpeed]);
+        assert_eq!(
+            sources_for("create:speedometer"),
+            vec![Source::KineticSpeed]
+        );
         assert_eq!(
             sources_for("create:content_observer"),
-            vec![Source::CountItems, Source::ListItems, Source::CountFluids, Source::ListFluids]
+            vec![
+                Source::CountItems,
+                Source::ListItems,
+                Source::CountFluids,
+                Source::ListFluids
+            ]
         );
         assert_eq!(sources_for("create:red_seat"), vec![Source::EntityName]);
-        assert_eq!(sources_for("create:lime_nixie_tube"), vec![Source::NixieTube]);
+        assert_eq!(
+            sources_for("create:lime_nixie_tube"),
+            vec![Source::NixieTube]
+        );
         assert_eq!(sources_for("create:shaft"), Vec::<Source>::new());
-        assert_eq!(Target::of_block("minecraft:oak_wall_sign", false), Some(Target::Sign));
-        assert_eq!(Target::of_block("minecraft:oak_hanging_sign", false), Some(Target::Sign));
-        assert_eq!(Target::of_block("minecraft:lectern", false), Some(Target::Lectern));
-        assert_eq!(Target::of_block("create:display_board", false), Some(Target::DisplayBoard));
-        assert_eq!(Target::of_block("create:nixie_tube", false), Some(Target::NixieTube));
+        assert_eq!(
+            Target::of_block("minecraft:oak_wall_sign", false),
+            Some(Target::Sign)
+        );
+        assert_eq!(
+            Target::of_block("minecraft:oak_hanging_sign", false),
+            Some(Target::Sign)
+        );
+        assert_eq!(
+            Target::of_block("minecraft:lectern", false),
+            Some(Target::Lectern)
+        );
+        assert_eq!(
+            Target::of_block("create:display_board", false),
+            Some(Target::DisplayBoard)
+        );
+        assert_eq!(
+            Target::of_block("create:nixie_tube", false),
+            Some(Target::NixieTube)
+        );
         assert_eq!(Target::of_block("minecraft:stone", false), None);
-        assert_eq!(Target::of_block("some:modded_sign", true), Some(Target::Sign));
+        assert_eq!(
+            Target::of_block("some:modded_sign", true),
+            Some(Target::Sign)
+        );
         for source in Source::ALL {
             assert_eq!(Source::from_id(source.id()), Some(source));
         }
@@ -1158,7 +1541,10 @@ mod tests {
 
     #[test]
     fn a_sign_takes_four_lines_and_stops_at_a_reserved_one() {
-        let text: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
+        let text: Vec<String> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let mut reserved = Vec::new();
         let writes = sign_writes(&text, 1, |l| reserved.push(l), |_| false);
         assert_eq!(writes.len(), 3);
@@ -1177,9 +1563,18 @@ mod tests {
             let text: Vec<String> = text.iter().map(|s| s.to_string()).collect();
             lectern_pages(&pages, &text, line, |_| {}, |_| false)
         };
-        assert_eq!(write(&[], &["one", "two"], 0), Some(vec!["one".into(), "two".into()]));
-        assert_eq!(write(&["x"], &["one"], 2), Some(vec!["x".into(), "".into(), "one".into()]));
-        assert_eq!(write(&["a", "b", "c"], &["new"], 1), Some(vec!["a".into(), "new".into(), "c".into()]));
+        assert_eq!(
+            write(&[], &["one", "two"], 0),
+            Some(vec!["one".into(), "two".into()])
+        );
+        assert_eq!(
+            write(&["x"], &["one"], 2),
+            Some(vec!["x".into(), "".into(), "one".into()])
+        );
+        assert_eq!(
+            write(&["a", "b", "c"], &["new"], 1),
+            Some(vec!["a".into(), "new".into(), "c".into()])
+        );
         assert_eq!(write(&["a"], &[], 0), None);
     }
 
@@ -1214,37 +1609,84 @@ mod tests {
         let max: &dyn Fn(i32) -> i32 = &|gaps| 12 - gaps;
         let mut layout = Layout::new(12);
         let mut cfg = Config::default();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(
+            Source::KineticSpeed,
+            &cfg,
+            &Reading::Speed(1.0),
+            &mut layout,
+            4,
+            max,
+        );
         assert!(layout.is_layout("Number"));
         assert_eq!(layout.sections[0].cycle, "numeric");
         assert_eq!(layout.sections[0].flaps(), 12);
         cfg.label = "Speed".to_owned();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(
+            Source::KineticSpeed,
+            &cfg,
+            &Reading::Speed(1.0),
+            &mut layout,
+            4,
+            max,
+        );
         assert!(layout.is_layout("5_Labeled_Number"));
         assert_eq!(layout.sections.len(), 2);
         assert_eq!(layout.sections[0].flaps(), 6);
         assert_eq!(layout.sections[1].flaps(), 6);
         // A label that fills the line leaves no room for the value.
         cfg.label = "A very long label".to_owned();
-        load_flap_layout(Source::KineticSpeed, &cfg, &Reading::Speed(1.0), &mut layout, 4, max);
+        load_flap_layout(
+            Source::KineticSpeed,
+            &cfg,
+            &Reading::Speed(1.0),
+            &mut layout,
+            4,
+            max,
+        );
         assert_eq!(layout.sections.len(), 1);
         // A bar uses the wide pixel flaps.
-        let bar = Config { option: 0, ..Config::default() };
-        load_flap_layout(Source::KineticStress, &bar, &Reading::Stress { stress: 1.0, capacity: 2.0 }, &mut layout, 4, max);
+        let bar = Config {
+            option: 0,
+            ..Config::default()
+        };
+        load_flap_layout(
+            Source::KineticStress,
+            &bar,
+            &Reading::Stress {
+                stress: 1.0,
+                capacity: 2.0,
+            },
+            &mut layout,
+            4,
+            max,
+        );
         assert!(layout.is_layout("Progress"));
         assert!(layout.sections[0].wide);
         // Lists size their number column by the largest number.
         let list = Reading::List(vec![("Iron".into(), 123_456)]);
-        let full = Config { option: 1, ..Config::default() };
+        let full = Config {
+            option: 1,
+            ..Config::default()
+        };
         load_flap_layout(Source::ListItems, &full, &list, &mut layout, 4, max);
         assert!(layout.is_layout("ValueList_true_6"));
         assert_eq!(layout.sections.len(), 2);
         assert!(layout.sections[0].right_aligned);
-        let short = Config { option: 0, ..Config::default() };
+        let short = Config {
+            option: 0,
+            ..Config::default()
+        };
         load_flap_layout(Source::ListItems, &short, &list, &mut layout, 4, max);
         assert!(layout.is_layout("ValueList_true_0"));
         assert_eq!(layout.sections.len(), 3);
-        load_flap_layout(Source::ListFluids, &short, &Reading::List(vec![("Water".into(), 1500)]), &mut layout, 4, max);
+        load_flap_layout(
+            Source::ListFluids,
+            &short,
+            &Reading::List(vec![("Water".into(), 1500)]),
+            &mut layout,
+            4,
+            max,
+        );
         assert!(layout.is_layout("FluidList_5"));
         assert_eq!(layout.sections[1].cycle, "fluid_units");
         assert!(layout.sections[1].single_flap);
@@ -1252,15 +1694,45 @@ mod tests {
 
     #[test]
     fn rows_for_a_board_come_in_sections() {
-        let mut cfg = Config { label: "Rpm".to_owned(), ..Config::default() };
-        let rows = provide_flap_text(Source::KineticSpeed, &mut cfg, &Reading::Speed(16.0), &Stats { rows: 2, columns: 12 });
+        let mut cfg = Config {
+            label: "Rpm".to_owned(),
+            ..Config::default()
+        };
+        let rows = provide_flap_text(
+            Source::KineticSpeed,
+            &mut cfg,
+            &Reading::Speed(16.0),
+            &Stats {
+                rows: 2,
+                columns: 12,
+            },
+        );
         assert_eq!(rows, vec![vec!["Rpm ".to_owned(), "16 RPM".to_owned()]]);
         cfg.label.clear();
-        let plain = provide_flap_text(Source::KineticSpeed, &mut cfg, &Reading::Speed(16.0), &Stats { rows: 2, columns: 12 });
+        let plain = provide_flap_text(
+            Source::KineticSpeed,
+            &mut cfg,
+            &Reading::Speed(16.0),
+            &Stats {
+                rows: 2,
+                columns: 12,
+            },
+        );
         assert_eq!(plain, vec![vec!["16 RPM".to_owned()]]);
         let list = Reading::List(vec![("Iron".into(), 5), ("Gold".into(), 9)]);
-        let rows = provide_flap_text(Source::ListItems, &mut cfg, &list, &Stats { rows: 2, columns: 12 });
-        assert_eq!(rows[0], vec!["9".to_owned(), " ".to_owned(), "Gold ".to_owned()]);
+        let rows = provide_flap_text(
+            Source::ListItems,
+            &mut cfg,
+            &list,
+            &Stats {
+                rows: 2,
+                columns: 12,
+            },
+        );
+        assert_eq!(
+            rows[0],
+            vec!["9".to_owned(), " ".to_owned(), "Gold ".to_owned()]
+        );
     }
 
     fn prediction(name: &str, ticks: i32, destination: &str) -> train_display::Prediction {
@@ -1274,11 +1746,26 @@ mod tests {
 
     #[test]
     fn the_station_and_the_observer_offer_their_train_sources() {
-        assert_eq!(sources_for("create:track_station"), vec![Source::StationSummary, Source::TrainStatus]);
-        assert_eq!(sources_for("create:track_observer"), vec![Source::ObservedTrainName]);
-        assert_eq!(Source::from_id("create:station_summary"), Some(Source::StationSummary));
-        assert_eq!(Source::from_id("create:train_status"), Some(Source::TrainStatus));
-        assert_eq!(Source::from_id("create:observed_train_name"), Some(Source::ObservedTrainName));
+        assert_eq!(
+            sources_for("create:track_station"),
+            vec![Source::StationSummary, Source::TrainStatus]
+        );
+        assert_eq!(
+            sources_for("create:track_observer"),
+            vec![Source::ObservedTrainName]
+        );
+        assert_eq!(
+            Source::from_id("create:station_summary"),
+            Some(Source::StationSummary)
+        );
+        assert_eq!(
+            Source::from_id("create:train_status"),
+            Some(Source::TrainStatus)
+        );
+        assert_eq!(
+            Source::from_id("create:observed_train_name"),
+            Some(Source::ObservedTrainName)
+        );
         assert!(!Source::StationSummary.is_single_line());
         assert!(Source::TrainStatus.is_single_line());
         assert_eq!(Source::ObservedTrainName.refresh_ticks(), 400);
@@ -1289,38 +1776,104 @@ mod tests {
         assert!(Source::ObservedTrainName.allows_labeling(Target::Sign));
         // The Wrench's layouts are the display module's list.
         assert_eq!(STATION_LAYOUT_NAMES.len(), train_display::LAYOUTS.len());
-        assert_eq!(Source::StationSummary.option().map(|(_, values)| values.len()), Some(train_display::LAYOUTS.len()));
+        assert_eq!(
+            Source::StationSummary
+                .option()
+                .map(|(_, values)| values.len()),
+            Some(train_display::LAYOUTS.len())
+        );
     }
 
     #[test]
     fn a_train_status_and_a_name_are_lines() {
         let mut cfg = Config::default();
         let status = Reading::Name(Some("Departs in 5 Seconds".into()));
-        assert_eq!(text(Source::TrainStatus, &mut cfg, status.clone(), Target::Sign), vec!["Departs in 5 Seconds"]);
+        assert_eq!(
+            text(Source::TrainStatus, &mut cfg, status.clone(), Target::Sign),
+            vec!["Departs in 5 Seconds"]
+        );
         // A label is never put before a status.
         cfg.label = "Next".to_owned();
-        assert_eq!(text(Source::TrainStatus, &mut cfg, status, Target::Sign), vec!["Departs in 5 Seconds"]);
-        assert_eq!(text(Source::TrainStatus, &mut cfg, Reading::Name(None), Target::Sign), vec![""]);
+        assert_eq!(
+            text(Source::TrainStatus, &mut cfg, status, Target::Sign),
+            vec!["Departs in 5 Seconds"]
+        );
+        assert_eq!(
+            text(
+                Source::TrainStatus,
+                &mut cfg,
+                Reading::Name(None),
+                Target::Sign
+            ),
+            vec![""]
+        );
         let name = Reading::Name(Some("Express".into()));
-        assert_eq!(text(Source::ObservedTrainName, &mut cfg, name, Target::Sign), vec!["Next Express"]);
-        assert_eq!(text(Source::ObservedTrainName, &mut cfg, Reading::Missing, Target::Sign), vec![""]);
+        assert_eq!(
+            text(Source::ObservedTrainName, &mut cfg, name, Target::Sign),
+            vec!["Next Express"]
+        );
+        assert_eq!(
+            text(
+                Source::ObservedTrainName,
+                &mut cfg,
+                Reading::Missing,
+                Target::Sign
+            ),
+            vec![""]
+        );
     }
 
     #[test]
     fn a_station_summary_is_text_for_a_board_only() {
-        let data = GlobalTrainDisplayData::from_predictions(vec![prediction("Express", 100, "Central")]);
+        let data =
+            GlobalTrainDisplayData::from_predictions(vec![prediction("Express", 100, "Central")]);
         let reading = Reading::Departures(data);
-        let mut cfg = Config { filter: Some("Central".to_owned()), ..Config::default() };
+        let mut cfg = Config {
+            filter: Some("Central".to_owned()),
+            ..Config::default()
+        };
         // A sign or a lectern gets the empty line, as `provideText` returns `EMPTY`.
-        assert_eq!(text(Source::StationSummary, &mut cfg, reading.clone(), Target::Sign), vec![""]);
-        let rows = provide_flap_text(Source::StationSummary, &mut cfg, &reading, &Stats { rows: 2, columns: 12 });
+        assert_eq!(
+            text(
+                Source::StationSummary,
+                &mut cfg,
+                reading.clone(),
+                Target::Sign
+            ),
+            vec![""]
+        );
+        let rows = provide_flap_text(
+            Source::StationSummary,
+            &mut cfg,
+            &reading,
+            &Stats {
+                rows: 2,
+                columns: 12,
+            },
+        );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0], vec![" ", "now", "Express", "Line 1"]);
         assert_eq!(rows[1].len(), 4);
         // A filter that was never set matches no station.
         cfg.filter = None;
-        let rows = provide_flap_text(Source::StationSummary, &mut cfg, &reading, &Stats { rows: 1, columns: 12 });
-        assert_eq!(rows, vec![vec![" ".to_owned(), " . ".to_owned(), " ".to_owned(), " ".to_owned()]]);
+        let rows = provide_flap_text(
+            Source::StationSummary,
+            &mut cfg,
+            &reading,
+            &Stats {
+                rows: 1,
+                columns: 12,
+            },
+        );
+        assert_eq!(
+            rows,
+            vec![vec![
+                " ".to_owned(),
+                " . ".to_owned(),
+                " ".to_owned(),
+                " ".to_owned()
+            ]]
+        );
     }
 
     #[test]
@@ -1339,7 +1892,10 @@ mod tests {
     fn the_summary_layout_follows_the_layout_option() {
         let max: &dyn Fn(i32) -> i32 = &|gaps| 30 - gaps;
         let mut layout = Layout::new(30);
-        let mut cfg = Config { filter: Some("Central *".to_owned()), ..Config::default() };
+        let mut cfg = Config {
+            filter: Some("Central *".to_owned()),
+            ..Config::default()
+        };
         let reading = Reading::Departures(GlobalTrainDisplayData::default());
         load_flap_layout(Source::StationSummary, &cfg, &reading, &mut layout, 4, max);
         assert!(layout.is_layout("StationSummary50true3"));

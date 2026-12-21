@@ -101,7 +101,8 @@ pub fn mix(a: u32, b: u32, t: u32) -> u32 {
 /// light of the four (a torch stays visible zoomed out).
 #[inline]
 pub fn average4(p: [u32; 4]) -> u32 {
-    let (mut n, mut r, mut g, mut b, mut wn, mut wd, mut lit) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
+    let (mut n, mut r, mut g, mut b, mut wn, mut wd, mut lit) =
+        (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
     for c in p {
         if c >> 24 != 0 {
             let [_, cr, cg, cb] = parts(c);
@@ -121,7 +122,11 @@ pub fn average4(p: [u32; 4]) -> u32 {
         return UNKNOWN;
     }
     let rgb = (r / n) << 16 | (g / n) << 8 | (b / n);
-    if wn >= 2 { water(rgb, wd / wn) } else { land(rgb, lit) }
+    if wn >= 2 {
+        water(rgb, wd / wn)
+    } else {
+        land(rgb, lit)
+    }
 }
 
 /// ARGB to the RGBA bytes `native_mod_image` takes.

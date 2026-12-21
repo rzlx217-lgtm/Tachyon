@@ -28,24 +28,25 @@
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    Compound, Flow, Hooks, Host, ItemStack, ModContainer, NativeCommand, NativeInventoryKind,
+    PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent,
+    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::Pos;
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::logistics_network::Freq;
+use create_kinetics::rules::package::Big;
 use create_kinetics::rules::package::Context;
 use create_kinetics::rules::packager::RequestType;
 use create_kinetics::rules::redstone_requester::AutoRequestData;
 use create_kinetics::rules::stock_commands::{self as commands, Stock};
 use create_kinetics::rules::stock_ticker::{self as rules, OrderList, OrderRequest};
-use create_kinetics::rules::package::Big;
-use crate::compat::{
-    BlockEntityContainerEvent, ModContainer, NativeInventoryKind, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow, Hooks, Host, ItemStack, NativeCommand,
-    PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
-    UseItemOnEvent,
-};
 
 use super::logistics as network;
-use super::stock_screen;
 use super::package as items;
+use super::stock_screen;
 use super::table_cloth;
 use crate::util;
 
@@ -70,7 +71,9 @@ struct Session {
 static SESSIONS: LazyLock<Mutex<BTreeMap<u128, Session>>> = LazyLock::new(Mutex::default);
 
 fn sessions() -> MutexGuard<'static, BTreeMap<u128, Session>> {
-    SESSIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    SESSIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn tell(host: &mut dyn Host, uuid: u128, line: impl Into<String>) {
@@ -108,7 +111,13 @@ fn collect_payments(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
             util::spawn_item(host, at, &rest, [0.0; 3], 0);
         }
     }
-    host.play_sound("minecraft:entity.item.pickup", util::centre(pos), 2, 0.2, 1.4);
+    host.play_sound(
+        "minecraft:entity.item.pickup",
+        util::centre(pos),
+        2,
+        0.2,
+        1.4,
+    );
     true
 }
 
@@ -133,39 +142,80 @@ pub(super) fn sell(host: &mut dyn Host, uuid: u128, pos: Pos, held: &ItemStack) 
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
-    let mut received: Vec<Option<Big<ItemStack>>> =
-        entity.items.iter().map(|slot| slot.as_ref().map(|stack| (items::key(stack), stack.count))).collect();
+    let mut received: Vec<Option<Big<ItemStack>>> = entity
+        .items
+        .iter()
+        .map(|slot| slot.as_ref().map(|stack| (items::key(stack), stack.count)))
+        .collect();
     received.resize(PAYMENT_SLOTS, None);
     let stacks = host.player_stacks(uuid).unwrap_or_default();
-    let player: Vec<Option<Big<ItemStack>>> =
-        stacks.iter().take(rules::PLAYER_SLOTS).map(|slot| slot.as_ref().map(|stack| (items::key(stack), stack.count))).collect();
+    let player: Vec<Option<Big<ItemStack>>> = stacks
+        .iter()
+        .take(rules::PLAYER_SLOTS)
+        .map(|slot| slot.as_ref().map(|stack| (items::key(stack), stack.count)))
+        .collect();
     let outcome = {
         let view: &dyn Host = &*host;
         let max = |key: &ItemStack| view.max_stack_size(&key.item).unwrap_or(64);
-        rules::sell(freq, list.shop_network, (&goods, &payment), &recent, &received, &player, &max)
+        rules::sell(
+            freq,
+            list.shop_network,
+            (&goods, &payment),
+            &recent,
+            &received,
+            &player,
+            &max,
+        )
     };
     match outcome {
         rules::Sale::WrongNetwork => deny(host, uuid, "This list is for another shop"),
-        rules::Sale::StockTooLow => deny(host, uuid, "Purchase cancelled: Stock levels lower than expected"),
-        rules::Sale::CashRegisterFull => deny(host, uuid, "Purchase cancelled: Not enough space in Cash Register"),
+        rules::Sale::StockTooLow => deny(
+            host,
+            uuid,
+            "Purchase cancelled: Stock levels lower than expected",
+        ),
+        rules::Sale::CashRegisterFull => deny(
+            host,
+            uuid,
+            "Purchase cancelled: Not enough space in Cash Register",
+        ),
         rules::Sale::TooBroke => deny(host, uuid, "You cannot afford this purchase"),
-        rules::Sale::Sold { removed, received, order } => {
+        rules::Sale::Sold {
+            removed,
+            received,
+            order,
+        } => {
             for (slot, count) in removed {
                 let Some(Some(stack)) = stacks.get(slot) else {
                     continue;
                 };
                 let left = stack.count.saturating_sub(count);
-                let new = (left > 0).then(|| ItemStack { count: left, ..stack.clone() });
-                let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(stack), new);
+                let new = (left > 0).then(|| ItemStack {
+                    count: left,
+                    ..stack.clone()
+                });
+                let _ = host.set_inventory_slot_typed(
+                    uuid,
+                    NativeInventoryKind::Player,
+                    slot,
+                    Some(stack),
+                    new,
+                );
             }
-            let slots: Vec<Option<ItemStack>> =
-                received.into_iter().map(|slot| slot.map(|(key, count)| ItemStack { count, ..key })).collect();
+            let slots: Vec<Option<ItemStack>> = received
+                .into_iter()
+                .map(|slot| slot.map(|(key, count)| ItemStack { count, ..key }))
+                .collect();
             host.change_mod_block_entity(pos, &mut |entity| entity.items = slots.clone());
             let address = table_cloth::address_of(held);
             // Its result isn't looked at, as in Create (`broadcastPackageRequest(RequestType.PLAYER, order, null, address)`).
             network::broadcast(host, freq, RequestType::Player, &order, &address);
             host.change_mod_block_entity(pos, &mut |entity| {
-                util::put(&mut entity.nbt, PREVIOUS_ADDRESS, Tag::String(address.as_str().into()));
+                util::put(
+                    &mut entity.nbt,
+                    PREVIOUS_ADDRESS,
+                    Tag::String(address.as_str().into()),
+                );
             });
             items::shrink_held(uuid, table_cloth::SHOPPING_LIST);
             if !order.is_empty() {
@@ -176,7 +226,12 @@ pub(super) fn sell(host: &mut dyn Host, uuid: u128, pos: Pos, held: &ItemStack) 
 }
 
 fn key_of(item: &str) -> ItemStack {
-    ItemStack { item: item.into(), count: 1, damage: 0, extra: None }
+    ItemStack {
+        item: item.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    }
 }
 
 fn name_of(key: &ItemStack) -> String {
@@ -187,7 +242,8 @@ fn name_of(key: &ItemStack) -> String {
 
 /// The frequency of the ticker at `pos`.
 pub(super) fn ticker_freq(host: &mut dyn Host, pos: Pos) -> Option<Freq> {
-    host.mod_block_entity(pos).and_then(|entity| network::freq_of(&entity.nbt))
+    host.mod_block_entity(pos)
+        .and_then(|entity| network::freq_of(&entity.nbt))
 }
 
 /// `StockTickerInteractionHandler.interactWithLogisticsManagerAt` for a player without a Shopping List: the menu opens unless the
@@ -200,21 +256,37 @@ fn open(host: &mut dyn Host, uuid: u128, pos: Pos) {
     if !network::may_interact(host, freq, uuid) {
         return;
     }
-    let previous = host.mod_block_entity(pos).map(|entity| match util::get(&entity.nbt, PREVIOUS_ADDRESS) {
-        Some(Tag::String(text)) => text.to_string_lossy(),
-        _ => String::new(),
-    });
+    let previous =
+        host.mod_block_entity(pos)
+            .map(|entity| match util::get(&entity.nbt, PREVIOUS_ADDRESS) {
+                Some(Tag::String(text)) => text.to_string_lossy(),
+                _ => String::new(),
+            });
     let mut open = sessions();
-    let session = open.entry(uuid).or_insert_with(|| Session { ticker: pos, order: OrderList::default(), address: String::new() });
+    let session = open.entry(uuid).or_insert_with(|| Session {
+        ticker: pos,
+        order: OrderList::default(),
+        address: String::new(),
+    });
     if session.ticker != pos {
-        *session = Session { ticker: pos, order: OrderList::default(), address: String::new() };
+        *session = Session {
+            ticker: pos,
+            order: OrderList::default(),
+            address: String::new(),
+        };
     }
     if session.address.is_empty() {
         session.address = previous.unwrap_or_default();
     }
     drop(open);
     let links = network::linked_count(host, freq);
-    tell(host, uuid, format!("Stock Ticker: {links} Stock Link(s) on this network. /stock list, add, remove, address, send, program"));
+    tell(
+        host,
+        uuid,
+        format!(
+            "Stock Ticker: {links} Stock Link(s) on this network. /stock list, add, remove, address, send, program"
+        ),
+    );
     if links == 0 {
         let present = network::present_count(&*host, freq);
         tell(
@@ -236,7 +308,11 @@ fn open_block(host: &mut dyn Host, uuid: u128, pos: Pos) {
     }
     open(host, uuid, pos);
     if !keeper_present(&*host, pos) {
-        tell(host, uuid, "Seat a mob or a Blaze Burner beside it and click that to shop; /stock screen opens the same window from here");
+        tell(
+            host,
+            uuid,
+            "Seat a mob or a Blaze Burner beside it and click that to shop; /stock screen opens the same window from here",
+        );
     }
 }
 
@@ -244,10 +320,19 @@ fn show_order(host: &mut dyn Host, uuid: u128, session: &Session) {
     if session.order.items.is_empty() {
         tell(host, uuid, "Order: nothing yet");
     } else {
-        let line: Vec<String> = session.order.items.iter().map(|(key, count)| format!("{} x{count}", name_of(key))).collect();
+        let line: Vec<String> = session
+            .order
+            .items
+            .iter()
+            .map(|(key, count)| format!("{} x{count}", name_of(key)))
+            .collect();
         tell(host, uuid, format!("Order: {}", line.join(", ")));
     }
-    let address = if session.address.is_empty() { "none" } else { session.address.as_str() };
+    let address = if session.address.is_empty() {
+        "none"
+    } else {
+        session.address.as_str()
+    };
     tell(host, uuid, format!("Address: {address}"));
 }
 
@@ -256,7 +341,11 @@ fn show_order(host: &mut dyn Host, uuid: u128, session: &Session) {
 /// The Stock Ticker beside the player, for a command with none open (`commands::nearest_ticker`).
 fn nearby_ticker(host: &mut dyn Host, player: [f64; 3]) -> Option<Pos> {
     let range = commands::AUTO_OPEN_RANGE;
-    let centre = [player[0].floor() as i32, player[1].floor() as i32, player[2].floor() as i32];
+    let centre = [
+        player[0].floor() as i32,
+        player[1].floor() as i32,
+        player[2].floor() as i32,
+    ];
     let mut found = Vec::new();
     for dx in -range..=range {
         for dy in -range..=range {
@@ -276,8 +365,20 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
     // The windows (`StockKeeperRequestScreen`, `StockKeeperCategoryScreen`) open without a keeper from here.
     if matches!(line.trim(), "screen" | "categories") {
         let categories = line.trim() == "categories";
-        let Some(pos) = sessions().get(&uuid).map(|s| s.ticker).filter(|pos| host.block(*pos) == network::STOCK_TICKER).or_else(|| nearby_ticker(host, event_position)) else {
-            tell(host, uuid, format!("No Stock Ticker within {} blocks: stand beside one or right-click it first", commands::AUTO_OPEN_RANGE));
+        let Some(pos) = sessions()
+            .get(&uuid)
+            .map(|s| s.ticker)
+            .filter(|pos| host.block(*pos) == network::STOCK_TICKER)
+            .or_else(|| nearby_ticker(host, event_position))
+        else {
+            tell(
+                host,
+                uuid,
+                format!(
+                    "No Stock Ticker within {} blocks: stand beside one or right-click it first",
+                    commands::AUTO_OPEN_RANGE
+                ),
+            );
             return;
         };
         if categories {
@@ -307,7 +408,8 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
     {
         open(host, uuid, near);
     }
-    let Some((ticker, address)) = sessions().get(&uuid).map(|s| (s.ticker, s.address.clone())) else {
+    let Some((ticker, address)) = sessions().get(&uuid).map(|s| (s.ticker, s.address.clone()))
+    else {
         tell(
             host,
             uuid,
@@ -341,8 +443,20 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
                 session.order.revalidate(Some(&stock));
                 let (order, address) = (session.order.items.clone(), session.address.clone());
                 drop(open);
-                let snapshot = Session { ticker, order: OrderList { items: order }, address };
-                tell(host, uuid, format!("{} kinds of item in stock, {} Stock Link(s)", stock.stacks.len(), stock.contributing_links));
+                let snapshot = Session {
+                    ticker,
+                    order: OrderList { items: order },
+                    address,
+                };
+                tell(
+                    host,
+                    uuid,
+                    format!(
+                        "{} kinds of item in stock, {} Stock Link(s)",
+                        stock.stacks.len(),
+                        stock.contributing_links
+                    ),
+                );
                 show_order(host, uuid, &snapshot);
             }
         }
@@ -350,14 +464,22 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
             let stock = network::summary(host, freq, false);
             let stacks = stock.stacks_by_count();
             if stacks.is_empty() {
-                tell(host, uuid, "The network holds nothing (no Stock Link on a Packager with items behind it?)");
+                tell(
+                    host,
+                    uuid,
+                    "The network holds nothing (no Stock Link on a Packager with items behind it?)",
+                );
                 return;
             }
             let pages = stacks.len().div_ceil(10);
             let page = page.min(pages);
             tell(host, uuid, format!("Stock, page {page} of {pages}:"));
             for (key, count) in stacks.iter().skip((page - 1) * 10).take(10) {
-                tell(host, uuid, format!("  {} x{count}  ({})", name_of(key), key.item));
+                tell(
+                    host,
+                    uuid,
+                    format!("  {} x{count}  ({})", name_of(key), key.item),
+                );
             }
         }
         Stock::Add { item, count } | Stock::Remove { item, count } => {
@@ -378,9 +500,21 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
             let (order, address) = (session.order.items.clone(), session.address.clone());
             drop(open);
             if matches!(change, rules::Change::None) {
-                tell(host, uuid, "Nothing changed (the order holds nine kinds at most, and no more than the network has)");
+                tell(
+                    host,
+                    uuid,
+                    "Nothing changed (the order holds nine kinds at most, and no more than the network has)",
+                );
             }
-            show_order(host, uuid, &Session { ticker, order: OrderList { items: order }, address });
+            show_order(
+                host,
+                uuid,
+                &Session {
+                    ticker,
+                    order: OrderList { items: order },
+                    address,
+                },
+            );
         }
         Stock::Clear => {
             if let Some(session) = sessions().get_mut(&uuid) {
@@ -392,7 +526,15 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
             if let Some(session) = sessions().get_mut(&uuid) {
                 session.address = text.clone();
             }
-            tell(host, uuid, if text.is_empty() { "Address cleared".to_owned() } else { format!("Address: {text}") });
+            tell(
+                host,
+                uuid,
+                if text.is_empty() {
+                    "Address cleared".to_owned()
+                } else {
+                    format!("Address: {text}")
+                },
+            );
         }
         Stock::Send | Stock::Program => {
             let stock = network::summary(host, freq, true);
@@ -409,8 +551,12 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
                 return;
             }
             match rules::apply_order_packet(order, address.clone(), programming) {
-                OrderRequest::Program { order, address } => program(host, uuid, ticker, freq, order, address),
-                OrderRequest::Broadcast { order, address } => send(host, uuid, ticker, freq, &order, &address),
+                OrderRequest::Program { order, address } => {
+                    program(host, uuid, ticker, freq, order, address)
+                }
+                OrderRequest::Broadcast { order, address } => {
+                    send(host, uuid, ticker, freq, &order, &address)
+                }
             }
         }
     }
@@ -418,11 +564,21 @@ fn run(host: &mut dyn Host, uuid: u128, event_position: [f64; 3], line: &str) {
 
 /// `StockTickerBlockEntity.broadcastPackageRequest` with `RequestType.PLAYER`, without a word to the player (the screen and the
 /// command each say it their way). Whether it went.
-pub(super) fn send_order(host: &mut dyn Host, ticker: Pos, freq: Freq, order: &Context<ItemStack>, address: &str) -> bool {
+pub(super) fn send_order(
+    host: &mut dyn Host,
+    ticker: Pos,
+    freq: Freq,
+    order: &Context<ItemStack>,
+    address: &str,
+) -> bool {
     let accepted = network::broadcast(host, freq, RequestType::Player, order, address);
     // `previouslyUsedAddress` is kept whether or not it went.
     host.change_mod_block_entity(ticker, &mut |entity| {
-        util::put(&mut entity.nbt, PREVIOUS_ADDRESS, Tag::String(address.into()));
+        util::put(
+            &mut entity.nbt,
+            PREVIOUS_ADDRESS,
+            Tag::String(address.into()),
+        );
     });
     if accepted {
         util::create_sound_at(host, "stock_ticker_request", ticker, 1.0, 1.0);
@@ -431,7 +587,14 @@ pub(super) fn send_order(host: &mut dyn Host, ticker: Pos, freq: Freq, order: &C
 }
 
 /// `/stock send`.
-fn send(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: Freq, order: &Context<ItemStack>, address: &str) {
+fn send(
+    host: &mut dyn Host,
+    uuid: u128,
+    ticker: Pos,
+    freq: Freq,
+    order: &Context<ItemStack>,
+    address: &str,
+) {
     if send_order(host, ticker, freq, order, address) {
         if let Some(session) = sessions().get_mut(&uuid) {
             session.order.items.clear();
@@ -439,12 +602,23 @@ fn send(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: Freq, order: &Contex
         let total: u32 = order.stacks.iter().map(|(_, count)| *count).sum();
         tell(host, uuid, format!("Order sent: {total} item(s)"));
     } else {
-        tell(host, uuid, "The order was not sent (nothing in stock for it, or a Packager has too many boxes waiting)");
+        tell(
+            host,
+            uuid,
+            "The order was not sent (nothing in stock for it, or a Packager has too many boxes waiting)",
+        );
     }
 }
 
 /// `PackageOrderRequestPacket` with `encodeRequester`: the order is kept for the next requester. Whether the item in the hand took it.
-pub(super) fn program_order(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: Freq, order: Context<ItemStack>, address: String) -> bool {
+pub(super) fn program_order(
+    host: &mut dyn Host,
+    uuid: u128,
+    ticker: Pos,
+    freq: Freq,
+    order: Context<ItemStack>,
+    address: String,
+) -> bool {
     let data = AutoRequestData::programmed(order, address, ticker, host.dimension());
     // `RedstoneRequesterBlock.programRequester`: only a Redstone Requester or Table Cloth in the main hand takes it.
     if !network::program(&*host, uuid, data, freq) {
@@ -455,18 +629,37 @@ pub(super) fn program_order(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: 
 }
 
 /// `/stock program`.
-fn program(host: &mut dyn Host, uuid: u128, ticker: Pos, freq: Freq, order: Context<ItemStack>, address: String) {
+fn program(
+    host: &mut dyn Host,
+    uuid: u128,
+    ticker: Pos,
+    freq: Freq,
+    order: Context<ItemStack>,
+    address: String,
+) {
     if !program_order(host, uuid, ticker, freq, order, address) {
-        tell(host, uuid, "Hold a Redstone Requester or a Table Cloth to program it");
+        tell(
+            host,
+            uuid,
+            "Hold a Redstone Requester or a Table Cloth to program it",
+        );
         return;
     }
-    tell(host, uuid, "Order programmed into the item in your hand (a Redstone Requester also joins this network)");
+    tell(
+        host,
+        uuid,
+        "Order programmed into the item in your hand (a Redstone Requester also joins this network)",
+    );
 }
 
 // --- the hooks -----------------------------------------------------------------------------------------------
 
 impl Hooks for Tickers {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == network::STOCK_TICKER).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -477,7 +670,11 @@ impl Hooks for Tickers {
     }
 
     /// `receivedPayments`, reachable from every side (`registerCapabilities`).
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         (event.block == network::STOCK_TICKER).then(|| ModContainer {
             slots: PAYMENT_SLOTS,
             faces: [(); 6].map(|()| (0..PAYMENT_SLOTS).collect()),
@@ -498,7 +695,11 @@ impl Hooks for Tickers {
             return None;
         }
         let facing = create_kinetics::rules::deployer::horizontal_direction(context.yaw).opposite();
-        let facing = if context.sneaking { facing.opposite() } else { facing };
+        let facing = if context.sneaking {
+            facing.opposite()
+        } else {
+            facing
+        };
         Some(level.state_with_property(event.state, "facing", facing.name()))
     }
 
@@ -522,7 +723,11 @@ impl Hooks for Tickers {
         }
     }
 
-    fn destroy_block(&self, host: &mut dyn Host, event: &mut crate::compat::DestroyBlockEvent) -> Flow {
+    fn destroy_block(
+        &self,
+        host: &mut dyn Host,
+        event: &mut crate::compat::DestroyBlockEvent,
+    ) -> Flow {
         let pos = event.pos;
         if host.block(pos) == network::STOCK_TICKER
             && let Some(entity) = host.mod_block_entity(pos)
@@ -601,7 +806,11 @@ impl Hooks for Tickers {
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "stock" { Some("") } else { line.strip_prefix("stock ") }) else {
+        let Some(rest) = (if line == "stock" {
+            Some("")
+        } else {
+            line.strip_prefix("stock ")
+        }) else {
             return Flow::Continue;
         };
         run(host, event.player.uuid, event.player.position, rest);

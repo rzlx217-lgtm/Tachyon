@@ -70,7 +70,12 @@ pub fn uses_simplified_colliders(min: i32, max: i32) -> bool {
 
 /// `CarriageContraptionEntity.updateRenderedPortalCutoff`: the blocks at the seam as the particle slice
 /// (`(forward position * step, y, 0)`) and the mean `y` (integer division), for the portal's particles.
-pub fn seam_slice(assembly_direction: Dir, blocks: impl IntoIterator<Item = Pos>, min: i32, max: i32) -> (Vec<Pos>, i32) {
+pub fn seam_slice(
+    assembly_direction: Dir,
+    blocks: impl IntoIterator<Item = Pos>,
+    min: i32,
+    max: i32,
+) -> (Vec<Pos>, i32) {
     let forward = assembly_direction.clockwise_about(Axis::Y);
     let along_x = forward.axis() == Axis::X;
     let mut slice = Vec::new();
@@ -84,7 +89,11 @@ pub fn seam_slice(assembly_direction: Dir, blocks: impl IntoIterator<Item = Pos>
         total += cell[1];
         slice.push(cell);
     }
-    let avg = if slice.is_empty() { 0 } else { total / slice.len() as i32 };
+    let avg = if slice.is_empty() {
+        0
+    } else {
+        total / slice.len() as i32
+    };
     (slice, avg)
 }
 
@@ -134,7 +143,9 @@ pub fn passenger_loadout(
 ) -> Loadout {
     let mut out = Loadout::default();
     for (&seat_id, passenger) in saved {
-        let Some(&local) = usize::try_from(seat_id).ok().and_then(|i| seats.get(i)) else { continue };
+        let Some(&local) = usize::try_from(seat_id).ok().and_then(|i| seats.get(i)) else {
+            continue;
+        };
         if !is_local_coord_within(assembly_direction, local, min, max) {
             continue;
         }
@@ -147,7 +158,9 @@ pub fn passenger_loadout(
         if is_local_coord_within(assembly_direction, rider.seat, min, max) {
             continue;
         }
-        let Some(seat) = rider.seat_index else { continue };
+        let Some(seat) = rider.seat_index else {
+            continue;
+        };
         out.put_off.push((rider.id, seat, rider.player));
     }
     out
@@ -166,7 +179,11 @@ pub struct OtherSide<'a> {
 /// `dismountPlayer(.., capture = true)`'s teleports: for each other side of the carriage that the player is not in, the player
 /// goes to its pivot (else its position anchor); a side with neither is skipped. The player is sent through them in order, so
 /// the last is where they end up (and each sets the portal cooldown and awards `TRAIN_PORTAL`).
-pub fn dismount_teleports<'a>(player_dimension: &str, this_dimension: &str, others: &[OtherSide<'a>]) -> Vec<(&'a str, [f64; 3])> {
+pub fn dismount_teleports<'a>(
+    player_dimension: &str,
+    this_dimension: &str,
+    others: &[OtherSide<'a>],
+) -> Vec<(&'a str, [f64; 3])> {
     others
         .iter()
         .filter(|o| o.dimension != this_dimension && o.dimension != player_dimension)
@@ -223,7 +240,10 @@ mod tests {
         // East: coordinate = -local.x.
         assert!(block_hidden(Dir::East, [2, 0, 0], -1, i32::MAX));
         assert!(!block_hidden(Dir::East, [0, 0, 0], -1, i32::MAX));
-        assert!(block_hidden(Dir::East, [1, 0, 0], -1, i32::MAX) == (local_coord(Dir::East, [1, 0, 0]) <= -1));
+        assert!(
+            block_hidden(Dir::East, [1, 0, 0], -1, i32::MAX)
+                == (local_coord(Dir::East, [1, 0, 0]) <= -1)
+        );
     }
 
     #[test]
@@ -243,7 +263,10 @@ mod tests {
         assert_eq!(avg, 8);
         assert!(slice.iter().all(|c| c[2] == 0));
         // No seam, no slice.
-        assert_eq!(seam_slice(Dir::East, blocks, i32::MIN, i32::MAX), (Vec::new(), 0));
+        assert_eq!(
+            seam_slice(Dir::East, blocks, i32::MIN, i32::MAX),
+            (Vec::new(), 0)
+        );
     }
 
     fn seats() -> Vec<Pos> {
@@ -254,10 +277,34 @@ mod tests {
     #[test]
     fn a_saved_passenger_sits_down_when_its_seat_comes_into_view() {
         let saved = BTreeMap::from([
-            (0, Saved { player: false, in_this_dimension: false }),
-            (1, Saved { player: false, in_this_dimension: false }),
-            (2, Saved { player: true, in_this_dimension: false }),
-            (7, Saved { player: false, in_this_dimension: false }),
+            (
+                0,
+                Saved {
+                    player: false,
+                    in_this_dimension: false,
+                },
+            ),
+            (
+                1,
+                Saved {
+                    player: false,
+                    in_this_dimension: false,
+                },
+            ),
+            (
+                2,
+                Saved {
+                    player: true,
+                    in_this_dimension: false,
+                },
+            ),
+            (
+                7,
+                Saved {
+                    player: false,
+                    in_this_dimension: false,
+                },
+            ),
         ]);
         // Showing coordinates 0 and below: seats 0 and 1 (coordinates 0 and -3) are in, seat 2 (2) is out.
         let out = passenger_loadout(Dir::East, i32::MIN, 1, &seats(), &saved, &[]);
@@ -268,31 +315,74 @@ mod tests {
         assert_eq!(out.sit, vec![0, 1]);
         assert_eq!(out.forget, vec![0, 1, 2]);
         // A player saved here does sit.
-        let here = BTreeMap::from([(2, Saved { player: true, in_this_dimension: true })]);
-        assert_eq!(passenger_loadout(Dir::East, i32::MIN, i32::MAX, &seats(), &here, &[]).sit, vec![2]);
+        let here = BTreeMap::from([(
+            2,
+            Saved {
+                player: true,
+                in_this_dimension: true,
+            },
+        )]);
+        assert_eq!(
+            passenger_loadout(Dir::East, i32::MIN, i32::MAX, &seats(), &here, &[]).sit,
+            vec![2]
+        );
     }
 
     #[test]
     fn a_rider_whose_seat_leaves_the_visible_part_is_put_off() {
         let riders = [
-            Rider { id: 1, player: true, seat: [3, 1, 0], seat_index: Some(1) },
-            Rider { id: 2, player: false, seat: [0, 1, 0], seat_index: Some(0) },
-            Rider { id: 3, player: false, seat: [3, 1, 0], seat_index: None },
+            Rider {
+                id: 1,
+                player: true,
+                seat: [3, 1, 0],
+                seat_index: Some(1),
+            },
+            Rider {
+                id: 2,
+                player: false,
+                seat: [0, 1, 0],
+                seat_index: Some(0),
+            },
+            Rider {
+                id: 3,
+                player: false,
+                seat: [3, 1, 0],
+                seat_index: None,
+            },
         ];
         // Showing coordinates -1 and over: seat 1 (-3) is out; seat 0 (0) and seat 2 (2) are in.
         let out = passenger_loadout(Dir::East, -1, i32::MAX, &seats(), &BTreeMap::new(), &riders);
         assert_eq!(out.put_off, vec![(1, 1, true)]);
         // A rider the carriage has no seat index for stays (`!mapping.containsKey`).
-        let out = passenger_loadout(Dir::East, -1, i32::MAX, &seats(), &BTreeMap::new(), &riders[2..]);
+        let out = passenger_loadout(
+            Dir::East,
+            -1,
+            i32::MAX,
+            &seats(),
+            &BTreeMap::new(),
+            &riders[2..],
+        );
         assert!(out.put_off.is_empty());
     }
 
     #[test]
     fn a_player_put_off_goes_to_the_other_dimension_s_pivot_or_anchor() {
         let others = [
-            OtherSide { dimension: "minecraft:the_nether", pivot: Some([1.0, 2.0, 3.0]), position_anchor: Some([9.0, 9.0, 9.0]) },
-            OtherSide { dimension: "minecraft:overworld", pivot: None, position_anchor: Some([4.0, 5.0, 6.0]) },
-            OtherSide { dimension: "minecraft:the_end", pivot: None, position_anchor: None },
+            OtherSide {
+                dimension: "minecraft:the_nether",
+                pivot: Some([1.0, 2.0, 3.0]),
+                position_anchor: Some([9.0, 9.0, 9.0]),
+            },
+            OtherSide {
+                dimension: "minecraft:overworld",
+                pivot: None,
+                position_anchor: Some([4.0, 5.0, 6.0]),
+            },
+            OtherSide {
+                dimension: "minecraft:the_end",
+                pivot: None,
+                position_anchor: None,
+            },
         ];
         // The carriage's own side (the overworld) is skipped, and so is a side with nowhere to put the player.
         let tp = dismount_teleports("minecraft:overworld", "minecraft:overworld", &others);

@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use super::package::{Big, Context, Contents, OrderData, SLOTS, Summary, empty_contents};
+use super::package::{Big, Contents, Context, OrderData, SLOTS, Summary, empty_contents};
 
 /// One package of an order, as the helper reads it.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,7 +41,9 @@ pub struct Helper<K> {
 
 impl<K> Default for Helper<K> {
     fn default() -> Self {
-        Self { collected: BTreeMap::new() }
+        Self {
+            collected: BTreeMap::new(),
+        }
     }
 }
 
@@ -77,7 +79,9 @@ impl<K: PartialEq + Clone> Helper<K> {
                 break;
             }
             for index in 0..1000 {
-                let Some(found) = fragments.iter().find(|f| f.order.link_index == link && f.order.fragment_index == index)
+                let Some(found) = fragments
+                    .iter()
+                    .find(|f| f.order.link_index == link && f.order.fragment_index == index)
                 else {
                     return false;
                 };
@@ -92,7 +96,12 @@ impl<K: PartialEq + Clone> Helper<K> {
 
     /// `repack`: the packages that leave for a completed order. `max` is an item's stack size,
     /// `random` is `RandomSource.nextInt()` (the order id of a recipe's box).
-    pub fn repack(&self, order_id: i32, max: &dyn Fn(&K) -> u32, random: &mut dyn FnMut() -> i32) -> Vec<OutBox<K>> {
+    pub fn repack(
+        &self,
+        order_id: i32,
+        max: &dyn Fn(&K) -> u32,
+        random: &mut dyn FnMut() -> i32,
+    ) -> Vec<OutBox<K>> {
         let mut exporting: Vec<OutBox<K>> = Vec::new();
         let mut address = String::new();
         let mut order_context: Option<Context<K>> = None;
@@ -164,17 +173,31 @@ impl<K: PartialEq + Clone> Helper<K> {
             if slot < SLOTS {
                 continue;
             }
-            exporting.push(OutBox { contents: std::mem::replace(&mut target, empty_contents()), count: 1, address: String::new(), order: None });
+            exporting.push(OutBox {
+                contents: std::mem::replace(&mut target, empty_contents()),
+                count: 1,
+                address: String::new(),
+                order: None,
+            });
             slot = 0;
         }
         if target.iter().any(Option::is_some) {
-            exporting.push(OutBox { contents: target, count: 1, address: String::new(), order: None });
+            exporting.push(OutBox {
+                contents: target,
+                count: 1,
+                address: String::new(),
+                order: None,
+            });
         }
 
         let last = exporting.len().saturating_sub(1);
         for (index, boxed) in exporting.iter_mut().enumerate() {
             boxed.address.clone_from(&address);
-            let outbound = if index == last { order_context.clone() } else { None };
+            let outbound = if index == last {
+                order_context.clone()
+            } else {
+                None
+            };
             if boxed.order.is_none() {
                 boxed.order = Some(OrderData {
                     order_id,
@@ -223,7 +246,9 @@ fn repack_based_on_recipes<K: PartialEq + Clone>(
                 is_final_link: true,
                 fragment_index: 0,
                 is_final: true,
-                context: Some(Context::single_recipe(craft.pattern.iter().map(|(k, _)| (k.clone(), 1)).collect())),
+                context: Some(Context::single_recipe(
+                    craft.pattern.iter().map(|(k, _)| (k.clone(), 1)).collect(),
+                )),
             }),
         });
     }
@@ -235,9 +260,23 @@ mod tests {
     use super::*;
     use crate::rules::package::Craft;
 
-    fn fragment(order_id: i32, link: i32, index: i32, final_link: bool, is_final: bool, contents: &[(&'static str, u32)]) -> Fragment<&'static str> {
+    fn fragment(
+        order_id: i32,
+        link: i32,
+        index: i32,
+        final_link: bool,
+        is_final: bool,
+        contents: &[(&'static str, u32)],
+    ) -> Fragment<&'static str> {
         Fragment {
-            order: OrderData { order_id, link_index: link, is_final_link: final_link, fragment_index: index, is_final, context: None },
+            order: OrderData {
+                order_id,
+                link_index: link,
+                is_final_link: final_link,
+                fragment_index: index,
+                is_final,
+                context: None,
+            },
             address: "Base".to_owned(),
             contents: contents.to_vec(),
         }
@@ -251,26 +290,50 @@ mod tests {
     fn an_order_is_complete_when_every_fragment_of_every_link_is_there() {
         let mut helper = Helper::default();
         // Link 0 has two fragments, link 1 (the final one) has one.
-        assert_eq!(helper.add_fragment(fragment(5, 0, 0, false, false, &[("iron", 4)])), None);
-        assert_eq!(helper.add_fragment(fragment(5, 1, 0, true, true, &[("gold", 2)])), None);
+        assert_eq!(
+            helper.add_fragment(fragment(5, 0, 0, false, false, &[("iron", 4)])),
+            None
+        );
+        assert_eq!(
+            helper.add_fragment(fragment(5, 1, 0, true, true, &[("gold", 2)])),
+            None
+        );
         // The second fragment of link 0 completes it, whatever order they arrive in.
-        assert_eq!(helper.add_fragment(fragment(5, 0, 1, false, true, &[("iron", 3)])), Some(5));
+        assert_eq!(
+            helper.add_fragment(fragment(5, 0, 1, false, true, &[("iron", 3)])),
+            Some(5)
+        );
     }
 
     #[test]
     fn a_missing_fragment_keeps_the_order_waiting() {
         let mut helper = Helper::default();
-        assert_eq!(helper.add_fragment(fragment(1, 0, 0, true, false, &[("iron", 1)])), None);
-        assert_eq!(helper.add_fragment(fragment(1, 0, 2, true, true, &[("iron", 1)])), None);
+        assert_eq!(
+            helper.add_fragment(fragment(1, 0, 0, true, false, &[("iron", 1)])),
+            None
+        );
+        assert_eq!(
+            helper.add_fragment(fragment(1, 0, 2, true, true, &[("iron", 1)])),
+            None
+        );
         // Another order's fragments don't count.
-        assert_eq!(helper.add_fragment(fragment(2, 0, 1, true, true, &[("iron", 1)])), None);
-        assert_eq!(helper.add_fragment(fragment(1, 0, 1, true, false, &[("iron", 1)])), Some(1));
+        assert_eq!(
+            helper.add_fragment(fragment(2, 0, 1, true, true, &[("iron", 1)])),
+            None
+        );
+        assert_eq!(
+            helper.add_fragment(fragment(1, 0, 1, true, false, &[("iron", 1)])),
+            Some(1)
+        );
     }
 
     #[test]
     fn a_box_without_an_order_id_is_never_collected() {
         let mut helper = Helper::default();
-        assert_eq!(helper.add_fragment(fragment(-1, 0, 0, true, true, &[("iron", 1)])), None);
+        assert_eq!(
+            helper.add_fragment(fragment(-1, 0, 0, true, true, &[("iron", 1)])),
+            None
+        );
         assert!(helper.fragments(-1).is_empty());
     }
 
@@ -288,7 +351,10 @@ mod tests {
         assert_eq!(boxed.contents[1], Some(("iron", 20)));
         assert_eq!(boxed.contents[2], Some(("gold", 5)));
         let order = boxed.order.as_ref().unwrap();
-        assert_eq!((order.order_id, order.link_index, order.fragment_index), (1, 0, 0));
+        assert_eq!(
+            (order.order_id, order.link_index, order.fragment_index),
+            (1, 0, 0)
+        );
         assert!(order.is_final && order.is_final_link);
     }
 
@@ -297,7 +363,10 @@ mod tests {
         let mut helper = Helper::default();
         let stacks: Vec<(&'static str, u32)> = vec![("iron", 64); 10];
         let mut first = fragment(3, 0, 0, true, true, &stacks);
-        first.order.context = Some(Context { stacks: vec![("iron", 640)], crafts: Vec::new() });
+        first.order.context = Some(Context {
+            stacks: vec![("iron", 640)],
+            crafts: Vec::new(),
+        });
         assert_eq!(helper.add_fragment(first), Some(3));
         let out = helper.repack(3, &max, &mut || 0);
         assert_eq!(out.len(), 2);
@@ -310,23 +379,46 @@ mod tests {
     #[test]
     fn the_ordered_stacks_decide_the_slots() {
         let mut helper = Helper::default();
-        let mut first = fragment(4, 0, 0, true, true, &[("iron", 10), ("gold", 6), ("egg", 20)]);
+        let mut first = fragment(
+            4,
+            0,
+            0,
+            true,
+            true,
+            &[("iron", 10), ("gold", 6), ("egg", 20)],
+        );
         // The customer asked for the eggs first, then 6 gold, then the iron.
-        first.order.context = Some(Context { stacks: vec![("egg", 20), ("gold", 6), ("iron", 10)], crafts: Vec::new() });
+        first.order.context = Some(Context {
+            stacks: vec![("egg", 20), ("gold", 6), ("iron", 10)],
+            crafts: Vec::new(),
+        });
         helper.add_fragment(first);
         let out = helper.repack(4, &max, &mut || 0);
         let slots: Vec<_> = out[0].contents.iter().flatten().cloned().collect();
         // Eggs stack to 16: 16 and 4, then the gold, then the iron.
-        assert_eq!(slots, vec![("egg", 16), ("egg", 4), ("gold", 6), ("iron", 10)]);
+        assert_eq!(
+            slots,
+            vec![("egg", 16), ("egg", 4), ("gold", 6), ("iron", 10)]
+        );
     }
 
     #[test]
     fn a_crafting_order_is_split_into_recipe_boxes() {
         let mut helper = Helper::default();
-        let mut first = fragment(9, 0, 0, true, true, &[("planks", 9), ("stick", 3), ("junk", 1)]);
+        let mut first = fragment(
+            9,
+            0,
+            0,
+            true,
+            true,
+            &[("planks", 9), ("stick", 3), ("junk", 1)],
+        );
         first.order.context = Some(Context {
             stacks: vec![("planks", 6), ("stick", 2)],
-            crafts: vec![Craft { pattern: vec![("planks", 1), ("planks", 1), ("stick", 1)], count: 3 }],
+            crafts: vec![Craft {
+                pattern: vec![("planks", 1), ("planks", 1), ("stick", 1)],
+                count: 3,
+            }],
         });
         helper.add_fragment(first);
         let mut ids = [100, 101].into_iter();
@@ -335,10 +427,20 @@ mod tests {
         // left (3 planks and the junk) in a plain box.
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].count, 3);
-        assert_eq!(out[0].contents[..3], [Some(("planks", 1)), Some(("planks", 1)), Some(("stick", 1))]);
+        assert_eq!(
+            out[0].contents[..3],
+            [Some(("planks", 1)), Some(("planks", 1)), Some(("stick", 1))]
+        );
         let recipe_order = out[0].order.as_ref().unwrap();
         assert_eq!(recipe_order.order_id, 100);
-        assert_eq!(recipe_order.context, Some(Context::single_recipe(vec![("planks", 1), ("planks", 1), ("stick", 1)])));
+        assert_eq!(
+            recipe_order.context,
+            Some(Context::single_recipe(vec![
+                ("planks", 1),
+                ("planks", 1),
+                ("stick", 1)
+            ]))
+        );
         let rest: Vec<_> = out[1].contents.iter().flatten().cloned().collect();
         assert_eq!(rest, vec![("planks", 3), ("junk", 1)]);
         assert_eq!(out[1].order.as_ref().unwrap().order_id, 9);
@@ -350,7 +452,10 @@ mod tests {
         let mut first = fragment(2, 0, 0, true, true, &[("planks", 3), ("stick", 1)]);
         first.order.context = Some(Context {
             stacks: vec![("planks", 5)],
-            crafts: vec![Craft { pattern: vec![("planks", 1), ("stick", 1)], count: 5 }],
+            crafts: vec![Craft {
+                pattern: vec![("planks", 1), ("stick", 1)],
+                count: 5,
+            }],
         });
         helper.add_fragment(first);
         let out = helper.repack(2, &max, &mut || 0);

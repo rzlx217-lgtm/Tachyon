@@ -233,11 +233,8 @@ pub fn find_tree(world: &mut impl World, pos: Pos, broken: Class) -> Tree {
     let mut attachments: Vec<Pos> = Vec::new();
     let mut visited: HashSet<Pos> = HashSet::new();
     visited.insert(pos);
-    let mut frontier: std::collections::VecDeque<Pos> = between(
-        offset(pos, [-1, 0, -1]),
-        offset(pos, [1, 1, 1]),
-    )
-    .into();
+    let mut frontier: std::collections::VecDeque<Pos> =
+        between(offset(pos, [-1, 0, -1]), offset(pos, [1, 1, 1])).into();
 
     // All logs and roots.
     let mut has_roots = false;
@@ -252,7 +249,9 @@ pub fn find_tree(world: &mut impl World, pos: Pos, broken: Class) -> Tree {
             continue;
         }
         logs.push(current);
-        for_neighbours(current, &mut visited, Search::Up, |p, _| frontier.push_back(p));
+        for_neighbours(current, &mut visited, Search::Up, |p, _| {
+            frontier.push_back(p)
+        });
     }
 
     visited.clear();
@@ -403,7 +402,9 @@ mod tests {
     fn a_cut_with_more_trunk_beside_it_leaves_the_tree() {
         // Two logs side by side at the layer above the cut, with a log under one of them.
         let mut w = Blocks::default();
-        w.put([0, 1, 0], LOG).put([1, 1, 0], LOG).put([1, 0, 0], LOG);
+        w.put([0, 1, 0], LOG)
+            .put([1, 1, 0], LOG)
+            .put([1, 0, 0], LOG);
         assert_eq!(find_tree(&mut w, [0, 0, 0], LOG), Tree::default());
     }
 
@@ -428,7 +429,9 @@ mod tests {
     fn leaves_further_from_the_trunk_than_their_neighbour_follow() {
         let mut w = Blocks::default();
         w.put([0, 1, 0], LOG);
-        w.put([1, 1, 0], leaf(1)).put([2, 1, 0], leaf(2)).put([3, 1, 0], leaf(3));
+        w.put([1, 1, 0], leaf(1))
+            .put([2, 1, 0], leaf(2))
+            .put([3, 1, 0], leaf(3));
         // A leaf closer to a log than the one before it is another tree's.
         w.put([4, 1, 0], leaf(1));
         let tree = find_tree(&mut w, [0, 0, 0], LOG);
@@ -454,7 +457,9 @@ mod tests {
             non_decaying: 2,
             ..Class::NOTHING
         };
-        w.put([1, 2, 0], cap).put([2, 2, 0], cap).put([3, 2, 0], cap);
+        w.put([1, 2, 0], cap)
+            .put([2, 2, 0], cap)
+            .put([3, 2, 0], cap);
         let tree = find_tree(&mut w, [0, 0, 0], LOG);
         // Within 2 blocks of the cut, sideways: the third is too far.
         assert_eq!(tree.leaves.len(), 2);
@@ -495,7 +500,9 @@ mod tests {
             ..Class::NOTHING
         };
         let mut w = Blocks::default();
-        w.put([0, 1, 0], chorus).put([0, 2, 0], chorus).put([1, 2, 0], chorus);
+        w.put([0, 1, 0], chorus)
+            .put([0, 2, 0], chorus)
+            .put([1, 2, 0], chorus);
         w.put([0, 2, 1], chorus).put([5, 5, 5], chorus);
         let tree = find_tree(&mut w, [0, 0, 0], chorus);
         assert_eq!(tree.logs.len(), 4);

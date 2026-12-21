@@ -12,14 +12,14 @@
 //!   not in the placement state.
 //! - A lamp gives its signal as a weak one only (`getDirectSignal` is not overridden in Create).
 
-use create_kinetics::rules::rose_quartz_lamp::{
-    Lamp, Reaction, Step, cluster, distance_to_powered, lighting, lit, react, scheduled_tick,
-    signal as lamp_signal,
-};
-use create_kinetics::Pos;
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
     Compound, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, PlaceBlockEvent, UseItemOnEvent,
+};
+use create_kinetics::Pos;
+use create_kinetics::rules::rose_quartz_lamp::{
+    Lamp, Reaction, Step, cluster, distance_to_powered, lighting, lit, react, scheduled_tick,
+    signal as lamp_signal,
 };
 
 use super::diodes_signal as signal;
@@ -41,7 +41,12 @@ fn flag(host: &dyn Host, pos: Pos, key: &str) -> bool {
 }
 
 fn set(host: &mut dyn Host, pos: Pos, key: &str, value: bool) {
-    host.set_block_property_with(pos, key, if value { "true" } else { "false" }, UPDATE_CLIENTS);
+    host.set_block_property_with(
+        pos,
+        key,
+        if value { "true" } else { "false" },
+        UPDATE_CLIENTS,
+    );
 }
 
 fn read(host: &dyn Host, pos: Pos) -> Lamp {
@@ -218,11 +223,23 @@ mod tests {
             ("powering", BOOL),
         ]);
         level.block(&[("mode", &["compare", "subtract"]), ("powered", BOOL)]);
-        let lit = level.find(&[("activate", "false"), ("powered", "true"), ("powering", "true")]);
-        let dim = level.find(&[("activate", "true"), ("powered", "true"), ("powering", "false")]);
+        let lit = level.find(&[
+            ("activate", "false"),
+            ("powered", "true"),
+            ("powering", "true"),
+        ]);
+        let dim = level.find(&[
+            ("activate", "true"),
+            ("powered", "true"),
+            ("powering", "false"),
+        ]);
         assert_eq!(lamp_state(&level, lit), Some(true));
         assert_eq!(lamp_state(&level, dim), Some(false));
-        let diode = level.find(&[("facing", "north"), ("powered", "true"), ("powering", "true")]);
+        let diode = level.find(&[
+            ("facing", "north"),
+            ("powered", "true"),
+            ("powering", "true"),
+        ]);
         assert_eq!(lamp_state(&level, diode), None);
         // A comparator is the block with a `mode` that takes `compare`.
         let comparator = level.find(&[("mode", "compare"), ("powered", "false")]);

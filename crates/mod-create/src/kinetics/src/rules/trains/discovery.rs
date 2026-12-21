@@ -27,7 +27,11 @@ fn same_ends(a: &[DiscoveredLocation], b: &[DiscoveredLocation]) -> bool {
 
 /// `tracked`: the glue has the block among the track it added. `known`: the ends it had when it was added. `current`: the
 /// ends the block gives now (`getConnected(pos, state, false, null)`).
-pub fn registration(tracked: bool, known: Option<&[DiscoveredLocation]>, current: &[DiscoveredLocation]) -> Registration {
+pub fn registration(
+    tracked: bool,
+    known: Option<&[DiscoveredLocation]>,
+    current: &[DiscoveredLocation],
+) -> Registration {
     match (tracked, known) {
         (false, _) | (true, None) => Registration::Add,
         (true, Some(known)) if same_ends(known, current) => Registration::Keep,
@@ -70,7 +74,10 @@ mod tests {
     #[test]
     fn a_block_nobody_added_is_added() {
         // Reproduces the play-test: a `/fill`ed block is tracked by nobody, and nothing used to add it.
-        assert_eq!(registration(false, None, &[at(0.0), at(1.0)]), Registration::Add);
+        assert_eq!(
+            registration(false, None, &[at(0.0), at(1.0)]),
+            Registration::Add
+        );
     }
 
     #[test]
@@ -81,20 +88,32 @@ mod tests {
     #[test]
     fn a_block_put_back_after_removal_is_added_again() {
         // Removal drops it from the tracked set and the known ends; discovery then sees it as new.
-        assert_eq!(registration(false, None, &[at(0.0), at(1.0)]), Registration::Add);
+        assert_eq!(
+            registration(false, None, &[at(0.0), at(1.0)]),
+            Registration::Add
+        );
     }
 
     #[test]
     fn unchanged_ends_keep_the_node() {
         let known = [at(0.0), at(1.0)];
-        assert_eq!(registration(true, Some(&known), &[at(1.0), at(0.0)]), Registration::Keep);
+        assert_eq!(
+            registration(true, Some(&known), &[at(1.0), at(0.0)]),
+            Registration::Keep
+        );
     }
 
     #[test]
     fn changed_ends_retrack() {
         let known = [at(0.0), at(1.0)];
-        assert_eq!(registration(true, Some(&known), &[at(0.0), at(2.0)]), Registration::Retrack);
-        assert_eq!(registration(true, Some(&known), &[at(0.0)]), Registration::Retrack);
+        assert_eq!(
+            registration(true, Some(&known), &[at(0.0), at(2.0)]),
+            Registration::Retrack
+        );
+        assert_eq!(
+            registration(true, Some(&known), &[at(0.0)]),
+            Registration::Retrack
+        );
     }
 
     #[test]

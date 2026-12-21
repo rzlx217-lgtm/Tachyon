@@ -28,7 +28,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use create_kinetics::rules::actor::{Carrier, Structure};
-use create_kinetics::rules::cart_assembler::{self as rules, Heading, Hold, Mode, Stall, FurnaceFuel};
+use create_kinetics::rules::cart_assembler::{
+    self as rules, FurnaceFuel, Heading, Hold, Mode, Stall,
+};
 use create_kinetics::rules::solid::Solid;
 use create_kinetics::{Axis, Pos};
 
@@ -74,7 +76,9 @@ struct Runtime {
 static RUNTIMES: LazyLock<Mutex<HashMap<u32, Runtime>>> = LazyLock::new(Default::default);
 
 fn runtimes() -> std::sync::MutexGuard<'static, HashMap<u32, Runtime>> {
-    RUNTIMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct Run;
@@ -108,7 +112,9 @@ pub fn heading_of(carrier: u32) -> Option<f32> {
 /// The cart a coupled structure's carrier has as a partner, and whether `cart` is one of the pair
 /// (`MinecartController.isCoupledThroughContraption`).
 pub fn is_coupled_through_contraption(cart: u32) -> bool {
-    runtimes().values().any(|rt| rt.coupled && (rt.cart == Some(cart) || rt.partner == Some(cart)))
+    runtimes()
+        .values()
+        .any(|rt| rt.coupled && (rt.cart == Some(cart) || rt.partner == Some(cart)))
 }
 
 /// The partner cart of the coupled structure on `carrier`.
@@ -121,14 +127,24 @@ pub fn partner_of(carrier: u32) -> Option<u32> {
 pub fn fill_shapes(host: &mut dyn Host, cell: Pos, moving: &engine::Moving) -> bool {
     let dimension = host.dimension();
     let server = host.new_server();
-    let Some(level) = server.level(dimension) else { return false };
-    solid::shapes::fill(&*server, level, cell, moving.blocks.iter().map(|b| &b.state))
+    let Some(level) = server.level(dimension) else {
+        return false;
+    };
+    solid::shapes::fill(
+        &*server,
+        level,
+        cell,
+        moving.blocks.iter().map(|b| &b.state),
+    )
 }
 
 impl Runtime {
     fn load(host: &mut dyn Host, carrier: u32) -> Option<Runtime> {
         let dimension = host.dimension();
-        let nbt = carts::DATA.get_existing(host.new_server(), Holder::Entity(carrier)).ok().flatten()?;
+        let nbt = carts::DATA
+            .get_existing(host.new_server(), Holder::Entity(carrier))
+            .ok()
+            .flatten()?;
         let carried = carts::read(&nbt)?;
         let view = carts::VIEW
             .get_existing(host.new_server(), Holder::Entity(carrier))
@@ -139,7 +155,12 @@ impl Runtime {
         let extent = live.moving.extent();
         let start = carried.start_yaw.unwrap_or(carried.initial_yaw) as f32;
         Some(Runtime {
-            entity: ModBlockEntity { id: "create:cart_contraption".to_owned(), nbt, items: Vec::new(), data: Vec::new() },
+            entity: ModBlockEntity {
+                id: "create:cart_contraption".to_owned(),
+                nbt,
+                items: Vec::new(),
+                data: Vec::new(),
+            },
             view,
             live,
             solid: None,
@@ -161,7 +182,11 @@ impl Runtime {
     /// Writes the structure back into the carrier's attachments after an actor changed it.
     fn persist(&mut self, host: &mut dyn Host, carrier: u32) {
         let server = host.new_server();
-        let _ = carts::DATA.set(&mut *server, Holder::Entity(carrier), self.entity.nbt.clone());
+        let _ = carts::DATA.set(
+            &mut *server,
+            Holder::Entity(carrier),
+            self.entity.nbt.clone(),
+        );
         self.write_view(host, carrier, true);
     }
 
@@ -169,7 +194,10 @@ impl Runtime {
     fn write_view(&mut self, host: &mut dyn Host, carrier: u32, structure_changed: bool) {
         let mut view = self.view.clone();
         if structure_changed {
-            view.insert("Contraption".into(), Tag::Compound(self.live.moving.to_nbt(true)));
+            view.insert(
+                "Contraption".into(),
+                Tag::Compound(self.live.moving.to_nbt(true)),
+            );
         }
         match self.partner {
             Some(p) => {
@@ -188,7 +216,9 @@ impl Runtime {
 
 /// One server tick of the structure on `carrier` (which rides a cart). Called from the carrier's entity tick.
 pub fn tick(host: &mut dyn Host, carrier: u32) {
-    let Some(cart) = host.vehicle_of(carrier) else { return };
+    let Some(cart) = host.vehicle_of(carrier) else {
+        return;
+    };
     let Some(existing) = runtimes().remove(&carrier) else {
         // First sight: load now, work from the next tick.
         if let Some(rt) = Runtime::load(host, carrier) {
@@ -212,14 +242,23 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     let dimension = host.dimension();
     let key = key_of(carrier);
     let now = util::game_time(host);
-    let Some(carrier_at) = position(host, carrier) else { return };
-    let at = [carrier_at[0], carrier_at[1] - f64::from(CARRIER_LIFT), carrier_at[2]];
+    let Some(carrier_at) = position(host, carrier) else {
+        return;
+    };
+    let at = [
+        carrier_at[0],
+        carrier_at[1] - f64::from(CARRIER_LIFT),
+        carrier_at[2],
+    ];
     let cart_at = position(host, cart).unwrap_or(carrier_at);
 
     // The partner of a coupled structure.
     if rt.coupled && (rt.partner.is_none() || rt.ticks % PARTNER_EVERY == 0) {
         let partners = coupling::partners_of(host, cart);
-        let next = rt.partner.filter(|p| partners.contains(p)).or_else(|| partners.first().copied());
+        let next = rt
+            .partner
+            .filter(|p| partners.contains(p))
+            .or_else(|| partners.first().copied());
         if next != rt.partner {
             rt.partner = next;
             rt.write_view(host, carrier, false);
@@ -233,7 +272,14 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
         (true, Some(second)) => rt.heading.step_coupled(cart_at, second, true),
         // `getCoupledCartsIfPresent() == null`: the heading stays.
         (true, None) => rt.heading.prev_yaw = rt.heading.yaw,
-        (false, _) => rotating = rt.heading.step(at, rt.width, rt.mode == Mode::RotationLocked, rt.stall.stalled),
+        (false, _) => {
+            rotating = rt.heading.step(
+                at,
+                rt.width,
+                rt.mode == Mode::RotationLocked,
+                rt.stall.stalled,
+            )
+        }
     }
 
     // `tickActors`, unless `ROTATE_PAUSED` and turning.
@@ -241,14 +287,28 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     let yaw = f64::from(rt.heading.yaw);
     let origin = |_: f64| [at[0] - 0.5, at[1], at[2] - 0.5];
     let angle = |_: f64| initial - yaw;
-    let pose = Pose::Oriented { origin: &origin, angle: &angle };
+    let pose = Pose::Oriented {
+        origin: &origin,
+        angle: &angle,
+    };
     let mut stalled = rt.stall.stalled;
     if rules::actors_tick(rt.mode, rotating) {
-        stalled = actor::tick(host, key, &mut rt.entity, &pose, now, Carrier::Minecart, Structure::Other);
+        stalled = actor::tick(
+            host,
+            key,
+            &mut rt.entity,
+            &pose,
+            now,
+            Carrier::Minecart,
+            Structure::Other,
+        );
     }
 
     // A stalled structure holds its cart.
-    let velocity = host.entity(cart).and_then(|e| host.entity_velocity(e)).unwrap_or([0.0; 3]);
+    let velocity = host
+        .entity(cart)
+        .and_then(|e| host.entity_velocity(e))
+        .unwrap_or([0.0; 3]);
     match rt.stall.step(stalled, velocity) {
         Hold::Free => {}
         Hold::Stop => {
@@ -266,7 +326,13 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     }
 
     // A furnace cart burns the structure's coal and is pushed.
-    if !stalled && host.entity(cart).and_then(|e| host.entity_kind(e)).as_deref() == Some("minecraft:furnace_minecart") {
+    if !stalled
+        && host
+            .entity(cart)
+            .and_then(|e| host.entity_kind(e))
+            .as_deref()
+            == Some("minecraft:furnace_minecart")
+    {
         if rt.ticks % FUEL_EVERY == 1 {
             rt.own_fuel = own_fuel(host, cart);
         }
@@ -292,7 +358,11 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
     }
 
     // The solid.
-    let cell = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let cell = [
+        at[0].floor() as i32,
+        at[1].floor() as i32,
+        at[2].floor() as i32,
+    ];
     let solid = solid_of(host, rt, cell);
     let prev = rt.prev.unwrap_or(at);
     rt.prev = Some(at);
@@ -306,13 +376,28 @@ fn step(host: &mut dyn Host, carrier: u32, cart: u32, rt: &mut Runtime) {
         pitch: h.pitch,
         prev_pitch: h.prev_pitch,
     };
-    registry::put(Side::Server, dimension, key, Entry { solid, anchor: rt.live.moving.anchor, sample, seen: now, token: 0 });
+    registry::put(
+        Side::Server,
+        dimension,
+        key,
+        Entry {
+            solid,
+            anchor: rt.live.moving.anchor,
+            sample,
+            seen: now,
+            token: 0,
+        },
+    );
 }
 
 /// A furnace cart's own `Fuel`, from its saved data.
 fn own_fuel(host: &mut dyn Host, cart: u32) -> i32 {
-    let Some(entity) = host.entity(cart) else { return 0 };
-    let Some(nbt) = host.entity_nbt(entity) else { return 0 };
+    let Some(entity) = host.entity(cart) else {
+        return 0;
+    };
+    let Some(nbt) = host.entity_nbt(entity) else {
+        return 0;
+    };
     match util::get(&nbt, "Fuel") {
         Some(Tag::Short(v)) => i32::from(*v),
         Some(Tag::Int(v)) => *v,
@@ -329,7 +414,11 @@ fn solid_of(host: &mut dyn Host, rt: &mut Runtime, cell: Pos) -> Arc<Solid> {
         }
     }
     fill_shapes(host, cell, &rt.live.moving);
-    let solid = Arc::new(solid::build_solid(&rt.live.moving, Some(Axis::Y), &solid::shapes::boxes_of));
+    let solid = Arc::new(solid::build_solid(
+        &rt.live.moving,
+        Some(Axis::Y),
+        &solid::shapes::boxes_of,
+    ));
     rt.solid = Some((token, solid.clone()));
     solid
 }

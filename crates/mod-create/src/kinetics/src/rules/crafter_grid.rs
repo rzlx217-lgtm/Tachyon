@@ -53,7 +53,10 @@ impl Phase {
 
     /// `read`: an unknown name is `IDLE`.
     pub fn from_name(name: &str) -> Self {
-        Self::ALL.into_iter().find(|p| p.name() == name).unwrap_or_default()
+        Self::ALL
+            .into_iter()
+            .find(|p| p.name() == name)
+            .unwrap_or_default()
     }
 }
 
@@ -66,7 +69,9 @@ pub struct Grid<S> {
 
 impl<S> Default for Grid<S> {
     fn default() -> Self {
-        Grid { cells: BTreeMap::new() }
+        Grid {
+            cells: BTreeMap::new(),
+        }
     }
 }
 
@@ -84,7 +89,9 @@ pub struct Stats {
 impl<S: Clone> Grid<S> {
     /// `new GroupedItems(stack)`: one cell at the origin.
     pub fn single(stack: Option<S>) -> Self {
-        Grid { cells: BTreeMap::from([((0, 0), stack)]) }
+        Grid {
+            cells: BTreeMap::from([((0, 0), stack)]),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -250,7 +257,10 @@ fn step(pos: Pos, dir: Dir) -> Pos {
 
 impl<S: Clone> World<S> {
     pub fn new(crafters: BTreeMap<Pos, Crafter<S>>) -> Self {
-        World { crafters, changed: BTreeSet::new() }
+        World {
+            crafters,
+            changed: BTreeSet::new(),
+        }
     }
 
     fn edit(&mut self, pos: Pos) -> Option<&mut Crafter<S>> {
@@ -314,7 +324,9 @@ impl<S: Clone> World<S> {
             crafters.push(current);
             visited.insert(current);
             let target = self.target_of(current);
-            if target != last && let Some(target) = target {
+            if target != last
+                && let Some(target) = target
+            {
                 frontier.push_back((target, Some(current)));
             }
             for preceding in self.preceding(current) {
@@ -323,7 +335,11 @@ impl<S: Clone> World<S> {
                 }
             }
         }
-        if (empty && !powered_start) || all_empty { None } else { Some(crafters) }
+        if (empty && !powered_start) || all_empty {
+            None
+        } else {
+            Some(crafters)
+        }
     }
 
     /// `getAllCraftersOfChain`.
@@ -335,7 +351,9 @@ impl<S: Clone> World<S> {
     /// it (or starts, if none).
     fn begin(&mut self, pos: Pos) {
         let first = self.preceding(pos).is_empty();
-        let Some(crafter) = self.edit(pos) else { return };
+        let Some(crafter) = self.edit(pos) else {
+            return;
+        };
         crafter.phase = Phase::Accepting;
         crafter.grid = Grid::single(crafter.slot.take());
         if first {
@@ -370,7 +388,10 @@ impl<S: Clone> World<S> {
     /// on (`WAITING`), it assembles.
     fn continue_if_all_preceding_finished(&mut self, pos: Pos) {
         let preceding = self.preceding(pos);
-        if preceding.iter().any(|p| self.crafters.get(p).map(|c| c.phase) != Some(Phase::Waiting)) {
+        if preceding
+            .iter()
+            .any(|p| self.crafters.get(p).map(|c| c.phase) != Some(Phase::Waiting))
+        {
             return;
         }
         if let Some(crafter) = self.edit(pos) {
@@ -381,7 +402,9 @@ impl<S: Clone> World<S> {
 
     /// `eject` of one crafter: what it holds drops, and it is idle again.
     fn eject(&mut self, pos: Pos, effects: &mut Vec<Effect<S>>) {
-        let Some(crafter) = self.edit(pos) else { return };
+        let Some(crafter) = self.edit(pos) else {
+            return;
+        };
         for stack in crafter.grid.cells.values().flatten() {
             effects.push(Effect::Drop(pos, stack.clone()));
         }
@@ -410,9 +433,15 @@ impl<S: Clone> World<S> {
             effects.extend(self.eject_whole_grid(pos));
             return;
         }
-        let Some(crafter) = self.crafters.get(&pos) else { return };
-        let cells: Vec<((i32, i32), Option<S>)> =
-            crafter.grid.cells.iter().map(|(k, v)| (*k, v.clone())).collect();
+        let Some(crafter) = self.crafters.get(&pos) else {
+            return;
+        };
+        let cells: Vec<((i32, i32), Option<S>)> = crafter
+            .grid
+            .cells
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
         let mut left: BTreeMap<(i32, i32), S> = BTreeMap::new();
         let mut inserted = Vec::new();
         for (cell, stack) in cells {
@@ -427,7 +456,9 @@ impl<S: Clone> World<S> {
                 },
             }
         }
-        let Some(crafter) = self.edit(pos) else { return };
+        let Some(crafter) = self.edit(pos) else {
+            return;
+        };
         for cell in &inserted {
             crafter.grid.cells.remove(cell);
         }
@@ -568,7 +599,9 @@ impl<S: Clone> World<S> {
     /// `countDown -= getCountDownSpeed()`; when it went below 0 it is set to 0 and the step is
     /// done (true).
     fn count_down(&mut self, pos: Pos, speed: i32) -> bool {
-        let Some(c) = self.edit(pos) else { return false };
+        let Some(c) = self.edit(pos) else {
+            return false;
+        };
         c.count_down -= speed;
         if c.count_down < 0 {
             c.count_down = 0;
@@ -596,7 +629,12 @@ mod tests {
 
     impl Game {
         fn new() -> Self {
-            Game { recipe_calls: 0, room: 99, inserted: Vec::new(), inventory: true }
+            Game {
+                recipe_calls: 0,
+                room: 99,
+                inserted: Vec::new(),
+                inventory: true,
+            }
         }
     }
 
@@ -714,11 +752,23 @@ mod tests {
         // The lower crafter's "b" went to the upper at (0, -1): below "a".
         assert_eq!(game.recipe_calls, 1);
         assert_eq!(game.inserted, vec!["result"]);
-        assert!(effects.iter().any(|e| matches!(e, Effect::Sound(_, Sound::Craft))));
-        assert!(effects.iter().any(|e| matches!(e, Effect::Sound(_, Sound::Click(_)))));
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::Sound(_, Sound::Craft)))
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::Sound(_, Sound::Click(_))))
+        );
         assert!(effects.iter().all(|e| !matches!(e, Effect::Drop(..))));
         for c in w.crafters.values() {
-            assert_eq!(c.phase, Phase::Idle, "ejected the whole grid, so idle again");
+            assert_eq!(
+                c.phase,
+                Phase::Idle,
+                "ejected the whole grid, so idle again"
+            );
             assert!(c.grid.is_empty());
         }
     }
@@ -765,7 +815,11 @@ mod tests {
         }
         let mut w = World::new(BTreeMap::from([(
             [0, 0, 0],
-            Crafter { speed: 16.0, slot: Some("milk"), ..Crafter::new(Dir::South, Pointing::Right) },
+            Crafter {
+                speed: 16.0,
+                slot: Some("milk"),
+                ..Crafter::new(Dir::South, Pointing::Right)
+            },
         )]));
         assert!(w.check_completed_recipe([0, 0, 0], false));
         w.tick([0, 0, 0], false, &mut Single);

@@ -25,8 +25,9 @@ use mod_api::{
     ClientHost, ClientPlayerLoggingInEvent, ClientPlayerLoggingOutEvent, ClientTickPostEvent,
     ConfigPath, DatapackSyncEvent, DrawContext, Flow, Hooks, ItemKey, ItemStack, ItemTooltipEvent,
     PanelEvent, PanelEventEvent, PanelStyle, RecipesReceivedEvent, Registrar, RegistrationContext,
-    ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenRenderInventoryMobEffectsEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, ServerHost, SettingSpec, Stack, Text,
+    ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderInventoryMobEffectsEvent, ScreenRenderPostEvent,
+    ServerHost, SettingSpec, Stack, Text,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
@@ -88,8 +89,15 @@ struct Page {
 /// A write the input hooks (read-only host) leave for the next client tick.
 #[derive(Clone, Debug)]
 enum Pending {
-    Transfer { recipe: String, max: bool },
-    Give { item: String, components: Option<String>, count: u32 },
+    Transfer {
+        recipe: String,
+        max: bool,
+    },
+    Give {
+        item: String,
+        components: Option<String>,
+        count: u32,
+    },
     UiClick,
 }
 
@@ -246,55 +254,250 @@ fn add_builtin_recipes(index: &mut RecipeIndex) {
     let brew_chains: &[(&str, &str, &str, &str)] = &[
         ("awkward", "minecraft:nether_wart", "water", "awkward"),
         ("mundane_redstone", "minecraft:redstone", "water", "mundane"),
-        ("mundane_glowstone", "minecraft:glowstone_dust", "water", "mundane"),
+        (
+            "mundane_glowstone",
+            "minecraft:glowstone_dust",
+            "water",
+            "mundane",
+        ),
         ("mundane_sugar", "minecraft:sugar", "water", "mundane"),
-        ("mundane_rabbit", "minecraft:rabbit_foot", "water", "mundane"),
-        ("mundane_melon", "minecraft:glistering_melon_slice", "water", "mundane"),
+        (
+            "mundane_rabbit",
+            "minecraft:rabbit_foot",
+            "water",
+            "mundane",
+        ),
+        (
+            "mundane_melon",
+            "minecraft:glistering_melon_slice",
+            "water",
+            "mundane",
+        ),
         ("mundane_spider", "minecraft:spider_eye", "water", "mundane"),
         ("mundane_magma", "minecraft:magma_cream", "water", "mundane"),
-        ("mundane_blaze", "minecraft:blaze_powder", "water", "mundane"),
+        (
+            "mundane_blaze",
+            "minecraft:blaze_powder",
+            "water",
+            "mundane",
+        ),
         ("mundane_ghast", "minecraft:ghast_tear", "water", "mundane"),
         ("thick", "minecraft:glowstone_dust", "awkward", "thick"),
-        ("weakness_water", "minecraft:fermented_spider_eye", "water", "weakness"),
-        ("long_weakness", "minecraft:redstone", "weakness", "long_weakness"),
+        (
+            "weakness_water",
+            "minecraft:fermented_spider_eye",
+            "water",
+            "weakness",
+        ),
+        (
+            "long_weakness",
+            "minecraft:redstone",
+            "weakness",
+            "long_weakness",
+        ),
         ("swiftness", "minecraft:sugar", "awkward", "swiftness"),
-        ("long_swiftness", "minecraft:redstone", "swiftness", "long_swiftness"),
-        ("strong_swiftness", "minecraft:glowstone_dust", "swiftness", "strong_swiftness"),
-        ("slowness_swift", "minecraft:fermented_spider_eye", "swiftness", "slowness"),
-        ("slowness_leap", "minecraft:fermented_spider_eye", "leaping", "slowness"),
-        ("long_slowness", "minecraft:redstone", "slowness", "long_slowness"),
-        ("strong_slowness", "minecraft:glowstone_dust", "slowness", "strong_slowness"),
+        (
+            "long_swiftness",
+            "minecraft:redstone",
+            "swiftness",
+            "long_swiftness",
+        ),
+        (
+            "strong_swiftness",
+            "minecraft:glowstone_dust",
+            "swiftness",
+            "strong_swiftness",
+        ),
+        (
+            "slowness_swift",
+            "minecraft:fermented_spider_eye",
+            "swiftness",
+            "slowness",
+        ),
+        (
+            "slowness_leap",
+            "minecraft:fermented_spider_eye",
+            "leaping",
+            "slowness",
+        ),
+        (
+            "long_slowness",
+            "minecraft:redstone",
+            "slowness",
+            "long_slowness",
+        ),
+        (
+            "strong_slowness",
+            "minecraft:glowstone_dust",
+            "slowness",
+            "strong_slowness",
+        ),
         ("leaping", "minecraft:rabbit_foot", "awkward", "leaping"),
-        ("long_leaping", "minecraft:redstone", "leaping", "long_leaping"),
-        ("strong_leaping", "minecraft:glowstone_dust", "leaping", "strong_leaping"),
-        ("healing", "minecraft:glistering_melon_slice", "awkward", "healing"),
-        ("strong_healing", "minecraft:glowstone_dust", "healing", "strong_healing"),
-        ("harming_heal", "minecraft:fermented_spider_eye", "healing", "harming"),
-        ("harming_poison", "minecraft:fermented_spider_eye", "poison", "harming"),
-        ("strong_harming", "minecraft:glowstone_dust", "harming", "strong_harming"),
+        (
+            "long_leaping",
+            "minecraft:redstone",
+            "leaping",
+            "long_leaping",
+        ),
+        (
+            "strong_leaping",
+            "minecraft:glowstone_dust",
+            "leaping",
+            "strong_leaping",
+        ),
+        (
+            "healing",
+            "minecraft:glistering_melon_slice",
+            "awkward",
+            "healing",
+        ),
+        (
+            "strong_healing",
+            "minecraft:glowstone_dust",
+            "healing",
+            "strong_healing",
+        ),
+        (
+            "harming_heal",
+            "minecraft:fermented_spider_eye",
+            "healing",
+            "harming",
+        ),
+        (
+            "harming_poison",
+            "minecraft:fermented_spider_eye",
+            "poison",
+            "harming",
+        ),
+        (
+            "strong_harming",
+            "minecraft:glowstone_dust",
+            "harming",
+            "strong_harming",
+        ),
         ("poison", "minecraft:spider_eye", "awkward", "poison"),
         ("long_poison", "minecraft:redstone", "poison", "long_poison"),
-        ("strong_poison", "minecraft:glowstone_dust", "poison", "strong_poison"),
-        ("regeneration", "minecraft:ghast_tear", "awkward", "regeneration"),
-        ("long_regeneration", "minecraft:redstone", "regeneration", "long_regeneration"),
-        ("strong_regeneration", "minecraft:glowstone_dust", "regeneration", "strong_regeneration"),
+        (
+            "strong_poison",
+            "minecraft:glowstone_dust",
+            "poison",
+            "strong_poison",
+        ),
+        (
+            "regeneration",
+            "minecraft:ghast_tear",
+            "awkward",
+            "regeneration",
+        ),
+        (
+            "long_regeneration",
+            "minecraft:redstone",
+            "regeneration",
+            "long_regeneration",
+        ),
+        (
+            "strong_regeneration",
+            "minecraft:glowstone_dust",
+            "regeneration",
+            "strong_regeneration",
+        ),
         ("strength", "minecraft:blaze_powder", "awkward", "strength"),
-        ("long_strength", "minecraft:redstone", "strength", "long_strength"),
-        ("strong_strength", "minecraft:glowstone_dust", "strength", "strong_strength"),
-        ("fire_resistance", "minecraft:magma_cream", "awkward", "fire_resistance"),
-        ("long_fire_resistance", "minecraft:redstone", "fire_resistance", "long_fire_resistance"),
-        ("water_breathing", "minecraft:pufferfish", "awkward", "water_breathing"),
-        ("long_water_breathing", "minecraft:redstone", "water_breathing", "long_water_breathing"),
-        ("night_vision", "minecraft:golden_carrot", "awkward", "night_vision"),
-        ("long_night_vision", "minecraft:redstone", "night_vision", "long_night_vision"),
-        ("invisibility", "minecraft:fermented_spider_eye", "night_vision", "invisibility"),
-        ("long_invisibility", "minecraft:redstone", "invisibility", "long_invisibility"),
-        ("turtle_master", "minecraft:turtle_helmet", "awkward", "turtle_master"),
-        ("long_turtle_master", "minecraft:redstone", "turtle_master", "long_turtle_master"),
-        ("strong_turtle_master", "minecraft:glowstone_dust", "turtle_master", "strong_turtle_master"),
-        ("slow_falling", "minecraft:phantom_membrane", "awkward", "slow_falling"),
-        ("long_slow_falling", "minecraft:redstone", "slow_falling", "long_slow_falling"),
-        ("wind_charged", "minecraft:breeze_rod", "awkward", "wind_charged"),
+        (
+            "long_strength",
+            "minecraft:redstone",
+            "strength",
+            "long_strength",
+        ),
+        (
+            "strong_strength",
+            "minecraft:glowstone_dust",
+            "strength",
+            "strong_strength",
+        ),
+        (
+            "fire_resistance",
+            "minecraft:magma_cream",
+            "awkward",
+            "fire_resistance",
+        ),
+        (
+            "long_fire_resistance",
+            "minecraft:redstone",
+            "fire_resistance",
+            "long_fire_resistance",
+        ),
+        (
+            "water_breathing",
+            "minecraft:pufferfish",
+            "awkward",
+            "water_breathing",
+        ),
+        (
+            "long_water_breathing",
+            "minecraft:redstone",
+            "water_breathing",
+            "long_water_breathing",
+        ),
+        (
+            "night_vision",
+            "minecraft:golden_carrot",
+            "awkward",
+            "night_vision",
+        ),
+        (
+            "long_night_vision",
+            "minecraft:redstone",
+            "night_vision",
+            "long_night_vision",
+        ),
+        (
+            "invisibility",
+            "minecraft:fermented_spider_eye",
+            "night_vision",
+            "invisibility",
+        ),
+        (
+            "long_invisibility",
+            "minecraft:redstone",
+            "invisibility",
+            "long_invisibility",
+        ),
+        (
+            "turtle_master",
+            "minecraft:turtle_helmet",
+            "awkward",
+            "turtle_master",
+        ),
+        (
+            "long_turtle_master",
+            "minecraft:redstone",
+            "turtle_master",
+            "long_turtle_master",
+        ),
+        (
+            "strong_turtle_master",
+            "minecraft:glowstone_dust",
+            "turtle_master",
+            "strong_turtle_master",
+        ),
+        (
+            "slow_falling",
+            "minecraft:phantom_membrane",
+            "awkward",
+            "slow_falling",
+        ),
+        (
+            "long_slow_falling",
+            "minecraft:redstone",
+            "slow_falling",
+            "long_slow_falling",
+        ),
+        (
+            "wind_charged",
+            "minecraft:breeze_rod",
+            "awkward",
+            "wind_charged",
+        ),
         ("weaving", "minecraft:cobweb", "awkward", "weaving"),
         ("oozing", "minecraft:slime_block", "awkward", "oozing"),
         ("infested", "minecraft:stone", "awkward", "infested"),
@@ -319,21 +522,52 @@ fn add_builtin_recipes(index: &mut RecipeIndex) {
         });
     }
     let all_potions: &[&str] = &[
-        "water", "mundane", "thick", "awkward",
-        "night_vision", "long_night_vision", "invisibility", "long_invisibility",
-        "leaping", "long_leaping", "strong_leaping",
-        "fire_resistance", "long_fire_resistance",
-        "swiftness", "long_swiftness", "strong_swiftness",
-        "slowness", "long_slowness", "strong_slowness",
-        "turtle_master", "long_turtle_master", "strong_turtle_master",
-        "water_breathing", "long_water_breathing",
-        "healing", "strong_healing", "harming", "strong_harming",
-        "poison", "long_poison", "strong_poison",
-        "regeneration", "long_regeneration", "strong_regeneration",
-        "strength", "long_strength", "strong_strength",
-        "weakness", "long_weakness",
-        "luck", "slow_falling", "long_slow_falling",
-        "wind_charged", "weaving", "oozing", "infested",
+        "water",
+        "mundane",
+        "thick",
+        "awkward",
+        "night_vision",
+        "long_night_vision",
+        "invisibility",
+        "long_invisibility",
+        "leaping",
+        "long_leaping",
+        "strong_leaping",
+        "fire_resistance",
+        "long_fire_resistance",
+        "swiftness",
+        "long_swiftness",
+        "strong_swiftness",
+        "slowness",
+        "long_slowness",
+        "strong_slowness",
+        "turtle_master",
+        "long_turtle_master",
+        "strong_turtle_master",
+        "water_breathing",
+        "long_water_breathing",
+        "healing",
+        "strong_healing",
+        "harming",
+        "strong_harming",
+        "poison",
+        "long_poison",
+        "strong_poison",
+        "regeneration",
+        "long_regeneration",
+        "strong_regeneration",
+        "strength",
+        "long_strength",
+        "strong_strength",
+        "weakness",
+        "long_weakness",
+        "luck",
+        "slow_falling",
+        "long_slow_falling",
+        "wind_charged",
+        "weaving",
+        "oozing",
+        "infested",
     ];
     for pot in all_potions {
         let p_in = ing_potion("minecraft:potion", pot);
@@ -374,30 +608,140 @@ fn add_builtin_recipes(index: &mut RecipeIndex) {
 
     // Mob Drops & Chest Loot Tables (Recipes -> Loot / Drops tab)
     let loots: &[(&str, &str, &str, u32)] = &[
-        ("zombie_flesh", "minecraft:zombie_head", "minecraft:rotten_flesh", 2),
-        ("drowned_flesh", "minecraft:trident", "minecraft:rotten_flesh", 2),
-        ("skeleton_bone", "minecraft:skeleton_skull", "minecraft:bone", 2),
+        (
+            "zombie_flesh",
+            "minecraft:zombie_head",
+            "minecraft:rotten_flesh",
+            2,
+        ),
+        (
+            "drowned_flesh",
+            "minecraft:trident",
+            "minecraft:rotten_flesh",
+            2,
+        ),
+        (
+            "skeleton_bone",
+            "minecraft:skeleton_skull",
+            "minecraft:bone",
+            2,
+        ),
         ("skeleton_arrow", "minecraft:bow", "minecraft:arrow", 2),
-        ("creeper_gunpowder", "minecraft:creeper_head", "minecraft:gunpowder", 2),
+        (
+            "creeper_gunpowder",
+            "minecraft:creeper_head",
+            "minecraft:gunpowder",
+            2,
+        ),
         ("spider_string", "minecraft:cobweb", "minecraft:string", 2),
-        ("spider_eye_drop", "minecraft:fermented_spider_eye", "minecraft:spider_eye", 1),
-        ("enderman_pearl", "minecraft:ender_eye", "minecraft:ender_pearl", 1),
-        ("blaze_rod_drop", "minecraft:brewing_stand", "minecraft:blaze_rod", 1),
-        ("ghast_tear_drop", "minecraft:fire_charge", "minecraft:ghast_tear", 1),
-        ("slime_ball_drop", "minecraft:slime_block", "minecraft:slime_ball", 2),
-        ("phantom_membrane_drop", "minecraft:elytra", "minecraft:phantom_membrane", 1),
-        ("wither_skull_drop", "minecraft:soul_sand", "minecraft:wither_skeleton_skull", 1),
-        ("shulker_shell_drop", "minecraft:shulker_box", "minecraft:shulker_shell", 1),
-        ("breeze_rod_drop", "minecraft:wind_charge", "minecraft:breeze_rod", 2),
-        ("dungeon_saddle", "minecraft:mossy_cobblestone", "minecraft:saddle", 1),
-        ("dungeon_nametag", "minecraft:mossy_cobblestone", "minecraft:name_tag", 1),
-        ("dungeon_egap", "minecraft:chest", "minecraft:enchanted_golden_apple", 1),
-        ("evoker_totem", "minecraft:emerald", "minecraft:totem_of_undying", 1),
-        ("elder_guardian_sponge", "minecraft:prismarine", "minecraft:wet_sponge", 1),
-        ("wither_star", "minecraft:wither_skeleton_skull", "minecraft:nether_star", 1),
-        ("dragon_egg", "minecraft:end_stone", "minecraft:dragon_egg", 1),
-        ("buried_heart", "minecraft:sand", "minecraft:heart_of_the_sea", 1),
-        ("bastion_upgrade", "minecraft:gilded_blackstone", "minecraft:netherite_upgrade_smithing_template", 1),
+        (
+            "spider_eye_drop",
+            "minecraft:fermented_spider_eye",
+            "minecraft:spider_eye",
+            1,
+        ),
+        (
+            "enderman_pearl",
+            "minecraft:ender_eye",
+            "minecraft:ender_pearl",
+            1,
+        ),
+        (
+            "blaze_rod_drop",
+            "minecraft:brewing_stand",
+            "minecraft:blaze_rod",
+            1,
+        ),
+        (
+            "ghast_tear_drop",
+            "minecraft:fire_charge",
+            "minecraft:ghast_tear",
+            1,
+        ),
+        (
+            "slime_ball_drop",
+            "minecraft:slime_block",
+            "minecraft:slime_ball",
+            2,
+        ),
+        (
+            "phantom_membrane_drop",
+            "minecraft:elytra",
+            "minecraft:phantom_membrane",
+            1,
+        ),
+        (
+            "wither_skull_drop",
+            "minecraft:soul_sand",
+            "minecraft:wither_skeleton_skull",
+            1,
+        ),
+        (
+            "shulker_shell_drop",
+            "minecraft:shulker_box",
+            "minecraft:shulker_shell",
+            1,
+        ),
+        (
+            "breeze_rod_drop",
+            "minecraft:wind_charge",
+            "minecraft:breeze_rod",
+            2,
+        ),
+        (
+            "dungeon_saddle",
+            "minecraft:mossy_cobblestone",
+            "minecraft:saddle",
+            1,
+        ),
+        (
+            "dungeon_nametag",
+            "minecraft:mossy_cobblestone",
+            "minecraft:name_tag",
+            1,
+        ),
+        (
+            "dungeon_egap",
+            "minecraft:chest",
+            "minecraft:enchanted_golden_apple",
+            1,
+        ),
+        (
+            "evoker_totem",
+            "minecraft:emerald",
+            "minecraft:totem_of_undying",
+            1,
+        ),
+        (
+            "elder_guardian_sponge",
+            "minecraft:prismarine",
+            "minecraft:wet_sponge",
+            1,
+        ),
+        (
+            "wither_star",
+            "minecraft:wither_skeleton_skull",
+            "minecraft:nether_star",
+            1,
+        ),
+        (
+            "dragon_egg",
+            "minecraft:end_stone",
+            "minecraft:dragon_egg",
+            1,
+        ),
+        (
+            "buried_heart",
+            "minecraft:sand",
+            "minecraft:heart_of_the_sea",
+            1,
+        ),
+        (
+            "bastion_upgrade",
+            "minecraft:gilded_blackstone",
+            "minecraft:netherite_upgrade_smithing_template",
+            1,
+        ),
     ];
     for (slug, src, drop, count) in loots {
         index.insert(JeiRecipe {
@@ -414,7 +758,11 @@ fn add_builtin_recipes(index: &mut RecipeIndex) {
     }
 }
 
-fn build(host: &mut dyn ClientHost, tooltips: &HashMap<String, String>, machines: &[MachineRecipe]) -> Option<Viewer> {
+fn build(
+    host: &mut dyn ClientHost,
+    tooltips: &HashMap<String, String>,
+    machines: &[MachineRecipe],
+) -> Option<Viewer> {
     let item_keys = host.item_keys();
     if item_keys.is_empty() {
         return None;
@@ -592,9 +940,7 @@ fn show_items(host: &mut dyn ClientHost, state: &mut State) {
     };
     let query = Query::parse(&state.search);
     v.shown = (0..v.entries.len())
-        .filter(|&i| {
-            v.keys.contains_key(&v.entries[i].id.0) && query.matches(&v.entries[i])
-        })
+        .filter(|&i| v.keys.contains_key(&v.entries[i].id.0) && query.matches(&v.entries[i]))
         .take(PANEL_MAX)
         .collect();
     let items = if state.hidden {
@@ -838,8 +1184,18 @@ fn nine_slice(
     if !draw.sprite(sprite, [0.0, 0.0, sbx, sby], [x, y, bx, by], None) {
         return false;
     }
-    draw.sprite(sprite, [tex_w - sbx, 0.0, sbx, sby], [x + w - bx, y, bx, by], None);
-    draw.sprite(sprite, [0.0, tex_h - sby, sbx, sby], [x, y + h - by, bx, by], None);
+    draw.sprite(
+        sprite,
+        [tex_w - sbx, 0.0, sbx, sby],
+        [x + w - bx, y, bx, by],
+        None,
+    );
+    draw.sprite(
+        sprite,
+        [0.0, tex_h - sby, sbx, sby],
+        [x, y + h - by, bx, by],
+        None,
+    );
     draw.sprite(
         sprite,
         [tex_w - sbx, tex_h - sby, sbx, sby],
@@ -871,7 +1227,14 @@ fn nine_slice(
 }
 
 fn panel_box(draw: &mut dyn DrawContext, r: window::Rect) {
-    if nine_slice(draw, "jei_horizon:gui/gui_background_v2", 64.0, 64.0, 16.0, r) {
+    if nine_slice(
+        draw,
+        "jei_horizon:gui/gui_background_v2",
+        64.0,
+        64.0,
+        16.0,
+        r,
+    ) {
         return;
     }
     draw.fill([r[0], r[1], r[2], r[3]], EDGE_DARK);
@@ -880,7 +1243,12 @@ fn panel_box(draw: &mut dyn DrawContext, r: window::Rect) {
 }
 
 fn slot_box(draw: &mut dyn DrawContext, x: f32, y: f32) {
-    if draw.sprite("jei_horizon:gui/slot", [0.0, 0.0, SLOT, SLOT], [x, y, SLOT, SLOT], None) {
+    if draw.sprite(
+        "jei_horizon:gui/slot",
+        [0.0, 0.0, SLOT, SLOT],
+        [x, y, SLOT, SLOT],
+        None,
+    ) {
         return;
     }
     draw.fill([x, y, SLOT, SLOT], EDGE_LIGHT);
@@ -940,7 +1308,12 @@ fn button_icon_state(
         let dx = r[0] + (r[2] - dw) / 2.0;
         let dy = r[1] + (r[3] - dh) / 2.0;
         let tint = (!enabled).then_some(0xFF90_9090);
-        if draw.sprite(icon, [0.0, 0.0, icon_size[0], icon_size[1]], [dx, dy, dw, dh], tint) {
+        if draw.sprite(
+            icon,
+            [0.0, 0.0, icon_size[0], icon_size[1]],
+            [dx, dy, dw, dh],
+            tint,
+        ) {
             return;
         }
     }
@@ -949,7 +1322,12 @@ fn button_icon_state(
 
 /// A right-pointing arrow made of filled rows, like JEI's recipe arrow.
 fn arrow(draw: &mut dyn DrawContext, x: f32, y: f32) {
-    if draw.sprite("jei_horizon:gui/recipe_arrow", [0.0, 0.0, 22.0, 16.0], [x, y, 22.0, 16.0], None) {
+    if draw.sprite(
+        "jei_horizon:gui/recipe_arrow",
+        [0.0, 0.0, 22.0, 16.0],
+        [x, y, 22.0, 16.0],
+        None,
+    ) {
         return;
     }
     draw.fill([x, y + 6.0, 14.0, 4.0], SLOT_BG);
@@ -980,11 +1358,17 @@ impl TransferBlock {
 
 fn recipe_needs_large_grid(r: &JeiRecipe) -> bool {
     match &r.shape {
-        Shape::Shaped { width, height, cells } => {
+        Shape::Shaped {
+            width,
+            height,
+            cells,
+        } => {
             *width > 2
                 || *height > 2
                 || cells.iter().enumerate().any(|(i, cell)| {
-                    cell.is_some() && ((i % ((*width).max(1) as usize)) >= 2 || (i / ((*width).max(1) as usize)) >= 2)
+                    cell.is_some()
+                        && ((i % ((*width).max(1) as usize)) >= 2
+                            || (i / ((*width).max(1) as usize)) >= 2)
                 })
         }
         Shape::Shapeless(v) => v.len() > 4,
@@ -992,7 +1376,11 @@ fn recipe_needs_large_grid(r: &JeiRecipe) -> bool {
     }
 }
 
-fn transfer_block_reason(state: &State, creative_screen: bool, r: &JeiRecipe) -> Option<TransferBlock> {
+fn transfer_block_reason(
+    state: &State,
+    creative_screen: bool,
+    r: &JeiRecipe,
+) -> Option<TransferBlock> {
     if creative_screen || !state.has_crafting_grid {
         return Some(TransferBlock::NoGrid);
     }
@@ -1136,7 +1524,10 @@ fn draw_page(
     let w = draw.text_width(&label);
     draw.text(
         &label,
-        [(g.prev[0] + g.prev[2] + g.next[0] - w) / 2.0, g.prev[1] + 3.0],
+        [
+            (g.prev[0] + g.prev[2] + g.next[0] - w) / 2.0,
+            g.prev[1] + 3.0,
+        ],
         NAV_TEXT,
         true,
     );
@@ -1243,7 +1634,7 @@ fn draw_page(
         if !n.is_empty() {
             draw.text(&n, [ox, oy + pl.layout.size[1] + 2.0], TEXT_GREY, false);
         }
-                if let Some(p) = pl.plus {
+        if let Some(p) = pl.plus {
             let blocked = transfer_block_reason(state, creative_screen, r).is_some();
             button_icon_state(
                 draw,
@@ -1288,7 +1679,7 @@ fn draw_page(
                 mouse,
             );
         }
-                Hit::Plus(i) => {
+        Hit::Plus(i) => {
             let msg = list
                 .get(i)
                 .and_then(|r| transfer_block_reason(state, creative_screen, r))
@@ -1361,10 +1752,16 @@ fn toggle_bookmark(host: &dyn ClientHost, state: &mut State, item: &str) {
         None => state.bookmarks.push(item.to_string()),
     }
     if let Ok(path) = ConfigPath::new(BOOKMARKS_FILE) {
-        let _ = host
-            .data_files()
-            .write(&path, state.bookmarks.join("
-").as_bytes());
+        let _ = host.data_files().write(
+            &path,
+            state
+                .bookmarks
+                .join(
+                    "
+",
+                )
+                .as_bytes(),
+        );
     }
 }
 
@@ -1409,7 +1806,10 @@ fn bookmark_at(
     let per_page = cols * rows;
     let pages = state.bookmarks.len().div_ceil(per_page).max(1);
     let page = state.bookmark_page.min(pages - 1);
-    state.bookmarks.get(page * per_page + row * cols + col).cloned()
+    state
+        .bookmarks
+        .get(page * per_page + row * cols + col)
+        .cloned()
 }
 
 fn draw_bookmarks(
@@ -1428,7 +1828,14 @@ fn draw_bookmarks(
         } else {
             "jei_horizon:gui/icons/bookmark_button_enabled"
         };
-        button_icon(draw, toggle_r, icon, [16.0, 16.0], "B", contains(toggle_r, mouse));
+        button_icon(
+            draw,
+            toggle_r,
+            icon,
+            [16.0, 16.0],
+            "B",
+            contains(toggle_r, mouse),
+        );
     }
     let hist_r = history_toggle_rect(sh);
     if container_left >= 52.0 {
@@ -1437,7 +1844,14 @@ fn draw_bookmarks(
         } else {
             "jei_horizon:gui/icons/history_button_disabled"
         };
-        button_icon(draw, hist_r, icon, [16.0, 16.0], "H", contains(hist_r, mouse));
+        button_icon(
+            draw,
+            hist_r,
+            icon,
+            [16.0, 16.0],
+            "H",
+            contains(hist_r, mouse),
+        );
     }
     if state.show_history && !state.lookup_history.is_empty() && container_left >= 30.0 {
         let hy = (sh - 46.0).max(BOOKMARK_TOP);
@@ -1486,12 +1900,7 @@ fn draw_bookmarks(
         );
         let label = format!("{}/{}", page + 1, pages);
         let lw = draw.text_width(&label);
-        draw.text(
-            &label,
-            [4.0 + (header_w - lw) / 2.0, 8.0],
-            NAV_TEXT,
-            true,
-        );
+        draw.text(&label, [4.0 + (header_w - lw) / 2.0, 8.0], NAV_TEXT, true);
     }
     let start = page * per_page;
     let end = (start + per_page).min(state.bookmarks.len());
@@ -1629,10 +2038,7 @@ fn draw_creative_panel(
     let lw = draw.text_width(&label);
     draw.text(
         &label,
-        [
-            cp.rect[0] + (cp.rect[2] - lw) / 2.0,
-            cp.prev[1] + 3.0,
-        ],
+        [cp.rect[0] + (cp.rect[2] - lw) / 2.0, cp.prev[1] + 3.0],
         NAV_TEXT,
         true,
     );
@@ -1710,10 +2116,7 @@ fn draw_creative_panel(
     if let Some(entry) = hovered
         && let Some(&key) = v.keys.get(&entry.id.0)
     {
-        let st = entry
-            .stack
-            .clone()
-            .unwrap_or_else(|| ItemStack::of(key));
+        let st = entry.stack.clone().unwrap_or_else(|| ItemStack::of(key));
         let lines = item_tooltip_lines(host, &st, &entry.tooltip, entry.id.namespace());
         let _ = draw.gui_tooltip(&lines, mouse);
     }
@@ -1783,8 +2186,6 @@ fn item_key_for(host: &dyn ClientHost, key: &str) -> Option<char> {
     }
 }
 
-
-
 fn queue_ui_click(s: &mut State) {
     s.pending.push(Pending::UiClick);
 }
@@ -1795,8 +2196,12 @@ fn draw_left_inventory_effects(
     container: [f32; 4],
     mouse: [f32; 2],
 ) {
-    let Some(player) = host.local_player() else { return };
-    let Some(effects) = mod_api::LivingRef::new(player.entity()).effects(host) else { return };
+    let Some(player) = host.local_player() else {
+        return;
+    };
+    let Some(effects) = mod_api::LivingRef::new(player.entity()).effects(host) else {
+        return;
+    };
     let shown: Vec<_> = effects.into_iter().filter(|e| e.show_icon).collect();
     if shown.is_empty() {
         return;
@@ -1893,8 +2298,18 @@ fn draw_left_inventory_effects(
             format!("gui/sprites/mob_effect/{raw_id}")
         };
         let icon_x = if compact { box_x + 7.0 } else { box_x + 6.0 };
-        if !draw.sprite(&icon_no_ns, [0.0, 0.0, 18.0, 18.0], [icon_x, y + 7.0, 18.0, 18.0], None) {
-            let _ = draw.sprite(&icon_gui_path, [0.0, 0.0, 18.0, 18.0], [icon_x, y + 7.0, 18.0, 18.0], None);
+        if !draw.sprite(
+            &icon_no_ns,
+            [0.0, 0.0, 18.0, 18.0],
+            [icon_x, y + 7.0, 18.0, 18.0],
+            None,
+        ) {
+            let _ = draw.sprite(
+                &icon_gui_path,
+                [0.0, 0.0, 18.0, 18.0],
+                [icon_x, y + 7.0, 18.0, 18.0],
+                None,
+            );
         }
 
         if !compact {
@@ -1948,48 +2363,61 @@ impl Hooks for Jei {
             .tooltip("jei_horizon.setting.centred_search.tooltip"),
         );
         let _ = r.register_setting(
-            SettingSpec::toggle(
-                "show_bookmarks",
-                "jei_horizon.setting.show_bookmarks",
-                true,
+            SettingSpec::toggle("show_bookmarks", "jei_horizon.setting.show_bookmarks", true)
+                .tooltip("jei_horizon.setting.show_bookmarks.tooltip"),
+        );
+        let _ = r.register_setting(
+            SettingSpec::toggle("show_mod_name", "jei_horizon.setting.show_mod_name", true)
+                .tooltip("jei_horizon.setting.show_mod_name.tooltip"),
+        );
+        let _ = r.register_setting(
+            SettingSpec::toggle("show_recipe_by", "jei_horizon.setting.show_recipe_by", true)
+                .tooltip("jei_horizon.setting.show_recipe_by.tooltip"),
+        );
+        let _ = r.register_setting(
+            SettingSpec::choice(
+                "key_recipe",
+                "jei_horizon.setting.key_recipe",
+                ["r", "g", "c", "v"],
+                0,
             )
-            .tooltip("jei_horizon.setting.show_bookmarks.tooltip"),
+            .tooltip("jei_horizon.setting.key_recipe.tooltip"),
         );
         let _ = r.register_setting(
-            SettingSpec::toggle(
-                "show_mod_name",
-                "jei_horizon.setting.show_mod_name",
-                true,
+            SettingSpec::choice(
+                "key_uses",
+                "jei_horizon.setting.key_uses",
+                ["u", "h", "b", "x"],
+                0,
             )
-            .tooltip("jei_horizon.setting.show_mod_name.tooltip"),
+            .tooltip("jei_horizon.setting.key_uses.tooltip"),
         );
         let _ = r.register_setting(
-            SettingSpec::toggle(
-                "show_recipe_by",
-                "jei_horizon.setting.show_recipe_by",
-                true,
+            SettingSpec::choice(
+                "key_bookmark",
+                "jei_horizon.setting.key_bookmark",
+                ["a", "f", "k", "z"],
+                0,
             )
-            .tooltip("jei_horizon.setting.show_recipe_by.tooltip"),
+            .tooltip("jei_horizon.setting.key_bookmark.tooltip"),
         );
         let _ = r.register_setting(
-            SettingSpec::choice("key_recipe", "jei_horizon.setting.key_recipe", ["r", "g", "c", "v"], 0)
-                .tooltip("jei_horizon.setting.key_recipe.tooltip"),
+            SettingSpec::choice(
+                "key_back",
+                "jei_horizon.setting.key_back",
+                ["backspace", "left", "b"],
+                0,
+            )
+            .tooltip("jei_horizon.setting.key_back.tooltip"),
         );
         let _ = r.register_setting(
-            SettingSpec::choice("key_uses", "jei_horizon.setting.key_uses", ["u", "h", "b", "x"], 0)
-                .tooltip("jei_horizon.setting.key_uses.tooltip"),
-        );
-        let _ = r.register_setting(
-            SettingSpec::choice("key_bookmark", "jei_horizon.setting.key_bookmark", ["a", "f", "k", "z"], 0)
-                .tooltip("jei_horizon.setting.key_bookmark.tooltip"),
-        );
-        let _ = r.register_setting(
-            SettingSpec::choice("key_back", "jei_horizon.setting.key_back", ["backspace", "left", "b"], 0)
-                .tooltip("jei_horizon.setting.key_back.tooltip"),
-        );
-        let _ = r.register_setting(
-            SettingSpec::choice("key_toggle_overlay", "jei_horizon.setting.key_toggle_overlay", ["o", "h", "p"], 0)
-                .tooltip("jei_horizon.setting.key_toggle_overlay.tooltip"),
+            SettingSpec::choice(
+                "key_toggle_overlay",
+                "jei_horizon.setting.key_toggle_overlay",
+                ["o", "h", "p"],
+                0,
+            )
+            .tooltip("jei_horizon.setting.key_toggle_overlay.tooltip"),
         );
     }
 
@@ -2079,7 +2507,11 @@ impl Hooks for Jei {
                             0,
                         );
                     }
-                    Pending::Give { item, components, count } => {
+                    Pending::Give {
+                        item,
+                        components,
+                        count,
+                    } => {
                         if let Some(comp) = components.filter(|c| !c.is_empty()) {
                             let _ = host.send_chat(&format!("/give @s {item}{comp} {count}"));
                         } else if let Some(&k) = s.viewer.as_ref().and_then(|v| v.keys.get(&item)) {
@@ -2200,7 +2632,10 @@ impl Hooks for Jei {
                 if cheat_mode(host) {
                     let count = give_count(*right);
                     if let Some(c) = comp_opt.as_deref() {
-                        if host.send_chat(&format!("/give @s {}{} {}", id.0, c, count)).is_ok() {
+                        if host
+                            .send_chat(&format!("/give @s {}{} {}", id.0, c, count))
+                            .is_ok()
+                        {
                             return;
                         }
                     } else if let Some(&key) = v.keys.get(&id.0)
@@ -2288,7 +2723,11 @@ impl Hooks for Jei {
     }
 
     fn screen_closing(&self, _host: &dyn ClientHost, _event: &mut ScreenClosingEvent<'_>) {
-    with_state(|s| { s.has_crafting_grid = false; s.has_3x3_grid = false; s.last_screen_id.clear(); });
+        with_state(|s| {
+            s.has_crafting_grid = false;
+            s.has_3x3_grid = false;
+            s.last_screen_id.clear();
+        });
         with_state(|s| {
             s.creative_screen = false;
             close(s);
@@ -2327,10 +2766,16 @@ impl Hooks for Jei {
         }
         with_state(|s| {
             if s.tooltips.len() < 20_000 && !s.tooltips.contains_key(&id) {
-                let joined = text.join("
-");
+                let joined = text.join(
+                    "
+",
+                );
                 if let Some(v) = s.viewer.as_mut() {
-                    for e in v.entries.iter_mut().filter(|e| e.id.0 == id && e.stack.is_none()) {
+                    for e in v
+                        .entries
+                        .iter_mut()
+                        .filter(|e| e.id.0 == id && e.stack.is_none())
+                    {
                         *e = Entry::new(
                             e.id.clone(),
                             &e.name,
@@ -2366,7 +2811,10 @@ fn is_jei_container_screen(screen_id: &str) -> bool {
     {
         return false;
     }
-    id.contains("inventory") || id.contains("creative") || id.contains("container") || id.contains("crafting")
+    id.contains("inventory")
+        || id.contains("creative")
+        || id.contains("container")
+        || id.contains("crafting")
 }
 
 fn cancel_if(handled: Option<bool>, cancelled: &mut bool) -> Flow {
@@ -2401,7 +2849,7 @@ fn on_click(
             }
             _ => None,
         };
-                let transfer = match hit {
+        let transfer = match hit {
             Hit::Plus(i) if transfer_block_reason(s, s.creative_screen, list[i]).is_none() => {
                 Some(list[i].id.0.clone())
             }
@@ -2469,7 +2917,9 @@ fn on_click(
                     }
                 }
             }
-            Hit::CatTitle => { open_category(s, active_cat); }
+            Hit::CatTitle => {
+                open_category(s, active_cat);
+            }
             Hit::Window => {}
         }
         return true; // the recipe screen covers the container: nothing reaches its slots
@@ -2499,7 +2949,9 @@ fn on_click(
         s.creative_search_focused = false;
         if contains(config_rect, mouse) {
             queue_ui_click(s);
-            let next = !cheat_mode(host); s.creative_cheat = next; host.set_setting(MOD_ID, "cheat_mode", if next { "true" } else { "false" });
+            let next = !cheat_mode(host);
+            s.creative_cheat = next;
+            host.set_setting(MOD_ID, "cheat_mode", if next { "true" } else { "false" });
             return true;
         }
         if contains(cp.prev, mouse) {
@@ -2702,7 +3154,7 @@ fn on_render(
     if let Some(page) = s.page.as_ref()
         && let Some(pv) = page_view(v, page, container, s.screen_size[1])
     {
-                draw_page(
+        draw_page(
             host,
             draw,
             s,
@@ -2739,7 +3191,15 @@ fn bookmark_click(
     if s.show_history && !s.lookup_history.is_empty() && container[0] >= 30.0 {
         let hy = (s.screen_size[1] - 46.0).max(BOOKMARK_TOP);
         let max_hist = ((container[0] - 8.0) / SLOT).floor().max(0.0) as usize;
-        for (i, id) in s.lookup_history.iter().take(max_hist).cloned().collect::<Vec<_>>().into_iter().enumerate() {
+        for (i, id) in s
+            .lookup_history
+            .iter()
+            .take(max_hist)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .enumerate()
+        {
             let hx = 6.0 + i as f32 * SLOT;
             if contains([hx, hy, SLOT, SLOT], mouse) {
                 open(s, &id, right);
@@ -2842,7 +3302,10 @@ mod tests {
             Some("m:i1".into()),
             "second column of the first row"
         );
-        assert_eq!(bookmark_at(&s, 240.0, [5.0, 43.0], 100.0), Some("m:i5".into()));
+        assert_eq!(
+            bookmark_at(&s, 240.0, [5.0, 43.0], 100.0),
+            Some("m:i5".into())
+        );
         assert_eq!(bookmark_at(&s, 240.0, [5.0, 205.0], 30.0), None);
         assert_eq!(bookmark_at(&s, 240.0, [5.0, 10.0], 100.0), None);
         assert_eq!(

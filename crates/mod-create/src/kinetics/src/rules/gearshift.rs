@@ -100,7 +100,10 @@ mod tests {
         assert_eq!(half(Dir::West, Some(Dir::West)), 16.0);
         assert_eq!(half(Dir::East, Some(Dir::West)), 0.0);
         assert_eq!(half(Dir::East, None), 0.0);
-        assert_eq!(half_speed(Split::Clutch, false, 16.0, Dir::East, None), 16.0);
+        assert_eq!(
+            half_speed(Split::Clutch, false, 16.0, Dir::East, None),
+            16.0
+        );
     }
 
     #[test]
@@ -122,7 +125,12 @@ mod tests {
         );
         // Both sides turn at that speed: the end it already used.
         assert_eq!(
-            clutch_input(Axis::X, 16.0, Some(Dir::East), beside(Some(16.0), Some(16.0))),
+            clutch_input(
+                Axis::X,
+                16.0,
+                Some(Dir::East),
+                beside(Some(16.0), Some(16.0))
+            ),
             Some(Dir::East)
         );
         assert_eq!(
@@ -130,7 +138,10 @@ mod tests {
             Some(Dir::West)
         );
         // Standing still, or nothing turning with it.
-        assert_eq!(clutch_input(Axis::X, 0.0, None, beside(Some(0.0), None)), None);
+        assert_eq!(
+            clutch_input(Axis::X, 0.0, None, beside(Some(0.0), None)),
+            None
+        );
         assert_eq!(
             clutch_input(Axis::X, 16.0, None, beside(Some(8.0), None)),
             None

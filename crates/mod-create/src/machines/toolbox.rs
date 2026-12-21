@@ -34,14 +34,14 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::toolbox::{self as rules, Click, Item, Stack, Step, Toolbox};
 use crate::compat::item_data::encode_components;
 use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, Compound, ComponentTypesEvent, Flow,
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockStateId, ComponentTypesEvent, Compound, Flow,
     Hooks, Host, ItemStack, LeftClickBlockEvent, LevelHost, LevelTickPostEvent, LootDropsEvent,
-    MenuInputClosedEvent, NativeInventoryKind, PlaceBlockEvent, PlayerTickEvent, RightClickBlockEvent,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
+    MenuInputClosedEvent, NativeInventoryKind, PlaceBlockEvent, PlayerTickEvent,
+    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
+use create_kinetics::rules::toolbox::{self as rules, Click, Item, Stack, Step, Toolbox};
 
 use crate::util;
 
@@ -70,7 +70,9 @@ pub(super) type Palette = Vec<(Item, ItemStack)>;
 
 pub(super) fn item_of(host: &dyn Host, stack: &ItemStack) -> Item {
     let max = host.max_stack_size(&stack.item).unwrap_or(64);
-    let components = encode_components(stack).map(|t| format!("{t:?}")).unwrap_or_default();
+    let components = encode_components(stack)
+        .map(|t| format!("{t:?}"))
+        .unwrap_or_default();
     Item {
         id: stack.item.to_string(),
         // Damage is among the components: a worn tool is not the same stack as a new one.
@@ -145,7 +147,10 @@ fn save(toolbox: &Toolbox, palette: &Palette) -> Compound {
             filter
                 .as_ref()
                 .and_then(|item| to_real(palette, &Stack::new(item.clone(), 1)))
-                .map_or_else(|| Tag::Compound(Compound::new()), |real| util::stack_tag(&real))
+                .map_or_else(
+                    || Tag::Compound(Compound::new()),
+                    |real| util::stack_tag(&real),
+                )
         })
         .collect();
     let mut inventory = Compound::new();
@@ -160,11 +165,18 @@ pub(super) fn read_box(host: &dyn Host, pos: [i32; 3]) -> Option<(Toolbox, Palet
     Some(load(host, &entity.nbt))
 }
 
-pub(super) fn write_box(host: &mut dyn Host, pos: [i32; 3], toolbox: &Toolbox, palette: &Palette) -> bool {
+pub(super) fn write_box(
+    host: &mut dyn Host,
+    pos: [i32; 3],
+    toolbox: &Toolbox,
+    palette: &Palette,
+) -> bool {
     let inventory = save(toolbox, palette);
     host.change_mod_block_entity(pos, &mut |entity| {
         if util::get(&entity.nbt, INVENTORY) != Some(&Tag::Compound(inventory.clone())) {
-            entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
         }
     })
 }
@@ -211,7 +223,9 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 
 pub(super) fn state() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The compartments of the box at `pos` that a player is linked to.
@@ -248,7 +262,11 @@ impl Hooks for Toolboxes {
         event.models.extend(rules::COLOURS.iter().map(|c| lid(c)));
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         rules::is_toolbox(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -285,7 +303,9 @@ impl Hooks for Toolboxes {
             return None;
         }
         let facing = create_kinetics::looking(event.context.yaw, 0.0).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `ToolboxBlock.setPlacedBy`: the contents the item carries go into the block entity.
@@ -293,12 +313,16 @@ impl Hooks for Toolboxes {
         if !rules::is_toolbox(&event.stack.item) {
             return;
         }
-        let Some(Tag::Compound(inventory)) = event.stack.data().and_then(|d| d.other(COMPONENT)).cloned() else {
+        let Some(Tag::Compound(inventory)) =
+            event.stack.data().and_then(|d| d.other(COMPONENT)).cloned()
+        else {
             return;
         };
         let pos = event.pos;
         let applied = host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
         });
         if !applied {
             state().pending.push((pos, host.dimension(), inventory, 0));
@@ -319,7 +343,14 @@ impl Hooks for Toolboxes {
         let dimension = host.dimension();
         let mut state = state();
         if state.links.contains_key(&player.uuid) || state.seen.contains_key(&player.uuid) {
-            state.seen.insert(player.uuid, Seen { dimension, position: player.position, tick });
+            state.seen.insert(
+                player.uuid,
+                Seen {
+                    dimension,
+                    position: player.position,
+                    tick,
+                },
+            );
         }
     }
 
@@ -340,10 +371,17 @@ impl Hooks for Toolboxes {
             return Flow::Continue;
         };
         let dimension = host.dimension();
-        let mut stack = ItemStack { item: block.as_str().into(), count: 1, damage: 0, extra: None };
+        let mut stack = ItemStack {
+            item: block.as_str().into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         if let Some(Tag::Compound(inventory)) = util::get(&entity.nbt, INVENTORY) {
             let (toolbox, _) = load(&*host, &entity.nbt);
-            if toolbox.slots.iter().any(Option::is_some) || toolbox.filters.iter().any(Option::is_some) {
+            if toolbox.slots.iter().any(Option::is_some)
+                || toolbox.filters.iter().any(Option::is_some)
+            {
                 let _ = host.set_component(&mut stack, COMPONENT, Tag::Compound(inventory.clone()));
             }
         }
@@ -357,7 +395,13 @@ impl Hooks for Toolboxes {
         if !host.set_block(dimension, pos, air, util::UPDATE_ALL) {
             return Flow::Continue;
         }
-        host.play_sound("minecraft:block.wood.break", util::centre(pos), BLOCKS, 1.0, 0.8);
+        host.play_sound(
+            "minecraft:block.wood.break",
+            util::centre(pos),
+            BLOCKS,
+            1.0,
+            0.8,
+        );
         if let Some(rest) = host.give_stack(player.uuid, stack) {
             util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 10);
         }
@@ -370,7 +414,9 @@ impl Hooks for Toolboxes {
             return;
         };
         for drop in event.drops.iter_mut() {
-            if !rules::is_toolbox(&drop.item) || drop.data().and_then(|d| d.other(COMPONENT)).is_some() {
+            if !rules::is_toolbox(&drop.item)
+                || drop.data().and_then(|d| d.other(COMPONENT)).is_some()
+            {
                 continue;
             }
             if let Some(entity) = host.mod_block_entity(pos)
@@ -396,7 +442,10 @@ impl Hooks for Toolboxes {
         }
         let held = host.held_stack(player.uuid);
         // The Wrench picks the toolbox up, as it does every block of Create's.
-        if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
+        if held
+            .as_ref()
+            .is_some_and(|stack| &*stack.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         if util::click_repeated(&*host, player.uuid, pos) {
@@ -404,7 +453,9 @@ impl Hooks for Toolboxes {
         }
         // A dye of another colour recolours it (not while sneaking), keeping the contents and the facing.
         if !player.sneaking
-            && let Some(dye) = held.as_ref().and_then(|stack| rules::dye_colour(&stack.item))
+            && let Some(dye) = held
+                .as_ref()
+                .and_then(|stack| rules::dye_colour(&stack.item))
             && dye != colour
         {
             util::click_taken(&*host, player.uuid, pos);
@@ -447,7 +498,13 @@ impl Hooks for Toolboxes {
         for rest in back {
             util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 10);
         }
-        host.play_sound("minecraft:block.chest.close", util::centre(pos), BLOCKS, 0.1, 1.1);
+        host.play_sound(
+            "minecraft:block.chest.close",
+            util::centre(pos),
+            BLOCKS,
+            0.1,
+            1.1,
+        );
     }
 }
 
@@ -455,11 +512,19 @@ fn open_view(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
     let Some((toolbox, palette)) = read_box(&*host, pos) else {
         return;
     };
-    let items = toolbox.to_menu().iter().map(|s| s.as_ref().and_then(|s| to_real(&palette, s))).collect();
+    let items = toolbox
+        .to_menu()
+        .iter()
+        .map(|s| s.as_ref().and_then(|s| to_real(&palette, s)))
+        .collect();
     let dimension = host.dimension();
-    if let Some(window) =
-        host.open_menu_with_input(uuid, rules::MENU_ROWS as u8, Text::literal("Toolbox".to_owned()), items, 0..rules::MENU_SLOTS)
-    {
+    if let Some(window) = host.open_menu_with_input(
+        uuid,
+        rules::MENU_ROWS as u8,
+        Text::literal("Toolbox".to_owned()),
+        items,
+        0..rules::MENU_SLOTS,
+    ) {
         state().open.insert(window, (pos, dimension));
         let at = util::centre(pos);
         host.play_sound("minecraft:block.iron_door.open", at, BLOCKS, 0.25, 1.25);
@@ -500,14 +565,20 @@ fn state_pending(pos: [i32; 3], dimension: &'static str, nbt: Compound) {
 }
 
 /// `ToolboxHandler`/`ToolboxEquipPacket`: link or unlink the selected hotbar slot.
-fn equip_click(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, pos: [i32; 3], held: Option<&ItemStack>) {
+fn equip_click(
+    host: &mut dyn Host,
+    player: &crate::compat::NativeServerPlayer,
+    pos: [i32; 3],
+    held: Option<&ItemStack>,
+) {
     let Some((toolbox, palette)) = read_box(&*host, pos) else {
         return;
     };
     let dimension = host.dimension();
     let hotbar = usize::from(player.selected_slot);
     let held_item = held.map(|stack| item_of(&*host, stack));
-    let counts: [u32; rules::COMPARTMENTS] = std::array::from_fn(|c| toolbox.total_in_compartment(c));
+    let counts: [u32; rules::COMPARTMENTS] =
+        std::array::from_fn(|c| toolbox.total_in_compartment(c));
     let linked = state()
         .links
         .get(&player.uuid)
@@ -518,15 +589,32 @@ fn equip_click(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, 
         Click::Equip(compartment) => {
             {
                 let mut state = state();
-                state.links.entry(player.uuid).or_default().insert(hotbar, Link { dimension, pos, compartment });
+                state.links.entry(player.uuid).or_default().insert(
+                    hotbar,
+                    Link {
+                        dimension,
+                        pos,
+                        compartment,
+                    },
+                );
                 let tick = util::game_time(&*host);
-                state.seen.insert(player.uuid, Seen { dimension, position: player.position, tick });
+                state.seen.insert(
+                    player.uuid,
+                    Seen {
+                        dimension,
+                        position: player.position,
+                        tick,
+                    },
+                );
             }
             let name = toolbox.filters[compartment]
                 .as_ref()
                 .and_then(|item| to_real(&palette, &Stack::new(item.clone(), 1)))
                 .map_or_else(String::new, |stack| stack.item.to_string());
-            tell(host, &format!("Hotbar slot {} linked to {name}", hotbar + 1));
+            tell(
+                host,
+                &format!("Hotbar slot {} linked to {name}", hotbar + 1),
+            );
         }
         Click::Unequip => {
             if let Some(links) = state().links.get_mut(&player.uuid) {
@@ -542,13 +630,17 @@ fn equip_click(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, 
 fn apply_pending(host: &mut dyn Host, dimension: &str) {
     let jobs: Vec<_> = {
         let mut state = state();
-        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut state.pending).into_iter().partition(|job| job.1 == dimension);
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut state.pending)
+            .into_iter()
+            .partition(|job| job.1 == dimension);
         state.pending = rest;
         mine
     };
     for (pos, dim, inventory, tries) in jobs {
         let applied = host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
+            entity
+                .nbt
+                .insert(INVENTORY.into(), Tag::Compound(inventory.clone()));
         });
         if !applied && tries < 40 {
             state().pending.push((pos, dim, inventory, tries + 1));
@@ -567,8 +659,16 @@ fn tick_links(host: &mut dyn Host, dimension: &str) {
             .iter()
             .filter_map(|(uuid, links)| {
                 let seen = state.seen.get(uuid)?;
-                (seen.dimension == dimension && now - seen.tick <= 2)
-                    .then(|| (*uuid, seen.clone(), links.iter().map(|(slot, link)| (*slot, link.clone())).collect()))
+                (seen.dimension == dimension && now - seen.tick <= 2).then(|| {
+                    (
+                        *uuid,
+                        seen.clone(),
+                        links
+                            .iter()
+                            .map(|(slot, link)| (*slot, link.clone()))
+                            .collect(),
+                    )
+                })
             })
             .collect()
     };
@@ -594,7 +694,13 @@ enum LinkResult {
     Drop,
 }
 
-fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: &Link) -> LinkResult {
+fn tick_link(
+    host: &mut dyn Host,
+    uuid: u128,
+    seen: &Seen,
+    hotbar: usize,
+    link: &Link,
+) -> LinkResult {
     // `ToolboxBlockEntity.isOpenInContainer`: nothing moves while the view is open.
     if state().open.values().any(|(pos, _)| *pos == link.pos) {
         return LinkResult::Keep;
@@ -602,7 +708,11 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
     if !host.block(link.pos).ends_with("_toolbox") {
         // Gone (an unloaded chunk reads as air too: stay linked while the chunk isn't there).
         let chunk = [link.pos[0] >> 4, link.pos[2] >> 4];
-        return if host.chunk_is_loaded(link.dimension, chunk) { LinkResult::Drop } else { LinkResult::Keep };
+        return if host.chunk_is_loaded(link.dimension, chunk) {
+            LinkResult::Drop
+        } else {
+            LinkResult::Keep
+        };
     }
     if !rules::within_range(seen.position, link.pos) {
         return LinkResult::Keep;
@@ -614,7 +724,9 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
         return LinkResult::Keep;
     };
     let slot = stacks.get(hotbar).cloned().flatten();
-    let slot_rules = slot.as_ref().map(|stack| to_rules(&*host, &mut palette, stack));
+    let slot_rules = slot
+        .as_ref()
+        .map(|stack| to_rules(&*host, &mut palette, stack));
     let filter = toolbox.filters[link.compartment].clone();
     let step = rules::tick_link(slot_rules.as_ref(), filter.as_ref());
     let new_slot: Option<ItemStack> = match step {
@@ -634,7 +746,13 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
             let Some(current) = slot.as_ref() else {
                 return LinkResult::Keep;
             };
-            let part = Stack::new(slot_rules.as_ref().map(|s| s.item.clone()).unwrap_or_else(|| item_of(&*host, current)), amount);
+            let part = Stack::new(
+                slot_rules
+                    .as_ref()
+                    .map(|s| s.item.clone())
+                    .unwrap_or_else(|| item_of(&*host, current)),
+                amount,
+            );
             let left = toolbox.distribute_to_compartment(part, link.compartment, false, false);
             let deposited = amount - left.map_or(0, |l| l.count);
             if deposited == 0 {
@@ -645,7 +763,15 @@ fn tick_link(host: &mut dyn Host, uuid: u128, seen: &Seen, hotbar: usize, link: 
             (real.count > 0).then_some(real)
         }
     };
-    let changed = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, hotbar, slot.as_ref(), new_slot).is_ok();
+    let changed = host
+        .set_inventory_slot_typed(
+            uuid,
+            NativeInventoryKind::Player,
+            hotbar,
+            slot.as_ref(),
+            new_slot,
+        )
+        .is_ok();
     if changed {
         write_box(host, link.pos, &toolbox, &palette);
     }

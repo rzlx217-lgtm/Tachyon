@@ -33,7 +33,11 @@ pub struct Slot<K> {
 /// `ItemHatchBlock.getStateForPlacement`: not on the top or bottom of a block; it faces the
 /// block it is put against.
 pub fn placement_facing(clicked_face: Dir) -> Option<Dir> {
-    if matches!(clicked_face, Dir::Up | Dir::Down) { None } else { Some(clicked_face.opposite()) }
+    if matches!(clicked_face, Dir::Up | Dir::Down) {
+        None
+    } else {
+        Some(clicked_face.opposite())
+    }
 }
 
 /// `ItemHandlerHelper.insertItemStacked` (simulated or not): onto stacks of the same item first
@@ -185,7 +189,13 @@ pub fn use_hatch<K: PartialEq + Clone>(
         }
     }
 
-    HatchUse::Used(Deposit { removed, target: inventory, failed, any_inserted, deposit_item_in_hand })
+    HatchUse::Used(Deposit {
+        removed,
+        target: inventory,
+        failed,
+        any_inserted,
+        deposit_item_in_hand,
+    })
 }
 
 #[cfg(test)]
@@ -193,7 +203,12 @@ mod tests {
     use super::*;
 
     fn chest(slots: usize) -> Vec<Slot<&'static str>> {
-        (0..slots).map(|_| Slot { stack: None, limit: 64 }).collect()
+        (0..slots)
+            .map(|_| Slot {
+                stack: None,
+                limit: 64,
+            })
+            .collect()
     }
 
     fn max(key: &&str) -> u32 {
@@ -223,7 +238,12 @@ mod tests {
         target: &[Slot<&'static str>],
         filter: Option<&dyn Fn(&&'static str) -> bool>,
     ) -> Deposit<&'static str> {
-        let player = Player { items, selected, sneaking, holding_wrench: false };
+        let player = Player {
+            items,
+            selected,
+            sneaking,
+            holding_wrench: false,
+        };
         match use_hatch(&player, Some(target), Some(filter), &max, &fits) {
             HatchUse::Used(d) => d,
             other => panic!("{other:?}"),
@@ -245,7 +265,13 @@ mod tests {
     #[test]
     fn sneaking_fills_the_inventory_below_from_the_players_inventory_with_a_filter() {
         // Hotbar slots are left alone; the rest goes, through the filter: only iron.
-        let items = player(&[(0, "iron", 10), (9, "iron", 64), (10, "dirt", 30), (20, "iron", 30), (35, "iron", 5)]);
+        let items = player(&[
+            (0, "iron", 10),
+            (9, "iron", 64),
+            (10, "dirt", 30),
+            (20, "iron", 30),
+            (35, "iron", 5),
+        ]);
         let mut target = chest(2);
         target[0].stack = Some(("iron", 60));
         let only_iron = |k: &&str| *k == "iron";
@@ -267,25 +293,70 @@ mod tests {
 
     #[test]
     fn without_a_filter_everything_goes_but_things_that_cant_go_in_a_box() {
-        let items = player(&[(9, "dirt", 20), (10, "shulker", 1), (11, "package", 1), (12, "egg", 20)]);
+        let items = player(&[
+            (9, "dirt", 20),
+            (10, "shulker", 1),
+            (11, "package", 1),
+            (12, "egg", 20),
+        ]);
         let d = deposit(&items, 0, true, &chest(5), None);
         // The shulker box stays; the package goes in; eggs stack to 16 (two slots).
         assert_eq!(d.removed, vec![(9, 20), (11, 1), (12, 20)]);
         let held: Vec<_> = d.target.iter().map(|s| s.stack).collect();
-        assert_eq!(held, vec![Some(("dirt", 20)), Some(("package", 1)), Some(("egg", 16)), Some(("egg", 4)), None]);
+        assert_eq!(
+            held,
+            vec![
+                Some(("dirt", 20)),
+                Some(("package", 1)),
+                Some(("egg", 16)),
+                Some(("egg", 4)),
+                None
+            ]
+        );
     }
 
     #[test]
     fn nothing_behind_it_fails_and_a_wrench_picks_it_up_while_sneaking() {
         let items = player(&[(0, "iron", 1)]);
-        let p = Player { items: &items, selected: 0, sneaking: false, holding_wrench: false };
+        let p = Player {
+            items: &items,
+            selected: 0,
+            sneaking: false,
+            holding_wrench: false,
+        };
         assert_eq!(use_hatch(&p, None, Some(None), &max, &fits), HatchUse::Fail);
-        assert_eq!(use_hatch(&p, Some(&chest(1)), None, &max, &fits), HatchUse::Fail);
-        let wrench = Player { sneaking: true, holding_wrench: true, ..Player { items: &items, selected: 0, sneaking: false, holding_wrench: false } };
-        assert_eq!(use_hatch(&wrench, Some(&chest(1)), Some(None), &max, &fits), HatchUse::PassToDefault);
+        assert_eq!(
+            use_hatch(&p, Some(&chest(1)), None, &max, &fits),
+            HatchUse::Fail
+        );
+        let wrench = Player {
+            sneaking: true,
+            holding_wrench: true,
+            ..Player {
+                items: &items,
+                selected: 0,
+                sneaking: false,
+                holding_wrench: false,
+            }
+        };
+        assert_eq!(
+            use_hatch(&wrench, Some(&chest(1)), Some(None), &max, &fits),
+            HatchUse::PassToDefault
+        );
         // A wrench in hand but not sneaking deposits as usual (a wrench isn't filtered out).
-        let plain = Player { holding_wrench: true, ..Player { items: &items, selected: 0, sneaking: false, holding_wrench: false } };
-        assert!(matches!(use_hatch(&plain, Some(&chest(1)), Some(None), &max, &fits), HatchUse::Used(_)));
+        let plain = Player {
+            holding_wrench: true,
+            ..Player {
+                items: &items,
+                selected: 0,
+                sneaking: false,
+                holding_wrench: false,
+            }
+        };
+        assert!(matches!(
+            use_hatch(&plain, Some(&chest(1)), Some(None), &max, &fits),
+            HatchUse::Used(_)
+        ));
     }
 
     #[test]
@@ -298,12 +369,23 @@ mod tests {
     #[test]
     fn slot_limits_cap_what_goes_in() {
         // A slot that holds only 10 (a limited handler): 25 items take three slots.
-        let mut target: Vec<Slot<&'static str>> = (0..3).map(|_| Slot { stack: None, limit: 10 }).collect();
+        let mut target: Vec<Slot<&'static str>> = (0..3)
+            .map(|_| Slot {
+                stack: None,
+                limit: 10,
+            })
+            .collect();
         assert_eq!(insert_stacked(&mut target, &"iron", 25, 64, true), 0);
-        assert!(target.iter().all(|s| s.stack.is_none()), "a simulation changes nothing");
+        assert!(
+            target.iter().all(|s| s.stack.is_none()),
+            "a simulation changes nothing"
+        );
         assert_eq!(insert_stacked(&mut target, &"iron", 25, 64, false), 0);
         let held: Vec<_> = target.iter().map(|s| s.stack).collect();
-        assert_eq!(held, vec![Some(("iron", 10)), Some(("iron", 10)), Some(("iron", 5))]);
+        assert_eq!(
+            held,
+            vec![Some(("iron", 10)), Some(("iron", 10)), Some(("iron", 5))]
+        );
         assert_eq!(insert_stacked(&mut target, &"iron", 10, 64, false), 5);
     }
 }

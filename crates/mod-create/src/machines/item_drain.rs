@@ -18,20 +18,20 @@
 //!   comparator signal (the hook gets no block entity) or advancements.
 //! - The block drops what it holds when a player breaks it; an explosion or a piston doesn't.
 
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound,
+    ContainerAcceptsEvent, DestroyBlockEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host,
+    ItemStack, ModBlockEntity, ModContainer, ModFluidTanks, RightClickBlockEvent, Tag,
+    UseItemEvent,
+};
 use create_kinetics::belt::Item;
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::item_drain::{self as rules, Export, Processing, Slide};
 use create_kinetics::{Axis, Dir};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, ContainerAcceptsEvent,
-    DestroyBlockEvent, DisplayContext, EquipmentSlot, Flow, Hooks, Host, ItemStack, ModBlockEntity,
-    ModContainer, ModFluidTanks, RightClickBlockEvent, Tag, UseItemEvent,
-};
 
 use super::fluids;
 use super::spout_fill as fill;
@@ -123,7 +123,15 @@ impl Held {
     /// `new TransportedItemStack(stack)` put in from `from` (`tryInsertingFromSide`).
     fn entering(stack: ItemStack, from: Dir, offset: f32, angle: i32) -> Self {
         let pos = if from.axis() == Axis::Y { 0.5 } else { 0.0 };
-        Held { stack, pos, prev_pos: pos, offset, prev_offset: offset, angle, from }
+        Held {
+            stack,
+            pos,
+            prev_pos: pos,
+            offset,
+            prev_offset: offset,
+            angle,
+            from,
+        }
     }
 
     /// The belt's item type, to hand it on.
@@ -190,7 +198,12 @@ fn tanks() -> ModFluidTanks {
     let mut faces: [Vec<usize>; 6] = [(); 6].map(|()| vec![0]);
     // `Direction.UP` is the second face.
     faces[1] = Vec::new();
-    ModFluidTanks { tanks: vec![rules::CAPACITY], faces, inputs: Vec::new(), outputs: vec![0] }
+    ModFluidTanks {
+        tanks: vec![rules::CAPACITY],
+        faces,
+        inputs: Vec::new(),
+        outputs: vec![0],
+    }
 }
 
 // --- taking items ---------------------------------------------------------------------------------
@@ -226,7 +239,13 @@ fn try_inserting(
 
 /// `ItemDrainItemHandler.insertItem` through the drain's `face` (the side that touches the giver): what is left of
 /// `stack`. A chute puts items in this way (`chute_inv::insert`); a face with no handler takes nothing.
-pub(crate) fn handler_insert(host: &mut dyn Host, pos: Pos, face: Dir, stack: &ItemStack, simulate: bool) -> ItemStack {
+pub(crate) fn handler_insert(
+    host: &mut dyn Host,
+    pos: Pos,
+    face: Dir,
+    stack: &ItemStack,
+    simulate: bool,
+) -> ItemStack {
     let Some(side) = rules::handler_motion(Some(face)) else {
         return stack.clone();
     };
@@ -245,7 +264,13 @@ fn container() -> ModContainer {
     let mut faces: [Vec<usize>; 6] = [(); 6].map(|()| vec![0]);
     // Down is the first face.
     faces[0] = Vec::new();
-    ModContainer { slots: 1, faces, inputs: vec![0], outputs: Vec::new(), menu: None }
+    ModContainer {
+        slots: 1,
+        faces,
+        inputs: vec![0],
+        outputs: Vec::new(),
+        menu: None,
+    }
 }
 
 /// A stack a hopper put in the container slot becomes the held item, moving across the drain from the side it came
@@ -256,7 +281,10 @@ fn take_from_slot(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) ->
     };
     entity.items[0] = None;
     let level = super::diodes_signal::host_level(&*host);
-    let face = FACES.lock().unwrap_or_else(PoisonError::into_inner).remove(&(level, pos));
+    let face = FACES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&(level, pos));
     // Without the remembered face (a reload between the two) the item crosses from the south.
     let motion = rules::handler_motion(face).unwrap_or(Dir::North);
     let (taken, returned) = rules::accept(stack.count, fill::can_be_emptied(&*host, &stack));
@@ -396,13 +424,20 @@ enum Step {
     Emptied(Option<ItemStack>),
 }
 
-fn continue_processing(host: &dyn Host, entity: &mut ModBlockEntity, held: &mut Held, ticks: i32) -> Step {
+fn continue_processing(
+    host: &dyn Host,
+    entity: &mut ModBlockEntity,
+    held: &mut Held,
+    ticks: i32,
+) -> Step {
     if ticks < 5 {
         return Step::Go;
     }
     let emptied = fill::empty_item(host, &held.stack);
     let can = emptied.is_some() && fill::can_be_emptied(host, &held.stack);
-    let fits = emptied.as_ref().is_some_and(|e| fits(&entity.nbt, &e.fluid, e.amount));
+    let fits = emptied
+        .as_ref()
+        .is_some_and(|e| fits(&entity.nbt, &e.fluid, e.amount));
     match rules::continue_processing(ticks, can, fits) {
         Processing::Wait => Step::Go,
         Processing::Stop => Step::Stop,
@@ -432,7 +467,12 @@ enum Leave {
 fn leave(host: &mut dyn Host, pos: Pos, held: &Held) -> Leave {
     let side = held.from;
     // `tryExportingToBeltFunnel`: a pulling belt funnel on top, facing the way the item came from, takes it.
-    if let Some(rest) = super::funnel::export_from_below(host, util::add(pos, Dir::Up.normal()), &held.stack, side.opposite()) {
+    if let Some(rest) = super::funnel::export_from_below(
+        host,
+        util::add(pos, Dir::Up.normal()),
+        &held.stack,
+        side.opposite(),
+    ) {
         return match rules::export_result(held.stack.count, rest.count) {
             Export::Gone => Leave::Gone,
             Export::Left(_) => Leave::Left(rest),
@@ -448,7 +488,11 @@ fn leave(host: &mut dyn Host, pos: Pos, held: &Held) -> Leave {
         let n = side.normal().map(f64::from);
         let centre = util::centre(pos);
         let speed = f64::from(rules::MOVEMENT);
-        let at = [centre[0] + n[0] * 0.75, centre[1] + 6.0 / 16.0, centre[2] + n[2] * 0.75];
+        let at = [
+            centre[0] + n[0] * 0.75,
+            centre[1] + 6.0 / 16.0,
+            centre[2] + n[2] * 0.75,
+        ];
         let motion = [n[0] * speed, 1.0 / 8.0, n[2] * speed];
         util::spawn_item(host, at, &held.stack, motion, 10);
         return Leave::Gone;
@@ -474,7 +518,8 @@ fn landed(host: &mut dyn Host, pos: Pos) {
     let dimension = host.dimension().to_owned();
     for found in host.item_entities(&dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = found.position;
-        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
+        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py)
+        {
             continue;
         }
         let Some(entity) = host.entity(found.id) else {
@@ -486,9 +531,17 @@ fn landed(host: &mut dyn Host, pos: Pos) {
         // `Direction.getNearest` of the horizontal motion: its largest component, north for none.
         let velocity = host.entity_velocity(entity).unwrap_or([0.0; 3]);
         let side = if velocity[0].abs() > velocity[2].abs() && velocity[0].abs() > 1e-6 {
-            if velocity[0] > 0.0 { Dir::East } else { Dir::West }
+            if velocity[0] > 0.0 {
+                Dir::East
+            } else {
+                Dir::West
+            }
         } else if velocity[2].abs() > 1e-6 {
-            if velocity[2] > 0.0 { Dir::South } else { Dir::North }
+            if velocity[2] > 0.0 {
+                Dir::South
+            } else {
+                Dir::North
+            }
         } else {
             Dir::North
         };
@@ -539,7 +592,13 @@ fn empty_into(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) 
         let into = fluid.unwrap_or_else(|| emptied.fluid.clone());
         fill::set_tank(&mut entity.nbt, Some(&into), now + emptied.amount);
     });
-    host.play_sound(fluid_rules::empty_sound(&emptied.fluid), util::centre(pos), 4, 0.5, 1.0);
+    host.play_sound(
+        fluid_rules::empty_sound(&emptied.fluid),
+        util::centre(pos),
+        4,
+        0.5,
+        1.0,
+    );
     host.block_entity_sync(pos);
     true
 }
@@ -586,13 +645,17 @@ impl Hooks for Drains {
         if rules::handler_motion(face).is_none() || event.slot != 0 {
             return Flow::Cancel;
         }
-        let occupied = Held::read(&event.entity.nbt).is_some() || event.entity.items.iter().any(Option::is_some);
+        let occupied = Held::read(&event.entity.nbt).is_some()
+            || event.entity.items.iter().any(Option::is_some);
         if occupied {
             return Flow::Cancel;
         }
         if let Some(face) = face {
             let level = super::diodes_signal::host_level(host);
-            FACES.lock().unwrap_or_else(PoisonError::into_inner).insert((level, event.pos), face);
+            FACES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert((level, event.pos), face);
         }
         Flow::Continue
     }
@@ -603,7 +666,10 @@ impl Hooks for Drains {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
@@ -614,11 +680,15 @@ impl Hooks for Drains {
         }
         tag.insert(PROCESSING.into(), Tag::Int(processing_of(nbt)));
         // Always sent: an empty compound tells a client the item is gone.
-        let held = util::get(nbt, HELD_ITEM).cloned().unwrap_or_else(|| Tag::Compound(Compound::new()));
+        let held = util::get(nbt, HELD_ITEM)
+            .cloned()
+            .unwrap_or_else(|| Tag::Compound(Compound::new()));
         tag.insert(HELD_ITEM.into(), held);
         tag.insert(
             HELD_FLUID.into(),
-            util::get(nbt, HELD_FLUID).cloned().unwrap_or_else(|| Tag::String("".into())),
+            util::get(nbt, HELD_FLUID)
+                .cloned()
+                .unwrap_or_else(|| Tag::String("".into())),
         );
         Some(tag)
     }
@@ -640,15 +710,26 @@ impl Hooks for Drains {
             let level = (amount as f32 / rules::CAPACITY as f32).clamp(0.0, 1.0);
             let (y_min, min) = (5.0 / 16.0, 2.0 / 16.0);
             let max = min + 12.0 / 16.0;
-            fluids::draw_fluid(host, draw, fluid, amount, [min, y_min, min, max, y_min + 7.0 / 16.0 * level, max], false);
+            fluids::draw_fluid(
+                host,
+                draw,
+                fluid,
+                amount,
+                [min, y_min, min, max, y_min + 7.0 / 16.0 * level, max],
+                false,
+            );
         }
         if let Some(held) = &held {
             let hint = match util::get(nbt, HELD_FLUID) {
-                Some(Tag::String(id)) if !id.to_string_lossy().is_empty() => Some(id.to_string_lossy()),
+                Some(Tag::String(id)) if !id.to_string_lossy().is_empty() => {
+                    Some(id.to_string_lossy())
+                }
                 _ => None,
             };
             let shown = hint.or(fluid.clone());
-            if let (Some(shown), Some(radius)) = (shown.as_deref(), rules::stream(processing, partial)) {
+            if let (Some(shown), Some(radius)) =
+                (shown.as_deref(), rules::stream(processing, partial))
+            {
                 // `new AABB(0.5, 1.0, 0.5, 0.5, 0.25, 0.5).inflate(radius / 32f)`, corners sorted.
                 let r = radius / 32.0;
                 let (x0, x1) = ((0.5 + r).min(0.5 - r), (0.5 + r).max(0.5 - r));
@@ -751,7 +832,12 @@ impl Hooks for Drains {
 
 /// `ItemDrainRenderer.renderItem` for a horizontal slide: the held item at its place along the
 /// slide, flat in a fan (a block in a small heap), one copy more for each fourfold of the count.
-fn draw_held(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, held: &Held, partial: f32) {
+fn draw_held(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    held: &Held,
+    partial: f32,
+) {
     if held.from.axis() == Axis::Y {
         return;
     }
@@ -760,14 +846,22 @@ fn draw_held(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, held: &
     let mut side = lerp(held.prev_offset, held.offset);
     draw.push();
     draw.translate([0.5, 15.0 / 16.0, 0.5]);
-    let back = held.from.opposite().normal().map(|v| v as f32 * (0.5 - along));
+    let back = held
+        .from
+        .opposite()
+        .normal()
+        .map(|v| v as f32 * (0.5 - along));
     draw.translate(back);
     // `insertedFrom.getClockWise().getAxis() == X`.
     let clockwise_x = matches!(held.from, Dir::North | Dir::South);
     if !clockwise_x {
         side = -side;
     }
-    draw.translate(if clockwise_x { [side, 0.0, 0.0] } else { [0.0, 0.0, side] });
+    draw.translate(if clockwise_x {
+        [side, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, side]
+    });
     let copies = held.stack.count.max(1).ilog2() / 2;
     let block = host.default_state(&held.stack.item).is_some();
     // The slide turns the item over as it goes (`verticalAngle = positive * offset * 360`).

@@ -103,7 +103,21 @@ fn approach(tau: f64, k: f64) -> f64 {
 
 impl Carry {
     pub fn new(c: [f64; 3]) -> Carry {
-        Carry { c, lift: None, done: false, next_whoosh: 0.0, n: 0, target: None, free: false, last: None, grounded: 0, asked: [false; 2], sway: 0.0, freed_at: None, thrown: None }
+        Carry {
+            c,
+            lift: None,
+            done: false,
+            next_whoosh: 0.0,
+            n: 0,
+            target: None,
+            free: false,
+            last: None,
+            grounded: 0,
+            asked: [false; 2],
+            sway: 0.0,
+            freed_at: None,
+            thrown: None,
+        }
     }
     /// Whether it is over (the player thrown, or never picked up and the wind dropping).
     pub fn over(&self, t: f64) -> bool {
@@ -119,7 +133,8 @@ impl Carry {
     /// How far out from the middle they are carried at `t`.
     fn radius(l: &Lift, t: f64) -> f64 {
         let tau = (t - l.t0).max(0.0);
-        let buffet = (1.6 * (2.3 * tau + 0.7).sin() + 0.8 * (4.1 * tau + 2.0).sin()) * ease(0.0, 2.5, tau);
+        let buffet =
+            (1.6 * (2.3 * tau + 0.7).sin() + 0.8 * (4.1 * tau + 2.0).sin()) * ease(0.0, 2.5, tau);
         l.r0 + (ORBIT_R - l.r0) * approach(tau, 3.0) + buffet
     }
     /// Where their feet should be at `t` (once they are picked up), at angle `a` round the middle.
@@ -128,7 +143,9 @@ impl Carry {
         let tau = (t - l.t0).max(0.0);
         let r = Self::radius(l, t);
         let rise = approach(tau, 1.8);
-        let gust = (5.0 * (0.7 * tau).sin() + 1.5 * (1.9 * tau).sin() + 0.6 * (3.1 * tau + 1.0).sin()) * ease(0.0, 2.5, tau);
+        let gust =
+            (5.0 * (0.7 * tau).sin() + 1.5 * (1.9 * tau).sin() + 0.6 * (3.1 * tau + 1.0).sin())
+                * ease(0.0, 2.5, tau);
         let peak = self.c[1] + ORBIT_H + gust;
         let y = l.y0 + (peak - l.y0) * rise;
         Some([self.c[0] + r * a.cos(), y, self.c[2] + r * a.sin()])
@@ -142,7 +159,14 @@ impl Carry {
     /// One tick, the strike `t` seconds in, the player's feet at `feet`; `held`: the game's last answer (about the
     /// carry asked two ticks ago; false: they broke free); `flying`: whether the game has them flying; `turn`: whether
     /// their view turns with them.
-    pub fn tick(&mut self, t: f64, feet: [f64; 3], held: bool, flying: bool, turn: bool) -> CarryTick {
+    pub fn tick(
+        &mut self,
+        t: f64,
+        feet: [f64; 3],
+        held: bool,
+        flying: bool,
+        turn: bool,
+    ) -> CarryTick {
         let mut out = CarryTick::default();
         if self.done {
             return out;
@@ -166,7 +190,12 @@ impl Carry {
             let d = dx.hypot(dz);
             let reached = hu_front_t(d).is_some_and(|f| t >= f);
             if t < HU_FLING - 4.0 && reached && d > HU_R_EYE + 4.0 && d <= CARRY_R {
-                self.lift = Some(Lift { t0: t, r0: d, y0: feet[1], a: dz.atan2(dx) });
+                self.lift = Some(Lift {
+                    t0: t,
+                    r0: d,
+                    y0: feet[1],
+                    a: dz.atan2(dx),
+                });
                 self.next_whoosh = t + 0.4;
                 self.sway = 0.0;
             } else {
@@ -178,8 +207,10 @@ impl Carry {
             self.freed_at = Some(t);
             self.grounded = 0;
             self.last = Some(feet);
-            out.sounds.push(("orbital:hurricane.whoosh2".into(), 0.9, 0.75));
-            out.sounds.push(("orbital:hurricane.whoosh4".into(), 0.7, 1.1));
+            out.sounds
+                .push(("orbital:hurricane.whoosh2".into(), 0.9, 0.75));
+            out.sounds
+                .push(("orbital:hurricane.whoosh4".into(), 0.7, 1.1));
             return out;
         }
         self.last = Some(feet);
@@ -191,8 +222,10 @@ impl Carry {
             self.thrown = Some((t, v));
             out.throw = Some([v[0] as f32, v[1] as f32, v[2] as f32]);
             out.cmds.push("effect give @s[gamemode=!creative,gamemode=!spectator] minecraft:resistance 12 4 true".into());
-            out.sounds.push(("orbital:hurricane.whoosh1".into(), 1.0, 0.7));
-            out.sounds.push(("orbital:hurricane.whoosh3".into(), 0.8, 0.95));
+            out.sounds
+                .push(("orbital:hurricane.whoosh1".into(), 1.0, 0.7));
+            out.sounds
+                .push(("orbital:hurricane.whoosh3".into(), 0.8, 0.95));
             return out;
         }
         // (turned on round the middle with the wind where they are, a little behind it, eased in as they are picked up)
@@ -202,7 +235,9 @@ impl Carry {
         l.a += da;
         let a = l.a;
         let grip = Self::grip(l, t);
-        let Some(next) = self.at(t + 0.05, a) else { return out };
+        let Some(next) = self.at(t + 0.05, a) else {
+            return out;
+        };
         self.target = Some(next);
         let mut want = [next[0] - feet[0], next[1] - feet[1], next[2] - feet[2]];
         // (swept out from the fling: more and more of the throw in place of the orbit, so they leave with it)
@@ -215,7 +250,11 @@ impl Carry {
         }
         let m = want.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let s = if m > STEP { STEP / m } else { 1.0 };
-        out.carry = Some([(want[0] * s) as f32, (want[1] * s) as f32, (want[2] * s) as f32]);
+        out.carry = Some([
+            (want[0] * s) as f32,
+            (want[1] * s) as f32,
+            (want[2] * s) as f32,
+        ]);
         self.asked[0] = true;
         // (their view: turned with a share of their turn round the storm (yaw grows as the angle round it does), and
         // swayed by the gusts, both as hard as the wind has them)
@@ -229,7 +268,11 @@ impl Carry {
         if t >= self.next_whoosh && t < HU_FLING + THROW {
             self.n += 1;
             let h = |k: u32| crate::strike::hash01(self.n.wrapping_mul(7) ^ k);
-            out.sounds.push((format!("orbital:hurricane.whoosh{}", 1 + (h(1) * 4.0) as u32 % 4), 0.35 + 0.2 * h(2) as f32, 0.88 + 0.24 * h(3) as f32));
+            out.sounds.push((
+                format!("orbital:hurricane.whoosh{}", 1 + (h(1) * 4.0) as u32 % 4),
+                0.35 + 0.2 * h(2) as f32,
+                0.88 + 0.24 * h(3) as f32,
+            ));
             self.next_whoosh = t + 1.1 + 1.2 * h(4);
         }
         out
@@ -263,8 +306,16 @@ mod tests {
     impl Game {
         fn release(&mut self) {
             let across = self.v[0].hypot(self.v[2]);
-            let k = if across * 0.35 > KEEP { KEEP / across } else { 0.35 };
-            self.v = [self.v[0] * k, (self.v[1] * 0.3).clamp(-0.3, 0.1), self.v[2] * k];
+            let k = if across * 0.35 > KEEP {
+                KEEP / across
+            } else {
+                0.35
+            };
+            self.v = [
+                self.v[0] * k,
+                (self.v[1] * 0.3).clamp(-0.3, 0.1),
+                self.v[2] * k,
+            ];
             if self.may_fly && self.feet[1] > LAND + 1e-6 {
                 self.flying = true;
             }
@@ -312,7 +363,11 @@ mod tests {
                         } else {
                             self.flying = false;
                             let d = d.map(f64::from);
-                            self.feet = [self.feet[0] + d[0], (self.feet[1] + d[1]).max(LAND), self.feet[2] + d[2]];
+                            self.feet = [
+                                self.feet[0] + d[0],
+                                (self.feet[1] + d[1]).max(LAND),
+                                self.feet[2] + d[2],
+                            ];
                             self.v = d;
                             true
                         }
@@ -320,7 +375,11 @@ mod tests {
                 }
             };
             if !held {
-                self.feet = [self.feet[0] + self.v[0], self.feet[1] + self.v[1], self.feet[2] + self.v[2]];
+                self.feet = [
+                    self.feet[0] + self.v[0],
+                    self.feet[1] + self.v[1],
+                    self.feet[2] + self.v[2],
+                ];
                 self.v = drag(self.v, self.flying);
                 if self.feet[1] <= LAND {
                     self.feet[1] = LAND;
@@ -369,16 +428,51 @@ mod tests {
         /// Carried on to the end even once free (for the re-grabs).
         whole: bool,
     }
-    const PLAIN: Opts = Opts { flying0: false, may_fly: true, sneak: |_| false, hold: |_| false, turn: true, stop_flying: |_| None, whole: false };
+    const PLAIN: Opts = Opts {
+        flying0: false,
+        may_fly: true,
+        sneak: |_| false,
+        hold: |_| false,
+        turn: true,
+        stop_flying: |_| None,
+        whole: false,
+    };
 
     fn carry(start: [f64; 3], o: &Opts) -> Run {
         let c = [0.5, 65.0, 0.5];
         let mut k = Carry::new(c);
-        let mut g = Game { feet: start, v: [0.0; 3], flying: o.flying0, may_fly: o.may_fly, asked: false, free: false, sneak: 0, throw: None };
+        let mut g = Game {
+            feet: start,
+            v: [0.0; 3],
+            flying: o.flying0,
+            may_fly: o.may_fly,
+            asked: false,
+            free: false,
+            sneak: 0,
+            throw: None,
+        };
         let mut pending: Option<[f32; 3]> = None;
         let mut held = true;
         let mut heard = true;
-        let mut run = Run { lifted_at: -1.0, freed_at: None, thrown: None, fastest: 0.0, jerk: 0.0, jerk_pickup: 0.0, off: 0.0, high: 0.0, eye_at: f64::MAX, eye_moved: 0.0, turn_max: 0.0, turned: 0.0, after_free_v: 0.0, flying_after: false, landed_r: 0.0, pickups: Vec::new(), frees: Vec::new() };
+        let mut run = Run {
+            lifted_at: -1.0,
+            freed_at: None,
+            thrown: None,
+            fastest: 0.0,
+            jerk: 0.0,
+            jerk_pickup: 0.0,
+            off: 0.0,
+            high: 0.0,
+            eye_at: f64::MAX,
+            eye_moved: 0.0,
+            turn_max: 0.0,
+            turned: 0.0,
+            after_free_v: 0.0,
+            flying_after: false,
+            landed_r: 0.0,
+            pickups: Vec::new(),
+            frees: Vec::new(),
+        };
         let mut last_d: Option<[f64; 3]> = None;
         let mut eye_from = None;
         let mut was_lifted = false;
@@ -390,9 +484,13 @@ mod tests {
                 held = g.tick(carry, (o.sneak)(t));
                 if let Some(d) = carry.filter(|_| held) {
                     let d = d.map(f64::from);
-                    run.fastest = run.fastest.max(d.iter().fold(0.0f64, |a, x| a.max(x.abs())));
+                    run.fastest = run
+                        .fastest
+                        .max(d.iter().fold(0.0f64, |a, x| a.max(x.abs())));
                     if let Some(p) = last_d {
-                        let j = ((d[0] - p[0]).powi(2) + (d[1] - p[1]).powi(2) + (d[2] - p[2]).powi(2)).sqrt();
+                        let j =
+                            ((d[0] - p[0]).powi(2) + (d[1] - p[1]).powi(2) + (d[2] - p[2]).powi(2))
+                                .sqrt();
                         run.jerk = run.jerk.max(j);
                         if t < run.lifted_at + 1.5 {
                             run.jerk_pickup = run.jerk_pickup.max(j);
@@ -410,7 +508,12 @@ mod tests {
                 && t < HU_FLING
                 && !(o.hold)(t)
             {
-                run.off = run.off.max(((g.feet[0] - w[0]).powi(2) + (g.feet[1] - w[1]).powi(2) + (g.feet[2] - w[2]).powi(2)).sqrt());
+                run.off = run.off.max(
+                    ((g.feet[0] - w[0]).powi(2)
+                        + (g.feet[1] - w[1]).powi(2)
+                        + (g.feet[2] - w[2]).powi(2))
+                    .sqrt(),
+                );
             }
             if let Some(f) = (o.stop_flying)(t)
                 && g.flying
@@ -444,10 +547,16 @@ mod tests {
             run.turned += f64::from(out.turn);
             pending = out.carry;
             if let Some(f) = k.freed_at {
-                assert!(out.carry.is_none() || t > f || k.lifted(), "carried on after breaking free");
+                assert!(
+                    out.carry.is_none() || t > f || k.lifted(),
+                    "carried on after breaking free"
+                );
                 if run.freed_at.is_none() {
                     run.freed_at = Some(f);
-                    assert!(out.sounds.iter().any(|s| s.0.contains("whoosh")), "no gust as they break free");
+                    assert!(
+                        out.sounds.iter().any(|s| s.0.contains("whoosh")),
+                        "no gust as they break free"
+                    );
                 }
                 run.after_free_v = run.after_free_v.max(g.v[0].hypot(g.v[2])).max(g.v[1]);
             }
@@ -458,7 +567,10 @@ mod tests {
             if (t - 45.7).abs() < 0.03 {
                 run.eye_at = (g.feet[0] - c[0]).hypot(g.feet[2] - c[2]);
                 if let Some(e) = eye_from {
-                    run.eye_moved = ((g.feet[0] - e[0]).powi(2) + (g.feet[1] - e[1]).powi(2) + (g.feet[2] - e[2]).powi(2)).sqrt();
+                    run.eye_moved = ((g.feet[0] - e[0]).powi(2)
+                        + (g.feet[1] - e[1]).powi(2)
+                        + (g.feet[2] - e[2]).powi(2))
+                    .sqrt();
                 }
             }
             if !o.whole && k.freed_at.is_some_and(|f| t > f + 3.0) {
@@ -477,7 +589,16 @@ mod tests {
     #[ignore]
     fn hu_write_carry_path() {
         let mut k = Carry::new([0.5, 65.0, 0.5]);
-        let mut g = Game { feet: [120.0, 65.0, 0.5], v: [0.0; 3], flying: false, may_fly: true, asked: false, free: false, sneak: 0, throw: None };
+        let mut g = Game {
+            feet: [120.0, 65.0, 0.5],
+            v: [0.0; 3],
+            flying: false,
+            may_fly: true,
+            asked: false,
+            free: false,
+            sneak: 0,
+            throw: None,
+        };
         let mut yaw = 0.0f64;
         let mut out = String::new();
         let mut pending: Option<[f32; 3]> = None;
@@ -490,7 +611,10 @@ mod tests {
             }
             pending = o.carry;
             yaw += f64::from(o.turn);
-            out += &format!("{t:.3} {:.4} {:.4} {:.4} {yaw:.3}\n", g.feet[0], g.feet[1], g.feet[2]);
+            out += &format!(
+                "{t:.3} {:.4} {:.4} {:.4} {yaw:.3}\n",
+                g.feet[0], g.feet[1], g.feet[2]
+            );
         }
         std::fs::write(std::env::var("CARRY_OUT").unwrap(), out).unwrap();
     }
@@ -499,25 +623,71 @@ mod tests {
     fn the_wind_carries_the_player_round_the_eyewall_and_throws_them() {
         for start in [[120.0, 65.0, 0.5], [0.5, 65.0, -160.0], [45.0, 65.0, 30.0]] {
             let r = carry(start, &PLAIN);
-            eprintln!("from {start:?}: picked up at {:.2} s, at most {:.2} blocks a tick (changing by {:.3}, {:.3} as picked up), {:.2} off its path, {:.0} up, {:.1} from the middle at 45.7 s (moving {:.1} in the second before), thrown {:?}, down {:.0} from the middle, view turned {:.0} degrees (at most {:.2} a tick)", r.lifted_at, r.fastest, r.jerk, r.jerk_pickup, r.off, r.high, r.eye_at, r.eye_moved, r.thrown, r.landed_r, r.turned, r.turn_max);
+            eprintln!(
+                "from {start:?}: picked up at {:.2} s, at most {:.2} blocks a tick (changing by {:.3}, {:.3} as picked up), {:.2} off its path, {:.0} up, {:.1} from the middle at 45.7 s (moving {:.1} in the second before), thrown {:?}, down {:.0} from the middle, view turned {:.0} degrees (at most {:.2} a tick)",
+                r.lifted_at,
+                r.fastest,
+                r.jerk,
+                r.jerk_pickup,
+                r.off,
+                r.high,
+                r.eye_at,
+                r.eye_moved,
+                r.thrown,
+                r.landed_r,
+                r.turned,
+                r.turn_max
+            );
             let d = (start[0] - 0.5).hypot(start[2] - 0.5);
-            assert!((r.lifted_at - hu_front_t(d).unwrap()).abs() < 0.11, "picked up at {}", r.lifted_at);
+            assert!(
+                (r.lifted_at - hu_front_t(d).unwrap()).abs() < 0.11,
+                "picked up at {}",
+                r.lifted_at
+            );
             // (never near the speed the game's collision sweep can't take: a few blocks a tick)
-            assert!(r.fastest <= STEP + 1e-6 && r.fastest < crate::follow::VMAX * 0.2, "{} blocks a tick", r.fastest);
+            assert!(
+                r.fastest <= STEP + 1e-6 && r.fastest < crate::follow::VMAX * 0.2,
+                "{} blocks a tick",
+                r.fastest
+            );
             // (eased into the spin, no snap from still to fast; no sudden change of speed anywhere along it)
-            assert!(r.jerk_pickup < 0.07, "picked up with a jolt of {} blocks a tick", r.jerk_pickup);
+            assert!(
+                r.jerk_pickup < 0.07,
+                "picked up with a jolt of {} blocks a tick",
+                r.jerk_pickup
+            );
             assert!(r.jerk < 0.3, "a jolt of {} blocks a tick", r.jerk);
             assert!(r.off < 3.0, "{} off its path", r.off);
             assert!(r.high > 35.0, "only {} up", r.high);
             // (never drawn into the eye: round the eyewall in the wind to the last, moving with it)
-            assert!(r.eye_at > HU_R_EYE + 40.0, "drawn in to {:.1} from the middle at 45.7 s", r.eye_at);
-            assert!(r.eye_moved > 15.0, "moved only {} in the second before the fling", r.eye_moved);
+            assert!(
+                r.eye_at > HU_R_EYE + 40.0,
+                "drawn in to {:.1} from the middle at 45.7 s",
+                r.eye_at
+            );
+            assert!(
+                r.eye_moved > 15.0,
+                "moved only {} in the second before the fling",
+                r.eye_moved
+            );
             // (thrown out of it with real speed, out and up, then left to the game: landing well out)
             let (at, v) = r.thrown.expect("never thrown");
-            assert!((at - (HU_FLING + THROW)).abs() < 0.06 && v[1] > 0.5 && v[0].hypot(v[2]) > 2.5, "thrown at {at} with {v:?}");
-            assert!(r.landed_r > 60.0 && !r.flying_after, "came down {} from the middle", r.landed_r);
+            assert!(
+                (at - (HU_FLING + THROW)).abs() < 0.06 && v[1] > 0.5 && v[0].hypot(v[2]) > 2.5,
+                "thrown at {at} with {v:?}"
+            );
+            assert!(
+                r.landed_r > 60.0 && !r.flying_after,
+                "came down {} from the middle",
+                r.landed_r
+            );
             // (their view turned with them round the storm, gently)
-            assert!(r.turned.abs() > 30.0 && r.turn_max <= TURN_MAX + 1e-6, "turned {} (at most {} a tick)", r.turned, r.turn_max);
+            assert!(
+                r.turned.abs() > 30.0 && r.turn_max <= TURN_MAX + 1e-6,
+                "turned {} (at most {} a tick)",
+                r.turned,
+                r.turn_max
+            );
         }
         // (in the calm of the eye, or far out, never picked up)
         for start in [[10.0, 65.0, 10.0], [0.5, 65.0, 300.0]] {
@@ -525,15 +695,32 @@ mod tests {
             assert!(r.lifted_at < 0.0 && r.high < 1e-9, "{start:?}");
         }
         // (their view left their own with `/orbital carryview still`)
-        let r = carry([120.0, 65.0, 0.5], &Opts { turn: false, ..PLAIN });
+        let r = carry(
+            [120.0, 65.0, 0.5],
+            &Opts {
+                turn: false,
+                ..PLAIN
+            },
+        );
         assert!(r.turn_max == 0.0);
     }
 
     #[test]
     fn only_sneak_held_breaks_free_and_gently() {
         // (taps of sneak, however many, and ticks held still while their chunk loads: carried on, never let go)
-        let r = carry([45.0, 65.0, 30.0], &Opts { sneak: |t| (t * 20.0) as u32 % 23 < 7, hold: |t| (t * 20.0) as u32 % 37 < 6 || (25.0..25.6).contains(&t), ..PLAIN });
-        assert!(r.freed_at.is_none() && r.thrown.is_some(), "let go at {:?} by taps of sneak", r.freed_at);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                sneak: |t| (t * 20.0) as u32 % 23 < 7,
+                hold: |t| (t * 20.0) as u32 % 37 < 6 || (25.0..25.6).contains(&t),
+                ..PLAIN
+            },
+        );
+        assert!(
+            r.freed_at.is_none() && r.thrown.is_some(),
+            "let go at {:?} by taps of sneak",
+            r.freed_at
+        );
         // (sneak held half a second: let go, a gust heard; a creative player back in flight, not flung)
         for at in [24.0, 31.3, 36.0, 43.0] {
             let sneak: fn(f64) -> bool = match at as u32 {
@@ -543,38 +730,135 @@ mod tests {
                 _ => |t| t >= 43.0,
             };
             let r = carry([45.0, 65.0, 30.0], &Opts { sneak, ..PLAIN });
-            let f = r.freed_at.unwrap_or_else(|| panic!("sneaking from {at}: never let go"));
-            eprintln!("sneaking from {at}: let go at {f:.2} s, going at most {:.2} after, flying {}", r.after_free_v, r.flying_after);
-            assert!(f - at >= 0.45 && f - at <= 0.65, "sneaking from {at}: let go at {f}");
+            let f = r
+                .freed_at
+                .unwrap_or_else(|| panic!("sneaking from {at}: never let go"));
+            eprintln!(
+                "sneaking from {at}: let go at {f:.2} s, going at most {:.2} after, flying {}",
+                r.after_free_v, r.flying_after
+            );
+            assert!(
+                f - at >= 0.45 && f - at <= 0.65,
+                "sneaking from {at}: let go at {f}"
+            );
             assert!(r.after_free_v <= KEEP + 1e-6, "flung at {}", r.after_free_v);
             assert!(r.flying_after && r.thrown.is_none(), "dropped or thrown");
         }
         // (one who may not fly falls from there, with no fling up)
-        let r = carry([45.0, 65.0, 30.0], &Opts { may_fly: false, sneak: |t| t >= 31.3, ..PLAIN });
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                may_fly: false,
+                sneak: |t| t >= 31.3,
+                ..PLAIN
+            },
+        );
         assert!(r.freed_at.is_some() && !r.flying_after && r.after_free_v <= KEEP + 1e-6);
     }
 
     #[test]
     fn broken_free_they_are_grabbed_again_once_out_of_flight_and_never_while_flying() {
         // (break free (back into flight), then land: grabbed again a second later, eased in)
-        let r = carry([45.0, 65.0, 30.0], &Opts { sneak: |t| (24.0..24.6).contains(&t), stop_flying: |t| (t >= 26.0).then_some(true), whole: true, ..PLAIN });
-        eprintln!("landed: picked up at {:?}, free at {:?}", r.pickups, r.frees);
-        assert!(r.frees.len() == 1 && r.pickups.len() == 2, "picked up at {:?}", r.pickups);
-        assert!((r.pickups[1] - 27.0).abs() < 0.2 && r.thrown.is_some(), "picked up again at {:?}", r.pickups);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                sneak: |t| (24.0..24.6).contains(&t),
+                stop_flying: |t| (t >= 26.0).then_some(true),
+                whole: true,
+                ..PLAIN
+            },
+        );
+        eprintln!(
+            "landed: picked up at {:?}, free at {:?}",
+            r.pickups, r.frees
+        );
+        assert!(
+            r.frees.len() == 1 && r.pickups.len() == 2,
+            "picked up at {:?}",
+            r.pickups
+        );
+        assert!(
+            (r.pickups[1] - 27.0).abs() < 0.2 && r.thrown.is_some(),
+            "picked up again at {:?}",
+            r.pickups
+        );
         // (break free, then stop flying in mid-air: grabbed again as they fall)
-        let r = carry([45.0, 65.0, 30.0], &Opts { sneak: |t| (24.0..24.6).contains(&t), stop_flying: |t| (t >= 25.5).then_some(false), whole: true, ..PLAIN });
-        eprintln!("mid-air: picked up at {:?}, free at {:?}", r.pickups, r.frees);
-        assert!(r.pickups.len() == 2 && (r.pickups[1] - 26.5).abs() < 0.2 && r.thrown.is_some(), "picked up at {:?}", r.pickups);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                sneak: |t| (24.0..24.6).contains(&t),
+                stop_flying: |t| (t >= 25.5).then_some(false),
+                whole: true,
+                ..PLAIN
+            },
+        );
+        eprintln!(
+            "mid-air: picked up at {:?}, free at {:?}",
+            r.pickups, r.frees
+        );
+        assert!(
+            r.pickups.len() == 2 && (r.pickups[1] - 26.5).abs() < 0.2 && r.thrown.is_some(),
+            "picked up at {:?}",
+            r.pickups
+        );
         // (a player who may not fly, falling once free: grabbed again as they fall)
-        let r = carry([45.0, 65.0, 30.0], &Opts { may_fly: false, sneak: |t| (24.0..24.6).contains(&t), whole: true, ..PLAIN });
-        assert!(r.pickups.len() == 2 && (r.pickups[1] - 25.5).abs() < 0.2, "picked up at {:?}", r.pickups);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                may_fly: false,
+                sneak: |t| (24.0..24.6).contains(&t),
+                whole: true,
+                ..PLAIN
+            },
+        );
+        assert!(
+            r.pickups.len() == 2 && (r.pickups[1] - 25.5).abs() < 0.2,
+            "picked up at {:?}",
+            r.pickups
+        );
         // (break free and keep flying: never grabbed again, never thrown)
-        let r = carry([45.0, 65.0, 30.0], &Opts { sneak: |t| (24.0..24.6).contains(&t), whole: true, ..PLAIN });
-        assert!(r.pickups.len() == 1 && r.thrown.is_none() && r.flying_after, "picked up at {:?}", r.pickups);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                sneak: |t| (24.0..24.6).contains(&t),
+                whole: true,
+                ..PLAIN
+            },
+        );
+        assert!(
+            r.pickups.len() == 1 && r.thrown.is_none() && r.flying_after,
+            "picked up at {:?}",
+            r.pickups
+        );
         // (again and again in one strike: three breaks, three re-grabs, each eased in, then thrown)
-        let r = carry([45.0, 65.0, 30.0], &Opts { sneak: |t| [20.0, 27.0, 34.0].iter().any(|s| (*s..s + 0.6).contains(&t)), stop_flying: |t| [22.0, 29.0, 36.0].iter().any(|s| (*s..s + 0.05).contains(&t)).then_some(false), whole: true, ..PLAIN });
-        eprintln!("again: picked up at {:?}, free at {:?}, worst jolt {:.3}", r.pickups, r.frees, r.jerk);
-        assert!(r.frees.len() == 3 && r.pickups.len() == 4 && r.thrown.is_some(), "picked up at {:?}, free at {:?}", r.pickups, r.frees);
+        let r = carry(
+            [45.0, 65.0, 30.0],
+            &Opts {
+                sneak: |t| {
+                    [20.0, 27.0, 34.0]
+                        .iter()
+                        .any(|s| (*s..s + 0.6).contains(&t))
+                },
+                stop_flying: |t| {
+                    [22.0, 29.0, 36.0]
+                        .iter()
+                        .any(|s| (*s..s + 0.05).contains(&t))
+                        .then_some(false)
+                },
+                whole: true,
+                ..PLAIN
+            },
+        );
+        eprintln!(
+            "again: picked up at {:?}, free at {:?}, worst jolt {:.3}",
+            r.pickups, r.frees, r.jerk
+        );
+        assert!(
+            r.frees.len() == 3 && r.pickups.len() == 4 && r.thrown.is_some(),
+            "picked up at {:?}, free at {:?}",
+            r.pickups,
+            r.frees
+        );
         assert!(r.jerk_pickup < 0.07);
     }
 
@@ -583,12 +867,34 @@ mod tests {
         // (hovering in creative flight, on the land or over it, when the wind reaches them: carried all the same,
         // round the storm and thrown, never let go as if they had broken free)
         for start in [[120.0, 65.0, 0.5], [120.0, 93.0, 0.5], [0.5, 80.0, -160.0]] {
-            let r = carry(start, &Opts { flying0: true, ..PLAIN });
+            let r = carry(
+                start,
+                &Opts {
+                    flying0: true,
+                    ..PLAIN
+                },
+            );
             let d = (start[0] - 0.5).hypot(start[2] - 0.5);
-            assert!((r.lifted_at - hu_front_t(d).unwrap()).abs() < 0.11, "{start:?}: picked up at {}", r.lifted_at);
-            assert!(r.freed_at.is_none() && r.thrown.is_some(), "{start:?}: let go at {:?}", r.freed_at);
-            assert!(r.eye_at > HU_R_EYE + 40.0, "{start:?}: drawn in to {:.1} from the middle at 45.7 s", r.eye_at);
-            assert!(r.jerk_pickup < 0.07, "{start:?}: picked up with a jolt of {}", r.jerk_pickup);
+            assert!(
+                (r.lifted_at - hu_front_t(d).unwrap()).abs() < 0.11,
+                "{start:?}: picked up at {}",
+                r.lifted_at
+            );
+            assert!(
+                r.freed_at.is_none() && r.thrown.is_some(),
+                "{start:?}: let go at {:?}",
+                r.freed_at
+            );
+            assert!(
+                r.eye_at > HU_R_EYE + 40.0,
+                "{start:?}: drawn in to {:.1} from the middle at 45.7 s",
+                r.eye_at
+            );
+            assert!(
+                r.jerk_pickup < 0.07,
+                "{start:?}: picked up with a jolt of {}",
+                r.jerk_pickup
+            );
         }
     }
 }

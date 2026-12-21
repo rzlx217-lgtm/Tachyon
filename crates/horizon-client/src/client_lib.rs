@@ -126,8 +126,6 @@ pub mod mod_content;
 pub mod mod_registry;
 pub mod modgen;
 pub mod motion;
-/// Orbital Laser's `world.carry-player` (Stink-O/orbital-laser, MIT).
-pub mod orbital_carry;
 pub mod multiplayer;
 pub mod music;
 pub mod native_client_hooks;
@@ -138,6 +136,8 @@ pub mod nether_portal;
 pub mod no_resources;
 pub mod offline_name;
 pub mod old_world;
+/// Orbital Laser's `world.carry-player` (Stink-O/orbital-laser, MIT).
+pub mod orbital_carry;
 pub mod osk;
 pub mod patrol;
 pub mod perf_net;
@@ -175,11 +175,18 @@ pub mod controller_notice;
 pub mod server_packs;
 pub mod server_perf;
 pub mod shadows;
+/// Starling's (Horizon Android, MIT) touch interface, taken whole: its design
+/// widgets, on-screen keyboard and the touch menus, hub and editor drawn with them
+/// (THIRD_PARTY_NOTICES.md). Its theme stays apart from `ui_theme`, which keeps
+/// Horizon's system fonts.
+pub mod skin_head;
 pub mod spear;
 pub mod spectator_menu;
 pub mod splashes;
 pub mod sprint;
 pub mod stand_up;
+pub mod starling_osk;
+pub mod starling_theme;
 pub mod stations;
 pub mod stopwatches;
 pub mod structure_blocks;
@@ -192,16 +199,9 @@ pub mod tick_chunk_membership;
 pub mod ticket_levels;
 pub mod title;
 pub mod toasts;
-pub mod ui_theme;
-/// Starling's (Horizon Android, MIT) touch interface, taken whole: its design
-/// widgets, on-screen keyboard and the touch menus, hub and editor drawn with them
-/// (THIRD_PARTY_NOTICES.md). Its theme stays apart from `ui_theme`, which keeps
-/// Horizon's system fonts.
-pub mod skin_head;
-pub mod starling_osk;
-pub mod starling_theme;
 pub mod touch_ui;
 pub mod ui_text;
+pub mod ui_theme;
 pub mod vanillagen;
 pub mod viewed_levels_net;
 pub mod voxel_occlusion;

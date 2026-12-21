@@ -19,14 +19,16 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    Flow, Hooks, Host, ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromClientEvent, Tag,
+    UseItemEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::filter::{self as rules, Attribute};
 use create_kinetics::rules::item_screen::{
-    Edit, Kind, Selected, View, CLOSE_CHANNEL, EDIT_CHANNEL, INVENTORY_SLOTS, OPEN_CHANNEL, VIEW_CHANNEL,
+    CLOSE_CHANNEL, EDIT_CHANNEL, Edit, INVENTORY_SLOTS, Kind, OPEN_CHANNEL, Selected, VIEW_CHANNEL,
+    View,
 };
 use create_kinetics::rules::linked_controller as controller;
-use crate::compat::{
-    Flow, Hooks, Host, ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromClientEvent, Tag, UseItemEvent, UseItemOnEvent,
-};
 
 use super::filter::{self, ItemFacts};
 use super::{linked_controller, package};
@@ -86,7 +88,10 @@ fn list_slots(stack: &ItemStack) -> Vec<Option<ItemStack>> {
                 Some(Tag::Int(slot)) => *slot as usize,
                 _ => 0,
             };
-            if let (Some(place), Some(item)) = (slots.get_mut(slot), entry.get("item").and_then(util::stack_of)) {
+            if let (Some(place), Some(item)) = (
+                slots.get_mut(slot),
+                entry.get("item").and_then(util::stack_of),
+            ) {
                 *place = Some(item);
             }
         }
@@ -94,7 +99,13 @@ fn list_slots(stack: &ItemStack) -> Vec<Option<ItemStack>> {
     slots
 }
 
-fn write_list_slots(host: &dyn Host, stack: &mut ItemStack, slots: &[Option<ItemStack>], blacklist: bool, respect: bool) {
+fn write_list_slots(
+    host: &dyn Host,
+    stack: &mut ItemStack,
+    slots: &[Option<ItemStack>],
+    blacklist: bool,
+    respect: bool,
+) {
     let entries = slots
         .iter()
         .enumerate()
@@ -106,8 +117,16 @@ fn write_list_slots(host: &dyn Host, stack: &mut ItemStack, slots: &[Option<Item
         })
         .collect();
     let _ = host.set_component(stack, rules::FILTER_ITEMS, Tag::List(entries));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_BLACKLIST, Tag::Byte(i8::from(blacklist)));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_RESPECT_NBT, Tag::Byte(i8::from(respect)));
+    let _ = host.set_component(
+        stack,
+        rules::FILTER_ITEMS_BLACKLIST,
+        Tag::Byte(i8::from(blacklist)),
+    );
+    let _ = host.set_component(
+        stack,
+        rules::FILTER_ITEMS_RESPECT_NBT,
+        Tag::Byte(i8::from(respect)),
+    );
 }
 
 fn one_of(stack: &ItemStack) -> ItemStack {
@@ -118,18 +137,38 @@ fn one_of(stack: &ItemStack) -> ItemStack {
 
 /// The attributes of the reference item, in the order the selector steps through.
 fn options_of(host: &dyn Host, reference: Option<&ItemStack>) -> Vec<Attribute> {
-    reference.map(|stack| rules::all_attributes(&ItemFacts { host: Some(host), stack })).unwrap_or_default()
+    reference
+        .map(|stack| {
+            rules::all_attributes(&ItemFacts {
+                host: Some(host),
+                stack,
+            })
+        })
+        .unwrap_or_default()
 }
 
-fn view_of(host: &dyn Host, session: &Session, stack: &ItemStack, inventory: &[Option<ItemStack>]) -> View {
+fn view_of(
+    host: &dyn Host,
+    session: &Session,
+    stack: &ItemStack,
+    inventory: &[Option<ItemStack>],
+) -> View {
     let mut view = View::new(session.kind);
     view.held = id_of(stack);
     view.inventory = (0..INVENTORY_SLOTS)
-        .map(|i| inventory.get(i).and_then(|s| s.as_ref()).map(|s| (id_of(s), s.count)))
+        .map(|i| {
+            inventory
+                .get(i)
+                .and_then(|s| s.as_ref())
+                .map(|s| (id_of(s), s.count))
+        })
         .collect();
     match session.kind {
         Kind::List => {
-            view.ghosts = list_slots(stack).iter().map(|s| s.as_ref().map(id_of)).collect();
+            view.ghosts = list_slots(stack)
+                .iter()
+                .map(|s| s.as_ref().map(id_of))
+                .collect();
             view.blacklist = filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST);
             view.respect_nbt = filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT);
         }
@@ -144,16 +183,30 @@ fn view_of(host: &dyn Host, session: &Session, stack: &ItemStack, inventory: &[O
                     inverted: *inverted,
                 })
                 .collect();
-            view.options = options_of(host, session.reference.as_ref()).iter().map(|a| a.describe(false)).collect();
+            view.options = options_of(host, session.reference.as_ref())
+                .iter()
+                .map(|a| a.describe(false))
+                .collect();
         }
         Kind::Package => view.address = package::address(stack),
-        Kind::Controller => view.ghosts = linked_controller::items_of(stack).iter().map(|s| s.as_ref().map(id_of)).collect(),
+        Kind::Controller => {
+            view.ghosts = linked_controller::items_of(stack)
+                .iter()
+                .map(|s| s.as_ref().map(id_of))
+                .collect()
+        }
     }
     view
 }
 
 /// Applies one edit to the held item (and the session). True when the item changed.
-fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventory: &[Option<ItemStack>], edit: &Edit) -> bool {
+fn apply(
+    host: &dyn Host,
+    session: &mut Session,
+    stack: &mut ItemStack,
+    inventory: &[Option<ItemStack>],
+    edit: &Edit,
+) -> bool {
     let kind = session.kind;
     match edit {
         Edit::SetGhost { slot, from } => {
@@ -164,10 +217,12 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
             // A copy of what the inventory really holds there, if it is still the item the screen saw.
             let copy = match from {
                 None => None,
-                Some((index, id)) => match inventory.get(*index as usize).and_then(|s| s.as_ref()) {
-                    Some(have) if &*have.item == id.as_str() => Some(one_of(have)),
-                    _ => return false,
-                },
+                Some((index, id)) => {
+                    match inventory.get(*index as usize).and_then(|s| s.as_ref()) {
+                        Some(have) if &*have.item == id.as_str() => Some(one_of(have)),
+                        _ => return false,
+                    }
+                }
             };
             match kind {
                 Kind::Attribute => {
@@ -180,8 +235,10 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
                         return false;
                     }
                     slots[slot] = copy;
-                    let (blacklist, respect) =
-                        (filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST), filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT));
+                    let (blacklist, respect) = (
+                        filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST),
+                        filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT),
+                    );
                     write_list_slots(host, stack, &slots, blacklist, respect);
                     true
                 }
@@ -191,7 +248,11 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
                         return false;
                     }
                     slots[slot] = copy;
-                    let _ = host.set_component(stack, controller::COMPONENT, Tag::Compound(linked_controller::tag_of_items(&slots)));
+                    let _ = host.set_component(
+                        stack,
+                        controller::COMPONENT,
+                        Tag::Compound(linked_controller::tag_of_items(&slots)),
+                    );
                     true
                 }
                 Kind::Package => false,
@@ -199,8 +260,10 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
         }
         Edit::Blacklist(on) | Edit::Respect(on) if kind == Kind::List => {
             let slots = list_slots(stack);
-            let (mut blacklist, mut respect) =
-                (filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST), filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT));
+            let (mut blacklist, mut respect) = (
+                filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST),
+                filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT),
+            );
             match edit {
                 Edit::Blacklist(_) => blacklist = *on,
                 _ => respect = *on,
@@ -215,8 +278,10 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
         Edit::Clear => match kind {
             Kind::List => {
                 // `clearContents` keeps the two settings.
-                let (blacklist, respect) =
-                    (filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST), filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT));
+                let (blacklist, respect) = (
+                    filter::flag(stack, rules::FILTER_ITEMS_BLACKLIST),
+                    filter::flag(stack, rules::FILTER_ITEMS_RESPECT_NBT),
+                );
                 write_list_slots(host, stack, &[], blacklist, respect);
                 true
             }
@@ -224,7 +289,9 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
                 let _ = host.set_component(
                     stack,
                     controller::COMPONENT,
-                    Tag::Compound(linked_controller::tag_of_items(&vec![None; controller::FREQUENCY_SLOTS])),
+                    Tag::Compound(linked_controller::tag_of_items(
+                        &vec![None; controller::FREQUENCY_SLOTS],
+                    )),
                 );
                 true
             }
@@ -238,7 +305,10 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
             }
         },
         Edit::AddAttribute { index, inverted } if kind == Kind::Attribute => {
-            let Some(attribute) = options_of(host, session.reference.as_ref()).into_iter().nth(*index as usize) else {
+            let Some(attribute) = options_of(host, session.reference.as_ref())
+                .into_iter()
+                .nth(*index as usize)
+            else {
                 return false;
             };
             let mut tests = filter::attribute_list(stack);
@@ -262,7 +332,11 @@ fn apply(host: &dyn Host, session: &mut Session, stack: &mut ItemStack, inventor
 
 fn send_view(host: &mut dyn Host, uuid: u128, session: &mut Session, view: &View) {
     let text = view.encode();
-    if text != session.sent && host.net_send_to_player(uuid, VIEW_CHANNEL, text.as_bytes()).is_ok() {
+    if text != session.sent
+        && host
+            .net_send_to_player(uuid, VIEW_CHANNEL, text.as_bytes())
+            .is_ok()
+    {
         session.sent = text;
     }
 }
@@ -272,11 +346,19 @@ pub(super) fn open(host: &mut dyn Host, uuid: u128, slot: usize, stack: &ItemSta
     let Some(kind) = Kind::for_item(&stack.item) else {
         return false;
     };
-    let mut session = Session { kind, slot, reference: None, sent: String::new() };
+    let mut session = Session {
+        kind,
+        slot,
+        reference: None,
+        sent: String::new(),
+    };
     let inventory = host.player_stacks(uuid).unwrap_or_default();
     let view = view_of(&*host, &session, stack, &inventory);
     let text = view.encode();
-    if host.net_send_to_player(uuid, OPEN_CHANNEL, text.as_bytes()).is_err() {
+    if host
+        .net_send_to_player(uuid, OPEN_CHANNEL, text.as_bytes())
+        .is_err()
+    {
         return false;
     }
     session.sent = text;
@@ -307,7 +389,10 @@ fn click(host: &mut dyn Host, stack: &ItemStack) -> Flow {
         return Flow::Continue;
     };
     // `player.mayBuild()`, and the main hand's click only.
-    if player.game_mode >= 2 || !wants_open(player.sneaking, stack) || host.held_stack(player.uuid).as_ref() != Some(stack) {
+    if player.game_mode >= 2
+        || !wants_open(player.sneaking, stack)
+        || host.held_stack(player.uuid).as_ref() != Some(stack)
+    {
         return Flow::Continue;
     }
     open(host, player.uuid, usize::from(player.selected_slot), stack);
@@ -321,7 +406,10 @@ impl Hooks for Screens {
         };
         let block = host.block(event.pos);
         let skip = match kind {
-            Kind::Package => PACKAGE_TAKERS.contains(&block.as_str()) || filter::TAKES_A_FILTER.contains(&block.as_str()),
+            Kind::Package => {
+                PACKAGE_TAKERS.contains(&block.as_str())
+                    || filter::TAKES_A_FILTER.contains(&block.as_str())
+            }
             Kind::Controller => block == "create:lectern_controller",
             _ => true,
         };
@@ -350,7 +438,11 @@ impl Hooks for Screens {
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
-        let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+        let at = [
+            player.position[0] as i32,
+            player.position[1] as i32,
+            player.position[2] as i32,
+        ];
         util::click_taken(host, player.uuid, at);
         click(host, event.stack)
     }
@@ -379,15 +471,21 @@ impl Hooks for Screens {
         }
         let players: Vec<u128> = lock(&SESSIONS).keys().copied().collect();
         for uuid in players {
-            let Some(mut session) = lock(&SESSIONS).remove(&uuid) else { continue };
+            let Some(mut session) = lock(&SESSIONS).remove(&uuid) else {
+                continue;
+            };
             let edits = lock(&INBOX).remove(&uuid).unwrap_or_default();
             let Some(inventory) = host.player_stacks(uuid) else {
                 // Not in this level (or in the middle of a hook): try again next tick.
                 lock(&SESSIONS).insert(uuid, session);
                 continue;
             };
-            let held = host.held_stack(uuid).filter(|held| Kind::for_item(&held.item) == Some(session.kind));
-            let Some(held) = held.filter(|held| inventory.get(session.slot).and_then(|s| s.as_ref()) == Some(held)) else {
+            let held = host
+                .held_stack(uuid)
+                .filter(|held| Kind::for_item(&held.item) == Some(session.kind));
+            let Some(held) = held
+                .filter(|held| inventory.get(session.slot).and_then(|s| s.as_ref()) == Some(held))
+            else {
                 let _ = host.net_send_to_player(uuid, CLOSE_CHANNEL, b"");
                 continue;
             };
@@ -403,7 +501,13 @@ impl Hooks for Screens {
             }
             let mut inventory = inventory;
             if changed {
-                let wrote = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, session.slot, Some(&held), Some(working.clone()));
+                let wrote = host.set_inventory_slot_typed(
+                    uuid,
+                    NativeInventoryKind::Player,
+                    session.slot,
+                    Some(&held),
+                    Some(working.clone()),
+                );
                 if wrote.is_ok() {
                     if let Some(place) = inventory.get_mut(session.slot) {
                         *place = Some(working.clone());
@@ -434,9 +538,24 @@ mod tests {
 
     #[test]
     fn only_the_package_filter_and_the_controller_open_from_here() {
-        let package = ItemStack { item: "create:package_filter".into(), count: 1, damage: 0, extra: None };
-        let controller = ItemStack { item: "create:linked_controller".into(), count: 1, damage: 0, extra: None };
-        let list = ItemStack { item: "create:filter".into(), count: 1, damage: 0, extra: None };
+        let package = ItemStack {
+            item: "create:package_filter".into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
+        let controller = ItemStack {
+            item: "create:linked_controller".into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
+        let list = ItemStack {
+            item: "create:filter".into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         assert!(wants_open(false, &package) && !wants_open(true, &package));
         assert!(wants_open(true, &controller) && !wants_open(false, &controller));
         assert!(!wants_open(false, &list));

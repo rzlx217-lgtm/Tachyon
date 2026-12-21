@@ -66,12 +66,18 @@ pub(super) fn store_models<'a>(
 pub(super) fn store_arm(entity: &mut ModBlockEntity, angles: [f32; 4], held: Option<&str>) {
     entity.nbt.insert(
         ARM_ANGLES.into(),
-        Tag::List(angles.iter().map(|angle| Tag::Float(angle.to_bits())).collect()),
+        Tag::List(
+            angles
+                .iter()
+                .map(|angle| Tag::Float(angle.to_bits()))
+                .collect(),
+        ),
     );
     if let Some(item) = held {
-        entity
-            .nbt
-            .insert("HeldItem".into(), crate::util::stack_tag(&ItemStack::new(item, 1)));
+        entity.nbt.insert(
+            "HeldItem".into(),
+            crate::util::stack_tag(&ItemStack::new(item, 1)),
+        );
     }
 }
 
@@ -390,7 +396,13 @@ fn draw_cart(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, cart: &
     draw.rotate_about([0.0, 1.0, 0.0], yaw, [1.0, 0.0, 1.0]);
     for part in create_kinetics::rules::ponder_entities::cart_boxes(&kind) {
         let face = || Some(CubeFace::new(part.sprite));
-        host.draw_cube(draw, part.from, part.to, [face(), face(), face(), face(), face(), face()], part.tint);
+        host.draw_cube(
+            draw,
+            part.from,
+            part.to,
+            [face(), face(), face(), face(), face(), face()],
+            part.tint,
+        );
     }
     draw.pop();
 }

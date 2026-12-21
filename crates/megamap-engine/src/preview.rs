@@ -27,7 +27,14 @@ pub const END: usize = 6;
 /// with the world part (rain, thunder, time, dimension look) replaced. `nether` / `end` are the player's look
 /// strengths (1 = normal).
 pub fn weather_params(base: Params, k: usize, nether: f32, end: f32) -> Params {
-    let mut p = Params { rain: 0.0, thunder: 0.0, day_time: 6000, look: Look::Overworld, intensity: 1.0, ..base };
+    let mut p = Params {
+        rain: 0.0,
+        thunder: 0.0,
+        day_time: 6000,
+        look: Look::Overworld,
+        intensity: 1.0,
+        ..base
+    };
     match k {
         RAIN => p.rain = 1.0,
         STORM => {
@@ -83,7 +90,14 @@ pub fn fog_edge(img: &mut [u8], n: usize) -> usize {
 /// (`img` = [x, y, w, h]); `info_h` is the height of the info lines drawn under the image.
 pub fn target_rect(t: Target, img: [f32; 4], info_h: f32) -> Option<[f32; 4]> {
     let [x, y, w, h] = img;
-    let inset = |k: f32| [x + w * k, y + h * k, w * (1.0 - 2.0 * k), h * (1.0 - 2.0 * k)];
+    let inset = |k: f32| {
+        [
+            x + w * k,
+            y + h * k,
+            w * (1.0 - 2.0 * k),
+            h * (1.0 - 2.0 * k),
+        ]
+    };
     match t {
         Target::None => None,
         Target::MiniFrame => Some([x - 2.0, y - 2.0, w + 4.0, h + 4.0]),

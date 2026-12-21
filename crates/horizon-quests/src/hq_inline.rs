@@ -7,13 +7,16 @@
 // click changes the thing at once (the book sends the edit). The picker is a
 // grid of every item, or every mob (by spawn egg), with a search line.
 // Pure: it lays itself out as hq_book draws and click zones.
-use super::hq_book::{Draw, NODE_SPRITE, cross, entry_label, fit_text, node_cell, pretty, raised, reward_item, sunken, tone};
+use super::hq_book::{
+    Draw, NODE_SPRITE, cross, entry_label, fit_text, node_cell, pretty, raised, reward_item,
+    sunken, tone,
+};
 use super::hq_canvas as canvas;
 use super::hq_edit::{ChapterInfo, Edit, PackSettings, QuestInfo};
 use super::hq_logic::{Book, QuestState};
 use super::hq_model::{
-    AutoClaim, DependencyMode, Group, ItemMatch, Progression, Reward, RewardKind, Shape, TableEntry, Task, TaskKind, Visibility,
-    resource_id,
+    AutoClaim, DependencyMode, Group, ItemMatch, Progression, Reward, RewardKind, Shape,
+    TableEntry, Task, TaskKind, Visibility, resource_id,
 };
 use super::hq_text::TextField;
 use std::collections::HashMap;
@@ -22,30 +25,77 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     /// A line to type in; `hint` shows while it is empty.
-    Text { key: &'static str, label: &'static str, value: String, hint: &'static str },
+    Text {
+        key: &'static str,
+        label: &'static str,
+        value: String,
+        hint: &'static str,
+    },
     /// A number with − and + (and the wheel), typed after a click on it;
     /// `zero` names the lowest value ("auto", "none", "exactly") when it
     /// means something else.
-    Number { key: &'static str, label: &'static str, value: f32, step: f32, min: f32, max: f32, zero: Option<&'static str> },
-    Toggle { key: &'static str, label: &'static str, on: bool },
+    Number {
+        key: &'static str,
+        label: &'static str,
+        value: f32,
+        step: f32,
+        min: f32,
+        max: f32,
+        zero: Option<&'static str>,
+    },
+    Toggle {
+        key: &'static str,
+        label: &'static str,
+        on: bool,
+    },
     /// Buttons side by side, one of them chosen.
-    Segments { key: &'static str, label: &'static str, options: Vec<String>, at: Option<usize> },
+    Segments {
+        key: &'static str,
+        label: &'static str,
+        options: Vec<String>,
+        at: Option<usize>,
+    },
     /// The node shapes, drawn; with a "Default" button first when `auto`
     /// is some (the shape it then has).
-    Shapes { key: &'static str, label: &'static str, at: Option<Shape>, auto: Option<Shape> },
+    Shapes {
+        key: &'static str,
+        label: &'static str,
+        at: Option<Shape>,
+        auto: Option<Shape>,
+    },
     /// An item slot: a click opens the picker. `mob` shows an entity by its egg.
-    Item { key: &'static str, label: &'static str, item: String, mob: bool },
+    Item {
+        key: &'static str,
+        label: &'static str,
+        item: String,
+        mob: bool,
+    },
     /// Something chosen from a list (an advancement), shown by `icon` and
     /// `name`; `value` is its id. A click opens the picker.
-    Choose { key: &'static str, label: &'static str, value: String, icon: String, name: String },
+    Choose {
+        key: &'static str,
+        label: &'static str,
+        value: String,
+        icon: String,
+        name: String,
+    },
     /// A list across the panel under its label: one row per entry, (icon,
     /// text, chance in percent), a click edits that entry; a chance has
     /// - / + and is typed after a click. A last row adds one (and, with
     /// chances, evens them). A reward table's entries in a reward's panel.
     /// `step`: what - / + and the wheel move a chance by (the book keeps it).
-    Rows { key: &'static str, label: &'static str, rows: Vec<(String, String, Option<f32>)>, add: &'static str, step: f32 },
+    Rows {
+        key: &'static str,
+        label: &'static str,
+        rows: Vec<(String, String, Option<f32>)>,
+        add: &'static str,
+        step: f32,
+    },
     /// A red button across the panel.
-    Danger { key: &'static str, label: &'static str },
+    Danger {
+        key: &'static str,
+        label: &'static str,
+    },
 }
 
 /// What a click on a panel does.
@@ -128,7 +178,11 @@ const ROWS: usize = 6;
 
 /// A number as shown: whole numbers plain, others with up to two decimals.
 fn number_text(value: f32) -> String {
-    if value.fract() == 0.0 { format!("{value:.0}") } else { format!("{value:.2}").trim_end_matches('0').to_owned() }
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.2}").trim_end_matches('0').to_owned()
+    }
 }
 
 /// `value` moved by `by`, rounded to hundredths (quarter steps stay exact).
@@ -159,8 +213,16 @@ fn new_number(controls: &[Control], action: &PanelAction) -> Option<(&'static st
         _ => return None,
     };
     match control(controls, key)? {
-        Control::Number { value, step, min, max, .. } => {
-            let moved = set.unwrap_or_else(|| stepped(*value, by * step)).clamp(*min, *max);
+        Control::Number {
+            value,
+            step,
+            min,
+            max,
+            ..
+        } => {
+            let moved = set
+                .unwrap_or_else(|| stepped(*value, by * step))
+                .clamp(*min, *max);
             Some((key, moved))
         }
         _ => None,
@@ -192,10 +254,39 @@ pub fn quest_controls(info: &QuestInfo, auto: Shape) -> Vec<Control> {
         at: Some(at),
     };
     vec![
-        Control::Shapes { key: "shape", label: "Shape", at: info.shape, auto: Some(auto) },
-        Control::Number { key: "size", label: "Size", value: info.size.unwrap_or(0.0), step: 0.25, min: 0.0, max: 4.0, zero: Some("auto") },
-        segments("visibility", "Shown", &VISIBILITIES.map(|(_, l)| l), VISIBILITIES.iter().position(|(v, _)| *v == info.visibility).unwrap_or(0)),
-        segments("needs", "Opens when", &MODES.map(|(_, l)| l), MODES.iter().position(|(m, _)| *m == info.dependency_mode).unwrap_or(0)),
+        Control::Shapes {
+            key: "shape",
+            label: "Shape",
+            at: info.shape,
+            auto: Some(auto),
+        },
+        Control::Number {
+            key: "size",
+            label: "Size",
+            value: info.size.unwrap_or(0.0),
+            step: 0.25,
+            min: 0.0,
+            max: 4.0,
+            zero: Some("auto"),
+        },
+        segments(
+            "visibility",
+            "Shown",
+            &VISIBILITIES.map(|(_, l)| l),
+            VISIBILITIES
+                .iter()
+                .position(|(v, _)| *v == info.visibility)
+                .unwrap_or(0),
+        ),
+        segments(
+            "needs",
+            "Opens when",
+            &MODES.map(|(_, l)| l),
+            MODES
+                .iter()
+                .position(|(m, _)| *m == info.dependency_mode)
+                .unwrap_or(0),
+        ),
         Control::Number {
             key: "min",
             label: "Needed",
@@ -205,9 +296,21 @@ pub fn quest_controls(info: &QuestInfo, auto: Shape) -> Vec<Control> {
             max: 99.0,
             zero: Some("as above"),
         },
-        Control::Toggle { key: "optional", label: "Optional", on: info.optional },
-        Control::Toggle { key: "sequential", label: "In order", on: info.sequential_tasks },
-        Control::Toggle { key: "repeatable", label: "Repeatable", on: info.repeatable },
+        Control::Toggle {
+            key: "optional",
+            label: "Optional",
+            on: info.optional,
+        },
+        Control::Toggle {
+            key: "sequential",
+            label: "In order",
+            on: info.sequential_tasks,
+        },
+        Control::Toggle {
+            key: "repeatable",
+            label: "Repeatable",
+            on: info.repeatable,
+        },
         Control::Number {
             key: "cooldown",
             label: "Cooldown",
@@ -234,8 +337,12 @@ pub fn quest_change(info: &mut QuestInfo, auto: Shape, action: &PanelAction) -> 
     }
     match action {
         PanelAction::Shape(_, shape) => info.shape = *shape,
-        PanelAction::Segment("visibility", i) => info.visibility = VISIBILITIES.get(*i).map_or(info.visibility, |(v, _)| *v),
-        PanelAction::Segment("needs", i) => info.dependency_mode = MODES.get(*i).map_or(info.dependency_mode, |(m, _)| *m),
+        PanelAction::Segment("visibility", i) => {
+            info.visibility = VISIBILITIES.get(*i).map_or(info.visibility, |(v, _)| *v)
+        }
+        PanelAction::Segment("needs", i) => {
+            info.dependency_mode = MODES.get(*i).map_or(info.dependency_mode, |(m, _)| *m)
+        }
         PanelAction::Toggle("optional") => info.optional = !info.optional,
         PanelAction::Toggle("sequential") => info.sequential_tasks = !info.sequential_tasks,
         PanelAction::Toggle("repeatable") => info.repeatable = !info.repeatable,
@@ -247,11 +354,19 @@ pub fn quest_change(info: &mut QuestInfo, auto: Shape, action: &PanelAction) -> 
 // ---------------------------------------------------------------- tasks
 
 /// The dimensions offered by name; another one keeps its id as an option.
-const DIMENSIONS: [(&str, &str); 3] =
-    [("minecraft:overworld", "Overworld"), ("minecraft:the_nether", "Nether"), ("minecraft:the_end", "The End")];
+const DIMENSIONS: [(&str, &str); 3] = [
+    ("minecraft:overworld", "Overworld"),
+    ("minecraft:the_nether", "Nether"),
+    ("minecraft:the_end", "The End"),
+];
 
 /// The dimension segments for `dimension`, with "Any" first when `any`.
-fn dimension_segments(key: &'static str, label: &'static str, dimension: Option<&str>, any: bool) -> Control {
+fn dimension_segments(
+    key: &'static str,
+    label: &'static str,
+    dimension: Option<&str>,
+    any: bool,
+) -> Control {
     let mut options: Vec<String> = Vec::new();
     if any {
         options.push("Any".to_owned());
@@ -266,7 +381,12 @@ fn dimension_segments(key: &'static str, label: &'static str, dimension: Option<
             Some(options.len() - 1)
         }
     };
-    Control::Segments { key, label, options, at }
+    Control::Segments {
+        key,
+        label,
+        options,
+        at,
+    }
 }
 
 /// The dimension chosen as segment `i` (None: any).
@@ -279,7 +399,10 @@ fn dimension_at(i: usize, any: bool, current: Option<&str>) -> Option<String> {
     } else {
         i
     };
-    DIMENSIONS.get(i).map(|(id, _)| (*id).to_owned()).or_else(|| current.map(str::to_owned))
+    DIMENSIONS
+        .get(i)
+        .map(|(id, _)| (*id).to_owned())
+        .or_else(|| current.map(str::to_owned))
 }
 
 /// `[x, y, z]` as `x y z`.
@@ -289,25 +412,89 @@ fn place_text(at: [i32; 3]) -> String {
 
 /// What a task asks, as controls (its type stays: delete it and add another).
 pub fn task_controls(task: &Task) -> Vec<Control> {
-    let count = |value: u32| Control::Number { key: "count", label: "How many", value: value as f32, step: 1.0, min: 1.0, max: 9999.0, zero: None };
+    let count = |value: u32| Control::Number {
+        key: "count",
+        label: "How many",
+        value: value as f32,
+        step: 1.0,
+        min: 1.0,
+        max: 9999.0,
+        zero: None,
+    };
     let mut controls = match &task.kind {
-        TaskKind::Item { item, count: n, consume } => vec![
-            Control::Item { key: "item", label: "Item", item: String::from(item.clone()), mob: false },
+        TaskKind::Item {
+            item,
+            count: n,
+            consume,
+        } => vec![
+            Control::Item {
+                key: "item",
+                label: "Item",
+                item: String::from(item.clone()),
+                mob: false,
+            },
             count(*n),
-            Control::Toggle { key: "consume", label: "Handed in", on: *consume },
+            Control::Toggle {
+                key: "consume",
+                label: "Handed in",
+                on: *consume,
+            },
         ],
         TaskKind::Craft { item, count: n } => {
-            vec![Control::Item { key: "item", label: "Item", item: String::from(item.clone()), mob: false }, count(*n)]
+            vec![
+                Control::Item {
+                    key: "item",
+                    label: "Item",
+                    item: String::from(item.clone()),
+                    mob: false,
+                },
+                count(*n),
+            ]
         }
-        TaskKind::Kill { entity, count: n } => vec![Control::Item { key: "entity", label: "Mob", item: entity.clone(), mob: true }, count(*n)],
+        TaskKind::Kill { entity, count: n } => vec![
+            Control::Item {
+                key: "entity",
+                label: "Mob",
+                item: entity.clone(),
+                mob: true,
+            },
+            count(*n),
+        ],
         TaskKind::XpLevels { levels } => {
-            vec![Control::Number { key: "levels", label: "Level", value: *levels as f32, step: 1.0, min: 1.0, max: 1000.0, zero: None }]
+            vec![Control::Number {
+                key: "levels",
+                label: "Level",
+                value: *levels as f32,
+                step: 1.0,
+                min: 1.0,
+                max: 1000.0,
+                zero: None,
+            }]
         }
-        TaskKind::Dimension { dimension } => vec![dimension_segments("dimension", "Dimension", Some(dimension), false)],
-        TaskKind::Location { dimension, from, to } => vec![
+        TaskKind::Dimension { dimension } => vec![dimension_segments(
+            "dimension",
+            "Dimension",
+            Some(dimension),
+            false,
+        )],
+        TaskKind::Location {
+            dimension,
+            from,
+            to,
+        } => vec![
             dimension_segments("dimension", "Dimension", dimension.as_deref(), true),
-            Control::Text { key: "from", label: "From x y z", value: place_text(*from), hint: "" },
-            Control::Text { key: "to", label: "To x y z", value: place_text(*to), hint: "" },
+            Control::Text {
+                key: "from",
+                label: "From x y z",
+                value: place_text(*from),
+                hint: "",
+            },
+            Control::Text {
+                key: "to",
+                label: "To x y z",
+                value: place_text(*to),
+                hint: "",
+            },
         ],
         TaskKind::Advancement { advancement } => vec![Control::Choose {
             key: "advancement",
@@ -317,15 +504,36 @@ pub fn task_controls(task: &Task) -> Vec<Control> {
             name: advancement_name(advancement),
         }],
         TaskKind::KineticSpeed { rpm } => {
-            vec![Control::Number { key: "rpm", label: "RPM", value: *rpm as f32, step: 1.0, min: 1.0, max: 256.0, zero: None }]
+            vec![Control::Number {
+                key: "rpm",
+                label: "RPM",
+                value: *rpm as f32,
+                step: 1.0,
+                min: 1.0,
+                max: 256.0,
+                zero: None,
+            }]
         }
         TaskKind::Structure { structure } => {
-            vec![Control::Text { key: "structure", label: "Structure", value: structure.clone(), hint: "namespace:id" }]
+            vec![Control::Text {
+                key: "structure",
+                label: "Structure",
+                value: structure.clone(),
+                hint: "namespace:id",
+            }]
         }
         TaskKind::Checkmark => Vec::new(),
     };
-    controls.push(Control::Text { key: "title", label: "Title", value: task.title.clone().unwrap_or_default(), hint: "automatic" });
-    controls.push(Control::Danger { key: "delete", label: "Delete this task" });
+    controls.push(Control::Text {
+        key: "title",
+        label: "Title",
+        value: task.title.clone().unwrap_or_default(),
+        hint: "automatic",
+    });
+    controls.push(Control::Danger {
+        key: "delete",
+        label: "Delete this task",
+    });
     controls
 }
 
@@ -340,7 +548,11 @@ pub fn advancement_name(id: &str) -> String {
         Some(group) if group != name => format!("{group}: {name}"),
         _ => name,
     };
-    if namespace == "minecraft" { named } else { format!("{named} ({namespace})") }
+    if namespace == "minecraft" {
+        named
+    } else {
+        format!("{named} ({namespace})")
+    }
 }
 
 /// `task` after `action`; false when nothing changed.
@@ -349,16 +561,24 @@ pub fn task_change(task: &mut Task, action: &PanelAction) -> bool {
     let controls = task_controls(task);
     let number = new_number(&controls, action).map(|(_, v)| v as u32);
     match (&mut task.kind, action) {
-        (TaskKind::Item { count, .. } | TaskKind::Craft { count, .. } | TaskKind::Kill { count, .. }, _) if number.is_some() => {
+        (
+            TaskKind::Item { count, .. }
+            | TaskKind::Craft { count, .. }
+            | TaskKind::Kill { count, .. },
+            _,
+        ) if number.is_some() => {
             *count = number.unwrap_or(1);
         }
         (TaskKind::XpLevels { levels }, _) if number.is_some() => *levels = number.unwrap_or(1),
         (TaskKind::KineticSpeed { rpm }, _) if number.is_some() => *rpm = number.unwrap_or(1),
         (TaskKind::Item { consume, .. }, PanelAction::Toggle("consume")) => *consume = !*consume,
         (TaskKind::Dimension { dimension }, PanelAction::Segment(_, i)) => {
-            *dimension = dimension_at(*i, false, Some(dimension)).unwrap_or_else(|| dimension.clone());
+            *dimension =
+                dimension_at(*i, false, Some(dimension)).unwrap_or_else(|| dimension.clone());
         }
-        (TaskKind::Location { dimension, .. }, PanelAction::Segment(_, i)) => *dimension = dimension_at(*i, true, dimension.as_deref()),
+        (TaskKind::Location { dimension, .. }, PanelAction::Segment(_, i)) => {
+            *dimension = dimension_at(*i, true, dimension.as_deref())
+        }
         _ => {}
     }
     *task != before
@@ -368,7 +588,10 @@ pub fn task_change(task: &mut Task, action: &PanelAction) -> bool {
 pub fn task_text(task: &mut Task, key: &str, text: &str) -> Result<(), String> {
     let text = text.trim();
     let place = |label: &str| -> Result<[i32; 3], String> {
-        let parts: Vec<i32> = text.split_whitespace().filter_map(|p| p.parse().ok()).collect();
+        let parts: Vec<i32> = text
+            .split_whitespace()
+            .filter_map(|p| p.parse().ok())
+            .collect();
         <[i32; 3]>::try_from(parts).map_err(|_| format!("{label}: three whole numbers, x y z."))
     };
     match (&mut task.kind, key) {
@@ -376,10 +599,12 @@ pub fn task_text(task: &mut Task, key: &str, text: &str) -> Result<(), String> {
         (TaskKind::Location { from, .. }, "from") => *from = place("From")?,
         (TaskKind::Location { to, .. }, "to") => *to = place("To")?,
         (TaskKind::Advancement { advancement }, "advancement") => {
-            *advancement = resource_id(text).ok_or_else(|| format!("`{text}` is not an advancement id."))?;
+            *advancement =
+                resource_id(text).ok_or_else(|| format!("`{text}` is not an advancement id."))?;
         }
         (TaskKind::Structure { structure }, "structure") => {
-            *structure = resource_id(text).ok_or_else(|| format!("`{text}` is not a structure id."))?;
+            *structure =
+                resource_id(text).ok_or_else(|| format!("`{text}` is not a structure id."))?;
         }
         _ => {}
     }
@@ -418,10 +643,27 @@ fn given_at_once(auto: AutoClaim, pack: bool) -> bool {
 
 /// What a reward (or a table entry) gives, as controls.
 fn kind_controls(kind: &RewardKind) -> Vec<Control> {
-    let number = |key, label, value: u32, max: f32| Control::Number { key, label, value: value as f32, step: 1.0, min: 1.0, max, zero: None };
+    let number = |key, label, value: u32, max: f32| Control::Number {
+        key,
+        label,
+        value: value as f32,
+        step: 1.0,
+        min: 1.0,
+        max,
+        zero: None,
+    };
     match kind {
-        RewardKind::Item { item, count, max_count } => vec![
-            Control::Item { key: "item", label: "Item", item: item.clone(), mob: false },
+        RewardKind::Item {
+            item,
+            count,
+            max_count,
+        } => vec![
+            Control::Item {
+                key: "item",
+                label: "Item",
+                item: item.clone(),
+                mob: false,
+            },
             number("count", "How many", *count, 9999.0),
             // From the count up: the count itself means exactly that many.
             Control::Number {
@@ -447,13 +689,28 @@ fn kind_controls(kind: &RewardKind) -> Vec<Control> {
                     options: vec!["Points".to_owned(), "Levels".to_owned()],
                     at: Some(usize::from(levels)),
                 },
-                number("amount", "How much", amount, if levels { 1000.0 } else { 100_000.0 }),
+                number(
+                    "amount",
+                    "How much",
+                    amount,
+                    if levels { 1000.0 } else { 100_000.0 },
+                ),
             ]
         }
         RewardKind::Command { command } => {
-            vec![Control::Text { key: "command", label: "Command", value: command.clone(), hint: "give {player} diamond" }]
+            vec![Control::Text {
+                key: "command",
+                label: "Command",
+                value: command.clone(),
+                hint: "give {player} diamond",
+            }]
         }
-        RewardKind::Toast { text } => vec![Control::Text { key: "text", label: "Message", value: text.clone(), hint: "Well done!" }],
+        RewardKind::Toast { text } => vec![Control::Text {
+            key: "text",
+            label: "Message",
+            value: text.clone(),
+            hint: "Well done!",
+        }],
         // The table's entries are listed by the reward's panel; a click on
         // its name picks another table from a menu.
         RewardKind::Random { table } | RewardKind::Choice { table } => vec![Control::Choose {
@@ -475,12 +732,24 @@ fn kind_change(kind: &mut RewardKind, action: &PanelAction) {
     let controls = kind_controls(kind);
     let number = new_number(&controls, action);
     match (kind, number, action) {
-        (RewardKind::Item { count, max_count, .. }, Some(("count", v)), _) => {
+        (
+            RewardKind::Item {
+                count, max_count, ..
+            },
+            Some(("count", v)),
+            _,
+        ) => {
             *count = v as u32;
             // A range that no longer goes above the count is gone.
             *max_count = max_count.filter(|max| *max > *count);
         }
-        (RewardKind::Item { count, max_count, .. }, Some(("max", v)), _) => *max_count = (v as u32 > *count).then_some(v as u32),
+        (
+            RewardKind::Item {
+                count, max_count, ..
+            },
+            Some(("max", v)),
+            _,
+        ) => *max_count = (v as u32 > *count).then_some(v as u32),
         (RewardKind::Xp { points }, Some((_, v)), _) => *points = v as u32,
         (RewardKind::XpLevels { levels }, Some((_, v)), _) => *levels = v as u32,
         (kind @ RewardKind::Xp { .. }, _, PanelAction::Segment("unit", 1)) => {
@@ -512,23 +781,57 @@ fn kind_text(kind: &mut RewardKind, key: &str, text: &str) -> Result<(), String>
 
 /// A reward's controls: what it gives, its title, when it is claimed, for whom.
 /// `pack` is the pack's "rewards claimed by themselves" setting.
-pub fn reward_controls(title: Option<&str>, auto: AutoClaim, team: bool, kind: &RewardKind, pack: bool) -> Vec<Control> {
+pub fn reward_controls(
+    title: Option<&str>,
+    auto: AutoClaim,
+    team: bool,
+    kind: &RewardKind,
+    pack: bool,
+) -> Vec<Control> {
     let mut controls = kind_controls(kind);
-    controls.push(Control::Text { key: "title", label: "Title", value: title.unwrap_or("").to_owned(), hint: "automatic" });
+    controls.push(Control::Text {
+        key: "title",
+        label: "Title",
+        value: title.unwrap_or("").to_owned(),
+        hint: "automatic",
+    });
     // A choice is always picked by a click.
     if !matches!(kind, RewardKind::Choice { .. }) {
-        controls.push(Control::Toggle { key: "auto", label: "Given at once", on: given_at_once(auto, pack) });
+        controls.push(Control::Toggle {
+            key: "auto",
+            label: "Given at once",
+            on: given_at_once(auto, pack),
+        });
     }
-    controls.push(Control::Toggle { key: "team", label: "Whole party", on: team });
-    controls.push(Control::Danger { key: "delete", label: "Delete this reward" });
+    controls.push(Control::Toggle {
+        key: "team",
+        label: "Whole party",
+        on: team,
+    });
+    controls.push(Control::Danger {
+        key: "delete",
+        label: "Delete this reward",
+    });
     controls
 }
 
 /// A reward's parts after `action`; false when nothing changed.
-pub fn reward_change(auto: &mut AutoClaim, team: &mut bool, kind: &mut RewardKind, pack: bool, action: &PanelAction) -> bool {
+pub fn reward_change(
+    auto: &mut AutoClaim,
+    team: &mut bool,
+    kind: &mut RewardKind,
+    pack: bool,
+    action: &PanelAction,
+) -> bool {
     let before = (*auto, *team, kind.clone());
     match action {
-        PanelAction::Toggle("auto") => *auto = if given_at_once(*auto, pack) { AutoClaim::Disabled } else { AutoClaim::Enabled },
+        PanelAction::Toggle("auto") => {
+            *auto = if given_at_once(*auto, pack) {
+                AutoClaim::Disabled
+            } else {
+                AutoClaim::Enabled
+            }
+        }
         PanelAction::Toggle("team") => *team = !*team,
         _ => kind_change(kind, action),
     }
@@ -536,7 +839,12 @@ pub fn reward_change(auto: &mut AutoClaim, team: &mut bool, kind: &mut RewardKin
 }
 
 /// Text typed into reward control `key` (`title` included).
-pub fn reward_text(title: &mut Option<String>, kind: &mut RewardKind, key: &str, text: &str) -> Result<(), String> {
+pub fn reward_text(
+    title: &mut Option<String>,
+    kind: &mut RewardKind,
+    key: &str,
+    text: &str,
+) -> Result<(), String> {
     if key == "title" {
         *title = Some(text.trim().to_owned()).filter(|t| !t.is_empty());
         return Ok(());
@@ -565,25 +873,60 @@ pub enum TableUse {
 
 /// A reward table entry's controls: what it gives, its title, its chance
 /// (a random table) or its weight (a table no reward uses).
-pub fn entry_controls(title: Option<&str>, weight: u32, kind: &RewardKind, used: TableUse) -> Vec<Control> {
+pub fn entry_controls(
+    title: Option<&str>,
+    weight: u32,
+    kind: &RewardKind,
+    used: TableUse,
+) -> Vec<Control> {
     let mut controls = kind_controls(kind);
-    controls.push(Control::Text { key: "title", label: "Title", value: title.unwrap_or("").to_owned(), hint: "automatic" });
+    controls.push(Control::Text {
+        key: "title",
+        label: "Title",
+        value: title.unwrap_or("").to_owned(),
+        hint: "automatic",
+    });
     match used {
         TableUse::Random(percent) => {
-            controls.push(Control::Number { key: "chance", label: "Chance %", value: (percent * 10.0).round() / 10.0, step: 1.0, min: 0.1, max: 99.9, zero: None });
+            controls.push(Control::Number {
+                key: "chance",
+                label: "Chance %",
+                value: (percent * 10.0).round() / 10.0,
+                step: 1.0,
+                min: 0.1,
+                max: 99.9,
+                zero: None,
+            });
         }
         TableUse::NoOdds => {}
         TableUse::Unused => {
-            controls.push(Control::Number { key: "weight", label: "Weight", value: weight as f32, step: 1.0, min: 0.0, max: 1000.0, zero: None });
+            controls.push(Control::Number {
+                key: "weight",
+                label: "Weight",
+                value: weight as f32,
+                step: 1.0,
+                min: 0.0,
+                max: 1000.0,
+                zero: None,
+            });
         }
     }
-    controls.push(Control::Danger { key: "delete", label: "Delete this entry" });
+    controls.push(Control::Danger {
+        key: "delete",
+        label: "Delete this entry",
+    });
     controls
 }
 
 /// How the pack's rewards use table `table`, for its entry `index`.
 fn table_use(book: &Book, table: &str, index: usize) -> TableUse {
-    let kinds = book.file().chapters.iter().flat_map(|c| &c.quests).flat_map(|q| &q.rewards).map(|r| &r.kind);
+    let kinds = book
+        .file()
+        .chapters
+        .iter()
+        .flat_map(|c| &c.quests)
+        .flat_map(|q| &q.rewards)
+        .map(|r| &r.kind);
     let (mut random, mut choice) = (false, false);
     for kind in kinds {
         match kind {
@@ -597,7 +940,11 @@ fn table_use(book: &Book, table: &str, index: usize) -> TableUse {
     let weight = entries.get(index).map_or(0, |e| e.weight);
     match (random, choice) {
         (true, _) if entries.len() <= 1 => TableUse::NoOdds,
-        (true, _) => TableUse::Random(if total == 0 { 0.0 } else { weight as f32 * 100.0 / total as f32 }),
+        (true, _) => TableUse::Random(if total == 0 {
+            0.0
+        } else {
+            weight as f32 * 100.0 / total as f32
+        }),
         (false, true) => TableUse::NoOdds,
         (false, false) => TableUse::Unused,
     }
@@ -616,12 +963,21 @@ pub fn entry_change(weight: &mut u32, kind: &mut RewardKind, action: &PanelActio
 
 // ---------------------------------------------------------------- chapters and the pack
 
-const PROGRESSIONS: [(Progression, &str); 2] = [(Progression::Linear, "Linear"), (Progression::Flexible, "Flexible")];
+const PROGRESSIONS: [(Progression, &str); 2] = [
+    (Progression::Linear, "Linear"),
+    (Progression::Flexible, "Flexible"),
+];
 
 /// A chapter's controls; `auto` is the pack's quest shape, `groups` the pack's groups.
 pub fn chapter_controls(info: &ChapterInfo, auto: Shape, groups: &[Group]) -> Vec<Control> {
     let mut group_options = vec!["None".to_owned()];
-    group_options.extend(groups.iter().map(|g| if g.title.is_empty() { g.id.clone() } else { g.title.clone() }));
+    group_options.extend(groups.iter().map(|g| {
+        if g.title.is_empty() {
+            g.id.clone()
+        } else {
+            g.title.clone()
+        }
+    }));
     let group_at = match &info.group {
         None => Some(0),
         Some(id) => groups.iter().position(|g| g.id == *id).map(|i| i + 1),
@@ -630,16 +986,53 @@ pub fn chapter_controls(info: &ChapterInfo, auto: Shape, groups: &[Group]) -> Ve
     progressions.extend(PROGRESSIONS.iter().map(|(_, l)| (*l).to_owned()));
     let progression_at = match info.progression {
         None => 0,
-        Some(p) => PROGRESSIONS.iter().position(|(q, _)| *q == p).map_or(0, |i| i + 1),
+        Some(p) => PROGRESSIONS
+            .iter()
+            .position(|(q, _)| *q == p)
+            .map_or(0, |i| i + 1),
     };
     vec![
-        Control::Text { key: "title", label: "Title", value: info.title.clone(), hint: "" },
-        Control::Text { key: "subtitle", label: "Subtitle", value: info.subtitle.clone().unwrap_or_default(), hint: "none" },
-        Control::Item { key: "icon", label: "Icon", item: info.icon.clone().unwrap_or_default(), mob: false },
-        Control::Segments { key: "group", label: "Group", options: group_options, at: group_at },
-        Control::Toggle { key: "hidden", label: "Hidden", on: info.hidden },
-        Control::Segments { key: "progression", label: "Progression", options: progressions, at: Some(progression_at) },
-        Control::Shapes { key: "shape", label: "Quest shape", at: info.default_shape, auto: Some(auto) },
+        Control::Text {
+            key: "title",
+            label: "Title",
+            value: info.title.clone(),
+            hint: "",
+        },
+        Control::Text {
+            key: "subtitle",
+            label: "Subtitle",
+            value: info.subtitle.clone().unwrap_or_default(),
+            hint: "none",
+        },
+        Control::Item {
+            key: "icon",
+            label: "Icon",
+            item: info.icon.clone().unwrap_or_default(),
+            mob: false,
+        },
+        Control::Segments {
+            key: "group",
+            label: "Group",
+            options: group_options,
+            at: group_at,
+        },
+        Control::Toggle {
+            key: "hidden",
+            label: "Hidden",
+            on: info.hidden,
+        },
+        Control::Segments {
+            key: "progression",
+            label: "Progression",
+            options: progressions,
+            at: Some(progression_at),
+        },
+        Control::Shapes {
+            key: "shape",
+            label: "Quest shape",
+            at: info.default_shape,
+            auto: Some(auto),
+        },
         Control::Number {
             key: "size",
             label: "Quest size",
@@ -653,7 +1046,12 @@ pub fn chapter_controls(info: &ChapterInfo, auto: Shape, groups: &[Group]) -> Ve
 }
 
 /// A chapter after `action`; false when nothing changed.
-pub fn chapter_change(info: &mut ChapterInfo, auto: Shape, groups: &[Group], action: &PanelAction) -> bool {
+pub fn chapter_change(
+    info: &mut ChapterInfo,
+    auto: Shape,
+    groups: &[Group],
+    action: &PanelAction,
+) -> bool {
     let before = info.clone();
     if let Some((_, v)) = new_number(&chapter_controls(info, auto, groups), action) {
         info.default_size = (v >= 0.25).then_some(v);
@@ -661,8 +1059,18 @@ pub fn chapter_change(info: &mut ChapterInfo, auto: Shape, groups: &[Group], act
     match action {
         PanelAction::Shape(_, shape) => info.default_shape = *shape,
         PanelAction::Toggle("hidden") => info.hidden = !info.hidden,
-        PanelAction::Segment("group", i) => info.group = i.checked_sub(1).and_then(|g| groups.get(g)).map(|g| g.id.clone()),
-        PanelAction::Segment("progression", i) => info.progression = i.checked_sub(1).and_then(|p| PROGRESSIONS.get(p)).map(|(p, _)| *p),
+        PanelAction::Segment("group", i) => {
+            info.group = i
+                .checked_sub(1)
+                .and_then(|g| groups.get(g))
+                .map(|g| g.id.clone())
+        }
+        PanelAction::Segment("progression", i) => {
+            info.progression = i
+                .checked_sub(1)
+                .and_then(|p| PROGRESSIONS.get(p))
+                .map(|(p, _)| *p)
+        }
         _ => {}
     }
     *info != before
@@ -685,11 +1093,30 @@ pub fn settings_controls(settings: &PackSettings) -> Vec<Control> {
             key: "progression",
             label: "Progression",
             options: PROGRESSIONS.iter().map(|(_, l)| (*l).to_owned()).collect(),
-            at: PROGRESSIONS.iter().position(|(p, _)| *p == settings.progression),
+            at: PROGRESSIONS
+                .iter()
+                .position(|(p, _)| *p == settings.progression),
         },
-        Control::Shapes { key: "shape", label: "Quest shape", at: Some(settings.default_shape), auto: None },
-        Control::Number { key: "size", label: "Quest size", value: settings.default_size, step: 0.25, min: 0.25, max: 4.0, zero: None },
-        Control::Toggle { key: "auto_claim", label: "Auto claim", on: settings.auto_claim_rewards },
+        Control::Shapes {
+            key: "shape",
+            label: "Quest shape",
+            at: Some(settings.default_shape),
+            auto: None,
+        },
+        Control::Number {
+            key: "size",
+            label: "Quest size",
+            value: settings.default_size,
+            step: 0.25,
+            min: 0.25,
+            max: 4.0,
+            zero: None,
+        },
+        Control::Toggle {
+            key: "auto_claim",
+            label: "Auto claim",
+            on: settings.auto_claim_rewards,
+        },
         Control::Number {
             key: "delay",
             label: "Look (ticks)",
@@ -712,8 +1139,14 @@ pub fn settings_change(settings: &mut PackSettings, action: &PanelAction) -> boo
     }
     match action {
         PanelAction::Shape(_, Some(shape)) => settings.default_shape = *shape,
-        PanelAction::Toggle("auto_claim") => settings.auto_claim_rewards = !settings.auto_claim_rewards,
-        PanelAction::Segment("progression", i) => settings.progression = PROGRESSIONS.get(*i).map_or(settings.progression, |(p, _)| *p),
+        PanelAction::Toggle("auto_claim") => {
+            settings.auto_claim_rewards = !settings.auto_claim_rewards
+        }
+        PanelAction::Segment("progression", i) => {
+            settings.progression = PROGRESSIONS
+                .get(*i)
+                .map_or(settings.progression, |(p, _)| *p)
+        }
         _ => {}
     }
     *settings != before
@@ -722,8 +1155,16 @@ pub fn settings_change(settings: &mut PackSettings, action: &PanelAction) -> boo
 /// A group's controls.
 pub fn group_controls(title: &str) -> Vec<Control> {
     vec![
-        Control::Text { key: "title", label: "Title", value: title.to_owned(), hint: "" },
-        Control::Danger { key: "delete", label: "Delete the group" },
+        Control::Text {
+            key: "title",
+            label: "Title",
+            value: title.to_owned(),
+            hint: "",
+        },
+        Control::Danger {
+            key: "delete",
+            label: "Delete the group",
+        },
     ]
 }
 
@@ -779,7 +1220,9 @@ pub enum Add {
 /// The shape a quest has when it names none: its chapter's, else the pack's.
 fn quest_auto(book: &Book, n: usize) -> Shape {
     let chapter = book.chapter(book.nodes()[n].chapter);
-    chapter.default_shape.unwrap_or(book.settings().default_shape)
+    chapter
+        .default_shape
+        .unwrap_or(book.settings().default_shape)
 }
 
 /// Whether `subject` is still in `book`.
@@ -809,7 +1252,10 @@ pub fn subject_panel(book: &Book, subject: &Subject) -> Option<(String, Vec<Cont
     Some(match subject {
         Subject::Quest(q) => {
             let n = book.find(q)?;
-            ("Quest settings".to_owned(), quest_controls(&QuestInfo::of(book.quest(n)), quest_auto(book, n)))
+            (
+                "Quest settings".to_owned(),
+                quest_controls(&QuestInfo::of(book.quest(n)), quest_auto(book, n)),
+            )
         }
         Subject::Task(t) => {
             let (n, i) = book.find_task(t)?;
@@ -819,27 +1265,62 @@ pub fn subject_panel(book: &Book, subject: &Subject) -> Option<(String, Vec<Cont
             let (n, i) = book.find_reward(r)?;
             let reward = &book.quest(n).rewards[i];
             let pack = book.settings().auto_claim_rewards;
-            let mut controls = reward_controls(reward.title.as_deref(), reward.auto_claim, reward.team, &reward.kind, pack);
+            let mut controls = reward_controls(
+                reward.title.as_deref(),
+                reward.auto_claim,
+                reward.team,
+                &reward.kind,
+                pack,
+            );
             if let RewardKind::Random { table } | RewardKind::Choice { table } = &reward.kind {
                 let choice = matches!(reward.kind, RewardKind::Choice { .. });
-                let at = controls.iter().position(|c| matches!(c, Control::Choose { key: "table", .. })).map_or(0, |i| i + 1);
-                controls.insert(at, Control::Text { key: "table_name", label: "Table name", value: table.clone(), hint: "" });
+                let at = controls
+                    .iter()
+                    .position(|c| matches!(c, Control::Choose { key: "table", .. }))
+                    .map_or(0, |i| i + 1);
+                controls.insert(
+                    at,
+                    Control::Text {
+                        key: "table_name",
+                        label: "Table name",
+                        value: table.clone(),
+                        hint: "",
+                    },
+                );
                 controls.insert(at + 1, table_rows(book, table, choice));
             }
             ("Reward".to_owned(), controls)
         }
         Subject::Chapter(c) => {
             let chapter = book.file().chapters.iter().find(|ch| ch.id == *c)?;
-            ("Chapter".to_owned(), chapter_controls(&ChapterInfo::of(chapter), book.settings().default_shape, &book.settings().groups))
+            (
+                "Chapter".to_owned(),
+                chapter_controls(
+                    &ChapterInfo::of(chapter),
+                    book.settings().default_shape,
+                    &book.settings().groups,
+                ),
+            )
         }
         Subject::Group(g) => {
             let group = book.settings().groups.iter().find(|gr| gr.id == *g)?;
             ("Group".to_owned(), group_controls(&group.title))
         }
-        Subject::Settings => ("Pack settings".to_owned(), settings_controls(&PackSettings::of(book.settings()))),
+        Subject::Settings => (
+            "Pack settings".to_owned(),
+            settings_controls(&PackSettings::of(book.settings())),
+        ),
         Subject::Entry(t, i) => {
             let entry = book.table(t)?.entries.get(*i)?;
-            (format!("Table {t}, entry {}", i + 1), entry_controls(entry.title.as_deref(), entry.weight, &entry.kind, table_use(book, t, *i)))
+            (
+                format!("Table {t}, entry {}", i + 1),
+                entry_controls(
+                    entry.title.as_deref(),
+                    entry.weight,
+                    &entry.kind,
+                    table_use(book, t, *i),
+                ),
+            )
         }
     })
 }
@@ -851,9 +1332,21 @@ fn table_rows(book: &Book, table: &str, choice: bool) -> Control {
     let rows = entries
         .iter()
         .enumerate()
-        .map(|(i, e)| (reward_item(&e.kind).0, entry_label(e), (!choice).then(|| row_chance(book, table, i))))
+        .map(|(i, e)| {
+            (
+                reward_item(&e.kind).0,
+                entry_label(e),
+                (!choice).then(|| row_chance(book, table, i)),
+            )
+        })
         .collect();
-    Control::Rows { key: "entries", label: if choice { "Choose from" } else { "Draws from" }, rows, add: "+ Add an item", step: DEFAULT_CHANCE_STEP }
+    Control::Rows {
+        key: "entries",
+        label: if choice { "Choose from" } else { "Draws from" },
+        rows,
+        add: "+ Add an item",
+        step: DEFAULT_CHANCE_STEP,
+    }
 }
 
 /// The steps a list's chances move by, in percent, and the one at first.
@@ -865,7 +1358,9 @@ pub fn row_chance(book: &Book, table: &str, index: usize) -> f32 {
     let entries = book.table(table).map_or(&[][..], |t| &t.entries[..]);
     let total: u32 = entries.iter().map(|e| e.weight).sum();
     match entries.get(index) {
-        Some(e) if total > 0 => (f64::from(e.weight) * 1000.0 / f64::from(total)).round() as f32 / 10.0,
+        Some(e) if total > 0 => {
+            (f64::from(e.weight) * 1000.0 / f64::from(total)).round() as f32 / 10.0
+        }
         _ => 0.0,
     }
 }
@@ -877,22 +1372,47 @@ pub fn chance_text(percent: f32) -> String {
 
 /// The edit a step on, or a value typed into, a chance of a reward's
 /// table asks for: the new percent from `step` (added) or `typed`.
-pub fn row_chance_edit(book: &Book, subject: &Subject, index: usize, step: f32, typed: Option<&str>) -> Result<Option<Edit>, String> {
-    let Some(table) = subject_table(book, subject) else { return Ok(None) };
-    if book.table(&table).is_none_or(|t| t.entries.len() < 2 || index >= t.entries.len()) {
+pub fn row_chance_edit(
+    book: &Book,
+    subject: &Subject,
+    index: usize,
+    step: f32,
+    typed: Option<&str>,
+) -> Result<Option<Edit>, String> {
+    let Some(table) = subject_table(book, subject) else {
+        return Ok(None);
+    };
+    if book
+        .table(&table)
+        .is_none_or(|t| t.entries.len() < 2 || index >= t.entries.len())
+    {
         return Ok(None);
     }
     let percent = match typed {
-        Some(text) => text.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f32>().map_err(|_| "Chance: a number from 0.1 to 99.9.".to_owned())?,
+        Some(text) => text
+            .trim()
+            .trim_end_matches('%')
+            .trim()
+            .replace(',', ".")
+            .parse::<f32>()
+            .map_err(|_| "Chance: a number from 0.1 to 99.9.".to_owned())?,
         None => row_chance(book, &table, index) + step,
     };
     let percent = ((percent * 10.0).round() / 10.0).clamp(0.1, 99.9);
-    Ok(((percent - row_chance(book, &table, index)).abs() > 0.05).then_some(Edit::SetChance { table, index, percent }))
+    Ok(
+        ((percent - row_chance(book, &table, index)).abs() > 0.05).then_some(Edit::SetChance {
+            table,
+            index,
+            percent,
+        }),
+    )
 }
 
 /// The reward table a reward's panel lists, when it draws from one.
 pub fn subject_table(book: &Book, subject: &Subject) -> Option<String> {
-    let Subject::Reward(r) = subject else { return None };
+    let Subject::Reward(r) = subject else {
+        return None;
+    };
     let (n, i) = book.find_reward(r)?;
     match &book.quest(n).rewards[i].kind {
         RewardKind::Random { table } | RewardKind::Choice { table } => Some(table.clone()),
@@ -903,19 +1423,41 @@ pub fn subject_table(book: &Book, subject: &Subject) -> Option<String> {
 /// The tables a drawn reward's panel offers (id, how many entries), and the
 /// edit that makes the reward draw from each.
 pub fn table_choices(book: &Book, subject: &Subject) -> Vec<(String, Edit)> {
-    let Subject::Reward(r) = subject else { return Vec::new() };
-    let Some((quest, reward)) = reward_of(book, r) else { return Vec::new() };
+    let Subject::Reward(r) = subject else {
+        return Vec::new();
+    };
+    let Some((quest, reward)) = reward_of(book, r) else {
+        return Vec::new();
+    };
     book.file()
         .reward_tables
         .iter()
         .filter_map(|t| {
             let mut reward = reward.clone();
             match &mut reward.kind {
-                RewardKind::Random { table } | RewardKind::Choice { table } => *table = t.id.clone(),
+                RewardKind::Random { table } | RewardKind::Choice { table } => {
+                    *table = t.id.clone()
+                }
                 _ => return None,
             }
-            let label = format!("{} ({} {})", t.id, t.entries.len(), if t.entries.len() == 1 { "item" } else { "items" });
-            Some((label, Edit::SaveReward { quest: quest.clone(), old: Some(reward.id.clone()), reward }))
+            let label = format!(
+                "{} ({} {})",
+                t.id,
+                t.entries.len(),
+                if t.entries.len() == 1 {
+                    "item"
+                } else {
+                    "items"
+                }
+            );
+            Some((
+                label,
+                Edit::SaveReward {
+                    quest: quest.clone(),
+                    old: Some(reward.id.clone()),
+                    reward,
+                },
+            ))
         })
         .collect()
 }
@@ -936,7 +1478,11 @@ fn entry_of(book: &Book, table: &str, i: usize) -> Option<TableEntry> {
 }
 
 fn chapter_info(book: &Book, id: &str) -> Option<ChapterInfo> {
-    book.file().chapters.iter().find(|c| c.id == id).map(ChapterInfo::of)
+    book.file()
+        .chapters
+        .iter()
+        .find(|c| c.id == id)
+        .map(ChapterInfo::of)
 }
 
 /// The edit a click on `subject`'s panel asks for (a red button deletes).
@@ -946,12 +1492,18 @@ pub fn subject_action(book: &Book, subject: &Subject, action: &PanelAction) -> O
         Subject::Quest(q) => {
             let n = book.find(q)?;
             let mut info = QuestInfo::of(book.quest(n));
-            quest_change(&mut info, quest_auto(book, n), action).then(|| Edit::SetQuestInfo { quest: q.clone(), info })
+            quest_change(&mut info, quest_auto(book, n), action).then(|| Edit::SetQuestInfo {
+                quest: q.clone(),
+                info,
+            })
         }
         Subject::Task(t) => {
             let (quest, mut task) = task_of(book, t)?;
             if delete {
-                return Some(Edit::RemoveTask { quest, task: task.id });
+                return Some(Edit::RemoveTask {
+                    quest,
+                    task: task.id,
+                });
             }
             let old = Some(task.id.clone());
             task_change(&mut task, action).then_some(Edit::SaveTask { quest, old, task })
@@ -959,17 +1511,34 @@ pub fn subject_action(book: &Book, subject: &Subject, action: &PanelAction) -> O
         Subject::Reward(r) => {
             let (quest, mut reward) = reward_of(book, r)?;
             if delete {
-                return Some(Edit::RemoveReward { quest, reward: reward.id });
+                return Some(Edit::RemoveReward {
+                    quest,
+                    reward: reward.id,
+                });
             }
             let pack = book.settings().auto_claim_rewards;
-            let changed = reward_change(&mut reward.auto_claim, &mut reward.team, &mut reward.kind, pack, action);
+            let changed = reward_change(
+                &mut reward.auto_claim,
+                &mut reward.team,
+                &mut reward.kind,
+                pack,
+                action,
+            );
             let old = Some(reward.id.clone());
             changed.then_some(Edit::SaveReward { quest, old, reward })
         }
         Subject::Chapter(c) => {
             let mut info = chapter_info(book, c)?;
-            let changed = chapter_change(&mut info, book.settings().default_shape, &book.settings().groups, action);
-            changed.then(|| Edit::SetChapter { chapter: c.clone(), info })
+            let changed = chapter_change(
+                &mut info,
+                book.settings().default_shape,
+                &book.settings().groups,
+                action,
+            );
+            changed.then(|| Edit::SetChapter {
+                chapter: c.clone(),
+                info,
+            })
         }
         Subject::Group(g) => delete.then(|| Edit::DeleteGroup { group: g.clone() }),
         Subject::Settings => {
@@ -978,54 +1547,109 @@ pub fn subject_action(book: &Book, subject: &Subject, action: &PanelAction) -> O
         }
         Subject::Entry(t, i) => {
             if delete {
-                return Some(Edit::RemoveEntry { table: t.clone(), index: *i });
+                return Some(Edit::RemoveEntry {
+                    table: t.clone(),
+                    index: *i,
+                });
             }
             // A chance changes every weight of the table.
             let entry = book.table(t)?.entries.get(*i)?;
             let controls = entry_controls(None, entry.weight, &entry.kind, table_use(book, t, *i));
             if let Some(("chance", percent)) = new_number(&controls, action) {
-                return Some(Edit::SetChance { table: t.clone(), index: *i, percent });
+                return Some(Edit::SetChance {
+                    table: t.clone(),
+                    index: *i,
+                    percent,
+                });
             }
             let mut entry = entry_of(book, t, *i)?;
             let changed = entry_change(&mut entry.weight, &mut entry.kind, action);
-            changed.then(|| Edit::SaveEntry { table: t.clone(), index: Some(*i), entry })
+            changed.then(|| Edit::SaveEntry {
+                table: t.clone(),
+                index: Some(*i),
+                entry,
+            })
         }
     }
 }
 
 /// The edit text typed into `subject`'s control `key` asks for. A number
 /// typed sets it (nothing typed: its lowest value).
-pub fn subject_text(book: &Book, subject: &Subject, key: &str, text: &str) -> Result<Option<Edit>, String> {
+pub fn subject_text(
+    book: &Book,
+    subject: &Subject,
+    key: &str,
+    text: &str,
+) -> Result<Option<Edit>, String> {
     if let Some((_, controls)) = subject_panel(book, subject)
-        && let Some(Control::Number { key: number, label, min, .. }) = control(&controls, key)
+        && let Some(Control::Number {
+            key: number,
+            label,
+            min,
+            ..
+        }) = control(&controls, key)
     {
         let value = match text.trim() {
             "" => *min,
-            typed => typed.replace(',', ".").parse::<f32>().map_err(|_| format!("{label}: a number."))?,
+            typed => typed
+                .replace(',', ".")
+                .parse::<f32>()
+                .map_err(|_| format!("{label}: a number."))?,
         };
-        return Ok(subject_action(book, subject, &PanelAction::Set(number, value)));
+        return Ok(subject_action(
+            book,
+            subject,
+            &PanelAction::Set(number, value),
+        ));
     }
     Ok(match subject {
-        Subject::Task(t) => task_of(book, t).map(|(quest, mut task)| -> Result<Edit, String> {
-            task_text(&mut task, key, text)?;
-            Ok(Edit::SaveTask { quest, old: Some(task.id.clone()), task })
-        }).transpose()?,
+        Subject::Task(t) => task_of(book, t)
+            .map(|(quest, mut task)| -> Result<Edit, String> {
+                task_text(&mut task, key, text)?;
+                Ok(Edit::SaveTask {
+                    quest,
+                    old: Some(task.id.clone()),
+                    task,
+                })
+            })
+            .transpose()?,
         Subject::Reward(_) if key == "table_name" => {
-            subject_table(book, subject).map(|table| Edit::RenameTable { table, name: text.trim().to_owned() })
+            subject_table(book, subject).map(|table| Edit::RenameTable {
+                table,
+                name: text.trim().to_owned(),
+            })
         }
-        Subject::Reward(r) => reward_of(book, r).map(|(quest, mut reward)| -> Result<Edit, String> {
-            reward_text(&mut reward.title, &mut reward.kind, key, text)?;
-            Ok(Edit::SaveReward { quest, old: Some(reward.id.clone()), reward })
-        }).transpose()?,
-        Subject::Entry(t, i) => entry_of(book, t, *i).map(|mut entry| -> Result<Edit, String> {
-            reward_text(&mut entry.title, &mut entry.kind, key, text)?;
-            Ok(Edit::SaveEntry { table: t.clone(), index: Some(*i), entry })
-        }).transpose()?,
+        Subject::Reward(r) => reward_of(book, r)
+            .map(|(quest, mut reward)| -> Result<Edit, String> {
+                reward_text(&mut reward.title, &mut reward.kind, key, text)?;
+                Ok(Edit::SaveReward {
+                    quest,
+                    old: Some(reward.id.clone()),
+                    reward,
+                })
+            })
+            .transpose()?,
+        Subject::Entry(t, i) => entry_of(book, t, *i)
+            .map(|mut entry| -> Result<Edit, String> {
+                reward_text(&mut entry.title, &mut entry.kind, key, text)?;
+                Ok(Edit::SaveEntry {
+                    table: t.clone(),
+                    index: Some(*i),
+                    entry,
+                })
+            })
+            .transpose()?,
         Subject::Chapter(c) => chapter_info(book, c).map(|mut info| {
             chapter_text(&mut info, key, text);
-            Edit::SetChapter { chapter: c.clone(), info }
+            Edit::SetChapter {
+                chapter: c.clone(),
+                info,
+            }
         }),
-        Subject::Group(g) => Some(Edit::SetGroup { group: g.clone(), title: text.trim().to_owned() }),
+        Subject::Group(g) => Some(Edit::SetGroup {
+            group: g.clone(),
+            title: text.trim().to_owned(),
+        }),
         Subject::Quest(_) | Subject::Settings => None,
     })
 }
@@ -1035,7 +1659,9 @@ pub fn subject_text(book: &Book, subject: &Subject, key: &str, text: &str) -> Re
 pub fn subject_value(book: &Book, subject: &Subject, key: &str) -> String {
     subject_panel(book, subject)
         .and_then(|(_, controls)| match control(&controls, key) {
-            Some(Control::Text { value, .. } | Control::Choose { value, .. }) => Some(value.clone()),
+            Some(Control::Text { value, .. } | Control::Choose { value, .. }) => {
+                Some(value.clone())
+            }
             Some(Control::Number { value, .. }) => Some(number_text(*value)),
             _ => None,
         })
@@ -1044,7 +1670,12 @@ pub fn subject_value(book: &Book, subject: &Subject, key: &str) -> String {
 
 /// Whether item control `key` of `subject` picks a mob, and may take a tag.
 pub fn subject_pick_kind(book: &Book, subject: &Subject, key: &str) -> (bool, bool) {
-    let mob = subject_panel(book, subject).is_some_and(|(_, controls)| matches!(control(&controls, key), Some(Control::Item { mob: true, .. })));
+    let mob = subject_panel(book, subject).is_some_and(|(_, controls)| {
+        matches!(
+            control(&controls, key),
+            Some(Control::Item { mob: true, .. })
+        )
+    });
     (mob, matches!(subject, Subject::Task(_)) && !mob)
 }
 
@@ -1055,51 +1686,121 @@ pub fn picked(book: &Book, purpose: &Purpose, subject: Option<&Subject>, id: &st
         Purpose::QuestIcon(q) => {
             let mut info = QuestInfo::of(book.quest(book.find(q)?));
             info.icon = Some(id.to_owned()).filter(|i| !i.starts_with('#'));
-            Some(Edit::SetQuestInfo { quest: q.clone(), info })
+            Some(Edit::SetQuestInfo {
+                quest: q.clone(),
+                info,
+            })
         }
         Purpose::NewTask { quest, kind } => {
             let item = || ItemMatch::try_from(id.to_owned()).ok();
             let kind = match kind {
-                NewTask::Have => TaskKind::Item { item: item()?, count: 1, consume: false },
-                NewTask::HandIn => TaskKind::Item { item: item()?, count: 1, consume: true },
-                NewTask::Craft => TaskKind::Craft { item: item()?, count: 1 },
-                NewTask::Kill => TaskKind::Kill { entity: id.to_owned(), count: 1 },
+                NewTask::Have => TaskKind::Item {
+                    item: item()?,
+                    count: 1,
+                    consume: false,
+                },
+                NewTask::HandIn => TaskKind::Item {
+                    item: item()?,
+                    count: 1,
+                    consume: true,
+                },
+                NewTask::Craft => TaskKind::Craft {
+                    item: item()?,
+                    count: 1,
+                },
+                NewTask::Kill => TaskKind::Kill {
+                    entity: id.to_owned(),
+                    count: 1,
+                },
             };
-            Some(Edit::SaveTask { quest: quest.clone(), old: None, task: Task { id: String::new(), title: None, kind } })
+            Some(Edit::SaveTask {
+                quest: quest.clone(),
+                old: None,
+                task: Task {
+                    id: String::new(),
+                    title: None,
+                    kind,
+                },
+            })
         }
         Purpose::NewReward(quest) => {
-            let kind = RewardKind::Item { item: id.to_owned(), count: 1, max_count: None };
-            let reward = Reward { id: String::new(), title: None, auto_claim: AutoClaim::Default, team: false, kind };
-            Some(Edit::SaveReward { quest: quest.clone(), old: None, reward })
+            let kind = RewardKind::Item {
+                item: id.to_owned(),
+                count: 1,
+                max_count: None,
+            };
+            let reward = Reward {
+                id: String::new(),
+                title: None,
+                auto_claim: AutoClaim::Default,
+                team: false,
+                kind,
+            };
+            Some(Edit::SaveReward {
+                quest: quest.clone(),
+                old: None,
+                reward,
+            })
         }
-        Purpose::NewTableReward { quest, choice } => {
-            Some(Edit::NewTableReward { quest: quest.clone(), choice: *choice, item: id.to_owned() }).filter(|_| !id.starts_with('#'))
-        }
+        Purpose::NewTableReward { quest, choice } => Some(Edit::NewTableReward {
+            quest: quest.clone(),
+            choice: *choice,
+            item: id.to_owned(),
+        })
+        .filter(|_| !id.starts_with('#')),
         Purpose::NewEntry(table) => {
-            let kind = RewardKind::Item { item: id.to_owned(), count: 1, max_count: None };
-            let entry = TableEntry { weight: 1, title: None, kind };
-            Some(Edit::SaveEntry { table: table.clone(), index: None, entry }).filter(|_| !id.starts_with('#'))
+            let kind = RewardKind::Item {
+                item: id.to_owned(),
+                count: 1,
+                max_count: None,
+            };
+            let entry = TableEntry {
+                weight: 1,
+                title: None,
+                kind,
+            };
+            Some(Edit::SaveEntry {
+                table: table.clone(),
+                index: None,
+                entry,
+            })
+            .filter(|_| !id.starts_with('#'))
         }
         Purpose::Panel(key) => match subject? {
             Subject::Task(t) => {
                 let (quest, mut task) = task_of(book, t)?;
                 task_pick(&mut task, key, id);
-                Some(Edit::SaveTask { quest, old: Some(task.id.clone()), task })
+                Some(Edit::SaveTask {
+                    quest,
+                    old: Some(task.id.clone()),
+                    task,
+                })
             }
             Subject::Reward(r) => {
                 let (quest, mut reward) = reward_of(book, r)?;
                 reward_pick(&mut reward.kind, id);
-                Some(Edit::SaveReward { quest, old: Some(reward.id.clone()), reward })
+                Some(Edit::SaveReward {
+                    quest,
+                    old: Some(reward.id.clone()),
+                    reward,
+                })
             }
             Subject::Entry(t, i) => {
                 let mut entry = entry_of(book, t, *i)?;
                 reward_pick(&mut entry.kind, id);
-                Some(Edit::SaveEntry { table: t.clone(), index: Some(*i), entry })
+                Some(Edit::SaveEntry {
+                    table: t.clone(),
+                    index: Some(*i),
+                    entry,
+                })
             }
             Subject::Chapter(c) => {
                 let mut info = chapter_info(book, c)?;
                 info.icon = Some(id.to_owned()).filter(|i| !i.starts_with('#'));
-                Some(Edit::SetChapter { chapter: c.clone(), info })
+                Some(Edit::SetChapter {
+                    chapter: c.clone(),
+                    info,
+                })
             }
             _ => None,
         },
@@ -1113,18 +1814,72 @@ pub const QUESTION_ICON: &str = "horizon_quests:question";
 
 /// The "add a task" menu of quest `quest`: (label, icon, what it does).
 pub fn add_task_menu(quest: &str) -> Vec<(String, String, Add)> {
-    let pick = |kind, mobs| Add::Pick(Purpose::NewTask { quest: quest.to_owned(), kind }, mobs);
-    let make = |kind: TaskKind| Add::Edit(Edit::SaveTask { quest: quest.to_owned(), old: None, task: Task { id: String::new(), title: None, kind } });
+    let pick = |kind, mobs| {
+        Add::Pick(
+            Purpose::NewTask {
+                quest: quest.to_owned(),
+                kind,
+            },
+            mobs,
+        )
+    };
+    let make = |kind: TaskKind| {
+        Add::Edit(Edit::SaveTask {
+            quest: quest.to_owned(),
+            old: None,
+            task: Task {
+                id: String::new(),
+                title: None,
+                kind,
+            },
+        })
+    };
     vec![
         ("Have items", "minecraft:chest", pick(NewTask::Have, false)),
-        ("Hand in items", "minecraft:hopper", pick(NewTask::HandIn, false)),
-        ("Craft items", "minecraft:crafting_table", pick(NewTask::Craft, false)),
-        ("Kill mobs", "minecraft:iron_sword", pick(NewTask::Kill, true)),
+        (
+            "Hand in items",
+            "minecraft:hopper",
+            pick(NewTask::HandIn, false),
+        ),
+        (
+            "Craft items",
+            "minecraft:crafting_table",
+            pick(NewTask::Craft, false),
+        ),
+        (
+            "Kill mobs",
+            "minecraft:iron_sword",
+            pick(NewTask::Kill, true),
+        ),
         ("Tick a box", CHECK_ICON, make(TaskKind::Checkmark)),
-        ("Reach a level", "minecraft:experience_bottle", make(TaskKind::XpLevels { levels: 10 })),
-        ("Visit a dimension", "minecraft:obsidian", make(TaskKind::Dimension { dimension: "minecraft:the_nether".into() })),
-        ("Reach a place", "minecraft:compass", make(TaskKind::Location { dimension: None, from: [0, -64, 0], to: [16, 320, 16] })),
-        ("Get an advancement", "minecraft:knowledge_book", make(TaskKind::Advancement { advancement: "minecraft:story/mine_stone".into() })),
+        (
+            "Reach a level",
+            "minecraft:experience_bottle",
+            make(TaskKind::XpLevels { levels: 10 }),
+        ),
+        (
+            "Visit a dimension",
+            "minecraft:obsidian",
+            make(TaskKind::Dimension {
+                dimension: "minecraft:the_nether".into(),
+            }),
+        ),
+        (
+            "Reach a place",
+            "minecraft:compass",
+            make(TaskKind::Location {
+                dimension: None,
+                from: [0, -64, 0],
+                to: [16, 320, 16],
+            }),
+        ),
+        (
+            "Get an advancement",
+            "minecraft:knowledge_book",
+            make(TaskKind::Advancement {
+                advancement: "minecraft:story/mine_stone".into(),
+            }),
+        ),
     ]
     .into_iter()
     .map(|(label, icon, add)| (label.to_owned(), icon.to_owned(), add))
@@ -1134,20 +1889,60 @@ pub fn add_task_menu(quest: &str) -> Vec<(String, String, Add)> {
 /// The "add a reward" menu of quest `quest`.
 pub fn add_reward_menu(quest: &str) -> Vec<(String, String, Add)> {
     let make = |kind: RewardKind| {
-        let reward = Reward { id: String::new(), title: None, auto_claim: AutoClaim::Default, team: false, kind };
-        Add::Edit(Edit::SaveReward { quest: quest.to_owned(), old: None, reward })
+        let reward = Reward {
+            id: String::new(),
+            title: None,
+            auto_claim: AutoClaim::Default,
+            team: false,
+            kind,
+        };
+        Add::Edit(Edit::SaveReward {
+            quest: quest.to_owned(),
+            old: None,
+            reward,
+        })
     };
     // A drawn reward starts with its first item and a table of its own.
-    let drawn = |choice| Add::Pick(Purpose::NewTableReward { quest: quest.to_owned(), choice }, false);
+    let drawn = |choice| {
+        Add::Pick(
+            Purpose::NewTableReward {
+                quest: quest.to_owned(),
+                choice,
+            },
+            false,
+        )
+    };
     let menu = vec![
-        ("Items", "minecraft:chest", Add::Pick(Purpose::NewReward(quest.to_owned()), false)),
-        ("Experience", "minecraft:experience_bottle", make(RewardKind::Xp { points: XP_POINTS })),
-        ("Run a command", "minecraft:command_block", make(RewardKind::Command { command: "say {player} did it!".into() })),
-        ("Show a message", "minecraft:paper", make(RewardKind::Toast { text: "Well done!".into() })),
+        (
+            "Items",
+            "minecraft:chest",
+            Add::Pick(Purpose::NewReward(quest.to_owned()), false),
+        ),
+        (
+            "Experience",
+            "minecraft:experience_bottle",
+            make(RewardKind::Xp { points: XP_POINTS }),
+        ),
+        (
+            "Run a command",
+            "minecraft:command_block",
+            make(RewardKind::Command {
+                command: "say {player} did it!".into(),
+            }),
+        ),
+        (
+            "Show a message",
+            "minecraft:paper",
+            make(RewardKind::Toast {
+                text: "Well done!".into(),
+            }),
+        ),
         ("Random item", QUESTION_ICON, drawn(false)),
         ("Item of their choice", "minecraft:barrel", drawn(true)),
     ];
-    menu.into_iter().map(|(label, icon, add)| (label.to_owned(), icon.to_owned(), add)).collect()
+    menu.into_iter()
+        .map(|(label, icon, add)| (label.to_owned(), icon.to_owned(), add))
+        .collect()
 }
 
 // ---------------------------------------------------------------- the panel on screen
@@ -1160,20 +1955,33 @@ fn fill(draws: &mut Vec<Draw>, rect: [f32; 4], colour: u32) {
 }
 
 fn frame(draws: &mut Vec<Draw>, [x, y, w, h]: [f32; 4], colour: u32) {
-    for edge in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y + 1.0, 1.0, h - 2.0], [x + w - 1.0, y + 1.0, 1.0, h - 2.0]] {
+    for edge in [
+        [x, y, w, 1.0],
+        [x, y + h - 1.0, w, 1.0],
+        [x, y + 1.0, 1.0, h - 2.0],
+        [x + w - 1.0, y + 1.0, 1.0, h - 2.0],
+    ] {
         draws.push(Draw::Fill { rect: edge, colour });
     }
 }
 
 fn text(draws: &mut Vec<Draw>, text: String, at: [f32; 2], colour: u32) {
     if !text.is_empty() {
-        draws.push(Draw::Text { text, at, colour, shadow: false });
+        draws.push(Draw::Text {
+            text,
+            at,
+            colour,
+            shadow: false,
+        });
     }
 }
 
 /// A "-" or a "+" five pixels across in the middle of `rect`.
 fn sign(draws: &mut Vec<Draw>, rect: [f32; 4], plus: bool) {
-    let (cx, cy) = (rect[0] + ((rect[2] - 1.0) / 2.0).floor(), rect[1] + ((rect[3] - 1.0) / 2.0).floor());
+    let (cx, cy) = (
+        rect[0] + ((rect[2] - 1.0) / 2.0).floor(),
+        rect[1] + ((rect[3] - 1.0) / 2.0).floor(),
+    );
     fill(draws, [cx - 2.0, cy, 5.0, 1.0], GLYPH);
     if plus {
         fill(draws, [cx, cy - 2.0, 1.0, 5.0], GLYPH);
@@ -1185,7 +1993,11 @@ fn sign(draws: &mut Vec<Draw>, rect: [f32; 4], plus: bool) {
 fn chip(draws: &mut Vec<Draw>, rect: [f32; 4], chosen: bool, mouse: [f32; 2]) {
     if chosen {
         draws.extend(raised(rect, CHIP_ON));
-        fill(draws, [rect[0] + 1.0, rect[1] + rect[3] - 1.0, rect[2] - 2.0, 1.0], CHIP_ON_EDGE);
+        fill(
+            draws,
+            [rect[0] + 1.0, rect[1] + rect[3] - 1.0, rect[2] - 2.0, 1.0],
+            CHIP_ON_EDGE,
+        );
     } else if canvas::inside(rect, mouse) {
         draws.extend(raised(rect, CHIP_HOVER));
     } else {
@@ -1197,12 +2009,26 @@ fn chip(draws: &mut Vec<Draw>, rect: [f32; 4], chosen: bool, mouse: [f32; 2]) {
 /// square without it.
 fn shape_draw(shape: Shape, at: [f32; 2], size: f32) -> Draw {
     let dst = [at[0], at[1], size, size];
-    let fallback = vec![Draw::Fill { rect: [at[0] + 2.0, at[1] + 2.0, size - 4.0, size - 4.0], colour: 0xFF8C_8CA0 }];
-    Draw::Sprite { name: NODE_SPRITE.to_owned(), src: node_cell(shape, QuestState::Available), dst, fallback }
+    let fallback = vec![Draw::Fill {
+        rect: [at[0] + 2.0, at[1] + 2.0, size - 4.0, size - 4.0],
+        colour: 0xFF8C_8CA0,
+    }];
+    Draw::Sprite {
+        name: NODE_SPRITE.to_owned(),
+        src: node_cell(shape, QuestState::Available),
+        dst,
+        fallback,
+    }
 }
 
 /// Buttons laid out in rows of `width` from `x`: each one's rect.
-fn chip_rows(labels: &[String], x: f32, y: f32, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<[f32; 4]> {
+fn chip_rows(
+    labels: &[String],
+    x: f32,
+    y: f32,
+    width: f32,
+    measure: &dyn Fn(&str) -> f32,
+) -> Vec<[f32; 4]> {
     let mut rects = Vec::new();
     let (mut cx, mut cy) = (x, y);
     for label in labels {
@@ -1227,7 +2053,15 @@ fn control_h(c: &Control, field_w: f32, measure: &dyn Fn(&str) -> f32) -> f32 {
         Control::Item { .. } | Control::Choose { .. } => 20.0,
         Control::Shapes { .. } => 20.0,
         // Its label, its rows, "add", and the steps when it has chances.
-        Control::Rows { rows, .. } => (rows.len() + if rows.iter().filter(|r| r.2.is_some()).count() > 1 { 3 } else { 2 }) as f32 * ROW,
+        Control::Rows { rows, .. } => {
+            (rows.len()
+                + if rows.iter().filter(|r| r.2.is_some()).count() > 1 {
+                    3
+                } else {
+                    2
+                }) as f32
+                * ROW
+        }
         Control::Danger { .. } => ROW + 4.0,
         _ => ROW,
     }
@@ -1246,7 +2080,9 @@ fn panel_place(anchor: [f32; 4], area: [f32; 4], h: f32) -> [f32; 4] {
         area[0] + area[2] - PAD - w
     };
     let h = h.min(area[3] - 2.0 * PAD);
-    let y = anchor[1].min(area[1] + area[3] - PAD - h).max(area[1] + PAD);
+    let y = anchor[1]
+        .min(area[1] + area[3] - PAD - h)
+        .max(area[1] + PAD);
     [x, y, w, h]
 }
 
@@ -1265,7 +2101,10 @@ pub fn panel(
     measure: &dyn Fn(&str) -> f32,
 ) -> ([f32; 4], Vec<Draw>, Vec<([f32; 4], PanelAction)>) {
     let field_w = PANEL_W - 2.0 * PAD - LABEL_W;
-    let content: f32 = controls.iter().map(|c| control_h(c, field_w, measure) + 2.0).sum();
+    let content: f32 = controls
+        .iter()
+        .map(|c| control_h(c, field_w, measure) + 2.0)
+        .sum();
     let rect @ [x, y, w, h] = panel_place(anchor, area, BAR + PAD + content + PAD);
     let mut draws = Vec::new();
     let mut zones = vec![(rect, PanelAction::Stay)];
@@ -1273,7 +2112,12 @@ pub fn panel(
     frame(&mut draws, rect, EDGE);
     fill(&mut draws, [x + 1.0, y + 1.0, w - 2.0, BAR - 1.0], BAR_BACK);
     fill(&mut draws, [x + 1.0, y + BAR - 1.0, w - 2.0, 1.0], ACCENT);
-    text(&mut draws, fit_text(title, w - 2.0 * PAD - 12.0, measure), [x + PAD, y + 3.0], INK);
+    text(
+        &mut draws,
+        fit_text(title, w - 2.0 * PAD - 12.0, measure),
+        [x + PAD, y + 3.0],
+        INK,
+    );
     let close = [x + w - 12.0, y + 2.0, 10.0, 10.0];
     let over_close = canvas::inside(close, mouse);
     if over_close {
@@ -1301,13 +2145,35 @@ pub fn panel(
             | Control::Choose { label, .. } => *label,
             Control::Danger { .. } => "",
         };
-        let label_y = row_y + if ch >= 20.0 && !matches!(c, Control::Segments { .. }) { 6.0 } else { 3.0 };
-        text(&mut draws, fit_text(label, LABEL_W - 2.0, measure), [x + PAD, label_y], LABEL_INK);
+        let label_y = row_y
+            + if ch >= 20.0 && !matches!(c, Control::Segments { .. }) {
+                6.0
+            } else {
+                3.0
+            };
+        text(
+            &mut draws,
+            fit_text(label, LABEL_W - 2.0, measure),
+            [x + PAD, label_y],
+            LABEL_INK,
+        );
         match c {
-            Control::Text { key, value, hint, .. } => {
+            Control::Text {
+                key, value, hint, ..
+            } => {
                 let field = [field_x, row_y, field_w, ROW - 1.0];
                 let typed = typing.filter(|(k, _)| k == key).map(|(_, f)| f);
-                draws.extend(sunken(field, SLOT, if typed.is_some() { FOCUS_EDGE } else if canvas::inside(field, mouse) { SLOT_EDGE } else { EDGE }));
+                draws.extend(sunken(
+                    field,
+                    SLOT,
+                    if typed.is_some() {
+                        FOCUS_EDGE
+                    } else if canvas::inside(field, mouse) {
+                        SLOT_EDGE
+                    } else {
+                        EDGE
+                    },
+                ));
                 let at = [field[0] + 3.0, field[1] + 3.0];
                 match typed {
                     Some(f) => {
@@ -1317,12 +2183,28 @@ pub fn panel(
                             fill(&mut draws, [at[0] + cx, at[1] - 1.0, 1.0, 9.0], CURSOR);
                         }
                     }
-                    None if value.is_empty() => text(&mut draws, fit_text(hint, field[2] - 6.0, measure), at, DIM_INK),
-                    None => text(&mut draws, fit_text(value, field[2] - 6.0, measure), at, INK),
+                    None if value.is_empty() => text(
+                        &mut draws,
+                        fit_text(hint, field[2] - 6.0, measure),
+                        at,
+                        DIM_INK,
+                    ),
+                    None => text(
+                        &mut draws,
+                        fit_text(value, field[2] - 6.0, measure),
+                        at,
+                        INK,
+                    ),
                 }
                 zones.push((field, PanelAction::Type(key)));
             }
-            Control::Number { key, value, zero, min, .. } => {
+            Control::Number {
+                key,
+                value,
+                zero,
+                min,
+                ..
+            } => {
                 let minus = [field_x, row_y, 12.0, ROW - 2.0];
                 let plus = [field_x + field_w - 12.0, row_y, 12.0, ROW - 2.0];
                 for (button, by) in [(minus, -1.0), (plus, 1.0)] {
@@ -1337,7 +2219,17 @@ pub fn panel(
                 };
                 let middle = [minus[0] + 14.0, row_y, field_w - 28.0, ROW - 2.0];
                 let typed = typing.filter(|(k, _)| k == key).map(|(_, f)| f);
-                draws.extend(sunken(middle, SLOT, if typed.is_some() { FOCUS_EDGE } else if canvas::inside(middle, mouse) { SLOT_EDGE } else { EDGE }));
+                draws.extend(sunken(
+                    middle,
+                    SLOT,
+                    if typed.is_some() {
+                        FOCUS_EDGE
+                    } else if canvas::inside(middle, mouse) {
+                        SLOT_EDGE
+                    } else {
+                        EDGE
+                    },
+                ));
                 match typed {
                     Some(f) => {
                         let (typed, _, cursor) = f.shown(0, middle[2] - 6.0, measure);
@@ -1349,8 +2241,17 @@ pub fn panel(
                     }
                     None => {
                         let tw = measure(&shown);
-                        let ink = if zero.is_some() && lowest { DIM_INK } else { INK };
-                        text(&mut draws, fit_text(&shown, middle[2] - 4.0, measure), [middle[0] + ((middle[2] - tw) / 2.0).max(2.0), row_y + 2.0], ink);
+                        let ink = if zero.is_some() && lowest {
+                            DIM_INK
+                        } else {
+                            INK
+                        };
+                        text(
+                            &mut draws,
+                            fit_text(&shown, middle[2] - 4.0, measure),
+                            [middle[0] + ((middle[2] - tw) / 2.0).max(2.0), row_y + 2.0],
+                            ink,
+                        );
                     }
                 }
                 // A click types the number; the wheel over it steps it (the book reads this zone).
@@ -1360,18 +2261,53 @@ pub fn panel(
                 // A track with a knob at the end it is switched to.
                 let switch = [field_x, row_y + 1.0, 22.0, 10.0];
                 let track = if *on { SWITCH_ON } else { SWITCH_OFF };
-                draws.extend(sunken(switch, track, tone(track, if canvas::inside([field_x, row_y, field_w, ROW], mouse) { 60 } else { 28 })));
-                let knob = [if *on { switch[0] + 13.0 } else { switch[0] + 1.0 }, switch[1] + 1.0, 8.0, 8.0];
+                draws.extend(sunken(
+                    switch,
+                    track,
+                    tone(
+                        track,
+                        if canvas::inside([field_x, row_y, field_w, ROW], mouse) {
+                            60
+                        } else {
+                            28
+                        },
+                    ),
+                ));
+                let knob = [
+                    if *on {
+                        switch[0] + 13.0
+                    } else {
+                        switch[0] + 1.0
+                    },
+                    switch[1] + 1.0,
+                    8.0,
+                    8.0,
+                ];
                 draws.extend(raised(knob, KNOB));
-                text(&mut draws, (if *on { "On" } else { "Off" }).to_owned(), [switch[0] + 26.0, row_y + 3.0], if *on { INK } else { DIM_INK });
+                text(
+                    &mut draws,
+                    (if *on { "On" } else { "Off" }).to_owned(),
+                    [switch[0] + 26.0, row_y + 3.0],
+                    if *on { INK } else { DIM_INK },
+                );
                 zones.push(([field_x, row_y, field_w, ROW], PanelAction::Toggle(key)));
             }
-            Control::Segments { key, options, at, .. } => {
-                for (i, chip) in chip_rows(options, field_x, row_y, field_w, measure).into_iter().enumerate() {
+            Control::Segments {
+                key, options, at, ..
+            } => {
+                for (i, chip) in chip_rows(options, field_x, row_y, field_w, measure)
+                    .into_iter()
+                    .enumerate()
+                {
                     let chosen = *at == Some(i);
                     self::chip(&mut draws, chip, chosen, mouse);
                     let label = fit_text(&options[i], chip[2] - 6.0, measure);
-                    text(&mut draws, label, [chip[0] + 4.0, chip[1] + 2.5], if chosen { INK } else { LABEL_INK });
+                    text(
+                        &mut draws,
+                        label,
+                        [chip[0] + 4.0, chip[1] + 2.5],
+                        if chosen { INK } else { LABEL_INK },
+                    );
                     zones.push((chip, PanelAction::Segment(key, i)));
                 }
             }
@@ -1383,13 +2319,24 @@ pub fn panel(
                 }
                 choices.extend(SHAPES.iter().map(|s| Some(*s)));
                 for choice in choices {
-                    let button = if choice.is_none() { [bx, row_y, measure("Default") + 8.0, 19.0] } else { [bx, row_y, 18.0, 19.0] };
+                    let button = if choice.is_none() {
+                        [bx, row_y, measure("Default") + 8.0, 19.0]
+                    } else {
+                        [bx, row_y, 18.0, 19.0]
+                    };
                     let chosen = *at == choice;
                     chip(&mut draws, button, chosen, mouse);
                     match choice {
                         // "Default": the chapter's (or the pack's) shape.
-                        None => text(&mut draws, "Default".to_owned(), [button[0] + 4.0, button[1] + 6.0], if chosen { INK } else { LABEL_INK }),
-                        Some(shape) => draws.push(shape_draw(shape, [button[0] + 2.0, button[1] + 2.5], 14.0)),
+                        None => text(
+                            &mut draws,
+                            "Default".to_owned(),
+                            [button[0] + 4.0, button[1] + 6.0],
+                            if chosen { INK } else { LABEL_INK },
+                        ),
+                        Some(shape) => {
+                            draws.push(shape_draw(shape, [button[0] + 2.0, button[1] + 2.5], 14.0))
+                        }
                     }
                     zones.push((button, PanelAction::Shape(key, choice)));
                     bx += button[2] + 2.0;
@@ -1397,31 +2344,93 @@ pub fn panel(
             }
             Control::Item { key, item, mob, .. } => {
                 let slot = [field_x, row_y, 19.0, 19.0];
-                draws.extend(sunken(slot, SLOT, if canvas::inside([field_x, row_y, field_w, 19.0], mouse) { FOCUS_EDGE } else { SLOT_EDGE }));
+                draws.extend(sunken(
+                    slot,
+                    SLOT,
+                    if canvas::inside([field_x, row_y, field_w, 19.0], mouse) {
+                        FOCUS_EDGE
+                    } else {
+                        SLOT_EDGE
+                    },
+                ));
                 if !item.is_empty() {
-                    let icon = if *mob { format!("{item}_spawn_egg") } else { item.clone() };
-                    draws.push(Draw::Item { item: icon, at: [slot[0] + 1.5, slot[1] + 1.5], size: 16.0 });
+                    let icon = if *mob {
+                        format!("{item}_spawn_egg")
+                    } else {
+                        item.clone()
+                    };
+                    draws.push(Draw::Item {
+                        item: icon,
+                        at: [slot[0] + 1.5, slot[1] + 1.5],
+                        size: 16.0,
+                    });
                 }
-                let name = if item.is_empty() { "Click to choose".to_owned() } else { pretty(item.trim_start_matches('#')) };
-                text(&mut draws, fit_text(&name, field_w - 24.0, measure), [slot[0] + 23.0, row_y + 6.0], if item.is_empty() { DIM_INK } else { INK });
+                let name = if item.is_empty() {
+                    "Click to choose".to_owned()
+                } else {
+                    pretty(item.trim_start_matches('#'))
+                };
+                text(
+                    &mut draws,
+                    fit_text(&name, field_w - 24.0, measure),
+                    [slot[0] + 23.0, row_y + 6.0],
+                    if item.is_empty() { DIM_INK } else { INK },
+                );
                 zones.push(([field_x, row_y, field_w, 19.0], PanelAction::Pick(key)));
             }
-            Control::Choose { key, icon, name, .. } => {
+            Control::Choose {
+                key, icon, name, ..
+            } => {
                 let slot = [field_x, row_y, 19.0, 19.0];
-                draws.extend(sunken(slot, SLOT, if canvas::inside([field_x, row_y, field_w, 19.0], mouse) { FOCUS_EDGE } else { SLOT_EDGE }));
-                draws.push(Draw::Item { item: icon.clone(), at: [slot[0] + 1.5, slot[1] + 1.5], size: 16.0 });
-                text(&mut draws, fit_text(name, field_w - 24.0, measure), [slot[0] + 23.0, row_y + 6.0], INK);
+                draws.extend(sunken(
+                    slot,
+                    SLOT,
+                    if canvas::inside([field_x, row_y, field_w, 19.0], mouse) {
+                        FOCUS_EDGE
+                    } else {
+                        SLOT_EDGE
+                    },
+                ));
+                draws.push(Draw::Item {
+                    item: icon.clone(),
+                    at: [slot[0] + 1.5, slot[1] + 1.5],
+                    size: 16.0,
+                });
+                text(
+                    &mut draws,
+                    fit_text(name, field_w - 24.0, measure),
+                    [slot[0] + 23.0, row_y + 6.0],
+                    INK,
+                );
                 zones.push(([field_x, row_y, field_w, 19.0], PanelAction::Pick(key)));
             }
-            Control::Rows { key, rows, add, step, .. } => {
+            Control::Rows {
+                key,
+                rows,
+                add,
+                step,
+                ..
+            } => {
                 // Under the label, across the whole panel.
                 let (left, width) = (x + PAD, w - 2.0 * PAD);
                 let top = row_y + ROW;
                 for (i, (icon, line, chance)) in rows.iter().enumerate() {
                     let row = [left, top + i as f32 * ROW, width, ROW - 1.0];
-                    fill(&mut draws, row, if canvas::inside(row, mouse) { CHIP_HOVER } else { SLOT });
+                    fill(
+                        &mut draws,
+                        row,
+                        if canvas::inside(row, mouse) {
+                            CHIP_HOVER
+                        } else {
+                            SLOT
+                        },
+                    );
                     zones.push((row, PanelAction::Row(key, i)));
-                    draws.push(Draw::Item { item: icon.clone(), at: [row[0] + 1.0, row[1] + 0.5], size: 12.0 });
+                    draws.push(Draw::Item {
+                        item: icon.clone(),
+                        at: [row[0] + 1.0, row[1] + 0.5],
+                        size: 12.0,
+                    });
                     // The chance on the right, always shown: - value +.
                     let mut name_w = width - 18.0;
                     if let Some(percent) = chance {
@@ -1436,7 +2445,17 @@ pub fn panel(
                         }
                         let typed_key = format!("{key}#{i}");
                         let typed = typing.filter(|(k, _)| *k == typed_key).map(|(_, f)| f);
-                        draws.extend(sunken(value, SLOT, if typed.is_some() { FOCUS_EDGE } else if canvas::inside(value, mouse) { SLOT_EDGE } else { EDGE }));
+                        draws.extend(sunken(
+                            value,
+                            SLOT,
+                            if typed.is_some() {
+                                FOCUS_EDGE
+                            } else if canvas::inside(value, mouse) {
+                                SLOT_EDGE
+                            } else {
+                                EDGE
+                            },
+                        ));
                         match typed {
                             Some(f) => {
                                 let (shown, _, cursor) = f.shown(0, value[2] - 4.0, measure);
@@ -1449,36 +2468,75 @@ pub fn panel(
                             None => {
                                 let shown = chance_text(*percent);
                                 let tw = measure(&shown);
-                                text(&mut draws, shown, [value[0] + ((value[2] - tw) / 2.0).max(1.0), value[1] + 3.0], CHANCE_INK);
+                                text(
+                                    &mut draws,
+                                    shown,
+                                    [value[0] + ((value[2] - tw) / 2.0).max(1.0), value[1] + 3.0],
+                                    CHANCE_INK,
+                                );
                             }
                         }
                         // A click types it; the wheel over it moves it by a step.
                         zones.push((value, PanelAction::RowStep(key, i, 0.0)));
                     }
-                    text(&mut draws, fit_text(line, name_w.max(0.0), measure), [row[0] + 15.0, row[1] + 3.0], INK);
+                    text(
+                        &mut draws,
+                        fit_text(line, name_w.max(0.0), measure),
+                        [row[0] + 15.0, row[1] + 3.0],
+                        INK,
+                    );
                 }
                 let foot = top + rows.len() as f32 * ROW;
                 let has_chances = rows.iter().filter(|r| r.2.is_some()).count() > 1;
-                let even_w = if has_chances { measure("Even") + 8.0 } else { 0.0 };
-                let more = [left, foot, width - if has_chances { even_w + 2.0 } else { 0.0 }, ROW - 1.0];
+                let even_w = if has_chances {
+                    measure("Even") + 8.0
+                } else {
+                    0.0
+                };
+                let more = [
+                    left,
+                    foot,
+                    width - if has_chances { even_w + 2.0 } else { 0.0 },
+                    ROW - 1.0,
+                ];
                 chip(&mut draws, more, false, mouse);
-                text(&mut draws, (*add).to_owned(), [more[0] + 4.0, more[1] + 3.0], ADD_INK);
+                text(
+                    &mut draws,
+                    (*add).to_owned(),
+                    [more[0] + 4.0, more[1] + 3.0],
+                    ADD_INK,
+                );
                 zones.push((more, PanelAction::AddRow(key)));
                 if has_chances {
                     let even = [left + width - even_w, foot, even_w, ROW - 1.0];
                     chip(&mut draws, even, false, mouse);
-                    text(&mut draws, "Even".to_owned(), [even[0] + 4.0, even[1] + 3.0], LABEL_INK);
+                    text(
+                        &mut draws,
+                        "Even".to_owned(),
+                        [even[0] + 4.0, even[1] + 3.0],
+                        LABEL_INK,
+                    );
                     zones.push((even, PanelAction::Even(key)));
                     // What - / + and the wheel move a chance by.
                     let line = foot + ROW;
-                    text(&mut draws, "Step".to_owned(), [left + 1.0, line + 3.0], LABEL_INK);
+                    text(
+                        &mut draws,
+                        "Step".to_owned(),
+                        [left + 1.0, line + 3.0],
+                        LABEL_INK,
+                    );
                     let mut cx = left + measure("Step") + 6.0;
                     for value in CHANCE_STEPS {
                         let label = number_text(value);
                         let chip = [cx, line, measure(&label) + 8.0, ROW - 1.0];
                         let chosen = (value - *step).abs() < 0.01;
                         self::chip(&mut draws, chip, chosen, mouse);
-                        text(&mut draws, label, [chip[0] + 4.0, chip[1] + 3.0], if chosen { INK } else { LABEL_INK });
+                        text(
+                            &mut draws,
+                            label,
+                            [chip[0] + 4.0, chip[1] + 3.0],
+                            if chosen { INK } else { LABEL_INK },
+                        );
                         zones.push((chip, PanelAction::ChanceStep(key, value)));
                         cx += chip[2] + 2.0;
                     }
@@ -1486,9 +2544,21 @@ pub fn panel(
             }
             Control::Danger { key, label } => {
                 let button = [x + PAD, row_y + 2.0, w - 2.0 * PAD, ROW];
-                draws.extend(raised(button, if canvas::inside(button, mouse) { DANGER_HOVER } else { DANGER }));
+                draws.extend(raised(
+                    button,
+                    if canvas::inside(button, mouse) {
+                        DANGER_HOVER
+                    } else {
+                        DANGER
+                    },
+                ));
                 let tw = measure(label);
-                text(&mut draws, (*label).to_owned(), [button[0] + (button[2] - tw) / 2.0, button[1] + 3.0], INK);
+                text(
+                    &mut draws,
+                    (*label).to_owned(),
+                    [button[0] + (button[2] - tw) / 2.0, button[1] + 3.0],
+                    INK,
+                );
                 zones.push((button, PanelAction::Press(key)));
             }
         }
@@ -1515,12 +2585,21 @@ pub struct Picker {
 
 impl Picker {
     pub fn new(mobs: bool, tags: bool) -> Self {
-        Self { query: TextField::new("", 60), scroll: 0, mobs, tags, advancements: None }
+        Self {
+            query: TextField::new("", 60),
+            scroll: 0,
+            mobs,
+            tags,
+            advancements: None,
+        }
     }
 
     /// A picker of the server's advancements.
     pub fn advancements(list: Vec<(String, String)>) -> Self {
-        Self { advancements: Some(list), ..Self::new(false, false) }
+        Self {
+            advancements: Some(list),
+            ..Self::new(false, false)
+        }
     }
 
     /// What can be chosen, as (value, icon, name), filtered by the search
@@ -1529,15 +2608,26 @@ impl Picker {
     /// namespace of its id (`@applied` for `appliedenergistics:...`).
     pub fn entries(&self, names: &HashMap<String, String>) -> Vec<(String, String, String)> {
         let typed = self.query.value.trim().to_lowercase();
-        let (mods, words): (Vec<&str>, Vec<&str>) = typed.split_whitespace().filter(|w| *w != "@").partition(|w| w.starts_with('@'));
+        let (mods, words): (Vec<&str>, Vec<&str>) = typed
+            .split_whitespace()
+            .filter(|w| *w != "@")
+            .partition(|w| w.starts_with('@'));
         let mods: Vec<&str> = mods.iter().map(|m| &m[1..]).collect();
         let matches = |value: &str, name: &str| {
-            let namespace = value.trim_start_matches('#').split_once(':').map_or("minecraft", |(ns, _)| ns);
+            let namespace = value
+                .trim_start_matches('#')
+                .split_once(':')
+                .map_or("minecraft", |(ns, _)| ns);
             mods.iter().all(|m| namespace.contains(m))
-                && words.iter().all(|w| value.contains(w) || name.to_lowercase().contains(w))
+                && words
+                    .iter()
+                    .all(|w| value.contains(w) || name.to_lowercase().contains(w))
         };
         let listed: Vec<(String, String, String)> = match &self.advancements {
-            Some(list) => list.iter().map(|(id, icon)| (id.clone(), icon.clone(), advancement_name(id))).collect(),
+            Some(list) => list
+                .iter()
+                .map(|(id, icon)| (id.clone(), icon.clone(), advancement_name(id)))
+                .collect(),
             None => Vec::new(),
         };
         let mut found: Vec<(String, String, String)> = names
@@ -1557,16 +2647,29 @@ impl Picker {
             .collect();
         found.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
         if self.tags
-            && let Some(tag) = words.iter().find_map(|w| w.strip_prefix('#')).and_then(resource_id)
+            && let Some(tag) = words
+                .iter()
+                .find_map(|w| w.strip_prefix('#'))
+                .and_then(resource_id)
         {
-            found.insert(0, (format!("#{tag}"), format!("#{tag}"), format!("Any item of #{tag}")));
+            found.insert(
+                0,
+                (
+                    format!("#{tag}"),
+                    format!("#{tag}"),
+                    format!("Any item of #{tag}"),
+                ),
+            );
         }
         found
     }
 
     /// How many rows the entries take beyond those shown.
     pub fn max_scroll(&self, names: &HashMap<String, String>) -> usize {
-        self.entries(names).len().div_ceil(COLUMNS).saturating_sub(ROWS)
+        self.entries(names)
+            .len()
+            .div_ceil(COLUMNS)
+            .saturating_sub(ROWS)
     }
 
     /// The picker over `area`: its rect, what to draw, where clicks land,
@@ -1581,7 +2684,12 @@ impl Picker {
         mouse: [f32; 2],
         clock: u32,
         measure: &dyn Fn(&str) -> f32,
-    ) -> ([f32; 4], Vec<Draw>, Vec<([f32; 4], PickAction)>, Option<Vec<String>>) {
+    ) -> (
+        [f32; 4],
+        Vec<Draw>,
+        Vec<([f32; 4], PickAction)>,
+        Option<Vec<String>>,
+    ) {
         let w = COLUMNS as f32 * CELL + 2.0 * PAD;
         let h = BAR + ROW + PAD + ROWS as f32 * CELL + 2.0 * PAD;
         let [cx, cy] = canvas::centre(area);
@@ -1600,15 +2708,32 @@ impl Picker {
         };
         text(&mut draws, title.to_owned(), [x + PAD, y + 3.0], INK);
         let close = [x + w - 11.0, y + 2.0, 9.0, 9.0];
-        text(&mut draws, "x".to_owned(), [close[0] + 2.0, close[1]], if canvas::inside(close, mouse) { INK } else { DIM_INK });
+        text(
+            &mut draws,
+            "x".to_owned(),
+            [close[0] + 2.0, close[1]],
+            if canvas::inside(close, mouse) {
+                INK
+            } else {
+                DIM_INK
+            },
+        );
         zones.push((close, PickAction::Close));
 
         let search = [x + PAD, y + BAR + 2.0, w - 2.0 * PAD, ROW - 1.0];
         fill(&mut draws, search, SLOT);
-        frame(&mut draws, search, if searching { FOCUS_EDGE } else { EDGE });
+        frame(
+            &mut draws,
+            search,
+            if searching { FOCUS_EDGE } else { EDGE },
+        );
         let at = [search[0] + 3.0, search[1] + 3.0];
         if self.query.value.is_empty() && !searching {
-            let hint = if self.tags { "Search (@mod, #tag)" } else { "Search (@mod)" };
+            let hint = if self.tags {
+                "Search (@mod, #tag)"
+            } else {
+                "Search (@mod)"
+            };
             text(&mut draws, hint.to_owned(), at, DIM_INK);
         } else {
             let (shown, _, cursor) = self.query.shown(0, search[2] - 6.0, measure);
@@ -1622,17 +2747,36 @@ impl Picker {
         let entries = self.entries(names);
         let top = search[1] + ROW + PAD;
         let mut tip = None;
-        for (i, (value, icon, name)) in entries.iter().skip(self.scroll * COLUMNS).take(COLUMNS * ROWS).enumerate() {
-            let cell = [x + PAD + (i % COLUMNS) as f32 * CELL, top + (i / COLUMNS) as f32 * CELL, CELL, CELL];
+        for (i, (value, icon, name)) in entries
+            .iter()
+            .skip(self.scroll * COLUMNS)
+            .take(COLUMNS * ROWS)
+            .enumerate()
+        {
+            let cell = [
+                x + PAD + (i % COLUMNS) as f32 * CELL,
+                top + (i / COLUMNS) as f32 * CELL,
+                CELL,
+                CELL,
+            ];
             if canvas::inside(cell, mouse) {
                 fill(&mut draws, cell, CHIP_HOVER);
                 tip = Some(vec![name.clone(), value.clone()]);
             }
-            draws.push(Draw::Item { item: icon.clone(), at: [cell[0] + 1.0, cell[1] + 1.0], size: 16.0 });
+            draws.push(Draw::Item {
+                item: icon.clone(),
+                at: [cell[0] + 1.0, cell[1] + 1.0],
+                size: 16.0,
+            });
             zones.push((cell, PickAction::Choose(value.clone())));
         }
         if entries.is_empty() {
-            text(&mut draws, "Nothing matches.".to_owned(), [x + PAD, top + 4.0], DIM_INK);
+            text(
+                &mut draws,
+                "Nothing matches.".to_owned(),
+                [x + PAD, top + 4.0],
+                DIM_INK,
+            );
         }
         (rect, draws, zones, tip)
     }
@@ -1640,8 +2784,8 @@ impl Picker {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::hq_model::Quest;
+    use super::*;
 
     fn measure(text: &str) -> f32 {
         text.chars().count() as f32 * 6.0
@@ -1649,42 +2793,106 @@ mod tests {
 
     #[test]
     fn quest_settings_change_one_thing_a_click() {
-        let mut info = QuestInfo::of(&Quest { id: "q".into(), title: "Q".into(), ..Quest::default() });
-        assert!(quest_change(&mut info, Shape::Square, &PanelAction::Shape("shape", Some(Shape::Diamond))));
+        let mut info = QuestInfo::of(&Quest {
+            id: "q".into(),
+            title: "Q".into(),
+            ..Quest::default()
+        });
+        assert!(quest_change(
+            &mut info,
+            Shape::Square,
+            &PanelAction::Shape("shape", Some(Shape::Diamond))
+        ));
         assert_eq!(info.shape, Some(Shape::Diamond));
         // Size: from auto (0) one step up is a quarter, and back to auto.
         quest_change(&mut info, Shape::Square, &PanelAction::Step("size", 1.0));
         assert_eq!(info.size, Some(0.25));
         quest_change(&mut info, Shape::Square, &PanelAction::Step("size", -1.0));
         assert_eq!(info.size, None);
-        quest_change(&mut info, Shape::Square, &PanelAction::Segment("visibility", 3));
+        quest_change(
+            &mut info,
+            Shape::Square,
+            &PanelAction::Segment("visibility", 3),
+        );
         assert_eq!(info.visibility, Visibility::Secret);
         quest_change(&mut info, Shape::Square, &PanelAction::Toggle("repeatable"));
-        quest_change(&mut info, Shape::Square, &PanelAction::Step("cooldown", 1.0));
+        quest_change(
+            &mut info,
+            Shape::Square,
+            &PanelAction::Step("cooldown", 1.0),
+        );
         assert!(info.repeatable && info.repeat_cooldown == 60);
-        assert!(!quest_change(&mut info, Shape::Square, &PanelAction::Step("min", -1.0)));
+        assert!(!quest_change(
+            &mut info,
+            Shape::Square,
+            &PanelAction::Step("min", -1.0)
+        ));
     }
 
     #[test]
     fn task_panels_follow_the_type() {
-        let mut task = Task { id: "t".into(), title: None, kind: TaskKind::Kill { entity: "minecraft:zombie".into(), count: 1 } };
+        let mut task = Task {
+            id: "t".into(),
+            title: None,
+            kind: TaskKind::Kill {
+                entity: "minecraft:zombie".into(),
+                count: 1,
+            },
+        };
         assert!(task_change(&mut task, &PanelAction::Step("count", 1.0)));
         task_pick(&mut task, "entity", "minecraft:skeleton");
-        assert_eq!(task.kind, TaskKind::Kill { entity: "minecraft:skeleton".into(), count: 2 });
+        assert_eq!(
+            task.kind,
+            TaskKind::Kill {
+                entity: "minecraft:skeleton".into(),
+                count: 2
+            }
+        );
         task_text(&mut task, "title", " Bones ").unwrap();
         assert_eq!(task.title.as_deref(), Some("Bones"));
 
-        let mut place = Task { id: "p".into(), title: None, kind: TaskKind::Location { dimension: None, from: [0, 0, 0], to: [1, 1, 1] } };
+        let mut place = Task {
+            id: "p".into(),
+            title: None,
+            kind: TaskKind::Location {
+                dimension: None,
+                from: [0, 0, 0],
+                to: [1, 1, 1],
+            },
+        };
         task_change(&mut place, &PanelAction::Segment("dimension", 2));
-        assert!(matches!(&place.kind, TaskKind::Location { dimension: Some(d), .. } if d == "minecraft:the_nether"));
+        assert!(
+            matches!(&place.kind, TaskKind::Location { dimension: Some(d), .. } if d == "minecraft:the_nether")
+        );
         assert!(task_text(&mut place, "from", "1 2").is_err());
         task_text(&mut place, "from", "-5 64 10").unwrap();
-        assert!(matches!(place.kind, TaskKind::Location { from: [-5, 64, 10], .. }));
+        assert!(matches!(
+            place.kind,
+            TaskKind::Location {
+                from: [-5, 64, 10],
+                ..
+            }
+        ));
 
-        let mut item = Task { id: "i".into(), title: None, kind: TaskKind::Item { item: ItemMatch::Id("minecraft:dirt".into()), count: 1, consume: false } };
+        let mut item = Task {
+            id: "i".into(),
+            title: None,
+            kind: TaskKind::Item {
+                item: ItemMatch::Id("minecraft:dirt".into()),
+                count: 1,
+                consume: false,
+            },
+        };
         task_pick(&mut item, "item", "#minecraft:logs");
         task_change(&mut item, &PanelAction::Toggle("consume"));
-        assert_eq!(item.kind, TaskKind::Item { item: ItemMatch::Tag("minecraft:logs".into()), count: 1, consume: true });
+        assert_eq!(
+            item.kind,
+            TaskKind::Item {
+                item: ItemMatch::Tag("minecraft:logs".into()),
+                count: 1,
+                consume: true
+            }
+        );
         // Counts never go below one.
         assert!(!task_change(&mut item, &PanelAction::Step("count", -1.0)));
     }
@@ -1692,33 +2900,114 @@ mod tests {
     #[test]
     fn rewards_and_entries_change() {
         let (mut auto, mut team) = (AutoClaim::Default, false);
-        let mut kind = RewardKind::Item { item: "minecraft:bread".into(), count: 2, max_count: None };
+        let mut kind = RewardKind::Item {
+            item: "minecraft:bread".into(),
+            count: 2,
+            max_count: None,
+        };
         // "Up to" starts at the count: one step up is a range 2-3.
-        reward_change(&mut auto, &mut team, &mut kind, false, &PanelAction::Step("max", 1.0));
-        assert_eq!(kind, RewardKind::Item { item: "minecraft:bread".into(), count: 2, max_count: Some(3) });
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut kind,
+            false,
+            &PanelAction::Step("max", 1.0),
+        );
+        assert_eq!(
+            kind,
+            RewardKind::Item {
+                item: "minecraft:bread".into(),
+                count: 2,
+                max_count: Some(3)
+            }
+        );
         // A count that reaches the top ends the range.
-        reward_change(&mut auto, &mut team, &mut kind, false, &PanelAction::Set("count", 5.0));
-        assert_eq!(kind, RewardKind::Item { item: "minecraft:bread".into(), count: 5, max_count: None });
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut kind,
+            false,
+            &PanelAction::Set("count", 5.0),
+        );
+        assert_eq!(
+            kind,
+            RewardKind::Item {
+                item: "minecraft:bread".into(),
+                count: 5,
+                max_count: None
+            }
+        );
         // "Given at once": with the pack's setting off, a click turns it on.
-        reward_change(&mut auto, &mut team, &mut kind, false, &PanelAction::Toggle("auto"));
-        reward_change(&mut auto, &mut team, &mut kind, false, &PanelAction::Toggle("team"));
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut kind,
+            false,
+            &PanelAction::Toggle("auto"),
+        );
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut kind,
+            false,
+            &PanelAction::Toggle("team"),
+        );
         assert_eq!((auto, team), (AutoClaim::Enabled, true));
-        reward_change(&mut auto, &mut team, &mut kind, true, &PanelAction::Toggle("auto"));
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut kind,
+            true,
+            &PanelAction::Toggle("auto"),
+        );
         assert_eq!(auto, AutoClaim::Disabled);
         // Experience: points and levels are one reward with a unit.
         let mut xp = RewardKind::Xp { points: 30 };
-        reward_change(&mut auto, &mut team, &mut xp, false, &PanelAction::Segment("unit", 1));
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut xp,
+            false,
+            &PanelAction::Segment("unit", 1),
+        );
         assert_eq!(xp, RewardKind::XpLevels { levels: 1 });
-        reward_change(&mut auto, &mut team, &mut xp, false, &PanelAction::Set("amount", 3.0));
-        reward_change(&mut auto, &mut team, &mut xp, false, &PanelAction::Segment("unit", 0));
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut xp,
+            false,
+            &PanelAction::Set("amount", 3.0),
+        );
+        reward_change(
+            &mut auto,
+            &mut team,
+            &mut xp,
+            false,
+            &PanelAction::Segment("unit", 0),
+        );
         assert_eq!(xp, RewardKind::Xp { points: 50 });
         let draw = RewardKind::Random { table: "a".into() };
-        assert!(matches!(&kind_controls(&draw)[0], Control::Choose { key: "table", value, .. } if value == "a"));
+        assert!(
+            matches!(&kind_controls(&draw)[0], Control::Choose { key: "table", value, .. } if value == "a")
+        );
         let mut title = None;
-        let mut command = RewardKind::Command { command: "say hi".into() };
+        let mut command = RewardKind::Command {
+            command: "say hi".into(),
+        };
         assert!(reward_text(&mut title, &mut command, "command", "  ").is_err());
-        reward_text(&mut title, &mut command, "command", "/give {player} diamond").unwrap();
-        assert_eq!(command, RewardKind::Command { command: "give {player} diamond".into() });
+        reward_text(
+            &mut title,
+            &mut command,
+            "command",
+            "/give {player} diamond",
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            RewardKind::Command {
+                command: "give {player} diamond".into()
+            }
+        );
         let mut weight = 1;
         entry_change(&mut weight, &mut kind, &PanelAction::Step("weight", 1.0));
         assert_eq!(weight, 2);
@@ -1726,18 +3015,58 @@ mod tests {
 
     #[test]
     fn chapters_and_settings_change() {
-        let groups = vec![Group { id: "main".into(), title: "Main".into() }];
-        let mut info = ChapterInfo { title: "C".into(), subtitle: None, icon: None, group: None, hidden: false, progression: None, default_shape: None, default_size: None };
-        chapter_change(&mut info, Shape::Square, &groups, &PanelAction::Segment("group", 1));
-        chapter_change(&mut info, Shape::Square, &groups, &PanelAction::Segment("progression", 2));
-        assert_eq!((info.group.as_deref(), info.progression), (Some("main"), Some(Progression::Flexible)));
+        let groups = vec![Group {
+            id: "main".into(),
+            title: "Main".into(),
+        }];
+        let mut info = ChapterInfo {
+            title: "C".into(),
+            subtitle: None,
+            icon: None,
+            group: None,
+            hidden: false,
+            progression: None,
+            default_shape: None,
+            default_size: None,
+        };
+        chapter_change(
+            &mut info,
+            Shape::Square,
+            &groups,
+            &PanelAction::Segment("group", 1),
+        );
+        chapter_change(
+            &mut info,
+            Shape::Square,
+            &groups,
+            &PanelAction::Segment("progression", 2),
+        );
+        assert_eq!(
+            (info.group.as_deref(), info.progression),
+            (Some("main"), Some(Progression::Flexible))
+        );
         chapter_text(&mut info, "subtitle", "  ");
         assert_eq!(info.subtitle, None);
-        let mut settings = PackSettings { progression: Progression::Linear, default_shape: Shape::Square, default_size: 1.0, auto_claim_rewards: false, detection_delay: 20 };
+        let mut settings = PackSettings {
+            progression: Progression::Linear,
+            default_shape: Shape::Square,
+            default_size: 1.0,
+            auto_claim_rewards: false,
+            detection_delay: 20,
+        };
         settings_change(&mut settings, &PanelAction::Step("delay", 1.0));
-        settings_change(&mut settings, &PanelAction::Shape("shape", Some(Shape::Circle)));
-        assert_eq!((settings.detection_delay, settings.default_shape), (25, Shape::Circle));
-        assert!(!settings_change(&mut settings, &PanelAction::Shape("shape", None)));
+        settings_change(
+            &mut settings,
+            &PanelAction::Shape("shape", Some(Shape::Circle)),
+        );
+        assert_eq!(
+            (settings.detection_delay, settings.default_shape),
+            (25, Shape::Circle)
+        );
+        assert!(!settings_change(
+            &mut settings,
+            &PanelAction::Shape("shape", None)
+        ));
     }
 
     #[test]
@@ -1746,13 +3075,37 @@ mod tests {
         let controls = quest_controls(&info, Shape::Square);
         let area = [0.0, 0.0, 600.0, 300.0];
         let anchor = [100.0, 50.0, 200.0, 120.0];
-        let (rect, _, zones) = panel("Quest settings", &controls, anchor, area, None, [-1.0, -1.0], 0, &measure);
+        let (rect, _, zones) = panel(
+            "Quest settings",
+            &controls,
+            anchor,
+            area,
+            None,
+            [-1.0, -1.0],
+            0,
+            &measure,
+        );
         assert_eq!(rect[0], 300.0 + GAP);
-        for action in [PanelAction::Shape("shape", None), PanelAction::Step("size", 1.0), PanelAction::Segment("needs", 3), PanelAction::Toggle("optional"), PanelAction::Step("cooldown", 0.0)] {
+        for action in [
+            PanelAction::Shape("shape", None),
+            PanelAction::Step("size", 1.0),
+            PanelAction::Segment("needs", 3),
+            PanelAction::Toggle("optional"),
+            PanelAction::Step("cooldown", 0.0),
+        ] {
             assert!(zones.iter().any(|(_, a)| *a == action), "{action:?}");
         }
         // No room on the right: on the left.
-        let (rect, ..) = panel("x", &controls, [380.0, 50.0, 200.0, 120.0], area, None, [-1.0, -1.0], 0, &measure);
+        let (rect, ..) = panel(
+            "x",
+            &controls,
+            [380.0, 50.0, 200.0, 120.0],
+            area,
+            None,
+            [-1.0, -1.0],
+            0,
+            &measure,
+        );
         assert_eq!(rect[0], 380.0 - GAP - PANEL_W);
     }
 
@@ -1768,12 +3121,24 @@ mod tests {
         .into_iter()
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .collect();
-        let values = |picker: &Picker| picker.entries(&names).into_iter().map(|e| e.0).collect::<Vec<_>>();
+        let values = |picker: &Picker| {
+            picker
+                .entries(&names)
+                .into_iter()
+                .map(|e| e.0)
+                .collect::<Vec<_>>()
+        };
         let mut picker = Picker::new(false, true);
         assert_eq!(picker.entries(&names).len(), 5);
         // `@` keeps one mod's items, other words narrow them down.
         "@applied".chars().for_each(|c| picker.query.type_char(c));
-        assert_eq!(values(&picker), ["appliedenergistics:quartz_glass", "appliedenergistics:sky_stone"]);
+        assert_eq!(
+            values(&picker),
+            [
+                "appliedenergistics:quartz_glass",
+                "appliedenergistics:sky_stone"
+            ]
+        );
         " stone".chars().for_each(|c| picker.query.type_char(c));
         assert_eq!(values(&picker), ["appliedenergistics:sky_stone"]);
         picker.query = TextField::new("@minecraft stone", 60);
@@ -1783,30 +3148,79 @@ mod tests {
         let found = picker.entries(&names);
         assert_eq!(found[0].0, "#minecraft:logs");
         let mobs = Picker::new(true, false);
-        assert_eq!(mobs.entries(&names), vec![("minecraft:zombie".to_owned(), "minecraft:zombie_spawn_egg".to_owned(), "Zombie".to_owned())]);
-        let (_, _, zones, _) = mobs.layout([0.0, 0.0, 400.0, 300.0], &names, false, [-1.0, -1.0], 0, &measure);
-        assert!(zones.iter().any(|(_, a)| *a == PickAction::Choose("minecraft:zombie".into())));
+        assert_eq!(
+            mobs.entries(&names),
+            vec![(
+                "minecraft:zombie".to_owned(),
+                "minecraft:zombie_spawn_egg".to_owned(),
+                "Zombie".to_owned()
+            )]
+        );
+        let (_, _, zones, _) = mobs.layout(
+            [0.0, 0.0, 400.0, 300.0],
+            &names,
+            false,
+            [-1.0, -1.0],
+            0,
+            &measure,
+        );
+        assert!(
+            zones
+                .iter()
+                .any(|(_, a)| *a == PickAction::Choose("minecraft:zombie".into()))
+        );
     }
 
     #[test]
     fn advancements_are_chosen_from_a_list() {
         let list = vec![
-            ("minecraft:story/mine_stone".to_owned(), "minecraft:wooden_pickaxe".to_owned()),
-            ("minecraft:nether/root".to_owned(), "minecraft:red_nether_bricks".to_owned()),
+            (
+                "minecraft:story/mine_stone".to_owned(),
+                "minecraft:wooden_pickaxe".to_owned(),
+            ),
+            (
+                "minecraft:nether/root".to_owned(),
+                "minecraft:red_nether_bricks".to_owned(),
+            ),
             ("mymod:big/thing".to_owned(), "minecraft:stone".to_owned()),
         ];
-        assert_eq!(advancement_name("minecraft:story/mine_stone"), "Story: Mine stone");
+        assert_eq!(
+            advancement_name("minecraft:story/mine_stone"),
+            "Story: Mine stone"
+        );
         assert_eq!(advancement_name("mymod:big/thing"), "Big: Thing (mymod)");
-        let names: HashMap<String, String> = [("minecraft:stone".to_owned(), "Stone".to_owned())].into_iter().collect();
+        let names: HashMap<String, String> = [("minecraft:stone".to_owned(), "Stone".to_owned())]
+            .into_iter()
+            .collect();
         let mut picker = Picker::advancements(list);
         let found: Vec<String> = picker.entries(&names).into_iter().map(|e| e.0).collect();
-        assert_eq!(found, ["mymod:big/thing", "minecraft:nether/root", "minecraft:story/mine_stone"]);
+        assert_eq!(
+            found,
+            [
+                "mymod:big/thing",
+                "minecraft:nether/root",
+                "minecraft:story/mine_stone"
+            ]
+        );
         "stone".chars().for_each(|c| picker.query.type_char(c));
         assert_eq!(picker.entries(&names)[0].1, "minecraft:wooden_pickaxe");
-        let mut task = Task { id: "t".into(), title: None, kind: TaskKind::Advancement { advancement: "minecraft:story/root".into() } };
-        assert!(matches!(&task_controls(&task)[0], Control::Choose { name, .. } if name == "Story: Root"));
+        let mut task = Task {
+            id: "t".into(),
+            title: None,
+            kind: TaskKind::Advancement {
+                advancement: "minecraft:story/root".into(),
+            },
+        };
+        assert!(
+            matches!(&task_controls(&task)[0], Control::Choose { name, .. } if name == "Story: Root")
+        );
         task_pick(&mut task, "advancement", "minecraft:nether/root");
-        assert_eq!(task.kind, TaskKind::Advancement { advancement: "minecraft:nether/root".into() });
+        assert_eq!(
+            task.kind,
+            TaskKind::Advancement {
+                advancement: "minecraft:nether/root".into()
+            }
+        );
     }
 
     #[test]

@@ -29,32 +29,33 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound,
+    Flow, HasAnalogOutputEvent, Hooks, Host, LevelHost, LevelTickPostEvent, NativeCommand,
+    NativeServerPlayer, NetFromClientEvent, PerformCommandEvent, PlayerTickEvent,
+    RegisterCommandsEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::trains::bogey::BogeyType;
 use create_kinetics::rules::trains::edge_blocks::{
     self as rules, AssemblyArea, EditStep, StationCommand, StationEdit, TrackClick,
 };
 use create_kinetics::rules::trains::graph::{EdgePointType, TrackNodeLocation};
-use create_kinetics::rules::trains::train_doors::DoorControl;
 use create_kinetics::rules::trains::graph_helper::TrackQuery;
 use create_kinetics::rules::trains::propagator::TrackWorld;
-use create_kinetics::rules::trains::station_screen::{Message as ScreenMessage, StationView};
 use create_kinetics::rules::trains::station::{
-    AssemblyError, AssemblyScan, PlacePointsError, assembly_direction, bogey_point_offsets, place_travelling_points,
-    scan_assembly,
+    AssemblyError, AssemblyScan, PlacePointsError, assembly_direction, bogey_point_offsets,
+    place_travelling_points, scan_assembly,
 };
+use create_kinetics::rules::trains::station_screen::{Message as ScreenMessage, StationView};
 use create_kinetics::rules::trains::targeting::{BlockEntityInfo, TargetingState};
+use create_kinetics::rules::trains::train_doors::DoorControl;
 use create_kinetics::rules::trains::vec::{Vec3, block_containing};
-use create_kinetics::Pos;
-use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow, HasAnalogOutputEvent, Hooks,
-    Host, LevelHost, LevelTickPostEvent, NativeCommand, NativeServerPlayer, NetFromClientEvent, PerformCommandEvent, PlayerTickEvent,
-    RegisterCommandsEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
-};
 
 use super::diodes_signal as signal;
+use super::track as world;
 use super::train_net as net;
 use super::trains;
-use super::track as world;
 use crate::util;
 
 pub const STATION: &str = "create:track_station";
@@ -91,9 +92,12 @@ pub(super) struct Assembly {
 
 /// `StationBlockEntity.assemblyAreas` and what each station last scanned, by dimension and station position.
 /// The train that stood at each station at the last tick, to tell an arrival.
-static ARRIVED: LazyLock<Mutex<HashMap<(&'static str, Pos), create_kinetics::rules::trains::graph::Uuid>>> = LazyLock::new(Mutex::default);
+static ARRIVED: LazyLock<
+    Mutex<HashMap<(&'static str, Pos), create_kinetics::rules::trains::graph::Uuid>>,
+> = LazyLock::new(Mutex::default);
 
-static ASSEMBLIES: LazyLock<Mutex<HashMap<(&'static str, Pos), Assembly>>> = LazyLock::new(Mutex::default);
+static ASSEMBLIES: LazyLock<Mutex<HashMap<(&'static str, Pos), Assembly>>> =
+    LazyLock::new(Mutex::default);
 
 fn bogey_type(block: &str) -> Option<BogeyType> {
     match block {
@@ -129,7 +133,12 @@ pub(super) fn refresh(host: &dyn Host, target: &TargetingState, pos: Pos) -> Opt
             bogey_type(&host.block(at)).map(|b| (b, false))
         },
     );
-    Some(Assembly { target: track, direction, up, scan })
+    Some(Assembly {
+        target: track,
+        direction,
+        up,
+        scan,
+    })
 }
 
 fn rules_direction(axis: Vec3, step: i32) -> [i32; 3] {
@@ -170,7 +179,9 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // The point and the block entity agree on the name (the block entity's is the saved one) and on assembling.
     let saved = text(&nbt, NAME);
     let found = net::with_point(&*host, EdgePointType::Station, target.id, |point| {
-        let Some(station) = point.station_mut() else { return None };
+        let Some(station) = point.station_mut() else {
+            return None;
+        };
         match &saved {
             Some(name) if station.name != *name => station.name = name.clone(),
             _ => {}
@@ -182,7 +193,9 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         Some(station.name.clone())
     })
     .flatten();
-    if saved.is_none() && let Some(name) = found {
+    if saved.is_none()
+        && let Some(name) = found
+    {
         nbt.insert(NAME.into(), Tag::String(name.as_str().into()));
     }
 
@@ -204,7 +217,11 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // `trainPresent`: the comparator's 15 while a train stands here, and the schedule left in the slot goes to a train
     // that has just arrived (`applyAutoSchedule`).
     let train_here = trains::train_at(dimension, target.id);
-    net::set_output(level, pos, rules::station_analog_output(train_here.is_some()));
+    net::set_output(
+        level,
+        pos,
+        rules::station_analog_output(train_here.is_some()),
+    );
     let before = {
         let mut seen = net::lock(&ARRIVED);
         match train_here {
@@ -219,20 +236,30 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             && !schedule.entries.is_empty()
             && trains::give_schedule(host, train, schedule, true)
         {
-            host.play_sound("minecraft:entity.experience_orb.pickup", util::centre(pos), BLOCKS, 1.0, 1.0);
+            host.play_sound(
+                "minecraft:entity.experience_orb.pickup",
+                util::centre(pos),
+                BLOCKS,
+                1.0,
+                1.0,
+            );
         }
     }
 
     net::store(&target, &mut nbt, pos);
     // `trainPresent` for the client's flag (`train_overlay.rs`); the data goes out when it changes.
-    nbt.insert(super::train_overlay::TRAIN_PRESENT.into(), Tag::Byte(i8::from(train_here.is_some())));
+    nbt.insert(
+        super::train_overlay::TRAIN_PRESENT.into(),
+        Tag::Byte(i8::from(train_here.is_some())),
+    );
     if nbt != event.entity.nbt {
         event.entity.nbt = nbt;
         host.block_entity_sync(pos);
     }
 }
 
-pub(super) fn lock_assemblies() -> std::sync::MutexGuard<'static, HashMap<(&'static str, Pos), Assembly>> {
+pub(super) fn lock_assemblies()
+-> std::sync::MutexGuard<'static, HashMap<(&'static str, Pos), Assembly>> {
     net::lock(&ASSEMBLIES)
 }
 
@@ -242,7 +269,9 @@ pub(super) fn lock_assemblies() -> std::sync::MutexGuard<'static, HashMap<(&'sta
 static OPEN: LazyLock<Mutex<HashMap<u128, (&'static str, Pos)>>> = LazyLock::new(Mutex::default);
 
 fn station_name(host: &dyn Host, pos: Pos) -> String {
-    host.mod_block_entity(pos).and_then(|e| text(&e.nbt, NAME)).unwrap_or_else(|| "Track Station".to_owned())
+    host.mod_block_entity(pos)
+        .and_then(|e| text(&e.nbt, NAME))
+        .unwrap_or_else(|| "Track Station".to_owned())
 }
 
 /// The lines `/station` and a right click show.
@@ -250,14 +279,19 @@ fn describe(host: &dyn Host, pos: Pos) -> Vec<String> {
     let name = station_name(host, pos);
     let mut lines = vec![format!("Train Station '{name}'")];
     // The Onboard Door Control (`DoorControlBehaviour`): which doors the train's carriages open here.
-    lines.push(format!("Onboard Door Control: {} (/station doors <all | north | east | south | west | none>)", door_control(host, pos).long()));
+    lines.push(format!(
+        "Onboard Door Control: {} (/station doors <all | north | east | south | west | none>)",
+        door_control(host, pos).long()
+    ));
     if !assembling(host, pos) {
         lines.push("Not assembling. /station assembly enters assembly mode; /station name <text> renames it.".to_owned());
         return lines;
     }
     let found = lock_assemblies().get(&(host.dimension(), pos)).cloned();
     match found {
-        None => lines.push("Assembling, but the station has no straight track to build on.".to_owned()),
+        None => {
+            lines.push("Assembling, but the station has no straight track to build on.".to_owned())
+        }
         Some(a) => {
             lines.push(format!(
                 "Assembling: {} blocks of assembly track, {} bogey{} found.",
@@ -266,8 +300,16 @@ fn describe(host: &dyn Host, pos: Pos) -> Vec<String> {
                 if a.scan.bogey_count() == 1 { "" } else { "s" }
             ));
             if !a.scan.bogey_locations.is_empty() {
-                let places: Vec<String> = a.scan.bogey_locations.iter().map(|l| l.to_string()).collect();
-                lines.push(format!("Bogeys at offsets {} along the track.", places.join(", ")));
+                let places: Vec<String> = a
+                    .scan
+                    .bogey_locations
+                    .iter()
+                    .map(|l| l.to_string())
+                    .collect();
+                lines.push(format!(
+                    "Bogeys at offsets {} along the track.",
+                    places.join(", ")
+                ));
             }
             lines.push("Right-click the assembly track (the blocks past the station's own track block) with Train Casing to put a bogey ABOVE it: the first at offset 0, the track block next to the station's, then at least 3 blocks from the others. /station assemble checks them; /station cancel leaves assembly mode.".to_owned());
         }
@@ -277,15 +319,18 @@ fn describe(host: &dyn Host, pos: Pos) -> Vec<String> {
 
 /// The station's `doorControls.mode` (all, until one is set).
 fn door_control(host: &dyn Host, pos: Pos) -> DoorControl {
-    let saved = host.mod_block_entity(pos).and_then(|e| match util::get(&e.nbt, DOOR_CONTROL) {
-        Some(Tag::String(s)) => Some(s.to_string_lossy()),
-        _ => None,
-    });
+    let saved = host
+        .mod_block_entity(pos)
+        .and_then(|e| match util::get(&e.nbt, DOOR_CONTROL) {
+            Some(Tag::String(s)) => Some(s.to_string_lossy()),
+            _ => None,
+        });
     DoorControl::read(saved.as_deref())
 }
 
 /// `StationBlockEntity.lastException` and `failedCarriageIndex`, by dimension and station: what the assembly screen shows.
-static FAILURES: LazyLock<Mutex<HashMap<(String, Pos), (String, i32)>>> = LazyLock::new(Mutex::default);
+static FAILURES: LazyLock<Mutex<HashMap<(String, Pos), (String, i32)>>> =
+    LazyLock::new(Mutex::default);
 
 /// The text of an `AssemblyException`.
 fn failure_text(error: &AssemblyError) -> String {
@@ -314,17 +359,29 @@ fn say_error(host: &mut dyn Host, uuid: u128, error: &AssemblyError) {
 
 /// `StationBlockEntity.tryEnterAssemblyMode`.
 fn can_enter_assembly(host: &dyn Host, pos: Pos) -> bool {
-    let Some(entity) = host.mod_block_entity(pos) else { return false };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return false;
+    };
     let target = net::load(&entity.nbt, EdgePointType::Station, pos);
     let axes = net::query(host).axes(target.global_position(pos));
     rules::can_enter_assembly_mode(!axes.is_empty(), axes.first().copied())
 }
 
 /// `updateStationState`: a change to the point's own data, `false` when there is no point.
-fn update_station(host: &dyn Host, pos: Pos, change: impl FnOnce(&mut create_kinetics::rules::trains::station::GlobalStation)) -> bool {
-    let Some(entity) = host.mod_block_entity(pos) else { return false };
+fn update_station(
+    host: &dyn Host,
+    pos: Pos,
+    change: impl FnOnce(&mut create_kinetics::rules::trains::station::GlobalStation),
+) -> bool {
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return false;
+    };
     let id = net::load(&entity.nbt, EdgePointType::Station, pos).id;
-    net::with_point(host, EdgePointType::Station, id, |point| point.station_mut().map(change)).flatten().is_some()
+    net::with_point(host, EdgePointType::Station, id, |point| {
+        point.station_mut().map(change)
+    })
+    .flatten()
+    .is_some()
 }
 
 /// `StationBlockEntity.assemble`: the bogeys are checked and the wheel points put on the graph here, the train made by `train_assemble.rs`.
@@ -332,7 +389,9 @@ fn assemble(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
     let dimension = host.dimension();
     // `lastException = null; failedCarriageIndex = -1`.
     net::lock(&FAILURES).remove(&(dimension.to_owned(), pos));
-    let Some(entity) = host.mod_block_entity(pos) else { return false };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return false;
+    };
     let target = net::load(&entity.nbt, EdgePointType::Station, pos);
     // `refreshAssemblyInfo`.
     let Some(assembly) = refresh(&*host, &target, pos) else {
@@ -341,7 +400,9 @@ fn assemble(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
     };
     lock_assemblies().insert((dimension, pos), assembly.clone());
     let scan = &assembly.scan;
-    let offsets = match bogey_point_offsets(&scan.bogey_locations, |i| scan.bogey_types[i].wheel_point_spacing) {
+    let offsets = match bogey_point_offsets(&scan.bogey_locations, |i| {
+        scan.bogey_types[i].wheel_point_spacing
+    }) {
         Ok(offsets) => offsets,
         Err(error) => {
             remember_failure(dimension, pos, &error, -1);
@@ -353,11 +414,29 @@ fn assemble(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
     let query = net::query(&*host);
     let track = assembly.target;
     let elevation = query.elevation_at_center(track);
-    let centre = [f64::from(track[0]) + 0.5, f64::from(track[1]) + elevation, f64::from(track[2]) + 0.5];
-    let dir_vec = [f64::from(assembly.direction[0]), f64::from(assembly.direction[1]), f64::from(assembly.direction[2])];
-    let ends: Vec<(TrackNodeLocation, Vec3)> = query.connected(track, true, None).iter().map(|e| (e.loc, e.loc.location())).collect();
-    let Some(start) = create_kinetics::rules::trains::assembly::find_assembly_start(&ends, centre, dir_vec) else {
-        net::tell(host, uuid, "Cannot assemble: the station's track has no end that way");
+    let centre = [
+        f64::from(track[0]) + 0.5,
+        f64::from(track[1]) + elevation,
+        f64::from(track[2]) + 0.5,
+    ];
+    let dir_vec = [
+        f64::from(assembly.direction[0]),
+        f64::from(assembly.direction[1]),
+        f64::from(assembly.direction[2]),
+    ];
+    let ends: Vec<(TrackNodeLocation, Vec3)> = query
+        .connected(track, true, None)
+        .iter()
+        .map(|e| (e.loc, e.loc.location()))
+        .collect();
+    let Some(start) =
+        create_kinetics::rules::trains::assembly::find_assembly_start(&ends, centre, dir_vec)
+    else {
+        net::tell(
+            host,
+            uuid,
+            "Cannot assemble: the station's track has no end that way",
+        );
         return false;
     };
     let length = scan.length;
@@ -370,17 +449,28 @@ fn assemble(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
                 graph = Some(found);
                 break;
             }
-            let next = [at.location()[0] + dir_vec[0] * 0.5, at.location()[1] + dir_vec[1] * 0.5, at.location()[2] + dir_vec[2] * 0.5];
+            let next = [
+                at.location()[0] + dir_vec[0] * 0.5,
+                at.location()[1] + dir_vec[1] * 0.5,
+                at.location()[2] + dir_vec[2] * 0.5,
+            ];
             at = TrackNodeLocation::new(next, at.dimension);
         }
         let graph_id = graph?;
         let graph = nets.graphs.get(&graph_id)?;
-        Some((graph_id, place_travelling_points(graph, start, dir_vec, length, &offsets)))
+        Some((
+            graph_id,
+            place_travelling_points(graph, start, dir_vec, length, &offsets),
+        ))
     })
     .flatten();
     match placed {
         None => {
-            net::tell(host, uuid, "Cannot assemble: the track isn't part of a graph yet (build or touch it so it joins one)");
+            net::tell(
+                host,
+                uuid,
+                "Cannot assemble: the track isn't part of a graph yet (build or touch it so it joins one)",
+            );
             false
         }
         Some((_, Err(error))) => {
@@ -388,14 +478,18 @@ fn assemble(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
                 host,
                 uuid,
                 match error {
-                    PlacePointsError::NoStartingNode => "Cannot assemble: No valid starting node found",
+                    PlacePointsError::NoStartingNode => {
+                        "Cannot assemble: No valid starting node found"
+                    }
                     PlacePointsError::MissingEdge => "Cannot assemble: Missing graph edge",
                     PlacePointsError::NotAllPoints => "Cannot assemble: Not all Points created",
                 },
             );
             false
         }
-        Some((graph_id, Ok(points))) => super::train_assemble::finish(host, uuid, pos, &assembly, target.id, graph_id, points),
+        Some((graph_id, Ok(points))) => {
+            super::train_assemble::finish(host, uuid, pos, &assembly, target.id, graph_id, points)
+        }
     }
 }
 
@@ -411,8 +505,15 @@ fn set_assembling(host: &mut dyn Host, pos: Pos, on: bool) {
 }
 
 /// A click on the station's slot: a held Schedule goes in when it is empty, an empty sneaking hand takes it out.
-fn slot_click(host: &mut dyn Host, uuid: u128, pos: Pos, held: Option<crate::compat::ItemStack>) -> bool {
-    let Some(entity) = host.mod_block_entity(pos) else { return false };
+fn slot_click(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    held: Option<crate::compat::ItemStack>,
+) -> bool {
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return false;
+    };
     let slot = match util::get(&entity.nbt, AUTO_SCHEDULE) {
         Some(Tag::Compound(c)) => util::stack_of(&Tag::Compound(c.clone())),
         _ => None,
@@ -426,11 +527,19 @@ fn slot_click(host: &mut dyn Host, uuid: u128, pos: Pos, held: Option<crate::com
             host.change_mod_block_entity(pos, &mut |e| {
                 e.nbt.insert(AUTO_SCHEDULE.into(), tag.clone());
             });
-            net::tell(host, uuid, "The Schedule is in the station: trains that arrive here follow it");
+            net::tell(
+                host,
+                uuid,
+                "The Schedule is in the station: trains that arrive here follow it",
+            );
             true
         }
         (Some(_), Some(_)) => {
-            net::tell(host, uuid, "The station already holds a Schedule (sneak with an empty hand to take it)");
+            net::tell(
+                host,
+                uuid,
+                "The station already holds a Schedule (sneak with an empty hand to take it)",
+            );
             true
         }
         (None, Some(stack)) => {
@@ -449,7 +558,9 @@ fn slot_click(host: &mut dyn Host, uuid: u128, pos: Pos, held: Option<crate::com
 /// `StationBlockEntity.dropSchedule`: the train's Schedule item goes to the sender's hands, or hangs at the station.
 fn drop_schedule(host: &mut dyn Host, uuid: u128, pos: Pos) {
     let dimension = host.dimension();
-    let Some(entity) = host.mod_block_entity(pos) else { return };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return;
+    };
     let target = net::load(&entity.nbt, EdgePointType::Station, pos);
     let Some(train) = trains::train_at(dimension, target.id) else {
         net::tell(host, uuid, "No train is standing at this station");
@@ -459,7 +570,9 @@ fn drop_schedule(host: &mut dyn Host, uuid: u128, pos: Pos) {
         net::tell(host, uuid, "The train has no Schedule to give back");
         return;
     };
-    let Some(stack) = super::schedule::stack_with(&*host, &schedule) else { return };
+    let Some(stack) = super::schedule::stack_with(&*host, &schedule) else {
+        return;
+    };
     let hand_free = host.held_stack(uuid).is_none();
     if !hand_free || host.give_stack(uuid, stack.clone()).is_some() {
         util::spawn_item(host, util::centre(pos), &stack, [0.0; 3], 10);
@@ -478,7 +591,8 @@ fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit, cha
             EditStep::DoorControl(mode) => {
                 if door_control(&*host, pos) != mode {
                     host.change_mod_block_entity(pos, &mut |e| {
-                        e.nbt.insert(DOOR_CONTROL.into(), Tag::String(mode.constant().into()));
+                        e.nbt
+                            .insert(DOOR_CONTROL.into(), Tag::String(mode.constant().into()));
                     });
                     host.block_entity_sync(pos);
                 }
@@ -493,7 +607,11 @@ fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit, cha
                     e.nbt.insert(NAME.into(), Tag::String(name.as_str().into()));
                 });
                 if !update_station(&*host, pos, |s| s.name = name.clone()) {
-                    net::tell(host, uuid, "The station isn't on the track yet; the name is kept");
+                    net::tell(
+                        host,
+                        uuid,
+                        "The station isn't on the track yet; the name is kept",
+                    );
                 }
                 host.block_entity_sync(pos);
                 if chatty {
@@ -521,7 +639,11 @@ fn apply_edit(host: &mut dyn Host, uuid: u128, pos: Pos, edit: &StationEdit, cha
                     net::tell(host, uuid, "The train is back in blocks");
                 }
                 if !can_enter_assembly(&*host, pos) {
-                    net::tell(host, uuid, "Cannot build trains on curved or diagonal tracks (or the station has no track)");
+                    net::tell(
+                        host,
+                        uuid,
+                        "Cannot build trains on curved or diagonal tracks (or the station has no track)",
+                    );
                     return;
                 }
                 set_assembling(host, pos, true);
@@ -563,8 +685,12 @@ fn view_of(host: &dyn Host, pos: Pos) -> Option<StationView> {
     let entity = host.mod_block_entity(pos)?;
     let target = net::load(&entity.nbt, EdgePointType::Station, pos);
     let dimension = host.dimension();
-    let assembly = lock_assemblies().get(&(dimension, pos)).map(|a| a.scan.bogey_count() as i32);
-    let failure = net::lock(&FAILURES).get(&(dimension.to_owned(), pos)).cloned();
+    let assembly = lock_assemblies()
+        .get(&(dimension, pos))
+        .map(|a| a.scan.bogey_count() as i32);
+    let failure = net::lock(&FAILURES)
+        .get(&(dimension.to_owned(), pos))
+        .cloned();
     let mut view = StationView {
         name: station_name(host, pos),
         assembling: assembling(host, pos),
@@ -588,13 +714,25 @@ fn view_of(host: &dyn Host, pos: Pos) -> Option<StationView> {
 
 /// Opens the screen on the player's client; false when the station has no state to show.
 fn open_screen(host: &mut dyn Host, uuid: u128, pos: Pos) -> bool {
-    let Some(view) = view_of(&*host, pos) else { return false };
+    let Some(view) = view_of(&*host, pos) else {
+        return false;
+    };
     let text = view.encode();
     let data = format!("{}\u{1f}{}\u{1f}{}\u{1f}{}", pos[0], pos[1], pos[2], text);
-    if host.net_send_to_player(uuid, OPEN_CHANNEL, data.as_bytes()).is_err() {
+    if host
+        .net_send_to_player(uuid, OPEN_CHANNEL, data.as_bytes())
+        .is_err()
+    {
         return false;
     }
-    net::lock(&VIEWERS).insert(uuid, Viewer { dimension: host.dimension(), pos, sent: text });
+    net::lock(&VIEWERS).insert(
+        uuid,
+        Viewer {
+            dimension: host.dimension(),
+            pos,
+            sent: text,
+        },
+    );
     true
 }
 
@@ -604,19 +742,31 @@ fn push_views(host: &mut dyn Host) {
         return;
     }
     let dimension = host.dimension();
-    let watching: Vec<(u128, Pos)> = net::lock(&VIEWERS).iter().filter(|(_, v)| v.dimension == dimension).map(|(u, v)| (*u, v.pos)).collect();
+    let watching: Vec<(u128, Pos)> = net::lock(&VIEWERS)
+        .iter()
+        .filter(|(_, v)| v.dimension == dimension)
+        .map(|(u, v)| (*u, v.pos))
+        .collect();
     for (uuid, pos) in watching {
         // A station that was broken closes nothing on its own: the viewer is dropped.
-        let Some(view) = (host.block(pos) == STATION).then(|| view_of(&*host, pos)).flatten() else {
+        let Some(view) = (host.block(pos) == STATION)
+            .then(|| view_of(&*host, pos))
+            .flatten()
+        else {
             net::lock(&VIEWERS).remove(&uuid);
             continue;
         };
         let text = view.encode();
-        let changed = net::lock(&VIEWERS).get(&uuid).is_some_and(|v| v.sent != text);
+        let changed = net::lock(&VIEWERS)
+            .get(&uuid)
+            .is_some_and(|v| v.sent != text);
         if !changed {
             continue;
         }
-        if host.net_send_to_player(uuid, VIEW_CHANNEL, text.as_bytes()).is_err() {
+        if host
+            .net_send_to_player(uuid, VIEW_CHANNEL, text.as_bytes())
+            .is_err()
+        {
             net::lock(&VIEWERS).remove(&uuid);
             continue;
         }
@@ -633,26 +783,40 @@ const EDIT_REACH: f64 = 20.0;
 fn handle_screen_message(host: &mut dyn Host, player: &NativeServerPlayer, message: ScreenMessage) {
     let uuid = player.uuid;
     let viewing = net::lock(&VIEWERS).get(&uuid).map(|v| (v.dimension, v.pos));
-    let Some((dimension, pos)) = viewing.filter(|(d, _)| *d == host.dimension()) else { return };
+    let Some((dimension, pos)) = viewing.filter(|(d, _)| *d == host.dimension()) else {
+        return;
+    };
     match message {
         ScreenMessage::Closed => {
             net::lock(&VIEWERS).remove(&uuid);
         }
         ScreenMessage::Station { pos: at, edit } => {
             let centre = util::centre(pos);
-            let near = (0..3).map(|i| (player.position[i] - centre[i]).powi(2)).sum::<f64>().sqrt();
+            let near = (0..3)
+                .map(|i| (player.position[i] - centre[i]).powi(2))
+                .sum::<f64>()
+                .sqrt();
             if at != pos || near > EDIT_REACH || host.block(pos) != STATION {
                 return;
             }
             apply_edit(host, uuid, pos, &edit, false);
         }
         ScreenMessage::Train(edit) => {
-            let Some(target) = host.mod_block_entity(pos).map(|e| net::load(&e.nbt, EdgePointType::Station, pos)) else { return };
-            let Some((_, info)) = trains::station_train(dimension, target.id) else { return };
+            let Some(target) = host
+                .mod_block_entity(pos)
+                .map(|e| net::load(&e.nbt, EdgePointType::Station, pos))
+            else {
+                return;
+            };
+            let Some((_, info)) = trains::station_train(dimension, target.id) else {
+                return;
+            };
             if info.id != edit.id {
                 return;
             }
-            let Ok(id) = edit.id.parse::<u128>() else { return };
+            let Ok(id) = edit.id.parse::<u128>() else {
+                return;
+            };
             trains::edit_train(dimension, id, &edit);
         }
     }
@@ -661,49 +825,100 @@ fn handle_screen_message(host: &mut dyn Host, player: &NativeServerPlayer, messa
 // --- the clicks on the track in the assembly area -----------------------------------------------------------------------------
 
 /// `StationBlockEntity.trackClicked`; true when the click was taken.
-fn track_clicked(host: &mut dyn Host, player: &NativeServerPlayer, station: Pos, assembly: &Assembly, pos: Pos) -> bool {
+fn track_clicked(
+    host: &mut dyn Host,
+    player: &NativeServerPlayer,
+    station: Pos,
+    assembly: &Assembly,
+    pos: Pos,
+) -> bool {
     let area = AssemblyArea::new(assembly.target, assembly.direction, assembly.scan.length);
     let bogey_offset = rules::dist_manhattan(pos, assembly.target) - 1;
     let creative = player.game_mode == util::CREATIVE;
-    let holds_casing = host.held_stack(player.uuid).is_some_and(|s| &*s.item == RAILWAY_CASING);
-    let outcome = rules::track_click(area.contains(pos), assembly.scan.is_valid_bogey_offset(bogey_offset), creative, holds_casing);
+    let holds_casing = host
+        .held_stack(player.uuid)
+        .is_some_and(|s| &*s.item == RAILWAY_CASING);
+    let outcome = rules::track_click(
+        area.contains(pos),
+        assembly.scan.is_valid_bogey_offset(bogey_offset),
+        creative,
+        holds_casing,
+    );
     let dimension = host.dimension();
     match outcome {
         TrackClick::Ignored => false,
         TrackClick::NeedsCasing => {
-            net::say(host, player.uuid, "create.train_assembly.requires_casing", &[]);
+            net::say(
+                host,
+                player.uuid,
+                "create.train_assembly.requires_casing",
+                &[],
+            );
             false
         }
         TrackClick::CycleSize => {
             for (upside_down, i) in rules::bogey_search_order() {
                 let along = offset(pos, assembly.direction, i);
                 let sign = if upside_down { -1 } else { 1 };
-                let bogey_pos = [along[0] + assembly.up[0], along[1] + assembly.up[1] * sign, along[2] + assembly.up[2]];
+                let bogey_pos = [
+                    along[0] + assembly.up[0],
+                    along[1] + assembly.up[1] * sign,
+                    along[2] + assembly.up[2],
+                ];
                 let block = host.block(bogey_pos);
-                let Some(next) = rules::next_bogey_block(&block) else { continue };
+                let Some(next) = rules::next_bogey_block(&block) else {
+                    continue;
+                };
                 let axis = host.block_property(bogey_pos, "axis");
-                let Some(state) = host.default_state(next) else { continue };
+                let Some(state) = host.default_state(next) else {
+                    continue;
+                };
                 host.set_block(dimension, bogey_pos, state, util::UPDATE_ALL);
                 if let Some(axis) = axis {
                     host.set_block_property(bogey_pos, "axis", &axis);
                 }
-                host.play_sound("minecraft:block.netherite_block.hit", util::centre(bogey_pos), BLOCKS, 1.0, 1.0);
+                host.play_sound(
+                    "minecraft:block.netherite_block.hit",
+                    util::centre(bogey_pos),
+                    BLOCKS,
+                    1.0,
+                    1.0,
+                );
                 return true;
             }
             false
         }
         TrackClick::PlaceBogey { consume_casing } => {
-            let at = [pos[0] + assembly.up[0], pos[1] + assembly.up[1], pos[2] + assembly.up[2]];
-            let Some(shape) = world::shape_at(&*host, pos) else { return false };
-            let Some(state) = host.default_state(SMALL_BOGEY) else { return false };
+            let at = [
+                pos[0] + assembly.up[0],
+                pos[1] + assembly.up[1],
+                pos[2] + assembly.up[2],
+            ];
+            let Some(shape) = world::shape_at(&*host, pos) else {
+                return false;
+            };
+            let Some(state) = host.default_state(SMALL_BOGEY) else {
+                return false;
+            };
             // `level.destroyBlock(targetPos, true)`, then the bogey in its place.
             if host.block(at) != "minecraft:air" {
                 host.destroy_block(at, None, true);
             }
             host.set_block(dimension, at, state, util::UPDATE_ALL);
             host.set_block_property(at, "axis", rules::bogey_axis(shape));
-            net::say(host, player.uuid, "create.train_assembly.bogey_created", &[]);
-            host.play_sound("minecraft:block.netherite_block.place", util::centre(at), BLOCKS, 1.0, 0.8);
+            net::say(
+                host,
+                player.uuid,
+                "create.train_assembly.bogey_created",
+                &[],
+            );
+            host.play_sound(
+                "minecraft:block.netherite_block.place",
+                util::centre(at),
+                BLOCKS,
+                1.0,
+                0.8,
+            );
             if consume_casing {
                 host.take_items(RAILWAY_CASING, 1);
             }
@@ -716,7 +931,11 @@ fn track_clicked(host: &mut dyn Host, player: &NativeServerPlayer, station: Pos,
 // --- the hooks --------------------------------------------------------------------------------------------------------------------
 
 impl Hooks for Stations {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == STATION).then(|| (STATION.to_owned(), Compound::new()))
     }
 
@@ -757,12 +976,18 @@ impl Hooks for Stations {
         if host.block(pos) != STATION {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         let held = host.held_stack(player.uuid);
         // The station's slot (`depotBehaviour.onlyAccepts(SCHEDULE)`): a Schedule item is put in, and taken out again
         // with an empty hand while sneaking.
-        let is_schedule = held.as_ref().is_some_and(|s| &*s.item == super::schedule::SCHEDULE);
-        if (is_schedule || (player.sneaking && held.is_none())) && util::first_click(&*host, player.uuid, pos) {
+        let is_schedule = held
+            .as_ref()
+            .is_some_and(|s| &*s.item == super::schedule::SCHEDULE);
+        if (is_schedule || (player.sneaking && held.is_none()))
+            && util::first_click(&*host, player.uuid, pos)
+        {
             if slot_click(host, player.uuid, pos, held.clone()) {
                 return Flow::Cancel;
             }
@@ -793,14 +1018,17 @@ impl Hooks for Stations {
         let stations: Vec<(Pos, Assembly)> = lock_assemblies()
             .iter()
             .filter(|((d, _), a)| {
-                *d == dimension && AssemblyArea::new(a.target, a.direction, a.scan.length).contains(pos)
+                *d == dimension
+                    && AssemblyArea::new(a.target, a.direction, a.scan.length).contains(pos)
             })
             .map(|((_, p), a)| (*p, a.clone()))
             .collect();
         if stations.is_empty() {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         // A track in hand is the track item's own click.
         if &*event.stack.item == world_track() {
             return Flow::Continue;
@@ -830,7 +1058,12 @@ impl Hooks for Stations {
         if event.channel != EDIT_CHANNEL {
             return;
         }
-        let Some(message) = std::str::from_utf8(event.data).ok().and_then(ScreenMessage::decode) else { return };
+        let Some(message) = std::str::from_utf8(event.data)
+            .ok()
+            .and_then(ScreenMessage::decode)
+        else {
+            return;
+        };
         let mut inbox = net::lock(&INBOX);
         let queue = inbox.entry(event.player).or_default();
         if queue.len() < 16 {
@@ -839,7 +1072,9 @@ impl Hooks for Stations {
     }
 
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let messages = net::lock(&INBOX).remove(&player.uuid).unwrap_or_default();
         for message in messages {
             handle_screen_message(host, &player, message);
@@ -855,17 +1090,25 @@ impl Hooks for Stations {
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(NativeCommand::new("station"));
-        event.commands.push(NativeCommand::new("station <text:text>"));
+        event
+            .commands
+            .push(NativeCommand::new("station <text:text>"));
     }
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "station" { Some("") } else { line.strip_prefix("station ") }) else {
+        let Some(rest) = (if line == "station" {
+            Some("")
+        } else {
+            line.strip_prefix("station ")
+        }) else {
             return Flow::Continue;
         };
         let uuid = event.player.uuid;
         let opened = net::lock(&OPEN).get(&uuid).copied();
-        let Some((dimension, pos)) = opened.filter(|(d, p)| *d == host.dimension() && host.block(*p) == STATION) else {
+        let Some((dimension, pos)) =
+            opened.filter(|(d, p)| *d == host.dimension() && host.block(*p) == STATION)
+        else {
             net::tell(host, uuid, "Right-click a Train Station first");
             return Flow::Cancel;
         };

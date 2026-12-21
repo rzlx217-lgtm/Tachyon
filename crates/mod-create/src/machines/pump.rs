@@ -19,15 +19,15 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::pump::{
-    self as rules, Cell, Endpoint, Side, distribute, solve_side, transfer_speed, warmup_ticks,
-};
-use create_kinetics::{Dir, Kind, Node, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::pump::{
+    self as rules, Cell, Endpoint, Side, distribute, solve_side, transfer_speed, warmup_ticks,
+};
+use create_kinetics::{Dir, Kind, Node, looking};
 
 use super::fluids::{self, MECHANICAL_PUMP, direction};
 use crate::{kinetic, util};
@@ -65,7 +65,9 @@ struct State {
 static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
 
 fn with_states<R>(f: impl FnOnce(&mut HashMap<(String, Pos), State>) -> R) -> R {
-    let mut guard = STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = STATES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
@@ -78,11 +80,28 @@ fn node(facing: Dir) -> Node {
 
 /// `distributePressureTo` for both sides of the pump, for `fluid` passing (a Smart Fluid Pipe's
 /// filter lets only its own through). Also whether the network holds a filtered pipe.
-fn solve(host: &mut dyn Host, pos: Pos, facing: Dir, speed: f32, fluid: Option<&str>) -> (Side, Side, bool) {
+fn solve(
+    host: &mut dyn Host,
+    pos: Pos,
+    facing: Dir,
+    speed: f32,
+    fluid: Option<&str>,
+) -> (Side, Side, bool) {
     let mut memo: HashMap<Pos, Cell> = HashMap::new();
     let (pull, push) = {
-        let mut cells = |p: Pos| *memo.entry(p).or_insert_with(|| fluids::classify_for(&mut *host, p, fluid));
-        let pull = solve_side(&mut cells, pos, facing.opposite(), true, speed, rules::RANGE);
+        let mut cells = |p: Pos| {
+            *memo
+                .entry(p)
+                .or_insert_with(|| fluids::classify_for(&mut *host, p, fluid))
+        };
+        let pull = solve_side(
+            &mut cells,
+            pos,
+            facing.opposite(),
+            true,
+            speed,
+            rules::RANGE,
+        );
         let push = solve_side(&mut cells, pos, facing, false, speed, rules::RANGE);
         (pull, push)
     };
@@ -114,7 +133,10 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
                 (pull, push)
             });
             let (pull, push) = entry.clone();
-            let Some(own) = pull.endpoints.iter().find(|e| e.handler == source.handler && e.face == source.face)
+            let Some(own) = pull
+                .endpoints
+                .iter()
+                .find(|e| e.handler == source.handler && e.face == source.face)
             else {
                 continue;
             };
@@ -123,7 +145,10 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             (source.pressure, state.push.endpoints.clone())
         };
         let want = transfer_speed(pressure).min(have);
-        let targets: Vec<&Endpoint> = ends.iter().filter(|t| t.handler != source.handler).collect();
+        let targets: Vec<&Endpoint> = ends
+            .iter()
+            .filter(|t| t.handler != source.handler)
+            .collect();
         let rooms: Vec<i32> = targets
             .iter()
             .map(|t| fluids::room(host, t.handler, direction(t.face), &fluid))
@@ -134,7 +159,8 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             continue;
         }
         let dimension = host.dimension();
-        let Some((taken, amount)) = host.fluid_extract(dimension, source.handler, face, total) else {
+        let Some((taken, amount)) = host.fluid_extract(dimension, source.handler, face, total)
+        else {
             continue;
         };
         let mut remaining = amount;
@@ -224,7 +250,8 @@ impl Hooks for Pump {
         _: &mut dyn Host,
         event: &mut BlockEntityEvent<'_>,
     ) -> Option<(String, Compound)> {
-        (event.block == MECHANICAL_PUMP).then(|| (MECHANICAL_PUMP.to_owned(), kinetic::new_entity()))
+        (event.block == MECHANICAL_PUMP)
+            .then(|| (MECHANICAL_PUMP.to_owned(), kinetic::new_entity()))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -299,8 +326,14 @@ impl Hooks for Pump {
             return None;
         }
         let look = looking(event.context.yaw, event.context.pitch);
-        let facing = if event.context.sneaking { look } else { look.opposite() };
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        let facing = if event.context.sneaking {
+            look
+        } else {
+            look.opposite()
+        };
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// The Wrench: sneak-click picks the pump up; a click reverses it (`PumpBlock.getRotatedBlockState`).

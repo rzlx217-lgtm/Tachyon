@@ -32,15 +32,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound,
+    DestroyBlockEvent, DisplayContext, Flow, Hooks, Host, ItemStack, PlaceBlockEvent,
+    StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::chain_conveyor::{
     self as rules, Candidate, Conveyor, Env, Package, Port, Stats, Target,
 };
 use create_kinetics::{Kind, Node, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, DestroyBlockEvent, DisplayContext, Flow, Hooks,
-    Host, ItemStack, PlaceBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
-};
 
 use crate::{kinetic, util};
 
@@ -159,10 +160,14 @@ pub fn read(nbt: &Compound) -> Conveyor<ItemStack> {
     }
     if let Some(Tag::List(list)) = util::get(nbt, TRAVELLING) {
         for entry in list {
-            let (Some(target), Some(Tag::List(boxes))) = (entry.get("Target").and_then(pos_of), entry.get("Packages")) else {
+            let (Some(target), Some(Tag::List(boxes))) =
+                (entry.get("Target").and_then(pos_of), entry.get("Packages"))
+            else {
                 continue;
             };
-            conveyor.travelling.insert(target, boxes.iter().filter_map(package_of).collect());
+            conveyor
+                .travelling
+                .insert(target, boxes.iter().filter_map(package_of).collect());
         }
     }
     if let Some(Tag::List(list)) = util::get(nbt, LOOPING) {
@@ -190,13 +195,20 @@ fn diff(nbt: &Compound, conveyor: &Conveyor<ItemStack>, now: i64) -> Vec<(&'stat
             .map(|(target, boxes)| {
                 let mut entry = Compound::new();
                 entry.insert("Target".into(), pos_tag(*target));
-                entry.insert("Packages".into(), Tag::List(boxes.iter().map(package_tag).collect()));
+                entry.insert(
+                    "Packages".into(),
+                    Tag::List(boxes.iter().map(package_tag).collect()),
+                );
                 Tag::Compound(entry)
             })
             .collect(),
     );
     let looping = Tag::List(conveyor.looping.iter().map(package_tag).collect());
-    let mut wanted = vec![(CONNECTIONS, connections), (TRAVELLING, travelling), (LOOPING, looping)];
+    let mut wanted = vec![
+        (CONNECTIONS, connections),
+        (TRAVELLING, travelling),
+        (LOOPING, looping),
+    ];
     wanted.retain(|(key, value)| util::differs(nbt, key, value));
     if !wanted.is_empty() {
         wanted.push((SINCE, Tag::Long(now)));
@@ -204,7 +216,11 @@ fn diff(nbt: &Compound, conveyor: &Conveyor<ItemStack>, now: i64) -> Vec<(&'stat
     wanted
 }
 
-fn store(entity: &mut crate::compat::ModBlockEntity, conveyor: &Conveyor<ItemStack>, now: i64) -> bool {
+fn store(
+    entity: &mut crate::compat::ModBlockEntity,
+    conveyor: &Conveyor<ItemStack>,
+    now: i64,
+) -> bool {
     let entries = diff(&entity.nbt, conveyor, now);
     if entries.is_empty() {
         return false;
@@ -223,7 +239,8 @@ fn offset_pos(pos: Pos, offset: Pos) -> Pos {
 
 /// The speed of a conveyor in RPM (`getSpeed`), from its saved data.
 fn speed_at(host: &dyn Host, pos: Pos) -> f32 {
-    host.mod_block_entity(pos).map_or(0.0, |entity| kinetic::speed(&entity))
+    host.mod_block_entity(pos)
+        .map_or(0.0, |entity| kinetic::speed(&entity))
 }
 
 /// Brings the conveyor at `pos` into memory when it isn't, from its saved data.
@@ -276,7 +293,10 @@ impl Env<ItemStack> for World<'_> {
     fn accepts_from_other(&self, connection: Pos) -> bool {
         let other = offset_pos(self.pos, connection);
         let dimension = self.host.dimension().to_owned();
-        with_map(|map| map.get(&(dimension, other)).is_none_or(|rt| rt.conveyor.can_accept_from_other()))
+        with_map(|map| {
+            map.get(&(dimension, other))
+                .is_none_or(|rt| rt.conveyor.can_accept_from_other())
+        })
     }
 }
 
@@ -284,12 +304,28 @@ impl Env<ItemStack> for World<'_> {
 
 /// `PackagePortTarget.ChainConveyorFrogportTarget.register`: a Frogport at `port_offset` (the
 /// port's offset from the conveyor) tells the conveyor its address and where it works.
-pub fn register_port(host: &dyn Host, conveyor: Pos, port_offset: Pos, target: &Target, filter: &str) {
+pub fn register_port(
+    host: &dyn Host,
+    conveyor: Pos,
+    port_offset: Pos,
+    target: &Target,
+    filter: &str,
+) {
     let now = game_time(host);
     with_conveyor(host, conveyor, |rt| {
-        rt.conveyor.routing.receive_port_info(filter, target.connection.unwrap_or([0, 0, 0]));
-        let port = Port { position: target.chain_pos, connection: target.connection, filter: filter.to_owned() };
-        let map = if target.connection.is_none() { &mut rt.conveyor.loop_ports } else { &mut rt.conveyor.travel_ports };
+        rt.conveyor
+            .routing
+            .receive_port_info(filter, target.connection.unwrap_or([0, 0, 0]));
+        let port = Port {
+            position: target.chain_pos,
+            connection: target.connection,
+            filter: filter.to_owned(),
+        };
+        let map = if target.connection.is_none() {
+            &mut rt.conveyor.loop_ports
+        } else {
+            &mut rt.conveyor.travel_ports
+        };
         if map.get(&port_offset) != Some(&port) {
             map.insert(port_offset, port);
         }
@@ -299,7 +335,12 @@ pub fn register_port(host: &dyn Host, conveyor: Pos, port_offset: Pos, target: &
 
 /// `register`'s jump to the opposite chain when the conveyor turns the other way: the port's new
 /// target (the caller saves it), after the old registration is taken off.
-pub fn jump_if_reversed(host: &dyn Host, port: Pos, target: &Target, filter: &str) -> Option<Target> {
+pub fn jump_if_reversed(
+    host: &dyn Host,
+    port: Pos,
+    target: &Target,
+    filter: &str,
+) -> Option<Target> {
     let connection = target.connection?;
     let conveyor = offset_pos(port, target.relative_pos);
     let entity = host.mod_block_entity(conveyor)?;
@@ -309,7 +350,16 @@ pub fn jump_if_reversed(host: &dyn Host, port: Pos, target: &Target, filter: &st
     if host.block(offset_pos(conveyor, connection)) != ID {
         return None;
     }
-    deregister_port(host, conveyor, [-target.relative_pos[0], -target.relative_pos[1], -target.relative_pos[2]], filter);
+    deregister_port(
+        host,
+        conveyor,
+        [
+            -target.relative_pos[0],
+            -target.relative_pos[1],
+            -target.relative_pos[2],
+        ],
+        filter,
+    );
     Some(jumped)
 }
 
@@ -319,14 +369,23 @@ pub fn deregister_port(host: &dyn Host, conveyor: Pos, port_offset: Pos, filter:
         rt.conveyor.loop_ports.remove(&port_offset);
         rt.conveyor.travel_ports.remove(&port_offset);
         rt.ports_seen.remove(&port_offset);
-        rt.conveyor.routing.entries_by_distance.retain(|e| !(e.end_of_route && e.port == filter));
+        rt.conveyor
+            .routing
+            .entries_by_distance
+            .retain(|e| !(e.end_of_route && e.port == filter));
         rt.conveyor.routing.changed = true;
     });
 }
 
 /// `ChainConveyorFrogportTarget.export`: puts a box on the conveyor at `target`; with `simulate`
 /// only asks whether it would be taken.
-pub fn export_from_port(host: &mut dyn Host, conveyor: Pos, target: &Target, item: &ItemStack, simulate: bool) -> bool {
+pub fn export_from_port(
+    host: &mut dyn Host,
+    conveyor: Pos,
+    target: &Target,
+    item: &ItemStack,
+    simulate: bool,
+) -> bool {
     let rpm = speed_at(&*host, conveyor);
     let boxed = Package {
         position: target.chain_pos,
@@ -363,7 +422,8 @@ pub fn export_from_port(host: &mut dyn Host, conveyor: Pos, target: &Target, ite
     if simulate && taken {
         if let Some(connection) = target.connection {
             let other = offset_pos(conveyor, connection);
-            return with_conveyor(&*host, other, |rt| rt.conveyor.can_accept_more()).unwrap_or(false);
+            return with_conveyor(&*host, other, |rt| rt.conveyor.can_accept_more())
+                .unwrap_or(false);
         }
     }
     taken
@@ -399,7 +459,11 @@ pub fn candidates_near(host: &dyn Host, pos: Pos) -> Vec<Candidate> {
 pub fn exact_location(host: &dyn Host, port: Pos, target: &Target) -> Option<[f64; 3]> {
     let conveyor = offset_pos(port, target.relative_pos);
     let entity = host.mod_block_entity(conveyor)?;
-    let origin = [f64::from(conveyor[0]), f64::from(conveyor[1]), f64::from(conveyor[2])];
+    let origin = [
+        f64::from(conveyor[0]),
+        f64::from(conveyor[1]),
+        f64::from(conveyor[2]),
+    ];
     let relative = match target.connection {
         None => rules::loop_position(target.chain_pos),
         Some(connection) => {
@@ -407,7 +471,11 @@ pub fn exact_location(host: &dyn Host, port: Pos, target: &Target) -> Option<[f6
             rules::travel_position(&stats, target.chain_pos)
         }
     };
-    Some([origin[0] + relative[0], origin[1] + relative[1], origin[2] + relative[2]])
+    Some([
+        origin[0] + relative[0],
+        origin[1] + relative[1],
+        origin[2] + relative[2],
+    ])
 }
 
 // --- the hooks ---------------------------------------------------------------------------------
@@ -421,7 +489,11 @@ impl Hooks for Conveyors {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), kinetic::new_entity()))
     }
 
@@ -452,9 +524,19 @@ impl Hooks for Conveyors {
         rt.last_tick = now;
 
         // The shaft: a conveyor's chains join its network.
-        let links: Vec<Pos> = rt.conveyor.connections.iter().map(|c| offset_pos(pos, *c)).collect();
-        let node = Node { impact: 1.0, ..Node::passive(Kind::chain_conveyor()) };
-        let Some((rpm, changed)) = kinetic::tick_linked(host, pos, event.entity, node, Some(&links)) else {
+        let links: Vec<Pos> = rt
+            .conveyor
+            .connections
+            .iter()
+            .map(|c| offset_pos(pos, *c))
+            .collect();
+        let node = Node {
+            impact: 1.0,
+            ..Node::passive(Kind::chain_conveyor())
+        };
+        let Some((rpm, changed)) =
+            kinetic::tick_linked(host, pos, event.entity, node, Some(&links))
+        else {
             return; // The network jammed and the block broke.
         };
 
@@ -469,15 +551,28 @@ impl Hooks for Conveyors {
                 }
                 let valid = host.block(target) == ID
                     && host.mod_block_entity(target).is_some_and(|e| {
-                        connections_of(&e.nbt).contains(&[-connection[0], -connection[1], -connection[2]])
+                        connections_of(&e.nbt).contains(&[
+                            -connection[0],
+                            -connection[1],
+                            -connection[2],
+                        ])
                     });
                 if !valid {
-                    dropped.extend(rt.conveyor.remove_connection(connection).unwrap_or_default());
+                    dropped.extend(
+                        rt.conveyor
+                            .remove_connection(connection)
+                            .unwrap_or_default(),
+                    );
                     rt.dirty = true;
                 }
             }
             // Ports that stopped registering are forgotten.
-            let stale: Vec<Pos> = rt.ports_seen.iter().filter(|(_, seen)| now - **seen > 100).map(|(p, _)| *p).collect();
+            let stale: Vec<Pos> = rt
+                .ports_seen
+                .iter()
+                .filter(|(_, seen)| now - **seen > 100)
+                .map(|(p, _)| *p)
+                .collect();
             for port in stale {
                 rt.ports_seen.remove(&port);
                 rt.conveyor.loop_ports.remove(&port);
@@ -507,7 +602,10 @@ impl Hooks for Conveyors {
 
         // The packages.
         let tick = {
-            let mut world = World { host: &mut *host, pos };
+            let mut world = World {
+                host: &mut *host,
+                pos,
+            };
             rt.conveyor.tick(rpm, &mut world)
         };
         for (connection, boxed) in tick.handoffs {
@@ -520,7 +618,9 @@ impl Hooks for Conveyors {
         for (connection, boxed) in tick.flips {
             let other = offset_pos(pos, connection);
             with_conveyor(&*host, other, |neighbour| {
-                neighbour.conveyor.add_travelling(boxed, [-connection[0], -connection[1], -connection[2]]);
+                neighbour
+                    .conveyor
+                    .add_travelling(boxed, [-connection[0], -connection[1], -connection[2]]);
                 neighbour.dirty = true;
             });
         }
@@ -529,7 +629,8 @@ impl Hooks for Conveyors {
         }
 
         // Saved when something changed, and now and then while boxes move.
-        let moving = !rt.conveyor.looping.is_empty() || rt.conveyor.travelling.values().any(|b| !b.is_empty());
+        let moving = !rt.conveyor.looping.is_empty()
+            || rt.conveyor.travelling.values().any(|b| !b.is_empty());
         let due = moving && now - rt.saved_at >= 20;
         let mut saved = false;
         if tick.changed || rt.dirty || due {
@@ -552,21 +653,33 @@ impl Hooks for Conveyors {
         });
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = kinetic::update_tag(event.entity);
         for key in [CONNECTIONS, TRAVELLING, LOOPING] {
-            tag.insert(key.into(), util::get(nbt, key).cloned().unwrap_or_else(|| Tag::List(Vec::new())));
+            tag.insert(
+                key.into(),
+                util::get(nbt, key)
+                    .cloned()
+                    .unwrap_or_else(|| Tag::List(Vec::new())),
+            );
         }
         tag.insert(SINCE.into(), Tag::Long(util::long(nbt, SINCE)));
         Some(tag)
     }
 
     /// `createRenderBoundingBox`: the block grown by 3, and out to the conveyors it is chained to.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != ID {
             return;
         }
@@ -608,7 +721,11 @@ impl Hooks for Conveyors {
         let reversed = rpm < 0.0;
         for connection in &conveyor.connections {
             let stats = rules::connection_stats(*connection, reversed);
-            let direction = [stats.end[0] - stats.start[0], stats.end[1] - stats.start[1], stats.end[2] - stats.start[2]];
+            let direction = [
+                stats.end[0] - stats.start[0],
+                stats.end[1] - stats.start[1],
+                stats.end[2] - stats.start[2],
+            ];
             let yaw = direction[0].atan2(direction[2]).to_degrees() as f32;
             draw.push();
             draw.rotate_about(UP, yaw, CENTRE);
@@ -632,7 +749,13 @@ impl Hooks for Conveyors {
             let yaw = direction[0].atan2(direction[1]).to_degrees() as f32 - 90.0;
             for boxed in boxes {
                 let along = (boxed.position + distance_per_tick * elapsed).min(stats.chain_length);
-                draw_box(host, draw, &boxed.item, rules::travel_position(&stats, along), yaw);
+                draw_box(
+                    host,
+                    draw,
+                    &boxed.item,
+                    rules::travel_position(&stats, along),
+                    yaw,
+                );
             }
         }
     }
@@ -664,7 +787,10 @@ impl Hooks for Conveyors {
                     util::spawn_item(host, util::centre(pos), &rest, [0.0; 3], 0);
                 }
             }
-            host.action_bar(player.uuid, Text::literal("Too close to another chain conveyor".to_owned()));
+            host.action_bar(
+                player.uuid,
+                Text::literal("Too close to another chain conveyor".to_owned()),
+            );
         }
     }
 
@@ -675,11 +801,14 @@ impl Hooks for Conveyors {
             return Flow::Continue;
         }
         let dimension = host.dimension().to_owned();
-        let creative = host.acting_player().is_some_and(|p| p.game_mode == util::CREATIVE);
+        let creative = host
+            .acting_player()
+            .is_some_and(|p| p.game_mode == util::CREATIVE);
         let Some(entity) = host.mod_block_entity(pos) else {
             return Flow::Continue;
         };
-        let mut conveyor = with_map(|map| map.remove(&(dimension.clone(), pos))).map_or_else(|| read(&entity.nbt), |rt| rt.conveyor);
+        let mut conveyor = with_map(|map| map.remove(&(dimension.clone(), pos)))
+            .map_or_else(|| read(&entity.nbt), |rt| rt.conveyor);
         let at = util::centre(pos);
         for boxed in conveyor.looping.drain(..) {
             util::spawn_item(host, at, &boxed.item, [0.0; 3], 10);
@@ -692,10 +821,19 @@ impl Hooks for Conveyors {
             // `chainDestroyed` (the cost comes back as chains) and `removeConnectionTo` on the other end.
             let cost = rules::chain_cost(*connection);
             if !creative {
-                let chains = ItemStack { item: CHAIN.into(), count: cost as u32, damage: 0, extra: None };
+                let chains = ItemStack {
+                    item: CHAIN.into(),
+                    count: cost as u32,
+                    damage: 0,
+                    extra: None,
+                };
                 util::spawn_item(host, at, &chains, [0.0; 3], 0);
             }
-            remove_connection_at(host, other, [-connection[0], -connection[1], -connection[2]]);
+            remove_connection_at(
+                host,
+                other,
+                [-connection[0], -connection[1], -connection[2]],
+            );
         }
         Flow::Continue
     }
@@ -731,17 +869,34 @@ impl Hooks for Conveyors {
             host.action_bar(player.uuid, Text::literal("Selection cleared".to_owned()));
             return Flow::Cancel;
         }
-        let first = selections().get(&player.uuid).filter(|(dim, _, _)| *dim == dimension).map(|(_, p, _)| *p);
+        let first = selections()
+            .get(&player.uuid)
+            .filter(|(dim, _, _)| *dim == dimension)
+            .map(|(_, p, _)| *p);
         let Some(first) = first.filter(|first| host.block(*first) == ID) else {
             selections().insert(player.uuid, (dimension, pos, is_wrench));
-            host.action_bar(player.uuid, Text::literal(if is_wrench { "Select the conveyor the chain goes to" } else { "Select the second conveyor" }.to_owned()));
+            host.action_bar(
+                player.uuid,
+                Text::literal(
+                    if is_wrench {
+                        "Select the conveyor the chain goes to"
+                    } else {
+                        "Select the second conveyor"
+                    }
+                    .to_owned(),
+                ),
+            );
             return Flow::Cancel;
         };
         selections().remove(&player.uuid);
         if first == pos {
             return Flow::Cancel;
         }
-        let line = if is_wrench { disconnect(host, &player, first, pos) } else { connect(host, &player, first, pos) };
+        let line = if is_wrench {
+            disconnect(host, &player, first, pos)
+        } else {
+            connect(host, &player, first, pos)
+        };
         host.action_bar(player.uuid, Text::literal(line));
         Flow::Cancel
     }
@@ -755,7 +910,12 @@ fn selections() -> MutexGuard<'static, BTreeMap<u128, (String, Pos, bool)>> {
 
 /// `validateAndConnect` and `ChainConveyorConnectionPacket.applySettings`: joins `first` and
 /// `second`. The line to show the player.
-fn connect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, first: Pos, second: Pos) -> String {
+fn connect(
+    host: &mut dyn Host,
+    player: &crate::compat::NativeServerPlayer,
+    first: Pos,
+    second: Pos,
+) -> String {
     let Some(entity) = host.mod_block_entity(second) else {
         return "Invalid conveyors".to_owned();
     };
@@ -769,7 +929,11 @@ fn connect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, firs
     if connections_of(&first_entity.nbt).len() >= rules::MAX_CONNECTIONS {
         return rules::Reject::CannotAddMoreConnections.text().to_owned();
     }
-    let offset = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
+    let offset = [
+        second[0] - first[0],
+        second[1] - first[1],
+        second[2] - first[2],
+    ];
     let cost = rules::chain_cost(offset) as u32;
     if player.game_mode != util::CREATIVE {
         let taken = host.take_items(CHAIN, cost);
@@ -782,26 +946,54 @@ fn connect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, firs
     }
     add_connection(host, first, offset);
     add_connection(host, second, [-offset[0], -offset[1], -offset[2]]);
-    host.play_sound("minecraft:block.chain.place", util::centre(second), 4, 1.0, 0.8);
+    host.play_sound(
+        "minecraft:block.chain.place",
+        util::centre(second),
+        4,
+        1.0,
+        0.8,
+    );
     format!("Connected ({cost} chains)")
 }
 
 /// The Wrench on a second conveyor: takes the chain between two off and returns its chains.
-fn disconnect(host: &mut dyn Host, player: &crate::compat::NativeServerPlayer, first: Pos, second: Pos) -> String {
-    let offset = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
-    let joined = host.mod_block_entity(first).is_some_and(|e| connections_of(&e.nbt).contains(&offset));
+fn disconnect(
+    host: &mut dyn Host,
+    player: &crate::compat::NativeServerPlayer,
+    first: Pos,
+    second: Pos,
+) -> String {
+    let offset = [
+        second[0] - first[0],
+        second[1] - first[1],
+        second[2] - first[2],
+    ];
+    let joined = host
+        .mod_block_entity(first)
+        .is_some_and(|e| connections_of(&e.nbt).contains(&offset));
     if !joined {
         return "Those conveyors aren't joined".to_owned();
     }
     if player.game_mode != util::CREATIVE {
-        let chains = ItemStack { item: CHAIN.into(), count: rules::chain_cost(offset) as u32, damage: 0, extra: None };
+        let chains = ItemStack {
+            item: CHAIN.into(),
+            count: rules::chain_cost(offset) as u32,
+            damage: 0,
+            extra: None,
+        };
         if let Some(rest) = host.give_stack(player.uuid, chains) {
             util::spawn_item(host, player.position, &rest, [0.0; 3], 0);
         }
     }
     remove_connection_at(host, first, offset);
     remove_connection_at(host, second, [-offset[0], -offset[1], -offset[2]]);
-    host.play_sound("minecraft:block.chain.break", util::centre(second), 4, 1.0, 1.0);
+    host.play_sound(
+        "minecraft:block.chain.break",
+        util::centre(second),
+        4,
+        1.0,
+        1.0,
+    );
     "Chain removed".to_owned()
 }
 
@@ -848,7 +1040,11 @@ fn remove_connection_at(host: &mut dyn Host, pos: Pos, offset: Pos) {
 
 /// A chain: two crossed strips of the chain texture along `stats`, in steps of a block.
 fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats: &Stats) {
-    let d = [stats.end[0] - stats.start[0], stats.end[1] - stats.start[1], stats.end[2] - stats.start[2]];
+    let d = [
+        stats.end[0] - stats.start[0],
+        stats.end[1] - stats.start[1],
+        stats.end[2] - stats.start[2],
+    ];
     let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if norm < 1e-6 {
         return;
@@ -880,7 +1076,12 @@ fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats:
         };
         for (across, u0) in [(side, 0.0f32), (up, 3.0f32)] {
             let uv = [u0, 0.0, u0 + 3.0, v1];
-            let quad = [at(to, across, -radius), at(from, across, -radius), at(from, across, radius), at(to, across, radius)];
+            let quad = [
+                at(to, across, -radius),
+                at(from, across, -radius),
+                at(from, across, radius),
+                at(to, across, radius),
+            ];
             host.draw_quad(draw, SPRITE, quad, uv, 0xFF_FFFF);
             // And the back of it.
             let back = [quad[3], quad[2], quad[1], quad[0]];
@@ -890,10 +1091,20 @@ fn draw_chain(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, stats:
 }
 
 /// A package hanging at `at` (block-local, where the chain holds it), turned `yaw` degrees.
-fn draw_box(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, item: &ItemStack, at: [f64; 3], yaw: f32) {
+fn draw_box(
+    host: &dyn Host,
+    draw: &mut crate::compat::BlockEntityDraw,
+    item: &ItemStack,
+    at: [f64; 3],
+    yaw: f32,
+) {
     let hook = super::package::style_hook(&item.item);
     draw.push();
-    draw.translate([at[0] as f32, at[1] as f32 - hook + 7.0 / 16.0 - 0.1, at[2] as f32]);
+    draw.translate([
+        at[0] as f32,
+        at[1] as f32 - hook + 7.0 / 16.0 - 0.1,
+        at[2] as f32,
+    ]);
     draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
     draw.scale([1.49; 3]);
     host.draw_item(draw, item, DisplayContext::Fixed, None, 0);
@@ -905,7 +1116,12 @@ mod tests {
     use super::*;
 
     fn stack(item: &str) -> ItemStack {
-        ItemStack { item: item.into(), count: 1, damage: 0, extra: None }
+        ItemStack {
+            item: item.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        }
     }
 
     #[test]
@@ -920,7 +1136,9 @@ mod tests {
             just_flipped: false,
         };
         conveyor.looping.push(boxed(33.5));
-        conveyor.travelling.insert([10, 0, 0], vec![boxed(2.25), boxed(4.0)]);
+        conveyor
+            .travelling
+            .insert([10, 0, 0], vec![boxed(2.25), boxed(4.0)]);
         let mut nbt = Compound::new();
         for (key, value) in diff(&nbt, &conveyor, 99) {
             util::put(&mut nbt, key, value);
@@ -937,9 +1155,15 @@ mod tests {
     #[test]
     fn a_package_keeps_its_address_through_saving() {
         let mut item = stack("create:cardboard_package_12x12");
-        item.data_mut().set_other("create:package_address", Some(Tag::String("depot".into())));
+        item.data_mut()
+            .set_other("create:package_address", Some(Tag::String("depot".into())));
         let mut conveyor: Conveyor<ItemStack> = Conveyor::default();
-        conveyor.looping.push(Package { position: 10.0, address: "depot".into(), item, just_flipped: false });
+        conveyor.looping.push(Package {
+            position: 10.0,
+            address: "depot".into(),
+            item,
+            just_flipped: false,
+        });
         let mut nbt = Compound::new();
         for (key, value) in diff(&nbt, &conveyor, 1) {
             util::put(&mut nbt, key, value);
@@ -957,7 +1181,11 @@ mod tests {
     #[test]
     fn an_empty_entity_reads_as_a_conveyor_with_nothing() {
         let conveyor = read(&Compound::new());
-        assert!(conveyor.connections.is_empty() && conveyor.looping.is_empty() && conveyor.travelling.is_empty());
+        assert!(
+            conveyor.connections.is_empty()
+                && conveyor.looping.is_empty()
+                && conveyor.travelling.is_empty()
+        );
     }
 
     // --- the glue, run against a world double -------------------------------------------------------
@@ -982,7 +1210,11 @@ mod tests {
         fn mod_block_entity(&self, pos: Pos) -> Option<crate::compat::ModBlockEntity> {
             self.entities.get(&pos).cloned()
         }
-        fn change_mod_block_entity(&mut self, pos: Pos, change: &mut dyn FnMut(&mut crate::compat::ModBlockEntity)) -> bool {
+        fn change_mod_block_entity(
+            &mut self,
+            pos: Pos,
+            change: &mut dyn FnMut(&mut crate::compat::ModBlockEntity),
+        ) -> bool {
             self.entities.get_mut(&pos).map(|e| change(e)).is_some()
         }
         fn chunk_is_loaded(&self, _: &str, _: [i32; 2]) -> bool {
@@ -999,7 +1231,11 @@ mod tests {
         fn conveyor(&mut self, pos: Pos, connection: Pos) {
             let mut conveyor: Conveyor<ItemStack> = Conveyor::default();
             conveyor.connections.insert(connection);
-            let mut entity = crate::compat::ModBlockEntity { id: ID.into(), nbt: kinetic::new_entity(), ..Default::default() };
+            let mut entity = crate::compat::ModBlockEntity {
+                id: ID.into(),
+                nbt: kinetic::new_entity(),
+                ..Default::default()
+            };
             store(&mut entity, &conveyor, 0);
             self.blocks.insert(pos, ID.into());
             self.entities.insert(pos, entity);
@@ -1010,7 +1246,13 @@ mod tests {
         fn tick(&mut self, pos: Pos) {
             // The engine lends the entity to its tick: it is not in the world meanwhile.
             let mut entity = self.entities.remove(&pos).expect("a conveyor");
-            Conveyors.block_entity_tick(self, &mut BlockEntityTickEvent { pos, entity: &mut entity });
+            Conveyors.block_entity_tick(
+                self,
+                &mut BlockEntityTickEvent {
+                    pos,
+                    entity: &mut entity,
+                },
+            );
             self.entities.insert(pos, entity);
         }
     }
@@ -1026,9 +1268,18 @@ mod tests {
         world.blocks.insert(port, super::super::frogport::ID.into());
         world.entities.insert(
             port,
-            crate::compat::ModBlockEntity { id: super::super::frogport::ID.into(), items: vec![None; 18], ..Default::default() },
+            crate::compat::ModBlockEntity {
+                id: super::super::frogport::ID.into(),
+                items: vec![None; 18],
+                ..Default::default()
+            },
         );
-        let target = Target { relative_pos: [-2, 1, 0], chain_pos: 90.0, connection: None, flipped: false };
+        let target = Target {
+            relative_pos: [-2, 1, 0],
+            chain_pos: 90.0,
+            connection: None,
+            flipped: false,
+        };
         let boxed = Package {
             position: start,
             address: "depot".into(),
@@ -1036,7 +1287,12 @@ mod tests {
             just_flipped: false,
         };
         let motor_at = [a[0], a[1] - 1, a[2]];
-        let node = Node { kind: Kind::Motor(create_kinetics::Dir::Up), generated: rpm, capacity: 16384.0, impact: 0.0 };
+        let node = Node {
+            kind: Kind::Motor(create_kinetics::Dir::Up),
+            generated: rpm,
+            capacity: 16384.0,
+            impact: 0.0,
+        };
         for t in 0..4000 {
             CLOCK.with(|c| c.set(clock + t));
             {
@@ -1048,7 +1304,8 @@ mod tests {
                 register_port(&world, b, [2, -1, 0], &target, "depot");
             }
             if t == 50 {
-                with_conveyor(&world, a, |rt| rt.conveyor.add_looping(boxed.clone())).expect("the conveyor is in memory");
+                with_conveyor(&world, a, |rt| rt.conveyor.add_looping(boxed.clone()))
+                    .expect("the conveyor is in memory");
             }
             if a_first {
                 world.tick(a);
@@ -1062,7 +1319,13 @@ mod tests {
             }
         }
         let seen = with_map(|map| {
-            map.get(&(GLUE_DIM.to_owned(), a)).map(|rt| (rt.conveyor.looping.len(), rt.conveyor.routing.clone(), rt.conveyor.connections.clone()))
+            map.get(&(GLUE_DIM.to_owned(), a)).map(|rt| {
+                (
+                    rt.conveyor.looping.len(),
+                    rt.conveyor.routing.clone(),
+                    rt.conveyor.connections.clone(),
+                )
+            })
         });
         panic!("a first {a_first} link {link:?} rpm {rpm} start {start}: not caught; a: {seen:?}");
     }
@@ -1074,7 +1337,14 @@ mod tests {
             for rpm in [16.0, -16.0, 64.0, 256.0] {
                 for (first, start) in [(true, 0.0), (false, 200.0)] {
                     x += 100;
-                    glue_run(first, [x, 64, 9000], link, rpm, start, i64::from(x) * 7 + i64::from(first));
+                    glue_run(
+                        first,
+                        [x, 64, 9000],
+                        link,
+                        rpm,
+                        start,
+                        i64::from(x) * 7 + i64::from(first),
+                    );
                 }
             }
         }

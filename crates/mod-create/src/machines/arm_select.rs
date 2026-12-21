@@ -9,12 +9,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::arm_points::{self as points, Selection};
 use crate::compat::TextExt;
 use crate::compat::{
     EquipmentSlot, Flow, Hooks, Host, LeftClickBlockEvent, ParticleOptions, PlaceBlockEvent,
     RightClickBlockEvent, ServerTickEvent, ServerTickPhase, Text,
 };
+use create_kinetics::rules::arm_points::{self as points, Selection};
 
 use super::arm::{ID, POINTS, points_tag};
 use super::arm_world::classify_at;
@@ -37,14 +37,18 @@ pub fn hooks() -> Box<dyn Hooks> {
 static TICKS: AtomicI64 = AtomicI64::new(0);
 
 /// Each player's `currentSelection`.
-static SELECTIONS: LazyLock<Mutex<HashMap<u128, Selection>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SELECTIONS: LazyLock<Mutex<HashMap<u128, Selection>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn selections() -> std::sync::MutexGuard<'static, HashMap<u128, Selection>> {
-    SELECTIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    SELECTIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn holds_arm(host: &dyn Host, uuid: u128) -> bool {
-    host.player_equipment(uuid, EquipmentSlot::MainHand).is_some_and(|s| &*s.item == ID)
+    host.player_equipment(uuid, EquipmentSlot::MainHand)
+        .is_some_and(|s| &*s.item == ID)
 }
 
 fn say(host: &mut dyn Host, uuid: u128, line: String, color: u32) {
@@ -67,7 +71,10 @@ impl Hooks for Select {
             return Flow::Cancel;
         }
         let ty = classify_at(&*host, pos);
-        let chosen = selections().entry(player.uuid).or_default().right_click(pos, ty);
+        let chosen = selections()
+            .entry(player.uuid)
+            .or_default()
+            .right_click(pos, ty);
         let Some((_, mode)) = chosen else {
             return Flow::Continue;
         };
@@ -86,7 +93,9 @@ impl Hooks for Select {
         if !holds_arm(&*host, player.uuid) {
             return Flow::Continue;
         }
-        let forgot = selections().get_mut(&player.uuid).is_some_and(|s| s.left_click(event.pos));
+        let forgot = selections()
+            .get_mut(&player.uuid)
+            .is_some_and(|s| s.left_click(event.pos));
         if forgot || classify_at(&*host, event.pos).is_some() {
             return Flow::Cancel;
         }
@@ -118,7 +127,10 @@ impl Hooks for Select {
     /// The selection ends when the arm leaves the hand (`currentItem = null`); until then the chosen
     /// blocks are marked with dust (Create outlines them) in the colour of their mode.
     fn server_tick(&self, host: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        let ServerTickPhase::ServerTickStart { world_running: true } = event.phase else {
+        let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        else {
             return;
         };
         let now = TICKS.fetch_add(1, Ordering::Relaxed);
@@ -131,13 +143,18 @@ impl Hooks for Select {
                 selections().remove(&uuid);
                 continue;
             }
-            let marked = selections().get(&uuid).map(|s| s.points.clone()).unwrap_or_default();
+            let marked = selections()
+                .get(&uuid)
+                .map(|s| s.points.clone())
+                .unwrap_or_default();
             for point in marked {
-                let [r, g, b] = [16, 8, 0].map(|shift| ((point.mode.color() >> shift) & 0xFF) as f32 / 255.0);
+                let [r, g, b] =
+                    [16, 8, 0].map(|shift| ((point.mode.color() >> shift) & 0xFF) as f32 / 255.0);
                 let options = ParticleOptions::dust([r, g, b], 0.6);
                 for corner in 0..8 {
                     let at = [0, 1, 2].map(|axis| {
-                        f64::from(point.pos[axis]) + if corner >> axis & 1 == 0 { 0.02 } else { 0.98 }
+                        f64::from(point.pos[axis])
+                            + if corner >> axis & 1 == 0 { 0.02 } else { 0.98 }
                     });
                     host.send_particles_to(uuid, &options, None, at, [0.0; 3], 0.0, 1, false);
                 }

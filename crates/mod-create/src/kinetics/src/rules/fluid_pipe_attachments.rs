@@ -40,8 +40,12 @@ impl Partial {
         }
     }
 
-    pub const ALL: [Partial; 4] =
-        [Partial::Connection, Partial::RimConnector, Partial::Rim, Partial::Drain];
+    pub const ALL: [Partial; 4] = [
+        Partial::Connection,
+        Partial::RimConnector,
+        Partial::Rim,
+        Partial::Drain,
+    ];
 }
 
 /// `FluidTransportBehaviour.AttachmentTypes`.
@@ -141,9 +145,14 @@ pub enum Beside {
     Other,
     /// A `FluidPipeBlock`, whether it carries a bracket, and its straight axis
     /// (`FluidPropagator.getStraightPipeAxis`).
-    Pipe { bracket: bool, straight: Option<Axis> },
+    Pipe {
+        bracket: bool,
+        straight: Option<Axis>,
+    },
     /// An `EncasedPipeBlock`, and whether its side facing the block is open.
-    Encased { open_toward_us: bool },
+    Encased {
+        open_toward_us: bool,
+    },
     Glass(Axis),
     Valve(Axis),
     Smart(Axis),
@@ -176,7 +185,12 @@ fn base(own: &Block, side: Dir, beside: Beside, capability: bool) -> Attachment 
     if beside == Beside::Pump(side.opposite()) {
         return Attachment::None;
     }
-    if matches!(beside, Beside::Encased { open_toward_us: true }) {
+    if matches!(
+        beside,
+        Beside::Encased {
+            open_toward_us: true
+        }
+    ) {
         return Attachment::Rim;
     }
     if capability {
@@ -207,8 +221,10 @@ fn pipe(sides: &Sides, encased: bool, side: Dir, beside: Beside, base: Attachmen
             Beside::Pump(facing) => facing.axis() == side.axis(),
             _ => false,
         };
-        if !matches!(beside, Beside::Pipe { .. } | Beside::Encased { .. } | Beside::Glass(_))
-            && other_flows_toward_us
+        if !matches!(
+            beside,
+            Beside::Pipe { .. } | Beside::Encased { .. } | Beside::Glass(_)
+        ) && other_flows_toward_us
         {
             return Attachment::DetailedConnection;
         }
@@ -274,7 +290,11 @@ pub fn attachment(own: &Block, side: Dir, beside: Beside, capability: bool) -> A
 /// junction of a tee or a cross, is capped with the casing. Only a `FluidPipeBlock` has one.
 pub fn draws_casing(sides: &Sides) -> bool {
     Axis::ALL.into_iter().any(|axis| {
-        Dir::ALL.into_iter().filter(|d| d.axis() != axis && sides[*d as usize]).count() > 2
+        Dir::ALL
+            .into_iter()
+            .filter(|d| d.axis() != axis && sides[*d as usize])
+            .count()
+            > 2
     })
 }
 
@@ -287,7 +307,10 @@ pub struct Rims {
 }
 
 impl Rims {
-    pub const NONE: Rims = Rims { attachments: [Attachment::None; 6], casing: false };
+    pub const NONE: Rims = Rims {
+        attachments: [Attachment::None; 6],
+        casing: false,
+    };
 }
 
 /// What the block entity saves: one byte per side, then the casing as 0 or 1.
@@ -305,7 +328,10 @@ pub fn decode(bytes: &[u8]) -> Option<Rims> {
     for (slot, id) in attachments.iter_mut().zip(bytes) {
         *slot = Attachment::from_id(*id)?;
     }
-    Some(Rims { attachments, casing: bytes[6] != 0 })
+    Some(Rims {
+        attachments,
+        casing: bytes[6] != 0,
+    })
 }
 
 /// `AllPartialModels.FLUID_PIPE_CASING`.
@@ -313,7 +339,11 @@ pub const CASING_MODEL: &str = "create:block/fluid_pipe/casing";
 
 /// `AllPartialModels.PIPE_ATTACHMENTS` for `partial` on `side`.
 pub fn partial_model(partial: Partial, side: Dir) -> String {
-    format!("create:block/fluid_pipe/{}/{}", partial.folder(), side.name())
+    format!(
+        "create:block/fluid_pipe/{}/{}",
+        partial.folder(),
+        side.name()
+    )
 }
 
 /// Every model the pipes can draw, for the `standalone_models` hook.
@@ -344,8 +374,8 @@ pub fn models(rims: &Rims) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::fluid_pipe::axis_sides;
+    use super::*;
 
     fn sides(open: &[Dir]) -> Sides {
         Dir::ALL.map(|d| open.contains(&d))
@@ -355,12 +385,18 @@ mod tests {
         Block::Pipe(axis_sides(axis))
     }
 
-    const PIPE: Beside = Beside::Pipe { bracket: false, straight: None };
+    const PIPE: Beside = Beside::Pipe {
+        bracket: false,
+        straight: None,
+    };
 
     #[test]
     fn a_side_that_is_closed_draws_nothing() {
         let own = pipe_along(Axis::X);
-        assert_eq!(attachment(&own, Dir::Up, Beside::Other, false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::Up, Beside::Other, false),
+            Attachment::None
+        );
         assert_eq!(attachment(&own, Dir::Up, PIPE, true), Attachment::None);
     }
 
@@ -375,16 +411,31 @@ mod tests {
     #[test]
     fn a_pipe_joined_to_a_pipe_along_its_run_gets_the_plain_connection() {
         let own = pipe_along(Axis::X);
-        let straight = Beside::Pipe { bracket: false, straight: Some(Axis::X) };
-        assert_eq!(attachment(&own, Dir::East, straight, false), Attachment::Connection);
-        assert_eq!(attachment(&own, Dir::West, PIPE, false), Attachment::Connection);
+        let straight = Beside::Pipe {
+            bracket: false,
+            straight: Some(Axis::X),
+        };
+        assert_eq!(
+            attachment(&own, Dir::East, straight, false),
+            Attachment::Connection
+        );
+        assert_eq!(
+            attachment(&own, Dir::West, PIPE, false),
+            Attachment::Connection
+        );
     }
 
     #[test]
     fn a_corner_joined_to_a_pipe_gets_the_detailed_connection() {
         let own = Block::Pipe(sides(&[Dir::East, Dir::Down]));
-        assert_eq!(attachment(&own, Dir::East, PIPE, false), Attachment::DetailedConnection);
-        assert_eq!(attachment(&own, Dir::Down, PIPE, false), Attachment::DetailedConnection);
+        assert_eq!(
+            attachment(&own, Dir::East, PIPE, false),
+            Attachment::DetailedConnection
+        );
+        assert_eq!(
+            attachment(&own, Dir::Down, PIPE, false),
+            Attachment::DetailedConnection
+        );
         // The sides it hasn't open stay empty.
         assert_eq!(attachment(&own, Dir::Up, PIPE, false), Attachment::None);
     }
@@ -393,13 +444,31 @@ mod tests {
     fn a_bracketed_pipe_beside_is_not_joined_across_its_run() {
         let own = pipe_along(Axis::X);
         // The neighbour runs along z: with its bracket on, the pipe doesn't join it.
-        let crossing = Beside::Pipe { bracket: true, straight: Some(Axis::Z) };
-        assert_eq!(attachment(&own, Dir::East, crossing, false), Attachment::Rim);
+        let crossing = Beside::Pipe {
+            bracket: true,
+            straight: Some(Axis::Z),
+        };
+        assert_eq!(
+            attachment(&own, Dir::East, crossing, false),
+            Attachment::Rim
+        );
         // Along x, or without the bracket, it does.
-        let along = Beside::Pipe { bracket: true, straight: Some(Axis::X) };
-        assert_eq!(attachment(&own, Dir::East, along, false), Attachment::Connection);
-        let bare = Beside::Pipe { bracket: false, straight: Some(Axis::Z) };
-        assert_eq!(attachment(&own, Dir::East, bare, false), Attachment::Connection);
+        let along = Beside::Pipe {
+            bracket: true,
+            straight: Some(Axis::X),
+        };
+        assert_eq!(
+            attachment(&own, Dir::East, along, false),
+            Attachment::Connection
+        );
+        let bare = Beside::Pipe {
+            bracket: false,
+            straight: Some(Axis::Z),
+        };
+        assert_eq!(
+            attachment(&own, Dir::East, bare, false),
+            Attachment::Connection
+        );
     }
 
     #[test]
@@ -413,12 +482,23 @@ mod tests {
     #[test]
     fn a_pipe_joins_a_valve_a_smart_pipe_and_a_pump_it_flows_into() {
         let own = pipe_along(Axis::X);
-        for beside in [Beside::Valve(Axis::X), Beside::Smart(Axis::X), Beside::Pump(Dir::East)] {
-            assert_eq!(attachment(&own, Dir::East, beside, false), Attachment::DetailedConnection);
+        for beside in [
+            Beside::Valve(Axis::X),
+            Beside::Smart(Axis::X),
+            Beside::Pump(Dir::East),
+        ] {
+            assert_eq!(
+                attachment(&own, Dir::East, beside, false),
+                Attachment::DetailedConnection
+            );
         }
         // Across them, they have no end toward it: a rim.
         let own = pipe_along(Axis::Y);
-        for beside in [Beside::Valve(Axis::X), Beside::Smart(Axis::Z), Beside::Pump(Dir::North)] {
+        for beside in [
+            Beside::Valve(Axis::X),
+            Beside::Smart(Axis::Z),
+            Beside::Pump(Dir::North),
+        ] {
             assert_eq!(attachment(&own, Dir::Up, beside, false), Attachment::Rim);
         }
     }
@@ -427,18 +507,28 @@ mod tests {
     fn a_pump_facing_the_pipe_leaves_its_open_side_a_detailed_connection() {
         let own = pipe_along(Axis::X);
         // The pump at the east side, its FACING pointing west at the pipe.
-        assert_eq!(attachment(&own, Dir::East, Beside::Pump(Dir::West), false), Attachment::DetailedConnection);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Pump(Dir::West), false),
+            Attachment::DetailedConnection
+        );
         // A side that wasn't open stays empty.
-        assert_eq!(attachment(&own, Dir::Up, Beside::Pump(Dir::Down), false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::Up, Beside::Pump(Dir::Down), false),
+            Attachment::None
+        );
     }
 
     #[test]
     fn an_encased_pipe_beside_gives_a_rim_even_with_a_tank_behind_it() {
         let own = pipe_along(Axis::X);
-        let open = Beside::Encased { open_toward_us: true };
+        let open = Beside::Encased {
+            open_toward_us: true,
+        };
         assert_eq!(attachment(&own, Dir::East, open, true), Attachment::Rim);
         // Closed toward the pipe it is a wall, and a tank in it is a drain.
-        let closed = Beside::Encased { open_toward_us: false };
+        let closed = Beside::Encased {
+            open_toward_us: false,
+        };
         assert_eq!(attachment(&own, Dir::East, closed, false), Attachment::Rim);
         assert_eq!(attachment(&own, Dir::East, closed, true), Attachment::Drain);
     }
@@ -446,26 +536,56 @@ mod tests {
     #[test]
     fn an_encased_pipe_draws_only_a_drain() {
         let own = Block::Encased(axis_sides(Axis::X));
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, false),
+            Attachment::None
+        );
         assert_eq!(attachment(&own, Dir::East, PIPE, false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, true), Attachment::Drain);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, true),
+            Attachment::Drain
+        );
         // Its own pump-facing and closed sides are none either.
-        assert_eq!(attachment(&own, Dir::East, Beside::Pump(Dir::West), false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::Up, Beside::Other, true), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Pump(Dir::West), false),
+            Attachment::None
+        );
+        assert_eq!(
+            attachment(&own, Dir::Up, Beside::Other, true),
+            Attachment::None
+        );
     }
 
     #[test]
     fn a_glass_pipe_has_a_partial_rim_and_nothing_beside_a_pipe_or_its_own_kind() {
         let own = Block::Glass(Axis::X);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, false), Attachment::PartialRim);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, false),
+            Attachment::PartialRim
+        );
         assert_eq!(attachment(&own, Dir::East, PIPE, false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Glass(Axis::X), false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Smart(Axis::X), false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Valve(Axis::X), false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Glass(Axis::X), false),
+            Attachment::None
+        );
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Smart(Axis::X), false),
+            Attachment::None
+        );
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Valve(Axis::X), false),
+            Attachment::None
+        );
         // A glass pipe along another axis is not in line: the rim shows.
-        assert_eq!(attachment(&own, Dir::East, Beside::Glass(Axis::Z), false), Attachment::PartialRim);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Glass(Axis::Z), false),
+            Attachment::PartialRim
+        );
         // Past the glass pipe's own sides, nothing.
-        assert_eq!(attachment(&own, Dir::Up, Beside::Other, true), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::Up, Beside::Other, true),
+            Attachment::None
+        );
     }
 
     #[test]
@@ -479,37 +599,72 @@ mod tests {
     #[test]
     fn a_valve_draws_no_rim_but_a_drain() {
         let own = Block::Valve(Axis::X);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Glass(Axis::X), false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, true), Attachment::PartialDrain);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, false),
+            Attachment::None
+        );
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Glass(Axis::X), false),
+            Attachment::None
+        );
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, true),
+            Attachment::PartialDrain
+        );
     }
 
     #[test]
     fn a_smart_pipe_has_a_partial_rim_and_joins_a_glass_pipe_across_its_axis() {
         let own = Block::Smart(Axis::Z);
-        assert_eq!(attachment(&own, Dir::North, Beside::Other, false), Attachment::PartialRim);
+        assert_eq!(
+            attachment(&own, Dir::North, Beside::Other, false),
+            Attachment::PartialRim
+        );
         // A glass pipe beside a smart pipe (not a glass pipe itself): `PARTIAL_RIM` before the axis rule,
         // so even in line it shows its rim.
-        assert_eq!(attachment(&own, Dir::North, Beside::Glass(Axis::Z), false), Attachment::PartialRim);
+        assert_eq!(
+            attachment(&own, Dir::North, Beside::Glass(Axis::Z), false),
+            Attachment::PartialRim
+        );
         // A smart pipe in line with another: none.
-        assert_eq!(attachment(&own, Dir::North, Beside::Smart(Axis::Z), false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::North, Beside::Smart(Axis::Z), false),
+            Attachment::None
+        );
         // A pipe: none.
         assert_eq!(attachment(&own, Dir::North, PIPE, false), Attachment::None);
         // An encased pipe open to it: a partial rim.
-        let encased = Beside::Encased { open_toward_us: true };
-        assert_eq!(attachment(&own, Dir::North, encased, false), Attachment::PartialRim);
+        let encased = Beside::Encased {
+            open_toward_us: true,
+        };
+        assert_eq!(
+            attachment(&own, Dir::North, encased, false),
+            Attachment::PartialRim
+        );
     }
 
     #[test]
     fn a_pump_draws_only_a_drain() {
         let own = Block::Pump(Dir::East);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, false), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, false),
+            Attachment::None
+        );
         assert_eq!(attachment(&own, Dir::West, PIPE, false), Attachment::None);
-        assert_eq!(attachment(&own, Dir::East, Beside::Other, true), Attachment::Drain);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Other, true),
+            Attachment::Drain
+        );
         // Its sides off the axis are closed.
-        assert_eq!(attachment(&own, Dir::Up, Beside::Other, true), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::Up, Beside::Other, true),
+            Attachment::None
+        );
         // Another pump facing it joins end to end.
-        assert_eq!(attachment(&own, Dir::East, Beside::Pump(Dir::West), true), Attachment::None);
+        assert_eq!(
+            attachment(&own, Dir::East, Beside::Pump(Dir::West), true),
+            Attachment::None
+        );
     }
 
     #[test]
@@ -520,7 +675,13 @@ mod tests {
         assert!(draws_casing(&sides(&[Dir::East, Dir::West, Dir::Down])));
         // Three off the up axis: east, west and north.
         assert!(draws_casing(&sides(&[Dir::East, Dir::West, Dir::North])));
-        assert!(draws_casing(&sides(&[Dir::East, Dir::West, Dir::North, Dir::South, Dir::Up])));
+        assert!(draws_casing(&sides(&[
+            Dir::East,
+            Dir::West,
+            Dir::North,
+            Dir::South,
+            Dir::Up
+        ])));
         assert!(draws_casing(&[true; 6]));
         assert!(!draws_casing(&[false; 6]));
     }
@@ -539,7 +700,10 @@ mod tests {
             casing: true,
         };
         assert_eq!(decode(&encode(&rims)), Some(rims));
-        let last = Rims { attachments: [Attachment::PartialDrain; 6], casing: false };
+        let last = Rims {
+            attachments: [Attachment::PartialDrain; 6],
+            casing: false,
+        };
         assert_eq!(decode(&encode(&last)), Some(last));
         assert_eq!(decode(&[0; 6]), None);
         assert_eq!(decode(&[9, 0, 0, 0, 0, 0, 0]), None);

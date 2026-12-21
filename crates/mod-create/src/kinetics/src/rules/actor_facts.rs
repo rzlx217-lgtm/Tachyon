@@ -101,25 +101,16 @@ pub const GROWING_PLANT: &[&str] = &[
 ];
 
 /// `instanceof SugarCaneBlock`.
-pub const SUGAR_CANE: &[&str] = &[
-    "minecraft:sugar_cane",
-];
+pub const SUGAR_CANE: &[&str] = &["minecraft:sugar_cane"];
 
 /// `instanceof MushroomBlock`.
-pub const MUSHROOM: &[&str] = &[
-    "minecraft:brown_mushroom",
-    "minecraft:red_mushroom",
-];
+pub const MUSHROOM: &[&str] = &["minecraft:brown_mushroom", "minecraft:red_mushroom"];
 
 /// `instanceof CocoaBlock`.
-pub const COCOA: &[&str] = &[
-    "minecraft:cocoa",
-];
+pub const COCOA: &[&str] = &["minecraft:cocoa"];
 
 /// `instanceof SweetBerryBushBlock`.
-pub const SWEET_BERRY: &[&str] = &[
-    "minecraft:sweet_berry_bush",
-];
+pub const SWEET_BERRY: &[&str] = &["minecraft:sweet_berry_bush"];
 
 /// `instanceof FallingBlock`.
 pub const FALLING: &[&str] = &[
@@ -149,9 +140,7 @@ pub const FALLING: &[&str] = &[
 ];
 
 /// `instanceof FarmBlock`.
-pub const FARMLAND: &[&str] = &[
-    "minecraft:farmland",
-];
+pub const FARMLAND: &[&str] = &["minecraft:farmland"];
 
 /// `BlockTags.LEAVES` as a class: `LeavesBlock`.
 pub const LEAVES: &[&str] = &[
@@ -172,8 +161,7 @@ pub const LEAVES: &[&str] = &[
 ];
 
 /// `instanceof SpecialPlantable`.
-pub const SPECIAL_PLANTABLE: &[&str] = &[
-];
+pub const SPECIAL_PLANTABLE: &[&str] = &[];
 
 /// `IntegerProperty.getPossibleValues().size()` of a block's `age` property.
 pub const AGE_VALUES: &[(&str, i32)] = &[

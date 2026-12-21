@@ -48,18 +48,19 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow,
+    HearsProjectileImpactsEvent, Hooks, Host, InteractEntityEvent, ItemStack, LevelHost,
+    ParticleOptions, ParticleType, ProjectileImpactEvent, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
+use create_kinetics::Dir;
 use create_kinetics::rules::basin::HeatLevel;
 use create_kinetics::rules::burner::{self as rules, Burner, FuelType, SPECIAL_BURN_TIME};
-use mod_api::{BlockMetadata as _, HostBlockStates as _, RandomSource as _};
 use create_kinetics::rules::burner_effects as fx_rules;
 use create_kinetics::rules::burner_head as aim_rules;
-use create_kinetics::Dir;
-use crate::compat::{
-    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Flow, HearsProjectileImpactsEvent, Hooks, Host,
-    InteractEntityEvent, ItemStack, LevelHost, ParticleOptions, ParticleType, ProjectileImpactEvent, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
-};
+use mod_api::{BlockMetadata as _, HostBlockStates as _, RandomSource as _};
 
 use crate::util;
 
@@ -94,7 +95,18 @@ const FLAME: &str = "create:block/blaze_burner/flame";
 /// (`tools/content/burner.py` writes it, as `belts_ii.py` does for the belt's).
 const FLAME_SPRITES: &str = "create:block/blaze_burner/flame_sprites";
 pub const MODELS: [&str; 13] = [
-    INERT, IDLE, ACTIVE, SUPER, SUPER_ACTIVE, RODS, RODS_2, SUPER_RODS, SUPER_RODS_2, GOGGLES_MODEL, GOGGLES_SMALL, FLAME,
+    INERT,
+    IDLE,
+    ACTIVE,
+    SUPER,
+    SUPER_ACTIVE,
+    RODS,
+    RODS_2,
+    SUPER_RODS,
+    SUPER_RODS_2,
+    GOGGLES_MODEL,
+    GOGGLES_SMALL,
+    FLAME,
     FLAME_SPRITES,
 ];
 const CENTRE: [f32; 3] = [0.5; 3];
@@ -127,13 +139,17 @@ fn read(nbt: &Compound) -> Burner {
 /// Writes what differs: reaching a block entity mutably counts as a change.
 fn write(entity: &mut crate::compat::ModBlockEntity, old: Burner, new: Burner) {
     if old.fuel != new.fuel {
-        entity.nbt.insert(FUEL_LEVEL.into(), Tag::Int(new.fuel.ordinal()));
+        entity
+            .nbt
+            .insert(FUEL_LEVEL.into(), Tag::Int(new.fuel.ordinal()));
     }
     if old.remaining != new.remaining {
         entity.nbt.insert(BURN_TIME.into(), Tag::Int(new.remaining));
     }
     if old.creative != new.creative {
-        entity.nbt.insert(IS_CREATIVE.into(), Tag::Byte(i8::from(new.creative)));
+        entity
+            .nbt
+            .insert(IS_CREATIVE.into(), Tag::Byte(i8::from(new.creative)));
     }
 }
 
@@ -215,7 +231,12 @@ pub(crate) fn fuel_remainder(item: &str) -> Option<&'static str> {
 }
 
 /// `BlazeBurnerBlock.tryInsert`: a player's use of an item on a burner that has a blaze.
-fn try_insert(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, creative_player: bool) -> bool {
+fn try_insert(
+    host: &mut dyn Host,
+    pos: [i32; 3],
+    stack: &ItemStack,
+    creative_player: bool,
+) -> bool {
     let Some(entity) = host.mod_block_entity(pos) else {
         return false;
     };
@@ -320,12 +341,23 @@ fn particle_type(fx: fx_rules::Fx) -> ParticleType {
 fn spawn_burst(host: &mut dyn Host, pos: [i32; 3], soul_flame: bool) {
     let dimension = host.dimension();
     let puffs = {
-        let Some(random) = host.level_random(&dimension) else { return };
-        fx_rules::burst(soul_flame, fx_rules::centre_of(pos), &mut || f64::from(random.next_float()))
+        let Some(random) = host.level_random(&dimension) else {
+            return;
+        };
+        fx_rules::burst(soul_flame, fx_rules::centre_of(pos), &mut || {
+            f64::from(random.next_float())
+        })
     };
     for puff in puffs {
         // A count of 0 sends one particle moving along the spread.
-        host.send_particles(&ParticleOptions::simple(particle_type(puff.fx)), None, puff.at, puff.motion, 1.0, 0);
+        host.send_particles(
+            &ParticleOptions::simple(particle_type(puff.fx)),
+            None,
+            puff.at,
+            puff.motion,
+            1.0,
+            0,
+        );
     }
 }
 
@@ -377,15 +409,29 @@ pub(super) struct Head {
 
 /// `BlazeBurnerRenderer.renderShared`'s `hashCode % 13` input, from the block's position.
 pub(super) fn hash_of(x: i32, y: i32, z: i32) -> f32 {
-    (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791)).unsigned_abs() as f32
+    (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791))
+        .unsigned_abs() as f32
 }
 
 /// The head, the Train Hat and the rods of a burner, in the block's own frame (`renderShared`).
 pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head) {
-    let Head { heat, facing, time, hash, animation, hat, goggles, angle } = *head;
+    let Head {
+        heat,
+        facing,
+        time,
+        hash,
+        animation,
+        hat,
+        goggles,
+        angle,
+    } = *head;
     let block_above = animation > 0.125;
     let render_tick = time + (hash % 13.0) * 16.0;
-    let offset_mult = if heat.is_at_least(HeatLevel::Fading) { 64.0 } else { 16.0 };
+    let offset_mult = if heat.is_at_least(HeatLevel::Fading) {
+        64.0
+    } else {
+        16.0
+    };
     let phase = (render_tick / 16.0) % (2.0 * std::f32::consts::PI);
     let offset = phase.sin() / offset_mult;
     let offset1 = (phase + std::f32::consts::PI).sin() / offset_mult;
@@ -401,7 +447,11 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     draw.pop();
     if goggles {
         // The goggles ride the head, half a block up (`BLAZE_GOGGLES_SMALL` for the inert head).
-        let model = if blaze_model(heat, block_above) == INERT { GOGGLES_SMALL } else { GOGGLES_MODEL };
+        let model = if blaze_model(heat, block_above) == INERT {
+            GOGGLES_SMALL
+        } else {
+            GOGGLES_MODEL
+        };
         draw.push();
         draw.translate([0.0, head_y + 0.5, 0.0]);
         draw.rotate_about([0.0, 1.0, 0.0], angle, CENTRE);
@@ -410,7 +460,9 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
     }
     if hat {
         // The hat sits up the head's height, scaled about the centre for the small head, turned half a turn past the head.
-        let placement = create_kinetics::rules::trains::schedule_hand::hat_placement(blaze_model(heat, block_above) == INERT);
+        let placement = create_kinetics::rules::trains::schedule_hand::hat_placement(
+            blaze_model(heat, block_above) == INERT,
+        );
         draw.push();
         draw.translate([0.0, head_y + placement.lift, 0.0]);
         if let Some(scale) = placement.scale {
@@ -420,11 +472,19 @@ pub(super) fn draw_head(host: &dyn Host, draw: &mut BlockEntityDraw, head: &Head
         }
         draw.rotate_about([0.0, 1.0, 0.0], angle + 180.0, CENTRE);
         draw.translate([0.5, 0.0, 0.5]);
-        host.draw_model(draw, create_kinetics::rules::trains::train_hat::MODEL, 0xFF_FFFF);
+        host.draw_model(
+            draw,
+            create_kinetics::rules::trains::train_hat::MODEL,
+            0xFF_FFFF,
+        );
         draw.pop();
     }
     if heat.is_at_least(HeatLevel::Fading) {
-        let (small, large) = if heat == HeatLevel::Seething { (SUPER_RODS, SUPER_RODS_2) } else { (RODS, RODS_2) };
+        let (small, large) = if heat == HeatLevel::Seething {
+            (SUPER_RODS, SUPER_RODS_2)
+        } else {
+            (RODS, RODS_2)
+        };
         draw.push();
         draw.translate([0.0, offset1 + animation + 0.125, 0.0]);
         host.draw_model(draw, small, 0xFF_FFFF);
@@ -457,7 +517,8 @@ pub(super) struct Aim {
 }
 
 /// The heads' eased angles, by structure and place (`MovementContext.temporaryData`) or by block position for a burner in the world.
-static HEADS: std::sync::LazyLock<Mutex<HashMap<[i32; 6], aim_rules::Head>>> = std::sync::LazyLock::new(Mutex::default);
+static HEADS: std::sync::LazyLock<Mutex<HashMap<[i32; 6], aim_rules::Head>>> =
+    std::sync::LazyLock::new(Mutex::default);
 
 /// Eases the head of `key` towards `target` and answers where it is now.
 fn ease_head(key: [i32; 6], target: f32, now: f64, speed: f32, max_step: f32) -> f32 {
@@ -485,7 +546,9 @@ pub(super) fn draw_in_structure(
     if !state.is(ID) {
         return;
     }
-    let Some(mut heat) = state.get("blaze").and_then(HeatLevel::from_name) else { return };
+    let Some(mut heat) = state.get("blaze").and_then(HeatLevel::from_name) else {
+        return;
+    };
     if heat == HeatLevel::None {
         return;
     }
@@ -495,37 +558,90 @@ pub(super) fn draw_in_structure(
     let facing = state.dir("facing").unwrap_or(Dir::South);
     let time = draw.game_time as f32 + draw.partial;
     let angle = aim.and_then(|aim| {
-        let towards = aim.camera.map(|c| [c[0] - (f64::from(local[0]) + 0.5), c[2] - (f64::from(local[2]) + 0.5)]);
+        let towards = aim.camera.map(|c| {
+            [
+                c[0] - (f64::from(local[0]) + 0.5),
+                c[2] - (f64::from(local[2]) + 0.5),
+            ]
+        });
         let target = aim_rules::target_angle(hat, aim.motion, aim.initial_along_x, towards)?;
         // `shouldRenderHat && moving`: the quick turn of a conductor following the carriage.
         let quick = hat && aim.motion.is_some_and(|m| !aim_rules::is_still(m));
-        let (speed, cap) = if quick { (0.5, f32::INFINITY) } else { (0.5, 5.0) };
-        let key = [aim.owner[0], aim.owner[1], aim.owner[2], local[0], local[1], local[2]];
-        Some(ease_head(key, target, draw.game_time as f64 + f64::from(draw.partial), speed, cap))
+        let (speed, cap) = if quick {
+            (0.5, f32::INFINITY)
+        } else {
+            (0.5, 5.0)
+        };
+        let key = [
+            aim.owner[0],
+            aim.owner[1],
+            aim.owner[2],
+            local[0],
+            local[1],
+            local[2],
+        ];
+        Some(ease_head(
+            key,
+            target,
+            draw.game_time as f64 + f64::from(draw.partial),
+            speed,
+            cap,
+        ))
     });
-    draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(local[0], local[1], local[2]), animation: 0.0, hat, goggles, angle });
+    draw_head(
+        host,
+        draw,
+        &Head {
+            heat,
+            facing,
+            time,
+            hash: hash_of(local[0], local[1], local[2]),
+            animation: 0.0,
+            hat,
+            goggles,
+            angle,
+        },
+    );
 }
 
 /// `BlazeBurnerBlockEntity.tickAnimation`: the head of a burner in the world turns to the player while it heats nothing, and to its
 /// facing while it does (`active`).
-fn world_head_angle(host: &dyn Host, pos: [i32; 3], facing: Dir, active: bool, now: f64) -> Option<f32> {
+fn world_head_angle(
+    host: &dyn Host,
+    pos: [i32; 3],
+    facing: Dir,
+    active: bool,
+    now: f64,
+) -> Option<f32> {
     let key = [pos[0], pos[1], pos[2], 0, 0, 0];
     if active {
-        return Some(ease_head(key, (horizontal_angle(facing) + 180.0) % 360.0, now, 0.125, f32::INFINITY));
+        return Some(ease_head(
+            key,
+            (horizontal_angle(facing) + 180.0) % 360.0,
+            now,
+            0.125,
+            f32::INFINITY,
+        ));
     }
     let eye = host.client_state()?.eye_position?;
-    let target = aim_rules::angle_towards(eye[0] - (f64::from(pos[0]) + 0.5), eye[2] - (f64::from(pos[2]) + 0.5));
+    let target = aim_rules::angle_towards(
+        eye[0] - (f64::from(pos[0]) + 0.5),
+        eye[2] - (f64::from(pos[2]) + 0.5),
+    );
     Some(ease_head(key, target, now, 0.25, 5.0))
 }
 
 /// `BlazeBurnerBlockEntity.isValidBlockAbove`: a basin or a fluid tank (the creative one is a `FluidTankBlock` too).
 fn valid_block_above(host: &dyn Host, pos: [i32; 3]) -> bool {
     let above = host.block([pos[0], pos[1] + 1, pos[2]]);
-    above == super::basin::ID || above == "create:fluid_tank" || above == "create:creative_fluid_tank"
+    above == super::basin::ID
+        || above == "create:fluid_tank"
+        || above == "create:creative_fluid_tank"
 }
 
 /// The heads' `headAnimation` (0 to 1) and the render time it was last eased, by burner.
-static RISES: std::sync::LazyLock<Mutex<HashMap<[i32; 3], (f32, f64)>>> = std::sync::LazyLock::new(Mutex::default);
+static RISES: std::sync::LazyLock<Mutex<HashMap<[i32; 3], (f32, f64)>>> =
+    std::sync::LazyLock::new(Mutex::default);
 
 /// `headAnimation.chase(active ? 1 : 0, .25f, Chaser.exp(.25f))` and `tickChaser` for the ticks since the burner was last
 /// drawn, answering where the head is now. A burner drawn for the first time starts at 0 (`LerpedFloat.linear()`).
@@ -545,7 +661,11 @@ fn blaze_model(heat: HeatLevel, block_above: bool) -> &'static str {
     if heat.is_at_least(HeatLevel::Seething) {
         if block_above { SUPER_ACTIVE } else { SUPER }
     } else if heat.is_at_least(HeatLevel::Fading) {
-        if block_above && heat.is_at_least(HeatLevel::Kindled) { ACTIVE } else { IDLE }
+        if block_above && heat.is_at_least(HeatLevel::Kindled) {
+            ACTIVE
+        } else {
+            IDLE
+        }
     } else {
         INERT
     }
@@ -562,8 +682,17 @@ pub(crate) fn listens(id: &str) -> bool {
 static CLIENT_RNG: Mutex<Option<create_kinetics::rules::ponder_particles::Rng>> = Mutex::new(None);
 
 /// A block state's property, read through the game's facts.
-fn state_property(host: &dyn mod_api::Host, state: &mod_api::BlockState, name: &str) -> Option<String> {
-    if let Some(value) = host.block_states().property(mod_api::BlockStateRecord::from(state), name).ok().flatten() {
+fn state_property(
+    host: &dyn mod_api::Host,
+    state: &mod_api::BlockState,
+    name: &str,
+) -> Option<String> {
+    if let Some(value) = host
+        .block_states()
+        .property(mod_api::BlockStateRecord::from(state), name)
+        .ok()
+        .flatten()
+    {
         return Some(value.to_string());
     }
     // The drawing reads the state's text (`block_state_property`), which is known to work on a client.
@@ -583,7 +712,10 @@ fn camera_block(host: &dyn mod_api::ClientHost) -> Option<[i32; 3]> {
 
 /// A burner's client tick (`BlazeBurnerBlockEntity.tick` on the client: `spawnParticles`) and the `animateTick` the game would
 /// ask of it (`BlazeBurnerBlock`'s crackle, `LitBlazeBurnerBlock`'s smoke, crackle, souls and lava).
-pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::BlockEntityClientTickEvent<'_>) {
+pub(crate) fn observe(
+    host: &mut dyn mod_api::ClientHost,
+    event: &mod_api::BlockEntityClientTickEvent<'_>,
+) {
     let lit = match event.entity.id() {
         ID => false,
         LIT => true,
@@ -591,9 +723,14 @@ pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::Block
     };
     let pos = event.pos;
     let (heat, soul) = if lit {
-        (HeatLevel::None, state_property(&*host, &event.state, "flame_type").as_deref() == Some("soul"))
+        (
+            HeatLevel::None,
+            state_property(&*host, &event.state, "flame_type").as_deref() == Some("soul"),
+        )
     } else {
-        let heat = state_property(&*host, &event.state, "blaze").as_deref().and_then(HeatLevel::from_name);
+        let heat = state_property(&*host, &event.state, "blaze")
+            .as_deref()
+            .and_then(HeatLevel::from_name);
         (heat.unwrap_or(HeatLevel::None), false)
     };
     crate::compat::fx_stats::bump(&crate::compat::fx_stats::BURNER_TICKS);
@@ -606,7 +743,8 @@ pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::Block
     let above = [pos[0], pos[1] + 1, pos[2]];
     let (puffs, crackles) = {
         let mut guard = CLIENT_RNG.lock().unwrap_or_else(PoisonError::into_inner);
-        let rng = guard.get_or_insert_with(|| create_kinetics::rules::ponder_particles::Rng(util::random()));
+        let rng = guard
+            .get_or_insert_with(|| create_kinetics::rules::ponder_particles::Rng(util::random()));
         let mut next = || rng.float();
         let calls = camera.map_or(0, |c| {
             let chance = fx_rules::animate_chance([pos[0] - c[0], pos[1] - c[1], pos[2] - c[2]]);
@@ -622,7 +760,12 @@ pub(crate) fn observe(host: &mut dyn mod_api::ClientHost, event: &mod_api::Block
             }
         } else {
             let view: &dyn mod_api::ClientHost = &*host;
-            puffs = fx_rules::burner_particles(heat, fx_rules::centre_of(pos), || view.block_collision(above).is_empty(), &mut next);
+            puffs = fx_rules::burner_particles(
+                heat,
+                fx_rules::centre_of(pos),
+                || view.block_collision(above).is_empty(),
+                &mut next,
+            );
             for _ in 0..calls {
                 crackles.extend(fx_rules::burner_crackle(heat, &mut next));
             }
@@ -701,14 +844,20 @@ impl Hooks for BlazeBurner {
     }
 
     /// Clients draw from the block's state alone.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| {
             let mut tag = Compound::new();
             if util::boolean(&event.entity.nbt, TRAIN_HAT) {
                 tag.insert(TRAIN_HAT.into(), Tag::Byte(1));
             }
             // Always sent, so a client that had the goggles drops them.
-            tag.insert(GOGGLES.into(), Tag::Byte(i8::from(util::boolean(&event.entity.nbt, GOGGLES))));
+            tag.insert(
+                GOGGLES.into(),
+                Tag::Byte(i8::from(util::boolean(&event.entity.nbt, GOGGLES))),
+            );
             tag
         })
     }
@@ -735,9 +884,15 @@ impl Hooks for BlazeBurner {
         let draw = &mut *event.draw;
         let ponder = crate::float(&event.entity.nbt, crate::ponder::TICK);
         let (time, above) = if let Some(tick) = ponder {
-            (tick, util::boolean(&event.entity.nbt, crate::ponder::BASIN_ABOVE))
+            (
+                tick,
+                util::boolean(&event.entity.nbt, crate::ponder::BASIN_ABOVE),
+            )
         } else {
-            (draw.game_time as f32 + draw.partial, valid_block_above(host, event.pos))
+            (
+                draw.game_time as f32 + draw.partial,
+                valid_block_above(host, event.pos),
+            )
         };
         // `headAnimation * .175`: the head lifts, eased, when a basin or tank is above a burner that heats it (a Ponder
         // scene's burner is virtual in Create and never lifts; here the scene says when, and the head goes at once).
@@ -745,7 +900,12 @@ impl Hooks for BlazeBurner {
         let animation = if ponder.is_some() {
             if active { fx_rules::HEAD_RISE } else { 0.0 }
         } else {
-            fx_rules::HEAD_RISE * ease_rise(event.pos, active, draw.game_time as f64 + f64::from(draw.partial))
+            fx_rules::HEAD_RISE
+                * ease_rise(
+                    event.pos,
+                    active,
+                    draw.game_time as f64 + f64::from(draw.partial),
+                )
         };
         // `be.hat` (`TrainHat` in the data, set by Ponder's scenes).
         let hat = util::boolean(&event.entity.nbt, TRAIN_HAT);
@@ -757,7 +917,20 @@ impl Hooks for BlazeBurner {
             let now = draw.game_time as f64 + f64::from(draw.partial);
             world_head_angle(host, event.pos, facing, active, now)
         };
-        draw_head(host, draw, &Head { heat, facing, time, hash: hash_of(x, y, z), animation, hat, goggles, angle });
+        draw_head(
+            host,
+            draw,
+            &Head {
+                heat,
+                facing,
+                time,
+                hash: hash_of(x, y, z),
+                animation,
+                hat,
+                goggles,
+                angle,
+            },
+        );
         // The bobbing reads the game time: nothing here is kept.
     }
 
@@ -776,7 +949,9 @@ impl Hooks for BlazeBurner {
         };
         let facing = create_kinetics::looking(context.yaw, 0.0).opposite();
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        level.state_with_property(state, "blaze", heat.name()).map(Some)
+        level
+            .state_with_property(state, "blaze", heat.name())
+            .map(Some)
     }
 
     /// Asked once a tick: only a game with a loaded burner wants to hear impacts.
@@ -788,13 +963,20 @@ impl Hooks for BlazeBurner {
     }
 
     /// `BlazeBurnerHandler.thrownEggsGetEatenByBurner`: an egg that hits a burner with a blaze is eaten for 80 ticks of fuel.
-    fn projectile_impact(&self, host: &mut dyn Host, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+    fn projectile_impact(
+        &self,
+        host: &mut dyn Host,
+        event: &mut ProjectileImpactEvent<'_>,
+    ) -> Flow {
         if event.kind != "minecraft:egg" || event.entity.is_some() {
             return Flow::Continue;
         }
         // Create reads the block entity at the hit point's cell; the block hit is the same one but for a rounding.
         let at = event.at.map(|v| v.floor() as i32);
-        let Some(pos) = [at, event.block].into_iter().find(|p| host.block(*p) == ID && heat_of(host, *p) != HeatLevel::None) else {
+        let Some(pos) = [at, event.block]
+            .into_iter()
+            .find(|p| host.block(*p) == ID && heat_of(host, *p) != HeatLevel::None)
+        else {
             return Flow::Continue;
         };
         if let Some(entity) = host.mod_block_entity(pos) {
@@ -832,14 +1014,19 @@ impl Hooks for BlazeBurner {
         let main = host.player_equipment(uuid, EquipmentSlot::MainHand);
         // Sneaking with anything in a hand skips the block's own use.
         if player.sneaking
-            && (main.is_some() || host.player_equipment(uuid, EquipmentSlot::OffHand).is_some())
+            && (main.is_some()
+                || host
+                    .player_equipment(uuid, EquipmentSlot::OffHand)
+                    .is_some())
         {
             return Flow::Continue;
         }
         // `BlazeBurnerBlock.useItemOn`: goggles go on a burner with a blaze (the item stays in the hand), and an empty hand
         // takes them off. Each only changes what it should, so the off hand's turn of the same click does nothing.
         if block == ID && heat_of(host, pos) != HeatLevel::None {
-            let wearing = host.mod_block_entity(pos).is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
+            let wearing = host
+                .mod_block_entity(pos)
+                .is_some_and(|e| util::boolean(&e.nbt, GOGGLES));
             let put_on = !wearing && main.as_ref().is_some_and(|s| &*s.item == GOGGLES_ITEM);
             let take_off = wearing && main.is_none();
             if put_on || take_off {
@@ -866,7 +1053,13 @@ impl Hooks for BlazeBurner {
             if item.ends_with("_shovel") {
                 // `EXTINGUISH_FLAME_ACTION`: back to an empty burner (no wear on the shovel).
                 util::click_taken(host, uuid, pos);
-                host.play_sound("minecraft:block.fire.extinguish", util::centre(pos), 4, 0.5, 2.0);
+                host.play_sound(
+                    "minecraft:block.fire.extinguish",
+                    util::centre(pos),
+                    4,
+                    0.5,
+                    2.0,
+                );
                 if let Some(state) = host.default_state(ID) {
                     host.set_block(dimension, pos, state, util::UPDATE_ALL);
                 }
@@ -876,7 +1069,13 @@ impl Hooks for BlazeBurner {
                 && matches!(item, "minecraft:soul_sand" | "minecraft:soul_soil")
             {
                 util::click_taken(host, uuid, pos);
-                host.play_sound("minecraft:block.soul_sand.place", util::centre(pos), 4, 1.0, 1.0);
+                host.play_sound(
+                    "minecraft:block.soul_sand.place",
+                    util::centre(pos),
+                    4,
+                    1.0,
+                    1.0,
+                );
                 host.set_block_property(pos, "flame_type", "soul");
                 return Flow::Cancel;
             }
@@ -886,7 +1085,13 @@ impl Hooks for BlazeBurner {
         if heat == HeatLevel::None {
             if item == "minecraft:flint_and_steel" {
                 util::click_taken(host, uuid, pos);
-                host.play_sound("minecraft:item.flintandsteel.use", util::centre(pos), 4, 1.0, 1.0);
+                host.play_sound(
+                    "minecraft:item.flintandsteel.use",
+                    util::centre(pos),
+                    4,
+                    1.0,
+                    1.0,
+                );
                 if let Some(state) = host.default_state(LIT) {
                     host.set_block(dimension, pos, state, util::UPDATE_ALL);
                 }

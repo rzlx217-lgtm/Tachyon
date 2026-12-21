@@ -111,7 +111,9 @@ pub(super) fn fluid_of_bottle(item: &str) -> Option<&'static str> {
 /// `fluid:minecraft:water`, or a filled bucket/bottle ID).
 pub(super) fn resolve_fluid_filter(filter: &str) -> &str {
     let raw = filter.strip_prefix(FLUID).unwrap_or(filter);
-    fluid_of_bucket(raw).or_else(|| fluid_of_bottle(raw)).unwrap_or(raw)
+    fluid_of_bucket(raw)
+        .or_else(|| fluid_of_bottle(raw))
+        .unwrap_or(raw)
 }
 
 /// A fluid's candidates for a fluid tag (`c:honey`, `minecraft:water`): Create's and
@@ -176,9 +178,19 @@ pub(super) fn bit(d: Dir) -> u8 {
 /// (FluidPipeBlock.canConnectTo).
 pub(super) fn connects(neighbour: Option<Part>, d: Dir) -> bool {
     match neighbour {
-        Some(Part::Pipe(_) | Part::Tank | Part::CreativeTank | Part::Spout | Part::Drain | Part::Basin) => true,
+        Some(
+            Part::Pipe(_)
+            | Part::Tank
+            | Part::CreativeTank
+            | Part::Spout
+            | Part::Drain
+            | Part::Basin,
+        ) => true,
         Some(Part::Pump(facing)) => facing.axis() == d.axis(),
-        Some(Part::Valve { facing, along_first }) => valve_axis(facing, along_first) == d.axis(),
+        Some(Part::Valve {
+            facing,
+            along_first,
+        }) => valve_axis(facing, along_first) == d.axis(),
         Some(Part::SmartPipe(a)) => a == d.axis(),
         // HosePulleyBlock.hasPipeTowards: its counter-clockwise side.
         Some(Part::HosePulley(facing)) => super::hose::counter_clockwise(facing) == d.opposite(),
@@ -210,7 +222,10 @@ pub(super) fn pipe_sides(connected: u8, before: u8, preferred: Dir) -> u8 {
         return connected;
     }
     if count == 1 {
-        let d = Dir::ALL.into_iter().find(|d| connected & bit(*d) != 0).unwrap_or(preferred);
+        let d = Dir::ALL
+            .into_iter()
+            .find(|d| connected & bit(*d) != 0)
+            .unwrap_or(preferred);
         return connected | bit(d.opposite());
     }
     if before.count_ones() == 2 {
@@ -249,7 +264,11 @@ fn smart_pipe_filter(
     pos: [i32; 3],
 ) -> Option<String> {
     matches!(parts.get(&pos), Some(Part::SmartPipe(_)))
-        .then(|| filters.get(&pos).map(|f| resolve_fluid_filter(f).to_owned()))
+        .then(|| {
+            filters
+                .get(&pos)
+                .map(|f| resolve_fluid_filter(f).to_owned())
+        })
         .flatten()
 }
 
@@ -471,9 +490,10 @@ impl super::super::Game<'_> {
                         | Part::Basin
                         | Part::HosePulley(_) => *part,
                         // FluidValveBlockEntity: open while its shaft turns.
-                        Part::Valve { facing, along_first } if turning => {
-                            Part::Pipe(straight(valve_axis(facing, along_first)))
-                        }
+                        Part::Valve {
+                            facing,
+                            along_first,
+                        } if turning => Part::Pipe(straight(valve_axis(facing, along_first))),
                         Part::Valve { .. } => *part,
                         _ => return None,
                     };
@@ -522,7 +542,9 @@ impl super::super::Game<'_> {
         rate: u32,
     ) {
         for (source, src_filter) in from {
-            let Some((fluid, have)) = self.tachyon_fluid_peek(parts, *source, src_filter.as_deref()) else {
+            let Some((fluid, have)) =
+                self.tachyon_fluid_peek(parts, *source, src_filter.as_deref())
+            else {
                 continue;
             };
             let mut left = have.min(rate);
@@ -561,7 +583,9 @@ impl super::super::Game<'_> {
                     let b = o.basins.get(&p)?;
                     let h = b.outputs.iter().find(|h| is_fluid(&h.item))?;
                     let fluid = &h.item[FLUID.len()..];
-                    return filter.is_none_or(|f| f == fluid).then(|| (fluid.to_owned(), h.count));
+                    return filter
+                        .is_none_or(|f| f == fluid)
+                        .then(|| (fluid.to_owned(), h.count));
                 }
                 let t = o.tanks.get(&p)?;
                 if t.amount == 0 || filter.is_some_and(|f| f != t.fluid) {
@@ -575,10 +599,16 @@ impl super::super::Game<'_> {
             }),
             End::Open(p) => {
                 let buffered = super::OWNERS.with_borrow(|owners| {
-                    owners.get(dimension).and_then(|o| o.open_ends.get(&p)).filter(|t| t.amount > 0).cloned()
+                    owners
+                        .get(dimension)
+                        .and_then(|o| o.open_ends.get(&p))
+                        .filter(|t| t.amount > 0)
+                        .cloned()
                 });
                 if let Some(t) = buffered {
-                    return filter.is_none_or(|f| f == t.fluid).then_some((t.fluid, t.amount));
+                    return filter
+                        .is_none_or(|f| f == t.fluid)
+                        .then_some((t.fluid, t.amount));
                 }
                 let Space::Source(fluid) = self.tachyon_space(p) else {
                     return None;
@@ -595,7 +625,13 @@ impl super::super::Game<'_> {
                 }
                 super::OWNERS.with_borrow_mut(|owners| {
                     let o = owners.get_mut(dimension)?;
-                    o.open_ends.insert(p, Tank { fluid: fluid.to_owned(), amount: BUCKET });
+                    o.open_ends.insert(
+                        p,
+                        Tank {
+                            fluid: fluid.to_owned(),
+                            amount: BUCKET,
+                        },
+                    );
                     Some((fluid.to_owned(), BUCKET))
                 })
             }
@@ -609,7 +645,9 @@ impl super::super::Game<'_> {
     fn tachyon_fluid_take(&mut self, parts: &HashMap<[i32; 3], Part>, end: End, amount: u32) {
         let dimension = self.native_dimension();
         super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return };
+            let Some(o) = owners.get_mut(dimension) else {
+                return;
+            };
             match end {
                 End::Holder(p) if parts.get(&p) == Some(&Part::Basin) => {
                     if let Some(b) = o.basins.get_mut(&p) {
@@ -635,11 +673,19 @@ impl super::super::Game<'_> {
 
     /// Puts up to `amount` of `fluid` into an end: how much it took. An open end pours a
     /// source block for each bucket, where it is free.
-    fn tachyon_fluid_offer(&mut self, parts: &HashMap<[i32; 3], Part>, end: End, fluid: &str, amount: u32) -> u32 {
+    fn tachyon_fluid_offer(
+        &mut self,
+        parts: &HashMap<[i32; 3], Part>,
+        end: End,
+        fluid: &str,
+        amount: u32,
+    ) -> u32 {
         let dimension = self.native_dimension();
         match end {
             End::Holder(p) => super::OWNERS.with_borrow_mut(|owners| {
-                let Some(o) = owners.get_mut(dimension) else { return 0 };
+                let Some(o) = owners.get_mut(dimension) else {
+                    return 0;
+                };
                 let part = parts.get(&p).copied();
                 if part == Some(Part::CreativeTank) {
                     return 0;
@@ -652,7 +698,10 @@ impl super::super::Game<'_> {
                     return amount;
                 }
                 let n = if part == Some(Part::Basin) {
-                    o.basins.entry(p).or_default().put(&stack_name(fluid), amount)
+                    o.basins
+                        .entry(p)
+                        .or_default()
+                        .put(&stack_name(fluid), amount)
                 } else {
                     let cap = part.map_or(0, capacity);
                     o.tanks.entry(p).or_default().fill(fluid, amount, cap)
@@ -666,11 +715,19 @@ impl super::super::Game<'_> {
                     return 0;
                 }
                 let n = super::OWNERS.with_borrow_mut(|owners| {
-                    let Some(o) = owners.get_mut(dimension) else { return 0 };
-                    o.open_ends.entry(p).or_default().fill(fluid, amount, BUCKET)
+                    let Some(o) = owners.get_mut(dimension) else {
+                        return 0;
+                    };
+                    o.open_ends
+                        .entry(p)
+                        .or_default()
+                        .fill(fluid, amount, BUCKET)
                 });
                 let full = super::OWNERS.with_borrow(|owners| {
-                    owners.get(dimension).and_then(|o| o.open_ends.get(&p)).is_some_and(|t| t.amount >= BUCKET)
+                    owners
+                        .get(dimension)
+                        .and_then(|o| o.open_ends.get(&p))
+                        .is_some_and(|t| t.amount >= BUCKET)
                 });
                 if full
                     && let Some(source) = self.pack.assets.registry.default_state(fluid)
@@ -692,7 +749,9 @@ impl super::super::Game<'_> {
     fn tachyon_valves(&mut self) {
         let dimension = self.native_dimension();
         let valves: Vec<([i32; 3], bool)> = super::OWNERS.with_borrow(|owners| {
-            let Some(o) = owners.get(dimension) else { return Vec::new() };
+            let Some(o) = owners.get(dimension) else {
+                return Vec::new();
+            };
             (o.index.parts.iter())
                 .filter(|(_, part)| matches!(part, Part::Valve { .. }))
                 .map(|(p, _)| (*p, o.shown.speeds.get(p).is_some_and(|s| s[0] != 0.0)))
@@ -705,7 +764,9 @@ impl super::super::Game<'_> {
                 continue;
             }
             let state = self.world.block(p[0], p[1], p[2]);
-            let Some(mut s) = registry.state(state).cloned() else { continue };
+            let Some(mut s) = registry.state(state).cloned() else {
+                continue;
+            };
             s.properties.insert("enabled".into(), value.into());
             if let Ok(id) = registry.resolve(&s) {
                 self.native_set_block(dimension, p, id, 2);
@@ -717,7 +778,9 @@ impl super::super::Game<'_> {
     fn tachyon_tanks_settle(&mut self, parts: &HashMap<[i32; 3], Part>) {
         let dimension = self.native_dimension();
         super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return };
+            let Some(o) = owners.get_mut(dimension) else {
+                return;
+            };
             let mut tanks: Vec<[i32; 3]> = (o.tanks.keys())
                 .filter(|p| parts.get(*p) == Some(&Part::Tank))
                 .copied()
@@ -728,8 +791,14 @@ impl super::super::Game<'_> {
                 if parts.get(&below) != Some(&Part::Tank) {
                     continue;
                 }
-                let Some(top) = o.tanks.get(&p).cloned().filter(|t| t.amount > 0) else { continue };
-                let n = o.tanks.entry(below).or_default().fill(&top.fluid, top.amount, 8 * BUCKET);
+                let Some(top) = o.tanks.get(&p).cloned().filter(|t| t.amount > 0) else {
+                    continue;
+                };
+                let n = o
+                    .tanks
+                    .entry(below)
+                    .or_default()
+                    .fill(&top.fluid, top.amount, 8 * BUCKET);
                 if n > 0 {
                     if let Some(t) = o.tanks.get_mut(&p) {
                         t.drain(n);
@@ -745,20 +814,43 @@ impl super::super::Game<'_> {
     /// (Create's filling recipes, then a bucket or bottle).
     fn tachyon_filling(&mut self, item: &str, fluid: &str) -> Option<(u32, Vec<Held>)> {
         let recipes = self.tachyon_create_recipes();
-        if let Some(r) = recipes.filling.iter().find(|r| r.fluid == fluid && r.input.iter().any(|i| i == item)) {
-            let made = r.outputs.iter().map(|o| Held { item: o.item.clone(), count: o.count }).collect();
+        if let Some(r) = recipes
+            .filling
+            .iter()
+            .find(|r| r.fluid == fluid && r.input.iter().any(|i| i == item))
+        {
+            let made = r
+                .outputs
+                .iter()
+                .map(|o| Held {
+                    item: o.item.clone(),
+                    count: o.count,
+                })
+                .collect();
             return Some((r.amount, made));
         }
         if item == "minecraft:bucket" {
             let full = bucket_of(fluid)?;
             if self.res.items().get(full).is_some() {
-                return Some((BUCKET, vec![Held { item: full.to_owned(), count: 1 }]));
+                return Some((
+                    BUCKET,
+                    vec![Held {
+                        item: full.to_owned(),
+                        count: 1,
+                    }],
+                ));
             }
         }
         if item == "minecraft:glass_bottle" {
             let full = bottle_of(fluid)?;
             if self.res.items().get(full).is_some() {
-                return Some((BOTTLE, vec![Held { item: full.to_owned(), count: 1 }]));
+                return Some((
+                    BOTTLE,
+                    vec![Held {
+                        item: full.to_owned(),
+                        count: 1,
+                    }],
+                ));
             }
         }
         None
@@ -768,27 +860,51 @@ impl super::super::Game<'_> {
     /// then a bucket or bottle).
     fn tachyon_emptying(&mut self, item: &str) -> Option<(Held, String, u32)> {
         let recipes = self.tachyon_create_recipes();
-        if let Some(r) = recipes.emptying.iter().find(|r| r.input.iter().any(|i| i == item)) {
+        if let Some(r) = recipes
+            .emptying
+            .iter()
+            .find(|r| r.input.iter().any(|i| i == item))
+        {
             let left = r.outputs.iter().find(|o| !is_fluid(&o.item))?;
             let fluid = r.outputs.iter().find(|o| is_fluid(&o.item))?;
             return Some((
-                Held { item: left.item.clone(), count: left.count },
+                Held {
+                    item: left.item.clone(),
+                    count: left.count,
+                },
                 fluid.item[FLUID.len()..].to_owned(),
                 fluid.count,
             ));
         }
         if let Some(fluid) = fluid_of_bucket(item) {
-            return Some((Held { item: "minecraft:bucket".into(), count: 1 }, fluid.to_owned(), BUCKET));
+            return Some((
+                Held {
+                    item: "minecraft:bucket".into(),
+                    count: 1,
+                },
+                fluid.to_owned(),
+                BUCKET,
+            ));
         }
         let fluid = fluid_of_bottle(item)?;
-        Some((Held { item: "minecraft:glass_bottle".into(), count: 1 }, fluid.to_owned(), BOTTLE))
+        Some((
+            Held {
+                item: "minecraft:glass_bottle".into(),
+                count: 1,
+            },
+            fluid.to_owned(),
+            BOTTLE,
+        ))
     }
 
     /// Each spout fills one item of the stack on the depot two blocks under it, in
     /// `FILLING_TIME` ticks, when it holds the fluid for it (regular filling or sequenced assembly).
     fn tachyon_spouts(&mut self, parts: &HashMap<[i32; 3], Part>) {
         let dimension = self.native_dimension();
-        let mut spouts: Vec<[i32; 3]> = (parts.iter()).filter(|(_, p)| **p == Part::Spout).map(|(p, _)| *p).collect();
+        let mut spouts: Vec<[i32; 3]> = (parts.iter())
+            .filter(|(_, p)| **p == Part::Spout)
+            .map(|(p, _)| *p)
+            .collect();
         spouts.sort();
         for pos in spouts {
             let depot = [pos[0], pos[1] - 2, pos[2]];
@@ -797,8 +913,16 @@ impl super::super::Game<'_> {
             }
             let (item, tank) = super::OWNERS.with_borrow(|owners| {
                 let o = owners.get(dimension);
-                let item = o.and_then(|o| o.mills.get(&depot)).and_then(|m| m.input.as_ref()).map(|h| h.item.clone());
-                (item, o.and_then(|o| o.tanks.get(&pos)).cloned().unwrap_or_default())
+                let item = o
+                    .and_then(|o| o.mills.get(&depot))
+                    .and_then(|m| m.input.as_ref())
+                    .map(|h| h.item.clone());
+                (
+                    item,
+                    o.and_then(|o| o.tanks.get(&pos))
+                        .cloned()
+                        .unwrap_or_default(),
+                )
             });
             let fill = item
                 .as_deref()
@@ -809,7 +933,10 @@ impl super::super::Game<'_> {
                 && tank.amount > 0
                 && self.tachyon_sequenced_depot_ready(
                     depot,
-                    SequencedAction::Filling { fluid: &tank.fluid, amount: tank.amount },
+                    SequencedAction::Filling {
+                        fluid: &tank.fluid,
+                        amount: tank.amount,
+                    },
                 );
             if fill.is_none() && !seq_ready {
                 super::OWNERS.with_borrow_mut(|owners| {
@@ -820,7 +947,9 @@ impl super::super::Game<'_> {
                 continue;
             }
             let ready = super::OWNERS.with_borrow_mut(|owners| {
-                let Some(o) = owners.get_mut(dimension) else { return false };
+                let Some(o) = owners.get_mut(dimension) else {
+                    return false;
+                };
                 let ticks = o.spouting.entry(pos).or_insert(0);
                 *ticks += 1;
                 if *ticks < FILLING_TIME {
@@ -835,7 +964,10 @@ impl super::super::Game<'_> {
             if seq_ready {
                 if let Some((_, used)) = self.tachyon_sequenced_depot_work(
                     depot,
-                    SequencedAction::Filling { fluid: &tank.fluid, amount: tank.amount },
+                    SequencedAction::Filling {
+                        fluid: &tank.fluid,
+                        amount: tank.amount,
+                    },
                 ) {
                     super::OWNERS.with_borrow_mut(|owners| {
                         if let Some(o) = owners.get_mut(dimension)
@@ -851,9 +983,15 @@ impl super::super::Game<'_> {
             let Some((amount, made)) = fill else { continue };
             let input = item.unwrap_or_default();
             super::OWNERS.with_borrow_mut(|owners| {
-                let Some(o) = owners.get_mut(dimension) else { return };
-                let Some(mill) = o.mills.get_mut(&depot) else { return };
-                let Some(h) = mill.input.as_mut().filter(|h| h.item == input) else { return };
+                let Some(o) = owners.get_mut(dimension) else {
+                    return;
+                };
+                let Some(mill) = o.mills.get_mut(&depot) else {
+                    return;
+                };
+                let Some(h) = mill.input.as_mut().filter(|h| h.item == input) else {
+                    return;
+                };
                 h.count -= 1;
                 if h.count == 0 {
                     mill.input = None;
@@ -871,7 +1009,9 @@ impl super::super::Game<'_> {
     fn tachyon_is_depot(&self, p: [i32; 3]) -> bool {
         let dimension = self.native_dimension();
         super::OWNERS.with_borrow(|owners| {
-            owners.get(dimension).is_some_and(|o| o.index.parts.get(&p) == Some(&Part::Depot))
+            owners
+                .get(dimension)
+                .is_some_and(|o| o.index.parts.get(&p) == Some(&Part::Depot))
         })
     }
 
@@ -879,19 +1019,31 @@ impl super::super::Game<'_> {
     /// fluid fits.
     fn tachyon_drains(&mut self, parts: &HashMap<[i32; 3], Part>) {
         let dimension = self.native_dimension();
-        let mut drains: Vec<[i32; 3]> = (parts.iter()).filter(|(_, p)| **p == Part::Drain).map(|(p, _)| *p).collect();
+        let mut drains: Vec<[i32; 3]> = (parts.iter())
+            .filter(|(_, p)| **p == Part::Drain)
+            .map(|(p, _)| *p)
+            .collect();
         drains.sort();
         for pos in drains {
             let item = super::OWNERS.with_borrow(|owners| {
-                owners.get(dimension).and_then(|o| o.mills.get(&pos)).and_then(|m| m.input.as_ref()).map(|h| h.item.clone())
+                owners
+                    .get(dimension)
+                    .and_then(|o| o.mills.get(&pos))
+                    .and_then(|m| m.input.as_ref())
+                    .map(|h| h.item.clone())
             });
             let Some(item) = item else { continue };
-            let Some((left, fluid, amount)) = self.tachyon_emptying(&item) else { continue };
+            let Some((left, fluid, amount)) = self.tachyon_emptying(&item) else {
+                continue;
+            };
             super::OWNERS.with_borrow_mut(|owners| {
-                let Some(o) = owners.get_mut(dimension) else { return };
+                let Some(o) = owners.get_mut(dimension) else {
+                    return;
+                };
                 let room = {
                     let t = o.tanks.get(&pos).cloned().unwrap_or_default();
-                    (t.amount == 0 || t.fluid == fluid) && t.amount + amount <= capacity(Part::Drain)
+                    (t.amount == 0 || t.fluid == fluid)
+                        && t.amount + amount <= capacity(Part::Drain)
                 };
                 if !room {
                     return;
@@ -902,14 +1054,21 @@ impl super::super::Game<'_> {
                     return;
                 }
                 o.spouting.remove(&pos);
-                let Some(mill) = o.mills.get_mut(&pos) else { return };
-                let Some(h) = mill.input.as_mut().filter(|h| h.item == item) else { return };
+                let Some(mill) = o.mills.get_mut(&pos) else {
+                    return;
+                };
+                let Some(h) = mill.input.as_mut().filter(|h| h.item == item) else {
+                    return;
+                };
                 h.count -= 1;
                 if h.count == 0 {
                     mill.input = None;
                 }
                 super::millstone::add_all(&mut mill.outputs, std::slice::from_ref(&left));
-                o.tanks.entry(pos).or_default().fill(&fluid, amount, capacity(Part::Drain));
+                o.tanks
+                    .entry(pos)
+                    .or_default()
+                    .fill(&fluid, amount, capacity(Part::Drain));
                 o.mills_changed = true;
             });
         }
@@ -948,7 +1107,10 @@ impl super::super::Game<'_> {
                     o.mills_changed = true;
                 }
                 TankAction::PourBucket { fluid } => {
-                    o.tanks.entry(pos).or_default().fill(fluid, BUCKET, capacity(part));
+                    o.tanks
+                        .entry(pos)
+                        .or_default()
+                        .fill(fluid, BUCKET, capacity(part));
                     o.mills_changed = true;
                 }
                 TankAction::TakeBucket { drain: true, .. } => {
@@ -957,7 +1119,10 @@ impl super::super::Game<'_> {
                 }
                 TankAction::TakeBucket { drain: false, .. } => {}
                 TankAction::PourBottle { fluid } => {
-                    o.tanks.entry(pos).or_default().fill(fluid, BOTTLE, capacity(part));
+                    o.tanks
+                        .entry(pos)
+                        .or_default()
+                        .fill(fluid, BOTTLE, capacity(part));
                     o.mills_changed = true;
                 }
                 TankAction::TakeBottle { drain: true, .. } => {
@@ -1119,9 +1284,15 @@ impl super::super::GameLevel<'_> {
         let looking = super::drill::looking(context.yaw, context.pitch);
         let placed = match self.native_state_block(state) {
             Some("create:fluid_pipe") => self.tachyon_pipe_state(state, pos, looking, None),
-            Some("create:fluid_tank" | "create:creative_fluid_tank") => self.tachyon_tank_state(state, pos, None),
+            Some("create:fluid_tank" | "create:creative_fluid_tank") => {
+                self.tachyon_tank_state(state, pos, None)
+            }
             Some("create:mechanical_pump") => {
-                let target = if context.sneaking { looking } else { looking.opposite() };
+                let target = if context.sneaking {
+                    looking
+                } else {
+                    looking.opposite()
+                };
                 let t = target.offset();
                 let best = Dir::ALL
                     .into_iter()
@@ -1140,10 +1311,23 @@ impl super::super::GameLevel<'_> {
             // a pipe beside it, else along the look; its facing up, or the player's way.
             Some("create:fluid_valve") => {
                 let pipe = self.tachyon_pipe_axis(pos, looking);
-                let facing = if pipe == Axis::Y { super::hose::horizontal(context.yaw).opposite() } else { Dir::Up };
-                let along = [false, true].into_iter().find(|a| valve_axis(facing, *a) == pipe).unwrap_or(false);
+                let facing = if pipe == Axis::Y {
+                    super::hose::horizontal(context.yaw).opposite()
+                } else {
+                    Dir::Up
+                };
+                let along = [false, true]
+                    .into_iter()
+                    .find(|a| valve_axis(facing, *a) == pipe)
+                    .unwrap_or(false);
                 self.native_state_with_property(state, "facing", facing.name())
-                    .and_then(|s| self.native_state_with_property(s, "axis_along_first", if along { "true" } else { "false" }))
+                    .and_then(|s| {
+                        self.native_state_with_property(
+                            s,
+                            "axis_along_first",
+                            if along { "true" } else { "false" },
+                        )
+                    })
                     .and_then(|s| self.native_state_with_property(s, "enabled", "false"))
             }
             // SmartFluidPipeBlock.getStateForPlacement: on a wall for an upright pipe.
@@ -1165,15 +1349,19 @@ impl super::super::GameLevel<'_> {
             }
             // ItemVaultBlock.getStateForPlacement: along a vault beside it, else the player's way.
             Some("create:item_vault") => {
-                let beside = [Dir::North, Dir::South, Dir::West, Dir::East].into_iter().find_map(|d| {
-                    match self.tachyon_part_beside(pos, d, None) {
+                let beside = [Dir::North, Dir::South, Dir::West, Dir::East]
+                    .into_iter()
+                    .find_map(|d| match self.tachyon_part_beside(pos, d, None) {
                         Some(Part::Vault(a)) => Some(a),
                         _ => None,
-                    }
-                });
+                    });
                 let axis = beside.unwrap_or_else(|| super::hose::horizontal(context.yaw).axis());
-                self.native_state_with_property(state, "axis", if axis == Axis::X { "x" } else { "z" })
-                    .and_then(|s| self.native_state_with_property(s, "large", "false"))
+                self.native_state_with_property(
+                    state,
+                    "axis",
+                    if axis == Axis::X { "x" } else { "z" },
+                )
+                .and_then(|s| self.native_state_with_property(s, "large", "false"))
             }
             _ => return,
         };
@@ -1199,7 +1387,9 @@ impl super::super::GameLevel<'_> {
         let known = Some((d, neighbour));
         let next = match self.native_state_block(state) {
             Some("create:fluid_pipe") => self.tachyon_pipe_state(state, p, d, known),
-            Some("create:fluid_tank" | "create:creative_fluid_tank") => self.tachyon_tank_state(state, p, known),
+            Some("create:fluid_tank" | "create:creative_fluid_tank") => {
+                self.tachyon_tank_state(state, p, known)
+            }
             _ => return,
         };
         if let Some(next) = next.filter(|n| *n != state) {
@@ -1210,8 +1400,8 @@ impl super::super::GameLevel<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::kinetic::Dir;
+    use super::*;
 
     fn pipe(sides: &[Dir]) -> Part {
         Part::Pipe(sides.iter().fold(0, |m, d| m | bit(*d)))
@@ -1219,8 +1409,14 @@ mod tests {
 
     #[test]
     fn a_pipe_alone_runs_straight_and_one_connection_opens_the_far_end() {
-        assert_eq!(pipe_sides(0, 0, Dir::North), bit(Dir::North) | bit(Dir::South));
-        assert_eq!(pipe_sides(bit(Dir::Up), 0, Dir::North), bit(Dir::Up) | bit(Dir::Down));
+        assert_eq!(
+            pipe_sides(0, 0, Dir::North),
+            bit(Dir::North) | bit(Dir::South)
+        );
+        assert_eq!(
+            pipe_sides(bit(Dir::Up), 0, Dir::North),
+            bit(Dir::Up) | bit(Dir::Down)
+        );
         let corner = bit(Dir::Up) | bit(Dir::East);
         assert_eq!(pipe_sides(corner, 0, Dir::North), corner);
         // Its neighbours gone, a straight pipe stays as it was.
@@ -1241,10 +1437,19 @@ mod tests {
             ([3, 0, 0], Part::Pump(Dir::East)),
             ([4, 0, 0], pipe(&[Dir::West, Dir::East])),
         ]);
-        assert_eq!(ends(&parts, [3, 0, 0], Dir::West), vec![End::Holder([0, 0, 0])]);
-        assert_eq!(ends(&parts, [3, 0, 0], Dir::East), vec![End::Open([5, 0, 0])]);
+        assert_eq!(
+            ends(&parts, [3, 0, 0], Dir::West),
+            vec![End::Holder([0, 0, 0])]
+        );
+        assert_eq!(
+            ends(&parts, [3, 0, 0], Dir::East),
+            vec![End::Open([5, 0, 0])]
+        );
         // A pipe turned away from the pump isn't reached.
-        let parts = HashMap::from([([3, 0, 0], Part::Pump(Dir::East)), ([4, 0, 0], pipe(&[Dir::Up, Dir::Down]))]);
+        let parts = HashMap::from([
+            ([3, 0, 0], Part::Pump(Dir::East)),
+            ([4, 0, 0], pipe(&[Dir::Up, Dir::Down])),
+        ]);
         assert!(ends(&parts, [3, 0, 0], Dir::East).is_empty());
     }
 
@@ -1257,7 +1462,10 @@ mod tests {
         parts.insert([21, 0, 0], Part::Tank);
         assert!(ends(&parts, [0, 0, 0], Dir::East).is_empty());
         parts.insert([12, 0, 0], Part::Tank);
-        assert_eq!(ends(&parts, [0, 0, 0], Dir::East), vec![End::Holder([12, 0, 0])]);
+        assert_eq!(
+            ends(&parts, [0, 0, 0], Dir::East),
+            vec![End::Holder([12, 0, 0])]
+        );
     }
 
     #[test]
@@ -1278,26 +1486,53 @@ mod tests {
 
     #[test]
     fn tank_use_does_not_swallow_blocks_or_drain_in_creative_mode() {
-        let mut t = Tank { fluid: "minecraft:water".into(), amount: 2 * BUCKET };
-        assert_eq!(plan_tank_use(Part::Tank, Some(&t), "create:fluid_pipe", false), None);
-        assert_eq!(plan_tank_use(Part::Spout, Some(&t), "minecraft:stone", false), None);
-        assert_eq!(plan_tank_use(Part::CreativeTank, Some(&t), "create:fluid_pipe", true), None);
-        assert_eq!(plan_tank_use(Part::CreativeTank, None, "minecraft:bucket", false), None);
+        let mut t = Tank {
+            fluid: "minecraft:water".into(),
+            amount: 2 * BUCKET,
+        };
+        assert_eq!(
+            plan_tank_use(Part::Tank, Some(&t), "create:fluid_pipe", false),
+            None
+        );
+        assert_eq!(
+            plan_tank_use(Part::Spout, Some(&t), "minecraft:stone", false),
+            None
+        );
+        assert_eq!(
+            plan_tank_use(Part::CreativeTank, Some(&t), "create:fluid_pipe", true),
+            None
+        );
+        assert_eq!(
+            plan_tank_use(Part::CreativeTank, None, "minecraft:bucket", false),
+            None
+        );
 
         assert_eq!(
             plan_tank_use(Part::Tank, Some(&t), "minecraft:bucket", true),
-            Some(TankAction::TakeBucket { full: "minecraft:water_bucket", drain: false })
+            Some(TankAction::TakeBucket {
+                full: "minecraft:water_bucket",
+                drain: false
+            })
         );
         assert_eq!(
             plan_tank_use(Part::CreativeTank, Some(&t), "minecraft:bucket", false),
-            Some(TankAction::TakeBucket { full: "minecraft:water_bucket", drain: false })
+            Some(TankAction::TakeBucket {
+                full: "minecraft:water_bucket",
+                drain: false
+            })
         );
         assert_eq!(
             plan_tank_use(Part::Tank, Some(&t), "minecraft:bucket", false),
-            Some(TankAction::TakeBucket { full: "minecraft:water_bucket", drain: true })
+            Some(TankAction::TakeBucket {
+                full: "minecraft:water_bucket",
+                drain: true
+            })
         );
         t.amount = capacity(Part::Tank);
-        assert_eq!(plan_tank_use(Part::Tank, Some(&t), "minecraft:water_bucket", false), None);
+        assert_eq!(
+            plan_tank_use(Part::Tank, Some(&t), "minecraft:water_bucket", false),
+            None
+        );
     }
 
     #[test]
@@ -1339,16 +1574,27 @@ mod tests {
         assert_eq!(BOTTLE, 250);
         assert_eq!(bottle_of("minecraft:water"), Some("minecraft:potion"));
         assert_eq!(bottle_of("create:honey"), Some("minecraft:honey_bottle"));
-        assert_eq!(fluid_of_bottle("minecraft:honey_bottle"), Some("create:honey"));
+        assert_eq!(
+            fluid_of_bottle("minecraft:honey_bottle"),
+            Some("create:honey")
+        );
         assert_eq!(fluid_of_bottle("create:builders_tea"), Some("create:tea"));
-        let honey = Tank { fluid: "create:honey".into(), amount: 500 };
+        let honey = Tank {
+            fluid: "create:honey".into(),
+            amount: 500,
+        };
         assert_eq!(
             plan_tank_use(Part::Tank, Some(&honey), "minecraft:glass_bottle", false),
-            Some(TankAction::TakeBottle { full: "minecraft:honey_bottle", drain: true })
+            Some(TankAction::TakeBottle {
+                full: "minecraft:honey_bottle",
+                drain: true
+            })
         );
         assert_eq!(
             plan_tank_use(Part::Tank, Some(&honey), "minecraft:honey_bottle", false),
-            Some(TankAction::PourBottle { fluid: "create:honey" })
+            Some(TankAction::PourBottle {
+                fluid: "create:honey"
+            })
         );
     }
 }

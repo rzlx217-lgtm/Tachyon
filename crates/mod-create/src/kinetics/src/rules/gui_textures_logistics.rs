@@ -2,7 +2,7 @@
 //! (`AllGuiTextures`, `AllIcons`); the layout lives in each screen's rules. Same rules as `gui_textures`: the sheets are Create's
 //! art, copied from the player's jar at staging (`tools/gui_assets.py`), never committed.
 
-use super::gui_textures::{gui, icon, Gui};
+use super::gui_textures::{Gui, gui, icon};
 
 // --- Clipboard ---------------------------------------------------------------------------------------------------
 pub const CLIPBOARD: Gui = gui("clipboard", 0, 0, 256, 256);

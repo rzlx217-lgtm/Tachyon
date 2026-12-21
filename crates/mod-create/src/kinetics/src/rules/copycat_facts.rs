@@ -560,10 +560,7 @@ pub const ACCEPTED: &[&str] = &[
 ];
 
 /// Of those, the blocks with `BlockStateProperties.FACING` (six values).
-pub const FACING: &[&str] = &[
-    "minecraft:barrel",
-    "minecraft:observer",
-];
+pub const FACING: &[&str] = &["minecraft:barrel", "minecraft:observer"];
 
 /// `HORIZONTAL_FACING` (four values, named `facing`).
 pub const HORIZONTAL_FACING: &[&str] = &[
@@ -672,8 +669,7 @@ pub const AXIS: &[&str] = &[
 ];
 
 /// `HORIZONTAL_AXIS` (x, z).
-pub const HORIZONTAL_AXIS: &[&str] = &[
-];
+pub const HORIZONTAL_AXIS: &[&str] = &[];
 
 /// `BlockStateProperties.LIT`, which a click cycles.
 pub const LIT: &[&str] = &[

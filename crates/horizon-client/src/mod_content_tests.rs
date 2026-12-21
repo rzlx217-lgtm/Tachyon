@@ -693,7 +693,8 @@ fn json_keeps_key_order_and_numbers() {
 
 #[test]
 fn a_placed_feature_joins_the_biomes_of_the_one_it_goes_beside() {
-    let ore = r#"{"feature":"tin:ore","placement":[],"horizon:beside":"minecraft:ore_iron_middle"}"#;
+    let ore =
+        r#"{"feature":"tin:ore","placement":[],"horizon:beside":"minecraft:ore_iron_middle"}"#;
     let (next_to, rest) = beside(ore).unwrap().unwrap();
     assert_eq!(next_to, "minecraft:ore_iron_middle");
     assert_eq!(rest, r#"{"feature":"tin:ore","placement":[]}"#);
@@ -717,8 +718,15 @@ fn a_placed_feature_joins_the_biomes_of_the_one_it_goes_beside() {
     };
     assert_eq!(
         features("minecraft:plains"),
-        serde_json::json!([[], ["minecraft:ore_dirt", "minecraft:ore_iron_middle", "tin:ore",
-            "minecraft:ore_gold"]])
+        serde_json::json!([
+            [],
+            [
+                "minecraft:ore_dirt",
+                "minecraft:ore_iron_middle",
+                "tin:ore",
+                "minecraft:ore_gold"
+            ]
+        ])
     );
     assert_eq!(
         features("minecraft:the_void"),
@@ -7561,7 +7569,10 @@ fn structure_modifiers_bundle_spawns_without_modifier_preserve_individual_files(
 
 #[test]
 fn create_blocks_strip_interfering_vanilla_classes() {
-    let (base, _) = block_base("create-classes", &[r#"{"template":"minecraft:test","item":false}"#]);
+    let (base, _) = block_base(
+        "create-classes",
+        &[r#"{"template":"minecraft:test","item":false}"#],
+    );
     let manifest_toml = manifest("create", "");
     let decl = r#"{"template":"minecraft:test","item":false}"#;
     let mod_dir = base.parent().unwrap().join("create-mod");
@@ -7621,16 +7632,36 @@ fn create_blocks_strip_interfering_vanilla_classes() {
 
     let pipe = classes_for("create:smart_fluid_pipe");
     assert!(!pipe.iter().any(|c| c == "GrindstoneBlock"));
-    assert!(!pipe.iter().any(|c| c == "FaceAttachedHorizontalDirectionalBlock"));
+    assert!(
+        !pipe
+            .iter()
+            .any(|c| c == "FaceAttachedHorizontalDirectionalBlock")
+    );
 
     let engine = classes_for("create:steam_engine");
     assert!(!engine.iter().any(|c| c == "GrindstoneBlock"));
-    assert!(engine.iter().any(|c| c == "FaceAttachedHorizontalDirectionalBlock"));
+    assert!(
+        engine
+            .iter()
+            .any(|c| c == "FaceAttachedHorizontalDirectionalBlock")
+    );
 
-    assert!(!classes_for("create:depot").iter().any(|c| c == "EndPortalFrameBlock"));
-    assert!(!classes_for("create:basin").iter().any(|c| c == "ComposterBlock"));
+    assert!(
+        !classes_for("create:depot")
+            .iter()
+            .any(|c| c == "EndPortalFrameBlock")
+    );
+    assert!(
+        !classes_for("create:basin")
+            .iter()
+            .any(|c| c == "ComposterBlock")
+    );
     for burner in ["create:blaze_burner", "create:lit_blaze_burner"] {
-        assert!(!classes_for(burner).iter().any(|c| c == "RespawnAnchorBlock"));
+        assert!(
+            !classes_for(burner)
+                .iter()
+                .any(|c| c == "RespawnAnchorBlock")
+        );
     }
     fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }

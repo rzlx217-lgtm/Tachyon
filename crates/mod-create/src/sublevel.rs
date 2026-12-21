@@ -132,11 +132,18 @@ impl Sublevel {
         };
         // A depot may offer an item to a press before the press gets its own
         // turn. All neighbour reads must already see this tick's solved speed.
-        let previous_speeds: BTreeMap<_,_> = local.level.entities.iter_mut().map(|(&pos,e)| {
-            let previous = kinetic::speed(e);
-            if let Some(&speed) = solved.speeds.get(&pos) { crate::set_float(&mut e.nbt,"Speed",speed); }
-            (pos,previous)
-        }).collect();
+        let previous_speeds: BTreeMap<_, _> = local
+            .level
+            .entities
+            .iter_mut()
+            .map(|(&pos, e)| {
+                let previous = kinetic::speed(e);
+                if let Some(&speed) = solved.speeds.get(&pos) {
+                    crate::set_float(&mut e.nbt, "Speed", speed);
+                }
+                (pos, previous)
+            })
+            .collect();
         let positions: Vec<_> = local.level.entities.keys().copied().collect();
         for pos in positions {
             let mut entity = local.level.entities.remove(&pos).unwrap();
@@ -286,7 +293,9 @@ mod tests {
     fn rejected_duplicate_slot_keeps_named_and_damaged_cargo_intact() {
         let mut stack = ItemStack::new("minecraft:iron_pickaxe", 1);
         stack.damage = 27;
-        stack.data_mut().set_other("minecraft:custom_name", Some(Tag::String("Kai".into())));
+        stack
+            .data_mut()
+            .set_other("minecraft:custom_name", Some(Tag::String("Kai".into())));
         let mut item = stack.to_tag();
         item.insert("Slot".into(), Tag::Byte(4));
         let mut original = Compound::new();
@@ -296,7 +305,10 @@ mod tests {
         let state = State::new("create:basin");
         assert!(level.insert([0; 3], state.clone(), Some(original.clone())));
         let mut invalid = Compound::new();
-        invalid.insert("Items".into(), Tag::List(vec![Tag::Compound(item.clone()), Tag::Compound(item)]));
+        invalid.insert(
+            "Items".into(),
+            Tag::List(vec![Tag::Compound(item.clone()), Tag::Compound(item)]),
+        );
         assert!(!level.insert([0; 3], state, Some(invalid)));
         assert_eq!(level.into_entities().next().unwrap().2, original);
     }

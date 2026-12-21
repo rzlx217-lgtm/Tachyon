@@ -35,15 +35,10 @@ pub fn wanted_structures() -> Vec<String> {
 
 /// Called by `hq_server_glue` when a quest pack is opened, reloaded, or closed.
 pub(crate) fn set_active(active: bool, structures: Vec<String>) {
-    *WANTED_STRUCTURES
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = structures;
+    *WANTED_STRUCTURES.lock().unwrap_or_else(|p| p.into_inner()) = structures;
     ACTIVE.store(active, Ordering::Relaxed);
     if !active {
-        REPORTS
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
+        REPORTS.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 }
 

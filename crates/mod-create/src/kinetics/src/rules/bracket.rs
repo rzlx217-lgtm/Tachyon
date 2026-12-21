@@ -44,8 +44,16 @@ pub fn suitable(target_axis: Option<Axis>, direction: Dir, kind: Type) -> Option
     if target == axis {
         return None;
     }
-    let along_first = if axis != Axis::Z { target == Axis::Z } else { target == Axis::Y };
-    Some(Bracket { kind, facing: direction, axis_along_first: !along_first })
+    let along_first = if axis != Axis::Z {
+        target == Axis::Z
+    } else {
+        target == Axis::Y
+    };
+    Some(Bracket {
+        kind,
+        facing: direction,
+        axis_along_first: !along_first,
+    })
 }
 
 /// `FluidPropagator.getStraightPipeAxis` for a pipe with `sides` open (down, up, north, south,
@@ -114,11 +122,23 @@ mod tests {
     #[test]
     fn a_straight_pipe_has_exactly_the_two_ends_of_one_axis() {
         let sides = |open: &[Dir]| Dir::ALL.map(|d| open.contains(&d));
-        assert_eq!(straight_pipe_axis(&sides(&[Dir::North, Dir::South])), Some(Axis::Z));
-        assert_eq!(straight_pipe_axis(&sides(&[Dir::Up, Dir::Down])), Some(Axis::Y));
-        assert_eq!(straight_pipe_axis(&sides(&[Dir::East, Dir::West])), Some(Axis::X));
+        assert_eq!(
+            straight_pipe_axis(&sides(&[Dir::North, Dir::South])),
+            Some(Axis::Z)
+        );
+        assert_eq!(
+            straight_pipe_axis(&sides(&[Dir::Up, Dir::Down])),
+            Some(Axis::Y)
+        );
+        assert_eq!(
+            straight_pipe_axis(&sides(&[Dir::East, Dir::West])),
+            Some(Axis::X)
+        );
         assert_eq!(straight_pipe_axis(&sides(&[Dir::East, Dir::North])), None);
-        assert_eq!(straight_pipe_axis(&sides(&[Dir::East, Dir::West, Dir::Up])), None);
+        assert_eq!(
+            straight_pipe_axis(&sides(&[Dir::East, Dir::West, Dir::Up])),
+            None
+        );
         assert_eq!(straight_pipe_axis(&sides(&[Dir::East])), None);
         assert_eq!(straight_pipe_axis(&sides(&[])), None);
     }

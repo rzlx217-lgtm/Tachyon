@@ -82,7 +82,10 @@ impl Detail {
                 for x in 0..h {
                     let at = |dx: usize, dz: usize| src[(z * 2 + dz) * s + x * 2 + dx];
                     let q = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
-                    dst.push([0, 1, 2].map(|c| ((q.iter().map(|p| p[c] as u32).sum::<u32>() + 2) / 4) as u8));
+                    dst.push(
+                        [0, 1, 2]
+                            .map(|c| ((q.iter().map(|p| p[c] as u32).sum::<u32>() + 2) / 4) as u8),
+                    );
                 }
             }
             mips.push((h, dst));
@@ -108,5 +111,8 @@ pub fn apply(c: u32, ratio: [u8; 3], k: u32) -> u32 {
         let r = 128 * 256 + (r as i32 - 128) * k as i32;
         ((v as i32 * r) >> 15).clamp(0, 255) as u32
     };
-    (c & 0xFF00_0000) | ch((c >> 16) & 0xFF, ratio[0]) << 16 | ch((c >> 8) & 0xFF, ratio[1]) << 8 | ch(c & 0xFF, ratio[2])
+    (c & 0xFF00_0000)
+        | ch((c >> 16) & 0xFF, ratio[0]) << 16
+        | ch((c >> 8) & 0xFF, ratio[1]) << 8
+        | ch(c & 0xFF, ratio[2])
 }

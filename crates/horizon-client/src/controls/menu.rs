@@ -325,9 +325,15 @@ impl Menu {
                         scheme_label(s.mode, s.split_controls, &tachyon_touch::Mode::SCHEMES),
                         Choice::Scheme,
                     ));
-                    items.push((get_or("tachyon.touch.edit", "Edit controls"), Choice::EditBedrock));
                     items.push((
-                        toggle(get_or("tachyon.touch.mouse", "Virtual mouse"), s.virtual_mouse),
+                        get_or("tachyon.touch.edit", "Edit controls"),
+                        Choice::EditBedrock,
+                    ));
+                    items.push((
+                        toggle(
+                            get_or("tachyon.touch.mouse", "Virtual mouse"),
+                            s.virtual_mouse,
+                        ),
                         Choice::BedrockMouse,
                     ));
                 }

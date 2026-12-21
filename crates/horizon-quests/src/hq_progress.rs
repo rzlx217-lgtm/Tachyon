@@ -11,7 +11,9 @@
 // Where the player stands, their level and their advancements come in as
 // `At`, `Level` and `Advancement`.
 use super::hq_logic::Book;
-use super::hq_model::{AutoClaim, ItemMatch, Progress, RewardKind, RewardTable, TableEntry, TaskKind, resource_id};
+use super::hq_model::{
+    AutoClaim, ItemMatch, Progress, RewardKind, RewardTable, TableEntry, TaskKind, resource_id,
+};
 
 /// Who an event comes from, and when.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +28,11 @@ pub struct Actor<'a> {
 
 impl<'a> Actor<'a> {
     pub fn new(player: &'a str, now: u64) -> Self {
-        Self { player, now, roll: 0 }
+        Self {
+            player,
+            now,
+            roll: 0,
+        }
     }
 
     pub fn with_roll(self, roll: u64) -> Self {
@@ -47,7 +53,10 @@ pub enum QuestEvent {
     /// The player's experience level is `level`.
     Level { level: u32 },
     /// The player stands on this block of this dimension.
-    At { dimension: String, position: [i32; 3] },
+    At {
+        dimension: String,
+        position: [i32; 3],
+    },
     /// The player completed this advancement.
     Advancement { advancement: String },
     /// A Kinetica machine near the player is turning at `rpm` RPM.
@@ -113,17 +122,29 @@ impl Refusal {
 /// Something for the glue to do, or to tell the player. Ids are full ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    TaskCompleted { task: String },
-    QuestCompleted { quest: String },
+    TaskCompleted {
+        task: String,
+    },
+    QuestCompleted {
+        quest: String,
+    },
     /// Every quest of the chapter that counts is completed.
-    ChapterCompleted { chapter: String },
+    ChapterCompleted {
+        chapter: String,
+    },
     /// Give the player this reward. It is already recorded as claimed, so a
     /// crash cannot give it twice. `kind` is what to give and `title` what
     /// the pack calls it: for a random or a choice reward, those of the
     /// table entry that came out.
-    Reward { reward: String, title: Option<String>, kind: RewardKind },
+    Reward {
+        reward: String,
+        title: Option<String>,
+        kind: RewardKind,
+    },
     /// A repeatable quest started over.
-    QuestStartedOver { quest: String },
+    QuestStartedOver {
+        quest: String,
+    },
     Refused(Refusal),
 }
 
@@ -153,7 +174,9 @@ fn open_tasks(book: &Book, progress: &Progress) -> Vec<(usize, usize)> {
             continue;
         }
         for (t, task) in book.quest(n).tasks.iter().enumerate() {
-            if progress.task(&book.task_id(n, t)) < task.kind.goal() && book.task_counts(n, t, progress) {
+            if progress.task(&book.task_id(n, t)) < task.kind.goal()
+                && book.task_counts(n, t, progress)
+            {
                 open.push((n, t));
             }
         }
@@ -169,7 +192,12 @@ pub fn wanted_items(book: &Book, progress: &Progress) -> Vec<Wanted> {
         if let TaskKind::Item { item, consume, .. } = kind {
             let id = book.task_id(n, t);
             let missing = kind.goal().saturating_sub(progress.task(&id));
-            wanted.push(Wanted { task: id, item: item.clone(), missing, consume: *consume });
+            wanted.push(Wanted {
+                task: id,
+                item: item.clone(),
+                missing,
+                consume: *consume,
+            });
         }
     }
     wanted
@@ -183,7 +211,12 @@ pub fn wanted_crafts(book: &Book, progress: &Progress) -> Vec<Wanted> {
         if let TaskKind::Craft { item, .. } = kind {
             let id = book.task_id(n, t);
             let missing = kind.goal().saturating_sub(progress.task(&id));
-            wanted.push(Wanted { task: id, item: item.clone(), missing, consume: false });
+            wanted.push(Wanted {
+                task: id,
+                item: item.clone(),
+                missing,
+                consume: false,
+            });
         }
     }
     wanted
@@ -209,8 +242,8 @@ pub fn watch(book: &Book, progress: &Progress) -> Watch {
             _ => {}
         }
     }
-    watch.repeat =
-        (0..book.nodes().len()).any(|n| book.quest(n).repeatable && progress.is_completed(&book.nodes()[n].id));
+    watch.repeat = (0..book.nodes().len())
+        .any(|n| book.quest(n).repeatable && progress.is_completed(&book.nodes()[n].id));
     watch
 }
 
@@ -239,7 +272,11 @@ pub fn probe(book: &Book, progress: &Progress) -> Probe {
 }
 
 /// The open tasks `pick` keeps: (full task id, quest title), in book order.
-pub fn open_tasks_where(book: &Book, progress: &Progress, pick: &dyn Fn(&TaskKind) -> bool) -> Vec<(String, String)> {
+pub fn open_tasks_where(
+    book: &Book,
+    progress: &Progress,
+    pick: &dyn Fn(&TaskKind) -> bool,
+) -> Vec<(String, String)> {
     open_tasks(book, progress)
         .into_iter()
         .filter(|&(n, t)| pick(&book.quest(n).tasks[t].kind))
@@ -252,7 +289,12 @@ pub fn open_tasks_where(book: &Book, progress: &Progress, pick: &dyn Fn(&TaskKin
 /// `welcome/ready`) or whose quest is `typed` (`welcome`,
 /// `getting_started/welcome`). Anything else comes back as typed, for the
 /// engine to refuse.
-pub fn resolve_task(book: &Book, progress: &Progress, typed: &str, pick: &dyn Fn(&TaskKind) -> bool) -> String {
+pub fn resolve_task(
+    book: &Book,
+    progress: &Progress,
+    typed: &str,
+    pick: &dyn Fn(&TaskKind) -> bool,
+) -> String {
     let typed = typed.trim();
     if typed.is_empty() || book.find_task(typed).is_some() {
         return typed.to_owned();
@@ -296,7 +338,11 @@ pub fn submit_request(book: &Book, progress: &Progress, task: &str) -> Result<Wa
     let (n, t) = open_task(book, progress, task)?;
     let kind = &book.quest(n).tasks[t].kind;
     match kind {
-        TaskKind::Item { item, consume: true, .. } => Ok(Wanted {
+        TaskKind::Item {
+            item,
+            consume: true,
+            ..
+        } => Ok(Wanted {
             task: task.to_owned(),
             item: item.clone(),
             missing: kind.goal().saturating_sub(progress.task(task)),
@@ -320,11 +366,23 @@ pub fn next_roll(state: &mut u64) -> u64 {
 /// from `roll`, from `count` to `max_count`; anything else stays as it is.
 pub fn settle_count(kind: RewardKind, roll: &mut u64) -> RewardKind {
     match kind {
-        RewardKind::Item { item, count, max_count: Some(max) } if max > count => {
+        RewardKind::Item {
+            item,
+            count,
+            max_count: Some(max),
+        } if max > count => {
             let count = count + (next_roll(roll) % u64::from(max - count + 1)) as u32;
-            RewardKind::Item { item, count, max_count: None }
+            RewardKind::Item {
+                item,
+                count,
+                max_count: None,
+            }
         }
-        RewardKind::Item { item, count, .. } => RewardKind::Item { item, count, max_count: None },
+        RewardKind::Item { item, count, .. } => RewardKind::Item {
+            item,
+            count,
+            max_count: None,
+        },
         kind => kind,
     }
 }
@@ -332,7 +390,11 @@ pub fn settle_count(kind: RewardKind, roll: &mut u64) -> RewardKind {
 /// The entry `roll` draws from `table`, by weight. None when the table can
 /// give nothing.
 pub fn draw(table: &RewardTable, roll: u64) -> Option<&TableEntry> {
-    let total: u64 = table.entries.iter().map(|entry| u64::from(entry.weight)).sum();
+    let total: u64 = table
+        .entries
+        .iter()
+        .map(|entry| u64::from(entry.weight))
+        .sum();
     if total == 0 {
         return None;
     }
@@ -356,7 +418,10 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
         QuestEvent::ItemCount { task, count } => {
             if let Some((n, t)) = book.find_task(task)
                 && book.task_counts(n, t, progress)
-                && matches!(book.quest(n).tasks[t].kind, TaskKind::Item { consume: false, .. })
+                && matches!(
+                    book.quest(n).tasks[t].kind,
+                    TaskKind::Item { consume: false, .. }
+                )
             {
                 set_task(book, progress, n, t, *count, now, &mut out);
             }
@@ -364,7 +429,10 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
         QuestEvent::Submitted { task, count } => {
             if let Some((n, t)) = book.find_task(task)
                 && book.task_counts(n, t, progress)
-                && matches!(book.quest(n).tasks[t].kind, TaskKind::Item { consume: true, .. })
+                && matches!(
+                    book.quest(n).tasks[t].kind,
+                    TaskKind::Item { consume: true, .. }
+                )
             {
                 let value = progress.task(task).saturating_add(*count);
                 set_task(book, progress, n, t, value, now, &mut out);
@@ -384,7 +452,8 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
                 // Decided before counting: a quest or a task this kill opens
                 // does not count it.
                 for (n, t) in open_tasks(book, progress) {
-                    if matches!(&book.quest(n).tasks[t].kind, TaskKind::Kill { entity, .. } if *entity == killed) {
+                    if matches!(&book.quest(n).tasks[t].kind, TaskKind::Kill { entity, .. } if *entity == killed)
+                    {
                         let value = progress.task(&book.task_id(n, t)).saturating_add(1);
                         set_task(book, progress, n, t, value, now, &mut out);
                     }
@@ -398,14 +467,22 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
                 }
             }
         }
-        QuestEvent::At { dimension, position } => {
+        QuestEvent::At {
+            dimension,
+            position,
+        } => {
             for (n, t) in open_tasks(book, progress) {
                 let there = match &book.quest(n).tasks[t].kind {
                     TaskKind::Dimension { dimension: wanted } => wanted == dimension,
-                    TaskKind::Location { dimension: wanted, from, to } => {
+                    TaskKind::Location {
+                        dimension: wanted,
+                        from,
+                        to,
+                    } => {
                         wanted.as_ref().is_none_or(|wanted| wanted == dimension)
                             && (0..3).all(|axis| {
-                                let (low, high) = (from[axis].min(to[axis]), from[axis].max(to[axis]));
+                                let (low, high) =
+                                    (from[axis].min(to[axis]), from[axis].max(to[axis]));
                                 (low..=high).contains(&position[axis])
                             })
                     }
@@ -455,11 +532,18 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
         QuestEvent::Claim { reward, choice } => {
             let refusal = match book.find_reward(reward) {
                 None => Some(Refusal::UnknownReward),
-                Some((n, _)) if !progress.is_completed(&book.nodes()[n].id) => Some(Refusal::NotCompleted),
-                Some((n, r)) if progress.claimed_for(reward, who.player, book.quest(n).rewards[r].team) => {
+                Some((n, _)) if !progress.is_completed(&book.nodes()[n].id) => {
+                    Some(Refusal::NotCompleted)
+                }
+                Some((n, r))
+                    if progress.claimed_for(reward, who.player, book.quest(n).rewards[r].team) =>
+                {
                     Some(Refusal::AlreadyClaimed)
                 }
-                Some((n, r)) => claim(book, progress, who.player, n, r, *choice, &mut roll, &mut out).err(),
+                Some((n, r)) => claim(
+                    book, progress, who.player, n, r, *choice, &mut roll, &mut out,
+                )
+                .err(),
             };
             out.effects.extend(refusal.map(Effect::Refused));
         }
@@ -476,13 +560,19 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
                     if matches!(reward.kind, RewardKind::Choice { .. }) {
                         // The book asks which entry; a command cannot.
                         choices += 1;
-                    } else if claim(book, progress, who.player, n, r, None, &mut roll, &mut out).is_ok() {
+                    } else if claim(book, progress, who.player, n, r, None, &mut roll, &mut out)
+                        .is_ok()
+                    {
                         claimed += 1;
                     }
                 }
             }
             if claimed == 0 {
-                let refusal = if choices > 0 { Refusal::NeedsChoice } else { Refusal::NothingToClaim };
+                let refusal = if choices > 0 {
+                    Refusal::NeedsChoice
+                } else {
+                    Refusal::NothingToClaim
+                };
                 out.effects.push(Effect::Refused(refusal));
             }
         }
@@ -496,7 +586,12 @@ pub fn apply(book: &Book, progress: &mut Progress, who: &Actor<'_>, event: &Ques
 /// An admin completes quest `quest` for a team, whatever its dependencies
 /// and tasks: `who` gets its automatic rewards, and what it opens can
 /// complete in turn. None when there is no such quest.
-pub fn force_complete(book: &Book, progress: &mut Progress, who: &Actor<'_>, quest: &str) -> Option<Outcome> {
+pub fn force_complete(
+    book: &Book,
+    progress: &mut Progress,
+    who: &Actor<'_>,
+    quest: &str,
+) -> Option<Outcome> {
     let n = book.find(quest)?;
     let mut out = Outcome::default();
     let mut roll = who.roll;
@@ -515,7 +610,13 @@ pub fn force_complete(book: &Book, progress: &mut Progress, who: &Actor<'_>, que
 /// complete, with its automatic rewards) or not done (its progress
 /// forgotten: a completed quest is open again, its claims forgotten).
 /// None when there is no such task.
-pub fn mark_task(book: &Book, progress: &mut Progress, who: &Actor<'_>, task: &str, done: bool) -> Option<Outcome> {
+pub fn mark_task(
+    book: &Book,
+    progress: &mut Progress,
+    who: &Actor<'_>,
+    task: &str,
+    done: bool,
+) -> Option<Outcome> {
     let (n, t) = book.find_task(task)?;
     let quest = book.nodes()[n].id.clone();
     let mut out = Outcome::default();
@@ -544,13 +645,25 @@ pub fn mark_task(book: &Book, progress: &mut Progress, who: &Actor<'_>, task: &s
 /// An operator marks reward `reward` claimed by `player` (nothing is
 /// given) or not claimed (it can be claimed again). Its quest must be
 /// completed. Whether anything changed, or why not.
-pub fn mark_reward(book: &Book, progress: &mut Progress, player: &str, reward: &str, claimed: bool) -> Result<bool, String> {
-    let (n, _) = book.find_reward(reward).ok_or_else(|| format!("There is no reward `{reward}`."))?;
+pub fn mark_reward(
+    book: &Book,
+    progress: &mut Progress,
+    player: &str,
+    reward: &str,
+    claimed: bool,
+) -> Result<bool, String> {
+    let (n, _) = book
+        .find_reward(reward)
+        .ok_or_else(|| format!("There is no reward `{reward}`."))?;
     if !progress.is_completed(&book.nodes()[n].id) {
         return Err("Its quest is not done: mark its tasks done first.".to_owned());
     }
     if claimed {
-        return Ok(progress.claimed.entry(reward.to_owned()).or_default().insert(player.to_owned()));
+        return Ok(progress
+            .claimed
+            .entry(reward.to_owned())
+            .or_default()
+            .insert(player.to_owned()));
     }
     let mut changed = false;
     if let Some(players) = progress.claimed.get_mut(reward) {
@@ -608,7 +721,9 @@ fn names_advancement(book: &Book, advancement: &str) -> bool {
 /// The task with this full id, if a request can still act on it.
 fn open_task(book: &Book, progress: &Progress, task: &str) -> Result<(usize, usize), Refusal> {
     let (n, t) = book.find_task(task).ok_or(Refusal::UnknownTask)?;
-    if progress.is_completed(&book.nodes()[n].id) || progress.task(task) >= book.quest(n).tasks[t].kind.goal() {
+    if progress.is_completed(&book.nodes()[n].id)
+        || progress.task(task) >= book.quest(n).tasks[t].kind.goal()
+    {
         return Err(Refusal::AlreadyDone);
     }
     if !book.can_progress(n, progress) {
@@ -622,7 +737,15 @@ fn open_task(book: &Book, progress: &Progress, task: &str) -> Result<(usize, usi
 
 /// Moves task `t` of node `n` to `value`, at most its goal. A task that
 /// reached its goal stays there.
-fn set_task(book: &Book, progress: &mut Progress, n: usize, t: usize, value: u64, now: u64, out: &mut Outcome) {
+fn set_task(
+    book: &Book,
+    progress: &mut Progress,
+    n: usize,
+    t: usize,
+    value: u64,
+    now: u64,
+    out: &mut Outcome,
+) {
     let goal = book.quest(n).tasks[t].kind.goal();
     let id = book.task_id(n, t);
     let old = progress.task(&id);
@@ -636,7 +759,10 @@ fn set_task(book: &Book, progress: &mut Progress, n: usize, t: usize, value: u64
         return;
     }
     progress.tasks.insert(id.clone(), value);
-    progress.started.entry(book.nodes()[n].id.clone()).or_insert(now);
+    progress
+        .started
+        .entry(book.nodes()[n].id.clone())
+        .or_insert(now);
     if value >= goal {
         out.effects.push(Effect::TaskCompleted { task: id });
     }
@@ -661,31 +787,57 @@ fn claim(
         RewardKind::Random { table } => {
             let table = book.table(table).ok_or(Refusal::NoTable)?;
             let entry = draw(table, next_roll(roll)).ok_or(Refusal::NoTable)?;
-            let index = table.entries.iter().position(|e| std::ptr::eq(e, entry)).unwrap_or(0);
+            let index = table
+                .entries
+                .iter()
+                .position(|e| std::ptr::eq(e, entry))
+                .unwrap_or(0);
             (entry.title.clone(), entry.kind.clone(), Some(index as u32))
         }
         RewardKind::Choice { table } => {
             let table = book.table(table).ok_or(Refusal::NoTable)?;
             let choice = choice.ok_or(Refusal::NeedsChoice)?;
-            let entry = table.entries.get(choice as usize).ok_or(Refusal::BadChoice)?;
+            let entry = table
+                .entries
+                .get(choice as usize)
+                .ok_or(Refusal::BadChoice)?;
             (entry.title.clone(), entry.kind.clone(), Some(choice))
         }
         kind => (reward.title.clone(), kind.clone(), None),
     };
     let kind = settle_count(kind, roll);
     let id = book.reward_id(n, r);
-    progress.claimed.entry(id.clone()).or_default().insert(player.to_owned());
+    progress
+        .claimed
+        .entry(id.clone())
+        .or_default()
+        .insert(player.to_owned());
     if let Some(index) = picked {
-        progress.picked.entry(id.clone()).or_default().insert(player.to_owned(), index);
+        progress
+            .picked
+            .entry(id.clone())
+            .or_default()
+            .insert(player.to_owned(), index);
     }
     out.changed = true;
-    out.effects.push(Effect::Reward { reward: id, title, kind });
+    out.effects.push(Effect::Reward {
+        reward: id,
+        title,
+        kind,
+    });
     Ok(())
 }
 
 /// Completes every quest that is open with all its tasks done. In dependency
 /// order, so a quest that completes can complete those after it in one go.
-fn settle(book: &Book, progress: &mut Progress, player: &str, now: u64, roll: &mut u64, out: &mut Outcome) {
+fn settle(
+    book: &Book,
+    progress: &mut Progress,
+    player: &str,
+    now: u64,
+    roll: &mut u64,
+    out: &mut Outcome,
+) {
     for &n in book.order() {
         let node = &book.nodes()[n];
         if progress.is_completed(&node.id) {
@@ -728,7 +880,9 @@ fn complete(
     progress.completed.insert(node.id.clone(), now);
     progress.started.entry(node.id.clone()).or_insert(now);
     out.changed = true;
-    out.effects.push(Effect::QuestCompleted { quest: node.id.clone() });
+    out.effects.push(Effect::QuestCompleted {
+        quest: node.id.clone(),
+    });
 
     let quest = book.quest(n);
     for (r, reward) in quest.rewards.iter().enumerate() {
@@ -746,7 +900,9 @@ fn complete(
         }
     }
     if first_time && !quest.optional && book.chapter_completed(node.chapter, progress) {
-        out.effects.push(Effect::ChapterCompleted { chapter: book.chapter(node.chapter).id.clone() });
+        out.effects.push(Effect::ChapterCompleted {
+            chapter: book.chapter(node.chapter).id.clone(),
+        });
     }
 }
 
@@ -763,8 +919,12 @@ fn start_over(book: &Book, progress: &mut Progress, now: u64, out: &mut Outcome)
         let Some(&done_at) = progress.completed.get(id) else {
             continue;
         };
-        let claimed = (0..quest.rewards.len())
-            .all(|r| progress.claimed.get(&book.reward_id(n, r)).is_some_and(|players| !players.is_empty()));
+        let claimed = (0..quest.rewards.len()).all(|r| {
+            progress
+                .claimed
+                .get(&book.reward_id(n, r))
+                .is_some_and(|players| !players.is_empty())
+        });
         if !claimed || now < done_at.saturating_add(u64::from(quest.repeat_cooldown)) {
             continue;
         }
@@ -772,7 +932,8 @@ fn start_over(book: &Book, progress: &mut Progress, now: u64, out: &mut Outcome)
         let times = progress.repeats.entry(id.clone()).or_insert(0);
         *times = times.saturating_add(1);
         out.changed = true;
-        out.effects.push(Effect::QuestStartedOver { quest: id.clone() });
+        out.effects
+            .push(Effect::QuestStartedOver { quest: id.clone() });
     }
 }
 
@@ -784,8 +945,15 @@ mod tests {
     const NOW: u64 = 1000;
 
     fn book(settings: &str, chapters: &[&str]) -> Book {
-        let sources: Vec<(String, &str)> = chapters.iter().enumerate().map(|(i, text)| (format!("{i}.json"), *text)).collect();
-        let sources: Vec<(&str, &str)> = sources.iter().map(|(name, text)| (name.as_str(), *text)).collect();
+        let sources: Vec<(String, &str)> = chapters
+            .iter()
+            .enumerate()
+            .map(|(i, text)| (format!("{i}.json"), *text))
+            .collect();
+        let sources: Vec<(&str, &str)> = sources
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
         let loaded = load(Some(settings), &sources);
         assert_eq!(loaded.problems, [], "the test pack has problems");
         Book::new(loaded.file)
@@ -813,7 +981,10 @@ mod tests {
     }
 
     fn items(task: &str, count: u64) -> QuestEvent {
-        QuestEvent::ItemCount { task: task.into(), count }
+        QuestEvent::ItemCount {
+            task: task.into(),
+            count,
+        }
     }
 
     fn check(task: &str) -> QuestEvent {
@@ -821,11 +992,16 @@ mod tests {
     }
 
     fn killed(entity: &str) -> QuestEvent {
-        QuestEvent::Killed { entity: entity.into() }
+        QuestEvent::Killed {
+            entity: entity.into(),
+        }
     }
 
     fn refused(refusal: Refusal) -> Outcome {
-        Outcome { changed: false, effects: vec![Effect::Refused(refusal)] }
+        Outcome {
+            changed: false,
+            effects: vec![Effect::Refused(refusal)],
+        }
     }
 
     fn task_completed(task: &str) -> Effect {
@@ -833,7 +1009,9 @@ mod tests {
     }
 
     fn quest_completed(quest: &str) -> Effect {
-        Effect::QuestCompleted { quest: quest.into() }
+        Effect::QuestCompleted {
+            quest: quest.into(),
+        }
     }
 
     /// Progress with the wood quest completed.
@@ -846,12 +1024,20 @@ mod tests {
 
     #[test]
     fn a_count_range_is_drawn_at_the_claim() {
-        let range = |count, max| RewardKind::Item { item: "minecraft:emerald".into(), count, max_count: max };
+        let range = |count, max| RewardKind::Item {
+            item: "minecraft:emerald".into(),
+            count,
+            max_count: max,
+        };
         let mut seen = std::collections::BTreeSet::new();
         let mut roll = 7;
         for _ in 0..200 {
             match settle_count(range(3, Some(5)), &mut roll) {
-                RewardKind::Item { count, max_count: None, .. } => seen.insert(count),
+                RewardKind::Item {
+                    count,
+                    max_count: None,
+                    ..
+                } => seen.insert(count),
                 other => panic!("{other:?}"),
             };
         }
@@ -859,7 +1045,10 @@ mod tests {
         // No range, or a range of one number: the count as it is.
         assert_eq!(settle_count(range(2, None), &mut roll), range(2, None));
         assert_eq!(settle_count(range(2, Some(2)), &mut roll), range(2, None));
-        assert_eq!(settle_count(RewardKind::Xp { points: 3 }, &mut roll), RewardKind::Xp { points: 3 });
+        assert_eq!(
+            settle_count(RewardKind::Xp { points: 3 }, &mut roll),
+            RewardKind::Xp { points: 3 }
+        );
     }
 
     #[test]
@@ -867,12 +1056,27 @@ mod tests {
         let book = book("{}", &[CHAPTER]);
         let mut progress = Progress::default();
 
-        assert_eq!(run(&book, &mut progress, items("a/wood/logs", 0)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, items("a/wood/logs", 0)),
+            Outcome::default()
+        );
         let out = run(&book, &mut progress, items("a/wood/logs", 5));
-        assert_eq!(out, Outcome { changed: true, effects: vec![] });
-        assert_eq!((progress.task("a/wood/logs"), progress.started.get("a/wood")), (5, Some(&NOW)));
+        assert_eq!(
+            out,
+            Outcome {
+                changed: true,
+                effects: vec![]
+            }
+        );
+        assert_eq!(
+            (progress.task("a/wood/logs"), progress.started.get("a/wood")),
+            (5, Some(&NOW))
+        );
         // The same count again changes nothing.
-        assert_eq!(run(&book, &mut progress, items("a/wood/logs", 5)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, items("a/wood/logs", 5)),
+            Outcome::default()
+        );
         // Logs put away: the task goes back down.
         assert!(run(&book, &mut progress, items("a/wood/logs", 3)).changed);
         assert_eq!(progress.task("a/wood/logs"), 3);
@@ -880,10 +1084,22 @@ mod tests {
         assert!(!progress.tasks.contains_key("a/wood/logs"));
 
         let out = run(&book, &mut progress, items("a/wood/logs", 64));
-        assert_eq!(out.effects, [task_completed("a/wood/logs"), quest_completed("a/wood")]);
-        assert_eq!((progress.task("a/wood/logs"), progress.completed.get("a/wood")), (8, Some(&NOW)));
+        assert_eq!(
+            out.effects,
+            [task_completed("a/wood/logs"), quest_completed("a/wood")]
+        );
+        assert_eq!(
+            (
+                progress.task("a/wood/logs"),
+                progress.completed.get("a/wood")
+            ),
+            (8, Some(&NOW))
+        );
         // Done stays done.
-        assert_eq!(run(&book, &mut progress, items("a/wood/logs", 0)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, items("a/wood/logs", 0)),
+            Outcome::default()
+        );
         assert_eq!(progress.task("a/wood/logs"), 8);
     }
 
@@ -896,14 +1112,24 @@ mod tests {
             items("nonsense", 8),
             // Not open yet (linear), and a hand-in task is not counted from the inventory.
             items("a/give/planks", 16),
-            QuestEvent::Submitted { task: "a/give/planks".into(), count: 16 },
+            QuestEvent::Submitted {
+                task: "a/give/planks".into(),
+                count: 16,
+            },
             // Not a hand-in task.
-            QuestEvent::Submitted { task: "a/wood/logs".into(), count: 8 },
+            QuestEvent::Submitted {
+                task: "a/wood/logs".into(),
+                count: 8,
+            },
             killed("zombie"),
             killed("Not An Id"),
             QuestEvent::Refresh,
         ] {
-            assert_eq!(run(&book, &mut progress, event.clone()), Outcome::default(), "{event:?}");
+            assert_eq!(
+                run(&book, &mut progress, event.clone()),
+                Outcome::default(),
+                "{event:?}"
+            );
         }
         assert_eq!(progress, Progress::default());
     }
@@ -911,37 +1137,81 @@ mod tests {
     #[test]
     fn hand_ins_add_up() {
         let book = book("{}", &[CHAPTER]);
-        assert_eq!(submit_request(&book, &Progress::default(), "a/give/planks"), Err(Refusal::NotOpen));
+        assert_eq!(
+            submit_request(&book, &Progress::default(), "a/give/planks"),
+            Err(Refusal::NotOpen)
+        );
         let mut progress = after_wood(&book);
 
         let planks = ItemMatch::Id("minecraft:oak_planks".into());
-        let wanted = |missing| Wanted { task: "a/give/planks".into(), item: planks.clone(), missing, consume: true };
-        assert_eq!(submit_request(&book, &progress, "a/give/planks"), Ok(wanted(16)));
+        let wanted = |missing| Wanted {
+            task: "a/give/planks".into(),
+            item: planks.clone(),
+            missing,
+            consume: true,
+        };
+        assert_eq!(
+            submit_request(&book, &progress, "a/give/planks"),
+            Ok(wanted(16))
+        );
         // Holding planks is not handing them in.
-        assert_eq!(run(&book, &mut progress, items("a/give/planks", 64)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, items("a/give/planks", 64)),
+            Outcome::default()
+        );
 
-        let submitted = |count| QuestEvent::Submitted { task: "a/give/planks".into(), count };
-        assert_eq!(run(&book, &mut progress, submitted(10)), Outcome { changed: true, effects: vec![] });
-        assert_eq!(submit_request(&book, &progress, "a/give/planks"), Ok(wanted(6)));
+        let submitted = |count| QuestEvent::Submitted {
+            task: "a/give/planks".into(),
+            count,
+        };
+        assert_eq!(
+            run(&book, &mut progress, submitted(10)),
+            Outcome {
+                changed: true,
+                effects: vec![]
+            }
+        );
+        assert_eq!(
+            submit_request(&book, &progress, "a/give/planks"),
+            Ok(wanted(6))
+        );
         let out = run(&book, &mut progress, submitted(6));
-        assert_eq!(out.effects, [task_completed("a/give/planks"), quest_completed("a/give")]);
+        assert_eq!(
+            out.effects,
+            [task_completed("a/give/planks"), quest_completed("a/give")]
+        );
 
-        assert_eq!(submit_request(&book, &progress, "a/give/planks"), Err(Refusal::AlreadyDone));
-        assert_eq!(submit_request(&book, &progress, "a/hunt/ready"), Err(Refusal::WrongTaskType));
-        assert_eq!(submit_request(&book, &progress, "a/hunt/nope"), Err(Refusal::UnknownTask));
+        assert_eq!(
+            submit_request(&book, &progress, "a/give/planks"),
+            Err(Refusal::AlreadyDone)
+        );
+        assert_eq!(
+            submit_request(&book, &progress, "a/hunt/ready"),
+            Err(Refusal::WrongTaskType)
+        );
+        assert_eq!(
+            submit_request(&book, &progress, "a/hunt/nope"),
+            Err(Refusal::UnknownTask)
+        );
     }
 
     #[test]
     fn kills_count_for_open_quests() {
         let book = book("{}", &[CHAPTER]);
         let mut progress = after_wood(&book);
-        assert_eq!(run(&book, &mut progress, killed("minecraft:skeleton")), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, killed("minecraft:skeleton")),
+            Outcome::default()
+        );
         assert!(run(&book, &mut progress, killed("minecraft:zombie")).changed);
         // The short id is the same entity.
         let out = run(&book, &mut progress, killed("zombie"));
         assert_eq!(out.effects, [task_completed("a/hunt/zombies")]);
         assert_eq!(progress.task("a/hunt/zombies"), 2);
-        assert_eq!(run(&book, &mut progress, killed("zombie")), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, killed("zombie")),
+            Outcome::default()
+        );
         assert!(!progress.is_completed("a/hunt"));
     }
 
@@ -957,62 +1227,136 @@ mod tests {
         );
         let mut progress = Progress::default();
         run(&book, &mut progress, killed("zombie"));
-        assert_eq!((progress.task("a/first/k"), progress.task("a/then/k")), (1, 0));
+        assert_eq!(
+            (progress.task("a/first/k"), progress.task("a/then/k")),
+            (1, 0)
+        );
         run(&book, &mut progress, killed("zombie"));
-        assert_eq!((progress.task("a/first/k"), progress.task("a/then/k")), (2, 1));
+        assert_eq!(
+            (progress.task("a/first/k"), progress.task("a/then/k")),
+            (2, 1)
+        );
     }
 
     #[test]
     fn checkmarks_and_their_refusals() {
         let book = book("{}", &[CHAPTER]);
         let mut progress = Progress::default();
-        assert_eq!(run(&book, &mut progress, check("a/hunt/ready")), refused(Refusal::NotOpen));
-        assert_eq!(run(&book, &mut progress, check("a/hunt/nope")), refused(Refusal::UnknownTask));
-        assert_eq!(run(&book, &mut progress, check("a/wood/logs")), refused(Refusal::WrongTaskType));
+        assert_eq!(
+            run(&book, &mut progress, check("a/hunt/ready")),
+            refused(Refusal::NotOpen)
+        );
+        assert_eq!(
+            run(&book, &mut progress, check("a/hunt/nope")),
+            refused(Refusal::UnknownTask)
+        );
+        assert_eq!(
+            run(&book, &mut progress, check("a/wood/logs")),
+            refused(Refusal::WrongTaskType)
+        );
 
         let out = run(&book, &mut progress, check("a/bonus/ok"));
-        assert_eq!(out.effects, [task_completed("a/bonus/ok"), quest_completed("a/bonus")]);
-        assert_eq!(run(&book, &mut progress, check("a/bonus/ok")), refused(Refusal::AlreadyDone));
+        assert_eq!(
+            out.effects,
+            [task_completed("a/bonus/ok"), quest_completed("a/bonus")]
+        );
+        assert_eq!(
+            run(&book, &mut progress, check("a/bonus/ok")),
+            refused(Refusal::AlreadyDone)
+        );
 
         let mut progress = after_wood(&book);
-        assert_eq!(run(&book, &mut progress, check("a/hunt/ready")).effects, [task_completed("a/hunt/ready")]);
-        assert_eq!(run(&book, &mut progress, check("a/hunt/ready")), refused(Refusal::AlreadyDone));
+        assert_eq!(
+            run(&book, &mut progress, check("a/hunt/ready")).effects,
+            [task_completed("a/hunt/ready")]
+        );
+        assert_eq!(
+            run(&book, &mut progress, check("a/hunt/ready")),
+            refused(Refusal::AlreadyDone)
+        );
     }
 
     #[test]
     fn rewards_are_claimed_once_per_player() {
         let book = book("{}", &[CHAPTER]);
-        let claim = |reward: &str| QuestEvent::Claim { reward: reward.into(), choice: None };
+        let claim = |reward: &str| QuestEvent::Claim {
+            reward: reward.into(),
+            choice: None,
+        };
         let apples = Effect::Reward {
             reward: "a/wood/apple".into(),
             title: None,
-            kind: RewardKind::Item { item: "minecraft:apple".into(), count: 2, max_count: None },
+            kind: RewardKind::Item {
+                item: "minecraft:apple".into(),
+                count: 2,
+                max_count: None,
+            },
         };
-        let xp = Effect::Reward { reward: "a/wood/xp".into(), title: None, kind: RewardKind::Xp { points: 20 } };
+        let xp = Effect::Reward {
+            reward: "a/wood/xp".into(),
+            title: None,
+            kind: RewardKind::Xp { points: 20 },
+        };
 
         let mut progress = Progress::default();
-        assert_eq!(run(&book, &mut progress, claim("a/wood/apple")), refused(Refusal::NotCompleted));
-        assert_eq!(run(&book, &mut progress, claim("a/wood/pear")), refused(Refusal::UnknownReward));
-        assert_eq!(run(&book, &mut progress, QuestEvent::ClaimAll), refused(Refusal::NothingToClaim));
+        assert_eq!(
+            run(&book, &mut progress, claim("a/wood/apple")),
+            refused(Refusal::NotCompleted)
+        );
+        assert_eq!(
+            run(&book, &mut progress, claim("a/wood/pear")),
+            refused(Refusal::UnknownReward)
+        );
+        assert_eq!(
+            run(&book, &mut progress, QuestEvent::ClaimAll),
+            refused(Refusal::NothingToClaim)
+        );
 
         let mut progress = after_wood(&book);
         // Nothing was given on completion: auto-claim is off by default.
         assert!(progress.claimed.is_empty());
         let out = run(&book, &mut progress, claim("a/wood/apple"));
-        assert_eq!(out, Outcome { changed: true, effects: vec![apples.clone()] });
-        assert_eq!(run(&book, &mut progress, claim("a/wood/apple")), refused(Refusal::AlreadyClaimed));
-        assert_eq!(run(&book, &mut progress, QuestEvent::ClaimAll).effects, [xp.clone()]);
-        assert_eq!(run(&book, &mut progress, QuestEvent::ClaimAll), refused(Refusal::NothingToClaim));
+        assert_eq!(
+            out,
+            Outcome {
+                changed: true,
+                effects: vec![apples.clone()]
+            }
+        );
+        assert_eq!(
+            run(&book, &mut progress, claim("a/wood/apple")),
+            refused(Refusal::AlreadyClaimed)
+        );
+        assert_eq!(
+            run(&book, &mut progress, QuestEvent::ClaimAll).effects,
+            [xp.clone()]
+        );
+        assert_eq!(
+            run(&book, &mut progress, QuestEvent::ClaimAll),
+            refused(Refusal::NothingToClaim)
+        );
 
         // Another player of the team gets their own.
-        let out = apply(&book, &mut progress, &Actor::new("alex", NOW), &QuestEvent::ClaimAll);
+        let out = apply(
+            &book,
+            &mut progress,
+            &Actor::new("alex", NOW),
+            &QuestEvent::ClaimAll,
+        );
         assert_eq!(out.effects, [apples, xp]);
-        assert!(progress.has_claimed("a/wood/apple", "steve") && progress.has_claimed("a/wood/apple", "alex"));
+        assert!(
+            progress.has_claimed("a/wood/apple", "steve")
+                && progress.has_claimed("a/wood/apple", "alex")
+        );
     }
 
     #[test]
     fn auto_claim_gives_on_completion() {
-        let levels = Effect::Reward { reward: "a/hunt/levels".into(), title: None, kind: RewardKind::XpLevels { levels: 1 } };
+        let levels = Effect::Reward {
+            reward: "a/hunt/levels".into(),
+            title: None,
+            kind: RewardKind::XpLevels { levels: 1 },
+        };
 
         // One reward asks for it.
         let book_off = book("{}", &[CHAPTER]);
@@ -1020,9 +1364,26 @@ mod tests {
         run(&book_off, &mut progress, killed("zombie"));
         run(&book_off, &mut progress, killed("zombie"));
         let out = run(&book_off, &mut progress, check("a/hunt/ready"));
-        assert_eq!(out.effects, [task_completed("a/hunt/ready"), quest_completed("a/hunt"), levels]);
+        assert_eq!(
+            out.effects,
+            [
+                task_completed("a/hunt/ready"),
+                quest_completed("a/hunt"),
+                levels
+            ]
+        );
         assert!(progress.has_claimed("a/hunt/levels", "steve"));
-        assert_eq!(run(&book_off, &mut progress, QuestEvent::Claim { reward: "a/hunt/levels".into(), choice: None }), refused(Refusal::AlreadyClaimed));
+        assert_eq!(
+            run(
+                &book_off,
+                &mut progress,
+                QuestEvent::Claim {
+                    reward: "a/hunt/levels".into(),
+                    choice: None
+                }
+            ),
+            refused(Refusal::AlreadyClaimed)
+        );
 
         // The pack asks for it, and a reward can say no.
         let chapter = r#"{ "id": "a", "title": "A", "quests": [ { "id": "q", "title": "t",
@@ -1037,8 +1398,14 @@ mod tests {
             [
                 task_completed("a/q/ok"),
                 quest_completed("a/q"),
-                Effect::Reward { reward: "a/q/yes".into(), title: None, kind: RewardKind::Xp { points: 1 } },
-                Effect::ChapterCompleted { chapter: "a".into() },
+                Effect::Reward {
+                    reward: "a/q/yes".into(),
+                    title: None,
+                    kind: RewardKind::Xp { points: 1 }
+                },
+                Effect::ChapterCompleted {
+                    chapter: "a".into()
+                },
             ]
         );
         assert!(!progress.has_claimed("a/q/no", "steve"));
@@ -1068,7 +1435,9 @@ mod tests {
                 quest_completed("a/kills"),
                 quest_completed("a/gate"),
                 quest_completed("a/end"),
-                Effect::ChapterCompleted { chapter: "a".into() },
+                Effect::ChapterCompleted {
+                    chapter: "a".into()
+                },
             ]
         );
     }
@@ -1083,15 +1452,27 @@ mod tests {
         let who = Actor::new("steve", NOW);
         // Done: the quest completes; its reward waits.
         let out = mark_task(&book, &mut progress, &who, "a/q/logs", true).unwrap();
-        assert!(out.effects.contains(&quest_completed("a/q")), "{:?}", out.effects);
-        assert_eq!(mark_reward(&book, &mut progress, "steve", "a/q/r", true), Ok(true));
+        assert!(
+            out.effects.contains(&quest_completed("a/q")),
+            "{:?}",
+            out.effects
+        );
+        assert_eq!(
+            mark_reward(&book, &mut progress, "steve", "a/q/r", true),
+            Ok(true)
+        );
         assert!(progress.has_claimed("a/q/r", "steve"));
-        assert_eq!(mark_reward(&book, &mut progress, "steve", "a/q/r", false), Ok(true));
+        assert_eq!(
+            mark_reward(&book, &mut progress, "steve", "a/q/r", false),
+            Ok(true)
+        );
         assert!(!progress.has_claimed("a/q/r", "steve"));
         // Not done: the quest is open again.
         mark_reward(&book, &mut progress, "steve", "a/q/r", true).unwrap();
         let out = mark_task(&book, &mut progress, &who, "a/q/logs", false).unwrap();
-        assert!(out.changed && !progress.is_completed("a/q") && !progress.has_claimed("a/q/r", "steve"));
+        assert!(
+            out.changed && !progress.is_completed("a/q") && !progress.has_claimed("a/q/r", "steve")
+        );
         assert!(mark_reward(&book, &mut progress, "steve", "a/q/r", true).is_err());
         assert!(mark_task(&book, &mut progress, &who, "a/q/nope", true).is_none());
     }
@@ -1104,7 +1485,13 @@ mod tests {
         let book = book("{}", &[chapter]);
         let mut progress = Progress::default();
         let out = run(&book, &mut progress, QuestEvent::Refresh);
-        assert!(!out.effects.iter().any(|e| matches!(e, Effect::QuestCompleted { .. })), "{:?}", out.effects);
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::QuestCompleted { .. })),
+            "{:?}",
+            out.effects
+        );
         assert!(!progress.is_completed("a/new"));
     }
 
@@ -1115,13 +1502,30 @@ mod tests {
         run(&book, &mut progress, killed("zombie"));
         run(&book, &mut progress, killed("zombie"));
         let out = run(&book, &mut progress, check("a/hunt/ready"));
-        assert!(!out.effects.contains(&Effect::ChapterCompleted { chapter: "a".into() }));
+        assert!(!out.effects.contains(&Effect::ChapterCompleted {
+            chapter: "a".into()
+        }));
 
-        let out = run(&book, &mut progress, QuestEvent::Submitted { task: "a/give/planks".into(), count: 16 });
-        assert_eq!(out.effects.last(), Some(&Effect::ChapterCompleted { chapter: "a".into() }));
+        let out = run(
+            &book,
+            &mut progress,
+            QuestEvent::Submitted {
+                task: "a/give/planks".into(),
+                count: 16,
+            },
+        );
+        assert_eq!(
+            out.effects.last(),
+            Some(&Effect::ChapterCompleted {
+                chapter: "a".into()
+            })
+        );
         // The optional quest, later, does not announce the chapter again.
         let out = run(&book, &mut progress, check("a/bonus/ok"));
-        assert_eq!(out.effects, [task_completed("a/bonus/ok"), quest_completed("a/bonus")]);
+        assert_eq!(
+            out.effects,
+            [task_completed("a/bonus/ok"), quest_completed("a/bonus")]
+        );
     }
 
     #[test]
@@ -1131,7 +1535,12 @@ mod tests {
         let mut progress = Progress::default();
         assert_eq!(
             wanted_items(&book, &progress),
-            [Wanted { task: "a/wood/logs".into(), item: logs.clone(), missing: 8, consume: false }]
+            [Wanted {
+                task: "a/wood/logs".into(),
+                item: logs.clone(),
+                missing: 8,
+                consume: false
+            }]
         );
         run(&book, &mut progress, items("a/wood/logs", 3));
         assert_eq!(wanted_items(&book, &progress)[0].missing, 5);
@@ -1139,25 +1548,55 @@ mod tests {
         run(&book, &mut progress, items("a/wood/logs", 8));
         let wanted = wanted_items(&book, &progress);
         assert_eq!(wanted.len(), 1);
-        assert_eq!((wanted[0].task.as_str(), wanted[0].missing, wanted[0].consume), ("a/give/planks", 16, true));
+        assert_eq!(
+            (
+                wanted[0].task.as_str(),
+                wanted[0].missing,
+                wanted[0].consume
+            ),
+            ("a/give/planks", 16, true)
+        );
     }
 
     #[test]
     fn an_admin_can_complete_and_reset_a_quest() {
         let book = book("{}", &[CHAPTER]);
         let mut progress = Progress::default();
-        assert_eq!(force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/none"), None);
+        assert_eq!(
+            force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/none"),
+            None
+        );
         assert_eq!(reset_quest(&book, &mut progress, "a/none"), None);
         assert_eq!(reset_quest(&book, &mut progress, "a/hunt"), Some(false));
 
         // Hunt is locked behind wood: forced, it completes anyway, with its automatic reward.
-        let out = force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/hunt").unwrap();
-        let levels = Effect::Reward { reward: "a/hunt/levels".into(), title: None, kind: RewardKind::XpLevels { levels: 1 } };
-        assert_eq!(out, Outcome { changed: true, effects: vec![quest_completed("a/hunt"), levels] });
-        assert_eq!((progress.task("a/hunt/zombies"), progress.task("a/hunt/ready")), (2, 1));
+        let out =
+            force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/hunt").unwrap();
+        let levels = Effect::Reward {
+            reward: "a/hunt/levels".into(),
+            title: None,
+            kind: RewardKind::XpLevels { levels: 1 },
+        };
+        assert_eq!(
+            out,
+            Outcome {
+                changed: true,
+                effects: vec![quest_completed("a/hunt"), levels]
+            }
+        );
+        assert_eq!(
+            (
+                progress.task("a/hunt/zombies"),
+                progress.task("a/hunt/ready")
+            ),
+            (2, 1)
+        );
         assert!(!progress.is_completed("a/wood"));
         // Again: nothing more.
-        assert_eq!(force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/hunt"), Some(Outcome::default()));
+        assert_eq!(
+            force_complete(&book, &mut progress, &Actor::new("steve", NOW), "a/hunt"),
+            Some(Outcome::default())
+        );
 
         assert_eq!(reset_quest(&book, &mut progress, "a/hunt"), Some(true));
         assert_eq!(progress, Progress::default());
@@ -1170,10 +1609,17 @@ mod tests {
         let book = self::book("{}", &[chapter]);
         let mut progress = Progress::default();
         run(&book, &mut progress, killed("pig"));
-        let out = force_complete(&book, &mut progress, &Actor::new("steve", NOW), "f/gate").unwrap();
+        let out =
+            force_complete(&book, &mut progress, &Actor::new("steve", NOW), "f/gate").unwrap();
         assert_eq!(
             out.effects,
-            [quest_completed("f/gate"), quest_completed("f/after"), Effect::ChapterCompleted { chapter: "f".into() }]
+            [
+                quest_completed("f/gate"),
+                quest_completed("f/after"),
+                Effect::ChapterCompleted {
+                    chapter: "f".into()
+                }
+            ]
         );
     }
 
@@ -1214,32 +1660,66 @@ mod tests {
         { "type": "xp_levels", "levels": 2 } ] }"#;
 
     fn later() -> Book {
-        let loaded = load_pack(Some("{}"), &[("b.json", LATER)], &[("loot.json", LOOT), ("picks.json", PICKS)]);
+        let loaded = load_pack(
+            Some("{}"),
+            &[("b.json", LATER)],
+            &[("loot.json", LOOT), ("picks.json", PICKS)],
+        );
         assert_eq!(loaded.problems, [], "the test pack has problems");
         Book::new(loaded.file)
     }
 
     fn crafted(task: &str, count: u64) -> QuestEvent {
-        QuestEvent::Crafted { task: task.into(), count }
+        QuestEvent::Crafted {
+            task: task.into(),
+            count,
+        }
     }
 
     #[test]
     fn crafts_add_up_for_open_craft_tasks() {
         let book = later();
         let mut progress = Progress::default();
-        let wanted: Vec<(String, u64)> = wanted_crafts(&book, &progress).into_iter().map(|w| (w.task, w.missing)).collect();
-        assert_eq!(wanted, [("b/bake/bread".to_owned(), 3), ("b/armed/sword".to_owned(), 1)]);
+        let wanted: Vec<(String, u64)> = wanted_crafts(&book, &progress)
+            .into_iter()
+            .map(|w| (w.task, w.missing))
+            .collect();
+        assert_eq!(
+            wanted,
+            [
+                ("b/bake/bread".to_owned(), 3),
+                ("b/armed/sword".to_owned(), 1)
+            ]
+        );
 
-        assert_eq!(run(&book, &mut progress, crafted("b/bake/bread", 2)), Outcome { changed: true, effects: vec![] });
+        assert_eq!(
+            run(&book, &mut progress, crafted("b/bake/bread", 2)),
+            Outcome {
+                changed: true,
+                effects: vec![]
+            }
+        );
         assert_eq!(wanted_crafts(&book, &progress)[0].missing, 1);
         // Holding bread is not baking it.
-        assert_eq!(run(&book, &mut progress, items("b/bake/bread", 64)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, items("b/bake/bread", 64)),
+            Outcome::default()
+        );
         let out = run(&book, &mut progress, crafted("b/bake/bread", 5));
-        assert_eq!(out.effects, [task_completed("b/bake/bread"), quest_completed("b/bake")]);
+        assert_eq!(
+            out.effects,
+            [task_completed("b/bake/bread"), quest_completed("b/bake")]
+        );
         assert_eq!(progress.task("b/bake/bread"), 3);
         // A craft reported for a task that is not a craft task changes nothing.
-        assert_eq!(run(&book, &mut progress, crafted("b/after/ok", 1)), Outcome::default());
-        assert_eq!(run(&book, &mut progress, crafted("b/none/t", 1)), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, crafted("b/after/ok", 1)),
+            Outcome::default()
+        );
+        assert_eq!(
+            run(&book, &mut progress, crafted("b/none/t", 1)),
+            Outcome::default()
+        );
     }
 
     #[test]
@@ -1247,12 +1727,21 @@ mod tests {
         let book = later();
         let mut progress = Progress::default();
         // The skeletons do not count before the sword is made.
-        assert_eq!(run(&book, &mut progress, killed("skeleton")), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, killed("skeleton")),
+            Outcome::default()
+        );
         let out = run(&book, &mut progress, crafted("b/armed/sword", 1));
         assert_eq!(out.effects, [task_completed("b/armed/sword")]);
         run(&book, &mut progress, killed("skeleton"));
         let out = run(&book, &mut progress, killed("skeleton"));
-        assert_eq!(out.effects, [task_completed("b/armed/skeletons"), quest_completed("b/armed")]);
+        assert_eq!(
+            out.effects,
+            [
+                task_completed("b/armed/skeletons"),
+                quest_completed("b/armed")
+            ]
+        );
 
         // Requests from the book are refused the same way.
         let chapter = r#"{ "id": "s", "title": "S", "quests": [ { "id": "q", "title": "t", "sequential_tasks": true,
@@ -1260,12 +1749,27 @@ mod tests {
                        { "id": "third", "type": "item", "item": "apple", "consume": true } ] } ] }"#;
         let book = self::book("{}", &[chapter]);
         let mut progress = Progress::default();
-        assert_eq!(run(&book, &mut progress, check("s/q/second")), refused(Refusal::NotYet));
-        assert_eq!(submit_request(&book, &progress, "s/q/third"), Err(Refusal::NotYet));
+        assert_eq!(
+            run(&book, &mut progress, check("s/q/second")),
+            refused(Refusal::NotYet)
+        );
+        assert_eq!(
+            submit_request(&book, &progress, "s/q/third"),
+            Err(Refusal::NotYet)
+        );
         assert!(wanted_items(&book, &progress).is_empty());
-        assert_eq!(run(&book, &mut progress, check("s/q/first")).effects, [task_completed("s/q/first")]);
-        assert_eq!(run(&book, &mut progress, check("s/q/second")).effects, [task_completed("s/q/second")]);
-        assert_eq!(submit_request(&book, &progress, "s/q/third").map(|wanted| wanted.missing), Ok(1));
+        assert_eq!(
+            run(&book, &mut progress, check("s/q/first")).effects,
+            [task_completed("s/q/first")]
+        );
+        assert_eq!(
+            run(&book, &mut progress, check("s/q/second")).effects,
+            [task_completed("s/q/second")]
+        );
+        assert_eq!(
+            submit_request(&book, &progress, "s/q/third").map(|wanted| wanted.missing),
+            Ok(1)
+        );
     }
 
     #[test]
@@ -1280,7 +1784,10 @@ mod tests {
         run(&book, &mut progress, level(1));
         assert_eq!(progress.task("b/level/five"), 1);
         let out = run(&book, &mut progress, level(30));
-        assert_eq!(out.effects, [task_completed("b/level/five"), quest_completed("b/level")]);
+        assert_eq!(
+            out.effects,
+            [task_completed("b/level/five"), quest_completed("b/level")]
+        );
         assert_eq!(progress.task("b/level/five"), 5);
         // Done stays done, and nothing waits for the level any more.
         assert_eq!(run(&book, &mut progress, level(0)), Outcome::default());
@@ -1291,19 +1798,40 @@ mod tests {
     fn places_are_a_dimension_or_a_box_of_blocks() {
         let book = later();
         let mut progress = Progress::default();
-        let at = |dimension: &str, position: [i32; 3]| QuestEvent::At { dimension: dimension.into(), position };
+        let at = |dimension: &str, position: [i32; 3]| QuestEvent::At {
+            dimension: dimension.into(),
+            position,
+        };
         assert!(watch(&book, &progress).place);
         // One block out of the box, then the right blocks of the wrong dimension.
-        assert_eq!(run(&book, &mut progress, at("minecraft:overworld", [11, 64, 0])), Outcome::default());
-        assert_eq!(run(&book, &mut progress, at("minecraft:the_end", [0, 64, 0])), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, at("minecraft:overworld", [11, 64, 0])),
+            Outcome::default()
+        );
+        assert_eq!(
+            run(&book, &mut progress, at("minecraft:the_end", [0, 64, 0])),
+            Outcome::default()
+        );
         // Both corners are in the box, whichever way round the pack wrote them.
-        let out = run(&book, &mut progress, at("minecraft:overworld", [-10, 70, 10]));
+        let out = run(
+            &book,
+            &mut progress,
+            at("minecraft:overworld", [-10, 70, 10]),
+        );
         assert_eq!(out.effects, [task_completed("b/travel/spot")]);
         // A box without a dimension is anywhere.
-        let out = run(&book, &mut progress, at("minecraft:the_nether", [100, 0, 100]));
+        let out = run(
+            &book,
+            &mut progress,
+            at("minecraft:the_nether", [100, 0, 100]),
+        );
         assert_eq!(
             out.effects,
-            [task_completed("b/travel/nether"), task_completed("b/travel/anywhere"), quest_completed("b/travel")]
+            [
+                task_completed("b/travel/nether"),
+                task_completed("b/travel/anywhere"),
+                quest_completed("b/travel")
+            ]
         );
         assert!(!watch(&book, &progress).place);
     }
@@ -1312,14 +1840,28 @@ mod tests {
     fn an_advancement_is_remembered_until_its_quest_opens() {
         let book = later();
         let mut progress = Progress::default();
-        let earned = |advancement: &str| QuestEvent::Advancement { advancement: advancement.into() };
+        let earned = |advancement: &str| QuestEvent::Advancement {
+            advancement: advancement.into(),
+        };
         // One no task names is not kept.
-        assert_eq!(run(&book, &mut progress, earned("minecraft:story/root")), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, earned("minecraft:story/root")),
+            Outcome::default()
+        );
         assert!(progress.advancements.is_empty());
         // Its quest is still locked: remembered, nothing ticked.
-        assert_eq!(run(&book, &mut progress, earned("minecraft:story/mine_stone")), Outcome { changed: true, effects: vec![] });
+        assert_eq!(
+            run(&book, &mut progress, earned("minecraft:story/mine_stone")),
+            Outcome {
+                changed: true,
+                effects: vec![]
+            }
+        );
         assert_eq!(progress.task("b/stone/adv"), 0);
-        assert_eq!(run(&book, &mut progress, earned("story/mine_stone")), Outcome::default());
+        assert_eq!(
+            run(&book, &mut progress, earned("story/mine_stone")),
+            Outcome::default()
+        );
         // The quest opens: its task is done at once.
         let out = run(&book, &mut progress, QuestEvent::Level { level: 5 });
         assert_eq!(
@@ -1339,20 +1881,43 @@ mod tests {
         let mut progress = Progress::default();
         let at = |now: u64| Actor::new("steve", now);
         let bake = crafted("b/bake/bread", 3);
-        let claim = QuestEvent::Claim { reward: "b/bake/loot".into(), choice: None };
-        let started_over = Effect::QuestStartedOver { quest: "b/bake".into() };
+        let claim = QuestEvent::Claim {
+            reward: "b/bake/loot".into(),
+            choice: None,
+        };
+        let started_over = Effect::QuestStartedOver {
+            quest: "b/bake".into(),
+        };
 
         apply(&book, &mut progress, &at(100), &bake);
         assert!(progress.is_completed("b/bake") && watch(&book, &progress).repeat);
         // Claimed at once: the minute still runs, from the completion.
         let out = apply(&book, &mut progress, &at(120), &claim);
-        assert!(matches!(out.effects[..], [Effect::Reward { .. }]), "{out:?}");
-        assert_eq!(apply(&book, &mut progress, &at(159), &QuestEvent::Refresh), Outcome::default());
+        assert!(
+            matches!(out.effects[..], [Effect::Reward { .. }]),
+            "{out:?}"
+        );
+        assert_eq!(
+            apply(&book, &mut progress, &at(159), &QuestEvent::Refresh),
+            Outcome::default()
+        );
         let out = apply(&book, &mut progress, &at(160), &QuestEvent::Refresh);
-        assert_eq!(out, Outcome { changed: true, effects: vec![started_over.clone()] });
+        assert_eq!(
+            out,
+            Outcome {
+                changed: true,
+                effects: vec![started_over.clone()]
+            }
+        );
 
         // Its tasks, completion and claims are forgotten; what it opened stays open.
-        assert_eq!((progress.repeats.get("b/bake"), progress.task("b/bake/bread")), (Some(&1), 0));
+        assert_eq!(
+            (
+                progress.repeats.get("b/bake"),
+                progress.task("b/bake/bread")
+            ),
+            (Some(&1), 0)
+        );
         assert!(!progress.is_completed("b/bake") && progress.ever_completed("b/bake"));
         assert!(!progress.has_claimed("b/bake/loot", "steve"));
         assert!(book.dependencies_met(book.find("b/after").unwrap(), &progress));
@@ -1361,10 +1926,19 @@ mod tests {
         // Done again and left unclaimed, it waits however long; the claim
         // then starts it over in the same go.
         let out = apply(&book, &mut progress, &at(200), &bake);
-        assert_eq!(out.effects, [task_completed("b/bake/bread"), quest_completed("b/bake")]);
-        assert_eq!(apply(&book, &mut progress, &at(5000), &QuestEvent::Refresh), Outcome::default());
+        assert_eq!(
+            out.effects,
+            [task_completed("b/bake/bread"), quest_completed("b/bake")]
+        );
+        assert_eq!(
+            apply(&book, &mut progress, &at(5000), &QuestEvent::Refresh),
+            Outcome::default()
+        );
         let out = apply(&book, &mut progress, &at(5000), &claim);
-        assert!(matches!(&out.effects[..], [Effect::Reward { .. }, last] if *last == started_over), "{out:?}");
+        assert!(
+            matches!(&out.effects[..], [Effect::Reward { .. }, last] if *last == started_over),
+            "{out:?}"
+        );
         assert_eq!(progress.repeats.get("b/bake"), Some(&2));
 
         // An admin's reset forgets how often it was done too.
@@ -1376,12 +1950,30 @@ mod tests {
     fn a_random_reward_is_drawn_by_weight() {
         let book = later();
         let table = book.table("loot").unwrap();
-        let cookies = RewardKind::Item { item: "minecraft:cookie".into(), count: 4, max_count: None };
-        let cake = RewardKind::Item { item: "minecraft:cake".into(), count: 1, max_count: None };
+        let cookies = RewardKind::Item {
+            item: "minecraft:cookie".into(),
+            count: 4,
+            max_count: None,
+        };
+        let cake = RewardKind::Item {
+            item: "minecraft:cake".into(),
+            count: 1,
+            max_count: None,
+        };
         // Weights 3, 0 and 1: of four rolls, three are cookies and one the
         // cake; the entry of weight 0 never comes out.
-        let drawn: Vec<RewardKind> = (0..8).map(|roll| draw(table, roll).unwrap().kind.clone()).collect();
-        assert_eq!(drawn[..4], [cookies.clone(), cookies.clone(), cookies.clone(), cake.clone()]);
+        let drawn: Vec<RewardKind> = (0..8)
+            .map(|roll| draw(table, roll).unwrap().kind.clone())
+            .collect();
+        assert_eq!(
+            drawn[..4],
+            [
+                cookies.clone(),
+                cookies.clone(),
+                cookies.clone(),
+                cake.clone()
+            ]
+        );
         assert_eq!(drawn[4..], drawn[..4]);
         assert!(draw(&RewardTable::default(), 7).is_none());
 
@@ -1394,11 +1986,23 @@ mod tests {
                 next_roll(&mut state) % 4 == 3
             })
             .unwrap();
-        let claim = QuestEvent::Claim { reward: "b/bake/loot".into(), choice: None };
-        let out = apply(&book, &mut progress, &Actor::new("steve", NOW).with_roll(roll), &claim);
+        let claim = QuestEvent::Claim {
+            reward: "b/bake/loot".into(),
+            choice: None,
+        };
+        let out = apply(
+            &book,
+            &mut progress,
+            &Actor::new("steve", NOW).with_roll(roll),
+            &claim,
+        );
         assert_eq!(
             out.effects,
-            [Effect::Reward { reward: "b/bake/loot".into(), title: Some("A cake!".into()), kind: cake }]
+            [Effect::Reward {
+                reward: "b/bake/loot".into(),
+                title: Some("A cake!".into()),
+                kind: cake
+            }]
         );
         assert!(progress.has_claimed("b/bake/loot", "steve"));
         // The entry that came out is remembered for the book: the cake, the last one.
@@ -1410,46 +2014,82 @@ mod tests {
         let book = later();
         let mut progress = Progress::default();
         run(&book, &mut progress, QuestEvent::Level { level: 5 });
-        let claim = |choice| QuestEvent::Claim { reward: "b/level/pick".into(), choice };
-        assert_eq!(run(&book, &mut progress, claim(None)), refused(Refusal::NeedsChoice));
-        assert_eq!(run(&book, &mut progress, claim(Some(2))), refused(Refusal::BadChoice));
+        let claim = |choice| QuestEvent::Claim {
+            reward: "b/level/pick".into(),
+            choice,
+        };
+        assert_eq!(
+            run(&book, &mut progress, claim(None)),
+            refused(Refusal::NeedsChoice)
+        );
+        assert_eq!(
+            run(&book, &mut progress, claim(Some(2))),
+            refused(Refusal::BadChoice)
+        );
         assert!(progress.claimed.is_empty());
 
         // "Claim all" gives the rest and leaves the choice to the book.
         let out = run(&book, &mut progress, QuestEvent::ClaimAll);
         assert_eq!(
             out.effects,
-            [Effect::Reward { reward: "b/level/xp".into(), title: None, kind: RewardKind::Xp { points: 1 } }]
+            [Effect::Reward {
+                reward: "b/level/xp".into(),
+                title: None,
+                kind: RewardKind::Xp { points: 1 }
+            }]
         );
-        assert_eq!(run(&book, &mut progress, QuestEvent::ClaimAll), refused(Refusal::NeedsChoice));
+        assert_eq!(
+            run(&book, &mut progress, QuestEvent::ClaimAll),
+            refused(Refusal::NeedsChoice)
+        );
 
         let out = run(&book, &mut progress, claim(Some(1)));
         assert_eq!(
             out.effects,
-            [Effect::Reward { reward: "b/level/pick".into(), title: None, kind: RewardKind::XpLevels { levels: 2 } }]
+            [Effect::Reward {
+                reward: "b/level/pick".into(),
+                title: None,
+                kind: RewardKind::XpLevels { levels: 2 }
+            }]
         );
         assert_eq!(progress.picked_for("b/level/pick", "steve", false), Some(1));
         assert_eq!(progress.picked_for("b/level/pick", "alex", false), None);
         assert_eq!(progress.picked_for("b/level/pick", "alex", true), Some(1));
-        assert_eq!(run(&book, &mut progress, claim(Some(0))), refused(Refusal::AlreadyClaimed));
-        assert_eq!(run(&book, &mut progress, QuestEvent::ClaimAll), refused(Refusal::NothingToClaim));
+        assert_eq!(
+            run(&book, &mut progress, claim(Some(0))),
+            refused(Refusal::AlreadyClaimed)
+        );
+        assert_eq!(
+            run(&book, &mut progress, QuestEvent::ClaimAll),
+            refused(Refusal::NothingToClaim)
+        );
 
         // A pack that claims by itself still leaves the choice to the player.
         let chapter = r#"{ "id": "c", "title": "C", "quests": [ { "id": "q", "title": "t",
             "tasks": [ { "id": "ok", "type": "checkmark" } ],
             "rewards": [ { "id": "pick", "type": "choice", "table": "picks" } ] } ] }"#;
-        let loaded = load_pack(Some(r#"{ "auto_claim_rewards": true }"#), &[("c.json", chapter)], &[("picks.json", PICKS)]);
+        let loaded = load_pack(
+            Some(r#"{ "auto_claim_rewards": true }"#),
+            &[("c.json", chapter)],
+            &[("picks.json", PICKS)],
+        );
         assert_eq!(loaded.problems, []);
         let auto = Book::new(loaded.file);
         let mut progress = Progress::default();
         let out = run(&auto, &mut progress, check("c/q/ok"));
-        assert!(out.effects.contains(&quest_completed("c/q")) && progress.claimed.is_empty(), "{out:?}");
+        assert!(
+            out.effects.contains(&quest_completed("c/q")) && progress.claimed.is_empty(),
+            "{out:?}"
+        );
 
         // A table that is gone gives nothing, and nothing is recorded.
         let mut file = auto.file().clone();
         file.reward_tables.clear();
         let bare = Book::new(file);
-        let claim = QuestEvent::Claim { reward: "c/q/pick".into(), choice: Some(0) };
+        let claim = QuestEvent::Claim {
+            reward: "c/q/pick".into(),
+            choice: Some(0),
+        };
         assert_eq!(run(&bare, &mut progress, claim), refused(Refusal::NoTable));
         assert!(progress.claimed.is_empty());
     }
@@ -1458,13 +2098,28 @@ mod tests {
     fn a_probe_asks_for_open_levels_and_advancements_only() {
         let book = later();
         let mut progress = Progress::default();
-        assert_eq!(probe(&book, &progress), Probe { level: Some(5), advancements: vec![] });
+        assert_eq!(
+            probe(&book, &progress),
+            Probe {
+                level: Some(5),
+                advancements: vec![]
+            }
+        );
         run(&book, &mut progress, QuestEvent::Level { level: 9 });
         let after = probe(&book, &progress);
         assert_eq!(after.level, None);
         assert_eq!(after.advancements.len(), 1);
-        assert!(after.advancements[0].ends_with("story/mine_stone"), "{after:?}");
-        run(&book, &mut progress, QuestEvent::Advancement { advancement: after.advancements[0].clone() });
+        assert!(
+            after.advancements[0].ends_with("story/mine_stone"),
+            "{after:?}"
+        );
+        run(
+            &book,
+            &mut progress,
+            QuestEvent::Advancement {
+                advancement: after.advancements[0].clone(),
+            },
+        );
         assert_eq!(probe(&book, &progress), Probe::default());
     }
 
@@ -1473,21 +2128,40 @@ mod tests {
         let book = book("{}", &[CHAPTER]);
         let mut progress = Progress::default();
         let tick = |kind: &TaskKind| *kind == TaskKind::Checkmark;
-        let open: Vec<String> = open_tasks_where(&book, &progress, &tick).into_iter().map(|(id, _)| id).collect();
+        let open: Vec<String> = open_tasks_where(&book, &progress, &tick)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         assert_eq!(open, ["a/bonus/ok"]);
         for typed in ["bonus", "a/bonus", "ok", "bonus/ok", " a/bonus/ok "] {
-            assert_eq!(resolve_task(&book, &progress, typed, &tick), "a/bonus/ok", "{typed}");
+            assert_eq!(
+                resolve_task(&book, &progress, typed, &tick),
+                "a/bonus/ok",
+                "{typed}"
+            );
         }
         // A full id stays as typed, open or not, for the engine to judge.
-        assert_eq!(resolve_task(&book, &progress, "a/hunt/ready", &tick), "a/hunt/ready");
+        assert_eq!(
+            resolve_task(&book, &progress, "a/hunt/ready", &tick),
+            "a/hunt/ready"
+        );
         assert_eq!(resolve_task(&book, &progress, "nope", &tick), "nope");
         assert_eq!(resolve_task(&book, &progress, "ready", &tick), "ready");
 
         run(&book, &mut progress, items("a/wood/logs", 8));
-        let open: Vec<String> = open_tasks_where(&book, &progress, &tick).into_iter().map(|(id, _)| id).collect();
+        let open: Vec<String> = open_tasks_where(&book, &progress, &tick)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         assert_eq!(open, ["a/hunt/ready", "a/bonus/ok"]);
-        assert_eq!(resolve_task(&book, &progress, "hunt", &tick), "a/hunt/ready");
-        assert_eq!(resolve_task(&book, &progress, "ready", &tick), "a/hunt/ready");
+        assert_eq!(
+            resolve_task(&book, &progress, "hunt", &tick),
+            "a/hunt/ready"
+        );
+        assert_eq!(
+            resolve_task(&book, &progress, "ready", &tick),
+            "a/hunt/ready"
+        );
         // "a" names no quest and ends no id: left alone.
         assert_eq!(resolve_task(&book, &progress, "a", &tick), "a");
         let task = resolve_task(&book, &progress, "hunt", &tick);

@@ -28,6 +28,10 @@
 
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    ComponentTypesEvent, Compound, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelTickPostEvent,
+    NativeInventoryKind, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::arm_items;
 use create_kinetics::rules::filter::{
     self as rules, Attribute, AttributeFilter, Env, Facts, Fill, Filter, ListFilter, Mode,
@@ -35,10 +39,6 @@ use create_kinetics::rules::filter::{
 };
 use create_kinetics::rules::filter_items as tables;
 use create_kinetics::rules::fluids;
-use crate::compat::{
-    ComponentTypesEvent, Compound, EquipmentSlot, Flow, Hooks, Host, ItemStack,
-    LevelTickPostEvent, NativeInventoryKind, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
-};
 
 use crate::{recipes, util};
 
@@ -154,18 +154,25 @@ pub(super) fn read_attributes(stack: &ItemStack) -> AttributeFilter {
             _ => None,
         })
         .unwrap_or(Mode::WhitelistDisj);
-    AttributeFilter { mode, tests: attribute_list(stack) }
+    AttributeFilter {
+        mode,
+        tests: attribute_list(stack),
+    }
 }
 
 pub(super) fn attribute_list(stack: &ItemStack) -> Vec<(Attribute, bool)> {
-    let Some(Tag::List(entries)) = component(stack, rules::ATTRIBUTE_FILTER_MATCHED_ATTRIBUTES) else {
+    let Some(Tag::List(entries)) = component(stack, rules::ATTRIBUTE_FILTER_MATCHED_ATTRIBUTES)
+    else {
         return Vec::new();
     };
     entries
         .iter()
         .filter_map(|entry| {
             let attribute = entry.get("attribute")?;
-            let parsed = Attribute::parse(&text(attribute, "type")?, text(attribute, "value").as_deref())?;
+            let parsed = Attribute::parse(
+                &text(attribute, "type")?,
+                text(attribute, "value").as_deref(),
+            )?;
             let inverted = matches!(entry.get("inverted"), Some(Tag::Byte(1)));
             Some((parsed, inverted))
         })
@@ -195,7 +202,10 @@ fn attributes_tag(tests: &[(Attribute, bool)]) -> Tag {
             .iter()
             .map(|(attribute, inverted)| {
                 let mut body = Compound::new();
-                body.insert("type".into(), Tag::String(attribute.type_id().as_str().into()));
+                body.insert(
+                    "type".into(),
+                    Tag::String(attribute.type_id().as_str().into()),
+                );
                 if let Some(value) = attribute.value() {
                     body.insert("value".into(), Tag::String(value.as_str().into()));
                 }
@@ -208,19 +218,42 @@ fn attributes_tag(tests: &[(Attribute, bool)]) -> Tag {
     )
 }
 
-fn write_list(host: &dyn Host, stack: &mut ItemStack, items: &[ItemStack], blacklist: bool, respect: bool) {
+fn write_list(
+    host: &dyn Host,
+    stack: &mut ItemStack,
+    items: &[ItemStack],
+    blacklist: bool,
+    respect: bool,
+) {
     let _ = host.set_component(stack, rules::FILTER_ITEMS, items_tag(items));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_BLACKLIST, Tag::Byte(i8::from(blacklist)));
-    let _ = host.set_component(stack, rules::FILTER_ITEMS_RESPECT_NBT, Tag::Byte(i8::from(respect)));
+    let _ = host.set_component(
+        stack,
+        rules::FILTER_ITEMS_BLACKLIST,
+        Tag::Byte(i8::from(blacklist)),
+    );
+    let _ = host.set_component(
+        stack,
+        rules::FILTER_ITEMS_RESPECT_NBT,
+        Tag::Byte(i8::from(respect)),
+    );
 }
 
-pub(super) fn write_attributes(host: &dyn Host, stack: &mut ItemStack, mode: Mode, tests: &[(Attribute, bool)]) {
+pub(super) fn write_attributes(
+    host: &dyn Host,
+    stack: &mut ItemStack,
+    mode: Mode,
+    tests: &[(Attribute, bool)],
+) {
     let _ = host.set_component(
         stack,
         rules::ATTRIBUTE_FILTER_WHITELIST_MODE,
         Tag::String(mode.name().into()),
     );
-    let _ = host.set_component(stack, rules::ATTRIBUTE_FILTER_MATCHED_ATTRIBUTES, attributes_tag(tests));
+    let _ = host.set_component(
+        stack,
+        rules::ATTRIBUTE_FILTER_MATCHED_ATTRIBUTES,
+        attributes_tag(tests),
+    );
 }
 
 // --- the game's answers ---------------------------------------------------------------------------
@@ -240,11 +273,18 @@ impl Env<ItemStack> for World<'_> {
     }
 
     fn has(&self, attribute: &Attribute, stack: &ItemStack) -> bool {
-        rules::applies(attribute, &ItemFacts { host: self.host, stack })
+        rules::applies(
+            attribute,
+            &ItemFacts {
+                host: self.host,
+                stack,
+            },
+        )
     }
 
     fn package_address(&self, stack: &ItemStack) -> Option<String> {
-        super::package::is_package(stack).then(|| super::package::address_of(stack).unwrap_or_default())
+        super::package::is_package(stack)
+            .then(|| super::package::address_of(stack).unwrap_or_default())
     }
 }
 
@@ -270,12 +310,16 @@ pub fn matches_static(filter: &ItemStack, stack: &ItemStack) -> bool {
 /// passes a fluid that one of its items holds (the buckets, here); an Attribute Filter never does.
 pub fn matches_fluid(filter: &ItemStack, fluid: &str) -> bool {
     // `GenericItemEmptying.emptyItem` of an item: the fluid it holds (this port's emptying table).
-    let holds = |item: &ItemStack| fluids::emptied(&item.item).is_some_and(|held| held.fluid == fluid);
+    let holds =
+        |item: &ItemStack| fluids::emptied(&item.item).is_some_and(|held| held.fluid == fluid);
     match read(filter) {
         Filter::Item(item) => holds(&item),
         Filter::Attribute(_) | Filter::Package(_) => false,
         Filter::List(list) => {
-            let hit = list.items.iter().any(|entry| matches!(entry, Filter::Item(item) if holds(item)));
+            let hit = list
+                .items
+                .iter()
+                .any(|entry| matches!(entry, Filter::Item(item) if holds(item)));
             hit != list.blacklist
         }
     }
@@ -289,7 +333,8 @@ pub(super) struct ItemFacts<'a> {
 
 impl ItemFacts<'_> {
     fn recipe(&self, kind: &str) -> bool {
-        self.host.is_some_and(|host| recipes::for_stack(host, kind, self.stack).is_some())
+        self.host
+            .is_some_and(|host| recipes::for_stack(host, kind, self.stack).is_some())
     }
 
     /// `AllItemAttributeTypes.testRecipe`: `getRecipeFor(type, new SingleRecipeInput(stack))` has a
@@ -308,7 +353,11 @@ impl ItemFacts<'_> {
     fn enchantments_for_crafting(&self) -> Vec<String> {
         // `EnchantmentHelper.getEnchantmentsForCrafting`: a book's stored ones, else the item's own.
         let stored = self.stack.stored_enchantments();
-        let list = if stored.is_empty() { self.stack.enchantments() } else { stored };
+        let list = if stored.is_empty() {
+            self.stack.enchantments()
+        } else {
+            stored
+        };
         list.iter().map(|(id, _)| id.to_string()).collect()
     }
 }
@@ -317,14 +366,24 @@ impl Facts for ItemFacts<'_> {
     fn singleton(&self, kind: Singleton) -> bool {
         let item: &str = &self.stack.item;
         match kind {
-            Singleton::Placeable => self.host.is_some_and(|host| host.default_state(item).is_some()),
+            Singleton::Placeable => self
+                .host
+                .is_some_and(|host| host.default_state(item).is_some()),
             Singleton::Consumable => tables::is_food(item),
             Singleton::FluidContainer => tables::bucket_fluid(item).is_some(),
-            Singleton::Enchanted => !self.stack.enchantments().is_empty() || !self.stack.stored_enchantments().is_empty(),
-            Singleton::MaxEnchanted => self.stack.enchantments().iter().any(|(id, level)| {
-                tables::enchant_max(id).is_some_and(|max| max <= *level)
-            }),
-            Singleton::Renamed => self.stack.data().is_some_and(|data| data.custom_name.is_some()),
+            Singleton::Enchanted => {
+                !self.stack.enchantments().is_empty()
+                    || !self.stack.stored_enchantments().is_empty()
+            }
+            Singleton::MaxEnchanted => self
+                .stack
+                .enchantments()
+                .iter()
+                .any(|(id, level)| tables::enchant_max(id).is_some_and(|max| max <= *level)),
+            Singleton::Renamed => self
+                .stack
+                .data()
+                .is_some_and(|data| data.custom_name.is_some()),
             Singleton::Damaged => self.stack.damage > 0 && tables::max_damage(item).is_some(),
             Singleton::BadlyDamaged => tables::max_damage(item).is_some_and(|max| {
                 self.stack.damage > 0 && self.stack.damage as f32 / max as f32 > 3.0 / 4.0
@@ -332,7 +391,12 @@ impl Facts for ItemFacts<'_> {
             Singleton::NotStackable => {
                 // `!ItemStack.isStackable`: stacks to more than 1 and isn't a damaged tool.
                 let damaged = tables::max_damage(item).is_some() && self.stack.damage > 0;
-                !(self.host.and_then(|host| host.max_stack_size(item)).unwrap_or(64) > 1 && !damaged)
+                !(self
+                    .host
+                    .and_then(|host| host.max_stack_size(item))
+                    .unwrap_or(64)
+                    > 1
+                    && !damaged)
             }
             Singleton::Equipable => tables::is_equipable(item),
             Singleton::FurnaceFuel => tables::is_fuel(item),
@@ -347,7 +411,8 @@ impl Facts for ItemFacts<'_> {
     }
 
     fn in_tag(&self, tag: &str) -> bool {
-        self.host.is_some_and(|host| host.server_item_in_tag(self.stack, tag).unwrap_or(false))
+        self.host
+            .is_some_and(|host| host.server_item_in_tag(self.stack, tag).unwrap_or(false))
     }
 
     fn tags(&self) -> Vec<String> {
@@ -359,7 +424,12 @@ impl Facts for ItemFacts<'_> {
     }
 
     fn namespace(&self) -> String {
-        self.stack.item.split(':').next().unwrap_or_default().to_owned()
+        self.stack
+            .item
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     }
 
     fn enchantments(&self) -> Vec<String> {
@@ -370,10 +440,16 @@ impl Facts for ItemFacts<'_> {
         if !self.stack.item.ends_with("shulker_box") {
             return None;
         }
-        let contents = self.stack.data().map(|data| data.container.as_slice()).unwrap_or_default();
+        let contents = self
+            .stack
+            .data()
+            .map(|data| data.container.as_slice())
+            .unwrap_or_default();
         let full = contents.len() >= 27
             && contents.iter().all(|(_, held)| {
-                self.host.and_then(|host| host.max_stack_size(&held.item)).is_some_and(|max| held.count == max)
+                self.host
+                    .and_then(|host| host.max_stack_size(&held.item))
+                    .is_some_and(|max| held.count == max)
             });
         Some(rules::shulker_fill(contents.len(), full))
     }
@@ -381,13 +457,30 @@ impl Facts for ItemFacts<'_> {
     fn colours(&self) -> Vec<String> {
         // `DyeColor.getColor` for a dye, else the colours the item's id starts with.
         const COLOURS: [&str; 16] = [
-            "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
-            "cyan", "purple", "blue", "brown", "green", "red", "black",
+            "white",
+            "orange",
+            "magenta",
+            "light_blue",
+            "yellow",
+            "lime",
+            "pink",
+            "gray",
+            "light_gray",
+            "cyan",
+            "purple",
+            "blue",
+            "brown",
+            "green",
+            "red",
+            "black",
         ];
         let path = self.stack.item.split(':').nth(1).unwrap_or_default();
         COLOURS
             .iter()
-            .filter(|colour| path.strip_prefix(**colour).is_some_and(|rest| rest.starts_with('_')))
+            .filter(|colour| {
+                path.strip_prefix(**colour)
+                    .is_some_and(|rest| rest.starts_with('_'))
+            })
             .map(|colour| (*colour).to_owned())
             .collect()
     }
@@ -397,11 +490,15 @@ impl Facts for ItemFacts<'_> {
     }
 
     fn book_author(&self) -> Option<String> {
-        self.stack.data().and_then(|data| data.written.as_ref().map(|book| book.author.clone()))
+        self.stack
+            .data()
+            .and_then(|data| data.written.as_ref().map(|book| book.author.clone()))
     }
 
     fn book_generation(&self) -> Option<i32> {
-        self.stack.data().and_then(|data| data.written.as_ref().map(|book| i32::from(book.generation)))
+        self.stack
+            .data()
+            .and_then(|data| data.written.as_ref().map(|book| i32::from(book.generation)))
     }
 
     fn fluids(&self) -> Vec<String> {
@@ -436,7 +533,10 @@ fn edit(
     let mut edited = filter.clone();
     if &*filter.item == LIST {
         let mut items = list_items(filter);
-        let (blacklist, respect) = (flag(filter, rules::FILTER_ITEMS_BLACKLIST), flag(filter, rules::FILTER_ITEMS_RESPECT_NBT));
+        let (blacklist, respect) = (
+            flag(filter, rules::FILTER_ITEMS_BLACKLIST),
+            flag(filter, rules::FILTER_ITEMS_RESPECT_NBT),
+        );
         let (mut blacklist_now, mut respect_now) = (blacklist, respect);
         let line = match reference {
             Some(reference) => {
@@ -457,8 +557,16 @@ fn edit(
                 (blacklist_now, respect_now) = rules::next_list_mode(blacklist, respect);
                 format!(
                     "{}, {}",
-                    if blacklist_now { "Deny-List" } else { "Allow-List" },
-                    if respect_now { "Respect Data" } else { "Ignore Data" }
+                    if blacklist_now {
+                        "Deny-List"
+                    } else {
+                        "Allow-List"
+                    },
+                    if respect_now {
+                        "Respect Data"
+                    } else {
+                        "Ignore Data"
+                    }
                 )
             }
         };
@@ -470,7 +578,10 @@ fn edit(
     let mut mode = read_attributes(filter).mode;
     let line = match reference {
         Some(reference) => {
-            let facts = ItemFacts { host: Some(host), stack: reference };
+            let facts = ItemFacts {
+                host: Some(host),
+                stack: reference,
+            };
             let candidates = rules::all_attributes(&facts);
             match rules::next_attribute(&candidates, &tests, sneaking) {
                 Some(attribute) => {
@@ -478,7 +589,9 @@ fn edit(
                     tests.push((attribute, sneaking));
                     line
                 }
-                None if candidates.is_empty() => format!("{} has no attributes", name_of(reference)),
+                None if candidates.is_empty() => {
+                    format!("{} has no attributes", name_of(reference))
+                }
                 None => "Every attribute of that item is in the filter already".to_owned(),
             }
         }
@@ -599,7 +712,11 @@ impl Hooks for FilterItems {
         if util::click_repeated_anywhere(host, player.uuid) {
             return Flow::Cancel;
         }
-        let at = [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32];
+        let at = [
+            player.position[0] as i32,
+            player.position[1] as i32,
+            player.position[2] as i32,
+        ];
         util::click_taken(host, player.uuid, at);
         click(host, event.stack)
     }
@@ -611,10 +728,19 @@ impl Hooks for FilterItems {
             Err(_) => return,
         };
         for (uuid, slot, edited) in waiting {
-            let Some(held) = host.held_stack(uuid).filter(|held| is_filter_item(&held.item)) else {
+            let Some(held) = host
+                .held_stack(uuid)
+                .filter(|held| is_filter_item(&held.item))
+            else {
                 continue;
             };
-            let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
+            let _ = host.set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot,
+                Some(&held),
+                Some(edited),
+            );
         }
     }
 }
@@ -622,14 +748,29 @@ impl Hooks for FilterItems {
 /// An Attribute Filter that passes the items in a tag (`BlueprintItem.convertIItemListToFilter`
 /// for a tag): any of one `in_tag` attribute.
 pub(crate) fn attribute_filter_for_tag(host: &dyn Host, tag: &str) -> ItemStack {
-    let mut stack = ItemStack { item: ATTRIBUTE.into(), count: 1, damage: 0, extra: None };
-    write_attributes(host, &mut stack, Mode::WhitelistDisj, &[(Attribute::InTag(tag.to_owned()), false)]);
+    let mut stack = ItemStack {
+        item: ATTRIBUTE.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    write_attributes(
+        host,
+        &mut stack,
+        Mode::WhitelistDisj,
+        &[(Attribute::InTag(tag.to_owned()), false)],
+    );
     stack
 }
 
 /// A List Filter holding `items` (`BlueprintItem.convertIngredientToFilter` for several).
 pub(crate) fn list_filter(host: &dyn Host, items: &[ItemStack]) -> ItemStack {
-    let mut stack = ItemStack { item: LIST.into(), count: 1, damage: 0, extra: None };
+    let mut stack = ItemStack {
+        item: LIST.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
     write_list(host, &mut stack, items, false, false);
     stack
 }

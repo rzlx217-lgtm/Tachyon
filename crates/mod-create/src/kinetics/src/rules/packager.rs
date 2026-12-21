@@ -82,7 +82,15 @@ pub struct State<B> {
 
 impl<B> Default for State<B> {
     fn default() -> Self {
-        Self { held: None, unwrapped: None, queued: Vec::new(), start: None, inward: true, cooldown_until: 0, powered: false }
+        Self {
+            held: None,
+            unwrapped: None,
+            queued: Vec::new(),
+            start: None,
+            inward: true,
+            cooldown_until: 0,
+            powered: false,
+        }
     }
 }
 
@@ -203,7 +211,11 @@ impl<B: Clone> State<B> {
 
     /// `PackagerBlock.getAnalogOutputSignal`: 15 with a box held or an animation running.
     pub fn analog_output(&self, now: i64) -> u8 {
-        if self.held.is_none() && !self.animating(now) { 0 } else { 15 }
+        if self.held.is_none() && !self.animating(now) {
+            0
+        } else {
+            15
+        }
     }
 
     /// `getTrayOffset`: how far the tray is out, 0 to 1, `partial` ticks after `now`.
@@ -212,7 +224,11 @@ impl<B: Clone> State<B> {
             return 0.0;
         };
         let remaining = CYCLE as f32 - ((now - start) as f32 + partial);
-        let cycle = if self.inward { remaining } else { remaining - 5.0 };
+        let cycle = if self.inward {
+            remaining
+        } else {
+            remaining - 5.0
+        };
         let progress = (cycle / (CYCLE as f32 - 5.0) * 2.0 - 1.0).clamp(-1.0, 1.0);
         let progress = 1.0 - progress * progress;
         progress * progress
@@ -222,7 +238,11 @@ impl<B: Clone> State<B> {
     pub fn rendered_box(&self, now: i64) -> Option<&B> {
         let ticks = self.animation_ticks(now);
         if self.inward {
-            if ticks <= CYCLE / 2 { None } else { self.unwrapped.as_ref() }
+            if ticks <= CYCLE / 2 {
+                None
+            } else {
+                self.unwrapped.as_ref()
+            }
         } else if ticks >= CYCLE / 2 {
             None
         } else {
@@ -275,12 +295,25 @@ pub fn sign_address(signs: &[Option<String>]) -> String {
 /// directions, the one the player looks towards first and the one behind them last.
 pub fn nearest_looking(yaw: f32, pitch: f32) -> [Dir; 6] {
     let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-    let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
-    let mut order = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
+    let look = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
+    let mut order = [
+        Dir::Down,
+        Dir::Up,
+        Dir::North,
+        Dir::South,
+        Dir::West,
+        Dir::East,
+    ];
     order.sort_by(|a, b| {
         let dot = |d: &Dir| {
             let n = d.normal();
-            f64::from(look[0]) * f64::from(n[0]) + f64::from(look[1]) * f64::from(n[1]) + f64::from(look[2]) * f64::from(n[2])
+            f64::from(look[0]) * f64::from(n[0])
+                + f64::from(look[1]) * f64::from(n[1])
+                + f64::from(look[2]) * f64::from(n[2])
         };
         dot(b).total_cmp(&dot(a))
     });
@@ -291,13 +324,21 @@ pub fn nearest_looking(yaw: f32, pitch: f32) -> [Dir; 6] {
 /// finds in the order the player looks (`takes_inventory(direction)` says whether the block
 /// there is one, other than a packager); with none, it faces the way they look, or back at
 /// them when sneaking.
-pub fn preferred_facing(order: [Dir; 6], takes_inventory: &dyn Fn(Dir) -> bool, sneaking: bool) -> Dir {
+pub fn preferred_facing(
+    order: [Dir; 6],
+    takes_inventory: &dyn Fn(Dir) -> bool,
+    sneaking: bool,
+) -> Dir {
     for face in order {
         if takes_inventory(face) {
             return face.opposite();
         }
     }
-    if sneaking { order[0] } else { order[0].opposite() }
+    if sneaking {
+        order[0]
+    } else {
+        order[0].opposite()
+    }
 }
 
 // --- redstone ---------------------------------------------------------------------------------------
@@ -459,12 +500,24 @@ mod tests {
     fn the_sign_address_is_the_text_of_the_last_sign() {
         let lines = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(sign_side_text(&lines(&["", "  ", ""])), None);
-        assert_eq!(sign_side_text(&lines(&[" Farm ", "", "North"])), Some("Farm North".to_owned()));
+        assert_eq!(
+            sign_side_text(&lines(&[" Farm ", "", "North"])),
+            Some("Farm North".to_owned())
+        );
         // The back is read when the front is blank.
-        assert_eq!(sign_text(&lines(&["", "", "", ""]), &lines(&["Mill"])), Some("Mill".to_owned()));
-        assert_eq!(sign_text(&lines(&["Mine"]), &lines(&["Mill"])), Some("Mine".to_owned()));
+        assert_eq!(
+            sign_text(&lines(&["", "", "", ""]), &lines(&["Mill"])),
+            Some("Mill".to_owned())
+        );
+        assert_eq!(
+            sign_text(&lines(&["Mine"]), &lines(&["Mill"])),
+            Some("Mine".to_owned())
+        );
         // The last side wins.
-        assert_eq!(sign_address(&[Some("Down".into()), None, Some("North".into())]), "North");
+        assert_eq!(
+            sign_address(&[Some("Down".into()), None, Some("North".into())]),
+            "North"
+        );
         assert_eq!(sign_address(&[None, None]), "");
     }
 
@@ -493,9 +546,15 @@ mod tests {
     fn a_packager_turns_its_back_on_the_first_inventory_it_sees() {
         let order = nearest_looking(0.0, 0.0);
         // A chest to the east (the third nearest): the packager faces west.
-        assert_eq!(preferred_facing(order, &|d| d == Dir::East, false), Dir::West);
+        assert_eq!(
+            preferred_facing(order, &|d| d == Dir::East, false),
+            Dir::West
+        );
         // Chests on two sides: the nearer wins.
-        assert_eq!(preferred_facing(order, &|d| d == Dir::South || d == Dir::East, false), Dir::North);
+        assert_eq!(
+            preferred_facing(order, &|d| d == Dir::South || d == Dir::East, false),
+            Dir::North
+        );
         // Nothing around: it faces back at the player, or the way they look when they sneak.
         assert_eq!(preferred_facing(order, &|_| false, false), Dir::North);
         assert_eq!(preferred_facing(order, &|_| false, true), Dir::South);

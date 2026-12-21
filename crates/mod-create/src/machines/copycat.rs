@@ -20,14 +20,14 @@
 //!   waterlogging are left out. The item is returned when a player breaks the Copycat (not in
 //!   Creative) or an explosion does; a block removed another way keeps it.
 
-use create_kinetics::rules::copycat::{self as rules, Click, Material, PANEL, STEP};
-use create_kinetics::rules::girder::hit_from_centre;
-use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
     DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, ItemStack, LevelHost, LootDropsEvent,
     PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::copycat::{self as rules, Click, Material, PANEL, STEP};
+use create_kinetics::rules::girder::hit_from_centre;
+use create_kinetics::{Dir, Pos, looking};
 
 use crate::util;
 
@@ -66,7 +66,10 @@ fn material_of(nbt: &Compound) -> Material {
     let Some(Tag::String(name)) = util::get(tag, "Name") else {
         return Material::base();
     };
-    let mut material = Material { block: name.to_string_lossy().to_string(), props: Vec::new() };
+    let mut material = Material {
+        block: name.to_string_lossy().to_string(),
+        props: Vec::new(),
+    };
     if let Some(Tag::Compound(saved)) = util::get(tag, "Properties") {
         for (key, value) in saved.iter() {
             if let Tag::String(value) = value {
@@ -110,12 +113,19 @@ fn write(host: &mut dyn Host, pos: Pos, material: &Material, item: Option<&ItemS
 // --- the hooks ---------------------------------------------------------------------------------
 
 impl Hooks for Copycats {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         is_mine(event.block).then(|| (event.block.to_owned(), Compound::new()))
     }
 
     /// The material, an empty compound for none so a client that had one drops it.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_mine(&event.entity.id) {
             return None;
         }
@@ -123,7 +133,11 @@ impl Hooks for Copycats {
         let mut tag = Compound::new();
         tag.insert(
             MATERIAL.into(),
-            if material.is_custom() { material_tag(&material) } else { Tag::Compound(Compound::new()) },
+            if material.is_custom() {
+                material_tag(&material)
+            } else {
+                Tag::Compound(Compound::new())
+            },
         );
         Some(tag)
     }
@@ -134,17 +148,30 @@ impl Hooks for Copycats {
             return;
         }
         let state = event.state;
-        let Some(facing) = host.block_state_property(state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let (panel, shape) = if event.block == PANEL {
             (Some(facing), rules::panel_box(facing))
         } else {
-            (None, rules::step_box(facing, host.block_state_property(state, "half") == Some("top")))
+            (
+                None,
+                rules::step_box(
+                    facing,
+                    host.block_state_property(state, "half") == Some("top"),
+                ),
+            )
         };
         let material = material_of(&event.entity.nbt);
         for part in rules::draw_plan(panel, shape, &material) {
-            let props: Vec<(&str, &str)> = part.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let props: Vec<(&str, &str)> = part
+                .props
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
             event.draw.push();
             event.draw.translate(part.translate);
             event.draw.scale(part.scale);
@@ -168,12 +195,20 @@ impl Hooks for Copycats {
                 util::dir(context.face),
                 context.hit.y - f64::from(context.pos.y),
             );
-            let state = level.state_with_property(event.state, "half", if top { "top" } else { "bottom" })?;
-            return level.state_with_property(state, "facing", facing.name()).map(Some);
+            let state = level.state_with_property(
+                event.state,
+                "half",
+                if top { "top" } else { "bottom" },
+            )?;
+            return level
+                .state_with_property(state, "facing", facing.name())
+                .map(Some);
         }
         if context.item == PANEL {
             let facing = rules::panel_placement(looking(context.yaw, context.pitch));
-            return level.state_with_property(event.state, "facing", facing.name()).map(Some);
+            return level
+                .state_with_property(event.state, "facing", facing.name())
+                .map(Some);
         }
         None
     }
@@ -244,7 +279,11 @@ impl Hooks for Copycats {
             return Flow::Continue;
         };
         let panel = block == PANEL;
-        let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
+        let eye = [
+            player.position[0],
+            player.position[1] + f64::from(player.eye_height),
+            player.position[2],
+        ];
         let hit_y = hit_from_centre(eye, player.yaw, player.pitch, pos, face)[1] + 0.5;
         let applied = rules::accepted(&item, Some(face), panel).map(|m| {
             let facing = util::facing(&*host, pos, "facing").unwrap_or(Dir::Up);
@@ -255,12 +294,24 @@ impl Hooks for Copycats {
             Click::Pass => Flow::Continue,
             Click::Cycle(turned) => {
                 write(host, pos, &turned, None);
-                host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.75, 0.95);
+                host.play_sound(
+                    "minecraft:entity.item_frame.add_item",
+                    util::centre(pos),
+                    BLOCKS,
+                    0.75,
+                    0.95,
+                );
                 Flow::Cancel
             }
             Click::Set(material) => {
                 write(host, pos, &material, Some(&ItemStack::new(&item, 1)));
-                host.play_sound("minecraft:block.stone.place", util::centre(pos), BLOCKS, 1.0, 0.75);
+                host.play_sound(
+                    "minecraft:block.stone.place",
+                    util::centre(pos),
+                    BLOCKS,
+                    1.0,
+                    0.75,
+                );
                 if player.game_mode != util::CREATIVE {
                     host.take_items(&item, 1);
                 }
@@ -276,8 +327,13 @@ impl Hooks for Copycats {
         if !is_mine(&host.block(pos)) {
             return Flow::Continue;
         }
-        let creative = host.acting_player().is_some_and(|p| p.game_mode == util::CREATIVE);
-        if !creative && let (material, Some(used)) = read(&*host, pos) && material.is_custom() {
+        let creative = host
+            .acting_player()
+            .is_some_and(|p| p.game_mode == util::CREATIVE);
+        if !creative
+            && let (material, Some(used)) = read(&*host, pos)
+            && material.is_custom()
+        {
             util::spawn_item(host, util::centre(pos), &used, [0.0; 3], 10);
         }
         Flow::Continue

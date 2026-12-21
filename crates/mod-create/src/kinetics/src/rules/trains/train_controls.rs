@@ -108,7 +108,9 @@ pub struct ControlsSide {
 /// as `(x, z)`: `getInitialOrientation().getCounterClockWise()` is the assembly direction (the initial orientation is
 /// its clockwise), so the controls are the right way round when they face the assembly direction.
 pub fn controls_side(facing: [i32; 2], assembly_direction: [i32; 2]) -> ControlsSide {
-    ControlsSide { inverted: facing != assembly_direction }
+    ControlsSide {
+        inverted: facing != assembly_direction,
+    }
 }
 
 /// What a tick of `control` came to.
@@ -146,7 +148,13 @@ pub fn start_controlling(train: &mut Train, nets: &mut RailNetworks) -> bool {
 }
 
 fn signum(v: f64) -> f64 {
-    if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 }
+    if v > 0.0 {
+        1.0
+    } else if v < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
 }
 
 fn station_name(nets: &RailNetworks, train: &Train, station: Uuid) -> String {
@@ -170,7 +178,10 @@ pub fn control(
     driver: &mut Driver,
     leading_on_turn: bool,
 ) -> ControlOutcome {
-    let mut out = ControlOutcome { keep: true, ..Default::default() };
+    let mut out = ControlOutcome {
+        keep: true,
+        ..Default::default()
+    };
     if train.derailed || held.contains(&SNEAK) {
         out.keep = false;
         return out;
@@ -222,14 +233,27 @@ pub fn control(
             }
             if space_down && train.navigation.destination.is_some() {
                 let f = train.navigation.distance_to_destination / driver.nav_distance_total;
-                let progress = ((1.0 - (1.0 - f) * (1.0 - f)).clamp(0.0, 1.0) * f64::from(PROGRESS_BARS)) as i32;
-                out.prompt = Some(Prompt::Progress { progress, arrived: progress == 0 });
+                let progress = ((1.0 - (1.0 - f) * (1.0 - f)).clamp(0.0, 1.0)
+                    * f64::from(PROGRESS_BARS)) as i32;
+                out.prompt = Some(Prompt::Progress {
+                    progress,
+                    arrived: progress == 0,
+                });
                 train.manual_tick = true;
                 return out;
             }
         }
-        let directed_speed = if target_speed != 0 { f64::from(target_speed) } else { train.speed };
-        let forward = !train.double_ended || (if directed_speed != 0.0 { directed_speed > 0.0 } else { !inverted });
+        let directed_speed = if target_speed != 0 {
+            f64::from(target_speed)
+        } else {
+            train.speed
+        };
+        let forward = !train.double_ended
+            || (if directed_speed != 0.0 {
+                directed_speed > 0.0
+            } else {
+                !inverted
+            });
         let look_ahead = train.find_nearest_approachable(nets, others, forward);
         if let Some(station) = look_ahead {
             if space_down {
@@ -262,14 +286,18 @@ pub fn control(
         top_speed /= 4.0;
     }
     train.target_speed = top_speed.min(capped_top_speed) * f64::from(target_speed);
-    let countering_acceleration = (signum(f64::from(target_speed)) - signum(train.speed)).abs() > 1.5;
+    let countering_acceleration =
+        (signum(f64::from(target_speed)) - signum(train.speed)).abs() > 1.5;
     train.manual_tick = true;
     train.approach_target_speed_manual(nets, if countering_acceleration { 2.0 } else { 1.0 });
     out
 }
 
 /// The English of a train's status line (`create.train.status.*`), as `TrainStatus` shows it to the owner.
-pub fn status_text(message: &super::train::StatusMessage, dimension_name: &dyn Fn(u32) -> String) -> String {
+pub fn status_text(
+    message: &super::train::StatusMessage,
+    dimension_name: &dyn Fn(u32) -> String,
+) -> String {
     use super::train::StatusMessage;
     match message {
         StatusMessage::Info { key, args, .. } => {
@@ -298,7 +326,13 @@ pub fn status_text(message: &super::train::StatusMessage, dimension_name: &dyn F
         StatusMessage::Crash { locations } => {
             let mut text = "Collision with other Train".to_owned();
             for (dimension, pos) in locations {
-                text.push_str(&format!("; In {} near [{}, {}, {}]", dimension_name(*dimension), pos[0], pos[1], pos[2]));
+                text.push_str(&format!(
+                    "; In {} near [{}, {}, {}]",
+                    dimension_name(*dimension),
+                    pos[0],
+                    pos[1],
+                    pos[2]
+                ));
             }
             text
         }
@@ -307,9 +341,15 @@ pub fn status_text(message: &super::train::StatusMessage, dimension_name: &dyn F
 
 /// Whether the carriage's leading or trailing wheel is on a curve (`getLeadingPoint().edge.isTurn()`).
 pub fn on_turn(train: &Train, carriage: usize, nets: &RailNetworks) -> bool {
-    let Some(graph) = train.graph.and_then(|g| nets.graphs.get(&g)) else { return false };
-    let Some(c) = train.carriages.get(carriage) else { return false };
-    [c.leading_point(), c.trailing_point()].iter().any(|p| p.edge(graph).is_some_and(|e| e.is_turn()))
+    let Some(graph) = train.graph.and_then(|g| nets.graphs.get(&g)) else {
+        return false;
+    };
+    let Some(c) = train.carriages.get(carriage) else {
+        return false;
+    };
+    [c.leading_point(), c.trailing_point()]
+        .iter()
+        .any(|p| p.edge(graph).is_some_and(|e| e.is_turn()))
 }
 
 #[cfg(test)]
@@ -323,14 +363,27 @@ mod tests {
 
     fn train(rw: &Railways, g: Uuid) -> Train {
         let node = |x: f64| {
-            rw.nets.graphs[&g].locate_node(&super::super::network::tests::loc(x, 0.0)).unwrap().net_id
+            rw.nets.graphs[&g]
+                .locate_node(&super::super::network::tests::loc(x, 0.0))
+                .unwrap()
+                .net_id
         };
         let (a, b) = (node(0.0), node(100.0));
         let pt = |p: f64| TravellingPoint::new(a, b, p, false);
         let bogey = CarriageBogey::new(BogeyType::small(), false, vec![], pt(50.0), pt(48.0), 0);
         let mut c = Carriage::new(1, bogey, None, 0);
         c.present_conductors = [true, true];
-        Train::new(1, None, Some(g), vec![c], vec![], false, "T", "create:traditional", 0)
+        Train::new(
+            1,
+            None,
+            Some(g),
+            vec![c],
+            vec![],
+            false,
+            "T",
+            "create:traditional",
+            0,
+        )
     }
 
     fn setup() -> (Railways, Uuid) {
@@ -347,7 +400,15 @@ mod tests {
         assert!(start_controlling(&mut t, &mut rw.nets));
         let others = BTreeMap::new();
         for _ in 0..500 {
-            let out = control(&mut t, &mut rw.nets, &others, &[FORWARD], ControlsSide { inverted: false }, &mut driver, false);
+            let out = control(
+                &mut t,
+                &mut rw.nets,
+                &others,
+                &[FORWARD],
+                ControlsSide { inverted: false },
+                &mut driver,
+                false,
+            );
             assert!(out.keep);
         }
         let top = t.max_speed() * f64::from(t.config.manual_train_speed_modifier);
@@ -361,14 +422,46 @@ mod tests {
         let mut t = train(&rw, g);
         let mut driver = Driver::default();
         let others = BTreeMap::new();
-        control(&mut t, &mut rw.nets, &others, &[BACK], ControlsSide { inverted: false }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[BACK],
+            ControlsSide { inverted: false },
+            &mut driver,
+            false,
+        );
         let top = t.max_speed() * f64::from(t.config.manual_train_speed_modifier);
-        assert!((t.target_speed + top / 4.0).abs() < 1e-6, "{}", t.target_speed);
+        assert!(
+            (t.target_speed + top / 4.0).abs() < 1e-6,
+            "{}",
+            t.target_speed
+        );
         // The same key on controls facing the other way moves the train the other way, still slowly (`slow` is
         // `inverted ^ (targetSpeed < 0)`, true for a back key on either side).
-        control(&mut t, &mut rw.nets, &others, &[BACK], ControlsSide { inverted: true }, &mut driver, false);
-        assert!((t.target_speed - top / 4.0).abs() < 1e-6, "{}", t.target_speed);
-        control(&mut t, &mut rw.nets, &others, &[FORWARD], ControlsSide { inverted: true }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[BACK],
+            ControlsSide { inverted: true },
+            &mut driver,
+            false,
+        );
+        assert!(
+            (t.target_speed - top / 4.0).abs() < 1e-6,
+            "{}",
+            t.target_speed
+        );
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[FORWARD],
+            ControlsSide { inverted: true },
+            &mut driver,
+            false,
+        );
         assert!((t.target_speed + top).abs() < 1e-6, "{}", t.target_speed);
     }
 
@@ -378,13 +471,45 @@ mod tests {
         let mut t = train(&rw, g);
         let mut driver = Driver::default();
         let others = BTreeMap::new();
-        control(&mut t, &mut rw.nets, &others, &[LEFT], ControlsSide { inverted: false }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[LEFT],
+            ControlsSide { inverted: false },
+            &mut driver,
+            false,
+        );
         assert_eq!(t.manual_steer, SteerDirection::Left);
-        control(&mut t, &mut rw.nets, &others, &[RIGHT], ControlsSide { inverted: false }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[RIGHT],
+            ControlsSide { inverted: false },
+            &mut driver,
+            false,
+        );
         assert_eq!(t.manual_steer, SteerDirection::Right);
-        control(&mut t, &mut rw.nets, &others, &[LEFT], ControlsSide { inverted: true }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[LEFT],
+            ControlsSide { inverted: true },
+            &mut driver,
+            false,
+        );
         assert_eq!(t.manual_steer, SteerDirection::Right);
-        control(&mut t, &mut rw.nets, &others, &[], ControlsSide { inverted: false }, &mut driver, false);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[],
+            ControlsSide { inverted: false },
+            &mut driver,
+            false,
+        );
         assert_eq!(t.manual_steer, SteerDirection::None);
     }
 
@@ -394,10 +519,32 @@ mod tests {
         let mut t = train(&rw, g);
         let mut driver = Driver::default();
         let others = BTreeMap::new();
-        assert!(!control(&mut t, &mut rw.nets, &others, &[SNEAK], ControlsSide { inverted: false }, &mut driver, false).keep);
+        assert!(
+            !control(
+                &mut t,
+                &mut rw.nets,
+                &others,
+                &[SNEAK],
+                ControlsSide { inverted: false },
+                &mut driver,
+                false
+            )
+            .keep
+        );
         t.derailed = true;
         assert!(!start_controlling(&mut t, &mut rw.nets));
-        assert!(!control(&mut t, &mut rw.nets, &others, &[], ControlsSide { inverted: false }, &mut driver, false).keep);
+        assert!(
+            !control(
+                &mut t,
+                &mut rw.nets,
+                &others,
+                &[],
+                ControlsSide { inverted: false },
+                &mut driver,
+                false
+            )
+            .keep
+        );
     }
 
     #[test]
@@ -406,7 +553,15 @@ mod tests {
         let mut t = train(&rw, g);
         let mut driver = Driver::default();
         let others = BTreeMap::new();
-        control(&mut t, &mut rw.nets, &others, &[FORWARD], ControlsSide { inverted: false }, &mut driver, true);
+        control(
+            &mut t,
+            &mut rw.nets,
+            &others,
+            &[FORWARD],
+            ControlsSide { inverted: false },
+            &mut driver,
+            true,
+        );
         assert!((t.target_speed - t.max_turn_speed()).abs() < 1e-9);
     }
 
@@ -430,11 +585,26 @@ mod tests {
     #[test]
     fn status_lines_are_in_english() {
         use super::super::train::StatusMessage;
-        let info = |key: &str, args: Vec<String>| StatusMessage::Info { key: key.to_owned(), good: false, args };
-        assert_eq!(status_text(&info("no_path", vec![]), &|d| d.to_string()), "No suitable path to the next Scheduled destination could be found");
-        assert_eq!(status_text(&info("no_match", vec!["Home".into()]), &|d| d.to_string()), "No station on graph matches 'Home'");
-        let crash = StatusMessage::Crash { locations: vec![(0, [1, 2, 3])] };
-        assert_eq!(status_text(&crash, &|_| "overworld".into()), "Collision with other Train; In overworld near [1, 2, 3]");
+        let info = |key: &str, args: Vec<String>| StatusMessage::Info {
+            key: key.to_owned(),
+            good: false,
+            args,
+        };
+        assert_eq!(
+            status_text(&info("no_path", vec![]), &|d| d.to_string()),
+            "No suitable path to the next Scheduled destination could be found"
+        );
+        assert_eq!(
+            status_text(&info("no_match", vec!["Home".into()]), &|d| d.to_string()),
+            "No station on graph matches 'Home'"
+        );
+        let crash = StatusMessage::Crash {
+            locations: vec![(0, [1, 2, 3])],
+        };
+        assert_eq!(
+            status_text(&crash, &|_| "overworld".into()),
+            "Collision with other Train; In overworld near [1, 2, 3]"
+        );
     }
 
     #[test]

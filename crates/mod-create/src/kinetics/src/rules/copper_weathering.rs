@@ -58,29 +58,43 @@ impl Piece {
     pub fn properties(self) -> &'static [&'static str] {
         match BASES[self.base] {
             "copper_shingle_slab" | "copper_tile_slab" => &["type", "waterlogged"],
-            "copper_shingle_stairs" | "copper_tile_stairs" => &["facing", "half", "shape", "waterlogged"],
+            "copper_shingle_stairs" | "copper_tile_stairs" => {
+                &["facing", "half", "shape", "waterlogged"]
+            }
             _ => &[],
         }
     }
 
     /// `WeatheringCopper.getNext`: one step more weathered; none for an oxidised or waxed block.
     pub fn next(self) -> Option<Piece> {
-        (!self.waxed && self.age < 3).then(|| Piece { age: self.age + 1, ..self })
+        (!self.waxed && self.age < 3).then(|| Piece {
+            age: self.age + 1,
+            ..self
+        })
     }
 
     /// `WeatheringCopper.getPrevious`: one step less weathered (scraping); none for a waxed or unaffected block.
     pub fn previous(self) -> Option<Piece> {
-        (!self.waxed && self.age > 0).then(|| Piece { age: self.age - 1, ..self })
+        (!self.waxed && self.age > 0).then(|| Piece {
+            age: self.age - 1,
+            ..self
+        })
     }
 
     /// `HoneycombItem.getWaxed`: the waxed block; none for one that is.
     pub fn waxed(self) -> Option<Piece> {
-        (!self.waxed).then_some(Piece { waxed: true, ..self })
+        (!self.waxed).then_some(Piece {
+            waxed: true,
+            ..self
+        })
     }
 
     /// `HoneycombItem.getUnwaxed`: the block with its wax scraped off; none for one with none.
     pub fn unwaxed(self) -> Option<Piece> {
-        self.waxed.then_some(Piece { waxed: false, ..self })
+        self.waxed.then_some(Piece {
+            waxed: false,
+            ..self
+        })
     }
 
     /// Whether the block takes part in weathering at all (`isRandomlyTicking`): unwaxed and not yet oxidised.
@@ -129,7 +143,12 @@ pub fn scrape_result(name: &str) -> Option<(String, AxeAction)> {
     if waxed {
         return Some((format!("minecraft:{rest}"), AxeAction::WaxOff));
     }
-    (age > 0).then(|| (format!("minecraft:{}", vanilla_name(age - 1, base)), AxeAction::Scrape))
+    (age > 0).then(|| {
+        (
+            format!("minecraft:{}", vanilla_name(age - 1, base)),
+            AxeAction::Scrape,
+        )
+    })
 }
 
 /// The vanilla weathering families by their name without age: `copper_block` is the unaffected block of the plain family
@@ -197,7 +216,8 @@ pub const HONEYCOMB: &str = "minecraft:honeycomb";
 
 /// Whether `item` is one of the axes (`AxeItem`): the vanilla tiers' `<tier>_axe`.
 pub fn is_axe(item: &str) -> bool {
-    item.strip_prefix("minecraft:").is_some_and(|rest| rest.ends_with("_axe"))
+    item.strip_prefix("minecraft:")
+        .is_some_and(|rest| rest.ends_with("_axe"))
 }
 
 /// The age (0 to 3) of an unwaxed weathering copper block of `ChangeOverTimeBlock`'s kind: the palette's and vanilla's
@@ -252,7 +272,12 @@ pub fn offsets() -> Vec<[i32; 3]> {
 
 /// `ChangeOverTimeBlock.changeOverTime` and `getNextState`: whether a block of `age` takes its next step, for the
 /// ages of the weathering blocks near it and the two rolls (`nextFloat` for the start, `nextFloat` for the chance).
-pub fn steps(age: u8, near: impl IntoIterator<Item = u8>, start_roll: f32, chance_roll: f32) -> bool {
+pub fn steps(
+    age: u8,
+    near: impl IntoIterator<Item = u8>,
+    start_roll: f32,
+    chance_roll: f32,
+) -> bool {
     if start_roll >= CHANCE {
         return false;
     }
@@ -279,18 +304,33 @@ mod tests {
     #[test]
     fn sand_paper_scrapes_a_stage_or_the_wax_off_both_palette_and_vanilla() {
         let scrape = |name: &str| scrape_result(name);
-        assert_eq!(scrape("create:exposed_copper_shingles"), Some(("create:copper_shingles".into(), AxeAction::Scrape)));
+        assert_eq!(
+            scrape("create:exposed_copper_shingles"),
+            Some(("create:copper_shingles".into(), AxeAction::Scrape))
+        );
         assert_eq!(
             scrape("create:waxed_weathered_copper_tile_slab"),
-            Some(("create:weathered_copper_tile_slab".into(), AxeAction::WaxOff))
+            Some((
+                "create:weathered_copper_tile_slab".into(),
+                AxeAction::WaxOff
+            ))
         );
         assert_eq!(scrape("create:copper_shingles"), None);
-        assert_eq!(scrape("minecraft:exposed_copper"), Some(("minecraft:copper_block".into(), AxeAction::Scrape)));
+        assert_eq!(
+            scrape("minecraft:exposed_copper"),
+            Some(("minecraft:copper_block".into(), AxeAction::Scrape))
+        );
         assert_eq!(
             scrape("minecraft:oxidized_cut_copper_stairs"),
-            Some(("minecraft:weathered_cut_copper_stairs".into(), AxeAction::Scrape))
+            Some((
+                "minecraft:weathered_cut_copper_stairs".into(),
+                AxeAction::Scrape
+            ))
         );
-        assert_eq!(scrape("minecraft:waxed_copper_block"), Some(("minecraft:copper_block".into(), AxeAction::WaxOff)));
+        assert_eq!(
+            scrape("minecraft:waxed_copper_block"),
+            Some(("minecraft:copper_block".into(), AxeAction::WaxOff))
+        );
         assert_eq!(
             scrape("minecraft:waxed_oxidized_copper_door"),
             Some(("minecraft:oxidized_copper_door".into(), AxeAction::WaxOff))
@@ -341,7 +381,11 @@ mod tests {
         assert!(!piece.weathers());
         // The slab and the stairs name their base in the singular.
         assert_eq!(
-            parse("create:exposed_copper_tile_slab").unwrap().next().unwrap().name(),
+            parse("create:exposed_copper_tile_slab")
+                .unwrap()
+                .next()
+                .unwrap()
+                .name(),
             "create:weathered_copper_tile_slab"
         );
     }
@@ -354,13 +398,22 @@ mod tests {
         assert!(!waxed.weathers() && waxed.next().is_none() && waxed.previous().is_none());
         assert!(waxed.waxed().is_none());
         // An axe on a weathered block scrapes it; on a waxed one it takes the wax off; on a bare one nothing.
-        assert_eq!(axe_result(exposed).map(|(p, a)| (p.name(), a)), Some(("create:copper_shingle_stairs".into(), AxeAction::Scrape)));
+        assert_eq!(
+            axe_result(exposed).map(|(p, a)| (p.name(), a)),
+            Some(("create:copper_shingle_stairs".into(), AxeAction::Scrape))
+        );
         assert_eq!(
             axe_result(waxed).map(|(p, a)| (p.name(), a)),
-            Some(("create:exposed_copper_shingle_stairs".into(), AxeAction::WaxOff))
+            Some((
+                "create:exposed_copper_shingle_stairs".into(),
+                AxeAction::WaxOff
+            ))
         );
         assert_eq!(axe_result(parse("create:copper_tiles").unwrap()), None);
-        assert_eq!(waxed.properties(), ["facing", "half", "shape", "waterlogged"]);
+        assert_eq!(
+            waxed.properties(),
+            ["facing", "half", "shape", "waterlogged"]
+        );
     }
 
     #[test]
@@ -369,7 +422,10 @@ mod tests {
         assert_eq!(neighbour_age("create:waxed_weathered_copper_tiles"), None);
         assert_eq!(neighbour_age("minecraft:copper_block"), Some(0));
         assert_eq!(neighbour_age("minecraft:oxidized_copper"), Some(3));
-        assert_eq!(neighbour_age("minecraft:exposed_cut_copper_stairs"), Some(1));
+        assert_eq!(
+            neighbour_age("minecraft:exposed_cut_copper_stairs"),
+            Some(1)
+        );
         assert_eq!(neighbour_age("minecraft:waxed_copper_block"), None);
         assert_eq!(neighbour_age("minecraft:stone"), None);
         assert_eq!(neighbour_age("minecraft:copper_ore"), None);
@@ -378,7 +434,11 @@ mod tests {
     #[test]
     fn the_search_covers_the_manhattan_ball_of_four() {
         assert_eq!(offsets().len(), 128);
-        assert!(offsets().iter().all(|o| o.iter().map(|c| c.abs()).sum::<i32>() <= 4));
+        assert!(
+            offsets()
+                .iter()
+                .all(|o| o.iter().map(|c| c.abs()).sum::<i32>() <= 4)
+        );
     }
 
     #[test]

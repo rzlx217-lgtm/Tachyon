@@ -12,12 +12,13 @@
 //! Known differences from Create: the tie and rails take the light of the block entity's cell rather than of their own, and the lines are drawn in the
 //! order Create's `TrackRenderer` takes (a tie, then the left rail piece, then the right).
 
+use crate::compat::{
+    BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, Hooks, Host,
+    StandaloneModelsEvent,
+};
 use create_kinetics::rules::trains::bezier::BezierConnection;
 use create_kinetics::rules::trains::track_block::TRACK;
 use create_kinetics::rules::trains::track_render::{Pose, baked_girders, baked_segments};
-use crate::compat::{
-    BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, Hooks, Host, StandaloneModelsEvent,
-};
 
 use super::track as world;
 
@@ -84,20 +85,30 @@ impl Hooks for Draw {
         if event.block != TRACK {
             return;
         }
-        for bc in world::connections_in(&event.entity.nbt, event.pos).iter().filter(|c| c.is_primary()) {
+        for bc in world::connections_in(&event.entity.nbt, event.pos)
+            .iter()
+            .filter(|c| c.is_primary())
+        {
             curve(host, &mut *event.draw, bc);
         }
         event.draw.keep();
     }
 
     /// `TrackBlockEntity.getRenderBoundingBox` is infinite; here the box of the curves the entity draws, grown a block.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != TRACK {
             return;
         }
         let at = event.pos.map(f64::from);
         let mut bounds = [0.0_f64, 0.0, 0.0, 1.0, 1.0, 1.0];
-        for bc in world::connections_in(&event.entity.nbt, event.pos).iter().filter(|c| c.is_primary()) {
+        for bc in world::connections_in(&event.entity.nbt, event.pos)
+            .iter()
+            .filter(|c| c.is_primary())
+        {
             let [lo, hi] = bc.bounds();
             for i in 0..3 {
                 bounds[i] = bounds[i].min(lo[i] - at[i] - 1.0);

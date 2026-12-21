@@ -83,7 +83,12 @@ pub enum Short {
 /// `onShortInteract`: `old_is_filter_item` says the slot holds a Filter item, `creative` is the player's mode and
 /// `creative_copy` whether a creative player has another of that filter in their inventory (then there is
 /// nothing to give back: `!player.isCreative() || extract(...).isEmpty()`).
-pub fn short_interact(hand: Hand, old_is_filter_item: bool, creative: bool, creative_copy: bool) -> Short {
+pub fn short_interact(
+    hand: Hand,
+    old_is_filter_item: bool,
+    creative: bool,
+    creative_copy: bool,
+) -> Short {
     if hand.wrench || hand.arm {
         return Short::Nothing;
     }
@@ -118,15 +123,31 @@ pub const CHANNEL: &str = "create:value_box";
 /// (`Direction.get3DDataValue`: down, up, north, south, west, east).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message {
-    Short { pos: [i32; 3], net_id: u8, side: u8 },
-    Set { pos: [i32; 3], net_id: u8, side: u8, row: i32, value: i32 },
+    Short {
+        pos: [i32; 3],
+        net_id: u8,
+        side: u8,
+    },
+    Set {
+        pos: [i32; 3],
+        net_id: u8,
+        side: u8,
+        row: i32,
+        value: i32,
+    },
 }
 
 impl Message {
     pub fn encode(&self) -> Vec<u8> {
         let (tag, pos, net_id, side, row, value) = match *self {
             Message::Short { pos, net_id, side } => (0u8, pos, net_id, side, 0, 0),
-            Message::Set { pos, net_id, side, row, value } => (1u8, pos, net_id, side, row, value),
+            Message::Set {
+                pos,
+                net_id,
+                side,
+                row,
+                value,
+            } => (1u8, pos, net_id, side, row, value),
         };
         let mut out = vec![tag, net_id, side];
         for number in [pos[0], pos[1], pos[2], row, value] {
@@ -139,7 +160,9 @@ impl Message {
         if bytes.len() != 3 + 5 * 4 {
             return None;
         }
-        let number = |i: usize| i32::from_be_bytes(bytes[3 + i * 4..7 + i * 4].try_into().expect("four bytes"));
+        let number = |i: usize| {
+            i32::from_be_bytes(bytes[3 + i * 4..7 + i * 4].try_into().expect("four bytes"))
+        };
         let (net_id, side) = (bytes[1], bytes[2]);
         if side > 5 {
             return None;
@@ -147,7 +170,13 @@ impl Message {
         let pos = [number(0), number(1), number(2)];
         match bytes[0] {
             0 => Some(Message::Short { pos, net_id, side }),
-            1 => Some(Message::Set { pos, net_id, side, row: number(3), value: number(4) }),
+            1 => Some(Message::Set {
+                pos,
+                net_id,
+                side,
+                row: number(3),
+                value: number(4),
+            }),
             _ => None,
         }
     }
@@ -159,9 +188,19 @@ mod tests {
 
     #[test]
     fn a_message_survives_the_wire() {
-        let short = Message::Short { pos: [-3, 64, 1_000_000], net_id: 1, side: 4 };
+        let short = Message::Short {
+            pos: [-3, 64, 1_000_000],
+            net_id: 1,
+            side: 4,
+        };
         assert_eq!(Message::decode(&short.encode()), Some(short));
-        let set = Message::Set { pos: [5, -60, 7], net_id: 0, side: 1, row: 1, value: 256 };
+        let set = Message::Set {
+            pos: [5, -60, 7],
+            net_id: 0,
+            side: 1,
+            row: 1,
+            value: 256,
+        };
         assert_eq!(Message::decode(&set.encode()), Some(set));
         assert_eq!(Message::decode(&[]), None);
         assert_eq!(Message::decode(&set.encode()[..10]), None);
@@ -195,8 +234,14 @@ mod tests {
 
     #[test]
     fn the_wrench_and_the_arm_item_are_not_filters() {
-        let wrench = Hand { wrench: true, ..Hand::default() };
-        let arm = Hand { arm: true, ..Hand::default() };
+        let wrench = Hand {
+            wrench: true,
+            ..Hand::default()
+        };
+        let arm = Hand {
+            arm: true,
+            ..Hand::default()
+        };
         assert_eq!(short_interact(wrench, false, false, false), Short::Nothing);
         assert_eq!(short_interact(arm, true, false, false), Short::Nothing);
     }
@@ -204,26 +249,76 @@ mod tests {
     #[test]
     fn an_item_sets_and_an_empty_hand_clears() {
         let item = Hand::default();
-        assert_eq!(short_interact(item, false, false, false), Short::Set { refund: false, consume: false });
-        let empty = Hand { empty: true, ..Hand::default() };
-        assert_eq!(short_interact(empty, false, false, false), Short::Set { refund: false, consume: false });
+        assert_eq!(
+            short_interact(item, false, false, false),
+            Short::Set {
+                refund: false,
+                consume: false
+            }
+        );
+        let empty = Hand {
+            empty: true,
+            ..Hand::default()
+        };
+        assert_eq!(
+            short_interact(empty, false, false, false),
+            Short::Set {
+                refund: false,
+                consume: false
+            }
+        );
     }
 
     #[test]
     fn a_filter_item_is_taken_from_a_survival_hand_and_the_old_one_given_back() {
-        let filter = Hand { filter_item: true, ..Hand::default() };
-        assert_eq!(short_interact(filter, true, false, false), Short::Set { refund: true, consume: true });
+        let filter = Hand {
+            filter_item: true,
+            ..Hand::default()
+        };
+        assert_eq!(
+            short_interact(filter, true, false, false),
+            Short::Set {
+                refund: true,
+                consume: true
+            }
+        );
         // Creative keeps the stack, and gives the old filter back only if they have no other of it.
-        assert_eq!(short_interact(filter, true, true, false), Short::Set { refund: true, consume: false });
-        assert_eq!(short_interact(filter, true, true, true), Short::Set { refund: false, consume: false });
+        assert_eq!(
+            short_interact(filter, true, true, false),
+            Short::Set {
+                refund: true,
+                consume: false
+            }
+        );
+        assert_eq!(
+            short_interact(filter, true, true, true),
+            Short::Set {
+                refund: false,
+                consume: false
+            }
+        );
         // Clearing the slot with an empty hand gives a Filter item back.
-        let empty = Hand { empty: true, ..Hand::default() };
-        assert_eq!(short_interact(empty, true, false, false), Short::Set { refund: true, consume: false });
+        let empty = Hand {
+            empty: true,
+            ..Hand::default()
+        };
+        assert_eq!(
+            short_interact(empty, true, false, false),
+            Short::Set {
+                refund: true,
+                consume: false
+            }
+        );
     }
 
     #[test]
     fn a_new_filter_item_cuts_an_exact_amount() {
-        let old = Values { count: 40, up_to: false, max_stack: 64, scroll: 0 };
+        let old = Values {
+            count: 40,
+            up_to: false,
+            max_stack: 64,
+            scroll: 0,
+        };
         let next = after_set(&old, Some(16));
         assert_eq!((next.count, next.max_stack), (16, 16));
         // An up-to amount is left alone.

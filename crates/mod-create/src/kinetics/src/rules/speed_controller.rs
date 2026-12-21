@@ -44,9 +44,18 @@ pub const TARGETS: [i32; 27] = [
 pub fn step_target(current: i32, up: bool) -> i32 {
     let current = current.clamp(-MAX_TARGET, MAX_TARGET);
     if up {
-        TARGETS.iter().copied().find(|t| *t > current).unwrap_or(MAX_TARGET)
+        TARGETS
+            .iter()
+            .copied()
+            .find(|t| *t > current)
+            .unwrap_or(MAX_TARGET)
     } else {
-        TARGETS.iter().rev().copied().find(|t| *t < current).unwrap_or(-MAX_TARGET)
+        TARGETS
+            .iter()
+            .rev()
+            .copied()
+            .find(|t| *t < current)
+            .unwrap_or(-MAX_TARGET)
     }
 }
 
@@ -96,11 +105,7 @@ pub fn preferred_horizontal_axis(mut has_shaft: impl FnMut(Dir) -> bool) -> Opti
 
 /// `SpeedControllerBlock.getStateForPlacement`: across a large cogwheel above on a horizontal axis;
 /// otherwise along the shaft ends beside it; otherwise by `look_axis`.
-pub fn placement_axis(
-    above: Option<(&str, Axis)>,
-    preferred: Option<Axis>,
-    facing: Dir,
-) -> Axis {
+pub fn placement_axis(above: Option<(&str, Axis)>, preferred: Option<Axis>, facing: Dir) -> Axis {
     if let Some((block, axis)) = above
         && is_large_cog_block(block)
         && let Some(across) = axis_under(axis)
@@ -149,13 +154,19 @@ pub fn resolve(nodes: &BTreeMap<Pos, Node>, plain: Solution) -> Solution {
 
 /// [`resolve`] with the solver to run again with the controllers' output in
 /// (`solve_with_links` passes one that knows the Chain Conveyors' chains).
-pub fn resolve_with(nodes: &BTreeMap<Pos, Node>, plain: Solution, solve_once: &dyn Fn(&BTreeMap<Pos, Node>) -> Solution) -> Solution {
+pub fn resolve_with(
+    nodes: &BTreeMap<Pos, Node>,
+    plain: Solution,
+    solve_once: &dyn Fn(&BTreeMap<Pos, Node>) -> Solution,
+) -> Solution {
     // The controllers that have something to give: a shaft that turns, a target, a cogwheel.
     let mut outputs: Vec<(Pos, Pos, f32)> = Vec::new();
     for (pos, axis, target) in controllers(nodes) {
         let cog = cog_pos(pos);
         let input = plain.theoretical.get(&pos).copied().unwrap_or(0.0);
-        let Some(above) = nodes.get(&cog) else { continue };
+        let Some(above) = nodes.get(&cog) else {
+            continue;
+        };
         if !is_output_cog(axis, above.kind) || above.generated != 0.0 {
             continue;
         }
@@ -188,7 +199,8 @@ pub fn resolve_with(nodes: &BTreeMap<Pos, Node>, plain: Solution, solve_once: &d
         i
     }
     for (pos, cog, _) in &outputs {
-        let (Some(&a), Some(&b)) = (solution.network_of.get(pos), solution.network_of.get(cog)) else {
+        let (Some(&a), Some(&b)) = (solution.network_of.get(pos), solution.network_of.get(cog))
+        else {
             continue;
         };
         let (a, b) = (find(&mut parent, a), find(&mut parent, b));
@@ -278,7 +290,11 @@ mod tests {
             assert_eq!(solution.speeds[&[1, 0, 0]], input);
             // The controller's own shaft turns at the input speed.
             assert_eq!(solution.speeds[&[2, 0, 0]], input, "{input} {target}");
-            assert_eq!(solution.speeds[&[2, 1, 0]], target as f32, "{input} {target}");
+            assert_eq!(
+                solution.speeds[&[2, 1, 0]],
+                target as f32,
+                "{input} {target}"
+            );
             assert!(solution.breaks.is_empty());
         }
     }
@@ -306,7 +322,10 @@ mod tests {
         nodes.insert([2, 1, 0], passive(Kind::Cogwheel(Axis::Z)));
         assert_eq!(solve(&nodes).speeds[&[2, 1, 0]], 0.0);
         // An encased large cogwheel counts (`ICogWheel.isLargeCog`).
-        nodes.insert([2, 1, 0], passive(Kind::encased_cog(Axis::Z, true, true, true)));
+        nodes.insert(
+            [2, 1, 0],
+            passive(Kind::encased_cog(Axis::Z, true, true, true)),
+        );
         assert_eq!(solve(&nodes).speeds[&[2, 1, 0]], 64.0);
     }
 
@@ -317,7 +336,10 @@ mod tests {
         let solution = solve(&rig(64, 16.0));
         assert_eq!(solution.speeds[&[3, 2, 0]], -128.0);
         let network = solution.networks[solution.network_of[&[0, 0, 0]]];
-        assert_eq!(solution.network_of[&[0, 0, 0]], solution.network_of[&[2, 1, 0]]);
+        assert_eq!(
+            solution.network_of[&[0, 0, 0]],
+            solution.network_of[&[2, 1, 0]]
+        );
         assert_eq!(network.capacity, 1600.0);
         assert_eq!(network.stress, 128.0);
         assert!(!network.overstressed);
@@ -330,7 +352,10 @@ mod tests {
         weak.get_mut(&[0, 0, 0]).unwrap().capacity = 20.0;
         let solution = solve(&weak);
         let network = solution.networks[solution.network_of[&[0, 0, 0]]];
-        assert_eq!(solution.network_of[&[0, 0, 0]], solution.network_of[&[3, 2, 0]]);
+        assert_eq!(
+            solution.network_of[&[0, 0, 0]],
+            solution.network_of[&[3, 2, 0]]
+        );
         // 256 RPM x 1 su against 20 x 4 = 80 su.
         assert!(network.overstressed);
         assert_eq!(network.stress, 256.0);
@@ -382,7 +407,10 @@ mod tests {
         assert_eq!(axis_under(Axis::Y), None);
         assert!(has_bracket("create:large_cogwheel", Some(Axis::X)));
         assert!(!has_bracket("create:large_cogwheel", Some(Axis::Y)));
-        assert!(!has_bracket("create:andesite_encased_large_cogwheel", Some(Axis::X)));
+        assert!(!has_bracket(
+            "create:andesite_encased_large_cogwheel",
+            Some(Axis::X)
+        ));
         assert_eq!(output_speed(-64, 3.0), -64.0);
         assert_eq!(output_speed(64, 0.0), 0.0);
         assert_eq!(output_speed(0, 3.0), 0.0);
@@ -392,14 +420,30 @@ mod tests {
     fn the_controller_is_placed_across_the_cogwheel_above_or_along_the_shafts() {
         // Under a large cogwheel on x: across it (z); on z: x; a vertical one doesn't count.
         let cog = "create:large_cogwheel";
-        assert_eq!(placement_axis(Some((cog, Axis::X)), None, Dir::North), Axis::Z);
-        assert_eq!(placement_axis(Some((cog, Axis::Z)), Some(Axis::X), Dir::North), Axis::X);
         assert_eq!(
-            placement_axis(Some(("create:brass_encased_large_cogwheel", Axis::X)), None, Dir::East),
+            placement_axis(Some((cog, Axis::X)), None, Dir::North),
             Axis::Z
         );
-        assert_eq!(placement_axis(Some((cog, Axis::Y)), None, Dir::North), Axis::X);
-        assert_eq!(placement_axis(Some(("create:cogwheel", Axis::X)), None, Dir::North), Axis::X);
+        assert_eq!(
+            placement_axis(Some((cog, Axis::Z)), Some(Axis::X), Dir::North),
+            Axis::X
+        );
+        assert_eq!(
+            placement_axis(
+                Some(("create:brass_encased_large_cogwheel", Axis::X)),
+                None,
+                Dir::East
+            ),
+            Axis::Z
+        );
+        assert_eq!(
+            placement_axis(Some((cog, Axis::Y)), None, Dir::North),
+            Axis::X
+        );
+        assert_eq!(
+            placement_axis(Some(("create:cogwheel", Axis::X)), None, Dir::North),
+            Axis::X
+        );
         // A small cogwheel or a stone above leaves it to the shafts, then the player: facing
         // north the clockwise axis is x; facing east, z.
         assert_eq!(placement_axis(None, Some(Axis::Z), Dir::North), Axis::Z);
@@ -409,8 +453,14 @@ mod tests {
         assert!(!is_large_cog_block("create:andesite_encased_cogwheel"));
         // Shaft ends on two different horizontal axes agree on nothing.
         assert_eq!(preferred_horizontal_axis(|s| s == Dir::East), Some(Axis::X));
-        assert_eq!(preferred_horizontal_axis(|s| s == Dir::East || s == Dir::West), Some(Axis::X));
-        assert_eq!(preferred_horizontal_axis(|s| s == Dir::East || s == Dir::North), None);
+        assert_eq!(
+            preferred_horizontal_axis(|s| s == Dir::East || s == Dir::West),
+            Some(Axis::X)
+        );
+        assert_eq!(
+            preferred_horizontal_axis(|s| s == Dir::East || s == Dir::North),
+            None
+        );
         assert_eq!(preferred_horizontal_axis(|_| false), None);
     }
 }

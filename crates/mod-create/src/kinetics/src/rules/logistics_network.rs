@@ -76,7 +76,11 @@ pub struct TickCache<K, V> {
 
 impl<K: Ord + Clone, V> TickCache<K, V> {
     pub fn new(timeout: i64, reset_on_access: bool) -> Self {
-        Self { entries: BTreeMap::new(), timeout, reset_on_access }
+        Self {
+            entries: BTreeMap::new(),
+            timeout,
+            reset_on_access,
+        }
     }
 
     /// `getIfPresent`: a timed-out entry is dropped and gone; a live one's timer is reset when
@@ -182,7 +186,10 @@ pub struct Networks<K> {
 
 impl<K> Default for Networks<K> {
     fn default() -> Self {
-        Self { networks: HashMap::new(), dirty: false }
+        Self {
+            networks: HashMap::new(),
+            dirty: false,
+        }
     }
 }
 
@@ -227,7 +234,10 @@ impl<K: PartialEq + Clone> Networks<K> {
 
     /// `linkAdded`: the link joins the network (made if new); the first owner stays.
     pub fn link_added(&mut self, network: Freq, pos: GlobalPos, owned_by: Option<PlayerId>) {
-        let entry = self.networks.entry(network).or_insert_with(|| Network::new(network));
+        let entry = self
+            .networks
+            .entry(network)
+            .or_insert_with(|| Network::new(network));
         entry.total_links.insert(pos);
         if owned_by.is_some() && entry.owner.is_none() {
             entry.owner = owned_by;
@@ -237,7 +247,11 @@ impl<K: PartialEq + Clone> Networks<K> {
 
     /// `linkLoaded`.
     pub fn link_loaded(&mut self, network: Freq, pos: GlobalPos) {
-        self.networks.entry(network).or_insert_with(|| Network::new(network)).loaded_links.insert(pos);
+        self.networks
+            .entry(network)
+            .or_insert_with(|| Network::new(network))
+            .loaded_links
+            .insert(pos);
     }
 
     /// `linkRemoved`: the network goes with its last link.
@@ -262,7 +276,9 @@ impl<K: PartialEq + Clone> Networks<K> {
 
     /// `getUnloadedLinkCount`.
     pub fn unloaded_link_count(&self, network: Freq) -> usize {
-        self.networks.get(&network).map_or(0, |n| n.total_links.len().saturating_sub(n.loaded_links.len()))
+        self.networks.get(&network).map_or(0, |n| {
+            n.total_links.len().saturating_sub(n.loaded_links.len())
+        })
     }
 
     /// `getQueuedPromises`.
@@ -272,7 +288,9 @@ impl<K: PartialEq + Clone> Networks<K> {
 
     /// `hasQueuedPromises`.
     pub fn has_queued_promises(&self, network: Freq) -> bool {
-        self.networks.get(&network).is_some_and(|n| !n.promises.is_empty())
+        self.networks
+            .get(&network)
+            .is_some_and(|n| !n.promises.is_empty())
     }
 
     /// `GlobalLogisticsManager.tick`, run for the overworld only: every network's promises age.
@@ -303,7 +321,10 @@ impl<K: PartialEq + Clone> Networks<K> {
 
 /// `PackagerBlockEntity.getAvailableItems`: the inventory's stacks added up; a bottomless
 /// handler (a Creative Crate) holds [`INF`](super::package::INF) of what it makes.
-pub fn available_items<K: PartialEq + Clone>(stacks: &[Big<K>], bottomless: Option<&K>) -> Summary<K> {
+pub fn available_items<K: PartialEq + Clone>(
+    stacks: &[Big<K>],
+    bottomless: Option<&K>,
+) -> Summary<K> {
     let mut summary = Summary::default();
     if let Some(key) = bottomless {
         summary.add(key, i64::from(super::package::INF));
@@ -318,7 +339,10 @@ pub fn available_items<K: PartialEq + Clone>(stacks: &[Big<K>], bottomless: Opti
 /// `PackagerBlockEntity.submitNewArrivals`: what grew between two readings of a packager's
 /// items, in the order of the later reading. `None` before it was ever read, or an empty
 /// reading, means none.
-pub fn new_arrivals<K: PartialEq + Clone>(before: Option<&Summary<K>>, after: &Summary<K>) -> Vec<Big<K>> {
+pub fn new_arrivals<K: PartialEq + Clone>(
+    before: Option<&Summary<K>>,
+    after: &Summary<K>,
+) -> Vec<Big<K>> {
     let Some(before) = before else {
         return Vec::new();
     };
@@ -347,7 +371,9 @@ pub struct LinkRegistry {
 
 impl Default for LinkRegistry {
     fn default() -> Self {
-        Self { groups: TickCache::new(LINK_GROUP_TIMEOUT, true) }
+        Self {
+            groups: TickCache::new(LINK_GROUP_TIMEOUT, true),
+        }
     }
 }
 
@@ -357,7 +383,9 @@ impl LinkRegistry {
         if redstone_power == SILENCING_POWER {
             return;
         }
-        let group = self.groups.get_or_insert_with(&freq, now, || TickCache::new(LINK_TIMEOUT, false));
+        let group = self
+            .groups
+            .get_or_insert_with(&freq, now, || TickCache::new(LINK_TIMEOUT, false));
         group.put(link, (), now);
     }
 
@@ -398,11 +426,24 @@ impl Link {
     /// `new LogisticallyLinkedBehaviour(be, global)`, with the id and the frequency the
     /// constructor would draw.
     pub fn new(id: LinkId, freq: Freq, global: bool) -> Self {
-        Self { id, freq, redstone_power: 0, global, added_globally: false, loaded_globally: false, placed_by: None }
+        Self {
+            id,
+            freq,
+            redstone_power: 0,
+            global,
+            added_globally: false,
+            loaded_globally: false,
+            placed_by: None,
+        }
     }
 
     /// `initialize` (on the server): the link is loaded and added to the network's table.
-    pub fn initialize<K: PartialEq + Clone>(&mut self, logistics: &mut Logistics<K>, pos: &GlobalPos, now: i64) {
+    pub fn initialize<K: PartialEq + Clone>(
+        &mut self,
+        logistics: &mut Logistics<K>,
+        pos: &GlobalPos,
+        now: i64,
+    ) {
         if !self.loaded_globally && self.global {
             self.loaded_globally = true;
             logistics.networks.link_loaded(self.freq, pos.clone());
@@ -411,7 +452,9 @@ impl Link {
         }
         if !self.added_globally && self.global {
             self.added_globally = true;
-            logistics.networks.link_added(self.freq, pos.clone(), self.placed_by);
+            logistics
+                .networks
+                .link_added(self.freq, pos.clone(), self.placed_by);
         }
         // A link that joins a network changes what it holds: a summary read just before (an `open` at a ticker that no link was on
         // yet) must not keep saying "0 links" for its 20 ticks. Create lets it expire; here the first registration drops it.
@@ -420,7 +463,13 @@ impl Link {
 
     /// The link's saved frequency is no longer the one it was registered on (a `/data modify` or a copied `Freq`; Create has no way to
     /// change it but placing a new block): it leaves `old`'s network and joins its own, as `destroy` followed by `initialize` would.
-    pub fn retune<K: PartialEq + Clone>(&mut self, logistics: &mut Logistics<K>, old: Freq, pos: &GlobalPos, now: i64) {
+    pub fn retune<K: PartialEq + Clone>(
+        &mut self,
+        logistics: &mut Logistics<K>,
+        old: Freq,
+        pos: &GlobalPos,
+        now: i64,
+    ) {
         if old == self.freq {
             return;
         }
@@ -432,7 +481,9 @@ impl Link {
             }
             if self.added_globally {
                 logistics.networks.link_removed(old, pos);
-                logistics.networks.link_added(self.freq, pos.clone(), self.placed_by);
+                logistics
+                    .networks
+                    .link_added(self.freq, pos.clone(), self.placed_by);
             }
         }
         self.keep_alive(logistics, now);
@@ -442,7 +493,9 @@ impl Link {
 
     /// `keepAlive`.
     pub fn keep_alive<K: PartialEq + Clone>(&self, logistics: &mut Logistics<K>, now: i64) {
-        logistics.links.keep_alive(self.freq, self.id, self.redstone_power, now);
+        logistics
+            .links
+            .keep_alive(self.freq, self.id, self.redstone_power, now);
     }
 
     /// `lazyTick`, every [`LAZY_PERIOD`] ticks.
@@ -451,7 +504,12 @@ impl Link {
     }
 
     /// `unload`.
-    pub fn unload<K: PartialEq + Clone>(&self, logistics: &mut Logistics<K>, pos: &GlobalPos, now: i64) {
+    pub fn unload<K: PartialEq + Clone>(
+        &self,
+        logistics: &mut Logistics<K>,
+        pos: &GlobalPos,
+        now: i64,
+    ) {
         if self.loaded_globally && self.global {
             logistics.networks.link_invalidated(self.freq, pos);
         }
@@ -485,12 +543,20 @@ impl Link {
     }
 
     /// `mayInteract`.
-    pub fn may_interact<K: PartialEq + Clone>(&self, logistics: &Logistics<K>, player: PlayerId) -> bool {
+    pub fn may_interact<K: PartialEq + Clone>(
+        &self,
+        logistics: &Logistics<K>,
+        player: PlayerId,
+    ) -> bool {
         logistics.networks.may_interact(self.freq, player)
     }
 
     /// `mayAdministrate`.
-    pub fn may_administrate<K: PartialEq + Clone>(&self, logistics: &Logistics<K>, player: PlayerId) -> bool {
+    pub fn may_administrate<K: PartialEq + Clone>(
+        &self,
+        logistics: &Logistics<K>,
+        player: PlayerId,
+    ) -> bool {
         logistics.networks.may_administrate(self.freq, player)
     }
 }
@@ -614,13 +680,21 @@ impl<K: PartialEq + Clone> Logistics<K> {
         now: i64,
         views: impl FnOnce(&[LinkId]) -> Vec<LinkView<K>>,
     ) -> Summary<K> {
-        let cache = if accurate { &mut self.accurate } else { &mut self.summaries };
+        let cache = if accurate {
+            &mut self.accurate
+        } else {
+            &mut self.summaries
+        };
         if let Some(summary) = cache.get_if_present(&freq, now) {
             return summary.clone();
         }
         let ids = self.links.all_present(freq, now);
         let summary = create_summary_of_network(&views(&ids));
-        let cache = if accurate { &mut self.accurate } else { &mut self.summaries };
+        let cache = if accurate {
+            &mut self.accurate
+        } else {
+            &mut self.summaries
+        };
         cache.put(freq, summary.clone(), now);
         summary
     }
@@ -682,7 +756,11 @@ pub fn find_packagers_for_request<K: PartialEq + Clone>(
     address: &str,
     rng: &mut dyn Random,
 ) -> Vec<Planned<K>> {
-    let stacks: Vec<&Big<K>> = order.stacks.iter().filter(|(_, count)| *count > 0).collect();
+    let stacks: Vec<&Big<K>> = order
+        .stacks
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .collect();
 
     // `getAllPresent(freqId, true)`: sorted by priority (a stable sort).
     let mut sorted: Vec<&LinkView<K>> = links.iter().collect();
@@ -792,7 +870,10 @@ pub fn dispatches<K: Clone>(planned: &[Planned<K>]) -> Vec<Dispatch<K>> {
     for entry in planned {
         match out.iter_mut().find(|d| d.packager == entry.packager) {
             Some(d) => d.requests.push(entry.request.clone()),
-            None => out.push(Dispatch { packager: entry.packager, requests: vec![entry.request.clone()] }),
+            None => out.push(Dispatch {
+                packager: entry.packager,
+                requests: vec![entry.request.clone()],
+            }),
         }
     }
     out
@@ -817,7 +898,10 @@ pub fn broadcast_package_request<K: PartialEq + Clone>(
     address: &str,
     rng: &mut dyn Random,
 ) -> Broadcast<K> {
-    let rejected = Broadcast { accepted: false, dispatches: Vec::new() };
+    let rejected = Broadcast {
+        accepted: false,
+        dispatches: Vec::new(),
+    };
     if order.is_empty() {
         return rejected;
     }
@@ -833,21 +917,34 @@ pub fn broadcast_package_request<K: PartialEq + Clone>(
             return rejected;
         }
     }
-    Broadcast { accepted: true, dispatches: dispatches(&planned) }
+    Broadcast {
+        accepted: true,
+        dispatches: dispatches(&planned),
+    }
 }
 
 /// Whether any packager of a plan has too many boxes queued for `kind` (the gauge checks this
 /// across several networks' plans before sending any).
-pub fn any_too_busy<K>(planned: &[Planned<K>], packagers: &[(PackagerId, usize)], kind: RequestType) -> bool {
+pub fn any_too_busy<K>(
+    planned: &[Planned<K>],
+    packagers: &[(PackagerId, usize)],
+    kind: RequestType,
+) -> bool {
     planned.iter().any(|entry| {
-        packagers.iter().find(|(id, _)| *id == entry.packager).is_some_and(|(_, queued)| too_busy_for(*queued, kind))
+        packagers
+            .iter()
+            .find(|(id, _)| *id == entry.packager)
+            .is_some_and(|(_, queued)| too_busy_for(*queued, kind))
     })
 }
 
 /// `performPackageRequests`'s loop for one packager: `attempt` is
 /// `PackagerBlockEntity.attemptToSend(queuedRequests)`, which takes the finished and dropped
 /// requests off the list; it runs until the list is empty, at most [`PERFORM_ATTEMPTS`] times.
-pub fn run_attempts<K>(requests: &mut Vec<Request<K>>, mut attempt: impl FnMut(&mut Vec<Request<K>>)) {
+pub fn run_attempts<K>(
+    requests: &mut Vec<Request<K>>,
+    mut attempt: impl FnMut(&mut Vec<Request<K>>),
+) {
     for _ in 0..PERFORM_ATTEMPTS {
         if requests.is_empty() {
             break;
@@ -880,30 +977,72 @@ mod tests {
         s
     }
 
-    fn packager(id: PackagerId, inventory: Option<InventoryId>, stacks: &[(&'static str, u32)]) -> PackagerView<&'static str> {
-        PackagerView { id, inventory, targets_ignored: false, queued: 0, available: summary(stacks) }
+    fn packager(
+        id: PackagerId,
+        inventory: Option<InventoryId>,
+        stacks: &[(&'static str, u32)],
+    ) -> PackagerView<&'static str> {
+        PackagerView {
+            id,
+            inventory,
+            targets_ignored: false,
+            queued: 0,
+            available: summary(stacks),
+        }
     }
 
-    fn link(id: LinkId, power: u8, packager: Option<PackagerView<&'static str>>) -> LinkView<&'static str> {
-        LinkView { id, power, packager }
+    fn link(
+        id: LinkId,
+        power: u8,
+        packager: Option<PackagerView<&'static str>>,
+    ) -> LinkView<&'static str> {
+        LinkView {
+            id,
+            power,
+            packager,
+        }
     }
 
     fn order(stacks: &[(&'static str, u32)]) -> Context<&'static str> {
-        Context { stacks: stacks.to_vec(), crafts: Vec::new() }
+        Context {
+            stacks: stacks.to_vec(),
+            crafts: Vec::new(),
+        }
     }
 
     fn pos(freq: Freq, x: i32) -> (Freq, GlobalPos) {
-        (freq, GlobalPos { dimension: "minecraft:overworld".to_owned(), pos: [x, 64, 0] })
+        (
+            freq,
+            GlobalPos {
+                dimension: "minecraft:overworld".to_owned(),
+                pos: [x, 64, 0],
+            },
+        )
     }
 
     fn here(x: i32) -> GlobalPos {
-        GlobalPos { dimension: "minecraft:overworld".to_owned(), pos: [x, 64, 0] }
+        GlobalPos {
+            dimension: "minecraft:overworld".to_owned(),
+            pos: [x, 64, 0],
+        }
     }
 
     /// The summary of `freq` with link 1 on a packager holding iron and any other link (a ticker) on none.
-    fn read(logistics: &mut Logistics<&'static str>, freq: Freq, now: i64) -> Summary<&'static str> {
+    fn read(
+        logistics: &mut Logistics<&'static str>,
+        freq: Freq,
+        now: i64,
+    ) -> Summary<&'static str> {
         logistics.summary_of_network(freq, false, now, |ids| {
-            ids.iter().map(|id| link(*id, 0, (*id == 1).then(|| packager(10, Some(100), &[("iron", 12)])))).collect()
+            ids.iter()
+                .map(|id| {
+                    link(
+                        *id,
+                        0,
+                        (*id == 1).then(|| packager(10, Some(100), &[("iron", 12)])),
+                    )
+                })
+                .collect()
         })
     }
 
@@ -950,7 +1089,11 @@ mod tests {
         // Two links on separate chests: 40 + 24 iron, 8 gold. The ticker beside them keeps
         // itself alive on the frequency, has no packager, and doesn't contribute.
         let links = vec![
-            link(1, 0, Some(packager(10, Some(100), &[("iron", 40), ("gold", 8)]))),
+            link(
+                1,
+                0,
+                Some(packager(10, Some(100), &[("iron", 40), ("gold", 8)])),
+            ),
             link(2, 0, Some(packager(11, Some(101), &[("iron", 24)]))),
             link(3, 0, None),
         ];
@@ -990,14 +1133,19 @@ mod tests {
         let mut stock_link = Link::new(1, freq, true);
         stock_link.initialize(&mut logistics, &gpos, 100);
         let mut stock = 5u32;
-        let read = |logistics: &mut Logistics<&'static str>, accurate: bool, now: i64, stock: u32| {
-            logistics
-                .summary_of_network(freq, accurate, now, |ids| {
-                    assert_eq!(ids, &[1]);
-                    vec![link(1, 0, Some(packager(10, Some(100), &[("iron", stock)])))]
-                })
-                .count_of(&"iron")
-        };
+        let read =
+            |logistics: &mut Logistics<&'static str>, accurate: bool, now: i64, stock: u32| {
+                logistics
+                    .summary_of_network(freq, accurate, now, |ids| {
+                        assert_eq!(ids, &[1]);
+                        vec![link(
+                            1,
+                            0,
+                            Some(packager(10, Some(100), &[("iron", stock)])),
+                        )]
+                    })
+                    .count_of(&"iron")
+            };
         assert_eq!(read(&mut logistics, false, 100, stock), 5);
         stock = 9;
         // The link keeps itself alive every 10 ticks, which keeps its frequency's group in the cache.
@@ -1030,13 +1178,20 @@ mod tests {
         for t in (10..=400).step_by(10) {
             a.lazy_tick(&mut logistics, t);
         }
-        assert_eq!(logistics.links.all_present(freq, 401), vec![1], "b timed out after 400 ticks");
+        assert_eq!(
+            logistics.links.all_present(freq, 401),
+            vec![1],
+            "b timed out after 400 ticks"
+        );
         // Power 15 takes `a` off at once; changing it back brings it back.
         assert!(a.redstone_power_changed(&mut logistics, 15, 402));
         assert!(!a.redstone_power_changed(&mut logistics, 15, 402));
         assert!(logistics.links.all_present(freq, 402).is_empty());
         a.lazy_tick(&mut logistics, 410);
-        assert!(logistics.links.all_present(freq, 410).is_empty(), "a powered link doesn't keep itself alive");
+        assert!(
+            logistics.links.all_present(freq, 410).is_empty(),
+            "a powered link doesn't keep itself alive"
+        );
         assert!(a.redstone_power_changed(&mut logistics, 3, 411));
         assert_eq!(logistics.links.all_present(freq, 411), vec![1]);
     }
@@ -1063,7 +1218,10 @@ mod tests {
         // Locked: only the owner may interact; anyone may before.
         assert!(logistics.networks.may_interact(freq, 88));
         logistics.networks.set_locked(freq, 88, true);
-        assert!(!logistics.networks.is_locked(freq), "a stranger can't lock it");
+        assert!(
+            !logistics.networks.is_locked(freq),
+            "a stranger can't lock it"
+        );
         logistics.networks.set_locked(freq, owner, true);
         assert!(logistics.networks.is_locked(freq));
         assert!(!logistics.networks.may_interact(freq, 88));
@@ -1095,18 +1253,42 @@ mod tests {
         // the gold from B (A has none).
         let links = vec![
             link(1, 0, Some(packager(10, Some(100), &[("iron", 60)]))),
-            link(2, 1, Some(packager(11, Some(101), &[("iron", 70), ("gold", 5)]))),
+            link(
+                2,
+                1,
+                Some(packager(11, Some(101), &[("iron", 70), ("gold", 5)])),
+            ),
         ];
         let order = order(&[("iron", 100), ("gold", 5)]);
         let planned = find_packagers_for_request(&links, &order, "Base", &mut Fixed(1234));
-        let summary: Vec<_> = planned.iter().map(|p| (p.packager, p.request.item, p.request.count, p.request.link_index)).collect();
-        assert_eq!(summary, vec![(10, "iron", 60, 0), (11, "iron", 40, 1), (11, "gold", 5, 1)]);
-        assert!(planned.iter().all(|p| p.request.order_id == 1234 && p.request.address == "Base"));
+        let summary: Vec<_> = planned
+            .iter()
+            .map(|p| {
+                (
+                    p.packager,
+                    p.request.item,
+                    p.request.count,
+                    p.request.link_index,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![(10, "iron", 60, 0), (11, "iron", 40, 1), (11, "gold", 5, 1)]
+        );
+        assert!(
+            planned
+                .iter()
+                .all(|p| p.request.order_id == 1234 && p.request.address == "Base")
+        );
         // Only the first request carries the order's context, the last link's boxes are final.
         assert_eq!(planned[0].request.context.as_ref(), Some(&order));
         assert!(planned[1..].iter().all(|p| p.request.context.is_none()));
         assert_eq!(
-            planned.iter().map(|p| p.request.final_link).collect::<Vec<_>>(),
+            planned
+                .iter()
+                .map(|p| p.request.final_link)
+                .collect::<Vec<_>>(),
             vec![false, true, true]
         );
 
@@ -1119,7 +1301,18 @@ mod tests {
         // Run them against the chests' contents as the packagers would (`pack` with the requests
         // as `attemptToSend` does): A packs 60 iron, B packs 40 iron and the gold in one box.
         let chest = |items: &[(&'static str, u32)]| -> Vec<Option<Slot<&'static str>>> {
-            items.iter().map(|&(key, count)| Some(Slot { key, count, max: 64, bulky: false, package: false })).collect()
+            items
+                .iter()
+                .map(|&(key, count)| {
+                    Some(Slot {
+                        key,
+                        count,
+                        max: 64,
+                        bulky: false,
+                        package: false,
+                    })
+                })
+                .collect()
         };
         let mut a_requests = sent[0].requests.clone();
         let a_box = package::pack(&chest(&[("iron", 60)]), Some(&mut a_requests)).unwrap();
@@ -1140,16 +1333,26 @@ mod tests {
     #[test]
     fn a_short_order_has_no_final_link_and_ignored_inventories_are_skipped() {
         let links = vec![link(1, 0, Some(packager(10, Some(100), &[("iron", 3)])))];
-        let planned = find_packagers_for_request(&links, &order(&[("iron", 10)]), "", &mut Fixed(1));
+        let planned =
+            find_packagers_for_request(&links, &order(&[("iron", 10)]), "", &mut Fixed(1));
         assert_eq!(planned.len(), 1);
         assert_eq!(planned[0].request.count, 3);
-        assert!(!planned[0].request.final_link, "the order isn't found whole: nothing is final");
+        assert!(
+            !planned[0].request.final_link,
+            "the order isn't found whole: nothing is final"
+        );
         // Packagers that target the ignored inventory are asked for nothing.
         let mut ignored = links.clone();
         ignored[0].packager.as_mut().unwrap().targets_ignored = true;
-        assert!(find_packagers_for_request(&ignored, &order(&[("iron", 10)]), "", &mut Fixed(1)).is_empty());
+        assert!(
+            find_packagers_for_request(&ignored, &order(&[("iron", 10)]), "", &mut Fixed(1))
+                .is_empty()
+        );
         // A count of zero is not asked for.
-        assert!(find_packagers_for_request(&links, &order(&[("iron", 0)]), "", &mut Fixed(1)).is_empty());
+        assert!(
+            find_packagers_for_request(&links, &order(&[("iron", 0)]), "", &mut Fixed(1))
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1172,7 +1375,10 @@ mod tests {
         ];
         let planned = find_packagers_for_request(&links, &order(&[("iron", 8)]), "", &mut Pick(1));
         // Unidentified link 3 first (5), then the chosen member of the group (the second: 11).
-        let packagers: Vec<_> = planned.iter().map(|p| (p.packager, p.request.count)).collect();
+        let packagers: Vec<_> = planned
+            .iter()
+            .map(|p| (p.packager, p.request.count))
+            .collect();
         assert_eq!(packagers, vec![(12, 5), (11, 3)]);
     }
 
@@ -1180,15 +1386,45 @@ mod tests {
     fn a_broadcast_is_refused_for_an_empty_order_or_a_busy_packager() {
         let mut busy = packager(10, Some(100), &[("iron", 50)]);
         let links = vec![link(1, 0, Some(busy.clone()))];
-        let ok = broadcast_package_request(&links, RequestType::Player, &order(&[("iron", 5)]), "A", &mut Fixed(1));
+        let ok = broadcast_package_request(
+            &links,
+            RequestType::Player,
+            &order(&[("iron", 5)]),
+            "A",
+            &mut Fixed(1),
+        );
         assert!(ok.accepted);
         assert_eq!(ok.dispatches.len(), 1);
-        assert!(!broadcast_package_request(&links, RequestType::Player, &order(&[]), "A", &mut Fixed(1)).accepted);
+        assert!(
+            !broadcast_package_request(
+                &links,
+                RequestType::Player,
+                &order(&[]),
+                "A",
+                &mut Fixed(1)
+            )
+            .accepted
+        );
         // Create's limits: 50 boxes for a player, 20 for redstone, 10 for a restocker.
         busy.queued = 20;
         let links = vec![link(1, 0, Some(busy))];
-        assert!(broadcast_package_request(&links, RequestType::Player, &order(&[("iron", 5)]), "A", &mut Fixed(1)).accepted);
-        let redstone = broadcast_package_request(&links, RequestType::Redstone, &order(&[("iron", 5)]), "A", &mut Fixed(1));
+        assert!(
+            broadcast_package_request(
+                &links,
+                RequestType::Player,
+                &order(&[("iron", 5)]),
+                "A",
+                &mut Fixed(1)
+            )
+            .accepted
+        );
+        let redstone = broadcast_package_request(
+            &links,
+            RequestType::Redstone,
+            &order(&[("iron", 5)]),
+            "A",
+            &mut Fixed(1),
+        );
         assert!(!redstone.accepted);
         assert!(redstone.dispatches.is_empty());
         assert!(any_too_busy(
@@ -1202,14 +1438,20 @@ mod tests {
     fn arrivals_are_what_grew_between_two_readings() {
         let before = summary(&[("iron", 10), ("gold", 4)]);
         let after = summary(&[("iron", 18), ("gold", 2), ("coal", 3)]);
-        assert_eq!(new_arrivals(Some(&before), &after), vec![("iron", 8), ("coal", 3)]);
+        assert_eq!(
+            new_arrivals(Some(&before), &after),
+            vec![("iron", 8), ("coal", 3)]
+        );
         assert!(new_arrivals(None, &after).is_empty());
         assert!(new_arrivals(Some(&before), &Summary::default()).is_empty());
         // They are told to the promise queue of each network with promises, once.
         let mut networks: Networks<&'static str> = Networks::default();
         networks.link_added(1, pos(1, 0).1, None);
         networks.link_added(2, pos(2, 0).1, None);
-        networks.queued_promises(1).unwrap().add(crate::rules::request_promises::Promise::new(("iron", 20)));
+        networks
+            .queued_promises(1)
+            .unwrap()
+            .add(crate::rules::request_promises::Promise::new(("iron", 20)));
         networks.submit_arrivals(&[1, 1, 2], &new_arrivals(Some(&before), &after));
         let left = networks.queued_promises(1).unwrap().flatten(false);
         assert_eq!(left[0].stack, ("iron", 12), "told once, not twice");

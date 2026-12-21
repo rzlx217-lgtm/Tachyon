@@ -174,7 +174,13 @@ impl Burner {
 
     /// Mechanical arm fuel insertion (`BlazeBurnerBlockEntity.tryInsert` with `forceOverflow=false`):
     /// feeds furnace fuel or Blaze Cakes without overflowing past the insertion threshold.
-    pub(super) fn arm_feed(&mut self, item: &str, furnace: i32, special: bool, regular: bool) -> bool {
+    pub(super) fn arm_feed(
+        &mut self,
+        item: &str,
+        furnace: i32,
+        special: bool,
+        regular: bool,
+    ) -> bool {
         let special = special || item == "create:blaze_cake";
         let (f, time) = fuel(furnace, special, regular);
         self.feed(f, time, false)
@@ -241,9 +247,13 @@ impl Game<'_> {
     /// Heat read from a block state, shared by basins and the goggles.
     pub(super) fn tachyon_heat(&self, pos: [i32; 3]) -> Heat {
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        self.pack.assets.registry.state(state).map_or(Heat::None, |s| {
-            heat(&s.name, s.properties.get("charges").map(String::as_str))
-        })
+        self.pack
+            .assets
+            .registry
+            .state(state)
+            .map_or(Heat::None, |s| {
+                heat(&s.name, s.properties.get("charges").map(String::as_str))
+            })
     }
     fn tachyon_burner_state(&mut self, pos: [i32; 3], name: &str, charges: &str) {
         let registry = self.pack.assets.registry;
@@ -312,7 +322,10 @@ impl Game<'_> {
     ) -> Option<BurnerAction> {
         let items = self.res.items();
         let tagged = |tag: &str| {
-            items.item_tags.get(tag).is_some_and(|t| t.contains(&*stack.item))
+            items
+                .item_tags
+                .get(tag)
+                .is_some_and(|t| t.contains(&*stack.item))
         };
         if lit {
             return lit_burner_action(
@@ -452,7 +465,10 @@ impl Game<'_> {
         }
         let items = self.res.items();
         let tagged = |tag: &str| {
-            items.item_tags.get(tag).is_some_and(|t| t.contains(&*stack.item))
+            items
+                .item_tags
+                .get(tag)
+                .is_some_and(|t| t.contains(&*stack.item))
         };
         let special =
             &*stack.item == "create:blaze_cake" || tagged("create:blaze_burner_fuel/special");
@@ -521,11 +537,7 @@ impl Game<'_> {
         face: [i32; 3],
         claimed: &mut bool,
     ) {
-        if *claimed
-            || self.remote.is_some()
-            || &*stack.item != EMPTY_BURNER
-            || stack.count == 0
-        {
+        if *claimed || self.remote.is_some() || &*stack.item != EMPTY_BURNER || stack.count == 0 {
             return;
         }
         if let Some(horizon_client::chunk::block_entity::BlockEntity::Spawner(s)) =
@@ -537,12 +549,13 @@ impl Game<'_> {
                 Some(Next::Potential(i)) => s.potentials.get(*i).map(|(d, _)| d),
                 None => s.potentials.first().map(|(d, _)| d),
             };
-            let entity_id = data.and_then(|d| {
-                match d.entity.get(&horizon_core::nbt::JavaString::from("id")) {
-                    Some(horizon_core::nbt::Tag::String(s)) => Some(s.to_string_lossy()),
-                    _ => None,
-                }
-            });
+            let entity_id =
+                data.and_then(
+                    |d| match d.entity.get(&horizon_core::nbt::JavaString::from("id")) {
+                        Some(horizon_core::nbt::Tag::String(s)) => Some(s.to_string_lossy()),
+                        _ => None,
+                    },
+                );
             if can_capture_spawner(entity_id.as_deref())
                 && self.res.items().get("create:blaze_burner").is_some()
             {
@@ -718,7 +731,10 @@ mod tests {
             assert_eq!(heat("create:blaze_burner", Some(h.charge())), h);
         }
         assert_eq!(heat("minecraft:respawn_anchor", Some("4")), Heat::None);
-        assert_eq!(heat("create:lit_blaze_burner", Some("1")), Heat::Smouldering);
+        assert_eq!(
+            heat("create:lit_blaze_burner", Some("1")),
+            Heat::Smouldering
+        );
         assert_eq!(heat("create:blaze_burner", None), Heat::None);
     }
 
@@ -765,36 +781,75 @@ mod tests {
 
     #[test]
     fn burner_use_does_not_swallow_blocks_or_redundant_clicks() {
-        assert_eq!(lit_burner_action("minecraft:iron_shovel", false, Some("0")), Some(BurnerAction::Extinguish));
-        assert_eq!(lit_burner_action("minecraft:soul_sand", true, Some("0")), Some(BurnerAction::SoulFire));
-        assert_eq!(lit_burner_action("minecraft:soul_sand", true, Some("1")), None);
+        assert_eq!(
+            lit_burner_action("minecraft:iron_shovel", false, Some("0")),
+            Some(BurnerAction::Extinguish)
+        );
+        assert_eq!(
+            lit_burner_action("minecraft:soul_sand", true, Some("0")),
+            Some(BurnerAction::SoulFire)
+        );
+        assert_eq!(
+            lit_burner_action("minecraft:soul_sand", true, Some("1")),
+            None
+        );
         assert_eq!(lit_burner_action("create:basin", false, Some("0")), None);
 
-        assert_eq!(burner_special_action(Heat::None, "minecraft:flint_and_steel"), Some(BurnerAction::Ignite));
+        assert_eq!(
+            burner_special_action(Heat::None, "minecraft:flint_and_steel"),
+            Some(BurnerAction::Ignite)
+        );
         assert_eq!(burner_special_action(Heat::None, "create:basin"), None);
         assert_eq!(burner_special_action(Heat::None, "minecraft:coal"), None);
-        assert_eq!(burner_special_action(Heat::Smouldering, "create:creative_blaze_cake"), Some(BurnerAction::CreativeCake));
+        assert_eq!(
+            burner_special_action(Heat::Smouldering, "create:creative_blaze_cake"),
+            Some(BurnerAction::CreativeCake)
+        );
 
         let mut b = Burner::default();
         b.feed(Fuel::Special, 3200, true);
         assert_eq!(b.heat(), Heat::Seething);
         assert!(!b.feed(Fuel::Normal, 1600, true));
         assert!(b.is_feed_locked());
-        assert!(!remote_burner_takes_feed(b.heat(), b.is_feed_locked(), Fuel::Special));
-        assert!(!remote_burner_takes_feed(b.heat(), b.is_feed_locked(), Fuel::Normal));
+        assert!(!remote_burner_takes_feed(
+            b.heat(),
+            b.is_feed_locked(),
+            Fuel::Special
+        ));
+        assert!(!remote_burner_takes_feed(
+            b.heat(),
+            b.is_feed_locked(),
+            Fuel::Normal
+        ));
 
         b.remaining = INSERTION_THRESHOLD;
         assert!(!b.is_feed_locked());
-        assert!(remote_burner_takes_feed(b.heat(), b.is_feed_locked(), Fuel::Special));
-        assert!(!remote_burner_takes_feed(b.heat(), b.is_feed_locked(), Fuel::Normal));
+        assert!(remote_burner_takes_feed(
+            b.heat(),
+            b.is_feed_locked(),
+            Fuel::Special
+        ));
+        assert!(!remote_burner_takes_feed(
+            b.heat(),
+            b.is_feed_locked(),
+            Fuel::Normal
+        ));
 
         let mut creative = Burner::default();
         creative.creative(Heat::None);
         assert!(creative.is_feed_locked());
         assert!(!creative.feed(Fuel::Normal, 1600, true));
         assert!(!creative.feed(Fuel::Special, 3200, true));
-        assert!(!remote_burner_takes_feed(creative.heat(), creative.is_feed_locked(), Fuel::Normal));
-        assert!(!remote_burner_takes_feed(creative.heat(), creative.is_feed_locked(), Fuel::Special));
+        assert!(!remote_burner_takes_feed(
+            creative.heat(),
+            creative.is_feed_locked(),
+            Fuel::Normal
+        ));
+        assert!(!remote_burner_takes_feed(
+            creative.heat(),
+            creative.is_feed_locked(),
+            Fuel::Special
+        ));
     }
 
     #[test]

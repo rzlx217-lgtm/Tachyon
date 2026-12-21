@@ -27,15 +27,26 @@ pub fn pick(names: &[String], wanted: &str) -> Result<String, String> {
         return Ok(names[n - 1].clone());
     }
     let lower = wanted.to_lowercase();
-    let with_ext = if lower.ends_with(".nbt") { lower.clone() } else { format!("{lower}.nbt") };
+    let with_ext = if lower.ends_with(".nbt") {
+        lower.clone()
+    } else {
+        format!("{lower}.nbt")
+    };
     if let Some(name) = names.iter().find(|n| n.to_lowercase() == with_ext) {
         return Ok(name.clone());
     }
-    let starting: Vec<&String> = names.iter().filter(|n| n.to_lowercase().starts_with(&lower)).collect();
+    let starting: Vec<&String> = names
+        .iter()
+        .filter(|n| n.to_lowercase().starts_with(&lower))
+        .collect();
     match starting.as_slice() {
         [one] => Ok((*one).clone()),
-        [] => Err(format!("No schematic called {wanted} (see /schematic list)")),
-        _ => Err(format!("{wanted} fits more than one file (see /schematic list)")),
+        [] => Err(format!(
+            "No schematic called {wanted} (see /schematic list)"
+        )),
+        _ => Err(format!(
+            "{wanted} fits more than one file (see /schematic list)"
+        )),
     }
 }
 
@@ -44,7 +55,9 @@ mod tests {
     use super::*;
 
     fn names() -> Vec<String> {
-        ["castle.nbt", "castle_keep.nbt", "House.nbt"].map(str::to_owned).to_vec()
+        ["castle.nbt", "castle_keep.nbt", "House.nbt"]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// The in-game report: with the Quill in hand a click on the table set a selection corner
@@ -63,7 +76,11 @@ mod tests {
         assert_eq!(pick(&names(), "castle.nbt").unwrap(), "castle.nbt");
         // An exact name wins over the files it is the start of.
         assert_eq!(pick(&names(), "castle").unwrap(), "castle.nbt");
-        assert!(pick(&names(), "cast").unwrap_err().contains("more than one"));
+        assert!(
+            pick(&names(), "cast")
+                .unwrap_err()
+                .contains("more than one")
+        );
         assert!(pick(&names(), "moat").is_err());
         assert!(pick(&names(), "").is_err());
         assert!(pick(&names(), "9").is_err());

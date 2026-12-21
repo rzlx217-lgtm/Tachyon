@@ -22,7 +22,9 @@ pub const ALLOW_STONECUTTING_ON_SAW: bool = true;
 /// player. (`shouldIgnoreInAutomation` also reads the `create:automation_ignore` serializer tag,
 /// which Create fills only with Occultism's spirit trade.)
 pub fn can_be_automated(recipe_id: &str) -> bool {
-    let path = recipe_id.split_once(':').map_or(recipe_id, |(_, path)| path);
+    let path = recipe_id
+        .split_once(':')
+        .map_or(recipe_id, |(_, path)| path);
     !path.ends_with("_manual_only")
 }
 
@@ -35,7 +37,9 @@ pub fn match_ingredients(a: &[String], b: &[String]) -> bool {
 /// `ItemHelper.matchAllIngredients`: every ingredient matches the first.
 pub fn match_all_ingredients(ingredients: &[Vec<String>]) -> bool {
     ingredients.len() <= 1
-        || ingredients[1..].iter().all(|ingredient| match_ingredients(&ingredients[0], ingredient))
+        || ingredients[1..]
+            .iter()
+            .all(|ingredient| match_ingredients(&ingredients[0], ingredient))
 }
 
 /// `MechanicalPressBlockEntity.canCompress` for a crafting recipe: its `getIngredients()` (a shaped
@@ -67,7 +71,9 @@ pub fn press_takes(ingredients: &[Vec<String>], recipe_id: &str) -> bool {
 /// `RecipeGridHandler.isRecipeAllowed`: a firework rocket takes at most
 /// [`MAX_FIREWORK_INGREDIENTS_IN_CRAFTER`] items, and a recipe not for automation is refused.
 pub fn crafter_allows(recipe_id: &str, occupied_slots: usize) -> bool {
-    if recipe_id == "minecraft:firework_rocket" && occupied_slots > MAX_FIREWORK_INGREDIENTS_IN_CRAFTER {
+    if recipe_id == "minecraft:firework_rocket"
+        && occupied_slots > MAX_FIREWORK_INGREDIENTS_IN_CRAFTER
+    {
         return false;
     }
     can_be_automated(recipe_id)
@@ -126,7 +132,11 @@ mod tests {
         let b = one(&["minecraft:b"]);
         assert!(mixer_takes(true, &[a.clone(), b.clone()], "minecraft:mix"));
         assert!(!mixer_takes(true, &[a.clone()], "minecraft:one"));
-        assert!(!mixer_takes(false, &[a.clone(), b.clone()], "minecraft:shaped"));
+        assert!(!mixer_takes(
+            false,
+            &[a.clone(), b.clone()],
+            "minecraft:shaped"
+        ));
         assert!(!mixer_takes(true, &[a, b], "minecraft:x_manual_only"));
     }
 

@@ -17,13 +17,13 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use create_kinetics::rules::girder::{self as rules, ENCASED_SHAFT, GIRDER, Face, Side, State};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
     LevelTicksHost, StateForPlacementEvent, UpdateShapeEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::girder::{self as rules, ENCASED_SHAFT, Face, GIRDER, Side, State};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos};
 
 use crate::machines::encased;
 use crate::{kinetic, util};
@@ -64,7 +64,9 @@ fn girder_state(level: &dyn LevelHost, id: BlockStateId) -> Option<State> {
     {
         return None;
     }
-    let axis = Axis::ALL.into_iter().find(|a| is(level, id, "axis", a.name()))?;
+    let axis = Axis::ALL
+        .into_iter()
+        .find(|a| is(level, id, "axis", a.name()))?;
     let encased = level.state_with_property(id, "x", "true").is_none();
     Some(State {
         encased,
@@ -79,10 +81,14 @@ fn girder_state(level: &dyn LevelHost, id: BlockStateId) -> Option<State> {
 fn classify(level: &dyn LevelHost, id: BlockStateId) -> Side {
     let girder = girder_state(level, id);
     let face = if has(level, id, "face") {
-        [("floor", Face::Floor), ("wall", Face::Wall), ("ceiling", Face::Ceiling)]
-            .into_iter()
-            .find(|(name, _)| is(level, id, "face", name))
-            .map(|(_, face)| face)
+        [
+            ("floor", Face::Floor),
+            ("wall", Face::Wall),
+            ("ceiling", Face::Ceiling),
+        ]
+        .into_iter()
+        .find(|(name, _)| is(level, id, "face", name))
+        .map(|(_, face)| face)
     } else {
         None
     };
@@ -100,7 +106,11 @@ fn classify(level: &dyn LevelHost, id: BlockStateId) -> Side {
 }
 
 fn side_of(level: &dyn LevelHost, id: BlockStateId) -> Side {
-    if let Some(side) = SIDES.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id.0).copied())) {
+    if let Some(side) = SIDES
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&id.0).copied()))
+    {
         return side;
     }
     let side = classify(level, id);
@@ -132,8 +142,18 @@ fn read(host: &dyn Host, pos: Pos) -> Option<State> {
         return None;
     }
     let on = |key: &str| host.block_property(pos, key).as_deref() == Some("true");
-    let axis = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)?;
-    Some(State { encased, x: on("x"), z: on("z"), top: on("top"), bottom: on("bottom"), axis })
+    let axis = host
+        .block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)?;
+    Some(State {
+        encased,
+        x: on("x"),
+        z: on("z"),
+        top: on("top"),
+        bottom: on("bottom"),
+        axis,
+    })
 }
 
 /// Writes `state` to the block at `pos` (the block `block`), a property at a time; only the last
@@ -146,7 +166,11 @@ fn write(host: &mut dyn Host, pos: Pos, state: &State, quiet: bool) {
         .collect();
     let last = wanted.len().saturating_sub(1);
     for (i, (key, value)) in wanted.into_iter().enumerate() {
-        let flags = if quiet && i < last { QUIET } else { util::UPDATE_ALL };
+        let flags = if quiet && i < last {
+            QUIET
+        } else {
+            util::UPDATE_ALL
+        };
         host.set_block_property_with(pos, key, value, flags);
     }
 }
@@ -156,7 +180,10 @@ fn sides(host: &dyn Host, pos: Pos) -> impl Fn(Dir) -> Side + '_ {
     move |d| {
         let at = util::add(pos, d.normal());
         let block = host.block(at);
-        let mut side = Side { air: block == "minecraft:air", ..Side::default() };
+        let mut side = Side {
+            air: block == "minecraft:air",
+            ..Side::default()
+        };
         if let Some(girder) = read(host, at) {
             side.girder = Some(girder);
         }
@@ -179,7 +206,14 @@ fn sides(host: &dyn Host, pos: Pos) -> impl Fn(Dir) -> Side + '_ {
 
 /// `BlockState.canBeReplaced` of the block at `pos`, as far as the world says: air and fluids.
 fn replaceable(host: &dyn Host, pos: Pos) -> bool {
-    matches!(host.block(pos).as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava")
+    matches!(
+        host.block(pos).as_str(),
+        "minecraft:air"
+            | "minecraft:cave_air"
+            | "minecraft:void_air"
+            | "minecraft:water"
+            | "minecraft:lava"
+    )
 }
 
 /// Puts the block `block` with `state` where `pos` is.
@@ -194,7 +228,10 @@ fn place(host: &mut dyn Host, pos: Pos, block: &str, state: &State) -> bool {
 }
 
 fn consume(host: &mut dyn Host, item: &str) {
-    if host.acting_player().is_some_and(|p| p.game_mode != util::CREATIVE) {
+    if host
+        .acting_player()
+        .is_some_and(|p| p.game_mode != util::CREATIVE)
+    {
         host.take_items(item, 1);
     }
 }
@@ -202,7 +239,11 @@ fn consume(host: &mut dyn Host, item: &str) {
 // --- the hooks ---------------------------------------------------------------------------------
 
 impl Hooks for Girders {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ENCASED_SHAFT).then(|| (ENCASED_SHAFT.to_owned(), kinetic::new_entity()))
     }
 
@@ -217,10 +258,19 @@ impl Hooks for Girders {
         if event.entity.id != ENCASED_SHAFT {
             return;
         }
-        let Some(axis) = host.block_property(event.pos, "axis").as_deref().and_then(Axis::from_name) else {
+        let Some(axis) = host
+            .block_property(event.pos, "axis")
+            .as_deref()
+            .and_then(Axis::from_name)
+        else {
             return;
         };
-        let Some((_, changed)) = kinetic::tick(host, event.pos, event.entity, Node::passive(Kind::Shaft(axis))) else {
+        let Some((_, changed)) = kinetic::tick(
+            host,
+            event.pos,
+            event.entity,
+            Node::passive(Kind::Shaft(axis)),
+        ) else {
             return;
         };
         if changed {
@@ -228,7 +278,10 @@ impl Hooks for Girders {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ENCASED_SHAFT).then(|| kinetic::update_tag(event.entity))
     }
 
@@ -237,10 +290,19 @@ impl Hooks for Girders {
         if event.block != ENCASED_SHAFT {
             return;
         }
-        let Some(axis) = host.block_state_property(event.state, "axis").and_then(Axis::from_name) else {
+        let Some(axis) = host
+            .block_state_property(event.state, "axis")
+            .and_then(Axis::from_name)
+        else {
             return;
         };
-        encased::draw_shaft(host, &mut *event.draw, axis, event.pos, kinetic::speed(event.entity));
+        encased::draw_shaft(
+            host,
+            &mut *event.draw,
+            axis,
+            event.pos,
+            kinetic::speed(event.entity),
+        );
         event.draw.keep();
     }
 
@@ -255,16 +317,23 @@ impl Hooks for Girders {
             return None;
         }
         let pos = [context.pos.x, context.pos.y, context.pos.z];
-        let state = rules::for_placement(util::dir(context.face).axis(), &|d| side_at(level, pos, d));
+        let state =
+            rules::for_placement(util::dir(context.face).axis(), &|d| side_at(level, pos, d));
         apply(level, event.state, &state).map(Some)
     }
 
     /// `GirderBlock.updateShape`, `GirderEncasedShaftBlock.updateShape`.
-    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockStateId> {
+    fn update_shape(
+        &self,
+        level: &mut dyn LevelTicksHost,
+        event: &mut UpdateShapeEvent,
+    ) -> Option<BlockStateId> {
         let level: &dyn LevelHost = &*level;
         let state = girder_state(level, event.state)?;
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        let new = rules::update_shape(state, util::dir(event.direction), &|d| side_at(level, pos, d));
+        let new = rules::update_shape(state, util::dir(event.direction), &|d| {
+            side_at(level, pos, d)
+        });
         if new == state {
             return Some(event.state);
         }
@@ -294,7 +363,11 @@ impl Hooks for Girders {
         if player.sneaking {
             return Flow::Continue;
         }
-        let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
+        let eye = [
+            player.position[0],
+            player.position[1] + f64::from(player.eye_height),
+            player.position[2],
+        ];
         let hit = rules::hit_from_centre(eye, player.yaw, player.pitch, pos, face);
         match (block.as_str(), item.as_str()) {
             (GIRDER, SHAFT) => {
@@ -303,12 +376,21 @@ impl Hooks for Girders {
                 };
                 let encased = rules::encase_girder(&state, face.axis());
                 place(host, pos, ENCASED_SHAFT, &encased);
-                host.play_sound("minecraft:block.netherite_block.hit", util::centre(pos), BLOCKS, 0.5, 1.25);
+                host.play_sound(
+                    "minecraft:block.netherite_block.hit",
+                    util::centre(pos),
+                    BLOCKS,
+                    0.5,
+                    1.25,
+                );
                 consume(host, SHAFT);
                 Flow::Cancel
             }
             (SHAFT, GIRDER) => {
-                let axis = host.block_property(pos, "axis").as_deref().and_then(Axis::from_name);
+                let axis = host
+                    .block_property(pos, "axis")
+                    .as_deref()
+                    .and_then(Axis::from_name);
                 let Some(encased) = axis.and_then(rules::encase_shaft) else {
                     return Flow::Continue;
                 };
@@ -334,7 +416,13 @@ fn wrench(host: &mut dyn Host, pos: Pos, block: &str, hit: [f64; 3]) -> Flow {
     if block == ENCASED_SHAFT {
         // `IWrenchable.onWrenched`: the girder with the shaft given back.
         place(host, pos, GIRDER, &rules::girder_of(&state));
-        host.play_sound("minecraft:block.netherite_block.hit", util::centre(pos), BLOCKS, 0.5, 1.0);
+        host.play_sound(
+            "minecraft:block.netherite_block.hit",
+            util::centre(pos),
+            BLOCKS,
+            0.5,
+            1.0,
+        );
         if let Some(player) = host.acting_player()
             && player.game_mode != util::CREATIVE
             && let Some(rest) = host.give_stack(player.uuid, ItemStack::new(SHAFT, 1))
@@ -364,7 +452,9 @@ fn extend(host: &mut dyn Host, pos: Pos, hit: [f64; 3]) -> Flow {
     };
     let found = {
         let world = &*host;
-        rules::extension(&state, pos, hit, &|p| read(world, p), &|p| replaceable(world, p))
+        rules::extension(&state, pos, hit, &|p| read(world, p), &|p| {
+            replaceable(world, p)
+        })
     };
     let Some((at, axis)) = found else {
         return Flow::Continue;
@@ -378,7 +468,13 @@ fn extend(host: &mut dyn Host, pos: Pos, hit: [f64; 3]) -> Flow {
     if !place(host, at, GIRDER, &new) {
         return Flow::Continue;
     }
-    host.play_sound("minecraft:block.netherite_block.place", util::centre(at), BLOCKS, 1.0, 0.8);
+    host.play_sound(
+        "minecraft:block.netherite_block.place",
+        util::centre(at),
+        BLOCKS,
+        1.0,
+        0.8,
+    );
     consume(host, GIRDER);
     Flow::Cancel
 }

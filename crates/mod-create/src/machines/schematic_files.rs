@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use crate::compat::{Compound, Hooks, Host, Tag};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::schematic_nbt::{self, Nbt};
 use create_kinetics::rules::schematic_structure::{self as structure, DATA_VERSION, Template};
-use crate::compat::{Compound, Hooks, Host, Tag};
 
 /// A module of shared code: no hooks of its own.
 struct Shared;
@@ -74,7 +74,9 @@ pub fn nbt_of(tag: &Tag) -> Option<Nbt> {
         Tag::String(text) => Nbt::String(text.to_string_lossy()),
         Tag::List(items) => Nbt::List(items.iter().filter_map(nbt_of).collect()),
         Tag::Compound(map) => Nbt::Compound(
-            map.iter().filter_map(|(key, value)| Some((key.to_string_lossy(), nbt_of(value)?))).collect(),
+            map.iter()
+                .filter_map(|(key, value)| Some((key.to_string_lossy(), nbt_of(value)?)))
+                .collect(),
         ),
         Tag::IntArray(values) => Nbt::IntArray(values.clone()),
         Tag::LongArray(values) => Nbt::LongArray(values.clone()),
@@ -133,8 +135,14 @@ pub fn load(host: &dyn Host, file: &str) -> Result<Arc<Template>, String> {
 
 fn load_path(host: &dyn Host, path: &Path) -> Result<Arc<Template>, String> {
     let meta = std::fs::metadata(path).map_err(|_| "the file is not there".to_owned())?;
-    let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
-    if let Some(cache) = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
+    let stamp = (
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        meta.len(),
+    );
+    if let Some(cache) = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
         && let Some((time, size, template)) = cache.get(path)
         && (*time, *size) == stamp
     {
@@ -160,7 +168,8 @@ fn upgrade(host: &dyn Host, template: &mut Template) {
         return;
     }
     for state in &mut template.palette {
-        let (name, props) = host.upgrade_block_state(&state.name, &state.props, template.data_version);
+        let (name, props) =
+            host.upgrade_block_state(&state.name, &state.props, template.data_version);
         *state = State { name, props };
     }
     template.data_version = DATA_VERSION;
@@ -170,7 +179,12 @@ fn upgrade(host: &dyn Host, template: &mut Template) {
 
 /// `SchematicExport.saveSchematic`'s writing: a gzipped structure in the folder under the first
 /// free name `structure::file_name` gives. The name it was saved as.
-pub fn save(host: &dyn Host, name: &str, overwrite: bool, template: &Template) -> Result<String, String> {
+pub fn save(
+    host: &dyn Host,
+    name: &str,
+    overwrite: bool,
+    template: &Template,
+) -> Result<String, String> {
     let dir = folder(host);
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't make the schematics folder: {e}"))?;
     let file = structure::file_name(name, overwrite, &|candidate| dir.join(candidate).exists());

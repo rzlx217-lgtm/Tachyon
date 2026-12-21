@@ -20,15 +20,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use create_kinetics::rules::lectern_controller::{self as rules, Session, User};
-use create_kinetics::rules::linked_controller as controller_rules;
-use create_kinetics::rules::redstone_link::horizontal_angle;
 use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, Compound, DestroyBlockEvent, DisplayContext, Flow,
     HasAnalogOutputEvent, Hooks, Host, ItemStack, LevelHost, LevelTickPostEvent, LootDropsEvent,
-    NativeInventoryKind, NetFromServerEvent, PlayerTickEvent, RightClickBlockEvent, Tag, UseItemOnEvent,
+    NativeInventoryKind, NetFromServerEvent, PlayerTickEvent, RightClickBlockEvent, Tag,
+    UseItemOnEvent,
 };
+use create_kinetics::rules::lectern_controller::{self as rules, Session, User};
+use create_kinetics::rules::linked_controller as controller_rules;
+use create_kinetics::rules::redstone_link::horizontal_angle;
 
 use super::diodes_signal as signal;
 use super::linked_controller as controller;
@@ -70,7 +71,8 @@ struct Seen {
 /// `IsUsingLecternController`: the players using a lectern.
 static USING: LazyLock<Mutex<HashMap<u128, Seen>>> = LazyLock::new(Default::default);
 /// `deactivatedThisTick`, by dimension and position.
-static DEACTIVATED: LazyLock<Mutex<HashSet<(&'static str, [i32; 3])>>> = LazyLock::new(Default::default);
+static DEACTIVATED: LazyLock<Mutex<HashSet<(&'static str, [i32; 3])>>> =
+    LazyLock::new(Default::default);
 /// The Lectern Controllers whose block entities are ticking, by level and position, with the tick they were last
 /// seen (a comparator's hook has only the level's blocks).
 static TICKING: LazyLock<Mutex<HashMap<(u8, [i32; 3]), i64>>> = LazyLock::new(Default::default);
@@ -92,12 +94,19 @@ struct Put {
 
 /// `CompoundTag.putUUID`: four ints, most significant first.
 fn uuid_tag(uuid: u128) -> Tag {
-    Tag::IntArray((0..4).map(|i| (uuid >> (96 - 32 * i)) as u32 as i32).collect())
+    Tag::IntArray(
+        (0..4)
+            .map(|i| (uuid >> (96 - 32 * i)) as u32 as i32)
+            .collect(),
+    )
 }
 
 fn uuid_of(tag: &Tag) -> Option<u128> {
     match tag {
-        Tag::IntArray(ints) if ints.len() == 4 => Some(ints.iter().fold(0u128, |acc, i| acc << 32 | u128::from(*i as u32))),
+        Tag::IntArray(ints) if ints.len() == 4 => Some(
+            ints.iter()
+                .fold(0u128, |acc, i| acc << 32 | u128::from(*i as u32)),
+        ),
         _ => None,
     }
 }
@@ -133,13 +142,26 @@ pub(super) fn controller_items(nbt: &Compound) -> Option<Vec<Option<ItemStack>>>
 
 /// `createLinkedController`: the item with its frequencies.
 fn controller_stack(host: &dyn Host, data: &Compound) -> ItemStack {
-    let mut stack = ItemStack { item: controller_rules::CONTROLLER.into(), count: 1, damage: 0, extra: None };
-    let _ = host.set_component(&mut stack, controller_rules::COMPONENT, Tag::Compound(data.clone()));
+    let mut stack = ItemStack {
+        item: controller_rules::CONTROLLER.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    let _ = host.set_component(
+        &mut stack,
+        controller_rules::COMPONENT,
+        Tag::Compound(data.clone()),
+    );
     stack
 }
 
 fn eye_of(position: [f64; 3], sneaking: bool) -> [f64; 3] {
-    [position[0], position[1] + if sneaking { EYE_SNEAKING } else { EYE }, position[2]]
+    [
+        position[0],
+        position[1] + if sneaking { EYE_SNEAKING } else { EYE },
+        position[2],
+    ]
 }
 
 // ---- A session ------------------------------------------------------------------------------------------------
@@ -189,7 +211,10 @@ pub(super) fn try_stop(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
-    let mut session = Session { user: user_of(&entity.nbt), deactivated_this_tick: false };
+    let mut session = Session {
+        user: user_of(&entity.nbt),
+        deactivated_this_tick: false,
+    };
     if session.try_stop(uuid) {
         host.change_mod_block_entity(pos, &mut |e| set_user(&mut e.nbt, None));
         host.block_entity_sync(pos);
@@ -222,7 +247,9 @@ fn drop_controller(host: &mut dyn Host, pos: [i32; 3]) {
 
 /// `LecternControllerBlock.replaceWithLectern`.
 fn replace_with_lectern(host: &mut dyn Host, pos: [i32; 3]) {
-    let facing = host.block_property(pos, "facing").unwrap_or_else(|| "north".to_owned());
+    let facing = host
+        .block_property(pos, "facing")
+        .unwrap_or_else(|| "north".to_owned());
     let powered = host.block_property(pos, "powered").as_deref() == Some("true");
     drop_controller(host, pos);
     let dimension = host.dimension();
@@ -242,17 +269,31 @@ fn put(host: &mut dyn Host, job: &Put) {
         return;
     }
     let dimension = host.dimension();
-    if !rules::takes_controller(&host.block(job.pos), host.block_property(job.pos, "has_book").as_deref() == Some("true")) {
+    if !rules::takes_controller(
+        &host.block(job.pos),
+        host.block_property(job.pos, "has_book").as_deref() == Some("true"),
+    ) {
         return;
     }
-    let facing = host.block_property(job.pos, "facing").unwrap_or_else(|| "north".to_owned());
+    let facing = host
+        .block_property(job.pos, "facing")
+        .unwrap_or_else(|| "north".to_owned());
     let powered = host.block_property(job.pos, "powered").as_deref() == Some("true");
     if !job.creative {
         // `stack.split(1)`.
         let mut rest = job.stack.clone();
         rest.count -= 1;
         let rest = (rest.count > 0).then_some(rest);
-        if host.set_inventory_slot_typed(job.uuid, NativeInventoryKind::Player, job.slot, Some(&job.stack), rest).is_err() {
+        if host
+            .set_inventory_slot_typed(
+                job.uuid,
+                NativeInventoryKind::Player,
+                job.slot,
+                Some(&job.stack),
+                rest,
+            )
+            .is_err()
+        {
             return;
         }
     }
@@ -264,25 +305,40 @@ fn put(host: &mut dyn Host, job: &Put) {
     }
     host.set_block_property(job.pos, "facing", &facing);
     host.set_block_property(job.pos, "powered", if powered { "true" } else { "false" });
-    let data = match job.stack.data().and_then(|d| d.other(controller_rules::COMPONENT)) {
+    let data = match job
+        .stack
+        .data()
+        .and_then(|d| d.other(controller_rules::COMPONENT))
+    {
         Some(Tag::Compound(tag)) => tag.clone(),
         _ => Compound::new(),
     };
     host.change_mod_block_entity(job.pos, &mut |e| {
-        e.nbt.insert(CONTROLLER_DATA.into(), Tag::Compound(data.clone()));
+        e.nbt
+            .insert(CONTROLLER_DATA.into(), Tag::Compound(data.clone()));
     });
     host.block_entity_sync(job.pos);
     util::create_sound_at(host, "controller_put", job.pos, 1.0, 1.0);
 }
 
 fn is_lectern_state(level: &dyn LevelHost, state: crate::compat::BlockStateId) -> bool {
-    level.state_with_property(state, "has_book", "true").is_some()
-        && level.state_with_property(state, "powered", "true").is_some()
-        && level.state_with_property(state, "facing", "north").is_some()
+    level
+        .state_with_property(state, "has_book", "true")
+        .is_some()
+        && level
+            .state_with_property(state, "powered", "true")
+            .is_some()
+        && level
+            .state_with_property(state, "facing", "north")
+            .is_some()
 }
 
 impl Hooks for Lectern {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
@@ -302,14 +358,18 @@ impl Hooks for Lectern {
         let dimension = host.dimension();
         lock(&TICKING).insert((signal::host_level(&*host), event.pos), now);
         lock(&DEACTIVATED).remove(&(dimension, event.pos));
-        let mut session = Session { user: user_of(&event.entity.nbt), deactivated_this_tick: false };
+        let mut session = Session {
+            user: user_of(&event.entity.nbt),
+            deactivated_this_tick: false,
+        };
         let Some(user) = session.user else {
             return;
         };
         let status = match lock(&USING).get(&user) {
-            Some(seen) if now - seen.tick <= SEEN_MAX_AGE => {
-                User::Present { in_range: rules::in_range(seen.eye, event.pos), using: true }
-            }
+            Some(seen) if now - seen.tick <= SEEN_MAX_AGE => User::Present {
+                in_range: rules::in_range(seen.eye, event.pos),
+                using: true,
+            },
             _ => User::Gone,
         };
         if let Some(who) = session.tick(status) {
@@ -321,7 +381,11 @@ impl Hooks for Lectern {
         }
     }
 
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block == ID {
             *event.bounds = [0.0, 0.0, 0.0, 1.0, 2.0, 1.0];
         }
@@ -340,11 +404,20 @@ impl Hooks for Lectern {
             Some("south") => [0, 0, 1],
             _ => [0, 0, -1],
         };
-        let stack = ItemStack { item: controller_rules::CONTROLLER.into(), count: 1, damage: 0, extra: None };
+        let stack = ItemStack {
+            item: controller_rules::CONTROLLER.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         let draw = &mut *event.draw;
         draw.push();
         draw.translate([0.5, 1.45, 0.5]);
-        draw.rotate_about([0.0, 1.0, 0.0], (horizontal_angle(facing) - 90.0) as f32, [0.0; 3]);
+        draw.rotate_about(
+            [0.0, 1.0, 0.0],
+            (horizontal_angle(facing) - 90.0) as f32,
+            [0.0; 3],
+        );
         draw.translate([0.28, 0.0, 0.0]);
         draw.rotate_about([0.0, 0.0, 1.0], -22.0, [0.0; 3]);
         host.draw_item(draw, &stack, DisplayContext::Fixed, None, 0);
@@ -446,7 +519,10 @@ impl Hooks for Lectern {
         };
         let tick = util::game_time(&*host);
         if let Some(seen) = lock(&USING).get_mut(&player.uuid) {
-            *seen = Seen { tick, eye: eye_of(player.position, player.sneaking) };
+            *seen = Seen {
+                tick,
+                eye: eye_of(player.position, player.sneaking),
+            };
         }
     }
 
@@ -468,7 +544,8 @@ impl Hooks for Lectern {
         }
         match event.data {
             [1, rest @ ..] if rest.len() == 12 => {
-                let int = |i: usize| i32::from_le_bytes([rest[i], rest[i + 1], rest[i + 2], rest[i + 3]]);
+                let int =
+                    |i: usize| i32::from_le_bytes([rest[i], rest[i + 1], rest[i + 2], rest[i + 3]]);
                 controller::lectern_on([int(0), int(4), int(8)]);
             }
             [0] => controller::lectern_off(host),
@@ -488,7 +565,9 @@ impl Hooks for Lectern {
             return;
         }
         let at = [event.pos.x, event.pos.y, event.pos.z];
-        let seen = lock(&TICKING).get(&(signal::level_index(event.dimension), at)).copied();
+        let seen = lock(&TICKING)
+            .get(&(signal::level_index(event.dimension), at))
+            .copied();
         if seen.is_some_and(|tick| NOW.load(Ordering::Relaxed) - tick <= 3) {
             event.output = rules::ANALOG_OUTPUT;
         }
@@ -503,7 +582,9 @@ mod tests {
     fn a_uuid_round_trips_through_four_ints() {
         let uuid: u128 = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210;
         let tag = uuid_tag(uuid);
-        let Tag::IntArray(ints) = &tag else { panic!("not ints") };
+        let Tag::IntArray(ints) = &tag else {
+            panic!("not ints")
+        };
         assert_eq!(ints.len(), 4);
         assert_eq!(ints[0], 0x0123_4567);
         assert_eq!(uuid_of(&tag), Some(uuid));

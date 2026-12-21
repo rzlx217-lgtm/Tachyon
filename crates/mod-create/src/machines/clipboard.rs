@@ -26,13 +26,13 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::clipboard::{self as rules, Content, Entry};
 use crate::compat::{
-    BlockEntityEvent, BlockStateId, Compound, ComponentTypesEvent, Direction, Flow, Hooks, Host,
+    BlockEntityEvent, BlockStateId, ComponentTypesEvent, Compound, Direction, Flow, Hooks, Host,
     InventoryTickEvent, ItemStack, LeftClickBlockEvent, LevelHost, LootDropsEvent, NativeCommand,
     PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent, RightClickBlockEvent,
     StateForPlacementEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::clipboard::{self as rules, Content, Entry};
 
 use crate::util;
 
@@ -73,10 +73,23 @@ fn tag_of(content: &Content) -> Compound {
         .collect();
     let mut tag = Compound::new();
     // `ClipboardType`: written once there is something on it.
-    tag.insert("type".into(), Tag::String(if content.is_empty() { "empty_clipboard" } else { "clipboard" }.into()));
+    tag.insert(
+        "type".into(),
+        Tag::String(
+            if content.is_empty() {
+                "empty_clipboard"
+            } else {
+                "clipboard"
+            }
+            .into(),
+        ),
+    );
     tag.insert("pages".into(), Tag::List(pages));
     tag.insert("read_only".into(), Tag::Byte(i8::from(content.read_only)));
-    tag.insert("previously_opened_page".into(), Tag::Int(content.page as i32));
+    tag.insert(
+        "previously_opened_page".into(),
+        Tag::Int(content.page as i32),
+    );
     tag
 }
 
@@ -96,8 +109,13 @@ fn content_of(tag: &Tag) -> Content {
                             Some(Tag::String(text)) => text.to_string_lossy(),
                             _ => String::new(),
                         },
-                        icon: match (entry.get("icon").and_then(|icon| icon.get("id")), entry.get("item_amount")) {
-                            (Some(Tag::String(id)), Some(Tag::Int(n))) => Some((id.to_string_lossy(), *n)),
+                        icon: match (
+                            entry.get("icon").and_then(|icon| icon.get("id")),
+                            entry.get("item_amount"),
+                        ) {
+                            (Some(Tag::String(id)), Some(Tag::Int(n))) => {
+                                Some((id.to_string_lossy(), *n))
+                            }
                             _ => None,
                         },
                     })
@@ -117,7 +135,12 @@ fn carried(stack: &ItemStack) -> Option<Content> {
 }
 
 /// The clipboard's screen on the player's client; the page in the chat where the screen can't be sent (`/clipboard` still edits).
-fn show(host: &mut dyn Host, uuid: u128, target: super::clipboard_screen::Target, content: &Content) {
+fn show(
+    host: &mut dyn Host,
+    uuid: u128,
+    target: super::clipboard_screen::Target,
+    content: &Content,
+) {
     if !super::clipboard_screen::open(host, uuid, target, content) {
         say(host, uuid, &rules::render(content));
     }
@@ -129,7 +152,9 @@ pub(super) fn content_of_stack(stack: &ItemStack) -> Content {
 }
 
 pub(super) fn content_of_block(host: &dyn Host, pos: [i32; 3]) -> Option<Content> {
-    (host.block(pos) == ID).then(|| host.mod_block_entity(pos).map(|e| content_at(&e.nbt))).flatten()
+    (host.block(pos) == ID)
+        .then(|| host.mod_block_entity(pos).map(|e| content_at(&e.nbt)))
+        .flatten()
 }
 
 /// A screen's edit of the held clipboard: written to the stack at the next inventory tick.
@@ -145,7 +170,11 @@ pub(super) fn store_block(host: &mut dyn Host, pos: [i32; 3], content: &Content)
     host.change_mod_block_entity(pos, &mut |e| {
         e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
     });
-    host.set_block_property(pos, "written", if content.is_empty() { "false" } else { "true" });
+    host.set_block_property(
+        pos,
+        "written",
+        if content.is_empty() { "false" } else { "true" },
+    );
 }
 
 pub(super) fn is_clipboard_item(stack: &ItemStack) -> bool {
@@ -199,7 +228,11 @@ impl Hooks for Clipboards {
         }
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
@@ -230,7 +263,9 @@ impl Hooks for Clipboards {
         let pos = event.pos;
         let tag = tag_of(&content);
         host.change_mod_block_entity(pos, &mut |entity| {
-            entity.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
+            entity
+                .nbt
+                .insert(CONTENT.into(), Tag::Compound(tag.clone()));
         });
         host.set_block_property(pos, "written", "true");
     }
@@ -249,7 +284,12 @@ impl Hooks for Clipboards {
         }
         if util::first_click(&*host, player.uuid, event.pos) {
             let content = carried(event.stack).unwrap_or_default();
-            show(host, player.uuid, super::clipboard_screen::Target::Held, &content);
+            show(
+                host,
+                player.uuid,
+                super::clipboard_screen::Target::Held,
+                &content,
+            );
         }
         Flow::Cancel
     }
@@ -267,7 +307,12 @@ impl Hooks for Clipboards {
         }
         util::click_taken(&*host, player.uuid, [0, i32::MIN, 0]);
         let content = carried(event.stack).unwrap_or_default();
-        show(host, player.uuid, super::clipboard_screen::Target::Held, &content);
+        show(
+            host,
+            player.uuid,
+            super::clipboard_screen::Target::Held,
+            &content,
+        );
         Flow::Cancel
     }
 
@@ -283,7 +328,10 @@ impl Hooks for Clipboards {
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|held| &*held.item == util::WRENCH) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|held| &*held.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
@@ -294,8 +342,16 @@ impl Hooks for Clipboards {
             return Flow::Cancel;
         }
         lock(&TARGETS).insert(player.uuid, (pos, host.dimension()));
-        let content = host.mod_block_entity(pos).map(|e| content_at(&e.nbt)).unwrap_or_default();
-        show(host, player.uuid, super::clipboard_screen::Target::Block(pos), &content);
+        let content = host
+            .mod_block_entity(pos)
+            .map(|e| content_at(&e.nbt))
+            .unwrap_or_default();
+        show(
+            host,
+            player.uuid,
+            super::clipboard_screen::Target::Block(pos),
+            &content,
+        );
         Flow::Cancel
     }
 
@@ -321,7 +377,12 @@ impl Hooks for Clipboards {
             return;
         };
         for drop in event.drops.iter_mut() {
-            if &*drop.item != ID || drop.data().and_then(|d| d.other(rules::COMPONENT)).is_some() {
+            if &*drop.item != ID
+                || drop
+                    .data()
+                    .and_then(|d| d.other(rules::COMPONENT))
+                    .is_some()
+            {
                 continue;
             }
             if let Some(entity) = host.mod_block_entity(pos)
@@ -333,7 +394,9 @@ impl Hooks for Clipboards {
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
-        event.commands.extend(rules::USAGES.iter().map(|usage| NativeCommand::new(usage)));
+        event
+            .commands
+            .extend(rules::USAGES.iter().map(|usage| NativeCommand::new(usage)));
         event.commands.push(NativeCommand::new("clipboard"));
     }
 
@@ -368,8 +431,14 @@ impl Hooks for Clipboards {
             return Flow::Cancel;
         }
         let target = lock(&TARGETS).get(&uuid).copied();
-        let Some((pos, dimension)) = target.filter(|(pos, dimension)| *dimension == host.dimension() && host.block(*pos) == ID) else {
-            say(host, uuid, &["Hold a clipboard, or right-click a placed one first".to_owned()]);
+        let Some((pos, dimension)) = target
+            .filter(|(pos, dimension)| *dimension == host.dimension() && host.block(*pos) == ID)
+        else {
+            say(
+                host,
+                uuid,
+                &["Hold a clipboard, or right-click a placed one first".to_owned()],
+            );
             return Flow::Cancel;
         };
         let Some(entity) = host.mod_block_entity(pos) else {
@@ -387,7 +456,11 @@ impl Hooks for Clipboards {
                 host.change_mod_block_entity(pos, &mut |e| {
                     e.nbt.insert(CONTENT.into(), Tag::Compound(tag.clone()));
                 });
-                host.set_block_property(pos, "written", if content.is_empty() { "false" } else { "true" });
+                host.set_block_property(
+                    pos,
+                    "written",
+                    if content.is_empty() { "false" } else { "true" },
+                );
             }
             say(host, uuid, &rules::render(&content));
         }
@@ -431,7 +504,12 @@ fn content_at(nbt: &Compound) -> Content {
 
 /// `ClipboardBlock.breakAndCollect`: the block goes and the player gets the item with its pages.
 fn collect(host: &mut dyn Host, uuid: u128, pos: [i32; 3]) {
-    let mut stack = ItemStack { item: ID.into(), count: 1, damage: 0, extra: None };
+    let mut stack = ItemStack {
+        item: ID.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
     if let Some(entity) = host.mod_block_entity(pos)
         && let Some(Tag::Compound(tag)) = util::get(&entity.nbt, CONTENT)
     {

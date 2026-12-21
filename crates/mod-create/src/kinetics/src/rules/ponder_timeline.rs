@@ -24,7 +24,13 @@ pub fn tick_at(x: f32, width: f32, mouse_x: f32, duration: f32) -> f32 {
 /// Which marker a pointer at `mouse_x` is on: the last one at or before the pointer, or the end of the scene when the
 /// pointer is nearer it than to the last marker. A marker counts from one pixel before its own, so that the pixels it
 /// is drawn on (it is 2 wide) and the one beside it select it. `None` with fewer than two markers.
-pub fn hovered_mark(x: f32, width: f32, mouse_x: f32, duration: f32, markers: &[f32]) -> Option<f32> {
+pub fn hovered_mark(
+    x: f32,
+    width: f32,
+    mouse_x: f32,
+    duration: f32,
+    markers: &[f32],
+) -> Option<f32> {
     if markers.len() < 2 {
         return None;
     }
@@ -34,7 +40,11 @@ pub fn hovered_mark(x: f32, width: f32, mouse_x: f32, duration: f32, markers: &[
         return Some(duration);
     }
     let slack = duration / inner(width);
-    Some(markers[markers.partition_point(|&at| at <= tick + slack).saturating_sub(1)])
+    Some(
+        markers[markers
+            .partition_point(|&at| at <= tick + slack)
+            .saturating_sub(1)],
+    )
 }
 
 #[cfg(test)]
@@ -51,7 +61,10 @@ mod tests {
     fn a_marker_is_drawn_where_the_pointer_reads_it() {
         for mark in MARKERS {
             let at = mark_x(X, WIDTH, mark, DURATION);
-            assert!((tick_at(X, WIDTH, at, DURATION) - mark).abs() < 1e-4, "{mark}");
+            assert!(
+                (tick_at(X, WIDTH, at, DURATION) - mark).abs() < 1e-4,
+                "{mark}"
+            );
         }
     }
 
@@ -61,25 +74,46 @@ mod tests {
             let at = mark_x(X, WIDTH, mark, DURATION);
             assert_eq!(hovered_mark(X, WIDTH, at, DURATION, &MARKERS), Some(mark));
             // The second pixel of its 2 wide mark, too.
-            assert_eq!(hovered_mark(X, WIDTH, at + 1.0, DURATION, &MARKERS), Some(mark));
+            assert_eq!(
+                hovered_mark(X, WIDTH, at + 1.0, DURATION, &MARKERS),
+                Some(mark)
+            );
         }
     }
 
     #[test]
     fn between_markers_the_earlier_one_is_picked() {
         let at = |tick: f32| X + tick;
-        assert_eq!(hovered_mark(X, WIDTH, at(20.0), DURATION, &MARKERS), Some(0.0));
-        assert_eq!(hovered_mark(X, WIDTH, at(70.0), DURATION, &MARKERS), Some(40.0));
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(20.0), DURATION, &MARKERS),
+            Some(0.0)
+        );
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(70.0), DURATION, &MARKERS),
+            Some(40.0)
+        );
         // One pixel before a marker still takes it, two do not.
-        assert_eq!(hovered_mark(X, WIDTH, at(39.0), DURATION, &MARKERS), Some(40.0));
-        assert_eq!(hovered_mark(X, WIDTH, at(38.0), DURATION, &MARKERS), Some(0.0));
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(39.0), DURATION, &MARKERS),
+            Some(40.0)
+        );
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(38.0), DURATION, &MARKERS),
+            Some(0.0)
+        );
     }
 
     #[test]
     fn near_the_end_the_end_is_picked() {
         let at = |tick: f32| X + tick;
-        assert_eq!(hovered_mark(X, WIDTH, at(190.0), DURATION, &MARKERS), Some(DURATION));
-        assert_eq!(hovered_mark(X, WIDTH, at(110.0), DURATION, &MARKERS), Some(100.0));
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(190.0), DURATION, &MARKERS),
+            Some(DURATION)
+        );
+        assert_eq!(
+            hovered_mark(X, WIDTH, at(110.0), DURATION, &MARKERS),
+            Some(100.0)
+        );
     }
 
     #[test]

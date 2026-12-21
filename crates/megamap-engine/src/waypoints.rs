@@ -53,11 +53,22 @@ impl Waypoint {
         color::PALETTE[self.color % color::PALETTE.len()]
     }
     pub fn letter(&self) -> char {
-        self.name.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or(ICONS[self.icon % ICONS.len()].1)
+        self.name
+            .chars()
+            .next()
+            .map(|c| c.to_ascii_uppercase())
+            .unwrap_or(ICONS[self.icon % ICONS.len()].1)
     }
     /// The chat line another megamap user's `/megamap wp import` (or a human) can read.
     pub fn share_text(&self) -> String {
-        format!("[megamap] {} @ {} {} {} ({})", self.name, self.x, self.y, self.z, short_dim(&self.dimension))
+        format!(
+            "[megamap] {} @ {} {} {} ({})",
+            self.name,
+            self.x,
+            self.y,
+            self.z,
+            short_dim(&self.dimension)
+        )
     }
 }
 
@@ -71,11 +82,18 @@ pub fn parse_share(s: &str) -> Option<(String, [i32; 3], String)> {
     let (name, rest) = rest.rsplit_once(" @ ")?;
     let (coords, dim) = rest.split_once(" (")?;
     let dim = dim.strip_suffix(')')?;
-    let v: Vec<i32> = coords.split_whitespace().map(|t| t.parse().ok()).collect::<Option<_>>()?;
+    let v: Vec<i32> = coords
+        .split_whitespace()
+        .map(|t| t.parse().ok())
+        .collect::<Option<_>>()?;
     if v.len() != 3 {
         return None;
     }
-    let dim = if dim.contains(':') { dim.to_string() } else { format!("minecraft:{dim}") };
+    let dim = if dim.contains(':') {
+        dim.to_string()
+    } else {
+        format!("minecraft:{dim}")
+    };
     Some((name.to_string(), [v[0], v[1], v[2]], dim))
 }
 
@@ -141,7 +159,10 @@ impl Waypoints {
 
     /// A unique default name: "Waypoint 3".
     pub fn next_name(&self, base: &str) -> String {
-        (1..).map(|n| format!("{base} {n}")).find(|n| !self.list.iter().any(|w| &w.name == n)).unwrap()
+        (1..)
+            .map(|n| format!("{base} {n}"))
+            .find(|n| !self.list.iter().any(|w| &w.name == n))
+            .unwrap()
     }
 
     /// Adds a death point, dropping the oldest beyond `keep` (0 keeps none).
@@ -155,7 +176,11 @@ impl Waypoints {
         w.color = 0;
         self.add(w);
         while self.list.iter().filter(|w| w.kind == Kind::Death).count() > keep {
-            let first = self.list.iter().position(|w| w.kind == Kind::Death).unwrap();
+            let first = self
+                .list
+                .iter()
+                .position(|w| w.kind == Kind::Death)
+                .unwrap();
             self.list.remove(first);
         }
     }
@@ -167,7 +192,8 @@ impl Waypoints {
         let mut v: Vec<usize> = (0..self.list.len())
             .filter(|&i| {
                 let w = &self.list[i];
-                dimension.is_none_or(|d| w.dimension == d) && (q.is_empty() || w.name.to_lowercase().contains(&q))
+                dimension.is_none_or(|d| w.dimension == d)
+                    && (q.is_empty() || w.name.to_lowercase().contains(&q))
             })
             .collect();
         let d2 = |w: &Waypoint| (w.x as f64 - from[0]).powi(2) + (w.z as f64 - from[2]).powi(2);
@@ -176,11 +202,14 @@ impl Waypoints {
     }
 
     pub fn in_dimension<'a>(&'a self, dim: &'a str) -> impl Iterator<Item = &'a Waypoint> + 'a {
-        self.list.iter().filter(move |w| w.visible && w.dimension == dim)
+        self.list
+            .iter()
+            .filter(move |w| w.visible && w.dimension == dim)
     }
 
     pub fn to_text(&self) -> String {
-        let mut s = String::from("# megamap waypoints v1: name x y z dimension color icon kind visible\n"); // lang-ok: file header
+        let mut s =
+            String::from("# megamap waypoints v1: name x y z dimension color icon kind visible\n"); // lang-ok: file header
         for w in &self.list {
             s.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -191,7 +220,11 @@ impl Waypoints {
                 escape(&w.dimension),
                 color::PALETTE_NAMES[w.color % color::PALETTE.len()],
                 ICONS[w.icon % ICONS.len()].0,
-                if w.kind == Kind::Death { "death" } else { "normal" },
+                if w.kind == Kind::Death {
+                    "death"
+                } else {
+                    "normal"
+                },
                 w.visible,
             ));
         }
@@ -208,10 +241,15 @@ impl Waypoints {
             if f.len() < 5 {
                 continue;
             }
-            let (Ok(x), Ok(y), Ok(z)) = (f[1].parse(), f[2].parse(), f[3].parse()) else { continue };
+            let (Ok(x), Ok(y), Ok(z)) = (f[1].parse(), f[2].parse(), f[3].parse()) else {
+                continue;
+            };
             let mut w = Waypoint::new(&unescape(f[0]), [x, y, z], &unescape(f[4]));
             if let Some(c) = f.get(5) {
-                w.color = color::PALETTE_NAMES.iter().position(|n| n == c).unwrap_or(0);
+                w.color = color::PALETTE_NAMES
+                    .iter()
+                    .position(|n| n == c)
+                    .unwrap_or(0);
             }
             if let Some(i) = f.get(6) {
                 w.icon = ICONS.iter().position(|n| n.0 == *i).unwrap_or(0);

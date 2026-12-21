@@ -41,18 +41,18 @@
 //! - `rules/deployer.rs` and `deployer_use.rs` list the differences of the click, the mining and
 //!   the attack; `deployer_apply.rs` the recipes'.
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent,
+    BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    ContainerAcceptsEvent, DisplayContext, Flow, Hooks, Host, ItemStack, LevelHost, ModBlockEntity,
+    ModContainer, NativeInventoryKind, NativeServerPlayer, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::belt::Processing;
 use create_kinetics::rules::deployer::{self as rules, BeltView, Mode, Pose, State, Stroke};
 use create_kinetics::rules::drill;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
-    BlockStateId, Compound, ContainerAcceptsEvent, DisplayContext, Flow, Hooks,
-    Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, NativeInventoryKind,
-    NativeServerPlayer, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
-    UseItemOnEvent,
-};
 
 use super::chute_inv as inv;
 use super::deployer_apply as apply;
@@ -92,7 +92,11 @@ const HELD_SCAN: i64 = 4;
 struct Deployers;
 
 pub fn hooks() -> Box<dyn Hooks> {
-    belt::register_processor(BeltProcessor { claims: |block| block == ID, received, held });
+    belt::register_processor(BeltProcessor {
+        claims: |block| block == ID,
+        received,
+        held,
+    });
     Box::new(Deployers)
 }
 
@@ -117,19 +121,24 @@ fn text(nbt: &Compound, key: &str) -> Option<String> {
 
 fn read(nbt: &Compound) -> Saved {
     let crack = match (util::get(nbt, CRACK_AT), util::float(nbt, CRACK_PROGRESS)) {
-        (Some(Tag::IntArray(at)), Some(progress)) if at.len() == 3 => {
-            Some(Crack { pos: [at[0], at[1], at[2]], progress })
-        }
+        (Some(Tag::IntArray(at)), Some(progress)) if at.len() == 3 => Some(Crack {
+            pos: [at[0], at[1], at[2]],
+            progress,
+        }),
         _ => None,
     };
     Saved {
         stroke: Stroke {
-            state: text(nbt, STATE).and_then(|n| State::from_name(&n)).unwrap_or(State::Waiting),
+            state: text(nbt, STATE)
+                .and_then(|n| State::from_name(&n))
+                .unwrap_or(State::Waiting),
             timer: util::int(nbt, TIMER),
             reach: util::float(nbt, REACH).unwrap_or(0.0),
             fist_bump: util::boolean(nbt, FIST_BUMP),
         },
-        mode: text(nbt, MODE).and_then(|n| Mode::from_name(&n)).unwrap_or(Mode::Use),
+        mode: text(nbt, MODE)
+            .and_then(|n| Mode::from_name(&n))
+            .unwrap_or(Mode::Use),
         locked: util::boolean(nbt, POWERED),
         crack,
     }
@@ -138,11 +147,15 @@ fn read(nbt: &Compound) -> Saved {
 /// Writes what differs between `old` and `new`: touching a block entity's data counts as a change.
 fn write(entity: &mut ModBlockEntity, old: &Saved, new: &Saved, now: i64) {
     if new.mode != old.mode {
-        entity.nbt.insert(MODE.into(), Tag::String(new.mode.name().into()));
+        entity
+            .nbt
+            .insert(MODE.into(), Tag::String(new.mode.name().into()));
     }
     let (o, n) = (&old.stroke, &new.stroke);
     if n.state != o.state {
-        entity.nbt.insert(STATE.into(), Tag::String(n.state.name().into()));
+        entity
+            .nbt
+            .insert(STATE.into(), Tag::String(n.state.name().into()));
     }
     if n.timer != o.timer {
         entity.nbt.insert(TIMER.into(), Tag::Int(n.timer));
@@ -151,18 +164,25 @@ fn write(entity: &mut ModBlockEntity, old: &Saved, new: &Saved, now: i64) {
         util::set_float(&mut entity.nbt, REACH, n.reach);
     }
     if n.fist_bump != o.fist_bump {
-        entity.nbt.insert(FIST_BUMP.into(), Tag::Byte(i8::from(n.fist_bump)));
+        entity
+            .nbt
+            .insert(FIST_BUMP.into(), Tag::Byte(i8::from(n.fist_bump)));
     }
-    if n.timer != o.timer || n.state != o.state || n.reach != o.reach || n.fist_bump != o.fist_bump {
+    if n.timer != o.timer || n.state != o.state || n.reach != o.reach || n.fist_bump != o.fist_bump
+    {
         entity.nbt.insert(SINCE.into(), Tag::Long(now));
     }
     if new.locked != old.locked {
-        entity.nbt.insert(POWERED.into(), Tag::Byte(i8::from(new.locked)));
+        entity
+            .nbt
+            .insert(POWERED.into(), Tag::Byte(i8::from(new.locked)));
     }
     if new.crack != old.crack {
         match new.crack {
             Some(crack) => {
-                entity.nbt.insert(CRACK_AT.into(), Tag::IntArray(crack.pos.to_vec()));
+                entity
+                    .nbt
+                    .insert(CRACK_AT.into(), Tag::IntArray(crack.pos.to_vec()));
                 util::set_float(&mut entity.nbt, CRACK_PROGRESS, crack.progress);
             }
             None => {
@@ -214,7 +234,11 @@ fn bool_name(value: bool) -> &'static str {
 }
 
 fn add(a: Pos, b: Pos, times: i32) -> Pos {
-    [a[0] + b[0] * times, a[1] + b[1] * times, a[2] + b[2] * times]
+    [
+        a[0] + b[0] * times,
+        a[1] + b[1] * times,
+        a[2] + b[2] * times,
+    ]
 }
 
 /// Whether the block at `pos` holds items moving on it
@@ -266,7 +290,13 @@ fn partner(host: &dyn Host, pos: Pos, facing: Dir) -> Option<(i32, Pos)> {
 
 /// `startFistBump`: a Deployer in `PUNCH` mode with another one facing it in range that is
 /// turning and also punching: both set out at once, to meet half way.
-fn start_fist_bump(host: &mut dyn Host, pos: Pos, facing: Dir, saved: &mut Saved, now: i64) -> bool {
+fn start_fist_bump(
+    host: &mut dyn Host,
+    pos: Pos,
+    facing: Dir,
+    saved: &mut Saved,
+    now: i64,
+) -> bool {
     let Some((i, other)) = partner(&*host, pos, facing) else {
         return false;
     };
@@ -314,7 +344,13 @@ fn trigger_fist_bump(host: &mut dyn Host, pos: Pos, facing: Dir, saved: &mut Sav
     // `BlockPos.containing(centre + centre of the other, scaled by a half)`.
     let middle = [0, 1, 2].map(|i| (f64::from(pos[i]) + f64::from(other[i]) + 1.0) / 2.0);
     let at = middle.map(|v| v.floor() as i32);
-    host.play_sound("minecraft:entity.player.attack.nodamage", util::centre(at), BLOCKS, 0.75, 0.75);
+    host.play_sound(
+        "minecraft:entity.player.attack.nodamage",
+        util::centre(at),
+        BLOCKS,
+        0.75,
+        0.75,
+    );
 }
 
 /// The waiting half of `tick`. True when clients need to hear of a change.
@@ -379,7 +415,14 @@ fn activate(
         apply_on_belt(host, pos, clicked, &mut entity.items);
         return;
     }
-    work::activate(host, pos, facing, saved.mode, &mut entity.items, &mut saved.crack);
+    work::activate(
+        host,
+        pos,
+        facing,
+        saved.mode,
+        &mut entity.items,
+        &mut saved.crack,
+    );
 }
 
 /// `BeltDeployerCallbacks.activate`: applies the recipe the held item has for the item held under
@@ -456,7 +499,8 @@ fn received(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> Processing {
         return Processing::Pass;
     };
     let (answer, start) = rules::on_item_received(&view, || {
-        held.as_ref().is_some_and(|held| apply::has_recipe(&*host, stack, held))
+        held.as_ref()
+            .is_some_and(|held| apply::has_recipe(&*host, stack, held))
     });
     if start {
         start_stroke(host, pos, view.facing);
@@ -470,7 +514,8 @@ fn held(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> Processing {
         return Processing::Pass;
     };
     let (answer, start) = rules::while_item_held(&view, || {
-        held.as_ref().is_some_and(|held| apply::has_recipe(&*host, stack, held))
+        held.as_ref()
+            .is_some_and(|held| apply::has_recipe(&*host, stack, held))
     });
     if start {
         start_stroke(host, pos, view.facing);
@@ -541,7 +586,9 @@ fn swap(host: &mut dyn Host, pos: Pos, player: &NativeServerPlayer, held: Option
             entity.items.resize(SLOTS, None);
         }
         entity.items[0] = given.clone();
-        entity.nbt.insert(HELD_ITEM.into(), held_tag(given.as_ref()));
+        entity
+            .nbt
+            .insert(HELD_ITEM.into(), held_tag(given.as_ref()));
     });
     host.block_entity_sync(pos);
     if let Some(stack) = mine
@@ -630,7 +677,11 @@ fn draw_held(
             0.5
         };
         draw.scale([scale; 3]);
-        context = if punching { DisplayContext::ThirdPersonRightHand } else { DisplayContext::Fixed };
+        context = if punching {
+            DisplayContext::ThirdPersonRightHand
+        } else {
+            DisplayContext::Fixed
+        };
     }
     host.draw_item(draw, stack, context, None, 0);
     draw.pop();
@@ -700,7 +751,8 @@ impl Hooks for Deployers {
         let Some((facing, along_first)) = state_of(host, pos) else {
             return;
         };
-        let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node(facing, along_first))
+        let Some((rpm, changed)) =
+            kinetic::tick(host, pos, event.entity, node(facing, along_first))
         else {
             return; // The network jammed and the block broke.
         };
@@ -751,11 +803,17 @@ impl Hooks for Deployers {
         tag.insert(TIMER.into(), Tag::Int(saved.stroke.timer));
         tag.insert(SINCE.into(), Tag::Long(util::long(&entity.nbt, SINCE)));
         util::set_float(&mut tag, REACH, saved.stroke.reach);
-        tag.insert(FIST_BUMP.into(), Tag::Byte(i8::from(saved.stroke.fist_bump)));
+        tag.insert(
+            FIST_BUMP.into(),
+            Tag::Byte(i8::from(saved.stroke.fist_bump)),
+        );
         // Always sent, an empty compound for nothing, so a client that held something drops it.
         tag.insert(HELD_ITEM.into(), held_tag(held_of(entity).as_ref()));
         // The goggles' hint (`DeployerBlockEntity.addToTooltip`): items wait in the overflow.
-        tag.insert("Overflow".into(), Tag::Byte(i8::from(entity.items.iter().skip(1).any(Option::is_some))));
+        tag.insert(
+            "Overflow".into(),
+            Tag::Byte(i8::from(entity.items.iter().skip(1).any(Option::is_some))),
+        );
         Some(tag)
     }
 
@@ -782,7 +840,8 @@ impl Hooks for Deployers {
         else {
             return;
         };
-        let along_first = host.block_state_property(event.state, "axis_along_first") == Some("true");
+        let along_first =
+            host.block_state_property(event.state, "axis_along_first") == Some("true");
         let entity = event.entity;
         let rpm = kinetic::speed(entity);
         let saved = read(&entity.nbt);
@@ -798,15 +857,43 @@ impl Hooks for Deployers {
         // `getHandOffset` of a virtual block entity).
         let scripted = util::float(&entity.nbt, crate::ponder::ANIMATED);
         let distance = scripted.unwrap_or_else(|| {
-            rules::hand_offset(saved.stroke.state, timer, saved.stroke.fist_bump, saved.stroke.reach, pose)
+            rules::hand_offset(
+                saved.stroke.state,
+                timer,
+                saved.stroke.fist_bump,
+                saved.stroke.reach,
+                pose,
+            )
         });
         let offset = facing.normal().map(|n| n as f32 * distance);
 
-        kinetic::draw_shaft(host, draw, rules::rotation_axis(facing, along_first), rpm, event.pos);
+        kinetic::draw_shaft(
+            host,
+            draw,
+            rules::rotation_axis(facing, along_first),
+            rpm,
+            event.pos,
+        );
         draw_part(host, draw, POLE, facing, along_first, true, offset);
-        draw_part(host, draw, &format!("create:{}", pose.model()), facing, along_first, false, offset);
+        draw_part(
+            host,
+            draw,
+            &format!("create:{}", pose.model()),
+            facing,
+            along_first,
+            false,
+            offset,
+        );
         let turning = held.as_ref().is_some_and(|stack| {
-            draw_held(host, draw, stack, facing, rpm, saved.mode == Mode::Punch, offset)
+            draw_held(
+                host,
+                draw,
+                stack,
+                facing,
+                rpm,
+                saved.mode == Mode::Punch,
+                offset,
+            )
         });
         // At rest it reads nothing of the time (except a floating item).
         if saved.stroke.state == State::Waiting && !turning && scripted.is_none() {
@@ -886,7 +973,10 @@ impl Hooks for Deployers {
         }
         let held = host.held_stack(player.uuid);
         // `AllItems.WRENCH.isIn(heldByPlayer)`: the Wrench has its own say.
-        if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
+        if held
+            .as_ref()
+            .is_some_and(|stack| &*stack.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         let Some((facing, _)) = state_of(host, pos) else {

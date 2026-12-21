@@ -159,7 +159,13 @@ pub fn nearest_track_axis(axes: &[Vec3], look: Vec3) -> (Vec3, bool) {
 pub fn curve_start(pos: Pos, axis: Vec3) -> Vec3 {
     let vertical = axis[1] != 0.0;
     let centre = center_of(pos);
-    add(add(centre, [0.0, if vertical { 0.0 } else { -0.5_f32 as f64 }, 0.0]), scale(axis, 0.5))
+    add(
+        add(
+            centre,
+            [0.0, if vertical { 0.0 } else { -0.5_f32 as f64 }, 0.0],
+        ),
+        scale(axis, 0.5),
+    )
 }
 
 /// The clicked end as `tryConnect` and `TrackBlockItem.select` read it: the axis pointing away from the look (the
@@ -174,7 +180,12 @@ pub fn target_end(pos: Pos, shape: TrackShape, look: Vec3) -> (Vec3, Vec3, Vec3)
 /// `TrackBlockItem.select`: what the stack stores when a track end is clicked first.
 pub fn select(pos: Pos, shape: TrackShape, look: Vec3) -> ConnectingFrom {
     let (axis, normal, end) = target_end(pos, shape, look);
-    ConnectingFrom { pos, axis, normal, end }
+    ConnectingFrom {
+        pos,
+        axis,
+        normal,
+        end,
+    }
 }
 
 /// `TrackBlock.overlay`: two shapes put in one block make a crossing.
@@ -182,7 +193,11 @@ pub fn overlay(existing: TrackShape, placed: TrackShape) -> TrackShape {
     use TrackShape::{CrD, CrNdx, CrNdz, CrO, CrPdx, CrPdz, Nd, Pd, Xo, Zo};
     let mut combined = None;
     for flip in [true, false] {
-        let (s1, s2) = if flip { (existing, placed) } else { (placed, existing) };
+        let (s1, s2) = if flip {
+            (existing, placed)
+        } else {
+            (placed, existing)
+        };
         if s1 == Xo && s2 == Zo {
             combined = Some(CrO);
         }
@@ -223,9 +238,17 @@ pub struct TrackView<'a> {
 
 /// `TrackBlock.getConnected(world, pos, state, linear, connectedTo)`: the track ends of the block (empty when
 /// the block is not track).
-pub fn track_ends(view: &TrackView, linear: bool, connected_to: Option<&TrackNodeLocation>) -> Vec<DiscoveredLocation> {
+pub fn track_ends(
+    view: &TrackView,
+    linear: bool,
+    connected_to: Option<&TrackNodeLocation>,
+) -> Vec<DiscoveredLocation> {
     let axes = view.shape.axes();
-    let bottom_centre = [f64::from(view.pos[0]) + 0.5, f64::from(view.pos[1]), f64::from(view.pos[2]) + 0.5];
+    let bottom_centre = [
+        f64::from(view.pos[0]) + 0.5,
+        f64::from(view.pos[1]),
+        f64::from(view.pos[2]) + 0.5,
+    ];
     let normal = view.shape.normal();
     let simple = |v: Vec3| Some((view.material)(v, MATERIAL));
     let mut list: Vec<DiscoveredLocation> = Vec::new();
@@ -234,7 +257,19 @@ pub fn track_ends(view: &TrackView, linear: bool, connected_to: Option<&TrackNod
         for axis in &axes {
             for from_center in [true, false] {
                 let offset = |d: f64, b: bool| {
-                    add(scale(*axis, if b { 0.0 } else if from_center { -d } else { d }), bottom_centre)
+                    add(
+                        scale(
+                            *axis,
+                            if b {
+                                0.0
+                            } else if from_center {
+                                -d
+                            } else {
+                                d
+                            },
+                        ),
+                        bottom_centre,
+                    )
                 };
                 let make = |b: bool| {
                     DiscoveredLocation::new(view.dimension, offset(0.5, b))
@@ -267,7 +302,11 @@ pub fn track_ends(view: &TrackView, linear: bool, connected_to: Option<&TrackNod
         let offset = |d: f64, b: bool| {
             let i = usize::from(!b);
             if d == 1.0 {
-                [f64::from(bc.be_positions[i][0]), f64::from(bc.be_positions[i][1]), f64::from(bc.be_positions[i][2])]
+                [
+                    f64::from(bc.be_positions[i][0]),
+                    f64::from(bc.be_positions[i][1]),
+                    f64::from(bc.be_positions[i][2]),
+                ]
             } else {
                 bc.starts[i]
             }
@@ -277,7 +316,10 @@ pub fn track_ends(view: &TrackView, linear: bool, connected_to: Option<&TrackNod
             let i = usize::from(!b);
             DiscoveredLocation::new(view.dimension, offset(0.5, b))
                 .via_turn(Some(bc.clone()))
-                .materials(curve_material(offset(0.0, b)), curve_material(offset(1.0, b)))
+                .materials(
+                    curve_material(offset(0.0, b)),
+                    curve_material(offset(1.0, b)),
+                )
                 .with_normal(bc.normals[i])
                 .with_direction(None)
                 .with_y_offset(bc.y_offset_at(offset(0.5, b)))
@@ -321,11 +363,20 @@ pub struct WorldAsk<'a> {
 /// `TrackPlacement.placeTracks`: the cells `info` extends each end over (`extent + 1` when there is a curve), then
 /// the curve ends, and the track items it takes. `shape1`/`shape2` are the shapes at the two ends (a clicked
 /// track's, or the one chosen for a block being placed).
-pub fn plan_tracks(info: &PlacementInfo, shape1: TrackShape, shape2: TrackShape, ask: &WorldAsk) -> Plan {
+pub fn plan_tracks(
+    info: &PlacementInfo,
+    shape1: TrackShape,
+    shape2: TrackShape,
+    ask: &WorldAsk,
+) -> Plan {
     let mut blocks = Vec::new();
     let mut required = 0;
     for first in [true, false] {
-        let extent = if first { info.end1_extent } else { info.end2_extent };
+        let extent = if first {
+            info.end1_extent
+        } else {
+            info.end2_extent
+        };
         let axis = if first { info.axis1 } else { info.axis2 };
         let pos = if first { info.pos1 } else { info.pos2 };
         let mut shape = if first { shape1 } else { shape2 };
@@ -334,7 +385,11 @@ pub fn plan_tracks(info: &PlacementInfo, shape1: TrackShape, shape2: TrackShape,
             TrackShape::Tn | TrackShape::Ts => TrackShape::Zo,
             other => other,
         };
-        let count = if info.curve.is_some() { extent + 1 } else { extent };
+        let count = if info.curve.is_some() {
+            extent + 1
+        } else {
+            extent
+        };
         for i in 0..count {
             let by = block_containing(scale(axis, f64::from(i)));
             let at = [pos[0] + by[0], pos[1] + by[1], pos[2] + by[2]];
@@ -351,7 +406,11 @@ pub fn plan_tracks(info: &PlacementInfo, shape1: TrackShape, shape2: TrackShape,
                 be = false;
             }
             if can_place {
-                blocks.push(PlannedBlock { pos: at, shape: put, has_be: be });
+                blocks.push(PlannedBlock {
+                    pos: at,
+                    shape: put,
+                    has_be: be,
+                });
             }
         }
     }
@@ -359,15 +418,26 @@ pub fn plan_tracks(info: &PlacementInfo, shape1: TrackShape, shape2: TrackShape,
         // The block the cells just set (`stateAtPos`, read after the loop), else the track already there, else the
         // end's own shape as it was clicked.
         for (target, shape) in [(info.target_pos1, shape1), (info.target_pos2, shape2)] {
-            let planned = blocks.iter().rev().find(|b| b.pos == target).map(|b| b.shape);
+            let planned = blocks
+                .iter()
+                .rev()
+                .find(|b| b.pos == target)
+                .map(|b| b.shape);
             let shape = planned.or_else(|| (ask.track_at)(target)).unwrap_or(shape);
-            blocks.push(PlannedBlock { pos: target, shape, has_be: true });
+            blocks.push(PlannedBlock {
+                pos: target,
+                shape,
+                has_be: true,
+            });
         }
         if !ask.already_connected {
             required += (curve.segment_count() as i32 + 1) / 2;
         }
     }
-    Plan { blocks, required_tracks: required }
+    Plan {
+        blocks,
+        required_tracks: required,
+    }
 }
 
 /// `TrackBlockEntity.removeConnection`: whether the block lets go of its block entity (`HAS_BE` false) once the last
@@ -393,7 +463,12 @@ mod tests {
     use crate::rules::trains::bezier::BezierConnection;
     use crate::rules::trains::placement::{PlacementInput, try_connect};
 
-    fn view<'a>(pos: Pos, shape: TrackShape, has_be: bool, curves: &'a [BezierConnection]) -> TrackView<'a> {
+    fn view<'a>(
+        pos: Pos,
+        shape: TrackShape,
+        has_be: bool,
+        curves: &'a [BezierConnection],
+    ) -> TrackView<'a> {
         TrackView {
             pos,
             shape,
@@ -423,17 +498,32 @@ mod tests {
         let top = |p: Pos| p == ledge;
         let none = |_: Pos| false;
         // At (4, 64, 4) a Z track next to a sturdy block to its north (-z) with air above climbs north.
-        assert_eq!(slope_fix(TrackShape::Zo, [4, 64, 4], &top, &none), TrackShape::An);
+        assert_eq!(
+            slope_fix(TrackShape::Zo, [4, 64, 4], &top, &none),
+            TrackShape::An
+        );
         // A sturdy block above the ledge keeps it flat.
         let roof = |p: Pos| p == [4, 65, 3];
-        assert_eq!(slope_fix(TrackShape::Zo, [4, 64, 4], &top, &roof), TrackShape::Zo);
+        assert_eq!(
+            slope_fix(TrackShape::Zo, [4, 64, 4], &top, &roof),
+            TrackShape::Zo
+        );
         // Diagonals never climb (their axis is longer than one).
-        assert_eq!(slope_fix(TrackShape::Pd, [4, 64, 4], &top, &none), TrackShape::Pd);
+        assert_eq!(
+            slope_fix(TrackShape::Pd, [4, 64, 4], &top, &none),
+            TrackShape::Pd
+        );
         // The east side of an X track.
         let east = |p: Pos| p == [5, 64, 4];
-        assert_eq!(slope_fix(TrackShape::Xo, [4, 64, 4], &east, &none), TrackShape::Ae);
+        assert_eq!(
+            slope_fix(TrackShape::Xo, [4, 64, 4], &east, &none),
+            TrackShape::Ae
+        );
         let west = |p: Pos| p == [3, 64, 4];
-        assert_eq!(slope_fix(TrackShape::Xo, [4, 64, 4], &west, &none), TrackShape::Aw);
+        assert_eq!(
+            slope_fix(TrackShape::Xo, [4, 64, 4], &west, &none),
+            TrackShape::Aw
+        );
     }
 
     #[test]
@@ -483,15 +573,30 @@ mod tests {
         let xs: Vec<f64> = straight.iter().map(|l| l.loc.location()[0]).collect();
         assert!(xs.contains(&1.0) && xs.contains(&0.0), "{xs:?}");
         let cross = track_ends(&view([0, 64, 0], TrackShape::CrO, false, &[]), false, None);
-        assert_eq!(cross.len(), 8, "two axes, each a centre end and a side end for both ways");
+        assert_eq!(
+            cross.len(),
+            8,
+            "two axes, each a centre end and a side end for both ways"
+        );
         // From one end only the others are given.
         let from = straight[0].loc.clone();
-        let other = track_ends(&view([0, 64, 0], TrackShape::Xo, false, &[]), false, Some(&from));
+        let other = track_ends(
+            &view([0, 64, 0], TrackShape::Xo, false, &[]),
+            false,
+            Some(&from),
+        );
         assert_eq!(other.len(), 1);
         assert_ne!(other[0].loc, from);
         // Not reached from a point that is not one of its ends.
         let far = TrackNodeLocation::new([50.0, 64.0, 50.0], 0);
-        assert!(track_ends(&view([0, 64, 0], TrackShape::Xo, false, &[]), false, Some(&far)).is_empty());
+        assert!(
+            track_ends(
+                &view([0, 64, 0], TrackShape::Xo, false, &[]),
+                false,
+                Some(&far)
+            )
+            .is_empty()
+        );
     }
 
     fn curve() -> (BezierConnection, PlacementInfo) {
@@ -500,7 +605,12 @@ mod tests {
         let a1 = [1.0, 0.0, 0.0];
         let a2 = [0.0, 0.0, 1.0];
         let input = PlacementInput {
-            from: ConnectingFrom { pos: [0, 64, 0], axis: a1, normal: [0.0, 1.0, 0.0], end: c1(a1) },
+            from: ConnectingFrom {
+                pos: [0, 64, 0],
+                axis: a1,
+                normal: [0.0, 1.0, 0.0],
+                end: c1(a1),
+            },
             original_has_be: true,
             pos2: [9, 64, 9],
             axis2: a2,
@@ -523,18 +633,36 @@ mod tests {
     #[test]
     fn a_ninety_degree_turn_is_planned_with_its_ends_and_cost() {
         let (bc, info) = curve();
-        let ask = WorldAsk { can_replace: &|_| true, track_at: &|_| None, already_connected: false };
+        let ask = WorldAsk {
+            can_replace: &|_| true,
+            track_at: &|_| None,
+            already_connected: false,
+        };
         let plan = plan_tracks(&info, TrackShape::Xo, TrackShape::Zo, &ask);
         let ends: Vec<_> = plan.blocks.iter().filter(|b| b.has_be).collect();
         assert_eq!(ends.len(), 2);
         assert_eq!(ends[0].pos, info.target_pos1);
         assert_eq!(ends[1].pos, info.target_pos2);
         let cells = (info.end1_extent + 1 + info.end2_extent + 1) as usize;
-        assert_eq!(plan.blocks.len(), cells + 2, "the cells then the two ends (the ends repeat their cell)");
-        assert_eq!(plan.required_tracks, cells as i32 + (bc.segment_count() as i32 + 1) / 2);
+        assert_eq!(
+            plan.blocks.len(),
+            cells + 2,
+            "the cells then the two ends (the ends repeat their cell)"
+        );
+        assert_eq!(
+            plan.required_tracks,
+            cells as i32 + (bc.segment_count() as i32 + 1) / 2
+        );
         // An existing connection costs nothing more for the curve.
-        let ask = WorldAsk { can_replace: &|_| true, track_at: &|_| None, already_connected: true };
-        assert_eq!(plan_tracks(&info, TrackShape::Xo, TrackShape::Zo, &ask).required_tracks, cells as i32);
+        let ask = WorldAsk {
+            can_replace: &|_| true,
+            track_at: &|_| None,
+            already_connected: true,
+        };
+        assert_eq!(
+            plan_tracks(&info, TrackShape::Xo, TrackShape::Zo, &ask).required_tracks,
+            cells as i32
+        );
         // Existing track in the way crosses rather than costs.
         let ask = WorldAsk {
             can_replace: &|p| p != info.pos1,
@@ -543,35 +671,70 @@ mod tests {
         };
         let plan = plan_tracks(&info, TrackShape::Xo, TrackShape::Zo, &ask);
         assert_eq!(plan.blocks[0].shape, TrackShape::CrO);
-        assert_eq!(plan.required_tracks, cells as i32 - 1 + (bc.segment_count() as i32 + 1) / 2);
+        assert_eq!(
+            plan.required_tracks,
+            cells as i32 - 1 + (bc.segment_count() as i32 + 1) / 2
+        );
     }
 
     #[test]
     fn a_portal_shape_becomes_a_plain_one() {
         let (_, info) = curve();
-        let ask = WorldAsk { can_replace: &|_| true, track_at: &|_| None, already_connected: false };
+        let ask = WorldAsk {
+            can_replace: &|_| true,
+            track_at: &|_| None,
+            already_connected: false,
+        };
         let plan = plan_tracks(&info, TrackShape::Te, TrackShape::Tn, &ask);
-        assert!(plan.blocks.iter().all(|b| matches!(b.shape, TrackShape::Xo | TrackShape::Zo)));
+        assert!(
+            plan.blocks
+                .iter()
+                .all(|b| matches!(b.shape, TrackShape::Xo | TrackShape::Zo))
+        );
     }
 
     #[test]
     fn a_curve_ends_up_in_the_graph_through_its_ends() {
         let (bc, _) = curve();
         let curves = [bc.clone()];
-        let ends = track_ends(&view(bc.be_positions[0], TrackShape::Xo, true, &curves), false, None);
+        let ends = track_ends(
+            &view(bc.be_positions[0], TrackShape::Xo, true, &curves),
+            false,
+            None,
+        );
         // The straight's two ends plus the curve's two.
         assert_eq!(ends.len(), 4);
         assert_eq!(ends.iter().filter(|l| l.turn.is_some()).count(), 2);
         // Linear walks leave the curve out.
-        assert_eq!(track_ends(&view(bc.be_positions[0], TrackShape::Xo, true, &curves), true, None).len(), 2);
+        assert_eq!(
+            track_ends(
+                &view(bc.be_positions[0], TrackShape::Xo, true, &curves),
+                true,
+                None
+            )
+            .len(),
+            2
+        );
     }
 
     #[test]
     fn every_placement_error_has_its_english() {
         use crate::rules::trains::placement::PlacementError::*;
         for e in [
-            SecondPoint, TooFar, OriginalMissing, TurnStart, Perpendicular, AscendingSCurve, TooSharp, SlopeTurn,
-            OpposingSlopes, LeaveSlopeAscending, LeaveSlopeDescending, TooSteep, Turn90, NotEnoughTracks,
+            SecondPoint,
+            TooFar,
+            OriginalMissing,
+            TurnStart,
+            Perpendicular,
+            AscendingSCurve,
+            TooSharp,
+            SlopeTurn,
+            OpposingSlopes,
+            LeaveSlopeAscending,
+            LeaveSlopeDescending,
+            TooSteep,
+            Turn90,
+            NotEnoughTracks,
             NotEnoughPavement,
         ] {
             assert!(!message_text(e.key()).is_empty(), "{}", e.key());
@@ -590,7 +753,11 @@ mod tests {
     fn a_broken_curve_drops_every_other_sleeper() {
         let (bc, _) = curve();
         let points = drop_points(&bc);
-        assert_eq!(points.len(), bc.segment_count().div_ceil(2), "even indexes below the count");
+        assert_eq!(
+            points.len(),
+            bc.segment_count().div_ceil(2),
+            "even indexes below the count"
+        );
         assert!(points.iter().all(|(_, girders)| *girders == 0));
     }
 }

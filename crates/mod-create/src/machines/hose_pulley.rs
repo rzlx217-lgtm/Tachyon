@@ -25,6 +25,14 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    CustomBlockFluidsEvent, CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent,
+    Flow, Hooks, Host, LevelHost, ModBlockEntity, NativeFluidAction, NativeFluidDrain,
+    NativeFluidStack, NativeFluidTankView, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::rules::hose_pulley::{
     self as rules, Cell, Change, Config, Drainer, Edit, Filler, Level, Motion, Tank,
@@ -32,13 +40,6 @@ use create_kinetics::rules::hose_pulley::{
 use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::rules::saw::horizontal_direction;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, CustomBlockFluidsEvent,
-    CustomFluidDrainEvent, CustomFluidFillEvent, CustomFluidTanksEvent, Flow, Hooks, Host, LevelHost,
-    ModBlockEntity, NativeFluidAction, NativeFluidDrain, NativeFluidStack, NativeFluidTankView,
-    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use crate::{kinetic, util};
 
@@ -87,17 +88,21 @@ type Key = (String, Pos);
 static STATES: Mutex<Option<HashMap<Key, Behaviours>>> = Mutex::new(None);
 
 fn with_states<R>(f: impl FnOnce(&mut HashMap<Key, Behaviours>) -> R) -> R {
-    let mut guard = STATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = STATES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(HashMap::new))
 }
 
 /// Takes the pulley's behaviours out of the table (never hold the table across a call into the
 /// game: placing a block runs hooks again); put them back with [`give`].
 fn take(dimension: &str, pos: Pos, cfg: &Config) -> Behaviours {
-    with_states(|states| states.remove(&(dimension.to_owned(), pos))).unwrap_or_else(|| Behaviours {
-        drainer: Drainer::new(pos, cfg),
-        filler: Filler::new(cfg),
-        seen: 0,
+    with_states(|states| states.remove(&(dimension.to_owned(), pos))).unwrap_or_else(|| {
+        Behaviours {
+            drainer: Drainer::new(pos, cfg),
+            filler: Filler::new(cfg),
+            seen: 0,
+        }
     })
 }
 
@@ -111,14 +116,21 @@ fn give(dimension: &str, pos: Pos, behaviours: Behaviours) {
 
 /// The fluid a block of this name is the liquid block of.
 fn liquid(name: &str) -> bool {
-    matches!(name, "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate")
+    matches!(
+        name,
+        "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate"
+    )
 }
 
 /// Blocks that hold water as their fluid state and have no collision of their own.
 fn wet(name: &str) -> bool {
     matches!(
         name,
-        "minecraft:kelp" | "minecraft:kelp_plant" | "minecraft:seagrass" | "minecraft:tall_seagrass" | "minecraft:bubble_column"
+        "minecraft:kelp"
+            | "minecraft:kelp_plant"
+            | "minecraft:seagrass"
+            | "minecraft:tall_seagrass"
+            | "minecraft:bubble_column"
     )
 }
 
@@ -133,7 +145,13 @@ fn replaceable_by_fluid(host: &dyn Host, pos: Pos, name: &str) -> bool {
         || path.ends_with("_hanging_sign")
         || matches!(
             path,
-            "ladder" | "sugar_cane" | "bubble_column" | "nether_portal" | "end_portal" | "end_gateway" | "structure_void"
+            "ladder"
+                | "sugar_cane"
+                | "bubble_column"
+                | "nether_portal"
+                | "end_portal"
+                | "end_gateway"
+                | "structure_void"
         )
     {
         return false;
@@ -149,7 +167,8 @@ struct World<'a> {
 
 impl Level for World<'_> {
     fn loaded(&self, pos: Pos) -> bool {
-        self.host.chunk_is_loaded(self.dimension, [pos[0] >> 4, pos[2] >> 4])
+        self.host
+            .chunk_is_loaded(self.dimension, [pos[0] >> 4, pos[2] >> 4])
     }
 
     fn cell(&self, pos: Pos) -> Cell {
@@ -163,13 +182,17 @@ impl Level for World<'_> {
             return Cell::Liquid { fluid: name, level };
         }
         if wet(&name) {
-            return Cell::Wet { fluid: "minecraft:water".to_owned() };
+            return Cell::Wet {
+                fluid: "minecraft:water".to_owned(),
+            };
         }
         if let Some(logged) = self.host.block_property(pos, "waterlogged") {
             return Cell::Waterlogged(logged == "true");
         }
         let replaceable_by_fluid = replaceable_by_fluid(self.host, pos, &name);
-        Cell::Other { replaceable_by_fluid }
+        Cell::Other {
+            replaceable_by_fluid,
+        }
     }
 
     fn ultra_warm(&self) -> bool {
@@ -185,11 +208,19 @@ struct Editor<'a> {
 
 impl Level for Editor<'_> {
     fn loaded(&self, pos: Pos) -> bool {
-        World { host: &*self.host, dimension: self.dimension }.loaded(pos)
+        World {
+            host: &*self.host,
+            dimension: self.dimension,
+        }
+        .loaded(pos)
     }
 
     fn cell(&self, pos: Pos) -> Cell {
-        World { host: &*self.host, dimension: self.dimension }.cell(pos)
+        World {
+            host: &*self.host,
+            dimension: self.dimension,
+        }
+        .cell(pos)
     }
 
     fn ultra_warm(&self) -> bool {
@@ -229,12 +260,23 @@ impl Edit for Editor<'_> {
     }
 
     fn effect(&mut self, pos: Pos, fluid: &str, fill_sound: bool) {
-        let sound = if fill_sound { fluid_rules::fill_sound(fluid) } else { fluid_rules::empty_sound(fluid) };
-        self.host.play_sound(sound, util::centre(pos), BLOCKS, 0.3, 1.0);
+        let sound = if fill_sound {
+            fluid_rules::fill_sound(fluid)
+        } else {
+            fluid_rules::empty_sound(fluid)
+        };
+        self.host
+            .play_sound(sound, util::centre(pos), BLOCKS, 0.3, 1.0);
     }
 
     fn evaporates(&mut self, pos: Pos) {
-        self.host.play_sound("minecraft:block.fire.extinguish", util::centre(pos), BLOCKS, 0.5, 2.6);
+        self.host.play_sound(
+            "minecraft:block.fire.extinguish",
+            util::centre(pos),
+            BLOCKS,
+            0.5,
+            2.6,
+        );
     }
 }
 
@@ -285,14 +327,23 @@ fn tank_of(nbt: &Compound) -> Tank {
     if fluid.is_empty() || fluid == "minecraft:empty" || amount <= 0 {
         Tank::default()
     } else {
-        Tank { fluid: Some(fluid), amount }
+        Tank {
+            fluid: Some(fluid),
+            amount,
+        }
     }
 }
 
 fn tank_tag(tank: &Tank) -> Tag {
     let mut tag = Compound::new();
-    tag.insert("id".into(), Tag::String(tank.fluid.as_deref().unwrap_or("minecraft:empty").into()));
-    tag.insert("amount".into(), Tag::Int(if tank.is_empty() { 0 } else { tank.amount }));
+    tag.insert(
+        "id".into(),
+        Tag::String(tank.fluid.as_deref().unwrap_or("minecraft:empty").into()),
+    );
+    tag.insert(
+        "amount".into(),
+        Tag::Int(if tank.is_empty() { 0 } else { tank.amount }),
+    );
     Tag::Compound(tag)
 }
 
@@ -351,7 +402,9 @@ impl Hose {
         let cfg = cfg();
         let mut behaviours = take(dimension, pos, &cfg);
         let drainable = if tank.is_empty() {
-            behaviours.drainer.drainable(&World { host, dimension }, &cfg, root)
+            behaviours
+                .drainer
+                .drainable(&World { host, dimension }, &cfg, root)
         } else {
             None
         };
@@ -359,7 +412,11 @@ impl Hose {
         let held = rules::shown(&tank, None);
         let mut views = vec![NativeFluidTankView {
             tank: 0,
-            content: held.map(|(fluid, amount)| NativeFluidStack { fluid, amount, components: Compound::new() }),
+            content: held.map(|(fluid, amount)| NativeFluidStack {
+                fluid,
+                amount,
+                components: Compound::new(),
+            }),
             capacity: rules::TANK_CAPACITY,
             can_fill: true,
             can_drain: true,
@@ -368,7 +425,11 @@ impl Hose {
         if let Some(fluid) = drainable {
             views.push(NativeFluidTankView {
                 tank: 1,
-                content: Some(NativeFluidStack { fluid, amount: rules::BUCKET, components: Compound::new() }),
+                content: Some(NativeFluidStack {
+                    fluid,
+                    amount: rules::BUCKET,
+                    components: Compound::new(),
+                }),
                 capacity: rules::BUCKET,
                 can_fill: false,
                 can_drain: true,
@@ -448,7 +509,11 @@ impl Hooks for Hose {
                 let current = motion.offset_at(previous, now as f64);
                 rules::speed_changed(current, rpm, &free)
             };
-            motion = Motion { offset, time: now, moving };
+            motion = Motion {
+                offset,
+                time: now,
+                moving,
+            };
             if reset {
                 behaviours.drainer.reset(&cfg);
                 behaviours.filler.reset(&cfg);
@@ -466,11 +531,19 @@ impl Hooks for Hose {
                 let current = motion.offset_at(rpm, now as f64);
                 let (next, moving) = rules::tick(current, true, speed, rpm == 0.0, &free);
                 if !moving {
-                    motion = Motion { offset: next, time: now + 1, moving: false };
+                    motion = Motion {
+                        offset: next,
+                        time: now + 1,
+                        moving: false,
+                    };
                     sync |= write_motion(event.entity, &motion);
                 }
             } else if now.rem_euclid(LAZY) == 0 && rules::restarts(motion.offset, rpm, &free) {
-                motion = Motion { offset: motion.offset, time: now, moving: true };
+                motion = Motion {
+                    offset: motion.offset,
+                    time: now,
+                    moving: true,
+                };
                 behaviours.drainer.reset(&cfg);
                 behaviours.filler.reset(&cfg);
                 sync |= write_motion(event.entity, &motion);
@@ -479,7 +552,10 @@ impl Hooks for Hose {
 
         // The behaviours' own ticks (searching, validating).
         {
-            let world = World { host: &*host, dimension };
+            let world = World {
+                host: &*host,
+                dimension,
+            };
             behaviours.drainer.tick(&world, &cfg);
             behaviours.filler.tick(&world, &cfg);
         }
@@ -496,7 +572,10 @@ impl Hooks for Hose {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if entity.id != ID {
             return None;
@@ -516,7 +595,10 @@ impl Hooks for Hose {
         if event.block != ID {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let rpm = kinetic::speed(event.entity);
@@ -566,7 +648,11 @@ impl Hooks for Hose {
     }
 
     /// `createRenderBoundingBox`: the hose hangs below the pulley.
-    fn block_entity_render_bounding_box(&self, host: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        host: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != ID {
             return;
         }
@@ -588,7 +674,9 @@ impl Hooks for Hose {
             return None;
         }
         let facing = horizontal_direction(event.context.yaw).opposite();
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// The Wrench (`IWrenchable.getRotatedBlockState`): a click on the top or bottom turns the
@@ -617,7 +705,11 @@ impl Hooks for Hose {
         }
     }
 
-    fn custom_fluid_tanks(&self, host: &dyn Host, event: &mut CustomFluidTanksEvent) -> Option<Vec<NativeFluidTankView>> {
+    fn custom_fluid_tanks(
+        &self,
+        host: &dyn Host,
+        event: &mut CustomFluidTanksEvent,
+    ) -> Option<Vec<NativeFluidTankView>> {
         if host.block(event.pos) != ID {
             return None;
         }
@@ -629,7 +721,11 @@ impl Hooks for Hose {
     }
 
     /// `HosePulleyFluidHandler.fill`.
-    fn custom_fluid_fill(&self, host: &mut dyn Host, event: &mut CustomFluidFillEvent<'_>) -> Option<i32> {
+    fn custom_fluid_fill(
+        &self,
+        host: &mut dyn Host,
+        event: &mut CustomFluidFillEvent<'_>,
+    ) -> Option<i32> {
         let pos = event.pos;
         if host.block(pos) != ID {
             return None;
@@ -649,7 +745,10 @@ impl Hooks for Hose {
         let before = tank.clone();
         let mut behaviours = take(dimension, pos, &cfg);
         let accepted = {
-            let mut editor = Editor { host: &mut *host, dimension };
+            let mut editor = Editor {
+                host: &mut *host,
+                dimension,
+            };
             rules::handler_fill(
                 &mut tank,
                 &mut behaviours.drainer,
@@ -671,7 +770,11 @@ impl Hooks for Hose {
     }
 
     /// `HosePulleyFluidHandler.drain`.
-    fn custom_fluid_drain(&self, host: &mut dyn Host, event: &mut CustomFluidDrainEvent<'_>) -> Option<NativeFluidStack> {
+    fn custom_fluid_drain(
+        &self,
+        host: &mut dyn Host,
+        event: &mut CustomFluidDrainEvent<'_>,
+    ) -> Option<NativeFluidStack> {
         let pos = event.pos;
         if host.block(pos) != ID {
             return None;
@@ -697,7 +800,10 @@ impl Hooks for Hose {
         let before = tank.clone();
         let mut behaviours = take(dimension, pos, &cfg);
         let given = {
-            let mut editor = Editor { host: &mut *host, dimension };
+            let mut editor = Editor {
+                host: &mut *host,
+                dimension,
+            };
             rules::handler_drain(
                 &mut tank,
                 &mut behaviours.drainer,
@@ -715,6 +821,10 @@ impl Hooks for Hose {
         if tank != before {
             store_tank(host, pos, &tank);
         }
-        given.map(|(fluid, amount)| NativeFluidStack { fluid, amount, components: Compound::new() })
+        given.map(|(fluid, amount)| NativeFluidStack {
+            fluid,
+            amount,
+            components: Compound::new(),
+        })
     }
 }

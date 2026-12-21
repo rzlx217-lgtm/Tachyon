@@ -32,7 +32,12 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// The decision for this click, read from either side's own level.
-fn decide(host: &dyn mod_api::Host, stack: &mod_api::ItemStack, pos: Pos, face: [i32; 3]) -> Option<(String, Outcome)> {
+fn decide(
+    host: &dyn mod_api::Host,
+    stack: &mod_api::ItemStack,
+    pos: Pos,
+    face: [i32; 3],
+) -> Option<(String, Outcome)> {
     let item = stack.item().id(host);
     if !rules::is_operator(&item) {
         return None;
@@ -41,22 +46,35 @@ fn decide(host: &dyn mod_api::Host, stack: &mod_api::ItemStack, pos: Pos, face: 
     let clicked = level.block_state(host, pos)?;
     let facts = host.block_states();
     let block = clicked.block().id(host);
-    let slope = facts.property(mod_api::BlockStateRecord::from(&clicked), "slope").ok().flatten();
+    let slope = facts
+        .property(mod_api::BlockStateRecord::from(&clicked), "slope")
+        .ok()
+        .flatten();
     let operates = rules::operates_on(&block, slope.as_deref());
     let lifted = [pos[0], pos[1] + 2, pos[2]];
     // A position the side doesn't hold counts as taken.
-    let free = level.block_state(host, lifted).is_some_and(|state| facts.replaceable(state).unwrap_or(false));
+    let free = level
+        .block_state(host, lifted)
+        .is_some_and(|state| facts.replaceable(state).unwrap_or(false));
     let outcome = rules::decide(pos, Dir::from_normal(face) == Some(Dir::Up), operates, free)?;
     Some((item, outcome))
 }
 
 /// The placed block's state: its default, with the press facing the player and the Deployer as its own placement
 /// sets it (`DirectionalAxisKineticBlock`).
-fn state_of(host: &dyn mod_api::Host, item: &str, rotation: [f32; 2], sneaking: bool) -> Option<mod_api::BlockState> {
+fn state_of(
+    host: &dyn mod_api::Host,
+    item: &str,
+    rotation: [f32; 2],
+    sneaking: bool,
+) -> Option<mod_api::BlockState> {
     let default = host.block_state_id(item)?;
     let facts = host.block_states();
     let set = |state: mod_api::BlockState, key: &str, value: &str| -> Option<mod_api::BlockState> {
-        facts.with(mod_api::BlockStateRecord::from(&state), key, value).ok().map(Into::into)
+        facts
+            .with(mod_api::BlockStateRecord::from(&state), key, value)
+            .ok()
+            .map(Into::into)
     };
     let [yaw, pitch] = rotation;
     match item {
@@ -66,7 +84,11 @@ fn state_of(host: &dyn mod_api::Host, item: &str, rotation: [f32; 2], sneaking: 
             let horizontal = deployer_rules::horizontal_direction(yaw);
             let (facing, along_first) = deployer_rules::placement(look, horizontal, sneaking);
             let state = set(default, "facing", facing.name())?;
-            set(state, "axis_along_first", if along_first { "true" } else { "false" })
+            set(
+                state,
+                "axis_along_first",
+                if along_first { "true" } else { "false" },
+            )
         }
         _ => Some(default),
     }
@@ -95,10 +117,15 @@ fn place_on_server(
     event: &mut mod_api::UseOnEvent<'_>,
 ) -> Option<mod_api::InteractionResult> {
     let (item, outcome) = decide(&*host, event.stack, event.pos, event.face)?;
-    let Outcome::Lifted(at) = outcome else { return Some(mod_api::InteractionResult::Fail) };
+    let Outcome::Lifted(at) = outcome else {
+        return Some(mod_api::InteractionResult::Fail);
+    };
     let player = host.player(event.player)?;
     // `Player.mayBuild`: an adventure or spectator player builds nothing.
-    if matches!(player.game_mode(&*host), Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)) {
+    if matches!(
+        player.game_mode(&*host),
+        Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)
+    ) {
         return Some(mod_api::InteractionResult::Fail);
     }
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
@@ -110,8 +137,19 @@ fn place_on_server(
     }
     // `BlockItem.place`: the place sound at `(volume + 1) / 2` and `pitch * 0.8`, `SoundSource.BLOCKS`.
     if let Some(sound) = host.block_states().sound(state) {
-        let centre = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
-        level.play_sound(host, &sound.place, centre, mod_api::SoundSource::Blocks, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
+        let centre = [
+            f64::from(at[0]) + 0.5,
+            f64::from(at[1]) + 0.5,
+            f64::from(at[2]) + 0.5,
+        ];
+        level.play_sound(
+            host,
+            &sound.place,
+            centre,
+            mod_api::SoundSource::Blocks,
+            (sound.volume + 1.0) / 2.0,
+            sound.pitch * 0.8,
+        );
     }
     // `itemstack.consume(1, player)`: nothing taken in creative.
     if player.game_mode(&*host) != Some(mod_api::GameMode::Creative) {
@@ -120,7 +158,9 @@ fn place_on_server(
             mod_api::Hand::Off => mod_api::EquipmentSlot::OffHand,
         };
         if let Some(living) = host.living(player.entity()) {
-            let rest = living.equipment(&*host, slot).and_then(|held| held.shrink(1));
+            let rest = living
+                .equipment(&*host, slot)
+                .and_then(|held| held.shrink(1));
             let _ = living.set_equipment(host, slot, rest);
         }
     }

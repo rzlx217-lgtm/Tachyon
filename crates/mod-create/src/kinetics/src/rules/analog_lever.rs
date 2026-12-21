@@ -171,7 +171,17 @@ mod tests {
 
     #[test]
     fn shapes_are_vanillas_lever_boxes() {
-        assert_eq!(shape("floor", "north"), [5.0 / 16.0, 0.0, 4.0 / 16.0, 11.0 / 16.0, 6.0 / 16.0, 12.0 / 16.0]);
+        assert_eq!(
+            shape("floor", "north"),
+            [
+                5.0 / 16.0,
+                0.0,
+                4.0 / 16.0,
+                11.0 / 16.0,
+                6.0 / 16.0,
+                12.0 / 16.0
+            ]
+        );
         assert_eq!(shape("floor", "east")[0], 4.0 / 16.0);
         assert_eq!(shape("wall", "north")[2], 10.0 / 16.0);
         assert_eq!(shape("wall", "east")[3], 6.0 / 16.0);

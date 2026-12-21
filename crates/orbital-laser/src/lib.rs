@@ -33,8 +33,8 @@ use horizon_mod_sdk::{
     input::{self, Event},
     ui,
 };
-use sdk::{chat, game, log, render, storage, world};
 use lasers::{LASERS, is_ship};
+use sdk::{chat, game, log, render, storage, world};
 use strike::{APPROACHES, ARRIVALS, Act, COLOUR_RGB, COLOURS, FIRE, Target};
 
 const DESIGNATOR: &str = "orbital:laser_designator";
@@ -220,7 +220,11 @@ fn knockback(from: [f64; 3], at: [f64; 3], out: f32, up: f32, reach: f32) -> Opt
         return None;
     }
     // (straight out from under the middle; right under it, any way)
-    let (ux, uz) = if d > 0.5 { ((dx / d) as f32, (dz / d) as f32) } else { (0.0, 1.0) };
+    let (ux, uz) = if d > 0.5 {
+        ((dx / d) as f32, (dz / d) as f32)
+    } else {
+        (0.0, 1.0)
+    };
     Some([ux * out * k, up * (0.35 + 0.65 * k.min(1.0)), uz * out * k])
 }
 impl Strike {
@@ -232,15 +236,22 @@ impl Strike {
         meter::spend(out.len() as u64 * (100 + 30 * depth));
         // (and what it made: the work of a stage that counts little of itself shows in the runs and commands it gives,
         // so the rest of the tick waits for it)
-        let made: u64 = out.iter().map(|(_, a)| match a {
-            Act::Blocks(b) => 1_000 * b.runs.len() as u64,
-            Act::Cmd(_) | Act::Spare(_) => 1_000,
-            _ => 0,
-        }).sum();
+        let made: u64 = out
+            .iter()
+            .map(|(_, a)| match a {
+                Act::Blocks(b) => 1_000 * b.runs.len() as u64,
+                Act::Cmd(_) | Act::Spare(_) => 1_000,
+                _ => 0,
+            })
+            .sum();
         meter::spend(made);
         for (t, act) in out {
             self.given += 1;
-            self.more.push(Given { t, seq: self.given, act });
+            self.more.push(Given {
+                t,
+                seq: self.given,
+                act,
+            });
         }
         // (a stage counts as some work however little of it it counts itself: `meter`)
         let own = meter::spent().saturating_sub(before);
@@ -248,14 +259,20 @@ impl Strike {
     }
     /// When what falls due next does: the plan's next act or a stage's.
     fn next_due(&self) -> Option<f32> {
-        match (self.plan.get(self.next).map(|e| e.0), self.more.peek().map(|g| g.t)) {
+        match (
+            self.plan.get(self.next).map(|e| e.0),
+            self.more.peek().map(|g| g.t),
+        ) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
     }
     /// What falls due next, taken: the plan's first when the two are due together.
     fn take_due(&mut self) -> Option<(f32, Act)> {
-        let from_plan = match (self.plan.get(self.next).map(|e| e.0), self.more.peek().map(|g| g.t)) {
+        let from_plan = match (
+            self.plan.get(self.next).map(|e| e.0),
+            self.more.peek().map(|g| g.t),
+        ) {
             (Some(a), Some(b)) => a <= b,
             (Some(_), None) => true,
             (None, Some(_)) => false,
@@ -414,16 +431,51 @@ thread_local! {
 }
 pub(crate) fn trace(what: &str) {
     if TRACE.with(std::cell::Cell::get) {
-        log::write(log::Level::Info, &format!("fuel: {what} (meter {:.2}M)", meter::spent() as f64 / 1e6));
+        log::write(
+            log::Level::Info,
+            &format!("fuel: {what} (meter {:.2}M)", meter::spent() as f64 / 1e6),
+        );
     }
 }
 
 impl Orbital {
     /// The mod's state with these settings, nothing under way.
     fn new(settings: Settings) -> Orbital {
-        let Settings { laser, terrain, hud, approach, arrival, page, colours, fly, blast_alt, fast, impact, knock, follow, follow_distance, seed_lock, impact_style, carry_turn } = settings;
+        let Settings {
+            laser,
+            terrain,
+            hud,
+            approach,
+            arrival,
+            page,
+            colours,
+            fly,
+            blast_alt,
+            fast,
+            impact,
+            knock,
+            follow,
+            follow_distance,
+            seed_lock,
+            impact_style,
+            carry_turn,
+        } = settings;
         Orbital {
-            passes: [PASS_OWN[0], PASS_OWN[1], PASS_OWN[2], PASS_OWN[3], PASS_OWN[4], payload_pass(fast), nuke_pass(fast), rod_pass(fast), supercell_pass(fast), hurricane_pass(fast), PASS_OWN[0], PASS_OWN[0], tsunami_pass(fast)],
+            passes: [
+                PASS_OWN[0],
+                PASS_OWN[1],
+                PASS_OWN[2],
+                PASS_OWN[3],
+                PASS_OWN[4],
+                payload_pass(fast),
+                nuke_pass(fast),
+                rod_pass(fast),
+                supercell_pass(fast),
+                hurricane_pass(fast),
+                PASS_OWN[0],
+                PASS_OWN[0],
+                tsunami_pass(fast),
+            ],
             compiled: None,
             warming: false,
             closing: false,
@@ -491,12 +543,17 @@ impl Orbital {
             if self.blast_alt[0] { "alt" } else { "main" },
             if self.blast_alt[1] { "alt" } else { "main" },
             if self.fast { "fast" } else { "full" },
-            if self.impact { IMPACT_STYLES[usize::from(self.impact_style.min(2))] } else { "off" },
+            if self.impact {
+                IMPACT_STYLES[usize::from(self.impact_style.min(2))]
+            } else {
+                "off"
+            },
             if self.knock { "on" } else { "off" },
             if self.carry_turn { "turn" } else { "still" },
             if self.follow { "on" } else { "off" },
             self.follow_distance,
-            self.seed_lock.map_or("random".to_string(), |s| s.to_string())
+            self.seed_lock
+                .map_or("random".to_string(), |s| s.to_string())
         );
         let mut text = text;
         for (i, l) in LASERS.iter().enumerate() {
@@ -509,7 +566,9 @@ impl Orbital {
         }
     }
     fn load() -> Settings {
-        let text = storage::get(SETTINGS).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let text = storage::get(SETTINGS)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
         Self::parse(&text)
     }
     /// The game stopped last time while it built a pass (the storage still says which: `hand_post`): Apple's Metal
@@ -517,10 +576,14 @@ impl Orbital {
     /// is loaded instead (and kept), so the game doesn't stop again on every start; which laser it was, to tell the
     /// player of.
     fn recover(settings: &mut Settings) -> Option<usize> {
-        let pass = storage::get(BUILDING).and_then(|b| String::from_utf8_lossy(&b).trim().parse::<usize>().ok());
+        let pass = storage::get(BUILDING)
+            .and_then(|b| String::from_utf8_lossy(&b).trim().parse::<usize>().ok());
         storage::delete(BUILDING);
         let pass = pass?;
-        log::write(log::Level::Warn, &format!("the game stopped last time while it built post pass {pass}"));
+        log::write(
+            log::Level::Warn,
+            &format!("the game stopped last time while it built post pass {pass}"),
+        );
         let broke = settings.laser;
         (pass != 0 && pass_of(LASERS[broke]) == pass).then(|| {
             settings.laser = 0;
@@ -550,12 +613,19 @@ impl Orbital {
                 Some(("laser", k)) => laser = LASERS.iter().position(|l| l.key == k).unwrap_or(0),
                 Some(("terrain", v)) => terrain = v != "0",
                 Some(("hud", v)) => hud = v != "0",
-                Some(("approach", k)) => approach = APPROACHES.iter().position(|a| a.key == k).unwrap_or(0),
-                Some(("arrival", k)) => arrival = ARRIVALS.iter().position(|a| a.key == k).unwrap_or(0),
+                Some(("approach", k)) => {
+                    approach = APPROACHES.iter().position(|a| a.key == k).unwrap_or(0)
+                }
+                Some(("arrival", k)) => {
+                    arrival = ARRIVALS.iter().position(|a| a.key == k).unwrap_or(0)
+                }
                 Some(("page", v)) => page = v.parse::<usize>().unwrap_or(0).min(wheel::pages() - 1),
                 Some(("flyspeed", v)) => fly = wheel::parse_speed(v).unwrap_or(1.0),
                 Some((k, v)) if wheel::SOUND_LASERS.iter().any(|s| s.1 == k) => {
-                    blast_alt[wheel::SOUND_LASERS.iter().position(|s| s.1 == k).unwrap_or(0)] = v == "alt";
+                    blast_alt[wheel::SOUND_LASERS
+                        .iter()
+                        .position(|s| s.1 == k)
+                        .unwrap_or(0)] = v == "alt";
                 }
                 Some(("quality", v)) => fast = v != "full",
                 Some(("impactframes", v)) => {
@@ -568,23 +638,54 @@ impl Orbital {
                 Some(("carryview", v)) => carry_turn = v != "still",
                 Some(("follow", v)) => follow = v == "on",
                 Some(("followdistance", v)) => {
-                    follow_distance = v.parse::<f64>().ok().filter(|d| d.is_finite()).map_or(follow::DISTANCE, |d| d.clamp(follow::DISTANCE_MIN, follow::DISTANCE_MAX));
+                    follow_distance = v
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|d| d.is_finite())
+                        .map_or(follow::DISTANCE, |d| {
+                            d.clamp(follow::DISTANCE_MIN, follow::DISTANCE_MAX)
+                        });
                 }
-                Some(("seed", v)) => seed_lock = v.parse::<u32>().ok().filter(|s| (1..=SEEDS).contains(s)),
+                Some(("seed", v)) => {
+                    seed_lock = v.parse::<u32>().ok().filter(|s| (1..=SEEDS).contains(s))
+                }
                 Some((k, v)) if k.starts_with("colour_") => {
-                    if let (Some(i), Some(c)) = (LASERS.iter().position(|l| l.key == &k[7..]), COLOURS.iter().position(|c| c.key == v)) {
+                    if let (Some(i), Some(c)) = (
+                        LASERS.iter().position(|l| l.key == &k[7..]),
+                        COLOURS.iter().position(|c| c.key == v),
+                    ) {
                         colours[i] = c;
                     }
                 }
                 _ => {}
             }
         }
-        Settings { laser, terrain, hud, approach, arrival, page, colours, fly, blast_alt, fast, impact, knock, follow, follow_distance, seed_lock, impact_style, carry_turn }
+        Settings {
+            laser,
+            terrain,
+            hud,
+            approach,
+            arrival,
+            page,
+            colours,
+            fly,
+            blast_alt,
+            fast,
+            impact,
+            knock,
+            follow,
+            follow_distance,
+            seed_lock,
+            impact_style,
+            carry_turn,
+        }
     }
 
     /// The one message over the hotbar: the designator has nothing in range to aim at (`fire`).
     fn actionbar(text: &str, color: &str) {
-        world::run_commands(&[format!(r#"title @s actionbar {{"text":"{text}","color":"{color}","bold":true}}"#)]);
+        world::run_commands(&[format!(
+            r#"title @s actionbar {{"text":"{text}","color":"{color}","bold":true}}"#
+        )]);
     }
     /// The designator can't fire while a strike is under way: a dull click at the player.
     fn refuse() {
@@ -619,7 +720,9 @@ impl Orbital {
             input::Typed::Key(k) if k == "key.keyboard.backspace" => {
                 field.pop();
             }
-            input::Typed::Key(k) if k == "key.keyboard.enter" || k == "key.keyboard.keypad.enter" => {
+            input::Typed::Key(k)
+                if k == "key.keyboard.enter" || k == "key.keyboard.keypad.enter" =>
+            {
                 let typed = std::mem::take(field);
                 if let Some(w) = &mut self.wheel {
                     w.typing = None;
@@ -627,7 +730,11 @@ impl Orbital {
                 }
                 if seed {
                     // the field's seed: the one held, if the lock is on; otherwise the one the lock would hold
-                    match typed.parse::<u32>().ok().filter(|n| (1..=SEEDS).contains(n)) {
+                    match typed
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|n| (1..=SEEDS).contains(n))
+                    {
                         Some(n) => {
                             self.last_seed = n;
                             self.fired = true;
@@ -637,7 +744,9 @@ impl Orbital {
                             }
                             world::play_sound("minecraft:ui.button.click", None, 0.6, 1.6);
                         }
-                        None if !typed.is_empty() => world::play_sound("minecraft:ui.button.click", None, 0.6, 0.6),
+                        None if !typed.is_empty() => {
+                            world::play_sound("minecraft:ui.button.click", None, 0.6, 0.6)
+                        }
                         None => {}
                     }
                     self.show_wheel();
@@ -649,7 +758,9 @@ impl Orbital {
                         world::play_sound("minecraft:ui.button.click", None, 0.6, 1.6);
                     }
                     // (nothing typed leaves the speed as it was; a bad number says so)
-                    None if !typed.is_empty() => world::play_sound("minecraft:ui.button.click", None, 0.6, 0.6),
+                    None if !typed.is_empty() => {
+                        world::play_sound("minecraft:ui.button.click", None, 0.6, 0.6)
+                    }
                     None => {}
                 }
             }
@@ -661,7 +772,30 @@ impl Orbital {
     // ---- the wheel ----
     fn show_wheel(&self) {
         if let Some(w) = &self.wheel {
-            ui::show(&w.draws(self.laser, self.terrain, self.hud, self.approach, self.arrival, &self.colours, &self.blast_alt, self.fast, if self.impact { 1 + usize::from(IMPACT_ORDER.iter().position(|&s| s == self.impact_style).unwrap_or(0) as u8) } else { 0 }, self.knock, self.follow, self.seed_lock.is_some(), self.seed_lock.or(self.fired.then_some(self.last_seed))));
+            ui::show(&w.draws(
+                self.laser,
+                self.terrain,
+                self.hud,
+                self.approach,
+                self.arrival,
+                &self.colours,
+                &self.blast_alt,
+                self.fast,
+                if self.impact {
+                    1 + usize::from(
+                        IMPACT_ORDER
+                            .iter()
+                            .position(|&s| s == self.impact_style)
+                            .unwrap_or(0) as u8,
+                    )
+                } else {
+                    0
+                },
+                self.knock,
+                self.follow,
+                self.seed_lock.is_some(),
+                self.seed_lock.or(self.fired.then_some(self.last_seed)),
+            ));
         }
     }
     fn open_wheel(&mut self) {
@@ -678,7 +812,10 @@ impl Orbital {
     /// frames it takes to build it (`warm`), saying so: the build stops the game's frames for up to seconds the first
     /// time and some 60 ms after, and over the wheel that reads as the pick being taken, not as the world hitching.
     fn close_picked(&mut self) {
-        if self.compiled == Some(pass_of(LASERS[self.laser])) || self.strike.is_some() || self.ticks < WARM_AFTER {
+        if self.compiled == Some(pass_of(LASERS[self.laser]))
+            || self.strike.is_some()
+            || self.ticks < WARM_AFTER
+        {
             ui::close();
             self.wheel = None;
             return;
@@ -701,12 +838,21 @@ impl Orbital {
         if self.closing {
             return;
         }
-        let (row, page) = self.wheel.as_ref().map_or((None, self.page), |w| (w.row_laser(self.laser), w.page));
-        let spot = wheel::spot(x, y, wheel::Rows::of(row), page).or_else(|| wheel::toggle_spot(x, y, row.unwrap_or(self.laser)));
+        let (row, page) = self
+            .wheel
+            .as_ref()
+            .map_or((None, self.page), |w| (w.row_laser(self.laser), w.page));
+        let spot = wheel::spot(x, y, wheel::Rows::of(row), page)
+            .or_else(|| wheel::toggle_spot(x, y, row.unwrap_or(self.laser)));
         // a click anywhere but the field takes the keyboard from it, leaving the speed as it was
         if let Some(w) = &mut self.wheel
             && w.typing.is_some()
-            && spot != Some(if w.seed_typing { wheel::Spot::SeedField } else { wheel::Spot::FlyField })
+            && spot
+                != Some(if w.seed_typing {
+                    wheel::Spot::SeedField
+                } else {
+                    wheel::Spot::FlyField
+                })
         {
             w.typing = None;
             w.seed_typing = false;
@@ -715,7 +861,12 @@ impl Orbital {
         match spot {
             Some(wheel::Spot::FlyBar) => {
                 self.set_fly(wheel::bar_speed_at(x));
-                world::play_sound("minecraft:ui.button.click", None, 0.5, 1.2 + 0.4 * (self.fly.ln() / wheel::BAR_MAX.ln()).clamp(0.0, 1.0));
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.5,
+                    1.2 + 0.4 * (self.fly.ln() / wheel::BAR_MAX.ln()).clamp(0.0, 1.0),
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::FlyField) => {
@@ -772,7 +923,12 @@ impl Orbital {
             Some(wheel::Spot::Centre) => {
                 self.terrain = !self.terrain;
                 self.save();
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.terrain { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.terrain { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::Stop) if self.strike.is_some() => {
@@ -782,7 +938,12 @@ impl Orbital {
             Some(wheel::Spot::Stop) => {}
             Some(wheel::Spot::Quality) => {
                 self.set_quality(!self.fast);
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.fast { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.fast { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::Impact(k)) => {
@@ -790,18 +951,33 @@ impl Orbital {
                     self.impact_style = IMPACT_ORDER[(k - 1).min(2)];
                 }
                 self.set_impact(k > 0);
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.impact { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.impact { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::Knock) => {
                 self.knock = !self.knock;
                 self.save();
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.knock { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.knock { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::Follow) => {
                 self.set_follow(!self.follow);
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.follow { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.follow { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::SeedField) => {
@@ -813,15 +989,29 @@ impl Orbital {
                 self.show_wheel();
             }
             Some(wheel::Spot::SeedLock) => {
-                self.seed_lock = if self.seed_lock.is_some() { None } else { Some(self.last_seed) };
+                self.seed_lock = if self.seed_lock.is_some() {
+                    None
+                } else {
+                    Some(self.last_seed)
+                };
                 self.save();
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.seed_lock.is_some() { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.seed_lock.is_some() { 1.6 } else { 1.0 },
+                );
                 self.show_wheel();
             }
             Some(wheel::Spot::Hud) => {
                 self.hud = !self.hud;
                 self.save();
-                world::play_sound("minecraft:ui.button.click", None, 0.6, if self.hud { 1.6 } else { 1.0 });
+                world::play_sound(
+                    "minecraft:ui.button.click",
+                    None,
+                    0.6,
+                    if self.hud { 1.6 } else { 1.0 },
+                );
                 self.update_panel();
                 self.show_wheel();
             }
@@ -873,7 +1063,9 @@ impl Orbital {
     /// The follow camera's kicks this tick (`follow.rs`): the player moved by the game itself onto the orbit round the
     /// bomb, the way they look setting the angle; never turned.
     fn follow_tick(&mut self) {
-        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else { return };
+        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else {
+            return;
+        };
         let Some(f) = &mut self.following else { return };
         if f.over(t) {
             self.unfollow();
@@ -887,14 +1079,22 @@ impl Orbital {
     /// The Hurricane's carry this tick (`carry.rs`): the player carried along their path round the storm once its wind
     /// has them, their view turning a little with them unless `/orbital carryview still`.
     fn carry_tick(&mut self) {
-        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else { return };
+        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else {
+            return;
+        };
         let Some(c) = &mut self.carrying else { return };
         if c.over(t) {
             self.carrying = None;
             return;
         }
         let Some(p) = game::get_player() else { return };
-        let o = c.tick(t, [p.x, p.y, p.z], self.carry_held, game::player_flying(), self.carry_turn);
+        let o = c.tick(
+            t,
+            [p.x, p.y, p.z],
+            self.carry_held,
+            game::player_flying(),
+            self.carry_turn,
+        );
         // (thrown: a push while carried is the throw the game lets them go with as the carry stops)
         if let Some([x, y, z]) = o.throw {
             world::push_player(x, y, z);
@@ -914,7 +1114,9 @@ impl Orbital {
     }
     /// The Tsunami's surge this tick (`surge.rs`): the player carried along with the water once it has them.
     fn surge_tick(&mut self) {
-        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else { return };
+        let Some(t) = self.strike.as_ref().map(|s| f64::from(s.ticks) * 0.05) else {
+            return;
+        };
         let Some(c) = &mut self.surging else { return };
         if c.over(t) {
             // (still held as the strike ends: set down, as the water does, not left flying)
@@ -925,7 +1127,14 @@ impl Orbital {
             return;
         }
         let Some(p) = game::get_player() else { return };
-        let o = c.tick(t, [p.x, p.y, p.z], f64::from(p.yaw), self.carry_held, game::player_flying(), self.carry_turn);
+        let o = c.tick(
+            t,
+            [p.x, p.y, p.z],
+            f64::from(p.yaw),
+            self.carry_held,
+            game::player_flying(),
+            self.carry_turn,
+        );
         // (set down: a push while carried is what the game lets them go with, out of flight)
         if let Some([x, y, z]) = o.throw {
             world::push_player(x, y, z);
@@ -946,7 +1155,16 @@ impl Orbital {
     /// What the smoke lasers' pass reads in params[15] (laser `index`'s): 1 if the cloud shadows are off (`/orbital
     /// shadow off`), and for the Rod from God 2 more if its impact frames are.
     fn flags_of(&self, index: u32) -> f32 {
-        f32::from(u8::from(self.shadow_off)) + if index == 11 { if self.impact { 4.0 * f32::from(1 + self.impact_style) } else { 2.0 } } else { 0.0 }
+        f32::from(u8::from(self.shadow_off))
+            + if index == 11 {
+                if self.impact {
+                    4.0 * f32::from(1 + self.impact_style)
+                } else {
+                    2.0
+                }
+            } else {
+                0.0
+            }
     }
     /// Laser `key`'s pass is `pass` from now on: given to the game at once if its strike is drawing it (else compiled
     /// ahead of the next, as the passes are).
@@ -999,7 +1217,9 @@ impl Orbital {
     /// biggest passes, the storage says which it was (`BUILDING`, until a few frames later: `warm`), so the next start
     /// doesn't load that laser again (`recover`).
     fn hand_post(&mut self, pass: usize) {
-        if self.compiled != Some(pass) && storage::set(BUILDING, pass.to_string().as_bytes()).is_ok() {
+        if self.compiled != Some(pass)
+            && storage::set(BUILDING, pass.to_string().as_bytes()).is_ok()
+        {
             self.building = Some(0);
         }
         render::set_post(self.passes[pass]);
@@ -1014,19 +1234,29 @@ impl Orbital {
             return;
         };
         let player = game::get_player();
-        let dimension = player.as_ref().map_or("minecraft:overworld".to_string(), |p| p.dimension.clone());
-        let me = player.as_ref().map_or([hit.x, hit.y, hit.z + 1.0], |p| [p.x, p.y, p.z]);
-        let target = Target { block: [hit.block_x, hit.block_y, hit.block_z], point: [hit.x, hit.y, hit.z] };
+        let dimension = player
+            .as_ref()
+            .map_or("minecraft:overworld".to_string(), |p| p.dimension.clone());
+        let me = player
+            .as_ref()
+            .map_or([hit.x, hit.y, hit.z + 1.0], |p| [p.x, p.y, p.z]);
+        let target = Target {
+            block: [hit.block_x, hit.block_y, hit.block_z],
+            point: [hit.x, hit.y, hit.z],
+        };
         let clock = game::get_clock().map_or(0, |c| c.game_time);
         // a fresh look every strike, unless one is held (`/orbital seed`)
-        let seed = self.seed_lock.unwrap_or((clock % u64::from(SEEDS)) as u32 + 1);
+        let seed = self
+            .seed_lock
+            .unwrap_or((clock % u64::from(SEEDS)) as u32 + 1);
         self.last_seed = seed;
         self.fired = true;
         let seed = seed as f32;
         ground::clear();
         columns::clear();
         // (the ship lasers take their approach; the Payload and the Nuke which blast they play, 1 for the alternative)
-        let option = wheel::sound_of(laser.key).map_or(self.approach, |s| usize::from(self.blast_alt[s]));
+        let option =
+            wheel::sound_of(laser.key).map_or(self.approach, |s| usize::from(self.blast_alt[s]));
         let plan = strike::plan(laser, &target, self.terrain, &dimension, seed, me, option);
         meter::spend(FIRE_COST);
         let mut params = [0.0f32; 16];
@@ -1050,33 +1280,88 @@ impl Orbital {
         if laser.key == "downfall" {
             params[14] = strike::df_reach(target.point, me);
         }
-        if laser.key == "payload" || laser.key == "nuke" || laser.key == "rod" || laser.key == "supercell" || laser.key == "hurricane" || laser.key == "tsunami" {
+        if laser.key == "payload"
+            || laser.key == "nuke"
+            || laser.key == "rod"
+            || laser.key == "supercell"
+            || laser.key == "hurricane"
+            || laser.key == "tsunami"
+        {
             // (where the player stood as it fired: the shockwave's dust follows the land from the target's ground to theirs)
             params[12..15].copy_from_slice(&[me[0] as f32, me[1] as f32, me[2] as f32]);
             params[15] = self.flags_of(laser.index);
         }
         self.hand_post(pass_of(laser));
         render::set_params(&params);
-        log::write(log::Level::Info, &format!("strike [{}] at {} {} {}", laser.key, hit.block_x, hit.block_y, hit.block_z));
+        log::write(
+            log::Level::Info,
+            &format!(
+                "strike [{}] at {} {} {}",
+                laser.key, hit.block_x, hit.block_y, hit.block_z
+            ),
+        );
         // (started part way in: what was due before then is left out, sounds and world changes alike; but the stages and
         // the pass's tables due before then are worked out on the first ticks, as the pass needs them, what they give
         // that was due before then left out too)
         let ticks = (self.skip.min(laser.length - 1.0) * 20.0) as u32;
         let skipped = ticks as f32 * 0.05;
         let mut plan = plan;
-        plan.retain(|e| e.0 >= skipped || matches!(e.1, Act::Later(_) | Act::Soon(_) | Act::Cleanup(_) | Act::Table(_) | Act::Words { .. } | Act::Data { .. } | Act::Survey { .. }));
+        plan.retain(|e| {
+            e.0 >= skipped
+                || matches!(
+                    e.1,
+                    Act::Later(_)
+                        | Act::Soon(_)
+                        | Act::Cleanup(_)
+                        | Act::Table(_)
+                        | Act::Words { .. }
+                        | Act::Data { .. }
+                        | Act::Survey { .. }
+                )
+        });
         let next = 0;
         self.skip = 0.0;
         // (the crystal bloom's spires and pieces, worked out once for the pass: strike::cb_table)
         // (the sinkhole's slabs, rings and rim come on the tick after: strike::sh_table, as Act::Table)
-        let data = if laser.key == "crystalbloom" { strike::cb_table(seed) } else { Vec::new() };
+        let data = if laser.key == "crystalbloom" {
+            strike::cb_table(seed)
+        } else {
+            Vec::new()
+        };
         render::set_data(&data);
-        self.strike = Some(Strike { plan, next, more: Default::default(), given: 0, ticks, length: laser.length, params, waiting: Default::default(), urgent: Default::default(), data, data_sent: true, skipped, sounds: Default::default(), key: laser.key, sprites: if laser.key == "hurricane" { sdk::atlas::resources_version() } else { 0 } });
+        self.strike = Some(Strike {
+            plan,
+            next,
+            more: Default::default(),
+            given: 0,
+            ticks,
+            length: laser.length,
+            params,
+            waiting: Default::default(),
+            urgent: Default::default(),
+            data,
+            data_sent: true,
+            skipped,
+            sounds: Default::default(),
+            key: laser.key,
+            sprites: if laser.key == "hurricane" {
+                sdk::atlas::resources_version()
+            } else {
+                0
+            },
+        });
         self.hold_forceloads(&dimension, clock, laser.length);
         // (the Hurricane's wind carrying the player off once it reaches them, with the knockback on)
-        self.carrying = (laser.key == "hurricane" && self.knock && player.is_some()).then(|| carry::Carry::new([hit.block_x as f64 + 0.5, hit.block_y as f64 + 1.0, hit.block_z as f64 + 0.5]));
+        self.carrying = (laser.key == "hurricane" && self.knock && player.is_some()).then(|| {
+            carry::Carry::new([
+                hit.block_x as f64 + 0.5,
+                hit.block_y as f64 + 1.0,
+                hit.block_z as f64 + 0.5,
+            ])
+        });
         // (the Tsunami's surge carrying the player along once the water has them, with the knockback on)
-        self.surging = (laser.key == "tsunami" && self.knock && player.is_some()).then(|| surge::Surge::new(strike::TsGeo::new(&target, me, seed)));
+        self.surging = (laser.key == "tsunami" && self.knock && player.is_some())
+            .then(|| surge::Surge::new(strike::TsGeo::new(&target, me, seed)));
         // (the follow camera: an orbit round the bomb on the path the pass draws it on)
         self.unfollow();
         if self.follow
@@ -1102,7 +1387,8 @@ impl Orbital {
             for (_, a) in job() {
                 if let Act::Blocks(b) = a {
                     meter::spend(60 * b.runs.len() as u64);
-                    self.edits.push_back((pace::cost(&b.runs), self.edit_ticks, b));
+                    self.edits
+                        .push_back((pace::cost(&b.runs), self.edit_ticks, b));
                 }
             }
             meter::spend(STAGE_COST.saturating_sub(meter::spent().saturating_sub(before)));
@@ -1136,7 +1422,18 @@ impl Orbital {
             }
             meter::spend(300);
             let Some((t, act)) = s.take_due() else { break };
-            if t < s.skipped && matches!(act, Act::Cmd(_) | Act::Sound { .. } | Act::Shake { .. } | Act::Shove { .. } | Act::Spare(_) | Act::Blocks(_) | Act::Read { .. }) {
+            if t < s.skipped
+                && matches!(
+                    act,
+                    Act::Cmd(_)
+                        | Act::Sound { .. }
+                        | Act::Shake { .. }
+                        | Act::Shove { .. }
+                        | Act::Spare(_)
+                        | Act::Blocks(_)
+                        | Act::Read { .. }
+                )
+            {
                 continue;
             }
             match act {
@@ -1144,12 +1441,22 @@ impl Orbital {
                     Some(cost) => self.carving.push_back((cost, c)),
                     None => cmds.push(c),
                 },
-                Act::Sound { event, at, volume, pitch } => {
+                Act::Sound {
+                    event,
+                    at,
+                    volume,
+                    pitch,
+                } => {
                     world::play_sound(&event, at.map(|[x, y, z]| (x, y, z)), volume, pitch);
                     s.sounds.insert(event);
                 }
                 Act::Shake { strength, seconds } => jolts.push((strength, seconds)),
-                Act::Shove { from, out, up, reach } => {
+                Act::Shove {
+                    from,
+                    out,
+                    up,
+                    reach,
+                } => {
                     // (none while the follow camera moves them)
                     if self.knock
                         && self.following.is_none()
@@ -1159,7 +1466,9 @@ impl Orbital {
                         world::push_player(x, y, z);
                     }
                 }
-                Act::Spare(c) => self.spare.push_back((strike::block_cost(&c).unwrap_or(1), c)),
+                Act::Spare(c) => self
+                    .spare
+                    .push_back((strike::block_cost(&c).unwrap_or(1), c)),
                 // (a landed piece's blocks in on the tick it lands, whatever waits: the pass may then let it go)
                 Act::Blocks(b) if b.landing.is_some() => {
                     meter::spend(edit_cost(&b));
@@ -1171,10 +1480,16 @@ impl Orbital {
                 // the rest in order, as many a tick as the frame time allows (`edit`)
                 Act::Blocks(b) => {
                     meter::spend(60 * b.runs.len() as u64);
-                    self.edits.push_back((pace::cost(&b.runs), self.edit_ticks, b))
+                    self.edits
+                        .push_back((pace::cost(&b.runs), self.edit_ticks, b))
                 }
                 Act::Survey { tag, columns } => ground::ask(tag, columns),
-                Act::Read { tag, columns, below, above } => columns::ask(tag, columns, below, above),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => columns::ask(tag, columns, below, above),
                 Act::Words { index, words } => {
                     let i = index as usize;
                     if s.data.len() < i + words.len() {
@@ -1199,7 +1514,9 @@ impl Orbital {
                     s.data_sent = false;
                 }
                 Act::Soon(job) if worked_out || meter::full() => s.urgent.push_back(job),
-                Act::Later(job) | Act::Cleanup(job) if worked_out || meter::full() => s.waiting.push_back(job),
+                Act::Later(job) | Act::Cleanup(job) if worked_out || meter::full() => {
+                    s.waiting.push_back(job)
+                }
                 Act::Later(job) | Act::Soon(job) | Act::Cleanup(job) => {
                     // more of the plan, worked out now it is due
                     s.work_out(job);
@@ -1261,8 +1578,15 @@ impl Orbital {
     /// cut short, but the chunks it force-loaded are let go (what it has already done to the world stays).
     fn stop_strike(&mut self) {
         let Some(s) = &mut self.strike else { return };
-        let mut cmds: Vec<String> = s.sounds.iter().map(|e| format!("stopsound @s * {e}")).collect();
-        let more = std::mem::take(&mut s.more).into_vec().into_iter().map(|g| (g.t, g.act));
+        let mut cmds: Vec<String> = s
+            .sounds
+            .iter()
+            .map(|e| format!("stopsound @s * {e}"))
+            .collect();
+        let more = std::mem::take(&mut s.more)
+            .into_vec()
+            .into_iter()
+            .map(|g| (g.t, g.act));
         // (what must still be done goes on after it: the edits and stages marked so, `Act::Cleanup`)
         let mut keep = Vec::new();
         let rest: Vec<String> = s
@@ -1284,12 +1608,21 @@ impl Orbital {
             .collect();
         self.edits.retain(|e| e.2.cleanup);
         for b in keep {
-            self.edits.push_back((pace::cost(&b.runs), self.edit_ticks, b));
+            self.edits
+                .push_back((pace::cost(&b.runs), self.edit_ticks, b));
         }
         self.edits_late = 0;
         self.edited = false;
-        let queued = self.carving.drain(..).chain(self.spare.drain(..)).map(|(_, c)| c);
-        cmds.extend(rest.into_iter().chain(queued).filter(|c| c.starts_with("forceload remove")));
+        let queued = self
+            .carving
+            .drain(..)
+            .chain(self.spare.drain(..))
+            .map(|(_, c)| c);
+        cmds.extend(
+            rest.into_iter()
+                .chain(queued)
+                .filter(|c| c.starts_with("forceload remove")),
+        );
         world::run_commands(&cmds);
         self.end_strike();
         self.owes = false;
@@ -1304,7 +1637,9 @@ impl Orbital {
             .plan
             .iter()
             .filter_map(|(_, a)| match a {
-                Act::Cmd(c) | Act::Spare(c) if c.starts_with("forceload remove") => Some(format!("execute in {dimension} run {c}")),
+                Act::Cmd(c) | Act::Spare(c) if c.starts_with("forceload remove") => {
+                    Some(format!("execute in {dimension} run {c}"))
+                }
                 _ => None,
             })
             .collect();
@@ -1316,7 +1651,10 @@ impl Orbital {
         let end = clock + (length * 20.0) as u64;
         let text = format!("{clock}\n{end}\n{}\n", removes.join("\n"));
         if let Err(e) = storage::set(FORCELOADS, text.as_bytes()) {
-            log::write(log::Level::Warn, &format!("the strike's forceloads not kept: {e}"));
+            log::write(
+                log::Level::Warn,
+                &format!("the strike's forceloads not kept: {e}"),
+            );
         }
     }
     /// The player has left the world the strike is in (back to the title screen, or into another world): end it there
@@ -1325,8 +1663,17 @@ impl Orbital {
     /// whatever happens, `Act::Cleanup`, too: that world is gone), the wheel is closed and the pass cleared. The chunks it
     /// forceloaded are let go the next time that world is played (`release_held`).
     fn left_world(&mut self) {
-        let sounds: Vec<String> = self.strike.as_ref().map_or(Vec::new(), |s| s.sounds.iter().map(|e| format!("stopsound @s * {e}")).collect());
-        let live = self.strike.is_some() || !self.edits.is_empty() || !self.carving.is_empty() || !self.spare.is_empty() || !self.cleanup.is_empty();
+        let sounds: Vec<String> = self.strike.as_ref().map_or(Vec::new(), |s| {
+            s.sounds
+                .iter()
+                .map(|e| format!("stopsound @s * {e}"))
+                .collect()
+        });
+        let live = self.strike.is_some()
+            || !self.edits.is_empty()
+            || !self.carving.is_empty()
+            || !self.spare.is_empty()
+            || !self.cleanup.is_empty();
         if self.strike.is_some() {
             log::write(log::Level::Info, "left the world mid-strike: strike ended");
         }
@@ -1370,8 +1717,18 @@ impl Orbital {
         let moved = matches!((self.place, place), (Some(a), Some(b)) if (a[0] - b[0]).hypot(a[2] - b[2]).hypot(a[1] - b[1]) > AWAY_ROOM);
         let elsewhere = jumped && (self.away > AWAY || moved);
         if jumped && self.strike.is_some() {
-            let said = if elsewhere { "another world" } else { "a stall: the strike goes on" };
-            log::write(log::Level::Info, &format!("the world's clock went from {:?} to {clock:?} ({:.2} s of frames, moved: {moved}): {said}", self.clock, self.away));
+            let said = if elsewhere {
+                "another world"
+            } else {
+                "a stall: the strike goes on"
+            };
+            log::write(
+                log::Level::Info,
+                &format!(
+                    "the world's clock went from {:?} to {clock:?} ({:.2} s of frames, moved: {moved}): {said}",
+                    self.clock, self.away
+                ),
+            );
         }
         self.place = place;
         self.away = 0.0;
@@ -1407,14 +1764,19 @@ impl Orbital {
     }
     /// Whether the player knows how to get the Designator (`KNOWS`).
     fn knows(&mut self) -> bool {
-        *self.knows.get_or_insert_with(|| storage::get(KNOWS).is_some())
+        *self
+            .knows
+            .get_or_insert_with(|| storage::get(KNOWS).is_some())
     }
     /// The player knows how to get the Designator: the join hint stops (`KNOWS`).
     fn learned(&mut self) {
         if !self.knows() {
             self.knows = Some(true);
             if let Err(e) = storage::set(KNOWS, b"1") {
-                log::write(log::Level::Warn, &format!("could not keep that the hint was learned: {e}"));
+                log::write(
+                    log::Level::Warn,
+                    &format!("could not keep that the hint was learned: {e}"),
+                );
             }
         }
     }
@@ -1431,9 +1793,15 @@ impl Orbital {
         if self.owes || self.strike.is_some() {
             return;
         }
-        let Some(text) = storage::get(FORCELOADS).map(|b| String::from_utf8_lossy(&b).into_owned()) else { return };
+        let Some(text) = storage::get(FORCELOADS).map(|b| String::from_utf8_lossy(&b).into_owned())
+        else {
+            return;
+        };
         let mut lines = text.lines();
-        let (Some(from), Some(to)) = (lines.next().and_then(|l| l.parse::<u64>().ok()), lines.next().and_then(|l| l.parse::<u64>().ok())) else {
+        let (Some(from), Some(to)) = (
+            lines.next().and_then(|l| l.parse::<u64>().ok()),
+            lines.next().and_then(|l| l.parse::<u64>().ok()),
+        ) else {
             storage::delete(FORCELOADS);
             return;
         };
@@ -1441,8 +1809,17 @@ impl Orbital {
         if now + SAME_PLAY < from || now > to + SAME_PLAY {
             return;
         }
-        let cmds: Vec<String> = lines.filter(|l| l.starts_with("execute in ") && l.contains(" run forceload remove ")).map(str::to_string).collect();
-        log::write(log::Level::Info, &format!("let go of the {} forceloads a strike broken off left", cmds.len()));
+        let cmds: Vec<String> = lines
+            .filter(|l| l.starts_with("execute in ") && l.contains(" run forceload remove "))
+            .map(str::to_string)
+            .collect();
+        log::write(
+            log::Level::Info,
+            &format!(
+                "let go of the {} forceloads a strike broken off left",
+                cmds.len()
+            ),
+        );
         world::run_commands(&cmds);
         storage::delete(FORCELOADS);
     }
@@ -1472,7 +1849,13 @@ impl Orbital {
         self.edited = m > 0;
         self.edit_ticks += 1;
         if self.edits.is_empty() && self.edits_late > 0 {
-            log::write(log::Level::Info, &format!("block edits paced: the last went in {:.2} s late", self.edits_late as f32 * 0.05));
+            log::write(
+                log::Level::Info,
+                &format!(
+                    "block edits paced: the last went in {:.2} s late",
+                    self.edits_late as f32 * 0.05
+                ),
+            );
             self.edits_late = 0;
         }
     }
@@ -1485,7 +1868,9 @@ impl Orbital {
         let mut spent = 0;
         let mut cmds = Vec::new();
         while let Some((cost, _)) = self.carving.front() {
-            if !cmds.is_empty() && (spent + cost > BLOCK_BUDGET || cmds.len() >= room || meter::full()) {
+            if !cmds.is_empty()
+                && (spent + cost > BLOCK_BUDGET || cmds.len() >= room || meter::full())
+            {
                 break;
             }
             if meter::over() {
@@ -1502,7 +1887,9 @@ impl Orbital {
             && self.edits.is_empty()
             && let Some((cost, _)) = self.spare.front()
         {
-            if (spent + cost > BLOCK_BUDGET || cmds.len() >= room || meter::full()) && (spent > 0 || !cmds.is_empty()) {
+            if (spent + cost > BLOCK_BUDGET || cmds.len() >= room || meter::full())
+                && (spent > 0 || !cmds.is_empty())
+            {
                 break;
             }
             if meter::over() {
@@ -1529,24 +1916,60 @@ impl Orbital {
             let mut lines = vec![
                 ("Orbital Laser".to_string(), 0xFFFFFF),
                 (format!("Laser: {}", l.title), l.rgb),
-                (format!("Terrain damage: {}", if self.terrain { "on" } else { "off" }), 0xA8B0BC),
+                (
+                    format!(
+                        "Terrain damage: {}",
+                        if self.terrain { "on" } else { "off" }
+                    ),
+                    0xA8B0BC,
+                ),
             ];
             if is_ship(l) {
-                lines.push((format!("Approach: {}", APPROACHES[self.approach].label), 0xA8B0BC));
-                lines.push((format!("Arrival: it {}", ARRIVALS[self.arrival].label), 0xA8B0BC));
-                lines.push((format!("Colour: {}", COLOURS[self.colours[self.laser]].label), COLOUR_RGB[self.colours[self.laser]]));
+                lines.push((
+                    format!("Approach: {}", APPROACHES[self.approach].label),
+                    0xA8B0BC,
+                ));
+                lines.push((
+                    format!("Arrival: it {}", ARRIVALS[self.arrival].label),
+                    0xA8B0BC,
+                ));
+                lines.push((
+                    format!("Colour: {}", COLOURS[self.colours[self.laser]].label),
+                    COLOUR_RGB[self.colours[self.laser]],
+                ));
             }
-            if l.key == "payload" || l.key == "nuke" || l.key == "rod" || l.key == "supercell" || l.key == "hurricane" {
-                lines.push((format!("Quality: {}", if self.fast { "fast (smoke at half size)" } else { "full" }), 0xA8B0BC));
+            if l.key == "payload"
+                || l.key == "nuke"
+                || l.key == "rod"
+                || l.key == "supercell"
+                || l.key == "hurricane"
+            {
+                lines.push((
+                    format!(
+                        "Quality: {}",
+                        if self.fast {
+                            "fast (smoke at half size)"
+                        } else {
+                            "full"
+                        }
+                    ),
+                    0xA8B0BC,
+                ));
             }
             if l.key == "nuke" || l.key == "rod" || l.key == "hurricane" || l.key == "tsunami" {
-                lines.push((format!("Knockback: {}", if self.knock { "on" } else { "off" }), 0xA8B0BC));
+                lines.push((
+                    format!("Knockback: {}", if self.knock { "on" } else { "off" }),
+                    0xA8B0BC,
+                ));
             }
             if (l.key == "nuke" || l.key == "payload") && self.follow {
                 lines.push(("Follow camera: on".to_string(), 0x6FC8FF));
             }
             if (self.fly - 1.0).abs() > 1e-4 {
-                lines.push((format!("Flying speed: {}", wheel::speed_label(self.fly)), 0x6FC8FF));
+                lines.push((
+                    format!("Flying speed: {}", wheel::speed_label(self.fly)),
+                    0x6FC8FF,
+                ));
             }
             if self.strike.is_some() {
                 lines.push(("Strike in progress".to_string(), 0xFF8A65));
@@ -1562,8 +1985,21 @@ impl Orbital {
             if lines.is_empty() {
                 hud::clear();
             } else {
-                let panel: Vec<Line> = lines.iter().map(|(t, c)| Line { text: t.clone(), color: *c }).collect();
-                hud::set_panel(if left { Corner::TopLeft } else { Corner::TopRight }, &panel);
+                let panel: Vec<Line> = lines
+                    .iter()
+                    .map(|(t, c)| Line {
+                        text: t.clone(),
+                        color: *c,
+                    })
+                    .collect();
+                hud::set_panel(
+                    if left {
+                        Corner::TopLeft
+                    } else {
+                        Corner::TopRight
+                    },
+                    &panel,
+                );
             }
             self.panel = lines;
             self.panel_left = left;
@@ -1584,7 +2020,10 @@ impl Mod for Orbital {
         }
         // the game keeps the flying speed from here on, in every world
         state.apply_fly();
-        Ok((state, Registration::new().command("orbital").on_tick().on_frame()))
+        Ok((
+            state,
+            Registration::new().command("orbital").on_tick().on_frame(),
+        ))
     }
 
     fn tick(&mut self, _tick: u64) {
@@ -1603,7 +2042,9 @@ impl Mod for Orbital {
                 "Orbital Laser: the game closed last time while it was building the {0}'s effects, so the Plasma laser is loaded instead. Pick the {0} on the wheel to try it again.",
                 LASERS[i].title
             );
-            world::run_commands(&[format!(r#"tellraw @s {{"text":"{text}","color":"yellow"}}"#)]);
+            world::run_commands(&[format!(
+                r#"tellraw @s {{"text":"{text}","color":"yellow"}}"#
+            )]);
         }
         for event in input::poll() {
             match event {
@@ -1617,7 +2058,11 @@ impl Mod for Orbital {
                 }
                 Event::UseStop(u) if u.item.id == DESIGNATOR => self.aiming = None,
                 // (the wheel's key only with the designator in hand: with anything else it is left to the game)
-                Event::KeyDown(k) if k == "wheel" && input::held().is_some_and(|h| h.id == DESIGNATOR) => self.open_wheel(),
+                Event::KeyDown(k)
+                    if k == "wheel" && input::held().is_some_and(|h| h.id == DESIGNATOR) =>
+                {
+                    self.open_wheel()
+                }
                 Event::ScreenClick(c) if c.button == 0 => self.wheel_click(c.x, c.y),
                 Event::ScreenClick(c) if c.button == 1 => self.turn_page(self.page + 1),
                 Event::ScreenClosed => {
@@ -1647,7 +2092,10 @@ impl Mod for Orbital {
                         "tsunami" => "READING THE SEA",
                         _ => "ACQUIRING TARGET",
                     };
-                    Self::actionbar(&format!("{what} {}  [{}]", ".".repeat(1 + n as usize / 4), l.title), &format!("#{:06X}", l.rgb & 0xFF_FFFF));
+                    Self::actionbar(
+                        &format!("{what} {}  [{}]", ".".repeat(1 + n as usize / 4), l.title),
+                        &format!("#{:06X}", l.rgb & 0xFF_FFFF),
+                    );
                 }
                 self.aiming = Some(n + 1);
             }
@@ -1664,8 +2112,18 @@ impl Mod for Orbital {
             && meter::spent() >= n
         {
             let (q, c) = (self.edits.len(), self.carving.len() + self.spare.len());
-            let w = self.strike.as_ref().map_or(0, |s| s.waiting.len() + s.urgent.len());
-            log::write(log::Level::Info, &format!("meter: tick {} spent {:.2}M ({q} edits, {c} commands, {w} stages waiting)", self.ticks, meter::spent() as f64 / 1e6));
+            let w = self
+                .strike
+                .as_ref()
+                .map_or(0, |s| s.waiting.len() + s.urgent.len());
+            log::write(
+                log::Level::Info,
+                &format!(
+                    "meter: tick {} spent {:.2}M ({q} edits, {c} commands, {w} stages waiting)",
+                    self.ticks,
+                    meter::spent() as f64 / 1e6
+                ),
+            );
         }
     }
 
@@ -1710,7 +2168,10 @@ impl Mod for Orbital {
             (Some("approach"), Some(k)) if APPROACHES.iter().any(|a| a.key == k) => {
                 self.approach = APPROACHES.iter().position(|a| a.key == k).unwrap_or(0);
                 self.save();
-                Ok(Some(format!("The ship comes in {}", APPROACHES[self.approach].label)))
+                Ok(Some(format!(
+                    "The ship comes in {}",
+                    APPROACHES[self.approach].label
+                )))
             }
             (Some("arrival"), Some(k)) if ARRIVALS.iter().any(|a| a.key == k) => {
                 self.arrival = ARRIVALS.iter().position(|a| a.key == k).unwrap_or(0);
@@ -1725,7 +2186,10 @@ impl Mod for Orbital {
             (Some("colour" | "color"), Some(k)) if COLOURS.iter().any(|c| c.key == k) => {
                 let l = LASERS[self.laser];
                 if !is_ship(l) {
-                    return Err("The colour is the ship's: load the Mothership or the Downfall first".into());
+                    return Err(
+                        "The colour is the ship's: load the Mothership or the Downfall first"
+                            .into(),
+                    );
                 }
                 self.colours[self.laser] = COLOURS.iter().position(|c| c.key == k).unwrap_or(0);
                 self.save();
@@ -1733,12 +2197,22 @@ impl Mod for Orbital {
             }
             (Some("meter"), Some("trace")) => {
                 TRACE.with(|t| t.set(!t.get()));
-                Ok(Some(format!("Tracing the strike's ticks: {}", TRACE.with(std::cell::Cell::get))))
+                Ok(Some(format!(
+                    "Tracing the strike's ticks: {}",
+                    TRACE.with(std::cell::Cell::get)
+                )))
             }
             (Some("meter"), v) => {
-                self.meter_log = v.and_then(|v| v.parse::<f64>().ok()).map(|m| (m * 1e6) as u64);
+                self.meter_log = v
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .map(|m| (m * 1e6) as u64);
                 let (peak, tick) = meter::take_peak();
-                Ok(Some(format!("Busiest tick since the last look: {:.2}M (tick {tick}); logging ticks over {}", peak as f64 / 1e6, self.meter_log.map_or("none".into(), |m| format!("{:.2}M", m as f64 / 1e6)))))
+                Ok(Some(format!(
+                    "Busiest tick since the last look: {:.2}M (tick {tick}); logging ticks over {}",
+                    peak as f64 / 1e6,
+                    self.meter_log
+                        .map_or("none".into(), |m| format!("{:.2}M", m as f64 / 1e6))
+                )))
             }
             (Some("stop"), _) => {
                 if self.strike.is_none() {
@@ -1748,7 +2222,9 @@ impl Mod for Orbital {
                 Ok(Some("Strike stopped".into()))
             }
             (Some("skip"), Some(v)) => {
-                let t: f32 = v.parse().map_err(|_| "/orbital skip SECONDS (0 to start at the beginning)".to_string())?;
+                let t: f32 = v.parse().map_err(|_| {
+                    "/orbital skip SECONDS (0 to start at the beginning)".to_string()
+                })?;
                 if self.terrain && t > 0.0 {
                     return Err("Skipping leaves out what the strike does to the land before then: /orbital terrain off first".into());
                 }
@@ -1760,11 +2236,18 @@ impl Mod for Orbital {
                 Ok(Some("Flying speed back to vanilla's (1x)".into()))
             }
             (Some("flyspeed"), Some(v)) => {
-                let m = wheel::parse_speed(v).ok_or("/orbital flyspeed N (times vanilla's, over 0, up to 1000) or reset")?;
+                let m = wheel::parse_speed(v)
+                    .ok_or("/orbital flyspeed N (times vanilla's, over 0, up to 1000) or reset")?;
                 self.set_fly(m);
-                Ok(Some(format!("Flying speed {}", wheel::speed_label(self.fly))))
+                Ok(Some(format!(
+                    "Flying speed {}",
+                    wheel::speed_label(self.fly)
+                )))
             }
-            (Some("flyspeed"), None) => Ok(Some(format!("Flying speed {} (/orbital flyspeed N, or reset)", wheel::speed_label(self.fly)))),
+            (Some("flyspeed"), None) => Ok(Some(format!(
+                "Flying speed {} (/orbital flyspeed N, or reset)",
+                wheel::speed_label(self.fly)
+            ))),
             (Some("hud"), Some(v @ ("on" | "off"))) => {
                 self.hud = v == "on";
                 self.save();
@@ -1773,7 +2256,9 @@ impl Mod for Orbital {
             }
             (Some("impactframes"), Some(v @ ("on" | "off"))) => {
                 self.set_impact(v == "on");
-                Ok(Some(format!("Impact frames {v} (the Rod from God's stark flash frames as it strikes)")))
+                Ok(Some(format!(
+                    "Impact frames {v} (the Rod from God's stark flash frames as it strikes)"
+                )))
             }
             (Some("impactframes"), Some(v)) if IMPACT_STYLES.contains(&v) => {
                 self.impact_style = IMPACT_STYLES.iter().position(|&s| s == v).unwrap_or(1) as u8;
@@ -1788,47 +2273,95 @@ impl Mod for Orbital {
             (Some("seed"), Some("lock")) => {
                 self.seed_lock = Some(self.last_seed);
                 self.save();
-                Ok(Some(format!("Seed: held at {} (the last strike's look, every strike; /orbital seed random to free it)", self.last_seed)))
+                Ok(Some(format!(
+                    "Seed: held at {} (the last strike's look, every strike; /orbital seed random to free it)",
+                    self.last_seed
+                )))
             }
             (Some("seed"), Some(v)) => match v.parse::<u32>() {
                 Ok(n) if (1..=SEEDS).contains(&n) => {
                     self.seed_lock = Some(n);
                     self.save();
-                    Ok(Some(format!("Seed: held at {n} (the same look every strike; /orbital seed random to free it)")))
+                    Ok(Some(format!(
+                        "Seed: held at {n} (the same look every strike; /orbital seed random to free it)"
+                    )))
                 }
                 _ => Err(format!("/orbital seed 1-{SEEDS} | lock | random")),
             },
             (Some("seed"), None) => Ok(Some(match self.seed_lock {
                 Some(n) => format!("Seed: held at {n} (/orbital seed random | lock | N)"),
-                None => format!("Seed: random, the last strike's was {} (/orbital seed lock to keep it)", self.last_seed),
+                None => format!(
+                    "Seed: random, the last strike's was {} (/orbital seed lock to keep it)",
+                    self.last_seed
+                ),
             })),
             (Some("knockback"), Some(v @ ("on" | "off"))) => {
                 self.knock = v == "on";
                 self.save();
-                Ok(Some(format!("Knockback {v} (the Nuke's and the Rod's push on you)")))
+                Ok(Some(format!(
+                    "Knockback {v} (the Nuke's and the Rod's push on you)"
+                )))
             }
-            (Some("knockback"), None) => Ok(Some(format!("Knockback: {} (/orbital knockback on or off)", if self.knock { "on" } else { "off" }))),
+            (Some("knockback"), None) => Ok(Some(format!(
+                "Knockback: {} (/orbital knockback on or off)",
+                if self.knock { "on" } else { "off" }
+            ))),
             (Some("carryview"), Some(v @ ("turn" | "still"))) => {
                 self.carry_turn = v == "turn";
                 self.save();
-                Ok(Some(format!("Carry view: {v} (the Hurricane's carry {} your view)", if self.carry_turn { "turns and sways" } else { "leaves alone" })))
+                Ok(Some(format!(
+                    "Carry view: {v} (the Hurricane's carry {} your view)",
+                    if self.carry_turn {
+                        "turns and sways"
+                    } else {
+                        "leaves alone"
+                    }
+                )))
             }
-            (Some("carryview"), None) => Ok(Some(format!("Carry view: {} (/orbital carryview turn or still)", if self.carry_turn { "turn" } else { "still" }))),
+            (Some("carryview"), None) => Ok(Some(format!(
+                "Carry view: {} (/orbital carryview turn or still)",
+                if self.carry_turn { "turn" } else { "still" }
+            ))),
             (Some("follow"), Some(v @ ("on" | "off"))) => {
                 self.set_follow(v == "on");
-                Ok(Some(format!("Follow camera {v} (an orbit round the Nuke's or the Payload's bomb as it comes in, the mouse turning it; then the fireball and the cloud)")))
+                Ok(Some(format!(
+                    "Follow camera {v} (an orbit round the Nuke's or the Payload's bomb as it comes in, the mouse turning it; then the fireball and the cloud)"
+                )))
             }
             (Some("follow"), Some("distance")) => match words.next().map(str::parse::<f64>) {
                 Some(Ok(d)) if d.is_finite() => {
                     self.follow_distance = d.clamp(follow::DISTANCE_MIN, follow::DISTANCE_MAX);
                     self.save();
-                    Ok(Some(format!("Follow camera orbits {} blocks from the bomb", self.follow_distance)))
+                    Ok(Some(format!(
+                        "Follow camera orbits {} blocks from the bomb",
+                        self.follow_distance
+                    )))
                 }
-                None => Ok(Some(format!("Follow camera distance: {} blocks (/orbital follow distance N, {} to {})", self.follow_distance, follow::DISTANCE_MIN, follow::DISTANCE_MAX))),
-                _ => Err(format!("/orbital follow distance N ({} to {} blocks)", follow::DISTANCE_MIN, follow::DISTANCE_MAX)),
+                None => Ok(Some(format!(
+                    "Follow camera distance: {} blocks (/orbital follow distance N, {} to {})",
+                    self.follow_distance,
+                    follow::DISTANCE_MIN,
+                    follow::DISTANCE_MAX
+                ))),
+                _ => Err(format!(
+                    "/orbital follow distance N ({} to {} blocks)",
+                    follow::DISTANCE_MIN,
+                    follow::DISTANCE_MAX
+                )),
             },
-            (Some("follow"), None) => Ok(Some(format!("Follow camera: {}, {} blocks out (/orbital follow on|off, /orbital follow distance N)", if self.follow { "on" } else { "off" }, self.follow_distance))),
-            (Some("impactframes"), None) => Ok(Some(format!("Impact frames: {} (/orbital impactframes kanada, blackflash, cinematic or off)", if self.impact { IMPACT_STYLES[usize::from(self.impact_style.min(2))] } else { "off" }))),
+            (Some("follow"), None) => Ok(Some(format!(
+                "Follow camera: {}, {} blocks out (/orbital follow on|off, /orbital follow distance N)",
+                if self.follow { "on" } else { "off" },
+                self.follow_distance
+            ))),
+            (Some("impactframes"), None) => Ok(Some(format!(
+                "Impact frames: {} (/orbital impactframes kanada, blackflash, cinematic or off)",
+                if self.impact {
+                    IMPACT_STYLES[usize::from(self.impact_style.min(2))]
+                } else {
+                    "off"
+                }
+            ))),
             (Some("shadow"), Some(v @ ("on" | "off"))) => {
                 self.shadow_off = v == "off";
                 let flags = |o: &Self, i: f32| o.flags_of(i as u32);
@@ -1841,7 +2374,10 @@ impl Mod for Orbital {
                 Ok(Some(format!("Cloud shadows {v}")))
             }
             (Some(c), v) if wheel::SOUND_LASERS.iter().any(|s| s.1 == c) => {
-                let s = wheel::SOUND_LASERS.iter().position(|s| s.1 == c).unwrap_or(0);
+                let s = wheel::SOUND_LASERS
+                    .iter()
+                    .position(|s| s.1 == c)
+                    .unwrap_or(0);
                 let name = wheel::SOUND_LASERS[s].2;
                 let said = |alt: bool| if alt { "alternative" } else { "main" };
                 match v {
@@ -1850,13 +2386,23 @@ impl Mod for Orbital {
                         self.save();
                         Ok(Some(format!("{name} blast: {}", said(self.blast_alt[s]))))
                     }
-                    None => Ok(Some(format!("{name} blast: {} (/orbital {c} main or alt)", said(self.blast_alt[s])))),
+                    None => Ok(Some(format!(
+                        "{name} blast: {} (/orbital {c} main or alt)",
+                        said(self.blast_alt[s])
+                    ))),
                     Some(_) => Err(format!("/orbital {c} main or alt")),
                 }
             }
             (Some("quality"), Some(v @ ("full" | "fast"))) => {
                 self.set_quality(v == "fast");
-                Ok(Some(format!("Quality {}", if self.fast { "fast: the Payload's, the Nuke's and the Rod's smoke at half size" } else { "full: every pixel" })))
+                Ok(Some(format!(
+                    "Quality {}",
+                    if self.fast {
+                        "fast: the Payload's, the Nuke's and the Rod's smoke at half size"
+                    } else {
+                        "full: every pixel"
+                    }
+                )))
             }
             (Some("quality"), None) => Ok(Some(format!(
                 "Quality: {} (/orbital quality full or fast)",
@@ -1869,7 +2415,11 @@ impl Mod for Orbital {
             }
             _ => Err(format!(
                 "/orbital give | wheel | terrain on|off | hud on|off | quality full|fast | impactframes kanada|blackflash|cinematic|off | knockback on|off | carryview turn|still | follow on|off|distance N | seed N|lock|random | payloadsound|nukesound main|alt | flyspeed N|reset | stop | skip SECONDS | approach {} | arrival {} | colour {} | {}",
-                APPROACHES.iter().map(|a| a.key).collect::<Vec<_>>().join("|"),
+                APPROACHES
+                    .iter()
+                    .map(|a| a.key)
+                    .collect::<Vec<_>>()
+                    .join("|"),
                 ARRIVALS.iter().map(|a| a.key).collect::<Vec<_>>().join("|"),
                 COLOURS.iter().map(|a| a.key).collect::<Vec<_>>().join("|"),
                 LASERS.iter().map(|l| l.key).collect::<Vec<_>>().join(" | ")
@@ -1896,15 +2446,65 @@ mod tests {
         // the downfall's and the planet killer's passes leave out the other lasers' own functions and fs_main, keep what
         // they use, and are under the game's 256 KiB
         for (p, kept) in [
-            (super::PASS_OWN[1], &["fn bh_lens(", "fn ms_hull(", "fn ms_frame(", "fn downfall(", "fn ms_air("][..]),
-            (super::PASS_OWN[2], &["fn ray_seg(", "fn bolt_line(", "fn mh(", "fn planet_killer(", "fn lava_ramp("][..]),
-            (super::PASS_OWN[3], &["fn ray_seg(", "fn mh(", "fn gfbm3(", "fn crystal_bloom(", "fn rot_axis("][..]),
-            (super::PASS_OWN[4], &["fn mh(", "fn vnoise3(", "fn sinkhole(", "fn rot_axis(", "fn ign("][..]),
-            (super::payload_pass(false), &["fn mh(", "fn gnoise3(", "fn payload(", "fn ign("][..]),
-            (super::nuke_pass(false), &["fn mh(", "fn gnoise3(", "fn nuke(", "fn ign("][..]),
-            (super::rod_pass(false), &["fn mh(", "fn gnoise3(", "fn rod(", "fn ign("][..]),
+            (
+                super::PASS_OWN[1],
+                &[
+                    "fn bh_lens(",
+                    "fn ms_hull(",
+                    "fn ms_frame(",
+                    "fn downfall(",
+                    "fn ms_air(",
+                ][..],
+            ),
+            (
+                super::PASS_OWN[2],
+                &[
+                    "fn ray_seg(",
+                    "fn bolt_line(",
+                    "fn mh(",
+                    "fn planet_killer(",
+                    "fn lava_ramp(",
+                ][..],
+            ),
+            (
+                super::PASS_OWN[3],
+                &[
+                    "fn ray_seg(",
+                    "fn mh(",
+                    "fn gfbm3(",
+                    "fn crystal_bloom(",
+                    "fn rot_axis(",
+                ][..],
+            ),
+            (
+                super::PASS_OWN[4],
+                &[
+                    "fn mh(",
+                    "fn vnoise3(",
+                    "fn sinkhole(",
+                    "fn rot_axis(",
+                    "fn ign(",
+                ][..],
+            ),
+            (
+                super::payload_pass(false),
+                &["fn mh(", "fn gnoise3(", "fn payload(", "fn ign("][..],
+            ),
+            (
+                super::nuke_pass(false),
+                &["fn mh(", "fn gnoise3(", "fn nuke(", "fn ign("][..],
+            ),
+            (
+                super::rod_pass(false),
+                &["fn mh(", "fn gnoise3(", "fn rod(", "fn ign("][..],
+            ),
         ] {
-            for gone in ["fn singularity(", "fn meteor_storm(", "fn mothership(", "fn fs_main(in: StageIn) -> @location(0) vec4<f32> {\n    if (th_is"] {
+            for gone in [
+                "fn singularity(",
+                "fn meteor_storm(",
+                "fn mothership(",
+                "fn fs_main(in: StageIn) -> @location(0) vec4<f32> {\n    if (th_is",
+            ] {
                 assert!(!p.contains(gone), "{gone}");
             }
             for kept in kept {
@@ -1916,7 +2516,9 @@ mod tests {
         // the payload's at QUALITY FULL is the one above; at FAST it keeps its half-size stage, still under 256 KiB
         let fast = super::payload_pass(true);
         assert_eq!(fast.matches("@fragment").count(), 3);
-        assert!(fast.contains("fn fs_half(") && fast.contains("fn fs_join(") && fast.len() <= 256 << 10);
+        assert!(
+            fast.contains("fn fs_half(") && fast.contains("fn fs_join(") && fast.len() <= 256 << 10
+        );
         assert!(!super::payload_pass(false).contains("half_picture"));
         for fast in [false, true] {
             let p = super::nuke_pass(fast);
@@ -1924,19 +2526,35 @@ mod tests {
             assert_eq!(p.contains("fn fs_half(") && p.contains("fn fs_join("), fast);
             assert!(p.len() <= 256 << 10);
             assert!(!p.contains("half_picture") || fast);
-            assert_eq!(p.matches("    // ---- the mushroom cloud: raymarched").count(), 1);
-            assert!(p.contains("fn nuke(") && p.contains("// ---- the bomb") && !p.contains("v10_"));
+            assert_eq!(
+                p.matches("    // ---- the mushroom cloud: raymarched")
+                    .count(),
+                1
+            );
+            assert!(
+                p.contains("fn nuke(") && p.contains("// ---- the bomb") && !p.contains("v10_")
+            );
             let r = super::rod_pass(fast);
             assert_eq!(r.matches("@fragment").count(), if fast { 3 } else { 1 });
             assert!(r.len() <= 256 << 10 && r.contains("fn rod(") && !r.contains("fn nuke("));
             let h = super::hurricane_pass(fast);
             assert_eq!(h.matches("@fragment").count(), if fast { 3 } else { 1 });
-            assert!(h.len() <= 256 << 10 && h.contains("fn hurricane(") && h.contains("fn hu_debris(") && !h.contains("fn rod("));
+            assert!(
+                h.len() <= 256 << 10
+                    && h.contains("fn hurricane(")
+                    && h.contains("fn hu_debris(")
+                    && !h.contains("fn rod(")
+            );
             assert_eq!(h.contains("half_picture"), fast);
             // (the Tsunami's has no half-size stage: both qualities are the same pass)
             let t = super::tsunami_pass(fast);
             assert_eq!(t.matches("@fragment").count(), 1);
-            assert!(t.len() <= 256 << 10 && t.contains("fn tsunami(") && t.contains("fn ts_under(") && !t.contains("fn hurricane("));
+            assert!(
+                t.len() <= 256 << 10
+                    && t.contains("fn tsunami(")
+                    && t.contains("fn ts_under(")
+                    && !t.contains("fn hurricane(")
+            );
         }
         assert!(super::PASS_OWN[0].len() <= 256 << 10);
         assert!(!super::PASS_OWN[2].contains("fn downfall("));
@@ -1971,21 +2589,41 @@ mod shove_tests {
         for d in [0.0, 50.0, 200.0, 300.0, 400.0, 500.0, 540.0] {
             let [x, y, z] = knockback(from, [d * 0.6, 64.0, d * 0.8], 0.8, 0.55, 600.0).unwrap();
             let h = x.hypot(z);
-            assert!(h <= last + 1e-6 && h <= 0.95 && y > 0.18 && y <= 0.6, "{d}: {x} {y} {z}");
+            assert!(
+                h <= last + 1e-6 && h <= 0.95 && y > 0.18 && y <= 0.6,
+                "{d}: {x} {y} {z}"
+            );
             if d > 0.0 {
                 assert!(x > 0.0 && z > 0.0 && (x / z - 0.75).abs() < 1e-4);
             }
             last = h;
         }
-        assert!((knockback(from, [120.0, 64.0, 160.0], 0.8, 0.55, 600.0).unwrap()[1] - 0.55).abs() < 1e-6);
+        assert!(
+            (knockback(from, [120.0, 64.0, 160.0], 0.8, 0.55, 600.0).unwrap()[1] - 0.55).abs()
+                < 1e-6
+        );
         assert!(knockback(from, [600.0, 64.0, 0.0], 0.8, 0.55, 600.0).is_none());
     }
     #[test]
     fn the_nuke_shoves_once_as_its_front_arrives() {
         use crate::strike::{Act, Target};
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let nuke = crate::lasers::LASERS.iter().find(|l| l.key == "nuke").unwrap();
-        let mut ev = crate::strike::plan(nuke, &target, false, "minecraft:overworld", 7.0, [10.5, 66.0, 297.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let nuke = crate::lasers::LASERS
+            .iter()
+            .find(|l| l.key == "nuke")
+            .unwrap();
+        let mut ev = crate::strike::plan(
+            nuke,
+            &target,
+            false,
+            "minecraft:overworld",
+            7.0,
+            [10.5, 66.0, 297.0],
+            0,
+        );
         let (mut shoves, mut jolt) = (Vec::new(), f32::MAX);
         while let Some((t, act)) = ev.pop() {
             match act {
@@ -2047,7 +2685,13 @@ mod stress {
         let g = ground(x, z, cratered);
         let tree = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) % 40 == 0;
         let wet = cratered && g < 40;
-        let top = if tree { g + 7 } else if wet { 41 } else { g + 1 };
+        let top = if tree {
+            g + 7
+        } else if wet {
+            41
+        } else {
+            g + 1
+        };
         let blocks = (top - below as i32..top + above as i32)
             .map(|y| match y {
                 _ if y < g - 30 && cratered && (x + z) % 5 == 0 => "minecraft:lava",
@@ -2075,7 +2719,8 @@ mod stress {
     impl Loaded {
         fn has(&self, x: i32, z: i32) -> bool {
             let (cx, cz) = (x >> 4, z >> 4);
-            (cx - (self.me.0 >> 4)).abs() <= self.view && (cz - (self.me.1 >> 4)).abs() <= self.view || self.forced.get(&(cx, cz)).is_some_and(|&t| t <= self.now)
+            (cx - (self.me.0 >> 4)).abs() <= self.view && (cz - (self.me.1 >> 4)).abs() <= self.view
+                || self.forced.get(&(cx, cz)).is_some_and(|&t| t <= self.now)
         }
         fn command(&mut self, c: &str) {
             let w: Vec<&str> = c.split_whitespace().collect();
@@ -2083,12 +2728,22 @@ mod stress {
             if n.len() < 2 {
                 return;
             }
-            let (x1, z1) = if n.len() >= 4 { (n[2], n[3]) } else { (n[0], n[1]) };
+            let (x1, z1) = if n.len() >= 4 {
+                (n[2], n[3])
+            } else {
+                (n[0], n[1])
+            };
             for cx in (n[0].min(x1) >> 4)..=(n[0].max(x1) >> 4) {
                 for cz in (n[1].min(z1) >> 4)..=(n[1].max(z1) >> 4) {
                     if w[1] == "add" {
-                        let h = (cx.wrapping_mul(73_856_093) ^ cz.wrapping_mul(19_349_663)).unsigned_abs() as u64 % 140;
-                        let at = if self.slow == 0 { u64::MAX } else { self.now + (10 + h) * self.slow };
+                        let h = (cx.wrapping_mul(73_856_093) ^ cz.wrapping_mul(19_349_663))
+                            .unsigned_abs() as u64
+                            % 140;
+                        let at = if self.slow == 0 {
+                            u64::MAX
+                        } else {
+                            self.now + (10 + h) * self.slow
+                        };
                         self.forced.entry((cx, cz)).or_insert(at);
                     } else {
                         self.forced.remove(&(cx, cz));
@@ -2097,7 +2752,14 @@ mod stress {
             }
         }
     }
-    fn answer(tag: u32, cols: &[(i32, i32)], below: u32, above: u32, cratered: bool, loaded: &Loaded) -> ColumnBlocks {
+    fn answer(
+        tag: u32,
+        cols: &[(i32, i32)],
+        below: u32,
+        above: u32,
+        cratered: bool,
+        loaded: &Loaded,
+    ) -> ColumnBlocks {
         let mut palette: Vec<String> = Vec::new();
         let (mut bases, mut blocks) = (Vec::new(), Vec::new());
         for &(x, z) in cols {
@@ -2116,8 +2778,17 @@ mod stress {
                 blocks.push(i as u16);
             }
         }
-        let tints = cols.iter().flat_map(|_| [0x91BD59, 0x77AB2F, 0x3F76E4]).collect();
-        ColumnBlocks { tag, palette, bases, blocks, tints }
+        let tints = cols
+            .iter()
+            .flat_map(|_| [0x91BD59, 0x77AB2F, 0x3F76E4])
+            .collect();
+        ColumnBlocks {
+            tag,
+            palette,
+            bases,
+            blocks,
+            tints,
+        }
     }
 
     /// How the world answers a sequence's reads.
@@ -2153,8 +2824,27 @@ mod stress {
             fake::with(|w| *w = fake::Fake::default());
             let mut o = Orbital::new(Orbital::parse(""));
             o.terrain = true;
-            let loaded = Loaded { me: (1000, -1850), view: 12, forced: Default::default(), slow: 1, now: 0 };
-            Soak { o, rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1), tick: 0, answers: Answers::Next, cratered: false, reads: Vec::new(), surveys: Vec::new(), frame: 0.016, worst: (0, String::new()), loaded, home: (1000, -2000), slowest: Default::default() }
+            let loaded = Loaded {
+                me: (1000, -1850),
+                view: 12,
+                forced: Default::default(),
+                slow: 1,
+                now: 0,
+            };
+            Soak {
+                o,
+                rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
+                tick: 0,
+                answers: Answers::Next,
+                cratered: false,
+                reads: Vec::new(),
+                surveys: Vec::new(),
+                frame: 0.016,
+                worst: (0, String::new()),
+                loaded,
+                home: (1000, -2000),
+                slowest: Default::default(),
+            }
         }
         fn due(&mut self) -> u64 {
             match self.answers {
@@ -2167,7 +2857,8 @@ mod stress {
         /// One tick: the world's answers due handed over, the frames drawn, the strike's tick played.
         fn step(&mut self, what: &str) {
             self.tick += 1;
-            let (reads, surveys) = fake::with(|w| (std::mem::take(&mut w.reads), std::mem::take(&mut w.surveys)));
+            let (reads, surveys) =
+                fake::with(|w| (std::mem::take(&mut w.reads), std::mem::take(&mut w.surveys)));
             for (tag, cols, below, above) in reads {
                 let due = self.due();
                 self.reads.push((due, tag, cols, below, above));
@@ -2182,19 +2873,27 @@ mod stress {
                 self.loaded.command(&c);
             }
             let cratered = self.cratered;
-            let (ready, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reads).into_iter().partition(|r| r.0 <= now);
+            let (ready, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reads)
+                .into_iter()
+                .partition(|r| r.0 <= now);
             self.reads = wait;
-            let (sready, swait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.surveys).into_iter().partition(|r| r.0 <= now);
+            let (sready, swait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.surveys)
+                .into_iter()
+                .partition(|r| r.0 <= now);
             self.surveys = swait;
             fake::with(|w| {
                 for (_, tag, cols, below, above) in ready {
-                    w.columns.push(answer(tag, &cols, below, above, cratered, &self.loaded));
+                    w.columns
+                        .push(answer(tag, &cols, below, above, cratered, &self.loaded));
                 }
                 // (the game keeps 16 answers for a mod between its polls, the latest)
                 let n = w.columns.len();
                 w.columns.drain(..n.saturating_sub(16));
                 for (_, tag, cols) in sready {
-                    let heights = cols.iter().map(|&(x, z)| self.loaded.has(x, z).then(|| ground(x, z, cratered) + 1)).collect();
+                    let heights = cols
+                        .iter()
+                        .map(|&(x, z)| self.loaded.has(x, z).then(|| ground(x, z, cratered) + 1))
+                        .collect();
                     w.heights.push(SurfaceHeights { tag, heights });
                 }
             });
@@ -2214,19 +2913,58 @@ mod stress {
             // under half a nanosecond)
             let over = took.saturating_sub(std::time::Duration::from_nanos(spent / 2));
             if over > self.slowest.0 {
-                let t = self.o.strike.as_ref().map_or(-1.0, |s| s.ticks as f32 * 0.05);
-                self.slowest = (over, format!("{what} at {t:.2} s, {:.1} ms for {:.2}M counted", took.as_secs_f64() * 1e3, spent as f64 / 1e6));
+                let t = self
+                    .o
+                    .strike
+                    .as_ref()
+                    .map_or(-1.0, |s| s.ticks as f32 * 0.05);
+                self.slowest = (
+                    over,
+                    format!(
+                        "{what} at {t:.2} s, {:.1} ms for {:.2}M counted",
+                        took.as_secs_f64() * 1e3,
+                        spent as f64 / 1e6
+                    ),
+                );
             }
             if spent > self.worst.0 {
-                let t = self.o.strike.as_ref().map_or(-1.0, |s| s.ticks as f32 * 0.05);
-                self.worst = (spent, format!("{what} at {t:.2} s ({} edits, {} commands waiting)", self.o.edits.len(), self.o.carving.len() + self.o.spare.len()));
+                let t = self
+                    .o
+                    .strike
+                    .as_ref()
+                    .map_or(-1.0, |s| s.ticks as f32 * 0.05);
+                self.worst = (
+                    spent,
+                    format!(
+                        "{what} at {t:.2} s ({} edits, {} commands waiting)",
+                        self.o.edits.len(),
+                        self.o.carving.len() + self.o.spare.len()
+                    ),
+                );
             }
         }
         fn fire(&mut self, laser: usize, at: (i32, i32)) {
             let g = ground(at.0, at.1, self.cratered);
             fake::with(|w| {
-                w.hit = Some(Hit { block_x: at.0, block_y: g, block_z: at.1, x: f64::from(at.0) + 0.5, y: f64::from(g + 1), z: f64::from(at.1) + 0.5, block: "minecraft:grass_block".into() });
-                w.player = Some(Player { x: f64::from(self.loaded.me.0) + 0.5, y: f64::from(g) + 40.0, z: f64::from(self.loaded.me.1) + 0.5, yaw: 180.0, pitch: 15.0, health: 20.0, food: 20, dimension: "minecraft:overworld".into() });
+                w.hit = Some(Hit {
+                    block_x: at.0,
+                    block_y: g,
+                    block_z: at.1,
+                    x: f64::from(at.0) + 0.5,
+                    y: f64::from(g + 1),
+                    z: f64::from(at.1) + 0.5,
+                    block: "minecraft:grass_block".into(),
+                });
+                w.player = Some(Player {
+                    x: f64::from(self.loaded.me.0) + 0.5,
+                    y: f64::from(g) + 40.0,
+                    z: f64::from(self.loaded.me.1) + 0.5,
+                    yaw: 180.0,
+                    pitch: 15.0,
+                    health: 20.0,
+                    food: 20,
+                    dimension: "minecraft:overworld".into(),
+                });
                 w.clock = 1000 + self.tick;
             });
             self.o.laser = laser;
@@ -2245,7 +2983,12 @@ mod stress {
             self.o.stop_strike();
             // nothing left for the next strike to start on
             // (but what must still be done, the Supercell's fires put out: `Act::Cleanup`)
-            assert!(self.o.strike.is_none() && self.o.edits.iter().all(|e| e.2.cleanup) && self.o.carving.is_empty() && self.o.spare.is_empty());
+            assert!(
+                self.o.strike.is_none()
+                    && self.o.edits.iter().all(|e| e.2.cleanup)
+                    && self.o.carving.is_empty()
+                    && self.o.spare.is_empty()
+            );
             assert!(!self.o.edited);
         }
     }
@@ -2278,20 +3021,42 @@ mod stress {
     /// `bound`: the most CPU time a tick may take past what its counted work explains (release builds only).
     fn soak(sequences: u64, seed: u64, bound: f64) -> (u64, String) {
         let (worst, at, slow, slow_at) = soak_timed(sequences, seed);
-        eprintln!("most uncounted in a tick: {:.2} ms ({slow_at})", slow.as_secs_f64() * 1e3);
+        eprintln!(
+            "most uncounted in a tick: {:.2} ms ({slow_at})",
+            slow.as_secs_f64() * 1e3
+        );
         // (in a release build, where a tick's time says something of its work: work the meter does not count, as a
         // scan over every column not yet loaded asked for each job, shows here even though the meter cannot see it)
         if !cfg!(debug_assertions) && std::env::var_os("ORBITAL_NO_TIMING").is_none() {
-            assert!(slow.as_secs_f64() < bound, "a tick took {:.2} ms more than its counted work: {slow_at}", slow.as_secs_f64() * 1e3);
+            assert!(
+                slow.as_secs_f64() < bound,
+                "a tick took {:.2} ms more than its counted work: {slow_at}",
+                slow.as_secs_f64() * 1e3
+            );
         }
         (worst, at)
     }
     fn soak_timed(sequences: u64, seed: u64) -> (u64, String, std::time::Duration, String) {
         let mut s = Soak::new(seed);
-        let lasers: Vec<usize> = ["nuke", "nuke", "nuke", "rod", "rod", "payload", "planetkiller", "crystalbloom", "sinkhole", "downfall", "blackhole", "supercell", "hurricane", "tsunami"]
-            .iter()
-            .map(|k| LASERS.iter().position(|l| l.key == *k).expect("a laser"))
-            .collect();
+        let lasers: Vec<usize> = [
+            "nuke",
+            "nuke",
+            "nuke",
+            "rod",
+            "rod",
+            "payload",
+            "planetkiller",
+            "crystalbloom",
+            "sinkhole",
+            "downfall",
+            "blackhole",
+            "supercell",
+            "hurricane",
+            "tsunami",
+        ]
+        .iter()
+        .map(|k| LASERS.iter().position(|l| l.key == *k).expect("a laser"))
+        .collect();
         for n in 0..sequences {
             let laser = lasers[s.rng.below(lasers.len() as u64) as usize];
             s.cratered = s.rng.below(2) == 0;
@@ -2307,15 +3072,28 @@ mod stress {
             // forceloaded, slowly or not at all; the player by it, some hundreds of blocks off, or near the
             // designator's reach
             if s.rng.below(3) == 0 {
-                s.home = (s.home.0 + 3000 + s.rng.below(5000) as i32, s.home.1 - 2000 + s.rng.below(4000) as i32);
+                s.home = (
+                    s.home.0 + 3000 + s.rng.below(5000) as i32,
+                    s.home.1 - 2000 + s.rng.below(4000) as i32,
+                );
                 s.loaded.view = [6, 8, 12][s.rng.below(3) as usize];
             }
             s.loaded.slow = [1, 1, 4, 20, 0][s.rng.below(5) as usize];
             let off = if s.rng.below(4) == 0 { 120 } else { 16 };
-            let at = (s.home.0 + s.rng.below(2 * off + 1) as i32 - off as i32, s.home.1 + s.rng.below(2 * off + 1) as i32 - off as i32);
-            let d = [150, 400 + s.rng.below(200) as i32, 500 + s.rng.below(500) as i32][s.rng.below(3) as usize];
+            let at = (
+                s.home.0 + s.rng.below(2 * off + 1) as i32 - off as i32,
+                s.home.1 + s.rng.below(2 * off + 1) as i32 - off as i32,
+            );
+            let d = [
+                150,
+                400 + s.rng.below(200) as i32,
+                500 + s.rng.below(500) as i32,
+            ][s.rng.below(3) as usize];
             let a = s.rng.below(360) as f64 * std::f64::consts::PI / 180.0;
-            s.loaded.me = (at.0 + (a.cos() * f64::from(d)) as i32, at.1 + (a.sin() * f64::from(d)) as i32);
+            s.loaded.me = (
+                at.0 + (a.cos() * f64::from(d)) as i32,
+                at.1 + (a.sin() * f64::from(d)) as i32,
+            );
             s.fire(laser, at);
             // stopped at once, soon, in the land read's first seconds, round the burst, late or never; fired again at
             // once or a little later
@@ -2328,7 +3106,10 @@ mod stress {
                 5 => 210 + s.rng.below(100),
                 _ => (LASERS[laser].length * 20.0) as u64 + 40,
             };
-            let what = format!("#{n} {} {:?} from {d} off, chunks x{}", LASERS[laser].key, s.answers, s.loaded.slow);
+            let what = format!(
+                "#{n} {} {:?} from {d} off, chunks x{}",
+                LASERS[laser].key, s.answers, s.loaded.slow
+            );
             for _ in 0..ticks {
                 s.step(&what);
                 if s.o.strike.is_none() {
@@ -2350,10 +3131,19 @@ mod stress {
     /// have loaded, late; if they never do, it is left out (and said so) and nothing stalls.
     #[test]
     fn a_nuke_on_far_unloaded_land_waits_for_it_cheaply() {
-        let nuke = LASERS.iter().position(|l| l.key == "nuke").expect("the nuke");
+        let nuke = LASERS
+            .iter()
+            .position(|l| l.key == "nuke")
+            .expect("the nuke");
         for slow in [4, 20, 0] {
             let mut s = Soak::new(3);
-            s.loaded = Loaded { me: (1800, -2000), view: 8, forced: Default::default(), slow, now: 0 };
+            s.loaded = Loaded {
+                me: (1800, -2000),
+                view: 8,
+                forced: Default::default(),
+                slow,
+                now: 0,
+            };
             s.fire(nuke, (1000, -2000));
             let mut ticks = 0;
             while s.o.strike.is_some() {
@@ -2363,8 +3153,22 @@ mod stress {
             }
             let (edits, logs) = fake::with(|w| (w.edits, w.logs.clone()));
             let left = logs.iter().any(|l| l.contains("never loaded"));
-            eprintln!("chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {}", s.worst.0 as f64 / 1e6, s.worst.1, if left { "land left out" } else { "all of it in" });
-            assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+            eprintln!(
+                "chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1,
+                if left {
+                    "land left out"
+                } else {
+                    "all of it in"
+                }
+            );
+            assert!(
+                s.worst.0 <= CAP,
+                "a tick of {:.2}M: {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
             if slow == 0 {
                 assert!(left, "the land never loaded and nothing said so");
             } else {
@@ -2383,7 +3187,13 @@ mod stress {
         let rod = LASERS.iter().position(|l| l.key == "rod").expect("the rod");
         for slow in [4, 20, 0] {
             let mut s = Soak::new(3);
-            s.loaded = Loaded { me: (1800, -2000), view: 8, forced: Default::default(), slow, now: 0 };
+            s.loaded = Loaded {
+                me: (1800, -2000),
+                view: 8,
+                forced: Default::default(),
+                slow,
+                now: 0,
+            };
             s.fire(rod, (1000, -2000));
             let mut ticks = 0;
             while s.o.strike.is_some() {
@@ -2393,8 +3203,22 @@ mod stress {
             }
             let (edits, logs) = fake::with(|w| (w.edits, w.logs.clone()));
             let left = logs.iter().any(|l| l.contains("never loaded"));
-            eprintln!("chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {}", s.worst.0 as f64 / 1e6, s.worst.1, if left { "land left out" } else { "all of it in" });
-            assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+            eprintln!(
+                "chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1,
+                if left {
+                    "land left out"
+                } else {
+                    "all of it in"
+                }
+            );
+            assert!(
+                s.worst.0 <= CAP,
+                "a tick of {:.2}M: {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
             if slow == 0 {
                 assert!(left, "the land never loaded and nothing said so");
             } else {
@@ -2413,11 +3237,28 @@ mod stress {
     /// settings file's `messages` line is let be (the rest of it kept), and NO TARGET IN RANGE shows whatever it said.
     #[test]
     fn only_no_target_goes_over_the_hotbar() {
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
         for l in LASERS {
             for approach in 0..2 {
-                let plan = strike::plan(l, &target, false, "minecraft:overworld", 7.0, [10.5, 66.0, 97.0], approach);
-                assert!(!plan.iter().any(|(_, a)| matches!(a, Act::Cmd(c) if c.starts_with("title "))), "{}", l.key);
+                let plan = strike::plan(
+                    l,
+                    &target,
+                    false,
+                    "minecraft:overworld",
+                    7.0,
+                    [10.5, 66.0, 97.0],
+                    approach,
+                );
+                assert!(
+                    !plan
+                        .iter()
+                        .any(|(_, a)| matches!(a, Act::Cmd(c) if c.starts_with("title "))),
+                    "{}",
+                    l.key
+                );
             }
         }
         let old = Orbital::parse("terrain=0\nmessages=0\nhud=0\nquality=full\n");
@@ -2429,7 +3270,13 @@ mod stress {
         });
         o.fire();
         let ran = fake::with(|w| std::mem::take(&mut w.ran));
-        assert_eq!(ran, vec![r#"title @s actionbar {"text":"NO TARGET IN RANGE","color":"gray","bold":true}"#.to_string()]);
+        assert_eq!(
+            ran,
+            vec![
+                r#"title @s actionbar {"text":"NO TARGET IN RANGE","color":"gray","bold":true}"#
+                    .to_string()
+            ]
+        );
         assert!(o.strike.is_none());
     }
     /// The join hint is the first line in each world joined, once a join, until the player runs `/orbital give` (or
@@ -2437,7 +3284,16 @@ mod stress {
     #[test]
     fn the_join_hint_shows_each_join_until_the_player_knows() {
         let mut o = Orbital::new(Orbital::parse(""));
-        let player = Player { x: 0.5, y: 100.0, z: 0.5, yaw: 0.0, pitch: 0.0, health: 20.0, food: 20, dimension: "minecraft:overworld".into() };
+        let player = Player {
+            x: 0.5,
+            y: 100.0,
+            z: 0.5,
+            yaw: 0.0,
+            pitch: 0.0,
+            health: 20.0,
+            food: 20,
+            dimension: "minecraft:overworld".into(),
+        };
         fake::with(|w| {
             *w = fake::Fake::default();
             w.keep_commands = true;
@@ -2453,7 +3309,10 @@ mod stress {
                     o.join_hint();
                 }
             }
-            fake::with(|w| std::mem::take(&mut w.ran)).iter().filter(|c| c.contains(HINT)).count()
+            fake::with(|w| std::mem::take(&mut w.ran))
+                .iter()
+                .filter(|c| c.contains(HINT))
+                .count()
         };
         assert_eq!(hints(&mut o, Some(1000), 10), 0, "not at once");
         assert_eq!(hints(&mut o, Some(1010), 50), 1, "a second into the world");
@@ -2461,10 +3320,17 @@ mod stress {
         assert_eq!(hints(&mut o, None, 5), 0);
         assert_eq!(hints(&mut o, Some(5000), 60), 1, "the next world joined");
         o.command("orbital", "give").unwrap();
-        assert_eq!(hints(&mut o, None, 5) + hints(&mut o, Some(9000), 60), 0, "known: never again");
+        assert_eq!(
+            hints(&mut o, None, 5) + hints(&mut o, Some(9000), 60),
+            0,
+            "known: never again"
+        );
         // (a new start of the game reads it back from storage)
         let mut again = Orbital::new(Orbital::parse(""));
-        assert_eq!(hints(&mut again, None, 5) + hints(&mut again, Some(20000), 60), 0);
+        assert_eq!(
+            hints(&mut again, None, 5) + hints(&mut again, Some(20000), 60),
+            0
+        );
         // (holding a Designator says they know as well)
         fake::with(|w| {
             w.stored.clear();
@@ -2473,18 +3339,39 @@ mod stress {
         let mut held = Orbital::new(Orbital::parse(""));
         assert_eq!(hints(&mut held, Some(30000), 120), 0, "holding one");
         fake::with(|w| w.holding = false);
-        assert_eq!(hints(&mut held, None, 5) + hints(&mut held, Some(40000), 60), 0, "and after");
+        assert_eq!(
+            hints(&mut held, None, 5) + hints(&mut held, Some(40000), 60),
+            0,
+            "and after"
+        );
     }
     /// A stall is not another world: the frames stop, the world runs on and the clock jumps (forwards, or back by what the
     /// client had run ahead), the player where they were, and the strike goes on. Another world's jump has seconds of
     /// frames before it, or the player somewhere else, and ends it.
     #[test]
     fn a_stall_is_not_another_world() {
-        let player = Player { x: 0.5, y: 100.0, z: 400.5, yaw: 180.0, pitch: 15.0, health: 20.0, food: 20, dimension: "minecraft:overworld".into() };
+        let player = Player {
+            x: 0.5,
+            y: 100.0,
+            z: 400.5,
+            yaw: 180.0,
+            pitch: 15.0,
+            health: 20.0,
+            food: 20,
+            dimension: "minecraft:overworld".into(),
+        };
         let start = |o: &mut Orbital| {
             fake::with(|w| {
                 *w = fake::Fake::default();
-                w.hit = Some(Hit { block_x: 0, block_y: 64, block_z: 0, x: 0.5, y: 65.0, z: 0.5, block: "minecraft:grass_block".into() });
+                w.hit = Some(Hit {
+                    block_x: 0,
+                    block_y: 64,
+                    block_z: 0,
+                    x: 0.5,
+                    y: 65.0,
+                    z: 0.5,
+                    block: "minecraft:grass_block".into(),
+                });
                 w.player = Some(player.clone());
                 w.clock = 5000;
             });
@@ -2506,7 +3393,10 @@ mod stress {
             start(&mut o);
             o.count_frame(0.016);
             o.count_frame(70.0);
-            assert!(tick(&mut o, jump, 400.5) && o.strike.is_some(), "a jump to {jump} ended it");
+            assert!(
+                tick(&mut o, jump, 400.5) && o.strike.is_some(),
+                "a jump to {jump} ended it"
+            );
             assert!(tick(&mut o, jump + 1, 400.5) && o.strike.is_some());
         }
         // (the title screen's frames, then a world with a clock of its own, forwards or back)
@@ -2541,7 +3431,16 @@ mod stress {
     #[test]
     fn leaving_mid_strike_ends_it_and_lets_its_forceloads_go_later() {
         let mut o = Orbital::new(Orbital::parse("terrain=1\nlaser=nuke\n"));
-        let player = Player { x: 0.5, y: 100.0, z: 400.5, yaw: 180.0, pitch: 15.0, health: 20.0, food: 20, dimension: "minecraft:overworld".into() };
+        let player = Player {
+            x: 0.5,
+            y: 100.0,
+            z: 400.5,
+            yaw: 180.0,
+            pitch: 15.0,
+            health: 20.0,
+            food: 20,
+            dimension: "minecraft:overworld".into(),
+        };
         let into = |o: &mut Orbital, clock: Option<u64>| {
             fake::with(|w| {
                 w.player = clock.map(|_| player.clone());
@@ -2551,7 +3450,15 @@ mod stress {
         };
         fake::with(|w| {
             *w = fake::Fake::default();
-            w.hit = Some(Hit { block_x: 0, block_y: 64, block_z: 0, x: 0.5, y: 65.0, z: 0.5, block: "minecraft:grass_block".into() });
+            w.hit = Some(Hit {
+                block_x: 0,
+                block_y: 64,
+                block_z: 0,
+                x: 0.5,
+                y: 65.0,
+                z: 0.5,
+                block: "minecraft:grass_block".into(),
+            });
             w.keep_commands = true;
         });
         assert!(into(&mut o, Some(5000)));
@@ -2564,7 +3471,13 @@ mod stress {
         assert!(o.strike.is_some() && fake::with(|w| w.stored.contains_key(FORCELOADS)));
         // (out to the title screen: the strike and all it had waiting are gone, its forceloads kept to let go)
         assert!(!into(&mut o, None));
-        assert!(o.strike.is_none() && o.edits.is_empty() && o.carving.is_empty() && o.spare.is_empty() && o.cleanup.is_empty());
+        assert!(
+            o.strike.is_none()
+                && o.edits.is_empty()
+                && o.carving.is_empty()
+                && o.spare.is_empty()
+                && o.cleanup.is_empty()
+        );
         assert!(fake::with(|w| w.stored.contains_key(FORCELOADS)));
         // (another world: they stay kept)
         fake::with(|w| w.ran.clear());
@@ -2572,7 +3485,9 @@ mod stress {
             assert!(into(&mut o, Some(90_000 + t)));
             o.release_held();
         }
-        assert!(fake::with(|w| w.stored.contains_key(FORCELOADS) && !w.ran.iter().any(|c| c.contains("forceload"))));
+        assert!(fake::with(
+            |w| w.stored.contains_key(FORCELOADS) && !w.ran.iter().any(|c| c.contains("forceload"))
+        ));
         // (that world again, where it was left: let go, in its dimension)
         assert!(!into(&mut o, None));
         for t in 0..60 {
@@ -2580,7 +3495,13 @@ mod stress {
             o.release_held();
         }
         let ran = fake::with(|w| std::mem::take(&mut w.ran));
-        assert!(!ran.is_empty() && ran.iter().all(|c| c.starts_with("execute in minecraft:overworld run forceload remove ")), "{ran:?}");
+        assert!(
+            !ran.is_empty()
+                && ran
+                    .iter()
+                    .all(|c| c.starts_with("execute in minecraft:overworld run forceload remove ")),
+            "{ran:?}"
+        );
         assert!(!fake::with(|w| w.stored.contains_key(FORCELOADS)));
         // (a strike played through: nothing kept once it is done)
         o.laser = LASERS.iter().position(|l| l.key == "plasma").unwrap_or(0);
@@ -2609,7 +3530,10 @@ mod stress {
         assert_eq!(Orbital::parse("seed=random").seed_lock, None);
         assert_eq!(Orbital::parse("seed=5000").seed_lock, None);
         assert!(plain.knock && !plain.follow && plain.follow_distance == follow::DISTANCE);
-        let nuke = LASERS.iter().position(|l| l.key == "nuke").expect("the nuke");
+        let nuke = LASERS
+            .iter()
+            .position(|l| l.key == "nuke")
+            .expect("the nuke");
         for on in [true, false] {
             let mut s = Soak::new(3);
             s.o.follow = on;
@@ -2641,10 +3565,19 @@ mod stress {
     /// not), no tick overworks, and it ends on time; stopped part way, its fires are still put out.
     #[test]
     fn a_supercell_on_far_unloaded_land_stays_light() {
-        let sc = LASERS.iter().position(|l| l.key == "supercell").expect("the supercell");
+        let sc = LASERS
+            .iter()
+            .position(|l| l.key == "supercell")
+            .expect("the supercell");
         for slow in [4, 0] {
             let mut s = Soak::new(5);
-            s.loaded = Loaded { me: (1800, -2000), view: 8, forced: Default::default(), slow, now: 0 };
+            s.loaded = Loaded {
+                me: (1800, -2000),
+                view: 8,
+                forced: Default::default(),
+                slow,
+                now: 0,
+            };
             s.fire(sc, (1000, -2000));
             let mut ticks = 0;
             while s.o.strike.is_some() {
@@ -2653,8 +3586,17 @@ mod stress {
                 assert!(ticks < 1400, "it never ended");
             }
             let edits = fake::with(|w| w.edits);
-            eprintln!("chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks", s.worst.0 as f64 / 1e6, s.worst.1);
-            assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+            eprintln!(
+                "chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
+            assert!(
+                s.worst.0 <= CAP,
+                "a tick of {:.2}M: {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
             assert!(edits > 50, "the pits went in ({edits} edits)");
         }
         // (stopped in the storm: nothing of it left waiting, its fires left burning)
@@ -2668,7 +3610,12 @@ mod stress {
             s.step("after");
         }
         assert!(s.o.cleanup.is_empty() && s.o.edits.is_empty());
-        assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+        assert!(
+            s.worst.0 <= CAP,
+            "a tick of {:.2}M: {}",
+            s.worst.0 as f64 / 1e6,
+            s.worst.1
+        );
     }
 
     /// A Tsunami called in on land far off, none of it loaded as it fires (the player 800 blocks away): it waits for the
@@ -2677,10 +3624,19 @@ mod stress {
     /// it off.
     #[test]
     fn a_tsunami_on_far_unloaded_land_stays_light() {
-        let ts = LASERS.iter().position(|l| l.key == "tsunami").expect("the tsunami");
+        let ts = LASERS
+            .iter()
+            .position(|l| l.key == "tsunami")
+            .expect("the tsunami");
         for slow in [4, 0] {
             let mut s = Soak::new(5);
-            s.loaded = Loaded { me: (1800, -2000), view: 8, forced: Default::default(), slow, now: 0 };
+            s.loaded = Loaded {
+                me: (1800, -2000),
+                view: 8,
+                forced: Default::default(),
+                slow,
+                now: 0,
+            };
             s.fire(ts, (1000, -2000));
             let mut ticks = 0;
             while s.o.strike.is_some() {
@@ -2689,8 +3645,17 @@ mod stress {
                 assert!(ticks < 1400, "it never ended");
             }
             let edits = fake::with(|w| w.edits);
-            eprintln!("chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks", s.worst.0 as f64 / 1e6, s.worst.1);
-            assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+            eprintln!(
+                "chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
+            assert!(
+                s.worst.0 <= CAP,
+                "a tick of {:.2}M: {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
             if slow > 0 {
                 assert!(edits > 50, "the land swept as it loaded ({edits} edits)");
             }
@@ -2712,7 +3677,11 @@ mod stress {
                 s.o.surge_tick();
             }
             let carries = fake::with(|w| w.pushes);
-            assert_eq!(carries > 100, knock, "{carries} carries with the knockback {knock}");
+            assert_eq!(
+                carries > 100,
+                knock,
+                "{carries} carries with the knockback {knock}"
+            );
         }
     }
 
@@ -2721,10 +3690,19 @@ mod stress {
     /// ends on time; and one close by carries the player off (pushes) with the knockback on, never with it off.
     #[test]
     fn a_hurricane_on_far_unloaded_land_stays_light() {
-        let hu = LASERS.iter().position(|l| l.key == "hurricane").expect("the hurricane");
+        let hu = LASERS
+            .iter()
+            .position(|l| l.key == "hurricane")
+            .expect("the hurricane");
         for slow in [4, 0] {
             let mut s = Soak::new(5);
-            s.loaded = Loaded { me: (1800, -2000), view: 8, forced: Default::default(), slow, now: 0 };
+            s.loaded = Loaded {
+                me: (1800, -2000),
+                view: 8,
+                forced: Default::default(),
+                slow,
+                now: 0,
+            };
             s.fire(hu, (1000, -2000));
             let mut ticks = 0;
             while s.o.strike.is_some() {
@@ -2733,8 +3711,17 @@ mod stress {
                 assert!(ticks < 1400, "it never ended");
             }
             let edits = fake::with(|w| w.edits);
-            eprintln!("chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks", s.worst.0 as f64 / 1e6, s.worst.1);
-            assert!(s.worst.0 <= CAP, "a tick of {:.2}M: {}", s.worst.0 as f64 / 1e6, s.worst.1);
+            eprintln!(
+                "chunks x{slow}: worst tick {:.2}M ({}), {edits} edits, {ticks} ticks",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
+            assert!(
+                s.worst.0 <= CAP,
+                "a tick of {:.2}M: {}",
+                s.worst.0 as f64 / 1e6,
+                s.worst.1
+            );
             if slow > 0 {
                 assert!(edits > 50, "the land torn up as it loaded ({edits} edits)");
             }
@@ -2756,7 +3743,11 @@ mod stress {
                 s.o.carry_tick();
             }
             let pushes = fake::with(|w| w.pushes);
-            assert_eq!(pushes > 100, knock, "{pushes} pushes with the knockback {knock}");
+            assert_eq!(
+                pushes > 100,
+                knock,
+                "{pushes} pushes with the knockback {knock}"
+            );
         }
     }
 
@@ -2773,9 +3764,15 @@ mod stress {
     #[test]
     #[ignore]
     fn thousands_of_strikes() {
-        let n = std::env::var("ORBITAL_SOAK").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);
+        let n = std::env::var("ORBITAL_SOAK")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2000);
         let (worst, at) = soak(n, 7, 0.003);
-        eprintln!("{n} sequences, worst tick: {:.2}M ({at})", worst as f64 / 1e6);
+        eprintln!(
+            "{n} sequences, worst tick: {:.2}M ({at})",
+            worst as f64 / 1e6
+        );
         assert!(worst <= CAP, "a tick of {:.2}M: {at}", worst as f64 / 1e6);
     }
 
@@ -2788,15 +3785,45 @@ mod stress {
         let heavy = |k: u32| -> strike::Stage {
             Box::new(move || {
                 meter::spend(meter::SOFT - 1);
-                (0..400).map(|i| (0.05 * f32::from(k as u16), Act::Cmd(format!("setblock {i} {k} 0 minecraft:stone")))).collect()
+                (0..400)
+                    .map(|i| {
+                        (
+                            0.05 * f32::from(k as u16),
+                            Act::Cmd(format!("setblock {i} {k} 0 minecraft:stone")),
+                        )
+                    })
+                    .collect()
             })
         };
         let mut plan: Vec<(f32, Act)> = (0..60).map(|k| (0.05, Act::Later(heavy(k)))).collect();
-        plan.extend((0..3000).map(|i| (0.05, Act::Cmd(format!("setblock {i} 1 1 minecraft:stone")))));
-        o.strike = Some(Strike { plan, next: 0, more: Default::default(), given: 0, ticks: 0, length: 1000.0, params: [0.0; 16], waiting: Default::default(), urgent: Default::default(), data: Vec::new(), data_sent: true, skipped: 0.0, sounds: Default::default(), key: "", sprites: 0 });
+        plan.extend(
+            (0..3000).map(|i| (0.05, Act::Cmd(format!("setblock {i} 1 1 minecraft:stone")))),
+        );
+        o.strike = Some(Strike {
+            plan,
+            next: 0,
+            more: Default::default(),
+            given: 0,
+            ticks: 0,
+            length: 1000.0,
+            params: [0.0; 16],
+            waiting: Default::default(),
+            urgent: Default::default(),
+            data: Vec::new(),
+            data_sent: true,
+            skipped: 0.0,
+            sounds: Default::default(),
+            key: "",
+            sprites: 0,
+        });
         let mut worst = 0;
         let mut ticks = 0;
-        while o.strike.as_ref().is_some_and(|s| s.next < s.plan.len() || !s.more.is_empty() || !s.waiting.is_empty()) || !o.carving.is_empty() {
+        while o
+            .strike
+            .as_ref()
+            .is_some_and(|s| s.next < s.plan.len() || !s.more.is_empty() || !s.waiting.is_empty())
+            || !o.carving.is_empty()
+        {
             meter::reset();
             o.tick_strike();
             worst = worst.max(meter::spent());
@@ -2806,7 +3833,11 @@ mod stress {
         let ran = fake::with(|w| w.commands);
         assert_eq!(ran, 60 * 400 + 3000, "every command ran");
         assert!(ticks > 60, "a stage a tick at most: {ticks}");
-        assert!(worst <= meter::HARD + 2 * meter::SOFT, "a tick of {:.2}M", worst as f64 / 1e6);
+        assert!(
+            worst <= meter::HARD + 2 * meter::SOFT,
+            "a tick of {:.2}M",
+            worst as f64 / 1e6
+        );
     }
 
     /// No pass is given to the game as it starts: the loaded laser's only a few seconds into play, and while the game
@@ -2815,7 +3846,10 @@ mod stress {
     #[test]
     fn a_pass_the_game_cannot_build_never_stops_every_start() {
         fake::with(|w| *w = fake::Fake::default());
-        let nuke = LASERS.iter().position(|l| l.key == "nuke").expect("the nuke");
+        let nuke = LASERS
+            .iter()
+            .position(|l| l.key == "nuke")
+            .expect("the nuke");
         let mut o = Orbital::new(Orbital::parse("laser=nuke"));
         for _ in 0..30 {
             o.warm();
@@ -2825,11 +3859,18 @@ mod stress {
         o.warm();
         assert_eq!(o.compiled, Some(pass_of(LASERS[nuke])));
         let noted = fake::with(|w| w.stored.get(BUILDING).cloned());
-        assert_eq!(noted.as_deref(), Some(b"6".as_slice()), "the pass being built not noted");
+        assert_eq!(
+            noted.as_deref(),
+            Some(b"6".as_slice()),
+            "the pass being built not noted"
+        );
         for _ in 0..4 {
             o.warm();
         }
-        assert!(fake::with(|w| !w.stored.contains_key(BUILDING)), "the note outlived the build");
+        assert!(
+            fake::with(|w| !w.stored.contains_key(BUILDING)),
+            "the note outlived the build"
+        );
         // (the next frames: nothing handed over again; a strike of the same laser needs nothing new built)
         assert!(o.building.is_none() && !o.warming);
         // the game stopped while it built the Nuke's: the next start loads the Plasma, and says why once
@@ -2844,7 +3885,11 @@ mod stress {
         assert_eq!(Orbital::recover(&mut settings), None);
         assert_eq!(LASERS[settings.laser].key, "payload");
         let mut settings = Orbital::parse("laser=nuke");
-        assert_eq!(Orbital::recover(&mut settings), None, "nothing noted, nothing changed");
+        assert_eq!(
+            Orbital::recover(&mut settings),
+            None,
+            "nothing noted, nothing changed"
+        );
         assert_eq!(settings.laser, nuke);
     }
 }

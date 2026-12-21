@@ -15,13 +15,14 @@
 //! - Its signal is the strongest neighbour signal (Create skips the attached side, which a Packager never powers anyway).
 //! - No bulb light, no Wi-Fi particles and no waterlogging; the Wrench only picks it up.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, PlaceBlockEvent, StateForPlacementEvent,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::packager as packager_rules;
 use create_kinetics::rules::stock_link as rules;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks, Host,
-    LevelHost, PlaceBlockEvent, StateForPlacementEvent, UseItemOnEvent,
-};
 
 use super::logistics as network;
 use super::packager::PACKAGER;
@@ -62,7 +63,11 @@ fn recheck(host: &mut dyn Host, packager: Pos, ignoring: Option<Pos>) {
 }
 
 impl Hooks for StockLinks {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == network::STOCK_LINK).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -73,13 +78,20 @@ impl Hooks for StockLinks {
     }
 
     /// `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement` and `PackagerLinkBlock.getStateForPlacement`.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockStateId>> {
         let context = event.context;
         if &*context.item != network::STOCK_LINK {
             return None;
         }
         let look = packager_rules::nearest_looking(context.yaw, context.pitch)[0];
-        let (face, facing) = rules::placement(look, create_kinetics::rules::deployer::horizontal_direction(context.yaw));
+        let (face, facing) = rules::placement(
+            look,
+            create_kinetics::rules::deployer::horizontal_direction(context.yaw),
+        );
         let state = level.state_with_property(event.state, "face", face.name())?;
         Some(level.state_with_property(state, "facing", facing.name()))
     }

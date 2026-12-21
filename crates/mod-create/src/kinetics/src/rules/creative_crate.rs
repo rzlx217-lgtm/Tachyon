@@ -22,7 +22,11 @@ pub fn shown(slot: usize, has_filter: bool, max_stack: u32) -> Option<u32> {
 /// `BottomlessItemHandler.extractItem`: how many a take of `amount` from `slot` gives
 /// (`copyWithCount(Math.min(getMaxStackSize(), amount))`), 0 for the empty slot or no filter.
 pub fn extracted(slot: usize, has_filter: bool, max_stack: u32, amount: u32) -> u32 {
-    if slot == SUPPLY && has_filter { max_stack.min(amount) } else { 0 }
+    if slot == SUPPLY && has_filter {
+        max_stack.min(amount)
+    } else {
+        0
+    }
 }
 
 /// `BottomlessItemHandler.insertItem`: what is left of a stack put in: nothing, it is voided.
@@ -39,7 +43,11 @@ pub fn placement_facing(look: Dir) -> Dir {
 /// `WrenchableDirectionalBlock.getRotatedBlockState`: a Wrench click on a face turns the crate a
 /// quarter clockwise about that face's axis, unless it already points along it.
 pub fn wrenched(facing: Dir, clicked: Axis) -> Dir {
-    if facing.axis() == clicked { facing } else { crate::rules::drill::clockwise(facing, clicked) }
+    if facing.axis() == clicked {
+        facing
+    } else {
+        crate::rules::drill::clockwise(facing, clicked)
+    }
 }
 
 #[cfg(test)]

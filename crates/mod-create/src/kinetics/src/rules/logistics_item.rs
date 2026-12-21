@@ -12,8 +12,12 @@
 //! - `FactoryPanelBlockItem.fixCtrlCopiedStack` (a pick-block copy of a gauge with panel data) isn't needed: a copy carries no data.
 
 /// `AllBlocks.STOCK_LINK`, `STOCK_TICKER`, `REDSTONE_REQUESTER`, `FACTORY_GAUGE`: the items that are `LogisticallyLinkedBlockItem`s.
-pub const LINKED_ITEMS: [&str; 4] =
-    ["create:stock_link", "create:stock_ticker", "create:redstone_requester", "create:factory_gauge"];
+pub const LINKED_ITEMS: [&str; 4] = [
+    "create:stock_link",
+    "create:stock_ticker",
+    "create:redstone_requester",
+    "create:factory_gauge",
+];
 
 /// The registered component with a network frequency.
 pub const FREQ_COMPONENT: &str = "create:logistics_frequency";
@@ -30,7 +34,8 @@ pub fn is_requester(item: &str) -> bool {
 
 /// `AllItemTags.TABLE_CLOTHS`: the sixteen colours and the three covers.
 pub fn is_table_cloth(item: &str) -> bool {
-    item.strip_prefix("create:").is_some_and(|name| name.ends_with("_table_cloth"))
+    item.strip_prefix("create:")
+        .is_some_and(|name| name.ends_with("_table_cloth"))
 }
 
 /// A change to the stack in a player's hand, queued by a click and written by the next inventory tick.
@@ -89,9 +94,21 @@ mod tests {
 
     #[test]
     fn cloths_and_requesters_take_an_order_and_only_requesters_a_frequency() {
-        assert!(write_applies(Write::Program, "create:red_table_cloth", false));
-        assert!(write_applies(Write::Program, "create:andesite_table_cloth", false));
-        assert!(write_applies(Write::Program, "create:redstone_requester", false));
+        assert!(write_applies(
+            Write::Program,
+            "create:red_table_cloth",
+            false
+        ));
+        assert!(write_applies(
+            Write::Program,
+            "create:andesite_table_cloth",
+            false
+        ));
+        assert!(write_applies(
+            Write::Program,
+            "create:redstone_requester",
+            false
+        ));
         assert!(!write_applies(Write::Program, "create:stock_link", false));
         assert!(program_tunes("create:redstone_requester"));
         assert!(!program_tunes("create:red_table_cloth"));

@@ -211,7 +211,9 @@ impl KeysHost for Game {
     }
 }
 impl ConfigHost for Game {
-    fn setting(&self, _: &str, _: &str) -> Option<String> { None }
+    fn setting(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
     fn data_files(&self) -> &'static dyn ConfigFiles {
         self.files
     }
@@ -220,7 +222,9 @@ mod_api::impl_host_areas!(Game, except(recipes, keys, config));
 
 impl ClientHost for Game {}
 impl EffectsClientHost for Game {
-    fn play_local_sound(&self, _: &mod_api::SoundPlay, _: u32) -> Option<mod_api::SoundRef> { None }
+    fn play_local_sound(&self, _: &mod_api::SoundPlay, _: u32) -> Option<mod_api::SoundRef> {
+        None
+    }
 }
 impl RecipesClientHost for Game {
     fn panel_items(&mut self, mod_id: &str, items: Vec<Stack>) {
@@ -263,7 +267,9 @@ struct Draw {
 }
 
 impl DrawContext for Draw {
-    fn sprite(&mut self, _: &str, _: [f32; 4], _: [f32; 4], _: Option<u32>) -> bool { false }
+    fn sprite(&mut self, _: &str, _: [f32; 4], _: [f32; 4], _: Option<u32>) -> bool {
+        false
+    }
     fn size(&self) -> [f32; 2] {
         SCREEN
     }
@@ -482,7 +488,10 @@ fn jei_in_a_fake_game() {
     assert!(screen_key(&game, [0.0, 0.0], "e", 0));
 
     // "+" moves the ingredients into the grid (Shift: as many as possible) and closes the page.
-    with_state(|s| { s.has_crafting_grid = true; s.has_3x3_grid = true; });
+    with_state(|s| {
+        s.has_crafting_grid = true;
+        s.has_3x3_grid = true;
+    });
     let plus = geometry().placed[0].plus.unwrap();
     assert!(click(&game, centre(plus), 0, 1));
     tick(&mut game);
@@ -559,9 +568,11 @@ fn jei_in_a_fake_game() {
     let mut seen = BTreeSet::new();
     for _ in 0..3 {
         let frame = render(&game, [0.0, 0.0]);
-        let planks = frame.items.iter().find(|(id, at, _)| {
-            id.ends_with("_planks") && window::contains(CONTAINER, *at)
-        }).expect("planks in the recipe grid");
+        let planks = frame
+            .items
+            .iter()
+            .find(|(id, at, _)| id.ends_with("_planks") && window::contains(CONTAINER, *at))
+            .expect("planks in the recipe grid");
         seen.insert(planks.0.clone());
         for _ in 0..20 {
             tick(&mut game);
@@ -599,8 +610,12 @@ fn jei_in_a_fake_game() {
         "minecraft:stick\nexamplemod:ruby_sword"
     );
     let d = render(&game, [0.0, 0.0]);
-    let bookmarks: Vec<_> = d.items.iter().filter(|(_, at, _)| at[0] < CONTAINER[0] && at[1] < 50.0)
-        .map(|(id, _, _)| id.as_str()).collect();
+    let bookmarks: Vec<_> = d
+        .items
+        .iter()
+        .filter(|(_, at, _)| at[0] < CONTAINER[0] && at[1] < 50.0)
+        .map(|(id, _, _)| id.as_str())
+        .collect();
     assert_eq!(bookmarks, ["minecraft:stick", "examplemod:ruby_sword"]);
     assert!(d.at("examplemod:ruby_sword")[0] < CONTAINER[0]);
     assert!(click(&game, d.at("examplemod:ruby_sword"), 0, 0));

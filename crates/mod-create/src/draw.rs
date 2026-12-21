@@ -1,8 +1,8 @@
 //! Draw Create's baked models with the kinetic speed supplied by the block entity.
 
+use crate::compat::{BlockEntityDraw, Host, NativeModelRenderOptions, NativeModelUvShift};
 use create_kinetics::belt::SpriteShift;
 use create_kinetics::{Axis, Dir, Kind, Pos, face_sign};
-use crate::compat::{BlockEntityDraw, Host, NativeModelRenderOptions, NativeModelUvShift};
 
 const CENTRE: [f32; 3] = [0.5; 3];
 
@@ -50,7 +50,13 @@ pub(crate) fn face_south(draw: &mut BlockEntityDraw, face: Dir) {
     draw.rotate_about(axis.unit(), angle, CENTRE);
 }
 
-pub(crate) fn draw_shaft_half(host: &dyn Host, draw: &mut BlockEntityDraw, face: Dir, turn: f32, pos: Pos) {
+pub(crate) fn draw_shaft_half(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    face: Dir,
+    turn: f32,
+    pos: Pos,
+) {
     shaft_half(host, draw, face, turn, None, pos);
 }
 
@@ -65,7 +71,13 @@ fn shaft_half(
     angle: Option<f32>,
     pos: Pos,
 ) {
-    spin(draw, face.axis().unit(), turn, tooth_phase(pos, face.axis(), false), angle);
+    spin(
+        draw,
+        face.axis().unit(),
+        turn,
+        tooth_phase(pos, face.axis(), false),
+        angle,
+    );
     draw.push();
     face_south(draw, face);
     host.draw_model(draw, SHAFT_HALF, 0xFF_FFFF);
@@ -111,7 +123,13 @@ pub fn block(
         Kind::Shaft(axis) => {
             // `getRotationOffsetForPosition` turns shafts too, so one lines up with an encased
             // shaft or a machine's shaft on the same line.
-            spin(draw, axis.unit(), turn, tooth_phase(pos, axis, false), angle);
+            spin(
+                draw,
+                axis.unit(),
+                turn,
+                tooth_phase(pos, axis, false),
+                angle,
+            );
             host.draw_block(draw, "create:shaft", &[("axis", axis.name())]);
         }
         Kind::Cogwheel(axis) => {
@@ -162,7 +180,11 @@ pub fn block(
                 Axis::Z => draw.rotate_about(Axis::X.unit(), 90.0, CENTRE),
                 Axis::Y => {}
             }
-            host.draw_model(draw, &create_kinetics::rules::wheel_material::model(WHEEL, material), 0xFF_FFFF);
+            host.draw_model(
+                draw,
+                &create_kinetics::rules::wheel_material::model(WHEEL, material),
+                0xFF_FFFF,
+            );
             draw.pop();
         }
         // Drawn with its items by `belt::draw`.

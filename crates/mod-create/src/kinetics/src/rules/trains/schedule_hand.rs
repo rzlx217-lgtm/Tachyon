@@ -106,14 +106,18 @@ impl Hand {
 
 /// `ScheduleItem.handScheduleTo`. `stops` is the held item's schedule (`None` when the stack holds none).
 pub fn hand_schedule_to(stops: Option<usize>, server: bool, target: &Target) -> Hand {
-    let Some(stops) = stops else { return Hand::Pass };
+    let Some(stops) = stops else {
+        return Hand::Pass;
+    };
     if !target.on_carriage {
         return Hand::Pass;
     }
     if !server {
         return Hand::Nothing;
     }
-    let Some(train) = target.train else { return Hand::Nothing };
+    let Some(train) = target.train else {
+        return Hand::Nothing;
+    };
     if !target.seated {
         return Hand::Nothing;
     }
@@ -176,7 +180,9 @@ pub fn entity_click(c: &EntityClick) -> Reaction {
     if !c.main_hand {
         return Reaction::Ignore;
     }
-    let Some(train) = c.target.train else { return Reaction::Ignore };
+    let Some(train) = c.target.train else {
+        return Reaction::Ignore;
+    };
     if !train.has_schedule || !c.target.seated || !c.target.conductor_seat {
         return Reaction::Ignore;
     }
@@ -231,7 +237,9 @@ pub fn block_click(c: &BlockClick) -> BlockReaction {
         // answered by the server's, as Java's is: the message is sent on both sides but the sound is the server's).
         return BlockReaction::Deny(Message::NonControllingSeat);
     }
-    let Some(train) = c.train else { return BlockReaction::NotTaken };
+    let Some(train) = c.train else {
+        return BlockReaction::NotTaken;
+    };
     if !c.server {
         return BlockReaction::Taken;
     }
@@ -247,7 +255,9 @@ pub fn block_click(c: &BlockClick) -> BlockReaction {
     if !c.holds_schedule_item {
         return BlockReaction::Taken;
     }
-    let Some(stops) = c.held_schedule else { return BlockReaction::NotTaken };
+    let Some(stops) = c.held_schedule else {
+        return BlockReaction::NotTaken;
+    };
     if stops == 0 {
         return BlockReaction::Deny(Message::NoStops);
     }
@@ -256,7 +266,11 @@ pub fn block_click(c: &BlockClick) -> BlockReaction {
 
 /// The message after taking a Schedule back: the Auto-Schedule's is another line.
 pub fn returned_message(auto: bool) -> Message {
-    if auto { Message::AutoRemoved } else { Message::Removed }
+    if auto {
+        Message::AutoRemoved
+    } else {
+        Message::Removed
+    }
 }
 
 // --- the Train Hat -----------------------------------------------------------------------------------------------
@@ -306,7 +320,17 @@ pub struct HatPlacement {
 }
 
 pub fn hat_placement(inert_head: bool) -> HatPlacement {
-    if inert_head { HatPlacement { lift: 0.5, scale: Some(0.75) } } else { HatPlacement { lift: 0.75, scale: None } }
+    if inert_head {
+        HatPlacement {
+            lift: 0.5,
+            scale: Some(0.75),
+        }
+    } else {
+        HatPlacement {
+            lift: 0.75,
+            scale: None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -314,7 +338,12 @@ mod tests {
     use super::*;
 
     fn target() -> Target {
-        Target { on_carriage: true, train: Some(RuntimeView::default()), seated: true, conductor_seat: true }
+        Target {
+            on_carriage: true,
+            train: Some(RuntimeView::default()),
+            seated: true,
+            conductor_seat: true,
+        }
     }
 
     #[test]
@@ -326,17 +355,69 @@ mod tests {
     fn handing_over_refuses_in_java_s_order() {
         // No schedule in the item, or not on a carriage: the click passes.
         assert_eq!(hand_schedule_to(None, true, &target()), Hand::Pass);
-        assert_eq!(hand_schedule_to(Some(1), true, &Target { on_carriage: false, ..target() }), Hand::Pass);
+        assert_eq!(
+            hand_schedule_to(
+                Some(1),
+                true,
+                &Target {
+                    on_carriage: false,
+                    ..target()
+                }
+            ),
+            Hand::Pass
+        );
         // The client says success and leaves the rest to the server.
         assert_eq!(hand_schedule_to(Some(1), false, &target()), Hand::Nothing);
-        assert_eq!(hand_schedule_to(Some(1), true, &Target { train: None, ..target() }), Hand::Nothing);
-        assert_eq!(hand_schedule_to(Some(1), true, &Target { seated: false, ..target() }), Hand::Nothing);
+        assert_eq!(
+            hand_schedule_to(
+                Some(1),
+                true,
+                &Target {
+                    train: None,
+                    ..target()
+                }
+            ),
+            Hand::Nothing
+        );
+        assert_eq!(
+            hand_schedule_to(
+                Some(1),
+                true,
+                &Target {
+                    seated: false,
+                    ..target()
+                }
+            ),
+            Hand::Nothing
+        );
         // A seat that isn't in front of controls is refused before the schedule is looked at.
-        let t = Target { conductor_seat: false, train: Some(RuntimeView { has_schedule: true, ..Default::default() }), ..target() };
-        assert_eq!(hand_schedule_to(Some(1), true, &t), Hand::Deny(Message::NonControllingSeat));
-        let t = Target { train: Some(RuntimeView { has_schedule: true, ..Default::default() }), ..target() };
-        assert_eq!(hand_schedule_to(Some(1), true, &t), Hand::Deny(Message::RemoveWithEmptyHand));
-        assert_eq!(hand_schedule_to(Some(0), true, &target()), Hand::Deny(Message::NoStops));
+        let t = Target {
+            conductor_seat: false,
+            train: Some(RuntimeView {
+                has_schedule: true,
+                ..Default::default()
+            }),
+            ..target()
+        };
+        assert_eq!(
+            hand_schedule_to(Some(1), true, &t),
+            Hand::Deny(Message::NonControllingSeat)
+        );
+        let t = Target {
+            train: Some(RuntimeView {
+                has_schedule: true,
+                ..Default::default()
+            }),
+            ..target()
+        };
+        assert_eq!(
+            hand_schedule_to(Some(1), true, &t),
+            Hand::Deny(Message::RemoveWithEmptyHand)
+        );
+        assert_eq!(
+            hand_schedule_to(Some(0), true, &target()),
+            Hand::Deny(Message::NoStops)
+        );
     }
 
     fn click() -> EntityClick {
@@ -348,7 +429,13 @@ mod tests {
             hand_empty: true,
             server: true,
             held_schedule: None,
-            target: Target { train: Some(RuntimeView { has_schedule: true, ..Default::default() }), ..target() },
+            target: Target {
+                train: Some(RuntimeView {
+                    has_schedule: true,
+                    ..Default::default()
+                }),
+                ..target()
+            },
         }
     }
 
@@ -362,24 +449,61 @@ mod tests {
         };
         assert_eq!(entity_click(&c), Reaction::Handed(Hand::Apply));
         // A refusal is taken too.
-        let c = EntityClick { held_schedule: Some(0), ..c };
-        assert_eq!(entity_click(&c), Reaction::Handed(Hand::Deny(Message::NoStops)));
+        let c = EntityClick {
+            held_schedule: Some(0),
+            ..c
+        };
+        assert_eq!(
+            entity_click(&c),
+            Reaction::Handed(Hand::Deny(Message::NoStops))
+        );
     }
 
     #[test]
     fn spectators_cooldowns_and_other_vehicles_are_ignored() {
-        assert_eq!(entity_click(&EntityClick { spectator: true, ..click() }), Reaction::Ignore);
-        assert_eq!(entity_click(&EntityClick { on_cooldown: true, ..click() }), Reaction::Ignore);
-        assert_eq!(entity_click(&EntityClick { living: false, ..click() }), Reaction::Ignore);
-        let off = Target { on_carriage: false, ..click().target };
-        assert_eq!(entity_click(&EntityClick { target: off, ..click() }), Reaction::Ignore);
+        assert_eq!(
+            entity_click(&EntityClick {
+                spectator: true,
+                ..click()
+            }),
+            Reaction::Ignore
+        );
+        assert_eq!(
+            entity_click(&EntityClick {
+                on_cooldown: true,
+                ..click()
+            }),
+            Reaction::Ignore
+        );
+        assert_eq!(
+            entity_click(&EntityClick {
+                living: false,
+                ..click()
+            }),
+            Reaction::Ignore
+        );
+        let off = Target {
+            on_carriage: false,
+            ..click().target
+        };
+        assert_eq!(
+            entity_click(&EntityClick {
+                target: off,
+                ..click()
+            }),
+            Reaction::Ignore
+        );
     }
 
     #[test]
     fn an_empty_hand_takes_the_schedule_back() {
         assert_eq!(entity_click(&click()), Reaction::Return { auto: false });
         let mut c = click();
-        c.target.train = Some(RuntimeView { has_schedule: true, auto: true, ..Default::default() });
+        c.target.train = Some(RuntimeView {
+            has_schedule: true,
+            auto: true,
+            ..Default::default()
+        });
         assert_eq!(entity_click(&c), Reaction::Return { auto: true });
         assert_eq!(returned_message(true), Message::AutoRemoved);
         assert_eq!(returned_message(false), Message::Removed);
@@ -388,22 +512,40 @@ mod tests {
     #[test]
     fn a_paused_schedule_resumes_before_anything_is_taken_back() {
         let mut c = click();
-        c.target.train = Some(RuntimeView { has_schedule: true, paused: true, ..Default::default() });
+        c.target.train = Some(RuntimeView {
+            has_schedule: true,
+            paused: true,
+            ..Default::default()
+        });
         assert_eq!(entity_click(&c), Reaction::Resume);
         // A finished schedule is paused too, and is taken back instead.
-        c.target.train = Some(RuntimeView { has_schedule: true, paused: true, completed: true, auto: false });
+        c.target.train = Some(RuntimeView {
+            has_schedule: true,
+            paused: true,
+            completed: true,
+            auto: false,
+        });
         assert_eq!(entity_click(&c), Reaction::Return { auto: false });
     }
 
     #[test]
     fn a_full_hand_is_refused_not_cooled_down() {
-        let c = EntityClick { hand_empty: false, ..click() };
+        let c = EntityClick {
+            hand_empty: false,
+            ..click()
+        };
         assert_eq!(entity_click(&c), Reaction::Refuse);
     }
 
     #[test]
     fn the_off_hand_and_a_train_without_a_schedule_do_nothing() {
-        assert_eq!(entity_click(&EntityClick { main_hand: false, ..click() }), Reaction::Ignore);
+        assert_eq!(
+            entity_click(&EntityClick {
+                main_hand: false,
+                ..click()
+            }),
+            Reaction::Ignore
+        );
         let mut c = click();
         c.target.train = Some(RuntimeView::default());
         assert_eq!(entity_click(&c), Reaction::Ignore);
@@ -428,43 +570,144 @@ mod tests {
     #[test]
     fn a_burner_takes_a_schedule() {
         assert_eq!(block_click(&burner()), BlockReaction::Apply);
-        assert_eq!(block_click(&BlockClick { held_schedule: Some(0), ..burner() }), BlockReaction::Deny(Message::NoStops));
+        assert_eq!(
+            block_click(&BlockClick {
+                held_schedule: Some(0),
+                ..burner()
+            }),
+            BlockReaction::Deny(Message::NoStops)
+        );
         // Another item: the click is taken and nothing happens.
-        assert_eq!(block_click(&BlockClick { holds_schedule_item: false, held_schedule: None, ..burner() }), BlockReaction::Taken);
+        assert_eq!(
+            block_click(&BlockClick {
+                holds_schedule_item: false,
+                held_schedule: None,
+                ..burner()
+            }),
+            BlockReaction::Taken
+        );
         // A Schedule item with no data isn't taken.
-        assert_eq!(block_click(&BlockClick { held_schedule: None, ..burner() }), BlockReaction::NotTaken);
+        assert_eq!(
+            block_click(&BlockClick {
+                held_schedule: None,
+                ..burner()
+            }),
+            BlockReaction::NotTaken
+        );
     }
 
     #[test]
     fn a_burner_gives_the_schedule_back_to_an_empty_hand() {
-        let running = Some(RuntimeView { has_schedule: true, ..Default::default() });
-        assert_eq!(block_click(&BlockClick { train: running, hand_empty: true, ..burner() }), BlockReaction::Return { auto: false });
-        assert_eq!(block_click(&BlockClick { train: running, hand_empty: false, ..burner() }), BlockReaction::Deny(Message::RemoveWithEmptyHand));
-        let paused = Some(RuntimeView { has_schedule: true, paused: true, ..Default::default() });
-        assert_eq!(block_click(&BlockClick { train: paused, ..burner() }), BlockReaction::Resume);
+        let running = Some(RuntimeView {
+            has_schedule: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            block_click(&BlockClick {
+                train: running,
+                hand_empty: true,
+                ..burner()
+            }),
+            BlockReaction::Return { auto: false }
+        );
+        assert_eq!(
+            block_click(&BlockClick {
+                train: running,
+                hand_empty: false,
+                ..burner()
+            }),
+            BlockReaction::Deny(Message::RemoveWithEmptyHand)
+        );
+        let paused = Some(RuntimeView {
+            has_schedule: true,
+            paused: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            block_click(&BlockClick {
+                train: paused,
+                ..burner()
+            }),
+            BlockReaction::Resume
+        );
     }
 
     #[test]
     fn a_burner_not_in_front_of_controls_says_so() {
-        assert_eq!(block_click(&BlockClick { in_control: false, ..burner() }), BlockReaction::Deny(Message::NonControllingSeat));
-        assert_eq!(block_click(&BlockClick { main_hand: false, ..burner() }), BlockReaction::NotTaken);
-        assert_eq!(block_click(&BlockClick { valid: false, ..burner() }), BlockReaction::NotTaken);
-        assert_eq!(block_click(&BlockClick { train: None, ..burner() }), BlockReaction::NotTaken);
+        assert_eq!(
+            block_click(&BlockClick {
+                in_control: false,
+                ..burner()
+            }),
+            BlockReaction::Deny(Message::NonControllingSeat)
+        );
+        assert_eq!(
+            block_click(&BlockClick {
+                main_hand: false,
+                ..burner()
+            }),
+            BlockReaction::NotTaken
+        );
+        assert_eq!(
+            block_click(&BlockClick {
+                valid: false,
+                ..burner()
+            }),
+            BlockReaction::NotTaken
+        );
+        assert_eq!(
+            block_click(&BlockClick {
+                train: None,
+                ..burner()
+            }),
+            BlockReaction::NotTaken
+        );
     }
 
     #[test]
     fn the_hat_follows_the_seat_and_the_schedule() {
-        let v = HatView { head_item: false, tagged: false, on_carriage: true, carriage_has_schedule: true, player: false, conductor_seat: true };
+        let v = HatView {
+            head_item: false,
+            tagged: false,
+            on_carriage: true,
+            carriage_has_schedule: true,
+            player: false,
+            conductor_seat: true,
+        };
         assert!(wears_train_hat(&v));
-        assert!(!wears_train_hat(&HatView { head_item: true, ..v }));
+        assert!(!wears_train_hat(&HatView {
+            head_item: true,
+            ..v
+        }));
         // Without a schedule only a player wears it.
-        assert!(!wears_train_hat(&HatView { carriage_has_schedule: false, ..v }));
-        assert!(wears_train_hat(&HatView { carriage_has_schedule: false, player: true, ..v }));
-        assert!(!wears_train_hat(&HatView { conductor_seat: false, ..v }));
-        assert!(!wears_train_hat(&HatView { on_carriage: false, ..v }));
+        assert!(!wears_train_hat(&HatView {
+            carriage_has_schedule: false,
+            ..v
+        }));
+        assert!(wears_train_hat(&HatView {
+            carriage_has_schedule: false,
+            player: true,
+            ..v
+        }));
+        assert!(!wears_train_hat(&HatView {
+            conductor_seat: false,
+            ..v
+        }));
+        assert!(!wears_train_hat(&HatView {
+            on_carriage: false,
+            ..v
+        }));
         // A tagged mob wears it anywhere (but not over a helmet).
-        assert!(wears_train_hat(&HatView { tagged: true, on_carriage: false, ..v }));
-        assert!(!wears_train_hat(&HatView { tagged: true, head_item: true, ..v }));
+        assert!(wears_train_hat(&HatView {
+            tagged: true,
+            on_carriage: false,
+            ..v
+        }));
+        assert!(!wears_train_hat(&HatView {
+            tagged: true,
+            head_item: true,
+            ..v
+        }));
     }
 
     #[test]
@@ -472,13 +715,28 @@ mod tests {
         assert!(burner_wears_hat(true, true));
         assert!(!burner_wears_hat(true, false));
         assert!(!burner_wears_hat(false, true));
-        assert_eq!(hat_placement(true), HatPlacement { lift: 0.5, scale: Some(0.75) });
-        assert_eq!(hat_placement(false), HatPlacement { lift: 0.75, scale: None });
+        assert_eq!(
+            hat_placement(true),
+            HatPlacement {
+                lift: 0.5,
+                scale: Some(0.75)
+            }
+        );
+        assert_eq!(
+            hat_placement(false),
+            HatPlacement {
+                lift: 0.75,
+                scale: None
+            }
+        );
     }
 
     #[test]
     fn the_messages_are_create_s() {
         assert_eq!(Message::Applied.key(), "create.schedule.applied_to_train");
-        assert_eq!(Message::NoStops.text(), "This Schedule does not have any Stops yet");
+        assert_eq!(
+            Message::NoStops.text(),
+            "This Schedule does not have any Stops yet"
+        );
     }
 }

@@ -3,9 +3,9 @@
 
 use super::baker::BakedChunk;
 use super::region::Region;
+use super::reveal::Front;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use super::reveal::Front;
 
 pub struct Store {
     pub regions: HashMap<(i32, i32), Region>,
@@ -99,7 +99,8 @@ impl Store {
             self.pending_load.remove(&key);
             return;
         }
-        self.failed.insert(key, (now + RETRY_AFTER * (1 << (tries - 1)), tries));
+        self.failed
+            .insert(key, (now + RETRY_AFTER * (1 << (tries - 1)), tries));
         self.tried.remove(&key);
     }
 
@@ -116,12 +117,16 @@ impl Store {
     }
 
     fn is_shown(&self, k: (i32, i32)) -> bool {
-        self.shown.is_some_and(|r| k.0 >= r[0] && k.0 <= r[2] && k.1 >= r[1] && k.1 <= r[3])
+        self.shown
+            .is_some_and(|r| k.0 >= r[0] && k.0 <= r[2] && k.1 >= r[1] && k.1 <= r[3])
     }
 
     /// Regions in the rectangle the last view touched.
     pub fn shown_count(&self) -> u64 {
-        self.shown.map_or(0, |r| (r[2] as i64 - r[0] as i64 + 1).max(0) as u64 * (r[3] as i64 - r[1] as i64 + 1).max(0) as u64)
+        self.shown.map_or(0, |r| {
+            (r[2] as i64 - r[0] as i64 + 1).max(0) as u64
+                * (r[3] as i64 - r[1] as i64 + 1).max(0) as u64
+        })
     }
 
     /// The regions a view of `w` x `h` keeps loaded, into `out`: the nearest to its centre first, at most
@@ -130,7 +135,10 @@ impl Store {
     /// tens of thousands of regions, and listing, copying and sorting them was up to a millisecond of every frame.
     pub fn plan(v: &super::view::View, w: usize, h: usize, out: &mut Vec<(i32, i32)>) -> [i32; 4] {
         let rect = super::view::visible_rect(v, w, h);
-        let (cx, cz) = ((v.center[0].floor() as i32) >> 9, (v.center[1].floor() as i32) >> 9);
+        let (cx, cz) = (
+            (v.center[0].floor() as i32) >> 9,
+            (v.center[1].floor() as i32) >> 9,
+        );
         out.clear();
         let cells = (rect[2] as i64 - rect[0] as i64 + 1) * (rect[3] as i64 - rect[1] as i64 + 1);
         // Rings (Chebyshev) around the centre until they hold enough, then as far again as a ring's corner is
@@ -138,7 +146,9 @@ impl Store {
         let mut reach = i64::MAX;
         if cells > 4 * VISIBLE_CAP as i64 {
             let within = |r: i64| {
-                let span = |lo: i32, hi: i32, c: i32| ((hi as i64).min(c as i64 + r) - (lo as i64).max(c as i64 - r) + 1).max(0);
+                let span = |lo: i32, hi: i32, c: i32| {
+                    ((hi as i64).min(c as i64 + r) - (lo as i64).max(c as i64 - r) + 1).max(0)
+                };
                 span(rect[0], rect[2], cx) * span(rect[1], rect[3], cz)
             };
             let mut r = 1i64;
@@ -160,7 +170,9 @@ impl Store {
 
     /// The visible regions to keep loaded: nearest to `center` first, at most `VISIBLE_CAP`.
     pub fn nearest_visible(visible: &mut Vec<(i32, i32)>, center: (i32, i32)) {
-        visible.sort_unstable_by_key(|k| ((k.0 - center.0) as i64).pow(2) + ((k.1 - center.1) as i64).pow(2));
+        visible.sort_unstable_by_key(|k| {
+            ((k.0 - center.0) as i64).pow(2) + ((k.1 - center.1) as i64).pow(2)
+        });
         visible.truncate(VISIBLE_CAP);
     }
 
@@ -168,7 +180,9 @@ impl Store {
     pub fn bounds(&self) -> Option<[i32; 4]> {
         let mut it = self.regions.keys();
         let &(x, z) = it.next()?;
-        Some(it.fold([x, z, x, z], |b, &(x, z)| [b[0].min(x), b[1].min(z), b[2].max(x), b[3].max(z)]))
+        Some(it.fold([x, z, x, z], |b, &(x, z)| {
+            [b[0].min(x), b[1].min(z), b[2].max(x), b[3].max(z)]
+        }))
     }
 
     pub fn touch(&mut self, key: (i32, i32)) {
@@ -185,8 +199,12 @@ impl Store {
         let key = Region::of_chunk(c.cx, c.cz);
         self.touch(key);
         // New ground only once the region's file has answered: a chunk explored in an earlier session is not news.
-        let answered = self.memory_only || (self.tried.contains(&key) && !self.pending_load.contains(&key));
-        let r = self.regions.entry(key).or_insert_with(|| Region::new(key.0, key.1));
+        let answered =
+            self.memory_only || (self.tried.contains(&key) && !self.pending_load.contains(&key));
+        let r = self
+            .regions
+            .entry(key)
+            .or_insert_with(|| Region::new(key.0, key.1));
         let first = !r.chunk_explored((c.cx & 31) as usize, (c.cz & 31) as usize);
         let changed = r.put_chunk(c);
         if first && answered && self.track_fresh {
@@ -200,7 +218,8 @@ impl Store {
 
     /// Whether chunk (`cx`, `cz`) has been explored (is in memory and marked).
     pub fn chunk_explored(&self, cx: i32, cz: i32) -> bool {
-        self.get(cx >> 5, cz >> 5).is_some_and(|r| r.chunk_explored((cx & 31) as usize, (cz & 31) as usize))
+        self.get(cx >> 5, cz >> 5)
+            .is_some_and(|r| r.chunk_explored((cx & 31) as usize, (cz & 31) as usize))
     }
 
     /// A region read from disk: kept as is when nothing is in memory, else it fills the chunks memory lacks.
@@ -322,7 +341,11 @@ pub fn sanitize(s: &str) -> String {
         .chars()
         .map(|c| {
             let c = c.to_ascii_lowercase();
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '_' }
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
+                c
+            } else {
+                '_'
+            }
         })
         .collect();
     if out.is_empty() || out.chars().all(|c| c == '.') {
@@ -337,7 +360,9 @@ pub fn sanitize(s: &str) -> String {
 pub fn explored_mask(dir: &Path, rx: i32, rz: i32, need_blocks: bool) -> [u64; 16] {
     use std::io::Read;
     let mut out = [0u64; 16];
-    let Ok(mut f) = std::fs::File::open(region_path(dir, rx, rz)) else { return out };
+    let Ok(mut f) = std::fs::File::open(region_path(dir, rx, rz)) else {
+        return out;
+    };
     let mut head = [0u8; 142];
     if f.read_exact(&mut head).is_err() || !(&head[..4] == b"MMR2" || &head[..4] == b"MMR1") {
         return out;

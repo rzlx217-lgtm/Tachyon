@@ -14,20 +14,21 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    ClientTickPostEvent, Flow, Hooks, Host, KeyEvent, NativeScreenKind, ScreenClosingEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
+};
 use create_kinetics::rules::gui_textures as tex;
-use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::ui_sounds::HoverSound;
+use create_kinetics::rules::value_box::Slot;
+use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, KeyEvent, NativeScreenKind, ScreenClosingEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent, ScreenMouseScrolledPreEvent,
-    ScreenRenderPostEvent,
-};
 
 use super::gui_draw::{blit, blit_all};
-use super::value_box_draw::{looked_at, shown, Shown};
+use super::value_box_draw::{Shown, looked_at, say, shown};
 
 /// The mod's own screens belong to mod `create` (Ponder's too: only one is open at a time).
 const MOD: &str = "create";
@@ -101,8 +102,8 @@ fn client() -> std::sync::MutexGuard<'static, Client> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn say(host: &dyn Host, key: &str) -> String {
-    super::goggles::lang(host).translate(key, &[])
+fn uses_mapped_input(def: &BoxDef) -> bool {
+    def.slot == Slot::Swivel || matches!(def.behaviour(), Some(Behaviour::Kinetic { .. }))
 }
 
 /// The box with a board that the crosshair is on, if any (`ValueSettingsInputHandler`'s first hit that takes a value).
@@ -113,21 +114,33 @@ fn board_target(host: &dyn Host) -> Option<(Target, Shown)> {
         Kind::Value { .. } => true,
         Kind::Filter { .. } => item.counts,
     };
-    takes.then(|| (Target { pos: looked.pos, side: looked.hit.side, def: item.def }, item))
+    takes.then(|| {
+        (
+            Target {
+                pos: looked.pos,
+                side: looked.hit.side,
+                def: item.def,
+            },
+            item,
+        )
+    })
 }
 
 fn playing(host: &dyn Host) -> bool {
-    host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
+    host.client_state()
+        .is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
-/// Touch, controller and remapped keys use the same RPM board. Raw mouse state only
+/// Touch, controller and remapped keys open RPM and swivel boards. Raw mouse state only
 /// distinguishes a desktop drag from a tap here.
 pub(crate) fn kinetic_use(host: &dyn Host, press: bool) -> bool {
     if host.sneaking() || !playing(host) {
         return false;
     }
-    let Some((target, _)) = board_target(host) else { return false };
-    if !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
+    let Some((target, _)) = board_target(host) else {
+        return false;
+    };
+    if !uses_mapped_input(target.def) {
         return false;
     }
     let mut c = client();
@@ -137,10 +150,8 @@ pub(crate) fn kinetic_use(host: &dyn Host, press: bool) -> bool {
     c.hold.is_some()
 }
 
-fn board_action(outcome: Held, kind: Kind, touch: bool) -> (Held, bool) {
-    if outcome == Held::Short && matches!(kind, Kind::Value { behaviour, .. }
-        if touch || matches!(behaviour, Behaviour::Kinetic { .. }))
-    {
+fn board_action(outcome: Held, def: &BoxDef, touch: bool) -> (Held, bool) {
+    if outcome == Held::Short && !def.is_filter() && (touch || uses_mapped_input(def)) {
         (Held::Open, true)
     } else {
         (outcome, touch)
@@ -160,7 +171,7 @@ impl Hooks for Screen {
         }
         drop(c);
         if let Some((target, _)) = board_target(&*host)
-            && !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. }))
+            && !uses_mapped_input(target.def)
         {
             client().hold = Some((Hold::start(), target));
         }
@@ -192,13 +203,23 @@ impl Hooks for Screen {
         let down = client().right_down;
         let now = board_target(&*host);
         let valid = !host.sneaking()
-            && now.as_ref().is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
-        let (outcome, sticky) = board_action(hold.tick(valid, down), target.def.kind, cfg!(target_os = "android"));
+            && now
+                .as_ref()
+                .is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
+        let (outcome, sticky) = board_action(
+            hold.tick(valid, down),
+            target.def,
+            cfg!(target_os = "android"),
+        );
         match outcome {
             Held::Waiting => client().hold = Some((hold, target)),
             Held::Cancelled => {}
             Held::Short => {
-                let message = Message::Short { pos: target.pos, net_id: target.def.net_id, side: target.side_id() };
+                let message = Message::Short {
+                    pos: target.pos,
+                    net_id: target.def.net_id,
+                    side: target.side_id(),
+                };
                 let _ = host.net_send_to_server(input::CHANNEL, &message.encode());
             }
             Held::Open => {
@@ -245,7 +266,12 @@ impl Hooks for Screen {
         let (w, h) = (event.batch.width, event.batch.height);
         let words = |key: &str| say(host, key);
         let board_spec = board::board(open.behaviour, open.max_stack, &words);
-        let label_width = board_spec.rows.iter().map(|row| host.text_width(row) as i32).max().unwrap_or(0);
+        let label_width = board_spec
+            .rows
+            .iter()
+            .map(|row| host.text_width(row) as i32)
+            .max()
+            .unwrap_or(0);
         if open.layout.as_ref().is_none_or(|l| l.board != board_spec) {
             open.layout = Some(Layout::new(board_spec, label_width, [w as i32, h as i32]));
         }
@@ -288,6 +314,11 @@ impl Hooks for Screen {
         if !open.sticky {
             return Flow::Continue;
         }
+        // Closing is deferred to the next client tick. A second tap must not
+        // submit the selection twice or turn a cancellation into a confirmation.
+        if open.closing {
+            return Flow::Cancel;
+        }
         let Some(layout) = open.layout.clone() else {
             return Flow::Cancel;
         };
@@ -324,7 +355,11 @@ impl Hooks for Screen {
         let bar_bottom = bar_top + (layout.board.rows.len() as f32) * 11.0;
         let bar_left = layout.gui_left as f32 + layout.max_label_width as f32 + 10.0;
         let bar_right = bar_left + layout.value_bar_width as f32 + 12.0;
-        if mouse[0] >= bar_left && mouse[0] <= bar_right && mouse[1] >= bar_top && mouse[1] <= bar_bottom {
+        if mouse[0] >= bar_left
+            && mouse[0] <= bar_right
+            && mouse[1] >= bar_top
+            && mouse[1] <= bar_bottom
+        {
             open.selected = layout.closest(mouse, host.has_shift_down());
             open.pointer_drives = false;
             open.last_mouse = Some(mouse);
@@ -333,7 +368,11 @@ impl Hooks for Screen {
     }
 
     /// `ValueSettingsScreen.mouseReleased`: letting go of the right button sets the value under the pointer.
-    fn screen_mouse_button_released_pre(&self, host: &dyn Host, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || host.mod_screen() != Some(MOD) || event.button != RIGHT {
             return Flow::Continue;
         }
@@ -365,7 +404,11 @@ impl Hooks for Screen {
     }
 
     /// `ValueSettingsScreen.mouseScrolled`: the wheel steps the value, Shift by the marked ones.
-    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || host.mod_screen() != Some(MOD) {
             return Flow::Continue;
         }
@@ -442,14 +485,25 @@ struct PanelGeometry {
     tip: String,
     tip_y: f32,
     buttons_y: f32,
-    additional: f32,
 }
 
-fn panel_geometry<F: Fn(&str) -> String>(host: &dyn Host, open: &Open, layout: &Layout, words: &F) -> PanelGeometry {
+fn panel_geometry<F: Fn(&str) -> String>(
+    host: &dyn Host,
+    open: &Open,
+    layout: &Layout,
+    words: &F,
+) -> PanelGeometry {
     let b = &layout.board;
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
-    let tip = words("create.gui.value_settings.release_to_confirm").replace("%1$s", "Right Button");
+    let tip = if open.sticky && open.target.def.slot == Slot::Swivel {
+        words("tachyon_aeronautics.swivel.confirm")
+    } else if open.sticky {
+        words("gui.done")
+    } else {
+        words("create.gui.value_settings.release_to_confirm")
+            .replace("%1$s", &words("key.mouse.right"))
+    };
     let touch_extra = if open.sticky { TOUCH_BAR_H } else { 0.0 };
     let additional = if icon { 46.0 } else { 33.0 } + touch_extra;
     let mut fattest = host.text_width(&tip).max(host.text_width(&open.title));
@@ -458,7 +512,12 @@ fn panel_geometry<F: Fn(&str) -> String>(host: &dyn Host, open: &Open, layout: &
     }
     if icon {
         for value in 0..=b.max_value {
-            let text = board::format(open.behaviour, open.max_stack, Settings { row: 0, value }, words);
+            let text = board::format(
+                open.behaviour,
+                open.max_stack,
+                Settings { row: 0, value },
+                words,
+            );
             fattest = fattest.max(host.text_width(&text));
         }
     }
@@ -477,7 +536,6 @@ fn panel_geometry<F: Fn(&str) -> String>(host: &dyn Host, open: &Open, layout: &
         tip,
         tip_y,
         buttons_y,
-        additional,
     }
 }
 
@@ -506,7 +564,15 @@ fn in_rect(mouse: [f32; 2], r: [f32; 4]) -> bool {
     mouse[0] >= r[0] && mouse[0] <= r[0] + r[2] && mouse[1] >= r[1] && mouse[1] <= r[1] + r[3]
 }
 
-fn rect(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, x: f32, y: f32, w: f32, h: f32, argb: u32) {
+fn rect(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    argb: u32,
+) {
     host.fill(event.batch, [x, y, w, h], argb);
 }
 
@@ -520,26 +586,65 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
     let geom = panel_geometry(host, open, layout, &words);
-    let (left, bg_width, additional) = (geom.left, geom.bg_width, geom.additional);
+    let (left, bg_width) = (geom.left, geom.bg_width);
     let panel = [left, geom.top, bg_width, geom.bg_height];
     let outer = tex::VALUE_SETTINGS_OUTER_BG;
     // `VALUE_SETTINGS_OUTER_BG` stretched over the board and as a line above it, or the flat panel.
-    let textured = blit(host, event.batch, &outer.stretched(panel[0] as i32, panel[1] as i32, panel[2] as i32, panel[3] as i32));
+    let textured = blit(
+        host,
+        event.batch,
+        &outer.stretched(
+            panel[0] as i32,
+            panel[1] as i32,
+            panel[2] as i32,
+            panel[3] as i32,
+        ),
+    );
     if textured {
-        blit(host, event.batch, &outer.stretched(left as i32 + 1, y as i32 - 18, bg_width as i32 - 2, 1));
+        blit(
+            host,
+            event.batch,
+            &outer.stretched(left as i32 + 1, y as i32 - 18, bg_width as i32 - 2, 1),
+        );
     } else {
         rect(host, event, panel[0], panel[1], panel[2], panel[3], PANEL);
     }
     let centre = left + bg_width / 2.0;
-    host.text(event.batch, &open.title, [centre - host.text_width(&open.title) / 2.0, y - 14.0], 0xDD_DDDD, false);
-    host.text(event.batch, &geom.tip, [centre - host.text_width(&geom.tip) / 2.0, geom.tip_y], 0xDD_DDDD, false);
+    host.text(
+        event.batch,
+        &open.title,
+        [centre - host.text_width(&open.title) / 2.0, y - 14.0],
+        0xDD_DDDD,
+        false,
+    );
+    host.text(
+        event.batch,
+        &geom.tip,
+        [centre - host.text_width(&geom.tip) / 2.0, geom.tip_y],
+        0xDD_DDDD,
+        false,
+    );
     if open.sticky {
         for (btn, [bx, by, bw, bh]) in touch_buttons(&geom) {
             rect(host, event, bx, by, bw, bh, FRAME);
-            rect(host, event, bx + 1.0, by + 1.0, (bw - 2.0).max(1.0), (bh - 2.0).max(1.0), btn.bg());
+            rect(
+                host,
+                event,
+                bx + 1.0,
+                by + 1.0,
+                (bw - 2.0).max(1.0),
+                (bh - 2.0).max(1.0),
+                btn.bg(),
+            );
             let lbl = btn.label();
             let tw = host.text_width(lbl);
-            host.text(event.batch, lbl, [bx + (bw - tw) / 2.0, by + (bh - 8.0) / 2.0], 0xFF_FFFF, false);
+            host.text(
+                event.batch,
+                lbl,
+                [bx + (bw - tw) / 2.0, by + (bh - 8.0) / 2.0],
+                0xFF_FFFF,
+                false,
+            );
         }
     }
 
@@ -548,15 +653,45 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let row_count = b.rows.len() as i32;
     if textured {
         // `renderBrassFrame` round the bars, and their background.
-        blit_all(host, event.batch, &tex::brass_frame(bar_x as i32, y as i32 - 3, layout.value_bar_width + 8, row_count * 11 + 5));
+        blit_all(
+            host,
+            event.batch,
+            &tex::brass_frame(
+                bar_x as i32,
+                y as i32 - 3,
+                layout.value_bar_width + 8,
+                row_count * 11 + 5,
+            ),
+        );
         blit(
             host,
             event.batch,
-            &tex::VALUE_SETTINGS_BAR_BG.stretched(bar_x as i32 + 3, y as i32, layout.value_bar_width + 2, row_count * 11 - 1),
+            &tex::VALUE_SETTINGS_BAR_BG.stretched(
+                bar_x as i32 + 3,
+                y as i32,
+                layout.value_bar_width + 2,
+                row_count * 11 - 1,
+            ),
         );
     } else {
-        rect(host, event, bar_x, y - 3.0, layout.value_bar_width as f32 + 8.0, rows * 11.0 + 5.0, FRAME);
-        rect(host, event, bar_x + 3.0, y, layout.value_bar_width as f32 + 2.0, rows * 11.0 - 1.0, BAR_BG);
+        rect(
+            host,
+            event,
+            bar_x,
+            y - 3.0,
+            layout.value_bar_width as f32 + 8.0,
+            rows * 11.0 + 5.0,
+            FRAME,
+        );
+        rect(
+            host,
+            event,
+            bar_x + 3.0,
+            y,
+            layout.value_bar_width as f32 + 2.0,
+            rows * 11.0 - 1.0,
+            BAR_BG,
+        );
     }
 
     let milestones = b.max_value / b.milestone_interval + 1;
@@ -565,22 +700,59 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         let row_y = y + i as f32 * 11.0;
         if !icon {
             if textured {
-                let label_bg = tex::VALUE_SETTINGS_LABEL_BG.cropped(x as i32 - 4, row_y as i32, layout.max_label_width + 8, 11);
+                let label_bg = tex::VALUE_SETTINGS_LABEL_BG.cropped(
+                    x as i32 - 4,
+                    row_y as i32,
+                    layout.max_label_width + 8,
+                    11,
+                );
                 blit(host, event.batch, &label_bg);
-                blit_all(host, event.batch, &tex::bar_tiles(first as i32, row_y as i32 + 1, layout.value_bar_width));
+                blit_all(
+                    host,
+                    event.batch,
+                    &tex::bar_tiles(first as i32, row_y as i32 + 1, layout.value_bar_width),
+                );
             } else {
-                rect(host, event, x - 4.0, row_y, layout.max_label_width as f32 + 8.0, 11.0, LABEL_BG);
-                rect(host, event, first, row_y + 1.0, layout.value_bar_width as f32, 8.0, BAR);
+                rect(
+                    host,
+                    event,
+                    x - 4.0,
+                    row_y,
+                    layout.max_label_width as f32 + 8.0,
+                    11.0,
+                    LABEL_BG,
+                );
+                rect(
+                    host,
+                    event,
+                    first,
+                    row_y + 1.0,
+                    layout.value_bar_width as f32,
+                    8.0,
+                    BAR,
+                );
             }
             host.text(event.batch, label, [x, row_y + 1.0], INK, false);
         }
         let mut at = first;
         for _ in 0..milestones {
             if textured {
-                let mark = if icon { tex::VALUE_SETTINGS_WIDE_MILESTONE } else { tex::VALUE_SETTINGS_MILESTONE };
+                let mark = if icon {
+                    tex::VALUE_SETTINGS_WIDE_MILESTONE
+                } else {
+                    tex::VALUE_SETTINGS_MILESTONE
+                };
                 blit(host, event.batch, &mark.render(at as i32, row_y as i32 + 1));
             } else {
-                rect(host, event, at, row_y + 1.0, layout.milestone_size as f32, 8.0, MILESTONE);
+                rect(
+                    host,
+                    event,
+                    at,
+                    row_y + 1.0,
+                    layout.milestone_size as f32,
+                    8.0,
+                    MILESTONE,
+                );
             }
             at += (layout.milestone_size + b.milestone_interval * layout.scale) as f32;
         }
@@ -593,7 +765,16 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
 
     if textured && !icon {
         // The label column's own frame (`renderBrassFrame(x - 7, originalY - 3, ..)`).
-        blit_all(host, event.batch, &tex::brass_frame(x as i32 - 7, y as i32 - 3, layout.max_label_width + 14, row_count * 11 + 5));
+        blit_all(
+            host,
+            event.batch,
+            &tex::brass_frame(
+                x as i32 - 7,
+                y as i32 - 3,
+                layout.max_label_width + 14,
+                row_count * 11 + 5,
+            ),
+        );
     }
 
     let [cx, cy] = layout.coordinate_of(open.selected.row, open.selected.value);
@@ -607,7 +788,10 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         host.text(
             event.batch,
             &text,
-            [left + (bg_width - host.text_width(&text)) / 2.0, y + layout.window_height as f32 + additional - 40.0],
+            [
+                left + (bg_width - host.text_width(&text)) / 2.0,
+                geom.tip_y - 13.0,
+            ],
             0xFB_DC7D,
             false,
         );
@@ -621,8 +805,22 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     }
     let width = (host.text_width(&text) / 2.0).floor() * 2.0 + 3.0;
     let (cursor_x, cursor_y) = (cx.floor() - (width / 2.0).floor(), cy.floor() - 7.0);
-    rect(host, event, cursor_x - 3.0, cursor_y, width + 6.0, 14.0, CURSOR);
-    host.text(event.batch, &text, [cursor_x + 2.0, cursor_y + 3.0], INK, false);
+    rect(
+        host,
+        event,
+        cursor_x - 3.0,
+        cursor_y,
+        width + 6.0,
+        14.0,
+        CURSOR,
+    );
+    host.text(
+        event.batch,
+        &text,
+        [cursor_x + 2.0, cursor_y + 3.0],
+        INK,
+        false,
+    );
 }
 
 #[cfg(test)]
@@ -631,15 +829,25 @@ mod tests {
     use create_kinetics::rules::value_box_blocks::boxes;
 
     #[test]
-    fn rpm_tap_is_sticky_and_mouse_hold_still_commits_on_release() {
-        for block in ["create:creative_motor", "create:rotation_speed_controller"] {
-            let kind = boxes(block)[0].kind;
+    fn mapped_use_taps_are_sticky_and_mouse_holds_still_commit_on_release() {
+        for block in [
+            "create:creative_motor",
+            "create:rotation_speed_controller",
+            "simulated:swivel_bearing",
+        ] {
+            let kind = &boxes(block)[0];
             assert_eq!(board_action(Held::Short, kind, false), (Held::Open, true));
             assert_eq!(board_action(Held::Open, kind, false), (Held::Open, false));
             assert_eq!(board_action(Held::Open, kind, true), (Held::Open, true));
-            assert_eq!(board_action(Held::Cancelled, kind, false).0, Held::Cancelled);
+            assert_eq!(
+                board_action(Held::Cancelled, kind, false).0,
+                Held::Cancelled
+            );
         }
         assert!(boxes("create:analog_lever").is_empty());
-        assert_eq!(board_action(Held::Short, boxes("create:smart_chute")[0].kind, true).0, Held::Short);
+        assert_eq!(
+            board_action(Held::Short, &boxes("create:smart_chute")[0], true).0,
+            Held::Short
+        );
     }
 }

@@ -108,7 +108,11 @@ pub const SHARE_REACH: i32 = 100;
 /// `worldPosition.relative(facing.getClockWise(), side * i)`: the cell `i` blocks from `pos` along a line of
 /// rollers, `across` being the normal of the facing turned clockwise.
 pub fn line_cell(pos: Pos, across: Pos, side: i32, i: i32) -> Pos {
-    [pos[0] + across[0] * side * i, pos[1] + across[1] * side * i, pos[2] + across[2] * side * i]
+    [
+        pos[0] + across[0] * side * i,
+        pos[1] + across[1] * side * i,
+        pos[2] + across[2] * side * i,
+    ]
 }
 
 // --- breaking ------------------------------------------------------------------------------------------
@@ -116,12 +120,21 @@ pub fn line_cell(pos: Pos, across: Pos, side: i32, i: i32) -> Pos {
 /// `getPositionsToBreak`'s `startingY`: 1, or 0 when there is something to pave with (the filter's block is not
 /// air) and the structure's storage holds an item that passes the filter, so the layer itself is cleared as well.
 pub fn starting_y(paves_with_a_block: bool, storage_has_item: bool) -> i32 {
-    if paves_with_a_block && storage_has_item { 0 } else { 1 }
+    if paves_with_a_block && storage_has_item {
+        0
+    } else {
+        1
+    }
 }
 
 /// `testBreakerTarget`'s two early outs: the block already in the paved layer (`columnY` 0) or the slab in the
 /// layer above it (`columnY` 1) is left alone.
-pub fn leaves_alone(column_y: i32, is_pave_block: bool, has_slab: bool, is_slab_block: bool) -> bool {
+pub fn leaves_alone(
+    column_y: i32,
+    is_pave_block: bool,
+    has_slab: bool,
+    is_slab_block: bool,
+) -> bool {
     (column_y == 0 && is_pave_block) || (has_slab && column_y == 1 && is_slab_block)
 }
 
@@ -250,7 +263,11 @@ pub struct Paving {
 
 /// `triggerPaver`'s loop over the layers: `fill(cell, as_slab)` is `tryFill` with the paving block (or its slab).
 /// Returns whether a block was placed this trigger (`PaveResult.SUCCESS`), the structure then waiting two ticks.
-pub fn pave(paving: &Paving, anchors: &[(Pos, bool)], fill: &mut dyn FnMut(Pos, bool) -> Fill) -> bool {
+pub fn pave(
+    paving: &Paving,
+    anchors: &[(Pos, bool)],
+    fill: &mut dyn FnMut(Pos, bool) -> Fill,
+) -> bool {
     if anchors.is_empty() {
         return false;
     }
@@ -302,7 +319,12 @@ mod tests {
     const AT: Pos = [10, 64, 10];
 
     fn paving(mode: Mode) -> Paving {
-        Paving { mode, depth: FILL_DEPTH, falling: false, has_slab: false }
+        Paving {
+            mode,
+            depth: FILL_DEPTH,
+            falling: false,
+            has_slab: false,
+        }
     }
 
     #[test]
@@ -312,7 +334,10 @@ mod tests {
         assert_eq!(Mode::from_ordinal(2), Mode::WideFill);
         assert_eq!(Mode::from_ordinal(7), Mode::TunnelPave);
         assert_eq!(Mode::WideFill.ordinal(), 2);
-        assert_eq!(MODE_KEYS[1], "create.contraptions.roller_mode.straight_fill");
+        assert_eq!(
+            MODE_KEYS[1],
+            "create.contraptions.roller_mode.straight_fill"
+        );
     }
 
     #[test]
@@ -346,8 +371,14 @@ mod tests {
     #[test]
     fn a_slab_is_looked_for_under_the_names_create_tries() {
         assert_eq!(slab_candidates("stone"), ["stone_slab"]);
-        assert_eq!(slab_candidates("oak_planks"), ["oak_planks_slab", "oak_plank_slab", "oak_slab"]);
-        assert_eq!(slab_candidates("stone_bricks"), ["stone_bricks_slab", "stone_brick_slab"]);
+        assert_eq!(
+            slab_candidates("oak_planks"),
+            ["oak_planks_slab", "oak_plank_slab", "oak_slab"]
+        );
+        assert_eq!(
+            slab_candidates("stone_bricks"),
+            ["stone_bricks_slab", "stone_brick_slab"]
+        );
         // A name of one letter, or of "planks" alone, has no shortened guess.
         assert_eq!(slab_candidates("s"), ["s_slab"]);
         assert_eq!(slab_candidates("planks"), ["planks_slab", "plank_slab"]);
@@ -378,7 +409,10 @@ mod tests {
             asked.push((pos, i));
             true
         };
-        assert_eq!(positions_to_break(Mode::TunnelPave, 1, AT, &mut test), vec![[10, 65, 10], [10, 66, 10]]);
+        assert_eq!(
+            positions_to_break(Mode::TunnelPave, 1, AT, &mut test),
+            vec![[10, 65, 10], [10, 66, 10]]
+        );
         assert_eq!(asked, vec![([10, 65, 10], 1), ([10, 66, 10], 2)]);
         let mut test = |_: Pos, _: i32| true;
         assert_eq!(
@@ -387,7 +421,10 @@ mod tests {
         );
         // Only the cells the test lets through; the fill modes break nothing.
         let mut only_top = |_: Pos, i: i32| i == 2;
-        assert_eq!(positions_to_break(Mode::TunnelPave, 1, AT, &mut only_top), vec![[10, 66, 10]]);
+        assert_eq!(
+            positions_to_break(Mode::TunnelPave, 1, AT, &mut only_top),
+            vec![[10, 66, 10]]
+        );
         let mut all = |_: Pos, _: i32| true;
         assert!(positions_to_break(Mode::StraightFill, 1, AT, &mut all).is_empty());
         assert!(positions_to_break(Mode::WideFill, 0, AT, &mut all).is_empty());
@@ -425,12 +462,29 @@ mod tests {
 
     #[test]
     fn what_stands_in_the_way_of_a_fill() {
-        let air = Existing { replaceable: true, collision_empty: true, ..Existing::default() };
+        let air = Existing {
+            replaceable: true,
+            collision_empty: true,
+            ..Existing::default()
+        };
         let stone = Existing::default();
-        let leaves = Existing { leaves: true, ..Existing::default() };
-        let portal = Existing { collision_empty: true, portal: true, ..Existing::default() };
-        let flower = Existing { collision_empty: true, ..Existing::default() };
-        let same = Existing { same_block: true, ..Existing::default() };
+        let leaves = Existing {
+            leaves: true,
+            ..Existing::default()
+        };
+        let portal = Existing {
+            collision_empty: true,
+            portal: true,
+            ..Existing::default()
+        };
+        let flower = Existing {
+            collision_empty: true,
+            ..Existing::default()
+        };
+        let same = Existing {
+            same_block: true,
+            ..Existing::default()
+        };
         assert_eq!(judge(&same), Some(Fill::Pass));
         assert_eq!(judge(&stone), Some(Fill::Fail));
         assert_eq!(judge(&portal), Some(Fill::Fail));
@@ -479,7 +533,10 @@ mod tests {
 
     impl World {
         fn new(answers: &[(Pos, Fill)]) -> World {
-            World { answers: answers.iter().copied().collect(), asked: Vec::new() }
+            World {
+                answers: answers.iter().copied().collect(),
+                asked: Vec::new(),
+            }
         }
 
         fn fill(&mut self, pos: Pos, slab: bool) -> Fill {
@@ -491,16 +548,26 @@ mod tests {
     #[test]
     fn tunnel_pave_places_its_one_layer_and_waits() {
         let mut world = World::new(&[(AT, Fill::Success)]);
-        let placed = pave(&paving(Mode::TunnelPave), &[(AT, false)], &mut |p, s| world.fill(p, s));
+        let placed = pave(&paving(Mode::TunnelPave), &[(AT, false)], &mut |p, s| {
+            world.fill(p, s)
+        });
         assert!(placed);
         assert_eq!(world.asked, vec![(AT, false)]);
         // Over a block that is already there (a pass) it neither places nor goes further down.
         let mut world = World::new(&[(AT, Fill::Pass), ([10, 63, 10], Fill::Success)]);
-        assert!(!pave(&paving(Mode::TunnelPave), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(!pave(
+            &paving(Mode::TunnelPave),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked, vec![(AT, false)]);
         // Over solid ground (a fail at depth 0) it is a pass: nothing placed.
         let mut world = World::new(&[]);
-        assert!(!pave(&paving(Mode::TunnelPave), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(!pave(
+            &paving(Mode::TunnelPave),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
     }
 
     #[test]
@@ -513,11 +580,19 @@ mod tests {
             ([10, 62, 10], Fill::Success),
         ]);
         // Every layer places a block, so each one succeeds and the first success stops the loop.
-        assert!(pave(&paving(Mode::StraightFill), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(pave(
+            &paving(Mode::StraightFill),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked, vec![(AT, false)]);
         // The visited cell already has the block (pass), the next is air that gets filled.
         let mut world = World::new(&[(AT, Fill::Pass), ([10, 63, 10], Fill::Success)]);
-        assert!(pave(&paving(Mode::StraightFill), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(pave(
+            &paving(Mode::StraightFill),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked, vec![(AT, false), ([10, 63, 10], false)]);
     }
 
@@ -525,11 +600,19 @@ mod tests {
     fn a_fill_stops_when_every_cell_of_a_layer_below_the_first_is_blocked() {
         // Depth 0 passes (it's there already), depth 1 is solid all over: the fill is over.
         let mut world = World::new(&[(AT, Fill::Pass)]);
-        assert!(!pave(&paving(Mode::StraightFill), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(!pave(
+            &paving(Mode::StraightFill),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked, vec![(AT, false), ([10, 63, 10], false)]);
         // Depth 0 failing (solid ground, as when paving a road) is a pass, so it goes on to depth 1.
         let mut world = World::new(&[([10, 63, 10], Fill::Success)]);
-        assert!(pave(&paving(Mode::StraightFill), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(pave(
+            &paving(Mode::StraightFill),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked.len(), 2);
     }
 
@@ -544,7 +627,10 @@ mod tests {
         assert!(!placed);
         assert_eq!(asked, FILL_DEPTH + 1);
         let mut asked = 0;
-        let shallow = Paving { depth: 1, ..paving(Mode::StraightFill) };
+        let shallow = Paving {
+            depth: 1,
+            ..paving(Mode::StraightFill)
+        };
         pave(&shallow, &[(AT, false)], &mut |_, _| {
             asked += 1;
             Fill::Pass
@@ -560,20 +646,30 @@ mod tests {
             ([11, 63, 10], Fill::Success),
             ([9, 63, 10], Fill::Success),
         ]);
-        assert!(pave(&paving(Mode::WideFill), &[(AT, false)], &mut |p, s| world.fill(p, s)));
+        assert!(pave(
+            &paving(Mode::WideFill),
+            &[(AT, false)],
+            &mut |p, s| world.fill(p, s)
+        ));
         assert_eq!(world.asked.len(), 1 + 5);
     }
 
     #[test]
     fn a_falling_block_is_not_a_success_so_the_column_goes_on() {
-        let falling = Paving { falling: true, ..paving(Mode::StraightFill) };
+        let falling = Paving {
+            falling: true,
+            ..paving(Mode::StraightFill)
+        };
         // Sand placed at depth 0 is a pass in the end; the next layer then places too, and the column goes on
         // until a layer is blocked all over (depth 2 here).
         let mut world = World::new(&[(AT, Fill::Success), ([10, 63, 10], Fill::Success)]);
         assert!(!pave(&falling, &[(AT, false)], &mut |p, s| world.fill(p, s)));
         assert_eq!(world.asked.len(), 3);
         // In the paving mode (one layer) it ends there, with the block placed but no wait.
-        let falling = Paving { falling: true, ..paving(Mode::TunnelPave) };
+        let falling = Paving {
+            falling: true,
+            ..paving(Mode::TunnelPave)
+        };
         let mut world = World::new(&[(AT, Fill::Success)]);
         assert!(!pave(&falling, &[(AT, false)], &mut |p, s| world.fill(p, s)));
         assert_eq!(world.asked.len(), 1);
@@ -581,7 +677,10 @@ mod tests {
 
     #[test]
     fn a_slab_goes_on_the_first_layer_where_asked() {
-        let slab = Paving { has_slab: true, ..paving(Mode::TunnelPave) };
+        let slab = Paving {
+            has_slab: true,
+            ..paving(Mode::TunnelPave)
+        };
         let mut world = World::new(&[(AT, Fill::Success), ([10, 65, 10], Fill::Success)]);
         assert!(pave(&slab, &[(AT, true)], &mut |p, s| world.fill(p, s)));
         // The slab one up first, then the block.
@@ -591,12 +690,16 @@ mod tests {
         pave(&slab, &[(AT, false)], &mut |p, s| world.fill(p, s));
         assert_eq!(world.asked, vec![(AT, false)]);
         let mut world = World::new(&[(AT, Fill::Success)]);
-        pave(&paving(Mode::TunnelPave), &[(AT, true)], &mut |p, s| world.fill(p, s));
+        pave(&paving(Mode::TunnelPave), &[(AT, true)], &mut |p, s| {
+            world.fill(p, s)
+        });
         assert_eq!(world.asked, vec![(AT, false)]);
     }
 
     #[test]
     fn nothing_is_paved_without_anchors() {
-        assert!(!pave(&paving(Mode::TunnelPave), &[], &mut |_, _| Fill::Success));
+        assert!(!pave(&paving(Mode::TunnelPave), &[], &mut |_, _| {
+            Fill::Success
+        }));
     }
 }

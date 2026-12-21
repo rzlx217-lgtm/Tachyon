@@ -31,14 +31,14 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot,
+    Hooks, Host, LevelTickPostEvent, ParticleOptions, ParticleType, PlaceBlockEvent,
+    PlayerTickEvent, RandomSource, StandaloneModelsEvent, Tag,
+};
+use create_kinetics::Dir;
 use create_kinetics::rules::bell::{self as rules, Pulser, Spot};
 use create_kinetics::rules::drill::is_air;
-use create_kinetics::Dir;
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityUpdateTagEvent, Compound, EquipmentSlot, Hooks, Host,
-    LevelTickPostEvent, ParticleOptions, ParticleType, PlaceBlockEvent, PlayerTickEvent, RandomSource,
-    StandaloneModelsEvent, Tag,
-};
 
 use crate::util;
 
@@ -88,18 +88,29 @@ const BLOCKS: usize = 4;
 /// The game's `bell_ring` hook: a bell at `event.pos` is about to ring. A Create bell is the vanilla bell block with another
 /// name, so the block is read by its key against the two bells' default states; its ring is cancelled and queued for
 /// `level_tick_post`, which has a host to play the bell's own sound.
-pub fn bell_ring(level: &dyn mod_api::LevelHost, event: &mut mod_api::BellRingEvent) -> mod_api::Flow {
+pub fn bell_ring(
+    level: &dyn mod_api::LevelHost,
+    event: &mut mod_api::BellRingEvent,
+) -> mod_api::Flow {
     let pos = [event.pos.x, event.pos.y, event.pos.z];
     let Some(block) = level.block_state(pos).map(|state| state.block()) else {
         return mod_api::Flow::Continue;
     };
     let ours = [rules::PECULIAR_BELL, rules::HAUNTED_BELL]
         .into_iter()
-        .any(|name| level.block_state_id(name).is_some_and(|state| state.block() == block));
+        .any(|name| {
+            level
+                .block_state_id(name)
+                .is_some_and(|state| state.block() == block)
+        });
     if !ours {
         return mod_api::Flow::Continue;
     }
-    lock(&RINGS).push(Ring { pos, player: event.player, waited: 0 });
+    lock(&RINGS).push(Ring {
+        pos,
+        player: event.player,
+        waited: 0,
+    });
     mod_api::Flow::Cancel
 }
 
@@ -110,27 +121,48 @@ fn do_ring(host: &mut dyn Host, dimension: &str, ring: &Ring, now: i64) -> bool 
         return false;
     };
     let key = (dimension.to_owned(), ring.pos);
-    let since = lock(&LAST).as_ref().and_then(|last| last.get(&key)).map(|rung| now - rung);
+    let since = lock(&LAST)
+        .as_ref()
+        .and_then(|last| last.get(&key))
+        .map(|rung| now - rung);
     // `HauntedBellBlockEntity.ring`: still ringing, nothing happens (the click is taken all the same).
     if !rules::can_ring(bell, since) {
         return true;
     }
-    lock(&LAST).get_or_insert_with(HashMap::new).insert(key.clone(), now);
+    lock(&LAST)
+        .get_or_insert_with(HashMap::new)
+        .insert(key.clone(), now);
     // The swing: block event 1 with the direction, as `BellBlockEntity.onHit` queues it.
     let facing = util::facing(&*host, ring.pos, "facing").unwrap_or(Dir::North);
-    let attachment = host.block_property(ring.pos, "attachment").unwrap_or_default();
-    let toward = ring.player.and_then(|uuid| host.server_players().into_iter().find(|p| p.uuid == uuid)).map(|player| {
-        [player.position[0] - (f64::from(ring.pos[0]) + 0.5), player.position[2] - (f64::from(ring.pos[2]) + 0.5)]
-    });
+    let attachment = host
+        .block_property(ring.pos, "attachment")
+        .unwrap_or_default();
+    let toward = ring
+        .player
+        .and_then(|uuid| host.server_players().into_iter().find(|p| p.uuid == uuid))
+        .map(|player| {
+            [
+                player.position[0] - (f64::from(ring.pos[0]) + 0.5),
+                player.position[2] - (f64::from(ring.pos[2]) + 0.5),
+            ]
+        });
     let direction = rules::swing_direction(&attachment, facing, toward);
     if let Some(level) = host.level(dimension) {
         if let Some(state) = host.new_host().block_state_id(&block) {
-            level.block_event(host.new_server(), ring.pos, state.block(), 1, direction as i32);
+            level.block_event(
+                host.new_server(),
+                ring.pos,
+                state.block(),
+                1,
+                direction as i32,
+            );
         }
     }
     // `AbstractBellBlockEntity.ring`: the block entity swings the drawn bell (`BellRenderer`).
     host.change_mod_block_entity(ring.pos, &mut |entity| {
-        entity.nbt.insert(RING_DIR.into(), Tag::Int(direction as i32));
+        entity
+            .nbt
+            .insert(RING_DIR.into(), Tag::Int(direction as i32));
         entity.nbt.insert(RANG_AT.into(), Tag::Long(now));
     });
     host.block_entity_sync(ring.pos);
@@ -139,9 +171,18 @@ fn do_ring(host: &mut dyn Host, dimension: &str, ring: &Ring, now: i64) -> bool 
     if bell == rules::Bell::Haunted {
         // `HauntedBellPulser.sendPulse(.., DISTANCE, false)` and `effectTicks = EFFECT_TICKS`.
         for at in dark_spots(host, ring.pos, rules::RING_PULSE_DISTANCE) {
-            host.send_particles(&ParticleOptions::dust([0.3, 0.9, 1.0], 0.6), None, at, [0.0; 3], 0.0, 1);
+            host.send_particles(
+                &ParticleOptions::dust([0.3, 0.9, 1.0], 0.6),
+                None,
+                at,
+                [0.0; 3],
+                0.0,
+                1,
+            );
         }
-        lock(&EFFECTS).get_or_insert_with(HashMap::new).insert(key, rules::EFFECT_TICKS);
+        lock(&EFFECTS)
+            .get_or_insert_with(HashMap::new)
+            .insert(key, rules::EFFECT_TICKS);
     }
     true
 }
@@ -176,10 +217,23 @@ fn effects(host: &mut dyn Host, dimension: &str) {
             continue;
         };
         let (at, motion) = rules::soul_particle(pos, [r[0], r[1], r[2], r[3]].map(f64::from));
-        host.send_particles(&ParticleOptions::simple(ParticleType::Soul), None, at, motion, 1.0, 0);
+        host.send_particles(
+            &ParticleOptions::simple(ParticleType::Soul),
+            None,
+            at,
+            motion,
+            1.0,
+            0,
+        );
         let (volume, pitch) = rules::soul_escape(r[4], r[5], r[6]);
         if volume > 0.0 {
-            host.play_sound("minecraft:particle.soul_escape", util::centre(pos), BLOCKS, volume, pitch);
+            host.play_sound(
+                "minecraft:particle.soul_escape",
+                util::centre(pos),
+                BLOCKS,
+                volume,
+                pitch,
+            );
         }
     }
 }
@@ -189,13 +243,25 @@ fn effects(host: &mut dyn Host, dimension: &str) {
 fn dark_spots(host: &mut dyn Host, centre: [i32; 3], distance: i32) -> Vec<[f64; 3]> {
     let mut out = Vec::new();
     for offset in rules::pulse_offsets(distance) {
-        let pos = [centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2]];
+        let pos = [
+            centre[0] + offset[0],
+            centre[1] + offset[1],
+            centre[2] + offset[2],
+        ];
         let free = is_air(&host.block(pos));
         let above_free = free && is_air(&host.block([pos[0], pos[1] + 1, pos[2]]));
         let below_solid = free && solid(&host.block([pos[0], pos[1] - 1, pos[2]]));
-        let light = if free && above_free && below_solid { host.light(pos).0 } else { 0 };
+        let light = if free && above_free && below_solid {
+            host.light(pos).0
+        } else {
+            0
+        };
         if rules::spot(free, above_free, below_solid, light) == Spot::Dark {
-            out.push([f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.1, f64::from(pos[2]) + 0.5]);
+            out.push([
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.1,
+                f64::from(pos[2]) + 0.5,
+            ]);
         }
     }
     out
@@ -214,12 +280,19 @@ impl Hooks for Bells {
 
     /// `PeculiarBellBlockEntity`, `HauntedBellBlockEntity`: no vanilla bell entity comes with the template for another
     /// block's name, so the bell's body is drawn from this one.
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         rules::bell_of(event.block).map(|_| (event.block.to_owned(), Compound::new()))
     }
 
     /// `AbstractBellBlockEntity.write` for the client: both keys always, so a client never keeps a stale ring.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         rules::bell_of(&event.entity.id)?;
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();
@@ -237,11 +310,18 @@ impl Hooks for Bells {
         let Some(bell) = rules::bell_of(event.block) else {
             return;
         };
-        let facing = host.block_state_property(event.state, "facing").and_then(Dir::from_name).unwrap_or(Dir::North);
-        let attachment = host.block_state_property(event.state, "attachment").unwrap_or("floor");
+        let facing = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+            .unwrap_or(Dir::North);
+        let attachment = host
+            .block_state_property(event.state, "attachment")
+            .unwrap_or("floor");
         let nbt = &event.entity.nbt;
         let direction = match util::get(nbt, RING_DIR) {
-            Some(Tag::Int(index)) => usize::try_from(*index).ok().and_then(|i| Dir::ALL.get(i).copied()),
+            Some(Tag::Int(index)) => usize::try_from(*index)
+                .ok()
+                .and_then(|i| Dir::ALL.get(i).copied()),
             _ => None,
         };
         let rang_at = direction.map(|_| util::long(nbt, RANG_AT));
@@ -249,9 +329,17 @@ impl Hooks for Bells {
         let time = rules::ring_time(draw.game_time, rang_at, draw.partial);
         draw.push();
         if let (Some(time), Some(direction)) = (time, direction) {
-            draw.rotate_about(rules::swing_axis(direction), rules::swing_angle(time).to_degrees(), [0.5; 3]);
+            draw.rotate_about(
+                rules::swing_axis(direction),
+                rules::swing_angle(time).to_degrees(),
+                [0.5; 3],
+            );
         }
-        draw.rotate_about([0.0, 1.0, 0.0], rules::body_turn(facing, attachment), [0.5; 3]);
+        draw.rotate_about(
+            [0.0, 1.0, 0.0],
+            rules::body_turn(facing, attachment),
+            [0.5; 3],
+        );
         host.draw_model(draw, bell_model(bell), 0xFF_FFFF);
         draw.pop();
         // A bell at rest draws the same each frame.
@@ -317,7 +405,14 @@ impl Hooks for Bells {
         let at = util::centre(pos);
         util::create_sound(host, "haunted_bell_convert", at, 1.0, 1.0);
         for _ in 0..16 {
-            host.send_particles(&ParticleOptions::dust([0.3, 0.9, 1.0], 0.8), None, at, [0.3; 3], 0.05, 1);
+            host.send_particles(
+                &ParticleOptions::dust([0.3, 0.9, 1.0], 0.8),
+                None,
+                at,
+                [0.3; 3],
+                0.05,
+                1,
+            );
         }
     }
 
@@ -327,10 +422,13 @@ impl Hooks for Bells {
             return;
         };
         let uuid = player.uuid;
-        let holding = [host.held_stack(uuid), host.player_equipment(uuid, EquipmentSlot::OffHand)]
-            .into_iter()
-            .flatten()
-            .any(|stack| &*stack.item == rules::HAUNTED_BELL);
+        let holding = [
+            host.held_stack(uuid),
+            host.player_equipment(uuid, EquipmentSlot::OffHand),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|stack| &*stack.item == rules::HAUNTED_BELL);
         if !holding || player.game_mode == util::SPECTATOR {
             lock(&PULSERS).remove(&uuid);
             return;
@@ -338,7 +436,9 @@ impl Hooks for Bells {
         let now = util::game_time(&*host);
         let due = {
             let mut pulsers = lock(&PULSERS);
-            let entry = pulsers.entry(uuid).or_insert_with(|| (Pulser::default(), now));
+            let entry = pulsers
+                .entry(uuid)
+                .or_insert_with(|| (Pulser::default(), now));
             entry.1 = now;
             entry.0.tick(now) && now % 4 == 0
         };
@@ -351,7 +451,16 @@ impl Hooks for Bells {
             player.position[2].floor() as i32,
         ];
         for at in dark_spots(host, base, rules::DISTANCE) {
-            host.send_particles_to(uuid, &ParticleOptions::dust([0.3, 0.9, 1.0], 0.6), None, at, [0.0; 3], 0.0, 1, false);
+            host.send_particles_to(
+                uuid,
+                &ParticleOptions::dust([0.3, 0.9, 1.0], 0.6),
+                None,
+                at,
+                [0.0; 3],
+                0.0,
+                1,
+                false,
+            );
         }
     }
 }

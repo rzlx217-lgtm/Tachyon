@@ -162,19 +162,28 @@ pub enum AssemblyError {
     /// The first bogey is not on the station's own block.
     FrontmostBogeyAtStation,
     /// Bogeys `a` and `b` (1-based, as the lang string shows them) are less than 3 blocks apart.
-    BogeysTooClose { a: usize, b: usize },
+    BogeysTooClose {
+        a: usize,
+        b: usize,
+    },
     NoBogeys,
     /// A carriage (1-based) had nothing attached to its bogey.
-    NothingAttached { carriage: usize },
+    NothingAttached {
+        carriage: usize,
+    },
     NotConnectedInOrder,
     SingleBogeyCarriage,
     NoControls,
     /// `CarriageContraption.assemble`: more than two bogeys in one carriage.
-    TooManyBogeys { count: usize },
+    TooManyBogeys {
+        count: usize,
+    },
     /// `CarriageContraption.assemble`: Train Controls that face across the track.
     SidewaysControls,
     /// `CarriageContraption.assemble` threw another `AssemblyException`: a block that can't move, a chunk that isn't loaded.
-    Structure { message: String },
+    Structure {
+        message: String,
+    },
 }
 
 impl AssemblyError {
@@ -258,7 +267,12 @@ pub fn scan_assembly<B>(
     mut track_matches: impl FnMut(i32) -> bool,
     mut bogey_at: impl FnMut(i32, bool) -> Option<(B, bool)>,
 ) -> AssemblyScan<B> {
-    let mut scan = AssemblyScan { length: 0, bogey_locations: Vec::new(), bogey_types: Vec::new(), upside_down: Vec::new() };
+    let mut scan = AssemblyScan {
+        length: 0,
+        bogey_locations: Vec::new(),
+        bogey_types: Vec::new(),
+        upside_down: Vec::new(),
+    };
     for i in 0..max_length {
         if i == max_length - 1 {
             scan.length = i;
@@ -301,8 +315,14 @@ pub enum Direction {
 }
 
 impl Direction {
-    pub const ALL: [Direction; 6] =
-        [Direction::Down, Direction::Up, Direction::North, Direction::South, Direction::West, Direction::East];
+    pub const ALL: [Direction; 6] = [
+        Direction::Down,
+        Direction::Up,
+        Direction::North,
+        Direction::South,
+        Direction::West,
+        Direction::East,
+    ];
 
     /// `getNormal()`.
     pub fn normal(self) -> [i32; 3] {
@@ -343,7 +363,10 @@ pub fn assembly_direction(track_axis: Vec3, axis_direction_step: i32) -> Directi
 /// two per bogey: `loc + .5 -/+ spacing / 2`. `wheel_spacing(i)` is bogey `i`'s `getWheelPointSpacing()`.
 /// Fails when the first bogey is not at the station (`bogeyLocations[0] != 0`) or two bogeys are
 /// closer than 3 blocks (the check `assemble` makes, starting from -100).
-pub fn bogey_point_offsets(bogey_locations: &[i32], wheel_spacing: impl Fn(usize) -> f64) -> Result<Vec<f64>, AssemblyError> {
+pub fn bogey_point_offsets(
+    bogey_locations: &[i32],
+    wheel_spacing: impl Fn(usize) -> f64,
+) -> Result<Vec<f64>, AssemblyError> {
     if bogey_locations.first() != Some(&0) {
         return Err(AssemblyError::FrontmostBogeyAtStation);
     }
@@ -397,9 +420,14 @@ pub fn place_travelling_points(
         }
 
         let current_location = location;
-        location = TrackNodeLocation::new(add(location.location(), scale(direction, 0.5)), location.dimension);
+        location = TrackNodeLocation::new(
+            add(location.location(), scale(direction, 0.5)),
+            location.dimension,
+        );
 
-        let Some(node) = graph.locate_node(&current_location) else { continue };
+        let Some(node) = graph.locate_node(&current_location) else {
+            continue;
+        };
         let node = node.net_id;
 
         let mut point_index = points.len();
@@ -426,7 +454,9 @@ pub fn place_travelling_points(
                 }
             }
 
-            let Some(second) = second_node else { return Err(PlacePointsError::NoStartingNode) };
+            let Some(second) = second_node else {
+                return Err(PlacePointsError::NoStartingNode);
+            };
             if connections.and_then(|c| c.get(&second)).is_none() {
                 return Err(PlacePointsError::MissingEdge);
             }
@@ -484,7 +514,11 @@ mod tests {
 
     #[test]
     fn the_nearest_train_wins_the_reservation() {
-        let trains = Trains(BTreeMap::from([(1, (None, true, 40.0)), (2, (None, true, 10.0)), (3, (None, true, 10.0))]));
+        let trains = Trains(BTreeMap::from([
+            (1, (None, true, 40.0)),
+            (2, (None, true, 10.0)),
+            (3, (None, true, 10.0)),
+        ]));
         let mut s = GlobalStation::new();
         s.reserve_for(1, 40.0, &trains);
         assert_eq!(s.nearest_train, Some(1));
@@ -538,13 +572,25 @@ mod tests {
         let id = nets.new_uuid();
         let p = TrackEdgePoint::new_station(id, [loc(0.0, 0.0), loc(5.0, 0.0)], 2.0);
         nets.add_point(g, p);
-        let p = nets.graphs[&g].point(super::super::graph::EdgePointType::Station, id).unwrap();
+        let p = nets.graphs[&g]
+            .point(super::super::graph::EdgePointType::Station, id)
+            .unwrap();
         // The primary side is the edge's first node (`edgeLocation.second`).
         assert!(p.can_approach_from(&loc(5.0, 0.0)));
         assert!(!p.can_approach_from(&loc(0.0, 0.0)));
         assert!(p.can_navigate_via(&loc(0.0, 0.0)));
-        nets.graphs.get_mut(&g).unwrap().edge_points.get_mut(super::super::graph::EdgePointType::Station, id).unwrap().station_mut().unwrap().assembling = true;
-        let p = nets.graphs[&g].point(super::super::graph::EdgePointType::Station, id).unwrap();
+        nets.graphs
+            .get_mut(&g)
+            .unwrap()
+            .edge_points
+            .get_mut(super::super::graph::EdgePointType::Station, id)
+            .unwrap()
+            .station_mut()
+            .unwrap()
+            .assembling = true;
+        let p = nets.graphs[&g]
+            .point(super::super::graph::EdgePointType::Station, id)
+            .unwrap();
         assert!(!p.can_approach_from(&loc(5.0, 0.0)));
         assert!(!p.can_navigate_via(&loc(0.0, 0.0)));
         let _ = disc(0.0, 0.0);
@@ -579,11 +625,21 @@ mod tests {
         let scan: AssemblyScan<()> = scan_assembly(128, 20, |_| false, |_, _| None);
         assert_eq!(scan.length, 0);
         // A bogey on the last step is not seen.
-        let scan = scan_assembly(10, 20, |_| true, |i, b| (i == 9 && !b).then_some(((), false)));
+        let scan = scan_assembly(
+            10,
+            20,
+            |_| true,
+            |i, b| (i == 9 && !b).then_some(((), false)),
+        );
         assert_eq!(scan.length, 9);
         assert!(scan.bogey_locations.is_empty());
         // At most max_bogeys are kept.
-        let scan = scan_assembly(20, 2, |_| true, |i, b| (i % 3 == 0 && !b).then_some(((), false)));
+        let scan = scan_assembly(
+            20,
+            2,
+            |_| true,
+            |i, b| (i % 3 == 0 && !b).then_some(((), false)),
+        );
         assert_eq!(scan.bogey_locations, vec![0, 3]);
         // An upright lookup that finds an upside down block falls through to the lower one.
         let scan = scan_assembly(5, 5, |_| true, |i, _| (i == 1).then_some(((), true)));
@@ -630,8 +686,14 @@ mod tests {
         // Bogeys at 0 and 4, wheel spacing 2 and 3.
         let offsets = bogey_point_offsets(&[0, 4], |i| if i == 0 { 2.0 } else { 3.0 }).unwrap();
         assert_eq!(offsets, vec![-0.5, 1.5, 3.0, 6.0]);
-        assert_eq!(bogey_point_offsets(&[1, 5], |_| 2.0), Err(AssemblyError::FrontmostBogeyAtStation));
-        assert_eq!(bogey_point_offsets(&[], |_| 2.0), Err(AssemblyError::FrontmostBogeyAtStation));
+        assert_eq!(
+            bogey_point_offsets(&[1, 5], |_| 2.0),
+            Err(AssemblyError::FrontmostBogeyAtStation)
+        );
+        assert_eq!(
+            bogey_point_offsets(&[], |_| 2.0),
+            Err(AssemblyError::FrontmostBogeyAtStation)
+        );
         let too_close = bogey_point_offsets(&[0, 2], |_| 2.0).unwrap_err();
         assert_eq!(too_close, AssemblyError::BogeysTooClose { a: 1, b: 2 });
         assert_eq!(too_close.key(), "train_assembly.bogeys_too_close");
@@ -643,10 +705,22 @@ mod tests {
     #[test]
     fn error_keys() {
         assert_eq!(AssemblyError::NoBogeys.key(), "train_assembly.no_bogeys");
-        assert_eq!(AssemblyError::NoControls.key(), "train_assembly.no_controls");
-        assert_eq!(AssemblyError::NotConnectedInOrder.key(), "train_assembly.not_connected_in_order");
-        assert_eq!(AssemblyError::SingleBogeyCarriage.key(), "train_assembly.single_bogey_carriage");
-        assert_eq!(AssemblyError::FrontmostBogeyAtStation.key(), "train_assembly.frontmost_bogey_at_station");
+        assert_eq!(
+            AssemblyError::NoControls.key(),
+            "train_assembly.no_controls"
+        );
+        assert_eq!(
+            AssemblyError::NotConnectedInOrder.key(),
+            "train_assembly.not_connected_in_order"
+        );
+        assert_eq!(
+            AssemblyError::SingleBogeyCarriage.key(),
+            "train_assembly.single_bogey_carriage"
+        );
+        assert_eq!(
+            AssemblyError::FrontmostBogeyAtStation.key(),
+            "train_assembly.frontmost_bogey_at_station"
+        );
         let e = AssemblyError::NothingAttached { carriage: 2 };
         assert_eq!(e.key(), "train_assembly.nothing_attached");
         assert_eq!(e.args(), vec![2]);
@@ -660,7 +734,8 @@ mod tests {
         let g = line(&mut nets, &xs);
         let graph = &nets.graphs[&g];
         // The assembly runs toward -x from the station at x = 10: the first node is at x = 10.
-        let pts = place_travelling_points(graph, loc(10.0, 0.0), [-1.0, 0.0, 0.0], 8, &[0.0, 2.0]).unwrap();
+        let pts = place_travelling_points(graph, loc(10.0, 0.0), [-1.0, 0.0, 0.0], 8, &[0.0, 2.0])
+            .unwrap();
         assert_eq!(pts.len(), 2);
         let n = |x: f64| graph.locate_node(&loc(x, 0.0)).unwrap().net_id;
         // The first point is at the start node, on the edge that leads back toward +x... which is
@@ -691,7 +766,13 @@ mod tests {
         let gid = g.id;
         nets.put_graph_with_default_group(g);
         nets.create_node_if_absent(gid, &disc(0.0, 0.0));
-        let r = place_travelling_points(&nets.graphs[&gid], loc(0.0, 0.0), [-1.0, 0.0, 0.0], 2, &[0.0]);
+        let r = place_travelling_points(
+            &nets.graphs[&gid],
+            loc(0.0, 0.0),
+            [-1.0, 0.0, 0.0],
+            2,
+            &[0.0],
+        );
         assert_eq!(r, Err(PlacePointsError::NoStartingNode));
     }
 }

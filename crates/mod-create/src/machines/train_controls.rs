@@ -15,10 +15,11 @@
 
 use std::sync::Mutex;
 
-use create_kinetics::rules::trains::train_controls as rules;
 use crate::compat::{
-    ClientTickPostEvent, Hooks, Host, KeyEvent, MovementInputEvent, NativeScreenKind, NetFromClientEvent, NetFromServerEvent,
+    ClientTickPostEvent, Hooks, Host, KeyEvent, MovementInputEvent, NativeScreenKind,
+    NetFromClientEvent, NetFromServerEvent,
 };
+use create_kinetics::rules::trains::train_controls as rules;
 
 use super::trains::{CONTROLS_CHANNEL, INBOX};
 
@@ -37,10 +38,17 @@ struct Client {
     cooldown: i32,
 }
 
-static CLIENT: Mutex<Client> = Mutex::new(Client { controlling: false, down: [false; 6], sent: [false; 6], cooldown: 0 });
+static CLIENT: Mutex<Client> = Mutex::new(Client {
+    controlling: false,
+    down: [false; 6],
+    sent: [false; 6],
+    cooldown: 0,
+});
 
 fn lock() -> std::sync::MutexGuard<'static, Client> {
-    CLIENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    CLIENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether the player drives a train now (`ControlsHandler.getContraption() != null`), for the honk key.
@@ -49,7 +57,8 @@ pub(super) fn controlling() -> bool {
 }
 
 fn playing(host: &dyn Host) -> bool {
-    host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
+    host.client_state()
+        .is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
 /// `ControlsInputPacket`: the keys and whether they are pressed.
@@ -93,8 +102,12 @@ impl Hooks for Controls {
             }
             // A screen open lets go of everything.
             let down: [bool; 6] = if live { client.down } else { [false; 6] };
-            let released: Vec<i32> = (0..6).filter(|i| client.sent[*i as usize] && !down[*i as usize]).collect();
-            let pressed_new: Vec<i32> = (0..6).filter(|i| !client.sent[*i as usize] && down[*i as usize]).collect();
+            let released: Vec<i32> = (0..6)
+                .filter(|i| client.sent[*i as usize] && !down[*i as usize])
+                .collect();
+            let pressed_new: Vec<i32> = (0..6)
+                .filter(|i| !client.sent[*i as usize] && down[*i as usize])
+                .collect();
             let keepalive: Vec<i32> = (0..6).filter(|i| down[*i as usize]).collect();
             let send_keepalive = client.cooldown == 0;
             if !pressed_new.is_empty() || send_keepalive {
@@ -147,9 +160,17 @@ impl Hooks for Controls {
         if event.channel != CONTROLS_CHANNEL {
             return;
         }
-        let [pressed, keys @ ..] = event.data else { return };
-        let keys: Vec<i32> = keys.iter().map(|k| i32::from(*k)).filter(|k| (0..6).contains(k)).collect();
-        let mut inbox = INBOX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let [pressed, keys @ ..] = event.data else {
+            return;
+        };
+        let keys: Vec<i32> = keys
+            .iter()
+            .map(|k| i32::from(*k))
+            .filter(|k| (0..6).contains(k))
+            .collect();
+        let mut inbox = INBOX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let queue = inbox.entry(event.player).or_default();
         if queue.len() < 64 {
             queue.push((keys, *pressed != 0));

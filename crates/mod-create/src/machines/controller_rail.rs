@@ -14,17 +14,17 @@
 //! - The rail doesn't snap to neighbouring rails' direction when curving (`updateDir`) and the item doesn't
 //!   copy `backwards` from a neighbour: it faces the placing player's direction.
 
-
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use crate::compat::{
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId,
+    Compound, Flow, HasAnalogOutputEvent, Hooks, Host, LevelHost, ServerTickEvent, ServerTickPhase,
+    StateForPlacementEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::cart_assembler::dir_of_yaw;
 use create_kinetics::rules::controller_rail::{self as rules, Pass, Shape, World};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    AnalogOutputEvent, HasAnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host,
-    LevelHost, ServerTickEvent, ServerTickPhase, StateForPlacementEvent, UseItemOnEvent,
-};
 
 use crate::util;
 
@@ -57,20 +57,29 @@ impl World for Level<'_> {
         if host.block(pos) != ID {
             return None;
         }
-        Some((shape_at(&**host, pos)?, host.block_property(pos, "backwards").as_deref() == Some("true")))
+        Some((
+            shape_at(&**host, pos)?,
+            host.block_property(pos, "backwards").as_deref() == Some("true"),
+        ))
     }
 }
 
 fn shape_at(host: &dyn Host, pos: Pos) -> Option<Shape> {
-    host.block_property(pos, "shape").as_deref().and_then(Shape::from_name)
+    host.block_property(pos, "shape")
+        .as_deref()
+        .and_then(Shape::from_name)
 }
 
 /// The `power` of a state of the Controller Rail (it alone has both `backwards` and `power`); none for any
 /// other block's state.
 fn power_of(level: &dyn LevelHost, state: BlockStateId) -> Option<i32> {
-    let is_rail = ["true", "false"].iter().any(|b| level.state_with_property(state, "backwards", b) == Some(state))
+    let is_rail = ["true", "false"]
+        .iter()
+        .any(|b| level.state_with_property(state, "backwards", b) == Some(state))
         && level.state_with_property(state, "power", "0").is_some();
-    rules::analog_output(is_rail, &|p| level.state_with_property(state, "power", &p.to_string()) == Some(state))
+    rules::analog_output(is_rail, &|p| {
+        level.state_with_property(state, "power", &p.to_string()) == Some(state)
+    })
 }
 
 fn is_minecart(kind: &str) -> bool {
@@ -79,18 +88,28 @@ fn is_minecart(kind: &str) -> bool {
 
 /// `canSupportRigidBlock`: the cell holds a block with a full upward face.
 fn supports_rigid(host: &dyn Host, pos: Pos) -> bool {
-    host.block_collision(pos).iter().any(|b| b[4] >= 0.999 && b[3] - b[0] >= 0.99 && b[5] - b[2] >= 0.99)
+    host.block_collision(pos)
+        .iter()
+        .any(|b| b[4] >= 0.999 && b[3] - b[0] >= 0.99 && b[5] - b[2] >= 0.99)
 }
 
 /// `isStableWith`.
 fn stable(host: &dyn Host, pos: Pos, shape: Shape) -> bool {
     let below = util::add(pos, [0, -1, 0]);
     let uphill = util::add(pos, rules::pointing_towards(shape).normal());
-    rules::is_stable(shape, supports_rigid(host, below), supports_rigid(host, uphill))
+    rules::is_stable(
+        shape,
+        supports_rigid(host, below),
+        supports_rigid(host, uphill),
+    )
 }
 
 impl Hooks for Rails {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), Compound::new()))
     }
 
@@ -101,7 +120,10 @@ impl Hooks for Rails {
     }
 
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             NOW.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -112,13 +134,22 @@ impl Hooks for Rails {
             return;
         }
         let pos = event.pos;
-        let Some(shape) = shape_at(&*host, pos) else { return };
+        let Some(shape) = shape_at(&*host, pos) else {
+            return;
+        };
         let backwards = host.block_property(pos, "backwards").as_deref() == Some("true");
-        let mut power: i32 = host.block_property(pos, "power").and_then(|p| p.parse().ok()).unwrap_or(0);
+        let mut power: i32 = host
+            .block_property(pos, "power")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(0);
 
-        let phase = i64::from(pos[0]).wrapping_mul(31).wrapping_add(i64::from(pos[2]));
+        let phase = i64::from(pos[0])
+            .wrapping_mul(31)
+            .wrapping_add(i64::from(pos[2]));
         if (NOW.load(Ordering::Relaxed) + phase).rem_euclid(POWER_EVERY) == 0 {
-            let level = Level { host: RefCell::new(&mut *host) };
+            let level = Level {
+                host: RefCell::new(&mut *host),
+            };
             let next = rules::calculate_power(&level, pos).clamp(0, 15);
             if next != power {
                 power = next;
@@ -138,16 +169,25 @@ impl Hooks for Rails {
         let acceleration = rules::acceleration_vector(shape, backwards);
         let target = rules::target_speed(rules::MAX_CART_SPEED, power);
         for id in carts {
-            let Some(entity) = host.entity(id) else { continue };
-            if !host.entity_kind(entity).is_some_and(|kind| is_minecart(&kind)) {
+            let Some(entity) = host.entity(id) else {
+                continue;
+            };
+            if !host
+                .entity_kind(entity)
+                .is_some_and(|kind| is_minecart(&kind))
+            {
                 continue;
             }
-            let (Some(motion), Some(at)) = (host.entity_velocity(entity), host.entity_position(entity)) else {
+            let (Some(motion), Some(at)) =
+                (host.entity_velocity(entity), host.entity_position(entity))
+            else {
                 continue;
             };
             let next = match rules::on_pass(motion, acceleration, target) {
                 Pass::Accelerate(v) => v,
-                Pass::Decelerate => rules::decelerate([x + 0.5 - at[0], y + 0.5 - at[1], z + 0.5 - at[2]]),
+                Pass::Decelerate => {
+                    rules::decelerate([x + 0.5 - at[0], y + 0.5 - at[1], z + 0.5 - at[2]])
+                }
             };
             if next != motion {
                 host.entity_set_velocity(entity, next);
@@ -181,7 +221,11 @@ impl Hooks for Rails {
         }
         let backwards = rules::backwards_for_placement(dir_of_yaw(context.yaw));
         level
-            .state_with_property(event.state, "backwards", if backwards { "true" } else { "false" })
+            .state_with_property(
+                event.state,
+                "backwards",
+                if backwards { "true" } else { "false" },
+            )
             .map(Some)
     }
 
@@ -192,9 +236,12 @@ impl Hooks for Rails {
         }
         let pos = event.pos;
         util::wrench(host, pos, |host| {
-            let Some(shape) = shape_at(&*host, pos) else { return };
+            let Some(shape) = shape_at(&*host, pos) else {
+                return;
+            };
             let backwards = host.block_property(pos, "backwards").as_deref() == Some("true");
-            let Some((next, back)) = rules::wrench(shape, backwards, &|s| stable(&*host, pos, s)) else {
+            let Some((next, back)) = rules::wrench(shape, backwards, &|s| stable(&*host, pos, s))
+            else {
                 return;
             };
             if next != shape {

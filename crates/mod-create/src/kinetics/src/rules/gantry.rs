@@ -57,7 +57,9 @@ impl Part {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Part::Start, Part::Middle, Part::End, Part::Single].into_iter().find(|p| p.name() == name)
+        [Part::Start, Part::Middle, Part::End, Part::Single]
+            .into_iter()
+            .find(|p| p.name() == name)
     }
 }
 
@@ -192,11 +194,20 @@ pub fn power_changes(
 /// `GantryShaftBlock.getStateForPlacement`: the facing. `base` is the one the look gives
 /// (`DirectionalKineticBlock`), `behind` the facing of the gantry shaft at the new block's back
 /// if there is one, `clicked_on` that of the block clicked.
-pub fn shaft_placement(base: Dir, sneaking: bool, behind: Option<Dir>, clicked_on: Option<Dir>) -> Dir {
+pub fn shaft_placement(
+    base: Dir,
+    sneaking: bool,
+    behind: Option<Dir>,
+    clicked_on: Option<Dir>,
+) -> Dir {
     let neighbour = behind.or(clicked_on);
     match neighbour {
         Some(facing) if facing.axis() == base.axis() => {
-            if sneaking { facing.opposite() } else { facing }
+            if sneaking {
+                facing.opposite()
+            } else {
+                facing
+            }
         }
         _ => base,
     }
@@ -259,7 +270,8 @@ fn axis_dirs(axis: Axis) -> [Dir; 2] {
 pub fn targets(world: &dyn World, pos: Pos, state: &State) -> Vec<Pos> {
     let mut out = Vec::new();
     if state.is(CARRIAGE) {
-        let (Some(facing), along_first) = (state.dir("facing"), state.flag("axis_along_first")) else {
+        let (Some(facing), along_first) = (state.dir("facing"), state.flag("axis_along_first"))
+        else {
             return out;
         };
         out.push(relative(pos, facing, 1));
@@ -273,10 +285,14 @@ pub fn targets(world: &dyn World, pos: Pos, state: &State) -> Vec<Pos> {
             }
         }
     } else if state.is(SHAFT) {
-        let Some(facing) = state.dir("facing") else { return out };
+        let Some(facing) = state.dir("facing") else {
+            return out;
+        };
         for d in Dir::ALL {
             let offset = relative(pos, d, 1);
-            let Some(other) = world.state(offset) else { continue };
+            let Some(other) = world.state(offset) else {
+                continue;
+            };
             if d.axis() == facing.axis() && other.is(SHAFT) && other.dir("facing") == Some(facing) {
                 out.push(offset);
             } else if other.is(CARRIAGE) && other.dir("facing") == Some(d) {
@@ -325,7 +341,11 @@ pub fn shaft_to_check(offset: f32, speed: f32) -> Option<i32> {
     }
     let cell = grid_offset(offset);
     let next = offset + speed;
-    let asked = if speed > 0.0 { next > cell as f32 } else { next <= cell as f32 };
+    let asked = if speed > 0.0 {
+        next > cell as f32
+    } else {
+        next <= cell as f32
+    };
     asked.then_some(cell)
 }
 
@@ -346,9 +366,13 @@ mod tests {
     #[test]
     fn a_carriage_travels_only_where_the_part_lets_it() {
         // A start goes forward, an end back, a middle either way, a lone shaft nowhere.
-        assert!(can_assemble_on(false, Part::Start, 0.1) && !can_assemble_on(false, Part::Start, -0.1));
+        assert!(
+            can_assemble_on(false, Part::Start, 0.1) && !can_assemble_on(false, Part::Start, -0.1)
+        );
         assert!(can_assemble_on(false, Part::End, -0.1) && !can_assemble_on(false, Part::End, 0.1));
-        assert!(can_assemble_on(false, Part::Middle, 0.1) && can_assemble_on(false, Part::Middle, -0.1));
+        assert!(
+            can_assemble_on(false, Part::Middle, 0.1) && can_assemble_on(false, Part::Middle, -0.1)
+        );
         assert!(!can_assemble_on(false, Part::Middle, 0.0));
         assert!(!can_assemble_on(false, Part::Single, 0.1));
         // Redstone stops it.
@@ -359,17 +383,44 @@ mod tests {
     fn shafts_join_into_parts() {
         let facing = Dir::East;
         // A lone shaft takes a neighbour ahead (it is a start), another behind (an end), then both.
-        assert_eq!(update_part(Part::Single, facing, Dir::East, true), Part::Start);
-        assert_eq!(update_part(Part::Single, facing, Dir::West, true), Part::End);
-        assert_eq!(update_part(Part::Start, facing, Dir::West, true), Part::Middle);
-        assert_eq!(update_part(Part::End, facing, Dir::East, true), Part::Middle);
+        assert_eq!(
+            update_part(Part::Single, facing, Dir::East, true),
+            Part::Start
+        );
+        assert_eq!(
+            update_part(Part::Single, facing, Dir::West, true),
+            Part::End
+        );
+        assert_eq!(
+            update_part(Part::Start, facing, Dir::West, true),
+            Part::Middle
+        );
+        assert_eq!(
+            update_part(Part::End, facing, Dir::East, true),
+            Part::Middle
+        );
         // And loses them again.
-        assert_eq!(update_part(Part::Middle, facing, Dir::East, false), Part::End);
-        assert_eq!(update_part(Part::Middle, facing, Dir::West, false), Part::Start);
-        assert_eq!(update_part(Part::Start, facing, Dir::East, false), Part::Single);
-        assert_eq!(update_part(Part::End, facing, Dir::West, false), Part::Single);
+        assert_eq!(
+            update_part(Part::Middle, facing, Dir::East, false),
+            Part::End
+        );
+        assert_eq!(
+            update_part(Part::Middle, facing, Dir::West, false),
+            Part::Start
+        );
+        assert_eq!(
+            update_part(Part::Start, facing, Dir::East, false),
+            Part::Single
+        );
+        assert_eq!(
+            update_part(Part::End, facing, Dir::West, false),
+            Part::Single
+        );
         // A neighbour across the axis changes nothing.
-        assert_eq!(update_part(Part::Single, facing, Dir::Up, true), Part::Single);
+        assert_eq!(
+            update_part(Part::Single, facing, Dir::Up, true),
+            Part::Single
+        );
         // Both together give the part outright.
         assert_eq!(part_from_neighbours(facing, true, true), Part::Middle);
         assert_eq!(part_from_neighbours(facing, false, true), Part::End);
@@ -390,21 +441,42 @@ mod tests {
     fn line(cells: &[(Pos, bool)]) -> impl Fn(Pos) -> Option<ShaftState> {
         let map: HashMap<Pos, ShaftState> = cells
             .iter()
-            .map(|(p, powered)| (*p, ShaftState { facing: Dir::East, powered: *powered }))
+            .map(|(p, powered)| {
+                (
+                    *p,
+                    ShaftState {
+                        facing: Dir::East,
+                        powered: *powered,
+                    },
+                )
+            })
             .collect();
         move |p| map.get(&p).copied()
     }
 
     #[test]
     fn a_signal_on_one_shaft_powers_the_whole_line() {
-        let read = line(&[([0, 0, 0], false), ([1, 0, 0], false), ([2, 0, 0], false), ([3, 0, 0], false)]);
+        let read = line(&[
+            ([0, 0, 0], false),
+            ([1, 0, 0], false),
+            ([2, 0, 0], false),
+            ([3, 0, 0], false),
+        ]);
         let signal = |p: Pos| p == [1, 0, 0];
-        let state = ShaftState { facing: Dir::East, powered: false };
+        let state = ShaftState {
+            facing: Dir::East,
+            powered: false,
+        };
         let mut changes = power_changes(state, [1, 0, 0], &read, &signal);
         changes.sort();
         assert_eq!(
             changes,
-            vec![([0, 0, 0], true), ([1, 0, 0], true), ([2, 0, 0], true), ([3, 0, 0], true)]
+            vec![
+                ([0, 0, 0], true),
+                ([1, 0, 0], true),
+                ([2, 0, 0], true),
+                ([3, 0, 0], true)
+            ]
         );
         // A shaft the line doesn't reach (another facing, or a gap) isn't touched.
         let gap = line(&[([0, 0, 0], false), ([1, 0, 0], false), ([3, 0, 0], false)]);
@@ -416,27 +488,48 @@ mod tests {
     #[test]
     fn the_line_stays_powered_while_any_shaft_has_a_signal() {
         let read = line(&[([0, 0, 0], true), ([1, 0, 0], true), ([2, 0, 0], true)]);
-        let state = ShaftState { facing: Dir::East, powered: true };
+        let state = ShaftState {
+            facing: Dir::East,
+            powered: true,
+        };
         // The signal at 0 goes, but 2 has its own.
         assert!(power_changes(state, [0, 0, 0], &read, &|p| p == [2, 0, 0]).is_empty());
         // None left: the line goes quiet.
         let mut changes = power_changes(state, [0, 0, 0], &read, &|_| false);
         changes.sort();
-        assert_eq!(changes, vec![([0, 0, 0], false), ([1, 0, 0], false), ([2, 0, 0], false)]);
+        assert_eq!(
+            changes,
+            vec![([0, 0, 0], false), ([1, 0, 0], false), ([2, 0, 0], false)]
+        );
         // An unpowered shaft beside a powered one with no signal of its own is powered by it.
         let read = line(&[([0, 0, 0], true), ([1, 0, 0], false)]);
-        let quiet = ShaftState { facing: Dir::East, powered: false };
-        assert_eq!(power_changes(quiet, [1, 0, 0], &read, &|_| false), vec![([1, 0, 0], true)]);
+        let quiet = ShaftState {
+            facing: Dir::East,
+            powered: false,
+        };
+        assert_eq!(
+            power_changes(quiet, [1, 0, 0], &read, &|_| false),
+            vec![([1, 0, 0], true)]
+        );
     }
 
     #[test]
     fn placement_continues_a_line_and_sneaking_turns_the_new_shaft_round() {
         assert_eq!(shaft_placement(Dir::Up, false, None, None), Dir::Up);
         // Against a shaft along the same axis it takes its facing; sneaking, the opposite.
-        assert_eq!(shaft_placement(Dir::Down, false, Some(Dir::Up), None), Dir::Up);
-        assert_eq!(shaft_placement(Dir::Down, true, None, Some(Dir::Up)), Dir::Down);
+        assert_eq!(
+            shaft_placement(Dir::Down, false, Some(Dir::Up), None),
+            Dir::Up
+        );
+        assert_eq!(
+            shaft_placement(Dir::Down, true, None, Some(Dir::Up)),
+            Dir::Down
+        );
         // One across the axis is left alone.
-        assert_eq!(shaft_placement(Dir::Down, false, Some(Dir::East), None), Dir::Down);
+        assert_eq!(
+            shaft_placement(Dir::Down, false, Some(Dir::East), None),
+            Dir::Down
+        );
     }
 
     #[test]
@@ -453,11 +546,26 @@ mod tests {
         assert_eq!(valid_shaft_axis(Dir::North, true), Axis::Y);
         assert_eq!(valid_shaft_axis(Dir::North, false), Axis::X);
         // A vertical shaft behind a carriage that wants X: it flips.
-        assert!(needs_axis_flip(Dir::North, false, Dir::South, Some(Dir::Up)));
-        assert!(!needs_axis_flip(Dir::North, true, Dir::South, Some(Dir::Up)));
+        assert!(needs_axis_flip(
+            Dir::North,
+            false,
+            Dir::South,
+            Some(Dir::Up)
+        ));
+        assert!(!needs_axis_flip(
+            Dir::North,
+            true,
+            Dir::South,
+            Some(Dir::Up)
+        ));
         assert!(!needs_axis_flip(Dir::North, false, Dir::South, None));
         // A shaft along the facing isn't a shaft for it.
-        assert!(!needs_axis_flip(Dir::North, false, Dir::South, Some(Dir::South)));
+        assert!(!needs_axis_flip(
+            Dir::North,
+            false,
+            Dir::South,
+            Some(Dir::South)
+        ));
         // Placed on a vertical shaft facing the player.
         let (facing, along_first) = carriage_placement(Dir::North, Dir::North, Some(Dir::Up));
         assert_eq!(facing, Dir::North);
@@ -491,7 +599,12 @@ mod tests {
 
     impl World for Grid {
         fn state(&self, pos: Pos) -> Option<State> {
-            Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.0
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
@@ -502,8 +615,14 @@ mod tests {
     fn a_gantry_takes_the_carriage_and_what_it_faces_but_not_its_shaft() {
         let mut grid = Grid(HashMap::new());
         // The carriage faces east, its shaft is behind it (west) and runs along Y.
-        grid.0.insert([0, 0, 0], State::parse("create:gantry_shaft[facing=up,part=single,powered=false]"));
-        grid.0.insert([1, 0, 0], State::parse("create:gantry_carriage[facing=east,axis_along_first=false]"));
+        grid.0.insert(
+            [0, 0, 0],
+            State::parse("create:gantry_shaft[facing=up,part=single,powered=false]"),
+        );
+        grid.0.insert(
+            [1, 0, 0],
+            State::parse("create:gantry_carriage[facing=east,axis_along_first=false]"),
+        );
         grid.0.insert([2, 0, 0], State::new("minecraft:stone"));
         grid.0.insert([3, 0, 0], State::new("minecraft:stone"));
         grid.0.insert([1, 1, 0], State::new("minecraft:dirt"));
@@ -517,9 +636,18 @@ mod tests {
     #[test]
     fn a_shaft_in_a_structure_takes_its_line_and_its_carriages() {
         let mut grid = Grid(HashMap::new());
-        grid.0.insert([0, 0, 0], State::parse("create:gantry_shaft[facing=up,part=start,powered=false]"));
-        grid.0.insert([0, 1, 0], State::parse("create:gantry_shaft[facing=up,part=end,powered=false]"));
-        grid.0.insert([1, 0, 0], State::parse("create:gantry_carriage[facing=east,axis_along_first=false]"));
+        grid.0.insert(
+            [0, 0, 0],
+            State::parse("create:gantry_shaft[facing=up,part=start,powered=false]"),
+        );
+        grid.0.insert(
+            [0, 1, 0],
+            State::parse("create:gantry_shaft[facing=up,part=end,powered=false]"),
+        );
+        grid.0.insert(
+            [1, 0, 0],
+            State::parse("create:gantry_carriage[facing=east,axis_along_first=false]"),
+        );
         let state = grid.state([0, 0, 0]).unwrap();
         let mut got = targets(&grid, [0, 0, 0], &state);
         got.sort();

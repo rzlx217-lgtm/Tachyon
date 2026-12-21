@@ -48,7 +48,13 @@ pub(super) fn bake(mods: &Path, id: &str) -> Option<BakedItemModel> {
 /// A model's JSON file: `ns:path` in `mods/ns/assets/ns/models/path.json`.
 fn model_file(mods: &Path, id: &str) -> Option<PathBuf> {
     let (ns, path) = id.split_once(':')?;
-    Some(mods.join(ns).join("assets").join(ns).join("models").join(format!("{path}.json")))
+    Some(
+        mods.join(ns)
+            .join("assets")
+            .join(ns)
+            .join("models")
+            .join(format!("{path}.json")),
+    )
 }
 
 /// Any asset file: `ns:path` in `mods/ns/assets/ns/path`.
@@ -184,7 +190,8 @@ fn parse(obj: &str, mtl: &str, textures: &HashMap<String, String>, flip_v: bool)
                     3 | 4 => quads.extend(quad(&corners, &material)),
                     n if n > 4 => {
                         for i in 1..n - 1 {
-                            quads.extend(quad(&[corners[0], corners[i], corners[i + 1]], &material));
+                            quads
+                                .extend(quad(&[corners[0], corners[i], corners[i + 1]], &material));
                         }
                     }
                     _ => {}
@@ -211,7 +218,11 @@ fn quad(corners: &[([f32; 3], [f32; 2])], material: &Material) -> Option<ModelQu
     let (p, t): (Vec<[f32; 3]>, Vec<[f32; 2]>) = (0..4).map(at).unzip();
     let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let (a, b) = (sub(p[1], p[0]), sub(p[2], p[0]));
-    let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let n = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
     let facing = facing(n)?;
     Some(ModelQuad {
         positions: [p[0], p[1], p[2], p[3]],
@@ -239,9 +250,17 @@ fn facing(n: [f32; 3]) -> Option<Direction> {
         return None;
     }
     Some(if ay >= ax && ay >= az {
-        if y > 0.0 { Direction::Up } else { Direction::Down }
+        if y > 0.0 {
+            Direction::Up
+        } else {
+            Direction::Down
+        }
     } else if ax >= az {
-        if x > 0.0 { Direction::East } else { Direction::West }
+        if x > 0.0 {
+            Direction::East
+        } else {
+            Direction::West
+        }
     } else if z > 0.0 {
         Direction::South
     } else {

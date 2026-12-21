@@ -5,7 +5,6 @@
 //! `__host`. The WebAssembly sandbox's per-call caps are left out; value clamps stay.
 #![allow(dead_code, clippy::all)]
 
-
 pub mod log {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Level {
@@ -104,7 +103,9 @@ pub mod storage {
     }
     pub fn get(key: &str) -> Option<Vec<u8>> {
         let dir = super::__host::with(|s| s.data_dir.clone());
-        key_ok(key).then(|| std::fs::read(dir.join(key)).ok()).flatten()
+        key_ok(key)
+            .then(|| std::fs::read(dir.join(key)).ok())
+            .flatten()
     }
     pub fn set(key: &str, value: &[u8]) -> Result<(), String> {
         if !key_ok(key) {
@@ -232,11 +233,17 @@ pub mod render {
     use std::sync::Arc;
     pub fn set_post(wgsl: &str) {
         if wgsl.len() > super::__host::POST_SOURCE {
-            ::log::warn!("post pass over {} KiB, ignored", super::__host::POST_SOURCE >> 10);
+            ::log::warn!(
+                "post pass over {} KiB, ignored",
+                super::__host::POST_SOURCE >> 10
+            );
             return;
         }
         super::__host::with(|s| {
-            if s.post_source.as_ref().is_some_and(|(src, _)| **src == *wgsl) {
+            if s.post_source
+                .as_ref()
+                .is_some_and(|(src, _)| **src == *wgsl)
+            {
                 return;
             }
             use std::hash::{Hash, Hasher};
@@ -262,7 +269,10 @@ pub mod render {
     }
     pub fn set_data(words: &[u32]) {
         if words.len() > super::__host::POST_DATA_WORDS {
-            ::log::warn!("post pass data over {} KiB, ignored", (super::__host::POST_DATA_WORDS * 4) >> 10);
+            ::log::warn!(
+                "post pass data over {} KiB, ignored",
+                (super::__host::POST_DATA_WORDS * 4) >> 10
+            );
             return;
         }
         super::__host::with(|s| {
@@ -355,8 +365,16 @@ pub mod world {
             s.out.push(Output::Sound {
                 event,
                 at: at.map(|(x, y, z)| [x, y, z]),
-                volume: if volume.is_finite() { volume.clamp(0.0, 16.0) } else { 1.0 },
-                pitch: if pitch.is_finite() { pitch.clamp(0.0, 4.0) } else { 1.0 },
+                volume: if volume.is_finite() {
+                    volume.clamp(0.0, 16.0)
+                } else {
+                    1.0
+                },
+                pitch: if pitch.is_finite() {
+                    pitch.clamp(0.0, 4.0)
+                } else {
+                    1.0
+                },
             })
         });
     }
@@ -376,10 +394,15 @@ pub mod world {
             return false;
         }
         with(|s| {
-            s.out.retain(|o| !matches!(o, super::__host::Output::Carry { .. }));
+            s.out
+                .retain(|o| !matches!(o, super::__host::Output::Carry { .. }));
             s.out.push(super::__host::Output::Carry {
                 delta: [x.clamp(-4.0, 4.0), y.clamp(-4.0, 4.0), z.clamp(-4.0, 4.0)],
-                turn: if turn.is_finite() { turn.clamp(-6.0, 6.0) } else { 0.0 },
+                turn: if turn.is_finite() {
+                    turn.clamp(-6.0, 6.0)
+                } else {
+                    0.0
+                },
             });
             s.snapshot.carried
         })
@@ -400,7 +423,11 @@ pub mod world {
         {
             ::log::warn!(
                 "edit-blocks: a run at {} {} {} names palette entry {} or filter {:?}, past the end; left out",
-                bad.x, bad.y, bad.z, bad.block, bad.only
+                bad.x,
+                bad.y,
+                bad.z,
+                bad.block,
+                bad.only
             );
             return;
         }
@@ -411,14 +438,34 @@ pub mod world {
     }
     pub fn surface_height(tag: u32, columns: &[(i32, i32)], heightmap: Heightmap) {
         let columns = columns.to_vec();
-        with(|s| s.out.push(Output::Surface { tag, columns, heightmap }));
+        with(|s| {
+            s.out.push(Output::Surface {
+                tag,
+                columns,
+                heightmap,
+            })
+        });
     }
     pub fn poll_surface_heights() -> Vec<SurfaceHeights> {
         with(|s| std::mem::take(&mut s.surface))
     }
-    pub fn read_columns(tag: u32, columns: &[(i32, i32)], heightmap: Heightmap, below: u32, above: u32) {
+    pub fn read_columns(
+        tag: u32,
+        columns: &[(i32, i32)],
+        heightmap: Heightmap,
+        below: u32,
+        above: u32,
+    ) {
         let columns = columns.to_vec();
-        with(|s| s.out.push(Output::Columns { tag, columns, heightmap, below, above }));
+        with(|s| {
+            s.out.push(Output::Columns {
+                tag,
+                columns,
+                heightmap,
+                below,
+                above,
+            })
+        });
     }
     pub fn poll_columns() -> Vec<ColumnBlocks> {
         with(|s| std::mem::take(&mut s.columns))
@@ -623,19 +670,51 @@ pub mod __host {
     /// What the mod asked the game to do since the last `drain`.
     #[derive(Clone, Debug, PartialEq)]
     pub enum Output {
-        Chat { name: String, text: String },
-        Screen { open: bool },
-        Commands { commands: Vec<String> },
-        Edit { edit: world::BlockEdit },
-        Surface { tag: u32, columns: Vec<(i32, i32)>, heightmap: world::Heightmap },
-        Columns { tag: u32, columns: Vec<(i32, i32)>, heightmap: world::Heightmap, below: u32, above: u32 },
+        Chat {
+            name: String,
+            text: String,
+        },
+        Screen {
+            open: bool,
+        },
+        Commands {
+            commands: Vec<String>,
+        },
+        Edit {
+            edit: world::BlockEdit,
+        },
+        Surface {
+            tag: u32,
+            columns: Vec<(i32, i32)>,
+            heightmap: world::Heightmap,
+        },
+        Columns {
+            tag: u32,
+            columns: Vec<(i32, i32)>,
+            heightmap: world::Heightmap,
+            below: u32,
+            above: u32,
+        },
         Keys,
-        Sound { event: String, at: Option<[f64; 3]>, volume: f32, pitch: f32 },
-        Shake { strength: f32, seconds: f32 },
+        Sound {
+            event: String,
+            at: Option<[f64; 3]>,
+            volume: f32,
+            pitch: f32,
+        },
+        Shake {
+            strength: f32,
+            seconds: f32,
+        },
         /// `world.push-player`: added to the local player's velocity, blocks a tick.
-        Push { velocity: [f32; 3] },
+        Push {
+            velocity: [f32; 3],
+        },
         /// `world.carry-player`: the local player moved by `delta` this tick, their view turned by `turn` degrees.
-        Carry { delta: [f32; 3], turn: f32 },
+        Carry {
+            delta: [f32; 3],
+            turn: f32,
+        },
     }
 
     #[derive(Default)]

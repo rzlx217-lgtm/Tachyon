@@ -101,7 +101,10 @@ pub(super) fn pair_round(parts: &HashMap<[i32; 3], Part>, gap: [i32; 3]) -> Opti
 }
 
 /// The gaps between wheels, by position: each turning (Some) or not.
-pub(super) fn gaps(parts: &HashMap<[i32; 3], Part>, speeds: &Speeds) -> HashMap<[i32; 3], Option<Gap>> {
+pub(super) fn gaps(
+    parts: &HashMap<[i32; 3], Part>,
+    speeds: &Speeds,
+) -> HashMap<[i32; 3], Option<Gap>> {
     let mut gaps = HashMap::new();
     for (p, part) in parts {
         let Part::CrushingWheel(axis) = *part else {
@@ -125,7 +128,10 @@ pub(super) fn gaps(parts: &HashMap<[i32; 3], Part>, speeds: &Speeds) -> HashMap<
 /// speed of the wheel on side `d`, the way its rim goes in the gap.
 fn turning(gap: [i32; 3], (axis, d): (Axis, Dir), speeds: &Speeds) -> Option<Gap> {
     let speed = |p: [i32; 3]| speeds.get(&p).map_or(0.0, |s| s[0]);
-    let (s1, s2) = (speed(add(gap, d.offset())), speed(add(gap, d.opposite().offset())));
+    let (s1, s2) = (
+        speed(add(gap, d.offset())),
+        speed(add(gap, d.opposite().offset())),
+    );
     if s1 == 0.0 || s2 == 0.0 || (s1 > 0.0) == (s2 > 0.0) {
         return None;
     }
@@ -286,13 +292,17 @@ fn crush_with(
         moved = true;
         // Each item of the stack by the recipe's chances; nothing of a
         // stack no recipe crushes.
-        let recipe = create.crushing(&inside.item).or_else(|| create.milling(&inside.item));
+        let recipe = create
+            .crushing(&inside.item)
+            .or_else(|| create.milling(&inside.item));
         let mut made: Vec<ItemStack> = Vec::new();
         for o in recipe.map_or(&[][..], |r| r.outputs.as_slice()) {
             let times = if o.chance >= 1.0 {
                 inside.count
             } else {
-                (0..inside.count).filter(|_| random.next_float() <= o.chance).count() as u32
+                (0..inside.count)
+                    .filter(|_| random.next_float() <= o.chance)
+                    .count() as u32
             };
             made.extend(stacks(&o.item, o.count * times));
         }
@@ -301,7 +311,11 @@ fn crush_with(
     }
     each_dropped(&mut |item: &mut ItemEntity| {
         let at = item.position;
-        let cell = [at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32];
+        let cell = [
+            at.x.floor() as i32,
+            at.y.floor() as i32,
+            at.z.floor() as i32,
+        ];
         if !turning.contains_key(&cell) || owner.passed.get(&item.id) == Some(&cell) {
             return;
         }
@@ -321,11 +335,14 @@ fn crush_with(
         }
         let name = item.stack.item.to_string();
         let recipe = create.crushing(&name).or_else(|| create.milling(&name));
-        owner.crushers.insert(cell, Inside {
-            item: name,
-            count: item.stack.count,
-            left: recipe.map_or(NO_RECIPE, |r| r.time),
-        });
+        owner.crushers.insert(
+            cell,
+            Inside {
+                item: name,
+                count: item.stack.count,
+                left: recipe.map_or(NO_RECIPE, |r| r.time),
+            },
+        );
         moved = true;
         // Gone into the gap.
         item.stack.count = 0;
@@ -369,7 +386,10 @@ impl Game<'_> {
     /// The same crushing source on the wire, so server damage events reach
     /// the host's window and LAN guests with Create's source name.
     pub(in crate::game) fn tachyon_crushing_sync(sync: &mut SyncData) {
-        if sync.id("minecraft:block", "create:crushing_wheel").is_some() {
+        if sync
+            .id("minecraft:block", "create:crushing_wheel")
+            .is_some()
+        {
             sync.add_damage_type(&damage_definition(), DAMAGE_TAGS);
         }
     }
@@ -407,7 +427,12 @@ impl Game<'_> {
             );
             self.for_each_player(|g| {
                 if let Some(p) = g.player.as_ref()
-                    && vulnerable(!p.health.dead_or_dying(), g.creative, g.spectator(), peaceful)
+                    && vulnerable(
+                        !p.health.dead_or_dying(),
+                        g.creative,
+                        g.spectator(),
+                        peaceful,
+                    )
                 {
                     entities.push((Living::Player(g.acting_uuid()), p.bounds()));
                 }
@@ -438,7 +463,11 @@ impl Game<'_> {
                 .collect();
             for p in &gone {
                 if let Some(inside) = owner.crushers.remove(p) {
-                    lost.extend(stacks(&inside.item, inside.count).into_iter().map(|s| (*p, s)));
+                    lost.extend(
+                        stacks(&inside.item, inside.count)
+                            .into_iter()
+                            .map(|s| (*p, s)),
+                    );
                 }
             }
             let hurt = living(owner, &pairs, &turning, &entities);
@@ -505,7 +534,12 @@ impl Game<'_> {
             particle_stacks(&index.parts, &shown.speeds, &shown.crushers)
         });
         for (gap, item) in held {
-            if !self.res.facts().get(self.world.block(gap[0], gap[1], gap[2])).replaceable {
+            if !self
+                .res
+                .facts()
+                .get(self.world.block(gap[0], gap[1], gap[2]))
+                .replaceable
+            {
                 continue;
             }
             let catalog = self.res.items();
@@ -619,7 +653,13 @@ mod tests {
         let mut owner = Owner::default();
         let gap = [1, 0, 0];
         let pairs = HashSet::from([gap]);
-        let turning = HashMap::from([(gap, Gap { out: Dir::Down, speed: 2.56 })]);
+        let turning = HashMap::from([(
+            gap,
+            Gap {
+                out: Dir::Down,
+                speed: 2.56,
+            },
+        )]);
         let mob = Living::Mob(7);
         let player = Living::Player([1, 2, 3, 4]);
         let near = Aabb::new(Vec3::new(1.2, 0.2, 0.2), Vec3::new(1.8, 2.0, 0.8));
@@ -633,7 +673,12 @@ mod tests {
         // The captured mob is kept even with another entity first, and after
         // moving outside the block but still within the half-block margin.
         assert_eq!(
-            living(&mut owner, &pairs, &turning, &[(player, near), (mob, outside)]),
+            living(
+                &mut owner,
+                &pairs,
+                &turning,
+                &[(player, near), (mob, outside)]
+            ),
             HashSet::from([mob]),
         );
         assert_eq!(owner.crushing_entities[&gap], mob);
@@ -652,7 +697,13 @@ mod tests {
         let mut owner = Owner::default();
         let gap = [1, 0, 0];
         let pairs = HashSet::from([gap]);
-        let turning = HashMap::from([(gap, Gap { out: Dir::Down, speed: 2.56 })]);
+        let turning = HashMap::from([(
+            gap,
+            Gap {
+                out: Dir::Down,
+                speed: 2.56,
+            },
+        )]);
         let mob = Living::Mob(7);
         let entities = [(mob, bounds(gap))];
         assert_eq!(
@@ -661,11 +712,14 @@ mod tests {
         );
         assert!(living(&mut owner, &pairs, &HashMap::new(), &entities).is_empty());
         assert_eq!(owner.crushing_entities[&gap], mob);
-        owner.crushers.insert(gap, Inside {
-            item: "minecraft:stone".into(),
-            count: 1,
-            left: NO_RECIPE,
-        });
+        owner.crushers.insert(
+            gap,
+            Inside {
+                item: "minecraft:stone".into(),
+                count: 1,
+                left: NO_RECIPE,
+            },
+        );
         assert!(living(&mut owner, &pairs, &turning, &entities).is_empty());
         assert!(owner.crushing_entities.is_empty());
         owner.crushers.clear();
@@ -733,7 +787,13 @@ mod tests {
     fn a_gap_takes_in_a_stack_crushes_it_and_lets_out_what_it_made() {
         let mut owner = Owner::default();
         let create = Recipes::default();
-        let turning = HashMap::from([([1, 0, 0], Gap { out: Dir::Down, speed: 2.56 })]);
+        let turning = HashMap::from([(
+            [1, 0, 0],
+            Gap {
+                out: Dir::Down,
+                speed: 2.56,
+            },
+        )]);
         let mut random = horizon_core::random::LegacyRandom::new(1);
         let mut out = Vec::new();
         let at = horizon_core::geometry::Vec3::new(1.5, 0.3, 0.5);
@@ -769,20 +829,39 @@ mod tests {
         // A living occupant takes the gap: an item waits, without being lost.
         owner.crushing_entities.insert([1, 0, 0], Living::Mob(42));
         assert!(!crush(
-            &mut owner, &create, &turning, &mut dropped, &mut random, &mut out,
+            &mut owner,
+            &create,
+            &turning,
+            &mut dropped,
+            &mut random,
+            &mut out,
         ));
         assert_eq!(dropped[0].stack.count, 2);
         assert!(owner.crushers.is_empty());
         owner.crushing_entities.clear();
         // Taken in: gone from the world, kept by the gap.
-        assert!(crush(&mut owner, &create, &turning, &mut dropped, &mut random, &mut out));
+        assert!(crush(
+            &mut owner,
+            &create,
+            &turning,
+            &mut dropped,
+            &mut random,
+            &mut out
+        ));
         assert_eq!(dropped[0].stack.count, 0);
         assert_eq!(owner.crushers[&[1, 0, 0]].left, NO_RECIPE);
         // No recipe crushes it: lost when its countdown runs out (100 - 20
         // at 2.56 a tick).
         let mut ticks = 0;
         while owner.crushers.contains_key(&[1, 0, 0]) {
-            crush(&mut owner, &create, &turning, &mut [], &mut random, &mut out);
+            crush(
+                &mut owner,
+                &create,
+                &turning,
+                &mut [],
+                &mut random,
+                &mut out,
+            );
             ticks += 1;
         }
         assert_eq!(ticks, 32);

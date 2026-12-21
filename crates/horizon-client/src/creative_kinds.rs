@@ -33,7 +33,10 @@ pub(super) struct ModKinds {
 
 impl ModKinds {
     pub(super) fn kind_of(&self, item: &str) -> usize {
-        self.kinds.iter().position(|k| k.items.contains(&item)).unwrap_or(self.fallback)
+        self.kinds
+            .iter()
+            .position(|k| k.items.contains(&item))
+            .unwrap_or(self.fallback)
     }
 }
 
@@ -44,7 +47,11 @@ pub(super) fn for_namespace(namespace: &str) -> Option<&'static ModKinds> {
 pub(super) fn item_group_key(id: &str) -> Option<&'static str> {
     let (namespace, path) = id.split_once(':')?;
     let kind = path.strip_prefix("tachyon_tab/")?;
-    for_namespace(namespace)?.kinds.iter().find(|k| k.id == kind).map(|k| k.key)
+    for_namespace(namespace)?
+        .kinds
+        .iter()
+        .find(|k| k.id == kind)
+        .map(|k| k.key)
 }
 
 /// Other namespaces can add a table here; those without one keep a single tab.

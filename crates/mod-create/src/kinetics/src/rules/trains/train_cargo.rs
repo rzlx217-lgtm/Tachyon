@@ -63,7 +63,11 @@ pub fn cargo_slots(block: &str) -> Option<usize> {
 /// Where a block's saved slots are: the `Items` list of its data, or `Inventory.Items` for a Toolbox (its
 /// `ToolboxInventory` is saved as a compound of its own).
 pub fn items_path(block: &str) -> &'static [&'static str] {
-    if crate::rules::toolbox::is_toolbox(block) { &["Inventory", "Items"] } else { &["Items"] }
+    if crate::rules::toolbox::is_toolbox(block) {
+        &["Inventory", "Items"]
+    } else {
+        &["Items"]
+    }
 }
 
 /// The Creative Crate's handler never runs out and voids what is put in (`BottomlessItemHandler`): what a burn takes
@@ -126,12 +130,18 @@ pub fn contents(storages: &[Storage], tanks: &[Tank]) -> Contents {
                         package_address: item.package_address.clone(),
                     });
                     if fuel {
-                        out.fuel.push(FuelSlot { count: item.count, burn_time: item.burn_time });
+                        out.fuel.push(FuelSlot {
+                            count: item.count,
+                            burn_time: item.burn_time,
+                        });
                     }
                 }
                 None => {
                     if fuel {
-                        out.fuel.push(FuelSlot { count: 0, burn_time: 0 });
+                        out.fuel.push(FuelSlot {
+                            count: 0,
+                            burn_time: 0,
+                        });
                     }
                 }
             }
@@ -139,7 +149,12 @@ pub fn contents(storages: &[Storage], tanks: &[Tank]) -> Contents {
     }
     out.fluids = tanks
         .iter()
-        .filter_map(|t| t.fluid.as_ref().filter(|_| t.amount > 0).map(|f| (f.clone(), t.amount)))
+        .filter_map(|t| {
+            t.fluid
+                .as_ref()
+                .filter(|_| t.amount > 0)
+                .map(|f| (f.clone(), t.amount))
+        })
         .collect();
     out
 }
@@ -190,15 +205,33 @@ pub fn consume_fuel(
     done
 }
 
-fn consume_fuel_in(inventory: &mut Inventory, fuel_block: &dyn Fn(Pos) -> bool, slot: usize, remainder: Option<&Stack>) -> bool {
-    let positions: Vec<usize> = inventory.slots.iter().enumerate().filter(|(_, s)| fuel_block(s.block)).map(|(i, _)| i).collect();
-    let Some(&at) = positions.get(slot) else { return false };
+fn consume_fuel_in(
+    inventory: &mut Inventory,
+    fuel_block: &dyn Fn(Pos) -> bool,
+    slot: usize,
+    remainder: Option<&Stack>,
+) -> bool {
+    let positions: Vec<usize> = inventory
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| fuel_block(s.block))
+        .map(|(i, _)| i)
+        .collect();
+    let Some(&at) = positions.get(slot) else {
+        return false;
+    };
     if inventory.extract(at, 1, false).is_none() {
         return false;
     }
     if let Some(container) = remainder {
         // `insertItemStacked(fuelItems, ..)`: into the fuel slots only.
-        let mut fuel = Inventory { slots: positions.iter().map(|&i| inventory.slots[i].clone()).collect() };
+        let mut fuel = Inventory {
+            slots: positions
+                .iter()
+                .map(|&i| inventory.slots[i].clone())
+                .collect(),
+        };
         fuel.insert_stacked(container, false);
         for (slot, &i) in fuel.slots.into_iter().zip(&positions) {
             inventory.slots[i] = slot;
@@ -213,15 +246,31 @@ mod tests {
     use crate::rules::portable_interface::Slot;
 
     fn coal(count: i32) -> Option<SlotItem> {
-        Some(SlotItem { id: "minecraft:coal".into(), count, max_stack: 64, burn_time: 1600, package_address: None })
+        Some(SlotItem {
+            id: "minecraft:coal".into(),
+            count,
+            max_stack: 64,
+            burn_time: 1600,
+            package_address: None,
+        })
     }
 
     fn stone(count: i32) -> Option<SlotItem> {
-        Some(SlotItem { id: "minecraft:stone".into(), count, max_stack: 64, burn_time: 0, package_address: None })
+        Some(SlotItem {
+            id: "minecraft:stone".into(),
+            count,
+            max_stack: 64,
+            burn_time: 0,
+            package_address: None,
+        })
     }
 
     fn chest(local: Pos, slots: Vec<Option<SlotItem>>) -> Storage {
-        Storage { block: "minecraft:chest".into(), local, slots }
+        Storage {
+            block: "minecraft:chest".into(),
+            local,
+            slots,
+        }
     }
 
     #[test]
@@ -230,25 +279,55 @@ mod tests {
         let c = contents(&storages, &[]);
         assert_eq!(c.items.len(), 2);
         assert_eq!(c.items[1].id, "minecraft:stone");
-        assert_eq!(c.fuel, vec![FuelSlot { count: 3, burn_time: 1600 }, FuelSlot { count: 0, burn_time: 0 }, FuelSlot { count: 10, burn_time: 0 }]);
+        assert_eq!(
+            c.fuel,
+            vec![
+                FuelSlot {
+                    count: 3,
+                    burn_time: 1600
+                },
+                FuelSlot {
+                    count: 0,
+                    burn_time: 0
+                },
+                FuelSlot {
+                    count: 10,
+                    burn_time: 0
+                }
+            ]
+        );
     }
 
     #[test]
     fn a_vault_holds_cargo_but_no_fuel() {
         let storages = [
-            Storage { block: "create:item_vault".into(), local: [0, 1, 0], slots: vec![coal(64), None] },
+            Storage {
+                block: "create:item_vault".into(),
+                local: [0, 1, 0],
+                slots: vec![coal(64), None],
+            },
             chest([1, 1, 0], vec![coal(1)]),
         ];
         let c = contents(&storages, &[]);
         assert_eq!(c.items.len(), 2);
         // Only the chest's slot is a fuel slot.
-        assert_eq!(c.fuel, vec![FuelSlot { count: 1, burn_time: 1600 }]);
+        assert_eq!(
+            c.fuel,
+            vec![FuelSlot {
+                count: 1,
+                burn_time: 1600
+            }]
+        );
         assert_eq!(fuel_addresses(&storages), vec![([1, 1, 0], 0)]);
     }
 
     #[test]
     fn an_internal_storage_is_neither() {
-        let storages = [Storage { block: "minecraft:dispenser".into(), local: [0, 0, 0], slots: vec![coal(5)] }];
+        let storages = [Storage {
+            block: "minecraft:dispenser".into(),
+            local: [0, 0, 0],
+            slots: vec![coal(5)],
+        }];
         let c = contents(&storages, &[]);
         assert!(c.items.is_empty() && c.fuel.is_empty());
     }
@@ -256,11 +335,23 @@ mod tests {
     #[test]
     fn only_tanks_with_something_count() {
         let tanks = [
-            Tank { fluid: Some("minecraft:water".into()), amount: 4000 },
-            Tank { fluid: None, amount: 0 },
-            Tank { fluid: Some("minecraft:lava".into()), amount: 0 },
+            Tank {
+                fluid: Some("minecraft:water".into()),
+                amount: 4000,
+            },
+            Tank {
+                fluid: None,
+                amount: 0,
+            },
+            Tank {
+                fluid: Some("minecraft:lava".into()),
+                amount: 0,
+            },
         ];
-        assert_eq!(contents(&[], &tanks).fluids, vec![("minecraft:water".to_owned(), 4000)]);
+        assert_eq!(
+            contents(&[], &tanks).fluids,
+            vec![("minecraft:water".to_owned(), 4000)]
+        );
     }
 
     #[test]
@@ -282,29 +373,53 @@ mod tests {
     #[test]
     fn a_counted_change_does_not_count_twice() {
         let mut state = CargoState::default();
-        refresh(&mut state, contents(&[chest([0, 1, 0], vec![coal(2)])], &[]), false);
+        refresh(
+            &mut state,
+            contents(&[chest([0, 1, 0], vec![coal(2)])], &[]),
+            false,
+        );
         let v = state.version;
         // `burnFuel` already called change_detected; the new picture is the same change.
         state.change_detected();
-        assert!(refresh(&mut state, contents(&[chest([0, 1, 0], vec![coal(1)])], &[]), true));
+        assert!(refresh(
+            &mut state,
+            contents(&[chest([0, 1, 0], vec![coal(1)])], &[]),
+            true
+        ));
         assert_eq!(state.version, v + 1);
     }
 
     fn slot(block: Pos, index: usize, key: &str, count: i32) -> Slot {
-        Slot { block, index, stack: Some(Stack { key: key.into(), count, max: if key.contains("bucket") { 1 } else { 64 } }) }
+        Slot {
+            block,
+            index,
+            stack: Some(Stack {
+                key: key.into(),
+                count,
+                max: if key.contains("bucket") { 1 } else { 64 },
+            }),
+        }
     }
 
     fn empty(block: Pos, index: usize) -> Slot {
-        Slot { block, index, stack: None }
+        Slot {
+            block,
+            index,
+            stack: None,
+        }
     }
 
     #[test]
     fn burning_takes_one_item() {
-        let mut inv = Inventory { slots: vec![empty([0, 0, 0], 0), slot([0, 0, 0], 1, "coal", 3)] };
+        let mut inv = Inventory {
+            slots: vec![empty([0, 0, 0], 0), slot([0, 0, 0], 1, "coal", 3)],
+        };
         assert!(consume_fuel(&mut inv, &|_| true, &|_| false, 1, None));
         assert_eq!(inv.slots[1].stack.as_ref().map(|s| s.count), Some(2));
         // The last one empties the slot.
-        let mut inv = Inventory { slots: vec![slot([0, 0, 0], 0, "coal", 1)] };
+        let mut inv = Inventory {
+            slots: vec![slot([0, 0, 0], 0, "coal", 1)],
+        };
         assert!(consume_fuel(&mut inv, &|_| true, &|_| false, 0, None));
         assert!(inv.slots[0].stack.is_none());
         // Nothing to take from an empty slot or a slot that isn't there.
@@ -316,11 +431,30 @@ mod tests {
     fn a_lava_bucket_leaves_its_bucket_in_the_fuel_storage_not_the_vault() {
         let vault = [9, 9, 9];
         let chest_pos = [0, 0, 0];
-        let mut inv = Inventory { slots: vec![empty(vault, 0), slot(chest_pos, 0, "lava_bucket", 1), empty(chest_pos, 1)] };
-        let bucket = Stack { key: "bucket".into(), count: 1, max: 1 };
-        assert!(consume_fuel(&mut inv, &|p| p == chest_pos, &|_| false, 0, Some(&bucket)));
+        let mut inv = Inventory {
+            slots: vec![
+                empty(vault, 0),
+                slot(chest_pos, 0, "lava_bucket", 1),
+                empty(chest_pos, 1),
+            ],
+        };
+        let bucket = Stack {
+            key: "bucket".into(),
+            count: 1,
+            max: 1,
+        };
+        assert!(consume_fuel(
+            &mut inv,
+            &|p| p == chest_pos,
+            &|_| false,
+            0,
+            Some(&bucket)
+        ));
         // The lava bucket's own slot is the first empty slot of the fuel storage now.
-        assert_eq!(inv.slots[1].stack.as_ref().map(|s| s.key.as_str()), Some("bucket"));
+        assert_eq!(
+            inv.slots[1].stack.as_ref().map(|s| s.key.as_str()),
+            Some("bucket")
+        );
         assert!(inv.slots[0].stack.is_none());
     }
 
@@ -344,9 +478,25 @@ mod tests {
     fn a_creative_crate_gives_fuel_without_running_out_and_voids_the_bucket() {
         let crate_pos = [0, 0, 0];
         let chest_pos = [1, 0, 0];
-        let mut inv = Inventory { slots: vec![slot(crate_pos, 0, "lava_bucket", 64), empty(crate_pos, 1), empty(chest_pos, 0)] };
-        let bucket = Stack { key: "bucket".into(), count: 1, max: 1 };
-        assert!(consume_fuel(&mut inv, &|_| true, &|p| p == crate_pos, 0, Some(&bucket)));
+        let mut inv = Inventory {
+            slots: vec![
+                slot(crate_pos, 0, "lava_bucket", 64),
+                empty(crate_pos, 1),
+                empty(chest_pos, 0),
+            ],
+        };
+        let bucket = Stack {
+            key: "bucket".into(),
+            count: 1,
+            max: 1,
+        };
+        assert!(consume_fuel(
+            &mut inv,
+            &|_| true,
+            &|p| p == crate_pos,
+            0,
+            Some(&bucket)
+        ));
         // The supply is whole, the void slot is empty, and the bucket went into the void (the first empty slot).
         assert_eq!(inv.slots[0].stack.as_ref().map(|s| s.count), Some(64));
         assert!(inv.slots[1].stack.is_none());
@@ -358,8 +508,16 @@ mod tests {
         // Slot 0 of the fuel walk is the chest's first slot, whatever sits before it in the inventory.
         let vault = [9, 9, 9];
         let chest_pos = [0, 0, 0];
-        let mut inv = Inventory { slots: vec![slot(vault, 0, "coal", 5), slot(chest_pos, 0, "coal", 2)] };
-        assert!(consume_fuel(&mut inv, &|p| p == chest_pos, &|_| false, 0, None));
+        let mut inv = Inventory {
+            slots: vec![slot(vault, 0, "coal", 5), slot(chest_pos, 0, "coal", 2)],
+        };
+        assert!(consume_fuel(
+            &mut inv,
+            &|p| p == chest_pos,
+            &|_| false,
+            0,
+            None
+        ));
         assert_eq!(inv.slots[0].stack.as_ref().map(|s| s.count), Some(5));
         assert_eq!(inv.slots[1].stack.as_ref().map(|s| s.count), Some(1));
     }

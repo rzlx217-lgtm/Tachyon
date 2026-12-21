@@ -812,7 +812,9 @@ pub const DYE_COLORS: [&str; 16] = [
 /// The sprite name of a `DyeColor` from its saved name (`NBTHelper.writeEnum` writes
 /// `Enum.name()`, `LIGHT_BLUE`), or none for a name that is no colour.
 pub fn dye_id(name: &str) -> Option<&'static str> {
-    DYE_COLORS.into_iter().find(|id| id.eq_ignore_ascii_case(name))
+    DYE_COLORS
+        .into_iter()
+        .find(|id| id.eq_ignore_ascii_case(name))
 }
 
 /// `AllSpriteShifts.BELT`, `BELT_OFFSET` and `BELT_DIAGONAL`: the sprites the belt models name.
@@ -960,11 +962,17 @@ mod look_tests {
         let pair = belt_sprites;
         assert_eq!(
             pair(None, false, false),
-            ("create:block/belt".into(), "create:block/belt_scroll".into())
+            (
+                "create:block/belt".into(),
+                "create:block/belt_scroll".into()
+            )
         );
         assert_eq!(
             pair(None, false, true),
-            ("create:block/belt_offset".into(), "create:block/belt_scroll".into())
+            (
+                "create:block/belt_offset".into(),
+                "create:block/belt_scroll".into()
+            )
         );
         assert_eq!(
             pair(None, true, false),
@@ -977,7 +985,10 @@ mod look_tests {
         assert_eq!(pair(None, true, true), pair(None, true, false));
         assert_eq!(
             pair(Some("lime"), false, false),
-            ("create:block/belt".into(), "create:block/belt/lime_scroll".into())
+            (
+                "create:block/belt".into(),
+                "create:block/belt/lime_scroll".into()
+            )
         );
         assert_eq!(
             pair(Some("light_blue"), false, true),
@@ -997,7 +1008,10 @@ mod look_tests {
 
     #[test]
     fn a_still_undyed_belt_is_drawn_as_it_is() {
-        assert_eq!(belt_shift(0.0, Dir::South, Slope::Horizontal, false, None, 10.0), None);
+        assert_eq!(
+            belt_shift(0.0, Dir::South, Slope::Horizontal, false, None, 10.0),
+            None
+        );
         // An unknown colour is no colour.
         assert_eq!(
             belt_shift(0.0, Dir::South, Slope::Horizontal, false, Some("TEAL"), 3.0),
@@ -1009,14 +1023,16 @@ mod look_tests {
 
     #[test]
     fn a_still_dyed_belt_wears_its_colour_without_moving() {
-        let at =
-            |time| belt_shift(0.0, Dir::South, Slope::Horizontal, false, Some("RED"), time).unwrap();
+        let at = |time| {
+            belt_shift(0.0, Dir::South, Slope::Horizontal, false, Some("RED"), time).unwrap()
+        };
         let shift = at(0.0);
         assert_eq!(shift.target, "create:block/belt/red_scroll");
         assert_eq!(shift.offset, [0.0, 0.0]);
         assert_eq!(shift, at(1234.5));
         // The bottom half starts half a tile on.
-        let bottom = belt_shift(0.0, Dir::South, Slope::Horizontal, true, Some("RED"), 7.0).unwrap();
+        let bottom =
+            belt_shift(0.0, Dir::South, Slope::Horizontal, true, Some("RED"), 7.0).unwrap();
         assert_eq!(bottom.offset, [0.0, 0.25]);
     }
 
@@ -1035,7 +1051,10 @@ mod look_tests {
         assert!((quarter - 0.125).abs() < 1e-6, "{quarter}");
         // It wraps: a whole turn is back at the start.
         let wrapped = scroll(16.0, Dir::South, Slope::Horizontal, false, 31.5);
-        assert!(wrapped.abs() < 1e-6 || (wrapped - 0.5).abs() < 1e-6, "{wrapped}");
+        assert!(
+            wrapped.abs() < 1e-6 || (wrapped - 0.5).abs() < 1e-6,
+            "{wrapped}"
+        );
         // Half a tile on for the bottom half.
         let bottom = scroll(16.0, Dir::South, Slope::Horizontal, true, 0.0);
         assert!((bottom - 0.25).abs() < 1e-6);
@@ -1142,7 +1161,11 @@ mod tests {
         for facing in [Dir::North, Dir::South, Dir::East, Dir::West] {
             for rpm in [32.0, -32.0] {
                 let towards_end = chain_speed(rpm, facing) > 0.0;
-                let expected = if towards_end { facing } else { facing.opposite() };
+                let expected = if towards_end {
+                    facing
+                } else {
+                    facing.opposite()
+                };
                 assert_eq!(movement_facing(rpm, facing), expected, "{facing:?} {rpm}");
             }
         }
@@ -1244,10 +1267,16 @@ mod tests {
     fn inserting_keeps_the_front_first() {
         let mut forward = belt(&[3.0, 1.0], true);
         forward.insert(Item::dropped(9, 2, 180, true));
-        assert_eq!(forward.items.iter().map(|i| i.stack).collect::<Vec<_>>(), vec![0, 9, 1]);
+        assert_eq!(
+            forward.items.iter().map(|i| i.stack).collect::<Vec<_>>(),
+            vec![0, 9, 1]
+        );
         let mut back = belt(&[1.0, 3.0], false);
         back.insert(Item::dropped(9, 2, 180, false));
-        assert_eq!(back.items.iter().map(|i| i.stack).collect::<Vec<_>>(), vec![0, 9, 1]);
+        assert_eq!(
+            back.items.iter().map(|i| i.stack).collect::<Vec<_>>(),
+            vec![0, 9, 1]
+        );
     }
 
     #[test]
@@ -1274,32 +1303,73 @@ mod tests {
         let start = positions(&inventory);
         for ticks in 1..=40 {
             inventory.tick(speed, 5, || Ending::Blocked);
-            let drawn = foresee(&start, &[false; 3], speed, ticks as f32, 5, Ending::Blocked.margin());
+            let drawn = foresee(
+                &start,
+                &[false; 3],
+                speed,
+                ticks as f32,
+                5,
+                Ending::Blocked.margin(),
+            );
             for (a, b) in drawn.iter().zip(positions(&inventory)) {
-                assert!((a - b).abs() < 1e-3, "tick {ticks}: {drawn:?} vs {:?}", positions(&inventory));
+                assert!(
+                    (a - b).abs() < 1e-3,
+                    "tick {ticks}: {drawn:?} vs {:?}",
+                    positions(&inventory)
+                );
             }
         }
     }
 
     #[test]
     fn connecting_two_shafts_in_a_line() {
-        let Connection { facing, chain, slope } = connect([0, 0, 0], [3, 0, 0], Axis::Z, Axis::Z).unwrap();
+        let Connection {
+            facing,
+            chain,
+            slope,
+        } = connect([0, 0, 0], [3, 0, 0], Axis::Z, Axis::Z).unwrap();
         assert_eq!((facing, slope), (Dir::East, Slope::Horizontal));
         assert_eq!(chain, vec![[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0]]);
-        let Connection { facing, chain, .. } = connect([0, 0, 0], [0, 0, -2], Axis::X, Axis::X).unwrap();
+        let Connection { facing, chain, .. } =
+            connect([0, 0, 0], [0, 0, -2], Axis::X, Axis::X).unwrap();
         assert_eq!(facing, Dir::North);
         assert_eq!(chain.len(), 3);
         // Along the shafts' own axis, or with different axes, there is no belt.
-        assert_eq!(connect([0, 0, 0], [3, 0, 0], Axis::X, Axis::X), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [3, 0, 0], Axis::Z, Axis::Y), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [3, 0, 1], Axis::Y, Axis::Y), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [0, 0, 0], Axis::Z, Axis::Z), Err(Refusal::Same));
+        assert_eq!(
+            connect([0, 0, 0], [3, 0, 0], Axis::X, Axis::X),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [3, 0, 0], Axis::Z, Axis::Y),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [3, 0, 1], Axis::Y, Axis::Y),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [0, 0, 0], Axis::Z, Axis::Z),
+            Err(Refusal::Same)
+        );
         // Closer than 20: a belt is at most 20 blocks long.
         assert!(connect([0, 0, 0], [19, 0, 0], Axis::Z, Axis::Z).is_ok());
-        assert_eq!(connect([0, 0, 0], [20, 0, 0], Axis::Z, Axis::Z), Err(Refusal::TooFar));
+        assert_eq!(
+            connect([0, 0, 0], [20, 0, 0], Axis::Z, Axis::Z),
+            Err(Refusal::TooFar)
+        );
         // Slopes and vertical belts are `rules::belt_slope`'s tests.
-        assert_eq!(connect([0, 0, 0], [2, 2, 0], Axis::Z, Axis::Z).unwrap().slope, Slope::Upward);
-        assert_eq!(connect([0, 0, 0], [0, 3, 0], Axis::Z, Axis::Z).unwrap().slope, Slope::Vertical);
+        assert_eq!(
+            connect([0, 0, 0], [2, 2, 0], Axis::Z, Axis::Z)
+                .unwrap()
+                .slope,
+            Slope::Upward
+        );
+        assert_eq!(
+            connect([0, 0, 0], [0, 3, 0], Axis::Z, Axis::Z)
+                .unwrap()
+                .slope,
+            Slope::Vertical
+        );
     }
 
     #[test]
@@ -1340,7 +1410,11 @@ mod tests {
     fn belts_on_a_slope_a_vertical_one_and_a_sideways_one_turn_as_one_too() {
         use crate::{Kind, Node, solve};
         use std::collections::BTreeMap;
-        let run = |motor: (Pos, Dir), blocks: &[(Pos, Part)], facing: Dir, slope: Slope, neighbour: Option<Pos>| {
+        let run = |motor: (Pos, Dir),
+                   blocks: &[(Pos, Part)],
+                   facing: Dir,
+                   slope: Slope,
+                   neighbour: Option<Pos>| {
             let mut driver = Node::passive(Kind::Motor(motor.1));
             driver.generated = 16.0;
             driver.capacity = 16384.0;
@@ -1355,28 +1429,84 @@ mod tests {
             }
             let solution = solve(&nodes);
             assert!(solution.breaks.is_empty(), "{:?}", solution.breaks);
-            (blocks.iter().map(|b| solution.speeds[&b.0]).collect::<Vec<_>>(),
-             neighbour.map(|n| solution.speeds[&n]))
+            (
+                blocks
+                    .iter()
+                    .map(|b| solution.speeds[&b.0])
+                    .collect::<Vec<_>>(),
+                neighbour.map(|n| solution.speeds[&n]),
+            )
         };
         // Upward, facing east: a block up for each block along; its pulleys turn about z.
-        let up = [([0, 0, 0], Part::Start), ([1, 1, 0], Part::Middle), ([2, 2, 0], Part::Middle), ([3, 3, 0], Part::End)];
-        let (speeds, other) = run(([0, 0, -1], Dir::South), &up, Dir::East, Slope::Upward, Some([4, 4, 0]));
+        let up = [
+            ([0, 0, 0], Part::Start),
+            ([1, 1, 0], Part::Middle),
+            ([2, 2, 0], Part::Middle),
+            ([3, 3, 0], Part::End),
+        ];
+        let (speeds, other) = run(
+            ([0, 0, -1], Dir::South),
+            &up,
+            Dir::East,
+            Slope::Upward,
+            Some([4, 4, 0]),
+        );
         assert_eq!(speeds, vec![16.0; 4]);
         assert_eq!(other, Some(0.0));
         // Downward, facing north.
-        let down = [([5, 3, 5], Part::Start), ([5, 2, 4], Part::Middle), ([5, 1, 3], Part::End)];
-        let (speeds, _) = run(([4, 3, 5], Dir::East), &down, Dir::North, Slope::Downward, None);
+        let down = [
+            ([5, 3, 5], Part::Start),
+            ([5, 2, 4], Part::Middle),
+            ([5, 1, 3], Part::End),
+        ];
+        let (speeds, _) = run(
+            ([4, 3, 5], Dir::East),
+            &down,
+            Dir::North,
+            Slope::Downward,
+            None,
+        );
         assert_eq!(speeds, vec![16.0; 3]);
         // A middle block with a block of the wrong slope between: not joined.
         let broken = [([0, 0, 0], Part::Start), ([2, 2, 0], Part::End)];
-        assert_eq!(run(([0, 0, -1], Dir::South), &broken, Dir::East, Slope::Upward, None).0, vec![16.0, 0.0]);
+        assert_eq!(
+            run(
+                ([0, 0, -1], Dir::South),
+                &broken,
+                Dir::East,
+                Slope::Upward,
+                None
+            )
+            .0,
+            vec![16.0, 0.0]
+        );
         // Vertical, facing south: stacked, pulleys turn about x.
-        let vertical = [([0, 0, 0], Part::Start), ([0, 1, 0], Part::Middle), ([0, 2, 0], Part::End)];
-        let (speeds, _) = run(([-1, 0, 0], Dir::East), &vertical, Dir::South, Slope::Vertical, None);
+        let vertical = [
+            ([0, 0, 0], Part::Start),
+            ([0, 1, 0], Part::Middle),
+            ([0, 2, 0], Part::End),
+        ];
+        let (speeds, _) = run(
+            ([-1, 0, 0], Dir::East),
+            &vertical,
+            Dir::South,
+            Slope::Vertical,
+            None,
+        );
         assert_eq!(speeds, vec![16.0; 3]);
         // Sideways, facing east: pulleys turn about the vertical.
-        let sideways = [([0, 0, 0], Part::Start), ([1, 0, 0], Part::Middle), ([2, 0, 0], Part::End)];
-        let (speeds, _) = run(([0, -1, 0], Dir::Up), &sideways, Dir::East, Slope::Sideways, None);
+        let sideways = [
+            ([0, 0, 0], Part::Start),
+            ([1, 0, 0], Part::Middle),
+            ([2, 0, 0], Part::End),
+        ];
+        let (speeds, _) = run(
+            ([0, -1, 0], Dir::Up),
+            &sideways,
+            Dir::East,
+            Slope::Sideways,
+            None,
+        );
         assert_eq!(speeds, vec![16.0; 3]);
         // Their shafts are on those axes.
         assert_eq!(rotation_axis_of(Dir::East, Slope::Sideways), Axis::Y);
@@ -1441,7 +1571,9 @@ mod tests {
         }
 
         fn held(&mut self, segment: i32, _: &Item<u32>) -> Option<Processing> {
-            self.processor.filter(|p| p.0 == segment).map(|_| self.holding)
+            self.processor
+                .filter(|p| p.0 == segment)
+                .map(|_| self.holding)
         }
 
         fn received(&mut self, segment: i32, _: &Item<u32>) -> Option<Processing> {
@@ -1518,7 +1650,11 @@ mod tests {
             }
         }
         assert!(caught, "the processor never caught the item");
-        assert!(close(inventory.items[1].pos, 1.5 + 1.0 / 512.0), "{}", inventory.items[1].pos);
+        assert!(
+            close(inventory.items[1].pos, 1.5 + 1.0 / 512.0),
+            "{}",
+            inventory.items[1].pos
+        );
         // Held: it stays however long, and the one in front keeps going.
         for _ in 0..30 {
             inventory.tick_with(speed, 14, &mut env);
@@ -1575,7 +1711,11 @@ mod tests {
             }
         }
         assert!(inventory.items[0].locked);
-        assert!(close(inventory.items[0].pos, 1.5 - 1.0 / 512.0), "{}", inventory.items[0].pos);
+        assert!(
+            close(inventory.items[0].pos, 1.5 - 1.0 / 512.0),
+            "{}",
+            inventory.items[0].pos
+        );
     }
 
     #[test]
@@ -1601,7 +1741,10 @@ mod tests {
         // The one behind runs up to a block short of it and stops.
         assert!(close(drawn[1], 1.0), "{drawn:?}");
         let free = foresee(&[2.0, 0.2], &[false, false], speed, 40.0, 8, 0.0);
-        assert!(free[0] > 7.9 && free[1] < free[0] - SPACING + 1e-3, "{free:?}");
+        assert!(
+            free[0] > 7.9 && free[1] < free[0] - SPACING + 1e-3,
+            "{free:?}"
+        );
     }
 
     #[test]
@@ -1664,7 +1807,11 @@ mod tests {
         ] {
             // The shafts turn about the axis the belt runs across.
             let axis = if second[0] != 0 { Axis::Z } else { Axis::X };
-            let Connection { facing: got, chain, slope } = connect([0, 7, 0], second, axis, axis).unwrap();
+            let Connection {
+                facing: got,
+                chain,
+                slope,
+            } = connect([0, 7, 0], second, axis, axis).unwrap();
             assert_eq!((got, slope), (facing, Slope::Horizontal));
             assert_eq!(chain.len(), 5);
             assert_eq!(chain[0], [0, 7, 0]);
@@ -1672,7 +1819,11 @@ mod tests {
             // Each step is one block along the facing and no height.
             for pair in chain.windows(2) {
                 assert_eq!(
-                    [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1], pair[1][2] - pair[0][2]],
+                    [
+                        pair[1][0] - pair[0][0],
+                        pair[1][1] - pair[0][1],
+                        pair[1][2] - pair[0][2]
+                    ],
                     facing.normal()
                 );
             }
@@ -1685,7 +1836,10 @@ mod tests {
         // `BeltHelper.getPositionForOffset` and `BeltBlock.nextSegmentPosition`.
         let controller = [10, 3, 5];
         for offset in 0..5 {
-            assert_eq!(segment_position(controller, facing, offset), [10 - offset, 3, 5]);
+            assert_eq!(
+                segment_position(controller, facing, offset),
+                [10 - offset, 3, 5]
+            );
         }
         assert_eq!(segment_position(controller, facing, -1), [11, 3, 5]);
         let mut at = controller;
@@ -1704,31 +1858,57 @@ mod tests {
         let belt = |facing, part| Kind::Belt(facing, part, Slope::Horizontal);
         // Along the facing, the start's next block follows it and the end's doesn't.
         assert_eq!(
-            ratio(belt(Dir::South, Part::Start), belt(Dir::South, Part::Middle), [0, 0, 1]),
+            ratio(
+                belt(Dir::South, Part::Start),
+                belt(Dir::South, Part::Middle),
+                [0, 0, 1]
+            ),
             Some(1.0)
         );
         assert_eq!(
-            ratio(belt(Dir::South, Part::Middle), belt(Dir::South, Part::End), [0, 0, 1]),
+            ratio(
+                belt(Dir::South, Part::Middle),
+                belt(Dir::South, Part::End),
+                [0, 0, 1]
+            ),
             Some(1.0)
         );
         assert_eq!(
-            ratio(belt(Dir::South, Part::End), belt(Dir::South, Part::Start), [0, 0, 1]),
+            ratio(
+                belt(Dir::South, Part::End),
+                belt(Dir::South, Part::Start),
+                [0, 0, 1]
+            ),
             None
         );
         // The same blocks the other way round are the same pair.
         assert_eq!(
-            ratio(belt(Dir::South, Part::End), belt(Dir::South, Part::Middle), [0, 0, -1]),
+            ratio(
+                belt(Dir::South, Part::End),
+                belt(Dir::South, Part::Middle),
+                [0, 0, -1]
+            ),
             Some(1.0)
         );
         // A belt of another facing next to it is not linked.
         assert_eq!(
-            ratio(belt(Dir::South, Part::Start), belt(Dir::East, Part::Middle), [0, 0, 1]),
+            ratio(
+                belt(Dir::South, Part::Start),
+                belt(Dir::East, Part::Middle),
+                [0, 0, 1]
+            ),
             None
         );
         // A pulley turns the shaft beside it across the belt; a middle block does not.
         let shaft = Kind::Shaft(Axis::X);
-        assert_eq!(ratio(belt(Dir::South, Part::Start), shaft, [1, 0, 0]), Some(1.0));
-        assert_eq!(ratio(belt(Dir::South, Part::Middle), shaft, [1, 0, 0]), None);
+        assert_eq!(
+            ratio(belt(Dir::South, Part::Start), shaft, [1, 0, 0]),
+            Some(1.0)
+        );
+        assert_eq!(
+            ratio(belt(Dir::South, Part::Middle), shaft, [1, 0, 0]),
+            None
+        );
     }
 
     #[test]
@@ -1746,7 +1926,10 @@ mod tests {
         assert_eq!(part_at(3, 4, true), Part::End);
         assert_eq!(part_at(1, 4, false), Part::Middle);
         assert_eq!(part_at(2, 4, true), Part::Pulley);
-        assert_eq!(next_segment([0, 0, 0], Dir::East, Part::Start, true), Some([1, 0, 0]));
+        assert_eq!(
+            next_segment([0, 0, 0], Dir::East, Part::Start, true),
+            Some([1, 0, 0])
+        );
         assert_eq!(next_segment([0, 0, 0], Dir::East, Part::Start, false), None);
         assert_eq!(next_segment([0, 0, 0], Dir::East, Part::End, true), None);
         assert_eq!(segment_position([5, 1, 5], Dir::North, 3), [5, 1, 2]);
@@ -1768,14 +1951,22 @@ mod tests {
         }
         fn crossing(&mut self, from: i32, to: i32, _: &mut Item<u32>) -> Crossing {
             self.crossings.push((from, to));
-            if to == self.at { self.verdict } else { Crossing::Pass }
+            if to == self.at {
+                self.verdict
+            } else {
+                Crossing::Pass
+            }
         }
     }
 
     #[test]
     fn an_item_crossing_into_a_tunnel_block_is_offered_to_it_once() {
         let mut inventory = belt(&[0.95], true);
-        let mut env = Tunnel { at: 1, verdict: Crossing::Pass, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: 1,
+            verdict: Crossing::Pass,
+            crossings: Vec::new(),
+        };
         let moved = inventory.tick_with(0.1, 4, &mut env);
         assert_eq!(env.crossings, vec![(0, 1)]);
         assert!(close(inventory.items[0].pos, 1.05));
@@ -1789,7 +1980,11 @@ mod tests {
     #[test]
     fn an_item_turned_away_waits_before_the_tunnel_and_is_told_to_clients() {
         let mut inventory = belt(&[0.95, 0.0], true);
-        let mut env = Tunnel { at: 1, verdict: Crossing::Stuck, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: 1,
+            verdict: Crossing::Stuck,
+            crossings: Vec::new(),
+        };
         let moved = inventory.tick_with(0.1, 4, &mut env);
         assert!(close(inventory.items[0].pos, 0.99));
         assert!(inventory.items[0].at_tunnel);
@@ -1809,7 +2004,11 @@ mod tests {
     #[test]
     fn an_item_that_must_wait_stays_where_it_is() {
         let mut inventory = belt(&[0.95], true);
-        let mut env = Tunnel { at: 1, verdict: Crossing::Wait, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: 1,
+            verdict: Crossing::Wait,
+            crossings: Vec::new(),
+        };
         inventory.tick_with(0.1, 4, &mut env);
         assert!(close(inventory.items[0].pos, 0.95));
         assert!(inventory.items[0].at_tunnel);
@@ -1818,7 +2017,11 @@ mod tests {
     #[test]
     fn an_item_a_tunnel_took_leaves_the_belt() {
         let mut inventory = belt(&[0.95, 0.0], true);
-        let mut env = Tunnel { at: 1, verdict: Crossing::Taken, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: 1,
+            verdict: Crossing::Taken,
+            crossings: Vec::new(),
+        };
         let moved = inventory.tick_with(0.1, 4, &mut env);
         assert_eq!(inventory.items.len(), 1);
         assert!(moved.reordered);
@@ -1827,12 +2030,20 @@ mod tests {
     #[test]
     fn a_belt_moving_towards_its_start_crosses_the_other_way() {
         let mut inventory = belt(&[2.05], false);
-        let mut env = Tunnel { at: 1, verdict: Crossing::Pass, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: 1,
+            verdict: Crossing::Pass,
+            crossings: Vec::new(),
+        };
         inventory.tick_with(-0.1, 4, &mut env);
         assert_eq!(env.crossings, vec![(2, 1)]);
         // Leaving the first block backwards crosses to the one before it.
         let mut inventory = belt(&[0.05], false);
-        let mut env = Tunnel { at: -1, verdict: Crossing::Pass, crossings: Vec::new() };
+        let mut env = Tunnel {
+            at: -1,
+            verdict: Crossing::Pass,
+            crossings: Vec::new(),
+        };
         inventory.tick_with(-0.1, 4, &mut env);
         assert_eq!(env.crossings, vec![(0, -1)]);
     }

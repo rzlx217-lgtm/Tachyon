@@ -64,7 +64,9 @@ pub fn plan(
     if state.name == "create:belt" {
         return None;
     }
-    let data = layout.nbt(rel).and_then(|nbt| safe_block_entity_data(&state, nbt));
+    let data = layout
+        .nbt(rel)
+        .and_then(|nbt| safe_block_entity_data(&state, nbt));
     Some(Print { state, data, items })
 }
 
@@ -75,10 +77,17 @@ mod tests {
     use crate::rules::schematic_transform::{Mirror, Rotation};
 
     fn layout(blocks: &[(Pos, &str)]) -> Layout {
-        let mut template = Template { size: [3, 1, 1], ..Template::default() };
+        let mut template = Template {
+            size: [3, 1, 1],
+            ..Template::default()
+        };
         for (pos, name) in blocks {
             template.palette.push(State::parse(name));
-            template.blocks.push(Block { pos: *pos, state: template.palette.len() - 1, nbt: None });
+            template.blocks.push(Block {
+                pos: *pos,
+                state: template.palette.len() - 1,
+                nbt: None,
+            });
         }
         Layout::new(&template, Rotation::None, Mirror::None)
     }
@@ -93,7 +102,10 @@ mod tests {
 
     #[test]
     fn places_the_block_the_schematic_has_at_the_cell_and_asks_for_its_item() {
-        let layout = layout(&[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "create:shaft[axis=x]")]);
+        let layout = layout(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([1, 0, 0], "create:shaft[axis=x]"),
+        ]);
         let print = plan(&layout, true, [10, 64, 10], [11, 64, 10], &air(), &exists).unwrap();
         assert_eq!(print.state.name, "create:shaft");
         assert_eq!(print.items, vec![("create:shaft".to_owned(), 1)]);
@@ -110,7 +122,10 @@ mod tests {
 
     #[test]
     fn nothing_outside_the_schematic_or_where_it_has_air_or_an_item_less_block() {
-        let layout = layout(&[([0, 0, 0], "minecraft:stone"), ([2, 0, 0], "minecraft:nether_portal")]);
+        let layout = layout(&[
+            ([0, 0, 0], "minecraft:stone"),
+            ([2, 0, 0], "minecraft:nether_portal"),
+        ]);
         // Outside the bounds.
         assert!(plan(&layout, true, [0, 0, 0], [0, 5, 0], &air(), &exists).is_none());
         assert!(plan(&layout, true, [0, 0, 0], [-1, 0, 0], &air(), &exists).is_none());
@@ -128,11 +143,18 @@ mod tests {
 
     #[test]
     fn only_safe_block_entity_data_travels() {
-        let mut template = Template { size: [1, 1, 1], ..Template::default() };
+        let mut template = Template {
+            size: [1, 1, 1],
+            ..Template::default()
+        };
         template.palette.push(State::parse("minecraft:chest"));
         let mut data = Nbt::compound();
         data.put("Items", Nbt::List(Vec::new()));
-        template.blocks.push(Block { pos: [0, 0, 0], state: 0, nbt: Some(data) });
+        template.blocks.push(Block {
+            pos: [0, 0, 0],
+            state: 0,
+            nbt: Some(data),
+        });
         let layout = Layout::new(&template, Rotation::None, Mirror::None);
         let print = plan(&layout, true, [0, 0, 0], [0, 0, 0], &air(), &exists).unwrap();
         assert_eq!(print.data, None);

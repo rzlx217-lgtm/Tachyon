@@ -117,7 +117,13 @@ pub fn carry(belt: &Belt, feet: [f64; 3], centered: bool) -> Option<Carry> {
     let axis = belt.facing.axis();
     let speed = f64::from(belt.rpm / 480.0);
     // `Direction.get(axis == Axis.X ? NEGATIVE : POSITIVE, axis)`.
-    let along = if axis == Axis::X { Dir::West } else { Dir::South }.normal().map(f64::from);
+    let along = if axis == Axis::X {
+        Dir::West
+    } else {
+        Dir::South
+    }
+    .normal()
+    .map(f64::from);
     let mut movement = [along[0] * speed, 0.0, along[2] * speed];
     let diff_center = if axis == Axis::Z {
         f64::from(pos[0]) + 0.5 - feet[0]
@@ -138,8 +144,10 @@ pub fn carry(belt: &Belt, feet: [f64; 3], centered: bool) -> Option<Carry> {
     let facing_positive = belt.facing.sign() > 0;
     let movement_positive = belt.rpm < 0.0;
     let same = movement_positive == facing_positive;
-    let mut moving_down = on_slope && belt.slope == if same { Slope::Downward } else { Slope::Upward };
-    let mut moving_up = on_slope && belt.slope == if same { Slope::Upward } else { Slope::Downward };
+    let mut moving_down =
+        on_slope && belt.slope == if same { Slope::Downward } else { Slope::Upward };
+    let mut moving_up =
+        on_slope && belt.slope == if same { Slope::Upward } else { Slope::Downward };
     if axis == Axis::Z {
         std::mem::swap(&mut moving_down, &mut moving_up);
     }
@@ -155,7 +163,12 @@ pub fn carry(belt: &Belt, feet: [f64; 3], centered: bool) -> Option<Carry> {
         let across = crate::belt::rotation_axis(belt.facing).index();
         movement[across] += diff_center * speed.abs().min(0.1) * 4.0;
     }
-    Some(Carry { movement, moving_up, moving_down, on_slope })
+    Some(Carry {
+        movement,
+        moving_up,
+        moving_down,
+        on_slope,
+    })
 }
 
 /// The velocity to add to an entity that stands on ground so that, with the drag of `friction`
@@ -179,12 +192,22 @@ mod tests {
     use super::*;
 
     fn belt(facing: Dir, slope: Slope, part: Part, rpm: f32) -> Belt {
-        Belt { pos: [10, 4, 10], facing, slope, part, rpm }
+        Belt {
+            pos: [10, 4, 10],
+            facing,
+            slope,
+            part,
+            rpm,
+        }
     }
 
     /// Feet on top of the block at the middle of its width, `height` up.
     fn on(b: &Belt, height: f64) -> [f64; 3] {
-        [f64::from(b.pos[0]) + 0.5, f64::from(b.pos[1]) + height, f64::from(b.pos[2]) + 0.5]
+        [
+            f64::from(b.pos[0]) + 0.5,
+            f64::from(b.pos[1]) + height,
+            f64::from(b.pos[2]) + 0.5,
+        ]
     }
 
     #[test]
@@ -239,7 +262,10 @@ mod tests {
         let up = belt(Dir::East, Slope::Upward, Part::Middle, -96.0);
         let c = carry(&up, on(&up, 0.8), false).unwrap();
         assert!(c.moving_up && !c.moving_down && c.on_slope);
-        assert!((c.movement[0] - 0.2).abs() < 1e-6 && (c.movement[1] - 0.2).abs() < 1e-6, "{c:?}");
+        assert!(
+            (c.movement[0] - 0.2).abs() < 1e-6 && (c.movement[1] - 0.2).abs() < 1e-6,
+            "{c:?}"
+        );
         // The same belt turning the other way takes things west, down the slope.
         let down = belt(Dir::East, Slope::Upward, Part::Middle, 96.0);
         let c = carry(&down, on(&down, 0.8), false).unwrap();
@@ -254,7 +280,11 @@ mod tests {
         assert!(c.moving_down && c.movement[2] > 0.0 && c.movement[1] < 0.0);
         // A downward belt is the upward one the other way round.
         let downward = belt(Dir::South, Slope::Downward, Part::Middle, 96.0);
-        assert!(carry(&downward, on(&downward, 0.8), false).unwrap().moving_down);
+        assert!(
+            carry(&downward, on(&downward, 0.8), false)
+                .unwrap()
+                .moving_down
+        );
     }
 
     #[test]
@@ -306,7 +336,11 @@ mod tests {
             moved = velocity;
             velocity *= GROUND_FRICTION;
         }
-        assert!((moved - c.movement[2]).abs() < 1e-6, "{moved} against {}", c.movement[2]);
+        assert!(
+            (moved - c.movement[2]).abs() < 1e-6,
+            "{moved} against {}",
+            c.movement[2]
+        );
         // Nothing climbs by push: the slope's stairs do it.
         let up = belt(Dir::South, Slope::Upward, Part::Middle, 96.0);
         let c = carry(&up, on(&up, 0.8), false).unwrap();

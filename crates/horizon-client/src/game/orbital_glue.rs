@@ -80,7 +80,12 @@ struct Columns {
 // ---- block textures (the fork's `atlas`) -------------------------------------------------------------------------
 
 fn sprite(s: SpriteRef) -> atlas::Sprite {
-    atlas::Sprite { array: s.array, layer: s.layer, animated: s.animated, cutout: s.cutout }
+    atlas::Sprite {
+        array: s.array,
+        layer: s.layer,
+        animated: s.animated,
+        cutout: s.cutout,
+    }
 }
 
 fn face(f: &FaceSprite) -> atlas::Face {
@@ -106,7 +111,11 @@ fn face(f: &FaceSprite) -> atlas::Face {
 
 fn block_faces(b: BlockSprites) -> atlas::BlockFaces {
     atlas::BlockFaces {
-        sides: b.sides.iter().map(|side| side.iter().map(face).collect()).collect(),
+        sides: b
+            .sides
+            .iter()
+            .map(|side| side.iter().map(face).collect())
+            .collect(),
         particle: b.particle.map(sprite),
         cube: b.cube,
     }
@@ -116,7 +125,10 @@ fn block_faces(b: BlockSprites) -> atlas::BlockFaces {
 /// (`native_block_sprites_version`) or the renderer's split is known, so its answers are what `native_block_sprites`
 /// gives. (The mod calls `atlas` synchronously, while the glue holds the game mutably: the lookups own what they read.)
 fn sync_atlas(game: &Game<'_>) {
-    let split = game.renderer.as_ref().map_or(u32::MAX, |r| r.sprite_split());
+    let split = game
+        .renderer
+        .as_ref()
+        .map_or(u32::MAX, |r| r.sprite_split());
     let version = game.block_sprites_version();
     thread_local! {
         static GIVEN: Cell<Option<(u64, u32)>> = const { Cell::new(None) };
@@ -133,11 +145,17 @@ fn sync_atlas(game: &Game<'_>) {
         s.atlas = Some(host::Atlas {
             blocks: std::sync::Arc::new(move |names: &[String]| {
                 let lookup = Lookup::new(&context, split, &block_names);
-                names.iter().map(|n| lookup.block(n).map(block_faces)).collect()
+                names
+                    .iter()
+                    .map(|n| lookup.block(n).map(block_faces))
+                    .collect()
             }),
             textures: std::sync::Arc::new(move |names: &[String]| {
                 let lookup = Lookup::new(&textures, split, &texture_names);
-                names.iter().map(|n| lookup.texture(n).map(sprite)).collect()
+                names
+                    .iter()
+                    .map(|n| lookup.texture(n).map(sprite))
+                    .collect()
             }),
             version,
         })
@@ -174,7 +192,9 @@ fn running(game: &mut Game<'_>) -> bool {
 
 fn held(h: HeldItemSlot) -> input::HeldItem {
     input::HeldItem {
-        id: mod_api::__private::item_key_id(h.id).unwrap_or("").to_owned(),
+        id: mod_api::__private::item_key_id(h.id)
+            .unwrap_or("")
+            .to_owned(),
         count: h.count,
         slot: h.slot,
         custom_name: h.custom_name,
@@ -189,7 +209,9 @@ fn hit(h: mod_api::Hit) -> world::Hit {
         x: h.x,
         y: h.y,
         z: h.z,
-        block: mod_api::__private::block_key_id(h.block).unwrap_or("").to_owned(),
+        block: mod_api::__private::block_key_id(h.block)
+            .unwrap_or("")
+            .to_owned(),
     }
 }
 
@@ -224,18 +246,23 @@ fn snapshot(game: &mut Game<'_>) {
         view_hit: game.view_hit().map(|(d, h)| (d, hit(h))),
         // (the fork's `world.carry-player` answer and `game.player-flying`)
         carried: horizon_client::orbital_carry::carried(),
-        flying: game.player.as_ref().is_some_and(|p| p.flying || p.spectator),
+        flying: game
+            .player
+            .as_ref()
+            .is_some_and(|p| p.flying || p.spectator),
     };
     let mut events: Vec<input::Event> = game
         .poll(ID)
         .into_iter()
         .filter_map(|e| match e {
-            ModEvent::UseStart(item, ticks) => {
-                Some(input::Event::UseStart(input::ItemUse { item: held(item), ticks }))
-            }
-            ModEvent::UseStop(item, ticks) => {
-                Some(input::Event::UseStop(input::ItemUse { item: held(item), ticks }))
-            }
+            ModEvent::UseStart(item, ticks) => Some(input::Event::UseStart(input::ItemUse {
+                item: held(item),
+                ticks,
+            })),
+            ModEvent::UseStop(item, ticks) => Some(input::Event::UseStop(input::ItemUse {
+                item: held(item),
+                ticks,
+            })),
             _ => None,
         })
         .collect();
@@ -254,7 +281,10 @@ fn snapshot(game: &mut Game<'_>) {
     let cursor = shown.then(|| {
         let [cx, cy] = gui_centre(game);
         let [x, y] = game.cursor();
-        ui::Point { x: x - cx, y: y - cy }
+        ui::Point {
+            x: x - cx,
+            y: y - cy,
+        }
     });
     host::with(|s| {
         s.snapshot = snapshot;
@@ -288,7 +318,10 @@ fn heightmap_of(h: u8) -> Option<mod_api::Heightmap> {
 }
 /// The middle of the GUI, in GUI pixels: the origin of the fork's `ui.draw` and `ui.cursor`.
 fn gui_centre(game: &Game<'_>) -> [f32; 2] {
-    let size = game.renderer.as_ref().map_or([1, 1], |r| [r.config.width, r.config.height]);
+    let size = game
+        .renderer
+        .as_ref()
+        .map_or([1, 1], |r| [r.config.width, r.config.height]);
     let b = horizon_client::hud::HudBatch::new(size, game.settings.gui_scale_inputs());
     [b.width / 2.0, b.height / 2.0]
 }
@@ -307,11 +340,18 @@ fn show_output(game: &mut Game<'_>) {
             s.flying_speed,
         )
     });
-    let out_opened = out.iter().any(|o| *o == host::Output::Screen { open: true });
+    let out_opened = out
+        .iter()
+        .any(|o| *o == host::Output::Screen { open: true });
     let leaving = CLIENT.with(|c| c.borrow().leaving);
     for output in out {
         match output {
-            host::Output::Sound { event, at, volume, pitch } => {
+            host::Output::Sound {
+                event,
+                at,
+                volume,
+                pitch,
+            } => {
                 // (as the fork's `show_mod_output`: at a point, or with none, relative to the listener without
                 // attenuation, so a strike's own sounds stay with the player as they move)
                 if game.native_window() {
@@ -320,14 +360,21 @@ fn show_output(game: &mut Game<'_>) {
             }
             // (leaving the world: the strike's sounds stopped here, nothing sent to the closing server)
             host::Output::Commands { commands } if leaving => {
-                for event in commands.iter().filter_map(|c| c.strip_prefix("stopsound @s * ")) {
+                for event in commands
+                    .iter()
+                    .filter_map(|c| c.strip_prefix("stopsound @s * "))
+                {
                     game.audio.stop_sounds(Some(event.trim()), None);
                 }
             }
-            host::Output::Edit { .. } | host::Output::Surface { .. } | host::Output::Columns { .. } if leaving => {}
+            host::Output::Edit { .. }
+            | host::Output::Surface { .. }
+            | host::Output::Columns { .. }
+                if leaving => {}
             host::Output::Commands { commands } => send_commands(&commands),
             // (without the content the join hint (`/orbital give`) has nothing to give: the notice takes its place)
-            host::Output::Chat { text: t, .. } if t.starts_with("Type /orbital give") && no_content(game) => {}
+            host::Output::Chat { text: t, .. }
+                if t.starts_with("Type /orbital give") && no_content(game) => {}
             host::Output::Chat { name, text: t } => {
                 let mut line = Text::literal(format!("[{name}] ")).with_color(text::GRAY);
                 line.push(Text::literal(t));
@@ -335,10 +382,18 @@ fn show_output(game: &mut Game<'_>) {
             }
             host::Output::Keys => {}
             host::Output::Edit { edit } => send_edit(&edit),
-            host::Output::Surface { tag, columns, heightmap: h } => send_surface(tag, &columns, heightmap(h)),
-            host::Output::Columns { tag, columns, heightmap: h, below, above } => {
-                send_columns(tag, &columns, heightmap(h), below, above)
-            }
+            host::Output::Surface {
+                tag,
+                columns,
+                heightmap: h,
+            } => send_surface(tag, &columns, heightmap(h)),
+            host::Output::Columns {
+                tag,
+                columns,
+                heightmap: h,
+                below,
+                above,
+            } => send_columns(tag, &columns, heightmap(h), below, above),
             host::Output::Shake { strength, seconds } => {
                 let now = (game.ticks as f64) / 20.0;
                 CLIENT.with(|c| c.borrow_mut().shake.add(now, strength, seconds));
@@ -360,12 +415,20 @@ fn show_output(game: &mut Game<'_>) {
     }
     if screen {
         // (`ui.show` opens it, or keeps it open; the hooks draw it from the mod's draws each frame)
-        let open = if out_opened { game.mod_screen_open(ID) } else { game.mod_screen() == Some(ID) };
+        let open = if out_opened {
+            game.mod_screen_open(ID)
+        } else {
+            game.mod_screen() == Some(ID)
+        };
         if open {
             CLIENT.with(|c| c.borrow_mut().screen_open = true);
         } else if out_opened {
             // another screen is up: the mod's doesn't open, and the mod hears it closed
-            CLIENT.with(|c| c.borrow_mut().screen_events.push(input::Event::ScreenClosed));
+            CLIENT.with(|c| {
+                c.borrow_mut()
+                    .screen_events
+                    .push(input::Event::ScreenClosed)
+            });
             host::with(|s| {
                 s.screen = None;
                 s.typed.clear();
@@ -381,17 +444,22 @@ fn show_output(game: &mut Game<'_>) {
     sync_flying_speed(game, fly);
     game.claim_items(ID, &claims);
     CLIENT.with(|c| {
-        c.borrow_mut().keys = keys.iter().map(|k| [k.name.clone(), k.label.clone(), k.key.clone()]).collect();
+        c.borrow_mut().keys = keys
+            .iter()
+            .map(|k| [k.name.clone(), k.label.clone(), k.key.clone()])
+            .collect();
     });
     let day_time = game.clock().map_or(0, |c| c.day_time.max(0) as u64);
     let pass = match (post, params) {
-        (Some((source, version)), Some(params)) => Some(horizon_client_render::orbital_post::Pass {
-            source,
-            version,
-            params,
-            data,
-            day_time,
-        }),
+        (Some((source, version)), Some(params)) => {
+            Some(horizon_client_render::orbital_post::Pass {
+                source,
+                version,
+                params,
+                data,
+                day_time,
+            })
+        }
         _ => None,
     };
     horizon_client_render::orbital_post::set(pass);
@@ -474,20 +542,25 @@ impl Reader<'_> {
         self.take(1).map(|b| b[0])
     }
     fn u32(&mut self) -> Option<u32> {
-        self.take(4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        self.take(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
     }
     fn u16(&mut self) -> Option<u16> {
-        self.take(2).map(|b| u16::from_le_bytes(b.try_into().unwrap()))
+        self.take(2)
+            .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
     }
     fn i32(&mut self) -> Option<i32> {
-        self.take(4).map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+        self.take(4)
+            .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
     }
     fn f32(&mut self) -> Option<f32> {
-        self.take(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        self.take(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
     }
     fn str(&mut self) -> Option<String> {
         let n = self.u32()? as usize;
-        self.take(n).and_then(|b| String::from_utf8(b.to_vec()).ok())
+        self.take(n)
+            .and_then(|b| String::from_utf8(b.to_vec()).ok())
     }
     fn strs(&mut self) -> Option<Vec<String>> {
         let n = self.u32()? as usize;
@@ -528,7 +601,12 @@ fn send_commands(commands: &[String]) {
 }
 /// A block edit, its runs split over as many messages as they need, each with the palette and filters.
 fn send_edit(edit: &world::BlockEdit) {
-    let head = 9 + edit.palette.iter().chain(&edit.filters).map(|s| s.len() + 4).sum::<usize>();
+    let head = 9 + edit
+        .palette
+        .iter()
+        .chain(&edit.filters)
+        .map(|s| s.len() + 4)
+        .sum::<usize>();
     let per = ((MESSAGE.saturating_sub(head)) / 25).max(1);
     for runs in edit.runs.chunks(per) {
         let mut w = Writer::new(1);
@@ -572,7 +650,11 @@ fn send_surface(tag: u32, columns: &[(i32, i32)], h: u8) {
     }
 }
 fn send_columns(tag: u32, columns: &[(i32, i32)], h: u8, below: u32, above: u32) {
-    let parts: Vec<&[(i32, i32)]> = if columns.is_empty() { vec![&[]] } else { columns.chunks(READ_COLUMNS).collect() };
+    let parts: Vec<&[(i32, i32)]> = if columns.is_empty() {
+        vec![&[]]
+    } else {
+        columns.chunks(READ_COLUMNS).collect()
+    };
     for (i, part) in parts.into_iter().enumerate() {
         let mut w = Writer::new(3);
         w.u32(tag);
@@ -641,7 +723,10 @@ pub(super) fn from_server(game: &mut Game<'_>, channel: &str, data: &[u8]) {
             10 => {
                 let (tag, offset, total) = (r.u32()?, r.u32()? as usize, r.u32()? as usize);
                 let n = r.u32()? as usize;
-                let entry = c.surface.entry(tag).or_insert_with(|| (tag, vec![None; total], vec![false; total]));
+                let entry = c
+                    .surface
+                    .entry(tag)
+                    .or_insert_with(|| (tag, vec![None; total], vec![false; total]));
                 for i in 0..n {
                     let has = r.u8()?;
                     let h = r.i32()?;
@@ -656,7 +741,12 @@ pub(super) fn from_server(game: &mut Game<'_>, channel: &str, data: &[u8]) {
                 }
             }
             11 => {
-                let (tag, offset, total, span) = (r.u32()?, r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
+                let (tag, offset, total, span) = (
+                    r.u32()?,
+                    r.u32()? as usize,
+                    r.u32()? as usize,
+                    r.u32()? as usize,
+                );
                 let palette = r.strs()?;
                 let n = r.u32()? as usize;
                 let entry = c.columns.entry(tag).or_insert_with(|| Columns {
@@ -738,12 +828,25 @@ pub(super) fn from_client(game: &mut Game<'_>, player: u128, channel: &str, data
     if channel != WORK || game.native_window() || !game.on(ID) {
         return;
     }
-    SERVER.with(|s| s.borrow_mut().work.entry(player).or_default().push_back(data.to_vec()));
+    SERVER.with(|s| {
+        s.borrow_mut()
+            .work
+            .entry(player)
+            .or_default()
+            .push_back(data.to_vec())
+    });
 }
 
 fn uuid(u: u128) -> String {
     let h = format!("{u:032x}");
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// The `level_tick_post` hook: the requests of the players in this level, in order, and the answers that fit.
@@ -773,7 +876,9 @@ pub(super) fn level_tick(game: &mut Game<'_>, dimension: &str) {
         })
         .unwrap_or_default();
     for (player, permission) in mine {
-        let work = SERVER.with(|s| s.borrow_mut().work.remove(&player)).unwrap_or_default();
+        let work = SERVER
+            .with(|s| s.borrow_mut().work.remove(&player))
+            .unwrap_or_default();
         // (what a client sends is its own input, and it runs as the console: only a player at the console's level, who
         // can already run anything, as the fork ran them for the owner)
         if permission < CONSOLE_LEVEL {
@@ -792,7 +897,9 @@ pub(super) fn level_tick(game: &mut Game<'_>, dimension: &str) {
                 continue;
             }
             while let Some(n) = r.u32() {
-                let Some(request) = r.take(n as usize) else { break };
+                let Some(request) = r.take(n as usize) else {
+                    break;
+                };
                 if serve(game, player, dimension, request).is_none() {
                     log::warn!("[mod {ID}] a bad request from {}", uuid(player));
                 }
@@ -802,16 +909,24 @@ pub(super) fn level_tick(game: &mut Game<'_>, dimension: &str) {
     // answers leave as the channel allows, the rest next tick
     let ids: Vec<u128> = SERVER.with(|s| s.borrow().answers.keys().copied().collect());
     for player in ids {
-        let conn = game
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guests.iter().find(|g| g.uuid == player && g.placed).map(|g| g.conn));
+        let conn = game.lan.as_ref().and_then(|host| {
+            host.hub
+                .guests
+                .iter()
+                .find(|g| g.uuid == player && g.placed)
+                .map(|g| g.conn)
+        });
         let Some(conn) = conn else {
             SERVER.with(|s| s.borrow_mut().answers.remove(&player));
             continue;
         };
         loop {
-            let Some(m) = SERVER.with(|s| s.borrow_mut().answers.get_mut(&player).and_then(|q| q.pop_front())) else {
+            let Some(m) = SERVER.with(|s| {
+                s.borrow_mut()
+                    .answers
+                    .get_mut(&player)
+                    .and_then(|q| q.pop_front())
+            }) else {
                 break;
             };
             if m.len() > 30_000 {
@@ -835,7 +950,13 @@ pub(super) fn level_tick(game: &mut Game<'_>, dimension: &str) {
 }
 
 fn answer(player: u128, message: Vec<u8>) {
-    SERVER.with(|s| s.borrow_mut().answers.entry(player).or_default().push_back(message));
+    SERVER.with(|s| {
+        s.borrow_mut()
+            .answers
+            .entry(player)
+            .or_default()
+            .push_back(message)
+    });
 }
 
 fn parse_edit(
@@ -854,8 +975,9 @@ fn parse_edit(
     let mut filters = Vec::with_capacity(filter_strs.len());
     for s in filter_strs {
         let mut reader = horizon_client::command::Reader::new(&s);
-        let input = horizon_client::command::block::parse(&mut reader, &game.pack.block_registries, true)
-            .map_err(|e| format!("bad filter {s}: {e:?}"))?;
+        let input =
+            horizon_client::command::block::parse(&mut reader, &game.pack.block_registries, true)
+                .map_err(|e| format!("bad filter {s}: {e:?}"))?;
         if reader.can_read() || input.nbt.is_some() {
             return Err(format!("bad filter {s}"));
         }
@@ -893,7 +1015,10 @@ fn serve(game: &mut Game<'_>, player: u128, dimension: &str, request: &[u8]) -> 
             // as the player, where they are, silently: the fork ran them from the player's source
             let who = uuid(player);
             for line in r.strs()? {
-                game.native_run_command(&format!("execute as {who} at @s run {}", line.trim_start_matches('/')));
+                game.native_run_command(&format!(
+                    "execute as {who} at @s run {}",
+                    line.trim_start_matches('/')
+                ));
             }
         }
         1 => {
@@ -906,9 +1031,19 @@ fn serve(game: &mut Game<'_>, player: u128, dimension: &str, request: &[u8]) -> 
                 let surface = heightmap_of(r.u8()?);
                 let block = r.u32()?;
                 let only = r.i32()?;
-                runs.push(mod_api::BlockRun { x, z, y, height, surface, block, only: u32::try_from(only).ok() });
+                runs.push(mod_api::BlockRun {
+                    x,
+                    z,
+                    y,
+                    height,
+                    surface,
+                    block,
+                    only: u32::try_from(only).ok(),
+                });
             }
-            match parse_edit(game, palette, filters, runs).and_then(|edit| game.edit_blocks(dimension, &edit)) {
+            match parse_edit(game, palette, filters, runs)
+                .and_then(|edit| game.edit_blocks(dimension, &edit))
+            {
                 Ok(_) => {}
                 Err(e) => log::warn!("[mod {ID}] edit-blocks left out: {e}"),
             }
@@ -933,7 +1068,8 @@ fn serve(game: &mut Game<'_>, player: u128, dimension: &str, request: &[u8]) -> 
             }
         }
         3 => {
-            let (tag, h, below, above, offset, total) = (r.u32()?, r.u8()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+            let (tag, h, below, above, offset, total) =
+                (r.u32()?, r.u8()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
             let columns = r.columns()?;
             let span = (below + above) as usize;
             let read = game
@@ -970,7 +1106,14 @@ fn serve(game: &mut Game<'_>, player: u128, dimension: &str, request: &[u8]) -> 
                     w.0.push(u8::from(base.is_some()));
                     w.i32(base.unwrap_or(0));
                     for j in 0..span {
-                        w.0.extend_from_slice(&read.blocks.get(i * span + j).copied().unwrap_or(0).to_le_bytes());
+                        w.0.extend_from_slice(
+                            &read
+                                .blocks
+                                .get(i * span + j)
+                                .copied()
+                                .unwrap_or(0)
+                                .to_le_bytes(),
+                        );
                     }
                     for t in 0..3 {
                         w.u32(read.tints.get(i * 3 + t).copied().unwrap_or(0));
@@ -1015,7 +1158,8 @@ struct Shake {
 const SHAKE_DEGREES: [f32; 3] = [3.2, 3.6, 2.4];
 impl Shake {
     fn add(&mut self, now: f64, strength: f32, seconds: f32) {
-        self.jolts.retain(|&(start, secs, _)| now - start < f64::from(secs));
+        self.jolts
+            .retain(|&(start, secs, _)| now - start < f64::from(secs));
         if self.jolts.len() < 64 {
             self.jolts.push((now, seconds, strength.clamp(0.0, 1.0)));
         }
@@ -1047,7 +1191,11 @@ impl Shake {
                 * 1.6
         };
         let [p, y, r] = SHAKE_DEGREES;
-        Some([axis(0.0) * p * amount, axis(1.0) * y * amount, axis(2.0) * r * amount])
+        Some([
+            axis(0.0) * p * amount,
+            axis(1.0) * y * amount,
+            axis(2.0) * r * amount,
+        ])
     }
 }
 fn shake_noise(x: f32) -> f32 {
@@ -1123,7 +1271,11 @@ pub(super) fn key(game: &mut Game<'_>, key: &str, pressed: bool) {
     let keys = CLIENT.with(|c| c.borrow().keys.clone());
     for [name, _, default] in keys {
         if game.tachyon_mod_key(ID, &name, &default) == key {
-            let event = if pressed { input::Event::KeyDown(name) } else { input::Event::KeyUp(name) };
+            let event = if pressed {
+                input::Event::KeyDown(name)
+            } else {
+                input::Event::KeyUp(name)
+            };
             CLIENT.with(|c| c.borrow_mut().key_events.push(event));
         }
     }
@@ -1133,7 +1285,10 @@ pub(super) fn tick(game: &mut Game<'_>) {
         return;
     }
     warn_no_content(game);
-    let heard: Vec<String> = SERVER_COMMANDS.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default();
+    let heard: Vec<String> = SERVER_COMMANDS
+        .lock()
+        .map(|mut c| std::mem::take(&mut *c))
+        .unwrap_or_default();
     for c in heard {
         run_command(game, &c);
     }
@@ -1179,7 +1334,13 @@ pub(super) fn command(game: &mut Game<'_>, command: &str) -> bool {
         return false;
     }
     // (without the content there is no Designator to give: say why, rather than a give that fails)
-    if line.strip_prefix(ID).unwrap_or("").trim_start().starts_with("give") && no_content(game) {
+    if line
+        .strip_prefix(ID)
+        .unwrap_or("")
+        .trim_start()
+        .starts_with("give")
+        && no_content(game)
+    {
         chat(game, Text::literal(NO_CONTENT).with_color(text::RED));
         return true;
     }
@@ -1256,13 +1417,21 @@ pub(super) fn screen_render_post(
     for d in &draws {
         match d {
             ui::Draw::Fill((r, c)) => game.native_fill(batch, [cx + r.x, cy + r.y, r.w, r.h], *c),
-            ui::Draw::Quad((p, c)) if p.len() >= 4 => {
-                game.native_quad(batch, std::array::from_fn(|i| [cx + p[i].x, cy + p[i].y]), *c)
-            }
+            ui::Draw::Quad((p, c)) if p.len() >= 4 => game.native_quad(
+                batch,
+                std::array::from_fn(|i| [cx + p[i].x, cy + p[i].y]),
+                *c,
+            ),
             ui::Draw::Quad(_) => {}
             ui::Draw::Sprite((name, r, _)) => {
                 let [w, h] = game.gui_sprite_pixels(name).unwrap_or([r.w, r.h]);
-                game.native_sprite(batch, name, [0.0, 0.0, w, h], [cx + r.x, cy + r.y, r.w, r.h], None);
+                game.native_sprite(
+                    batch,
+                    name,
+                    [0.0, 0.0, w, h],
+                    [cx + r.x, cy + r.y, r.w, r.h],
+                    None,
+                );
             }
             ui::Draw::Item((item, model, at, scale)) => {
                 let at = [cx + at.x, cy + at.y];
@@ -1273,8 +1442,16 @@ pub(super) fn screen_render_post(
                 }
             }
             ui::Draw::Text((text, at, c, centred)) => {
-                let x = if *centred { cx + at.x - (game.native_text_width(batch, text) / 2.0).floor() } else { cx + at.x };
-                let argb = if (*c & 0xFF00_0000) == 0 { 0xFF00_0000 | *c } else { *c };
+                let x = if *centred {
+                    cx + at.x - (game.native_text_width(batch, text) / 2.0).floor()
+                } else {
+                    cx + at.x
+                };
+                let argb = if (*c & 0xFF00_0000) == 0 {
+                    0xFF00_0000 | *c
+                } else {
+                    *c
+                };
                 game.native_text(batch, text, [x, cy + at.y], argb, true);
             }
         }
@@ -1282,25 +1459,45 @@ pub(super) fn screen_render_post(
 }
 
 /// The `screen_mouse_button_pressed_pre` hook: a click on the mod's screen, from its centre (`screen-click`).
-pub(super) fn screen_click(game: &Game<'_>, screen: &mod_api::ScreenView<'_>, button: i32, canceled: &mut bool) {
+pub(super) fn screen_click(
+    game: &Game<'_>,
+    screen: &mod_api::ScreenView<'_>,
+    button: i32,
+    canceled: &mut bool,
+) {
     if !mine(game, screen) || !(0..=2).contains(&button) {
         return;
     }
     let [cx, cy] = gui_centre(game);
     let [x, y] = screen.mouse;
-    let click = input::Click { x: x - cx, y: y - cy, button: button as u32 };
-    CLIENT.with(|c| c.borrow_mut().screen_events.push(input::Event::ScreenClick(click)));
+    let click = input::Click {
+        x: x - cx,
+        y: y - cy,
+        button: button as u32,
+    };
+    CLIENT.with(|c| {
+        c.borrow_mut()
+            .screen_events
+            .push(input::Event::ScreenClick(click))
+    });
     *canceled = true;
 }
 
 /// The `screen_key_pressed_pre` hook: a key on the mod's screen is its name for `input.poll-typed` when it types no
 /// text (Backspace, Enter, the arrows: the character hook gives the rest); Escape stays the game's and closes it.
-pub(super) fn screen_key(game: &Game<'_>, screen: &mod_api::ScreenView<'_>, key: &str, canceled: &mut bool) {
+pub(super) fn screen_key(
+    game: &Game<'_>,
+    screen: &mod_api::ScreenView<'_>,
+    key: &str,
+    canceled: &mut bool,
+) {
     if !mine(game, screen) || key == "key.keyboard.escape" {
         return;
     }
     let name = key.strip_prefix("key.keyboard.").unwrap_or(key);
-    let types_text = name.chars().count() == 1 || name == "space" || name.starts_with("keypad.") && name.len() == 8;
+    let types_text = name.chars().count() == 1
+        || name == "space"
+        || name.starts_with("keypad.") && name.len() == 8;
     if !types_text {
         CLIENT.with(|c| c.borrow_mut().typed.push(input::Typed::Key(key.to_owned())));
     }
@@ -1308,11 +1505,20 @@ pub(super) fn screen_key(game: &Game<'_>, screen: &mod_api::ScreenView<'_>, key:
 }
 
 /// The `screen_char_typed_pre` hook: a character typed on the mod's screen.
-pub(super) fn screen_char(game: &Game<'_>, screen: &mod_api::ScreenView<'_>, c: char, canceled: &mut bool) {
+pub(super) fn screen_char(
+    game: &Game<'_>,
+    screen: &mod_api::ScreenView<'_>,
+    c: char,
+    canceled: &mut bool,
+) {
     if !mine(game, screen) {
         return;
     }
-    CLIENT.with(|cl| cl.borrow_mut().typed.push(input::Typed::Text(c.to_string())));
+    CLIENT.with(|cl| {
+        cl.borrow_mut()
+            .typed
+            .push(input::Typed::Text(c.to_string()))
+    });
     *canceled = true;
 }
 
@@ -1387,7 +1593,11 @@ const USAGES: &[&str] = &[
 /// The `register_commands` hook: `/orbital` and its usages in the server's command tree.
 pub(super) fn register_commands(game: &mut Game<'_>, commands: &mut Vec<mod_api::Command>) {
     if game.on(ID) {
-        commands.extend(USAGES.iter().map(|u| mod_api::Command::op(u, CONSOLE_LEVEL)));
+        commands.extend(
+            USAGES
+                .iter()
+                .map(|u| mod_api::Command::op(u, CONSOLE_LEVEL)),
+        );
     }
 }
 
@@ -1463,7 +1673,11 @@ pub(super) fn run_mod_command(
 /// the owner's own player swap, so `lan_acting` alone doesn't tell them from a guest. True when it was the owner's.
 fn from_owner(game: &Game<'_>, line: &str) -> bool {
     if let Some(conn) = game.lan_acting {
-        let sender = game.lan.as_ref().and_then(|l| l.hub.guest(conn)).map(|g| g.uuid);
+        let sender = game
+            .lan
+            .as_ref()
+            .and_then(|l| l.hub.guest(conn))
+            .map(|g| g.uuid);
         if sender.is_none() || sender != game.serving.as_ref().map(|s| s.owner) {
             return false;
         }
@@ -1478,15 +1692,18 @@ fn from_owner(game: &Game<'_>, line: &str) -> bool {
 
 /// On the native build the content (`orbital`: the Designator, its models, textures and sounds) is a mod of its own,
 /// which a player may leave out.
-const NO_CONTENT: &str =
-    "Orbital Laser: its content isn't installed. Install \"Orbital Laser (content)\" from the launcher's Mods page.";
-const NO_CONTENT_LINES: [&str; 2] =
-    ["Orbital Laser: its content isn't installed.", "Install \"Orbital Laser (content)\" from the launcher's Mods page."];
+const NO_CONTENT: &str = "Orbital Laser: its content isn't installed. Install \"Orbital Laser (content)\" from the launcher's Mods page.";
+const NO_CONTENT_LINES: [&str; 2] = [
+    "Orbital Laser: its content isn't installed.",
+    "Install \"Orbital Laser (content)\" from the launcher's Mods page.",
+];
 
 /// The content isn't loaded: no content mod `orbital` among the ones the game loaded (a world that had the Designator
 /// before still knows its id, so the item's id says nothing).
 fn no_content(_game: &Game<'_>) -> bool {
-    !horizon_protocol::mod_list::local().iter().any(|m| m.id == ID)
+    !horizon_protocol::mod_list::local()
+        .iter()
+        .any(|m| m.id == ID)
 }
 
 /// In a world without the content: the notice in chat, once a session.

@@ -9,8 +9,13 @@
 //!
 //! shaders/sinkhole.wgsl draws the same slabs, cut the same way (`ShGeo`, handed to it with render.set-data as
 //! `sh_table`), and lets each go when the mod has dug the land under it: keep the SH_* and the table in step.
-use super::{Act, Blocks, Col, Plan, Rng, Target, bedrock_top, falloff, mh, pk_cells, pk_load_rows, sky_top, sound_from, tidy, vnoise};
-use super::sh_land::{self, Land, READ_ABOVE, READ_BELOW, READ_ROWS, SH_GRID, SH_GW, SH_MAT, Shared};
+use super::sh_land::{
+    self, Land, READ_ABOVE, READ_BELOW, READ_ROWS, SH_GRID, SH_GW, SH_MAT, Shared,
+};
+use super::{
+    Act, Blocks, Col, Plan, Rng, Target, bedrock_top, falloff, mh, pk_cells, pk_load_rows, sky_top,
+    sound_from, tidy, vnoise,
+};
 use crate::lasers::Laser;
 use std::cell::RefCell;
 use std::f64::consts::PI;
@@ -107,7 +112,10 @@ impl ShSlab {
     }
     pub fn centroid(&self) -> (f64, f64) {
         let c = self.corners();
-        (c.iter().map(|p| p.0).sum::<f64>() / 4.0, c.iter().map(|p| p.1).sum::<f64>() / 4.0)
+        (
+            c.iter().map(|p| p.0).sum::<f64>() / 4.0,
+            c.iter().map(|p| p.1).sum::<f64>() / 4.0,
+        )
     }
 }
 
@@ -138,7 +146,12 @@ impl ShGeo {
     /// The layout for `seed`, worked out once.
     pub fn shared(seed: f32) -> Rc<ShGeo> {
         let key = seed.to_bits();
-        if let Some(g) = GEO.with(|c| c.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, g)| g.clone())) {
+        if let Some(g) = GEO.with(|c| {
+            c.borrow()
+                .as_ref()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, g)| g.clone())
+        }) {
             return g;
         }
         let g = Rc::new(ShGeo::new(seed));
@@ -158,13 +171,30 @@ impl ShGeo {
             }
             b.push(next);
         }
-        let mut geo = ShGeo { seed: s, ph, rings: Vec::new(), slabs: Vec::new() };
+        let mut geo = ShGeo {
+            seed: s,
+            ph,
+            rings: Vec::new(),
+            slabs: Vec::new(),
+        };
         let mut off = 0;
         for (j, &bj) in b.iter().enumerate() {
             let outer = b.get(j + 1).copied().unwrap_or(SH_R);
             let mid = 0.5 * (bj + outer);
-            let n = if j == 0 { 5 } else { ((TAU * mid) / (15.0 + 4.0 * h(j as u32, 0x702))).round().max(4.0) as usize };
-            geo.rings.push(ShRing { b: bj, q: h(j as u32, 0x704) * TAU, n, th0: h(j as u32, 0x703) * TAU, off });
+            let n = if j == 0 {
+                5
+            } else {
+                ((TAU * mid) / (15.0 + 4.0 * h(j as u32, 0x702)))
+                    .round()
+                    .max(4.0) as usize
+            };
+            geo.rings.push(ShRing {
+                b: bj,
+                q: h(j as u32, 0x704) * TAU,
+                n,
+                th0: h(j as u32, 0x703) * TAU,
+                off,
+            });
             off += n;
         }
         for j in 0..geo.rings.len() {
@@ -180,7 +210,10 @@ impl ShGeo {
                 } else {
                     // (jittered, the front running ahead and lagging round the ring, and now and then one holding on)
                     let stall = if hh(0x711) > 0.9 { 0.5 } else { 0.0 };
-                    sh_front(rm) + (0.32 * (2.0 * hh(0x712) - 1.0) + 0.4 * (2.0 * am + ph[0]).sin() * (rm / SH_R) + stall) as f32
+                    sh_front(rm)
+                        + (0.32 * (2.0 * hh(0x712) - 1.0)
+                            + 0.4 * (2.0 * am + ph[0]).sin() * (rm / SH_R)
+                            + stall) as f32
                 };
                 t = t.max(SH_C0 + 0.05);
                 geo.slabs.push(ShSlab {
@@ -231,7 +264,11 @@ impl ShGeo {
     /// The rim: how far out the pit's top edge is at angle `a`.
     pub fn rim(&self, a: f64) -> f64 {
         let p = self.ph;
-        SH_R * (1.0 + 0.07 * (3.0 * a + p[0]).sin() + 0.04 * (5.0 * a + p[1]).sin() + 0.025 * (11.0 * a + p[2]).sin() + 0.012 * (23.0 * a + p[3]).sin())
+        SH_R * (1.0
+            + 0.07 * (3.0 * a + p[0]).sin()
+            + 0.04 * (5.0 * a + p[1]).sin()
+            + 0.025 * (11.0 * a + p[2]).sin()
+            + 0.012 * (23.0 * a + p[3]).sin())
     }
     /// Ring j's inner edge at angle `a` (the last ring's outer edge is the rim).
     pub fn ring_r(&self, j: usize, a: f64) -> f64 {
@@ -294,7 +331,11 @@ impl ShGeo {
     /// The strata band a depth `y` (under the target's ground `by`) is in, at a column with band shift `s`: 0 the
     /// rim's own, then SH_BAND tall each; and band k's lowest and highest y.
     fn band_of(by: i32, s: i32, y: i32) -> usize {
-        if y > by - SH_TOP_BAND - 1 { 0 } else { (((by - SH_TOP_BAND - 1 - y + s) / SH_BAND) + 1) as usize }
+        if y > by - SH_TOP_BAND - 1 {
+            0
+        } else {
+            (((by - SH_TOP_BAND - 1 - y + s) / SH_BAND) + 1) as usize
+        }
     }
     fn band_span(by: i32, s: i32, k: usize) -> (i32, i32) {
         if k == 0 {
@@ -306,7 +347,13 @@ impl ShGeo {
     }
     /// A column's band shift (the strata dip a little round the pit).
     fn shift(&self, ca: f64, sa: f64) -> i32 {
-        (3.0 * vnoise(ca * SH_R + 1000.0, sa * SH_R + 1000.0, 25.0, self.seed ^ 0x730)).round() as i32
+        (3.0 * vnoise(
+            ca * SH_R + 1000.0,
+            sa * SH_R + 1000.0,
+            25.0,
+            self.seed ^ 0x730,
+        ))
+        .round() as i32
     }
     /// How far out band k's wall is at the angle (ca, sa), y `mid` the band's middle: the rim, cut back or standing out.
     fn band_r(&self, rim: f64, ca: f64, sa: f64, k: usize, by: i32, mid: i32) -> f64 {
@@ -315,7 +362,8 @@ impl ShGeo {
         }
         let (x, z) = (ca * SH_R + 1000.0, sa * SH_R + 1000.0);
         let kk = k as u32;
-        let j = 7.0 * (vnoise(x, z, 10.0, self.seed ^ (0x720 + kk)) - 0.45) + 3.0 * (vnoise(x, z, 3.5, self.seed ^ (0x760 + kk)) - 0.5);
+        let j = 7.0 * (vnoise(x, z, 10.0, self.seed ^ (0x720 + kk)) - 0.45)
+            + 3.0 * (vnoise(x, z, 3.5, self.seed ^ (0x760 + kk)) - 0.5);
         // (the bands under the rim's own cut back no more than SH_OVERHANG past it: the land over them is left standing
         // on what is under it, never out over the pit)
         let j = if k <= 2 { j.min(SH_OVERHANG) } else { j };
@@ -344,7 +392,26 @@ pub(super) fn sh_table(seed: f32) -> Vec<u32> {
     for (k, s) in g.slabs.iter().enumerate() {
         let b = SH_SB + k * SH_SW;
         let (gi, go) = g.grows(k);
-        let v = [s.th0, s.th1, s.rin0, s.rin1, s.rout0, s.rout1, f64::from(s.t), 0.0, 0.0, 0.0, s.thick, s.g, s.alpha, s.twist, s.drift, 0.0, gi, go];
+        let v = [
+            s.th0,
+            s.th1,
+            s.rin0,
+            s.rin1,
+            s.rout0,
+            s.rout1,
+            f64::from(s.t),
+            0.0,
+            0.0,
+            0.0,
+            s.thick,
+            s.g,
+            s.alpha,
+            s.twist,
+            s.drift,
+            0.0,
+            gi,
+            go,
+        ];
         for (i, x) in v.iter().enumerate() {
             w[b + i] = *x as f32;
         }
@@ -357,14 +424,32 @@ pub(super) fn sh_table(seed: f32) -> Vec<u32> {
 /// The sinkhole. Tremors, birds going up and cracks racing out over the land; a patch in the middle gives, then sags;
 /// then the collapse, from the middle out, slab by slab, into a pit down to bedrock, with the dust rolling out of it and
 /// the rocks still falling a long time after.
-pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: bool, dimension: &str, shader_seed: f32, me: [f64; 3]) -> Vec<(f32, Act)> {
+pub(super) fn sinkhole_plan(
+    laser: &'static Laser,
+    target: &Target,
+    terrain: bool,
+    dimension: &str,
+    shader_seed: f32,
+    me: [f64; 3],
+) -> Vec<(f32, Act)> {
     let [bx, by, bz] = target.block;
-    let seed = (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
-    let mut p = Plan { laser, ev: Vec::new(), rng: Rng::new(seed as u64), bx, by, bz };
+    let seed =
+        (bx as i64).wrapping_mul(73_856_093) ^ (bz as i64).wrapping_mul(19_349_663) ^ by as i64;
+    let mut p = Plan {
+        laser,
+        ev: Vec::new(),
+        rng: Rng::new(seed as u64),
+        bx,
+        by,
+        bz,
+    };
     let geo = ShGeo::shared(shader_seed);
     // the land as it really is, read from the world as it starts (whether or not the terrain goes: the pass draws the
     // slabs with it either way), and worked out a few thousand columns a tick
-    let land: Shared = Rc::new(RefCell::new(Land::new(geo.slabs.len(), if terrain { 7 } else { 0 })));
+    let land: Shared = Rc::new(RefCell::new(Land::new(
+        geo.slabs.len(),
+        if terrain { 7 } else { 0 },
+    )));
     {
         let parts = SH_GW.div_ceil(READ_ROWS);
         let tags: Rc<Vec<u32>> = Rc::new((0..parts).map(|_| crate::columns::new_tag()).collect());
@@ -372,8 +457,22 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
             let (geo, tags) = (geo.clone(), tags.clone());
             let t = 0.1 + 0.05 * part as f32;
             p.later(t, move |q| {
-                let columns = sh_land::read_columns(&geo, q.bx, q.bz, part * READ_ROWS, (part + 1) * READ_ROWS);
-                q.ev.push((t, Act::Read { tag: tags[part], columns, below: READ_BELOW, above: READ_ABOVE }));
+                let columns = sh_land::read_columns(
+                    &geo,
+                    q.bx,
+                    q.bz,
+                    part * READ_ROWS,
+                    (part + 1) * READ_ROWS,
+                );
+                q.ev.push((
+                    t,
+                    Act::Read {
+                        tag: tags[part],
+                        columns,
+                        below: READ_BELOW,
+                        above: READ_ABOVE,
+                    },
+                ));
             });
         }
         let (geo, land) = (geo.clone(), land.clone());
@@ -381,7 +480,9 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     }
     let (cx, cz) = (f64::from(bx) + 0.5, f64::from(bz) + 0.5);
     let gy = f64::from(by) + 1.0;
-    let late = |x: f64, y: f64, z: f64| (((x - me[0]).powi(2) + (y - me[1]).powi(2) + (z - me[2]).powi(2)).sqrt() / 343.0) as f32;
+    let late = |x: f64, y: f64, z: f64| {
+        (((x - me[0]).powi(2) + (y - me[1]).powi(2) + (z - me[2]).powi(2)).sqrt() / 343.0) as f32
+    };
     let (lt, dist) = sound_from([cx, gy, cz], me);
     let fo = falloff(dist).max(0.35);
 
@@ -402,7 +503,13 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     while tg < 8.2 {
         let (a, r) = (p.rng.uniform(0.0, TAU), p.rng.uniform(20.0, SH_R * 1.1));
         take = (take + 1 + p.rng.int(0, 1) as usize) % 3;
-        sounds.push((tg, ["groan1", "groan2", "groan3"][take], a, r, p.rng.uniform(0.85, 1.12) as f32));
+        sounds.push((
+            tg,
+            ["groan1", "groan2", "groan3"][take],
+            a,
+            r,
+            p.rng.uniform(0.85, 1.12) as f32,
+        ));
         tg += p.rng.uniform(0.7, 1.6) as f32;
     }
     // (the cracks racing out in spurts, a crack heard for each, where its front got to; and one more as it stalls)
@@ -410,14 +517,31 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     for (i, &(t, r)) in spurts.iter().enumerate() {
         let a = mh(i as u32, geo.seed, 0x7c1) * TAU;
         let r = r.min(SH_R * 1.05);
-        sounds.push((t, ["crack1", "crack2", "crack3"][i % 3], a, r, (0.85 + 0.3 * mh(i as u32, geo.seed, 0x7c2)) as f32));
+        sounds.push((
+            t,
+            ["crack1", "crack2", "crack3"][i % 3],
+            a,
+            r,
+            (0.85 + 0.3 * mh(i as u32, geo.seed, 0x7c2)) as f32,
+        ));
         if i % 2 == 1 {
-            sounds.push((t + SH_SPURT, ["crack2", "crack3", "crack1"][i % 3], a + 1.9, r * 0.8, 1.1));
+            sounds.push((
+                t + SH_SPURT,
+                ["crack2", "crack3", "crack1"][i % 3],
+                a + 1.9,
+                r * 0.8,
+                1.1,
+            ));
         }
     }
     for (t, name, a, r, pitch) in sounds {
         let (x, z) = (cx + a.cos() * r, cz + a.sin() * r);
-        p.at(t + late(x, gy, z), format!("playsound orbital:sinkhole.{name} block @a {x:.1} {gy} {z:.1} 4 {pitch:.2} 0.9"));
+        p.at(
+            t + late(x, gy, z),
+            format!(
+                "playsound orbital:sinkhole.{name} block @a {x:.1} {gy} {z:.1} 4 {pitch:.2} 0.9"
+            ),
+        );
     }
     // (each spurt of the cracks puffing dust up out of them where it ran, and loose bits crumbling in)
     for (i, &(t, r)) in spurts.iter().enumerate() {
@@ -427,9 +551,15 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     }
 
     // ---- the first give: a crack, the middle drops, dust puffs up; then it sags further ----------------------------
-    p.at(SH_GIVE + lt - 0.02, format!("playsound orbital:sinkhole.give block @a {cx:.1} {gy} {cz:.1} 6 1.0 1.0"));
+    p.at(
+        SH_GIVE + lt - 0.02,
+        format!("playsound orbital:sinkhole.give block @a {cx:.1} {gy} {cz:.1} 6 1.0 1.0"),
+    );
     p.shake(SH_GIVE + lt, 0.42 * fo, 1.2);
-    p.at(SH_SAG + lt, format!("playsound orbital:sinkhole.crack2 block @a {cx:.1} {gy} {cz:.1} 6 0.8 1.0"));
+    p.at(
+        SH_SAG + lt,
+        format!("playsound orbital:sinkhole.crack2 block @a {cx:.1} {gy} {cz:.1} 6 0.8 1.0"),
+    );
     p.shake(SH_SAG + lt, 0.3 * fo, 1.0);
     for (t, n) in [(SH_GIVE, 260), (SH_SAG, 180)] {
         p.at(t + 0.05, format!(r#"particle minecraft:block{{block_state:"minecraft:dirt"}} {cx:.1} {:.1} {cz:.1} 9 1 9 0.3 {n} force"#, gy - 3.0));
@@ -444,7 +574,10 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     p.shake(SH_C0 + lt, 0.9 * fo, 2.5);
     let mut ts = SH_C0 + 0.6;
     while ts < 16.0 {
-        let (s, d) = (p.rng.uniform(0.12, 0.3) as f32, p.rng.uniform(0.5, 1.2) as f32);
+        let (s, d) = (
+            p.rng.uniform(0.12, 0.3) as f32,
+            p.rng.uniform(0.5, 1.2) as f32,
+        );
         p.shake(ts + lt, s * fo, d);
         ts += p.rng.uniform(0.3, 0.8) as f32;
     }
@@ -456,7 +589,10 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     }
     let mut order: Vec<usize> = (0..geo.slabs.len()).collect();
     order.sort_by(|a, b| geo.slabs[*a].t.total_cmp(&geo.slabs[*b].t));
-    let mut at: Vec<f32> = order.iter().map(|&k| geo.slabs[k].t - SH_DIG_AHEAD - 2.2).collect();
+    let mut at: Vec<f32> = order
+        .iter()
+        .map(|&k| geo.slabs[k].t - SH_DIG_AHEAD - 2.2)
+        .collect();
     for i in (0..at.len().saturating_sub(1)).rev() {
         at[i] = at[i].min(at[i + 1] - 0.05);
     }
@@ -498,7 +634,15 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
     {
         let tag = crate::ground::new_tag();
         let geo2 = geo.clone();
-        p.later(0.25, move |q| q.ev.push((0.25, Act::Survey { tag, columns: sh_survey_columns(&geo2, q.bx, q.bz) })));
+        p.later(0.25, move |q| {
+            q.ev.push((
+                0.25,
+                Act::Survey {
+                    tag,
+                    columns: sh_survey_columns(&geo2, q.bx, q.bz),
+                },
+            ))
+        });
         let geo = geo.clone();
         p.later(0.8, move |q| sh_heights(q, geo, tag, 0.8, terrain));
     }
@@ -510,10 +654,16 @@ pub(super) fn sinkhole_plan(laser: &'static Laser, target: &Target, terrain: boo
             p.at(0.0, format!("forceload add {x0} {z0} {x1} {z1}"));
         }
         for [x0, z0, x1, z1] in &load {
-            p.ev.push((laser.length - 1.0, Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}"))));
+            p.ev.push((
+                laser.length - 1.0,
+                Act::Spare(format!("forceload remove {x0} {z0} {x1} {z1}")),
+            ));
         }
         // the first give and the sag: the middle moved down whole, with what stands on it
-        for (t, y0, y1, drop) in [(SH_GIVE, by - 12, by + 30, 4), (SH_SAG, by - 16, by + 26, 3)] {
+        for (t, y0, y1, drop) in [
+            (SH_GIVE, by - 12, by + 30, 4),
+            (SH_SAG, by - 16, by + 26, 3),
+        ] {
             let geo = geo.clone();
             p.later(t - 1.0, move |q| {
                 for c in sh_give(&geo, bx, bz, y0, y1, drop) {
@@ -553,7 +703,8 @@ pub(super) const SH_SPURT: f32 = 0.2;
 pub(super) fn sh_spurts(seed: u32) -> Vec<(f32, f64)> {
     (0..SH_SPURTS)
         .map(|i| {
-            let t = 1.0 + 6.4 * (i as f64 + 0.15 + 0.7 * mh(i as u32, seed, 0x7c0)) / SH_SPURTS as f64;
+            let t =
+                1.0 + 6.4 * (i as f64 + 0.15 + 0.7 * mh(i as u32, seed, 0x7c0)) / SH_SPURTS as f64;
             let r = SH_R * 1.3 * ((i + 1) as f64 / SH_SPURTS as f64).powf(0.85);
             (t as f32, r)
         })
@@ -570,13 +721,25 @@ fn sh_spurt_fx(p: &mut Plan, g: &ShGeo, land: &Shared, i: usize, t: f32, r0: f64
         let h = |c: u32| mh(i as u32 * 8 + j, g.seed, c);
         let a = h(0x7c3) * TAU;
         let rr = r0 + (r - r0) * h(0x7c4);
-        let Some(k) = g.slab_at(rr * a.cos(), rr * a.sin()) else { continue };
+        let Some(k) = g.slab_at(rr * a.cos(), rr * a.sin()) else {
+            continue;
+        };
         // (on its edge: the corner of the slab nearest)
         let (px, pz) = (rr * a.cos(), rr * a.sin());
         let c = g.slabs[k].corners();
-        let (ex, ez) = c.iter().copied().min_by(|u, v| (u.0 - px).hypot(u.1 - pz).total_cmp(&(v.0 - px).hypot(v.1 - pz))).unwrap_or((px, pz));
+        let (ex, ez) = c
+            .iter()
+            .copied()
+            .min_by(|u, v| {
+                (u.0 - px)
+                    .hypot(u.1 - pz)
+                    .total_cmp(&(v.0 - px).hypot(v.1 - pz))
+            })
+            .unwrap_or((px, pz));
         let (x, z) = (cx + 0.5 * (ex + px), cz + 0.5 * (ez + pz));
-        let y = l.ground_at(p.bx, p.bz, x.floor() as i32, z.floor() as i32, gy).unwrap_or(gy);
+        let y = l
+            .ground_at(p.bx, p.bz, x.floor() as i32, z.floor() as i32, gy)
+            .unwrap_or(gy);
         let at = t + SH_SPURT * ((rr - r0) / (r - r0).max(1.0)) as f32;
         p.at(at, format!(r#"particle minecraft:block{{block_state:"minecraft:dirt"}} {x:.1} {}.2 {z:.1} 1.2 0.1 1.2 0.15 14 force"#, y));
         p.at(at + 0.05, format!("particle minecraft:campfire_cosy_smoke {x:.1} {}.1 {z:.1} 1.0 0.1 1.0 0.004 2 force", y));
@@ -593,21 +756,34 @@ fn sh_slab_fx(p: &mut Plan, g: &ShGeo, land: &Shared, k: usize, me: [f64; 3]) {
     let gy0 = p.by + 1;
     let l = land.borrow();
     let (bx, bz) = (p.bx, p.bz);
-    let ground = |x: f64, z: f64| f64::from(l.ground_at(bx, bz, x.floor() as i32, z.floor() as i32, gy0).unwrap_or(gy0));
+    let ground = |x: f64, z: f64| {
+        f64::from(
+            l.ground_at(bx, bz, x.floor() as i32, z.floor() as i32, gy0)
+                .unwrap_or(gy0),
+        )
+    };
     let gy = ground(x, z);
     let rim = s.ring + 1 >= g.rings.len();
     if mh(k as u32, g.seed, 0x7a0) < if rim { 0.22 } else { 0.08 } {
         let name = ["crack1", "crack2", "crack3"][k % 3];
         let pitch = 0.7 + 0.35 * mh(k as u32, g.seed, 0x7a1);
         let (late, _) = sound_from([x, gy, z], me);
-        p.at(s.t + late, format!("playsound orbital:sinkhole.{name} block @a {x:.1} {gy} {z:.1} 5 {pitch:.2} 0.6"));
+        p.at(
+            s.t + late,
+            format!(
+                "playsound orbital:sinkhole.{name} block @a {x:.1} {gy} {z:.1} 5 {pitch:.2} 0.6"
+            ),
+        );
     }
     if k % 2 == 0 {
         p.at(s.t + 0.25, format!(r#"particle minecraft:block{{block_state:"minecraft:dirt"}} {x:.1} {:.1} {z:.1} 5 1 5 0.25 40 force"#, gy - 1.0));
     }
     if k % 3 == 0 || rim {
         let c = s.corners();
-        let (ex, ez) = (f64::from(bx) + 0.5 + 0.5 * (c[2].0 + c[3].0), f64::from(bz) + 0.5 + 0.5 * (c[2].1 + c[3].1));
+        let (ex, ez) = (
+            f64::from(bx) + 0.5 + 0.5 * (c[2].0 + c[3].0),
+            f64::from(bz) + 0.5 + 0.5 * (c[2].1 + c[3].1),
+        );
         p.at(s.t - 0.9, format!(r#"particle minecraft:falling_dust{{block_state:"minecraft:dirt"}} {ex:.1} {:.1} {ez:.1} 2.5 0.2 2.5 0 10 force"#, ground(ex, ez) + 0.3));
     }
 }
@@ -617,9 +793,25 @@ fn sh_slab_fx(p: &mut Plan, g: &ShGeo, land: &Shared, k: usize, me: [f64; 3]) {
 /// near). Columns whose chunks were not loaded yet (a strike far off, the chunks round it only now forced loaded) are
 /// asked again, a few times, until 6 s: the pass is given the land after each round (`retry` the round).
 #[allow(clippy::too_many_arguments)]
-fn sh_land_step(q: &mut Plan, g: Rc<ShGeo>, land: Shared, tags: Rc<Vec<u32>>, part: usize, start: usize, at: f32, retry: u32) {
-    let next = |q: &mut Plan, g: Rc<ShGeo>, land: Shared, tags: Rc<Vec<u32>>, part: usize, start: usize| {
-        q.later(at + 0.05, move |q| sh_land_step(q, g, land, tags, part, start, at + 0.05, retry));
+fn sh_land_step(
+    q: &mut Plan,
+    g: Rc<ShGeo>,
+    land: Shared,
+    tags: Rc<Vec<u32>>,
+    part: usize,
+    start: usize,
+    at: f32,
+    retry: u32,
+) {
+    let next = |q: &mut Plan,
+                g: Rc<ShGeo>,
+                land: Shared,
+                tags: Rc<Vec<u32>>,
+                part: usize,
+                start: usize| {
+        q.later(at + 0.05, move |q| {
+            sh_land_step(q, g, land, tags, part, start, at + 0.05, retry)
+        });
     };
     if part >= tags.len() {
         sh_land_done(q, &g, &land, at);
@@ -629,7 +821,15 @@ fn sh_land_step(q: &mut Plan, g: Rc<ShGeo>, land: Shared, tags: Rc<Vec<u32>>, pa
             let tag = crate::columns::new_tag();
             let t = at + 0.6;
             q.later(t, move |q| {
-                q.ev.push((t, Act::Read { tag, columns: missing, below: READ_BELOW, above: READ_ABOVE }));
+                q.ev.push((
+                    t,
+                    Act::Read {
+                        tag,
+                        columns: missing,
+                        below: READ_BELOW,
+                        above: READ_ABOVE,
+                    },
+                ));
                 sh_land_step(q, g, land, Rc::new(vec![tag]), 0, 0, t, retry + 1);
             });
         }
@@ -644,7 +844,17 @@ fn sh_land_step(q: &mut Plan, g: Rc<ShGeo>, land: Shared, tags: Rc<Vec<u32>>, pa
         return;
     };
     let mats: Vec<(u8, sh_land::Class)> = a.palette.iter().map(|n| sh_land::material(n)).collect();
-    let end = sh_land::work(&mut land.borrow_mut(), &g, &a, &mats, q.bx, q.by + 1, q.bz, start, retry > 0);
+    let end = sh_land::work(
+        &mut land.borrow_mut(),
+        &g,
+        &a,
+        &mats,
+        q.bx,
+        q.by + 1,
+        q.bz,
+        start,
+        retry > 0,
+    );
     if end >= a.columns.len() {
         next(q, g, land, tags, part + 1, 0);
     } else {
@@ -657,9 +867,21 @@ fn sh_land_step(q: &mut Plan, g: Rc<ShGeo>, land: Shared, tags: Rc<Vec<u32>>, pa
 /// until then, and if never, as a block of ground.
 fn sh_land_done(q: &mut Plan, g: &ShGeo, land: &Shared, at: f32) {
     let l = land.borrow();
-    q.ev.push((at, Act::Words { index: SH_GRID as u32, words: l.words.clone() }));
+    q.ev.push((
+        at,
+        Act::Words {
+            index: SH_GRID as u32,
+            words: l.words.clone(),
+        },
+    ));
     // (the water's tint, for the waterfalls)
-    q.ev.push((at, Act::Words { index: SH_WF as u32 + 1, words: vec![l.water_tint()] }));
+    q.ev.push((
+        at,
+        Act::Words {
+            index: SH_WF as u32 + 1,
+            words: vec![l.water_tint()],
+        },
+    ));
     for (k, s) in g.slabs.iter().enumerate() {
         let b = l.bounds[k];
         if b[0] > b[2] || l.missing_n[k] > 0 {
@@ -667,8 +889,22 @@ fn sh_land_done(q: &mut Plan, g: &ShGeo, land: &Shared, at: f32) {
         }
         let under = l.lowest[k] - 1 - s.thick.round() as i32;
         let base = (SH_SB + k * SH_SW) as u32;
-        for (i, v) in [(15, 1), (18, b[0]), (19, b[1]), (20, b[2]), (21, b[3]), (22, under), (23, b[5])] {
-            q.ev.push((at, Act::Data { index: base + i, value: v as f32 }));
+        for (i, v) in [
+            (15, 1),
+            (18, b[0]),
+            (19, b[1]),
+            (20, b[2]),
+            (21, b[3]),
+            (22, under),
+            (23, b[5]),
+        ] {
+            q.ev.push((
+                at,
+                Act::Data {
+                    index: base + i,
+                    value: v as f32,
+                },
+            ));
         }
     }
 }
@@ -721,14 +957,41 @@ fn sh_heights(q: &mut Plan, g: Rc<ShGeo>, tag: u32, at: f32, terrain: bool) {
     let col = |x: f64, z: f64| ((cx + x).floor() as i32, (cz + z).floor() as i32);
     for (k, s) in g.slabs.iter().enumerate() {
         let pts = sh_samples(s);
-        let hs: Vec<Option<f64>> = pts.iter().map(|&(x, z)| crate::ground::at(col(x, z).0, col(x, z).1).map(|h| f64::from(h - gy))).collect();
-        let Some((top, sx, sz)) = sh_fit(&pts, &hs) else { continue };
+        let hs: Vec<Option<f64>> = pts
+            .iter()
+            .map(|&(x, z)| crate::ground::at(col(x, z).0, col(x, z).1).map(|h| f64::from(h - gy)))
+            .collect();
+        let Some((top, sx, sz)) = sh_fit(&pts, &hs) else {
+            continue;
+        };
         // (the middle's slabs went down with the give and the sag)
-        let top = if s.ring == 0 && terrain { top - 7.0 } else { top };
+        let top = if s.ring == 0 && terrain {
+            top - 7.0
+        } else {
+            top
+        };
         let b = (SH_SB + k * SH_SW) as u32;
-        q.ev.push((at, Act::Data { index: b + 7, value: top as f32 }));
-        q.ev.push((at, Act::Data { index: b + 8, value: sx as f32 }));
-        q.ev.push((at, Act::Data { index: b + 9, value: sz as f32 }));
+        q.ev.push((
+            at,
+            Act::Data {
+                index: b + 7,
+                value: top as f32,
+            },
+        ));
+        q.ev.push((
+            at,
+            Act::Data {
+                index: b + 8,
+                value: sx as f32,
+            },
+        ));
+        q.ev.push((
+            at,
+            Act::Data {
+                index: b + 9,
+                value: sz as f32,
+            },
+        ));
     }
     // the waterfalls: where the rim's columns stand under water, in runs at least three blocks long, the widest first
     let rim = sh_rim_samples(&g);
@@ -762,16 +1025,33 @@ fn sh_heights(q: &mut Plan, g: Rc<ShGeo>, tag: u32, at: f32, terrain: bool) {
     }
     runs.sort_by(|a, b| b.1.cmp(&a.1));
     runs.truncate(SH_NWF);
-    q.ev.push((at, Act::Data { index: SH_WF as u32, value: runs.len() as f32 }));
+    q.ev.push((
+        at,
+        Act::Data {
+            index: SH_WF as u32,
+            value: runs.len() as f32,
+        },
+    ));
     for (w, (start, len, top)) in runs.into_iter().enumerate() {
         let a = (start as f64 + 0.5 * len as f64) / n as f64 * TAU;
         let half = 0.5 * len as f64 / n as f64 * TAU;
         // (it pours once the rim's slab there has gone)
         let r = g.rim(a) - 3.0;
-        let on = g.slab_at(a.cos() * r, a.sin() * r).map_or(SH_C0 + 6.0, |k| g.slabs[k].t + 0.3);
+        let on = g
+            .slab_at(a.cos() * r, a.sin() * r)
+            .map_or(SH_C0 + 6.0, |k| g.slabs[k].t + 0.3);
         let b = (SH_WF + 4 + w * 4) as u32;
-        for (i, v) in [a, half, f64::from(top), f64::from(on)].into_iter().enumerate() {
-            q.ev.push((at, Act::Data { index: b + i as u32, value: v as f32 }));
+        for (i, v) in [a, half, f64::from(top), f64::from(on)]
+            .into_iter()
+            .enumerate()
+        {
+            q.ev.push((
+                at,
+                Act::Data {
+                    index: b + i as u32,
+                    value: v as f32,
+                },
+            ));
         }
     }
 }
@@ -787,7 +1067,9 @@ fn sh_fit(pts: &[(f64, f64); 5], hs: &[Option<f64>]) -> Option<(f64, f64, f64)> 
     let top = hs[0].filter(|h| (h - med).abs() <= 3.0).unwrap_or(med);
     let (mut sxx, mut sxz, mut szz, mut sxh, mut szh) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for i in 1..5 {
-        let Some(h) = hs[i].filter(|h| (h - med).abs() <= 6.0) else { continue };
+        let Some(h) = hs[i].filter(|h| (h - med).abs() <= 6.0) else {
+            continue;
+        };
         let (dx, dz, dh) = (pts[i].0 - pts[0].0, pts[i].1 - pts[0].1, h - top);
         sxx += dx * dx;
         sxz += dx * dz;
@@ -796,7 +1078,11 @@ fn sh_fit(pts: &[(f64, f64); 5], hs: &[Option<f64>]) -> Option<(f64, f64, f64)> 
         szh += dz * dh;
     }
     let det = sxx * szz - sxz * sxz;
-    let (sx, sz) = if det.abs() > 1e-6 { ((sxh * szz - szh * sxz) / det, (szh * sxx - sxh * sxz) / det) } else { (0.0, 0.0) };
+    let (sx, sz) = if det.abs() > 1e-6 {
+        ((sxh * szz - szh * sxz) / det, (szh * sxx - sxh * sxz) / det)
+    } else {
+        (0.0, 0.0)
+    };
     Some((top, sx.clamp(-1.2, 1.2), sz.clamp(-1.2, 1.2)))
 }
 
@@ -814,9 +1100,17 @@ fn sh_give(g: &ShGeo, bx: i32, bz: i32, y0: i32, y1: i32, drop: i32) -> Vec<Stri
                 g.slab_at(dx, dz).is_some_and(|k| g.slabs[k].ring == 0)
             })
             .collect();
-        let (Some(&x0), Some(&x1)) = (inside.first(), inside.last()) else { continue };
-        out.push(format!("clone {x0} {y0} {z} {x1} {y1} {z} {x0} {} {z} strict replace force", y0 - drop));
-        tops.push(format!("fill {x0} {} {z} {x1} {y1} {z} minecraft:air strict", y1 - drop + 1));
+        let (Some(&x0), Some(&x1)) = (inside.first(), inside.last()) else {
+            continue;
+        };
+        out.push(format!(
+            "clone {x0} {y0} {z} {x1} {y1} {z} {x0} {} {z} strict replace force",
+            y0 - drop
+        ));
+        tops.push(format!(
+            "fill {x0} {} {z} {x1} {y1} {z} minecraft:air strict",
+            y1 - drop + 1
+        ));
     }
     out.extend(tops);
     out
@@ -824,10 +1118,22 @@ fn sh_give(g: &ShGeo, bx: i32, bz: i32, y0: i32, y1: i32, drop: i32) -> Vec<Stri
 
 /// What a column of the pit is, band by band: (band, lowest y, highest y, whether it is cut away there), bottom first,
 /// from `floor_y` up to `top`.
-fn sh_bands(g: &ShGeo, r: f64, a: f64, rim: f64, by: i32, floor_y: i32, top: i32) -> Vec<(usize, i32, i32, bool)> {
+fn sh_bands(
+    g: &ShGeo,
+    r: f64,
+    a: f64,
+    rim: f64,
+    by: i32,
+    floor_y: i32,
+    top: i32,
+) -> Vec<(usize, i32, i32, bool)> {
     if r < rim - SH_IN {
         // (inside the walls' reach: cut through)
-        return if top >= floor_y + 1 { vec![(1, floor_y + 1, top, true)] } else { Vec::new() };
+        return if top >= floor_y + 1 {
+            vec![(1, floor_y + 1, top, true)]
+        } else {
+            Vec::new()
+        };
     }
     let (ca, sa) = (a.cos(), a.sin());
     let s = g.shift(ca, sa);
@@ -907,8 +1213,24 @@ fn sh_top(p: &mut Plan, g: &ShGeo, land: &Shared, k: usize, sky: i32) {
                 None if rim_slab => {
                     // (round the rim: what would run out over the edge, held in)
                     if r < rim + SH_OUT + 1.0 {
-                        seal.put(x, z, by - SH_TOP_D, by + 12, "minecraft:barrier", Some("minecraft:water"), false);
-                        seal.put(x, z, by - SH_TOP_D, by + 12, "minecraft:magma_block", Some("minecraft:lava"), false);
+                        seal.put(
+                            x,
+                            z,
+                            by - SH_TOP_D,
+                            by + 12,
+                            "minecraft:barrier",
+                            Some("minecraft:water"),
+                            false,
+                        );
+                        seal.put(
+                            x,
+                            z,
+                            by - SH_TOP_D,
+                            by + 12,
+                            "minecraft:magma_block",
+                            Some("minecraft:lava"),
+                            false,
+                        );
                     }
                 }
                 _ => {}
@@ -927,7 +1249,11 @@ fn sh_top(p: &mut Plan, g: &ShGeo, land: &Shared, k: usize, sky: i32) {
     if rim_slab {
         let td = tidy(xa, za, xb, zb, 18, -1, |x, z| {
             let (dx, dz) = (f64::from(x) + 0.5 - cx, f64::from(z) + 0.5 - cz);
-            if dx.hypot(dz) < g.rim(dz.atan2(dx)) { Col::Cleared } else { Col::Kept }
+            if dx.hypot(dz) < g.rim(dz.atan2(dx)) {
+                Col::Cleared
+            } else {
+                Col::Kept
+            }
         });
         if !td.runs.is_empty() {
             p.ev.push((t + 0.05, Act::Blocks(Box::new(td))));
@@ -981,14 +1307,42 @@ fn sh_deep(p: &mut Plan, g: &ShGeo, land: &Shared, x0: i32, z0: i32, t: f32, flo
                 // any water open to the sky: a river or a lake by the rim keeps its surface)
                 let top_w = (by + 12).max(top.unwrap_or(i32::MIN));
                 let split = (by - 13).min(top.map_or(i32::MAX, |t| t - 9));
-                seal.put(x, z, floor_y + 1, top_w, "minecraft:magma_block", Some("minecraft:lava"), false);
-                seal.put(x, z, split + 1, top_w, "minecraft:barrier", Some("minecraft:water"), false);
-                seal.put(x, z, floor_y + 1, split, "minecraft:tuff", Some("minecraft:water"), false);
+                seal.put(
+                    x,
+                    z,
+                    floor_y + 1,
+                    top_w,
+                    "minecraft:magma_block",
+                    Some("minecraft:lava"),
+                    false,
+                );
+                seal.put(
+                    x,
+                    z,
+                    split + 1,
+                    top_w,
+                    "minecraft:barrier",
+                    Some("minecraft:water"),
+                    false,
+                );
+                seal.put(
+                    x,
+                    z,
+                    floor_y + 1,
+                    split,
+                    "minecraft:tuff",
+                    Some("minecraft:water"),
+                    false,
+                );
             }
             let (fx, fz) = (f64::from(x), f64::from(z));
             // (a column the collapse took the top of keeps it as it was dug; one past the rim is cut back under it)
             let topped = r < rim;
-            let hi = if topped { by - SH_TOP_D - 1 } else { by - SH_TOP_BAND - 1 };
+            let hi = if topped {
+                by - SH_TOP_D - 1
+            } else {
+                by - SH_TOP_BAND - 1
+            };
             let bands = sh_bands(g, r, a, rim, by, floor_y, hi);
             let mut any_air = false;
             for &(_, lo, hi, air) in &bands {
@@ -1001,7 +1355,8 @@ fn sh_deep(p: &mut Plan, g: &ShGeo, land: &Shared, x0: i32, z0: i32, t: f32, flo
             // quarter of the way down, deepslate from half, blackstone at the foot, the bounds between wandering
             if r > rim - SH_IN - 1.0 {
                 let d = f64::from(by - floor_y);
-                let wob = 7.0 * (vnoise(fx, fz, 9.0, s ^ 0x7d0) - 0.5) + 2.0 * (vnoise(fx, fz, 2.5, s ^ 0x7d1) - 0.5);
+                let wob = 7.0 * (vnoise(fx, fz, 9.0, s ^ 0x7d0) - 0.5)
+                    + 2.0 * (vnoise(fx, fz, 2.5, s ^ 0x7d1) - 0.5);
                 let z1 = by - (0.27 * d + wob) as i32;
                 let z2 = by - (0.5 * d + wob) as i32;
                 let z3 = by - (0.74 * d + wob) as i32;
@@ -1009,10 +1364,22 @@ fn sh_deep(p: &mut Plan, g: &ShGeo, land: &Shared, x0: i32, z0: i32, t: f32, flo
                     if air {
                         continue;
                     }
-                    for (y0, y1, blk) in [(z2 + 1, z1, "minecraft:tuff"), (z3 + 1, z2, "minecraft:deepslate"), (floor_y + 1, z3, "minecraft:blackstone")] {
+                    for (y0, y1, blk) in [
+                        (z2 + 1, z1, "minecraft:tuff"),
+                        (z3 + 1, z2, "minecraft:deepslate"),
+                        (floor_y + 1, z3, "minecraft:blackstone"),
+                    ] {
                         let (y0, y1) = (lo.max(y0), hi.min(y1));
                         if y1 >= y0 {
-                            b.put(x, z, y0, y1, blk, Some("#minecraft:base_stone_overworld"), false);
+                            b.put(
+                                x,
+                                z,
+                                y0,
+                                y1,
+                                blk,
+                                Some("#minecraft:base_stone_overworld"),
+                                false,
+                            );
                         }
                     }
                 }
@@ -1031,19 +1398,33 @@ fn sh_deep(p: &mut Plan, g: &ShGeo, land: &Shared, x0: i32, z0: i32, t: f32, flo
                     if n > 0.35 {
                         let h = if n > 0.72 { 1 } else { 0 };
                         let zone = vnoise(fx, fz, 9.0, s ^ 0x791);
-                        let blk = if zone > 0.78 { "minecraft:moss_block" } else if zone > 0.55 { "minecraft:mossy_cobblestone" } else { sh_rubble(zone * 0.9) };
+                        let blk = if zone > 0.78 {
+                            "minecraft:moss_block"
+                        } else if zone > 0.55 {
+                            "minecraft:mossy_cobblestone"
+                        } else {
+                            sh_rubble(zone * 0.9)
+                        };
                         b.run(x, z, lo_a, lo_a + h, blk);
                     }
                 }
                 // the overhangs: roots hanging from under one standing out over one cut back, near the top
-                if air_b && !air_a && solid(lo_a) && lo_a > by - 32 && vnoise(fx, fz, 3.0, s ^ 0x792 ^ lo_a as u32) > 0.45 {
+                if air_b
+                    && !air_a
+                    && solid(lo_a)
+                    && lo_a > by - 32
+                    && vnoise(fx, fz, 3.0, s ^ 0x792 ^ lo_a as u32) > 0.45
+                {
                     let _ = lo_b;
                     b.run(x, z, lo_a - 1, lo_a - 1, "minecraft:hanging_roots");
                 }
             }
             // the rubble at its foot, where it is cut to the bottom: heaped higher towards the middle
             if bands.first().is_some_and(|f| f.3) {
-                let h = (2.0 + 7.0 * vnoise(fx, fz, 16.0, s ^ 0x793) + 3.0 * vnoise(fx, fz, 5.0, s ^ 0x794) + 9.0 * (1.0 - r / rim).max(0.0)) as i32;
+                let h = (2.0
+                    + 7.0 * vnoise(fx, fz, 16.0, s ^ 0x793)
+                    + 3.0 * vnoise(fx, fz, 5.0, s ^ 0x794)
+                    + 9.0 * (1.0 - r / rim).max(0.0)) as i32;
                 let zone = vnoise(fx, fz, 13.0, s ^ 0x795);
                 b.run(x, z, floor_y + 1, floor_y + h, sh_rubble(zone));
                 let crown = vnoise(fx, fz, 6.0, s ^ 0x796);
@@ -1052,9 +1433,25 @@ fn sh_deep(p: &mut Plan, g: &ShGeo, land: &Shared, x0: i32, z0: i32, t: f32, flo
                     // (a trunk that came down with its land)
                     b.run(x, z, floor_y + h + 1, floor_y + h + 2, "minecraft:oak_log");
                 } else if crown > 0.7 {
-                    b.run(x, z, floor_y + h + 1, floor_y + h + 1, if crown > 0.85 { "minecraft:grass_block" } else { "minecraft:coarse_dirt" });
+                    b.run(
+                        x,
+                        z,
+                        floor_y + h + 1,
+                        floor_y + h + 1,
+                        if crown > 0.85 {
+                            "minecraft:grass_block"
+                        } else {
+                            "minecraft:coarse_dirt"
+                        },
+                    );
                 } else if lump > 0.9 {
-                    b.run(x, z, floor_y + h + 1, floor_y + h + 1, "minecraft:mossy_cobblestone");
+                    b.run(
+                        x,
+                        z,
+                        floor_y + h + 1,
+                        floor_y + h + 1,
+                        "minecraft:mossy_cobblestone",
+                    );
                 }
             }
         }
@@ -1090,22 +1487,40 @@ mod table {
             let a: f32 = a.parse().unwrap();
             let g = super::ShGeo::new(seed);
             let r = g.rim(f64::from(a)) - 3.0;
-            let k = g.slab_at(f64::from(a).cos() * r, f64::from(a).sin() * r).unwrap();
+            let k = g
+                .slab_at(f64::from(a).cos() * r, f64::from(a).sin() * r)
+                .unwrap();
             w[super::SH_WF] = 1.0f32.to_bits();
             for (i, v) in [a, 0.05, -1.0, g.slabs[k].t + 0.3].into_iter().enumerate() {
                 w[super::SH_WF + 4 + i] = v.to_bits();
             }
         }
-        let text: String = w.iter().enumerate().map(|(i, v)| format!("{i} {v}u\n")).collect();
+        let text: String = w
+            .iter()
+            .enumerate()
+            .map(|(i, v)| format!("{i} {v}u\n"))
+            .collect();
         std::fs::write(std::env::var("CB_OUT").unwrap(), text).unwrap();
     }
 
     fn synth_column(x: i32, z: i32) -> Option<(i32, Vec<&'static str>)> {
         use super::mh;
-        let h = |k: u32| mh((x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32, 3, k);
+        let h = |k: u32| {
+            mh(
+                (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32,
+                3,
+                k,
+            )
+        };
         let patch = super::vnoise(f64::from(x), f64::from(z), 9.0, 77);
         let g = 64;
-        let hh = |x: i32, z: i32, k: u32| mh((x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32, 3, k);
+        let hh = |x: i32, z: i32, k: u32| {
+            mh(
+                (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32,
+                3,
+                k,
+            )
+        };
         let spruce = h(1) > 0.965;
         let oak = !spruce && h(2) > 0.992;
         // (the leaves of a spruce standing near: two out low, one out higher, a tip over it)
@@ -1117,13 +1532,28 @@ mod table {
                 }
             }
         }
-        let canopy = |y: i32| near < 99 && ((y >= g + 3 && y <= g + 6 && near <= 2) || (y >= g + 6 && y <= g + 9 && near <= 1) || (y == g + 10 && near == 0));
-        let ground = if patch > 0.78 { "minecraft:stone" } else if patch < 0.12 { "minecraft:gravel" } else { "minecraft:grass_block" };
+        let canopy = |y: i32| {
+            near < 99
+                && ((y >= g + 3 && y <= g + 6 && near <= 2)
+                    || (y >= g + 6 && y <= g + 9 && near <= 1)
+                    || (y == g + 10 && near == 0))
+        };
+        let ground = if patch > 0.78 {
+            "minecraft:stone"
+        } else if patch < 0.12 {
+            "minecraft:gravel"
+        } else {
+            "minecraft:grass_block"
+        };
         let block = |y: i32| -> &'static str {
             if y < g - 3 {
                 "minecraft:stone"
             } else if y < g {
-                if ground == "minecraft:grass_block" { "minecraft:dirt" } else { ground }
+                if ground == "minecraft:grass_block" {
+                    "minecraft:dirt"
+                } else {
+                    ground
+                }
             } else if y == g {
                 ground
             } else if spruce && y <= g + 7 {
@@ -1140,22 +1570,46 @@ mod table {
                 "minecraft:air"
             }
         };
-        let top = (g + 2..=g + 11).rev().find(|&y| block(y) != "minecraft:air").map_or(g + 1, |y| y + 1);
+        let top = (g + 2..=g + 11)
+            .rev()
+            .find(|&y| block(y) != "minecraft:air")
+            .map_or(g + 1, |y| y + 1);
         Some((top, (top - 24..=top).map(block).collect()))
     }
     /// The land's words (the columns, and the slabs' bounds) for the preview's strike, as the mod works them out.
     fn synth_land(seed: f32) -> Vec<(u32, u32)> {
         use super::*;
         crate::ground::set_test(Some(|_, _| Some(65)));
-        let target = Target { block: [0, 64, 0], point: [0.5, 65.0, 0.5] };
-        let mut ev = crate::strike::plan(&crate::lasers::SINKHOLE, &target, false, "minecraft:overworld", seed, [0.5, 100.0, 300.0], 0);
+        let target = Target {
+            block: [0, 64, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+        let mut ev = crate::strike::plan(
+            &crate::lasers::SINKHOLE,
+            &target,
+            false,
+            "minecraft:overworld",
+            seed,
+            [0.5, 100.0, 300.0],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut out = Vec::new();
         while let Some((_, a)) = ev.pop() {
             match a {
                 Act::Survey { tag, columns } => crate::ground::test_answer(tag, &columns),
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &synth_column),
-                Act::Words { index, words } => out.extend(words.into_iter().enumerate().map(|(i, v)| (index + i as u32, v))),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &synth_column),
+                Act::Words { index, words } => out.extend(
+                    words
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, v)| (index + i as u32, v)),
+                ),
                 Act::Data { index, value } => out.push((index, value.to_bits())),
                 Act::Later(job) | Act::Soon(job) => {
                     ev.extend(job());
@@ -1175,8 +1629,19 @@ mod tests {
     use crate::strike::plan;
 
     fn edits(seed: f32) -> Vec<(f32, Blocks)> {
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let mut ev = plan(&crate::lasers::SINKHOLE, &target, true, "minecraft:overworld", seed, [10.5, 66.0, 330.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let mut ev = plan(
+            &crate::lasers::SINKHOLE,
+            &target,
+            true,
+            "minecraft:overworld",
+            seed,
+            [10.5, 66.0, 330.0],
+            0,
+        );
         let mut out = Vec::new();
         while let Some((t, a)) = ev.pop() {
             match a {
@@ -1194,13 +1659,20 @@ mod tests {
         // as the pass grows it); the slabs let go from the middle out
         for seed in [7.0, 37.0, 501.0] {
             let g = ShGeo::new(seed);
-            assert!(g.slabs.len() > 100 && g.slabs.len() < 260, "{} slabs", g.slabs.len());
+            assert!(
+                g.slabs.len() > 100 && g.slabs.len() < 260,
+                "{} slabs",
+                g.slabs.len()
+            );
             assert!(SH_SB + g.slabs.len() * SH_SW < SH_MAT);
             for x in -140..140 {
                 for z in -140..140 {
                     let (dx, dz) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
                     let Some(k) = g.slab_at(dx, dz) else { continue };
-                    assert!(sh_pass_covers(&g, k, dx, dz, 0.0), "seed {seed}: {x} {z} of slab {k} outside its shape");
+                    assert!(
+                        sh_pass_covers(&g, k, dx, dz, 0.0),
+                        "seed {seed}: {x} {z} of slab {k} outside its shape"
+                    );
                 }
             }
             for s in &g.slabs {
@@ -1252,12 +1724,20 @@ mod tests {
         let mut deep: std::collections::HashSet<(i32, i32)> = Default::default();
         for (t, b) in &ev {
             for r in &b.runs {
-                if r.only.is_some() || b.palette[r.block as usize] != "minecraft:air" || r.surface.is_some() {
+                if r.only.is_some()
+                    || b.palette[r.block as usize] != "minecraft:air"
+                    || r.surface.is_some()
+                {
                     continue;
                 }
                 let (dx, dz) = (f64::from(r.x) + 0.5 - cx, f64::from(r.z) + 0.5 - cz);
                 let rr = dx.hypot(dz);
-                assert!(rr < g.rim(dz.atan2(dx)) + SH_OUT + 0.5, "{} {} cut outside the rim", r.x, r.z);
+                assert!(
+                    rr < g.rim(dz.atan2(dx)) + SH_OUT + 0.5,
+                    "{} {} cut outside the rim",
+                    r.x,
+                    r.z
+                );
                 if r.y + r.height as i32 > 64 {
                     top_dug.entry((r.x, r.z)).or_insert(*t);
                 }
@@ -1272,9 +1752,15 @@ mod tests {
                 let (dx, dz) = (f64::from(x) + 0.5 - cx, f64::from(z) + 0.5 - cz);
                 let Some(k) = g.slab_at(dx, dz) else { continue };
                 let (gx, gz) = (x, z);
-                let t = *top_dug.get(&(gx, gz)).unwrap_or_else(|| panic!("{gx} {gz} not dug"));
+                let t = *top_dug
+                    .get(&(gx, gz))
+                    .unwrap_or_else(|| panic!("{gx} {gz} not dug"));
                 let s = g.slabs[k];
-                assert!(t <= s.t && t >= s.t - SH_LEAD, "{gx} {gz}: dug at {t}, slab {k} lets go at {}", s.t);
+                assert!(
+                    t <= s.t && t >= s.t - SH_LEAD,
+                    "{gx} {gz}: dug at {t}, slab {k} lets go at {}",
+                    s.t
+                );
                 if dx.hypot(dz) < g.rim(dz.atan2(dx)) - SH_IN {
                     assert!(deep.contains(&(gx, gz)), "{gx} {gz} not dug to bedrock");
                 }
@@ -1289,7 +1775,18 @@ mod tests {
         // nothing it puts down flows, falls or spreads
         for (_, b) in edits(37.0) {
             for name in &b.palette {
-                assert!(!["minecraft:water", "minecraft:lava", "minecraft:sand", "minecraft:gravel", "minecraft:vine", "minecraft:red_sand"].contains(name), "{name}");
+                assert!(
+                    ![
+                        "minecraft:water",
+                        "minecraft:lava",
+                        "minecraft:sand",
+                        "minecraft:gravel",
+                        "minecraft:vine",
+                        "minecraft:red_sand"
+                    ]
+                    .contains(name),
+                    "{name}"
+                );
             }
         }
     }
@@ -1305,8 +1802,19 @@ mod tests {
             .filter(|(x, z)| z.atan2(*x).abs() < 0.15)
             .map(|(x, z)| (((cx + x).floor() as i32, (cz + z).floor() as i32), 3))
             .collect();
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let mut ev = plan(&crate::lasers::SINKHOLE, &target, true, "minecraft:overworld", 7.0, [10.5, 66.0, 330.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let mut ev = plan(
+            &crate::lasers::SINKHOLE,
+            &target,
+            true,
+            "minecraft:overworld",
+            7.0,
+            [10.5, 66.0, 330.0],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut data: std::collections::HashMap<u32, f32> = Default::default();
         while let Some((_, a)) = ev.pop() {
@@ -1345,7 +1853,10 @@ mod land {
     /// A steep snowy mountain over the target (its ground 64): the ground block's height at (x, z).
     fn mountain(x: i32, z: i32) -> i32 {
         let (x, z) = (f64::from(x), f64::from(z));
-        (64.0 + 70.0 * (0.5 + 0.5 * (x * 0.021).sin() * (z * 0.018 + 0.4).cos()) + 6.0 * (x * 0.13 + z * 0.07).sin()).round() as i32
+        (64.0
+            + 70.0 * (0.5 + 0.5 * (x * 0.021).sin() * (z * 0.018 + 0.4).cos())
+            + 6.0 * (x * 0.13 + z * 0.07).sin())
+        .round() as i32
     }
     fn tree(x: i32, z: i32) -> bool {
         mh((x.wrapping_mul(73) ^ z.wrapping_mul(179)) as u32, 5, 0x99) > 0.97
@@ -1392,18 +1903,40 @@ mod land {
     fn play_with(seed: f32, terrain: bool, late: usize) -> Played {
         crate::ground::set_test(Some(ground));
         crate::columns::clear();
-        let target = Target { block: [10, 64, -3], point: [10.5, 65.0, -2.5] };
-        let mut ev = plan(&crate::lasers::SINKHOLE, &target, terrain, "minecraft:overworld", seed, [10.5, 66.0, 330.0], 0);
+        let target = Target {
+            block: [10, 64, -3],
+            point: [10.5, 65.0, -2.5],
+        };
+        let mut ev = plan(
+            &crate::lasers::SINKHOLE,
+            &target,
+            terrain,
+            "minecraft:overworld",
+            seed,
+            [10.5, 66.0, 330.0],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut out = Played { blocks: Vec::new(), words: Vec::new(), data: Default::default() };
+        let mut out = Played {
+            blocks: Vec::new(),
+            words: Vec::new(),
+            data: Default::default(),
+        };
         let mut reads = 0;
         while let Some((t, a)) = ev.pop() {
             match a {
                 Act::Survey { tag, columns } => crate::ground::test_answer(tag, &columns),
-                Act::Read { tag, columns, below, above } => {
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => {
                     reads += 1;
                     if reads <= late {
-                        crate::columns::test_answer(tag, &columns, below, above, &|x, z| if x > 50 { None } else { column(x, z) });
+                        crate::columns::test_answer(tag, &columns, below, above, &|x, z| {
+                            if x > 50 { None } else { column(x, z) }
+                        });
                     } else {
                         crate::columns::test_answer(tag, &columns, below, above, &column);
                     }
@@ -1439,10 +1972,15 @@ mod land {
         let mut air: std::collections::HashMap<(i32, i32), Vec<(i32, i32)>> = Default::default();
         for (_, b) in &pl.blocks {
             for r in &b.runs {
-                if r.only.is_some() || r.surface.is_some() || b.palette[r.block as usize] != "minecraft:air" {
+                if r.only.is_some()
+                    || r.surface.is_some()
+                    || b.palette[r.block as usize] != "minecraft:air"
+                {
                     continue;
                 }
-                air.entry((r.x, r.z)).or_default().push((r.y, r.y + r.height as i32 - 1));
+                air.entry((r.x, r.z))
+                    .or_default()
+                    .push((r.y, r.y + r.height as i32 - 1));
             }
         }
         let mut n = 0;
@@ -1462,7 +2000,12 @@ mod land {
                         reach = reach.max(hi);
                     }
                 }
-                assert!(reach >= top - 1, "{x} {z}: cleared to {reach}, its top is {}: {:?}", top - 1, air.get(&(x, z)));
+                assert!(
+                    reach >= top - 1,
+                    "{x} {z}: cleared to {reach}, its top is {}: {:?}",
+                    top - 1,
+                    air.get(&(x, z))
+                );
                 n += 1;
             }
         }
@@ -1473,7 +2016,10 @@ mod land {
             let past = dx.hypot(dz) - g.rim(dz.atan2(dx));
             if past > SH_OVERHANG + 1.0 {
                 for &(_, hi) in spans {
-                    assert!(hi < 64 - SH_TOP_BAND - 2 * SH_BAND, "{x} {z}: {past:.1} past the rim, cut up to {hi}");
+                    assert!(
+                        hi < 64 - SH_TOP_BAND - 2 * SH_BAND,
+                        "{x} {z}: {past:.1} past the rim, cut up to {hi}"
+                    );
                 }
             }
         }
@@ -1493,16 +2039,33 @@ mod land {
                 let (dx, dz) = (f64::from(x) + 0.5 - cx, f64::from(z) + 0.5 - cz);
                 let Some(k) = g.slab_at(dx, dz) else { continue };
                 let i = Land::index(10, -3, x, z).unwrap();
-                let (c, slab) = ColInfo::from_words([pl.words[3 * i], pl.words[3 * i + 1], pl.words[3 * i + 2]]).unwrap_or_else(|| panic!("{x} {z} not read"));
+                let (c, slab) = ColInfo::from_words([
+                    pl.words[3 * i],
+                    pl.words[3 * i + 1],
+                    pl.words[3 * i + 2],
+                ])
+                .unwrap_or_else(|| panic!("{x} {z} not read"));
                 assert_eq!(slab, Some(k), "{x} {z}");
                 let m = mountain(x, z);
                 let give = if g.slabs[k].ring == 0 { 7 } else { 0 };
                 assert_eq!(c.h, m + 1 - 65 - give, "{x} {z}");
                 assert_eq!(c.top, 1);
                 // (the biome's tints: a dappled forest's east of x 40)
-                assert_eq!(c.grass >> 19, if x > 40 { 0xDF6827 >> 19 } else { 0x91BD59 >> 19 }, "{x} {z}");
+                assert_eq!(
+                    c.grass >> 19,
+                    if x > 40 {
+                        0xDF6827 >> 19
+                    } else {
+                        0x91BD59 >> 19
+                    },
+                    "{x} {z}"
+                );
                 if tree(x, z) {
-                    assert_eq!((c.log, c.log_top, c.leaf, c.leaf_lo, c.leaf_hi), (29, 7, 34, 8, 11), "{x} {z}");
+                    assert_eq!(
+                        (c.log, c.log_top, c.leaf, c.leaf_lo, c.leaf_hi),
+                        (29, 7, 34, 8, 11),
+                        "{x} {z}"
+                    );
                     trees += 1;
                 } else {
                     assert!(c.snow && c.log == 0);
@@ -1513,12 +2076,18 @@ mod land {
                 let d = |j: u32| pl.data[&(b + j)] as i32;
                 assert_eq!(d(15), 1);
                 let (ci, ck) = (x - 10 + SH_G, z + 3 + SH_G);
-                assert!(ci >= d(18) && ck >= d(19) && ci <= d(20) && ck <= d(21), "{x} {z} outside slab {k}'s bounds");
+                assert!(
+                    ci >= d(18) && ck >= d(19) && ci <= d(20) && ck <= d(21),
+                    "{x} {z} outside slab {k}'s bounds"
+                );
                 assert!(c.h - 1 >= d(22) && c.highest() < d(23));
                 n += 1;
             }
         }
-        assert!(trees > 300 && snow > 20_000 && n > 30_000, "{trees} {snow} {n}");
+        assert!(
+            trees > 300 && snow > 20_000 && n > 30_000,
+            "{trees} {snow} {n}"
+        );
     }
 
     #[test]
@@ -1527,7 +2096,11 @@ mod land {
         let g = ShGeo::new(7.0);
         let pl = play_with(7.0, false, 6);
         for k in 0..g.slabs.len() {
-            assert_eq!(pl.data.get(&((SH_SB + k * SH_SW) as u32 + 15)), Some(&1.0), "slab {k}");
+            assert_eq!(
+                pl.data.get(&((SH_SB + k * SH_SW) as u32 + 15)),
+                Some(&1.0),
+                "slab {k}"
+            );
         }
         let i = Land::index(10, -3, 90, -3).unwrap();
         assert!(pl.words[3 * i] >> 31 == 1);
@@ -1537,7 +2110,11 @@ mod land {
         for (k, s) in g.slabs.iter().enumerate() {
             let (x, _) = s.centroid();
             if x + cx > 70.0 {
-                assert_eq!(pl.data.get(&((SH_SB + k * SH_SW) as u32 + 15)), None, "slab {k}");
+                assert_eq!(
+                    pl.data.get(&((SH_SB + k * SH_SW) as u32 + 15)),
+                    None,
+                    "slab {k}"
+                );
             }
             let _ = cz;
         }
@@ -1559,18 +2136,38 @@ mod stage_cost {
     #[test]
     #[ignore]
     fn sh_stage_cost() {
-        let target = Target { block: [-1041, 42, 860], point: [-1040.5, 43.0, 860.5] };
+        let target = Target {
+            block: [-1041, 42, 860],
+            point: [-1040.5, 43.0, 860.5],
+        };
         let mut runs: Vec<Vec<(f32, f64, usize, usize)>> = Vec::new();
         for _ in 0..3 {
             let t0 = std::time::Instant::now();
-            let mut ev = plan(&crate::lasers::SINKHOLE, &target, true, "minecraft:overworld", 19.0, [-1055.5, 230.0, 860.5], 0);
+            let mut ev = plan(
+                &crate::lasers::SINKHOLE,
+                &target,
+                true,
+                "minecraft:overworld",
+                19.0,
+                [-1055.5, 230.0, 860.5],
+                0,
+            );
             let mut out = vec![(-1.0, t0.elapsed().as_secs_f64() * 1000.0, ev.len(), 0)];
             while let Some((t, a)) = ev.pop() {
                 if let Act::Later(job) | Act::Soon(job) = a {
                     let s = std::time::Instant::now();
                     let more = job();
                     let ms = s.elapsed().as_secs_f64() * 1000.0;
-                    let r: usize = more.iter().map(|e| if let Act::Blocks(b) = &e.1 { b.runs.len() } else { 0 }).sum();
+                    let r: usize = more
+                        .iter()
+                        .map(|e| {
+                            if let Act::Blocks(b) = &e.1 {
+                                b.runs.len()
+                            } else {
+                                0
+                            }
+                        })
+                        .sum();
                     out.push((t, ms, more.len(), r));
                     ev.extend(more);
                 }
@@ -1578,10 +2175,22 @@ mod stage_cost {
             out.sort_by(|a, b| a.0.total_cmp(&b.0));
             runs.push(out);
         }
-        let mut best: Vec<(f32, f64, usize, usize)> = (0..runs[0].len()).map(|i| (runs[0][i].0, runs.iter().map(|r| r[i].1).fold(f64::MAX, f64::min), runs[0][i].2, runs[0][i].3)).collect();
+        let mut best: Vec<(f32, f64, usize, usize)> = (0..runs[0].len())
+            .map(|i| {
+                (
+                    runs[0][i].0,
+                    runs.iter().map(|r| r[i].1).fold(f64::MAX, f64::min),
+                    runs[0][i].2,
+                    runs[0][i].3,
+                )
+            })
+            .collect();
         best.sort_by(|a, b| b.1.total_cmp(&a.1));
         for b in best.iter().take(8) {
-            println!("stage at {:6.2} s: {:.3} ms, {} acts, {} runs", b.0, b.1, b.2, b.3);
+            println!(
+                "stage at {:6.2} s: {:.3} ms, {} acts, {} runs",
+                b.0, b.1, b.2, b.3
+            );
         }
     }
 }
@@ -1610,7 +2219,9 @@ mod sim {
     /// (its bed at 44) and a lake north-west, at 58.
     fn ground(x: i32, z: i32) -> i32 {
         let (fx, fz) = (f64::from(x), f64::from(z));
-        let hills = 64.0 + 14.0 * (fx * 0.035).sin() * (fz * 0.03 + 0.5).cos() + 4.0 * (fx * 0.11 + fz * 0.07).sin();
+        let hills = 64.0
+            + 14.0 * (fx * 0.035).sin() * (fz * 0.03 + 0.5).cos()
+            + 4.0 * (fx * 0.11 + fz * 0.07).sin();
         let valley = ((fx - 135.0) / 18.0).powi(2).min(1.0);
         let g = 44.0 + (hills - 44.0) * valley;
         g.round() as i32
@@ -1634,7 +2245,10 @@ mod sim {
         }
         fn new() -> World {
             let n = ((X1 - X0) * (Z1 - Z0) * (Y1 - Y0)) as usize;
-            let mut w = World { cells: vec![AIR; n], names: Vec::new() };
+            let mut w = World {
+                cells: vec![AIR; n],
+                names: Vec::new(),
+            };
             for z in Z0..Z1 {
                 for x in X0..X1 {
                     let g = ground(x, z);
@@ -1670,10 +2284,14 @@ mod sim {
                 "minecraft:water" => WATER,
                 "minecraft:barrier" => BARRIER,
                 _ => {
-                    let i = self.names.iter().position(|n| n == name).unwrap_or_else(|| {
-                        self.names.push(name.to_string());
-                        self.names.len() - 1
-                    });
+                    let i = self
+                        .names
+                        .iter()
+                        .position(|n| n == name)
+                        .unwrap_or_else(|| {
+                            self.names.push(name.to_string());
+                            self.names.len() - 1
+                        });
                     10 + i as u8
                 }
             }
@@ -1682,26 +2300,42 @@ mod sim {
             match filter {
                 "minecraft:water" => b == WATER,
                 "minecraft:lava" => false,
-                "#minecraft:base_stone_overworld" => b == STONE || (b >= 10 && ["minecraft:tuff", "minecraft:deepslate"].contains(&self.names[(b - 10) as usize].as_str())),
+                "#minecraft:base_stone_overworld" => {
+                    b == STONE
+                        || (b >= 10
+                            && ["minecraft:tuff", "minecraft:deepslate"]
+                                .contains(&self.names[(b - 10) as usize].as_str()))
+                }
                 _ => false,
             }
         }
         /// One above its highest block that is not air (water and barriers count).
         fn surface(&self, x: i32, z: i32) -> i32 {
-            (Y0..Y1).rev().find(|&y| self.get(x, y, z) != AIR).map_or(Y0, |y| y + 1)
+            (Y0..Y1)
+                .rev()
+                .find(|&y| self.get(x, y, z) != AIR)
+                .map_or(Y0, |y| y + 1)
         }
         fn apply(&mut self, b: &Blocks) {
             let mut heights: std::collections::HashMap<(i32, i32), i32> = Default::default();
             for r in &b.runs {
                 if r.surface.is_some() {
-                    heights.entry((r.x, r.z)).or_insert_with(|| self.surface(r.x, r.z));
+                    heights
+                        .entry((r.x, r.z))
+                        .or_insert_with(|| self.surface(r.x, r.z));
                 }
             }
             for r in &b.runs {
-                let base = if r.surface.is_some() { heights[&(r.x, r.z)] + r.y } else { r.y };
+                let base = if r.surface.is_some() {
+                    heights[&(r.x, r.z)] + r.y
+                } else {
+                    r.y
+                };
                 let block = self.id(b.palette[r.block as usize]);
                 for y in base..base + r.height as i32 {
-                    let Some(i) = World::idx(r.x, y, r.z) else { continue };
+                    let Some(i) = World::idx(r.x, y, r.z) else {
+                        continue;
+                    };
                     if let Some(f) = r.only
                         && !self.matches(b.filters[f as usize], self.cells[i])
                     {
@@ -1723,7 +2357,11 @@ mod sim {
             } else if y < g {
                 "minecraft:dirt"
             } else if y == g {
-                if wt.is_some() { "minecraft:dirt" } else { "minecraft:grass_block" }
+                if wt.is_some() {
+                    "minecraft:dirt"
+                } else {
+                    "minecraft:grass_block"
+                }
             } else if wt.is_some_and(|t| y < t) {
                 "minecraft:water"
             } else {
@@ -1744,16 +2382,32 @@ mod sim {
         crate::columns::clear();
         let mut world = World::new();
         let before = World::new();
-        let target = Target { block: [10, ground(10, -3), -3], point: [10.5, f64::from(ground(10, -3)) + 1.0, -2.5] };
+        let target = Target {
+            block: [10, ground(10, -3), -3],
+            point: [10.5, f64::from(ground(10, -3)) + 1.0, -2.5],
+        };
         let by = target.block[1];
         let seed = 19.0;
         let g = ShGeo::new(seed);
-        let mut ev = plan(&crate::lasers::SINKHOLE, &target, true, "minecraft:overworld", seed, [10.5, 120.0, 330.0], 0);
+        let mut ev = plan(
+            &crate::lasers::SINKHOLE,
+            &target,
+            true,
+            "minecraft:overworld",
+            seed,
+            [10.5, 120.0, 330.0],
+            0,
+        );
         ev.sort_by(|a, b| b.0.total_cmp(&a.0));
         while let Some((_, a)) = ev.pop() {
             match a {
                 Act::Survey { tag, columns } => crate::ground::test_answer(tag, &columns),
-                Act::Read { tag, columns, below, above } => crate::columns::test_answer(tag, &columns, below, above, &sim_column),
+                Act::Read {
+                    tag,
+                    columns,
+                    below,
+                    above,
+                } => crate::columns::test_answer(tag, &columns, below, above, &sim_column),
                 Act::Blocks(b) => world.apply(&b),
                 Act::Later(job) | Act::Soon(job) => {
                     ev.extend(job());
@@ -1778,15 +2432,24 @@ mod sim {
                     // (out on the land: nothing new where it shows, on the ground or the water)
                     // (seen from where it was open before: the sky over the land, the water; not the pit dug next to it)
                     let open = |dx: i32, dy: i32, dz: i32| {
-                        matches!(world.get(x + dx, y + dy, z + dz), AIR | WATER) && matches!(before.get(x + dx, y + dy, z + dz), AIR | WATER)
+                        matches!(world.get(x + dx, y + dy, z + dz), AIR | WATER)
+                            && matches!(before.get(x + dx, y + dy, z + dz), AIR | WATER)
                     };
-                    let shows = open(0, 1, 0) || open(1, 0, 0) || open(-1, 0, 0) || open(0, 0, 1) || open(0, 0, -1);
+                    let shows = open(0, 1, 0)
+                        || open(1, 0, 0)
+                        || open(-1, 0, 0)
+                        || open(0, 0, 1)
+                        || open(0, 0, -1);
                     if past > 0.5 && shows && y > by - 100 {
-                        bad.push(format!("{name} at {x} {y} {z}, {past:.1} past the rim, in the open"));
+                        bad.push(format!(
+                            "{name} at {x} {y} {z}, {past:.1} past the rim, in the open"
+                        ));
                     }
                     // (anywhere: nothing put down where there was nothing, with nothing under it)
                     if matches!(was, AIR | WATER) && world.get(x, y - 1, z) == AIR {
-                        bad.push(format!("{name} at {x} {y} {z} hanging ({past:.1} past the rim)"));
+                        bad.push(format!(
+                            "{name} at {x} {y} {z} hanging ({past:.1} past the rim)"
+                        ));
                     }
                 }
             }

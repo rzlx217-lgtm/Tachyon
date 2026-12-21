@@ -42,15 +42,6 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
-use create_kinetics::belt::movement_facing;
-use create_kinetics::rules::basin::{
-    self as rules, HeatCondition, HeatLevel, INPUT_SLOTS, SLOTS, SLOT_LIMIT, Spout, TANKS,
-    TANK_CAPACITY,
-};
-use create_kinetics::rules::basin_output as rules_output;
-use create_kinetics::rules::potion_mixing::{self, Brew};
-use create_kinetics::rules::vanilla_recipes;
-use create_kinetics::Dir;
 use crate::compat::serde_json::Value;
 use crate::compat::{
     BlockEntityContainerEvent, BlockEntityEvent, BlockEntityFluidsEvent, BlockEntitySubmitEvent,
@@ -60,6 +51,15 @@ use crate::compat::{
     NativeFluidRenderOptions, NativeFluidStack, RandomSource, RightClickBlockEvent, Tag,
     UseItemOnEvent,
 };
+use create_kinetics::Dir;
+use create_kinetics::belt::movement_facing;
+use create_kinetics::rules::basin::{
+    self as rules, HeatCondition, HeatLevel, INPUT_SLOTS, SLOT_LIMIT, SLOTS, Spout, TANK_CAPACITY,
+    TANKS,
+};
+use create_kinetics::rules::basin_output as rules_output;
+use create_kinetics::rules::potion_mixing::{self, Brew};
+use create_kinetics::rules::vanilla_recipes;
 
 use crate::util;
 
@@ -216,7 +216,10 @@ impl Contents {
     /// `BasinBlockEntity.isEmpty`.
     pub(crate) fn is_empty(&self) -> bool {
         self.items.iter().all(Option::is_none)
-            && self.tanks.iter().all(|t| t.amount <= 0 || t.fluid.is_none())
+            && self
+                .tanks
+                .iter()
+                .all(|t| t.amount <= 0 || t.fluid.is_none())
     }
 
     /// `canContinueProcessing`: nothing is waiting to leave by the spout.
@@ -255,7 +258,12 @@ fn signature_of(contents: &Contents, heat: HeatLevel) -> u64 {
     for tank in &contents.tanks {
         (&tank.fluid, tank.amount).hash(&mut hasher);
     }
-    (contents.overflow.len(), contents.fluid_overflow.len(), heat as u8).hash(&mut hasher);
+    (
+        contents.overflow.len(),
+        contents.fluid_overflow.len(),
+        heat as u8,
+    )
+        .hash(&mut hasher);
     hasher.finish()
 }
 
@@ -369,7 +377,9 @@ impl ItemIngredient {
     fn test(&self, host: &dyn Host, stack: &ItemStack) -> bool {
         match self {
             ItemIngredient::Plain(ingredient) => ingredient.test(stack),
-            ItemIngredient::BlockTag(tag) => host.block_name_in_tag(&stack.item, tag).unwrap_or(false),
+            ItemIngredient::BlockTag(tag) => {
+                host.block_name_in_tag(&stack.item, tag).unwrap_or(false)
+            }
         }
     }
 }
@@ -433,7 +443,9 @@ pub(crate) struct Recipe {
 
 fn parse_item_ingredient(host: &dyn Host, json: &Value) -> Option<ItemIngredient> {
     if json.get("type").and_then(Value::as_str) == Some("neoforge:block_tag") {
-        return Some(ItemIngredient::BlockTag(json.get("tag")?.as_str()?.to_owned()));
+        return Some(ItemIngredient::BlockTag(
+            json.get("tag")?.as_str()?.to_owned(),
+        ));
     }
     host.recipe_ingredient(&crate::recipes::modern_ingredient(json))
         .map(ItemIngredient::Plain)
@@ -442,8 +454,14 @@ fn parse_item_ingredient(host: &dyn Host, json: &Value) -> Option<ItemIngredient
 fn parse_fluid_ingredient(json: &Value) -> Option<FluidIngredient> {
     let amount = json.get("amount")?.as_i64()? as i32;
     match json.get("type").and_then(Value::as_str)? {
-        "neoforge:single" => Some(FluidIngredient::Single(json.get("fluid")?.as_str()?.to_owned(), amount)),
-        "neoforge:tag" => Some(FluidIngredient::Tag(json.get("tag")?.as_str()?.to_owned(), amount)),
+        "neoforge:single" => Some(FluidIngredient::Single(
+            json.get("fluid")?.as_str()?.to_owned(),
+            amount,
+        )),
+        "neoforge:tag" => Some(FluidIngredient::Tag(
+            json.get("tag")?.as_str()?.to_owned(),
+            amount,
+        )),
         _ => None,
     }
 }
@@ -462,14 +480,22 @@ fn parse(host: &dyn Host, id: &str, kind: Kind, json: &Value) -> Option<Recipe> 
     }
     let mut results = Vec::new();
     let mut fluid_results = Vec::new();
-    for result in json.get("results").and_then(Value::as_array).into_iter().flatten() {
+    for result in json
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let Some(amount) = result.get("amount").and_then(Value::as_i64) {
             fluid_results.push((result.get("id")?.as_str()?.to_owned(), amount as i32));
             continue;
         }
         // `recipe_result` reads only `id`, `count` and `components`: `chance` is Create's.
         let mut plain = result.as_object()?.clone();
-        let chance = plain.remove("chance").and_then(|c| c.as_f64()).unwrap_or(1.0) as f32;
+        let chance = plain
+            .remove("chance")
+            .and_then(|c| c.as_f64())
+            .unwrap_or(1.0) as f32;
         let stack = host.recipe_result(&Value::Object(plain))?;
         results.push(Output { stack, chance });
     }
@@ -480,8 +506,15 @@ fn parse(host: &dyn Host, id: &str, kind: Kind, json: &Value) -> Option<Recipe> 
         fluids,
         results,
         fluid_results,
-        processing_time: json.get("processing_time").and_then(Value::as_i64).unwrap_or(0) as i32,
-        heat: HeatCondition::from_name(json.get("heat_requirement").and_then(Value::as_str).unwrap_or("")),
+        processing_time: json
+            .get("processing_time")
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as i32,
+        heat: HeatCondition::from_name(
+            json.get("heat_requirement")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+        ),
     })
 }
 
@@ -509,7 +542,9 @@ fn from_crafting(host: &dyn Host, id: &str, json: &Value) -> Option<Recipe> {
     let mut cells: Vec<Option<Ingredient>> = Vec::new();
     if shapeless {
         for entry in json.get("ingredients")?.as_array()? {
-            cells.push(Some(host.recipe_ingredient(&crate::recipes::modern_ingredient(entry))?));
+            cells.push(Some(
+                host.recipe_ingredient(&crate::recipes::modern_ingredient(entry))?,
+            ));
         }
     } else {
         let key = json.get("key")?.as_object()?;
@@ -517,15 +552,17 @@ fn from_crafting(host: &dyn Host, id: &str, json: &Value) -> Option<Recipe> {
             for c in row.as_str()?.chars() {
                 cells.push(match c {
                     ' ' => None,
-                    c => Some(
-                        host.recipe_ingredient(&crate::recipes::modern_ingredient(key.get(&c.to_string())?))?,
-                    ),
+                    c => Some(host.recipe_ingredient(&crate::recipes::modern_ingredient(
+                        key.get(&c.to_string())?,
+                    ))?),
                 });
             }
         }
     }
-    let lists: Vec<Vec<String>> =
-        cells.iter().map(|cell| cell.as_ref().map(item_list).unwrap_or_default()).collect();
+    let lists: Vec<Vec<String>> = cells
+        .iter()
+        .map(|cell| cell.as_ref().map(item_list).unwrap_or_default())
+        .collect();
     let kind = if vanilla_recipes::press_takes(&lists, id) {
         Kind::Compacting
     } else if vanilla_recipes::mixer_takes(shapeless, &lists, id) {
@@ -537,7 +574,11 @@ fn from_crafting(host: &dyn Host, id: &str, json: &Value) -> Option<Recipe> {
     Some(Recipe {
         id: id.to_owned(),
         kind,
-        ingredients: cells.into_iter().flatten().map(ItemIngredient::Plain).collect(),
+        ingredients: cells
+            .into_iter()
+            .flatten()
+            .map(ItemIngredient::Plain)
+            .collect(),
         fluids: Vec::new(),
         results: vec![Output { stack, chance: 1.0 }],
         fluid_results: Vec::new(),
@@ -554,14 +595,20 @@ static CRAFTING_RECIPES: Mutex<CraftingCache> = Mutex::new(None);
 fn crafting_recipes(host: &dyn Host) -> Arc<Vec<Recipe>> {
     let table = host.recipes_of_type(CRAFTING);
     let key = (table.as_ptr() as usize, table.len());
-    let mut cache = CRAFTING_RECIPES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = CRAFTING_RECIPES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((ptr, len, found)) = cache.as_ref()
         && (*ptr, *len) == key
     {
         return Arc::clone(found);
     }
-    let found: Arc<Vec<Recipe>> =
-        Arc::new(table.iter().filter_map(|recipe| from_crafting(host, &recipe.id, &recipe.json)).collect());
+    let found: Arc<Vec<Recipe>> = Arc::new(
+        table
+            .iter()
+            .filter_map(|recipe| from_crafting(host, &recipe.id, &recipe.json))
+            .collect(),
+    );
     *cache = Some((key.0, key.1, Arc::clone(&found)));
     found
 }
@@ -573,7 +620,10 @@ static POTION_RECIPES: Mutex<PotionCache> = Mutex::new(None);
 fn strings(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::String(one)) => vec![one.clone()],
-        Some(Value::Array(many)) => many.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        Some(Value::Array(many)) => many
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -584,7 +634,9 @@ fn brew_items(host: &dyn Host, names: Vec<String>) -> Vec<String> {
         return Vec::new();
     }
     let json = Value::Array(names.into_iter().map(Value::String).collect());
-    host.recipe_ingredient(&json).map(|ingredient| item_list(&ingredient)).unwrap_or_default()
+    host.recipe_ingredient(&json)
+        .map(|ingredient| item_list(&ingredient))
+        .unwrap_or_default()
 }
 
 /// A `minecraft:potion_contents` of a recipe: a potion id, or an object with `potion` (an output) or `potions` (an
@@ -603,7 +655,11 @@ fn read_brew(host: &dyn Host, json: &Value) -> Option<Brew> {
     let input = json.get("input")?;
     let output = json.get("output")?;
     let potion_contents = |value: &Value| {
-        contents_potions(value.get("potion_contents").or_else(|| value.get("components")?.get("minecraft:potion_contents")))
+        contents_potions(
+            value
+                .get("potion_contents")
+                .or_else(|| value.get("components")?.get("minecraft:potion_contents")),
+        )
     };
     Some(Brew {
         input_items: brew_items(host, strings(input.get("item"))),
@@ -619,13 +675,18 @@ fn read_brew(host: &dyn Host, json: &Value) -> Option<Brew> {
 fn potion_recipes(host: &dyn Host) -> Arc<Vec<Recipe>> {
     let table = host.recipes_of_type(BREWING);
     let key = (table.as_ptr() as usize, table.len());
-    let mut cache = POTION_RECIPES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = POTION_RECIPES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((ptr, len, found)) = cache.as_ref()
         && (*ptr, *len) == key
     {
         return Arc::clone(found);
     }
-    let brews: Vec<Brew> = table.iter().filter_map(|recipe| read_brew(host, &recipe.json)).collect();
+    let brews: Vec<Brew> = table
+        .iter()
+        .filter_map(|recipe| read_brew(host, &recipe.json))
+        .collect();
     let found: Arc<Vec<Recipe>> = Arc::new(
         potion_mixing::mixes(&brews)
             .into_iter()
@@ -657,7 +718,12 @@ pub(crate) fn recipes(host: &dyn Host, kind: Kind) -> Vec<Recipe> {
         .iter()
         .filter_map(|recipe| parse(host, &recipe.id, kind, &recipe.json))
         .collect();
-    all.extend(crafting_recipes(host).iter().filter(|recipe| recipe.kind == kind).cloned());
+    all.extend(
+        crafting_recipes(host)
+            .iter()
+            .filter(|recipe| recipe.kind == kind)
+            .cloned(),
+    );
     // `MechanicalMixerBlockEntity.getMatchingRecipes`: the brewing mixes come after, for the mixer only.
     if kind == Kind::Mixing {
         all.extend(potion_recipes(host).iter().cloned());
@@ -675,8 +741,18 @@ pub(crate) fn recipe_by_id(host: &dyn Host, id: &str) -> Option<Recipe> {
                 .find(|recipe| recipe.id == id)
                 .and_then(|recipe| parse(host, &recipe.id, kind, &recipe.json))
         })
-        .or_else(|| crafting_recipes(host).iter().find(|recipe| recipe.id == id).cloned())
-        .or_else(|| potion_recipes(host).iter().find(|recipe| recipe.id == id).cloned())
+        .or_else(|| {
+            crafting_recipes(host)
+                .iter()
+                .find(|recipe| recipe.id == id)
+                .cloned()
+        })
+        .or_else(|| {
+            potion_recipes(host)
+                .iter()
+                .find(|recipe| recipe.id == id)
+                .cloned()
+        })
 }
 
 fn max_stack(host: &dyn Host, stack: &ItemStack) -> u32 {
@@ -786,14 +862,21 @@ fn plan(
     }
     let mut next = contents.clone();
     // Items.
-    let counts: Vec<u32> = next.items.iter().map(|s| s.as_ref().map_or(0, |s| s.count)).collect();
+    let counts: Vec<u32> = next
+        .items
+        .iter()
+        .map(|s| s.as_ref().map_or(0, |s| s.count))
+        .collect();
     let matrix: Vec<Vec<bool>> = recipe
         .ingredients
         .iter()
         .map(|ingredient| {
             next.items
                 .iter()
-                .map(|slot| slot.as_ref().is_some_and(|stack| ingredient.test(host, stack)))
+                .map(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|stack| ingredient.test(host, stack))
+                })
                 .collect()
         })
         .collect();
@@ -840,8 +923,16 @@ fn plan(
         }
     }
     // Results.
-    let items: Vec<ItemStack> = rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
-    if !accept_outputs(host, &mut next, facing, &items, &recipe.fluid_results, target_has_tank) {
+    let items: Vec<ItemStack> =
+        rolled.unwrap_or_else(|| recipe.results.iter().map(|o| o.stack.clone()).collect());
+    if !accept_outputs(
+        host,
+        &mut next,
+        facing,
+        &items,
+        &recipe.fluid_results,
+        target_has_tank,
+    ) {
         return None;
     }
     Some(next)
@@ -911,7 +1002,15 @@ pub(crate) fn apply(host: &mut dyn Host, basin: Pos, recipe: &Recipe) -> bool {
             rolled.push(output.stack.clone());
         }
     }
-    let Some(next) = plan(host, &contents, recipe, heat, facing, has_tank, Some(rolled)) else {
+    let Some(next) = plan(
+        host,
+        &contents,
+        recipe,
+        heat,
+        facing,
+        has_tank,
+        Some(rolled),
+    ) else {
         return false;
     };
     host.change_mod_block_entity(basin, &mut |entity| next.write_to(entity));
@@ -973,7 +1072,10 @@ fn write_spout(nbt: &mut Compound, spout: &Spout) {
         Some(dir) => nbt.insert(PREFERRED.into(), upper(dir)),
         None => util::remove(nbt, PREFERRED),
     };
-    nbt.insert(DISABLED.into(), Tag::List(spout.disabled.iter().map(|d| upper(*d)).collect()));
+    nbt.insert(
+        DISABLED.into(),
+        Tag::List(spout.disabled.iter().map(|d| upper(*d)).collect()),
+    );
 }
 
 /// `BasinBlockEntity.updateSpoutput`: picks the side and, when it is a side, sends what the output
@@ -997,7 +1099,9 @@ fn update_spout(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) -> b
     }
     let target = add(add(pos, [0, -1, 0]), facing.normal());
     let dimension = host.dimension();
-    let has_tank = host.fluid_tanks_mut(dimension, target, util::direction(facing.opposite())).is_some();
+    let has_tank = host
+        .fluid_tanks_mut(dimension, target, util::direction(facing.opposite()))
+        .is_some();
     if has_tank {
         for tank in &mut contents.tanks[2..TANKS] {
             if let (Some(fluid), true) = (tank.fluid.take(), tank.amount > 0) {
@@ -1120,7 +1224,9 @@ fn clear_overflow(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) ->
     if update {
         let items = util::stacks_tag(&kept_items);
         entity.nbt.insert(OVERFLOW.into(), items);
-        entity.nbt.insert(FLUID_OVERFLOW.into(), fluid_stacks_tag(&kept_fluids));
+        entity
+            .nbt
+            .insert(FLUID_OVERFLOW.into(), fluid_stacks_tag(&kept_fluids));
     }
     update
 }
@@ -1128,7 +1234,11 @@ fn clear_overflow(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) ->
 // --- items from above ---------------------------------------------------------------------------------
 
 /// `ItemHandlerHelper.insertItem` into the input slots with `BasinInventory.insertItem`'s policy.
-fn insert_input(host: &dyn Host, items: &mut [Option<ItemStack>], mut stack: ItemStack) -> ItemStack {
+fn insert_input(
+    host: &dyn Host,
+    items: &mut [Option<ItemStack>],
+    mut stack: ItemStack,
+) -> ItemStack {
     for slot in 0..INPUT_SLOTS {
         if stack.count == 0 {
             break;
@@ -1171,7 +1281,8 @@ fn pick_up(host: &mut dyn Host, pos: Pos, items: &mut [Option<ItemStack>]) -> bo
     let mut changed = false;
     for item in host.item_entities(dimension, [x, y, z], [x + 1.0, y + 1.0, z + 1.0]) {
         let [px, py, pz] = item.position;
-        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py) {
+        if !(x..x + 1.0).contains(&px) || !(z..z + 1.0).contains(&pz) || !(y..y + 1.0).contains(&py)
+        {
             continue;
         }
         let on_ground = host
@@ -1219,7 +1330,9 @@ fn room_for(host: &mut dyn Host, pos: Pos, fluid: &str) -> i32 {
 fn use_bucket(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) -> bool {
     let item = &*stack.item;
     if let Some((_, fluid)) = BUCKETS.iter().find(|(bucket, _)| *bucket == item) {
-        if room_for(host, pos, fluid) < BUCKET || host.fluid_insert(pos, Direction::Up, fluid, BUCKET) != 0 {
+        if room_for(host, pos, fluid) < BUCKET
+            || host.fluid_insert(pos, Direction::Up, fluid, BUCKET) != 0
+        {
             return false;
         }
         if !creative && stack.extra.is_none() && host.take_items(item, 1) == 1 {
@@ -1243,7 +1356,10 @@ fn use_bucket(host: &mut dyn Host, pos: Pos, stack: &ItemStack, creative: bool) 
         let Some(tanks) = host.fluid_tanks_mut(dimension, pos, Direction::Up) else {
             return false;
         };
-        let Some(first) = tanks.iter().find(|t| t.can_drain && t.fluid.is_some() && t.amount > 0) else {
+        let Some(first) = tanks
+            .iter()
+            .find(|t| t.can_drain && t.fluid.is_some() && t.amount > 0)
+        else {
             return false;
         };
         let fluid = first.fluid.clone().unwrap_or_default();
@@ -1378,7 +1494,13 @@ fn draw_fluids(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, tanks
                 uv: None,
             });
             let [x0, y0, z0, x1, y1, z1] = bounds.map(|v| v * 16.0);
-            host.draw_cube(draw, [x0, y0, z0], [x1, y1, z1], [face; 6], fluid_tint(fluid));
+            host.draw_cube(
+                draw,
+                [x0, y0, z0],
+                [x1, y1, z1],
+                [face; 6],
+                fluid_tint(fluid),
+            );
         }
         x_min = x_max;
     }
@@ -1395,7 +1517,11 @@ fn draw_output(
     pos: [i32; 3],
 ) -> bool {
     let stacks = util::stacks_of(nbt, VISUALIZED);
-    let Some(facing) = host.block_state_property(state, "facing").as_deref().and_then(Dir::from_name) else {
+    let Some(facing) = host
+        .block_state_property(state, "facing")
+        .as_deref()
+        .and_then(Dir::from_name)
+    else {
         return false;
     };
     if stacks.is_empty() {
@@ -1404,7 +1530,8 @@ fn draw_output(
     // A scene counts its own ticks (`Since` is one of them).
     let scene = crate::float(nbt, crate::ponder::TICK);
     let now = scene.unwrap_or(draw.game_time as f32 + draw.partial);
-    let Some(progress) = rules_output::progress(now - util::long(nbt, VISUALIZED_SINCE) as f32) else {
+    let Some(progress) = rules_output::progress(now - util::long(nbt, VISUALIZED_SINCE) as f32)
+    else {
         return false;
     };
     let facing_pos = util::add(pos, facing.normal());
@@ -1460,9 +1587,17 @@ fn draw_items(
         // Create counts `itemCount` down from the number of stacks.
         let n = (count - index) as f32;
         let angle = partition * n;
-        let base = if count == 1 { [0.0, level, 0.0] } else { [0.125, level, 0.0] };
+        let base = if count == 1 {
+            [0.0, level, 0.0]
+        } else {
+            [0.125, level, 0.0]
+        };
         let (sin, cos) = angle.to_radians().sin_cos();
-        let at = [base[0] * cos + base[2] * sin, base[1], -base[0] * sin + base[2] * cos];
+        let at = [
+            base[0] * cos + base[2] * sin,
+            base[1],
+            -base[0] * sin + base[2] * cos,
+        ];
         draw.push();
         draw.translate(at);
         draw.rotate_about([0.0, 1.0, 0.0], angle + 35.0, [0.0; 3]);
@@ -1522,10 +1657,9 @@ impl Hooks for Basin {
         let mut items = event.entity.items.clone();
         items.resize(SLOTS, None);
         let empty: Vec<bool> = items[..INPUT_SLOTS].iter().map(Option::is_none).collect();
-        let same_elsewhere = items[..INPUT_SLOTS]
-            .iter()
-            .enumerate()
-            .any(|(i, s)| i != event.slot && s.as_ref().is_some_and(|s| util::same_item(s, event.stack)));
+        let same_elsewhere = items[..INPUT_SLOTS].iter().enumerate().any(|(i, s)| {
+            i != event.slot && s.as_ref().is_some_and(|s| util::same_item(s, event.stack))
+        });
         if rules::may_insert_input(event.slot, &empty, same_elsewhere) {
             Flow::Continue
         } else {
@@ -1566,7 +1700,10 @@ impl Hooks for Basin {
                     util::boolean(&mixer.nbt, "Running") && util::int(&mixer.nbt, "Ticks") <= 20
                 });
             if util::boolean(&event.entity.nbt, MOVING) != moving {
-                event.entity.nbt.insert(MOVING.into(), Tag::Byte(i8::from(moving)));
+                event
+                    .entity
+                    .nbt
+                    .insert(MOVING.into(), Tag::Byte(i8::from(moving)));
                 sync = true;
             }
         }
@@ -1577,7 +1714,9 @@ impl Hooks for Basin {
             util::boolean(&event.entity.nbt, MOVING).hash(&mut hasher);
             hasher.finish()
         };
-        let mut sent = SENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sent = SENT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let map = sent.get_or_insert_with(HashMap::new);
         if map.get(&pos) != Some(&drawn) {
             map.insert(pos, drawn);
@@ -1589,14 +1728,20 @@ impl Hooks for Basin {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let entity = event.entity;
         let mut tag = Compound::new();
         tag.insert(FLUIDS.into(), tanks_tag(&read_tanks(&entity.nbt)));
-        tag.insert(MOVING.into(), Tag::Byte(i8::from(util::boolean(&entity.nbt, MOVING))));
+        tag.insert(
+            MOVING.into(),
+            Tag::Byte(i8::from(util::boolean(&entity.nbt, MOVING))),
+        );
         tag.insert(DRAWN.into(), util::stacks_tag(&drawn_items(entity)));
         Some(tag)
     }
@@ -1610,7 +1755,11 @@ impl Hooks for Basin {
         let items = util::stacks_of(&event.entity.nbt, DRAWN);
         let moving = util::boolean(&event.entity.nbt, MOVING);
         let [x, y, z] = event.pos;
-        let seed = (x.wrapping_mul(31).wrapping_add(y).wrapping_mul(31).wrapping_add(z)) as u32;
+        let seed = (x
+            .wrapping_mul(31)
+            .wrapping_add(y)
+            .wrapping_mul(31)
+            .wrapping_add(z)) as u32;
         let draw = &mut *event.draw;
         let top = draw_fluids(host, draw, &tanks);
         draw_items(host, draw, &items, top, seed, moving);
@@ -1638,7 +1787,10 @@ impl Hooks for Basin {
         let main = host.player_equipment(uuid, EquipmentSlot::MainHand);
         // Sneaking with anything in a hand skips the block's own use.
         if player.sneaking
-            && (main.is_some() || host.player_equipment(uuid, EquipmentSlot::OffHand).is_some())
+            && (main.is_some()
+                || host
+                    .player_equipment(uuid, EquipmentSlot::OffHand)
+                    .is_some())
         {
             return Flow::Continue;
         }
@@ -1679,7 +1831,13 @@ impl Hooks for Basin {
             }
         }
         if success {
-            host.play_sound("minecraft:entity.item.pickup", util::centre(pos), 7, 0.2, 1.0 + (util::random() % 1000) as f32 / 1000.0);
+            host.play_sound(
+                "minecraft:entity.item.pickup",
+                util::centre(pos),
+                7,
+                0.2,
+                1.0 + (util::random() % 1000) as f32 / 1000.0,
+            );
         }
         notify_removed(host, pos);
         host.block_entity_sync(pos);
@@ -1731,9 +1889,15 @@ mod tests {
     #[test]
     fn tanks_round_trip_through_their_list() {
         let tanks = vec![
-            Tank { fluid: Some("minecraft:water".into()), amount: 250 },
+            Tank {
+                fluid: Some("minecraft:water".into()),
+                amount: 250,
+            },
             Tank::default(),
-            Tank { fluid: Some("create:honey".into()), amount: 1000 },
+            Tank {
+                fluid: Some("create:honey".into()),
+                amount: 1000,
+            },
             Tank::default(),
         ];
         let mut nbt = Compound::new();

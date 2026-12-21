@@ -41,7 +41,11 @@ pub(super) fn received(
         .iter()
         .map(|(p, f)| {
             let best = (transmitters.iter())
-                .filter(|(q, g, _)| g == f && (0..3).map(|i| i64::from(p[i] - q[i]).pow(2)).sum::<i64>() < RANGE * RANGE)
+                .filter(|(q, g, _)| {
+                    g == f
+                        && (0..3).map(|i| i64::from(p[i] - q[i]).pow(2)).sum::<i64>()
+                            < RANGE * RANGE
+                })
                 .map(|(_, _, n)| *n)
                 .max()
                 .unwrap_or(0);
@@ -51,7 +55,11 @@ pub(super) fn received(
 }
 
 /// The signal a link gives toward `direction` (vanilla's), `direct` through the block it is on.
-pub(super) fn signal(property: impl Fn(&str) -> Option<String>, direction: Dir, direct: bool) -> i32 {
+pub(super) fn signal(
+    property: impl Fn(&str) -> Option<String>,
+    direction: Dir,
+    direct: bool,
+) -> i32 {
     if property("receiver").as_deref() != Some("true") {
         return 0;
     }
@@ -82,12 +90,17 @@ impl super::super::Game<'_> {
         }
         let dimension = self.native_dimension();
         let links: Vec<([i32; 3], Dir, Frequency)> = super::OWNERS.with_borrow_mut(|owners| {
-            let Some(o) = owners.get_mut(dimension) else { return Vec::new() };
+            let Some(o) = owners.get_mut(dimension) else {
+                return Vec::new();
+            };
             let parts = &o.index.parts;
-            o.links.retain(|p, _| matches!(parts.get(p), Some(Part::Link(_))));
+            o.links
+                .retain(|p, _| matches!(parts.get(p), Some(Part::Link(_))));
             (parts.iter())
                 .filter_map(|(p, part)| match *part {
-                    Part::Link(facing) => Some((*p, facing, o.links.get(p).cloned().unwrap_or_default())),
+                    Part::Link(facing) => {
+                        Some((*p, facing, o.links.get(p).cloned().unwrap_or_default()))
+                    }
                     _ => None,
                 })
                 .collect()
@@ -125,7 +138,10 @@ impl super::super::Game<'_> {
         for (p, power) in received(&transmitters, &receivers) {
             let value = power.to_string();
             if self.native_block_property(p, "power").as_deref() != Some(value.as_str()) {
-                self.tachyon_redstone_set(p, &[("power", value), ("powered", (power > 0).to_string())]);
+                self.tachyon_redstone_set(
+                    p,
+                    &[("power", value), ("powered", (power > 0).to_string())],
+                );
             }
         }
     }
@@ -133,16 +149,28 @@ impl super::super::Game<'_> {
     /// A use of a link: a sneaking one with an empty hand swaps its mode, one with an item sets
     /// its frequency.
     pub(super) fn tachyon_use_link(&mut self, pos: [i32; 3], sneaking: bool) -> bool {
-        let held = self.held().map(|s| s.item.to_string()).filter(|i| i != "minecraft:air");
+        let held = self
+            .held()
+            .map(|s| s.item.to_string())
+            .filter(|i| i != "minecraft:air");
         let dimension = self.native_dimension();
         match held {
             None if sneaking => {
-                let receiver = self.native_block_property(pos, "receiver").as_deref() == Some("true");
+                let receiver =
+                    self.native_block_property(pos, "receiver").as_deref() == Some("true");
                 self.tachyon_redstone_set(
                     pos,
-                    &[("receiver", (!receiver).to_string()), ("power", "0".into()), ("powered", "false".into())],
+                    &[
+                        ("receiver", (!receiver).to_string()),
+                        ("power", "0".into()),
+                        ("powered", "false".into()),
+                    ],
                 );
-                self.native_chat(if receiver { "Redstone Link: transmitter" } else { "Redstone Link: receiver" });
+                self.native_chat(if receiver {
+                    "Redstone Link: transmitter"
+                } else {
+                    "Redstone Link: receiver"
+                });
                 true
             }
             Some(item) => {
@@ -153,8 +181,18 @@ impl super::super::Game<'_> {
                     o.mills_changed = true;
                     f
                 });
-                let name = |i: &str| if i.is_empty() { "(empty)".to_owned() } else { self.tachyon_item_name(i) };
-                self.native_chat(&format!("Redstone Link: {} + {}", name(&frequency.0), name(&frequency.1)));
+                let name = |i: &str| {
+                    if i.is_empty() {
+                        "(empty)".to_owned()
+                    } else {
+                        self.tachyon_item_name(i)
+                    }
+                };
+                self.native_chat(&format!(
+                    "Redstone Link: {} + {}",
+                    name(&frequency.0),
+                    name(&frequency.1)
+                ));
                 true
             }
             None => false,
@@ -168,12 +206,31 @@ mod tests {
 
     #[test]
     fn links_of_a_frequency_carry_the_strongest_in_range() {
-        let f = Frequency::default().with("minecraft:stone").with("minecraft:dirt");
-        assert_eq!(f, Frequency("minecraft:stone".into(), "minecraft:dirt".into()));
-        assert_eq!(f.with("minecraft:sand"), Frequency("minecraft:sand".into(), String::new()));
+        let f = Frequency::default()
+            .with("minecraft:stone")
+            .with("minecraft:dirt");
+        assert_eq!(
+            f,
+            Frequency("minecraft:stone".into(), "minecraft:dirt".into())
+        );
+        assert_eq!(
+            f.with("minecraft:sand"),
+            Frequency("minecraft:sand".into(), String::new())
+        );
         let empty = Frequency::default();
-        let t = [([0, 0, 0], f.clone(), 7), ([10, 0, 0], f.clone(), 12), ([0, 0, 0], empty.clone(), 3)];
-        let r = received(&t, &[([5, 0, 0], f.clone()), ([300, 0, 0], f.clone()), ([1, 1, 1], empty.clone())]);
+        let t = [
+            ([0, 0, 0], f.clone(), 7),
+            ([10, 0, 0], f.clone(), 12),
+            ([0, 0, 0], empty.clone(), 3),
+        ];
+        let r = received(
+            &t,
+            &[
+                ([5, 0, 0], f.clone()),
+                ([300, 0, 0], f.clone()),
+                ([1, 1, 1], empty.clone()),
+            ],
+        );
         assert_eq!(r[&[5, 0, 0]], 12);
         assert_eq!(r[&[300, 0, 0]], 0);
         assert_eq!(r[&[1, 1, 1]], 3);

@@ -178,7 +178,11 @@ fn archive(
             .map_err(|_| "Not a zip: a world, a pack or a mod comes as one.".to_owned())
     };
     let zip = open()?;
-    let names: Vec<String> = zip.file_names().filter_map(Result::ok).map(|n| n.into_owned()).collect();
+    let names: Vec<String> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .map(|n| n.into_owned())
+        .collect();
     drop(zip);
     // The folder holding `marker`: "" at the top, or "<folder>/" one level down.
     let prefix = |marker: &str| -> Option<String> {
@@ -410,7 +414,11 @@ mod tests {
         let got = import(&jar, "create-6.0.jar", &home, &|_| {}).unwrap();
         assert_eq!(got.what, Kind::Mod);
         let target = home.join(horizon_client::mod_list::DIR).join("create");
-        assert!(!target.join("data/create/horizon/item/mechanical_saw.json").exists());
+        assert!(
+            !target
+                .join("data/create/horizon/item/mechanical_saw.json")
+                .exists()
+        );
         let package = horizon_mod_package::Package::read(&target).unwrap();
         horizon_mod_package::Content::read(&target, &package.manifest).unwrap();
         let decl: serde_json::Value = serde_json::from_slice(

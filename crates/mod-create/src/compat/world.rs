@@ -16,37 +16,70 @@ fn create() -> &'static dyn Hooks {
 static PLAYERS: Mutex<Option<HashMap<u32, u128>>> = Mutex::new(None);
 
 fn remember_player(entity: u32, uuid: u128) {
-    PLAYERS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(HashMap::new).insert(entity, uuid);
+    PLAYERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new)
+        .insert(entity, uuid);
 }
 
 fn player_uuid(entity: i32) -> Option<u128> {
     let entity = u32::try_from(entity).ok()?;
-    PLAYERS.lock().unwrap_or_else(PoisonError::into_inner).as_ref()?.get(&entity).copied()
+    PLAYERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()?
+        .get(&entity)
+        .copied()
 }
 
 // --- breaking and placing -----------------------------------------------------------------------------------
 
 /// `Hooks::break_block` (NeoForge's `BlockEvent.BreakEvent`, a player breaking a block): the old `destroy_block`.
-pub fn break_block(host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
-    let mut old = DestroyBlockEvent { pos: event.pos, state: event.state.into() };
+pub fn break_block(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::BreakBlockEvent<'_>,
+) -> mod_api::Flow {
+    let mut old = DestroyBlockEvent {
+        pos: event.pos,
+        state: event.state.into(),
+    };
     create().destroy_block(&mut Adapter::Server(host), &mut old)
 }
 
 /// `ItemPart::on_block_placed_by`: the block is in the world (the old `place_block` ran after placing, and the
 /// modules read and change the placed block), with the pre-shrink stack.
-pub fn on_block_placed_by(host: &mut dyn ServerHost, event: &mut mod_api::OnBlockPlacedByEvent<'_>) {
-    let Some(stack) = stack_old(&*host, event.stack) else { return };
-    let mut old = PlaceBlockEvent { stack: &stack, pos: event.pos, state: event.state.into() };
+pub fn on_block_placed_by(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::OnBlockPlacedByEvent<'_>,
+) {
+    let Some(stack) = stack_old(&*host, event.stack) else {
+        return;
+    };
+    let mut old = PlaceBlockEvent {
+        stack: &stack,
+        pos: event.pos,
+        state: event.state.into(),
+    };
     create().place_block(&mut Adapter::Server(host), &mut old);
 }
 
 /// `Hooks::entity_place`: a block any placer sets, before it is written. Create's own blocks are told through
 /// `on_block_placed_by` (above), so only the others go on, to the Wand of Symmetry (play-test 2026-12-08: placed
 /// planks were never mirrored).
-pub fn entity_place(host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
-    let Some(text) = host.block_state_string(event.state) else { return mod_api::Flow::Continue };
+pub fn entity_place(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::EntityPlaceEvent,
+) -> mod_api::Flow {
+    let Some(text) = host.block_state_string(event.state) else {
+        return mod_api::Flow::Continue;
+    };
     if !text.starts_with("create:") {
-        crate::machines::symmetry_wand::placed_other(&mut Adapter::Server(host), [event.pos.x, event.pos.y, event.pos.z], &text);
+        crate::machines::symmetry_wand::placed_other(
+            &mut Adapter::Server(host),
+            [event.pos.x, event.pos.y, event.pos.z],
+            &text,
+        );
     }
     mod_api::Flow::Continue
 }
@@ -63,7 +96,12 @@ pub fn entity_interact(
         },
         None => None,
     };
-    let mut old = InteractEntityEvent { entity: event.entity, kind: event.kind, stack: stack.as_ref(), main_hand: matches!(event.hand, mod_api::Hand::Main) };
+    let mut old = InteractEntityEvent {
+        entity: event.entity,
+        kind: event.kind,
+        stack: stack.as_ref(),
+        main_hand: matches!(event.hand, mod_api::Hand::Main),
+    };
     match with_side(host, |adapter| create().interact_entity(adapter, &mut old)) {
         Flow::Continue => None,
         _ => Some(mod_api::InteractionResult::Success),
@@ -81,14 +119,23 @@ pub fn player_tick_pre(host: HostSide<'_>, event: &mut mod_api::PlayerTickPreEve
     with_side(host, |adapter| create().player_tick(adapter, &mut old));
 }
 
-pub fn entity_tick_listened(host: &mut dyn ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
-    let mut old = EntityTickListenedEvent { listened: event.listened };
+pub fn entity_tick_listened(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::EntityTickListenedEvent,
+) {
+    let mut old = EntityTickListenedEvent {
+        listened: event.listened,
+    };
     create().entity_tick_listened(&mut Adapter::Server(host), &mut old);
     event.listened = old.listened;
 }
 
 pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
-    let mut old = EntityTickPostEvent { dimension: event.dimension, entity: event.entity, kind: event.kind };
+    let mut old = EntityTickPostEvent {
+        dimension: event.dimension,
+        entity: event.entity,
+        kind: event.kind,
+    };
     create().entity_tick_post(&mut Adapter::Server(host), &mut old);
 }
 
@@ -141,13 +188,19 @@ pub fn living_knockback(event: &mut mod_api::LivingKnockbackEvent<'_>) -> mod_ap
     flow
 }
 
-pub fn hears_projectile_impacts(host: &dyn mod_api::Host, event: &mut mod_api::HearsProjectileImpactsEvent) {
+pub fn hears_projectile_impacts(
+    host: &dyn mod_api::Host,
+    event: &mut mod_api::HearsProjectileImpactsEvent,
+) {
     let mut old = HearsProjectileImpactsEvent { hears: event.hears };
     create().hears_projectile_impacts(&Adapter::Base(host), &mut old);
     event.hears = old.hears;
 }
 
-pub fn projectile_impact(host: &mut dyn ServerHost, event: &mut mod_api::ProjectileImpactEvent<'_>) -> mod_api::Flow {
+pub fn projectile_impact(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::ProjectileImpactEvent<'_>,
+) -> mod_api::Flow {
     let mut old = ProjectileImpactEvent {
         dimension: event.dimension,
         projectile: event.projectile,
@@ -166,7 +219,10 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &mut mod_api::Project
 
 /// `Hooks::loot_drops`: the modules add to or change the drops of a table.
 pub fn loot_drops(host: &mut dyn ServerHost, event: &mut mod_api::LootDropsEvent<'_>) {
-    let tool = event.context.tool.and_then(|stack| stack_old(&*host, stack));
+    let tool = event
+        .context
+        .tool
+        .and_then(|stack| stack_old(&*host, stack));
     let context = NativeLootDrops {
         table: event.context.table,
         dimension: event.context.dimension,
@@ -181,7 +237,10 @@ pub fn loot_drops(host: &mut dyn ServerHost, event: &mut mod_api::LootDropsEvent
     let slots: Vec<Option<mod_api::ItemStack>> = event.drops.iter().cloned().map(Some).collect();
     let mut drops: Vec<ItemStack> = items_old(&*host, &slots).into_iter().flatten().collect();
     let before = drops.clone();
-    let mut old = LootDropsEvent { context: &context, drops: &mut drops };
+    let mut old = LootDropsEvent {
+        context: &context,
+        drops: &mut drops,
+    };
     create().loot_drops(&mut Adapter::Server(&mut *host), &mut old);
     if drops != before {
         let slots: Vec<Option<ItemStack>> = drops.iter().cloned().map(Some).collect();
@@ -211,7 +270,10 @@ pub fn menu_closed(host: &mut dyn ServerHost, event: &mut mod_api::MenuClosedEve
     if let Some(view) = menu_input::closed(event.window) {
         menu_input::closed_to_modules(host, event, view);
     }
-    let mut old = MenuClosedEvent { uuid: event.uuid, window: event.window };
+    let mut old = MenuClosedEvent {
+        uuid: event.uuid,
+        window: event.window,
+    };
     create().menu_closed(&mut Adapter::Server(host), &mut old);
 }
 
@@ -230,25 +292,39 @@ static USAGES: Mutex<Vec<Vec<Word>>> = Mutex::new(Vec::new());
 fn words_of(usage: &str) -> Vec<Word> {
     usage
         .split_whitespace()
-        .map(|word| match word.strip_prefix('<').or_else(|| word.strip_prefix('[')) {
-            Some(argument) => {
-                Word::Argument(argument.split(':').next().unwrap_or("").trim_end_matches([']', '>']).to_owned())
-            }
-            None => Word::Literal(word.to_owned()),
-        })
+        .map(
+            |word| match word.strip_prefix('<').or_else(|| word.strip_prefix('[')) {
+                Some(argument) => Word::Argument(
+                    argument
+                        .split(':')
+                        .next()
+                        .unwrap_or("")
+                        .trim_end_matches([']', '>'])
+                        .to_owned(),
+                ),
+                None => Word::Literal(word.to_owned()),
+            },
+        )
         .collect()
 }
 
 /// `Hooks::register_commands`: the old modules' usages, typed commands now.
-pub fn register_commands(host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
+pub fn register_commands(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::RegisterCommandsEvent<'_>,
+) {
     let mut commands: Vec<NativeCommand> = Vec::new();
-    let mut old = RegisterCommandsEvent { commands: &mut commands };
+    let mut old = RegisterCommandsEvent {
+        commands: &mut commands,
+    };
     create().register_commands(&mut Adapter::Server(host), &mut old);
     let mut usages = USAGES.lock().unwrap_or_else(PoisonError::into_inner);
     usages.clear();
     for command in &commands {
         usages.push(words_of(&command.usage));
-        event.commands.push(mod_api::Command::op(&command.usage, command.level));
+        event
+            .commands
+            .push(mod_api::Command::op(&command.usage, command.level));
     }
 }
 
@@ -268,13 +344,36 @@ fn value_text(value: &mod_api::CommandArgumentValue) -> Option<String> {
 fn line_of(command: &mod_api::CommandInvocation) -> Option<String> {
     let usages = USAGES.lock().unwrap_or_else(PoisonError::into_inner);
     let usage = usages.iter().find(|words| {
-        let literals: Vec<&str> =
-            words.iter().filter_map(|w| if let Word::Literal(l) = w { Some(l.as_str()) } else { None }).collect();
-        let arguments: Vec<&str> =
-            words.iter().filter_map(|w| if let Word::Argument(a) = w { Some(a.as_str()) } else { None }).collect();
-        literals == command.literals.iter().map(String::as_str).collect::<Vec<_>>()
+        let literals: Vec<&str> = words
+            .iter()
+            .filter_map(|w| {
+                if let Word::Literal(l) = w {
+                    Some(l.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let arguments: Vec<&str> = words
+            .iter()
+            .filter_map(|w| {
+                if let Word::Argument(a) = w {
+                    Some(a.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        literals
+            == command
+                .literals
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
             && arguments.len() == command.arguments.len()
-            && arguments.iter().all(|name| command.argument(name).is_some())
+            && arguments
+                .iter()
+                .all(|name| command.argument(name).is_some())
     })?;
     let mut line = Vec::new();
     for word in usage {
@@ -287,11 +386,21 @@ fn line_of(command: &mod_api::CommandInvocation) -> Option<String> {
 }
 
 /// `Hooks::run_mod_command`: the old `perform_command`.
-pub fn run_mod_command(host: &mut dyn ServerHost, event: &mut mod_api::RunModCommandEvent<'_>) -> mod_api::Flow {
-    let Some(line) = line_of(event.command) else { return mod_api::Flow::Continue };
+pub fn run_mod_command(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::RunModCommandEvent<'_>,
+) -> mod_api::Flow {
+    let Some(line) = line_of(event.command) else {
+        return mod_api::Flow::Continue;
+    };
     let mut adapter = Adapter::Server(host);
-    let Some(player) = adapter.acting_player() else { return mod_api::Flow::Continue };
-    let mut old = PerformCommandEvent { player: &player, command: &line };
+    let Some(player) = adapter.acting_player() else {
+        return mod_api::Flow::Continue;
+    };
+    let mut old = PerformCommandEvent {
+        player: &player,
+        command: &line,
+    };
     create().perform_command(&mut adapter, &mut old)
 }
 
@@ -318,16 +427,26 @@ fn unframe(bytes: &[u8]) -> Option<(&str, &[u8])> {
 struct Net;
 
 impl IPayloadHandler for Net {
-    fn handle(&self, payload: PayloadBytes, context: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
+    fn handle(
+        &self,
+        payload: PayloadBytes,
+        context: &mut dyn IPayloadContext,
+    ) -> Result<(), PayloadHandleError> {
         let Some((channel, data)) = unframe(&payload.0) else {
-            return Err(PayloadHandleError::Failed("malformed create:net message".to_owned()));
+            return Err(PayloadHandleError::Failed(
+                "malformed create:net message".to_owned(),
+            ));
         };
         let failed = |e: PayloadContextError| PayloadHandleError::Failed(format!("{e:?}"));
         match context.flow() {
             PayloadDirection::ToServer => {
                 let player = context.player().map_err(failed)?.uuid();
                 let host = context.server_host().map_err(failed)?;
-                let mut old = NetFromClientEvent { player, channel, data };
+                let mut old = NetFromClientEvent {
+                    player,
+                    channel,
+                    data,
+                };
                 create().net_from_client(&mut Adapter::Server(host), &mut old);
             }
             _ => {
@@ -344,25 +463,47 @@ impl IPayloadHandler for Net {
 pub fn register_net(r: &mut dyn Registrar) {
     let mut handlers = r.payload_handlers();
     let mut view = handlers.registrar("1");
-    view.play_bidirectional(PayloadId(NET_ID.to_owned()), Arc::new(Net), Some(Arc::new(Net)));
+    view.play_bidirectional(
+        PayloadId(NET_ID.to_owned()),
+        Arc::new(Net),
+        Some(Arc::new(Net)),
+    );
 }
 
 impl Adapter<'_> {
     /// `Host::net_send_to_player`.
-    pub(crate) fn net_to_player(&mut self, player: u128, channel: &str, data: &[u8]) -> Result<(), String> {
-        let Adapter::Server(host) = self else { return Err("not on the server".to_owned()) };
-        let Some(player) = host.player(player) else { return Err("no such player".to_owned()) };
+    pub(crate) fn net_to_player(
+        &mut self,
+        player: u128,
+        channel: &str,
+        data: &[u8],
+    ) -> Result<(), String> {
+        let Adapter::Server(host) = self else {
+            return Err("not on the server".to_owned());
+        };
+        let Some(player) = host.player(player) else {
+            return Err("no such player".to_owned());
+        };
         player
-            .send_payload(&mut **host, &PayloadId(NET_ID.to_owned()), PayloadBytes(frame(channel, data)))
+            .send_payload(
+                &mut **host,
+                &PayloadId(NET_ID.to_owned()),
+                PayloadBytes(frame(channel, data)),
+            )
             .map(drop)
             .map_err(|error| format!("{error:?}"))
     }
 
     /// `Host::net_send_to_server`.
     pub(crate) fn net_to_server(&mut self, channel: &str, data: &[u8]) -> Result<(), String> {
-        let Adapter::ClientMut(host) = self else { return Err("not on a client that can send".to_owned()) };
-        host.send_payload_to_server(&PayloadId(NET_ID.to_owned()), PayloadBytes(frame(channel, data)))
-            .map(drop)
-            .map_err(|error| format!("{error:?}"))
+        let Adapter::ClientMut(host) = self else {
+            return Err("not on a client that can send".to_owned());
+        };
+        host.send_payload_to_server(
+            &PayloadId(NET_ID.to_owned()),
+            PayloadBytes(frame(channel, data)),
+        )
+        .map(drop)
+        .map_err(|error| format!("{error:?}"))
     }
 }

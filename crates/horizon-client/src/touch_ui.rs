@@ -1121,8 +1121,8 @@ fn draw_input_picker_modal(
     for_custom_send: bool,
     mcpe_exclusive: bool,
 ) {
-    use crate::touch::PickerStep;
     use crate::starling_theme::Face;
+    use crate::touch::PickerStep;
     let theme = crate::starling_theme::active_theme();
     let bg_card = theme.bg_solid;
     let bg_hi = theme.surface;
@@ -1397,8 +1397,8 @@ pub fn draw_goy_hud(
     in_menu: bool,
     virtual_mouse: bool,
 ) {
-    use crate::touch::{Control, ControlStyle};
     use crate::starling_theme::{Ui, color};
+    use crate::touch::{Control, ControlStyle};
     crate::touch::set_current_hud_opacity_scale(if tc.editor.is_some() {
         1.0
     } else {
@@ -1522,7 +1522,12 @@ pub fn draw_goy_hud(
     ui.finish();
 }
 
-fn draw_mcpe_custom_plate(ui: &mut crate::starling_theme::Ui, rect: [f32; 4], alpha: f32, pressed: bool) {
+fn draw_mcpe_custom_plate(
+    ui: &mut crate::starling_theme::Ui,
+    rect: [f32; 4],
+    alpha: f32,
+    pressed: bool,
+) {
     let [rx, ry, rw, rh] = rect;
     let a_u8 = (alpha * 255.0).round() as u8;
     ui.rounded(rx, ry, rw, rh, 3.0, rgba(18, 20, 24, a_u8));
@@ -2513,8 +2518,8 @@ impl TouchUi {
         a: &HudAtlas,
         settings: &crate::touch::Settings,
     ) {
-        use crate::touch::ControlStyle;
         use crate::starling_theme::{Face, Icon, Ui, color};
+        use crate::touch::ControlStyle;
         if !settings.show_control_hub {
             return;
         }
@@ -4241,8 +4246,8 @@ pub fn draw_hud_editor(
     profile_name: &str,
     notice: Option<&str>,
 ) {
-    use crate::touch::{Control, ControlStyle, CustomButton, JoystickMoveArea, PickerStep};
     use crate::starling_theme::{Face, Icon, Ui, color};
+    use crate::touch::{Control, ControlStyle, CustomButton, JoystickMoveArea, PickerStep};
     let Some(ed) = &tc.editor else {
         return;
     };
@@ -7880,11 +7885,20 @@ mod tests {
     #[test]
     fn mcpe_extra_keys_leave_a_separate_slot_for_the_control_hub() {
         let mut ui = TouchUi::default();
-        assert!(matches!(ui.action(400.0, 240.0, [50.0, 10.0], false), Some(Action::More)));
+        assert!(matches!(
+            ui.action(400.0, 240.0, [50.0, 10.0], false),
+            Some(Action::More)
+        ));
         assert!(ui.action(400.0, 240.0, [10.0, 10.0], false).is_none());
         ui.expanded = true;
-        assert!(matches!(ui.action(400.0, 240.0, [80.0, 10.0], false), Some(Action::Key(KeyCode::F3))));
-        assert!(matches!(ui.action(400.0, 240.0, [160.0, 30.0], false), Some(Action::Key(KeyCode::F4))));
+        assert!(matches!(
+            ui.action(400.0, 240.0, [80.0, 10.0], false),
+            Some(Action::Key(KeyCode::F3))
+        ));
+        assert!(matches!(
+            ui.action(400.0, 240.0, [160.0, 30.0], false),
+            Some(Action::Key(KeyCode::F4))
+        ));
         ui.expanded = false;
         ui.goy_mode = true;
         assert!(ui.action(400.0, 240.0, [10.0, 10.0], false).is_none());

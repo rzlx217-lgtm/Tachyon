@@ -25,7 +25,9 @@ use super::graph::{EdgePointType, NodeId, TrackEdge, TrackEdgePoint, TrackNodeLo
 use super::network::{RailNetworks, TrackGraph};
 use super::signal::SignalType;
 use super::station::TrainStates;
-use super::travelling_point::{Candidate, EdgePointHit, Listeners, SteerDirection, TrackSelector, TravellingPoint};
+use super::travelling_point::{
+    Candidate, EdgePointHit, Listeners, SteerDirection, TrackSelector, TravellingPoint,
+};
 use super::vec::{distance_to, scale};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -264,7 +266,8 @@ struct FrontierEntry {
 }
 
 fn frontier_cmp(a: &FrontierEntry, b: &FrontierEntry) -> Ordering {
-    (a.distance + f64::from(a.penalty) + a.remaining).total_cmp(&(b.distance + f64::from(b.penalty) + b.remaining))
+    (a.distance + f64::from(a.penalty) + a.remaining)
+        .total_cmp(&(b.distance + f64::from(b.penalty) + b.remaining))
 }
 
 // --- search -----------------------------------------------------------------------------------
@@ -307,8 +310,12 @@ pub fn search(
     destinations: Option<&[Uuid]>,
     station_test: &mut dyn FnMut(&StationHit) -> bool,
 ) {
-    let Some(graph_id) = train.graph() else { return };
-    let Some(graph) = env.nets.graphs.get(&graph_id) else { return };
+    let Some(graph_id) = train.graph() else {
+        return;
+    };
+    let Some(graph) = env.nets.graphs.get(&graph_id) else {
+        return;
+    };
 
     // The track types the train can travel on.
     let valid_types = train.valid_track_types();
@@ -336,34 +343,59 @@ pub fn search(
         }
     }
 
-    let starting_point = if forward { train.leading_point() } else { train.trailing_point() };
+    let starting_point = if forward {
+        train.leading_point()
+    } else {
+        train.trailing_point()
+    };
 
     let mut visited: BTreeSet<(NodeId, NodeId)> = BTreeSet::new();
     let mut reached_via: ReachedVia = BTreeMap::new();
     let mut frontier = JavaPriorityQueue::new(frontier_cmp);
 
-    let (initial_node1, initial_node2) =
-        if forward { (starting_point.node1, starting_point.node2) } else { (starting_point.node2, starting_point.node1) };
-    let (Some(initial_node1), Some(initial_node2)) = (initial_node1, initial_node2) else { return };
-    let Some(initial_edge) = graph.edge(initial_node1, initial_node2) else { return };
+    let (initial_node1, initial_node2) = if forward {
+        (starting_point.node1, starting_point.node2)
+    } else {
+        (starting_point.node2, starting_point.node1)
+    };
+    let (Some(initial_node1), Some(initial_node2)) = (initial_node1, initial_node2) else {
+        return;
+    };
+    let Some(initial_edge) = graph.edge(initial_node1, initial_node2) else {
+        return;
+    };
 
-    let distance_to_node2 =
-        if forward { initial_edge.length() - starting_point.position } else { starting_point.position };
+    let distance_to_node2 = if forward {
+        initial_edge.length() - starting_point.position
+    } else {
+        starting_point.position
+    };
 
-    let mut signal_weight = clamp_i(ticks_waiting_for_signal.saturating_mul(2), Penalties::RED_SIGNAL, 200);
+    let mut signal_weight = clamp_i(
+        ticks_waiting_for_signal.saturating_mul(2),
+        Penalties::RED_SIGNAL,
+        200,
+    );
 
     let loc_of = |n: NodeId| -> Option<TrackNodeLocation> { graph.get_node(n).map(|n| n.location) };
 
     // Apply penalties to the initial edge.
     let mut initial_penalty = 0;
     if cost_relevant {
-        initial_penalty += penalties.get(&(initial_node1, initial_node2)).copied().unwrap_or(0);
+        initial_penalty += penalties
+            .get(&(initial_node1, initial_node2))
+            .copied()
+            .unwrap_or(0);
     }
-    let Some(initial_node2_loc) = loc_of(initial_node2) else { return };
+    let Some(initial_node2_loc) = loc_of(initial_node2) else {
+        return;
+    };
 
     if initial_edge.edge_data.has_points() {
         for r in &initial_edge.edge_data.points {
-            let Some(point) = graph.edge_points.get(r.ty, r.id) else { continue };
+            let Some(point) = graph.edge_points.get(r.ty, r.id) else {
+                continue;
+            };
             if point.location_on(initial_edge) < initial_edge.length() - distance_to_node2 {
                 continue;
             }
@@ -379,7 +411,9 @@ pub fn search(
                     initial_penalty += Penalties::REDSTONE_RED_SIGNAL;
                     continue;
                 }
-                let Some(group) = signal.group(primary) else { continue };
+                let Some(group) = signal.group(primary) else {
+                    continue;
+                };
                 if !env.nets.signal_edge_groups.contains_key(&group) {
                     continue;
                 }
@@ -439,12 +473,18 @@ pub fn search(
         }
 
         let (node1, node2) = (entry.node1, entry.node2);
-        let Some(edge) = graph.edge(node1, node2) else { continue };
-        let Some(node2_loc) = loc_of(node2) else { continue };
+        let Some(edge) = graph.edge(node1, node2) else {
+            continue;
+        };
+        let Some(node2_loc) = loc_of(node2) else {
+            continue;
+        };
 
         if entry.has_destination && edge.edge_data.has_points() {
             for r in &edge.edge_data.points {
-                let Some(point) = graph.edge_points.get(r.ty, r.id) else { continue };
+                let Some(point) = graph.edge_points.get(r.ty, r.id) else {
+                    continue;
+                };
                 if point.station().is_some()
                     && point.can_approach_from(&node2_loc)
                     && station_test(&StationHit {
@@ -488,14 +528,20 @@ pub fn search(
             if cost_relevant {
                 new_penalty += penalties.get(&(node2, new_node)).copied().unwrap_or(0);
             }
-            let Some(new_node_loc) = loc_of(new_node) else { continue };
+            let Some(new_node_loc) = loc_of(new_node) else {
+                continue;
+            };
 
             // Apply penalty to the next connected edge.
             let mut has_destination = false;
             if new_edge.edge_data.has_points() {
                 for r in &new_edge.edge_data.points {
-                    let Some(point) = graph.edge_points.get(r.ty, r.id) else { continue };
-                    if node2 == initial_node1 && point.location_on(new_edge) < edge_length - distance_to_node2 {
+                    let Some(point) = graph.edge_points.get(r.ty, r.id) else {
+                        continue;
+                    };
+                    if node2 == initial_node1
+                        && point.location_on(new_edge) < edge_length - distance_to_node2
+                    {
                         continue;
                     }
                     if cost_relevant && new_distance + f64::from(new_penalty) > max_cost {
@@ -510,7 +556,9 @@ pub fn search(
                             new_penalty += Penalties::REDSTONE_RED_SIGNAL;
                             continue;
                         }
-                        let Some(group) = signal.group(primary) else { continue };
+                        let Some(group) = signal.group(primary) else {
+                            continue;
+                        };
                         if !env.nets.signal_edge_groups.contains_key(&group) {
                             continue;
                         }
@@ -554,7 +602,10 @@ pub fn search(
                 remaining_dist = f64::MAX;
                 let new_node_position = new_node_loc.location();
                 for dest_id in destinations {
-                    let Some(destination) = graph.edge_points.get(EdgePointType::Station, *dest_id) else { continue };
+                    let Some(destination) = graph.edge_points.get(EdgePointType::Station, *dest_id)
+                    else {
+                        continue;
+                    };
                     let destination_node = destination.edge_location[0];
                     let dest_pos = destination_node.location();
                     let mut d_min = (new_node_position[0] - dest_pos[0]).abs();
@@ -571,7 +622,8 @@ pub fn search(
                         std::mem::swap(&mut d_mid, &mut d_max);
                     }
                     // Octile distance from the new node to the station node.
-                    let mut current_remaining = OCTILE_MIN * d_min + OCTILE_MID * d_mid + d_max + destination.position;
+                    let mut current_remaining =
+                        OCTILE_MIN * d_min + OCTILE_MID * d_mid + d_max + destination.position;
                     if node2_loc == destination_node {
                         current_remaining -= new_edge.length() * 2.0; // correct the estimate for the station's edge
                     }
@@ -579,7 +631,9 @@ pub fn search(
                 }
             }
 
-            reached_via.entry((node2, new_node)).or_insert((valid_targets.len() > 1, (node1, node2)));
+            reached_via
+                .entry((node2, new_node))
+                .or_insert((valid_targets.len() > 1, (node1, node2)));
             frontier.add(FrontierEntry {
                 distance: new_distance,
                 penalty: new_penalty,
@@ -611,7 +665,11 @@ fn search_nearest(
 
 /// `navigateOptions(path, graph, options)`: at a fork, the option that is the next edge of the path
 /// (taken off it); else the first.
-pub fn navigate_options(path: &mut Vec<(NodeId, NodeId)>, graph: &TrackGraph, options: &[Candidate]) -> usize {
+pub fn navigate_options(
+    path: &mut Vec<(NodeId, NodeId)>,
+    graph: &TrackGraph,
+    options: &[Candidate],
+) -> usize {
     if path.is_empty() {
         return 0;
     }
@@ -687,7 +745,12 @@ impl Navigation {
     }
 
     /// `getNavigationPenalty()`'s inputs for this navigation.
-    pub fn penalty_input(&self, manual_tick: bool, has_schedule: bool, paused: bool) -> PenaltyInput {
+    pub fn penalty_input(
+        &self,
+        manual_tick: bool,
+        has_schedule: bool,
+        paused: bool,
+    ) -> PenaltyInput {
         PenaltyInput {
             manual_tick,
             has_schedule,
@@ -726,7 +789,12 @@ impl Navigation {
 
     /// `startNavigation(pathTo)`: returns the cost, 0 when already going there, -1 when there is no
     /// path or the train lacks the conductor to drive it.
-    pub fn start_navigation(&mut self, nets: &mut RailNetworks, train: &mut dyn NavTrain, path_to: Option<DiscoveredPath>) -> f64 {
+    pub fn start_navigation(
+        &mut self,
+        nets: &mut RailNetworks,
+        train: &mut dyn NavTrain,
+        path_to: Option<DiscoveredPath>,
+    ) -> f64 {
         let none_found = path_to.is_none();
         let distance = path_to.as_ref().map_or(-1.0, |p| p.distance.abs());
         let cost = path_to.as_ref().map_or(-1.0, |p| p.cost);
@@ -792,7 +860,13 @@ impl Navigation {
     // --- searching ---
 
     /// `findPathTo(destination, maxCost)`.
-    pub fn find_path_to(&self, env: &SearchEnv, train: &dyn NavTrain, destination: Uuid, max_cost: f64) -> Option<DiscoveredPath> {
+    pub fn find_path_to(
+        &self,
+        env: &SearchEnv,
+        train: &dyn NavTrain,
+        destination: Uuid,
+        max_cost: f64,
+    ) -> Option<DiscoveredPath> {
         self.find_path_to_any(env, train, &[destination], max_cost)
     }
 
@@ -813,7 +887,11 @@ impl Navigation {
                 continue;
             }
 
-            let initial_point = if forward { train.leading_point() } else { train.trailing_point() };
+            let initial_point = if forward {
+                train.leading_point()
+            } else {
+                train.trailing_point()
+            };
             let initial_edge = if forward {
                 initial_point.node1.zip(initial_point.node2)
             } else {
@@ -843,7 +921,9 @@ impl Navigation {
                         back_track = hit.reached_via.get(&edge_reached);
                     }
 
-                    let Some(e) = graph.edge(edge.0, edge.1) else { return false };
+                    let Some(e) = graph.edge(edge.0, edge.1) else {
+                        return false;
+                    };
                     let position = e.length() - hit.station.location_on(e);
                     let distance_to_destination = hit.distance - position;
                     results[slot] = Some(DiscoveredPath {
@@ -856,7 +936,16 @@ impl Navigation {
                 }
                 false
             };
-            search(env, train, self.ticks_waiting_for_signal, f64::MAX, max_cost, forward, Some(destinations), &mut test);
+            search(
+                env,
+                train,
+                self.ticks_waiting_for_signal,
+                f64::MAX,
+                max_cost,
+                forward,
+                Some(destinations),
+                &mut test,
+            );
         }
 
         let [front, back] = results;
@@ -864,7 +953,8 @@ impl Navigation {
         let front_empty = front.is_none();
         let back_empty = back.is_none();
         let can_drive_forward = train.has_forward_conductor() || train.paused();
-        let can_drive_backward = train.double_ended() && train.has_backward_conductor() || train.paused();
+        let can_drive_backward =
+            train.double_ended() && train.has_backward_conductor() || train.paused();
 
         if back_empty || !can_drive_backward {
             return if can_drive_forward { front } else { None };
@@ -874,26 +964,40 @@ impl Navigation {
         }
 
         let (front, back) = (front?, back?);
-        let front_better = if max_cost == -1.0 { -back.distance > front.distance } else { back.cost > front.cost };
+        let front_better = if max_cost == -1.0 {
+            -back.distance > front.distance
+        } else {
+            back.cost > front.cost
+        };
         Some(if front_better { front } else { back })
     }
 
     /// `findNearestApproachable(forward)`: the nearest station the train can still stop at, if it
     /// brakes now, that no other train is standing at.
-    pub fn find_nearest_approachable(&self, env: &SearchEnv, train: &dyn NavTrain, forward: bool) -> Option<Uuid> {
+    pub fn find_nearest_approachable(
+        &self,
+        env: &SearchEnv,
+        train: &dyn NavTrain,
+        forward: bool,
+    ) -> Option<Uuid> {
         let graph = env.nets.graphs.get(&train.graph()?)?;
 
         let mut result: Option<Uuid> = None;
         let acceleration = train.acceleration();
         let speed = train.speed();
         let min_distance = f64::from(0.75_f32) * (speed * speed) / (2.0 * acceleration);
-        let max_distance = f64::max(32.0, f64::from(1.5_f32) * (speed * speed) / (2.0 * acceleration));
+        let max_distance = f64::max(
+            32.0,
+            f64::from(1.5_f32) * (speed * speed) / (2.0 * acceleration),
+        );
 
         let mut test = |hit: &StationHit| -> bool {
             if hit.distance < min_distance {
                 return false;
             }
-            let Some(edge) = graph.edge(hit.edge.0, hit.edge.1) else { return false };
+            let Some(edge) = graph.edge(hit.edge.0, hit.edge.1) else {
+                return false;
+            };
             let position = edge.length() - hit.station.location_on(edge);
             if hit.distance - position < min_distance {
                 return false;
@@ -905,7 +1009,14 @@ impl Navigation {
             result = Some(hit.station.id);
             true
         };
-        search_nearest(env, train, self.ticks_waiting_for_signal, max_distance, forward, &mut test);
+        search_nearest(
+            env,
+            train,
+            self.ticks_waiting_for_signal,
+            max_distance,
+            forward,
+            &mut test,
+        );
         result
     }
 
@@ -913,15 +1024,27 @@ impl Navigation {
 
     /// `currentSignalResolved()`: has the signal the train waits at cleared? A cross signal clears
     /// when every group in its chain is free.
-    fn current_signal_resolved(&mut self, nets: &RailNetworks, graph: &TrackGraph, train: &mut dyn NavTrain) -> bool {
+    fn current_signal_resolved(
+        &mut self,
+        nets: &RailNetworks,
+        graph: &TrackGraph,
+        train: &mut dyn NavTrain,
+    ) -> bool {
         if train.manual_tick() {
             return true;
         }
         if self.distance_to_destination < f64::from(0.5_f32) {
             return true;
         }
-        let Some((signal_id, side)) = self.waiting_for_signal else { return true };
-        let Some(signal) = graph.point(EdgePointType::Signal, signal_id).and_then(|p| p.signal()) else { return true };
+        let Some((signal_id, side)) = self.waiting_for_signal else {
+            return true;
+        };
+        let Some(signal) = graph
+            .point(EdgePointType::Signal, signal_id)
+            .and_then(|p| p.signal())
+        else {
+            return true;
+        };
 
         let idx = |b: bool| if b { 0 } else { 1 };
         // Cross signal.
@@ -948,7 +1071,9 @@ impl Navigation {
         }
 
         // Entry signal.
-        let Some(group_id) = signal.groups[idx(side)] else { return true };
+        let Some(group_id) = signal.groups[idx(side)] else {
+            return true;
+        };
         if !nets.signal_edge_groups.contains_key(&group_id) {
             return true;
         }
@@ -958,7 +1083,11 @@ impl Navigation {
     /// `leaveStation()`: the station forgets the train, the train forgets the station.
     fn leave_station(&self, graph: &mut TrackGraph, train: &mut dyn NavTrain) {
         if let Some(station_id) = train.current_station() {
-            if let Some(station) = graph.edge_points.get_mut(EdgePointType::Station, station_id).and_then(|p| p.station_mut()) {
+            if let Some(station) = graph
+                .edge_points
+                .get_mut(EdgePointType::Station, station_id)
+                .and_then(|p| p.station_mut())
+            {
                 station.train_departed(train.id());
             }
         }
@@ -967,7 +1096,12 @@ impl Navigation {
 
     /// `tick(level)`: scouts the signals ahead and sets the train's target speed. `trains` answers
     /// the station's questions about the other trains (for `reserveFor`).
-    pub fn tick(&mut self, nets: &mut RailNetworks, train: &mut dyn NavTrain, trains: &dyn TrainStates) {
+    pub fn tick(
+        &mut self,
+        nets: &mut RailNetworks,
+        train: &mut dyn NavTrain,
+        trains: &dyn TrainStates,
+    ) {
         if self.destination.is_none() {
             return;
         }
@@ -985,8 +1119,16 @@ impl Navigation {
         nets.graphs.insert(gid, graph);
     }
 
-    fn tick_on(&mut self, nets: &mut RailNetworks, graph: &mut TrackGraph, train: &mut dyn NavTrain, trains: &dyn TrainStates) {
-        let Some(destination) = self.destination else { return };
+    fn tick_on(
+        &mut self,
+        nets: &mut RailNetworks,
+        graph: &mut TrackGraph,
+        train: &mut dyn NavTrain,
+        trains: &dyn TrainStates,
+    ) {
+        let Some(destination) = self.destination else {
+            return;
+        };
 
         if !train.paused() {
             let front_driver = train.has_forward_conductor();
@@ -1010,14 +1152,26 @@ impl Navigation {
             train.report_conductors(ConductorStatus::FoundConductor);
         }
 
-        if let Some(station) = graph.edge_points.get_mut(EdgePointType::Station, destination).and_then(|p| p.station_mut()) {
+        if let Some(station) = graph
+            .edge_points
+            .get_mut(EdgePointType::Station, destination)
+            .and_then(|p| p.station_mut())
+        {
             station.reserve_for(train.id(), self.distance_to_destination, trains);
         }
 
         let acceleration = train.acceleration();
         let braking_distance = (train.speed() * train.speed()) / (2.0 * acceleration);
-        let speed_mod = if self.destination_behind_train { -1.0 } else { 1.0 };
-        let pre_departure_look_ahead = if train.current_station().is_some() { 4.5 } else { 0.0 };
+        let speed_mod = if self.destination_behind_train {
+            -1.0
+        } else {
+            1.0
+        };
+        let pre_departure_look_ahead = if train.current_station().is_some() {
+            4.5
+        } else {
+            0.0
+        };
         let mut distance_to_next_curve = -1.0;
 
         // Signals.
@@ -1034,7 +1188,12 @@ impl Navigation {
             self.waiting_for_signal = None;
         }
 
-        let leading_point = if !self.destination_behind_train { train.leading_point() } else { train.trailing_point() }.clone();
+        let leading_point = if !self.destination_behind_train {
+            train.leading_point()
+        } else {
+            train.trailing_point()
+        }
+        .clone();
 
         if self.waiting_for_signal.is_none() {
             self.distance_to_signal = f64::MAX;
@@ -1049,7 +1208,11 @@ impl Navigation {
             self.signal_scout.position = leading_point.position;
 
             let braking_distance_no_flicker = braking_distance + 3.0 - (braking_distance % 3.0);
-            let scan_distance = clamp_f(braking_distance_no_flicker, pre_departure_look_ahead, self.distance_to_destination);
+            let scan_distance = clamp_f(
+                braking_distance_no_flicker,
+                pre_departure_look_ahead,
+                self.distance_to_destination,
+            );
 
             let mut cross_signal_distance_tracker: f64 = -1.0;
             let mut tracking_cross_signal: Option<(Uuid, bool)> = None;
@@ -1065,7 +1228,9 @@ impl Navigation {
             let dest_id = destination;
 
             let mut path_copy = self.current_path.clone();
-            let mut sel = |g: &TrackGraph, _tp: &TravellingPoint, _f: bool, c: &[Candidate]| navigate_options(&mut path_copy, g, c);
+            let mut sel = |g: &TrackGraph, _tp: &TravellingPoint, _f: bool, c: &[Candidate]| {
+                navigate_options(&mut path_copy, g, c)
+            };
             let mut selector = TrackSelector::Custom(&mut sel);
 
             let reserve_chain = |chained: &mut BTreeMap<Uuid, (Uuid, bool)>,
@@ -1091,14 +1256,21 @@ impl Navigation {
                     }
 
                     let boundary = hit.point;
-                    let Some(node2_loc) = graph_ref.get_node(hit.nodes.1).map(|n| n.location) else { return false };
+                    let Some(node2_loc) = graph_ref.get_node(hit.nodes.1).map(|n| n.location)
+                    else {
+                        return false;
+                    };
                     if boundary.id == dest_id && boundary.can_approach_from(&node2_loc) {
                         return true;
                     }
-                    let Some(signal) = boundary.signal() else { return false };
+                    let Some(signal) = boundary.signal() else {
+                        return false;
+                    };
 
                     let side_primary = boundary.is_primary(&node2_loc);
-                    let Some(entering) = signal.group(side_primary) else { return false };
+                    let Some(entering) = signal.group(side_primary) else {
+                        return false;
+                    };
                     if !nets.signal_edge_groups.contains_key(&entering) {
                         return false;
                     }
@@ -1106,7 +1278,8 @@ impl Navigation {
                     let primary = signal.groups[0] == Some(entering);
                     let cross_signal = signal.types[idx(primary)] == SignalType::CrossSignal;
                     let occupied = !manual_tick
-                        && (signal.is_forced_red(side_primary) || nets.is_group_occupied_unless_train(entering, train_id));
+                        && (signal.is_forced_red(side_primary)
+                            || nets.is_group_occupied_unless_train(entering, train_id));
 
                     if !cross_signal_tracked {
                         if cross_signal {
@@ -1181,7 +1354,11 @@ impl Navigation {
                     }
                 };
 
-                let mut listeners = Listeners { edge_point: Some(&mut on_point), turn: Some(&mut on_turn), portal: None };
+                let mut listeners = Listeners {
+                    edge_point: Some(&mut on_point),
+                    turn: Some(&mut on_turn),
+                    portal: None,
+                };
 
                 // Adding 50 to the distance due to unresolved inaccuracies in TravellingPoint::travel.
                 self.signal_scout.travel(
@@ -1206,14 +1383,20 @@ impl Navigation {
             self.ticks_waiting_for_signal += 1;
         }
 
-        let mut target_distance = if self.waiting_for_signal.is_some() { self.distance_to_signal } else { self.distance_to_destination };
+        let mut target_distance = if self.waiting_for_signal.is_some() {
+            self.distance_to_signal
+        } else {
+            self.distance_to_destination
+        };
 
         // Always overshoot to ensure the travelling point crosses the target.
         target_distance += 0.25;
 
         // Don't leave until the light is green.
         if target_distance > f64::from(1.0_f32 / 32.0) && train.current_station().is_some() {
-            if self.waiting_for_signal.is_some() && self.distance_to_signal < pre_departure_look_ahead {
+            if self.waiting_for_signal.is_some()
+                && self.distance_to_signal < pre_departure_look_ahead
+            {
                 self.ticks_waiting_for_signal += 1;
                 return;
             }
@@ -1241,7 +1424,8 @@ impl Navigation {
             let speed_relative_to_station = train.speed() * speed_mod;
 
             if speed_relative_to_station > max_approach_speed {
-                let speed = train.speed() + (max_approach_speed - train.speed().abs()) * f64::from(0.5_f32) * speed_mod;
+                let speed = train.speed()
+                    + (max_approach_speed - train.speed().abs()) * f64::from(0.5_f32) * speed_mod;
                 train.set_speed(speed);
                 return;
             }
@@ -1250,12 +1434,20 @@ impl Navigation {
         top_speed *= train.throttle();
         let turn_top_speed = f64::min(top_speed, train.max_turn_speed());
 
-        let mut target_speed = if target_distance > braking_distance { top_speed * speed_mod } else { 0.0 };
+        let mut target_speed = if target_distance > braking_distance {
+            top_speed * speed_mod
+        } else {
+            0.0
+        };
 
         if distance_to_next_curve != -1.0 {
-            let slowing_distance = braking_distance - (turn_top_speed * turn_top_speed) / (2.0 * acceleration);
-            let target_turn_speed =
-                if distance_to_next_curve > slowing_distance { top_speed * speed_mod } else { turn_top_speed * speed_mod };
+            let slowing_distance =
+                braking_distance - (turn_top_speed * turn_top_speed) / (2.0 * acceleration);
+            let target_turn_speed = if distance_to_next_curve > slowing_distance {
+                top_speed * speed_mod
+            } else {
+                turn_top_speed * speed_mod
+            };
             if target_turn_speed.abs() < target_speed.abs() {
                 target_speed = target_turn_speed;
             }
@@ -1265,7 +1457,6 @@ impl Navigation {
         train.approach_target_speed(1.0);
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1388,7 +1579,12 @@ mod tests {
     }
 
     fn env<'a>(nets: &'a RailNetworks, others: &'a [OtherTrain]) -> SearchEnv<'a> {
-        SearchEnv { nets, trains: &NoTrains, others, track_type_of: &std_type }
+        SearchEnv {
+            nets,
+            trains: &NoTrains,
+            others,
+            track_type_of: &std_type,
+        }
     }
 
     fn node(nets: &RailNetworks, g: Uuid, x: f64) -> NodeId {
@@ -1424,12 +1620,29 @@ mod tests {
     /// heading for `to`.
     fn add_station(nets: &mut RailNetworks, g: Uuid, from: f64, to: f64, position: f64) -> Uuid {
         let id = nets.new_uuid();
-        nets.add_point(g, TrackEdgePoint::new_station(id, [loc(from, 0.0), loc(to, 0.0)], position));
+        nets.add_point(
+            g,
+            TrackEdgePoint::new_station(id, [loc(from, 0.0), loc(to, 0.0)], position),
+        );
         id
     }
 
-    fn add_signal(nets: &mut RailNetworks, g: Uuid, from: f64, to: f64, position: f64, powered: bool) -> Uuid {
-        let p = nets.new_signal_boundary([loc(from, 0.0), loc(to, 0.0)], position, [0, 65, 0], true, SignalType::EntrySignal, powered);
+    fn add_signal(
+        nets: &mut RailNetworks,
+        g: Uuid,
+        from: f64,
+        to: f64,
+        position: f64,
+        powered: bool,
+    ) -> Uuid {
+        let p = nets.new_signal_boundary(
+            [loc(from, 0.0), loc(to, 0.0)],
+            position,
+            [0, 65, 0],
+            true,
+            SignalType::EntrySignal,
+            powered,
+        );
         let id = p.id;
         nets.add_point(g, p);
         for _ in 0..4 {
@@ -1440,18 +1653,74 @@ mod tests {
 
     #[test]
     fn penalties_by_state() {
-        let i = PenaltyInput { has_schedule: true, distance_to_signal: 100.0, ..Default::default() };
+        let i = PenaltyInput {
+            has_schedule: true,
+            distance_to_signal: 100.0,
+            ..Default::default()
+        };
         assert_eq!(navigation_penalty(&i), 25);
-        assert_eq!(navigation_penalty(&PenaltyInput { manual_tick: true, ..i }), 200);
-        assert_eq!(navigation_penalty(&PenaltyInput { has_schedule: false, ..i }), 700);
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                manual_tick: true,
+                ..i
+            }),
+            200
+        );
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                has_schedule: false,
+                ..i
+            }),
+            700
+        );
         assert_eq!(navigation_penalty(&PenaltyInput { paused: true, ..i }), 700);
-        assert_eq!(navigation_penalty(&PenaltyInput { waiting_for_signal: true, ticks_waiting_for_signal: 400, ..i }), 70);
-        assert_eq!(navigation_penalty(&PenaltyInput { waiting_for_signal: true, ticks_waiting_for_signal: 1_000_000, ..i }), 1050);
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                waiting_for_signal: true,
+                ticks_waiting_for_signal: 400,
+                ..i
+            }),
+            70
+        );
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                waiting_for_signal: true,
+                ticks_waiting_for_signal: 1_000_000,
+                ..i
+            }),
+            1050
+        );
         // Waiting but no ticks yet: falls through.
-        assert_eq!(navigation_penalty(&PenaltyInput { waiting_for_signal: true, ..i }), 25);
-        assert_eq!(navigation_penalty(&PenaltyInput { has_destination: true, distance_to_destination: 49.0, ..i }), 50);
-        assert_eq!(navigation_penalty(&PenaltyInput { has_destination: true, distance_to_destination: 50.0, ..i }), 25);
-        assert_eq!(navigation_penalty(&PenaltyInput { distance_to_signal: 19.0, ..i }), 50);
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                waiting_for_signal: true,
+                ..i
+            }),
+            25
+        );
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                has_destination: true,
+                distance_to_destination: 49.0,
+                ..i
+            }),
+            50
+        );
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                has_destination: true,
+                distance_to_destination: 50.0,
+                ..i
+            }),
+            25
+        );
+        assert_eq!(
+            navigation_penalty(&PenaltyInput {
+                distance_to_signal: 19.0,
+                ..i
+            }),
+            50
+        );
     }
 
     #[test]
@@ -1466,7 +1735,8 @@ mod tests {
 
     #[test]
     fn the_priority_queue_orders_like_java() {
-        let mut q: JavaPriorityQueue<(f64, i32)> = JavaPriorityQueue::new(|a, b| a.0.total_cmp(&b.0));
+        let mut q: JavaPriorityQueue<(f64, i32)> =
+            JavaPriorityQueue::new(|a, b| a.0.total_cmp(&b.0));
         for (i, k) in [5.0, 1.0, 3.0, 1.0, 4.0, 2.0, 3.0].into_iter().enumerate() {
             q.add((k, i as i32));
         }
@@ -1504,7 +1774,9 @@ mod tests {
         let st = add_station(&mut nets, g, 0.0, 10.0, 8.0);
         let train = train_at(&nets, g, 0.0, 10.0, 5.0);
         let env = env(&nets, &[]);
-        let p = Navigation::new().find_path_to(&env, &train, st, f64::MAX).unwrap();
+        let p = Navigation::new()
+            .find_path_to(&env, &train, st, f64::MAX)
+            .unwrap();
         assert_eq!(p.distance, 3.0);
     }
 
@@ -1514,7 +1786,10 @@ mod tests {
         let g = line(&mut nets, &[0.0, 10.0, 20.0, 30.0]);
         // Approachable by trains heading for 0: the edge 10 -> 0 is the one the station sits on.
         let id = nets.new_uuid();
-        nets.add_point(g, TrackEdgePoint::new_station(id, [loc(10.0, 0.0), loc(0.0, 0.0)], 3.0));
+        nets.add_point(
+            g,
+            TrackEdgePoint::new_station(id, [loc(10.0, 0.0), loc(0.0, 0.0)], 3.0),
+        );
         let train = train_at(&nets, g, 20.0, 30.0, 4.0);
         let env = env(&nets, &[]);
         let nav = Navigation::new();
@@ -1538,21 +1813,32 @@ mod tests {
         for (x, z) in [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (20.0, 3.0)] {
             assert!(nets.create_node_if_absent(gid, &disc(x, z)));
         }
-        for (a, b) in [((0.0, 0.0), (10.0, 0.0)), ((10.0, 0.0), (20.0, 0.0)), ((10.0, 0.0), (20.0, 3.0))] {
+        for (a, b) in [
+            ((0.0, 0.0), (10.0, 0.0)),
+            ((10.0, 0.0), (20.0, 0.0)),
+            ((10.0, 0.0), (20.0, 3.0)),
+        ] {
             nets.connect_nodes(gid, &disc(a.0, a.1), &disc(b.0, b.1), None);
         }
-        let n = |nets: &RailNetworks, x, z| nets.graphs[&gid].locate_node(&loc(x, z)).unwrap().net_id;
+        let n =
+            |nets: &RailNetworks, x, z| nets.graphs[&gid].locate_node(&loc(x, z)).unwrap().net_id;
         let (a, j, c) = (n(&nets, 0.0, 0.0), n(&nets, 10.0, 0.0), n(&nets, 20.0, 3.0));
         let id = nets.new_uuid();
         nets.add_point(
             gid,
-            TrackEdgePoint::new_station(id, [loc(10.0, 0.0), TrackNodeLocation::new([20.0, 64.0, 3.0], 0)], 2.0),
+            TrackEdgePoint::new_station(
+                id,
+                [loc(10.0, 0.0), TrackNodeLocation::new([20.0, 64.0, 3.0], 0)],
+                2.0,
+            ),
         );
         let mut train = train_at(&nets, gid, 0.0, 10.0, 0.0);
         train.leading = TravellingPoint::new(a, j, 0.0, false);
         train.trailing = train.leading.clone();
         let env = env(&nets, &[]);
-        let p = Navigation::new().find_path_to(&env, &train, id, f64::MAX).unwrap();
+        let p = Navigation::new()
+            .find_path_to(&env, &train, id, f64::MAX)
+            .unwrap();
         assert_eq!(p.path, vec![(j, c)]);
     }
 
@@ -1572,9 +1858,24 @@ mod tests {
         // graph, and this train itself, count for nothing.
         let e2030 = (Some(node(&nets, g, 20.0)), Some(node(&nets, g, 30.0)));
         let others = [
-            OtherTrain { id: 5, graph: g, navigation_penalty: 700, endpoint_edges: [e2030, (None, None)] },
-            OtherTrain { id: 6, graph: g + 1, navigation_penalty: 700, endpoint_edges: [e2030; 2] },
-            OtherTrain { id: 1000, graph: g, navigation_penalty: 700, endpoint_edges: [e2030; 2] },
+            OtherTrain {
+                id: 5,
+                graph: g,
+                navigation_penalty: 700,
+                endpoint_edges: [e2030, (None, None)],
+            },
+            OtherTrain {
+                id: 6,
+                graph: g + 1,
+                navigation_penalty: 700,
+                endpoint_edges: [e2030; 2],
+            },
+            OtherTrain {
+                id: 1000,
+                graph: g,
+                navigation_penalty: 700,
+                endpoint_edges: [e2030; 2],
+            },
         ];
         let env1 = env(&nets, &others);
         let p = nav.find_path_to(&env1, &train, st, f64::MAX).unwrap();
@@ -1606,10 +1907,22 @@ mod tests {
         let mut nets = RailNetworks::new();
         let g = line(&mut nets, &[0.0, 10.0, 20.0]);
         let st = add_station(&mut nets, g, 10.0, 20.0, 4.0);
-        nets.graphs.get_mut(&g).unwrap().edge_points.get_mut(EdgePointType::Station, st).unwrap().station_mut().unwrap().assembling = true;
+        nets.graphs
+            .get_mut(&g)
+            .unwrap()
+            .edge_points
+            .get_mut(EdgePointType::Station, st)
+            .unwrap()
+            .station_mut()
+            .unwrap()
+            .assembling = true;
         let train = train_at(&nets, g, 0.0, 10.0, 0.0);
         let e = env(&nets, &[]);
-        assert!(Navigation::new().find_path_to(&e, &train, st, f64::MAX).is_none());
+        assert!(
+            Navigation::new()
+                .find_path_to(&e, &train, st, f64::MAX)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1633,9 +1946,16 @@ mod tests {
     fn navigate_options_takes_the_path_edge() {
         let mut nets = RailNetworks::new();
         let g = line(&mut nets, &[0.0, 10.0, 20.0]);
-        let (a, b, c) = (node(&nets, g, 0.0), node(&nets, g, 10.0), node(&nets, g, 20.0));
+        let (a, b, c) = (
+            node(&nets, g, 0.0),
+            node(&nets, g, 10.0),
+            node(&nets, g, 20.0),
+        );
         let graph = &nets.graphs[&g];
-        let options = [Candidate { from: b, node: a }, Candidate { from: b, node: c }];
+        let options = [
+            Candidate { from: b, node: a },
+            Candidate { from: b, node: c },
+        ];
         let mut path = vec![(b, c), (c, b)];
         assert_eq!(navigate_options(&mut path, graph, &options), 1);
         assert_eq!(path, vec![(c, b)]);
@@ -1664,7 +1984,10 @@ mod tests {
         // Without a forward conductor: -1, nothing starts, the status says so.
         train.forward_conductor = false;
         train.backward_conductor = false;
-        assert_eq!(nav.start_navigation(&mut nets, &mut train, Some(path.clone())), -1.0);
+        assert_eq!(
+            nav.start_navigation(&mut nets, &mut train, Some(path.clone())),
+            -1.0
+        );
         assert!(!nav.is_active());
         assert_eq!(train.status, vec![ConductorStatus::MissingConductor]);
         // A backward conductor only: the right kind is missing.
@@ -1685,7 +2008,12 @@ mod tests {
         assert_eq!(nav.start_navigation(&mut nets, &mut train, Some(path)), 0.0);
 
         // A long way announces the arrival.
-        let far = DiscoveredPath { path: vec![], destination: st + 1, distance: -250.0, cost: 3.0 };
+        let far = DiscoveredPath {
+            path: vec![],
+            destination: st + 1,
+            distance: -250.0,
+            cost: 3.0,
+        };
         nav.cancel_navigation(&mut nets, &mut train);
         assert!(!nav.is_active());
         assert_eq!(train.interrupted, 1);
@@ -1696,7 +2024,15 @@ mod tests {
 
         // Cancelling releases the reservation.
         let mut nav = Navigation::new();
-        nets.graphs.get_mut(&g).unwrap().edge_points.get_mut(EdgePointType::Station, st).unwrap().station_mut().unwrap().nearest_train = Some(1000);
+        nets.graphs
+            .get_mut(&g)
+            .unwrap()
+            .edge_points
+            .get_mut(EdgePointType::Station, st)
+            .unwrap()
+            .station_mut()
+            .unwrap()
+            .nearest_train = Some(1000);
         nav.destination = Some(st);
         nav.cancel_navigation(&mut nets, &mut train);
         assert_eq!(station_of(&nets, g, st).nearest_train, None);
@@ -1704,7 +2040,11 @@ mod tests {
     }
 
     fn station_of(nets: &RailNetworks, g: Uuid, st: Uuid) -> &super::super::station::GlobalStation {
-        nets.graphs[&g].point(EdgePointType::Station, st).unwrap().station().unwrap()
+        nets.graphs[&g]
+            .point(EdgePointType::Station, st)
+            .unwrap()
+            .station()
+            .unwrap()
     }
 
     #[test]
@@ -1793,10 +2133,19 @@ mod tests {
     /// the far end. The group the signal faces is returned with it.
     fn signalled() -> (RailNetworks, Uuid, Uuid, Uuid, Uuid) {
         let mut nets = RailNetworks::new();
-        let g = line(&mut nets, &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0]);
+        let g = line(
+            &mut nets,
+            &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0],
+        );
         let signal = add_signal(&mut nets, g, 20.0, 30.0, 4.0, false);
         let st = add_station(&mut nets, g, 80.0, 90.0, 4.0);
-        let ahead = nets.graphs[&g].point(EdgePointType::Signal, signal).unwrap().signal().unwrap().group(true).unwrap();
+        let ahead = nets.graphs[&g]
+            .point(EdgePointType::Signal, signal)
+            .unwrap()
+            .signal()
+            .unwrap()
+            .group(true)
+            .unwrap();
         (nets, g, signal, st, ahead)
     }
 
@@ -1820,7 +2169,11 @@ mod tests {
     #[test]
     fn an_occupied_block_stops_the_train_at_the_signal() {
         let (mut nets, g, signal, st, ahead) = signalled();
-        nets.signal_edge_groups.get_mut(&ahead).unwrap().trains.insert(99);
+        nets.signal_edge_groups
+            .get_mut(&ahead)
+            .unwrap()
+            .trains
+            .insert(99);
         let mut train = train_at(&nets, g, 10.0, 20.0, 0.0);
         train.speed = 2.0;
         let mut nav = Navigation::new();
@@ -1841,7 +2194,11 @@ mod tests {
         assert_eq!(nav.waiting_for_signal, Some((signal, true)));
 
         // The other train leaves: the next tick finds the signal resolved and goes on.
-        nets.signal_edge_groups.get_mut(&ahead).unwrap().trains.clear();
+        nets.signal_edge_groups
+            .get_mut(&ahead)
+            .unwrap()
+            .trains
+            .clear();
         nav.tick(&mut nets, &mut train, &NoTrains);
         assert_eq!(nav.waiting_for_signal, None);
         assert_eq!(train.target, Some(3.0));
@@ -1850,7 +2207,11 @@ mod tests {
     #[test]
     fn a_train_in_the_block_does_not_block_itself() {
         let (mut nets, g, _signal, st, ahead) = signalled();
-        nets.signal_edge_groups.get_mut(&ahead).unwrap().trains.insert(1000);
+        nets.signal_edge_groups
+            .get_mut(&ahead)
+            .unwrap()
+            .trains
+            .insert(1000);
         let mut train = train_at(&nets, g, 10.0, 20.0, 0.0);
         train.speed = 2.0;
         let mut nav = Navigation::new();
@@ -1864,7 +2225,11 @@ mod tests {
     #[test]
     fn a_standing_train_waits_for_green_before_leaving_the_station() {
         let (mut nets, g, signal, st, ahead) = signalled();
-        nets.signal_edge_groups.get_mut(&ahead).unwrap().trains.insert(99);
+        nets.signal_edge_groups
+            .get_mut(&ahead)
+            .unwrap()
+            .trains
+            .insert(99);
         // At rest, 4 blocks from the signal, standing at a station of its own.
         let mut train = train_at(&nets, g, 20.0, 30.0, 0.0);
         train.station = Some(555);
@@ -1878,7 +2243,11 @@ mod tests {
         assert_eq!(train.station, Some(555));
         assert_eq!(nav.ticks_waiting_for_signal, 1);
         // Green: it leaves.
-        nets.signal_edge_groups.get_mut(&ahead).unwrap().trains.clear();
+        nets.signal_edge_groups
+            .get_mut(&ahead)
+            .unwrap()
+            .trains
+            .clear();
         nav.tick(&mut nets, &mut train, &NoTrains);
         assert_eq!(train.station, None);
     }

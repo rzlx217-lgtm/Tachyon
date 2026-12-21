@@ -19,14 +19,14 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityFluidsEvent, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent,
+    Compound, Hooks, Host, ItemStack, ModFluidTanks, StandaloneModelsEvent, Tag,
+};
 use create_kinetics::belt::Processing;
 use create_kinetics::rules::spout::{self as rules, Held, Item, Spout};
 use create_kinetics::rules::spout_blocks as blocks;
-use crate::compat::{
-    BlockEntityEvent, BlockEntityFluidsEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Hooks, Host,
-    ItemStack, ModFluidTanks, StandaloneModelsEvent, Tag,
-};
 
 use super::fluids;
 use super::spout_fill as fill;
@@ -69,7 +69,13 @@ fn read(nbt: &Compound) -> Saved {
         Some(Tag::Int(n)) => *n,
         _ => -1,
     };
-    Saved { spout: Spout { processing_ticks: ticks }, fluid, amount }
+    Saved {
+        spout: Spout {
+            processing_ticks: ticks,
+        },
+        fluid,
+        amount,
+    }
 }
 
 fn new_entity() -> Compound {
@@ -85,7 +91,12 @@ fn tanks() -> ModFluidTanks {
     let mut faces: [Vec<usize>; 6] = [(); 6].map(|()| vec![0]);
     // `Direction.DOWN` is the first face.
     faces[0] = Vec::new();
-    ModFluidTanks { tanks: vec![rules::CAPACITY], faces, inputs: vec![0], outputs: vec![0] }
+    ModFluidTanks {
+        tanks: vec![rules::CAPACITY],
+        faces,
+        inputs: vec![0],
+        outputs: vec![0],
+    }
 }
 
 /// The item the Spout looks at, as `FillingBySpout` sees it against the tank.
@@ -93,7 +104,10 @@ fn facts(host: &dyn Host, stack: &ItemStack, saved: &Saved) -> Item {
     Item {
         can_be_filled: fill::can_be_filled(host, stack),
         tank_empty: saved.fluid.is_none(),
-        required: saved.fluid.as_deref().and_then(|f| fill::required_amount(host, stack, f)),
+        required: saved
+            .fluid
+            .as_deref()
+            .and_then(|f| fill::required_amount(host, stack, f)),
         amount: saved.amount,
     }
 }
@@ -124,7 +138,9 @@ fn held(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> Processing {
         Held::Hold => Processing::Hold,
         Held::Start => {
             host.change_mod_block_entity(pos, &mut |entity| {
-                entity.nbt.insert(TICKS.into(), Tag::Int(rules::FILLING_TIME));
+                entity
+                    .nbt
+                    .insert(TICKS.into(), Tag::Int(rules::FILLING_TIME));
             });
             host.block_entity_sync(pos);
             // `AllSoundEvents.SPOUTING.playOnServer(level, pos, 0.75f, 0.9f + 0.2f * random)`.
@@ -194,7 +210,8 @@ fn fill_block(host: &mut dyn Host, pos: Pos, saved: &Saved) -> Option<i32> {
         target[2],
         fill.state
     );
-    host.run_command(&line).then_some(saved.amount - fill.amount)
+    host.run_command(&line)
+        .then_some(saved.amount - fill.amount)
 }
 
 // --- the hooks ----------------------------------------------------------------------------------
@@ -256,7 +273,10 @@ impl Hooks for Spouts {
             }
         }
         if saved.spout != before {
-            event.entity.nbt.insert(TICKS.into(), Tag::Int(saved.spout.processing_ticks));
+            event
+                .entity
+                .nbt
+                .insert(TICKS.into(), Tag::Int(saved.spout.processing_ticks));
             changed = true;
         }
         if changed {
@@ -264,7 +284,10 @@ impl Hooks for Spouts {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
@@ -304,7 +327,14 @@ impl Hooks for Spouts {
             let min = 2.5 / 16.0;
             let max = min + 11.0 / 16.0;
             let height = 11.0 / 16.0 * level;
-            fluids::draw_fluid(host, draw, fluid, saved.amount, [min, min, min, max, min + height, max], false);
+            fluids::draw_fluid(
+                host,
+                draw,
+                fluid,
+                saved.amount,
+                [min, min, min, max, min + height, max],
+                false,
+            );
         }
         let (radius, squeeze) = rules::stroke(ticks, draw.partial);
         if let Some(fluid) = saved.fluid.as_deref()
@@ -318,7 +348,14 @@ impl Hooks for Spouts {
             let (x0, x1) = sorted(x0, x1);
             let (y0, y1) = sorted(y0, y1);
             if x1 > x0 {
-                fluids::draw_fluid(host, draw, fluid, saved.amount, [x0, y0, x0, x1, y1, x1], true);
+                fluids::draw_fluid(
+                    host,
+                    draw,
+                    fluid,
+                    saved.amount,
+                    [x0, y0, x0, x1, y1, x1],
+                    true,
+                );
             }
         }
         draw.push();

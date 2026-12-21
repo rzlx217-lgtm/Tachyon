@@ -23,22 +23,26 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::TextExt;
+use crate::compat::{
+    Flow, Hooks, Host, LevelTickPostEvent, NativeServerPlayer, NetFromClientEvent,
+    PerformCommandEvent, PlayerTickEvent, RightClickBlockEvent, Text,
+};
 use create_kinetics::Pos;
 use create_kinetics::rules::trains::graph::Uuid;
-use create_kinetics::rules::trains::graph_helper::{TrackQuery, bezier_graph_location_at, graph_location_at};
+use create_kinetics::rules::trains::graph_helper::{
+    TrackQuery, bezier_graph_location_at, graph_location_at,
+};
 use create_kinetics::rules::trains::network::RailNetworks;
 use create_kinetics::rules::trains::railways::Railways;
 use create_kinetics::rules::trains::relocator as rules;
 use create_kinetics::rules::trains::targeting::BezierTrackPointLocation;
 use create_kinetics::rules::trains::track_block::nearest_track_axis;
-use create_kinetics::rules::trains::track_overlay::{self as overlay, CurveClick, CurveUse, Hover, Preview};
+use create_kinetics::rules::trains::track_overlay::{
+    self as overlay, CurveClick, CurveUse, Hover, Preview,
+};
 use create_kinetics::rules::trains::travelling_point::TrackGraphLocation;
 use create_kinetics::rules::trains::vec::Vec3;
-use crate::compat::TextExt;
-use crate::compat::{
-    Flow, Hooks, Host, LevelTickPostEvent, NativeServerPlayer, NetFromClientEvent, PerformCommandEvent, PlayerTickEvent, RightClickBlockEvent,
-    Text,
-};
 
 use super::track as world;
 use super::train_net as net;
@@ -109,11 +113,16 @@ fn end(host: &mut dyn Host, uuid: u128) {
 }
 
 fn eye_of(player: &NativeServerPlayer) -> [f64; 3] {
-    [player.position[0], player.position[1] + if player.sneaking { 1.27 } else { 1.62 }, player.position[2]]
+    [
+        player.position[0],
+        player.position[1] + if player.sneaking { 1.27 } else { 1.62 },
+        player.position[2],
+    ]
 }
 
 fn holds_wrench(host: &dyn Host, uuid: u128) -> bool {
-    host.held_stack(uuid).is_some_and(|stack| &*stack.item == util::WRENCH)
+    host.held_stack(uuid)
+        .is_some_and(|stack| &*stack.item == util::WRENCH)
 }
 
 fn player_of(host: &mut dyn Host, uuid: u128) -> Option<NativeServerPlayer> {
@@ -147,25 +156,48 @@ fn speed_of(dimension: &str, train: Uuid) -> Option<f64> {
 }
 
 fn name_of(dimension: &str, train: Uuid) -> Option<String> {
-    world::with_railways(dimension, |rails| rails.trains.get(&train).map(|t| t.name.clone())).flatten()
+    world::with_railways(dimension, |rails| {
+        rails.trains.get(&train).map(|t| t.name.clone())
+    })
+    .flatten()
 }
 
 /// Starts a session for `train` (`carriageWrenched`): `origin` is where the player clicked.
 fn begin(host: &mut dyn Host, uuid: u128, train: Uuid, name: String, origin: Pos) {
     say(host, uuid, Text::literal(rules::message_start(&name)));
     let dimension = host.dimension().to_owned();
-    lock(&SESSIONS).insert(uuid, Session { dimension, train, name, origin });
+    lock(&SESSIONS).insert(
+        uuid,
+        Session {
+            dimension,
+            train,
+            name,
+            origin,
+        },
+    );
     tell_client(host, uuid, true);
 }
 
 /// `TrainRelocator.carriageWrenched`: a Wrench click on a carriage that nothing on it took. `at` is the clicked point.
 pub fn carriage_wrenched(host: &mut dyn Host, uuid: u128, at: [f64; 3], train: Uuid) -> bool {
     let dimension = host.dimension();
-    let Some(name) = name_of(dimension, train) else { return false };
+    let Some(name) = name_of(dimension, train) else {
+        return false;
+    };
     if !holds_wrench(&*host, uuid) {
         return false;
     }
-    begin(host, uuid, train, name, [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]);
+    begin(
+        host,
+        uuid,
+        train,
+        name,
+        [
+            at[0].floor() as i32,
+            at[1].floor() as i32,
+            at[2].floor() as i32,
+        ],
+    );
     true
 }
 
@@ -177,7 +209,9 @@ fn start(host: &mut dyn Host, uuid: u128) {
         return;
     }
     let dimension = host.dimension();
-    let Some(player) = player_of(host, uuid) else { return };
+    let Some(player) = player_of(host, uuid) else {
+        return;
+    };
     if !holds_wrench(&*host, uuid) {
         red(host, uuid, "Hold a Wrench");
         return;
@@ -190,7 +224,11 @@ fn start(host: &mut dyn Host, uuid: u128) {
         red(host, uuid, rules::MSG_MOVING);
         return;
     }
-    let origin = [player.position[0].floor() as i32, player.position[1].floor() as i32, player.position[2].floor() as i32];
+    let origin = [
+        player.position[0].floor() as i32,
+        player.position[1].floor() as i32,
+        player.position[2].floor() as i32,
+    ];
     begin(host, uuid, train, name, origin);
 }
 
@@ -198,7 +236,12 @@ fn start(host: &mut dyn Host, uuid: u128) {
 #[derive(Clone, Copy, Debug)]
 enum Spot {
     Block(Pos),
-    Curve { block: Pos, curve: Pos, segment: i32, front: bool },
+    Curve {
+        block: Pos,
+        curve: Pos,
+        segment: i32,
+        front: bool,
+    },
 }
 
 impl Spot {
@@ -210,7 +253,12 @@ impl Spot {
 }
 
 /// `TrackGraphHelper.getGraphLocationAt` / `getBezierGraphLocationAt` for a spot, with the track's up (`getUpNormal`).
-fn locate(host: &dyn Host, nets: &RailNetworks, spot: Spot, look: Vec3) -> Option<(TrackGraphLocation, Vec3)> {
+fn locate(
+    host: &dyn Host,
+    nets: &RailNetworks,
+    spot: Spot,
+    look: Vec3,
+) -> Option<(TrackGraphLocation, Vec3)> {
     let query = net::query(host);
     let pos = spot.block();
     let shape = world::shape_at(host, pos)?;
@@ -221,15 +269,32 @@ fn locate(host: &dyn Host, nets: &RailNetworks, spot: Spot, look: Vec3) -> Optio
             let (axis, front) = nearest_track_axis(&axes, look);
             graph_location_at(&query, nets, pos, if front { 1 } else { -1 }, axis)?
         }
-        Spot::Curve { block, curve, segment, front } => {
-            bezier_graph_location_at(&query, nets, block, front, BezierTrackPointLocation { curve_target: curve, segment })?
-        }
+        Spot::Curve {
+            block,
+            curve,
+            segment,
+            front,
+        } => bezier_graph_location_at(
+            &query,
+            nets,
+            block,
+            front,
+            BezierTrackPointLocation {
+                curve_target: curve,
+                segment,
+            },
+        )?,
     };
     Some((location, shape.normal()))
 }
 
 /// `TrainRelocator.relocate(..)` for a spot, the way the player looks: whether the train was put there.
-fn relocate_at(host: &dyn Host, player: &NativeServerPlayer, session: &Session, spot: Spot) -> bool {
+fn relocate_at(
+    host: &dyn Host,
+    player: &NativeServerPlayer,
+    session: &Session,
+    spot: Spot,
+) -> bool {
     let dimension = host.dimension();
     let look = world::look_of(player.yaw, player.pitch);
     let train_id = session.train;
@@ -239,7 +304,9 @@ fn relocate_at(host: &dyn Host, player: &NativeServerPlayer, session: &Session, 
         let (location, up) = locate(host, nets, spot, look)?;
         let mut train = trains.remove(&train_id)?;
         let max_length = f64::from(train.config.max_assembly_length);
-        let ok = rules::relocate(&mut train, nets, trains, &location, up, did, max_length, false);
+        let ok = rules::relocate(
+            &mut train, nets, trains, &location, up, did, max_length, false,
+        );
         trains.insert(train_id, train);
         Some(ok)
     })
@@ -261,10 +328,17 @@ fn preview_at(host: &dyn Host, session: &Session, spot: Spot, look: Vec3) -> Opt
         let (location, up) = locate(host, nets, spot, look)?;
         let train = trains.remove(&train_id)?;
         let max_length = f64::from(train.config.max_assembly_length);
-        let upside_down = train.carriages.first().is_some_and(|c| c.leading_bogey().is_upside_down());
+        let upside_down = train
+            .carriages
+            .first()
+            .is_some_and(|c| c.leading_bogey().is_upside_down());
         let (valid, points) = rules::preview(&train, nets, trains, &location, up, did, max_length);
         trains.insert(train_id, train);
-        Some(Preview { valid, upside_down, points })
+        Some(Preview {
+            valid,
+            upside_down,
+            points,
+        })
     })
     .flatten()
 }
@@ -286,7 +360,11 @@ fn clicked(host: &mut dyn Host, player: &NativeServerPlayer, session: Session, s
     }
     if relocate_at(&*host, player, &session, spot) {
         end(host, uuid);
-        say(host, uuid, Text::colored(rules::MSG_SUCCESS.to_owned(), GREEN));
+        say(
+            host,
+            uuid,
+            Text::colored(rules::MSG_SUCCESS.to_owned(), GREEN),
+        );
     } else {
         red(host, uuid, rules::MSG_INVALID);
     }
@@ -296,9 +374,15 @@ fn clicked(host: &mut dyn Host, player: &NativeServerPlayer, session: Session, s
 fn tick(host: &mut dyn Host) {
     let dimension = host.dimension();
     let now = util::game_time(&*host);
-    let sessions: Vec<(u128, Session)> = lock(&SESSIONS).iter().filter(|(_, s)| s.dimension == dimension).map(|(k, s)| (*k, s.clone())).collect();
+    let sessions: Vec<(u128, Session)> = lock(&SESSIONS)
+        .iter()
+        .filter(|(_, s)| s.dimension == dimension)
+        .map(|(k, s)| (*k, s.clone()))
+        .collect();
     for (uuid, session) in sessions {
-        let Some(player) = player_of(host, uuid) else { continue };
+        let Some(player) = player_of(host, uuid) else {
+            continue;
+        };
         let moving = speed_of(dimension, session.train).is_none_or(rules::is_moving);
         let reach = rules::can_interact_with_block(eye_of(&player), session.origin, 24.0);
         match rules::check_session(moving, holds_wrench(&*host, uuid), reach) {
@@ -312,9 +396,15 @@ fn tick(host: &mut dyn Host) {
             }
             rules::Check::TooFar => red(host, uuid, rules::MSG_TOO_FAR),
             rules::Check::Keep => {
-                let quiet = lock(&ANSWERED).get(&uuid).is_some_and(|at| now - *at < HOVER_QUIET);
+                let quiet = lock(&ANSWERED)
+                    .get(&uuid)
+                    .is_some_and(|at| now - *at < HOVER_QUIET);
                 if now % REMIND_EVERY == 0 && !quiet {
-                    say(host, uuid, Text::literal(rules::message_start(&session.name)));
+                    say(
+                        host,
+                        uuid,
+                        Text::literal(rules::message_start(&session.name)),
+                    );
                 }
             }
         }
@@ -324,24 +414,41 @@ fn tick(host: &mut dyn Host) {
 /// Answers what a player's client said: a hover gets a preview, a click on a curve relocates.
 fn answer(host: &mut dyn Host, player: &NativeServerPlayer, said: Said) {
     let uuid = player.uuid;
-    let Some(session) = lock(&SESSIONS).get(&uuid).cloned() else { return };
-    if session.dimension != host.dimension() || player.game_mode == util::SPECTATOR || !holds_wrench(&*host, uuid) {
+    let Some(session) = lock(&SESSIONS).get(&uuid).cloned() else {
+        return;
+    };
+    if session.dimension != host.dimension()
+        || player.game_mode == util::SPECTATOR
+        || !holds_wrench(&*host, uuid)
+    {
         return;
     }
     match said {
         Said::Hover(hover) => {
             let spot = match hover.bezier {
-                Some((curve, segment)) => Spot::Curve { block: hover.pos, curve, segment, front: hover.front },
+                Some((curve, segment)) => Spot::Curve {
+                    block: hover.pos,
+                    curve,
+                    segment,
+                    front: hover.front,
+                },
                 None => Spot::Block(hover.pos),
             };
             if !rules::can_interact_with_block(eye_of(player), hover.pos, rules::CLICK_BUFFER) {
                 return;
             }
-            let Some(preview) = preview_at(&*host, &session, spot, hover.look.map(f64::from)) else { return };
+            let Some(preview) = preview_at(&*host, &session, spot, hover.look.map(f64::from))
+            else {
+                return;
+            };
             let _ = host.net_send_to_player(uuid, overlay::CHANNEL_PREVIEW, &preview.encode());
             lock(&ANSWERED).insert(uuid, util::game_time(&*host));
             if preview.valid {
-                say(host, uuid, Text::colored(rules::MSG_VALID.to_owned(), GREEN));
+                say(
+                    host,
+                    uuid,
+                    Text::colored(rules::MSG_VALID.to_owned(), GREEN),
+                );
             } else {
                 red(host, uuid, rules::MSG_INVALID);
             }
@@ -350,7 +457,17 @@ fn answer(host: &mut dyn Host, player: &NativeServerPlayer, said: Said) {
             if !util::first_click(&*host, uuid, click.block) {
                 return;
             }
-            clicked(host, player, session, Spot::Curve { block: click.block, curve: click.curve, segment: click.segment, front: click.front });
+            clicked(
+                host,
+                player,
+                session,
+                Spot::Curve {
+                    block: click.block,
+                    curve: click.curve,
+                    segment: click.segment,
+                    front: click.front,
+                },
+            );
         }
     }
 }
@@ -368,9 +485,16 @@ impl Hooks for Relocate {
         if lock(&SESSIONS).is_empty() {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
-        let Some(session) = lock(&SESSIONS).get(&player.uuid).cloned() else { return Flow::Continue };
-        if session.dimension != host.dimension() || player.game_mode == util::SPECTATOR || !holds_wrench(&*host, player.uuid) {
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
+        let Some(session) = lock(&SESSIONS).get(&player.uuid).cloned() else {
+            return Flow::Continue;
+        };
+        if session.dimension != host.dimension()
+            || player.game_mode == util::SPECTATOR
+            || !holds_wrench(&*host, player.uuid)
+        {
             return Flow::Continue;
         }
         if world::shape_at(&*host, event.pos).is_none() {
@@ -387,7 +511,9 @@ impl Hooks for Relocate {
     fn net_from_client(&self, _: &mut dyn Host, event: &mut NetFromClientEvent<'_>) {
         let said = match event.channel {
             overlay::CHANNEL_HOVER => Hover::decode(event.data).map(Said::Hover),
-            overlay::CHANNEL_CURVE => CurveClick::decode(event.data).filter(|c| c.purpose == CurveUse::Relocate).map(Said::Curve),
+            overlay::CHANNEL_CURVE => CurveClick::decode(event.data)
+                .filter(|c| c.purpose == CurveUse::Relocate)
+                .map(Said::Curve),
             _ => None,
         };
         if let Some(said) = said {
@@ -407,10 +533,13 @@ impl Hooks for Relocate {
         if SAID_COUNT.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
         let mine: Vec<Said> = {
             let mut queue = lock(&SAID);
-            let (mine, rest): (Vec<_>, Vec<_>) = queue.drain(..).partition(|(who, _)| *who == player.uuid);
+            let (mine, rest): (Vec<_>, Vec<_>) =
+                queue.drain(..).partition(|(who, _)| *who == player.uuid);
             *queue = rest;
             SAID_COUNT.store(queue.len(), Ordering::Relaxed);
             mine.into_iter().map(|(_, said)| said).collect()

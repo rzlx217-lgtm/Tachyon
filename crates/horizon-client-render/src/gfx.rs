@@ -2256,8 +2256,8 @@ fn mip_chain_layers(
 }
 mod device;
 mod window_size;
-use window_size::{can_resize, drawable_size};
 pub use device::*;
+use window_size::{can_resize, drawable_size};
 /// Logs a step of the renderer's start, for a native crash in the graphics
 /// driver: it leaves no panic or crash report, so the log's last line is the
 /// only sign of where the game stopped. The log file is written unbuffered;
@@ -2501,13 +2501,12 @@ impl Renderer {
         let terrain_step = crate::spans::startup::step("renderer.terrain_pipelines");
         // On a phone's tiled GPU the timer's marker passes store and reload the
         // whole frame: there it runs only when asked for (TACHYON_GPU_TIMER).
-        let gpu_timer = if cfg!(target_os = "android")
-            && std::env::var_os("TACHYON_GPU_TIMER").is_none()
-        {
-            None
-        } else {
-            timing::GpuTimer::new(&device, &queue)
-        };
+        let gpu_timer =
+            if cfg!(target_os = "android") && std::env::var_os("TACHYON_GPU_TIMER").is_none() {
+                None
+            } else {
+                timing::GpuTimer::new(&device, &queue)
+            };
         let shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon terrain"),
             source: wgpu::ShaderSource::Wgsl(terrain_shader().into()),
@@ -4348,8 +4347,7 @@ impl Renderer {
                 // Phones' GPUs are tiled as Apple's are (Mali, Adreno): the
                 // test's second pass stores and reloads the whole frame there too.
                 if !cull.always
-                    && (adapter_info.backend == wgpu::Backend::Metal
-                        || cfg!(target_os = "android"))
+                    && (adapter_info.backend == wgpu::Backend::Metal || cfg!(target_os = "android"))
                 {
                     cull.min_sections = cull::TILED_MIN_SECTIONS;
                 }

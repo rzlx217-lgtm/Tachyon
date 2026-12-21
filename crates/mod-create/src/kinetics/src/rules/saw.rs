@@ -475,23 +475,102 @@ mod tests {
 
     #[test]
     fn what_a_sideways_saw_breaks() {
-        assert!(is_sawable("minecraft:oak_log", false, true, false, false, false));
-        assert!(is_sawable("minecraft:oak_leaves", false, false, true, false, false));
-        assert!(!is_sawable("minecraft:oak_sapling", true, false, true, false, false));
-        assert!(is_sawable("minecraft:bamboo", false, false, false, false, false));
-        assert!(is_sawable("minecraft:cactus", false, false, false, false, false));
-        assert!(is_sawable("minecraft:chorus_plant", false, false, false, false, false));
-        assert!(!is_sawable("minecraft:chorus_flower", false, false, false, false, false));
-        assert!(is_sawable("minecraft:pumpkin", false, false, false, false, true));
-        assert!(!is_sawable("minecraft:stone", false, false, false, false, false));
-        assert!(!is_sawable("minecraft:bamboo_sapling", false, false, false, false, false));
+        assert!(is_sawable(
+            "minecraft:oak_log",
+            false,
+            true,
+            false,
+            false,
+            false
+        ));
+        assert!(is_sawable(
+            "minecraft:oak_leaves",
+            false,
+            false,
+            true,
+            false,
+            false
+        ));
+        assert!(!is_sawable(
+            "minecraft:oak_sapling",
+            true,
+            false,
+            true,
+            false,
+            false
+        ));
+        assert!(is_sawable(
+            "minecraft:bamboo",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
+        assert!(is_sawable(
+            "minecraft:cactus",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
+        assert!(is_sawable(
+            "minecraft:chorus_plant",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
+        assert!(!is_sawable(
+            "minecraft:chorus_flower",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
+        assert!(is_sawable(
+            "minecraft:pumpkin",
+            false,
+            false,
+            false,
+            false,
+            true
+        ));
+        assert!(!is_sawable(
+            "minecraft:stone",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
+        assert!(!is_sawable(
+            "minecraft:bamboo_sapling",
+            false,
+            false,
+            false,
+            false,
+            false
+        ));
     }
 
     #[test]
     fn mushroom_reach() {
-        assert_eq!(non_decaying_distance("minecraft:red_mushroom_block", false), 2);
-        assert_eq!(non_decaying_distance("minecraft:brown_mushroom_block", false), 3);
-        assert_eq!(non_decaying_distance("minecraft:nether_wart_block", true), 3);
+        assert_eq!(
+            non_decaying_distance("minecraft:red_mushroom_block", false),
+            2
+        );
+        assert_eq!(
+            non_decaying_distance("minecraft:brown_mushroom_block", false),
+            3
+        );
+        assert_eq!(
+            non_decaying_distance("minecraft:nether_wart_block", true),
+            3
+        );
         assert_eq!(non_decaying_distance("minecraft:weeping_vines", false), 3);
         assert_eq!(non_decaying_distance("minecraft:oak_leaves", false), -1);
     }

@@ -42,12 +42,24 @@ pub struct Style {
 }
 
 const fn cardboard(item: &'static str, width: u8, height: u8, rigging: f32) -> Style {
-    Style { item, width, height, rigging, rare: false }
+    Style {
+        item,
+        width,
+        height,
+        rigging,
+        rare: false,
+    }
 }
 
 /// `PackageStyles.rare(name)`: 12 by 10, rigging 21.
 const fn rare(item: &'static str) -> Style {
-    Style { item, width: 12, height: 10, rigging: 21.0, rare: true }
+    Style {
+        item,
+        width: 12,
+        height: 10,
+        rigging: 21.0,
+        rare: true,
+    }
 }
 
 /// `PackageStyles.STYLES`, in Create's order (which is `ALL_BOXES`'): four cardboard boxes, then
@@ -85,7 +97,11 @@ pub fn is_package(item: &str) -> bool {
 /// `PackageStyles.getRandomBox`: one in [`RARE_CHANCE`] comes from the rare boxes, else a
 /// cardboard one; `next(n)` is `Random.nextInt(n)`.
 pub fn random_box(mut next: impl FnMut(u32) -> u32) -> &'static str {
-    let (from, len) = if next(RARE_CHANCE) == 0 { (4, 10) } else { (0, 4) };
+    let (from, len) = if next(RARE_CHANCE) == 0 {
+        (4, 10)
+    } else {
+        (0, 4)
+    };
     STYLES[from + (next(len as u32) as usize).min(len - 1)].item
 }
 
@@ -184,7 +200,10 @@ fn parse(glob: &str) -> Option<Vec<Tok>> {
     let mut negative_anchored = true;
     let mut i = 0;
     let push = |out: &mut Vec<Tok>, group: &mut Option<(Vec<Vec<Tok>>, bool)>, t: Tok| match group {
-        Some((alternatives, _)) => alternatives.last_mut().expect("a group has an alternative").push(t),
+        Some((alternatives, _)) => alternatives
+            .last_mut()
+            .expect("a group has an alternative")
+            .push(t),
         None => out.push(t),
     };
     while i < g.len() {
@@ -347,7 +366,8 @@ fn go(toks: &[Tok], s: &[char], i: usize, k: &mut dyn FnMut(usize) -> bool) -> b
         Tok::Lit(c) => s.get(i) == Some(c) && go(rest, s, i + 1, k),
         Tok::Any => s.get(i).is_some_and(|&c| any(c)) && go(rest, s, i + 1, k),
         Tok::Set(negated, items) => {
-            s.get(i).is_some_and(|&c| items.iter().any(|&(a, b)| (a..=b).contains(&c)) != *negated)
+            s.get(i)
+                .is_some_and(|&c| items.iter().any(|&(a, b)| (a..=b).contains(&c)) != *negated)
                 && go(rest, s, i + 1, k)
         }
         Tok::Star => {
@@ -357,17 +377,22 @@ fn go(toks: &[Tok], s: &[char], i: usize, k: &mut dyn FnMut(usize) -> bool) -> b
             }
             (i..=end).rev().any(|j| go(rest, s, j, k))
         }
-        Tok::Group(alternatives) => {
-            alternatives.iter().any(|alternative| go(alternative, s, i, &mut |j| go(rest, s, j, k)))
-        }
+        Tok::Group(alternatives) => alternatives
+            .iter()
+            .any(|alternative| go(alternative, s, i, &mut |j| go(rest, s, j, k))),
         Tok::NotAhead(alternatives) => {
-            !alternatives.iter().any(|alternative| go(alternative, s, i, &mut |_| true)) && go(rest, s, i, k)
+            !alternatives
+                .iter()
+                .any(|alternative| go(alternative, s, i, &mut |_| true))
+                && go(rest, s, i, k)
         }
         Tok::NotBehind(alternatives) => {
             if alternatives.iter().flatten().any(|t| *t == Tok::Star) {
                 return false;
             }
-            !alternatives.iter().any(|alternative| (0..=i).any(|j| go(alternative, s, j, &mut |end| end == i)))
+            !alternatives
+                .iter()
+                .any(|alternative| (0..=i).any(|j| go(alternative, s, j, &mut |end| end == i)))
                 && go(rest, s, i, k)
         }
     }
@@ -394,7 +419,10 @@ pub struct Context<K> {
 
 impl<K> Default for Context<K> {
     fn default() -> Self {
-        Self { stacks: Vec::new(), crafts: Vec::new() }
+        Self {
+            stacks: Vec::new(),
+            crafts: Vec::new(),
+        }
     }
 }
 
@@ -406,7 +434,10 @@ impl<K: Clone> Context<K> {
 
     /// `PackageOrderWithCrafts.singleRecipe`.
     pub fn single_recipe(pattern: Vec<Big<K>>) -> Self {
-        Self { stacks: Vec::new(), crafts: vec![Craft { pattern, count: 1 }] }
+        Self {
+            stacks: Vec::new(),
+            crafts: vec![Craft { pattern, count: 1 }],
+        }
     }
 }
 
@@ -447,7 +478,12 @@ pub fn empty_contents<K>() -> Contents<K> {
 /// `ItemHandlerHelper.insertItemStacked` into a box of nine slots (each holds up to 64, and up
 /// to the item's stack size): onto the same item first, then into empty slots. Returns what is
 /// left of `count`.
-pub fn insert_stacked<K: PartialEq + Clone>(contents: &mut Contents<K>, key: &K, count: u32, max: u32) -> u32 {
+pub fn insert_stacked<K: PartialEq + Clone>(
+    contents: &mut Contents<K>,
+    key: &K,
+    count: u32,
+    max: u32,
+) -> u32 {
     let limit = max.clamp(1, 64);
     let mut left = count;
     if limit > 1 {
@@ -514,7 +550,10 @@ pub fn pack<K: PartialEq + Clone>(
     slots: &[Option<Slot<K>>],
     mut requests: Option<&mut Vec<Request<K>>>,
 ) -> Option<Packed<K>> {
-    let mut left: Vec<u32> = slots.iter().map(|s| s.as_ref().map_or(0, |s| s.count)).collect();
+    let mut left: Vec<u32> = slots
+        .iter()
+        .map(|s| s.as_ref().map_or(0, |s| s.count))
+        .collect();
     let mut taken: Vec<(usize, u32)> = Vec::new();
     let mut contents: Contents<K> = empty_contents();
     let mut any_item = false;
@@ -605,7 +644,9 @@ pub fn pack<K: PartialEq + Clone>(
                 }
 
                 final_package = true;
-                let queue = requests.as_deref_mut().expect("requests exist in request mode");
+                let queue = requests
+                    .as_deref_mut()
+                    .expect("requests exist in request mode");
                 let finished = queue.remove(0);
                 let Some(following) = queue.first_mut() else {
                     next_request = None;
@@ -652,7 +693,13 @@ pub fn pack<K: PartialEq + Clone>(
         is_final: final_package,
         context,
     });
-    Some(Packed { taken, contents, package_slot, address: fixed_address, order })
+    Some(Packed {
+        taken,
+        contents,
+        package_slot,
+        address: fixed_address,
+        order,
+    })
 }
 
 // --- unpacking -----------------------------------------------------------------------------------
@@ -678,7 +725,11 @@ fn takes<K: PartialEq>(slot: &Target<K>, key: &K, count: u32, max: u32) -> u32 {
 
 /// `DefaultUnpackingHandler.unpack` with `simulate`: whether every stack of the box finds room,
 /// slot by slot as Create counts it. `items` are the box's stacks, `max` the item's stack size.
-pub fn unpack_fits<K: PartialEq + Clone>(slots: &[Target<K>], items: &[Big<K>], max: &dyn Fn(&K) -> u32) -> bool {
+pub fn unpack_fits<K: PartialEq + Clone>(
+    slots: &[Target<K>],
+    items: &[Big<K>],
+    max: &dyn Fn(&K) -> u32,
+) -> bool {
     let mut items: Vec<Big<K>> = items.to_vec();
     for slot in slots {
         let mut in_slot: Option<Big<K>> = slot.stack.clone();
@@ -705,7 +756,8 @@ pub fn unpack_fits<K: PartialEq + Clone>(slots: &[Target<K>], items: &[Big<K>], 
                         continue;
                     }
                     let slot_limit = max(held).min(slot.limit);
-                    let insertable = count.min(slot_limit.saturating_sub(*have).saturating_sub(added));
+                    let insertable =
+                        count.min(slot_limit.saturating_sub(*have).saturating_sub(added));
                     let put = inserted.min(insertable);
                     added += put;
                     items[index].1 = count - put;
@@ -751,7 +803,11 @@ pub struct Summary<K> {
 
 impl<K> Default for Summary<K> {
     fn default() -> Self {
-        Self { stacks: Vec::new(), contributing_links: 0, total_count: 0 }
+        Self {
+            stacks: Vec::new(),
+            contributing_links: 0,
+            total_count: 0,
+        }
     }
 }
 
@@ -771,7 +827,9 @@ impl<K: PartialEq + Clone> Summary<K> {
                     *have = (i64::from(*have) + count).clamp(0, i64::from(u32::MAX)) as u32;
                 }
             }
-            None => self.stacks.push((key.clone(), count.clamp(0, i64::from(u32::MAX)) as u32)),
+            None => self
+                .stacks
+                .push((key.clone(), count.clamp(0, i64::from(u32::MAX)) as u32)),
         }
     }
 
@@ -806,12 +864,19 @@ impl<K: PartialEq + Clone> Summary<K> {
 
     /// `InventorySummary.getCountOf`.
     pub fn count_of(&self, key: &K) -> u32 {
-        self.stacks.iter().find(|(k, _)| k == key).map_or(0, |(_, count)| *count)
+        self.stacks
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or(0, |(_, count)| *count)
     }
 
     /// `InventorySummary.getTotalOfMatching`.
     pub fn total_of_matching(&self, mut filter: impl FnMut(&K) -> bool) -> i64 {
-        self.stacks.iter().filter(|(k, _)| filter(k)).map(|(_, count)| i64::from(*count)).sum()
+        self.stacks
+            .iter()
+            .filter(|(k, _)| filter(k))
+            .map(|(_, count)| i64::from(*count))
+            .sum()
     }
 
     /// `InventorySummary.getStacksByCount`: the most first (a stable sort, `BigItemStack.comparator`).
@@ -837,7 +902,10 @@ mod tests {
         assert!(is_package("create:rare_vector_package"));
         assert!(!is_package("create:cardboard"));
         assert_eq!(default_box(), "create:cardboard_package_12x12");
-        assert_eq!(style("create:rare_up_package").map(|s| s.rigging), Some(21.0));
+        assert_eq!(
+            style("create:rare_up_package").map(|s| s.rigging),
+            Some(21.0)
+        );
         assert_eq!(width("create:cardboard_package_10x8"), 10.0 / 16.0);
         assert_eq!(height("create:cardboard_package_10x8"), 0.5);
         assert_eq!(hook_distance("create:cardboard_package_12x12"), 23.0 / 16.0);
@@ -845,7 +913,14 @@ mod tests {
         let mut draws = [1u32, 2].into_iter();
         assert_eq!(random_box(|_| draws.next().unwrap()), STYLES[2].item);
         let mut draws = [0u32, 0].into_iter();
-        assert_eq!(random_box(|n| if n == RARE_CHANCE { 0 } else { draws.next().unwrap() }), STYLES[4].item);
+        assert_eq!(
+            random_box(|n| if n == RARE_CHANCE {
+                0
+            } else {
+                draws.next().unwrap()
+            }),
+            STYLES[4].item
+        );
     }
 
     #[test]
@@ -893,8 +968,20 @@ mod tests {
     }
 
     fn slot(key: &'static str, count: u32) -> Option<Slot<&'static str>> {
-        let max = if key == "egg" { 16 } else if key == "package" || key == "shulker" { 1 } else { 64 };
-        Some(Slot { key, count, max, bulky: key == "package" || key == "shulker", package: key == "package" })
+        let max = if key == "egg" {
+            16
+        } else if key == "package" || key == "shulker" {
+            1
+        } else {
+            64
+        };
+        Some(Slot {
+            key,
+            count,
+            max,
+            bulky: key == "package" || key == "shulker",
+            package: key == "package",
+        })
     }
 
     #[test]
@@ -915,7 +1002,10 @@ mod tests {
         // Eggs stack to 16.
         let mut eggs: Contents<&str> = empty_contents();
         assert_eq!(insert_stacked(&mut eggs, &"egg", 40, 16), 0);
-        assert_eq!(&eggs[..3], &[Some(("egg", 16)), Some(("egg", 16)), Some(("egg", 8))]);
+        assert_eq!(
+            &eggs[..3],
+            &[Some(("egg", 16)), Some(("egg", 16)), Some(("egg", 8))]
+        );
     }
 
     #[test]
@@ -934,7 +1024,10 @@ mod tests {
         assert_eq!(packed.contents[2], None);
         // Eggs: 40 take three slots.
         let packed = pack(&[slot("egg", 16), slot("egg", 16), slot("egg", 8)], None).unwrap();
-        assert_eq!(&packed.contents[..3], &[Some(("egg", 16)), Some(("egg", 16)), Some(("egg", 8))]);
+        assert_eq!(
+            &packed.contents[..3],
+            &[Some(("egg", 16)), Some(("egg", 16)), Some(("egg", 8))]
+        );
         // A full box leaves the rest in the inventory.
         let mut inventory: Vec<_> = (0..9).map(|_| slot("cobble", 64)).collect();
         inventory.push(slot("dirt", 3));
@@ -958,7 +1051,12 @@ mod tests {
         assert_eq!(packed.taken, vec![(0, 1)]);
     }
 
-    fn request(item: &'static str, count: u32, address: &str, order_id: i32) -> Request<&'static str> {
+    fn request(
+        item: &'static str,
+        count: u32,
+        address: &str,
+        order_id: i32,
+    ) -> Request<&'static str> {
         Request {
             item,
             count,
@@ -979,7 +1077,15 @@ mod tests {
         assert_eq!(packed.taken, vec![(0, 64), (2, 6)]);
         assert_eq!(packed.address.as_deref(), Some("Base"));
         let order = packed.order.unwrap();
-        assert_eq!((order.order_id, order.fragment_index, order.is_final, order.is_final_link), (7, 0, true, true));
+        assert_eq!(
+            (
+                order.order_id,
+                order.fragment_index,
+                order.is_final,
+                order.is_final_link
+            ),
+            (7, 0, true, true)
+        );
         // The request is done and gone.
         assert!(requests.is_empty());
     }
@@ -1028,17 +1134,37 @@ mod tests {
     fn unpacking_fits_only_when_every_stack_has_room() {
         let items = [("iron", 64), ("iron", 20), ("gold", 5)];
         // Three empty slots: iron 64, iron 20, gold 5.
-        assert!(unpack_fits(&[target(None), target(None), target(None)], &items, &max));
+        assert!(unpack_fits(
+            &[target(None), target(None), target(None)],
+            &items,
+            &max
+        ));
         // Two: the 5 gold has nowhere to go.
         assert!(!unpack_fits(&[target(None), target(None)], &items, &max));
         // A slot holding 44 iron takes the 20.
-        assert!(unpack_fits(&[target(None), target(Some(("iron", 44))), target(None)], &items, &max));
+        assert!(unpack_fits(
+            &[target(None), target(Some(("iron", 44))), target(None)],
+            &items,
+            &max
+        ));
         // ... but not when it holds 50.
-        assert!(!unpack_fits(&[target(None), target(Some(("iron", 50)))], &items[..2], &max));
+        assert!(!unpack_fits(
+            &[target(None), target(Some(("iron", 50)))],
+            &items[..2],
+            &max
+        ));
         // The rest of it goes on into the next free slot.
-        assert!(unpack_fits(&[target(None), target(Some(("iron", 50))), target(None)], &items[..2], &max));
+        assert!(unpack_fits(
+            &[target(None), target(Some(("iron", 50))), target(None)],
+            &items[..2],
+            &max
+        ));
         // Another item in the way.
-        assert!(!unpack_fits(&[target(Some(("dirt", 1)))], &[("gold", 1)], &max));
+        assert!(!unpack_fits(
+            &[target(Some(("dirt", 1)))],
+            &[("gold", 1)],
+            &max
+        ));
         // Nothing to put.
         assert!(unpack_fits::<&str>(&[], &[], &max));
     }

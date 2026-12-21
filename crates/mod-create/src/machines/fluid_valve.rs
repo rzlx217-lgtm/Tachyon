@@ -13,14 +13,14 @@
 //! - The pointer's turn on the client is read from the last sent `Pointer`, sent each tick.
 //! - Handles are in `fluid_valve_handle.rs`, the Encased Fluid Pipe in `smart_fluid_pipe_encased.rs`.
 
-use create_kinetics::rules::fluid_pipe::{valve_pipe_axis, valve_rotation_axis};
-use create_kinetics::rules::fluid_valve as rules;
-use create_kinetics::{Axis, Dir, Kind, Node, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::rules::fluid_pipe::{valve_pipe_axis, valve_rotation_axis};
+use create_kinetics::rules::fluid_valve as rules;
+use create_kinetics::{Axis, Dir, Kind, Node, looking};
 
 use super::fluids::FLUID_VALVE;
 use crate::{float, kinetic, set_float, util};
@@ -112,12 +112,19 @@ impl Hooks for Valves {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != FLUID_VALVE {
             return None;
         }
         let mut tag = kinetic::update_tag(event.entity);
-        set_float(&mut tag, POINTER_KEY, float(&event.entity.nbt, POINTER_KEY).unwrap_or(0.0));
+        set_float(
+            &mut tag,
+            POINTER_KEY,
+            float(&event.entity.nbt, POINTER_KEY).unwrap_or(0.0),
+        );
         // `PipeAttachmentModel`: the arms and rims (`fluid_pipe_attachments.rs`).
         super::fluid_pipe_attachments::copy_rims(&mut tag, &event.entity.nbt);
         Some(tag)
@@ -174,7 +181,9 @@ impl Hooks for Valves {
         let horizontal = rules::horizontal_direction(context.yaw);
         let (facing, along_first) = rules::placement(look, horizontal, context.sneaking);
         let state = level.state_with_property(event.state, "facing", facing.name())?;
-        level.state_with_property(state, "axis_along_first", bool_name(along_first)).map(Some)
+        level
+            .state_with_property(state, "axis_along_first", bool_name(along_first))
+            .map(Some)
     }
 
     /// The Wrench turns the valve round the face clicked (`IWrenchable.getRotatedBlockState`).
@@ -184,7 +193,8 @@ impl Hooks for Valves {
         }
         let (pos, clicked) = (event.pos, Dir::from_normal(event.face));
         util::wrench(host, pos, |host| {
-            let (Some((facing, along_first)), Some(clicked)) = (state_of(&*host, pos), clicked) else {
+            let (Some((facing, along_first)), Some(clicked)) = (state_of(&*host, pos), clicked)
+            else {
                 return;
             };
             let (next_facing, next_along) = rules::wrench(facing, along_first, clicked);

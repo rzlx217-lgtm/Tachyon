@@ -60,11 +60,27 @@ pub struct Port {
 
 impl Port {
     pub fn new(address: &str, slots: Vec<Option<Stack>>, loaded: bool, primed: bool) -> Port {
-        Port { address: address.to_owned(), slots, loaded, primed }
+        Port {
+            address: address.to_owned(),
+            slots,
+            loaded,
+            primed,
+        }
     }
 
     fn inventory(&self, at: Pos) -> Inventory {
-        Inventory { slots: self.slots.iter().enumerate().map(|(index, stack)| Slot { block: at, index, stack: stack.clone() }).collect() }
+        Inventory {
+            slots: self
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(index, stack)| Slot {
+                    block: at,
+                    index,
+                    stack: stack.clone(),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -109,8 +125,12 @@ pub fn run_mail_transfer(
         // Import from station.
         for (&pos, port) in ports.iter_mut() {
             for slot in 0..port.slots.len() {
-                let Some(stack) = port.slots[slot].clone() else { continue };
-                let Some(address) = packages.address(&stack) else { continue };
+                let Some(stack) = port.slots[slot].clone() else {
+                    continue;
+                };
+                let Some(address) = packages.address(&stack) else {
+                    continue;
+                };
                 if match_address(&address, &port.address) {
                     continue;
                 }
@@ -135,8 +155,12 @@ pub fn run_mail_transfer(
         }
         // Export to station.
         for slot in 0..inventory.slots.len() {
-            let Some(stack) = inventory.slots[slot].stack.clone() else { continue };
-            let Some(address) = packages.address(&stack) else { continue };
+            let Some(stack) = inventory.slots[slot].stack.clone() else {
+                continue;
+            };
+            let Some(address) = packages.address(&stack) else {
+                continue;
+            };
             for (&pos, port) in ports.iter_mut() {
                 if !match_address(&address, &port.address) {
                     continue;
@@ -167,7 +191,12 @@ pub fn run_mail_transfer(
 
 /// `insertItemStacked(carriageInventory, stack, false)`: how many are left over. A Creative Crate's slots are put back after
 /// (what went into its void slot is gone, as `BottomlessItemHandler` voids it).
-fn insert(index: usize, inventory: &mut Inventory, stack: &Stack, bottomless: &dyn Fn(usize, Pos) -> bool) -> i32 {
+fn insert(
+    index: usize,
+    inventory: &mut Inventory,
+    stack: &Stack,
+    bottomless: &dyn Fn(usize, Pos) -> bool,
+) -> i32 {
     let before = inventory.slots.clone();
     let left = inventory.insert_stacked(stack, false);
     for (i, old) in before.into_iter().enumerate() {
@@ -192,16 +221,33 @@ pub fn restore_offline_buffer(port: &mut Port) -> Option<Vec<Option<Stack>>> {
 /// `PackagePortTargetSelectionHandler.validateDiff` for a Postbox (a Postbox may be placed below the target):
 /// `Some(reason)` when the placed block is too far from the station's centre (`package_port.too_far`).
 pub fn validate_target(target_centre: [f64; 3], placed: Pos) -> Option<&'static str> {
-    let source = [f64::from(placed[0]) + 0.5, f64::from(placed[1]), f64::from(placed[2]) + 0.5];
-    let d = [target_centre[0] - source[0], target_centre[1] - source[1], target_centre[2] - source[2]];
-    ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() > PORT_RANGE).then_some("package_port.too_far")
+    let source = [
+        f64::from(placed[0]) + 0.5,
+        f64::from(placed[1]),
+        f64::from(placed[2]) + 0.5,
+    ];
+    let d = [
+        target_centre[0] - source[0],
+        target_centre[1] - source[1],
+        target_centre[2] - source[2],
+    ];
+    ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() > PORT_RANGE)
+        .then_some("package_port.too_far")
 }
 
 /// `PackagePortPlacementPacket.handle`'s own range check: the target within `packagePortRange + 2` of the port's bottom
 /// centre (`closerThan`).
 pub fn server_accepts(target_centre: [f64; 3], port: Pos) -> bool {
-    let source = [f64::from(port[0]) + 0.5, f64::from(port[1]), f64::from(port[2]) + 0.5];
-    let d = [target_centre[0] - source[0], target_centre[1] - source[1], target_centre[2] - source[2]];
+    let source = [
+        f64::from(port[0]) + 0.5,
+        f64::from(port[1]),
+        f64::from(port[2]) + 0.5,
+    ];
+    let d = [
+        target_centre[0] - source[0],
+        target_centre[1] - source[1],
+        target_centre[2] - source[2],
+    ];
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) < (PORT_RANGE + 2.0) * (PORT_RANGE + 2.0)
 }
 
@@ -222,7 +268,11 @@ mod tests {
     const CRATE: Pos = [9, 9, 9];
 
     fn package(id: &str) -> Stack {
-        Stack { key: id.into(), count: 1, max: 1 }
+        Stack {
+            key: id.into(),
+            count: 1,
+            max: 1,
+        }
     }
 
     /// A key is `<style>@<address>`; `plain` is not a package.
@@ -231,7 +281,17 @@ mod tests {
     }
 
     fn inventory(slots: &[Option<&str>]) -> Inventory {
-        Inventory { slots: slots.iter().enumerate().map(|(i, s)| Slot { block: CAR, index: i, stack: s.map(package) }).collect() }
+        Inventory {
+            slots: slots
+                .iter()
+                .enumerate()
+                .map(|(i, s)| Slot {
+                    block: CAR,
+                    index: i,
+                    stack: s.map(package),
+                })
+                .collect(),
+        }
     }
 
     fn port(address: &str, slots: &[Option<&str>], loaded: bool) -> Port {
@@ -254,7 +314,16 @@ mod tests {
         let mut ports = BTreeMap::from([([5, 0, 0], port("Home", &[Some("box@Farm")], true))]);
         let out = run_mail_transfer(&mut train, &mut ports, &packages(), &never);
         assert_eq!(keys(&ports[&[5, 0, 0]].slots), Vec::<String>::new());
-        assert_eq!(keys(&train[0].slots.iter().map(|s| s.stack.clone()).collect::<Vec<_>>()), vec!["box@Farm"]);
+        assert_eq!(
+            keys(
+                &train[0]
+                    .slots
+                    .iter()
+                    .map(|s| s.stack.clone())
+                    .collect::<Vec<_>>()
+            ),
+            vec!["box@Farm"]
+        );
         assert_eq!(out.carriages_changed, vec![0]);
         assert_eq!(out.particles, vec![[5, 0, 0]]);
         assert!(out.primed.is_empty());
@@ -293,7 +362,10 @@ mod tests {
         assert!(ports[&[1, 0, 0]].slots.iter().all(Option::is_none));
         assert!(ports[&[3, 0, 0]].slots.iter().all(Option::is_none));
         assert!(train[0].slots[0].stack.is_none());
-        assert_eq!(train[0].slots[1].stack.as_ref().map(|s| s.key.as_str()), Some("stone"));
+        assert_eq!(
+            train[0].slots[1].stack.as_ref().map(|s| s.key.as_str()),
+            Some("stone")
+        );
         assert_eq!(out.ports_changed, vec![[2, 0, 0]]);
     }
 
@@ -343,7 +415,16 @@ mod tests {
         let mut ports = BTreeMap::from([([1, 0, 0], port("Home", &[Some("box@Farm")], true))]);
         let out = run_mail_transfer(&mut train, &mut ports, &packages(), &never);
         // The first carriage takes the farm package; the second delivers its own.
-        assert_eq!(keys(&train[0].slots.iter().map(|s| s.stack.clone()).collect::<Vec<_>>()), vec!["box@Farm"]);
+        assert_eq!(
+            keys(
+                &train[0]
+                    .slots
+                    .iter()
+                    .map(|s| s.stack.clone())
+                    .collect::<Vec<_>>()
+            ),
+            vec!["box@Farm"]
+        );
         assert_eq!(keys(&ports[&[1, 0, 0]].slots), vec!["box@Home"]);
         assert_eq!(out.carriages_changed, vec![0, 1]);
     }
@@ -352,7 +433,10 @@ mod tests {
     fn nothing_happens_without_ports() {
         let mut train = [inventory(&[Some("box@Home")])];
         let mut ports = BTreeMap::new();
-        assert_eq!(run_mail_transfer(&mut train, &mut ports, &packages(), &never), Outcome::default());
+        assert_eq!(
+            run_mail_transfer(&mut train, &mut ports, &packages(), &never),
+            Outcome::default()
+        );
         assert!(train[0].slots[0].stack.is_some());
     }
 
@@ -361,9 +445,21 @@ mod tests {
         // The crate's void slot comes first among the empty slots: the package is lost, as in Create.
         let mut train = [Inventory {
             slots: vec![
-                Slot { block: CRATE, index: 0, stack: None },
-                Slot { block: CRATE, index: 1, stack: None },
-                Slot { block: CAR, index: 0, stack: None },
+                Slot {
+                    block: CRATE,
+                    index: 0,
+                    stack: None,
+                },
+                Slot {
+                    block: CRATE,
+                    index: 1,
+                    stack: None,
+                },
+                Slot {
+                    block: CAR,
+                    index: 0,
+                    stack: None,
+                },
             ],
         }];
         let mut ports = BTreeMap::from([([1, 0, 0], port("Home", &[Some("box@Farm")], true))]);
@@ -387,7 +483,10 @@ mod tests {
     fn a_postbox_must_be_within_five_blocks_of_the_station() {
         let station = [10.5, 64.5, 10.5];
         assert_eq!(validate_target(station, [10, 64, 12]), None);
-        assert_eq!(validate_target(station, [10, 64, 17]), Some("package_port.too_far"));
+        assert_eq!(
+            validate_target(station, [10, 64, 17]),
+            Some("package_port.too_far")
+        );
         assert!(server_accepts(station, [10, 64, 16]));
         assert!(!server_accepts(station, [10, 64, 20]));
     }

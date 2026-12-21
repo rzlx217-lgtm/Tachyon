@@ -11,7 +11,9 @@
 //! ([`super::schedule`]); they are saved as the `{id, count: 1}` compound a stack serialises to, an empty one for
 //! none.
 
-use super::schedule::{Schedule, ScheduleEntry, ScheduleInstruction, Threshold, TimeOfDay, TimedWait, WaitCondition};
+use super::schedule::{
+    Schedule, ScheduleEntry, ScheduleInstruction, Threshold, TimeOfDay, TimedWait, WaitCondition,
+};
 use crate::rules::snbt::Value;
 
 fn get<'a>(tag: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
@@ -50,7 +52,10 @@ fn entry(key: &str, value: Value) -> (String, Value) {
 /// A stack as `ItemStack.save` writes it, an item id and a count of one, or an empty compound.
 fn stack_tag(item: &Option<String>) -> Value {
     match item {
-        Some(id) if !id.is_empty() => Value::Compound(vec![entry("id", Value::Str(id.clone())), entry("count", Value::Int(1))]),
+        Some(id) if !id.is_empty() => Value::Compound(vec![
+            entry("id", Value::Str(id.clone())),
+            entry("count", Value::Int(1)),
+        ]),
         _ => Value::Compound(Vec::new()),
     }
 }
@@ -67,7 +72,9 @@ fn stack_of(tag: &[(String, Value)]) -> Option<String> {
 /// `ScheduleInstruction.write`: `Id` and `Data`.
 pub fn write_instruction(instruction: &ScheduleInstruction) -> Value {
     let data = match instruction {
-        ScheduleInstruction::Destination { text } | ScheduleInstruction::PackageRetrieval { text } | ScheduleInstruction::Rename { text } => {
+        ScheduleInstruction::Destination { text }
+        | ScheduleInstruction::PackageRetrieval { text }
+        | ScheduleInstruction::Rename { text } => {
             vec![entry("Text", Value::Str(text.clone()))]
         }
         ScheduleInstruction::Throttle { value } => vec![entry("Value", Value::Int(*value))],
@@ -122,9 +129,15 @@ pub fn write_condition(condition: &WaitCondition) -> Value {
             data.push(entry("Measure", Value::Int(t.measure)));
             data.push(entry("Item", stack_tag(&t.filter)));
         }
-        WaitCondition::RedstoneLink { frequency, inverted } => {
+        WaitCondition::RedstoneLink {
+            frequency,
+            inverted,
+        } => {
             data.push(entry("Inverted", Value::Int(*inverted)));
-            let list = frequency.iter().map(|f| stack_tag(&Some(f.clone()))).collect();
+            let list = frequency
+                .iter()
+                .map(|f| stack_tag(&Some(f.clone())))
+                .collect();
             data.push(entry("Frequency", Value::List(list)));
         }
         WaitCondition::PlayerCount { count, exact } => {
@@ -145,13 +158,25 @@ pub fn read_condition(tag: &[(String, Value)]) -> Option<WaitCondition> {
     let mut condition = WaitCondition::from_id(&id)?;
     let data = compound(tag, "Data");
     match &mut condition {
-        WaitCondition::Delay(t) | WaitCondition::Idle(t) => *t = TimedWait { value: int(&data, "Value"), unit: int(&data, "TimeUnit") },
+        WaitCondition::Delay(t) | WaitCondition::Idle(t) => {
+            *t = TimedWait {
+                value: int(&data, "Value"),
+                unit: int(&data, "TimeUnit"),
+            }
+        }
         WaitCondition::TimeOfDay(t) => {
-            *t = TimeOfDay { hour: int(&data, "Hour"), minute: int(&data, "Minute"), rotation: int(&data, "Rotation") }
+            *t = TimeOfDay {
+                hour: int(&data, "Hour"),
+                minute: int(&data, "Minute"),
+                rotation: int(&data, "Rotation"),
+            }
         }
         WaitCondition::FluidThreshold(t) => *t = read_threshold(&data, "Bucket"),
         WaitCondition::ItemThreshold(t) => *t = read_threshold(&data, "Item"),
-        WaitCondition::RedstoneLink { frequency, inverted } => {
+        WaitCondition::RedstoneLink {
+            frequency,
+            inverted,
+        } => {
             *inverted = int(&data, "Inverted");
             if let Some(Value::List(list)) = get(&data, "Frequency") {
                 for (i, slot) in frequency.iter_mut().enumerate() {
@@ -186,7 +211,11 @@ fn read_threshold(data: &[(String, Value)], filter_key: &str) -> Threshold {
 pub fn write_entry(e: &ScheduleEntry) -> Value {
     let mut tag = vec![entry("Instruction", write_instruction(&e.instruction))];
     if e.instruction.supports_conditions() {
-        let columns = e.conditions.iter().map(|column| Value::List(column.iter().map(write_condition).collect())).collect();
+        let columns = e
+            .conditions
+            .iter()
+            .map(|column| Value::List(column.iter().map(write_condition).collect()))
+            .collect();
         tag.push(entry("Conditions", Value::List(columns)));
     }
     Value::Compound(tag)
@@ -213,13 +242,19 @@ pub fn read_entry(tag: &[(String, Value)]) -> ScheduleEntry {
             }
         }
     }
-    ScheduleEntry { instruction, conditions }
+    ScheduleEntry {
+        instruction,
+        conditions,
+    }
 }
 
 /// `Schedule.write`: `Entries`, `Cyclic` and `Progress` when there is any.
 pub fn write_schedule(schedule: &Schedule) -> Value {
     let mut tag = vec![
-        entry("Entries", Value::List(schedule.entries.iter().map(write_entry).collect())),
+        entry(
+            "Entries",
+            Value::List(schedule.entries.iter().map(write_entry).collect()),
+        ),
         entry("Cyclic", Value::Byte(i8::from(schedule.cyclic))),
     ];
     if schedule.saved_progress > 0 {
@@ -240,7 +275,11 @@ pub fn read_schedule(tag: &[(String, Value)]) -> Schedule {
             .collect(),
         _ => Vec::new(),
     };
-    Schedule { entries, cyclic: int(tag, "Cyclic") != 0, saved_progress: int(tag, "Progress") }
+    Schedule {
+        entries,
+        cyclic: int(tag, "Cyclic") != 0,
+        saved_progress: int(tag, "Progress"),
+    }
 }
 
 #[cfg(test)]
@@ -258,9 +297,14 @@ mod tests {
         Schedule {
             entries: vec![
                 ScheduleEntry::new(
-                    ScheduleInstruction::Destination { text: "Home *".into() },
+                    ScheduleInstruction::Destination {
+                        text: "Home *".into(),
+                    },
                     vec![
-                        vec![WaitCondition::Delay(TimedWait { value: 30, unit: 1 }), WaitCondition::Powered],
+                        vec![
+                            WaitCondition::Delay(TimedWait { value: 30, unit: 1 }),
+                            WaitCondition::Powered,
+                        ],
                         vec![WaitCondition::ItemThreshold(Threshold {
                             threshold: "64".into(),
                             operator: 1,
@@ -273,8 +317,15 @@ mod tests {
                 ScheduleEntry::new(
                     ScheduleInstruction::PackageRetrieval { text: "Box".into() },
                     vec![vec![
-                        WaitCondition::TimeOfDay(TimeOfDay { hour: 9, minute: 15, rotation: 3 }),
-                        WaitCondition::RedstoneLink { frequency: ["minecraft:stone".into(), String::new()], inverted: 1 },
+                        WaitCondition::TimeOfDay(TimeOfDay {
+                            hour: 9,
+                            minute: 15,
+                            rotation: 3,
+                        }),
+                        WaitCondition::RedstoneLink {
+                            frequency: ["minecraft:stone".into(), String::new()],
+                            inverted: 1,
+                        },
                         WaitCondition::PlayerCount { count: 2, exact: 1 },
                         WaitCondition::Idle(TimedWait::default()),
                         WaitCondition::Unloaded,
@@ -299,13 +350,21 @@ mod tests {
         let tag = compound_of(write_schedule(&sample()));
         let keys: Vec<&str> = tag.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["Entries", "Cyclic", "Progress"]);
-        let Some(Value::List(entries)) = get(&tag, "Entries") else { panic!() };
+        let Some(Value::List(entries)) = get(&tag, "Entries") else {
+            panic!()
+        };
         let first = compound_of(entries[0].clone());
         assert_eq!(first[0].0, "Instruction");
         assert_eq!(first[1].0, "Conditions");
         let instruction = compound_of(first[0].1.clone());
-        assert_eq!(instruction[0], ("Id".to_owned(), Value::Str("create:destination".into())));
-        assert_eq!(compound(&instruction, "Data"), vec![("Text".to_owned(), Value::Str("Home *".into()))]);
+        assert_eq!(
+            instruction[0],
+            ("Id".to_owned(), Value::Str("create:destination".into()))
+        );
+        assert_eq!(
+            compound(&instruction, "Data"),
+            vec![("Text".to_owned(), Value::Str("Home *".into()))]
+        );
         // A throttle takes no conditions, so the entry has none written.
         let second = compound_of(entries[1].clone());
         assert_eq!(second.len(), 1);
@@ -318,16 +377,33 @@ mod tests {
 
     #[test]
     fn unknown_ids_read_as_java_does() {
-        let bad_instruction = vec![entry("Id", Value::Str("create:nope".into())), entry("Data", Value::Compound(Vec::new()))];
-        assert_eq!(read_instruction(&bad_instruction), ScheduleInstruction::Destination { text: String::new() });
+        let bad_instruction = vec![
+            entry("Id", Value::Str("create:nope".into())),
+            entry("Data", Value::Compound(Vec::new())),
+        ];
+        assert_eq!(
+            read_instruction(&bad_instruction),
+            ScheduleInstruction::Destination {
+                text: String::new()
+            }
+        );
         let bad_condition = vec![entry("Id", Value::Str("create:nope".into()))];
         assert!(read_condition(&bad_condition).is_none());
         // A column with only a bad condition is kept, empty.
         let entry_tag = vec![
-            entry("Instruction", write_instruction(&ScheduleInstruction::Destination { text: "A".into() })),
-            entry("Conditions", Value::List(vec![Value::List(vec![Value::Compound(bad_condition)])])),
+            entry(
+                "Instruction",
+                write_instruction(&ScheduleInstruction::Destination { text: "A".into() }),
+            ),
+            entry(
+                "Conditions",
+                Value::List(vec![Value::List(vec![Value::Compound(bad_condition)])]),
+            ),
         ];
-        assert_eq!(read_entry(&entry_tag).conditions, vec![Vec::<WaitCondition>::new()]);
+        assert_eq!(
+            read_entry(&entry_tag).conditions,
+            vec![Vec::<WaitCondition>::new()]
+        );
     }
 
     #[test]
@@ -341,8 +417,17 @@ mod tests {
 
     #[test]
     fn numbers_of_any_width_read() {
-        let data = vec![entry("Value", Value::Byte(7)), entry("TimeUnit", Value::Short(2))];
-        let tag = vec![entry("Id", Value::Str("create:delay".into())), entry("Data", Value::Compound(data))];
-        assert_eq!(read_condition(&tag), Some(WaitCondition::Delay(TimedWait { value: 7, unit: 2 })));
+        let data = vec![
+            entry("Value", Value::Byte(7)),
+            entry("TimeUnit", Value::Short(2)),
+        ];
+        let tag = vec![
+            entry("Id", Value::Str("create:delay".into())),
+            entry("Data", Value::Compound(data)),
+        ];
+        assert_eq!(
+            read_condition(&tag),
+            Some(WaitCondition::Delay(TimedWait { value: 7, unit: 2 }))
+        );
     }
 }

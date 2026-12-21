@@ -11,11 +11,11 @@
 //!   put back with `Host::set_block_tag`: a chest's items travel in the file, but a cannon prints only
 //!   the data Create's `SAFE_NBT` allows (`rules::schematic_cannon::safe_block_entity_data`).
 
+use crate::compat::{Hooks, Host, Tag, parse_snbt};
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::schematic_nbt::Nbt;
 use create_kinetics::rules::schematic_printer::{Existing, has_block_entity};
 use create_kinetics::rules::schematic_structure::{Pos, Template, WorldBlock, fill_from_world};
-use crate::compat::{Hooks, Host, Tag, parse_snbt};
 
 use super::schematic_files::{nbt_of, tag_of};
 use crate::util;
@@ -66,11 +66,19 @@ fn block_entity_data(host: &mut dyn Host, dimension: &str, pos: Pos, state: &Sta
 }
 
 /// `SchematicExport.saveSchematic`'s reading: the box between two corners as a structure.
-pub fn export(host: &mut dyn Host, dimension: &str, first: Pos, second: Pos) -> Result<Template, String> {
+pub fn export(
+    host: &mut dyn Host,
+    dimension: &str,
+    first: Pos,
+    second: Pos,
+) -> Result<Template, String> {
     let (low, _) = corners(first, second);
     let size = size_of(first, second);
     if volume(size) > MAX_VOLUME {
-        return Err(format!("{}x{}x{} is too big a selection", size[0], size[1], size[2]));
+        return Err(format!(
+            "{}x{}x{} is too big a selection",
+            size[0], size[1], size[2]
+        ));
     }
     let level = host.level(dimension).ok_or("the level is not open")?;
     let mut missing = 0;
@@ -93,7 +101,11 @@ pub fn export(host: &mut dyn Host, dimension: &str, first: Pos, second: Pos) -> 
     let mut template = template;
     for block in &mut template.blocks {
         let state = template.palette[block.state].clone();
-        let at = [low[0] + block.pos[0], low[1] + block.pos[1], low[2] + block.pos[2]];
+        let at = [
+            low[0] + block.pos[0],
+            low[1] + block.pos[1],
+            low[2] + block.pos[2],
+        ];
         block.nbt = block_entity_data(host, dimension, at, &state);
     }
     Ok(template)
@@ -106,7 +118,10 @@ pub fn existing(host: &mut dyn Host, pos: Pos) -> Existing {
         .and_then(|level| crate::compat::state_text(&*host, level, pos))
         .map_or_else(|| State::new("minecraft:air"), |text| State::parse(&text));
     let own = !state.name.starts_with("minecraft:") && host.mod_block_entity(pos).is_some();
-    Existing { has_block_entity: has_block_entity(&state, own), state }
+    Existing {
+        has_block_entity: has_block_entity(&state, own),
+        state,
+    }
 }
 
 /// Whether the position is in a loaded chunk and inside the world border (`Level.isLoaded`,
@@ -131,14 +146,21 @@ pub fn loaded(host: &dyn Host, pos: Pos) -> bool {
 /// (`Level.setBlock(target, state, UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE)`).
 pub fn place_state(host: &mut dyn Host, pos: Pos, state: &State) -> bool {
     let dimension = host.dimension();
-    let command =
-        format!("execute in {dimension} run setblock {} {} {} {} replace", pos[0], pos[1], pos[2], state.text());
+    let command = format!(
+        "execute in {dimension} run setblock {} {} {} {} replace",
+        pos[0],
+        pos[1],
+        pos[2],
+        state.text()
+    );
     if host.run_command(&command) {
         return true;
     }
     // An unchanged block makes the command fail: that is a success too.
     if let Some(level) = host.level(dimension)
-        && crate::compat::state_text(&*host, level, pos).is_some_and(|text| create_kinetics::rules::schematic_printer::same_state(state, &State::parse(&text)))
+        && crate::compat::state_text(&*host, level, pos).is_some_and(|text| {
+            create_kinetics::rules::schematic_printer::same_state(state, &State::parse(&text))
+        })
     {
         return true;
     }
@@ -156,7 +178,12 @@ pub fn place_state(host: &mut dyn Host, pos: Pos, state: &State) -> bool {
 
 /// `BlockHelper.placeSchematicBlock` for a state and its data: the state as filtered, the data
 /// handed to the block entity it makes.
-pub fn place_schematic_block(host: &mut dyn Host, pos: Pos, state: &State, data: Option<&Nbt>) -> bool {
+pub fn place_schematic_block(
+    host: &mut dyn Host,
+    pos: Pos,
+    state: &State,
+    data: Option<&Nbt>,
+) -> bool {
     let state = create_kinetics::rules::schematic_printer::placement_state(state);
     // `Level.setBlock` replaces what is there: no drops, as in Create.
     if !place_state(host, pos, &state) {

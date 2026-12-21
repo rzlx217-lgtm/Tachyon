@@ -59,8 +59,7 @@ pub fn stage_create_horizon(
     let manifest = fs::read_to_string(&manifest_src)
         .map_err(|e| format!("{}: {e}", manifest_src.display()))?;
 
-    let jar_file = fs::File::open(jar_path)
-        .map_err(|e| format!("{}: {e}", jar_path.display()))?;
+    let jar_file = fs::File::open(jar_path).map_err(|e| format!("{}: {e}", jar_path.display()))?;
     let mut jar = ZipArchive::new(jar_file).map_err(|e| format!("{}: {e}", jar_path.display()))?;
     let entries = index_entries(&jar)?;
 
@@ -215,7 +214,8 @@ fn import_goggles(
 ) -> Result<(), String> {
     let mut chosen = BTreeMap::new();
     for (k, v) in en_us {
-        if spec.prefixes.iter().any(|p| k.starts_with(p)) || spec.keys.iter().any(|exact| exact == k)
+        if spec.prefixes.iter().any(|p| k.starts_with(p))
+            || spec.keys.iter().any(|exact| exact == k)
         {
             chosen.insert(k.clone(), v.clone());
         }
@@ -365,8 +365,7 @@ fn import_assets<R: Read + std::io::Seek>(
             continue;
         }
         let raw = copy_jar_asset(jar, dest_dir, &rel)?;
-        let mut state: Value =
-            serde_json::from_slice(&raw).map_err(|e| format!("{rel}: {e}"))?;
+        let mut state: Value = serde_json::from_slice(&raw).map_err(|e| format!("{rel}: {e}"))?;
         let mut rewrite = false;
 
         if spec.door_blocks.contains(name) {
@@ -450,7 +449,10 @@ fn import_assets<R: Read + std::io::Seek>(
             let mesh_text = String::from_utf8_lossy(&mesh_bytes);
             let parent_dir = Path::new(mesh).parent();
             for line in mesh_text.lines() {
-                if let Some(mtl) = line.strip_prefix("mtllib ").and_then(|rest| rest.split_whitespace().next()) {
+                if let Some(mtl) = line
+                    .strip_prefix("mtllib ")
+                    .and_then(|rest| rest.split_whitespace().next())
+                {
                     let rel_mtl = match parent_dir {
                         Some(p) if !p.as_os_str().is_empty() => {
                             format!("{}/{mtl}", p.to_string_lossy().replace('\\', "/"))
@@ -490,7 +492,9 @@ fn import_assets<R: Read + std::io::Seek>(
     }
 
     // Spruce texture patches matching WaterWheelRenderer.generateModel.
-    let wheel = dest_dir.join(PREFIX).join("models/block/water_wheel/wheel.json");
+    let wheel = dest_dir
+        .join(PREFIX)
+        .join("models/block/water_wheel/wheel.json");
     if wheel.is_file() {
         let mut val: Value = read_json(&wheel)?;
         val["textures"] = json!({"log": "block/spruce_log", "planks": "block/spruce_planks"});
@@ -559,24 +563,81 @@ fn import_assets<R: Read + std::io::Seek>(
 /// Generates non-spruce wood variants for water wheels (`wheel_woods.py` + `rules::wheel_material`).
 fn write_wheel_wood_models(dest_dir: &Path) -> Result<(), String> {
     const NON_SPRUCE_WOODS: &[(&str, &str, &str, &str)] = &[
-        ("oak", "block/oak_planks", "block/oak_log", "block/oak_log_top"),
-        ("birch", "block/birch_planks", "block/birch_log", "block/birch_log_top"),
-        ("jungle", "block/jungle_planks", "block/jungle_log", "block/jungle_log_top"),
-        ("acacia", "block/acacia_planks", "block/acacia_log", "block/acacia_log_top"),
-        ("dark_oak", "block/dark_oak_planks", "block/dark_oak_log", "block/dark_oak_log_top"),
-        ("mangrove", "block/mangrove_planks", "block/mangrove_log", "block/mangrove_log_top"),
-        ("cherry", "block/cherry_planks", "block/cherry_log", "block/cherry_log_top"),
-        ("pale_oak", "block/pale_oak_planks", "block/pale_oak_log", "block/pale_oak_log_top"),
-        ("bamboo", "block/bamboo_planks", "block/bamboo_block", "block/bamboo_block_top"),
-        ("crimson", "block/crimson_planks", "block/crimson_stem", "block/crimson_stem_top"),
-        ("warped", "block/warped_planks", "block/warped_stem", "block/warped_stem_top"),
+        (
+            "oak",
+            "block/oak_planks",
+            "block/oak_log",
+            "block/oak_log_top",
+        ),
+        (
+            "birch",
+            "block/birch_planks",
+            "block/birch_log",
+            "block/birch_log_top",
+        ),
+        (
+            "jungle",
+            "block/jungle_planks",
+            "block/jungle_log",
+            "block/jungle_log_top",
+        ),
+        (
+            "acacia",
+            "block/acacia_planks",
+            "block/acacia_log",
+            "block/acacia_log_top",
+        ),
+        (
+            "dark_oak",
+            "block/dark_oak_planks",
+            "block/dark_oak_log",
+            "block/dark_oak_log_top",
+        ),
+        (
+            "mangrove",
+            "block/mangrove_planks",
+            "block/mangrove_log",
+            "block/mangrove_log_top",
+        ),
+        (
+            "cherry",
+            "block/cherry_planks",
+            "block/cherry_log",
+            "block/cherry_log_top",
+        ),
+        (
+            "pale_oak",
+            "block/pale_oak_planks",
+            "block/pale_oak_log",
+            "block/pale_oak_log_top",
+        ),
+        (
+            "bamboo",
+            "block/bamboo_planks",
+            "block/bamboo_block",
+            "block/bamboo_block_top",
+        ),
+        (
+            "crimson",
+            "block/crimson_planks",
+            "block/crimson_stem",
+            "block/crimson_stem_top",
+        ),
+        (
+            "warped",
+            "block/warped_planks",
+            "block/warped_stem",
+            "block/warped_stem_top",
+        ),
     ];
     for (base, large) in [
         ("water_wheel/wheel", false),
         ("large_water_wheel/block", true),
         ("large_water_wheel/block_extension", true),
     ] {
-        let src = dest_dir.join(PREFIX).join(format!("models/block/{base}.json"));
+        let src = dest_dir
+            .join(PREFIX)
+            .join(format!("models/block/{base}.json"));
         if !src.is_file() {
             continue;
         }
@@ -624,16 +685,16 @@ impl<'a, R: Read + std::io::Seek> ModelResolver<'a, R> {
             return res;
         }
         let model = self.json_asset("models", name);
-        let res = if !model.as_object().is_some_and(|o| !o.is_empty()) || model.get("loader").is_some()
-        {
-            false
-        } else if let Some(parent) = model.get("parent").and_then(Value::as_str)
-            && let Some(stripped) = parent.strip_prefix("create:")
-        {
-            self.supported(stripped)
-        } else {
-            true
-        };
+        let res =
+            if !model.as_object().is_some_and(|o| !o.is_empty()) || model.get("loader").is_some() {
+                false
+            } else if let Some(parent) = model.get("parent").and_then(Value::as_str)
+                && let Some(stripped) = parent.strip_prefix("create:")
+            {
+                self.supported(stripped)
+            } else {
+                true
+            };
         self.supported_cache.insert(name.to_owned(), res);
         res
     }
@@ -661,7 +722,11 @@ impl<'a, R: Read + std::io::Seek> ModelResolver<'a, R> {
                     return false;
                 }
             } else {
-                let cur = props.get(k).map(String::as_str).unwrap_or("").to_lowercase();
+                let cur = props
+                    .get(k)
+                    .map(String::as_str)
+                    .unwrap_or("")
+                    .to_lowercase();
                 let wanted = match v {
                     Value::String(s) => s.to_lowercase(),
                     Value::Bool(b) => b.to_string(),
@@ -825,7 +890,15 @@ type SchematicBlock = ([i32; 3], usize);
 
 fn parse_ponder_structure(
     root: &Compound,
-) -> Result<([i32; 3], Vec<PaletteEntry>, Vec<SchematicBlock>, Vec<([i32; 3], Value)>), String> {
+) -> Result<
+    (
+        [i32; 3],
+        Vec<PaletteEntry>,
+        Vec<SchematicBlock>,
+        Vec<([i32; 3], Value)>,
+    ),
+    String,
+> {
     let size = nbt_i32_triple(nbt_get(root, "size"))
         .ok_or_else(|| "ponder nbt missing size".to_owned())?;
     let mut palette = Vec::new();
@@ -856,11 +929,15 @@ fn parse_ponder_structure(
             let Some(pos) = nbt_i32_triple(nbt_get(entry, "pos")) else {
                 continue;
             };
-            let Some(state_idx) = tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
+            let Some(state_idx) =
+                tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
             else {
                 continue;
             };
-            if palette.get(state_idx).is_some_and(|(n, _)| n != "minecraft:air") {
+            if palette
+                .get(state_idx)
+                .is_some_and(|(n, _)| n != "minecraft:air")
+            {
                 blocks.push((pos, state_idx));
             }
             if let Some(Tag::Compound(be)) = nbt_get(entry, "nbt")
@@ -924,11 +1001,15 @@ fn parse_tank_data(root: &Compound, palette: &[PaletteEntry]) -> Vec<Value> {
         let Some(pos) = nbt_i32_triple(nbt_get(entry, "pos")) else {
             continue;
         };
-        let Some(state_idx) = tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
+        let Some(state_idx) =
+            tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
         else {
             continue;
         };
-        let name = palette.get(state_idx).map(|(n, _)| n.as_str()).unwrap_or("");
+        let name = palette
+            .get(state_idx)
+            .map(|(n, _)| n.as_str())
+            .unwrap_or("");
         if !matches!(name, "create:fluid_tank" | "create:creative_fluid_tank") {
             continue;
         }
@@ -955,7 +1036,14 @@ fn parse_tank_data(root: &Compound, palette: &[PaletteEntry]) -> Vec<Value> {
                     Some(Tag::Long(v)) => *v,
                     other => i64::from(tag_i32(other).unwrap_or(0)),
                 };
-                (if f == "minecraft:empty" { String::new() } else { f }, a)
+                (
+                    if f == "minecraft:empty" {
+                        String::new()
+                    } else {
+                        f
+                    },
+                    a,
+                )
             }
             _ => (String::new(), 0),
         };
@@ -991,7 +1079,8 @@ fn parse_board_data(root: &Compound, palette: &[PaletteEntry]) -> Vec<Value> {
         let Some(pos) = nbt_i32_triple(nbt_get(entry, "pos")) else {
             continue;
         };
-        let Some(state_idx) = tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
+        let Some(state_idx) =
+            tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
         else {
             continue;
         };
@@ -1020,7 +1109,8 @@ fn parse_station_data(root: &Compound, palette: &[PaletteEntry]) -> Vec<Value> {
         let Some(pos) = nbt_i32_triple(nbt_get(entry, "pos")) else {
             continue;
         };
-        let Some(state_idx) = tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
+        let Some(state_idx) =
+            tag_i32(nbt_get(entry, "state")).and_then(|i| usize::try_from(i).ok())
         else {
             continue;
         };
@@ -1056,7 +1146,11 @@ fn json_pos(v: &Value) -> Option<[i32; 3]> {
     if a.len() != 3 {
         return None;
     }
-    Some([a[0].as_i64()? as i32, a[1].as_i64()? as i32, a[2].as_i64()? as i32])
+    Some([
+        a[0].as_i64()? as i32,
+        a[1].as_i64()? as i32,
+        a[2].as_i64()? as i32,
+    ])
 }
 
 fn expand_properties<R: Read + std::io::Seek>(
@@ -1247,11 +1341,9 @@ fn expand_properties<R: Read + std::io::Seek>(
             }
         } else {
             if op == "block" && arr.len() >= 5 {
-                if let (Some(pts), Some(id), Some(pmap)) = (
-                    arr[2].as_array(),
-                    arr[3].as_str(),
-                    arr[4].as_object(),
-                ) {
+                if let (Some(pts), Some(id), Some(pmap)) =
+                    (arr[2].as_array(), arr[3].as_str(), arr[4].as_object())
+                {
                     let props: BTreeMap<String, String> = pmap
                         .iter()
                         .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
@@ -1278,6 +1370,43 @@ fn expand_properties<R: Read + std::io::Seek>(
     out
 }
 
+const INDICATOR_PATH: &str = "assets/create/textures/gui/ponder/placement_indicator.png";
+
+fn open_ponder<R: Read + std::io::Seek>(
+    jar: &mut ZipArchive<R>,
+) -> Result<ZipArchive<Cursor<Vec<u8>>>, String> {
+    let name = jar
+        .file_names()
+        .flatten()
+        .find(|n| n.starts_with("META-INF/jarjar/ponder-") && n.ends_with(".jar"))
+        .ok_or_else(|| "Create jar lacks META-INF/jarjar/ponder-*.jar".to_owned())?
+        .into_owned();
+    let bytes = read_entry(jar, &name)?;
+    ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("{name}: {e}"))
+}
+
+fn import_indicator(
+    ponder: &mut ZipArchive<Cursor<Vec<u8>>>,
+    dest_dir: &Path,
+) -> Result<(), String> {
+    // Older Ponder jars can still use the triangle rendered by mod-create.
+    let name = "assets/ponder/textures/gui/placement_indicator.png";
+    if ponder.index_for_name(name).is_some() {
+        write_bytes(&dest_dir.join(INDICATOR_PATH), &read_entry(ponder, name)?)?;
+    }
+    Ok(())
+}
+
+/// Add the optional HUD sheet to an existing v4 installation without restaging its assets or data.
+pub(super) fn refresh_indicator(dest_dir: &Path, jar_path: &Path) -> Result<(), String> {
+    if dest_dir.join(INDICATOR_PATH).exists() {
+        return Ok(());
+    }
+    let file = fs::File::open(jar_path).map_err(|e| format!("{}: {e}", jar_path.display()))?;
+    let mut jar = ZipArchive::new(file).map_err(|e| format!("{}: {e}", jar_path.display()))?;
+    import_indicator(&mut open_ponder(&mut jar)?, dest_dir)
+}
+
 fn import_ponder<R: Read + std::io::Seek>(
     decl_dir: &Path,
     jar: &mut ZipArchive<R>,
@@ -1286,17 +1415,13 @@ fn import_ponder<R: Read + std::io::Seek>(
     dest_dir: &Path,
 ) -> Result<HashSet<String>, String> {
     let mut catalogue: Value = read_json(&decl_dir.join("ponder_storyboards.json"))?;
-    let ponder_jar_name = entries
-        .iter()
-        .find(|n| n.starts_with("META-INF/jarjar/ponder-") && n.ends_with(".jar"))
-        .cloned()
-        .ok_or_else(|| "Create jar lacks META-INF/jarjar/ponder-*.jar".to_owned())?;
-    let ponder_bytes = read_entry(jar, &ponder_jar_name)?;
-    let mut ponder_zip = ZipArchive::new(Cursor::new(ponder_bytes))
-        .map_err(|e| format!("{ponder_jar_name}: {e}"))?;
-
+    let mut ponder_zip = open_ponder(jar)?;
+    import_indicator(&mut ponder_zip, dest_dir)?;
     for name in ["logo", "widgets"] {
-        let bytes = read_entry(&mut ponder_zip, &format!("assets/ponder/textures/gui/{name}.png"))?;
+        let bytes = read_entry(
+            &mut ponder_zip,
+            &format!("assets/ponder/textures/gui/{name}.png"),
+        )?;
         write_bytes(
             &dest_dir.join(format!("assets/create/textures/gui/ponder/{name}.png")),
             &bytes,
@@ -1322,8 +1447,12 @@ fn import_ponder<R: Read + std::io::Seek>(
                 .to_owned();
             let prefix = format!("create.ponder.tag.{id}");
             tag["title"] = json!(en_us.get(&prefix).cloned().unwrap_or_default());
-            tag["description"] =
-                json!(en_us.get(&format!("{prefix}.description")).cloned().unwrap_or_default());
+            tag["description"] = json!(
+                en_us
+                    .get(&format!("{prefix}.description"))
+                    .cloned()
+                    .unwrap_or_default()
+            );
         }
     }
 
@@ -1368,7 +1497,10 @@ fn import_ponder<R: Read + std::io::Seek>(
         let offset = scene.remove("offset").unwrap_or(Value::Null);
 
         let prefix = format!("create.ponder.{key}.");
-        let header = en_us.get(&format!("{prefix}header")).cloned().unwrap_or_default();
+        let header = en_us
+            .get(&format!("{prefix}header"))
+            .cloned()
+            .unwrap_or_default();
         let file_name = format!("scene_{index}.json");
         scene.insert("title".to_owned(), Value::String(header));
         scene.insert("file".to_owned(), Value::String(file_name.clone()));
@@ -1477,7 +1609,10 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("tachyon-create-stage-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "tachyon-create-stage-{name}-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1556,27 +1691,42 @@ mod tests {
         let mut pbuf = Vec::new();
         {
             let mut pz = zip::ZipWriter::new(Cursor::new(&mut pbuf));
-            pz.start_file("assets/ponder/textures/gui/logo.png", opts).unwrap();
+            pz.start_file("assets/ponder/textures/gui/logo.png", opts)
+                .unwrap();
             pz.write_all(b"PNG").unwrap();
-            pz.start_file("assets/ponder/textures/gui/widgets.png", opts).unwrap();
+            pz.start_file("assets/ponder/textures/gui/widgets.png", opts)
+                .unwrap();
             pz.write_all(b"PNG").unwrap();
-            pz.start_file("assets/ponder/lang/en_us.json", opts).unwrap();
+            pz.start_file("assets/ponder/textures/gui/placement_indicator.png", opts)
+                .unwrap();
+            pz.write_all(b"indicator").unwrap();
+            pz.start_file("assets/ponder/lang/en_us.json", opts)
+                .unwrap();
             pz.write_all(br#"{"ponder.ui.next":"Next"}"#).unwrap();
             pz.finish().unwrap();
         }
         {
             let mut z = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
-            z.start_file("META-INF/jarjar/ponder-1.0.jar", opts).unwrap();
+            z.start_file("META-INF/jarjar/ponder-1.0.jar", opts)
+                .unwrap();
             z.write_all(&pbuf).unwrap();
             z.start_file("assets/create/lang/en_us.json", opts).unwrap();
             z.write_all(br#"{"create.gui.goggles.kinetic_stats":"Kinetic Stats","unrelated":"x"}"#)
                 .unwrap();
-            z.start_file("assets/create/blockstates/shaft.json", opts).unwrap();
+            z.start_file("assets/create/blockstates/shaft.json", opts)
+                .unwrap();
             z.write_all(br#"{"variants":{"axis=x":{"model":"create:block/shaft"}}}"#)
                 .unwrap();
-            for m in ["block/shaft", "block/shaft_half", "block/water_wheel/wheel", "item/shaft"] {
-                z.start_file(format!("assets/create/models/{m}.json"), opts).unwrap();
-                z.write_all(br#"{"textures":{"0":"create:block/axis"}}"#).unwrap();
+            for m in [
+                "block/shaft",
+                "block/shaft_half",
+                "block/water_wheel/wheel",
+                "item/shaft",
+            ] {
+                z.start_file(format!("assets/create/models/{m}.json"), opts)
+                    .unwrap();
+                z.write_all(br#"{"textures":{"0":"create:block/axis"}}"#)
+                    .unwrap();
             }
             for sheet in GUI_SHEETS {
                 z.start_file(format!("assets/create/textures/gui/{sheet}.png"), opts)
@@ -1584,10 +1734,12 @@ mod tests {
                 z.write_all(b"PNG").unwrap();
             }
             z.start_file("assets/create/sounds.json", opts).unwrap();
-            z.write_all(br#"{"cog":{"sounds":["create:cog"]}}"#).unwrap();
+            z.write_all(br#"{"cog":{"sounds":["create:cog"]}}"#)
+                .unwrap();
             z.start_file("assets/create/sounds/cog.ogg", opts).unwrap();
             z.write_all(b"OGG").unwrap();
-            z.start_file("assets/create/textures/block/axis.png", opts).unwrap();
+            z.start_file("assets/create/textures/block/axis.png", opts)
+                .unwrap();
             z.write_all(b"PNG").unwrap();
             z.finish().unwrap();
         }
@@ -1600,15 +1752,42 @@ mod tests {
         stage_create_horizon(&decl, &jar, &dest).unwrap();
         assert!(!old_stamp.exists());
         assert!(!old_bucket.exists());
-        assert!(dest.join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP).is_file());
+        assert!(
+            dest.join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP)
+                .is_file()
+        );
         assert!(dest.join("assets/create/textures/block/axis.png").is_file());
-        assert!(dest.join("assets/create/textures/gui/value_settings.png").is_file());
-        assert!(dest.join("assets/create/textures/gui/filters.png").is_file());
-        assert!(dest.join("assets/create/models/block/water_wheel/wheel_oak.json").is_file());
+        assert!(
+            dest.join("assets/create/textures/gui/value_settings.png")
+                .is_file()
+        );
+        assert!(
+            dest.join("assets/create/textures/gui/filters.png")
+                .is_file()
+        );
+        assert!(
+            dest.join("assets/create/models/block/water_wheel/wheel_oak.json")
+                .is_file()
+        );
         assert!(dest.join("assets/create/sounds/cog.ogg").is_file());
         let goggles: Value = read_json(&dest.join("assets/create/goggles/lang.json")).unwrap();
         assert_eq!(goggles["create.gui.goggles.kinetic_stats"], "Kinetic Stats");
         assert!(goggles.get("unrelated").is_none());
+
+        let indicator = dest.join("assets/create/textures/gui/ponder/placement_indicator.png");
+        assert_eq!(fs::read(&indicator).unwrap(), b"indicator");
+        // Simulate a v4 installation created before the indicator was imported.
+        fs::remove_file(&indicator).unwrap();
+        let custom = dest.join("assets/create/textures/gui/ponder/widgets.png");
+        fs::write(&custom, b"custom").unwrap();
+        super::super::refresh(&dest, None);
+        assert!(!indicator.exists());
+        super::super::refresh(&dest, Some(&jar));
+        assert_eq!(fs::read(&indicator).unwrap(), b"indicator");
+        assert_eq!(fs::read(&custom).unwrap(), b"custom");
+        fs::write(&indicator, b"override").unwrap();
+        super::super::refresh(&dest, Some(&jar));
+        assert_eq!(fs::read(&indicator).unwrap(), b"override");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1619,11 +1798,28 @@ mod tests {
         let decl = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content/_create_decl");
         let dest = scratch("real-jar");
         stage_create_horizon(&decl, Path::new(&jar_path), &dest).unwrap();
-        assert!(dest.join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP).is_file());
-        assert!(dest.join("assets/create/textures/gui/value_settings.png").is_file());
-        assert!(dest.join("assets/create/textures/gui/filters.png").is_file());
-        assert!(dest.join("assets/create/models/block/water_wheel/wheel_oak.json").is_file());
+        assert!(
+            dest.join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP)
+                .is_file()
+        );
+        assert!(
+            dest.join("assets/create/textures/gui/value_settings.png")
+                .is_file()
+        );
+        assert!(
+            dest.join("assets/create/textures/gui/filters.png")
+                .is_file()
+        );
+        assert!(
+            dest.join("assets/create/models/block/water_wheel/wheel_oak.json")
+                .is_file()
+        );
         assert!(dest.join("assets/create/ponder/catalog.json").is_file());
+        let root = horizon_assets::resource_source::ResourceSource::directory(dest.clone());
+        let atlas = horizon_client::hud::HudAtlas::build(&root).unwrap();
+        let rect = atlas.sprites["create:gui/ponder/placement_indicator"];
+        assert_eq!((rect.w, rect.h), (16, 256));
+        assert_eq!(rect.texels((atlas.width, atlas.height)), (16, 256));
         let _ = fs::remove_dir_all(&dest);
     }
 }

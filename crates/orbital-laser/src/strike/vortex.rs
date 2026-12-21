@@ -50,14 +50,25 @@ impl Funnel {
             let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
             u * u * (3.0 - 2.0 * u)
         };
-        s(self.t0 + 0.8 * VX_DOWN, self.t0 + VX_DOWN, t) * (1.0 - s(self.t1 - VX_LIFT - 0.2, self.t1 - VX_LIFT + 0.4, t))
+        s(self.t0 + 0.8 * VX_DOWN, self.t0 + VX_DOWN, t)
+            * (1.0 - s(self.t1 - VX_LIFT - 0.2, self.t1 - VX_LIFT + 0.4, t))
     }
 }
 
 /// A smooth random wander for funnel `k` of `seed`: from `start` (off the middle), heading `h0` (radians round from +x
 /// towards +z), at about `speed` blocks a second, turning slowly back and forth; drawn back in towards the middle once it
 /// is past `keep` blocks out, so it stays under its cloud.
-pub(super) fn wander(seed: u32, k: u32, start: [f64; 2], h0: f64, speed: f64, t0: f64, t1: f64, keep: f64, touch_r: f64) -> Funnel {
+pub(super) fn wander(
+    seed: u32,
+    k: u32,
+    start: [f64; 2],
+    h0: f64,
+    speed: f64,
+    t0: f64,
+    t1: f64,
+    keep: f64,
+    touch_r: f64,
+) -> Funnel {
     let n = (((t1 - t0) / VX_DT).ceil() as usize + 1).min(VX_S);
     let r = |j: u32| mh(k * 31 + j, seed, 0x7a11);
     let (w1, w2) = (0.25 + 0.2 * r(1), 0.6 + 0.4 * r(2));
@@ -80,25 +91,59 @@ pub(super) fn wander(seed: u32, k: u32, start: [f64; 2], h0: f64, speed: f64, t0
         let v = speed * (1.0 + 0.3 * (0.7 * t + p2).sin());
         p = [p[0] + h.cos() * v * VX_DT, p[1] + h.sin() * v * VX_DT];
     }
-    Funnel { t0, t1: t0 + (n - 1) as f64 * VX_DT, path, touch_r }
+    Funnel {
+        t0,
+        t1: t0 + (n - 1) as f64 * VX_DT,
+        path,
+        touch_r,
+    }
 }
 
 /// Where the land is asked round each sample of a track (`ground_track`): the sample's own column and eight round it,
 /// three and four blocks out.
-pub(super) const VX_PROBE: [(i32, i32); 9] = [(0, 0), (3, 0), (-3, 0), (0, 3), (0, -3), (3, 3), (-3, -3), (3, -3), (-3, 3)];
+pub(super) const VX_PROBE: [(i32, i32); 9] = [
+    (0, 0),
+    (3, 0),
+    (-3, 0),
+    (0, 3),
+    (0, -3),
+    (3, 3),
+    (-3, -3),
+    (3, -3),
+    (-3, 3),
+];
 /// The land under a funnel's track, as its foot glides over it: at each sample the lowest of the land round it
 /// (`ground`: the world's ground, which counts a tree's trunk), so it never climbs a tree or a wall it passes, then
 /// smoothed along the track (twice over two seconds or so) so it never hops on a step of the land. None where nothing
 /// round a sample is known: the known ones round it carry over, 0 if there are none.
-pub(super) fn ground_track(path: &[[f64; 2]], ground: impl Fn(f64, f64) -> Option<f64>) -> Vec<f64> {
+pub(super) fn ground_track(
+    path: &[[f64; 2]],
+    ground: impl Fn(f64, f64) -> Option<f64>,
+) -> Vec<f64> {
     crate::meter::spend(2_000 * path.len() as u64);
     let raw: Vec<Option<f64>> = path
         .iter()
-        .map(|p| VX_PROBE.iter().filter_map(|&(dx, dz)| ground(p[0] + f64::from(dx), p[1] + f64::from(dz))).reduce(f64::min))
+        .map(|p| {
+            VX_PROBE
+                .iter()
+                .filter_map(|&(dx, dz)| ground(p[0] + f64::from(dx), p[1] + f64::from(dz)))
+                .reduce(f64::min)
+        })
         .collect();
-    let known: Vec<(usize, f64)> = raw.iter().enumerate().filter_map(|(i, v)| v.map(|v| (i, v))).collect();
+    let known: Vec<(usize, f64)> = raw
+        .iter()
+        .enumerate()
+        .filter_map(|(i, v)| v.map(|v| (i, v)))
+        .collect();
     let mut h: Vec<f64> = (0..path.len())
-        .map(|i| raw[i].unwrap_or_else(|| known.iter().min_by_key(|(j, _)| j.abs_diff(i)).map_or(0.0, |k| k.1)))
+        .map(|i| {
+            raw[i].unwrap_or_else(|| {
+                known
+                    .iter()
+                    .min_by_key(|(j, _)| j.abs_diff(i))
+                    .map_or(0.0, |k| k.1)
+            })
+        })
         .collect();
     for _ in 0..2 {
         h = (0..h.len())
@@ -131,7 +176,16 @@ pub(super) fn vx_words(f: &Funnel, dy: &[f64]) -> Vec<u32> {
 /// little ragged) once, when the funnel first reaches it: the loose plants and flowers gone, the leaves over it torn off
 /// up to 24 high, the grass scoured to dirt in streaks; and now and then a block of the ground thrown up and out, spun
 /// round it. `seen` holds the columns already scoured (the track crosses itself). (cx, cz): the storm's middle.
-pub(super) fn scour(q: &mut Plan, f: &Funnel, k0: usize, k1: usize, cx: i32, cz: i32, seed: u32, seen: &mut crate::ground::FxSet<(i32, i32)>) {
+pub(super) fn scour(
+    q: &mut Plan,
+    f: &Funnel,
+    k0: usize,
+    k1: usize,
+    cx: i32,
+    cz: i32,
+    seed: u32,
+    seen: &mut crate::ground::FxSet<(i32, i32)>,
+) {
     let mut b = Blocks::default();
     let mut when: crate::ground::FxMap<(i32, i32), f32> = Default::default();
     let r = f.touch_r;
@@ -149,15 +203,34 @@ pub(super) fn scour(q: &mut Plan, f: &Funnel, k0: usize, k1: usize, cx: i32, cz:
                 let (x, z) = (ix + dx, iz + dz);
                 let d = (f64::from(x) + 0.5 - fx).hypot(f64::from(z) + 0.5 - fz);
                 crate::meter::spend(40);
-                if d > r * (0.8 + 0.35 * vnoise(f64::from(x), f64::from(z), 3.0, seed ^ 0x51)) || !seen.insert((x, z)) {
+                if d > r * (0.8 + 0.35 * vnoise(f64::from(x), f64::from(z), 3.0, seed ^ 0x51))
+                    || !seen.insert((x, z))
+                {
                     continue;
                 }
                 when.insert((x, z), t as f32);
                 b.put(x, z, 0, 3, "minecraft:air", Some(TIDY_LOOSE), true);
                 b.put(x, z, 0, 2, "minecraft:air", Some(TIDY_FLOWERS), true);
-                b.put(x, z, 0, 24, "minecraft:air", Some("#minecraft:leaves"), true);
-                if mh((x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663), seed, 0x5c) < 0.55 + 0.4 * (1.0 - d / r) {
-                    let to = if mh(x as u32 ^ (z as u32).rotate_left(13), seed, 0x5d) < 0.6 { "minecraft:coarse_dirt" } else { "minecraft:dirt" };
+                b.put(
+                    x,
+                    z,
+                    0,
+                    24,
+                    "minecraft:air",
+                    Some("#minecraft:leaves"),
+                    true,
+                );
+                if mh(
+                    (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663),
+                    seed,
+                    0x5c,
+                ) < 0.55 + 0.4 * (1.0 - d / r)
+                {
+                    let to = if mh(x as u32 ^ (z as u32).rotate_left(13), seed, 0x5d) < 0.6 {
+                        "minecraft:coarse_dirt"
+                    } else {
+                        "minecraft:dirt"
+                    };
                     b.put(x, z, -1, -1, to, Some("minecraft:grass_block"), true);
                 }
             }
@@ -167,9 +240,17 @@ pub(super) fn scour(q: &mut Plan, f: &Funnel, k0: usize, k1: usize, cx: i32, cz:
         if k % 3 == 0 {
             let a = 2.0 * PI * mh(k as u32, seed, 0x5e);
             let (ox, oz) = (a.cos() * r * 0.8, a.sin() * r * 0.8);
-            let (vx, vz) = (-a.sin() * 0.55 + a.cos() * 0.25, a.cos() * 0.55 + a.sin() * 0.25);
+            let (vx, vz) = (
+                -a.sin() * 0.55 + a.cos() * 0.25,
+                a.cos() * 0.55 + a.sin() * 0.25,
+            );
             let vy = 0.7 + 0.4 * mh(k as u32, seed, 0x5f);
-            let blk = ["minecraft:dirt", "minecraft:coarse_dirt", "minecraft:oak_leaves", "minecraft:gravel"][(mh(k as u32, seed, 0x60) * 4.0) as usize % 4];
+            let blk = [
+                "minecraft:dirt",
+                "minecraft:coarse_dirt",
+                "minecraft:oak_leaves",
+                "minecraft:gravel",
+            ][(mh(k as u32, seed, 0x60) * 4.0) as usize % 4];
             let (x, z) = ((fx + ox).floor() as i32, (fz + oz).floor() as i32);
             q.ev.push((
                 t as f32,
@@ -192,9 +273,21 @@ pub(super) fn roar(q: &mut Plan, f: &Funnel, event: &str, c: [f64; 3], track: &[
     while t < f.t1 - 0.5 {
         let p = f.at(t + 0.8);
         let k = (((t + 0.8 - f.t0) / VX_DT).round() as usize).min(track.len().saturating_sub(1));
-        let at = [c[0] + p[0], c[1] + track.get(k).copied().unwrap_or(0.0) + 6.0, c[2] + p[1]];
+        let at = [
+            c[0] + p[0],
+            c[1] + track.get(k).copied().unwrap_or(0.0) + 6.0,
+            c[2] + p[1],
+        ];
         let v = 0.45 + 0.55 * f.touch(t + 0.8);
-        q.ev.push((t as f32, Act::Sound { event: event.to_string(), at: Some(at), volume: v as f32, pitch: 1.0 }));
+        q.ev.push((
+            t as f32,
+            Act::Sound {
+                event: event.to_string(),
+                at: Some(at),
+                volume: v as f32,
+                pitch: 1.0,
+            },
+        ));
         t += 1.0;
     }
 }
@@ -212,7 +305,11 @@ mod tests {
                 let step = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
                 assert!(step < 5.0 * 1.31 * VX_DT + 1e-6, "{step}");
             }
-            assert!(f.path.iter().all(|p| p[0].hypot(p[1]) < 140.0), "{:?}", f.path);
+            assert!(
+                f.path.iter().all(|p| p[0].hypot(p[1]) < 140.0),
+                "{:?}",
+                f.path
+            );
             assert_eq!(f.touch(f.t0), 0.0);
             assert!(f.touch(0.5 * (f.t0 + f.t1)) > 0.99);
             assert!(f.touch(f.t1) < 1e-9);

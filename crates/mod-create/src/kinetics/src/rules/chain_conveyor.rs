@@ -86,21 +86,36 @@ pub struct Stats {
 /// other. A wheel turning backwards (`reversed`) has its chains on the other side.
 pub fn connection_stats(connection: Pos, reversed: bool) -> Stats {
     let sign = if reversed { -1.0 } else { 1.0 };
-    let direction = (f64::from(connection[0]).atan2(f64::from(connection[2])).to_degrees()) as f32;
+    let direction = (f64::from(connection[0])
+        .atan2(f64::from(connection[2]))
+        .to_degrees()) as f32;
     let angle = wrap_angle(direction - OFF_BRANCH * sign);
     let opposite = wrap_angle(angle + 180.0 + 2.0 * OFF_BRANCH * sign);
     let rim = [0.0, 0.0, 1.25];
     let bottom_centre = [0.5, 0.0, 0.5];
     let at = |origin: [f64; 3], degrees: f32| {
         let turned = rotate_y(rim, f64::from(degrees));
-        [origin[0] + turned[0], origin[1] + turned[1] + 6.0 / 16.0, origin[2] + turned[2]]
+        [
+            origin[0] + turned[0],
+            origin[1] + turned[1] + 6.0 / 16.0,
+            origin[2] + turned[2],
+        ]
     };
     let start = at(bottom_centre, angle);
     let end = at(
-        [0.5 + f64::from(connection[0]), f64::from(connection[1]), 0.5 + f64::from(connection[2])],
+        [
+            0.5 + f64::from(connection[0]),
+            f64::from(connection[1]),
+            0.5 + f64::from(connection[2]),
+        ],
         opposite,
     );
-    Stats { tangent_angle: angle, chain_length: length(sub(end, start)) as f32, start, end }
+    Stats {
+        tangent_angle: angle,
+        chain_length: length(sub(end, start)) as f32,
+        start,
+        end,
+    }
 }
 
 /// `ChainConveyorBlockEntity.getChainCost`: the chains a connection costs, about one for every
@@ -132,8 +147,21 @@ pub fn travel_position(stats: &Stats, chain_position: f32) -> [f64; 3] {
 
 /// `loopThresholdCrossed`: whether a package going round the wheel has passed `off_branch`
 /// (the angle a chain or a port is at) between `previous` and `position`.
-pub fn loop_threshold_crossed(position: f32, previous: f32, off_branch: f32, reversed: bool) -> bool {
-    let sign = |x: f32| if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+pub fn loop_threshold_crossed(
+    position: f32,
+    previous: f32,
+    off_branch: f32,
+    reversed: bool,
+) -> bool {
+    let sign = |x: f32| {
+        if x > 0.0 {
+            1
+        } else if x < 0.0 {
+            -1
+        } else {
+            0
+        }
+    };
     let before = sign(shortest_angle_diff(off_branch, previous));
     let now = sign(shortest_angle_diff(off_branch, position));
     let not_crossed = before >= now && !reversed || before <= now && reversed;
@@ -169,20 +197,32 @@ impl Reject {
 
 /// `BlockPos.closerThan(other, distance)`.
 fn closer_than(a: Pos, b: Pos, distance: f64) -> bool {
-    let d = [f64::from(a[0] - b[0]), f64::from(a[1] - b[1]), f64::from(a[2] - b[2])];
+    let d = [
+        f64::from(a[0] - b[0]),
+        f64::from(a[1] - b[1]),
+        f64::from(a[2] - b[2]),
+    ];
     d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < distance * distance
 }
 
 /// `ChainConveyorConnectionHandler.validateAndConnect` for two conveyors: `first` was clicked
 /// first, `second` now. `second_connections` are the second conveyor's connections (offsets).
-pub fn validate_connection(first: Pos, second: Pos, second_connections: &BTreeSet<Pos>) -> Result<(), Reject> {
+pub fn validate_connection(
+    first: Pos,
+    second: Pos,
+    second_connections: &BTreeSet<Pos>,
+) -> Result<(), Reject> {
     if !closer_than(second, first, MAX_LENGTH) {
         return Err(Reject::TooFar);
     }
     if closer_than(second, first, 2.5) {
         return Err(Reject::TooClose);
     }
-    let diff = [f64::from(second[0] - first[0]), f64::from(second[1] - first[1]), f64::from(second[2] - first[2])];
+    let diff = [
+        f64::from(second[0] - first[0]),
+        f64::from(second[1] - first[1]),
+        f64::from(second[2] - first[2]),
+    ];
     let horizontal = (diff[0] * diff[0] + diff[2] * diff[2]).sqrt() - 1.5;
     if horizontal <= 0.0 {
         return Err(Reject::CannotConnectVertically);
@@ -193,7 +233,11 @@ pub fn validate_connection(first: Pos, second: Pos, second_connections: &BTreeSe
     if second_connections.len() >= MAX_CONNECTIONS {
         return Err(Reject::CannotAddMoreConnections);
     }
-    if second_connections.contains(&[first[0] - second[0], first[1] - second[1], first[2] - second[2]]) {
+    if second_connections.contains(&[
+        first[0] - second[0],
+        first[1] - second[1],
+        first[2] - second[2],
+    ]) {
         return Err(Reject::AlreadyConnected);
     }
     Ok(())
@@ -202,7 +246,9 @@ pub fn validate_connection(first: Pos, second: Pos, second_connections: &BTreeSe
 /// `ChainConveyorBlock.getStateForPlacement`: no conveyor within one block sideways of a new one
 /// (the 3 by 3 around it on its own level).
 pub fn can_place_beside(neighbours: &[Pos]) -> bool {
-    !neighbours.iter().any(|offset| offset[1] == 0 && offset[0].abs() <= 1 && offset[2].abs() <= 1)
+    !neighbours
+        .iter()
+        .any(|offset| offset[1] == 0 && offset[0].abs() <= 1 && offset[2].abs() <= 1)
 }
 
 // --- routing -----------------------------------------------------------------------------------------
@@ -285,7 +331,9 @@ impl RoutingTable {
                 other.insert(entry.copy_for_neighbour(connection));
             }
         }
-        other.entries_by_distance.retain(|e| !(e.timeout < ENTRY_TIMEOUT && !e.end_of_route && back == e.next_connection));
+        other.entries_by_distance.retain(|e| {
+            !(e.timeout < ENTRY_TIMEOUT && !e.end_of_route && back == e.next_connection)
+        });
     }
 
     fn insert(&mut self, entry: Entry) {
@@ -297,7 +345,9 @@ impl RoutingTable {
                 break;
             }
             if other.port == entry.port {
-                if other.distance == entry.distance && other.next_connection == entry.next_connection {
+                if other.distance == entry.distance
+                    && other.next_connection == entry.next_connection
+                {
                     // The same route again: its life starts over.
                     other.timeout = ENTRY_TIMEOUT;
                 }
@@ -360,7 +410,11 @@ pub struct Tick<B> {
 
 impl<B> Default for Tick<B> {
     fn default() -> Self {
-        Self { handoffs: Vec::new(), flips: Vec::new(), changed: false }
+        Self {
+            handoffs: Vec::new(),
+            flips: Vec::new(),
+            changed: false,
+        }
     }
 }
 
@@ -509,7 +563,8 @@ impl<B: Clone> Conveyor<B> {
                 // The end of the chain: on to the other wheel, if it is there.
                 if env.conveyor_at(target) {
                     let sign = if self.reversed { -1.0 } else { 1.0 };
-                    boxed.position = wrap_angle(stats.tangent_angle + 180.0 + 2.0 * OFF_BRANCH * sign);
+                    boxed.position =
+                        wrap_angle(stats.tangent_angle + 180.0 + 2.0 * OFF_BRANCH * sign);
                     tick.handoffs.push((target, boxed));
                     tick.changed = true;
                 } else {
@@ -530,8 +585,11 @@ impl<B: Clone> Conveyor<B> {
 
             for (port_at, port) in &self.loop_ports {
                 let off_branch = port.position;
-                let not_at_position_yet = !loop_threshold_crossed(boxed.position, previous, off_branch, self.reversed);
-                if not_at_position_yet && !loop_threshold_crossed(anticipate, previous, off_branch, self.reversed) {
+                let not_at_position_yet =
+                    !loop_threshold_crossed(boxed.position, previous, off_branch, self.reversed);
+                if not_at_position_yet
+                    && !loop_threshold_crossed(anticipate, previous, off_branch, self.reversed)
+                {
                     continue;
                 }
                 if !match_address(&boxed.address, &port.filter) {
@@ -602,12 +660,22 @@ pub struct Candidate {
 /// the chain points back, `flipped` toggles, and `relative_pos` is that conveyor's offset from the
 /// port (`port` is the port's own position, `conveyor` the one the target names). `None` when the
 /// target needs no jump (a wheel, or the conveyor still turns the way it did).
-pub fn jump_target(target: &Target, reversed: bool, chain_length: f32, port: Pos, conveyor: Pos) -> Option<Target> {
+pub fn jump_target(
+    target: &Target,
+    reversed: bool,
+    chain_length: f32,
+    port: Pos,
+    conveyor: Pos,
+) -> Option<Target> {
     let connection = target.connection?;
     if reversed == target.flipped {
         return None;
     }
-    let other = [conveyor[0] + connection[0], conveyor[1] + connection[1], conveyor[2] + connection[2]];
+    let other = [
+        conveyor[0] + connection[0],
+        conveyor[1] + connection[1],
+        conveyor[2] + connection[2],
+    ];
     Some(Target {
         relative_pos: [other[0] - port[0], other[1] - port[1], other[2] - port[2]],
         chain_pos: chain_length - target.chain_pos,
@@ -635,7 +703,11 @@ pub fn nearest_target(candidates: &[Candidate]) -> Option<Target> {
         }
     };
     for candidate in candidates {
-        let origin = [f64::from(candidate.offset[0]), f64::from(candidate.offset[1]), f64::from(candidate.offset[2])];
+        let origin = [
+            f64::from(candidate.offset[0]),
+            f64::from(candidate.offset[1]),
+            f64::from(candidate.offset[2]),
+        ];
         let at = |p: [f64; 3]| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
         // The wheel: the port's direction from the conveyor's centre, on the loop's circle.
         let dx = source[0] - (origin[0] + 0.5);
@@ -643,7 +715,12 @@ pub fn nearest_target(candidates: &[Candidate]) -> Option<Target> {
         let angle = wrap_angle(dx.atan2(dz).to_degrees() as f32);
         consider(
             at(loop_position(angle)),
-            Target { relative_pos: candidate.offset, chain_pos: angle, connection: None, flipped: candidate.reversed },
+            Target {
+                relative_pos: candidate.offset,
+                chain_pos: angle,
+                connection: None,
+                flipped: candidate.reversed,
+            },
         );
         // Each chain: the nearest point along it.
         for connection in &candidate.connections {
@@ -653,9 +730,15 @@ pub fn nearest_target(candidates: &[Candidate]) -> Option<Target> {
             if norm == 0.0 {
                 continue;
             }
-            let unit = [direction[0] / norm, direction[1] / norm, direction[2] / norm];
+            let unit = [
+                direction[0] / norm,
+                direction[1] / norm,
+                direction[2] / norm,
+            ];
             let from_start = sub(source, at(stats.start));
-            let along = (from_start[0] * unit[0] + from_start[1] * unit[1] + from_start[2] * unit[2]).clamp(0.0, norm);
+            let along =
+                (from_start[0] * unit[0] + from_start[1] * unit[1] + from_start[2] * unit[2])
+                    .clamp(0.0, norm);
             consider(
                 at(travel_position(&stats, along as f32)),
                 Target {
@@ -703,7 +786,12 @@ mod tests {
     }
 
     fn package(position: f32, address: &str, item: &'static str) -> Package<&'static str> {
-        Package { position, address: address.to_owned(), item, just_flipped: false }
+        Package {
+            position,
+            address: address.to_owned(),
+            item,
+            just_flipped: false,
+        }
     }
 
     /// Two joined wheels as the glue runs them each tick: the routing table ages and advertises,
@@ -729,7 +817,11 @@ mod tests {
         let mut world_b = World::default();
         world_b.conveyors.insert(ba);
         a.looping.push(package(0.0, "depot", "box"));
-        let port = Port { position: 0.0, connection: None, filter: "depot".to_owned() };
+        let port = Port {
+            position: 0.0,
+            connection: None,
+            filter: "depot".to_owned(),
+        };
         let mut arrived = false;
         for now in 0..2000 {
             if now % 10 == 0 {
@@ -759,7 +851,11 @@ mod tests {
                 break;
             }
         }
-        assert!(arrived, "rpm {rpm}: a: {:?} {:?}, a routing {:?}, b: {:?}", a.looping, a.travelling, a.routing, b.routing);
+        assert!(
+            arrived,
+            "rpm {rpm}: a: {:?} {:?}, a routing {:?}, b: {:?}",
+            a.looping, a.travelling, a.routing, b.routing
+        );
     }
 
     #[test]
@@ -806,7 +902,9 @@ mod tests {
     #[test]
     fn a_box_on_the_wheel_is_in_front_of_the_axle_and_on_a_chain_it_moves_along_it() {
         let p = loop_position(0.0);
-        assert!((p[0] - 0.5).abs() < 1e-9 && (p[2] - 1.375).abs() < 1e-9 && (p[1] - 0.375).abs() < 1e-9);
+        assert!(
+            (p[0] - 0.5).abs() < 1e-9 && (p[2] - 1.375).abs() < 1e-9 && (p[1] - 0.375).abs() < 1e-9
+        );
         let stats = connection_stats([10, 0, 0], false);
         assert_eq!(travel_position(&stats, 0.0), stats.start);
         let end = travel_position(&stats, 100.0);
@@ -830,16 +928,39 @@ mod tests {
     fn two_conveyors_join_by_create_s_rules() {
         let none = BTreeSet::new();
         assert_eq!(validate_connection([0, 0, 0], [10, 0, 0], &none), Ok(()));
-        assert_eq!(validate_connection([0, 0, 0], [40, 0, 0], &none), Err(Reject::TooFar));
-        assert_eq!(validate_connection([0, 0, 0], [2, 0, 0], &none), Err(Reject::TooClose));
-        assert_eq!(validate_connection([0, 0, 0], [0, 5, 0], &none), Err(Reject::CannotConnectVertically));
-        assert_eq!(validate_connection([0, 0, 0], [0, 6, 0], &none), Err(Reject::CannotConnectVertically));
-        assert_eq!(validate_connection([0, 0, 0], [3, 10, 0], &none), Err(Reject::TooSteep));
+        assert_eq!(
+            validate_connection([0, 0, 0], [40, 0, 0], &none),
+            Err(Reject::TooFar)
+        );
+        assert_eq!(
+            validate_connection([0, 0, 0], [2, 0, 0], &none),
+            Err(Reject::TooClose)
+        );
+        assert_eq!(
+            validate_connection([0, 0, 0], [0, 5, 0], &none),
+            Err(Reject::CannotConnectVertically)
+        );
+        assert_eq!(
+            validate_connection([0, 0, 0], [0, 6, 0], &none),
+            Err(Reject::CannotConnectVertically)
+        );
+        assert_eq!(
+            validate_connection([0, 0, 0], [3, 10, 0], &none),
+            Err(Reject::TooSteep)
+        );
         assert_eq!(validate_connection([0, 0, 0], [8, 4, 0], &none), Ok(()));
-        let full: BTreeSet<Pos> = [[1, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4]].into_iter().collect();
-        assert_eq!(validate_connection([0, 0, 0], [10, 0, 0], &full), Err(Reject::CannotAddMoreConnections));
+        let full: BTreeSet<Pos> = [[1, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4]]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            validate_connection([0, 0, 0], [10, 0, 0], &full),
+            Err(Reject::CannotAddMoreConnections)
+        );
         let already: BTreeSet<Pos> = [[-10, 0, 0]].into_iter().collect();
-        assert_eq!(validate_connection([0, 0, 0], [10, 0, 0], &already), Err(Reject::AlreadyConnected));
+        assert_eq!(
+            validate_connection([0, 0, 0], [10, 0, 0], &already),
+            Err(Reject::AlreadyConnected)
+        );
     }
 
     #[test]
@@ -887,7 +1008,13 @@ mod tests {
     #[test]
     fn a_known_route_is_refreshed_and_a_longer_one_is_ignored() {
         let mut table = RoutingTable::default();
-        let entry = |distance, next| Entry { port: "Farm".into(), distance, next_connection: next, timeout: 50, end_of_route: false };
+        let entry = |distance, next| Entry {
+            port: "Farm".into(),
+            distance,
+            next_connection: next,
+            timeout: 50,
+            end_of_route: false,
+        };
         table.insert(entry(2, [1, 0, 0]));
         table.insert(entry(2, [1, 0, 0]));
         assert_eq!(table.entries_by_distance.len(), 1);
@@ -913,7 +1040,9 @@ mod tests {
         let (mut conveyor, mut world) = two_conveyors();
         let off = connection_stats([10, 0, 0], false).tangent_angle;
         conveyor.looping.push(package(off - 1.0, "Farm", "box"));
-        conveyor.looping.push(package(off - 1.0, "Elsewhere", "other"));
+        conveyor
+            .looping
+            .push(package(off - 1.0, "Elsewhere", "other"));
         // 16 RPM is 1.0185 degrees a tick: both boxes pass the chain's angle at once.
         conveyor.tick(16.0, &mut world);
         assert_eq!(conveyor.travelling[&[10, 0, 0]].len(), 1);
@@ -932,14 +1061,23 @@ mod tests {
         conveyor.looping.push(package(off - 1.0, "Farm", "box"));
         conveyor.tick(16.0, &mut world);
         assert_eq!(conveyor.looping.len(), 1);
-        assert!(conveyor.travelling.get(&[10, 0, 0]).is_none_or(Vec::is_empty));
+        assert!(
+            conveyor
+                .travelling
+                .get(&[10, 0, 0])
+                .is_none_or(Vec::is_empty)
+        );
     }
 
     #[test]
     fn a_box_travels_the_chain_and_arrives_at_the_other_wheel() {
         let (mut conveyor, mut world) = two_conveyors();
         let stats = connection_stats([10, 0, 0], false);
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(stats.chain_length - 0.01, "Farm", "box"));
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(stats.chain_length - 0.01, "Farm", "box"));
         let tick = conveyor.tick(16.0, &mut world);
         assert_eq!(tick.handoffs.len(), 1);
         let (to, boxed) = &tick.handoffs[0];
@@ -956,7 +1094,11 @@ mod tests {
         let (mut conveyor, mut world) = two_conveyors();
         world.conveyors.clear();
         let stats = connection_stats([10, 0, 0], false);
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(stats.chain_length, "Farm", "box"));
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(stats.chain_length, "Farm", "box"));
         let tick = conveyor.tick(16.0, &mut world);
         assert!(tick.handoffs.is_empty());
         assert_eq!(conveyor.travelling[&[10, 0, 0]].len(), 1);
@@ -965,9 +1107,24 @@ mod tests {
     #[test]
     fn a_port_on_the_chain_takes_a_box_for_its_address_as_it_passes() {
         let (mut conveyor, mut world) = two_conveyors();
-        conveyor.travel_ports.insert([0, 0, 2], Port { position: 5.0, connection: Some([10, 0, 0]), filter: "Farm*".into() });
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(4.96, "Farm 1", "mine"));
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(4.96, "Mill", "not mine"));
+        conveyor.travel_ports.insert(
+            [0, 0, 2],
+            Port {
+                position: 5.0,
+                connection: Some([10, 0, 0]),
+                filter: "Farm*".into(),
+            },
+        );
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(4.96, "Farm 1", "mine"));
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(4.96, "Mill", "not mine"));
         let tick = conveyor.tick(16.0, &mut world);
         assert_eq!(world.exported, vec![([0, 0, 2], "mine")]);
         assert!(tick.changed);
@@ -978,10 +1135,21 @@ mod tests {
     #[test]
     fn a_port_is_told_to_get_ready_when_a_box_is_close() {
         let (mut conveyor, mut world) = two_conveyors();
-        conveyor.travel_ports.insert([0, 0, 2], Port { position: 5.0, connection: Some([10, 0, 0]), filter: "*".into() });
+        conveyor.travel_ports.insert(
+            [0, 0, 2],
+            Port {
+                position: 5.0,
+                connection: Some([10, 0, 0]),
+                filter: "*".into(),
+            },
+        );
         // After this tick's move it is 0.106 short of the port, and four ticks ahead (4 * 0.044)
         // would pass it.
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(4.85, "Farm", "box"));
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(4.85, "Farm", "box"));
         conveyor.tick(16.0, &mut world);
         assert_eq!(world.anticipated, vec![[0, 0, 2]]);
         assert!(world.exported.is_empty());
@@ -991,8 +1159,19 @@ mod tests {
     fn a_busy_port_leaves_the_box_travelling() {
         let (mut conveyor, mut world) = two_conveyors();
         world.busy_ports.insert([0, 0, 2]);
-        conveyor.travel_ports.insert([0, 0, 2], Port { position: 5.0, connection: Some([10, 0, 0]), filter: "*".into() });
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(4.99, "Farm", "box"));
+        conveyor.travel_ports.insert(
+            [0, 0, 2],
+            Port {
+                position: 5.0,
+                connection: Some([10, 0, 0]),
+                filter: "*".into(),
+            },
+        );
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(4.99, "Farm", "box"));
         conveyor.tick(16.0, &mut world);
         assert_eq!(conveyor.travelling[&[10, 0, 0]].len(), 1);
     }
@@ -1000,7 +1179,14 @@ mod tests {
     #[test]
     fn a_wheel_port_takes_a_looping_box_at_its_angle() {
         let (mut conveyor, mut world) = two_conveyors();
-        conveyor.loop_ports.insert([0, 0, 2], Port { position: 180.0, connection: None, filter: "Farm".into() });
+        conveyor.loop_ports.insert(
+            [0, 0, 2],
+            Port {
+                position: 180.0,
+                connection: None,
+                filter: "Farm".into(),
+            },
+        );
         conveyor.looping.push(package(179.5, "Farm", "box"));
         conveyor.tick(16.0, &mut world);
         assert_eq!(world.exported, vec![([0, 0, 2], "box")]);
@@ -1019,7 +1205,11 @@ mod tests {
     #[test]
     fn a_reversed_wheel_turns_its_boxes_round_and_sends_them_back_the_other_way() {
         let (mut conveyor, mut world) = two_conveyors();
-        conveyor.travelling.entry([10, 0, 0]).or_default().push(package(3.0, "Farm", "box"));
+        conveyor
+            .travelling
+            .entry([10, 0, 0])
+            .or_default()
+            .push(package(3.0, "Farm", "box"));
         let tick = conveyor.tick(-16.0, &mut world);
         assert!(conveyor.reversed);
         assert_eq!(tick.flips.len(), 1);
@@ -1058,11 +1248,25 @@ mod tests {
     #[test]
     fn a_port_on_a_chain_jumps_to_the_opposite_chain_when_the_wheel_reverses() {
         let stats = connection_stats([16, 0, 2], false);
-        let target = Target { relative_pos: [-8, 1, 0], chain_pos: 5.0, connection: Some([16, 0, 2]), flipped: false };
+        let target = Target {
+            relative_pos: [-8, 1, 0],
+            chain_pos: 5.0,
+            connection: Some([16, 0, 2]),
+            flipped: false,
+        };
         // Still turning the way it was set up: nothing moves; a wheel target never jumps.
-        assert_eq!(jump_target(&target, false, stats.chain_length, [8, 0, 0], [0, 1, 0]), None);
-        let wheel = Target { connection: None, ..target.clone() };
-        assert_eq!(jump_target(&wheel, true, stats.chain_length, [8, 0, 0], [0, 1, 0]), None);
+        assert_eq!(
+            jump_target(&target, false, stats.chain_length, [8, 0, 0], [0, 1, 0]),
+            None
+        );
+        let wheel = Target {
+            connection: None,
+            ..target.clone()
+        };
+        assert_eq!(
+            jump_target(&wheel, true, stats.chain_length, [8, 0, 0], [0, 1, 0]),
+            None
+        );
         // Reversed: the far conveyor, counted from there, the chain pointing back.
         let jumped = jump_target(&target, true, stats.chain_length, [8, 0, 0], [0, 1, 0]).unwrap();
         assert_eq!(jumped.connection, Some([-16, 0, -2]));
@@ -1078,18 +1282,41 @@ mod tests {
     #[test]
     fn a_frogport_attaches_to_the_nearest_point_above_it_within_range() {
         // A conveyor two blocks west of the port and at the same height: the port is on its wheel.
-        let wheel = nearest_target(&[Candidate { offset: [-2, 0, 0], connections: vec![], reversed: false }]).unwrap();
+        let wheel = nearest_target(&[Candidate {
+            offset: [-2, 0, 0],
+            connections: vec![],
+            reversed: false,
+        }])
+        .unwrap();
         assert_eq!(wheel.connection, None);
         assert_eq!(wheel.relative_pos, [-2, 0, 0]);
         // Port east of the conveyor: 90 degrees (east).
         assert!((wheel.chain_pos - 90.0).abs() < 1e-3);
         // One with a chain passing near the port: the chain is nearer.
-        let near = Candidate { offset: [-8, 0, 0], connections: vec![[16, 0, 0]], reversed: false };
+        let near = Candidate {
+            offset: [-8, 0, 0],
+            connections: vec![[16, 0, 0]],
+            reversed: false,
+        };
         let chain = nearest_target(&[near]).unwrap();
         assert_eq!(chain.connection, Some([16, 0, 0]));
         assert!(chain.chain_pos > 5.0 && chain.chain_pos < 11.0);
         // Too far, and below.
-        assert_eq!(nearest_target(&[Candidate { offset: [-9, 0, 0], connections: vec![], reversed: false }]), None);
-        assert_eq!(nearest_target(&[Candidate { offset: [-2, -3, 0], connections: vec![], reversed: false }]), None);
+        assert_eq!(
+            nearest_target(&[Candidate {
+                offset: [-9, 0, 0],
+                connections: vec![],
+                reversed: false
+            }]),
+            None
+        );
+        assert_eq!(
+            nearest_target(&[Candidate {
+                offset: [-2, -3, 0],
+                connections: vec![],
+                reversed: false
+            }]),
+            None
+        );
     }
 }

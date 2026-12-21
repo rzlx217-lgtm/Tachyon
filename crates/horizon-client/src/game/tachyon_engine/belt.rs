@@ -50,7 +50,10 @@ pub(super) fn pulleys(axis: Axis) -> Axis {
 }
 
 /// The belts turning, and what each carries by.
-fn moving(parts: &HashMap<[i32; 3], Part>, speeds: &super::kinetic::Speeds) -> HashMap<[i32; 3], [f64; 3]> {
+fn moving(
+    parts: &HashMap<[i32; 3], Part>,
+    speeds: &super::kinetic::Speeds,
+) -> HashMap<[i32; 3], [f64; 3]> {
     (parts.iter())
         .filter_map(|(p, part)| {
             let Part::Belt(axis) = part else {
@@ -78,11 +81,23 @@ fn convey_one(belts: &HashMap<[i32; 3], [f64; 3]>, item: &mut ItemEntity) {
     if p.y - y > 0.75 {
         return;
     }
-    let cell = |dx: f64, dz: f64| [(p.x + dx).floor() as i32, y as i32, (p.z + dz).floor() as i32];
-    let under = [(0.0, 0.0), (-0.125, 0.0), (0.125, 0.0), (0.0, -0.125), (0.0, 0.125)]
-        .into_iter()
-        .map(|(dx, dz)| cell(dx, dz))
-        .find_map(|c| Some((c, *belts.get(&c)?)));
+    let cell = |dx: f64, dz: f64| {
+        [
+            (p.x + dx).floor() as i32,
+            y as i32,
+            (p.z + dz).floor() as i32,
+        ]
+    };
+    let under = [
+        (0.0, 0.0),
+        (-0.125, 0.0),
+        (0.125, 0.0),
+        (0.0, -0.125),
+        (0.0, 0.125),
+    ]
+    .into_iter()
+    .map(|(dx, dz)| cell(dx, dz))
+    .find_map(|c| Some((c, *belts.get(&c)?)));
     let Some((at, way)) = under else {
         return;
     };
@@ -181,7 +196,11 @@ fn funnel_with(
     if !near.is_empty() || ticks % FUNNEL_TICKS != 0 {
         return;
     }
-    let most = if brass { FUNNEL_STACK } else { ANDESITE_FUNNEL_STACK };
+    let most = if brass {
+        FUNNEL_STACK
+    } else {
+        ANDESITE_FUNNEL_STACK
+    };
     let Some(stack) = world.take(behind, face, most, filter) else {
         return;
     };
@@ -218,18 +237,19 @@ impl Game<'_> {
             let Some(owner): Option<&mut Owner> = owners.get_mut(dimension) else {
                 return (Vec::new(), 0);
             };
-            let funnels: Vec<([i32; 3], Dir, bool, bool, bool, Option<String>)> = (owner.index.parts.iter())
-                .filter_map(|(p, part)| match part {
-                    Part::Funnel(d) => {
-                        let out = owner.funnels_out.contains(p);
-                        let brass = owner.index.brass_funnels.contains(p);
-                        let powered = owner.powered.contains(p);
-                        let filter = brass.then(|| owner.filters.get(p).cloned()).flatten();
-                        Some((*p, *d, out, brass, powered, filter))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let funnels: Vec<([i32; 3], Dir, bool, bool, bool, Option<String>)> =
+                (owner.index.parts.iter())
+                    .filter_map(|(p, part)| match part {
+                        Part::Funnel(d) => {
+                            let out = owner.funnels_out.contains(p);
+                            let brass = owner.index.brass_funnels.contains(p);
+                            let powered = owner.powered.contains(p);
+                            let filter = brass.then(|| owner.filters.get(p).cloned()).flatten();
+                            Some((*p, *d, out, brass, powered, filter))
+                        }
+                        _ => None,
+                    })
+                    .collect();
             owner.funnel_work = (funnels.iter())
                 .map(|(p, _, out, _, powered, _)| {
                     let status = if *powered {
@@ -273,12 +293,22 @@ impl FunnelWorld for Game<'_> {
             let Some(o) = owners.get(self.dim.id()) else {
                 return false;
             };
-            [(0.0, 0.0), (-0.125, 0.0), (0.125, 0.0), (0.0, -0.125), (0.0, 0.125)]
-                .into_iter()
-                .any(|(dx, dz)| {
-                    let cell = [(p.x + dx).floor() as i32, y as i32, (p.z + dz).floor() as i32];
-                    matches!(o.index.parts.get(&cell), Some(Part::Belt(_)))
-                })
+            [
+                (0.0, 0.0),
+                (-0.125, 0.0),
+                (0.125, 0.0),
+                (0.0, -0.125),
+                (0.0, 0.125),
+            ]
+            .into_iter()
+            .any(|(dx, dz)| {
+                let cell = [
+                    (p.x + dx).floor() as i32,
+                    y as i32,
+                    (p.z + dz).floor() as i32,
+                ];
+                matches!(o.index.parts.get(&cell), Some(Part::Belt(_)))
+            })
         });
         if on_belt {
             self.dropped.update(index, |item| {
@@ -361,7 +391,9 @@ mod tests {
             pickup_delay: 0,
             bob_offset: 0.0,
             ticks: 0,
-            random: horizon_core::random::EntityRandom::own(horizon_core::random::LegacyRandom::new(0)),
+            random: horizon_core::random::EntityRandom::own(
+                horizon_core::random::LegacyRandom::new(0),
+            ),
         }
     }
 
@@ -384,7 +416,11 @@ mod tests {
     fn line(axis: Axis, length: i32, speed: f32) -> (Parts, Belts) {
         let mut parts: Parts = (0..length)
             .map(|i| {
-                let at = if axis == Axis::X { [i, 0, 0] } else { [0, 0, i] };
+                let at = if axis == Axis::X {
+                    [i, 0, 0]
+                } else {
+                    [0, 0, i]
+                };
                 (at, Part::Belt(axis))
             })
             .collect();
@@ -394,7 +430,12 @@ mod tests {
             ([-1, 0, 0], Dir::East)
         };
         parts.insert(motor, Part::Motor(facing));
-        let solved = solve(&parts, &HashMap::from([(motor, speed)]), &Default::default(), &Default::default());
+        let solved = solve(
+            &parts,
+            &HashMap::from([(motor, speed)]),
+            &Default::default(),
+            &Default::default(),
+        );
         let belts = moving(&parts, &solved.speeds);
         (parts, belts)
     }
@@ -432,7 +473,11 @@ mod tests {
                 let empty = top == 0.0;
                 let cube = top == 1.0;
                 let coords = |end: f64| {
-                    Tag::LongArray(if empty { vec![0] } else { vec![0, end.to_bits() as i64] })
+                    Tag::LongArray(if empty {
+                        vec![0]
+                    } else {
+                        vec![0, end.to_bits() as i64]
+                    })
                 };
                 Tag::compound([
                     ("canonical", Tag::Byte(canonical)),
@@ -446,7 +491,10 @@ mod tests {
                     ("cube", Tag::Byte(if cube { 1 } else { 0 })),
                     ("cube_axes", Tag::Byte(if cube { 7 } else { 0 })),
                     ("discrete_min", Tag::IntArray(vec![0; 3])),
-                    ("discrete_max", Tag::IntArray(vec![if empty { 0 } else { 1 }; 3])),
+                    (
+                        "discrete_max",
+                        Tag::IntArray(vec![if empty { 0 } else { 1 }; 3]),
+                    ),
                 ])
             };
             let cached = CachedCollisionRegistry::from_nbt(
@@ -614,15 +662,21 @@ mod tests {
             let p = self.dropped[index].position;
             let y = p.y.floor();
             if p.y - y <= 0.75
-                && [(0.0, 0.0), (-0.125, 0.0), (0.125, 0.0), (0.0, -0.125), (0.0, 0.125)]
-                    .into_iter()
-                    .any(|(dx, dz)| {
-                        self.belts.contains(&[
-                            (p.x + dx).floor() as i32,
-                            y as i32,
-                            (p.z + dz).floor() as i32,
-                        ])
-                    })
+                && [
+                    (0.0, 0.0),
+                    (-0.125, 0.0),
+                    (0.125, 0.0),
+                    (0.0, -0.125),
+                    (0.0, 0.125),
+                ]
+                .into_iter()
+                .any(|(dx, dz)| {
+                    self.belts.contains(&[
+                        (p.x + dx).floor() as i32,
+                        y as i32,
+                        (p.z + dz).floor() as i32,
+                    ])
+                })
             {
                 self.dropped[index].velocity.x = 0.0;
                 self.dropped[index].velocity.z = 0.0;
@@ -716,7 +770,14 @@ mod tests {
                         [0.0, 0.0, per_tick]
                     };
                     let positive = way[0] + way[2] > 0.0;
-                    let start = point(axis, if positive { 0.5 } else { f64::from(length) - 0.5 });
+                    let start = point(
+                        axis,
+                        if positive {
+                            0.5
+                        } else {
+                            f64::from(length) - 0.5
+                        },
+                    );
                     let mut dropped = [item(7, start, 12)];
                     let scene = Scene::new(&parts);
                     let ticks = ((f64::from(length - 1) / per_tick.abs()) as u32).max(1);
@@ -742,13 +803,20 @@ mod tests {
     #[test]
     fn the_belt_under_the_middle_wins_and_only_horizontal_velocity_changes() {
         for (axis, at, position, expected) in [
-            (Axis::X, [1, 0, 0], Vec3::new(1.05, TOP, 0.75), [-0.2, -0.3, -0.05]),
-            (Axis::Z, [0, 0, 1], Vec3::new(0.75, TOP, 1.05), [-0.05, -0.3, 0.2]),
+            (
+                Axis::X,
+                [1, 0, 0],
+                Vec3::new(1.05, TOP, 0.75),
+                [-0.2, -0.3, -0.05],
+            ),
+            (
+                Axis::Z,
+                [0, 0, 1],
+                Vec3::new(0.75, TOP, 1.05),
+                [-0.05, -0.3, 0.2],
+            ),
         ] {
-            let belts = HashMap::from([
-                ([0, 0, 0], carry(axis, 48.0)),
-                (at, carry(axis, 96.0)),
-            ]);
+            let belts = HashMap::from([([0, 0, 0], carry(axis, 48.0)), (at, carry(axis, 96.0))]);
             let mut dropped = [item(7, position, 3)];
             dropped[0].velocity = Vec3::new(9.0, -0.3, 7.0);
             convey(&belts, &mut dropped);
@@ -800,7 +868,11 @@ mod tests {
                 let mut scene = Scene::new(&parts);
                 let wall = if positive { 3 } else { -1 };
                 scene.set(
-                    if axis == Axis::X { [wall, 0, 0] } else { [0, 0, wall] },
+                    if axis == Axis::X {
+                        [wall, 0, 0]
+                    } else {
+                        [0, 0, wall]
+                    },
                     BlockStateId(2),
                 );
                 let mut dropped = [item(7, point(axis, if positive { 0.5 } else { 2.5 }), 12)];
@@ -827,7 +899,14 @@ mod tests {
                     let (parts, belts) = line(axis, length, speed);
                     let way = carry(axis, speed);
                     let positive = way[0] + way[2] > 0.0;
-                    let start = point(axis, if positive { 0.5 } else { f64::from(length) - 0.5 });
+                    let start = point(
+                        axis,
+                        if positive {
+                            0.5
+                        } else {
+                            f64::from(length) - 0.5
+                        },
+                    );
                     let mut dropped = [item(7, start, 12)];
                     let scene = Scene::new(&parts);
                     for _ in 0..length * 10 + 8 {
@@ -835,7 +914,11 @@ mod tests {
                         scene.tick(&mut dropped);
                     }
                     let d = &dropped[0];
-                    let along = if axis == Axis::X { d.position.x } else { d.position.z };
+                    let along = if axis == Axis::X {
+                        d.position.x
+                    } else {
+                        d.position.z
+                    };
                     assert!(if positive {
                         along > f64::from(length) + 0.125
                     } else {
@@ -896,7 +979,10 @@ mod tests {
         assert!(!funnels.puts.is_empty());
         assert_eq!(funnels.depots[&(4, 0, 0)].input.as_ref().unwrap().count, 64);
         assert_eq!(funnels.dropped.len(), 1);
-        assert_eq!(funnels.dropped[0].stack, ItemStack::new("minecraft:stone", 12));
+        assert_eq!(
+            funnels.dropped[0].stack,
+            ItemStack::new("minecraft:stone", 12)
+        );
         assert!(funnels.dropped[0].position.x <= 3.0);
         assert!(funnels.dropped[0].on_ground);
         // Once room opens in the container behind the funnel, the held stack is inserted.
@@ -915,7 +1001,10 @@ mod tests {
 
         // Andesite funnel extracts 1 item at a time.
         funnel_with(&mut funnels, [0, 0, 0], Dir::East, true, false, None, 8);
-        assert_eq!(funnels.takes.last(), Some(&((-1, 0, 0), Direction::East, 1)));
+        assert_eq!(
+            funnels.takes.last(),
+            Some(&((-1, 0, 0), Direction::East, 1))
+        );
         assert_eq!(funnels.dropped.len(), 1);
         assert_eq!(funnels.dropped[0].stack.count, 1);
 
@@ -981,21 +1070,39 @@ mod tests {
         funnels.dropped[4].stack = ItemStack::new("minecraft:dirt", 2);
         funnel(&mut funnels, [0, 0, 0], Dir::West, false, 1);
         assert_eq!(
-            funnels.dropped.iter().map(|d| (d.id, d.stack.count)).collect::<Vec<_>>(),
+            funnels
+                .dropped
+                .iter()
+                .map(|d| (d.id, d.stack.count))
+                .collect::<Vec<_>>(),
             [(1, 1), (2, 2), (3, 1), (5, 2)],
         );
         assert_eq!(
-            funnels.puts.iter().map(|(_, _, s)| s.count).collect::<Vec<_>>(),
+            funnels
+                .puts
+                .iter()
+                .map(|(_, _, s)| s.count)
+                .collect::<Vec<_>>(),
             [2, 3, 4],
         );
-        assert_eq!(funnels.dropped[1].stack, ItemStack::new("minecraft:stone", 2));
-        assert_eq!(funnels.dropped[3].stack, ItemStack::new("minecraft:dirt", 2));
+        assert_eq!(
+            funnels.dropped[1].stack,
+            ItemStack::new("minecraft:stone", 2)
+        );
+        assert_eq!(
+            funnels.dropped[3].stack,
+            ItemStack::new("minecraft:dirt", 2)
+        );
         assert_eq!(funnels.depots[&(1, 0, 0)].input.as_ref().unwrap().count, 64);
         // No container behind it: nothing is removed or changed.
         let stacks: Vec<_> = funnels.dropped.iter().map(|d| d.stack.clone()).collect();
         funnel(&mut funnels, [0, 0, 0], Dir::East, false, 2);
         assert_eq!(
-            funnels.dropped.iter().map(|d| d.stack.clone()).collect::<Vec<_>>(),
+            funnels
+                .dropped
+                .iter()
+                .map(|d| d.stack.clone())
+                .collect::<Vec<_>>(),
             stacks,
         );
     }
@@ -1005,8 +1112,14 @@ mod tests {
         let mut funnels = Funnels::default();
         let source = Mill {
             outputs: vec![
-                Held { item: "minecraft:stone".into(), count: 40 },
-                Held { item: "minecraft:stone".into(), count: 30 },
+                Held {
+                    item: "minecraft:stone".into(),
+                    count: 40,
+                },
+                Held {
+                    item: "minecraft:stone".into(),
+                    count: 30,
+                },
             ],
             ..Mill::default()
         };
@@ -1035,12 +1148,24 @@ mod tests {
     fn a_machine_funnel_returns_the_first_different_item_to_its_original_slot() {
         let mut funnels = Funnels::default();
         let source = Mill {
-            input: Some(Held { item: "minecraft:dirt".into(), count: 3 }),
-            outputs: vec![Held { item: "minecraft:stone".into(), count: 2 }],
+            input: Some(Held {
+                item: "minecraft:dirt".into(),
+                count: 3,
+            }),
+            outputs: vec![Held {
+                item: "minecraft:stone".into(),
+                count: 2,
+            }],
             ..Mill::default()
         };
         funnels.depots.insert((-1, 0, 0), source);
-        assert_eq!(funnels.take((-1, 0, 0), Direction::East, 1, None).unwrap().count, 1);
+        assert_eq!(
+            funnels
+                .take((-1, 0, 0), Direction::East, 1, None)
+                .unwrap()
+                .count,
+            1
+        );
         assert_eq!(
             funnels.take((-1, 0, 0), Direction::East, 64, None).unwrap(),
             ItemStack::new("minecraft:stone", 1),
@@ -1048,7 +1173,10 @@ mod tests {
         let source = &funnels.depots[&(-1, 0, 0)];
         assert_eq!(
             source.input.as_ref().unwrap(),
-            &Held { item: "minecraft:dirt".into(), count: 3 },
+            &Held {
+                item: "minecraft:dirt".into(),
+                count: 3
+            },
         );
         assert!(source.outputs.is_empty());
         assert_eq!(
@@ -1060,12 +1188,48 @@ mod tests {
     #[test]
     fn a_funnels_container_face_and_output_follow_all_six_directions() {
         for (facing, face, behind, at, velocity) in [
-            (Dir::Down, Direction::Down, (4, 6, 6), [4.5, 4.7, 6.5], [0.0, -0.12, 0.0]),
-            (Dir::Up, Direction::Up, (4, 4, 6), [4.5, 6.3, 6.5], [0.0, 0.12, 0.0]),
-            (Dir::North, Direction::North, (4, 5, 7), [4.5, 5.7, 6.2], [0.0, 0.0, -0.12]),
-            (Dir::South, Direction::South, (4, 5, 5), [4.5, 5.7, 6.8], [0.0, 0.0, 0.12]),
-            (Dir::West, Direction::West, (5, 5, 6), [4.2, 5.7, 6.5], [-0.12, 0.0, 0.0]),
-            (Dir::East, Direction::East, (3, 5, 6), [4.8, 5.7, 6.5], [0.12, 0.0, 0.0]),
+            (
+                Dir::Down,
+                Direction::Down,
+                (4, 6, 6),
+                [4.5, 4.7, 6.5],
+                [0.0, -0.12, 0.0],
+            ),
+            (
+                Dir::Up,
+                Direction::Up,
+                (4, 4, 6),
+                [4.5, 6.3, 6.5],
+                [0.0, 0.12, 0.0],
+            ),
+            (
+                Dir::North,
+                Direction::North,
+                (4, 5, 7),
+                [4.5, 5.7, 6.2],
+                [0.0, 0.0, -0.12],
+            ),
+            (
+                Dir::South,
+                Direction::South,
+                (4, 5, 5),
+                [4.5, 5.7, 6.8],
+                [0.0, 0.0, 0.12],
+            ),
+            (
+                Dir::West,
+                Direction::West,
+                (5, 5, 6),
+                [4.2, 5.7, 6.5],
+                [-0.12, 0.0, 0.0],
+            ),
+            (
+                Dir::East,
+                Direction::East,
+                (3, 5, 6),
+                [4.8, 5.7, 6.5],
+                [0.12, 0.0, 0.0],
+            ),
         ] {
             let mut funnels = Funnels::default();
             let mut source = Mill::default();
@@ -1079,7 +1243,10 @@ mod tests {
             assert_eq!(funnels.dropped[0].pickup_delay, 10);
             funnels.dropped[0].position = Vec3::new(4.5, 5.5, 6.5);
             funnel(&mut funnels, [4, 5, 6], facing, false, 9);
-            assert_eq!(funnels.puts, [(behind, face, ItemStack::new("minecraft:stone", 2))]);
+            assert_eq!(
+                funnels.puts,
+                [(behind, face, ItemStack::new("minecraft:stone", 2))]
+            );
             assert!(funnels.dropped.is_empty());
             assert_eq!(funnels.depots[&behind].input.as_ref().unwrap().count, 2);
         }

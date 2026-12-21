@@ -27,21 +27,22 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::compat::{
+    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent,
+    BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host, ItemStack,
+    ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
+    RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
+};
+use create_kinetics::Dir;
 use create_kinetics::rules::chute::Mode;
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::schematic_cannon::{
-    self as rules, Blueprint, Cannon, Effect, Flying, Io, LoadError, RunState, SKIPS_PER_TICK, cannon_angles,
-    flight_pose, recoil,
+    self as rules, Blueprint, Cannon, Effect, Flying, Io, LoadError, RunState, SKIPS_PER_TICK,
+    cannon_angles, flight_pose, recoil,
 };
 use create_kinetics::rules::schematic_printer::{Existing, Layout, Printer};
 use create_kinetics::rules::schematic_structure::Pos;
-use create_kinetics::Dir;
-use crate::compat::{
-    BlockEntityContainerEvent, BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow,
-    Hooks, Host, ItemStack, ModBlockEntity, ModContainer, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
-    RegisterCommandsEvent, RightClickBlockEvent, StandaloneModelsEvent, Tag, Text, UseItemOnEvent,
-};
 
 use super::chute_inv as inv;
 use super::schematic::{self as items, EMPTY};
@@ -105,7 +106,10 @@ fn flying_tag(f: &Flying) -> Tag {
     tag.insert("TotalTicks".into(), Tag::Int(f.total_ticks));
     tag.insert("Target".into(), Tag::IntArray(f.target.to_vec()));
     tag.insert("Icon".into(), Tag::String(f.icon.as_str().into()));
-    tag.insert("BlockState".into(), Tag::String(f.state.text().as_str().into()));
+    tag.insert(
+        "BlockState".into(),
+        Tag::String(f.state.text().as_str().into()),
+    );
     if let Some(data) = &f.data {
         tag.insert("Data".into(), files::tag_of(data));
     }
@@ -172,11 +176,21 @@ fn read_cannon(nbt: &Compound, pos: Pos) -> Cannon {
 }
 
 /// `SchematicannonBlockEntity.write`, as the values to put in the compound.
-fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> Vec<(&'static str, Tag)> {
+fn write_cannon(
+    cannon: &Cannon,
+    target: Option<Pos>,
+    previous: Option<Pos>,
+) -> Vec<(&'static str, Tag)> {
     let mut options = Compound::new();
     options.insert("replace_mode".into(), Tag::Int(cannon.replace_mode));
-    options.insert("skip_missing".into(), Tag::Byte(i8::from(cannon.skip_missing)));
-    options.insert("replace_block_entities".into(), Tag::Byte(i8::from(cannon.replace_block_entities)));
+    options.insert(
+        "skip_missing".into(),
+        Tag::Byte(i8::from(cannon.skip_missing)),
+    );
+    options.insert(
+        "replace_block_entities".into(),
+        Tag::Byte(i8::from(cannon.replace_block_entities)),
+    );
     vec![
         ("Status", Tag::String(cannon.status.as_str().into())),
         ("State", Tag::String(cannon.state.name().into())),
@@ -186,10 +200,19 @@ fn write_cannon(cannon: &Cannon, target: Option<Pos>, previous: Option<Pos>) -> 
         ("LastPlaced", Tag::Int(cannon.last_placed)),
         ("LastTotal", Tag::Int(cannon.last_total)),
         ("Cooldown", Tag::Int(cannon.printer_cooldown)),
-        ("PositionNotLoaded", Tag::Byte(i8::from(cannon.position_not_loaded))),
-        ("MissingItem", Tag::String(cannon.missing_item.as_deref().unwrap_or("").into())),
+        (
+            "PositionNotLoaded",
+            Tag::Byte(i8::from(cannon.position_not_loaded)),
+        ),
+        (
+            "MissingItem",
+            Tag::String(cannon.missing_item.as_deref().unwrap_or("").into()),
+        ),
         ("Options", Tag::Compound(options)),
-        ("FlyingBlocks", Tag::List(cannon.flying.iter().map(flying_tag).collect())),
+        (
+            "FlyingBlocks",
+            Tag::List(cannon.flying.iter().map(flying_tag).collect()),
+        ),
         ("Target", pos_tag(target)),
         ("PrevTarget", pos_tag(previous)),
     ]
@@ -233,7 +256,10 @@ static TARGETS: Mutex<Option<HashMap<u128, Pos>>> = Mutex::new(None);
 
 /// `findInventories`.
 fn look_around(host: &mut dyn Host, pos: Pos) -> Around {
-    let mut around = Around { checked: util::game_time(&*host), ..Around::default() };
+    let mut around = Around {
+        checked: util::game_time(&*host),
+        ..Around::default()
+    };
     let dimension = host.dimension();
     for face in Dir::ALL {
         let other = util::add(pos, face.normal());
@@ -312,9 +338,13 @@ impl Io for Live<'_> {
                 break;
             }
             let wanted = item.to_owned();
-            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, remaining, &mut |_, stack| {
-                *stack.item == *wanted
-            }) else {
+            let Some(plan) = inv::plan(
+                &mut *self.host,
+                *inventory,
+                Mode::UpTo,
+                remaining,
+                &mut |_, stack| *stack.item == *wanted,
+            ) else {
                 continue;
             };
             if simulate {
@@ -338,9 +368,13 @@ impl Io for Live<'_> {
             return true;
         }
         for (inventory, face) in &self.around.inventories {
-            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| {
-                &*stack.item == GUNPOWDER
-            }) else {
+            let Some(plan) = inv::plan(
+                &mut *self.host,
+                *inventory,
+                Mode::UpTo,
+                1,
+                &mut |_, stack| &*stack.item == GUNPOWDER,
+            ) else {
                 continue;
             };
             if inv::take(&mut *self.host, *inventory, *face, &plan).is_some() {
@@ -370,8 +404,19 @@ fn store(entity: &mut ModBlockEntity, values: Vec<(&'static str, Tag)>) -> bool 
 }
 
 fn spawn_empty_schematic(host: &mut dyn Host, pos: Pos) {
-    let stack = ItemStack { item: EMPTY.into(), count: 1, damage: 0, extra: None };
-    util::spawn_item(host, util::centre([pos[0], pos[1] + 1, pos[2]]), &stack, [0.0; 3], 10);
+    let stack = ItemStack {
+        item: EMPTY.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    util::spawn_item(
+        host,
+        util::centre([pos[0], pos[1] + 1, pos[2]]),
+        &stack,
+        [0.0; 3],
+        10,
+    );
 }
 
 impl Hooks for Cannons {
@@ -380,7 +425,11 @@ impl Hooks for Cannons {
         event.models.push(PIPE.to_owned());
     }
 
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (ID.to_owned(), new_entity()))
     }
 
@@ -390,12 +439,20 @@ impl Hooks for Cannons {
         }
     }
 
-    fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
+    fn block_entity_container(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityContainerEvent<'_>,
+    ) -> Option<ModContainer> {
         (event.block == ID).then(container)
     }
 
     /// `AllShapes` aside: the cannon's drawing may reach a long way (`AABB.INFINITE`).
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != ID {
             return;
         }
@@ -427,7 +484,9 @@ impl Hooks for Cannons {
         let steps = ((turned * 16.0 / 360.0 + 0.5).floor() as i32).wrapping_neg() & 15;
         let yaw = steps as f32 * 360.0 / 16.0;
         host.change_mod_block_entity(event.pos, &mut |entity| {
-            entity.nbt.insert("DefaultYaw".into(), Tag::Float(yaw.to_bits()));
+            entity
+                .nbt
+                .insert("DefaultYaw".into(), Tag::Float(yaw.to_bits()));
         });
     }
 
@@ -444,16 +503,25 @@ impl Hooks for Cannons {
         let slots_before = slots.clone();
 
         // `findInventories`, every `NEIGHBOUR_CHECKING` ticks while not stopped.
-        let mut around = lock(&AROUND).get_or_insert_with(HashMap::new).get(&pos).cloned().unwrap_or_default();
+        let mut around = lock(&AROUND)
+            .get_or_insert_with(HashMap::new)
+            .get(&pos)
+            .cloned()
+            .unwrap_or_default();
         if around.checked == 0
-            || (cannon.state != RunState::Stopped && now - around.checked >= i64::from(rules::NEIGHBOUR_CHECKING))
+            || (cannon.state != RunState::Stopped
+                && now - around.checked >= i64::from(rules::NEIGHBOUR_CHECKING))
         {
             around = look_around(host, pos);
-            lock(&AROUND).get_or_insert_with(HashMap::new).insert(pos, around.clone());
+            lock(&AROUND)
+                .get_or_insert_with(HashMap::new)
+                .insert(pos, around.clone());
         }
         cannon.has_creative_crate = around.creative;
 
-        let mut printer = lock(&PRINTERS).get_or_insert_with(HashMap::new).remove(&pos);
+        let mut printer = lock(&PRINTERS)
+            .get_or_insert_with(HashMap::new)
+            .remove(&pos);
         let mut effects: Vec<Effect> = Vec::new();
         let previous = printer.as_ref().map(Printer::target);
 
@@ -462,7 +530,11 @@ impl Hooks for Cannons {
             world::place_schematic_block(host, landed.target, &landed.state, landed.data.as_ref());
         }
         {
-            let mut live = Live { host: &mut *host, items: &mut slots, around: &around };
+            let mut live = Live {
+                host: &mut *host,
+                items: &mut slots,
+                around: &around,
+            };
             effects.extend(cannon.tick_loader(&mut printer, &mut live));
             cannon.refill_fuel_if_possible(&mut live, &mut effects);
             let mut skips = SKIPS_PER_TICK;
@@ -488,7 +560,12 @@ impl Hooks for Cannons {
                     slots[BLUEPRINT] = None;
                     if *give_empty {
                         if slots[OUTPUT].is_none() {
-                            slots[OUTPUT] = Some(ItemStack { item: EMPTY.into(), count: 1, damage: 0, extra: None });
+                            slots[OUTPUT] = Some(ItemStack {
+                                item: EMPTY.into(),
+                                count: 1,
+                                damage: 0,
+                                extra: None,
+                            });
                         } else {
                             spawn_empty_schematic(host, pos);
                         }
@@ -500,7 +577,9 @@ impl Hooks for Cannons {
 
         let target = printer.as_ref().map(Printer::target);
         if let Some(printer) = printer {
-            lock(&PRINTERS).get_or_insert_with(HashMap::new).insert(pos, printer);
+            lock(&PRINTERS)
+                .get_or_insert_with(HashMap::new)
+                .insert(pos, printer);
         }
         let mut changed = store(event.entity, write_cannon(&cannon, target, previous));
         if slots != slots_before {
@@ -512,12 +591,26 @@ impl Hooks for Cannons {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let mut tag = Compound::new();
-        for key in ["Status", "State", "RemainingFuel", "AmountPlaced", "AmountToPlace", "FlyingBlocks", "Target", "PrevTarget", "DefaultYaw", "MissingItem"] {
+        for key in [
+            "Status",
+            "State",
+            "RemainingFuel",
+            "AmountPlaced",
+            "AmountToPlace",
+            "FlyingBlocks",
+            "Target",
+            "PrevTarget",
+            "DefaultYaw",
+            "MissingItem",
+        ] {
             if let Some(value) = util::get(&event.entity.nbt, key) {
                 tag.insert(key.into(), value.clone());
             }
@@ -544,7 +637,13 @@ impl Hooks for Cannons {
             Some(Tag::List(list)) => list.iter().filter_map(flying_of).collect(),
             _ => Vec::new(),
         };
-        let (yaw, pitch) = cannon_angles(pos, pos_of(nbt, "Target"), pos_of(nbt, "PrevTarget"), partial, default_yaw);
+        let (yaw, pitch) = cannon_angles(
+            pos,
+            pos_of(nbt, "Target"),
+            pos_of(nbt, "PrevTarget"),
+            partial,
+            default_yaw,
+        );
         let recoil = recoil(&flying, now, partial);
 
         draw.push();
@@ -552,7 +651,11 @@ impl Hooks for Cannons {
         host.draw_model(draw, CONNECTOR, 0x00FF_FFFF);
         draw.pop();
         draw.push();
-        draw.rotate_about([0.0, 1.0, 0.0], (yaw + 90.0) as f32, [0.5, 15.0 / 16.0, 0.5]);
+        draw.rotate_about(
+            [0.0, 1.0, 0.0],
+            (yaw + 90.0) as f32,
+            [0.5, 15.0 / 16.0, 0.5],
+        );
         draw.rotate_about([0.0, 0.0, 1.0], pitch as f32, [0.5, 15.0 / 16.0, 0.5]);
         draw.translate([0.0, -(recoil as f32) / 100.0, 0.0]);
         host.draw_model(draw, PIPE, 0x00FF_FFFF);
@@ -570,7 +673,12 @@ impl Hooks for Cannons {
             draw.rotate_about([1.0, 0.0, 0.0], turn as f32, [0.0; 3]);
             draw.translate([-0.125, -0.125, -0.125]);
             draw.scale([0.3, 0.3, 0.3]);
-            let props: Vec<(&str, &str)> = f.state.props.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let props: Vec<(&str, &str)> = f
+                .state
+                .props
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
             if !host.draw_block(draw, &f.state.name, &props) {
                 host.draw_block(draw, &f.state.name, &[]);
             }
@@ -589,7 +697,9 @@ impl Hooks for Cannons {
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        lock(&TARGETS).get_or_insert_with(HashMap::new).insert(player.uuid, event.pos);
+        lock(&TARGETS)
+            .get_or_insert_with(HashMap::new)
+            .insert(player.uuid, event.pos);
         Flow::Continue
     }
 
@@ -609,7 +719,9 @@ impl Hooks for Cannons {
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        lock(&TARGETS).get_or_insert_with(HashMap::new).insert(player.uuid, pos);
+        lock(&TARGETS)
+            .get_or_insert_with(HashMap::new)
+            .insert(player.uuid, pos);
         let Some(entity) = host.mod_block_entity(pos) else {
             return Flow::Cancel;
         };
@@ -627,7 +739,9 @@ impl Hooks for Cannons {
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
-        event.commands.extend(USAGES.iter().map(|usage| NativeCommand::new(usage)));
+        event
+            .commands
+            .extend(USAGES.iter().map(|usage| NativeCommand::new(usage)));
     }
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
@@ -712,7 +826,10 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
         }
         return;
     }
-    let target = lock(&TARGETS).get_or_insert_with(HashMap::new).get(&uuid).copied();
+    let target = lock(&TARGETS)
+        .get_or_insert_with(HashMap::new)
+        .get(&uuid)
+        .copied();
     let Some(pos) = target.filter(|pos| host.block(*pos) == ID) else {
         say(host, uuid, "Right-click a Schematicannon first");
         return;
@@ -750,15 +867,31 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
             Some(mode) => {
                 cannon.replace_mode = mode;
                 apply(host, pos, &cannon);
-                say(host, uuid, format!("Replace mode: {}", rules::REPLACE_MODES[mode as usize]));
+                say(
+                    host,
+                    uuid,
+                    format!("Replace mode: {}", rules::REPLACE_MODES[mode as usize]),
+                );
             }
-            None => say(host, uuid, "Usage: /schematicannon replace dont|solid|any|empty"),
+            None => say(
+                host,
+                uuid,
+                "Usage: /schematicannon replace dont|solid|any|empty",
+            ),
         },
         "skip" => match on_off(words.get(1)) {
             Some(on) => {
                 cannon.skip_missing = on;
                 apply(host, pos, &cannon);
-                say(host, uuid, if on { "Skipping missing blocks" } else { "Waiting for missing blocks" });
+                say(
+                    host,
+                    uuid,
+                    if on {
+                        "Skipping missing blocks"
+                    } else {
+                        "Waiting for missing blocks"
+                    },
+                );
             }
             None => say(host, uuid, "Usage: /schematicannon skip on|off"),
         },
@@ -766,23 +899,49 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
             Some(on) => {
                 cannon.replace_block_entities = !on;
                 apply(host, pos, &cannon);
-                say(host, uuid, if on { "Block entities are kept" } else { "Block entities may be replaced" });
+                say(
+                    host,
+                    uuid,
+                    if on {
+                        "Block entities are kept"
+                    } else {
+                        "Block entities may be replaced"
+                    },
+                );
             }
             None => say(host, uuid, "Usage: /schematicannon protect on|off"),
         },
-        other => say(host, uuid, format!("Unknown: schematicannon {other}. /schematicannon help lists what there is.")),
+        other => say(
+            host,
+            uuid,
+            format!("Unknown: schematicannon {other}. /schematicannon help lists what there is."),
+        ),
     }
 }
 
 /// `updateChecklist`: what the Schematic needs, and what the containers beside the cannon hold.
-fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity, mut cannon: Cannon) {
+fn checklist(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    entity: &ModBlockEntity,
+    mut cannon: Cannon,
+) {
     let mut slots = entity.items.clone();
     slots.resize(SLOTS, None);
     let around = look_around(host, pos);
     cannon.has_creative_crate = around.creative;
-    let mut live = Live { host: &mut *host, items: &mut slots, around: &around };
+    let mut live = Live {
+        host: &mut *host,
+        items: &mut slots,
+        around: &around,
+    };
     if live.blueprint() != Blueprint::Deployed {
-        say(live.host, uuid, "Put a positioned Schematic in the cannon's first slot");
+        say(
+            live.host,
+            uuid,
+            "Put a positioned Schematic in the cannon's first slot",
+        );
         return;
     }
     let Ok(printer) = live.load() else {
@@ -802,12 +961,24 @@ fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity,
         }
     }
     let lines = list.lines();
-    say(live.host, uuid, format!("{} blocks to place; {} kinds of items needed", cannon.blocks_to_place, lines.len()));
+    say(
+        live.host,
+        uuid,
+        format!(
+            "{} blocks to place; {} kinds of items needed",
+            cannon.blocks_to_place,
+            lines.len()
+        ),
+    );
     for line in lines.iter().take(40) {
         say(live.host, uuid, line.clone());
     }
     if lines.len() > 40 {
-        say(live.host, uuid, format!("... and {} more", lines.len() - 40));
+        say(
+            live.host,
+            uuid,
+            format!("... and {} more", lines.len() - 40),
+        );
     }
     if list.not_loaded {
         say(live.host, uuid, "Some of the target area is not loaded");
@@ -817,7 +988,10 @@ fn checklist(host: &mut dyn Host, uuid: u128, pos: Pos, entity: &ModBlockEntity,
 // ---- the screen (`schematic_screen.rs`) ------------------------------------------------------------------
 
 /// What the cannon tells its screen.
-pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kinetics::rules::schematic_screen::CannonView> {
+pub(super) fn screen_view(
+    host: &mut dyn Host,
+    pos: Pos,
+) -> Option<create_kinetics::rules::schematic_screen::CannonView> {
     let entity = host.mod_block_entity(pos)?;
     let mut cannon = read_cannon(&entity.nbt, pos);
     cannon.has_creative_crate = look_around(host, pos).creative;
@@ -838,12 +1012,18 @@ pub(super) fn screen_view(host: &mut dyn Host, pos: Pos) -> Option<create_kineti
 }
 
 /// `ConfigureSchematicannonPacket`: a button of the screen.
-pub(super) fn screen_act(host: &mut dyn Host, pos: Pos, action: &create_kinetics::rules::schematic_screen::Action) {
+pub(super) fn screen_act(
+    host: &mut dyn Host,
+    pos: Pos,
+    action: &create_kinetics::rules::schematic_screen::Action,
+) {
     use create_kinetics::rules::schematic_screen::Action;
     if host.block(pos) != ID {
         return;
     }
-    let Some(entity) = host.mod_block_entity(pos) else { return };
+    let Some(entity) = host.mod_block_entity(pos) else {
+        return;
+    };
     let mut cannon = read_cannon(&entity.nbt, pos);
     match action {
         Action::Play => cannon.play(),

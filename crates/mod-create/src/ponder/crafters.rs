@@ -46,10 +46,17 @@ impl Scenery<'_> {
 
     /// Where a crafter may stand: the structure's, and the positions a scene turns into one.
     pub fn candidates(&self) -> Vec<Pos> {
-        let is_crafter = |index: usize| self.palette.get(index).is_some_and(|(id, _)| id == CRAFTER);
-        let mut found: Vec<Pos> = self.blocks.iter().filter(|(_, index)| is_crafter(**index)).map(|(pos, _)| *pos).collect();
+        let is_crafter =
+            |index: usize| self.palette.get(index).is_some_and(|(id, _)| id == CRAFTER);
+        let mut found: Vec<Pos> = self
+            .blocks
+            .iter()
+            .filter(|(_, index)| is_crafter(**index))
+            .map(|(pos, _)| *pos)
+            .collect();
         for (pos, steps) in &self.changes {
-            if steps.iter().any(|(_, index)| index.is_some_and(is_crafter)) && !found.contains(pos) {
+            if steps.iter().any(|(_, index)| index.is_some_and(is_crafter)) && !found.contains(pos)
+            {
                 found.push(*pos);
             }
         }
@@ -86,7 +93,10 @@ impl Setting<ItemStack> for Scenery<'_> {
     fn crafter(&self, pos: Pos, tick: i64) -> Option<(Dir, Pointing)> {
         let (id, props) = self.state(pos, tick)?;
         (id == CRAFTER).then_some(())?;
-        Some((Dir::from_name(props.get("facing")?)?, Pointing::from_name(props.get("pointing")?)?))
+        Some((
+            Dir::from_name(props.get("facing")?)?,
+            Pointing::from_name(props.get("pointing")?)?,
+        ))
     }
 
     fn rpm(&self, pos: Pos, tick: i64) -> f32 {
@@ -101,7 +111,9 @@ impl Setting<ItemStack> for Scenery<'_> {
         Dir::ALL.into_iter().any(|dir| {
             let n = dir.normal();
             let neighbour = [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]];
-            self.toggles.get(&neighbour).is_some_and(|ticks| ticks.iter().filter(|at| **at <= tick).count() % 2 == 1)
+            self.toggles
+                .get(&neighbour)
+                .is_some_and(|ticks| ticks.iter().filter(|at| **at <= tick).count() % 2 == 1)
         })
     }
 
@@ -120,9 +132,14 @@ impl Setting<ItemStack> for Scenery<'_> {
 }
 
 /// Runs the scene's crafters; `None` when it has none to act on.
-pub(super) fn replay(scenery: &Scenery<'_>, actions: &Actions, until: i64) -> Option<Timeline<ItemStack>> {
+pub(super) fn replay(
+    scenery: &Scenery<'_>,
+    actions: &Actions,
+    until: i64,
+) -> Option<Timeline<ItemStack>> {
     let candidates = scenery.candidates();
-    (!actions.is_empty() && !candidates.is_empty()).then(|| run(scenery, &candidates, actions, until))
+    (!actions.is_empty() && !candidates.is_empty())
+        .then(|| run(scenery, &candidates, actions, until))
 }
 
 /// The keys of a crafter's block entity at `tick`, as `machines::crafter_draw` reads them.
@@ -131,12 +148,21 @@ pub(super) fn tags(timeline: &Timeline<ItemStack>, pos: Pos, tick: i64) -> Vec<(
         return Vec::new();
     };
     let mut tags: Vec<(String, Tag)> = vec![
-        (world::PHASE.to_owned(), Tag::String(crafter.phase.name().into())),
-        (world::COVERED.to_owned(), Tag::Byte(i8::from(crafter.covered))),
+        (
+            world::PHASE.to_owned(),
+            Tag::String(crafter.phase.name().into()),
+        ),
+        (
+            world::COVERED.to_owned(),
+            Tag::Byte(i8::from(crafter.covered)),
+        ),
         (world::ANCHOR.to_owned(), Tag::Int(crafter.count_down)),
         (world::SINCE.to_owned(), Tag::Long(since)),
         (world::GROUPED.to_owned(), world::grid_tag(&crafter.grid)),
-        (world::BEFORE.to_owned(), world::grid_tag(&crafter.before_craft)),
+        (
+            world::BEFORE.to_owned(),
+            world::grid_tag(&crafter.before_craft),
+        ),
         (crafter_draw::INVENTORY.to_owned(), slot_tag(crafter)),
     ];
     if let Some(input) = timeline.inputs_at(tick).and_then(|inputs| inputs.get(&pos)) {
@@ -166,7 +192,10 @@ mod tests {
     fn crafter(facing: &str, pointing: &str) -> State {
         (
             CRAFTER.to_owned(),
-            BTreeMap::from([("facing".to_owned(), facing.to_owned()), ("pointing".to_owned(), pointing.to_owned())]),
+            BTreeMap::from([
+                ("facing".to_owned(), facing.to_owned()),
+                ("pointing".to_owned(), pointing.to_owned()),
+            ]),
         )
     }
 
@@ -190,7 +219,13 @@ mod tests {
         blocks: &'a BTreeMap<Pos, usize>,
         speeds: &'a BTreeMap<Pos, Vec<(f32, f32)>>,
     ) -> Scenery<'a> {
-        Scenery { palette, blocks, changes: BTreeMap::new(), toggles: BTreeMap::new(), speeds }
+        Scenery {
+            palette,
+            blocks,
+            changes: BTreeMap::new(),
+            toggles: BTreeMap::new(),
+            speeds,
+        }
     }
 
     #[test]
@@ -199,7 +234,9 @@ mod tests {
         let blocks = BTreeMap::from([([1, 1, 2], 0)]);
         let speeds = BTreeMap::new();
         let mut scenery = scenery(&palette, &blocks, &speeds);
-        scenery.changes.insert([1, 1, 2], vec![(10, Some(1)), (20, Some(2)), (30, None)]);
+        scenery
+            .changes
+            .insert([1, 1, 2], vec![(10, Some(1)), (20, Some(2)), (30, None)]);
         scenery.changes.insert([5, 1, 2], vec![(12, Some(1))]);
         let at = |tick| scenery.crafter([1, 1, 2], tick);
         assert_eq!(at(0), Some((Dir::North, Pointing::Right)));
@@ -209,7 +246,10 @@ mod tests {
         assert_eq!(at(30), Some((Dir::North, Pointing::Right)));
         assert_eq!(scenery.candidates(), vec![[1, 1, 2], [5, 1, 2]]);
         assert_eq!(scenery.crafter([5, 1, 2], 11), None);
-        assert_eq!(scenery.crafter([5, 1, 2], 12), Some((Dir::North, Pointing::Down)));
+        assert_eq!(
+            scenery.crafter([5, 1, 2], 12),
+            Some((Dir::North, Pointing::Down))
+        );
     }
 
     #[test]
@@ -229,7 +269,12 @@ mod tests {
     #[test]
     fn the_speed_follows_the_scenes_log_and_the_targets_are_told_by_block() {
         let palette = palette();
-        let blocks = BTreeMap::from([([0, 1, 2], 3), ([9, 1, 2], 4), ([8, 1, 2], 5), ([7, 1, 2], 2)]);
+        let blocks = BTreeMap::from([
+            ([0, 1, 2], 3),
+            ([9, 1, 2], 4),
+            ([8, 1, 2], 5),
+            ([7, 1, 2], 2),
+        ]);
         let speeds = BTreeMap::from([([1, 1, 2], vec![(-1.0, 32.0), (40.0, -48.0)])]);
         let scenery = scenery(&palette, &blocks, &speeds);
         assert_eq!(scenery.rpm([1, 1, 2], 39), 32.0);
@@ -241,7 +286,10 @@ mod tests {
         assert_eq!(scenery.target([7, 1, 2], 0), Target::Nothing);
         assert_eq!(scenery.target([6, 6, 6], 0), Target::Nothing);
         let left = scenery.remainder(&ItemStack::new("minecraft:milk_bucket", 1));
-        assert_eq!(left.map(|stack| stack.item.to_string()), Some("minecraft:bucket".to_owned()));
+        assert_eq!(
+            left.map(|stack| stack.item.to_string()),
+            Some("minecraft:bucket".to_owned())
+        );
     }
 
     #[test]
@@ -253,25 +301,53 @@ mod tests {
         let scenery = scenery(&palette, &blocks, &speeds);
         let planks = ItemStack::new("minecraft:oak_planks", 1);
         let actions: Actions = vec![
-            (0, Action::Result { pos: [1, 1, 2], stack: ItemStack::new("minecraft:piston", 1) }),
-            (3, Action::Insert { pos: [1, 1, 2], stack: planks }),
+            (
+                0,
+                Action::Result {
+                    pos: [1, 1, 2],
+                    stack: ItemStack::new("minecraft:piston", 1),
+                },
+            ),
+            (
+                3,
+                Action::Insert {
+                    pos: [1, 1, 2],
+                    stack: planks,
+                },
+            ),
         ];
         let timeline = replay(&scenery, &actions, 200).expect("a crafter replay");
-        let key = |tags: &[(String, Tag)], name: &str| tags.iter().find(|(key, _)| key == name).map(|(_, tag)| tag.clone());
+        let key = |tags: &[(String, Tag)], name: &str| {
+            tags.iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, tag)| tag.clone())
+        };
         let before = tags(&timeline, [1, 1, 2], 2);
         assert_eq!(key(&before, world::PHASE), Some(Tag::String("IDLE".into())));
-        assert_eq!(key(&before, crafter_draw::INVENTORY), Some(Tag::Compound(crate::Compound::new())));
+        assert_eq!(
+            key(&before, crafter_draw::INVENTORY),
+            Some(Tag::Compound(crate::Compound::new()))
+        );
         // A lone crafter whose slot is full is the whole chain: it crafts and hands the piston to the depot.
-        let ran: Vec<Phase> = (3..200).filter_map(|t| timeline.at([1, 1, 2], t).map(|(_, c)| c.phase)).collect();
+        let ran: Vec<Phase> = (3..200)
+            .filter_map(|t| timeline.at([1, 1, 2], t).map(|(_, c)| c.phase))
+            .collect();
         assert!(ran.contains(&Phase::Crafting), "{ran:?}");
         assert_eq!(timeline.outputs.len(), 1);
         assert_eq!(&*timeline.outputs[0].stack.item, "minecraft:piston");
         assert_eq!(timeline.outputs[0].at, [0, 1, 2]);
         let crafting = (3..200)
-            .find(|t| timeline.at([1, 1, 2], *t).is_some_and(|(_, c)| c.phase == Phase::Crafting))
+            .find(|t| {
+                timeline
+                    .at([1, 1, 2], *t)
+                    .is_some_and(|(_, c)| c.phase == Phase::Crafting)
+            })
             .unwrap();
         let during = tags(&timeline, [1, 1, 2], crafting);
-        assert_eq!(key(&during, world::PHASE), Some(Tag::String("CRAFTING".into())));
+        assert_eq!(
+            key(&during, world::PHASE),
+            Some(Tag::String("CRAFTING".into()))
+        );
         assert!(matches!(key(&during, world::SINCE), Some(Tag::Long(since)) if since == crafting));
         assert!(matches!(key(&during, world::ANCHOR), Some(Tag::Int(n)) if n > 0 && n <= 2000));
         // No crafter stands where none is.

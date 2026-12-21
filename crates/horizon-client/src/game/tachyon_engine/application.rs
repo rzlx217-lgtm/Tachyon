@@ -28,11 +28,7 @@ pub(super) struct ApplyPlan {
 }
 
 impl super::super::Game<'_> {
-    pub(super) fn tachyon_apply_plan(
-        &self,
-        stack: &ItemStack,
-        pos: [i32; 3],
-    ) -> Option<ApplyPlan> {
+    pub(super) fn tachyon_apply_plan(&self, stack: &ItemStack, pos: [i32; 3]) -> Option<ApplyPlan> {
         if !self.may_build() || self.block_action_restricted(pos) {
             return None;
         }
@@ -76,7 +72,12 @@ impl super::super::Game<'_> {
             }
             registry.id(&next)
         })?;
-        Some(ApplyPlan { state, keep, bracket, extra })
+        Some(ApplyPlan {
+            state,
+            keep,
+            bracket,
+            extra,
+        })
     }
 
     pub(in crate::game) fn tachyon_apply(

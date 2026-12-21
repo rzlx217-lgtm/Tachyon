@@ -1832,10 +1832,9 @@ impl<'a> Plan<'a> {
                         if let Some(J::Arr(classes)) = v.get_mut("class") {
                             let strip: &[&str] = match b.decl.id.as_str() {
                                 "create:chute" => &["StairBlock"],
-                                "create:smart_fluid_pipe" => &[
-                                    "GrindstoneBlock",
-                                    "FaceAttachedHorizontalDirectionalBlock",
-                                ],
+                                "create:smart_fluid_pipe" => {
+                                    &["GrindstoneBlock", "FaceAttachedHorizontalDirectionalBlock"]
+                                }
                                 "create:steam_engine" => &["GrindstoneBlock"],
                                 "create:depot" => &["EndPortalFrameBlock"],
                                 "create:basin" => &["ComposterBlock"],

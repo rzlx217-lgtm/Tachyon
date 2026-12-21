@@ -103,7 +103,11 @@ pub fn out_speed(facing: Dir) -> [f64; 3] {
         if axis == Axis::X { 0.25 * offset } else { 0.0 },
         // Increased upwards speed so upwards crushing wheels shoot the item out properly; no
         // downwards speed, so downwards ones drop items as before.
-        if facing.sign() == 1 && axis == Axis::Y { 0.5 } else { 0.0 },
+        if facing.sign() == 1 && axis == Axis::Y {
+            0.5
+        } else {
+            0.0
+        },
         if axis == Axis::Z { 0.25 * offset } else { 0.0 },
     ]
 }
@@ -346,7 +350,10 @@ mod tests {
         assert!(boxes_overlap([[0.9, 0.5, 0.5], [1.4, 1.0, 0.7]], block));
         // Touching is not meeting.
         assert!(!boxes_overlap([[1.0, 0.0, 0.0], [1.5, 1.0, 1.0]], block));
-        assert!(boxes_overlap([[1.0, 0.0, 0.0], [1.5, 1.0, 1.0]], cell([0, 0, 0], HOLD_RANGE)));
+        assert!(boxes_overlap(
+            [[1.0, 0.0, 0.0], [1.5, 1.0, 1.0]],
+            cell([0, 0, 0], HOLD_RANGE)
+        ));
     }
 
     #[test]

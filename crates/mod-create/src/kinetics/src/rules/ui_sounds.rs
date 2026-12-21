@@ -34,7 +34,11 @@ pub fn scroll_input_pitch(state: i32, min: i32, max: i32) -> f32 {
 
 /// What a `ScrollInput` turned by the wheel sounds like, once for each wheel turn that changes the state.
 pub fn scroll_input(state: i32, min: i32, max: i32) -> UiSound {
-    UiSound { event: SCROLL_VALUE, volume: 1.0, pitch: scroll_input_pitch(state, min, max) }
+    UiSound {
+        event: SCROLL_VALUE,
+        volume: 1.0,
+        pitch: scroll_input_pitch(state, min, max),
+    }
 }
 
 /// `ValueSettingsScreen`'s `ticksOpen`, `soundCoolDown` and `lastHovered`.
@@ -48,7 +52,11 @@ pub struct HoverSound {
 impl Default for HoverSound {
     fn default() -> Self {
         // `new ValueSettings(-1, -1)`.
-        Self { ticks_open: 0, cooldown: 0, last: Settings { row: -1, value: -1 } }
+        Self {
+            ticks_open: 0,
+            cooldown: 0,
+            last: Settings { row: -1, value: -1 },
+        }
     }
 }
 
@@ -67,7 +75,11 @@ impl HoverSound {
         }
         let mut sound = None;
         if closest != self.last && self.cooldown == 0 {
-            sound = Some(UiSound { event: SCROLL_VALUE, volume: HOVER_VOLUME, pitch: hover_pitch(closest.value, max_value) });
+            sound = Some(UiSound {
+                event: SCROLL_VALUE,
+                volume: HOVER_VOLUME,
+                pitch: hover_pitch(closest.value, max_value),
+            });
             self.cooldown = 1;
         }
         self.last = closest;

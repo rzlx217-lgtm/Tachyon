@@ -25,7 +25,9 @@ static OUTLINES: LazyLock<Mutex<HashMap<String, Arc<[Aabb]>>>> = LazyLock::new(M
 static VERSION: AtomicU64 = AtomicU64::new(1);
 
 fn table() -> MutexGuard<'static, HashMap<String, Arc<[Aabb]>>> {
-    TABLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    TABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `name[key=value,...]`, as `/setblock` reads a state.
@@ -33,7 +35,11 @@ pub fn text(state: &State) -> String {
     if state.props.is_empty() {
         return state.name.clone();
     }
-    let props: Vec<String> = state.props.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let props: Vec<String> = state
+        .props
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
     format!("{}[{}]", state.name, props.join(","))
 }
 
@@ -63,7 +69,12 @@ pub fn boxes_of(state: &State) -> Arc<[Aabb]> {
 
 /// Asks the game for the shape of each state not known yet, at `pos` (shapes that read the level
 /// read it there). Whether anything was added.
-pub fn fill<'a>(host: &dyn Host, level: LevelRef, pos: Pos, states: impl Iterator<Item = &'a State>) -> bool {
+pub fn fill<'a>(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: Pos,
+    states: impl Iterator<Item = &'a State>,
+) -> bool {
     let mut added = false;
     for state in states {
         let key = text(state);
@@ -95,7 +106,11 @@ pub fn fill<'a>(host: &dyn Host, level: LevelRef, pos: Pos, states: impl Iterato
 /// answer for has its collision boxes, or a full cube when it has none and is not air.
 pub fn outline_of(host: &dyn Host, level: LevelRef, pos: Pos, state: &State) -> Arc<[Aabb]> {
     let key = text(state);
-    if let Some(known) = OUTLINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
+    if let Some(known) = OUTLINES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
+    {
         return known.clone();
     }
     let asked = host
@@ -118,18 +133,30 @@ pub fn outline_of(host: &dyn Host, level: LevelRef, pos: Pos, state: &State) -> 
             }
         }
     };
-    OUTLINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, boxes.clone());
+    OUTLINES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key, boxes.clone());
     boxes
 }
 
 /// The outline the game gave for the state, if it has been asked.
 pub fn outline_lookup(state: &State) -> Option<Arc<[Aabb]>> {
-    OUTLINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&text(state)).cloned()
+    OUTLINES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&text(state))
+        .cloned()
 }
 
 /// Asks the game for the outline of each state not known yet (the update tag carries them for the
 /// client's click ray). Whether any was new.
-pub fn fill_outlines<'a>(host: &dyn Host, level: LevelRef, pos: Pos, states: impl Iterator<Item = &'a State>) -> bool {
+pub fn fill_outlines<'a>(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: Pos,
+    states: impl Iterator<Item = &'a State>,
+) -> bool {
     let mut added = false;
     for state in states {
         if outline_lookup(state).is_none() {
@@ -179,15 +206,23 @@ mod tests {
     #[test]
     fn a_state_reads_as_setblock_does() {
         assert_eq!(text(&State::new("minecraft:stone")), "minecraft:stone");
-        let s = State::new("minecraft:oak_stairs").with("facing", "east").with("half", "bottom");
+        let s = State::new("minecraft:oak_stairs")
+            .with("facing", "east")
+            .with("half", "bottom");
         assert_eq!(text(&s), "minecraft:oak_stairs[facing=east,half=bottom]");
     }
 
     #[test]
     fn a_shape_goes_through_a_tag_and_back() {
-        let boxes = vec![Aabb::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]), Aabb::new([0.25, 0.5, 0.25], [0.75, 1.0, 0.75])];
+        let boxes = vec![
+            Aabb::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+            Aabb::new([0.25, 0.5, 0.25], [0.75, 1.0, 0.75]),
+        ];
         assert_eq!(from_tag(&to_tag(&boxes)), Some(boxes));
-        assert_eq!(from_tag(&Tag::List(vec![Tag::Double(1.0f64.to_bits())])), None);
+        assert_eq!(
+            from_tag(&Tag::List(vec![Tag::Double(1.0f64.to_bits())])),
+            None
+        );
         assert_eq!(from_tag(&Tag::Int(3)), None);
         assert_eq!(from_tag(&Tag::List(Vec::new())), Some(Vec::new()));
     }

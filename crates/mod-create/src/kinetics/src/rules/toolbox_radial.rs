@@ -20,7 +20,7 @@
 
 use super::gui_textures::Gui;
 use super::gui_textures_logistics as art;
-use super::toolbox::{within_range, COMPARTMENTS, RANGE};
+use super::toolbox::{COMPARTMENTS, RANGE, within_range};
 
 pub const REQUEST_CHANNEL: &str = "create:toolbox_request";
 pub const MENU_CHANNEL: &str = "create:toolbox_menu";
@@ -43,8 +43,9 @@ pub const HOTBAR: usize = 9;
 
 // --- the sheet pieces (`AllGuiTextures`, `AllIcons`), kept in `gui_textures_logistics` --------------------------------------
 pub use art::{
-    I_DISABLE, I_FLIP, I_REFRESH, I_TOOLBOX, TOOLBELT_EMPTY_SLOT, TOOLBELT_HOTBAR_OFF, TOOLBELT_HOTBAR_ON, TOOLBELT_INACTIVE_SLOT,
-    TOOLBELT_SELECTED_OFF, TOOLBELT_SELECTED_ON, TOOLBELT_SLOT, TOOLBELT_SLOT_HIGHLIGHT,
+    I_DISABLE, I_FLIP, I_REFRESH, I_TOOLBOX, TOOLBELT_EMPTY_SLOT, TOOLBELT_HOTBAR_OFF,
+    TOOLBELT_HOTBAR_ON, TOOLBELT_INACTIVE_SLOT, TOOLBELT_SELECTED_OFF, TOOLBELT_SELECTED_ON,
+    TOOLBELT_SLOT, TOOLBELT_SLOT_HIGHLIGHT,
 };
 
 // --- finding the toolboxes (`ToolboxHandler.getNearest`) --------------------------------------------------------------
@@ -52,7 +53,11 @@ pub use art::{
 /// Every block position that could hold a toolbox in reach of a player at `at`, by `ToolboxHandler.distance`.
 pub fn reachable(at: [f64; 3]) -> Vec<[i32; 3]> {
     let reach = RANGE.ceil() as i32 + 1;
-    let base = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let base = [
+        at[0].floor() as i32,
+        at[1].floor() as i32,
+        at[2].floor() as i32,
+    ];
     let mut out = Vec::new();
     for dx in -reach..=reach {
         for dy in -reach..=reach {
@@ -77,8 +82,16 @@ pub fn distance_sqr(at: [f64; 3], pos: [i32; 3]) -> f64 {
 
 /// Nearest first, at most [`MAX_BOXES`] (`getNearest`); ties by position so the order is stable.
 pub fn nearest(at: [f64; 3], found: &[[i32; 3]]) -> Vec<[i32; 3]> {
-    let mut found: Vec<[i32; 3]> = found.iter().copied().filter(|pos| within_range(at, *pos)).collect();
-    found.sort_by(|a, b| distance_sqr(at, *a).total_cmp(&distance_sqr(at, *b)).then(a.cmp(b)));
+    let mut found: Vec<[i32; 3]> = found
+        .iter()
+        .copied()
+        .filter(|pos| within_range(at, *pos))
+        .collect();
+    found.sort_by(|a, b| {
+        distance_sqr(at, *a)
+            .total_cmp(&distance_sqr(at, *b))
+            .then(a.cmp(b))
+    });
     found.dedup();
     found.truncate(MAX_BOXES);
     found
@@ -146,7 +159,10 @@ impl BoxView {
     }
 
     fn encode(&self) -> String {
-        let mut out = format!("{},{},{},{}", self.pos[0], self.pos[1], self.pos[2], self.colour);
+        let mut out = format!(
+            "{},{},{},{}",
+            self.pos[0], self.pos[1], self.pos[2], self.colour
+        );
         for c in &self.compartments {
             out.push(',');
             match (&c.item, c.filled) {
@@ -166,7 +182,11 @@ impl BoxView {
 
     fn decode(text: &str) -> Option<BoxView> {
         let mut parts = text.split(',');
-        let pos = [parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
+        let pos = [
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ];
         let colour = parts.next()?.to_owned();
         if colour.is_empty() || !colour.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
             return None;
@@ -174,17 +194,34 @@ impl BoxView {
         let mut compartments = Vec::new();
         for part in parts {
             let compartment = match part.chars().next()? {
-                '.' if part.len() == 1 => Compartment { item: None, filled: false },
-                '+' => Compartment { item: Some(part[1..].to_owned()), filled: true },
-                '-' => Compartment { item: Some(part[1..].to_owned()), filled: false },
+                '.' if part.len() == 1 => Compartment {
+                    item: None,
+                    filled: false,
+                },
+                '+' => Compartment {
+                    item: Some(part[1..].to_owned()),
+                    filled: true,
+                },
+                '-' => Compartment {
+                    item: Some(part[1..].to_owned()),
+                    filled: false,
+                },
                 _ => return None,
             };
-            if compartment.item.as_deref().is_some_and(|id| id.is_empty() || id.contains(['|', ';', ','])) {
+            if compartment
+                .item
+                .as_deref()
+                .is_some_and(|id| id.is_empty() || id.contains(['|', ';', ',']))
+            {
                 return None;
             }
             compartments.push(compartment);
         }
-        (compartments.len() == COMPARTMENTS).then_some(BoxView { pos, colour, compartments })
+        (compartments.len() == COMPARTMENTS).then_some(BoxView {
+            pos,
+            colour,
+            compartments,
+        })
     }
 }
 
@@ -202,9 +239,19 @@ pub struct Menu {
 
 impl Menu {
     pub fn encode(&self) -> String {
-        let selected = self.selected.as_ref().map_or_else(|| "-".to_owned(), BoxView::encode);
+        let selected = self
+            .selected
+            .as_ref()
+            .map_or_else(|| "-".to_owned(), BoxView::encode);
         let boxes: Vec<String> = self.boxes.iter().map(BoxView::encode).collect();
-        format!("{}|{}|{}|{}|{}", self.state.letter(), self.hotbar, self.previous, selected, boxes.join(";"))
+        format!(
+            "{}|{}|{}|{}|{}",
+            self.state.letter(),
+            self.hotbar,
+            self.previous,
+            selected,
+            boxes.join(";")
+        )
     }
 
     pub fn decode(text: &str) -> Option<Menu> {
@@ -223,7 +270,9 @@ impl Menu {
         let boxes = if list.is_empty() {
             Vec::new()
         } else {
-            list.split(';').map(BoxView::decode).collect::<Option<Vec<_>>>()?
+            list.split(';')
+                .map(BoxView::decode)
+                .collect::<Option<Vec<_>>>()?
         };
         if boxes.len() > MAX_BOXES {
             return None;
@@ -234,7 +283,13 @@ impl Menu {
             State::SelectItem | State::SelectItemUnequip => selected.is_some(),
             State::Detach => true,
         };
-        ok.then_some(Menu { state, hotbar, previous, selected, boxes })
+        ok.then_some(Menu {
+            state,
+            hotbar,
+            previous,
+            selected,
+            boxes,
+        })
     }
 
     /// `ToolboxHandlerClient.onKeyInput`: the state to open in. `linked` is the selected slot's link, with whether its box is in
@@ -246,14 +301,38 @@ impl Menu {
     ) -> Option<Menu> {
         if let Some((compartment, reachable)) = linked {
             return Some(match reachable {
-                Some(selected) => Menu { state: State::SelectItemUnequip, hotbar, previous: compartment % COMPARTMENTS, selected: Some(selected), boxes: found },
-                None => Menu { state: State::Detach, hotbar, previous: 0, selected: None, boxes: Vec::new() },
+                Some(selected) => Menu {
+                    state: State::SelectItemUnequip,
+                    hotbar,
+                    previous: compartment % COMPARTMENTS,
+                    selected: Some(selected),
+                    boxes: found,
+                },
+                None => Menu {
+                    state: State::Detach,
+                    hotbar,
+                    previous: 0,
+                    selected: None,
+                    boxes: Vec::new(),
+                },
             });
         }
         match found.len() {
             0 => None,
-            1 => Some(Menu { state: State::SelectItem, hotbar, previous: 0, selected: Some(found[0].clone()), boxes: found }),
-            _ => Some(Menu { state: State::SelectBox, hotbar, previous: 0, selected: None, boxes: found }),
+            1 => Some(Menu {
+                state: State::SelectItem,
+                hotbar,
+                previous: 0,
+                selected: Some(found[0].clone()),
+                boxes: found,
+            }),
+            _ => Some(Menu {
+                state: State::SelectBox,
+                hotbar,
+                previous: 0,
+                selected: None,
+                boxes: found,
+            }),
         }
     }
 }
@@ -268,7 +347,9 @@ pub fn title_of(id: &str) -> String {
         .filter(|w| !w.is_empty())
         .map(|w| {
             let mut chars = w.chars();
-            chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -286,7 +367,9 @@ pub struct Equip {
 
 impl Equip {
     pub fn encode(&self) -> String {
-        let pos = self.pos.map_or_else(|| "-".to_owned(), |p| format!("{},{},{}", p[0], p[1], p[2]));
+        let pos = self
+            .pos
+            .map_or_else(|| "-".to_owned(), |p| format!("{},{},{}", p[0], p[1], p[2]));
         format!("{pos}|{}|{}", self.slot, self.hotbar)
     }
 
@@ -308,7 +391,11 @@ pub fn encode_pos(pos: [i32; 3]) -> String {
 
 pub fn decode_pos(text: &str) -> Option<[i32; 3]> {
     let mut parts = text.split(',');
-    let pos = [parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
+    let pos = [
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    ];
     parts.next().is_none().then_some(pos)
 }
 
@@ -338,7 +425,11 @@ impl Message {
 
 /// The selected hotbar slot, then `slot:in_range` for each linked slot: `3;0:1,3:0`.
 pub fn encode_links(selected: usize, links: &[(usize, bool)]) -> String {
-    let list = links.iter().map(|(slot, near)| format!("{slot}:{}", u8::from(*near))).collect::<Vec<_>>().join(",");
+    let list = links
+        .iter()
+        .map(|(slot, near)| format!("{slot}:{}", u8::from(*near)))
+        .collect::<Vec<_>>()
+        .join(",");
     format!("{selected};{list}")
 }
 
@@ -358,11 +449,14 @@ pub fn decode_links(text: &str) -> Option<(usize, Vec<(usize, bool)>)> {
         if slot >= HOTBAR {
             return None;
         }
-        out.push((slot, match near {
-            "1" => true,
-            "0" => false,
-            _ => return None,
-        }));
+        out.push((
+            slot,
+            match near {
+                "1" => true,
+                "0" => false,
+                _ => return None,
+            },
+        ));
     }
     Some((selected, out))
 }
@@ -376,7 +470,11 @@ pub fn marker(slot: usize, selected: bool, in_range: bool, screen: [i32; 2]) -> 
         (false, false) => TOOLBELT_HOTBAR_OFF,
     };
     let offset = i32::from(selected);
-    (piece, screen[0] / 2 - 90 + 20 * slot as i32 - offset, screen[1] - 23 + offset)
+    (
+        piece,
+        screen[0] / 2 - 90 + 20 * slot as i32 - offset,
+        screen[1] - 23 + offset,
+    )
 }
 
 // --- the menu's geometry --------------------------------------------------------------------------------------------------
@@ -429,7 +527,11 @@ pub enum Cell {
     /// `TOOLBELT_EMPTY_SLOT`.
     Empty,
     /// A compartment: its item on `TOOLBELT_SLOT`, or `TOOLBELT_INACTIVE_SLOT` when it holds none.
-    Item { id: String, inactive: bool, highlight: bool },
+    Item {
+        id: String,
+        inactive: bool,
+        highlight: bool,
+    },
     /// A toolbox to pick.
     Box { item: String, highlight: bool },
 }
@@ -455,7 +557,10 @@ impl Outcome {
         Outcome::default()
     }
     fn taken() -> Outcome {
-        Outcome { consumed: true, ..Outcome::default() }
+        Outcome {
+            consumed: true,
+            ..Outcome::default()
+        }
     }
 }
 
@@ -517,7 +622,11 @@ impl Radial {
 
     /// The choice in force: the wheel's or the pointer's.
     pub fn current(&self) -> i32 {
-        if self.scroll_mode { self.scroll_slot as i32 } else { self.hovered }
+        if self.scroll_mode {
+            self.scroll_slot as i32
+        } else {
+            self.hovered
+        }
     }
 
     /// Whether a compartment can be chosen: it has an item and holds some (`!stackInSlot.isEmpty() && !getStackInSlot(slot * 4).isEmpty()`).
@@ -538,7 +647,10 @@ impl Radial {
         let current = self.current();
         match self.state {
             State::SelectItem | State::SelectItemUnequip => {
-                let compartment = self.selected_box.as_ref().and_then(|b| b.compartments.get(slot))?;
+                let compartment = self
+                    .selected_box
+                    .as_ref()
+                    .and_then(|b| b.compartments.get(slot))?;
                 match &compartment.item {
                     None => Some(Cell::Empty),
                     Some(id) => Some(Cell::Item {
@@ -549,7 +661,10 @@ impl Radial {
                 }
             }
             State::SelectBox => Some(match self.boxes.get(slot) {
-                Some(b) => Cell::Box { item: b.item(), highlight: current == slot as i32 },
+                Some(b) => Cell::Box {
+                    item: b.item(),
+                    highlight: current == slot as i32,
+                },
                 None => Cell::Empty,
             }),
             State::Detach => None,
@@ -560,15 +675,28 @@ impl Radial {
     pub fn tip(&self, held: &str) -> Option<Tip> {
         let mut tip = None;
         if self.state == State::Detach {
-            tip = Some(Tip { text: "Toolbox of held item not in Range".to_owned(), gold: false });
+            tip = Some(Tip {
+                text: "Toolbox of held item not in Range".to_owned(),
+                gold: false,
+            });
             if !self.scroll_mode && self.hovered == UNEQUIP {
-                tip = Some(Tip { text: "Stop tracking and keep item".to_owned(), gold: true });
+                tip = Some(Tip {
+                    text: "Stop tracking and keep item".to_owned(),
+                    gold: true,
+                });
             }
             return tip;
         }
         if !self.scroll_mode && self.hovered == DEPOSIT {
-            let text = if self.state == State::SelectBox { "Return items to nearby Toolboxes" } else { "Return items to Toolbox" };
-            tip = Some(Tip { text: text.to_owned(), gold: true });
+            let text = if self.state == State::SelectBox {
+                "Return items to nearby Toolboxes"
+            } else {
+                "Return items to Toolbox"
+            };
+            tip = Some(Tip {
+                text: text.to_owned(),
+                gold: true,
+            });
         }
         let current = self.current();
         for slot in 0..COMPARTMENTS {
@@ -576,17 +704,34 @@ impl Radial {
                 continue;
             }
             match self.cell(slot) {
-                Some(Cell::Item { id, highlight: true, .. }) => tip = Some(Tip { text: title_of(&id), gold: false }),
-                Some(Cell::Box { highlight: true, .. }) => {
+                Some(Cell::Item {
+                    id,
+                    highlight: true,
+                    ..
+                }) => {
+                    tip = Some(Tip {
+                        text: title_of(&id),
+                        gold: false,
+                    })
+                }
+                Some(Cell::Box {
+                    highlight: true, ..
+                }) => {
                     if let Some(b) = self.boxes.get(slot) {
-                        tip = Some(Tip { text: b.name(), gold: false });
+                        tip = Some(Tip {
+                            text: b.name(),
+                            gold: false,
+                        });
                     }
                 }
                 _ => {}
             }
         }
         if self.centre_slot() && !self.scroll_mode && self.hovered == UNEQUIP {
-            tip = Some(Tip { text: format!("Unequip: {held}"), gold: true });
+            tip = Some(Tip {
+                text: format!("Unequip: {held}"),
+                gold: true,
+            });
         }
         tip
     }
@@ -598,9 +743,17 @@ impl Radial {
         }
         self.scroll_mode = true;
         self.scroll_slot = (((self.scroll_slot as f64 - wheel) as i32 + 8).rem_euclid(8)) as usize;
-        let step = if wheel > 0.0 { 1 } else if wheel < 0.0 { -1 } else { 0 };
+        let step = if wheel > 0.0 {
+            1
+        } else if wheel < 0.0 {
+            -1
+        } else {
+            0
+        };
         for _ in 0..10 {
-            if matches!(self.state, State::SelectItem | State::SelectItemUnequip) && self.usable(self.scroll_slot) {
+            if matches!(self.state, State::SelectItem | State::SelectItemUnequip)
+                && self.usable(self.scroll_slot)
+            {
                 break;
             }
             if self.state == State::SelectBox && self.scroll_slot < self.boxes.len() {
@@ -621,12 +774,19 @@ impl Radial {
             if selected == DEPOSIT {
                 return self.close();
             }
-            if self.state == State::SelectBox && selected >= 0 && (selected as usize) < self.boxes.len() {
+            if self.state == State::SelectBox
+                && selected >= 0
+                && (selected as usize) < self.boxes.len()
+            {
                 self.state = State::SelectItem;
                 self.selected_box = Some(self.boxes[selected as usize].clone());
                 return Outcome::taken();
             }
-            if matches!(self.state, State::Detach | State::SelectItem | State::SelectItemUnequip) && (selected == UNEQUIP || selected >= 0) {
+            if matches!(
+                self.state,
+                State::Detach | State::SelectItem | State::SelectItemUnequip
+            ) && (selected == UNEQUIP || selected >= 0)
+            {
                 return self.close();
             }
         }
@@ -639,7 +799,11 @@ impl Radial {
                 if self.boxes.len() > 1 {
                     let mut out = Outcome::taken();
                     if let Some(b) = &self.selected_box {
-                        out.messages.push(Message::Equip(Equip { pos: Some(b.pos), slot: selected, hotbar: self.hotbar }));
+                        out.messages.push(Message::Equip(Equip {
+                            pos: Some(b.pos),
+                            slot: selected,
+                            hotbar: self.hotbar,
+                        }));
                     }
                     self.state = State::SelectBox;
                     return out;
@@ -676,7 +840,11 @@ impl Radial {
     }
 
     fn close(&mut self) -> Outcome {
-        Outcome { consumed: true, close: true, messages: self.finish() }
+        Outcome {
+            consumed: true,
+            close: true,
+            messages: self.finish(),
+        }
     }
 
     /// `removed()`: what the server is told when the menu goes away. Only the first call says anything.
@@ -700,13 +868,23 @@ impl Radial {
         }
         if self.state == State::Detach {
             if selected == UNEQUIP {
-                out.push(Message::Equip(Equip { pos: None, slot: selected, hotbar: self.hotbar }));
+                out.push(Message::Equip(Equip {
+                    pos: None,
+                    slot: selected,
+                    hotbar: self.hotbar,
+                }));
             }
             return out;
         }
-        let Some(b) = &self.selected_box else { return out };
+        let Some(b) = &self.selected_box else {
+            return out;
+        };
         if selected == UNEQUIP {
-            out.push(Message::Equip(Equip { pos: Some(b.pos), slot: selected, hotbar: self.hotbar }));
+            out.push(Message::Equip(Equip {
+                pos: Some(b.pos),
+                slot: selected,
+                hotbar: self.hotbar,
+            }));
         }
         if selected < 0 {
             return out;
@@ -714,7 +892,11 @@ impl Radial {
         if !self.usable(selected as usize) {
             return out;
         }
-        out.push(Message::Equip(Equip { pos: Some(b.pos), slot: selected, hotbar: self.hotbar }));
+        out.push(Message::Equip(Equip {
+            pos: Some(b.pos),
+            slot: selected,
+            hotbar: self.hotbar,
+        }));
         out
     }
 }
@@ -724,18 +906,41 @@ mod tests {
     use super::*;
 
     fn comps(items: &[(&str, bool)]) -> Vec<Compartment> {
-        let mut out: Vec<Compartment> =
-            items.iter().map(|(id, filled)| Compartment { item: Some((*id).to_owned()), filled: *filled }).collect();
-        out.resize(COMPARTMENTS, Compartment { item: None, filled: false });
+        let mut out: Vec<Compartment> = items
+            .iter()
+            .map(|(id, filled)| Compartment {
+                item: Some((*id).to_owned()),
+                filled: *filled,
+            })
+            .collect();
+        out.resize(
+            COMPARTMENTS,
+            Compartment {
+                item: None,
+                filled: false,
+            },
+        );
         out
     }
 
     fn view(pos: [i32; 3], colour: &str, items: &[(&str, bool)]) -> BoxView {
-        BoxView { pos, colour: colour.to_owned(), compartments: comps(items) }
+        BoxView {
+            pos,
+            colour: colour.to_owned(),
+            compartments: comps(items),
+        }
     }
 
     fn one() -> Radial {
-        let b = view([1, 2, 3], "red", &[("minecraft:iron_pickaxe", true), ("minecraft:torch", false), ("create:wrench", true)]);
+        let b = view(
+            [1, 2, 3],
+            "red",
+            &[
+                ("minecraft:iron_pickaxe", true),
+                ("minecraft:torch", false),
+                ("create:wrench", true),
+            ],
+        );
         Radial::new(Menu::choose(4, None, vec![b]).unwrap())
     }
 
@@ -743,7 +948,10 @@ mod tests {
     fn nearest_is_sorted_limited_and_in_reach() {
         let at = [0.5, 64.0, 0.5];
         let found = [[5, 64, 0], [1, 64, 0], [30, 64, 0], [0, 64, 3], [-2, 64, 0]];
-        assert_eq!(nearest(at, &found), vec![[1, 64, 0], [-2, 64, 0], [0, 64, 3], [5, 64, 0]]);
+        assert_eq!(
+            nearest(at, &found),
+            vec![[1, 64, 0], [-2, 64, 0], [0, 64, 3], [5, 64, 0]]
+        );
         let many: Vec<[i32; 3]> = (0..12).map(|i| [i, 64, 0]).collect();
         assert_eq!(nearest(at, &many).len(), MAX_BOXES);
         assert_eq!(nearest(at, &many)[0], [0, 64, 0]);
@@ -771,11 +979,17 @@ mod tests {
         let b = view([0, 0, 0], "blue", &[]);
         let c = view([5, 0, 0], "red", &[]);
         assert_eq!(Menu::choose(0, None, vec![]), None);
-        assert_eq!(Menu::choose(0, None, vec![b.clone()]).unwrap().state, State::SelectItem);
+        assert_eq!(
+            Menu::choose(0, None, vec![b.clone()]).unwrap().state,
+            State::SelectItem
+        );
         let many = Menu::choose(0, None, vec![b.clone(), c.clone()]).unwrap();
         assert_eq!((many.state, many.selected), (State::SelectBox, None));
         let linked = Menu::choose(3, Some((6, Some(c.clone()))), vec![b.clone()]).unwrap();
-        assert_eq!((linked.state, linked.previous, linked.selected), (State::SelectItemUnequip, 6, Some(c)));
+        assert_eq!(
+            (linked.state, linked.previous, linked.selected),
+            (State::SelectItemUnequip, 6, Some(c))
+        );
         assert_eq!(linked.boxes, vec![b]);
         let gone = Menu::choose(3, Some((6, None)), vec![]).unwrap();
         assert_eq!((gone.state, gone.boxes.len()), (State::Detach, 0));
@@ -783,12 +997,37 @@ mod tests {
 
     #[test]
     fn menus_round_trip() {
-        let b = view([-1, 70, 12], "light_blue", &[("minecraft:iron_pickaxe", true), ("create:wrench", false)]);
-        let menu = Menu { state: State::SelectItemUnequip, hotbar: 8, previous: 5, selected: Some(b.clone()), boxes: vec![b.clone(), view([3, 3, 3], "red", &[])] };
+        let b = view(
+            [-1, 70, 12],
+            "light_blue",
+            &[("minecraft:iron_pickaxe", true), ("create:wrench", false)],
+        );
+        let menu = Menu {
+            state: State::SelectItemUnequip,
+            hotbar: 8,
+            previous: 5,
+            selected: Some(b.clone()),
+            boxes: vec![b.clone(), view([3, 3, 3], "red", &[])],
+        };
         assert_eq!(Menu::decode(&menu.encode()), Some(menu));
-        let detach = Menu { state: State::Detach, hotbar: 0, previous: 0, selected: None, boxes: vec![] };
+        let detach = Menu {
+            state: State::Detach,
+            hotbar: 0,
+            previous: 0,
+            selected: None,
+            boxes: vec![],
+        };
         assert_eq!(Menu::decode(&detach.encode()), Some(detach));
-        for bad in ["", "X|0|0|-|", "I|9|0|-|", "I|0|0|-|", "B|0|0|-|", "D|0|8|-|", "D|0|0|-|1,2,3,red", "D|0|0|-||extra"] {
+        for bad in [
+            "",
+            "X|0|0|-|",
+            "I|9|0|-|",
+            "I|0|0|-|",
+            "B|0|0|-|",
+            "D|0|8|-|",
+            "D|0|0|-|1,2,3,red",
+            "D|0|0|-||extra",
+        ] {
             assert_eq!(Menu::decode(bad), None, "{bad}");
         }
     }
@@ -796,16 +1035,31 @@ mod tests {
     #[test]
     fn messages_round_trip() {
         for e in [
-            Equip { pos: Some([1, -2, 3]), slot: 4, hotbar: 2 },
-            Equip { pos: Some([1, -2, 3]), slot: UNEQUIP, hotbar: 8 },
-            Equip { pos: None, slot: UNEQUIP, hotbar: 0 },
+            Equip {
+                pos: Some([1, -2, 3]),
+                slot: 4,
+                hotbar: 2,
+            },
+            Equip {
+                pos: Some([1, -2, 3]),
+                slot: UNEQUIP,
+                hotbar: 8,
+            },
+            Equip {
+                pos: None,
+                slot: UNEQUIP,
+                hotbar: 0,
+            },
         ] {
             assert_eq!(Equip::decode(&e.encode()), Some(e));
         }
         assert_eq!(Equip::decode("-|1|9"), None);
         assert_eq!(Equip::decode("1,2|1|1"), None);
         assert_eq!(decode_pos(&encode_pos([-5, 0, 9])), Some([-5, 0, 9]));
-        assert_eq!(decode_links(&encode_links(3, &[(0, true), (7, false)])), Some((3, vec![(0, true), (7, false)])));
+        assert_eq!(
+            decode_links(&encode_links(3, &[(0, true), (7, false)])),
+            Some((3, vec![(0, true), (7, false)]))
+        );
         assert_eq!(decode_links("2;"), Some((2, vec![])));
         assert_eq!(decode_links(""), None);
         assert_eq!(decode_links("0;9:1"), None);
@@ -824,7 +1078,16 @@ mod tests {
     #[test]
     fn hover_maps_angle_to_slot_clockwise_from_top_left() {
         let mut r = one();
-        for (dx, dy, slot) in [(-30.0, -30.0, 0), (0.0, -50.0, 1), (30.0, -30.0, 2), (50.0, 0.0, 3), (30.0, 30.0, 4), (0.0, 50.0, 5), (-30.0, 30.0, 6), (-50.0, 0.0, 7)] {
+        for (dx, dy, slot) in [
+            (-30.0, -30.0, 0),
+            (0.0, -50.0, 1),
+            (30.0, -30.0, 2),
+            (50.0, 0.0, 3),
+            (30.0, 30.0, 4),
+            (0.0, 50.0, 5),
+            (-30.0, 30.0, 6),
+            (-50.0, 0.0, 7),
+        ] {
             r.update_hover(dx, dy);
             assert_eq!(r.hovered, slot, "{dx},{dy}");
         }
@@ -891,11 +1154,31 @@ mod tests {
         r.update_hover(0.0, -50.0);
         assert_eq!(r.hovered, 1);
         // Slot 1 is "torch", with nothing in it: inactive, no highlight.
-        assert_eq!(r.cell(1), Some(Cell::Item { id: "minecraft:torch".into(), inactive: true, highlight: false }));
+        assert_eq!(
+            r.cell(1),
+            Some(Cell::Item {
+                id: "minecraft:torch".into(),
+                inactive: true,
+                highlight: false
+            })
+        );
         r.update_hover(-30.0, -30.0);
-        assert_eq!(r.cell(0), Some(Cell::Item { id: "minecraft:iron_pickaxe".into(), inactive: false, highlight: true }));
+        assert_eq!(
+            r.cell(0),
+            Some(Cell::Item {
+                id: "minecraft:iron_pickaxe".into(),
+                inactive: false,
+                highlight: true
+            })
+        );
         assert_eq!(r.cell(5), Some(Cell::Empty));
-        assert_eq!(r.tip("x"), Some(Tip { text: "Iron Pickaxe".into(), gold: false }));
+        assert_eq!(
+            r.tip("x"),
+            Some(Tip {
+                text: "Iron Pickaxe".into(),
+                gold: false
+            })
+        );
     }
 
     #[test]
@@ -904,7 +1187,14 @@ mod tests {
         r.update_hover(-30.0, -30.0);
         let out = r.click(0);
         assert!(out.close && out.consumed);
-        assert_eq!(out.messages, vec![Message::Equip(Equip { pos: Some([1, 2, 3]), slot: 0, hotbar: 4 })]);
+        assert_eq!(
+            out.messages,
+            vec![Message::Equip(Equip {
+                pos: Some([1, 2, 3]),
+                slot: 0,
+                hotbar: 4
+            })]
+        );
         // `removed()` after the click says nothing more.
         assert!(r.finish().is_empty());
     }
@@ -924,10 +1214,24 @@ mod tests {
         let b = view([1, 2, 3], "red", &[("minecraft:torch", true)]);
         let mut r = Radial::new(Menu::choose(6, Some((0, Some(b))), vec![]).unwrap());
         r.update_hover(0.0, 0.0);
-        assert_eq!(r.finish(), vec![Message::Equip(Equip { pos: Some([1, 2, 3]), slot: UNEQUIP, hotbar: 6 })]);
+        assert_eq!(
+            r.finish(),
+            vec![Message::Equip(Equip {
+                pos: Some([1, 2, 3]),
+                slot: UNEQUIP,
+                hotbar: 6
+            })]
+        );
         let mut d = Radial::new(Menu::choose(2, Some((0, None)), vec![]).unwrap());
         d.update_hover(0.0, -50.0);
-        assert_eq!(d.finish(), vec![Message::Equip(Equip { pos: None, slot: UNEQUIP, hotbar: 2 })]);
+        assert_eq!(
+            d.finish(),
+            vec![Message::Equip(Equip {
+                pos: None,
+                slot: UNEQUIP,
+                hotbar: 2
+            })]
+        );
     }
 
     #[test]
@@ -937,11 +1241,20 @@ mod tests {
         let mut r = Radial::new(Menu::choose(0, None, vec![a.clone(), b.clone()]).unwrap());
         r.update_hover(80.0, 0.0);
         let out = r.click(0);
-        assert_eq!(out.messages, vec![Message::Dispose([0, 0, 0]), Message::Dispose([4, 0, 0])]);
+        assert_eq!(
+            out.messages,
+            vec![Message::Dispose([0, 0, 0]), Message::Dispose([4, 0, 0])]
+        );
         let mut single = Radial::new(Menu::choose(0, None, vec![a]).unwrap());
         single.update_hover(80.0, 0.0);
         assert_eq!(single.finish(), vec![Message::Dispose([0, 0, 0])]);
-        assert_eq!(single.tip("x"), Some(Tip { text: "Return items to Toolbox".into(), gold: true }));
+        assert_eq!(
+            single.tip("x"),
+            Some(Tip {
+                text: "Return items to Toolbox".into(),
+                gold: true
+            })
+        );
     }
 
     #[test]
@@ -969,14 +1282,23 @@ mod tests {
     fn right_click_on_the_middle_unequips_and_goes_to_the_boxes() {
         let a = view([0, 0, 0], "red", &[("minecraft:torch", true)]);
         let b = view([4, 0, 0], "blue", &[]);
-        let mut r = Radial::new(Menu::choose(3, Some((0, Some(a.clone()))), vec![a.clone(), b]).unwrap());
+        let mut r =
+            Radial::new(Menu::choose(3, Some((0, Some(a.clone()))), vec![a.clone(), b]).unwrap());
         r.update_hover(0.0, 0.0);
         let out = r.click(1);
         assert!(out.consumed && !out.close);
-        assert_eq!(out.messages, vec![Message::Equip(Equip { pos: Some([0, 0, 0]), slot: UNEQUIP, hotbar: 3 })]);
+        assert_eq!(
+            out.messages,
+            vec![Message::Equip(Equip {
+                pos: Some([0, 0, 0]),
+                slot: UNEQUIP,
+                hotbar: 3
+            })]
+        );
         assert_eq!(r.state, State::SelectBox);
         // With one box it closes instead.
-        let mut one_box = Radial::new(Menu::choose(3, Some((0, Some(a.clone()))), vec![a]).unwrap());
+        let mut one_box =
+            Radial::new(Menu::choose(3, Some((0, Some(a.clone()))), vec![a]).unwrap());
         one_box.update_hover(0.0, 0.0);
         let out = one_box.click(1);
         assert!(out.close);
@@ -1001,7 +1323,14 @@ mod tests {
         r.update_hover(0.0, 0.0);
         assert_eq!(r.current(), 2);
         let out = r.click(0);
-        assert_eq!(out.messages, vec![Message::Equip(Equip { pos: Some([1, 2, 3]), slot: 2, hotbar: 4 })]);
+        assert_eq!(
+            out.messages,
+            vec![Message::Equip(Equip {
+                pos: Some([1, 2, 3]),
+                slot: 2,
+                hotbar: 4
+            })]
+        );
     }
 }
 
@@ -1019,13 +1348,34 @@ mod key_tests {
         assert!(!r.hotbar_key(8).consumed);
         let out = r.hotbar_key(2);
         assert!(out.consumed && out.close);
-        assert_eq!(out.messages, vec![Message::Equip(Equip { pos: Some([1, 2, 3]), slot: 2, hotbar: 1 })]);
+        assert_eq!(
+            out.messages,
+            vec![Message::Equip(Equip {
+                pos: Some([1, 2, 3]),
+                slot: 2,
+                hotbar: 1
+            })]
+        );
     }
 
     #[test]
     fn number_keys_pick_a_box_while_choosing_one() {
-        let a = BoxView { pos: [0, 0, 0], colour: "red".into(), compartments: vec![Compartment { item: None, filled: false }; COMPARTMENTS] };
-        let b = BoxView { pos: [4, 0, 0], colour: "blue".into(), ..a.clone() };
+        let a = BoxView {
+            pos: [0, 0, 0],
+            colour: "red".into(),
+            compartments: vec![
+                Compartment {
+                    item: None,
+                    filled: false
+                };
+                COMPARTMENTS
+            ],
+        };
+        let b = BoxView {
+            pos: [4, 0, 0],
+            colour: "blue".into(),
+            ..a.clone()
+        };
         let mut r = Radial::new(Menu::choose(0, None, vec![a, b]).unwrap());
         assert!(!r.hotbar_key(2).consumed);
         assert!(r.hotbar_key(1).consumed);
@@ -1037,15 +1387,50 @@ mod key_tests {
     fn names() {
         assert_eq!(title_of("minecraft:iron_pickaxe"), "Iron Pickaxe");
         assert_eq!(title_of("create:wrench"), "Wrench");
-        assert_eq!(BoxView { pos: [0; 3], colour: "light_blue".into(), compartments: vec![] }.name(), "Light Blue Toolbox");
-        assert_eq!(BoxView { pos: [0; 3], colour: "brown".into(), compartments: vec![] }.item(), "create:brown_toolbox");
+        assert_eq!(
+            BoxView {
+                pos: [0; 3],
+                colour: "light_blue".into(),
+                compartments: vec![]
+            }
+            .name(),
+            "Light Blue Toolbox"
+        );
+        assert_eq!(
+            BoxView {
+                pos: [0; 3],
+                colour: "brown".into(),
+                compartments: vec![]
+            }
+            .item(),
+            "create:brown_toolbox"
+        );
     }
 
     fn view_one() -> BoxView {
-        let mut compartments = vec![Compartment { item: None, filled: false }; COMPARTMENTS];
-        compartments[0] = Compartment { item: Some("minecraft:iron_pickaxe".into()), filled: true };
-        compartments[1] = Compartment { item: Some("minecraft:torch".into()), filled: false };
-        compartments[2] = Compartment { item: Some("create:wrench".into()), filled: true };
-        BoxView { pos: [1, 2, 3], colour: "red".into(), compartments }
+        let mut compartments = vec![
+            Compartment {
+                item: None,
+                filled: false
+            };
+            COMPARTMENTS
+        ];
+        compartments[0] = Compartment {
+            item: Some("minecraft:iron_pickaxe".into()),
+            filled: true,
+        };
+        compartments[1] = Compartment {
+            item: Some("minecraft:torch".into()),
+            filled: false,
+        };
+        compartments[2] = Compartment {
+            item: Some("create:wrench".into()),
+            filled: true,
+        };
+        BoxView {
+            pos: [1, 2, 3],
+            colour: "red".into(),
+            compartments,
+        }
     }
 }

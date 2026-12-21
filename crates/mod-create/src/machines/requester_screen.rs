@@ -12,17 +12,19 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    Hooks, Host, ItemStack, LevelTickPostEvent, NetFromClientEvent, NetFromServerEvent,
+    PlayerTickEvent,
+};
+use create_kinetics::Pos;
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::gui_textures::PLAYER_INVENTORY;
 use create_kinetics::rules::gui_textures_logistics::REDSTONE_REQUESTER;
 use create_kinetics::rules::redstone_requester::Requester;
 use create_kinetics::rules::requester_screen::{
-    self as rules, Click, Edit, Screen, View, ADDRESS_BOX, ADDRESS_COLOR, BACKGROUND_AT, BLOCK_AT, BLOCK_ITEM, BLOCK_SCALE, EDIT_CHANNEL,
-    INVENTORY_AT, INVENTORY_CHANNEL, OPEN_CHANNEL, TITLE_CENTRE, TITLE_COLOR,
-};
-use create_kinetics::Pos;
-use crate::compat::{
-    Hooks, Host, ItemStack, LevelTickPostEvent, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent,
+    self as rules, ADDRESS_BOX, ADDRESS_COLOR, BACKGROUND_AT, BLOCK_AT, BLOCK_ITEM, BLOCK_SCALE,
+    Click, EDIT_CHANNEL, Edit, INVENTORY_AT, INVENTORY_CHANNEL, OPEN_CHANNEL, Screen, TITLE_CENTRE,
+    TITLE_COLOR, View,
 };
 
 use super::redstone_requester as block;
@@ -71,7 +73,14 @@ fn one_of(stack: &ItemStack) -> ItemStack {
 
 /// The player's 36 slots as the screen draws them.
 fn picture(inventory: &[Option<ItemStack>]) -> Vec<Option<(String, u32)>> {
-    (0..rules_len()).map(|i| inventory.get(i).and_then(|s| s.as_ref()).map(|s| (id_of(s), s.count))).collect()
+    (0..rules_len())
+        .map(|i| {
+            inventory
+                .get(i)
+                .and_then(|s| s.as_ref())
+                .map(|s| (id_of(s), s.count))
+        })
+        .collect()
 }
 
 fn rules_len() -> usize {
@@ -79,14 +88,29 @@ fn rules_len() -> usize {
 }
 
 /// Opens the screen of the requester at `pos` (whose state is `state`) for `uuid`; false when it could not be sent.
-pub(super) fn open(host: &mut dyn Host, uuid: u128, pos: Pos, state: &Requester<ItemStack>) -> bool {
+pub(super) fn open(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    state: &Requester<ItemStack>,
+) -> bool {
     let inventory = picture(&host.player_stacks(uuid).unwrap_or_default());
     let view = View::of(pos, state, &id_of, inventory);
-    if host.net_send_to_player(uuid, OPEN_CHANNEL, view.encode().as_bytes()).is_err() {
+    if host
+        .net_send_to_player(uuid, OPEN_CHANNEL, view.encode().as_bytes())
+        .is_err()
+    {
         return false;
     }
     let sent = rules::encode_inventory(&view.inventory);
-    sessions().get_or_insert_with(HashMap::new).insert(uuid, Session { dimension: host.dimension(), pos, sent });
+    sessions().get_or_insert_with(HashMap::new).insert(
+        uuid,
+        Session {
+            dimension: host.dimension(),
+            pos,
+            sent,
+        },
+    );
     inbox().get_or_insert_with(HashMap::new).remove(&uuid);
     true
 }
@@ -97,7 +121,9 @@ impl Hooks for Screens {
         if event.channel != OPEN_CHANNEL || !host.window() {
             return;
         }
-        let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else { return };
+        let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else {
+            return;
+        };
         kit::open(host, Box::new(RequesterScreen::new(view)));
     }
 
@@ -106,28 +132,49 @@ impl Hooks for Screens {
         if event.channel != EDIT_CHANNEL || event.data.len() > 4_000 {
             return;
         }
-        if !sessions().as_ref().is_some_and(|m| m.contains_key(&event.player)) {
+        if !sessions()
+            .as_ref()
+            .is_some_and(|m| m.contains_key(&event.player))
+        {
             return;
         }
         if let Ok(text) = std::str::from_utf8(event.data) {
-            inbox().get_or_insert_with(HashMap::new).insert(event.player, text.to_owned());
+            inbox()
+                .get_or_insert_with(HashMap::new)
+                .insert(event.player, text.to_owned());
         }
     }
 
     /// `RedstoneRequesterConfigurationPacket.handle`: the edit of the screen the player had open, if they are within reach.
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
-        let Some(text) = inbox().as_mut().and_then(|m| m.remove(&player.uuid)) else { return };
-        let Some(session) = sessions().as_mut().and_then(|m| m.remove(&player.uuid)) else { return };
-        let Some(edit) = Edit::decode(&text) else { return };
-        if session.dimension != host.dimension() || !rules::can_interact(player.game_mode, player.position, session.pos) {
+        let Some(player) = host.acting_player() else {
+            return;
+        };
+        let Some(text) = inbox().as_mut().and_then(|m| m.remove(&player.uuid)) else {
+            return;
+        };
+        let Some(session) = sessions().as_mut().and_then(|m| m.remove(&player.uuid)) else {
+            return;
+        };
+        let Some(edit) = Edit::decode(&text) else {
+            return;
+        };
+        if session.dimension != host.dimension()
+            || !rules::can_interact(player.game_mode, player.position, session.pos)
+        {
             return;
         }
         let inventory = host.player_stacks(player.uuid).unwrap_or_default();
         let from_inventory = |slot: usize, id: &str| {
-            inventory.get(slot).and_then(|s| s.as_ref()).filter(|s| &*s.item == id).map(one_of)
+            inventory
+                .get(slot)
+                .and_then(|s| s.as_ref())
+                .filter(|s| &*s.item == id)
+                .map(one_of)
         };
-        block::change_state(host, player.uuid, session.pos, |state| rules::apply_edit(state, &edit, &id_of, &from_inventory));
+        block::change_state(host, player.uuid, session.pos, |state| {
+            rules::apply_edit(state, &edit, &id_of, &from_inventory)
+        });
     }
 
     /// The server: an open screen's picture of the inventory is sent again when it changed; a screen of a block that is gone is forgotten.
@@ -138,20 +185,33 @@ impl Hooks for Screens {
         let dimension = host.dimension();
         let watching: Vec<(u128, Pos)> = sessions()
             .as_ref()
-            .map(|m| m.iter().filter(|(_, s)| s.dimension == dimension).map(|(u, s)| (*u, s.pos)).collect())
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, s)| s.dimension == dimension)
+                    .map(|(u, s)| (*u, s.pos))
+                    .collect()
+            })
             .unwrap_or_default();
         for (uuid, pos) in watching {
             if block::state_at(&*host, pos).is_none() {
                 sessions().as_mut().map(|m| m.remove(&uuid));
                 continue;
             }
-            let Some(stacks) = host.player_stacks(uuid) else { continue };
+            let Some(stacks) = host.player_stacks(uuid) else {
+                continue;
+            };
             let text = rules::encode_inventory(&picture(&stacks));
-            let changed = sessions().as_ref().and_then(|m| m.get(&uuid)).is_some_and(|s| s.sent != text);
+            let changed = sessions()
+                .as_ref()
+                .and_then(|m| m.get(&uuid))
+                .is_some_and(|s| s.sent != text);
             if !changed {
                 continue;
             }
-            if host.net_send_to_player(uuid, INVENTORY_CHANNEL, text.as_bytes()).is_err() {
+            if host
+                .net_send_to_player(uuid, INVENTORY_CHANNEL, text.as_bytes())
+                .is_err()
+            {
                 sessions().as_mut().map(|m| m.remove(&uuid));
                 continue;
             }
@@ -181,7 +241,10 @@ struct RequesterScreen {
 
 impl RequesterScreen {
     fn new(view: View) -> RequesterScreen {
-        RequesterScreen { screen: Screen::new(view), close: false }
+        RequesterScreen {
+            screen: Screen::new(view),
+            close: false,
+        }
     }
 }
 
@@ -205,7 +268,13 @@ impl ModScreen for RequesterScreen {
         let (bx, by) = (left + BACKGROUND_AT.0, top + BACKGROUND_AT.1);
         let textured = c.gui(&REDSTONE_REQUESTER, bx, by);
         if !textured {
-            c.fill(bx - 2, by - 2, REDSTONE_REQUESTER.w + 4, REDSTONE_REQUESTER.h + 4, FRAME);
+            c.fill(
+                bx - 2,
+                by - 2,
+                REDSTONE_REQUESTER.w + 4,
+                REDSTONE_REQUESTER.h + 4,
+                FRAME,
+            );
             c.fill(bx, by, REDSTONE_REQUESTER.w, REDSTONE_REQUESTER.h, PANEL);
             for i in 0..create_kinetics::rules::redstone_requester::GHOST_SLOTS {
                 let (sx, sy) = rules::ghost_at(i);
@@ -214,7 +283,13 @@ impl ModScreen for RequesterScreen {
         }
         let (ix, iy) = (left + INVENTORY_AT.0, top + INVENTORY_AT.1);
         if !c.gui(&PLAYER_INVENTORY, ix, iy) {
-            c.fill(ix - 2, iy - 2, PLAYER_INVENTORY.w + 4, PLAYER_INVENTORY.h + 4, FRAME);
+            c.fill(
+                ix - 2,
+                iy - 2,
+                PLAYER_INVENTORY.w + 4,
+                PLAYER_INVENTORY.h + 4,
+                FRAME,
+            );
             c.fill(ix, iy, PLAYER_INVENTORY.w, PLAYER_INVENTORY.h, PANEL);
             for slot in 0..rules_len() {
                 let (sx, sy) = rules::inventory_slot_origin(slot);
@@ -224,27 +299,57 @@ impl ModScreen for RequesterScreen {
         c.text("Inventory", ix + 8, iy + 6, 0x404040, false);
         let title = "Redstone Requester";
         let tw = c.text_width(title) as i32;
-        c.text(title, left + TITLE_CENTRE.0 - tw / 2, top + TITLE_CENTRE.1, TITLE_COLOR, false);
+        c.text(
+            title,
+            left + TITLE_CENTRE.0 - tw / 2,
+            top + TITLE_CENTRE.1,
+            TITLE_COLOR,
+            false,
+        );
         // `GuiGameElement.scale(3)`: the item model, 48 pixels, its corner a little in (2 and 1 pixels per unit of scale).
         c.host.item(
             c.batch,
             BLOCK_ITEM,
-            [(left + BLOCK_AT.0 + 2 * BLOCK_SCALE) as f32, (top + BLOCK_AT.1 + BLOCK_SCALE) as f32],
+            [
+                (left + BLOCK_AT.0 + 2 * BLOCK_SCALE) as f32,
+                (top + BLOCK_AT.1 + BLOCK_SCALE) as f32,
+            ],
             (16 * BLOCK_SCALE) as f32,
         );
 
         // The buttons.
         let mut tip: Option<Vec<String>> = None;
         let partial = rules::partial_button();
-        if c.icon_button(left + partial.x, top + partial.y, &rules::ICON_PARTIAL, true, s.allow_partial, "P") {
+        if c.icon_button(
+            left + partial.x,
+            top + partial.y,
+            &rules::ICON_PARTIAL,
+            true,
+            s.allow_partial,
+            "P",
+        ) {
             tip = Some(vec!["Allow partial orders".to_owned()]);
         }
         let full = rules::full_button();
-        if c.icon_button(left + full.x, top + full.y, &rules::ICON_FULL, true, !s.allow_partial, "A") {
+        if c.icon_button(
+            left + full.x,
+            top + full.y,
+            &rules::ICON_FULL,
+            true,
+            !s.allow_partial,
+            "A",
+        ) {
             tip = Some(vec!["Must send all items".to_owned()]);
         }
         let confirm = rules::confirm_button();
-        c.icon_button(left + confirm.x, top + confirm.y, &rules::ICON_CONFIRM, true, false, "OK");
+        c.icon_button(
+            left + confirm.x,
+            top + confirm.y,
+            &rules::ICON_CONFIRM,
+            true,
+            false,
+            "OK",
+        );
 
         // The address box (`AddressEditBox`, no border, the text in grey).
         let (ax, ay) = (left + ADDRESS_BOX.x, top + ADDRESS_BOX.y);
@@ -310,7 +415,14 @@ impl ModScreen for RequesterScreen {
         }
     }
 
-    fn click(&mut self, host: &dyn Host, size: [i32; 2], mouse: [f32; 2], button: i32, modifiers: u32) {
+    fn click(
+        &mut self,
+        host: &dyn Host,
+        size: [i32; 2],
+        mouse: [f32; 2],
+        button: i32,
+        modifiers: u32,
+    ) {
         let (left, top) = rules::corner(size);
         let shift = modifiers & kit::SHIFT != 0 || host.has_shift_down();
         if self.screen.click(left, top, mouse, button, shift) == Click::Close {
@@ -318,9 +430,17 @@ impl ModScreen for RequesterScreen {
         }
     }
 
-    fn scroll(&mut self, _host: &dyn Host, size: [i32; 2], mouse: [f32; 2], dy: f64, modifiers: u32) {
+    fn scroll(
+        &mut self,
+        _host: &dyn Host,
+        size: [i32; 2],
+        mouse: [f32; 2],
+        dy: f64,
+        modifiers: u32,
+    ) {
         let (left, top) = rules::corner(size);
-        self.screen.scroll(left, top, mouse, dy, modifiers & kit::SHIFT != 0);
+        self.screen
+            .scroll(left, top, mouse, dy, modifiers & kit::SHIFT != 0);
     }
 
     fn char_typed(&mut self, _host: &dyn Host, c: char) {

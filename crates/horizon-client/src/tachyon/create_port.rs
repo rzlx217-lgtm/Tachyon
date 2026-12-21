@@ -29,98 +29,408 @@ pub use create_horizon_stage::stage_create_horizon;
 const TEMPLATES: &[(&str, &str, f64, &str)] = &[
     // A thin rod along its axis, as Kinetica's.
     ("shaft", "minecraft:iron_chain", 1.5, "minecraft:iron_block"),
-    ("cogwheel", "minecraft:iron_chain", 1.5, "minecraft:oak_planks"),
-    ("large_cogwheel", "minecraft:iron_chain", 1.5, "minecraft:oak_planks"),
+    (
+        "cogwheel",
+        "minecraft:iron_chain",
+        1.5,
+        "minecraft:oak_planks",
+    ),
+    (
+        "large_cogwheel",
+        "minecraft:iron_chain",
+        1.5,
+        "minecraft:oak_planks",
+    ),
     // Whole blocks round an axis, with no use of their own.
-    ("andesite_encased_shaft", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("brass_encased_shaft", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("andesite_encased_cogwheel", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("brass_encased_cogwheel", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("andesite_encased_large_cogwheel", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("brass_encased_large_cogwheel", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("gearbox", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("speedometer", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("stressometer", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("clutch", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("gearshift", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("encased_chain_drive", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("adjustable_chain_gearshift", "minecraft:quartz_pillar", 2.0, "minecraft:oak_planks"),
-    ("encased_fan", "minecraft:quartz_pillar", 2.0, "minecraft:copper_block"),
+    (
+        "andesite_encased_shaft",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "brass_encased_shaft",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "andesite_encased_cogwheel",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "brass_encased_cogwheel",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "andesite_encased_large_cogwheel",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "brass_encased_large_cogwheel",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "gearbox",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "speedometer",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "stressometer",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "clutch",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "gearshift",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "encased_chain_drive",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "adjustable_chain_gearshift",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "encased_fan",
+        "minecraft:quartz_pillar",
+        2.0,
+        "minecraft:copper_block",
+    ),
     // Six ways, out of the block they were put on.
-    ("creative_motor", "minecraft:waxed_lightning_rod", 1.5, "minecraft:copper_block"),
-    ("hand_crank", "minecraft:waxed_lightning_rod", 0.5, "minecraft:oak_planks"),
-    ("andesite_funnel", "minecraft:waxed_lightning_rod", 1.0, "minecraft:copper_block"),
-    ("brass_funnel", "minecraft:waxed_lightning_rod", 1.0, "minecraft:copper_block"),
+    (
+        "creative_motor",
+        "minecraft:waxed_lightning_rod",
+        1.5,
+        "minecraft:copper_block",
+    ),
+    (
+        "hand_crank",
+        "minecraft:waxed_lightning_rod",
+        0.5,
+        "minecraft:oak_planks",
+    ),
+    (
+        "andesite_funnel",
+        "minecraft:waxed_lightning_rod",
+        1.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "brass_funnel",
+        "minecraft:waxed_lightning_rod",
+        1.0,
+        "minecraft:copper_block",
+    ),
     // A tray 13 high, as Create's depot.
-    ("depot", "minecraft:end_portal_frame", 2.0, "minecraft:copper_block"),
+    (
+        "depot",
+        "minecraft:end_portal_frame",
+        2.0,
+        "minecraft:copper_block",
+    ),
     // ChuteBlock's five facings and four shapes, stored in stair properties.
-    ("chute", "minecraft:polished_andesite_stairs", 3.0, "minecraft:netherite_block"),
-    ("smart_chute", "minecraft:polished_andesite", 3.0, "minecraft:netherite_block"),
+    (
+        "chute",
+        "minecraft:polished_andesite_stairs",
+        3.0,
+        "minecraft:netherite_block",
+    ),
+    (
+        "smart_chute",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:netherite_block",
+    ),
     // Four ways, a whole block.
-    ("mechanical_press", "minecraft:white_glazed_terracotta", 2.5, "minecraft:copper_block"),
+    (
+        "mechanical_press",
+        "minecraft:white_glazed_terracotta",
+        2.5,
+        "minecraft:copper_block",
+    ),
     // HorizontalAxisKineticBlock's shaft is across the player's facing.
-    ("rotation_speed_controller", "minecraft:white_glazed_terracotta", 3.0, "minecraft:gold_block"),
-    ("millstone", "minecraft:polished_andesite", 2.0, "minecraft:stone"),
-    ("mechanical_mixer", "minecraft:polished_andesite", 2.5, "minecraft:copper_block"),
+    (
+        "rotation_speed_controller",
+        "minecraft:white_glazed_terracotta",
+        3.0,
+        "minecraft:gold_block",
+    ),
+    (
+        "millstone",
+        "minecraft:polished_andesite",
+        2.0,
+        "minecraft:stone",
+    ),
+    (
+        "mechanical_mixer",
+        "minecraft:polished_andesite",
+        2.5,
+        "minecraft:copper_block",
+    ),
     // SawBlock keeps Create's own states (facing, axis_along_first, flipped).
-    ("mechanical_saw", "minecraft:polished_andesite", 2.0, "minecraft:copper_block"),
+    (
+        "mechanical_saw",
+        "minecraft:polished_andesite",
+        2.0,
+        "minecraft:copper_block",
+    ),
     // DrillBlock's six facings (a DirectionalKineticBlock, andesite's 1.5);
     // `drill.rs` places it facing the player.
-    ("mechanical_drill", "minecraft:waxed_lightning_rod", 1.5, "minecraft:stone"),
+    (
+        "mechanical_drill",
+        "minecraft:waxed_lightning_rod",
+        1.5,
+        "minecraft:stone",
+    ),
     // DeployerBlock keeps Create's own states (facing, axis_along_first), as the saw.
-    ("deployer", "minecraft:polished_andesite", 1.5, "minecraft:stone"),
+    (
+        "deployer",
+        "minecraft:polished_andesite",
+        1.5,
+        "minecraft:stone",
+    ),
     // Create's fluids (copperMetal: copper's 3.0): FluidPipeBlock's six sides, PumpBlock's
     // six facings, FluidTankBlock's ends and windows, the spout and the item drain.
-    ("fluid_pipe", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
-    ("mechanical_pump", "minecraft:waxed_lightning_rod", 3.0, "minecraft:copper_block"),
-    ("fluid_tank", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
-    ("creative_fluid_tank", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
-    ("spout", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
-    ("item_drain", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
+    (
+        "fluid_pipe",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "mechanical_pump",
+        "minecraft:waxed_lightning_rod",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "fluid_tank",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "creative_fluid_tank",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "spout",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "item_drain",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
     // FluidValveBlock's facing, axis_along_first and enabled, as the deployer's; the smart pipe's
     // face and facing, a grindstone's; the hose pulley's four ways; the vault's level axis.
-    ("fluid_valve", "minecraft:polished_andesite", 3.0, "minecraft:copper_block"),
-    ("smart_fluid_pipe", "minecraft:grindstone", 3.0, "minecraft:copper_block"),
-    ("hose_pulley", "minecraft:white_glazed_terracotta", 3.0, "minecraft:copper_block"),
-    ("item_vault", "minecraft:polished_andesite", 3.0, "minecraft:netherite_block"),
+    (
+        "fluid_valve",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "smart_fluid_pipe",
+        "minecraft:grindstone",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "hose_pulley",
+        "minecraft:white_glazed_terracotta",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "item_vault",
+        "minecraft:polished_andesite",
+        3.0,
+        "minecraft:netherite_block",
+    ),
     // AnalogLeverBlock's face and facing with its strength kept in the state; the latches'
     // diode states (AbstractDiodeBlock: facing, powered, powering and the side input).
-    ("analog_lever", "minecraft:polished_andesite", 0.5, "minecraft:oak_planks"),
-    ("powered_latch", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
-    ("powered_toggle_latch", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
-    ("pulse_repeater", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
-    ("pulse_extender", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
-    ("pulse_timer", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
+    (
+        "analog_lever",
+        "minecraft:polished_andesite",
+        0.5,
+        "minecraft:oak_planks",
+    ),
+    (
+        "powered_latch",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "powered_toggle_latch",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "pulse_repeater",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "pulse_extender",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
+    (
+        "pulse_timer",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
     // RedstoneLinkBlock's six facings, powered and receiver, with the received strength kept.
-    ("redstone_link", "minecraft:polished_andesite", 0.0, "minecraft:oak_planks"),
+    (
+        "redstone_link",
+        "minecraft:polished_andesite",
+        0.0,
+        "minecraft:oak_planks",
+    ),
     // SteamEngineBlock's face and facing, a grindstone's; the shaft it powers (PoweredShaftBlock,
     // no item of its own), drawn turning as a shaft.
-    ("steam_engine", "minecraft:grindstone", 3.0, "minecraft:copper_block"),
-    ("powered_shaft", "minecraft:iron_chain", 1.5, "minecraft:iron_block"),
+    (
+        "steam_engine",
+        "minecraft:grindstone",
+        3.0,
+        "minecraft:copper_block",
+    ),
+    (
+        "powered_shaft",
+        "minecraft:iron_chain",
+        1.5,
+        "minecraft:iron_block",
+    ),
     // BeltBlock's facing, slope, part and casing; drawn by the engine (BeltRenderer).
-    ("belt", "minecraft:polished_andesite", 0.8, "minecraft:white_wool"),
+    (
+        "belt",
+        "minecraft:polished_andesite",
+        0.8,
+        "minecraft:white_wool",
+    ),
     // ArmBlock's floor-mounted arm; the engine draws its moving bodies.
-    ("mechanical_arm", "minecraft:polished_andesite", 2.5, "minecraft:copper_block"),
+    (
+        "mechanical_arm",
+        "minecraft:polished_andesite",
+        2.5,
+        "minecraft:copper_block",
+    ),
     // A hollow block with a floor.
-    ("basin", "minecraft:composter", 2.0, "minecraft:copper_block"),
+    (
+        "basin",
+        "minecraft:composter",
+        2.0,
+        "minecraft:copper_block",
+    ),
     // Five heat levels, not an anchor's charging or respawn use.
-    ("blaze_burner", "minecraft:respawn_anchor", 3.0, "minecraft:gold_block"),
-    ("lit_blaze_burner", "minecraft:respawn_anchor", 3.0, "minecraft:gold_block"),
+    (
+        "blaze_burner",
+        "minecraft:respawn_anchor",
+        3.0,
+        "minecraft:gold_block",
+    ),
+    (
+        "lit_blaze_burner",
+        "minecraft:respawn_anchor",
+        3.0,
+        "minecraft:gold_block",
+    ),
     // Turning wheels, a whole block to stand on: a crushing wheel along its
     // axis, a small water wheel the way it faces (its shaft's).
-    ("crushing_wheel", "minecraft:iron_chain", 2.0, "minecraft:stone"),
-    ("water_wheel", "minecraft:waxed_lightning_rod", 1.5, "minecraft:oak_planks"),
-    ("large_water_wheel", "minecraft:iron_chain", 1.5, "minecraft:oak_planks"),
-    ("flywheel", "minecraft:iron_chain", 1.5, "minecraft:copper_block"),
+    (
+        "crushing_wheel",
+        "minecraft:iron_chain",
+        2.0,
+        "minecraft:stone",
+    ),
+    (
+        "water_wheel",
+        "minecraft:waxed_lightning_rod",
+        1.5,
+        "minecraft:oak_planks",
+    ),
+    (
+        "large_water_wheel",
+        "minecraft:iron_chain",
+        1.5,
+        "minecraft:oak_planks",
+    ),
+    (
+        "flywheel",
+        "minecraft:iron_chain",
+        1.5,
+        "minecraft:copper_block",
+    ),
     // The large wheel's body round it (WaterWheelStructuralBlock), facing
     // the way to the wheel; no item, drawn by the wheel.
-    ("water_wheel_structure", "minecraft:waxed_lightning_rod", 1.5, "minecraft:oak_planks"),
+    (
+        "water_wheel_structure",
+        "minecraft:waxed_lightning_rod",
+        1.5,
+        "minecraft:oak_planks",
+    ),
     // GirderBlock keeps Create's x/z/top/bottom beside the chain's axis;
     // the shafted one its own axis (x or z) and ends.
-    ("metal_girder", "minecraft:iron_chain", 5.0, "minecraft:netherite_block"),
-    ("metal_girder_encased_shaft", "minecraft:iron_block", 5.0, "minecraft:netherite_block"),
+    (
+        "metal_girder",
+        "minecraft:iron_chain",
+        5.0,
+        "minecraft:netherite_block",
+    ),
+    (
+        "metal_girder_encased_shaft",
+        "minecraft:iron_block",
+        5.0,
+        "minecraft:netherite_block",
+    ),
     // CuckooClockBlock's horizontal facing, with no vanilla block menu.
-    ("cuckoo_clock", "minecraft:white_glazed_terracotta", 2.0, "minecraft:oak_planks"),
+    (
+        "cuckoo_clock",
+        "minecraft:white_glazed_terracotta",
+        2.0,
+        "minecraft:oak_planks",
+    ),
     (
         "mysterious_cuckoo_clock",
         "minecraft:white_glazed_terracotta",
@@ -183,11 +493,22 @@ const NOT_OCCLUDING: &[&str] = &[
 
 /// The blocks a bracket goes on (BracketedBlockEntityBehaviour), and the
 /// kind of bracket model each takes.
-const BRACKETED: &[(&str, &str)] = &[("shaft", "shaft"), ("cogwheel", "cog"), ("large_cogwheel", "cog")];
+const BRACKETED: &[(&str, &str)] = &[
+    ("shaft", "shaft"),
+    ("cogwheel", "cog"),
+    ("large_cogwheel", "cog"),
+];
 const BRACKET_MATERIALS: [&str; 2] = ["wooden", "metal"];
 /// Direction.values() order, as the bracket state's facing.
 const FACINGS: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
-const FACING_OFFSETS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+const FACING_OFFSETS: [[i32; 3]; 6] = [
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+    [-1, 0, 0],
+    [1, 0, 0],
+];
 
 /// The `bracket` state values: none, or material and facing.
 fn bracket_values() -> Vec<String> {
@@ -238,11 +559,18 @@ fn bracketed_state(still: &str, kind: &str) -> Value {
     let mut parts = vec![json!({"apply": {"model": still}})];
     for (axis, axis_name) in ["x", "y", "z"].into_iter().enumerate() {
         for (facing, facing_name) in FACINGS.into_iter().enumerate() {
-            let Some(along) = bracket_along_first(axis, facing) else { continue };
+            let Some(along) = bracket_along_first(axis, facing) else {
+                continue;
+            };
             let (x, y) = bracket_rotation(facing, along);
-            let place = if FACING_OFFSETS[facing][1] != 0 { "ground" } else { "wall" };
+            let place = if FACING_OFFSETS[facing][1] != 0 {
+                "ground"
+            } else {
+                "wall"
+            };
             for m in BRACKET_MATERIALS {
-                let mut apply = json!({"model": format!("create:block/bracket/{kind}/{place}_{m}")});
+                let mut apply =
+                    json!({"model": format!("create:block/bracket/{kind}/{place}_{m}")});
                 if x != 0 {
                     apply["x"] = json!(x);
                 }
@@ -296,9 +624,21 @@ fn pipe_shape() -> Value {
     ];
     let mut values = serde_json::Map::new();
     for mask in 0..64u32 {
-        let key: Vec<&str> = (0..6).map(|i| if mask & (1 << i) != 0 { "true" } else { "false" }).collect();
+        let key: Vec<&str> = (0..6)
+            .map(|i| {
+                if mask & (1 << i) != 0 {
+                    "true"
+                } else {
+                    "false"
+                }
+            })
+            .collect();
         let mut boxes = vec![json!([0.25, 0.25, 0.25, 0.75, 0.75, 0.75])];
-        boxes.extend((0..6).filter(|i| mask & (1 << i) != 0).map(|i| json!(arms[i])));
+        boxes.extend(
+            (0..6)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| json!(arms[i])),
+        );
         values.insert(key.join(","), json!(boxes));
     }
     json!({"properties": sides, "values": values})
@@ -314,7 +654,9 @@ fn pipe_box(axis: usize, r: f64) -> Value {
 
 /// FluidValveBlock.getPipeAxis by facing and axis_along_first: the axis neither is.
 fn valve_axis(facing: usize, along_first: bool) -> usize {
-    let facing_axis = (0..3).find(|&a| FACING_OFFSETS[facing][a] != 0).unwrap_or(1);
+    let facing_axis = (0..3)
+        .find(|&a| FACING_OFFSETS[facing][a] != 0)
+        .unwrap_or(1);
     let mut skip = along_first;
     for axis in 0..3 {
         if axis == facing_axis {
@@ -335,7 +677,10 @@ fn valve_shape() -> Value {
     for (facing, name) in FACINGS.iter().enumerate() {
         for along in [false, true] {
             let axis = valve_axis(facing, along);
-            let boxes = json!([pipe_box(axis, 0.25), [0.1875, 0.1875, 0.1875, 0.8125, 0.8125, 0.8125]]);
+            let boxes = json!([
+                pipe_box(axis, 0.25),
+                [0.1875, 0.1875, 0.1875, 0.8125, 0.8125, 0.8125]
+            ]);
             values.insert(format!("{name},{along}"), boxes);
         }
     }
@@ -371,7 +716,13 @@ fn smart_pipe_shape() -> Value {
     let mut values = serde_json::Map::new();
     for face in ["floor", "wall", "ceiling"] {
         for facing in ["north", "south", "west", "east"] {
-            let axis = if face == "wall" { 1 } else if matches!(facing, "west" | "east") { 0 } else { 2 };
+            let axis = if face == "wall" {
+                1
+            } else if matches!(facing, "west" | "east") {
+                0
+            } else {
+                2
+            };
             let boxes = json!([pipe_box(axis, 0.25), [0.25, 0.25, 0.25, 0.75, 0.75, 0.75]]);
             values.insert(format!("{face},{facing}"), boxes);
         }
@@ -393,12 +744,24 @@ fn casing_12px() -> Value {
 
 /// The blocks a whole block in every state, by their template's property.
 const WHOLE: &[(&str, &str, &[&str])] = &[
-    ("creative_motor", "facing", &["down", "up", "north", "south", "west", "east"]),
-    ("water_wheel", "facing", &["down", "up", "north", "south", "west", "east"]),
+    (
+        "creative_motor",
+        "facing",
+        &["down", "up", "north", "south", "west", "east"],
+    ),
+    (
+        "water_wheel",
+        "facing",
+        &["down", "up", "north", "south", "west", "east"],
+    ),
     ("large_water_wheel", "axis", &["x", "y", "z"]),
     ("crushing_wheel", "axis", &["x", "y", "z"]),
     ("flywheel", "axis", &["x", "y", "z"]),
-    ("water_wheel_structure", "facing", &["down", "up", "north", "south", "west", "east"]),
+    (
+        "water_wheel_structure",
+        "facing",
+        &["down", "up", "north", "south", "west", "east"],
+    ),
 ];
 
 /// The blocks drawn by the engine alone, turning whole.
@@ -424,6 +787,11 @@ pub fn refresh(dir: &Path, jar: Option<&Path>) {
         .join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP)
         .is_file()
     {
+        if let Some(jar) = jar.filter(|j| j.is_file())
+            && let Err(e) = create_horizon_stage::refresh_indicator(dir, jar)
+        {
+            log::warn!("Tachyon: Create placement indicator unavailable: {e}");
+        }
         return;
     }
     if let Some(jar) = jar.filter(|j| j.is_file())
@@ -614,13 +982,16 @@ pub fn fix(dir: &Path) -> Result<(), String> {
             declaration["shapes"] = gear_shape(*block == "large_cogwheel");
         }
         if BRACKETED.iter().any(|(b, _)| b == block) {
-            declaration["state_properties"] = json!({"bracket": {"type": "enum", "values": bracket_values()}});
+            declaration["state_properties"] =
+                json!({"bracket": {"type": "enum", "values": bracket_values()}});
             declaration["default_state"] = json!({"bracket": "none"});
         }
         if *block == "metal_girder" {
             let flag = json!({"type": "boolean"});
-            declaration["state_properties"] = json!({"x": flag, "z": flag, "top": flag, "bottom": flag});
-            declaration["default_state"] = json!({"x": "false", "z": "false", "top": "false", "bottom": "false"});
+            declaration["state_properties"] =
+                json!({"x": flag, "z": flag, "top": flag, "bottom": flag});
+            declaration["default_state"] =
+                json!({"x": "false", "z": "false", "top": "false", "bottom": "false"});
             declaration["properties"]["explosion_resistance"] = json!(6.0);
             // AllShapes: the pole, a beam along x or z (4,2,0 to 12,14,16), both.
             let pole = [0.25, 0.0, 0.25, 0.75, 1.0, 0.75];
@@ -641,28 +1012,44 @@ pub fn fix(dir: &Path) -> Result<(), String> {
         if *block == "fluid_pipe" {
             let flag = json!({"type": "boolean"});
             let sides = ["down", "up", "north", "south", "west", "east"];
-            declaration["state_properties"] = sides.iter().map(|d| ((*d).to_owned(), flag.clone())).collect();
-            declaration["default_state"] = sides.iter().map(|d| ((*d).to_owned(), json!("false"))).collect();
+            declaration["state_properties"] = sides
+                .iter()
+                .map(|d| ((*d).to_owned(), flag.clone()))
+                .collect();
+            declaration["default_state"] = sides
+                .iter()
+                .map(|d| ((*d).to_owned(), json!("false")))
+                .collect();
             declaration["shapes"] = pipe_shape();
         }
         if *block == "mechanical_pump" {
             let body = json!([[0.125, 0.125, 0.125, 0.875, 0.875, 0.875]]);
-            let values: serde_json::Map<String, Value> = ["down", "up", "north", "south", "west", "east"]
-                .into_iter()
-                .map(|f| (f.to_owned(), body.clone()))
-                .collect();
+            let values: serde_json::Map<String, Value> =
+                ["down", "up", "north", "south", "west", "east"]
+                    .into_iter()
+                    .map(|f| (f.to_owned(), body.clone()))
+                    .collect();
             declaration["shapes"] = json!({"property": "facing", "values": values});
         }
         if matches!(*block, "fluid_tank" | "creative_fluid_tank") {
             let flag = json!({"type": "boolean"});
-            let windows = json!(["plain", "window", "window_nw", "window_sw", "window_ne", "window_se"]);
+            let windows = json!([
+                "plain",
+                "window",
+                "window_nw",
+                "window_sw",
+                "window_ne",
+                "window_se"
+            ]);
             declaration["state_properties"] =
                 json!({"top": flag, "bottom": flag, "shape": {"type": "enum", "values": windows}});
-            declaration["default_state"] = json!({"top": "true", "bottom": "true", "shape": "window"});
+            declaration["default_state"] =
+                json!({"top": "true", "bottom": "true", "shape": "window"});
         }
         // AllShapes.SPOUT and the drain's 13-pixel tray.
         if *block == "spout" {
-            declaration["shapes"] = json!({"default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375]]});
+            declaration["shapes"] =
+                json!({"default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375]]});
         }
         if *block == "smart_chute" {
             declaration["state_properties"] = json!({
@@ -682,8 +1069,7 @@ pub fn fix(dir: &Path) -> Result<(), String> {
                 "part": {"type": "enum", "values": ["start", "middle", "end", "pulley"]},
                 "casing": flag,
             });
-            declaration["default_state"] =
-                json!({"facing": "north", "slope": "horizontal", "part": "start", "casing": "false"});
+            declaration["default_state"] = json!({"facing": "north", "slope": "horizontal", "part": "start", "casing": "false"});
             // BeltShapes.FLAT_FULL_PART: 1,3,0 to 15,13,16, along its facing.
             let along_z = json!([[0.0625, 0.1875, 0.0, 0.9375, 0.8125, 1.0]]);
             let along_x = json!([[0.0, 0.1875, 0.0625, 1.0, 0.8125, 0.9375]]);
@@ -702,7 +1088,8 @@ pub fn fix(dir: &Path) -> Result<(), String> {
                 "axis_along_first": {"type": "boolean"},
                 "enabled": {"type": "boolean"},
             });
-            declaration["default_state"] = json!({"facing": "up", "axis_along_first": "false", "enabled": "false"});
+            declaration["default_state"] =
+                json!({"facing": "up", "axis_along_first": "false", "enabled": "false"});
             declaration["shapes"] = valve_shape();
         }
         if *block == "smart_fluid_pipe" {
@@ -722,7 +1109,14 @@ pub fn fix(dir: &Path) -> Result<(), String> {
             declaration["default_state"] = json!({"face": "wall", "facing": "north", "power": "0"});
             declaration["shapes"] = lever_shape();
         }
-        if matches!(*block, "powered_latch" | "powered_toggle_latch" | "pulse_repeater" | "pulse_extender" | "pulse_timer") {
+        if matches!(
+            *block,
+            "powered_latch"
+                | "powered_toggle_latch"
+                | "pulse_repeater"
+                | "pulse_extender"
+                | "pulse_timer"
+        ) {
             let flag = json!({"type": "boolean"});
             let mut properties = json!({
                 "facing": {"type": "enum", "values": ["north", "south", "west", "east"]},
@@ -798,8 +1192,7 @@ pub fn fix(dir: &Path) -> Result<(), String> {
         }
         if *block == "metal_girder_encased_shaft" {
             let flag = json!({"type": "boolean"});
-            declaration["state_properties"] =
-                json!({"axis": {"type": "enum", "values": ["x", "z"]}, "top": flag, "bottom": flag});
+            declaration["state_properties"] = json!({"axis": {"type": "enum", "values": ["x", "z"]}, "top": flag, "bottom": flag});
             declaration["default_state"] = json!({"axis": "x", "top": "false", "bottom": "false"});
             declaration["properties"]["explosion_resistance"] = json!(6.0);
             declaration["item"] = json!(false);
@@ -839,7 +1232,12 @@ pub fn fix(dir: &Path) -> Result<(), String> {
             let initial = if lit { "0" } else { "1" };
             let values: serde_json::Map<String, Value> = ["0", "1", "2", "3", "4"]
                 .into_iter()
-                .map(|v| (v.to_owned(), json!([[0.0625, 0.0, 0.0625, 0.9375, 0.875, 0.9375]])))
+                .map(|v| {
+                    (
+                        v.to_owned(),
+                        json!([[0.0625, 0.0, 0.0625, 0.9375, 0.875, 0.9375]]),
+                    )
+                })
                 .collect();
             declaration["shapes"] = json!({"property": "charges", "values": values});
             declaration["default_state"] = json!({"charges": initial});
@@ -863,7 +1261,10 @@ pub fn fix(dir: &Path) -> Result<(), String> {
             "textures": {"particle": particle(dir, block).unwrap_or_else(|| "create:block/axis".into())},
             "elements": [],
         });
-        write(&dir.join(format!("assets/create/models/{still}.json")), &model)?;
+        write(
+            &dir.join(format!("assets/create/models/{still}.json")),
+            &model,
+        )?;
         let state = match BRACKETED.iter().find(|(b, _)| b == block) {
             Some((_, kind)) => bracketed_state(&format!("create:{still}"), kind),
             None => json!({"variants": {"": {"model": format!("create:{still}")}}}),
@@ -878,16 +1279,24 @@ pub fn fix(dir: &Path) -> Result<(), String> {
     }
     for (block, _) in BRACKETED {
         let file = dir.join(format!("data/create/loot_table/blocks/{block}.json"));
-        let Some(mut table) = read(&file) else { continue };
-        let Some(pools) = table["pools"].as_array_mut() else { continue };
+        let Some(mut table) = read(&file) else {
+            continue;
+        };
+        let Some(pools) = table["pools"].as_array_mut() else {
+            continue;
+        };
         pools.retain(|p| !p.to_string().contains("_bracket"));
         pools.extend(bracket_pools(block));
         write(&file, &table)?;
     }
     // The templates' properties: an axis where Create has a facing, none
     // where it has `powered` or a direction a basin points.
-    rekey(&blockstates.join("clutch.json"), |k| k.strip_suffix(",powered=false").map(str::to_owned))?;
-    rekey(&blockstates.join("gearshift.json"), |k| k.strip_suffix(",powered=false").map(str::to_owned))?;
+    rekey(&blockstates.join("clutch.json"), |k| {
+        k.strip_suffix(",powered=false").map(str::to_owned)
+    })?;
+    rekey(&blockstates.join("gearshift.json"), |k| {
+        k.strip_suffix(",powered=false").map(str::to_owned)
+    })?;
     rekey(&blockstates.join("encased_fan.json"), |k| {
         let axis = match k {
             "facing=east" => "x",
@@ -904,7 +1313,8 @@ pub fn fix(dir: &Path) -> Result<(), String> {
         rekey(&blockstates.join(format!("{chain}.json")), |k| {
             let axis = k.split(',').find_map(|p| p.strip_prefix("axis="))?;
             let single = k.split(',').all(|p| {
-                p.starts_with("axis=") || matches!(p, "part=none" | "axis_along_first=false" | "powered=false")
+                p.starts_with("axis=")
+                    || matches!(p, "part=none" | "axis_along_first=false" | "powered=false")
             });
             (matches!(axis, "x" | "y" | "z") && single).then(|| format!("axis={axis}"))
         })?;
@@ -920,7 +1330,9 @@ pub fn fix(dir: &Path) -> Result<(), String> {
                 return Some(k.to_owned());
             }
             let facing = k.split(',').find_map(|p| p.strip_prefix("facing="))?;
-            let first = k.split(',').find_map(|p| p.strip_prefix("axis_along_first="))?;
+            let first = k
+                .split(',')
+                .find_map(|p| p.strip_prefix("axis_along_first="))?;
             let axis = match (facing, first) {
                 ("up", "true") => "x",
                 ("north", "false") => "y",
@@ -930,7 +1342,9 @@ pub fn fix(dir: &Path) -> Result<(), String> {
             Some(format!("axis={axis}"))
         })?;
     }
-    rekey(&blockstates.join("basin.json"), |k| (k == "facing=down").then(String::new))?;
+    rekey(&blockstates.join("basin.json"), |k| {
+        (k == "facing=down").then(String::new)
+    })?;
     // EncasedCogwheelBlock's default ends are closed. Keep
     // BuilderTransformers' material-specific casings in the chunk mesh.
     for block in [
@@ -950,9 +1364,7 @@ pub fn fix(dir: &Path) -> Result<(), String> {
     }
     for funnel in ["andesite_funnel", "brass_funnel"] {
         rekey(&blockstates.join(format!("{funnel}.json")), |k| {
-            let facing = k
-                .split(',')
-                .find_map(|p| p.strip_prefix("facing="))?;
+            let facing = k.split(',').find_map(|p| p.strip_prefix("facing="))?;
             let inserting = k.contains("extracting=false")
                 && !k.contains("powered=true")
                 && !k.contains("waterlogged=true");
@@ -965,12 +1377,20 @@ pub fn fix(dir: &Path) -> Result<(), String> {
         goggles["template"] = json!("minecraft:leather_helmet");
         write(&file, &goggles)?;
     }
-    for block in ["fluid_valve", "smart_fluid_pipe", "steam_engine", "smart_chute"] {
+    for block in [
+        "fluid_valve",
+        "smart_fluid_pipe",
+        "steam_engine",
+        "smart_chute",
+    ] {
         rekey(&blockstates.join(format!("{block}.json")), |k| {
             if k.contains("waterlogged=true") {
                 return None;
             }
-            let dry: Vec<&str> = k.split(',').filter(|p| !p.starts_with("waterlogged=")).collect();
+            let dry: Vec<&str> = k
+                .split(',')
+                .filter(|p| !p.starts_with("waterlogged="))
+                .collect();
             Some(dry.join(","))
         })?;
     }
@@ -1005,7 +1425,11 @@ fn burner_flames(file: &Path) -> Result<(), String> {
         .map(|c| {
             (
                 format!("charges={c}"),
-                if c == "1" { soul.clone() } else { regular.clone() },
+                if c == "1" {
+                    soul.clone()
+                } else {
+                    regular.clone()
+                },
             )
         })
         .collect();
@@ -1056,7 +1480,9 @@ fn gear_shape(large: bool) -> Value {
     let values: serde_json::Map<String, Value> = (0..3)
         .map(|axis| {
             let cuboid = |along: [f64; 2], across: [f64; 2]| {
-                let mut b = [across[0], across[0], across[0], across[1], across[1], across[1]];
+                let mut b = [
+                    across[0], across[0], across[0], across[1], across[1], across[1],
+                ];
                 b[axis] = along[0];
                 b[axis + 3] = along[1];
                 b
@@ -1087,17 +1513,27 @@ fn chute_shape() -> Value {
 /// Bottom means down; top keeps the horizontal facing. Stair shape names
 /// alias normal, window, intersection and encased (both outer corners).
 fn chute_models(file: &Path) -> Result<(), String> {
-    let Some(state) = read(file) else { return Ok(()) };
-    let Some(variants) = state["variants"].as_object() else { return Ok(()) };
+    let Some(state) = read(file) else {
+        return Ok(());
+    };
+    let Some(variants) = state["variants"].as_object() else {
+        return Ok(());
+    };
     let mut kept = serde_json::Map::new();
     for (k, v) in variants {
         let property = |name: &str| {
-            k.split(',').find_map(|p| p.split_once('=').filter(|(key, _)| *key == name).map(|(_, value)| value))
+            k.split(',').find_map(|p| {
+                p.split_once('=')
+                    .filter(|(key, _)| *key == name)
+                    .map(|(_, value)| value)
+            })
         };
         if property("waterlogged") == Some("true") {
             continue;
         }
-        let Some(facing) = property("facing") else { continue };
+        let Some(facing) = property("facing") else {
+            continue;
+        };
         let shapes: &[&str] = match property("shape") {
             Some("normal") => &["straight"],
             Some("window") => &["inner_left"],
@@ -1132,7 +1568,8 @@ fn controller_state(file: &Path) -> Result<(), String> {
     };
     let mut kept = serde_json::Map::new();
     for (facing, axis) in [("north", "x"), ("south", "x"), ("west", "z"), ("east", "z")] {
-        if let Some(model) = variants.get(&format!("axis={axis}"))
+        if let Some(model) = variants
+            .get(&format!("axis={axis}"))
             .or_else(|| variants.get(&format!("facing={facing}")))
         {
             kept.insert(format!("facing={facing}"), model.clone());
@@ -1148,8 +1585,15 @@ fn controller_state(file: &Path) -> Result<(), String> {
 fn particle(dir: &Path, block: &str) -> Option<String> {
     let state = read(&dir.join(format!("assets/create/blockstates/{block}.json")))?;
     let variant = state["variants"].as_object()?.values().next()?;
-    let variant = if variant.is_array() { &variant[0] } else { variant };
-    let model = variant["model"].as_str()?.strip_prefix("create:")?.to_owned();
+    let variant = if variant.is_array() {
+        &variant[0]
+    } else {
+        variant
+    };
+    let model = variant["model"]
+        .as_str()?
+        .strip_prefix("create:")?
+        .to_owned();
     let model = read(&dir.join(format!("assets/create/models/{model}.json")))?;
     model["textures"]["particle"].as_str().map(str::to_owned)
 }
@@ -1192,7 +1636,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("tachyon-create-port-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("tachyon-create-port-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }
@@ -1245,9 +1690,20 @@ mod tests {
         let state = read(&states.join("shaft.json")).unwrap();
         // The still model always, and a bracket where one is put.
         let parts = state["multipart"].as_array().unwrap();
-        assert_eq!(parts[0]["apply"]["model"], "create:block/tachyon_still/shaft");
-        assert!(parts.iter().any(|p| p["when"] == json!({"axis": "y", "bracket": "wooden_east"})));
-        assert!(!parts.iter().any(|p| p["when"] == json!({"axis": "y", "bracket": "wooden_up"})));
+        assert_eq!(
+            parts[0]["apply"]["model"],
+            "create:block/tachyon_still/shaft"
+        );
+        assert!(
+            parts
+                .iter()
+                .any(|p| p["when"] == json!({"axis": "y", "bracket": "wooden_east"}))
+        );
+        assert!(
+            !parts
+                .iter()
+                .any(|p| p["when"] == json!({"axis": "y", "bracket": "wooden_up"}))
+        );
         assert_eq!(shaft["default_state"]["bracket"], "none");
         assert_eq!(bracket_rotation(2, false), (90, 270));
         assert_eq!(bracket_rotation(5, false), (0, 0));
@@ -1271,10 +1727,16 @@ mod tests {
         let cog = read(&dir.join("data/create/horizon/block/cogwheel.json")).unwrap();
         assert_eq!(
             cog["shapes"]["values"]["x"],
-            json!([[0.375, 0.125, 0.125, 0.625, 0.875, 0.875], [0.0, 0.3125, 0.3125, 1.0, 0.6875, 0.6875]])
+            json!([
+                [0.375, 0.125, 0.125, 0.625, 0.875, 0.875],
+                [0.0, 0.3125, 0.3125, 1.0, 0.6875, 0.6875]
+            ])
         );
         let big = read(&dir.join("data/create/horizon/block/large_cogwheel.json")).unwrap();
-        assert_eq!(big["shapes"]["values"]["y"][0], json!([0.0, 0.375, 0.0, 1.0, 0.625, 1.0]));
+        assert_eq!(
+            big["shapes"]["values"]["y"][0],
+            json!([0.0, 0.375, 0.0, 1.0, 0.625, 1.0])
+        );
         assert_eq!(large["shapes"]["property"], "axis");
         for axis in ["x", "y", "z"] {
             assert_eq!(
@@ -1288,11 +1750,16 @@ mod tests {
             "create:block/tachyon_still/large_water_wheel"
         );
         let still =
-            read(&dir.join("assets/create/models/block/tachyon_still/large_water_wheel.json")).unwrap();
+            read(&dir.join("assets/create/models/block/tachyon_still/large_water_wheel.json"))
+                .unwrap();
         assert_eq!(still["elements"], json!([]));
         let clutch = read(&states.join("clutch.json")).unwrap();
         assert_eq!(
-            clutch["variants"].as_object().unwrap().keys().collect::<Vec<_>>(),
+            clutch["variants"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
             ["axis=x"]
         );
         let fan = read(&states.join("encased_fan.json")).unwrap();
@@ -1302,7 +1769,10 @@ mod tests {
         assert_eq!(arm["template"], "minecraft:polished_andesite");
         let arm = read(&states.join("mechanical_arm.json")).unwrap();
         assert_eq!(arm["variants"].as_object().unwrap().len(), 1);
-        assert_eq!(arm["variants"][""]["model"], "create:block/mechanical_arm/block");
+        assert_eq!(
+            arm["variants"][""]["model"],
+            "create:block/mechanical_arm/block"
+        );
         assert!(arm["variants"][""]["x"].is_null());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1323,19 +1793,39 @@ mod tests {
         write(&file, &json!({"variants": variants})).unwrap();
         fix(&dir).unwrap();
         let declaration = read(&dir.join("data/create/horizon/block/chute.json")).unwrap();
-        assert_eq!(declaration["template"], "minecraft:polished_andesite_stairs");
+        assert_eq!(
+            declaration["template"],
+            "minecraft:polished_andesite_stairs"
+        );
         assert_eq!(declaration["default_state"]["half"], "bottom");
         assert_eq!(declaration["default_state"]["shape"], "straight");
-        let walls: Vec<[f64; 6]> = serde_json::from_value(declaration["shapes"]["values"]["bottom"].clone()).unwrap();
+        let walls: Vec<[f64; 6]> =
+            serde_json::from_value(declaration["shapes"]["values"]["bottom"].clone()).unwrap();
         assert_eq!(walls.len(), 8);
-        assert!(walls.iter().all(|b| b[3] <= 0.5 || b[0] >= 0.5 || b[5] <= 0.5 || b[2] >= 0.5));
+        assert!(
+            walls
+                .iter()
+                .all(|b| b[3] <= 0.5 || b[0] >= 0.5 || b[5] <= 0.5 || b[2] >= 0.5)
+        );
         let state = read(&file).unwrap();
         assert_eq!(state["variants"].as_object().unwrap().len(), 25);
-        assert_eq!(state["variants"]["half=bottom,shape=inner_left"]["model"], "create:block/chute/down/window");
+        assert_eq!(
+            state["variants"]["half=bottom,shape=inner_left"]["model"],
+            "create:block/chute/down/window"
+        );
         for facing in ["north", "south", "west", "east"] {
-            for (shape, alias) in [("normal", "straight"), ("window", "inner_left"), ("intersection", "inner_right"), ("encased", "outer_left"), ("encased", "outer_right")] {
+            for (shape, alias) in [
+                ("normal", "straight"),
+                ("window", "inner_left"),
+                ("intersection", "inner_right"),
+                ("encased", "outer_left"),
+                ("encased", "outer_right"),
+            ] {
                 let key = format!("facing={facing},half=top,shape={alias}");
-                assert_eq!(state["variants"][&key]["model"], format!("create:block/chute/{facing}/{shape}"));
+                assert_eq!(
+                    state["variants"][&key]["model"],
+                    format!("create:block/chute/{facing}/{shape}")
+                );
                 assert_eq!(state["variants"][&key]["y"], 90);
             }
         }
@@ -1376,13 +1866,20 @@ mod tests {
                         "y" => format!("bottom_shaft={bottom},top_shaft={top},axis={axis}"),
                         _ => format!("axis={axis},bottom_shaft={bottom},top_shaft={top}"),
                     };
-                    variants.insert(key, json!({
-                        "model": format!("create:block/{block}{suffix}"),
-                        "x": x, "y": y, "uvlock": true, "weight": 2,
-                    }));
+                    variants.insert(
+                        key,
+                        json!({
+                            "model": format!("create:block/{block}{suffix}"),
+                            "x": x, "y": y, "uvlock": true, "weight": 2,
+                        }),
+                    );
                 }
             }
-            write(&states.join(format!("{block}.json")), &json!({"variants": variants})).unwrap();
+            write(
+                &states.join(format!("{block}.json")),
+                &json!({"variants": variants}),
+            )
+            .unwrap();
         }
         fix(&dir).unwrap();
         let mut fixed = Vec::new();
@@ -1396,19 +1893,35 @@ mod tests {
             assert_eq!(state["variants"].as_object().unwrap().len(), 3);
             for (axis, x, y) in [("x", 90, 90), ("y", 0, 0), ("z", 90, 0)] {
                 let key = format!("axis={axis}");
-                assert_eq!(state["variants"][key.as_str()], json!({
-                    "model": format!("create:block/{block}"),
-                    "x": x, "y": y, "uvlock": true, "weight": 2,
-                }));
+                assert_eq!(
+                    state["variants"][key.as_str()],
+                    json!({
+                        "model": format!("create:block/{block}"),
+                        "x": x, "y": y, "uvlock": true, "weight": 2,
+                    })
+                );
             }
-            assert!(!dir.join(format!("assets/create/models/block/tachyon_still/{block}.json")).exists());
+            assert!(
+                !dir.join(format!(
+                    "assets/create/models/block/tachyon_still/{block}.json"
+                ))
+                .exists()
+            );
             fixed.push((block, declaration, state));
         }
         fix(&dir).unwrap();
         for (block, declaration, state) in fixed {
-            assert_eq!(read(&declarations.join(format!("{block}.json"))).unwrap(), declaration);
+            assert_eq!(
+                read(&declarations.join(format!("{block}.json"))).unwrap(),
+                declaration
+            );
             assert_eq!(read(&states.join(format!("{block}.json"))).unwrap(), state);
-            assert!(!dir.join(format!("assets/create/models/block/tachyon_still/{block}.json")).exists());
+            assert!(
+                !dir.join(format!(
+                    "assets/create/models/block/tachyon_still/{block}.json"
+                ))
+                .exists()
+            );
         }
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1421,8 +1934,11 @@ mod tests {
         {
             let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
             let options = zip::write::SimpleFileOptions::default();
-            zip.start_file("data/create/recipe/crafting/kinetics/encased_chain_drive.json", options)
-                .unwrap();
+            zip.start_file(
+                "data/create/recipe/crafting/kinetics/encased_chain_drive.json",
+                options,
+            )
+            .unwrap();
             let recipe = json!({"type": "minecraft:crafting_shapeless",
                 "ingredients": [{"item": "create:andesite_casing"}, {"tag": "c:nuggets/iron"}],
                 "result": {"count": 1, "id": "create:encased_chain_drive"}});
@@ -1430,8 +1946,12 @@ mod tests {
             zip.finish().unwrap();
         }
         restore_recipes(&dir, &jar).unwrap();
-        let out = read(&dir.join("data/create/recipe/crafting/kinetics/encased_chain_drive.json")).unwrap();
-        assert_eq!(out["ingredients"], json!(["create:andesite_casing", "#c:nuggets/iron"]));
+        let out = read(&dir.join("data/create/recipe/crafting/kinetics/encased_chain_drive.json"))
+            .unwrap();
+        assert_eq!(
+            out["ingredients"],
+            json!(["create:andesite_casing", "#c:nuggets/iron"])
+        );
         let iron = read(&dir.join("data/c/tags/item/nuggets/iron.json")).unwrap();
         assert_eq!(iron["values"], json!(["minecraft:iron_nugget"]));
         // Missing ones are skipped; a second time keeps what is there.
@@ -1450,7 +1970,12 @@ mod tests {
             "brass_encased_large_cogwheel",
         ] {
             assert!(read(&dir.join(format!("assets/create/blockstates/{block}.json"))).is_none());
-            assert!(!dir.join(format!("assets/create/models/block/tachyon_still/{block}.json")).exists());
+            assert!(
+                !dir.join(format!(
+                    "assets/create/models/block/tachyon_still/{block}.json"
+                ))
+                .exists()
+            );
         }
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1486,7 +2011,11 @@ mod tests {
                     variants.insert(key, variant);
                 }
             }
-            write(&states.join(format!("{block}.json")), &json!({"variants": variants})).unwrap();
+            write(
+                &states.join(format!("{block}.json")),
+                &json!({"variants": variants}),
+            )
+            .unwrap();
         }
         let goggles_file = dir.join("data/create/horizon/item/goggles.json");
         let mut goggles = json!({
@@ -1509,12 +2038,19 @@ mod tests {
             let file = states.join(format!("{block}.json"));
             let state = read(&file).unwrap();
             assert_eq!(
-                state["variants"].as_object().unwrap().keys().collect::<Vec<_>>(),
+                state["variants"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .collect::<Vec<_>>(),
                 ["axis=x", "axis=y", "axis=z"]
             );
             assert_eq!(state, expected);
             assert!(
-                !dir.join(format!("assets/create/models/block/tachyon_still/{block}.json")).exists()
+                !dir.join(format!(
+                    "assets/create/models/block/tachyon_still/{block}.json"
+                ))
+                .exists()
             );
             normalized.push((file.clone(), fs::read(&file).unwrap()));
         }
@@ -1534,12 +2070,17 @@ mod tests {
     fn a_controller_keeps_its_casing_and_gets_four_horizontal_states() {
         let dir = scratch("controller");
         let state_file = dir.join("assets/create/blockstates/rotation_speed_controller.json");
-        write(&state_file, &json!({"variants": {
-            "axis=x": {"model": "create:block/rotation_speed_controller/block", "y": 90},
-            "axis=z": {"model": "create:block/rotation_speed_controller/block", "y": 0},
-        }})).unwrap();
+        write(
+            &state_file,
+            &json!({"variants": {
+                "axis=x": {"model": "create:block/rotation_speed_controller/block", "y": 90},
+                "axis=z": {"model": "create:block/rotation_speed_controller/block", "y": 0},
+            }}),
+        )
+        .unwrap();
         fix(&dir).unwrap();
-        let declaration = read(&dir.join("data/create/horizon/block/rotation_speed_controller.json")).unwrap();
+        let declaration =
+            read(&dir.join("data/create/horizon/block/rotation_speed_controller.json")).unwrap();
         assert_eq!(declaration["template"], "minecraft:white_glazed_terracotta");
         assert_eq!(declaration["properties"]["hardness"], 3.0);
         assert_eq!(declaration["shapes"]["property"], "facing");
@@ -1547,13 +2088,19 @@ mod tests {
         assert_eq!(state["variants"].as_object().unwrap().len(), 4);
         for (facing, turn) in [("north", 90), ("south", 90), ("west", 0), ("east", 0)] {
             let model = &state["variants"][format!("facing={facing}")];
-            assert_eq!(model["model"], "create:block/rotation_speed_controller/block");
+            assert_eq!(
+                model["model"],
+                "create:block/rotation_speed_controller/block"
+            );
             assert_eq!(model["y"], turn);
-            assert_eq!(declaration["shapes"]["values"][facing], json!([
-                [0.0, 0.0, 0.0, 1.0, 0.25, 1.0],
-                [0.0625, 0.0625, 0.0625, 0.9375, 0.8125, 0.9375],
-                [0.0, 0.5, 0.0, 1.0, 0.875, 1.0],
-            ]));
+            assert_eq!(
+                declaration["shapes"]["values"][facing],
+                json!([
+                    [0.0, 0.0, 0.0, 1.0, 0.25, 1.0],
+                    [0.0625, 0.0625, 0.0625, 0.9375, 0.8125, 0.9375],
+                    [0.0, 0.5, 0.0, 1.0, 0.875, 1.0],
+                ])
+            );
         }
         assert!(!TURNING.contains(&"rotation_speed_controller"));
         fix(&dir).unwrap();
@@ -1582,7 +2129,11 @@ mod tests {
                     "properties": {"blaze": heat}})
             })
             .collect();
-        write(&loot, &json!({"pools": [{"entries": [{"conditions": conditions}]}]})).unwrap();
+        write(
+            &loot,
+            &json!({"pools": [{"entries": [{"conditions": conditions}]}]}),
+        )
+        .unwrap();
         fix(&dir).unwrap();
         let declarations = dir.join("data/create/horizon/block");
         for (block, initial) in [("blaze_burner", "1"), ("lit_blaze_burner", "0")] {
@@ -1612,7 +2163,9 @@ mod tests {
         );
         assert_eq!(lit["variants"].as_object().unwrap().len(), 5);
         let remapped = read(&loot).unwrap();
-        let conditions = remapped["pools"][0]["entries"][0]["conditions"].as_array().unwrap();
+        let conditions = remapped["pools"][0]["entries"][0]["conditions"]
+            .as_array()
+            .unwrap();
         for (condition, charge) in conditions.iter().zip(["0", "1", "2", "3", "4"]) {
             assert_eq!(condition["properties"]["charges"], charge);
             assert!(condition["properties"].get("blaze").is_none());
@@ -1673,8 +2226,11 @@ mod tests {
         let jar = dir.join("create.jar");
         let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
-        zip.start_file("data/create/recipe/crafting/logistics/smart_chute.json", opts)
-            .unwrap();
+        zip.start_file(
+            "data/create/recipe/crafting/logistics/smart_chute.json",
+            opts,
+        )
+        .unwrap();
         std::io::Write::write_all(
             &mut zip,
             br#"{
@@ -1686,8 +2242,11 @@ mod tests {
             }"#,
         )
         .unwrap();
-        zip.start_file("data/create/recipe/crafting/kinetics/cuckoo_clock.json", opts)
-            .unwrap();
+        zip.start_file(
+            "data/create/recipe/crafting/kinetics/cuckoo_clock.json",
+            opts,
+        )
+        .unwrap();
         std::io::Write::write_all(
             &mut zip,
             br#"{
@@ -1749,8 +2308,14 @@ mod tests {
         )
         .unwrap();
         fix(&dir).unwrap();
-        assert!(!dir.join("data/create/horizon/item/mechanical_saw.json").exists());
-        assert!(dir.join("data/create/horizon/item/lit_blaze_burner.json").exists());
+        assert!(
+            !dir.join("data/create/horizon/item/mechanical_saw.json")
+                .exists()
+        );
+        assert!(
+            dir.join("data/create/horizon/item/lit_blaze_burner.json")
+                .exists()
+        );
         assert!(dir.join("data/create/horizon/item/goggles.json").exists());
 
         let existing_recipe = dir.join("data/create/recipe/crafting/kinetics/mechanical_saw.json");

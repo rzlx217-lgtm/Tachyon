@@ -16,14 +16,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::AttachmentQueries;
 
+use crate::compat::{Adapter, BlockEntityDraw, Compound, Hooks, Host, Tag};
+use crate::solid::registry::{self, Entry, Side};
+use crate::solid::{self, Sample};
+use create_kinetics::Axis;
 use create_kinetics::rules::cart_assembler::{Heading, Mode};
 use create_kinetics::rules::collider_obb::Aabb;
 use create_kinetics::rules::contraption::State as BlockState;
 use create_kinetics::rules::solid::Solid;
-use create_kinetics::Axis;
-use crate::compat::{Adapter, BlockEntityDraw, Compound, Host, Hooks, Tag};
-use crate::solid::registry::{self, Entry, Side};
-use crate::solid::{self, Sample};
 
 use super::contraption::{self as engine, Parsed};
 use super::minecart_contraption::{self as carts, CARRIER};
@@ -58,7 +58,9 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct View;
@@ -76,21 +78,33 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
         refresh(host, &mut state);
     }
     let dimension = host.dimension();
-    let now = host.level(dimension).and_then(|level| level.game_time(host));
+    let now = host
+        .level(dimension)
+        .and_then(|level| level.game_time(host));
     let adapter = Adapter::Client(host);
     for (id, shown) in state.shown.iter_mut() {
-        let Some(at) = adapter.entity(*id).and_then(|e| adapter.entity_position(e)) else { continue };
+        let Some(at) = adapter.entity(*id).and_then(|e| adapter.entity_position(e)) else {
+            continue;
+        };
         let at = [at[0], at[1] - f64::from(CARRIER_LIFT), at[2]];
         let pair = shown.coupled.then(|| {
-            let first = adapter.vehicle_of(*id).and_then(|cart| adapter.entity(cart).and_then(|e| adapter.entity_position(e)));
-            let second = shown.partner.and_then(|p| adapter.entity(p).and_then(|e| adapter.entity_position(e)));
+            let first = adapter.vehicle_of(*id).and_then(|cart| {
+                adapter
+                    .entity(cart)
+                    .and_then(|e| adapter.entity_position(e))
+            });
+            let second = shown
+                .partner
+                .and_then(|p| adapter.entity(p).and_then(|e| adapter.entity_position(e)));
             first.zip(second)
         });
         match pair.flatten() {
             Some((first, second)) => shown.heading.step_coupled(first, second, true),
             None if shown.coupled => shown.heading.prev_yaw = shown.heading.yaw,
             None => {
-                shown.heading.step(at, shown.width, shown.mode == Mode::RotationLocked, false);
+                shown
+                    .heading
+                    .step(at, shown.width, shown.mode == Mode::RotationLocked, false);
             }
         }
         let Some(now) = now else { continue };
@@ -110,7 +124,13 @@ pub fn client_tick(host: &dyn mod_api::ClientHost) {
             Side::Client,
             dimension,
             carts::key_of(*id),
-            Entry { solid: shown.solid.clone(), anchor: shown.anchor, sample, seen: now, token: 0 },
+            Entry {
+                solid: shown.solid.clone(),
+                anchor: shown.anchor,
+                sample,
+                seen: now,
+                token: 0,
+            },
         );
         solid::client::note_dimension(dimension);
     }
@@ -127,10 +147,14 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State) {
     };
     let mut seen = Vec::new();
     for row in query.iter().flatten() {
-        let mod_api::AttachmentHolder::Entity(entity) = row.holder else { continue };
+        let mod_api::AttachmentHolder::Entity(entity) = row.holder else {
+            continue;
+        };
         let id = entity.id();
         seen.push(id);
-        let Some(carried) = carts::read(row.value) else { continue };
+        let Some(carried) = carts::read(row.value) else {
+            continue;
+        };
         let partner = carried.partner.and_then(|p| u32::try_from(p).ok());
         if let Some(known) = state.shown.get_mut(&id) {
             known.partner = partner;
@@ -140,23 +164,33 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State) {
         }
         let extent = carried.moving.extent();
         let start = carried.start_yaw.unwrap_or(carried.initial_yaw) as f32;
-        let heading = state.shown.get(&id).map_or_else(|| Heading::new(start), |s| s.heading);
+        let heading = state
+            .shown
+            .get(&id)
+            .map_or_else(|| Heading::new(start), |s| s.heading);
         let prev = state.shown.get(&id).and_then(|s| s.prev);
         let shapes = match util::get(row.value, "Contraption") {
             Some(Tag::Compound(contraption)) => solid::client::palette_shapes(contraption, "Shape"),
             _ => HashMap::new(),
         };
-        let solid = Arc::new(solid::build_solid(&carried.moving, Some(Axis::Y), &|s: &BlockState| {
-            let boxes: Option<Arc<[Aabb]>> = shapes.get(&solid::shapes::text(s)).cloned();
-            boxes.unwrap_or_else(|| solid::shapes::boxes_of(s))
-        }));
+        let solid = Arc::new(solid::build_solid(
+            &carried.moving,
+            Some(Axis::Y),
+            &|s: &BlockState| {
+                let boxes: Option<Arc<[Aabb]>> = shapes.get(&solid::shapes::text(s)).cloned();
+                boxes.unwrap_or_else(|| solid::shapes::boxes_of(s))
+            },
+        ));
         state.shown.insert(
             id,
             Shown {
                 data: row.value.clone(),
                 width: (extent[3] - extent[0] + 1) as f32,
                 anchor: carried.moving.anchor,
-                parsed: Arc::new(Parsed { extent, moving: carried.moving }),
+                parsed: Arc::new(Parsed {
+                    extent,
+                    moving: carried.moving,
+                }),
                 solid,
                 initial_yaw: carried.initial_yaw as f32,
                 mode: carried.mode,
@@ -177,18 +211,29 @@ fn refresh(host: &dyn mod_api::ClientHost, state: &mut State) {
 }
 
 /// Draws the structure of a carrier in its frame and cancels the chicken's own drawing.
-pub fn render_living_pre(host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderLivingPreEvent<'_>) -> mod_api::Flow {
+pub fn render_living_pre(
+    host: &dyn mod_api::ClientHost,
+    event: &mut mod_api::RenderLivingPreEvent<'_>,
+) -> mod_api::Flow {
     if event.entity.kind != CARRIER {
         return mod_api::Flow::Continue;
     }
     let (parsed, outer, pitch, initial) = {
         let state = lock();
-        let Some(shown) = state.shown.get(&event.entity.id) else { return mod_api::Flow::Continue };
+        let Some(shown) = state.shown.get(&event.entity.id) else {
+            return mod_api::Flow::Continue;
+        };
         // The pose is turned with the carrier's body (R(-body)); the structure wants, in Create's order, the initial
         // yaw, then the pitch about z, then -yaw: undo the body's turn in the outermost one.
         let yaw = shown.heading.view_yaw(event.entity.partial);
-        let pitch = shown.heading.prev_pitch + (shown.heading.pitch - shown.heading.prev_pitch) * event.entity.partial;
-        (shown.parsed.clone(), event.entity.body_yaw - yaw, pitch, shown.initial_yaw)
+        let pitch = shown.heading.prev_pitch
+            + (shown.heading.pitch - shown.heading.prev_pitch) * event.entity.partial;
+        (
+            shown.parsed.clone(),
+            event.entity.body_yaw - yaw,
+            pitch,
+            shown.initial_yaw,
+        )
     };
     // SAFETY: `draw` is dropped before this function returns, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };

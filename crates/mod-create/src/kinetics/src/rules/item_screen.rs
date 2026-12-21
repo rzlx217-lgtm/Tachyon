@@ -104,7 +104,10 @@ impl Kind {
     /// `setWindowSize` (the background and the player inventory under it).
     pub fn window(self) -> (i32, i32) {
         let bg = self.background();
-        (bg.w.max(art::PLAYER_INVENTORY.w), bg.h + 4 + art::PLAYER_INVENTORY.h)
+        (
+            bg.w.max(art::PLAYER_INVENTORY.w),
+            bg.h + 4 + art::PLAYER_INVENTORY.h,
+        )
     }
 
     /// `setWindowOffset`.
@@ -144,7 +147,10 @@ impl Kind {
             Kind::Package => (0, 0),
             Kind::Controller => {
                 let (column, row) = ((i / 2) as i32, (i % 2) as i32);
-                (12 + column * 24 + if column > 3 { 11 } else { 0 }, 34 + row * 18)
+                (
+                    12 + column * 24 + if column > 3 { 11 } else { 0 },
+                    34 + row * 18,
+                )
             }
         }
     }
@@ -172,7 +178,11 @@ impl Layout {
     pub fn new(kind: Kind, screen: [i32; 2]) -> Layout {
         let (w, h) = kind.window();
         let (ox, oy) = kind.offset();
-        Layout { kind, left: (screen[0] - w) / 2 + ox, top: (screen[1] - h) / 2 + oy }
+        Layout {
+            kind,
+            left: (screen[0] - w) / 2 + ox,
+            top: (screen[1] - h) / 2 + oy,
+        }
     }
 
     pub fn corner(&self) -> (i32, i32) {
@@ -183,7 +193,10 @@ impl Layout {
     pub fn inventory_texture(&self) -> (i32, i32) {
         let (w, _) = self.kind.window();
         let (ox, _) = self.kind.offset();
-        (self.left - ox + (w - art::PLAYER_INVENTORY.w) / 2, self.top + self.kind.background().h + 4)
+        (
+            self.left - ox + (w - art::PLAYER_INVENTORY.w) / 2,
+            self.top + self.kind.background().h + 4,
+        )
     }
 
     /// The slot of the player inventory pane at the window-relative `(x, y)`: hotbar 0 to 8, then the rows from 9.
@@ -248,8 +261,19 @@ pub enum Button {
 impl Button {
     pub fn of(kind: Kind) -> &'static [Button] {
         match kind {
-            Kind::List => &[Button::Blacklist, Button::Whitelist, Button::Respect, Button::Ignore],
-            Kind::Attribute => &[Button::Blacklist, Button::WhitelistAnd, Button::WhitelistOr, Button::Add, Button::AddInverted],
+            Kind::List => &[
+                Button::Blacklist,
+                Button::Whitelist,
+                Button::Respect,
+                Button::Ignore,
+            ],
+            Kind::Attribute => &[
+                Button::Blacklist,
+                Button::WhitelistAnd,
+                Button::WhitelistOr,
+                Button::Add,
+                Button::AddInverted,
+            ],
             _ => &[],
         }
     }
@@ -301,11 +325,19 @@ impl Button {
     /// The text shown while Shift is held (`*.description`); none for the add buttons.
     pub fn description(self, kind: Kind) -> Option<&'static str> {
         Some(match (kind, self) {
-            (_, Button::Whitelist) => "Items pass if they match any of the above. An empty Allow-List rejects everything.",
-            (Kind::List, Button::Blacklist) => "Items pass if they don't match any of the above. An empty Deny-List accepts everything.",
+            (_, Button::Whitelist) => {
+                "Items pass if they match any of the above. An empty Allow-List rejects everything."
+            }
+            (Kind::List, Button::Blacklist) => {
+                "Items pass if they don't match any of the above. An empty Deny-List accepts everything."
+            }
             (_, Button::Blacklist) => "Items pass if they have none of the selected attributes.",
-            (_, Button::Respect) => "Items only match if their durability, enchantments and other attributes also match.",
-            (_, Button::Ignore) => "Items match regardless of their durability, enchantments and other attributes.",
+            (_, Button::Respect) => {
+                "Items only match if their durability, enchantments and other attributes also match."
+            }
+            (_, Button::Ignore) => {
+                "Items match regardless of their durability, enchantments and other attributes."
+            }
             (_, Button::WhitelistOr) => "Items pass if they have any of the selected attributes.",
             (_, Button::WhitelistAnd) => "Items pass if they have all of the selected attributes.",
             _ => return None,
@@ -336,8 +368,14 @@ impl Button {
             Button::Blacklist => Edit::AttributeMode(Mode::Blacklist),
             Button::WhitelistOr => Edit::AttributeMode(Mode::WhitelistDisj),
             Button::WhitelistAnd => Edit::AttributeMode(Mode::WhitelistConj),
-            Button::Add => view.can_add(selector).then_some(Edit::AddAttribute { index: selector as u16, inverted: false })?,
-            Button::AddInverted => view.can_add(selector).then_some(Edit::AddAttribute { index: selector as u16, inverted: true })?,
+            Button::Add => view.can_add(selector).then_some(Edit::AddAttribute {
+                index: selector as u16,
+                inverted: false,
+            })?,
+            Button::AddInverted => view.can_add(selector).then_some(Edit::AddAttribute {
+                index: selector as u16,
+                inverted: true,
+            })?,
         })
     }
 }
@@ -397,7 +435,9 @@ impl View {
 
     /// Whether an attribute option can be added (`add.active`): there is one at `index` and it isn't selected yet.
     pub fn can_add(&self, index: usize) -> bool {
-        self.options.get(index).is_some_and(|label| !self.selected.iter().any(|s| &s.base == label))
+        self.options
+            .get(index)
+            .is_some_and(|label| !self.selected.iter().any(|s| &s.base == label))
     }
 
     /// The item shown in ghost slot `i`: for the Attribute Filter's second slot, the name tag.
@@ -415,7 +455,10 @@ impl View {
 
     /// The item of inventory slot `slot`, for picking it up.
     pub fn inventory_item(&self, slot: usize) -> Option<&str> {
-        self.inventory.get(slot).and_then(|s| s.as_ref()).map(|(id, _)| id.as_str())
+        self.inventory
+            .get(slot)
+            .and_then(|s| s.as_ref())
+            .map(|(id, _)| id.as_str())
     }
 
     /// An edit as the screen shows it at once; the server's answer replaces the view when it differs.
@@ -423,7 +466,9 @@ impl View {
         match edit {
             Edit::SetGhost { slot, from } => {
                 let item = from.as_ref().map(|(_, id)| id.as_str());
-                if set_ghost(self.kind, &mut self.ghosts, *slot as usize, item) && self.kind == Kind::Attribute {
+                if set_ghost(self.kind, &mut self.ghosts, *slot as usize, item)
+                    && self.kind == Kind::Attribute
+                {
                     // The server lists the new item's attributes.
                     self.options.clear();
                 }
@@ -437,9 +482,22 @@ impl View {
                 Kind::Package => self.address.clear(),
             },
             Edit::AddAttribute { index, inverted } => {
-                if let Some(label) = self.options.get(*index as usize).cloned().filter(|_| self.can_add(*index as usize)) {
-                    let text = if *inverted { format!("Not {label}") } else { label.clone() };
-                    self.selected.push(Selected { label: text, base: label, inverted: *inverted });
+                if let Some(label) = self
+                    .options
+                    .get(*index as usize)
+                    .cloned()
+                    .filter(|_| self.can_add(*index as usize))
+                {
+                    let text = if *inverted {
+                        format!("Not {label}")
+                    } else {
+                        label.clone()
+                    };
+                    self.selected.push(Selected {
+                        label: text,
+                        base: label,
+                        inverted: *inverted,
+                    });
                 }
             }
             Edit::Address(text) => self.address = text.chars().take(ADDRESS_LENGTH).collect(),
@@ -449,17 +507,33 @@ impl View {
 
     pub fn encode(&self) -> String {
         let join = |items: Vec<String>| items.join(&LIST_SEP.to_string());
-        let ghosts = join(self.ghosts.iter().map(|g| g.clone().unwrap_or_default()).collect());
+        let ghosts = join(
+            self.ghosts
+                .iter()
+                .map(|g| g.clone().unwrap_or_default())
+                .collect(),
+        );
         let selected = join(
             self.selected
                 .iter()
-                .map(|s| format!("{}{PART_SEP}{}{PART_SEP}{}", s.label, s.base, u8::from(s.inverted)))
+                .map(|s| {
+                    format!(
+                        "{}{PART_SEP}{}{PART_SEP}{}",
+                        s.label,
+                        s.base,
+                        u8::from(s.inverted)
+                    )
+                })
                 .collect(),
         );
         let inventory = join(
             self.inventory
                 .iter()
-                .map(|s| s.as_ref().map(|(id, n)| format!("{id}*{n}")).unwrap_or_default())
+                .map(|s| {
+                    s.as_ref()
+                        .map(|(id, n)| format!("{id}*{n}"))
+                        .unwrap_or_default()
+                })
                 .collect(),
         );
         let flags = format!("{}{}", u8::from(self.blacklist), u8::from(self.respect_nbt));
@@ -481,9 +555,18 @@ impl View {
         let mut parts = text.splitn(9, SEP);
         let kind = Kind::from_id(parts.next()?)?;
         let held = parts.next()?.to_owned();
-        let list = |s: &str| -> Vec<String> { if s.is_empty() { Vec::new() } else { s.split(LIST_SEP).map(str::to_owned).collect() } };
-        let mut ghosts: Vec<Option<String>> =
-            parts.next()?.split(LIST_SEP).map(|g| (!g.is_empty()).then(|| g.to_owned())).collect();
+        let list = |s: &str| -> Vec<String> {
+            if s.is_empty() {
+                Vec::new()
+            } else {
+                s.split(LIST_SEP).map(str::to_owned).collect()
+            }
+        };
+        let mut ghosts: Vec<Option<String>> = parts
+            .next()?
+            .split(LIST_SEP)
+            .map(|g| (!g.is_empty()).then(|| g.to_owned()))
+            .collect();
         ghosts.resize(kind.ghost_count(), None);
         let flags = parts.next()?;
         let mode = Mode::from_name(parts.next()?)?;
@@ -491,7 +574,11 @@ impl View {
             .into_iter()
             .filter_map(|entry| {
                 let mut p = entry.split(PART_SEP);
-                Some(Selected { label: p.next()?.to_owned(), base: p.next()?.to_owned(), inverted: p.next()? == "1" })
+                Some(Selected {
+                    label: p.next()?.to_owned(),
+                    base: p.next()?.to_owned(),
+                    inverted: p.next()? == "1",
+                })
             })
             .collect();
         let options = list(parts.next()?);
@@ -521,7 +608,12 @@ impl View {
 
 /// `GhostItemMenu.clicked` on a ghost slot: with an item on the cursor the slot becomes one of it, without it empties.
 /// False when nothing changed or the slot can't be edited.
-pub fn set_ghost(kind: Kind, ghosts: &mut [Option<String>], slot: usize, item: Option<&str>) -> bool {
+pub fn set_ghost(
+    kind: Kind,
+    ghosts: &mut [Option<String>],
+    slot: usize,
+    item: Option<&str>,
+) -> bool {
     if !kind.ghost_editable(slot) || slot >= ghosts.len() {
         return false;
     }
@@ -568,11 +660,21 @@ pub fn click_slots(
         };
         if shift {
             let target = quick_move(view.kind, &view.ghosts, item);
-            let edit = target.map(|t| Edit::SetGhost { slot: t as u8, from: Some((slot as u8, item.to_owned())) });
+            let edit = target.map(|t| Edit::SetGhost {
+                slot: t as u8,
+                from: Some((slot as u8, item.to_owned())),
+            });
             return (edit, carried);
         }
         // Picking the same one up again puts it down.
-        return (None, if carried == Some(slot) { None } else { Some(slot) });
+        return (
+            None,
+            if carried == Some(slot) {
+                None
+            } else {
+                Some(slot)
+            },
+        );
     }
     if let Some(slot) = layout.ghost_slot_at(mouse) {
         if !view.kind.ghost_editable(slot) {
@@ -582,7 +684,10 @@ pub fn click_slots(
         let edit = match (&from, &view.ghosts[slot]) {
             (Some((_, id)), Some(have)) if id == have => None,
             (None, None) => None,
-            _ => Some(Edit::SetGhost { slot: slot as u8, from }),
+            _ => Some(Edit::SetGhost {
+                slot: slot as u8,
+                from,
+            }),
         };
         return (edit, carried);
     }
@@ -593,12 +698,18 @@ pub fn click_slots(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
     /// Ghost slot `slot` becomes a copy of the stack in inventory slot `from.0` (which must be the item `from.1`), or empties.
-    SetGhost { slot: u8, from: Option<(u8, String)> },
+    SetGhost {
+        slot: u8,
+        from: Option<(u8, String)>,
+    },
     Blacklist(bool),
     Respect(bool),
     AttributeMode(Mode),
     Clear,
-    AddAttribute { index: u16, inverted: bool },
+    AddAttribute {
+        index: u16,
+        inverted: bool,
+    },
     Address(String),
     Close,
 }
@@ -606,13 +717,20 @@ pub enum Edit {
 impl Edit {
     pub fn encode(&self) -> String {
         let fields: Vec<String> = match self {
-            Edit::SetGhost { slot, from: Some((inv, id)) } => vec!["g".into(), slot.to_string(), inv.to_string(), id.clone()],
+            Edit::SetGhost {
+                slot,
+                from: Some((inv, id)),
+            } => vec!["g".into(), slot.to_string(), inv.to_string(), id.clone()],
             Edit::SetGhost { slot, from: None } => vec!["g".into(), slot.to_string()],
             Edit::Blacklist(on) => vec!["b".into(), u8::from(*on).to_string()],
             Edit::Respect(on) => vec!["r".into(), u8::from(*on).to_string()],
             Edit::AttributeMode(mode) => vec!["m".into(), mode.name().into()],
             Edit::Clear => vec!["c".into()],
-            Edit::AddAttribute { index, inverted } => vec!["a".into(), index.to_string(), u8::from(*inverted).to_string()],
+            Edit::AddAttribute { index, inverted } => vec![
+                "a".into(),
+                index.to_string(),
+                u8::from(*inverted).to_string(),
+            ],
             Edit::Address(text) => vec!["t".into(), text.clone()],
             Edit::Close => vec!["x".into()],
         };
@@ -627,7 +745,9 @@ impl Edit {
             "g" => {
                 let slot = parts.next()?.parse().ok()?;
                 let from = match (parts.next(), parts.next()) {
-                    (Some(inv), Some(id)) if !id.is_empty() => Some((inv.parse().ok()?, id.to_owned())),
+                    (Some(inv), Some(id)) if !id.is_empty() => {
+                        Some((inv.parse().ok()?, id.to_owned()))
+                    }
                     _ => None,
                 };
                 Edit::SetGhost { slot, from }
@@ -638,9 +758,20 @@ impl Edit {
             "c" => Edit::Clear,
             "a" => {
                 let index = parts.next()?.parse().ok()?;
-                Edit::AddAttribute { index, inverted: flag(parts.next())? }
+                Edit::AddAttribute {
+                    index,
+                    inverted: flag(parts.next())?,
+                }
             }
-            "t" => Edit::Address(parts.next().unwrap_or("").chars().filter(|c| !c.is_control()).take(ADDRESS_LENGTH).collect()),
+            "t" => Edit::Address(
+                parts
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(ADDRESS_LENGTH)
+                    .collect(),
+            ),
             "x" => Edit::Close,
             _ => return None,
         })
@@ -652,13 +783,20 @@ pub fn scroll_selector(current: usize, count: usize, forward: bool) -> usize {
     if count == 0 {
         return 0;
     }
-    let next = if forward { current + 1 } else { current.saturating_sub(1) };
+    let next = if forward {
+        current + 1
+    } else {
+        current.saturating_sub(1)
+    };
     next.min(count - 1)
 }
 
 /// The linked controller's tooltip line for a frequency slot (`linked_controller.frequency_slot_1/2`).
 pub fn frequency_line(slot: usize) -> String {
-    let key = super::linked_controller::KEY_LABELS.get(slot / 2).copied().unwrap_or("?");
+    let key = super::linked_controller::KEY_LABELS
+        .get(slot / 2)
+        .copied()
+        .unwrap_or("?");
     format!("Frequency #{} for [{}]", slot % 2 + 1, key)
 }
 
@@ -679,10 +817,16 @@ mod tests {
         let layout = Layout::new(Kind::List, [640, 360]);
         assert_eq!(layout.corner(), ((640 - 214) / 2 - 11, (360 - 211) / 2 + 5));
         // `getLeftOfCentered(176)`: the player inventory sits 19 to the right of the window's own left, 103 down.
-        assert_eq!(layout.inventory_texture(), (layout.left + 11 + 19, layout.top + 103));
+        assert_eq!(
+            layout.inventory_texture(),
+            (layout.left + 11 + 19, layout.top + 103)
+        );
         // Its slot 0 is the texture's own 8 and 18 further: the menu's (38, 121).
         let (x, y) = layout.inventory_texture();
-        assert_eq!(Kind::List.inventory_slots_at(), (x + 8 - layout.left, y + 18 - layout.top));
+        assert_eq!(
+            Kind::List.inventory_slots_at(),
+            (x + 8 - layout.left, y + 18 - layout.top)
+        );
     }
 
     #[test]
@@ -691,7 +835,11 @@ mod tests {
             let layout = Layout::new(kind, [800, 450]);
             let (x, y) = layout.inventory_texture();
             let (sx, sy) = kind.inventory_slots_at();
-            assert_eq!((layout.left + sx, layout.top + sy), (x + 8, y + 18), "{kind:?}");
+            assert_eq!(
+                (layout.left + sx, layout.top + sy),
+                (x + 8, y + 18),
+                "{kind:?}"
+            );
         }
     }
 
@@ -700,9 +848,15 @@ mod tests {
         let layout = Layout::new(Kind::Package, [640, 360]);
         let (x, y) = Kind::Package.inventory_slots_at();
         assert_eq!(Layout::inventory_slot_origin(9, Kind::Package), (x, y));
-        assert_eq!(Layout::inventory_slot_origin(35, Kind::Package), (x + 8 * 18, y + 36));
+        assert_eq!(
+            Layout::inventory_slot_origin(35, Kind::Package),
+            (x + 8 * 18, y + 36)
+        );
         assert_eq!(Layout::inventory_slot_origin(0, Kind::Package), (x, y + 58));
-        let at = [(layout.left + x + 3) as f32, (layout.top + y + 58 + 3) as f32];
+        let at = [
+            (layout.left + x + 3) as f32,
+            (layout.top + y + 58 + 3) as f32,
+        ];
         assert_eq!(layout.inventory_slot_at(at), Some(0));
         assert_eq!(layout.inventory_slot_at([0.0, 0.0]), None);
     }
@@ -741,14 +895,29 @@ mod tests {
         assert_eq!((edit, carried), (None, Some(0)));
         let (edit, carried) = click_slots(&view, &layout, ghost(2), carried, false);
         let edit = edit.unwrap();
-        assert_eq!(edit, Edit::SetGhost { slot: 2, from: Some((0, "minecraft:iron_ingot".into())) });
+        assert_eq!(
+            edit,
+            Edit::SetGhost {
+                slot: 2,
+                from: Some((0, "minecraft:iron_ingot".into()))
+            }
+        );
         assert_eq!(carried, Some(0));
         view.apply(&edit);
         assert_eq!(view.ghosts[2].as_deref(), Some("minecraft:iron_ingot"));
         // The same item again changes nothing; an empty cursor on it empties it.
-        assert_eq!(click_slots(&view, &layout, ghost(2), carried, false).0, None);
+        assert_eq!(
+            click_slots(&view, &layout, ghost(2), carried, false).0,
+            None
+        );
         let (edit, _) = click_slots(&view, &layout, ghost(2), None, false);
-        assert_eq!(edit, Some(Edit::SetGhost { slot: 2, from: None }));
+        assert_eq!(
+            edit,
+            Some(Edit::SetGhost {
+                slot: 2,
+                from: None
+            })
+        );
         view.apply(&edit.unwrap());
         assert_eq!(view.ghosts[2], None);
         // Clicking the picked slot again puts it down.
@@ -785,16 +954,28 @@ mod tests {
         assert!(!set_ghost(Kind::Attribute, &mut view.ghosts, 1, Some("a")));
         assert_eq!(view.shown(1), Some(SELECTED_ITEM));
         view.options = vec!["Placeable".into(), "Edible".into()];
-        view.apply(&Edit::AddAttribute { index: 0, inverted: true });
+        view.apply(&Edit::AddAttribute {
+            index: 0,
+            inverted: true,
+        });
         assert_eq!(view.selected[0].label, "Not Placeable");
         assert_eq!(view.selected_count(), 1);
         // The same attribute can't be added twice, inverted or not; another can.
         assert!(!view.can_add(0));
         assert!(view.can_add(1));
         assert_eq!(Button::Add.edit(&view, 0), None);
-        assert_eq!(Button::Add.edit(&view, 1), Some(Edit::AddAttribute { index: 1, inverted: false }));
+        assert_eq!(
+            Button::Add.edit(&view, 1),
+            Some(Edit::AddAttribute {
+                index: 1,
+                inverted: false
+            })
+        );
         // A new reference item empties the option list until the server answers.
-        view.apply(&Edit::SetGhost { slot: 0, from: Some((3, "x".into())) });
+        view.apply(&Edit::SetGhost {
+            slot: 0,
+            from: Some((3, "x".into())),
+        });
         assert!(view.options.is_empty());
         view.apply(&Edit::Clear);
         assert!(view.selected.is_empty());
@@ -812,8 +993,14 @@ mod tests {
         attribute.apply(&Edit::AttributeMode(Mode::Blacklist));
         assert!(Button::Blacklist.is_current(&attribute));
         assert!(!Button::WhitelistOr.is_current(&attribute));
-        assert_eq!(Button::Blacklist.edit(&attribute, 0), Some(Edit::AttributeMode(Mode::Blacklist)));
-        assert_eq!(Button::Blacklist.edit(&view, 0), Some(Edit::Blacklist(true)));
+        assert_eq!(
+            Button::Blacklist.edit(&attribute, 0),
+            Some(Edit::AttributeMode(Mode::Blacklist))
+        );
+        assert_eq!(
+            Button::Blacklist.edit(&view, 0),
+            Some(Edit::Blacklist(true))
+        );
         assert_eq!(Button::Blacklist.at(Kind::List).x, 18);
         assert_eq!(Button::WhitelistOr.at(Kind::Attribute).x, 38);
     }
@@ -830,13 +1017,22 @@ mod tests {
     #[test]
     fn messages_round_trip() {
         let edits = [
-            Edit::SetGhost { slot: 3, from: Some((7, "create:shaft".into())) },
-            Edit::SetGhost { slot: 17, from: None },
+            Edit::SetGhost {
+                slot: 3,
+                from: Some((7, "create:shaft".into())),
+            },
+            Edit::SetGhost {
+                slot: 17,
+                from: None,
+            },
             Edit::Blacklist(true),
             Edit::Respect(false),
             Edit::AttributeMode(Mode::WhitelistConj),
             Edit::Clear,
-            Edit::AddAttribute { index: 12, inverted: true },
+            Edit::AddAttribute {
+                index: 12,
+                inverted: true,
+            },
             Edit::Address("Farm 2".into()),
             Edit::Close,
         ];
@@ -849,7 +1045,11 @@ mod tests {
         view.ghosts[0] = Some("minecraft:apple".into());
         view.mode = Mode::Blacklist;
         view.options = vec!["Edible".into(), "Added by Minecraft".into()];
-        view.selected = vec![Selected { label: "Not Edible".into(), base: "Edible".into(), inverted: true }];
+        view.selected = vec![Selected {
+            label: "Not Edible".into(),
+            base: "Edible".into(),
+            inverted: true,
+        }];
         view.address = "a b".into();
         assert_eq!(View::decode(&view.encode()), Some(view));
         let list = view_with(Kind::List);

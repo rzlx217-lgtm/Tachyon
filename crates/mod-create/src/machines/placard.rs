@@ -21,15 +21,15 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::placard::{self as rules, Attach, Click};
-use create_kinetics::rules::redstone_link::horizontal_angle;
-use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound, DestroyBlockEvent,
-    DisplayContext, Flow, Hooks, Host, IsSignalSourceEvent, ItemStack,
-    LeftClickBlockEvent, LevelHost, ParticleOptions, StateForPlacementEvent, Tag, UseItemOnEvent,
+    DisplayContext, Flow, Hooks, Host, IsSignalSourceEvent, ItemStack, LeftClickBlockEvent,
+    LevelHost, ParticleOptions, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::placard::{self as rules, Attach, Click};
+use create_kinetics::rules::redstone_link::horizontal_angle;
+use create_kinetics::{Dir, Pos, looking};
 
 use super::diodes_signal as signal;
 use crate::{int, util};
@@ -152,7 +152,10 @@ impl Hooks for Placard {
         }
         if ticks > 0 {
             let (next, off) = rules::tick(ticks);
-            event.entity.nbt.insert(POWERED_TICKS.into(), Tag::Int(next));
+            event
+                .entity
+                .nbt
+                .insert(POWERED_TICKS.into(), Tag::Int(next));
             if off {
                 publish(level, pos, false);
                 host.set_block_property(pos, "powered", "false");
@@ -187,12 +190,7 @@ impl Hooks for Placard {
         if event.block != ID {
             return;
         }
-        let Some(stack) = event
-            .entity
-            .nbt
-            .get(&ITEM.into())
-            .and_then(util::stack_of)
-        else {
+        let Some(stack) = event.entity.nbt.get(&ITEM.into()).and_then(util::stack_of) else {
             event.draw.keep();
             return;
         };
@@ -220,13 +218,10 @@ impl Hooks for Placard {
     }
 
     /// Prunes the placards that stopped ticking (their chunk unloaded, or the block went).
-    fn server_tick(
-        &self,
-        _: &mut dyn Host,
-        event: &mut crate::compat::ServerTickEvent<'_>,
-    ) {
-        if let crate::compat::ServerTickPhase::ServerTickStart { world_running: true } =
-            event.phase
+    fn server_tick(&self, _: &mut dyn Host, event: &mut crate::compat::ServerTickEvent<'_>) {
+        if let crate::compat::ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
         {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = SIGNALS.lock() {
@@ -263,7 +258,8 @@ impl Hooks for Placard {
             .ok()
             .and_then(|table| table.get(&key).map(|&(powered, _)| powered));
         if let Some(powered) = powered
-            && let Some(face) = signal::choice(level, event.state, "face", &["floor", "wall", "ceiling"])
+            && let Some(face) =
+                signal::choice(level, event.state, "face", &["floor", "wall", "ceiling"])
             && let Some(facing) = signal::horizontal_facing(level, event.state)
         {
             let face = Attach::from_name(face).unwrap_or(Attach::Wall);
@@ -346,7 +342,9 @@ impl Hooks for Placard {
                 play(host, "create:confirm", pos);
                 let level = signal::host_level(host);
                 host.change_mod_block_entity(pos, &mut |entity| {
-                    entity.nbt.insert(POWERED_TICKS.into(), Tag::Int(rules::POWERED_TICKS));
+                    entity
+                        .nbt
+                        .insert(POWERED_TICKS.into(), Tag::Int(rules::POWERED_TICKS));
                 });
                 publish(level, pos, true);
                 host.set_block_property(pos, "powered", "true");
@@ -367,7 +365,10 @@ impl Hooks for Placard {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        let Some(inside) = host.mod_block_entity(pos).and_then(|entity| held(&entity.nbt)) else {
+        let Some(inside) = host
+            .mod_block_entity(pos)
+            .and_then(|entity| held(&entity.nbt))
+        else {
             return Flow::Continue;
         };
         host.change_mod_block_entity(pos, &mut |entity| set_held(&mut entity.nbt, None));
@@ -385,7 +386,10 @@ impl Hooks for Placard {
         if host.block(pos) != ID {
             return Flow::Continue;
         }
-        if let Some(inside) = host.mod_block_entity(pos).and_then(|entity| held(&entity.nbt)) {
+        if let Some(inside) = host
+            .mod_block_entity(pos)
+            .and_then(|entity| held(&entity.nbt))
+        {
             host.change_mod_block_entity(pos, &mut |entity| set_held(&mut entity.nbt, None));
             util::spawn_item(host, util::centre(pos), &inside, [0.0; 3], 10);
         }
@@ -400,7 +404,10 @@ impl Placard {
         let Some((face, facing)) = orientation(host, pos) else {
             return;
         };
-        let support = util::add(pos, rules::connected_direction(face, facing).opposite().normal());
+        let support = util::add(
+            pos,
+            rules::connected_direction(face, facing).opposite().normal(),
+        );
         if !host.chunk_is_loaded(host.dimension(), [support[0] >> 4, support[2] >> 4]) {
             return;
         }

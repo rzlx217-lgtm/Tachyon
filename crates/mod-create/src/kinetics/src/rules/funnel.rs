@@ -46,9 +46,14 @@ impl Shape {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Shape::Retracted, Shape::Extended, Shape::Pushing, Shape::Pulling]
-            .into_iter()
-            .find(|s| s.name() == name)
+        [
+            Shape::Retracted,
+            Shape::Extended,
+            Shape::Pushing,
+            Shape::Pulling,
+        ]
+        .into_iter()
+        .find(|s| s.name() == name)
     }
 }
 
@@ -71,7 +76,10 @@ pub enum Kind {
     /// A funnel on a belt or a depot (`BeltFunnelBlock`). `belt_moves_towards_facing` is, for a
     /// funnel on a belt block, whether the belt's top moves the way the funnel faces, and none
     /// where the block below is no belt.
-    Belt { shape: Shape, belt_moves_towards_facing: Option<bool> },
+    Belt {
+        shape: Shape,
+        belt_moves_towards_facing: Option<bool>,
+    },
 }
 
 pub fn determine_activity(kind: Kind, powered: bool) -> Activity {
@@ -79,9 +87,18 @@ pub fn determine_activity(kind: Kind, powered: bool) -> Activity {
         return Activity::Paused;
     }
     match kind {
-        Kind::Belt { shape: Shape::Pulling, .. } => Activity::TakingFromBelt,
-        Kind::Belt { shape: Shape::Pushing, .. } => Activity::PushingToBelt,
-        Kind::Belt { belt_moves_towards_facing, .. } => match belt_moves_towards_facing {
+        Kind::Belt {
+            shape: Shape::Pulling,
+            ..
+        } => Activity::TakingFromBelt,
+        Kind::Belt {
+            shape: Shape::Pushing,
+            ..
+        } => Activity::PushingToBelt,
+        Kind::Belt {
+            belt_moves_towards_facing,
+            ..
+        } => match belt_moves_towards_facing {
             Some(true) => Activity::PushingToBelt,
             Some(false) => Activity::TakingFromBelt,
             None => Activity::Invalid,
@@ -94,7 +111,11 @@ pub fn determine_activity(kind: Kind, powered: bool) -> Activity {
 /// `BeltFunnelBlock.getShapeForPosition`: what the block below makes of a horizontal funnel.
 /// `belt_facing` is the facing of the belt block below, none where the block below is no belt.
 pub fn shape_for_position(belt_facing: Option<Dir>, facing: Dir, extracting: bool) -> Shape {
-    let perpendicular = if extracting { Shape::Pushing } else { Shape::Pulling };
+    let perpendicular = if extracting {
+        Shape::Pushing
+    } else {
+        Shape::Pulling
+    };
     match belt_facing {
         None => perpendicular,
         Some(belt) if belt.axis() != facing.axis() => perpendicular,
@@ -203,7 +224,10 @@ pub fn nearest_looking(yaw: f32, pitch: f32) -> [Dir; 6] {
 /// `FunnelBlock.getStateForPlacement`: the first direction in the order the player looks whose
 /// opposite is a facing the funnel can survive at, `survives(facing)` asked of each.
 pub fn placement_facing(order: [Dir; 6], mut survives: impl FnMut(Dir) -> bool) -> Option<Dir> {
-    order.into_iter().map(Dir::opposite).find(|facing| survives(*facing))
+    order
+        .into_iter()
+        .map(Dir::opposite)
+        .find(|facing| survives(*facing))
 }
 
 /// `FunnelBlockEntity.activateExtractor`: where the extracted stack appears, relative to the
@@ -217,7 +241,11 @@ pub fn output_of(facing: Dir) -> ([f64; 3], [f64; 3]) {
         0.25
     };
     let n = facing.normal();
-    let mut at = [f64::from(n[0]) * reach, f64::from(n[1]) * reach, f64::from(n[2]) * reach];
+    let mut at = [
+        f64::from(n[0]) * reach,
+        f64::from(n[1]) * reach,
+        f64::from(n[2]) * reach,
+    ];
     if !vertical {
         at[1] -= 0.45;
     }
@@ -310,9 +338,15 @@ pub fn belt_offer(amount: u32, mode: Mode, count: u32) -> Offer {
         return Offer::Refuse;
     }
     if mode != Mode::UpTo {
-        Offer::Take { count: amount.min(count), simulate: true }
+        Offer::Take {
+            count: amount.min(count),
+            simulate: true,
+        }
     } else {
-        Offer::Take { count, simulate: false }
+        Offer::Take {
+            count,
+            simulate: false,
+        }
     }
 }
 
@@ -322,15 +356,25 @@ pub fn belt_offer(amount: u32, mode: Mode, count: u32) -> Offer {
 pub fn flap_offset(kind: Kind) -> f32 {
     match kind {
         Kind::Plain { .. } => -1.0 / 16.0,
-        Kind::Belt { shape: Shape::Extended, .. } => 8.0 / 16.0,
-        Kind::Belt { shape: Shape::Pulling | Shape::Pushing, .. } => -2.0 / 16.0,
+        Kind::Belt {
+            shape: Shape::Extended,
+            ..
+        } => 8.0 / 16.0,
+        Kind::Belt {
+            shape: Shape::Pulling | Shape::Pushing,
+            ..
+        } => -2.0 / 16.0,
         Kind::Belt { .. } => 0.0,
     }
 }
 
 /// `FlapStuffs.flapAngle`: degrees one of the four flaps is turned at `flapness` (-1 to 1).
 pub fn flap_angle(flapness: f32, segment: usize) -> f32 {
-    let intensity = if segment == 3 { 1.5 } else { (segment + 1) as f32 };
+    let intensity = if segment == 3 {
+        1.5
+    } else {
+        (segment + 1) as f32
+    };
     let abs = flapness.abs();
     let mut angle = ((1.0 - abs) * std::f32::consts::PI * intensity).sin() * 30.0 * flapness;
     if flapness < 0.0 {
@@ -356,22 +400,52 @@ mod tests {
         assert_eq!(determine_activity(plain(true), false), Activity::Extract);
         assert_eq!(determine_activity(plain(false), false), Activity::Collect);
         assert_eq!(determine_activity(plain(true), true), Activity::Paused);
-        let belt = |shape, moves| Kind::Belt { shape, belt_moves_towards_facing: moves };
-        assert_eq!(determine_activity(belt(Shape::Pulling, None), false), Activity::TakingFromBelt);
-        assert_eq!(determine_activity(belt(Shape::Pushing, None), false), Activity::PushingToBelt);
-        assert_eq!(determine_activity(belt(Shape::Pushing, None), true), Activity::Paused);
+        let belt = |shape, moves| Kind::Belt {
+            shape,
+            belt_moves_towards_facing: moves,
+        };
+        assert_eq!(
+            determine_activity(belt(Shape::Pulling, None), false),
+            Activity::TakingFromBelt
+        );
+        assert_eq!(
+            determine_activity(belt(Shape::Pushing, None), false),
+            Activity::PushingToBelt
+        );
+        assert_eq!(
+            determine_activity(belt(Shape::Pushing, None), true),
+            Activity::Paused
+        );
         // Retracted and extended read the belt: it moving the way the funnel faces pushes onto it.
-        assert_eq!(determine_activity(belt(Shape::Retracted, Some(true)), false), Activity::PushingToBelt);
-        assert_eq!(determine_activity(belt(Shape::Extended, Some(false)), false), Activity::TakingFromBelt);
-        assert_eq!(determine_activity(belt(Shape::Retracted, None), false), Activity::Invalid);
+        assert_eq!(
+            determine_activity(belt(Shape::Retracted, Some(true)), false),
+            Activity::PushingToBelt
+        );
+        assert_eq!(
+            determine_activity(belt(Shape::Extended, Some(false)), false),
+            Activity::TakingFromBelt
+        );
+        assert_eq!(
+            determine_activity(belt(Shape::Retracted, None), false),
+            Activity::Invalid
+        );
     }
 
     #[test]
     fn a_funnel_beside_a_belt_lies_along_it_and_across_it_hangs_over() {
         // A belt block facing north runs along z; a funnel facing north or south is along it.
-        assert_eq!(shape_for_position(Some(Dir::North), Dir::South, true), Shape::Retracted);
-        assert_eq!(shape_for_position(Some(Dir::North), Dir::East, true), Shape::Pushing);
-        assert_eq!(shape_for_position(Some(Dir::North), Dir::East, false), Shape::Pulling);
+        assert_eq!(
+            shape_for_position(Some(Dir::North), Dir::South, true),
+            Shape::Retracted
+        );
+        assert_eq!(
+            shape_for_position(Some(Dir::North), Dir::East, true),
+            Shape::Pushing
+        );
+        assert_eq!(
+            shape_for_position(Some(Dir::North), Dir::East, false),
+            Shape::Pulling
+        );
         // No belt (a depot): always across.
         assert_eq!(shape_for_position(None, Dir::East, true), Shape::Pushing);
         assert_eq!(shape_for_position(None, Dir::East, false), Shape::Pulling);
@@ -379,11 +453,26 @@ mod tests {
 
     #[test]
     fn a_wrenched_shape_is_not_undone_by_the_next_update() {
-        assert_eq!(updated_shape(Shape::Pulling, Shape::Pushing), Shape::Pulling);
-        assert_eq!(updated_shape(Shape::Extended, Shape::Retracted), Shape::Extended);
-        assert_eq!(updated_shape(Shape::Pushing, Shape::Retracted), Shape::Retracted);
-        assert_eq!(updated_shape(Shape::Retracted, Shape::Pulling), Shape::Pulling);
-        assert_eq!(updated_shape(Shape::Pulling, Shape::Pulling), Shape::Pulling);
+        assert_eq!(
+            updated_shape(Shape::Pulling, Shape::Pushing),
+            Shape::Pulling
+        );
+        assert_eq!(
+            updated_shape(Shape::Extended, Shape::Retracted),
+            Shape::Extended
+        );
+        assert_eq!(
+            updated_shape(Shape::Pushing, Shape::Retracted),
+            Shape::Retracted
+        );
+        assert_eq!(
+            updated_shape(Shape::Retracted, Shape::Pulling),
+            Shape::Pulling
+        );
+        assert_eq!(
+            updated_shape(Shape::Pulling, Shape::Pulling),
+            Shape::Pulling
+        );
     }
 
     #[test]
@@ -402,16 +491,84 @@ mod tests {
         let any = Amount::default();
         assert_eq!(amount_to_extract(true, false, any), 1);
         assert_eq!(amount_to_extract(true, true, any), 64);
-        assert_eq!(amount_to_extract(true, true, Amount { count: 8, up_to: false }), 8);
-        assert_eq!(amount_to_extract(false, true, Amount { count: 8, up_to: false }), 64);
-        assert_eq!(mode_to_extract(true, true, Amount { count: 8, up_to: false }), Mode::Exactly);
-        assert_eq!(mode_to_extract(true, false, Amount { count: 8, up_to: false }), Mode::UpTo);
-        assert_eq!(mode_to_extract(false, true, Amount { count: 8, up_to: false }), Mode::UpTo);
+        assert_eq!(
+            amount_to_extract(
+                true,
+                true,
+                Amount {
+                    count: 8,
+                    up_to: false
+                }
+            ),
+            8
+        );
+        assert_eq!(
+            amount_to_extract(
+                false,
+                true,
+                Amount {
+                    count: 8,
+                    up_to: false
+                }
+            ),
+            64
+        );
+        assert_eq!(
+            mode_to_extract(
+                true,
+                true,
+                Amount {
+                    count: 8,
+                    up_to: false
+                }
+            ),
+            Mode::Exactly
+        );
+        assert_eq!(
+            mode_to_extract(
+                true,
+                false,
+                Amount {
+                    count: 8,
+                    up_to: false
+                }
+            ),
+            Mode::UpTo
+        );
+        assert_eq!(
+            mode_to_extract(
+                false,
+                true,
+                Amount {
+                    count: 8,
+                    up_to: false
+                }
+            ),
+            Mode::UpTo
+        );
         assert!(supports_amount(Kind::Plain { extracting: true }, false));
         assert!(!supports_amount(Kind::Plain { extracting: false }, false));
-        assert!(supports_amount(Kind::Belt { shape: Shape::Pushing, belt_moves_towards_facing: None }, false));
-        assert!(supports_amount(Kind::Belt { shape: Shape::Retracted, belt_moves_towards_facing: Some(true) }, true));
-        assert!(!supports_amount(Kind::Belt { shape: Shape::Pulling, belt_moves_towards_facing: None }, false));
+        assert!(supports_amount(
+            Kind::Belt {
+                shape: Shape::Pushing,
+                belt_moves_towards_facing: None
+            },
+            false
+        ));
+        assert!(supports_amount(
+            Kind::Belt {
+                shape: Shape::Retracted,
+                belt_moves_towards_facing: Some(true)
+            },
+            true
+        ));
+        assert!(!supports_amount(
+            Kind::Belt {
+                shape: Shape::Pulling,
+                belt_moves_towards_facing: None
+            },
+            false
+        ));
     }
 
     #[test]
@@ -438,7 +595,10 @@ mod tests {
         assert_ne!(next, Some(Dir::South));
         assert_eq!(placement_facing(order, |_| false), None);
         // Looking straight down: the funnel sits on a floor, facing up.
-        assert_eq!(placement_facing(nearest_looking(0.0, 90.0), |_| true), Some(Dir::Up));
+        assert_eq!(
+            placement_facing(nearest_looking(0.0, 90.0), |_| true),
+            Some(Dir::Up)
+        );
     }
 
     #[test]
@@ -470,10 +630,22 @@ mod tests {
 
     #[test]
     fn belt_funnels_react_to_the_way_the_belt_moves() {
-        assert_eq!(reaction(Dir::East, Dir::East, Shape::Retracted), Reaction::Ignore);
-        assert_eq!(reaction(Dir::West, Dir::East, Shape::Retracted), Reaction::Blocking);
-        assert_eq!(reaction(Dir::North, Dir::East, Shape::Pulling), Reaction::Passing);
-        assert_eq!(reaction(Dir::West, Dir::East, Shape::Pushing), Reaction::Ignore);
+        assert_eq!(
+            reaction(Dir::East, Dir::East, Shape::Retracted),
+            Reaction::Ignore
+        );
+        assert_eq!(
+            reaction(Dir::West, Dir::East, Shape::Retracted),
+            Reaction::Blocking
+        );
+        assert_eq!(
+            reaction(Dir::North, Dir::East, Shape::Pulling),
+            Reaction::Passing
+        );
+        assert_eq!(
+            reaction(Dir::West, Dir::East, Shape::Pushing),
+            Reaction::Ignore
+        );
     }
 
     #[test]
@@ -495,8 +667,20 @@ mod tests {
 
     #[test]
     fn a_belt_funnel_offers_what_its_amount_allows() {
-        assert_eq!(belt_offer(64, Mode::UpTo, 10), Offer::Take { count: 10, simulate: false });
-        assert_eq!(belt_offer(8, Mode::Exactly, 10), Offer::Take { count: 8, simulate: true });
+        assert_eq!(
+            belt_offer(64, Mode::UpTo, 10),
+            Offer::Take {
+                count: 10,
+                simulate: false
+            }
+        );
+        assert_eq!(
+            belt_offer(8, Mode::Exactly, 10),
+            Offer::Take {
+                count: 8,
+                simulate: true
+            }
+        );
         assert_eq!(belt_offer(8, Mode::Exactly, 4), Offer::Refuse);
     }
 
@@ -510,6 +694,12 @@ mod tests {
         assert_eq!(flap_value(true, 0.0), -1.0);
         assert!(flap_value(false, 40.0) < 0.15);
         assert_eq!(flap_offset(Kind::Plain { extracting: true }), -1.0 / 16.0);
-        assert_eq!(flap_offset(Kind::Belt { shape: Shape::Extended, belt_moves_towards_facing: None }), 0.5);
+        assert_eq!(
+            flap_offset(Kind::Belt {
+                shape: Shape::Extended,
+                belt_moves_towards_facing: None
+            }),
+            0.5
+        );
     }
 }

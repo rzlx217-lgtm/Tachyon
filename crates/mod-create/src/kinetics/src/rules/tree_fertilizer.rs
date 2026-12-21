@@ -41,24 +41,40 @@ pub fn grower(sapling: &str) -> Option<Grower> {
         },
         "minecraft:mangrove_propagule" => Grower {
             mega: NONE,
-            normal: &[("minecraft:tall_mangrove", 0.85), ("minecraft:mangrove", 0.15)],
+            normal: &[
+                ("minecraft:tall_mangrove", 0.85),
+                ("minecraft:mangrove", 0.15),
+            ],
         },
         "minecraft:azalea" | "minecraft:flowering_azalea" => Grower {
             mega: NONE,
             normal: &[("minecraft:azalea_tree", 1.0)],
         },
-        "minecraft:birch_sapling" => Grower { mega: NONE, normal: &[("minecraft:birch", 1.0)] },
-        "minecraft:acacia_sapling" => Grower { mega: NONE, normal: &[("minecraft:acacia", 1.0)] },
-        "minecraft:cherry_sapling" => Grower { mega: NONE, normal: &[("minecraft:cherry", 1.0)] },
+        "minecraft:birch_sapling" => Grower {
+            mega: NONE,
+            normal: &[("minecraft:birch", 1.0)],
+        },
+        "minecraft:acacia_sapling" => Grower {
+            mega: NONE,
+            normal: &[("minecraft:acacia", 1.0)],
+        },
+        "minecraft:cherry_sapling" => Grower {
+            mega: NONE,
+            normal: &[("minecraft:cherry", 1.0)],
+        },
         "minecraft:jungle_sapling" => Grower {
             mega: &[("minecraft:mega_jungle_tree", 1.0)],
             normal: &[("minecraft:jungle_tree_no_vine", 1.0)],
         },
         // The dark and pale oaks grow in a square of four only.
-        "minecraft:dark_oak_sapling" => Grower { mega: &[("minecraft:dark_oak", 1.0)], normal: NONE },
-        "minecraft:pale_oak_sapling" => {
-            Grower { mega: &[("minecraft:pale_oak_bonemeal", 1.0)], normal: NONE }
-        }
+        "minecraft:dark_oak_sapling" => Grower {
+            mega: &[("minecraft:dark_oak", 1.0)],
+            normal: NONE,
+        },
+        "minecraft:pale_oak_sapling" => Grower {
+            mega: &[("minecraft:pale_oak_bonemeal", 1.0)],
+            normal: NONE,
+        },
         _ => return None,
     })
 }
@@ -101,13 +117,21 @@ pub fn plan(
             for z in [0, -1] {
                 let square = [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]];
                 if square.iter().all(|[dx, dz]| same(*dx, *dz)) {
-                    return Some(Plan { feature, origin: [x, z], saplings: square.to_vec() });
+                    return Some(Plan {
+                        feature,
+                        origin: [x, z],
+                        saplings: square.to_vec(),
+                    });
                 }
             }
         }
     }
     let feature = pick(grower.normal, normal_roll)?;
-    Some(Plan { feature, origin: [0, 0], saplings: vec![[0, 0]] })
+    Some(Plan {
+        feature,
+        origin: [0, 0],
+        saplings: vec![[0, 0]],
+    })
 }
 
 /// `MangrovePropaguleBlock.HANGING`: a propagule still hanging from a leaf can't be fertilised.
@@ -145,9 +169,15 @@ mod tests {
         let spruce = grower("minecraft:spruce_sapling").unwrap();
         let lone = plan(&spruce, 0.0, 0.0, |dx, dz| (dx, dz) == (0, 0)).unwrap();
         assert_eq!((lone.feature, lone.saplings.len()), ("minecraft:spruce", 1));
-        let all = plan(&spruce, 0.2, 0.0, |dx, dz| (0..=1).contains(&dx) && (0..=1).contains(&dz)).unwrap();
+        let all = plan(&spruce, 0.2, 0.0, |dx, dz| {
+            (0..=1).contains(&dx) && (0..=1).contains(&dz)
+        })
+        .unwrap();
         assert_eq!((all.feature, all.origin), ("minecraft:mega_spruce", [0, 0]));
-        let other = plan(&spruce, 0.7, 0.0, |dx, dz| (0..=1).contains(&dx) && (0..=1).contains(&dz)).unwrap();
+        let other = plan(&spruce, 0.7, 0.0, |dx, dz| {
+            (0..=1).contains(&dx) && (0..=1).contains(&dz)
+        })
+        .unwrap();
         assert_eq!(other.feature, "minecraft:mega_pine");
     }
 

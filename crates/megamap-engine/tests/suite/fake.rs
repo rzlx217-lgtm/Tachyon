@@ -1,6 +1,6 @@
 //! A small deterministic fake world for the tests and the benchmark.
 
-use crate::engine::baker::{ChunkSource, ColorTable, Tints, MC_GRASS, MC_WATER};
+use crate::engine::baker::{ChunkSource, ColorTable, MC_GRASS, MC_WATER, Tints};
 
 pub const AIR: u32 = 0;
 pub const STONE: u32 = 1;

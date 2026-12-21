@@ -70,7 +70,12 @@ pub fn view_y_rot(yaw: f32) -> f32 {
 /// origin has its corner half a block west and north of the position (`translate(-.5, 0, -.5)`), and the turns
 /// are about the middle of that block (`center()` ... `uncenter()`).
 pub fn carriage_ops(yaw: f32, pitch: f32, initial_yaw: f32) -> [Op; 4] {
-    [Op::Translate([-0.5, 0.0, -0.5]), Op::RotateY(view_y_rot(yaw)), Op::RotateZ(pitch), Op::RotateY(initial_yaw)]
+    [
+        Op::Translate([-0.5, 0.0, -0.5]),
+        Op::RotateY(view_y_rot(yaw)),
+        Op::RotateZ(pitch),
+        Op::RotateY(initial_yaw),
+    ]
 }
 
 /// The point the turns of [`carriage_ops`] go about, in the local block's own coordinates (`center()`).
@@ -79,7 +84,11 @@ pub const CENTRE: Vec3 = [0.5, 0.5, 0.5];
 /// What `CarriageBogey.updateAngles` works out of the wheels' two positions: the yaw (already negated, as
 /// `yaw.setValue(-yRot)`) and the pitch of the bogey's own turn.
 pub fn bogey_angles(leading: Vec3, trailing: Vec3) -> (f32, f32) {
-    let (dx, dy, dz) = (leading[0] - trailing[0], leading[1] - trailing[1], leading[2] - trailing[2]);
+    let (dx, dy, dz) = (
+        leading[0] - trailing[0],
+        leading[1] - trailing[1],
+        leading[2] - trailing[2],
+    );
     let y_rot = deg(dz.atan2(dx)) + 90.0;
     let x_rot = deg(dy.atan2((dx * dx + dz * dz).sqrt()));
     (-y_rot, x_rot)
@@ -108,7 +117,13 @@ pub fn distance_moved(diff: Vec3, yaw: f32) -> (f64, bool) {
     let rad = f64::from(yaw).to_radians();
     // `VecHelper.rotate(vec, deg, Y)`: x' = x cos + z sin.
     let x = diff[0] * rad.cos() + diff[2] * rad.sin();
-    let signum = if -x > 0.0 { 1.0 } else if -x < 0.0 { -1.0 } else { 0.0 };
+    let signum = if -x > 0.0 {
+        1.0
+    } else if -x < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
     let length = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt();
     (length * signum, signum < 0.0)
 }
@@ -201,7 +216,15 @@ pub fn bogey_ops(
         Op::RotateY(view_y_rot + 90.0),
         Op::RotateX(-view_x_rot),
         Op::RotateY(180.0),
-        Op::Translate([0.0, 0.0, if is_leading { 0.0 } else { -(bogey_spacing as f64) }]),
+        Op::Translate([
+            0.0,
+            0.0,
+            if is_leading {
+                0.0
+            } else {
+                -(bogey_spacing as f64)
+            },
+        ]),
         Op::RotateY(-180.0),
         Op::RotateX(view_x_rot),
         Op::RotateY(-view_y_rot - 90.0),
@@ -224,10 +247,23 @@ pub fn bogey_ops(
 #[derive(Clone, Debug, PartialEq)]
 pub enum BogeyPart {
     /// A `create:shaft` block drawn from its corner: `axis` is `"x"` or `"z"`.
-    Shaft { axis: char, at: Vec3, turn_about: char, angle: f32 },
+    Shaft {
+        axis: char,
+        at: Vec3,
+        turn_about: char,
+        angle: f32,
+    },
     /// A partial model with its pose, in the order Java's calls stack them: `translate(at)`, `rotateX(angle_x)`,
     /// `translate(then)`, `rotateX(unturn)`, then the `scale`.
-    Model { model: &'static str, at: Vec3, angle_x: f32, then: Vec3, unturn: f32, scale: f32, scroll: Option<f32> },
+    Model {
+        model: &'static str,
+        at: Vec3,
+        angle_x: f32,
+        then: Vec3,
+        unturn: f32,
+        scale: f32,
+        scroll: Option<f32>,
+    },
 }
 
 /// `AllPartialModels` names of the bogey's pieces (`block("track/bogey/...")`).
@@ -241,37 +277,103 @@ pub const BELT: &str = "create:block/track/bogey/bogey_drive_belt";
 
 /// `StandardBogeyRenderer.render` and its `Small` / `Large` subclasses.
 pub fn standard_bogey(large: bool, wheel_angle: f32) -> Vec<BogeyPart> {
-    fn model(parts: &mut Vec<BogeyPart>, model: &'static str, at: Vec3, angle_x: f32, scale: f32, then: Vec3, scroll: Option<f32>) {
-        parts.push(BogeyPart::Model { model, at, angle_x, then, unturn: 0.0, scale, scroll });
+    fn model(
+        parts: &mut Vec<BogeyPart>,
+        model: &'static str,
+        at: Vec3,
+        angle_x: f32,
+        scale: f32,
+        then: Vec3,
+        scroll: Option<f32>,
+    ) {
+        parts.push(BogeyPart::Model {
+            model,
+            at,
+            angle_x,
+            then,
+            unturn: 0.0,
+            scale,
+            scroll,
+        });
     }
     let mut parts = Vec::new();
     let angle = wheel_angle;
     // The two shafts (`translate(-.5, .25, i * -1)`, turned about Z at its centre).
     for i in [0.0, -1.0] {
-        parts.push(BogeyPart::Shaft { axis: 'z', at: [-0.5, 0.25, i], turn_about: 'z', angle });
+        parts.push(BogeyPart::Shaft {
+            axis: 'z',
+            at: [-0.5, 0.25, i],
+            turn_about: 'z',
+            angle,
+        });
     }
     let shrink = 1.0 - 1.0 / 512.0;
     if !large {
         model(&mut parts, FRAME, [0.0; 3], 0.0, shrink, [0.0; 3], None);
         for side in [1.0, -1.0] {
-            model(&mut parts, SMALL_WHEELS, [0.0, 12.0 / 16.0, side], angle, 1.0, [0.0; 3], None);
+            model(
+                &mut parts,
+                SMALL_WHEELS,
+                [0.0, 12.0 / 16.0, side],
+                angle,
+                1.0,
+                [0.0; 3],
+                None,
+            );
         }
         return parts;
     }
     // Large: the secondary shafts, then the drive (`Large.render`).
     for i in [0.0, 1.0] {
-        parts.push(BogeyPart::Shaft { axis: 'x', at: [-0.5, 0.25, 0.5 + i * -2.0], turn_about: 'x', angle });
+        parts.push(BogeyPart::Shaft {
+            axis: 'x',
+            at: [-0.5, 0.25, 0.5 + i * -2.0],
+            turn_about: 'x',
+            angle,
+        });
     }
     let radius_in_uv = 5.0_f32 / 16.0;
     let scroll = radius_in_uv * (std::f32::consts::PI / 180.0) * angle;
     let scroll = scroll - scroll.floor();
     model(&mut parts, DRIVE, [0.0; 3], 0.0, shrink, [0.0; 3], None);
-    model(&mut parts, BELT, [0.0; 3], 0.0, shrink, [0.0; 3], Some(scroll));
+    model(
+        &mut parts,
+        BELT,
+        [0.0; 3],
+        0.0,
+        shrink,
+        [0.0; 3],
+        Some(scroll),
+    );
     let piston_z = 0.25 * f64::from(angle.to_radians()).sin();
-    model(&mut parts, PISTON, [0.0, 0.0, piston_z], 0.0, 1.0, [0.0; 3], None);
-    model(&mut parts, LARGE_WHEELS, [0.0, 1.0, 0.0], angle, 1.0, [0.0; 3], None);
+    model(
+        &mut parts,
+        PISTON,
+        [0.0, 0.0, piston_z],
+        0.0,
+        1.0,
+        [0.0; 3],
+        None,
+    );
+    model(
+        &mut parts,
+        LARGE_WHEELS,
+        [0.0, 1.0, 0.0],
+        angle,
+        1.0,
+        [0.0; 3],
+        None,
+    );
     // The pin: turned with the wheel, moved a quarter up along the turned axis, turned back.
-    model(&mut parts, PIN, [0.0, 1.0, 0.0], angle, 1.0, [0.0, 0.25, 0.0], None);
+    model(
+        &mut parts,
+        PIN,
+        [0.0, 1.0, 0.0],
+        angle,
+        1.0,
+        [0.0, 0.25, 0.0],
+        None,
+    );
     if let Some(BogeyPart::Model { unturn, .. }) = parts.last_mut() {
         *unturn = -angle;
     }
@@ -320,7 +422,12 @@ impl PoseNews {
         for v in self.motion.position.iter().chain(&self.motion.velocity) {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [self.motion.yaw, self.motion.yaw_rate, self.motion.pitch, self.motion.pitch_rate] {
+        for v in [
+            self.motion.yaw,
+            self.motion.yaw_rate,
+            self.motion.pitch,
+            self.motion.pitch_rate,
+        ] {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out.extend_from_slice(&self.motion.time.to_le_bytes());
@@ -346,7 +453,8 @@ impl PoseNews {
         };
         let i32_at = |b: &[u8]| i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let f32_at = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        let f64_at = |b: &[u8]| f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+        let f64_at =
+            |b: &[u8]| f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
         let mut anchor = [0; 3];
         for v in &mut anchor {
             *v = i32_at(take(4)?);
@@ -385,7 +493,12 @@ impl PoseNews {
         }
         let finite = vectors.iter().all(|v| v.is_finite())
             && angles.iter().all(|v| v.is_finite())
-            && bogeys.iter().all(|b| b.yaw.is_finite() && b.pitch.is_finite() && b.wheel.is_finite() && b.wheel_rate.is_finite());
+            && bogeys.iter().all(|b| {
+                b.yaw.is_finite()
+                    && b.pitch.is_finite()
+                    && b.wheel.is_finite()
+                    && b.wheel_rate.is_finite()
+            });
         if !finite {
             return None;
         }
@@ -398,7 +511,12 @@ impl PoseNews {
             pitch_rate: angles[3],
             time,
         };
-        Some(PoseNews { anchor, motion, derailed, bogeys })
+        Some(PoseNews {
+            anchor,
+            motion,
+            derailed,
+            bogeys,
+        })
     }
 }
 
@@ -420,8 +538,24 @@ mod news_tests {
             },
             derailed: true,
             bogeys: vec![
-                BogeyNews { large: true, upside_down: false, leading: true, yaw: 10.0, pitch: -2.0, wheel: 359.5, wheel_rate: 12.0 },
-                BogeyNews { large: false, upside_down: true, leading: false, yaw: 0.0, pitch: 0.0, wheel: 0.0, wheel_rate: 0.0 },
+                BogeyNews {
+                    large: true,
+                    upside_down: false,
+                    leading: true,
+                    yaw: 10.0,
+                    pitch: -2.0,
+                    wheel: 359.5,
+                    wheel_rate: 12.0,
+                },
+                BogeyNews {
+                    large: false,
+                    upside_down: true,
+                    leading: false,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    wheel: 0.0,
+                    wheel_rate: 0.0,
+                },
             ],
         }
     }
@@ -460,14 +594,26 @@ mod tests {
     fn a_carriage_facing_west_to_east_has_no_turn() {
         // The leading bogey is the one further west (a train assembled at a station facing the station).
         let pose = align([5.0, 70.0, 5.0], [[4.0, 70.0, 5.0], [8.0, 70.0, 5.0]]);
-        assert!(near(pose.yaw.rem_euclid(360.0), 0.0) || near(pose.yaw.rem_euclid(360.0), 360.0), "{}", pose.yaw);
+        assert!(
+            near(pose.yaw.rem_euclid(360.0), 0.0) || near(pose.yaw.rem_euclid(360.0), 360.0),
+            "{}",
+            pose.yaw
+        );
         assert!(near(pose.pitch, 0.0));
     }
 
     #[test]
     fn the_motion_runs_on_from_its_news_and_stops_after_a_while() {
-        let before = CarriagePose { position: [0.0, 0.0, 0.0], yaw: 350.0, pitch: 0.0 };
-        let now = CarriagePose { position: [1.0, 0.0, 0.0], yaw: 10.0, pitch: 0.0 };
+        let before = CarriagePose {
+            position: [0.0, 0.0, 0.0],
+            yaw: 350.0,
+            pitch: 0.0,
+        };
+        let now = CarriagePose {
+            position: [1.0, 0.0, 0.0],
+            yaw: 10.0,
+            pitch: 0.0,
+        };
         let m = Motion::new(&now, &before, 100);
         assert!(m.is_moving());
         assert!((m.yaw_rate - 20.0).abs() < 1e-4);
@@ -548,10 +694,30 @@ mod tests {
     #[test]
     fn the_small_bogey_has_a_frame_and_two_wheels_and_the_large_a_drive() {
         let small = standard_bogey(false, 30.0);
-        assert_eq!(small.iter().filter(|p| matches!(p, BogeyPart::Shaft { .. })).count(), 2);
-        assert_eq!(small.iter().filter(|p| matches!(p, BogeyPart::Model { model, .. } if *model == SMALL_WHEELS)).count(), 2);
+        assert_eq!(
+            small
+                .iter()
+                .filter(|p| matches!(p, BogeyPart::Shaft { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            small
+                .iter()
+                .filter(|p| matches!(p, BogeyPart::Model { model, .. } if *model == SMALL_WHEELS))
+                .count(),
+            2
+        );
         let large = standard_bogey(true, 30.0);
-        assert!(large.iter().any(|p| matches!(p, BogeyPart::Model { model, scroll: Some(_), .. } if *model == BELT)));
-        assert_eq!(large.iter().filter(|p| matches!(p, BogeyPart::Shaft { axis: 'x', .. })).count(), 2);
+        assert!(large.iter().any(
+            |p| matches!(p, BogeyPart::Model { model, scroll: Some(_), .. } if *model == BELT)
+        ));
+        assert_eq!(
+            large
+                .iter()
+                .filter(|p| matches!(p, BogeyPart::Shaft { axis: 'x', .. }))
+                .count(),
+            2
+        );
     }
 }

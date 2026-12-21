@@ -19,17 +19,17 @@
 //! after a pipe is placed or removed, and a pipe's partials are lit as a block entity's are, not by
 //! the chunk's ambient occlusion (`PipeAttachmentModel.withAO`).
 
-use create_kinetics::rules::fluid_pipe::{Sides, straight_axis};
-use create_kinetics::rules::fluid_pipe_attachments::{self as rules, Beside, Block, Rims};
-use create_kinetics::Dir;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, Compound, Hooks, Host, StandaloneModelsEvent, Tag,
 };
+use create_kinetics::Dir;
+use create_kinetics::rules::fluid_pipe::{Sides, straight_axis};
+use create_kinetics::rules::fluid_pipe_attachments::{self as rules, Beside, Block, Rims};
 
 use super::fluids::{
-    self, ENCASED_FLUID_PIPE, FLUID_PIPE, FLUID_VALVE, GLASS_FLUID_PIPE, ITEM_DRAIN, MECHANICAL_PUMP,
-    SMART_FLUID_PIPE, SPOUT, direction,
+    self, ENCASED_FLUID_PIPE, FLUID_PIPE, FLUID_VALVE, GLASS_FLUID_PIPE, ITEM_DRAIN,
+    MECHANICAL_PUMP, SMART_FLUID_PIPE, SPOUT, direction,
 };
 use crate::util;
 
@@ -50,7 +50,12 @@ pub fn hooks() -> Box<dyn Hooks> {
 fn is_ours(block: &str) -> bool {
     matches!(
         block,
-        FLUID_PIPE | GLASS_FLUID_PIPE | ENCASED_FLUID_PIPE | SMART_FLUID_PIPE | FLUID_VALVE | MECHANICAL_PUMP
+        FLUID_PIPE
+            | GLASS_FLUID_PIPE
+            | ENCASED_FLUID_PIPE
+            | SMART_FLUID_PIPE
+            | FLUID_VALVE
+            | MECHANICAL_PUMP
     )
 }
 
@@ -71,7 +76,9 @@ fn sides_of(host: &dyn Host, pos: Pos) -> Sides {
 }
 
 fn facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
-    host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)
+    host.block_property(pos, "facing")
+        .as_deref()
+        .and_then(Dir::from_name)
 }
 
 /// The block at `pos`, as the rule knows it.
@@ -99,10 +106,15 @@ fn beside(host: &dyn Host, pos: Pos) -> Beside {
     match host.block(pos).as_str() {
         FLUID_PIPE => {
             let straight = straight_axis(&sides_of(host, pos));
-            Beside::Pipe { bracket: has_bracket(host, pos), straight }
+            Beside::Pipe {
+                bracket: has_bracket(host, pos),
+                straight,
+            }
         }
         // `EncasedPipeBlock.FACING_TO_PROPERTY_MAP.get(side.getOpposite())` is read by the caller.
-        ENCASED_FLUID_PIPE => Beside::Encased { open_toward_us: false },
+        ENCASED_FLUID_PIPE => Beside::Encased {
+            open_toward_us: false,
+        },
         GLASS_FLUID_PIPE => fluids::pipe_axis(host, pos).map_or(Beside::Other, Beside::Glass),
         FLUID_VALVE => fluids::pipe_axis(host, pos).map_or(Beside::Other, Beside::Valve),
         SMART_FLUID_PIPE => fluids::pipe_axis(host, pos).map_or(Beside::Other, Beside::Smart),
@@ -134,7 +146,9 @@ fn read(host: &mut dyn Host, pos: Pos) -> Option<Rims> {
         let mut around = beside(&*host, next);
         if matches!(around, Beside::Encased { .. }) {
             let open = host.block_property(next, side.opposite().name()).as_deref() == Some("true");
-            around = Beside::Encased { open_toward_us: open };
+            around = Beside::Encased {
+                open_toward_us: open,
+            };
         }
         let capability = has_capability(host, next, side.opposite());
         rims.attachments[side as usize] = rules::attachment(&own, side, around, capability);
@@ -206,8 +220,14 @@ impl Hooks for Attachments {
 
     /// The update tag of the blocks whose block entity is made here and of the Smart Fluid Pipe
     /// (which has none of its own); the others add `Rims` to theirs with [`copy_rims`].
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        if !matches!(event.entity.id.as_str(), GLASS_FLUID_PIPE | ENCASED_FLUID_PIPE | SMART_FLUID_PIPE) {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        if !matches!(
+            event.entity.id.as_str(),
+            GLASS_FLUID_PIPE | ENCASED_FLUID_PIPE | SMART_FLUID_PIPE
+        ) {
             return None;
         }
         let mut tag = Compound::new();

@@ -3,8 +3,8 @@
 // and what state each is in for a team's progress. Both halves use it: the
 // server to decide, the client's book to draw. Pure: no game types.
 use super::hq_model::{
-    Chapter, DependencyMode, Progress, Progression, Quest, QuestFile, RewardTable, Settings, Shape, Visibility,
-    child_id, dependency_id, quest_id,
+    Chapter, DependencyMode, Progress, Progression, Quest, QuestFile, RewardTable, Settings, Shape,
+    Visibility, child_id, dependency_id, quest_id,
 };
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -80,8 +80,14 @@ impl Book {
                     dependencies: Vec::new(),
                     dependents: Vec::new(),
                     progression: chapter.progression.unwrap_or(settings.progression),
-                    shape: quest.shape.or(chapter.default_shape).unwrap_or(settings.default_shape),
-                    size: quest.size.or(chapter.default_size).unwrap_or(settings.default_size),
+                    shape: quest
+                        .shape
+                        .or(chapter.default_shape)
+                        .unwrap_or(settings.default_shape),
+                    size: quest
+                        .size
+                        .or(chapter.default_size)
+                        .unwrap_or(settings.default_size),
                 });
             }
             chapters.push(start..nodes.len());
@@ -92,7 +98,9 @@ impl Book {
             let mut dependencies: Vec<usize> = chapter.quests[nodes[n].quest]
                 .dependencies
                 .iter()
-                .filter_map(|dependency| by_id.get(&dependency_id(&chapter.id, dependency)).copied())
+                .filter_map(|dependency| {
+                    by_id.get(&dependency_id(&chapter.id, dependency)).copied()
+                })
                 .filter(|&d| d != n)
                 .collect();
             dependencies.sort_unstable();
@@ -119,7 +127,13 @@ impl Book {
         }
         order.extend((0..nodes.len()).filter(|&n| waiting[n] > 0));
 
-        Self { file, nodes, by_id, chapters, order }
+        Self {
+            file,
+            nodes,
+            by_id,
+            chapters,
+            order,
+        }
     }
 
     pub fn file(&self) -> &QuestFile {
@@ -169,7 +183,10 @@ impl Book {
     pub fn find_reward(&self, reward: &str) -> Option<(usize, usize)> {
         let (quest, reward) = reward.rsplit_once('/')?;
         let n = self.find(quest)?;
-        Some((n, self.quest(n).rewards.iter().position(|r| r.id == reward)?))
+        Some((
+            n,
+            self.quest(n).rewards.iter().position(|r| r.id == reward)?,
+        ))
     }
 
     /// The full id of task `t` of node `n`.
@@ -218,9 +235,9 @@ impl Book {
         let quest = self.quest(n);
         self.can_progress(n, progress)
             && (!quest.sequential_tasks
-                || quest.tasks[..t]
-                    .iter()
-                    .all(|task| progress.task(&child_id(&self.nodes[n].id, &task.id)) >= task.kind.goal()))
+                || quest.tasks[..t].iter().all(|task| {
+                    progress.task(&child_id(&self.nodes[n].id, &task.id)) >= task.kind.goal()
+                }))
     }
 
     /// The reward table with this id.
@@ -235,13 +252,22 @@ impl Book {
     pub fn tasks_done(&self, n: usize, progress: &Progress) -> bool {
         let quest = self.quest(n);
         (!quest.tasks.is_empty() || !quest.dependencies.is_empty())
-            && quest.tasks.iter().all(|task| progress.task(&child_id(&self.nodes[n].id, &task.id)) >= task.kind.goal())
+            && quest.tasks.iter().all(|task| {
+                progress.task(&child_id(&self.nodes[n].id, &task.id)) >= task.kind.goal()
+            })
     }
 
     /// Every node's status for this progress, as `player` sees it (rewards
     /// are claimed per player).
     pub fn statuses(&self, progress: &Progress, player: &str) -> Vec<Status> {
-        let mut statuses = vec![Status { visible: false, state: QuestState::Locked, hidden: false }; self.nodes.len()];
+        let mut statuses = vec![
+            Status {
+                visible: false,
+                state: QuestState::Locked,
+                hidden: false
+            };
+            self.nodes.len()
+        ];
         // In order: a quest's visibility can hang on its dependencies'.
         for &n in &self.order {
             let node = &self.nodes[n];
@@ -249,9 +275,14 @@ impl Book {
             let completed = progress.is_completed(&node.id);
             let open = self.dependencies_met(n, progress);
             let state = if completed {
-                let waiting =
-                    quest.rewards.iter().any(|reward| !progress.claimed_for(&child_id(&node.id, &reward.id), player, reward.team));
-                if waiting { QuestState::RewardsWaiting } else { QuestState::Done }
+                let waiting = quest.rewards.iter().any(|reward| {
+                    !progress.claimed_for(&child_id(&node.id, &reward.id), player, reward.team)
+                });
+                if waiting {
+                    QuestState::RewardsWaiting
+                } else {
+                    QuestState::Done
+                }
             } else if !open {
                 QuestState::Locked
             } else if progress.is_started(&node.id) {
@@ -262,11 +293,17 @@ impl Book {
             let shown = progress.ever_completed(&node.id)
                 || match quest.visibility {
                     Visibility::Always => true,
-                    Visibility::UntilDepsVisible => node.dependencies.iter().all(|&d| statuses[d].visible),
+                    Visibility::UntilDepsVisible => {
+                        node.dependencies.iter().all(|&d| statuses[d].visible)
+                    }
                     Visibility::UntilDepsComplete => open,
                     Visibility::Secret => false,
                 };
-            statuses[n] = Status { visible: shown && !self.chapter(node.chapter).hidden, state, hidden: false };
+            statuses[n] = Status {
+                visible: shown && !self.chapter(node.chapter).hidden,
+                state,
+                hidden: false,
+            };
         }
         statuses
     }
@@ -297,8 +334,15 @@ mod tests {
 
     /// A book from chapter files, which must be sound.
     fn book(settings: &str, chapters: &[&str]) -> Book {
-        let sources: Vec<(String, &str)> = chapters.iter().enumerate().map(|(i, text)| (format!("{i}.json"), *text)).collect();
-        let sources: Vec<(&str, &str)> = sources.iter().map(|(name, text)| (name.as_str(), *text)).collect();
+        let sources: Vec<(String, &str)> = chapters
+            .iter()
+            .enumerate()
+            .map(|(i, text)| (format!("{i}.json"), *text))
+            .collect();
+        let sources: Vec<(&str, &str)> = sources
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
         let loaded = load(Some(settings), &sources);
         assert_eq!(loaded.problems, [], "the test pack has problems");
         Book::new(loaded.file)
@@ -336,30 +380,56 @@ mod tests {
               "rewards": [ { "id": "r1", "type": "xp", "points": 1 } ] },
             { "id": "early", "title": "t", "x": 1 } ] }"#;
         let b = r#"{ "id": "b", "title": "B", "default_size": 0.5, "quests": [ { "id": "far", "title": "t" } ] }"#;
-        let book = book(r#"{ "default_shape": "hexagon", "default_size": 1.5 }"#, &[a, b]);
+        let book = book(
+            r#"{ "default_shape": "hexagon", "default_size": 1.5 }"#,
+            &[a, b],
+        );
 
         let ids: Vec<&str> = book.nodes().iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, ["a/late", "a/early", "b/far"]);
-        assert_eq!((book.find("a/early"), book.find("b/far"), book.find("a/none")), (Some(1), Some(2), None));
+        assert_eq!(
+            (
+                book.find("a/early"),
+                book.find("b/far"),
+                book.find("a/none")
+            ),
+            (Some(1), Some(2), None)
+        );
         assert_eq!((book.chapter_nodes(0), book.chapter_nodes(1)), (0..2, 2..3));
         assert_eq!(book.quest(2).id, "far");
 
         let late = &book.nodes()[0];
-        assert_eq!((late.dependencies.as_slice(), late.shape, late.size), (&[1, 2][..], Shape::Diamond, 2.0));
+        assert_eq!(
+            (late.dependencies.as_slice(), late.shape, late.size),
+            (&[1, 2][..], Shape::Diamond, 2.0)
+        );
         assert_eq!(late.progression, Progression::Flexible);
         let early = &book.nodes()[1];
-        assert_eq!((early.dependents.as_slice(), early.shape, early.size), (&[0][..], Shape::Circle, 1.5));
+        assert_eq!(
+            (early.dependents.as_slice(), early.shape, early.size),
+            (&[0][..], Shape::Circle, 1.5)
+        );
         let far = &book.nodes()[2];
-        assert_eq!((far.shape, far.size, far.progression), (Shape::Hexagon, 0.5, Progression::Linear));
+        assert_eq!(
+            (far.shape, far.size, far.progression),
+            (Shape::Hexagon, 0.5, Progression::Linear)
+        );
 
         // Dependencies come before dependents.
         assert_eq!(book.order(), [1, 2, 0]);
 
         assert_eq!(book.find_task("a/late/t1"), Some((0, 0)));
         assert_eq!(book.find_reward("a/late/r1"), Some((0, 0)));
-        assert_eq!((book.task_id(0, 0), book.reward_id(0, 0)), ("a/late/t1".to_owned(), "a/late/r1".to_owned()));
+        assert_eq!(
+            (book.task_id(0, 0), book.reward_id(0, 0)),
+            ("a/late/t1".to_owned(), "a/late/r1".to_owned())
+        );
         for missing in ["a/late/t2", "a/none/t1", "t1", ""] {
-            assert_eq!((book.find_task(missing), book.find_reward(missing)), (None, None), "{missing}");
+            assert_eq!(
+                (book.find_task(missing), book.find_reward(missing)),
+                (None, None),
+                "{missing}"
+            );
         }
     }
 
@@ -375,7 +445,10 @@ mod tests {
         assert_eq!(met(&progress(&[], &[])), ["root"]);
         assert_eq!(met(&progress(&["a/root"], &[])), ["root", "left", "right"]);
         // Left started: enough for one_started only.
-        assert_eq!(met(&progress(&["a/root"], &["a/left"])), ["root", "left", "right", "one_started"]);
+        assert_eq!(
+            met(&progress(&["a/root"], &["a/left"])),
+            ["root", "left", "right", "one_started"]
+        );
         // Left completed: completed counts as started, and makes 2 of 3.
         assert_eq!(
             met(&progress(&["a/root", "a/left"], &[])),
@@ -383,11 +456,25 @@ mod tests {
         );
         assert_eq!(
             met(&progress(&["a/root", "a/left"], &["a/right"])),
-            ["root", "left", "right", "one", "all_started", "one_started", "two_of"]
+            [
+                "root",
+                "left",
+                "right",
+                "one",
+                "all_started",
+                "one_started",
+                "two_of"
+            ]
         );
-        assert_eq!(met(&progress(&["a/root", "a/left", "a/right"], &[])).len(), 8);
+        assert_eq!(
+            met(&progress(&["a/root", "a/left", "a/right"], &[])).len(),
+            8
+        );
         // min_required counts completed ones, whatever dependency_mode says.
-        assert_eq!(met(&progress(&[], &["a/root", "a/left", "a/right"])), ["root", "all_started", "one_started"]);
+        assert_eq!(
+            met(&progress(&[], &["a/root", "a/left", "a/right"])),
+            ["root", "all_started", "one_started"]
+        );
     }
 
     #[test]
@@ -444,23 +531,41 @@ mod tests {
                 { "id": "last", "title": "t", "x": 2, "dependencies": ["next"] } ] }"#],
         );
         let states = |progress: &Progress, player: &str| -> Vec<QuestState> {
-            book.statuses(progress, player).iter().map(|s| s.state).collect()
+            book.statuses(progress, player)
+                .iter()
+                .map(|s| s.state)
+                .collect()
         };
         use QuestState::*;
-        assert_eq!(states(&progress(&[], &[]), "steve"), [Available, Locked, Locked]);
-        assert_eq!(states(&progress(&[], &["a/root"]), "steve"), [InProgress, Locked, Locked]);
+        assert_eq!(
+            states(&progress(&[], &[]), "steve"),
+            [Available, Locked, Locked]
+        );
+        assert_eq!(
+            states(&progress(&[], &["a/root"]), "steve"),
+            [InProgress, Locked, Locked]
+        );
 
         let mut done = progress(&["a/root"], &["a/next"]);
         assert_eq!(states(&done, "steve"), [RewardsWaiting, InProgress, Locked]);
-        done.claimed.entry("a/root/r1".into()).or_default().insert("steve".into());
+        done.claimed
+            .entry("a/root/r1".into())
+            .or_default()
+            .insert("steve".into());
         assert_eq!(states(&done, "steve"), [RewardsWaiting, InProgress, Locked]);
-        done.claimed.entry("a/root/r2".into()).or_default().insert("steve".into());
+        done.claimed
+            .entry("a/root/r2".into())
+            .or_default()
+            .insert("steve".into());
         assert_eq!(states(&done, "steve"), [Done, InProgress, Locked]);
         // Claims are per player.
         assert_eq!(states(&done, "alex"), [RewardsWaiting, InProgress, Locked]);
 
         // No reward: nothing to wait for.
-        assert_eq!(states(&progress(&["a/root", "a/next"], &[]), "steve")[1..], [Done, Available]);
+        assert_eq!(
+            states(&progress(&["a/root", "a/next"], &[]), "steve")[1..],
+            [Done, Available]
+        );
     }
 
     #[test]
@@ -476,7 +581,10 @@ mod tests {
         let book = book("{}", &[shown, hidden]);
         let visible = |progress: &Progress| -> Vec<&str> {
             let statuses = book.statuses(progress, "steve");
-            (0..statuses.len()).filter(|&n| statuses[n].visible).map(|n| book.quest(n).id.as_str()).collect()
+            (0..statuses.len())
+                .filter(|&n| statuses[n].visible)
+                .map(|n| book.quest(n).id.as_str())
+                .collect()
         };
         assert_eq!(visible(&progress(&[], &[])), ["root"]);
         assert_eq!(visible(&progress(&["a/root"], &[])), ["root", "after_root"]);
@@ -486,7 +594,10 @@ mod tests {
             ["root", "secret", "after_root", "after_secret", "chained"]
         );
         // Completed quests show whatever their rule; a hidden chapter's never do.
-        assert_eq!(visible(&progress(&["a/chained", "h/ghost"], &[])), ["root", "chained"]);
+        assert_eq!(
+            visible(&progress(&["a/chained", "h/ghost"], &[])),
+            ["root", "chained"]
+        );
     }
 
     #[test]
@@ -501,7 +612,10 @@ mod tests {
             ],
         );
         assert_eq!(book.chapter_tally(0, &progress(&[], &[])), (0, 2));
-        assert_eq!(book.chapter_tally(0, &progress(&["a/one", "a/extra"], &[])), (1, 2));
+        assert_eq!(
+            book.chapter_tally(0, &progress(&["a/one", "a/extra"], &[])),
+            (1, 2)
+        );
         assert!(!book.chapter_completed(0, &progress(&["a/one", "a/extra"], &[])));
         assert!(book.chapter_completed(0, &progress(&["a/one", "a/two"], &[])));
         assert_eq!(book.chapter_tally(1, &progress(&[], &[])), (0, 0));
@@ -521,10 +635,13 @@ mod tests {
         assert_eq!(book.order(), [2, 0, 1]);
         assert_eq!(book.nodes()[0].dependencies, [1]);
         let statuses = book.statuses(&Progress::default(), "steve");
-        assert_eq!(statuses.iter().map(|s| s.state).collect::<Vec<_>>(), [
-            QuestState::Locked,
-            QuestState::Locked,
-            QuestState::Available
-        ]);
+        assert_eq!(
+            statuses.iter().map(|s| s.state).collect::<Vec<_>>(),
+            [
+                QuestState::Locked,
+                QuestState::Locked,
+                QuestState::Available
+            ]
+        );
     }
 }

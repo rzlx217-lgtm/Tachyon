@@ -9,11 +9,12 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use create_kinetics::rules::gui_textures::{Blit, Gui};
 use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, HudBatch, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent,
-    ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+    ClientTickPostEvent, Flow, Hooks, Host, HudBatch, NetFromServerEvent, ScreenCharTypedPreEvent,
+    ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
 };
+use create_kinetics::rules::gui_textures::{Blit, Gui};
 
 use super::gui_draw::{blit, blit_all};
 
@@ -41,12 +42,14 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, argb: u32) {
-        self.host.fill(self.batch, [x as f32, y as f32, w as f32, h as f32], argb);
+        self.host
+            .fill(self.batch, [x as f32, y as f32, w as f32, h as f32], argb);
     }
 
     /// Text in `0xRRGGBB`.
     pub fn text(&mut self, text: &str, x: i32, y: i32, rgb: u32, shadow: bool) {
-        self.host.text(self.batch, text, [x as f32, y as f32], rgb, shadow);
+        self.host
+            .text(self.batch, text, [x as f32, y as f32], rgb, shadow);
     }
 
     pub fn text_width(&self, text: &str) -> f32 {
@@ -70,13 +73,29 @@ impl Ctx<'_> {
     }
 
     /// An `IconButton` (18 x 18) with its icon, or a flat one carrying `label` where the sheets are missing; true when hovered.
-    pub fn icon_button(&mut self, x: i32, y: i32, icon: &Gui, active: bool, green: bool, label: &str) -> bool {
+    pub fn icon_button(
+        &mut self,
+        x: i32,
+        y: i32,
+        icon: &Gui,
+        active: bool,
+        green: bool,
+        label: &str,
+    ) -> bool {
         use create_kinetics::rules::gui_textures as tex;
         let hovered = active && self.inside(x, y, 18, 18);
         let background = tex::button_background(active, hovered, false, green);
         if !self.blit_all(&tex::icon_button(x, y, false, background, *icon)) {
             self.fill(x - 1, y - 1, 20, 20, 0xFF_8C7A5E);
-            let colour = if !active { 0xFF_9C9686 } else if hovered { 0xFF_E6DABF } else if green { 0xFF_9CD28C } else { 0xFF_B3A488 };
+            let colour = if !active {
+                0xFF_9C9686
+            } else if hovered {
+                0xFF_E6DABF
+            } else if green {
+                0xFF_9CD28C
+            } else {
+                0xFF_B3A488
+            };
             self.fill(x, y, 18, 18, colour);
             let lw = self.text_width(label) as i32;
             self.text(label, x + (18 - lw) / 2, y + 5, 0x30_2820, false);
@@ -99,8 +118,24 @@ impl Ctx<'_> {
 pub trait ModScreen: Send {
     fn render(&mut self, c: &mut Ctx<'_>);
     /// A click at `mouse` (`button` 0 left, 1 right).
-    fn click(&mut self, _host: &dyn Host, _size: [i32; 2], _mouse: [f32; 2], _button: i32, _modifiers: u32) {}
-    fn scroll(&mut self, _host: &dyn Host, _size: [i32; 2], _mouse: [f32; 2], _dy: f64, _modifiers: u32) {}
+    fn click(
+        &mut self,
+        _host: &dyn Host,
+        _size: [i32; 2],
+        _mouse: [f32; 2],
+        _button: i32,
+        _modifiers: u32,
+    ) {
+    }
+    fn scroll(
+        &mut self,
+        _host: &dyn Host,
+        _size: [i32; 2],
+        _mouse: [f32; 2],
+        _dy: f64,
+        _modifiers: u32,
+    ) {
+    }
     fn char_typed(&mut self, _host: &dyn Host, _c: char) {}
     /// A key by its vanilla name; true when the screen took it (Escape is left to the game unless it is taken).
     fn key(&mut self, _host: &dyn Host, _key: &str, _modifiers: u32) -> bool {
@@ -134,13 +169,19 @@ pub fn open(host: &mut dyn Host, screen: Box<dyn ModScreen>) -> bool {
     if !host.mod_screen_open(MOD) {
         return false;
     }
-    *active() = Some(Active { screen, size: [0, 0] });
+    *active() = Some(Active {
+        screen,
+        size: [0, 0],
+    });
     true
 }
 
 /// Says something to the server on `channel` at the next client tick.
 pub fn send(channel: &str, text: String) {
-    OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push((channel.to_owned(), text.into_bytes()));
+    OUTBOX
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((channel.to_owned(), text.into_bytes()));
 }
 
 /// Whether one of the kit's screens is open.
@@ -177,7 +218,9 @@ impl Kit {
 
 impl Hooks for Kit {
     fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
-        let Ok(text) = std::str::from_utf8(event.data) else { return };
+        let Ok(text) = std::str::from_utf8(event.data) else {
+            return;
+        };
         if let Some(a) = active().as_mut() {
             a.screen.net(event.channel, text);
         }
@@ -213,7 +256,13 @@ impl Hooks for Kit {
         let Some(open) = a.as_mut() else { return };
         open.size = [event.batch.width as i32, event.batch.height as i32];
         let mouse = event.screen.mouse;
-        let mut ctx = Ctx { host, batch: event.batch, mouse, size: open.size, tip: None };
+        let mut ctx = Ctx {
+            host,
+            batch: event.batch,
+            mouse,
+            size: open.size,
+            tip: None,
+        };
         open.screen.render(&mut ctx);
         if let Some(lines) = ctx.tip.take() {
             let lines: Vec<Text> = lines.into_iter().map(Text::literal).collect();
@@ -221,46 +270,86 @@ impl Hooks for Kit {
         }
     }
 
-    fn screen_mouse_button_pressed_pre(&self, host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut a = active();
-        let Some(open) = a.as_mut() else { return Flow::Continue };
+        let Some(open) = a.as_mut() else {
+            return Flow::Continue;
+        };
         if open.size[0] != 0 {
             let size = open.size;
-            open.screen.click(host, size, event.screen.mouse, event.button, event.modifiers);
+            open.screen.click(
+                host,
+                size,
+                event.screen.mouse,
+                event.button,
+                event.modifiers,
+            );
         }
         Flow::Cancel
     }
 
-    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut a = active();
-        let Some(open) = a.as_mut() else { return Flow::Continue };
+        let Some(open) = a.as_mut() else {
+            return Flow::Continue;
+        };
         let size = open.size;
-        open.screen.scroll(host, size, event.screen.mouse, event.scroll[1], event.modifiers);
+        open.screen.scroll(
+            host,
+            size,
+            event.screen.mouse,
+            event.scroll[1],
+            event.modifiers,
+        );
         Flow::Cancel
     }
 
-    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut a = active();
-        let Some(open) = a.as_mut() else { return Flow::Continue };
+        let Some(open) = a.as_mut() else {
+            return Flow::Continue;
+        };
         open.screen.char_typed(host, event.c);
         Flow::Cancel
     }
 
-    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut a = active();
-        let Some(open) = a.as_mut() else { return Flow::Continue };
-        if open.screen.key(host, event.key, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+        let Some(open) = a.as_mut() else {
+            return Flow::Continue;
+        };
+        if open.screen.key(host, event.key, event.modifiers) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 }

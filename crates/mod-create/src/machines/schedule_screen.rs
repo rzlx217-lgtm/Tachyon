@@ -9,16 +9,17 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use crate::compat::{
+    ClientTickPostEvent, Flow, Hooks, Host, NetFromClientEvent, NetFromServerEvent,
+    PlayerTickEvent, ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+};
 use create_kinetics::rules::gui_textures::{self as tex, Blit, Gui};
 use create_kinetics::rules::trains::schedule::Schedule;
 use create_kinetics::rules::trains::schedule_screen::{
-    self as rules, Input, Out, ScheduleScreen, CARD_HEADER, CARD_WIDTH, HEIGHT, WIDTH,
+    self as rules, CARD_HEADER, CARD_WIDTH, HEIGHT, Input, Out, ScheduleScreen, WIDTH,
 };
 use create_kinetics::rules::trains::station_screen::{Rect, TextField};
-use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, NetFromClientEvent, NetFromServerEvent, PlayerTickEvent, ScreenCharTypedPreEvent,
-    ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
-};
 
 use super::gui_draw::blit;
 use super::schedule as item;
@@ -45,7 +46,8 @@ static INBOX: LazyLock<Mutex<HashMap<u128, String>>> = LazyLock::new(Mutex::defa
 pub fn open(host: &mut dyn Host, uuid: u128, schedule: &Schedule) -> bool {
     let items = rules::item_ids(&host.carried_items());
     let data = rules::encode_open(schedule, &items);
-    host.net_send_to_player(uuid, OPEN_CHANNEL, data.as_bytes()).is_ok()
+    host.net_send_to_player(uuid, OPEN_CHANNEL, data.as_bytes())
+        .is_ok()
 }
 
 // --- the client's half ----------------------------------------------------------------------------------------------------
@@ -84,9 +86,18 @@ impl Hooks for Screens {
         if event.channel != OPEN_CHANNEL {
             return;
         }
-        let Some((schedule, items)) = std::str::from_utf8(event.data).ok().and_then(rules::decode_open) else { return };
+        let Some((schedule, items)) = std::str::from_utf8(event.data)
+            .ok()
+            .and_then(rules::decode_open)
+        else {
+            return;
+        };
         if host.mod_screen_open(MOD) {
-            *client() = Some(Open { screen: ScheduleScreen::new(schedule, items), size: [0, 0], close: false });
+            *client() = Some(Open {
+                screen: ScheduleScreen::new(schedule, items),
+                size: [0, 0],
+                close: false,
+            });
         }
     }
 
@@ -105,7 +116,10 @@ impl Hooks for Screens {
             let open = c.take();
             drop(c);
             if let Some(open) = open {
-                OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(rules::encode_schedule(&open.screen.schedule));
+                OUTBOX
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(rules::encode_schedule(&open.screen.schedule));
             }
             return;
         }
@@ -124,7 +138,10 @@ impl Hooks for Screens {
             return;
         }
         let Some(open) = client().take() else { return };
-        OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(rules::encode_schedule(&open.screen.schedule));
+        OUTBOX
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(rules::encode_schedule(&open.screen.schedule));
     }
 
     fn screen_render_post(&self, host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
@@ -137,12 +154,18 @@ impl Hooks for Screens {
         draw(host, event, open);
     }
 
-    fn screen_mouse_button_pressed_pre(&self, host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if open.size[0] == 0 {
             return Flow::Cancel;
         }
@@ -157,43 +180,75 @@ impl Hooks for Screens {
         Flow::Cancel
     }
 
-    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         let rel = open.rel(event.screen.mouse);
         let measure = |s: &str| host.text_width(s);
-        open.screen.scrolled(rel, event.scroll[1] as f32, host.has_shift_down(), &measure);
+        open.screen
+            .scrolled(rel, event.scroll[1] as f32, host.has_shift_down(), &measure);
         Flow::Cancel
     }
 
-    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         open.screen.typed(event.c);
         Flow::Cancel
     }
 
-    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if event.key == "key.keyboard.escape" {
             // Escape leaves the editor first, then the screen.
-            return if open.screen.escape() { Flow::Continue } else { Flow::Cancel };
+            return if open.screen.escape() {
+                Flow::Continue
+            } else {
+                Flow::Cancel
+            };
         }
         if open.screen.key(event.key) {
             return Flow::Cancel;
         }
         // Typing in a text box keeps the keys (the inventory key must not close the screen).
-        if open.screen.editor.as_ref().is_some_and(|e| e.text_focused()) { Flow::Cancel } else { Flow::Continue }
+        if open
+            .screen
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.text_focused())
+        {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 
     /// What the screen said (`create:schedule_edit`), kept for the player's own tick.
@@ -201,15 +256,24 @@ impl Hooks for Screens {
         if event.channel != EDIT_CHANNEL || event.data.len() > MAX_MESSAGE {
             return;
         }
-        let Ok(text) = std::str::from_utf8(event.data) else { return };
+        let Ok(text) = std::str::from_utf8(event.data) else {
+            return;
+        };
         net::lock(&INBOX).insert(event.player, text.to_owned());
     }
 
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
-        let Some(player) = host.acting_player() else { return };
-        let Some(text) = net::lock(&INBOX).remove(&player.uuid) else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
+        let Some(text) = net::lock(&INBOX).remove(&player.uuid) else {
+            return;
+        };
         // `ScheduleEditPacket.handle`: only a Schedule in the main hand takes it.
-        if host.held_stack(player.uuid).is_none_or(|s| &*s.item != item::SCHEDULE) {
+        if host
+            .held_stack(player.uuid)
+            .is_none_or(|s| &*s.item != item::SCHEDULE)
+        {
             return;
         }
         if let Some(schedule) = rules::decode_schedule(&text) {
@@ -263,7 +327,10 @@ impl Pen<'_> {
         let r = match self.clip {
             Some(c) => {
                 let (x0, y0) = (r[0].max(c[0]), r[1].max(c[1]));
-                let (x1, y1) = ((r[0] + r[2]).min(c[0] + c[2]), (r[1] + r[3]).min(c[1] + c[3]));
+                let (x1, y1) = (
+                    (r[0] + r[2]).min(c[0] + c[2]),
+                    (r[1] + r[3]).min(c[1] + c[3]),
+                );
                 if x1 <= x0 || y1 <= y0 {
                     return;
                 }
@@ -277,14 +344,28 @@ impl Pen<'_> {
     /// Whether a thing of this box shows whole inside the clip.
     fn fits(&self, x: i32, y: i32, w: i32, h: i32) -> bool {
         match self.clip {
-            Some(c) => (x as f32) >= c[0] && (y as f32) >= c[1] && (x + w) as f32 <= c[0] + c[2] && (y + h) as f32 <= c[1] + c[3],
+            Some(c) => {
+                (x as f32) >= c[0]
+                    && (y as f32) >= c[1]
+                    && (x + w) as f32 <= c[0] + c[2]
+                    && (y + h) as f32 <= c[1] + c[3]
+            }
             None => true,
         }
     }
 
-    fn text(&self, event: &mut ScreenRenderPostEvent<'_>, s: &str, x: i32, y: i32, rgb: u32, shadow: bool) {
+    fn text(
+        &self,
+        event: &mut ScreenRenderPostEvent<'_>,
+        s: &str,
+        x: i32,
+        y: i32,
+        rgb: u32,
+        shadow: bool,
+    ) {
         if self.fits(x, y, self.host.text_width(s) as i32, 8) {
-            self.host.text(event.batch, s, [x as f32, y as f32], rgb, shadow);
+            self.host
+                .text(event.batch, s, [x as f32, y as f32], rgb, shadow);
         }
     }
 
@@ -296,7 +377,12 @@ impl Pen<'_> {
 }
 
 fn rect(r: Rect, left: i32, top: i32) -> [f32; 4] {
-    [(left + r.x) as f32, (top + r.y) as f32, r.w as f32, r.h as f32]
+    [
+        (left + r.x) as f32,
+        (top + r.y) as f32,
+        r.w as f32,
+        r.h as f32,
+    ]
 }
 
 fn button(
@@ -318,8 +404,27 @@ fn button(
             blit(host, event.batch, &b);
         }
     } else {
-        host.fill(event.batch, [x as f32, y as f32, at.w as f32, at.h as f32], if hovered { 0xFF_E6DABF } else if on { 0xFF_B3A488 } else { 0xFF_9C9686 });
-        host.text(event.batch, label, [x as f32 + (at.w as f32 - host.text_width(label)) / 2.0, y as f32 + 5.0], 0x30_2820, false);
+        host.fill(
+            event.batch,
+            [x as f32, y as f32, at.w as f32, at.h as f32],
+            if hovered {
+                0xFF_E6DABF
+            } else if on {
+                0xFF_B3A488
+            } else {
+                0xFF_9C9686
+            },
+        );
+        host.text(
+            event.batch,
+            label,
+            [
+                x as f32 + (at.w as f32 - host.text_width(label)) / 2.0,
+                y as f32 + 5.0,
+            ],
+            0x30_2820,
+            false,
+        );
     }
     hovered
 }
@@ -331,11 +436,33 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     let pen = Pen { host, clip: None };
     let textured = pen.blits(event, &[tex::SCHEDULE.render(left, top)]);
     if !textured {
-        host.fill(event.batch, [(left - 2) as f32, (top - 2) as f32, (WIDTH + 4) as f32, (HEIGHT + 4) as f32], FRAME);
-        host.fill(event.batch, [left as f32, top as f32, WIDTH as f32, HEIGHT as f32], PANEL);
+        host.fill(
+            event.batch,
+            [
+                (left - 2) as f32,
+                (top - 2) as f32,
+                (WIDTH + 4) as f32,
+                (HEIGHT + 4) as f32,
+            ],
+            FRAME,
+        );
+        host.fill(
+            event.batch,
+            [left as f32, top as f32, WIDTH as f32, HEIGHT as f32],
+            PANEL,
+        );
     }
     let title = "Train Schedule";
-    host.text(event.batch, title, [(left + (WIDTH - 8) / 2) as f32 - host.text_width(title) / 2.0, (top + 4) as f32], INK, false);
+    host.text(
+        event.batch,
+        title,
+        [
+            (left + (WIDTH - 8) / 2) as f32 - host.text_width(title) / 2.0,
+            (top + 4) as f32,
+        ],
+        INK,
+        false,
+    );
 
     let mut tip: Option<Vec<String>> = None;
     let measure = |s: &str| host.text_width(s);
@@ -350,8 +477,28 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         }
         let s = &open.screen.schedule;
         let corner = (left, top);
-        button(host, event, rules::CONFIRM, corner, true, false, tex::I_CONFIRM, textured, "OK");
-        if button(host, event, rules::CYCLIC, corner, true, s.cyclic, tex::I_REFRESH, textured, "Loop") {
+        button(
+            host,
+            event,
+            rules::CONFIRM,
+            corner,
+            true,
+            false,
+            tex::I_CONFIRM,
+            textured,
+            "OK",
+        );
+        if button(
+            host,
+            event,
+            rules::CYCLIC,
+            corner,
+            true,
+            s.cyclic,
+            tex::I_REFRESH,
+            textured,
+            "Loop",
+        ) {
             tip = Some(vec![
                 "Loop".to_owned(),
                 if s.cyclic { "Enabled" } else { "Disabled" }.to_owned(),
@@ -359,10 +506,30 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                 "Turn it off to stop after the last stop.".to_owned(),
             ]);
         }
-        if button(host, event, rules::RESET, corner, s.saved_progress > 0, false, tex::I_PRIORITY_VERY_HIGH, textured, "|<") {
+        if button(
+            host,
+            event,
+            rules::RESET,
+            corner,
+            s.saved_progress > 0,
+            false,
+            tex::I_PRIORITY_VERY_HIGH,
+            textured,
+            "|<",
+        ) {
             tip = Some(vec!["Reset progress".to_owned()]);
         }
-        if button(host, event, rules::SKIP, corner, s.entries.len() > 1, false, tex::I_PRIORITY_LOW, textured, ">>") {
+        if button(
+            host,
+            event,
+            rules::SKIP,
+            corner,
+            s.entries.len() > 1,
+            false,
+            tex::I_PRIORITY_LOW,
+            textured,
+            ">>",
+        ) {
             tip = Some(vec!["Skip to the next stop".to_owned()]);
         }
         if rules::CONFIRM.contains(left, top, event.screen.mouse) {
@@ -378,19 +545,38 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     }
 }
 
-fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, corner: (i32, i32), textured: bool) {
+fn draw_list(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    open: &Open,
+    corner: (i32, i32),
+    textured: bool,
+) {
     let (left, top) = corner;
     let schedule = &open.screen.schedule;
     let measure = |s: &str| host.text_width(s);
     let clip = rect(rules::LIST_CLIP, left, top);
-    let pen = Pen { host, clip: Some(clip) };
+    let pen = Pen {
+        host,
+        clip: Some(clip),
+    };
     let scroll = open.screen.scroll.value;
     let (tops, end) = rules::card_tops(schedule);
     let at = |y: i32| top + y - scroll as i32;
     if textured {
-        pen.blits(event, &[tex::SCHEDULE_STRIP_DARK.stretched(left + 33, top + 16, 3, 173)]);
-        let first = if schedule.entries.is_empty() { at(0) } else { top + 16 - scroll as i32 };
-        pen.blits(event, &[tex::SCHEDULE_STRIP_LIGHT.stretched(left + 33, first, 3, 10)]);
+        pen.blits(
+            event,
+            &[tex::SCHEDULE_STRIP_DARK.stretched(left + 33, top + 16, 3, 173)],
+        );
+        let first = if schedule.entries.is_empty() {
+            at(0)
+        } else {
+            top + 16 - scroll as i32
+        };
+        pen.blits(
+            event,
+            &[tex::SCHEDULE_STRIP_LIGHT.stretched(left + 33, first, 3, 10)],
+        );
     }
     for (i, entry) in schedule.entries.iter().enumerate() {
         let y = at(tops[i]);
@@ -398,29 +584,79 @@ fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open
         let cx = left + 25;
         let supports = entry.instruction.supports_conditions();
         if textured {
-            pen.blits(event, &tex::schedule_card(cx, y, CARD_WIDTH, height, CARD_HEADER, supports));
-            pen.one(event, tex::SCHEDULE_CARD_REMOVE, cx + CARD_WIDTH - 14, y + 2);
-            pen.one(event, tex::SCHEDULE_CARD_DUPLICATE, cx + CARD_WIDTH - 14, y + height - 14);
+            pen.blits(
+                event,
+                &tex::schedule_card(cx, y, CARD_WIDTH, height, CARD_HEADER, supports),
+            );
+            pen.one(
+                event,
+                tex::SCHEDULE_CARD_REMOVE,
+                cx + CARD_WIDTH - 14,
+                y + 2,
+            );
+            pen.one(
+                event,
+                tex::SCHEDULE_CARD_DUPLICATE,
+                cx + CARD_WIDTH - 14,
+                y + height - 14,
+            );
             if i > 0 {
-                pen.one(event, tex::SCHEDULE_CARD_MOVE_UP, cx + CARD_WIDTH, y + CARD_HEADER - 14);
+                pen.one(
+                    event,
+                    tex::SCHEDULE_CARD_MOVE_UP,
+                    cx + CARD_WIDTH,
+                    y + CARD_HEADER - 14,
+                );
             }
             if i + 1 < schedule.entries.len() {
-                pen.one(event, tex::SCHEDULE_CARD_MOVE_DOWN, cx + CARD_WIDTH, y + CARD_HEADER);
+                pen.one(
+                    event,
+                    tex::SCHEDULE_CARD_MOVE_DOWN,
+                    cx + CARD_WIDTH,
+                    y + CARD_HEADER,
+                );
             }
-            pen.blits(event, &[tex::SCHEDULE_STRIP_LIGHT.stretched(cx + 8, y, 3, height + 10)]);
-            pen.one(event, if supports { tex::SCHEDULE_STRIP_TRAVEL } else { tex::SCHEDULE_STRIP_ACTION }, cx + 4, y + 6);
+            pen.blits(
+                event,
+                &[tex::SCHEDULE_STRIP_LIGHT.stretched(cx + 8, y, 3, height + 10)],
+            );
+            pen.one(
+                event,
+                if supports {
+                    tex::SCHEDULE_STRIP_TRAVEL
+                } else {
+                    tex::SCHEDULE_STRIP_ACTION
+                },
+                cx + 4,
+                y + 6,
+            );
             if supports {
                 pen.one(event, tex::SCHEDULE_STRIP_WAIT, cx + 4, y + 28);
             }
         } else {
-            pen.fill(event, [cx as f32, y as f32, CARD_WIDTH as f32, height as f32], CARD);
-            pen.fill(event, [cx as f32, y as f32, CARD_WIDTH as f32, CARD_HEADER as f32], CARD_HEAD);
+            pen.fill(
+                event,
+                [cx as f32, y as f32, CARD_WIDTH as f32, height as f32],
+                CARD,
+            );
+            pen.fill(
+                event,
+                [cx as f32, y as f32, CARD_WIDTH as f32, CARD_HEADER as f32],
+                CARD_HEAD,
+            );
             pen.text(event, "x", cx + CARD_WIDTH - 10, y + 4, 0xFF_FFFFFF, false);
             if i > 0 {
                 pen.text(event, "^", cx + CARD_WIDTH + 2, y + 8, 0xFF_FFFFFF, false);
             }
             if i + 1 < schedule.entries.len() {
-                pen.text(event, "v", cx + CARD_WIDTH + 2, y + CARD_HEADER, 0xFF_FFFFFF, false);
+                pen.text(
+                    event,
+                    "v",
+                    cx + CARD_WIDTH + 2,
+                    y + CARD_HEADER,
+                    0xFF_FFFFFF,
+                    false,
+                );
             }
         }
         let summary = rules::instruction_summary(&entry.instruction);
@@ -434,7 +670,10 @@ fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open
         }
         // The conditions, clipped to their own band.
         let band = [(left + 43) as f32, clip[1], 161.0, clip[3]];
-        let cpen = Pen { host, clip: Some(intersect(band, clip)) };
+        let cpen = Pen {
+            host,
+            clip: Some(intersect(band, clip)),
+        };
         let hs = open.screen.hscroll.get(i).map_or(0.0, |c| c.value);
         let offset = rules::condition_scroll(entry, hs, &measure) as i32;
         let mut x = 26;
@@ -443,17 +682,43 @@ fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open
             for (row, c) in column.iter().enumerate() {
                 let s = rules::condition_summary(c);
                 let size = rules::field_size(width, &s, &measure).min(150);
-                field(&cpen, event, textured, cx + x - offset, y + 29 + row as i32 * 18, size, row != 0, &s);
+                field(
+                    &cpen,
+                    event,
+                    textured,
+                    cx + x - offset,
+                    y + 29 + row as i32 * 18,
+                    size,
+                    row != 0,
+                    &s,
+                );
             }
             if textured {
-                cpen.one(event, tex::SCHEDULE_CONDITION_APPEND, cx + x - offset + (width - 10) / 2, y + 29 + column.len() as i32 * 18);
+                cpen.one(
+                    event,
+                    tex::SCHEDULE_CONDITION_APPEND,
+                    cx + x - offset + (width - 10) / 2,
+                    y + 29 + column.len() as i32 * 18,
+                );
             } else {
-                cpen.text(event, "+", cx + x - offset + width / 2 - 2, y + 29 + column.len() as i32 * 18, 0xFF_FFFFFF, false);
+                cpen.text(
+                    event,
+                    "+",
+                    cx + x - offset + width / 2 - 2,
+                    y + 29 + column.len() as i32 * 18,
+                    0xFF_FFFFFF,
+                    false,
+                );
             }
             x += width + 10;
         }
         if textured {
-            cpen.one(event, tex::SCHEDULE_CONDITION_NEW, cx + x - offset - 3, y + 29);
+            cpen.one(
+                event,
+                tex::SCHEDULE_CONDITION_NEW,
+                cx + x - offset - 3,
+                y + 29,
+            );
         } else {
             cpen.text(event, "or", cx + x - offset, y + 33, 0xFF_FFFFFF, false);
         }
@@ -469,7 +734,16 @@ fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open
         }
         if schedule.saved_progress == i as i32 && textured {
             let actual = (y + 4).clamp(top + 18, top + 170);
-            pen.one(event, if actual == y + 4 { tex::SCHEDULE_POINTER } else { tex::SCHEDULE_POINTER_OFFSCREEN }, left, actual);
+            pen.one(
+                event,
+                if actual == y + 4 {
+                    tex::SCHEDULE_POINTER
+                } else {
+                    tex::SCHEDULE_POINTER_OFFSCREEN
+                },
+                left,
+                actual,
+            );
         }
     }
     let end_y = at(end + if schedule.entries.is_empty() { 0 } else { 9 });
@@ -483,22 +757,45 @@ fn draw_list(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open
     // The soft edges the list fades under (`fillGradient`), as a few bands.
     for k in 0..5 {
         let a = ((5 - k) as u32 * 0x10) << 24;
-        host.fill(event.batch, [(left + 16) as f32, (top + 16 + k * 2) as f32, 220.0, 2.0], a);
-        host.fill(event.batch, [(left + 16) as f32, (top + 187 - k * 2) as f32, 220.0, 2.0], a);
+        host.fill(
+            event.batch,
+            [(left + 16) as f32, (top + 16 + k * 2) as f32, 220.0, 2.0],
+            a,
+        );
+        host.fill(
+            event.batch,
+            [(left + 16) as f32, (top + 187 - k * 2) as f32, 220.0, 2.0],
+            a,
+        );
     }
 }
 
 fn intersect(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     let (x0, y0) = (a[0].max(b[0]), a[1].max(b[1]));
-    let (x1, y1) = ((a[0] + a[2]).min(b[0] + b[2]), (a[1] + a[3]).min(b[1] + b[3]));
+    let (x1, y1) = (
+        (a[0] + a[2]).min(b[0] + b[2]),
+        (a[1] + a[3]).min(b[1] + b[3]),
+    );
     [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
 }
 
 /// `renderInput`: a strip with the item and the text.
 #[allow(clippy::too_many_arguments)]
-fn field(pen: &Pen<'_>, event: &mut ScreenRenderPostEvent<'_>, textured: bool, x: i32, y: i32, size: i32, clean: bool, s: &rules::Summary) {
+fn field(
+    pen: &Pen<'_>,
+    event: &mut ScreenRenderPostEvent<'_>,
+    textured: bool,
+    x: i32,
+    y: i32,
+    size: i32,
+    clean: bool,
+    s: &rules::Summary,
+) {
     if textured {
-        pen.blits(event, &tex::condition_field(x, y, size, clean, s.item.is_some()));
+        pen.blits(
+            event,
+            &tex::condition_field(x, y, size, clean, s.item.is_some()),
+        );
     } else {
         pen.fill(event, [x as f32, y as f32, size as f32, 16.0], FIELD);
     }
@@ -506,7 +803,14 @@ fn field(pen: &Pen<'_>, event: &mut ScreenRenderPostEvent<'_>, textured: bool, x
         pen.item(event, id, x + 4, y);
     }
     let shown = trim(pen.host, &s.text, 120.0);
-    pen.text(event, &shown, x + if s.item.is_some() { 28 } else { 8 }, y + 4, WHITE, false);
+    pen.text(
+        event,
+        &shown,
+        x + if s.item.is_some() { 28 } else { 8 },
+        y + 4,
+        WHITE,
+        false,
+    );
 }
 
 /// `font.substrByWidth`.
@@ -535,7 +839,9 @@ fn draw_editor(
     tip: &mut Option<Vec<String>>,
 ) {
     let (left, top) = corner;
-    let Some(editor) = &open.screen.editor else { return };
+    let Some(editor) = &open.screen.editor else {
+        return;
+    };
     let pen = Pen { host, clip: None };
     let [w, h] = open.size;
     host.fill(event.batch, [0.0, 0.0, w as f32, h as f32], 0xC0_101010);
@@ -545,17 +851,55 @@ fn draw_editor(
         pen.one(event, tex::SCHEDULE_EDITOR, left - 2, top + 40);
         pen.one(event, tex::PLAYER_INVENTORY, left + 38, top + 122);
     } else {
-        host.fill(event.batch, [(left - 2) as f32, (top + 40) as f32, 256.0, 89.0], PANEL);
-        host.fill(event.batch, [(left + 38) as f32, (top + 122) as f32, 176.0, 108.0], PANEL);
+        host.fill(
+            event.batch,
+            [(left - 2) as f32, (top + 40) as f32, 256.0, 89.0],
+            PANEL,
+        );
+        host.fill(
+            event.batch,
+            [(left + 38) as f32, (top + 122) as f32, 176.0, 108.0],
+            PANEL,
+        );
     }
-    host.text(event.batch, "Inventory", [(left + 46) as f32, (top + 128) as f32], INK, false);
-    let heading = if matches!(editor.input, Input::Instruction(_)) { "Edit Instruction" } else { "Edit Condition" };
-    host.text(event.batch, heading, [(left + (WIDTH - 8) / 2) as f32 - host.text_width(heading) / 2.0, (top + 44) as f32], INK, false);
+    host.text(
+        event.batch,
+        "Inventory",
+        [(left + 46) as f32, (top + 128) as f32],
+        INK,
+        false,
+    );
+    let heading = if matches!(editor.input, Input::Instruction(_)) {
+        "Edit Instruction"
+    } else {
+        "Edit Condition"
+    };
+    host.text(
+        event.batch,
+        heading,
+        [
+            (left + (WIDTH - 8) / 2) as f32 - host.text_width(heading) / 2.0,
+            (top + 44) as f32,
+        ],
+        INK,
+        false,
+    );
     // The type selector.
-    host.text(event.batch, editor.type_name(), [(left + 59) as f32, (top + 69) as f32], 0xFF_FFFFFF, true);
+    host.text(
+        event.batch,
+        editor.type_name(),
+        [(left + 59) as f32, (top + 69) as f32],
+        0xFF_FFFFFF,
+        true,
+    );
     if rules::EDITOR_TYPE.contains(left, top, mouse) {
         *tip = Some(vec![
-            if matches!(editor.input, Input::Instruction(_)) { "Instruction type" } else { "Condition type" }.to_owned(),
+            if matches!(editor.input, Input::Instruction(_)) {
+                "Instruction type"
+            } else {
+                "Condition type"
+            }
+            .to_owned(),
             "Scroll or click to change".to_owned(),
         ]);
     }
@@ -564,15 +908,29 @@ fn draw_editor(
     for i in 0..slots {
         let r = rules::slot_rect(i);
         if textured {
-            pen.one(event, tex::SCHEDULE_EDITOR_ADDITIONAL_SLOT, left + r.x, top + r.y);
+            pen.one(
+                event,
+                tex::SCHEDULE_EDITOR_ADDITIONAL_SLOT,
+                left + r.x,
+                top + r.y,
+            );
         } else {
             host.fill(event.batch, rect(r, left, top), FIELD);
         }
         if editor.slot_focus == i {
-            host.fill(event.batch, [(left + r.x) as f32, (top + r.y) as f32, 18.0, 1.0], 0xFF_FFFFFF);
+            host.fill(
+                event.batch,
+                [(left + r.x) as f32, (top + r.y) as f32, 18.0, 1.0],
+                0xFF_FFFFFF,
+            );
         }
         if let Some(id) = rules::slot_item(&editor.input, i) {
-            host.item(event.batch, &id, [(left + r.x + 1) as f32, (top + r.y + 1) as f32], 16.0);
+            host.item(
+                event.batch,
+                &id,
+                [(left + r.x + 1) as f32, (top + r.y + 1) as f32],
+                16.0,
+            );
         }
     }
     if slots == 0 {
@@ -582,10 +940,20 @@ fn draw_editor(
         };
         match summary.item {
             Some(id) => {
-                host.item(event.batch, &id, [(left + 54) as f32, (top + 88) as f32], 16.0);
+                host.item(
+                    event.batch,
+                    &id,
+                    [(left + 54) as f32, (top + 88) as f32],
+                    16.0,
+                );
             }
             None if textured => {
-                pen.one(event, tex::SCHEDULE_EDITOR_INACTIVE_SLOT, left + 53, top + 87);
+                pen.one(
+                    event,
+                    tex::SCHEDULE_EDITOR_INACTIVE_SLOT,
+                    left + 53,
+                    top + 87,
+                );
             }
             None => {}
         }
@@ -597,7 +965,11 @@ fn draw_editor(
         if textured {
             pen.blits(event, &tex::data_area(x, top + rules::LINE_Y, f.w, i == 0));
         } else {
-            host.fill(event.batch, [x as f32, (top + rules::LINE_Y) as f32, f.w as f32, 18.0], if hovered { FIELD_HOVER } else { FIELD });
+            host.fill(
+                event.batch,
+                [x as f32, (top + rules::LINE_Y) as f32, f.w as f32, 18.0],
+                if hovered { FIELD_HOVER } else { FIELD },
+            );
         }
         match &f.kind {
             rules::FieldKind::Text { .. } => {
@@ -606,7 +978,13 @@ fn draw_editor(
                 }
             }
             _ => {
-                host.text(event.batch, &editor.field_label(i), [(x + 5) as f32, (top + 92) as f32], 0xFF_FFFFFF, true);
+                host.text(
+                    event.batch,
+                    &editor.field_label(i),
+                    [(x + 5) as f32, (top + 92) as f32],
+                    0xFF_FFFFFF,
+                    true,
+                );
                 if hovered && !f.title.is_empty() {
                     *tip = Some(vec![f.title.to_owned()]);
                 }
@@ -617,15 +995,42 @@ fn draw_editor(
     let picker = open.screen.picker();
     for (i, id) in picker.iter().enumerate() {
         let r = rules::picker_rect(i);
-        host.item(event.batch, id, [(left + r.x + 1) as f32, (top + r.y + 1) as f32], 16.0);
+        host.item(
+            event.batch,
+            id,
+            [(left + r.x + 1) as f32, (top + r.y + 1) as f32],
+            16.0,
+        );
         if r.contains(left, top, mouse) {
             host.fill(event.batch, rect(r, left, top), 0x60_FFFFFF);
             *tip = Some(vec![id.clone()]);
         }
     }
     // Confirm and the trash.
-    button(host, event, rules::EDITOR_CONFIRM, corner, true, false, tex::I_CONFIRM, textured, "OK");
-    if editor.allow_delete && button(host, event, rules::EDITOR_DELETE, corner, true, false, tex::I_TRASH, textured, "Del") {
+    button(
+        host,
+        event,
+        rules::EDITOR_CONFIRM,
+        corner,
+        true,
+        false,
+        tex::I_CONFIRM,
+        textured,
+        "OK",
+    );
+    if editor.allow_delete
+        && button(
+            host,
+            event,
+            rules::EDITOR_DELETE,
+            corner,
+            true,
+            false,
+            tex::I_TRASH,
+            textured,
+            "Del",
+        )
+    {
         *tip = Some(vec!["Remove".to_owned()]);
     }
     let _ = rel;
@@ -635,11 +1040,24 @@ fn draw_editor(
 fn text_box(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, f: &TextField, x: i32, y: i32) {
     let text = f.value();
     if f.is_selected() {
-        host.fill(event.batch, [x as f32, (y - 1) as f32, host.text_width(&text) + 1.0, 10.0], 0xA0_4C7FFF);
+        host.fill(
+            event.batch,
+            [x as f32, (y - 1) as f32, host.text_width(&text) + 1.0, 10.0],
+            0xA0_4C7FFF,
+        );
     }
     host.text(event.batch, &text, [x as f32, y as f32], 0xFF_FFFF, false);
     if f.focused {
         let before: String = text.chars().take(f.cursor()).collect();
-        host.fill(event.batch, [x as f32 + host.text_width(&before), (y - 1) as f32, 1.0, 10.0], 0xFF_FFFFFF);
+        host.fill(
+            event.batch,
+            [
+                x as f32 + host.text_width(&before),
+                (y - 1) as f32,
+                1.0,
+                10.0,
+            ],
+            0xFF_FFFFFF,
+        );
     }
 }

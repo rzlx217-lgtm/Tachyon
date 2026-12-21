@@ -77,7 +77,11 @@ pub fn shapeless_slots<T: Clone>(ingredients: &[T]) -> [Option<T>; GRID] {
 /// Which of `count` recipes for an item a click shows: the first, then on for each click with the
 /// same item.
 pub fn next_variant(variant: i32, count: usize) -> i32 {
-    if count == 0 { 0 } else { (variant + 1).rem_euclid(count as i32) }
+    if count == 0 {
+        0
+    } else {
+        (variant + 1).rem_euclid(count as i32)
+    }
 }
 
 /// One carried slot a recipe's ingredients are looked for in: the stack and how many it holds.
@@ -112,7 +116,12 @@ pub fn craft<S: Clone, R>(
     make: &mut dyn FnMut(&[Option<S>; GRID]) -> Option<u32>,
 ) -> Session<S> {
     let mut left: Vec<u32> = carried.iter().map(|c| c.count).collect();
-    let mut session = Session { grids: Vec::new(), taken: Vec::new(), crafted: 0, missing: None };
+    let mut session = Session {
+        grids: Vec::new(),
+        taken: Vec::new(),
+        crafted: 0,
+        missing: None,
+    };
     loop {
         let mut grid: [Option<S>; GRID] = Default::default();
         let mut took: Vec<(usize, u32)> = Vec::new();
@@ -170,11 +179,20 @@ mod tests {
     #[test]
     fn an_ingredient_becomes_the_right_ghost() {
         assert_eq!(ghost_for(&[]), Ghost::Empty);
-        assert_eq!(ghost_for(&["minecraft:stick".into()]), Ghost::Item("minecraft:stick".into()));
-        assert_eq!(ghost_for(&["#minecraft:planks".into()]), Ghost::Tag("minecraft:planks".into()));
+        assert_eq!(
+            ghost_for(&["minecraft:stick".into()]),
+            Ghost::Item("minecraft:stick".into())
+        );
+        assert_eq!(
+            ghost_for(&["#minecraft:planks".into()]),
+            Ghost::Tag("minecraft:planks".into())
+        );
         assert_eq!(
             ghost_for(&["minecraft:a".into(), "#minecraft:b".into()]),
-            Ghost::List(vec![Ghost::Item("minecraft:a".into()), Ghost::Tag("minecraft:b".into())])
+            Ghost::List(vec![
+                Ghost::Item("minecraft:a".into()),
+                Ghost::Tag("minecraft:b".into())
+            ])
         );
         let many: Vec<String> = (0..19).map(|n| format!("minecraft:i{n}")).collect();
         assert_eq!(ghost_for(&many), Ghost::Empty);
@@ -213,16 +231,35 @@ mod tests {
     }
 
     fn carried(list: &[(&'static str, u32)]) -> Vec<Carried<&'static str>> {
-        list.iter().map(|(stack, count)| Carried { stack: *stack, count: *count }).collect()
+        list.iter()
+            .map(|(stack, count)| Carried {
+                stack: *stack,
+                count: *count,
+            })
+            .collect()
     }
 
     #[test]
     fn one_craft_takes_one_of_each_ingredient() {
-        let wanted = requests([Some("plank"), None, None, Some("plank"), None, None, None, None, None]);
+        let wanted = requests([
+            Some("plank"),
+            None,
+            None,
+            Some("plank"),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]);
         let inventory = carried(&[("dirt", 5), ("plank", 3)]);
-        let session = craft(&wanted, &inventory, false, &mut |want, have| want == have, &mut |grid| {
-            (grid.iter().flatten().count() == 2).then_some(4)
-        });
+        let session = craft(
+            &wanted,
+            &inventory,
+            false,
+            &mut |want, have| want == have,
+            &mut |grid| (grid.iter().flatten().count() == 2).then_some(4),
+        );
         assert_eq!(session.crafted, 4);
         assert_eq!(session.taken, vec![(1, 2)]);
         assert_eq!(session.grids.len(), 1);
@@ -231,9 +268,21 @@ mod tests {
 
     #[test]
     fn sneaking_crafts_until_the_ingredients_run_out() {
-        let wanted = requests([Some("plank"), Some("plank"), None, None, None, None, None, None, None]);
+        let wanted = requests([
+            Some("plank"),
+            Some("plank"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]);
         let inventory = carried(&[("plank", 5)]);
-        let session = craft(&wanted, &inventory, true, &mut |a, b| a == b, &mut |_| Some(1));
+        let session = craft(&wanted, &inventory, true, &mut |a, b| a == b, &mut |_| {
+            Some(1)
+        });
         // Two planks a craft: two crafts, the fifth plank is left over.
         assert_eq!(session.crafted, 2);
         assert_eq!(session.taken, vec![(0, 4)]);
@@ -242,9 +291,21 @@ mod tests {
 
     #[test]
     fn a_missing_ingredient_takes_nothing_and_says_which() {
-        let wanted = requests([Some("plank"), Some("stick"), None, None, None, None, None, None, None]);
+        let wanted = requests([
+            Some("plank"),
+            Some("stick"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]);
         let inventory = carried(&[("plank", 9)]);
-        let session = craft(&wanted, &inventory, false, &mut |a, b| a == b, &mut |_| Some(1));
+        let session = craft(&wanted, &inventory, false, &mut |a, b| a == b, &mut |_| {
+            Some(1)
+        });
         assert_eq!(session.crafted, 0);
         assert!(session.taken.is_empty());
         assert_eq!(session.missing, Some(1));
@@ -252,9 +313,21 @@ mod tests {
 
     #[test]
     fn a_grid_that_makes_nothing_takes_nothing() {
-        let wanted = requests([Some("plank"), None, None, None, None, None, None, None, None]);
+        let wanted = requests([
+            Some("plank"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]);
         let inventory = carried(&[("plank", 9)]);
-        let session = craft(&wanted, &inventory, false, &mut |a, b| a == b, &mut |_| None);
+        let session = craft(&wanted, &inventory, false, &mut |a, b| a == b, &mut |_| {
+            None
+        });
         assert_eq!(session.crafted, 0);
         assert!(session.taken.is_empty());
     }
@@ -263,7 +336,9 @@ mod tests {
     fn sixty_four_items_at_most_come_out_of_one_click() {
         let wanted = requests([Some("log"), None, None, None, None, None, None, None, None]);
         let inventory = carried(&[("log", 100)]);
-        let session = craft(&wanted, &inventory, true, &mut |a, b| a == b, &mut |_| Some(4));
+        let session = craft(&wanted, &inventory, true, &mut |a, b| a == b, &mut |_| {
+            Some(4)
+        });
         assert_eq!(session.crafted, 64);
         assert_eq!(session.grids.len(), 16);
         assert_eq!(session.taken, vec![(0, 16)]);

@@ -15,12 +15,12 @@
 //!   (`IWrenchable.getRotatedBlockState`: it has a horizontal `facing`).
 //! - The Encased Fluid Pipe is in `smart_fluid_pipe_encased.rs`.
 
-use create_kinetics::rules::smart_fluid_pipe::{self as rules, Face};
-use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntityEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
     PlaceBlockEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::smart_fluid_pipe::{self as rules, Face};
+use create_kinetics::{Axis, Dir};
 
 use super::chute_inv::{self as inv, Filter};
 use super::fluids::{FILTER_FLUID, SMART_FLUID_PIPE};
@@ -47,7 +47,10 @@ fn clockwise(facing: Dir) -> Dir {
 /// Sets the filter of the pipe at `pos` (`FilteringBehaviour.setFilter`, from the filter slot's value box,
 /// `value_box.rs`): `after` is the item, `None` clears it. Also saves the fluid it stands for.
 pub(super) fn set_filter(host: &mut dyn Host, pos: [i32; 3], after: Option<ItemStack>) {
-    let Some(entity) = host.mod_block_entity(pos).filter(|e| e.id == SMART_FLUID_PIPE) else {
+    let Some(entity) = host
+        .mod_block_entity(pos)
+        .filter(|e| e.id == SMART_FLUID_PIPE)
+    else {
         return;
     };
     let before = inv::filter_of(&entity.nbt).item;
@@ -63,7 +66,13 @@ pub(super) fn set_filter(host: &mut dyn Host, pos: [i32; 3], after: Option<ItemS
     if after != before {
         host.change_mod_block_entity(pos, &mut |entity| {
             let amount = inv::filter_of(&entity.nbt).amount;
-            inv::write_filter(&mut entity.nbt, &Filter { item: after.clone(), amount });
+            inv::write_filter(
+                &mut entity.nbt,
+                &Filter {
+                    item: after.clone(),
+                    amount,
+                },
+            );
             match &fluid {
                 Some(fluid) => {
                     let tag = Tag::String(fluid.as_deref().unwrap_or("").into());
@@ -102,7 +111,9 @@ impl Hooks for SmartPipes {
         let order = rules::nearest_looking(context.yaw, context.pitch);
         let (face, facing) = rules::placement(&order, rules::horizontal_direction(context.yaw));
         let state = level.state_with_property(event.state, "face", face.name())?;
-        level.state_with_property(state, "facing", facing.name()).map(Some)
+        level
+            .state_with_property(state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `SmartFluidPipeBlock.getStateForPlacement`'s search for a neighbouring pipe, tank or pump.
@@ -114,7 +125,10 @@ impl Hooks for SmartPipes {
         let Some(player) = host.acting_player() else {
             return;
         };
-        let face = host.block_property(pos, "face").as_deref().and_then(Face::from_name);
+        let face = host
+            .block_property(pos, "face")
+            .as_deref()
+            .and_then(Face::from_name);
         let facing = util::facing(&*host, pos, "facing");
         let (Some(face), Some(facing)) = (face, facing) else {
             return;

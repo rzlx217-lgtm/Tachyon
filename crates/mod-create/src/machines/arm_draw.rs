@@ -3,8 +3,8 @@
 //! transforms `ArmRenderer` uses, with the held item in the claw. The angles are
 //! `create_kinetics::rules::arm::pose` (and `rave`) of the saved movement at the frame's time.
 
+use crate::compat::{BlockEntityDraw, BlockEntitySubmitEvent, DisplayContext, Hooks, Host};
 use create_kinetics::rules::arm::{self as rules, Phase};
-use crate::compat::{BlockEntityDraw, BlockEntitySubmitEvent, DisplayContext, Host, Hooks};
 
 use super::arm::{GOGGLES, HELD, MODEL_COG, MODELS, read_saved};
 use crate::{kinetic, util};
@@ -50,7 +50,13 @@ pub(super) fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
 
     // `ArmRenderer.renderSafe`: where the arm is, and in what colour.
     let dancing = saved.arm.phase == Phase::Dancing && speed != 0.0;
-    let progress = rules::progress_at(saved.start, saved.since, speed, draw.game_time, draw.partial);
+    let progress = rules::progress_at(
+        saved.start,
+        saved.since,
+        speed,
+        draw.game_time,
+        draw.partial,
+    );
     // A Ponder scene's `instructArm` hands over the angles itself (`rules::ponder_arm`).
     let scripted = super::arm::floats_of(nbt, crate::ponder::ARM_ANGLES);
     let (angles, colour) = if let Some(angles) = scripted {
@@ -60,7 +66,10 @@ pub(super) fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         let salt = (event.pos[0] * 31 + event.pos[1] * 17 + event.pos[2] * 7) % 64;
         rules::rave(time, salt, draw.game_time)
     } else {
-        (rules::render_angles(rules::pose(progress, &saved.motion)), WHITE)
+        (
+            rules::render_angles(rules::pose(progress, &saved.motion)),
+            WHITE,
+        )
     };
     let [base, lower, upper, head] = angles;
 
@@ -94,7 +103,9 @@ pub(super) fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         draw.rotate_about(Z, 180.0, ORIGIN);
     }
 
-    let is_block_item = held.as_ref().is_some_and(|s| host.default_state(&s.item).is_some());
+    let is_block_item = held
+        .as_ref()
+        .is_some_and(|s| host.default_state(&s.item).is_some());
     for flip in [1, -1] {
         draw.push();
         draw.translate(rules::claw_offset(held.is_some(), is_block_item, flip));
@@ -113,7 +124,12 @@ pub(super) fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
 }
 
 /// The item in the claw: turned flat, below the claw, scaled (`ArmRenderer`'s item transform).
-fn draw_held(host: &dyn Host, draw: &mut BlockEntityDraw, stack: &crate::compat::ItemStack, is_block_item: bool) {
+fn draw_held(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    stack: &crate::compat::ItemStack,
+    is_block_item: bool,
+) {
     let (scale, down) = rules::held_item_fit(is_block_item);
     draw.push();
     draw.rotate_about(X, 90.0, ORIGIN);

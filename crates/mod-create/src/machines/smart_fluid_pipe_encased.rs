@@ -12,8 +12,8 @@
 //! - Structure rotation and mirroring (`FluidPipeBlockRotation`) are not ported (nothing places
 //!   structures), and no waterlogging.
 
-use create_kinetics::Dir;
 use crate::compat::{Flow, Hooks, Host, UseItemOnEvent};
+use create_kinetics::Dir;
 
 use super::fluids::{ENCASED_FLUID_PIPE, FLUID_PIPE};
 use crate::util;
@@ -58,7 +58,13 @@ impl Hooks for Encased {
         if block == FLUID_PIPE && item == COPPER_CASING {
             if become_block(host, pos, ENCASED_FLUID_PIPE) {
                 // `playEncaseSound`: the new block's place sound at `(volume + 1) / 2`, pitch * 0.8.
-                host.play_sound("minecraft:block.copper.place", util::centre(pos), 4, 1.0, 0.8);
+                host.play_sound(
+                    "minecraft:block.copper.place",
+                    util::centre(pos),
+                    4,
+                    1.0,
+                    0.8,
+                );
             }
             return Flow::Cancel;
         }

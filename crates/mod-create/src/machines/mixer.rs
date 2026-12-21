@@ -19,15 +19,13 @@
 //! - The block entity keeps its `Running` and `Ticks` keys; clients also get `Since`, the game time
 //!   `Ticks` was true at, and move the head on from there.
 
-use create_kinetics::rules::mixer::{
-    self as rules, BOTTOM, IMPACT, POLL, Mixer,
-};
-use create_kinetics::{Axis, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, Hooks,
     Host, StandaloneModelsEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::mixer::{self as rules, BOTTOM, IMPACT, Mixer, POLL};
+use create_kinetics::{Axis, Kind, Node};
 
 use super::basin::{self, Kind as RecipeKind};
 use crate::{kinetic, util};
@@ -127,7 +125,10 @@ impl Hooks for MechanicalMixer {
             return;
         }
         let pos = event.pos;
-        let Some((rpm, speed_changed)) = self.0.or_else(|| kinetic::tick(host, pos, event.entity, node())) else {
+        let Some((rpm, speed_changed)) = self
+            .0
+            .or_else(|| kinetic::tick(host, pos, event.entity, node()))
+        else {
             return; // The network jammed and the block broke.
         };
         let basin = [pos[0], pos[1] - 2, pos[2]];
@@ -142,7 +143,10 @@ impl Hooks for MechanicalMixer {
         if flagged || (mixer.running && !basin::is_basin(host, basin)) {
             mixer.basin_removed();
             if flagged {
-                event.entity.nbt.insert(basin::OPERATOR_FLAG.into(), Tag::Byte(0));
+                event
+                    .entity
+                    .nbt
+                    .insert(basin::OPERATOR_FLAG.into(), Tag::Byte(0));
             }
             write(event.entity, old, mixer, now);
             host.block_entity_sync(pos);
@@ -164,7 +168,10 @@ impl Hooks for MechanicalMixer {
                 if let Some(signature) = seen
                     && (kept != Some(signature) || tick)
                 {
-                    event.entity.nbt.insert(SIGNATURE.into(), Tag::Long(signature as i64));
+                    event
+                        .entity
+                        .nbt
+                        .insert(SIGNATURE.into(), Tag::Long(signature as i64));
                     recheck = true;
                 }
             }
@@ -172,9 +179,19 @@ impl Hooks for MechanicalMixer {
         // `updateBasin`: a basin whose contents a recipe takes starts the head.
         if recheck {
             recheck = false;
-            if rules::speed_fulfilled(rpm) && rpm != 0.0 && !mixer.running && basin::can_continue(host, basin) {
-                if let Some(found) = basin::matching(host, basin, RecipeKind::Mixing).into_iter().next() {
-                    event.entity.nbt.insert(RECIPE.into(), Tag::String(found.id.as_str().into()));
+            if rules::speed_fulfilled(rpm)
+                && rpm != 0.0
+                && !mixer.running
+                && basin::can_continue(host, basin)
+            {
+                if let Some(found) = basin::matching(host, basin, RecipeKind::Mixing)
+                    .into_iter()
+                    .next()
+                {
+                    event
+                        .entity
+                        .nbt
+                        .insert(RECIPE.into(), Tag::String(found.id.as_str().into()));
                     mixer.start();
                     sync = true;
                 }
@@ -183,15 +200,20 @@ impl Hooks for MechanicalMixer {
 
         // The cycle.
         let id = recipe_id(&event.entity.nbt);
-        let duration = if mixer.running && mixer.running_ticks == BOTTOM && mixer.processing_ticks < 0 {
-            id.as_deref()
-                .and_then(|id| basin::recipe_by_id(host, id))
-                .map_or(0, |recipe| recipe.processing_time)
-        } else {
-            0
-        };
+        let duration =
+            if mixer.running && mixer.running_ticks == BOTTOM && mixer.processing_ticks < 0 {
+                id.as_deref()
+                    .and_then(|id| basin::recipe_by_id(host, id))
+                    .map_or(0, |recipe| recipe.processing_time)
+            } else {
+                0
+            };
         // `tickAudio`: the head at the bottom mixes (every tick; every other tick when slow).
-        if rules::mixing_sound_now(rpm, mixer.running && mixer.running_ticks == rules::BOTTOM, util::game_time(host)) {
+        if rules::mixing_sound_now(
+            rpm,
+            mixer.running && mixer.running_ticks == rules::BOTTOM,
+            util::game_time(host),
+        ) {
             util::create_sound_at(host, "mixing", pos, rules::MIXING_VOLUME, 1.0);
         }
         let out = mixer.tick(rpm, duration);
@@ -219,7 +241,10 @@ impl Hooks for MechanicalMixer {
         }
 
         if recheck != util::boolean(&event.entity.nbt, RECHECK) {
-            event.entity.nbt.insert(RECHECK.into(), Tag::Byte(i8::from(recheck)));
+            event
+                .entity
+                .nbt
+                .insert(RECHECK.into(), Tag::Byte(i8::from(recheck)));
         }
         write(event.entity, old, mixer, now);
         if sync {
@@ -227,13 +252,19 @@ impl Hooks for MechanicalMixer {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if event.entity.id != ID {
             return None;
         }
         let nbt = &event.entity.nbt;
         let mut tag = kinetic::update_tag(event.entity);
-        tag.insert(RUNNING.into(), Tag::Byte(i8::from(util::boolean(nbt, RUNNING))));
+        tag.insert(
+            RUNNING.into(),
+            Tag::Byte(i8::from(util::boolean(nbt, RUNNING))),
+        );
         tag.insert(TICKS.into(), Tag::Int(util::int(nbt, TICKS)));
         tag.insert(SINCE.into(), Tag::Long(util::long(nbt, SINCE)));
         Some(tag)
@@ -252,7 +283,11 @@ impl Hooks for MechanicalMixer {
 
         // `KineticBlockEntityRenderer.getRotationOffsetForPosition`: a cog is turned 22.5 degrees
         // where the other two coordinates add up even, so neighbours mesh.
-        let phase = if (x + z).rem_euclid(2) == 0 { 22.5 } else { 0.0 };
+        let phase = if (x + z).rem_euclid(2) == 0 {
+            22.5
+        } else {
+            0.0
+        };
         let angle = crate::float(nbt, crate::ponder::ANGLE);
         crate::draw::spin(draw, [0.0, 1.0, 0.0], rpm * 0.3, phase, angle);
         host.draw_model(draw, COG, 0xFF_FFFF);
@@ -305,16 +340,21 @@ fn basin_backup() -> i64 {
 /// touched when nothing differs.
 fn write(entity: &mut crate::compat::ModBlockEntity, old: Mixer, new: Mixer, now: i64) {
     if old.running != new.running {
-        entity.nbt.insert(RUNNING.into(), Tag::Byte(i8::from(new.running)));
+        entity
+            .nbt
+            .insert(RUNNING.into(), Tag::Byte(i8::from(new.running)));
     }
     if old.running_ticks != new.running_ticks {
         entity.nbt.insert(TICKS.into(), Tag::Int(new.running_ticks));
     }
     if old.processing_ticks != new.processing_ticks {
-        entity.nbt.insert(PROCESSING.into(), Tag::Int(new.processing_ticks));
+        entity
+            .nbt
+            .insert(PROCESSING.into(), Tag::Int(new.processing_ticks));
     }
     // Clients run the head on from `Ticks` at `Since`: renew the pair when the count moved.
-    if new.running && (old.running_ticks != new.running_ticks || !old.running)
+    if new.running
+        && (old.running_ticks != new.running_ticks || !old.running)
         && util::long(&entity.nbt, SINCE) != now
     {
         entity.nbt.insert(SINCE.into(), Tag::Long(now));

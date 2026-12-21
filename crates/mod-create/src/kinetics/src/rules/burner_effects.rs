@@ -60,7 +60,11 @@ fn offset_randomly(radius: f32, next: &mut impl FnMut() -> f64) -> [f64; 3] {
 /// `Vec3.normalize`: zero when shorter than `1.0E-5`.
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if length < 1.0e-5 { [0.0; 3] } else { v.map(|c| c / length) }
+    if length < 1.0e-5 {
+        [0.0; 3]
+    } else {
+        v.map(|c| c / length)
+    }
 }
 
 fn scale(v: [f64; 3], by: f64) -> [f64; 3] {
@@ -93,17 +97,33 @@ pub fn burner_particles(
     }
     let empty = above_empty();
     if empty || int(next(), 8) == 0 {
-        out.push(Puff { fx: Fx::LargeSmoke, at: v, motion: [0.0; 3] });
+        out.push(Puff {
+            fx: Fx::LargeSmoke,
+            at: v,
+            motion: [0.0; 3],
+        });
     }
-    let y_motion = if empty { f64::from(0.0625_f32) } else { next() * f64::from(0.0125_f32) };
+    let y_motion = if empty {
+        f64::from(0.0625_f32)
+    } else {
+        next() * f64::from(0.0125_f32)
+    };
     let spread = offset_randomly(0.5, next);
     let flat = normalize([spread[0], spread[1] * f64::from(0.25_f32), spread[2]]);
     let reach = (if empty { f64::from(0.25_f32) } else { 0.5 }) + next() * f64::from(0.125_f32);
     let v2 = add(add(centre, scale(flat, reach)), [0.0, 0.5, 0.0]);
     if heat.is_at_least(HeatLevel::Seething) {
-        out.push(Puff { fx: Fx::SoulFireFlame, at: v2, motion: [0.0, y_motion, 0.0] });
+        out.push(Puff {
+            fx: Fx::SoulFireFlame,
+            at: v2,
+            motion: [0.0, y_motion, 0.0],
+        });
     } else if heat.is_at_least(HeatLevel::Fading) {
-        out.push(Puff { fx: Fx::Flame, at: v2, motion: [0.0, y_motion, 0.0] });
+        out.push(Puff {
+            fx: Fx::Flame,
+            at: v2,
+            motion: [0.0, y_motion, 0.0],
+        });
     }
     out
 }
@@ -121,7 +141,11 @@ pub fn burst(soul_flame: bool, centre: [f64; 3], next: &mut impl FnMut() -> f64)
             let reach = 0.5 + next() * f64::from(0.125_f32);
             let at = add(add(centre, scale(offset, reach)), [0.0, 0.125, 0.0]);
             Puff {
-                fx: if soul_flame { Fx::SoulFireFlame } else { Fx::Flame },
+                fx: if soul_flame {
+                    Fx::SoulFireFlame
+                } else {
+                    Fx::Flame
+                },
                 at,
                 motion: scale(offset, f64::from(1.0_f32 / 32.0)),
             }
@@ -137,14 +161,21 @@ pub const ANIMATE_TRIES: f64 = 667.0;
 /// The chance of one try landing at `d` along an axis: `nextInt(r) - nextInt(r)` is `d` with chance `(r - |d|) / r^2`.
 fn along(d: i32, range: i32) -> f64 {
     let d = d.abs();
-    if d >= range { 0.0 } else { f64::from(range - d) / f64::from(range * range) }
+    if d >= range {
+        0.0
+    } else {
+        f64::from(range - d) / f64::from(range * range)
+    }
 }
 
 /// How many times `ClientLevel.animateTick` asks the block `offset` blocks from the player (the block the player is in is
 /// `[0, 0, 0]`) to animate in one client tick, on average: `667` tries of each range, each landing at
 /// `player + nextInt(r) - nextInt(r)` on every axis.
 pub fn animate_chance(offset: [i32; 3]) -> f64 {
-    [16, 32].into_iter().map(|range| ANIMATE_TRIES * offset.iter().map(|d| along(*d, range)).product::<f64>()).sum()
+    [16, 32]
+        .into_iter()
+        .map(|range| ANIMATE_TRIES * offset.iter().map(|d| along(*d, range)).product::<f64>())
+        .sum()
 }
 
 /// How many animate calls a block gets this tick, from the expected count and one roll (the count is below one for every
@@ -187,7 +218,11 @@ pub fn lit_animate(soul: bool, pos: [i32; 3], next: &mut impl FnMut() -> f64) ->
     let sz = sz * sign(next());
     puffs.push(Puff {
         fx: Fx::LargeSmoke,
-        at: [f64::from(x) + 0.5 + sx, f64::from(y) + y1 + y2, f64::from(z) + 0.5 + sz],
+        at: [
+            f64::from(x) + 0.5 + sx,
+            f64::from(y) + y1 + y2,
+            f64::from(z) + 0.5 + sz,
+        ],
         motion: [0.0, 0.07, 0.0],
     });
     let mut crackle = None;
@@ -208,7 +243,11 @@ pub fn lit_animate(soul: bool, pos: [i32; 3], next: &mut impl FnMut() -> f64) ->
             let dz = next() / 4.0;
             let dz = dz * sign(next());
             let rise = next() * 0.04 + 0.04;
-            puffs.push(Puff { fx: Fx::Soul, at: [fx + dx, fy + dy, fz + dz], motion: [0.0, rise, 0.0] });
+            puffs.push(Puff {
+                fx: Fx::Soul,
+                at: [fx + dx, fy + dy, fz + dz],
+                motion: [0.0, rise, 0.0],
+            });
         }
         return Lit { puffs, crackle };
     }
@@ -220,7 +259,11 @@ pub fn lit_animate(soul: bool, pos: [i32; 3], next: &mut impl FnMut() -> f64) ->
             let mz = f64::from(next() as f32 / 2.0);
             puffs.push(Puff {
                 fx: Fx::Lava,
-                at: [f64::from(x as f32 + 0.5), f64::from(y as f32 + 0.5), f64::from(z as f32 + 0.5)],
+                at: [
+                    f64::from(x as f32 + 0.5),
+                    f64::from(y as f32 + 0.5),
+                    f64::from(z as f32 + 0.5),
+                ],
                 motion: [mx, 5.0e-5, mz],
             });
             i += 1;
@@ -282,7 +325,12 @@ pub fn flame_scroll(heat: HeatLevel, time: f64) -> [f32; 2] {
 pub fn flame_shift(heat: HeatLevel, time: f64) -> SpriteShift {
     SpriteShift {
         source: FLAME_SPRITE.to_owned(),
-        target: if heat == HeatLevel::Seething { SUPER_FLAME_SCROLL } else { FLAME_SCROLL }.to_owned(),
+        target: if heat == HeatLevel::Seething {
+            SUPER_FLAME_SCROLL
+        } else {
+            FLAME_SCROLL
+        }
+        .to_owned(),
         scale: FLAME_SCALE,
         offset: flame_scroll(heat, time),
     }
@@ -311,7 +359,12 @@ mod tests {
     fn three_ticks_in_four_make_no_particles() {
         // The offset draws three, then `nextInt(4)` is 1.
         let mut next = script(&[0.5, 0.5, 0.5, 0.3]);
-        let out = burner_particles(HeatLevel::Kindled, [0.5; 3], || panic!("not asked"), &mut next);
+        let out = burner_particles(
+            HeatLevel::Kindled,
+            [0.5; 3],
+            || panic!("not asked"),
+            &mut next,
+        );
         assert!(out.is_empty());
     }
 
@@ -344,9 +397,25 @@ mod tests {
 
     #[test]
     fn a_seething_burner_throws_soul_flames_and_a_smouldering_one_only_smoke() {
-        let run = |heat| burner_particles(heat, [0.5; 3], || true, &mut script(&[0.5, 0.5, 0.5, 0.0, 1.0]));
-        assert_eq!(run(HeatLevel::Seething).last().map(|p| p.fx), Some(Fx::SoulFireFlame));
-        assert_eq!(run(HeatLevel::Smouldering).iter().map(|p| p.fx).collect::<Vec<_>>(), vec![Fx::LargeSmoke]);
+        let run = |heat| {
+            burner_particles(
+                heat,
+                [0.5; 3],
+                || true,
+                &mut script(&[0.5, 0.5, 0.5, 0.0, 1.0]),
+            )
+        };
+        assert_eq!(
+            run(HeatLevel::Seething).last().map(|p| p.fx),
+            Some(Fx::SoulFireFlame)
+        );
+        assert_eq!(
+            run(HeatLevel::Smouldering)
+                .iter()
+                .map(|p| p.fx)
+                .collect::<Vec<_>>(),
+            vec![Fx::LargeSmoke]
+        );
     }
 
     #[test]
@@ -359,12 +428,20 @@ mod tests {
         assert_eq!(first.fx, Fx::Flame);
         let length = first.motion.iter().map(|v| v * v).sum::<f64>().sqrt();
         assert!(near(length, 1.0 / 32.0));
-        assert!(burst(true, [0.5; 3], &mut script(&[])).iter().all(|p| p.fx == Fx::SoulFireFlame));
+        assert!(
+            burst(true, [0.5; 3], &mut script(&[]))
+                .iter()
+                .all(|p| p.fx == Fx::SoulFireFlame)
+        );
     }
 
     #[test]
     fn the_burst_sits_half_a_block_out_and_an_eighth_up() {
-        let all = burst(false, [0.0; 3], &mut script(&[0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0]));
+        let all = burst(
+            false,
+            [0.0; 3],
+            &mut script(&[0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0]),
+        );
         // A zero spread has no direction: the offset is zero and the particle sits on the lift alone.
         assert_eq!(all[0].at, [0.0, 0.125, 0.0]);
         assert_eq!(all[0].motion, [0.0; 3]);
@@ -406,9 +483,13 @@ mod tests {
 
     #[test]
     fn a_burner_crackles_one_call_in_ten_while_it_has_a_blaze() {
-        assert_eq!(burner_crackle(HeatLevel::Kindled, &mut script(&[0.5])), None);
+        assert_eq!(
+            burner_crackle(HeatLevel::Kindled, &mut script(&[0.5])),
+            None
+        );
         assert_eq!(burner_crackle(HeatLevel::None, &mut script(&[0.0])), None);
-        let crackle = burner_crackle(HeatLevel::Smouldering, &mut script(&[0.05, 0.25, 0.5])).unwrap();
+        let crackle =
+            burner_crackle(HeatLevel::Smouldering, &mut script(&[0.05, 0.25, 0.5])).unwrap();
         assert!(near(f64::from(crackle.volume), 0.75));
         assert!(near(f64::from(crackle.pitch), 0.95));
     }
@@ -416,7 +497,11 @@ mod tests {
     #[test]
     fn a_lit_burner_always_smokes_and_sometimes_crackles() {
         // x: 0.3 / 3 with a plus sign; y: 0.2 + 0.4; z: 0.6 / 3 with a minus sign; `nextInt(10)` is 5: no crackle.
-        let lit = lit_animate(false, [4, 70, -2], &mut script(&[0.3, 0.1, 0.2, 0.4, 0.6, 0.9, 0.5, 0.9]));
+        let lit = lit_animate(
+            false,
+            [4, 70, -2],
+            &mut script(&[0.3, 0.1, 0.2, 0.4, 0.6, 0.9, 0.5, 0.9]),
+        );
         assert_eq!(lit.crackle, None);
         let smoke = lit.puffs[0];
         assert_eq!(smoke.fx, Fx::LargeSmoke);
@@ -424,19 +509,39 @@ mod tests {
         assert!(near(smoke.at[1], 70.0 + 0.6));
         assert!(near(smoke.at[2], -2.0 + 0.5 - 0.2));
         assert_eq!(smoke.motion, [0.0, 0.07, 0.0]);
-        let loud = lit_animate(true, [0, 0, 0], &mut script(&[0.5; 6].iter().chain(&[0.05, 0.5, 0.5]).copied().collect::<Vec<_>>()));
+        let loud = lit_animate(
+            true,
+            [0, 0, 0],
+            &mut script(
+                &[0.5; 6]
+                    .iter()
+                    .chain(&[0.05, 0.5, 0.5])
+                    .copied()
+                    .collect::<Vec<_>>(),
+            ),
+        );
         assert!(loud.crackle.is_some());
     }
 
     #[test]
     fn regular_fire_sparks_lava_and_soul_fire_sends_souls() {
         // Smoke takes six numbers, the crackle's roll one more (5: none), then `nextInt(5)` is 0.
-        let regular = lit_animate(false, [0, 0, 0], &mut script(&[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.5, 0.5, 0.5]));
+        let regular = lit_animate(
+            false,
+            [0, 0, 0],
+            &mut script(&[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.5, 0.5, 0.5]),
+        );
         let lava: Vec<_> = regular.puffs.iter().filter(|p| p.fx == Fx::Lava).collect();
         assert_eq!(lava.len(), 1);
         assert_eq!(lava[0].at, [0.5, 0.5, 0.5]);
         assert_eq!(lava[0].motion[1], 5.0e-5);
-        let soul = lit_animate(true, [0, 0, 0], &mut script(&[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]));
+        let soul = lit_animate(
+            true,
+            [0, 0, 0],
+            &mut script(&[
+                0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+            ]),
+        );
         assert!(soul.puffs.iter().any(|p| p.fx == Fx::Soul));
         assert!(soul.puffs.iter().all(|p| p.fx != Fx::Lava));
     }
@@ -447,7 +552,10 @@ mod tests {
         assert!(near(f64::from(chase_head(0.25, true, 1.0)), 0.4375));
         assert!(near(f64::from(chase_head(1.0, false, 1.0)), 0.75));
         // Two ticks at once are two single ticks.
-        assert!(near(f64::from(chase_head(0.0, true, 2.0)), f64::from(chase_head(chase_head(0.0, true, 1.0), true, 1.0))));
+        assert!(near(
+            f64::from(chase_head(0.0, true, 2.0)),
+            f64::from(chase_head(chase_head(0.0, true, 1.0), true, 1.0))
+        ));
         assert_eq!(chase_head(0.6, true, 0.0), 0.6);
     }
 
@@ -467,8 +575,14 @@ mod tests {
 
     #[test]
     fn the_flame_scrolls_faster_with_the_heat() {
-        assert!(near(f64::from(flame_speed(HeatLevel::Fading)), 1.0 / 32.0 + 2.0 / 64.0));
-        assert!(near(f64::from(flame_speed(HeatLevel::Seething)), 1.0 / 32.0 + 4.0 / 64.0));
+        assert!(near(
+            f64::from(flame_speed(HeatLevel::Fading)),
+            1.0 / 32.0 + 2.0 / 64.0
+        ));
+        assert!(near(
+            f64::from(flame_speed(HeatLevel::Seething)),
+            1.0 / 32.0 + 4.0 / 64.0
+        ));
         assert!(flame_speed(HeatLevel::Seething) > flame_speed(HeatLevel::Kindled));
     }
 
@@ -489,7 +603,10 @@ mod tests {
 
     #[test]
     fn the_superheated_flame_scrolls_over_its_own_sprite() {
-        assert_eq!(flame_shift(HeatLevel::Seething, 3.0).target, SUPER_FLAME_SCROLL);
+        assert_eq!(
+            flame_shift(HeatLevel::Seething, 3.0).target,
+            SUPER_FLAME_SCROLL
+        );
         assert_eq!(flame_shift(HeatLevel::Fading, 3.0).target, FLAME_SCROLL);
         assert_eq!(flame_shift(HeatLevel::Kindled, 3.0).source, FLAME_SPRITE);
         assert_eq!(flame_shift(HeatLevel::Kindled, 3.0).scale, FLAME_SCALE);

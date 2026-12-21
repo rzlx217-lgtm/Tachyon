@@ -8,11 +8,11 @@
 //! Known differences from Create: see `rules/repackager.rs` and `packager.rs`. Create's
 //! Repackager also reports to computers (`RepackageEvent`); there are none here.
 
+use crate::compat::{Hooks, Host, ItemStack};
 use create_kinetics::rules::package::OrderData;
 use create_kinetics::rules::packager::State;
 use create_kinetics::rules::repackager::{Fragment, Helper, OutBox};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack};
 
 use super::package as items;
 use super::packager_inv as target_inv;
@@ -30,7 +30,11 @@ pub fn hooks() -> Box<dyn Hooks> {
 /// The fragment a package is, when it carries order data.
 fn fragment_of(stack: &ItemStack) -> Option<Fragment<ItemStack>> {
     let order = items::order_of(stack)?;
-    Some(Fragment { order, address: items::address(stack), contents: items::contents_big(stack) })
+    Some(Fragment {
+        order,
+        address: items::address(stack),
+        contents: items::contents_big(stack),
+    })
 }
 
 /// The package a [`OutBox`] becomes.

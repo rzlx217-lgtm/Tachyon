@@ -17,12 +17,12 @@
 //! - A mob keeps its `setNoActionTime(20)` and `hurtMarked` behaviour only as far as turning its
 //!   body, head and yaw goes: Horizon has no call to hold its AI idle.
 
-use create_kinetics::rules::turntable as rules;
-use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host, UseItemOnEvent,
 };
+use create_kinetics::rules::turntable as rules;
+use create_kinetics::{Dir, Kind, Node};
 
 use crate::{kinetic, util};
 
@@ -83,7 +83,8 @@ fn turn_entities(host: &mut dyn Host, pos: [i32; 3], rpm: f32) {
         if kind == PLAYER {
             // `TurntableHandler.gameRenderFrame`: full speed near the middle, fading to nothing a
             // half block out.
-            let from_centre = ((position[0] - x - 0.5).powi(2) + (position[2] - z - 0.5).powi(2)).sqrt();
+            let from_centre =
+                ((position[0] - x - 0.5).powi(2) + (position[2] - z - 0.5).powi(2)).sqrt();
             if from_centre > 0.25 {
                 speed *= ((0.5 - from_centre) * 2.0).clamp(0.0, 1.0) as f32;
             }
@@ -136,7 +137,10 @@ impl Hooks for Turntable {
         turn_entities(host, event.pos, rpm);
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == ID).then(|| kinetic::update_tag(event.entity))
     }
 

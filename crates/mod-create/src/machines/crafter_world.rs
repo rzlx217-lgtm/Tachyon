@@ -14,11 +14,11 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 use create_kinetics::rules::crafter::{self as rules, Input, Inputs, Pointing};
 use create_kinetics::rules::crafter_grid::{Crafter, Effect, Env, Grid, Phase, Sound, World};
 use create_kinetics::rules::crafter_recipes::crafting_remainder;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 
 use super::{chute_inv, crafter_recipes};
 use crate::{belt, kinetic, util};
@@ -76,7 +76,9 @@ pub fn grid_tag(grid: &Grid<ItemStack>) -> Tag {
             let mut entry = Compound::new();
             entry.insert("x".into(), Tag::Int(*x));
             entry.insert("y".into(), Tag::Int(*y));
-            let item = stack.as_ref().map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag);
+            let item = stack
+                .as_ref()
+                .map_or_else(|| Tag::Compound(Compound::new()), util::stack_tag);
             entry.insert("item".into(), item);
             Tag::Compound(entry)
         })
@@ -94,7 +96,8 @@ pub fn read_grid(nbt: &Compound, key: &str) -> Grid<ItemStack> {
     {
         for entry in list {
             let cell = (int_of(entry.get("x")), int_of(entry.get("y")));
-            grid.cells.insert(cell, entry.get("item").and_then(util::stack_of));
+            grid.cells
+                .insert(cell, entry.get("item").and_then(util::stack_of));
         }
     }
     grid
@@ -112,7 +115,11 @@ pub fn read_input(nbt: &Compound) -> Input {
             .collect(),
         _ => Vec::new(),
     };
-    Input { controller: util::boolean(tag, "Controller"), data }.or_reset()
+    Input {
+        controller: util::boolean(tag, "Controller"),
+        data,
+    }
+    .or_reset()
 }
 
 /// `ConnectedInput.write`.
@@ -154,7 +161,11 @@ pub fn read(host: &dyn Host, pos: Pos, entity: &ModBlockEntity) -> Option<Crafte
         grid: read_grid(nbt, GROUPED),
         before_craft: read_grid(nbt, BEFORE),
         speed: kinetic::speed(entity),
-        was_powered: if util::has(nbt, POWERED) { util::boolean(nbt, POWERED) } else { true },
+        was_powered: if util::has(nbt, POWERED) {
+            util::boolean(nbt, POWERED)
+        } else {
+            true
+        },
     })
 }
 
@@ -173,22 +184,32 @@ pub fn write(
         || old.slot != new.slot
         || old.covered != new.covered;
     if old.phase != new.phase {
-        entity.nbt.insert(PHASE.into(), Tag::String(new.phase.name().into()));
+        entity
+            .nbt
+            .insert(PHASE.into(), Tag::String(new.phase.name().into()));
     }
     if old.count_down != new.count_down {
-        entity.nbt.insert(COUNT_DOWN.into(), Tag::Int(new.count_down));
+        entity
+            .nbt
+            .insert(COUNT_DOWN.into(), Tag::Int(new.count_down));
     }
     if old.covered != new.covered {
-        entity.nbt.insert(COVERED.into(), Tag::Byte(i8::from(new.covered)));
+        entity
+            .nbt
+            .insert(COVERED.into(), Tag::Byte(i8::from(new.covered)));
     }
     if old.grid != new.grid {
         entity.nbt.insert(GROUPED.into(), grid_tag(&new.grid));
     }
     if old.before_craft != new.before_craft {
-        entity.nbt.insert(BEFORE.into(), grid_tag(&new.before_craft));
+        entity
+            .nbt
+            .insert(BEFORE.into(), grid_tag(&new.before_craft));
     }
     if old.was_powered != new.was_powered {
-        entity.nbt.insert(POWERED.into(), Tag::Byte(i8::from(new.was_powered)));
+        entity
+            .nbt
+            .insert(POWERED.into(), Tag::Byte(i8::from(new.was_powered)));
     }
     if old.slot != new.slot {
         if entity.items.is_empty() {
@@ -243,13 +264,19 @@ pub fn gather(host: &dyn Host, pos: Pos, own: &ModBlockEntity) -> Option<Snapsho
             }
         }
     }
-    found.contains_key(&pos).then(|| Snapshot { original: found.clone(), world: World::new(found) })
+    found.contains_key(&pos).then(|| Snapshot {
+        original: found.clone(),
+        world: World::new(found),
+    })
 }
 
 /// A snapshot of one crafter alone, for a step that needs nothing of its neighbours.
 pub fn alone(pos: Pos, crafter: Crafter<ItemStack>) -> Snapshot {
     let found = BTreeMap::from([(pos, crafter)]);
-    Snapshot { original: found.clone(), world: World::new(found) }
+    Snapshot {
+        original: found.clone(),
+        world: World::new(found),
+    }
 }
 
 /// [`gather`] for a crafter that isn't in its own tick.
@@ -267,7 +294,8 @@ pub fn commit(
 ) {
     let now = util::game_time(&*host);
     for pos in &snapshot.world.changed {
-        let (Some(old), Some(new)) = (snapshot.original.get(pos), snapshot.world.crafters.get(pos)) else {
+        let (Some(old), Some(new)) = (snapshot.original.get(pos), snapshot.world.crafters.get(pos))
+        else {
             continue;
         };
         if old == new {
@@ -292,7 +320,10 @@ pub fn commit(
 /// Whether the crafter in its own tick has something a client should see (the glue syncs it
 /// from the tick).
 pub fn own_visible(snapshot: &Snapshot, pos: Pos) -> bool {
-    match (snapshot.original.get(&pos), snapshot.world.crafters.get(&pos)) {
+    match (
+        snapshot.original.get(&pos),
+        snapshot.world.crafters.get(&pos),
+    ) {
         (Some(old), Some(new)) => {
             old.phase != new.phase
                 || old.grid != new.grid
@@ -340,12 +371,14 @@ impl Env<ItemStack> for GameEnv<'_> {
     }
 
     fn has_inventory(&mut self, pos: Pos) -> bool {
-        self.aim(pos).is_some_and(|(target, _)| chute_inv::is_inventory(self.host, target))
+        self.aim(pos)
+            .is_some_and(|(target, _)| chute_inv::is_inventory(self.host, target))
     }
 
     fn targeting_belt(&mut self, pos: Pos) -> bool {
-        self.aim(pos)
-            .is_some_and(|(target, dir)| belt::can_insert_from_side(&*self.host, target, dir) == Some(true))
+        self.aim(pos).is_some_and(|(target, dir)| {
+            belt::can_insert_from_side(&*self.host, target, dir) == Some(true)
+        })
     }
 
     /// `behaviour.handleInsertion(stack, face, false)` for a belt-like input, else
@@ -369,7 +402,11 @@ impl Env<ItemStack> for GameEnv<'_> {
 }
 
 /// Plays and drops what a step did (`AllSoundEvents.CRAFTER_CLICK`, `CRAFTER_CRAFT`, `dropItem`).
-pub fn apply_effects(host: &mut dyn Host, world: &World<ItemStack>, effects: Vec<Effect<ItemStack>>) {
+pub fn apply_effects(
+    host: &mut dyn Host,
+    world: &World<ItemStack>,
+    effects: Vec<Effect<ItemStack>>,
+) {
     for effect in effects {
         match effect {
             Effect::Sound(pos, Sound::Click(pitch)) => {
@@ -380,7 +417,10 @@ pub fn apply_effects(host: &mut dyn Host, world: &World<ItemStack>, effects: Vec
             }
             Effect::Drop(pos, stack) => {
                 // `eject`: 0.75 out of the front.
-                let front = world.crafters.get(&pos).map_or([0; 3], |c| c.facing.normal());
+                let front = world
+                    .crafters
+                    .get(&pos)
+                    .map_or([0; 3], |c| c.facing.normal());
                 let at = [0, 1, 2].map(|i| f64::from(pos[i]) + 0.5 + f64::from(front[i]) * 0.75);
                 util::spawn_item(host, at, &stack, [0.0; 3], 10);
             }
@@ -450,7 +490,12 @@ pub fn handler_slots(host: &dyn Host, pos: Pos) -> usize {
 /// item into each crafter in turn that is idle, uncovered and empty. What is left of `stack`
 /// (count 0 when all went in). The grid starts when this fills it
 /// (`whenContentsChanged`).
-pub fn handler_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool) -> ItemStack {
+pub fn handler_insert(
+    host: &mut dyn Host,
+    pos: Pos,
+    stack: &ItemStack,
+    simulate: bool,
+) -> ItemStack {
     let mut rest = stack.clone();
     let mut one = stack.clone();
     one.count = 1;
@@ -475,7 +520,13 @@ pub fn handler_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate
             });
             host.block_entity_sync(member);
             // `ITEM_FRAME_ADD_ITEM`, quietly.
-            host.play_sound("minecraft:entity.item_frame.add_item", util::centre(member), BLOCKS, 0.25, 0.5);
+            host.play_sound(
+                "minecraft:entity.item_frame.add_item",
+                util::centre(member),
+                BLOCKS,
+                0.25,
+                0.5,
+            );
             last = Some(member);
         }
         rest.count -= 1;
@@ -488,7 +539,12 @@ pub fn handler_insert(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate
 
 /// The arm's `extractItem(slot, amount, simulate)` on the grid (`allowExtraction` for the arm
 /// only): the item of the `slot`th crafter.
-pub fn handler_extract(host: &mut dyn Host, pos: Pos, slot: usize, simulate: bool) -> Option<ItemStack> {
+pub fn handler_extract(
+    host: &mut dyn Host,
+    pos: Pos,
+    slot: usize,
+    simulate: bool,
+) -> Option<ItemStack> {
     let member = *members(&*host, pos).get(slot)?;
     let stack = slot_of(&host.mod_block_entity(member)?)?;
     if !simulate {
@@ -508,7 +564,9 @@ pub fn handler_extract(host: &mut dyn Host, pos: Pos, slot: usize, simulate: boo
 /// parts them if they are one group.
 pub fn toggle_connection(host: &mut dyn Host, pos: Pos, other: Pos) {
     let read_one = |host: &dyn Host, p: Pos| {
-        (host.block(p) == ID).then(|| host.mod_block_entity(p).map(|e| read_input(&e.nbt))).flatten()
+        (host.block(p) == ID)
+            .then(|| host.mod_block_entity(p).map(|e| read_input(&e.nbt)))
+            .flatten()
     };
     let touched = rules::touched(&|p| read_one(&*host, p), pos, other);
     let mut inputs: Inputs = touched

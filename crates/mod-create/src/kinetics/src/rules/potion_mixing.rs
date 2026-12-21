@@ -33,7 +33,11 @@ pub const ALLOW_BREWING_IN_MIXER: bool = true;
 /// The amount of every brewing mix (`PotionMixingRecipes.createRecipe` is given 1000 mB stacks).
 pub const AMOUNT: i32 = 1000;
 /// `PotionMixingRecipes.SUPPORTED_CONTAINERS`.
-pub const CONTAINERS: [&str; 3] = ["minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion"];
+pub const CONTAINERS: [&str; 3] = [
+    "minecraft:potion",
+    "minecraft:splash_potion",
+    "minecraft:lingering_potion",
+];
 
 /// `Potions` of 1.21, in registration order (what `Registries.POTION.listElements()` gives).
 pub const POTIONS: [&str; 46] = [
@@ -139,11 +143,19 @@ pub fn mixes(brews: &[Brew]) -> Vec<Mix> {
         if brew.reagent.is_empty() {
             continue;
         }
-        let from_containers: Vec<&String> = brew.input_items.iter().filter(|i| is_container(i)).collect();
+        let from_containers: Vec<&String> = brew
+            .input_items
+            .iter()
+            .filter(|i| is_container(i))
+            .collect();
         if !is_container(&brew.output_item) && from_containers.is_empty() {
             continue;
         }
-        for item in from_containers.iter().map(|s| s.as_str()).chain(std::iter::once(brew.output_item.as_str())) {
+        for item in from_containers
+            .iter()
+            .map(|s| s.as_str())
+            .chain(std::iter::once(brew.output_item.as_str()))
+        {
             if let Some(known) = CONTAINERS.iter().find(|c| **c == item)
                 && !containers.contains(known)
             {
@@ -164,7 +176,11 @@ pub fn mixes(brews: &[Brew]) -> Vec<Mix> {
             (None, None) if is_container(&brew.output_item) => {
                 for from in &from_containers {
                     if **from != brew.output_item {
-                        let mix = ((*from).clone(), brew.reagent.clone(), brew.output_item.clone());
+                        let mix = (
+                            (*from).clone(),
+                            brew.reagent.clone(),
+                            brew.output_item.clone(),
+                        );
                         if !container_mixes.contains(&mix) {
                             container_mixes.push(mix);
                         }
@@ -175,15 +191,26 @@ pub fn mixes(brews: &[Brew]) -> Vec<Mix> {
         }
     }
     // `allowedSupportedContainers` keeps `SUPPORTED_CONTAINERS`' order.
-    let allowed: Vec<&str> = CONTAINERS.iter().copied().filter(|c| containers.contains(c)).collect();
+    let allowed: Vec<&str> = CONTAINERS
+        .iter()
+        .copied()
+        .filter(|c| containers.contains(c))
+        .collect();
     let mut out = Vec::new();
     let mut index = 0;
     let mut push = |out: &mut Vec<Mix>, reagent: &[String], from: String, to: String| {
-        out.push(Mix { id: format!("create:potion_mixing_vanilla_{index}"), reagent: reagent.to_vec(), from, to });
+        out.push(Mix {
+            id: format!("create:potion_mixing_vanilla_{index}"),
+            reagent: reagent.to_vec(),
+            from,
+            to,
+        });
         index += 1;
     };
     for container in &allowed {
-        let Some(bottle) = bottle_of(container) else { continue };
+        let Some(bottle) = bottle_of(container) else {
+            continue;
+        };
         for (from, reagent, to) in &potion_mixes {
             push(
                 &mut out,
@@ -197,7 +224,9 @@ pub fn mixes(brews: &[Brew]) -> Vec<Mix> {
         if !allowed.contains(&from.as_str()) || !allowed.contains(&to.as_str()) {
             continue;
         }
-        let (Some(from_bottle), Some(to_bottle)) = (bottle_of(from), bottle_of(to)) else { continue };
+        let (Some(from_bottle), Some(to_bottle)) = (bottle_of(from), bottle_of(to)) else {
+            continue;
+        };
         for potion in &potions {
             push(
                 &mut out,
@@ -252,12 +281,27 @@ mod tests {
     fn a_potion_mix_runs_for_every_container_in_order() {
         let found = mixes(&[awkward(), gunpowder(), dragons_breath()]);
         assert_eq!(found[0].id, "create:potion_mixing_vanilla_0");
-        assert_eq!(found[0].from, "minecraft:water", "a regular bottle of water is plain water");
-        assert_eq!(found[0].to, "create:potion[bottle=regular,potion=minecraft:awkward]");
+        assert_eq!(
+            found[0].from, "minecraft:water",
+            "a regular bottle of water is plain water"
+        );
+        assert_eq!(
+            found[0].to,
+            "create:potion[bottle=regular,potion=minecraft:awkward]"
+        );
         assert_eq!(found[0].reagent, s(&["minecraft:nether_wart"]));
-        assert_eq!(found[1].from, "create:potion[bottle=splash,potion=minecraft:water]");
-        assert_eq!(found[1].to, "create:potion[bottle=splash,potion=minecraft:awkward]");
-        assert_eq!(found[2].from, "create:potion[bottle=lingering,potion=minecraft:water]");
+        assert_eq!(
+            found[1].from,
+            "create:potion[bottle=splash,potion=minecraft:water]"
+        );
+        assert_eq!(
+            found[1].to,
+            "create:potion[bottle=splash,potion=minecraft:awkward]"
+        );
+        assert_eq!(
+            found[2].from,
+            "create:potion[bottle=lingering,potion=minecraft:water]"
+        );
         assert_eq!(found[2].id, "create:potion_mixing_vanilla_2");
     }
 
@@ -269,19 +313,32 @@ mod tests {
         assert_eq!(first.id, "create:potion_mixing_vanilla_3");
         assert_eq!(first.reagent, s(&["minecraft:gunpowder"]));
         assert_eq!(first.from, "minecraft:water");
-        assert_eq!(first.to, "create:potion[bottle=splash,potion=minecraft:water]");
+        assert_eq!(
+            first.to,
+            "create:potion[bottle=splash,potion=minecraft:water]"
+        );
         assert_eq!(found.len(), 3 + 2 * POTIONS.len());
         let last = found.last().unwrap();
         assert_eq!(last.reagent, s(&["minecraft:dragon_breath"]));
-        assert_eq!(last.from, "create:potion[bottle=splash,potion=minecraft:infested]");
-        assert_eq!(last.to, "create:potion[bottle=lingering,potion=minecraft:infested]");
+        assert_eq!(
+            last.from,
+            "create:potion[bottle=splash,potion=minecraft:infested]"
+        );
+        assert_eq!(
+            last.to,
+            "create:potion[bottle=lingering,potion=minecraft:infested]"
+        );
     }
 
     #[test]
     fn a_split_potion_mix_is_one_mix_and_unreadable_recipes_make_none() {
         let again = awkward();
         let found = mixes(&[awkward(), again]);
-        assert_eq!(found.len(), 1, "the same mix twice is one, over the one container the data names");
+        assert_eq!(
+            found.len(),
+            1,
+            "the same mix twice is one, over the one container the data names"
+        );
         let not_a_brew = Brew {
             input_items: s(&["minecraft:stick"]),
             input_potions: None,
@@ -295,9 +352,15 @@ mod tests {
 
     #[test]
     fn a_potion_the_data_names_joins_the_registry() {
-        let modded = Brew { output_potion: Some("example:glow".into()), ..awkward() };
+        let modded = Brew {
+            output_potion: Some("example:glow".into()),
+            ..awkward()
+        };
         let found = mixes(&[modded, gunpowder()]);
         assert_eq!(found.len(), 2 + POTIONS.len() + 1);
-        assert_eq!(found.last().unwrap().to, "create:potion[bottle=splash,potion=example:glow]");
+        assert_eq!(
+            found.last().unwrap().to,
+            "create:potion[bottle=splash,potion=example:glow]"
+        );
     }
 }

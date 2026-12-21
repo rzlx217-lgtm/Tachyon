@@ -10,8 +10,8 @@
 //! A game shows each press at work with its head going down and up by the
 //! same cycle, run on its own from when the press began (`PressHeads`).
 use super::super::Game;
-use super::kinetic::Part;
 use super::OWNERS;
+use super::kinetic::Part;
 use super::millstone::{self, roll_outputs};
 use horizon_client::items::ItemStack;
 use horizon_core::random::RandomSource;
@@ -136,8 +136,16 @@ impl Game<'_> {
         // `inset` in from its sides: their indices (Create's: an eighth in
         // to look, the whole block to press).
         let lying = |game: &Self, p: [i32; 3], inset: f64| -> Vec<usize> {
-            let lo = [f64::from(p[0]) + inset, f64::from(p[1] - 1) + inset, f64::from(p[2]) + inset];
-            let hi = [f64::from(p[0] + 1) - inset, f64::from(p[1]) - inset, f64::from(p[2] + 1) - inset];
+            let lo = [
+                f64::from(p[0]) + inset,
+                f64::from(p[1] - 1) + inset,
+                f64::from(p[2]) + inset,
+            ];
+            let hi = [
+                f64::from(p[0] + 1) - inset,
+                f64::from(p[1]) - inset,
+                f64::from(p[2] + 1) - inset,
+            ];
             (game.dropped.iter().enumerate())
                 .filter(|(_, d)| {
                     let b = d.bounds();
@@ -155,11 +163,19 @@ impl Game<'_> {
         };
         let recipe_for = |item: &str, theirs: bool| {
             let (ours, create) = (millstone::press_recipe(item), create.pressing(item));
-            if theirs { create.or(ours) } else { ours.or(create) }
+            if theirs {
+                create.or(ours)
+            } else {
+                ours.or(create)
+            }
         };
         let mut work: HashMap<[i32; 3], String> = HashMap::new();
-        let mut cycles: HashMap<[i32; 3], i32> =
-            OWNERS.with_borrow(|owners| owners.get(dimension).map(|o| o.press_cycles.clone()).unwrap_or_default());
+        let mut cycles: HashMap<[i32; 3], i32> = OWNERS.with_borrow(|owners| {
+            owners
+                .get(dimension)
+                .map(|o| o.press_cycles.clone())
+                .unwrap_or_default()
+        });
         cycles.retain(|p, _| presses.iter().any(|q| q.0 == *p));
         // What pressing one item of a stack made: the stacks, where, how fast.
         let mut made: Vec<(ItemStack, [f64; 3], [f64; 3])> = Vec::new();
@@ -168,7 +184,8 @@ impl Game<'_> {
                 continue;
             }
             let seen = lying(self, p, 0.125);
-            let pressable = (seen.iter()).any(|&i| recipe_for(&self.dropped[i].stack.item, theirs).is_some());
+            let pressable =
+                (seen.iter()).any(|&i| recipe_for(&self.dropped[i].stack.item, theirs).is_some());
             let Some(mut cycle) = cycles.get(&p).copied() else {
                 // Idle: a look now and then for an item it presses.
                 if ticks % SCAN == 0 && pressable {
@@ -197,10 +214,11 @@ impl Game<'_> {
                         && let Some(recipe) = recipe_for(&self.dropped[i].stack.item, theirs)
                     {
                         let random = &mut self.world.random;
-                        let outputs: Vec<ItemStack> = roll_outputs(&recipe.outputs, &mut || random.next_float())
-                            .into_iter()
-                            .map(|h| ItemStack::new(&h.item, h.count))
-                            .collect();
+                        let outputs: Vec<ItemStack> =
+                            roll_outputs(&recipe.outputs, &mut || random.next_float())
+                                .into_iter()
+                                .map(|h| ItemStack::new(&h.item, h.count))
+                                .collect();
                         let item = &mut self.dropped[i];
                         let at = [item.position.x, item.position.y, item.position.z];
                         if item.stack.count == 1 {
@@ -246,7 +264,10 @@ mod tests {
     #[test]
     fn a_press_presses_once_in_the_middle_of_its_cycle() {
         // 32 RPM: 4 a tick; still, none; 256 RPM: 30; never over 60.
-        assert_eq!((step(32.0), step(0.0), step(-256.0), step(9999.0)), (4, 0, 30, 60));
+        assert_eq!(
+            (step(32.0), step(0.0), step(-256.0), step(9999.0)),
+            (4, 0, 30, 60)
+        );
         let mut ticks = 0;
         let mut beats = Vec::new();
         loop {

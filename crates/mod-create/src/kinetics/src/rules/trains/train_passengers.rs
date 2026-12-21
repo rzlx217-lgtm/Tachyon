@@ -27,13 +27,19 @@ pub struct Passenger {
 /// block conductor on each side (`blockConductors`, a Blaze Burner next to the controls) and whose seats lead to
 /// the controls (`conductorSeats`). Players don't count (they drive with the controls, not as conductors); a
 /// passenger on a seat that isn't in front of controls adds nothing.
-pub fn check_conductors(block_conductors: [bool; 2], conductor_seats: &BTreeMap<Pos, [bool; 2]>, passengers: &[Passenger]) -> [bool; 2] {
+pub fn check_conductors(
+    block_conductors: [bool; 2],
+    conductor_seats: &BTreeMap<Pos, [bool; 2]>,
+    passengers: &[Passenger],
+) -> [bool; 2] {
     let mut sides = block_conductors;
     for passenger in passengers {
         if passenger.player {
             continue;
         }
-        let Some(valid) = conductor_seats.get(&passenger.seat) else { continue };
+        let Some(valid) = conductor_seats.get(&passenger.seat) else {
+            continue;
+        };
         sides[0] |= valid[0];
         sides[1] |= valid[1];
     }
@@ -109,7 +115,10 @@ pub const LEASH_SEARCH: f64 = 10.0;
 
 /// The box `getLeashed` searches: the player's box, grown by [`LEASH_SEARCH`] on every side.
 pub fn leash_search_box(player_box: [[f64; 3]; 2]) -> [[f64; 3]; 2] {
-    [player_box[0].map(|c| c - LEASH_SEARCH), player_box[1].map(|c| c + LEASH_SEARCH)]
+    [
+        player_box[0].map(|c| c - LEASH_SEARCH),
+        player_box[1].map(|c| c + LEASH_SEARCH),
+    ]
 }
 
 /// One entity of that box, as `getLeashed` tests it.
@@ -125,7 +134,9 @@ pub struct LeashCandidate<'a> {
 /// `SeatBlock.getLeashed`: the first entity (in the world's order) that is a mob led by the player and can be picked up
 /// (`canBePickedUp`). Its index in `entities`.
 pub fn first_leashed(entities: &[LeashCandidate<'_>]) -> Option<usize> {
-    entities.iter().position(|e| e.mob && e.led_by_player && can_be_picked_up(&e.candidate))
+    entities
+        .iter()
+        .position(|e| e.mob && e.led_by_player && can_be_picked_up(&e.candidate))
 }
 
 #[cfg(test)]
@@ -140,16 +151,46 @@ mod tests {
 
     #[test]
     fn a_led_mob_that_can_be_picked_up_is_seated_in_the_players_place() {
-        let cow = Candidate { kind: "minecraft:cow", player: false, living: true, ignored: false };
-        let led = |mob, led_by_player, candidate| LeashCandidate { mob, led_by_player, candidate };
+        let cow = Candidate {
+            kind: "minecraft:cow",
+            player: false,
+            living: true,
+            ignored: false,
+        };
+        let led = |mob, led_by_player, candidate| LeashCandidate {
+            mob,
+            led_by_player,
+            candidate,
+        };
         // Not led by the player (or by anyone): skipped, and the first one that is led wins.
         let list = [
             led(true, false, cow),
-            led(true, true, Candidate { kind: "minecraft:shulker", ..cow }),
-            led(true, true, Candidate { ignored: true, ..cow }),
+            led(
+                true,
+                true,
+                Candidate {
+                    kind: "minecraft:shulker",
+                    ..cow
+                },
+            ),
+            led(
+                true,
+                true,
+                Candidate {
+                    ignored: true,
+                    ..cow
+                },
+            ),
             led(false, true, cow),
             led(true, true, cow),
-            led(true, true, Candidate { kind: "minecraft:horse", ..cow }),
+            led(
+                true,
+                true,
+                Candidate {
+                    kind: "minecraft:horse",
+                    ..cow
+                },
+            ),
         ];
         assert_eq!(first_leashed(&list), Some(4));
         assert_eq!(first_leashed(&list[..4]), None);
@@ -165,58 +206,131 @@ mod tests {
 
     #[test]
     fn an_empty_carriage_has_no_conductor() {
-        assert_eq!(check_conductors([false, false], &seats(), &[]), [false, false]);
+        assert_eq!(
+            check_conductors([false, false], &seats(), &[]),
+            [false, false]
+        );
     }
 
     #[test]
     fn a_mob_on_a_conductor_seat_is_a_conductor_for_its_sides() {
-        let p = [Passenger { seat: [1, 1, 0], player: false }];
-        assert_eq!(check_conductors([false, false], &seats(), &p), [true, false]);
-        let both = [Passenger { seat: [1, 1, 0], player: false }, Passenger { seat: [3, 1, 0], player: false }];
-        assert_eq!(check_conductors([false, false], &seats(), &both), [true, true]);
+        let p = [Passenger {
+            seat: [1, 1, 0],
+            player: false,
+        }];
+        assert_eq!(
+            check_conductors([false, false], &seats(), &p),
+            [true, false]
+        );
+        let both = [
+            Passenger {
+                seat: [1, 1, 0],
+                player: false,
+            },
+            Passenger {
+                seat: [3, 1, 0],
+                player: false,
+            },
+        ];
+        assert_eq!(
+            check_conductors([false, false], &seats(), &both),
+            [true, true]
+        );
     }
 
     #[test]
     fn a_player_is_not_a_conductor_and_a_plain_seat_adds_nothing() {
-        let p = [Passenger { seat: [1, 1, 0], player: true }, Passenger { seat: [9, 1, 0], player: false }];
-        assert_eq!(check_conductors([false, false], &seats(), &p), [false, false]);
+        let p = [
+            Passenger {
+                seat: [1, 1, 0],
+                player: true,
+            },
+            Passenger {
+                seat: [9, 1, 0],
+                player: false,
+            },
+        ];
+        assert_eq!(
+            check_conductors([false, false], &seats(), &p),
+            [false, false]
+        );
     }
 
     #[test]
     fn a_block_conductor_counts_without_a_rider() {
-        assert_eq!(check_conductors([false, true], &seats(), &[]), [false, true]);
-        let p = [Passenger { seat: [1, 1, 0], player: false }];
+        assert_eq!(
+            check_conductors([false, true], &seats(), &[]),
+            [false, true]
+        );
+        let p = [Passenger {
+            seat: [1, 1, 0],
+            player: false,
+        }];
         assert_eq!(check_conductors([false, true], &seats(), &p), [true, true]);
     }
 
     #[test]
     fn players_are_counted() {
         let p = [
-            Passenger { seat: [1, 1, 0], player: true },
-            Passenger { seat: [2, 1, 0], player: false },
-            Passenger { seat: [3, 1, 0], player: true },
+            Passenger {
+                seat: [1, 1, 0],
+                player: true,
+            },
+            Passenger {
+                seat: [2, 1, 0],
+                player: false,
+            },
+            Passenger {
+                seat: [3, 1, 0],
+                player: true,
+            },
         ];
         assert_eq!(count_player_passengers(&p), 2);
     }
 
     #[test]
     fn who_is_picked_up() {
-        let mob = Candidate { kind: "minecraft:villager", player: false, living: true, ignored: false };
+        let mob = Candidate {
+            kind: "minecraft:villager",
+            player: false,
+            living: true,
+            ignored: false,
+        };
         assert!(can_be_picked_up(&mob));
-        assert!(!can_be_picked_up(&Candidate { kind: "minecraft:shulker", ..mob }));
-        assert!(!can_be_picked_up(&Candidate { player: true, kind: "minecraft:player", ..mob }));
-        assert!(!can_be_picked_up(&Candidate { ignored: true, ..mob }));
-        assert!(!can_be_picked_up(&Candidate { living: false, kind: "minecraft:item", ..mob }));
+        assert!(!can_be_picked_up(&Candidate {
+            kind: "minecraft:shulker",
+            ..mob
+        }));
+        assert!(!can_be_picked_up(&Candidate {
+            player: true,
+            kind: "minecraft:player",
+            ..mob
+        }));
+        assert!(!can_be_picked_up(&Candidate {
+            ignored: true,
+            ..mob
+        }));
+        assert!(!can_be_picked_up(&Candidate {
+            living: false,
+            kind: "minecraft:item",
+            ..mob
+        }));
     }
 
     #[test]
     fn sitting_down_follows_who_is_there() {
-        assert_eq!(add_sitting_passenger(None, false), Seating::Sit { eject: false });
+        assert_eq!(
+            add_sitting_passenger(None, false),
+            Seating::Sit { eject: false }
+        );
         // A player on the seat is never replaced.
         assert_eq!(add_sitting_passenger(Some(true), true), Seating::Refuse);
         assert_eq!(add_sitting_passenger(Some(true), false), Seating::Refuse);
         // A mob gives way to a player, not to another mob.
-        assert_eq!(add_sitting_passenger(Some(false), true), Seating::Sit { eject: true });
+        assert_eq!(
+            add_sitting_passenger(Some(false), true),
+            Seating::Sit { eject: true }
+        );
         assert_eq!(add_sitting_passenger(Some(false), false), Seating::Refuse);
     }
 

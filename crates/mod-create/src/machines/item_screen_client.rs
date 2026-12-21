@@ -10,17 +10,19 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::compat::{
+    ClientTickPostEvent, Flow, Hooks, Host, NetFromServerEvent, ScreenCharTypedPreEvent,
+    ScreenClosingEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
+};
 use create_kinetics::rules::gui_textures::{self as tex, Gui};
 use create_kinetics::rules::gui_textures_screens as art;
 use create_kinetics::rules::item_screen::{
-    self as rules, Button, Edit, Kind, Layout, View, ADDRESS_BOX, ADDRESS_LENGTH, CLOSE_CHANNEL, EDIT_CHANNEL, OPEN_CHANNEL, PACKAGE_AT,
-    SELECTED_ITEM, SELECTOR, SELECTOR_LABEL, SELECTOR_LABEL_WIDTH, VIEW_CHANNEL,
+    self as rules, ADDRESS_BOX, ADDRESS_LENGTH, Button, CLOSE_CHANNEL, EDIT_CHANNEL, Edit, Kind,
+    Layout, OPEN_CHANNEL, PACKAGE_AT, SELECTED_ITEM, SELECTOR, SELECTOR_LABEL,
+    SELECTOR_LABEL_WIDTH, VIEW_CHANNEL, View,
 };
-use create_kinetics::rules::trains::station_screen::{wrap, Rect, TextField};
-use crate::compat::{
-    ClientTickPostEvent, Flow, Hooks, Host, NetFromServerEvent, ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, Text,
-};
+use create_kinetics::rules::trains::station_screen::{Rect, TextField, wrap};
 
 use super::gui_draw::{blit, blit_all};
 
@@ -76,7 +78,10 @@ impl Open {
     fn say(&mut self, edit: Edit) {
         self.view.apply(&edit);
         self.hold = HOLD_TICKS;
-        OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(edit);
+        OUTBOX
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(edit);
     }
 
     /// `onAddressEdited`: the text box's value goes to the server when it changed.
@@ -118,7 +123,9 @@ impl Hooks for Screens {
     fn net_from_server(&self, host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
         match event.channel {
             OPEN_CHANNEL => {
-                let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else { return };
+                let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else {
+                    return;
+                };
                 if host.mod_screen_open(MOD) {
                     let mut open = Open::new(view.clone());
                     open.last_options = view.options;
@@ -126,7 +133,9 @@ impl Hooks for Screens {
                 }
             }
             VIEW_CHANNEL => {
-                let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else { return };
+                let Some(view) = std::str::from_utf8(event.data).ok().and_then(View::decode) else {
+                    return;
+                };
                 if let Some(open) = client().as_mut() {
                     if open.hold > 0 {
                         open.deferred = Some(view);
@@ -157,7 +166,10 @@ impl Hooks for Screens {
         if !shown(&*host) {
             // Another screen took its place.
             *c = None;
-            OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(Edit::Close);
+            OUTBOX
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Edit::Close);
             return;
         }
         if open.close {
@@ -182,7 +194,10 @@ impl Hooks for Screens {
             return;
         }
         if client().take().is_some() {
-            OUTBOX.lock().unwrap_or_else(PoisonError::into_inner).push(Edit::Close);
+            OUTBOX
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Edit::Close);
         }
     }
 
@@ -196,12 +211,18 @@ impl Hooks for Screens {
         draw(host, event, open);
     }
 
-    fn screen_mouse_button_pressed_pre(&self, host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if open.size[0] == 0 {
             return Flow::Cancel;
         }
@@ -209,40 +230,62 @@ impl Hooks for Screens {
         Flow::Cancel
     }
 
-    fn screen_mouse_scrolled_pre(&self, host: &dyn Host, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         let layout = open.layout();
         if open.view.kind == Kind::Attribute
             && !open.view.options.is_empty()
             && SELECTOR.contains(layout.left, layout.top, event.screen.mouse)
         {
-            open.selector = rules::scroll_selector(open.selector, open.view.options.len(), event.scroll[1] > 0.0);
+            open.selector = rules::scroll_selector(
+                open.selector,
+                open.view.options.len(),
+                event.scroll[1] > 0.0,
+            );
         }
         Flow::Cancel
     }
 
-    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if open.address.focused && open.address.insert(event.c) {
             open.address_edited();
         }
         Flow::Cancel
     }
 
-    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
         if event.screen.id != "mod" || !shown(host) {
             return Flow::Continue;
         }
         let mut c = client();
-        let Some(open) = c.as_mut() else { return Flow::Continue };
+        let Some(open) = c.as_mut() else {
+            return Flow::Continue;
+        };
         if !open.address.focused || event.key == "key.keyboard.escape" {
             return Flow::Continue;
         }
@@ -299,7 +342,13 @@ fn click(host: &dyn Host, open: &mut Open, mouse: [f32; 2], button: i32) {
             return;
         }
     }
-    let (edit, carried) = rules::click_slots(&open.view, &layout, mouse, open.carried, host.has_shift_down());
+    let (edit, carried) = rules::click_slots(
+        &open.view,
+        &layout,
+        mouse,
+        open.carried,
+        host.has_shift_down(),
+    );
     open.carried = carried;
     if let Some(edit) = edit {
         open.say(edit);
@@ -319,7 +368,15 @@ const BUTTON_OFF: u32 = 0xFF_9C9686;
 const HIGHLIGHT: u32 = 0x80_FFFFFF;
 const TEXTBOX: u32 = 0xFF_34312D;
 
-fn rect(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, x: i32, y: i32, w: i32, h: i32, argb: u32) {
+fn rect(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    argb: u32,
+) {
     host.fill(event.batch, [x as f32, y as f32, w as f32, h as f32], argb);
 }
 
@@ -340,23 +397,57 @@ fn button(
     let hovered = active && at.contains(corner.0, corner.1, event.screen.mouse);
     if textured {
         let background = tex::button_background(active, hovered, false, green);
-        blit_all(host, event.batch, &tex::icon_button(x, y, false, background, icon));
+        blit_all(
+            host,
+            event.batch,
+            &tex::icon_button(x, y, false, background, icon),
+        );
         return hovered;
     }
     rect(host, event, x - 1, y - 1, at.w + 2, at.h + 2, FRAME);
-    let fill = if !active { BUTTON_OFF } else if hovered { BUTTON_HOVER } else if green { BUTTON_GREEN } else { BUTTON };
+    let fill = if !active {
+        BUTTON_OFF
+    } else if hovered {
+        BUTTON_HOVER
+    } else if green {
+        BUTTON_GREEN
+    } else {
+        BUTTON
+    };
     rect(host, event, x, y, at.w, at.h, fill);
     let ink = if active { 0x30_2820 } else { 0x77_7366 };
-    host.text(event.batch, label, [x as f32 + (at.w as f32 - host.text_width(label)) / 2.0, y as f32 + (at.h as f32 - 8.0) / 2.0], ink, false);
+    host.text(
+        event.batch,
+        label,
+        [
+            x as f32 + (at.w as f32 - host.text_width(label)) / 2.0,
+            y as f32 + (at.h as f32 - 8.0) / 2.0,
+        ],
+        ink,
+        false,
+    );
     hovered
 }
 
 /// A stack in a slot at `(x, y)`: its picture and, over one, its count.
-fn stack(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, id: &str, count: u32, x: i32, y: i32) {
+fn stack(
+    host: &dyn Host,
+    event: &mut ScreenRenderPostEvent<'_>,
+    id: &str,
+    count: u32,
+    x: i32,
+    y: i32,
+) {
     host.item(event.batch, id, [x as f32, y as f32], 16.0);
     if count > 1 {
         let text = count.to_string();
-        host.text(event.batch, &text, [x as f32 + 17.0 - host.text_width(&text), y as f32 + 9.0], 0xFF_FFFF, true);
+        host.text(
+            event.batch,
+            &text,
+            [x as f32 + 17.0 - host.text_width(&text), y as f32 + 9.0],
+            0xFF_FFFF,
+            true,
+        );
     }
 }
 
@@ -379,14 +470,36 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
     let (ix, iy) = layout.inventory_texture();
     let textured = blit(host, event.batch, &art::PLAYER_INVENTORY.render(ix, iy));
     if !textured {
-        rect(host, event, ix - 2, iy - 2, art::PLAYER_INVENTORY.w + 4, art::PLAYER_INVENTORY.h + 4, FRAME);
-        rect(host, event, ix, iy, art::PLAYER_INVENTORY.w, art::PLAYER_INVENTORY.h, PANEL);
+        rect(
+            host,
+            event,
+            ix - 2,
+            iy - 2,
+            art::PLAYER_INVENTORY.w + 4,
+            art::PLAYER_INVENTORY.h + 4,
+            FRAME,
+        );
+        rect(
+            host,
+            event,
+            ix,
+            iy,
+            art::PLAYER_INVENTORY.w,
+            art::PLAYER_INVENTORY.h,
+            PANEL,
+        );
         for slot in 0..rules::INVENTORY_SLOTS {
             let (sx, sy) = Layout::inventory_slot_origin(slot, kind);
             rect(host, event, left + sx, top + sy, 16, 16, SLOT);
         }
     }
-    host.text(event.batch, "Inventory", [(ix + 8) as f32, (iy + 6) as f32], 0x40_4040, false);
+    host.text(
+        event.batch,
+        "Inventory",
+        [(ix + 8) as f32, (iy + 6) as f32],
+        0x40_4040,
+        false,
+    );
 
     // The background, its title and the held item beside it.
     if !blit(host, event.batch, &bg.render(left, top)) {
@@ -402,21 +515,62 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         Kind::Controller => left + 15,
         _ => left + (bg.w - 8) / 2 - host.text_width(title) as i32 / 2,
     };
-    host.text(event.batch, title, [title_x as f32, (top + 4) as f32], kind.title_color(), false);
+    host.text(
+        event.batch,
+        title,
+        [title_x as f32, (top + 4) as f32],
+        kind.title_color(),
+        false,
+    );
     let (at, size) = layout.held_item();
-    host.item(event.batch, &open.view.held, [at[0] as f32, at[1] as f32], size);
+    host.item(
+        event.batch,
+        &open.view.held,
+        [at[0] as f32, at[1] as f32],
+        size,
+    );
 
     // The buttons.
     let reset = layout.reset_button();
-    button(host, event, corner, reset, true, false, art::I_TRASH, textured, "x");
-    button(host, event, corner, layout.confirm_button(), true, false, tex::I_CONFIRM, textured, "OK");
+    button(
+        host,
+        event,
+        corner,
+        reset,
+        true,
+        false,
+        art::I_TRASH,
+        textured,
+        "x",
+    );
+    button(
+        host,
+        event,
+        corner,
+        layout.confirm_button(),
+        true,
+        false,
+        tex::I_CONFIRM,
+        textured,
+        "OK",
+    );
     let reference = open.view.ghosts.first().is_some_and(|g| g.is_some());
     for b in Button::of(kind) {
         let add = matches!(b, Button::Add | Button::AddInverted);
         let active = !add || (reference && open.view.can_add(open.selector));
         let green = b.is_current(&open.view);
         let label = if add { "+" } else { &b.name(kind)[..1] };
-        if button(host, event, corner, b.at(kind), active, green, b.icon(), textured, label) {
+        if button(
+            host,
+            event,
+            corner,
+            b.at(kind),
+            active,
+            green,
+            b.icon(),
+            textured,
+            label,
+        ) {
             let mut lines = vec![b.name(kind).to_owned()];
             if let Some(description) = b.description(kind) {
                 if host.has_shift_down() {
@@ -440,16 +594,35 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
                     tip = Some(open.view.options.iter().cloned().collect());
                 }
             } else {
-                host.text(event.batch, "Add Reference Item", [lx as f32, ly as f32], 0xF3_EBDE, true);
+                host.text(
+                    event.batch,
+                    "Add Reference Item",
+                    [lx as f32, ly as f32],
+                    0xF3_EBDE,
+                    true,
+                );
             }
         }
         Kind::Package => {
             let (bx, by) = (left + ADDRESS_BOX.x, top + ADDRESS_BOX.y);
             if !textured {
-                rect(host, event, bx - 1, by - 2, ADDRESS_BOX.w + 2, ADDRESS_BOX.h + 4, TEXTBOX);
+                rect(
+                    host,
+                    event,
+                    bx - 1,
+                    by - 2,
+                    ADDRESS_BOX.w + 2,
+                    ADDRESS_BOX.h + 4,
+                    TEXTBOX,
+                );
             }
             field(host, event, &open.address, bx, by);
-            host.item(event.batch, "create:cardboard_package_12x12", [(left + PACKAGE_AT.0) as f32, (top + PACKAGE_AT.1) as f32], 16.0);
+            host.item(
+                event.batch,
+                "create:cardboard_package_12x12",
+                [(left + PACKAGE_AT.0) as f32, (top + PACKAGE_AT.1) as f32],
+                16.0,
+            );
         }
         _ => {}
     }
@@ -459,12 +632,22 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
         let (sx, sy) = kind.ghost_at(i);
         let (x, y) = (left + sx, top + sy);
         if let Some(id) = open.view.shown(i) {
-            let count = if kind == Kind::Attribute && i == 1 { open.view.selected_count() as u32 } else { 1 };
+            let count = if kind == Kind::Attribute && i == 1 {
+                open.view.selected_count() as u32
+            } else {
+                1
+            };
             // "0" isn't drawn over the name tag: `renderItemDecorations` shows the number it is given, 0 included.
             stack(host, event, id, count.max(1), x, y);
             if id == SELECTED_ITEM && i == 1 {
                 let text = open.view.selected_count().to_string();
-                host.text(event.batch, &text, [x as f32 + 17.0 - host.text_width(&text), y as f32 + 9.0], 0xFF_FFFF, true);
+                host.text(
+                    event.batch,
+                    &text,
+                    [x as f32 + 17.0 - host.text_width(&text), y as f32 + 9.0],
+                    0xFF_FFFF,
+                    true,
+                );
             }
         }
         if Rect::new(sx, sy, 16, 16).contains(left, top, mouse) {
@@ -507,7 +690,14 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &mut Open)
 /// `ghost slot` tooltip: the item's name, and for the Linked Controller which frequency the slot is.
 fn ghost_tip(view: &View, slot: usize) -> Option<Vec<String>> {
     if view.kind == Kind::Attribute && slot == 1 {
-        let mut lines = vec![if view.selected.is_empty() { "No Attributes selected" } else { "Selected Attributes:" }.to_owned()];
+        let mut lines = vec![
+            if view.selected.is_empty() {
+                "No Attributes selected"
+            } else {
+                "Selected Attributes:"
+            }
+            .to_owned(),
+        ];
         lines.extend(view.selected.iter().map(|s| format!("- {}", s.label)));
         return Some(lines);
     }
@@ -527,7 +717,9 @@ fn trim(host: &dyn Host, text: &str, width: i32) -> String {
         return text.to_owned();
     }
     let mut cut: Vec<char> = text.chars().collect();
-    while !cut.is_empty() && host.text_width(&format!("{}...", cut.iter().collect::<String>())) > width as f32 {
+    while !cut.is_empty()
+        && host.text_width(&format!("{}...", cut.iter().collect::<String>())) > width as f32
+    {
         cut.pop();
     }
     format!("{}...", cut.iter().collect::<String>())
@@ -539,6 +731,14 @@ fn field(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, f: &TextField, 
     host.text(event.batch, &text, [x as f32, y as f32], 0xFF_FFFF, false);
     if f.focused {
         let before: String = text.chars().take(f.cursor()).collect();
-        rect(host, event, x + host.text_width(&before) as i32, y - 1, 1, 10, 0xFF_FFFFFF);
+        rect(
+            host,
+            event,
+            x + host.text_width(&before) as i32,
+            y - 1,
+            1,
+            10,
+            0xFF_FFFFFF,
+        );
     }
 }

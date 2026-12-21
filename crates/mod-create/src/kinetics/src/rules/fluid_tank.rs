@@ -165,7 +165,11 @@ impl<L: FnMut(Pos) -> Option<Part>> Region<L> {
 
     /// `partAt`: the block at `pos`, if it is one of these tanks and not being removed.
     pub fn get(&mut self, pos: Pos) -> Option<Part> {
-        if self.removed.as_ref().is_some_and(|(removed, _)| *removed == pos) {
+        if self
+            .removed
+            .as_ref()
+            .is_some_and(|(removed, _)| *removed == pos)
+        {
             return None;
         }
         if !self.parts.contains_key(&pos) {
@@ -416,11 +420,7 @@ pub fn set_windows<L: FnMut(Pos) -> Option<Part>>(
 /// `ConnectivityHandler.splitMulti`: the tank block at `pos` is going away (or changing kind),
 /// so the whole tank it is part of comes apart into single blocks, each keeping what fluid fits
 /// (`splitMultiAndInvalidate`). `part` is the block as it is now.
-pub fn split_removed<L: FnMut(Pos) -> Option<Part>>(
-    region: &mut Region<L>,
-    pos: Pos,
-    part: Part,
-) {
+pub fn split_removed<L: FnMut(Pos) -> Option<Part>>(region: &mut Region<L>, pos: Pos, part: Part) {
     region.removed = Some((pos, part));
     let mut cache = Cache::new();
     split_with(region, &mut cache, pos, false);
@@ -558,7 +558,13 @@ impl Shape {
 /// The `top`, `bottom` and `shape` the block at `pos` shows, given its controller at `controller`
 /// and the controller's `width`, `height` and `window`: `notifyMultiUpdated` and `setWindows`,
 /// and `removeController` for a block that stands alone.
-pub fn block_state(pos: Pos, controller: Pos, width: i32, height: i32, window: bool) -> (bool, bool, Shape) {
+pub fn block_state(
+    pos: Pos,
+    controller: Pos,
+    width: i32,
+    height: i32,
+    window: bool,
+) -> (bool, bool, Shape) {
     let bottom = controller[1] == pos[1];
     let top = controller[1] + height - 1 == pos[1];
     let (x_offset, z_offset) = (pos[0] - controller[0], pos[2] - controller[2]);
@@ -571,7 +577,11 @@ pub fn block_state(pos: Pos, controller: Pos, width: i32, height: i32, window: b
         // Size 2: every tank has a corner window.
         if width == 2 {
             shape = if x_offset == 0 {
-                if z_offset == 0 { Shape::WindowNw } else { Shape::WindowSw }
+                if z_offset == 0 {
+                    Shape::WindowNw
+                } else {
+                    Shape::WindowSw
+                }
             } else if z_offset == 0 {
                 Shape::WindowNe
             } else {
@@ -589,7 +599,12 @@ pub fn block_state(pos: Pos, controller: Pos, width: i32, height: i32, window: b
 /// `FluidTankRenderer.renderSafe`: the fluid as a box in blocks from the controller's corner,
 /// `[x0, y0, z0, x1, y1, z1]`, for a tank `width` wide and `height` tall at fill `level`
 /// (0 to 1). `None` when there is too little to see.
-pub fn fluid_bounds(width: i32, height: i32, level: f32, lighter_than_air: bool) -> Option<[f32; 6]> {
+pub fn fluid_bounds(
+    width: i32,
+    height: i32,
+    level: f32,
+    lighter_than_air: bool,
+) -> Option<[f32; 6]> {
     let cap_height = 1.0 / 4.0;
     let hull = 1.0 / 16.0 + 1.0 / 128.0;
     let min_puddle = 1.0 / 16.0;
@@ -608,12 +623,23 @@ pub fn fluid_bounds(width: i32, height: i32, level: f32, lighter_than_air: bool)
     }
     // `ms.translate(0, clampedLevel - totalHeight, 0)`.
     let shift = clamped - total_height;
-    Some([x_min, y_min + shift, hull, x_max, y_max + shift, hull + width as f32 - 2.0 * hull])
+    Some([
+        x_min,
+        y_min + shift,
+        hull,
+        x_max,
+        y_max + shift,
+        hull + width as f32 - 2.0 * hull,
+    ])
 }
 
 /// `ComparatorUtil.fractionToRedstoneLevel`.
 pub fn comparator_level(fraction: f32) -> i32 {
-    if fraction <= 0.0 { 0 } else { (1.0 + fraction * 14.0).floor() as i32 }
+    if fraction <= 0.0 {
+        0
+    } else {
+        (1.0 + fraction * 14.0).floor() as i32
+    }
 }
 
 #[cfg(test)]
@@ -627,7 +653,10 @@ mod tests {
 
     fn world(positions: &[Pos]) -> World {
         Rc::new(RefCell::new(
-            positions.iter().map(|p| (*p, Part::new(*p, false))).collect(),
+            positions
+                .iter()
+                .map(|p| (*p, Part::new(*p, false)))
+                .collect(),
         ))
     }
 
@@ -653,8 +682,14 @@ mod tests {
                 .filter(|(pos, p)| p.update_connectivity && p.is_controller(**pos))
                 .map(|(pos, _)| *pos)
                 .collect();
-            let Some(pos) = todo.first().copied() else { return };
-            world.borrow_mut().get_mut(&pos).unwrap().update_connectivity = false;
+            let Some(pos) = todo.first().copied() else {
+                return;
+            };
+            world
+                .borrow_mut()
+                .get_mut(&pos)
+                .unwrap()
+                .update_connectivity = false;
             form(world, pos);
         }
     }
@@ -673,7 +708,10 @@ mod tests {
         settle(&w);
         let w = w.borrow();
         let bottom = &w[&[0, 0, 0]];
-        assert_eq!((bottom.width, bottom.height, bottom.capacity), (1, 3, 3 * CAPACITY));
+        assert_eq!(
+            (bottom.width, bottom.height, bottom.capacity),
+            (1, 3, 3 * CAPACITY)
+        );
         assert_eq!(w[&[0, 1, 0]].controller, [0, 0, 0]);
         assert_eq!(w[&[0, 2, 0]].controller, [0, 0, 0]);
     }
@@ -754,7 +792,10 @@ mod tests {
     fn breaking_a_tank_splits_the_column_and_hands_out_the_fluid() {
         let w = world(&[[0, 0, 0], [0, 1, 0], [0, 2, 0]]);
         settle(&w);
-        w.borrow_mut().get_mut(&[0, 0, 0]).unwrap().fill("minecraft:water", 20000);
+        w.borrow_mut()
+            .get_mut(&[0, 0, 0])
+            .unwrap()
+            .fill("minecraft:water", 20000);
         // The middle block is broken.
         let removed = w.borrow()[&[0, 1, 0]].clone();
         let wc = w.clone();
@@ -773,7 +814,10 @@ mod tests {
     fn breaking_the_controller_keeps_the_fluid_in_the_rest() {
         let w = world(&[[0, 0, 0], [0, 1, 0]]);
         settle(&w);
-        w.borrow_mut().get_mut(&[0, 0, 0]).unwrap().fill("minecraft:water", 5000);
+        w.borrow_mut()
+            .get_mut(&[0, 0, 0])
+            .unwrap()
+            .fill("minecraft:water", 5000);
         let removed = w.borrow()[&[0, 0, 0]].clone();
         let wc = w.clone();
         let mut region = Region::new(move |p| wc.borrow().get(&p).cloned());
@@ -781,7 +825,10 @@ mod tests {
         apply(&w, region.changes());
         w.borrow_mut().remove(&[0, 0, 0]);
         let top = w.borrow()[&[0, 1, 0]].clone();
-        assert_eq!((top.amount, top.controller, top.height), (5000, [0, 1, 0], 1));
+        assert_eq!(
+            (top.amount, top.controller, top.height),
+            (5000, [0, 1, 0], 1)
+        );
     }
 
     #[test]
@@ -790,8 +837,14 @@ mod tests {
         for pos in [[0, 0, 0], [0, 1, 0]] {
             w.borrow_mut().insert(pos, Part::new(pos, true));
         }
-        w.borrow_mut().get_mut(&[0, 1, 0]).unwrap().set_contained(Some("minecraft:lava".into()));
-        w.borrow_mut().get_mut(&[0, 1, 0]).unwrap().update_connectivity = false;
+        w.borrow_mut()
+            .get_mut(&[0, 1, 0])
+            .unwrap()
+            .set_contained(Some("minecraft:lava".into()));
+        w.borrow_mut()
+            .get_mut(&[0, 1, 0])
+            .unwrap()
+            .update_connectivity = false;
         form(&w, [0, 0, 0]);
         let w = w.borrow();
         assert_eq!(w[&[0, 0, 0]].fluid.as_deref(), Some("minecraft:lava"));
@@ -828,8 +881,14 @@ mod tests {
     fn top_and_bottom_mark_the_ends_of_a_column() {
         let c = [5, 10, 5];
         assert_eq!(block_state(c, c, 1, 3, true), (true, false, Shape::Window));
-        assert_eq!(block_state([5, 11, 5], c, 1, 3, true), (false, false, Shape::Window));
-        assert_eq!(block_state([5, 12, 5], c, 1, 3, true), (false, true, Shape::Window));
+        assert_eq!(
+            block_state([5, 11, 5], c, 1, 3, true),
+            (false, false, Shape::Window)
+        );
+        assert_eq!(
+            block_state([5, 12, 5], c, 1, 3, true),
+            (false, true, Shape::Window)
+        );
     }
 
     #[test]

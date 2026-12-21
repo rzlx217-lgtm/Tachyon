@@ -683,7 +683,9 @@ pub fn set_icon(png: &'static [u8]) {
 }
 
 /// Compatibility alias for [`with_icon`].
-pub fn with_horizon_icon(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+pub fn with_horizon_icon(
+    attributes: winit::window::WindowAttributes,
+) -> winit::window::WindowAttributes {
     with_icon(attributes)
 }
 

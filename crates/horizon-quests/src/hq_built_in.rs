@@ -19,7 +19,9 @@ pub const SETTINGS: &str = r#"{
 
 /// `chapters/*.json`, by file name.
 pub const CHAPTERS: &[(&str, &str)] = &[
-    ("01_getting_started.json", r##"{
+    (
+        "01_getting_started.json",
+        r##"{
   "id": "getting_started",
   "title": "Getting started",
   "subtitle": "Your first days in a new world",
@@ -664,8 +666,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"##),
-    ("03_iron_age.json", r##"{
+"##,
+    ),
+    (
+        "03_iron_age.json",
+        r##"{
   "id": "iron_age",
   "title": "Iron Age",
   "subtitle": "Better tools, better armour",
@@ -1411,8 +1416,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"##),
-    ("04_diamonds.json", r#"{
+"##,
+    ),
+    (
+        "04_diamonds.json",
+        r#"{
   "id": "diamonds",
   "title": "Diamonds",
   "subtitle": "The deep and the shiny",
@@ -1978,8 +1986,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"#),
-    ("05_the_nether.json", r#"{
+"#,
+    ),
+    (
+        "05_the_nether.json",
+        r#"{
   "id": "the_nether",
   "title": "The Nether",
   "subtitle": "A world of fire",
@@ -2466,8 +2477,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"#),
-    ("06_the_end.json", r#"{
+"#,
+    ),
+    (
+        "06_the_end.json",
+        r#"{
   "id": "the_end",
   "title": "The End",
   "subtitle": "The last dimension",
@@ -2634,8 +2648,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"#),
-    ("07_beyond.json", r#"{
+"#,
+    ),
+    (
+        "07_beyond.json",
+        r#"{
   "id": "beyond",
   "title": "Beyond the dragon",
   "subtitle": "After the dragon",
@@ -3058,8 +3075,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"#),
-    ("08_farming.json", r##"{
+"#,
+    ),
+    (
+        "08_farming.json",
+        r##"{
   "id": "farming",
   "title": "Farming and animals",
   "subtitle": "Crops, cooking and companions",
@@ -3628,8 +3648,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"##),
-    ("09_monsters.json", r##"{
+"##,
+    ),
+    (
+        "09_monsters.json",
+        r##"{
   "id": "monsters",
   "title": "Monsters and villages",
   "subtitle": "Enemies, raids and weapons",
@@ -4134,8 +4157,11 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"##),
-    ("10_builder.json", r##"{
+"##,
+    ),
+    (
+        "10_builder.json",
+        r##"{
   "id": "builder",
   "title": "Building and collecting",
   "subtitle": "Blocks, redstone and one of everything",
@@ -4855,12 +4881,15 @@ pub const CHAPTERS: &[(&str, &str)] = &[
     }
   ]
 }
-"##),
+"##,
+    ),
 ];
 
 /// `reward_tables/*.json`, by file name.
 pub const TABLES: &[(&str, &str)] = &[
-    ("baker_loot.json", r#"{
+    (
+        "baker_loot.json",
+        r#"{
   "id": "baker_loot",
   "entries": [
     { "weight": 5, "type": "item", "item": "minecraft:cookie", "count": 4 },
@@ -4869,8 +4898,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "weight": 1, "type": "item", "item": "minecraft:cake", "count": 1 }
   ]
 }
-"#),
-    ("builder_choice.json", r#"{
+"#,
+    ),
+    (
+        "builder_choice.json",
+        r#"{
   "id": "builder_choice",
   "entries": [
     { "type": "item", "item": "minecraft:stone_bricks", "count": 64 },
@@ -4879,8 +4911,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "type": "item", "item": "minecraft:lantern", "count": 8 }
   ]
 }
-"#),
-    ("explorer_loot.json", r#"{
+"#,
+    ),
+    (
+        "explorer_loot.json",
+        r#"{
   "id": "explorer_loot",
   "entries": [
     { "weight": 4, "type": "item", "item": "minecraft:bread", "count": 8 },
@@ -4891,8 +4926,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "weight": 1, "type": "item", "item": "minecraft:ender_pearl", "count": 2 }
   ]
 }
-"#),
-    ("farmer_loot.json", r#"{
+"#,
+    ),
+    (
+        "farmer_loot.json",
+        r#"{
   "id": "farmer_loot",
   "entries": [
     { "weight": 4, "type": "item", "item": "minecraft:bone_meal", "count": 16 },
@@ -4902,8 +4940,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "weight": 1, "type": "item", "item": "minecraft:sniffer_egg", "count": 1 }
   ]
 }
-"#),
-    ("hunter_loot.json", r#"{
+"#,
+    ),
+    (
+        "hunter_loot.json",
+        r#"{
   "id": "hunter_loot",
   "entries": [
     { "weight": 4, "type": "item", "item": "minecraft:arrow", "count": 16 },
@@ -4913,8 +4954,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "weight": 1, "type": "item", "item": "minecraft:golden_apple", "count": 1 }
   ]
 }
-"#),
-    ("seasoned_choice.json", r#"{
+"#,
+    ),
+    (
+        "seasoned_choice.json",
+        r#"{
   "id": "seasoned_choice",
   "entries": [
     { "type": "item", "item": "minecraft:iron_ingot", "count": 4 },
@@ -4922,8 +4966,11 @@ pub const TABLES: &[(&str, &str)] = &[
     { "type": "xp_levels", "levels": 2 }
   ]
 }
-"#),
-    ("treasure_choice.json", r#"{
+"#,
+    ),
+    (
+        "treasure_choice.json",
+        r#"{
   "id": "treasure_choice",
   "entries": [
     { "type": "item", "item": "minecraft:diamond", "count": 3 },
@@ -4932,7 +4979,8 @@ pub const TABLES: &[(&str, &str)] = &[
     { "type": "xp_levels", "levels": 10 }
   ]
 }
-"#),
+"#,
+    ),
 ];
 
 #[cfg(test)]
@@ -4946,8 +4994,15 @@ mod tests {
         // Line endings aside: Git may check either side out with CRLF.
         let lf = |text: &str| text.replace("\r\n", "\n");
         let read = |p: &Path| lf(&std::fs::read_to_string(p).unwrap());
-        assert_eq!(lf(super::SETTINGS), read(&pack.join("quests.json")), "run tools/gen-built-in-pack.py");
-        for (folder, entries) in [("chapters", super::CHAPTERS), ("reward_tables", super::TABLES)] {
+        assert_eq!(
+            lf(super::SETTINGS),
+            read(&pack.join("quests.json")),
+            "run tools/gen-built-in-pack.py"
+        );
+        for (folder, entries) in [
+            ("chapters", super::CHAPTERS),
+            ("reward_tables", super::TABLES),
+        ] {
             let mut names: Vec<String> = std::fs::read_dir(pack.join(folder))
                 .unwrap()
                 .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -4957,7 +5012,11 @@ mod tests {
             let listed: Vec<&str> = entries.iter().map(|(name, _)| *name).collect();
             assert_eq!(listed, names, "run tools/gen-built-in-pack.py");
             for (name, text) in entries {
-                assert_eq!(lf(text), read(&pack.join(folder).join(name)), "run tools/gen-built-in-pack.py");
+                assert_eq!(
+                    lf(text),
+                    read(&pack.join(folder).join(name)),
+                    "run tools/gen-built-in-pack.py"
+                );
             }
         }
     }

@@ -87,7 +87,11 @@ pub const fn is_backwards(shape: Shape, backwards: bool) -> bool {
 /// `getAccelerationVector`: the horizontal direction the rail pushes carts.
 pub fn acceleration_direction(shape: Shape, backwards: bool) -> Dir {
     let pointing = pointing_towards(shape);
-    if is_backwards(shape, backwards) { pointing.opposite() } else { pointing }
+    if is_backwards(shape, backwards) {
+        pointing.opposite()
+    } else {
+        pointing
+    }
 }
 
 pub fn acceleration_vector(shape: Shape, backwards: bool) -> Pos {
@@ -118,7 +122,11 @@ pub enum Pass {
 
 /// `onMinecartPass`: with the cart's `motion`, the rail's acceleration vector and the target speed.
 pub fn on_pass(motion: [f64; 3], acceleration: Pos, target: f64) -> Pass {
-    let a = [f64::from(acceleration[0]), f64::from(acceleration[1]), f64::from(acceleration[2])];
+    let a = [
+        f64::from(acceleration[0]),
+        f64::from(acceleration[1]),
+        f64::from(acceleration[2]),
+    ];
     let dot = motion[0] * a[0] + motion[1] * a[1] + motion[2] * a[2];
     let length_sq = motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2];
     if (dot >= 0.0 || length_sq < 0.0001) && target > 0.0 {
@@ -147,9 +155,17 @@ pub fn find_next_rail(world: &dyn World, from: Pos, reversed: bool) -> Option<Po
     let (shape, backwards) = world.rail(from)?;
     let vector = acceleration_vector(shape, backwards);
     let base = if reversed {
-        [from[0] - vector[0], from[1] - vector[1], from[2] - vector[2]]
+        [
+            from[0] - vector[0],
+            from[1] - vector[1],
+            from[2] - vector[2],
+        ]
     } else {
-        [from[0] + vector[0], from[1] + vector[1], from[2] + vector[2]]
+        [
+            from[0] + vector[0],
+            from[1] + vector[1],
+            from[2] + vector[2],
+        ]
     };
     // `Iterate.hereBelowAndAbove`.
     for dy in [0, -1, 1] {
@@ -176,7 +192,9 @@ pub fn calculate_power(world: &dyn World, pos: Pos) -> i32 {
     let search = |reversed: bool| -> (i32, i32) {
         let (mut distance, mut power, mut last) = (0, 0, pos);
         for _ in 0..15 {
-            let Some(next) = find_next_rail(world, last, reversed) else { break };
+            let Some(next) = find_next_rail(world, last, reversed) else {
+                break;
+            };
             distance += 1;
             last = next;
             power = world.signal(next);
@@ -198,7 +216,8 @@ pub fn calculate_power(world: &dyn World, pos: Pos) -> i32 {
         return backwards_power;
     }
     if backwards_power != 0 && forward_power != 0 {
-        let sum = f64::from(backwards_power * forward_distance + forward_power * backwards_distance);
+        let sum =
+            f64::from(backwards_power * forward_distance + forward_power * backwards_distance);
         return (sum / f64::from(forward_distance + backwards_distance)).ceil() as i32;
     }
     0
@@ -247,14 +266,23 @@ fn rotated_shape(shape: Shape, rotation: Rotation) -> Shape {
 pub fn rotate(shape: Shape, backwards: bool, rotation: Rotation) -> (Shape, bool) {
     let turned = rotated_shape(shape, rotation);
     let flip = rotation == Rotation::Clockwise180
-        || (pointing_towards(turned).axis() == crate::Axis::Z) == (rotation == Rotation::CounterClockwise90);
+        || (pointing_towards(turned).axis() == crate::Axis::Z)
+            == (rotation == Rotation::CounterClockwise90);
     (turned, backwards ^ flip)
 }
 
 /// `onWrenched`: the first of the three turns, then the flip, for which `stable` holds
 /// (`isStableWith`); none when nothing is stable.
-pub fn wrench(shape: Shape, backwards: bool, stable: &dyn Fn(Shape) -> bool) -> Option<(Shape, bool)> {
-    for rotation in [Rotation::Clockwise90, Rotation::Clockwise180, Rotation::CounterClockwise90] {
+pub fn wrench(
+    shape: Shape,
+    backwards: bool,
+    stable: &dyn Fn(Shape) -> bool,
+) -> Option<(Shape, bool)> {
+    for rotation in [
+        Rotation::Clockwise90,
+        Rotation::Clockwise180,
+        Rotation::CounterClockwise90,
+    ] {
         let (s, b) = rotate(shape, backwards, rotation);
         if stable(s) {
             return Some((s, b));
@@ -295,7 +323,9 @@ mod tests {
 
     fn line(length: i32, signals: &[(i32, i32)]) -> Line {
         Line {
-            rails: (0..length).map(|x| ([x, 0, 0], (Shape::EastWest, true))).collect(),
+            rails: (0..length)
+                .map(|x| ([x, 0, 0], (Shape::EastWest, true)))
+                .collect(),
             signals: signals.iter().map(|&(x, p)| ([x, 0, 0], p)).collect(),
         }
     }
@@ -307,10 +337,22 @@ mod tests {
         assert_eq!(acceleration_direction(Shape::NorthSouth, false), Dir::North);
         assert_eq!(acceleration_direction(Shape::NorthSouth, true), Dir::South);
         // A slope that climbs east or south is reversed on its own.
-        assert_eq!(acceleration_direction(Shape::AscendingEast, false), Dir::West);
-        assert_eq!(acceleration_direction(Shape::AscendingEast, true), Dir::East);
-        assert_eq!(acceleration_direction(Shape::AscendingSouth, false), Dir::North);
-        assert_eq!(acceleration_direction(Shape::AscendingWest, false), Dir::West);
+        assert_eq!(
+            acceleration_direction(Shape::AscendingEast, false),
+            Dir::West
+        );
+        assert_eq!(
+            acceleration_direction(Shape::AscendingEast, true),
+            Dir::East
+        );
+        assert_eq!(
+            acceleration_direction(Shape::AscendingSouth, false),
+            Dir::North
+        );
+        assert_eq!(
+            acceleration_direction(Shape::AscendingWest, false),
+            Dir::West
+        );
         assert_eq!(acceleration_vector(Shape::NorthSouth, true), [0, 0, 1]);
     }
 
@@ -332,7 +374,10 @@ mod tests {
     #[test]
     fn a_cart_going_with_the_rail_is_set_to_speed_and_one_against_it_is_stopped() {
         let a = [1, 0, 0];
-        assert_eq!(on_pass([0.1, 0.0, 0.0], a, 0.2), Pass::Accelerate([0.2, 0.0, 0.0]));
+        assert_eq!(
+            on_pass([0.1, 0.0, 0.0], a, 0.2),
+            Pass::Accelerate([0.2, 0.0, 0.0])
+        );
         // Standing still takes off.
         assert_eq!(on_pass([0.0; 3], a, 0.2), Pass::Accelerate([0.2, 0.0, 0.0]));
         // Against the rail's direction it brakes, as does an unpowered rail.
@@ -389,16 +434,31 @@ mod tests {
     #[test]
     fn turning_keeps_the_direction_when_it_would_reverse() {
         // East-west pointing west turned a quarter becomes north-south pointing north: no flip needed.
-        assert_eq!(rotate(Shape::EastWest, false, Rotation::Clockwise90), (Shape::NorthSouth, false));
-        assert_eq!(rotate(Shape::NorthSouth, false, Rotation::Clockwise90), (Shape::EastWest, true));
-        assert_eq!(rotate(Shape::NorthSouth, false, Rotation::Clockwise180), (Shape::NorthSouth, true));
-        assert_eq!(rotate(Shape::AscendingEast, false, Rotation::Clockwise180), (Shape::AscendingWest, true));
+        assert_eq!(
+            rotate(Shape::EastWest, false, Rotation::Clockwise90),
+            (Shape::NorthSouth, false)
+        );
+        assert_eq!(
+            rotate(Shape::NorthSouth, false, Rotation::Clockwise90),
+            (Shape::EastWest, true)
+        );
+        assert_eq!(
+            rotate(Shape::NorthSouth, false, Rotation::Clockwise180),
+            (Shape::NorthSouth, true)
+        );
+        assert_eq!(
+            rotate(Shape::AscendingEast, false, Rotation::Clockwise180),
+            (Shape::AscendingWest, true)
+        );
     }
 
     #[test]
     fn the_wrench_takes_the_first_stable_turn_and_else_flips() {
         let all = |_: Shape| true;
-        assert_eq!(wrench(Shape::EastWest, false, &all), Some((Shape::NorthSouth, false)));
+        assert_eq!(
+            wrench(Shape::EastWest, false, &all),
+            Some((Shape::NorthSouth, false))
+        );
         // Only the flat shapes stand: a rail that would climb is skipped.
         let flat = |s: Shape| !s.is_ascending();
         assert_eq!(wrench(Shape::AscendingEast, false, &flat), None);
@@ -406,10 +466,16 @@ mod tests {
         assert_eq!(wrench(Shape::EastWest, false, &|_| false), None);
         // Only the original shape is stable: the flip.
         let same = |s: Shape| s == Shape::EastWest;
-        assert_eq!(wrench(Shape::EastWest, false, &same), Some((Shape::EastWest, true)));
+        assert_eq!(
+            wrench(Shape::EastWest, false, &same),
+            Some((Shape::EastWest, true))
+        );
         // A half turn of an east-west rail is stable too, flipping the direction.
         let half = |s: Shape| s == Shape::EastWest;
-        assert_eq!(rotate(Shape::EastWest, false, Rotation::Clockwise180), (Shape::EastWest, true));
+        assert_eq!(
+            rotate(Shape::EastWest, false, Rotation::Clockwise180),
+            (Shape::EastWest, true)
+        );
         assert!(half(Shape::EastWest));
     }
 

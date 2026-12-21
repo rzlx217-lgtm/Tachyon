@@ -21,13 +21,14 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    ComponentTypesEvent, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host,
+    InventoryTickEvent, ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromServerEvent,
+    ParticleOptions, PlaceBlockEvent, PlayerTickEvent, Tag, Text, UseItemEvent, UseItemOnEvent,
+    WorldPrimitivesEvent,
+};
 use create_kinetics::rules::symmetry_wand::{self as rules, Kind, Mirror};
 use create_kinetics::rules::worldshaper::UNBREAKABLE;
-use crate::compat::{
-    ComponentTypesEvent, Compound, DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent,
-    ItemStack, LevelTickPostEvent, NativeInventoryKind, NetFromServerEvent, ParticleOptions, PlaceBlockEvent,
-    PlayerTickEvent, Tag, Text, UseItemEvent, UseItemOnEvent, WorldPrimitivesEvent,
-};
 
 use super::diodes_signal as signal;
 use crate::util;
@@ -64,7 +65,11 @@ fn mirror_of(tag: &Compound) -> Mirror {
         _ => 0,
     };
     let position = match util::get(tag, "position") {
-        Some(Tag::List(list)) if list.len() == 3 => [double(list.first()), double(list.get(1)), double(list.get(2))],
+        Some(Tag::List(list)) if list.len() == 3 => [
+            double(list.first()),
+            double(list.get(1)),
+            double(list.get(2)),
+        ],
         _ => [0.0; 3],
     };
     let kind = match util::get(tag, "type") {
@@ -257,11 +262,26 @@ fn effects(host: &mut dyn Host, uuid: u128, centre: [i32; 3], targets: &[[i32; 3
 
 /// `BlockHelper.findAndRemoveInInventory`: takes `need` of `item` from the stacks, the held slot first; false when
 /// they aren't enough (nothing is taken then).
-fn pay(host: &mut dyn Host, uuid: u128, stacks: &mut [Option<ItemStack>], item: &str, selected: usize, need: u32) -> bool {
-    let order: Vec<usize> = std::iter::once(selected).chain((0..stacks.len()).filter(|i| *i != selected)).collect();
+fn pay(
+    host: &mut dyn Host,
+    uuid: u128,
+    stacks: &mut [Option<ItemStack>],
+    item: &str,
+    selected: usize,
+    need: u32,
+) -> bool {
+    let order: Vec<usize> = std::iter::once(selected)
+        .chain((0..stacks.len()).filter(|i| *i != selected))
+        .collect();
     let found: Vec<(usize, u32)> = order
         .iter()
-        .filter_map(|&i| stacks.get(i)?.as_ref().filter(|s| &*s.item == item && s.count > 0).map(|s| (i, s.count)))
+        .filter_map(|&i| {
+            stacks
+                .get(i)?
+                .as_ref()
+                .filter(|s| &*s.item == item && s.count > 0)
+                .map(|s| (i, s.count))
+        })
         .collect();
     let Some(plan) = rules::take_plan(&found, need) else {
         return false;
@@ -273,7 +293,16 @@ fn pay(host: &mut dyn Host, uuid: u128, stacks: &mut [Option<ItemStack>], item: 
         let mut left = old.clone();
         left.count -= taken;
         let new = (left.count > 0).then_some(left);
-        if host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&old), new.clone()).is_ok() {
+        if host
+            .set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot,
+                Some(&old),
+                new.clone(),
+            )
+            .is_ok()
+        {
             stacks[slot] = new;
         }
     }
@@ -288,7 +317,11 @@ fn place(
     selected: usize,
     copies: &[([i32; 3], String)],
 ) {
-    let mut stacks = if creative { None } else { host.player_stacks(uuid) };
+    let mut stacks = if creative {
+        None
+    } else {
+        host.player_stacks(uuid)
+    };
     let mut targets = vec![at];
     for (pos, text) in copies {
         if creative {
@@ -306,7 +339,10 @@ fn place(
                 continue;
             }
         }
-        let line = format!("execute in {dimension} run setblock {} {} {} {text} replace", pos[0], pos[1], pos[2]);
+        let line = format!(
+            "execute in {dimension} run setblock {} {} {} {text} replace",
+            pos[0], pos[1], pos[2]
+        );
         if host.run_command(&line) {
             targets.push(*pos);
         }
@@ -389,7 +425,10 @@ impl Hooks for SymmetryWand {
     /// `SymmetryHandler.onBlockPlaced`: a block the player placed is copied across each hotbar wand's mirror.
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent<'_>) {
         let dimension = host.dimension();
-        let Some(text) = host.level(dimension).and_then(|level| crate::compat::state_text(&*host, level, event.pos)) else {
+        let Some(text) = host
+            .level(dimension)
+            .and_then(|level| crate::compat::state_text(&*host, level, event.pos))
+        else {
             return;
         };
         let item = event.stack.item.to_string();
@@ -424,7 +463,10 @@ impl Hooks for SymmetryWand {
                 original: original.clone(),
                 creative: player.game_mode == util::CREATIVE,
                 tool: tool.clone(),
-                positions: rules::copies(&mirror, event.pos).into_iter().map(|c| c.pos).collect(),
+                positions: rules::copies(&mirror, event.pos)
+                    .into_iter()
+                    .map(|c| c.pos)
+                    .collect(),
             });
         }
         Flow::Continue
@@ -435,7 +477,11 @@ impl Hooks for SymmetryWand {
         if !(0..9).contains(&event.slot) {
             return;
         }
-        let Some(mirror) = host.carried_stack(event.slot).filter(|s| &*s.item == ID).and_then(|s| active(s)) else {
+        let Some(mirror) = host
+            .carried_stack(event.slot)
+            .filter(|s| &*s.item == ID)
+            .and_then(|s| active(s))
+        else {
             return;
         };
         let Some(player) = host.acting_player() else {
@@ -496,7 +542,14 @@ impl Hooks for SymmetryWand {
                 3 => Kind::TriplePlane,
                 _ => continue,
             };
-            let coord = |i: usize| i32::from_le_bytes([chunk[2 + i * 4], chunk[3 + i * 4], chunk[4 + i * 4], chunk[5 + i * 4]]);
+            let coord = |i: usize| {
+                i32::from_le_bytes([
+                    chunk[2 + i * 4],
+                    chunk[3 + i * 4],
+                    chunk[4 + i * 4],
+                    chunk[5 + i * 4],
+                ])
+            };
             mirrors.push(Mirror {
                 kind,
                 orientation: i32::from(chunk[1]),
@@ -530,22 +583,62 @@ impl Hooks for SymmetryWand {
             let Some(held) = host.held_stack(uuid).filter(|held| &*held.item == ID) else {
                 continue;
             };
-            let _ = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, slot, Some(&held), Some(edited));
+            let _ = host.set_inventory_slot_typed(
+                uuid,
+                NativeInventoryKind::Player,
+                slot,
+                Some(&held),
+                Some(edited),
+            );
         }
         // A level's tick makes the copies in its own dimension; the others wait for theirs.
         let dimension = host.dimension();
-        let (mine, other): (Vec<Job>, Vec<Job>) =
-            std::mem::take(&mut *lock(&JOBS)).into_iter().partition(|job| match job {
-                Job::Place { dimension: d, .. } | Job::Remove { dimension: d, .. } => *d == dimension,
+        let (mine, other): (Vec<Job>, Vec<Job>) = std::mem::take(&mut *lock(&JOBS))
+            .into_iter()
+            .partition(|job| match job {
+                Job::Place { dimension: d, .. } | Job::Remove { dimension: d, .. } => {
+                    *d == dimension
+                }
             });
         lock(&JOBS).extend(other);
         for job in mine {
             match job {
-                Job::Place { uuid, dimension, centre, at, item, creative, selected, copies } => {
-                    place(host, (uuid, dimension, centre, at), &item, creative, selected, &copies);
+                Job::Place {
+                    uuid,
+                    dimension,
+                    centre,
+                    at,
+                    item,
+                    creative,
+                    selected,
+                    copies,
+                } => {
+                    place(
+                        host,
+                        (uuid, dimension, centre, at),
+                        &item,
+                        creative,
+                        selected,
+                        &copies,
+                    );
                 }
-                Job::Remove { uuid, centre, original, creative, tool, positions, .. } => {
-                    remove(host, (uuid, centre), &original, creative, tool.as_ref(), &positions);
+                Job::Remove {
+                    uuid,
+                    centre,
+                    original,
+                    creative,
+                    tool,
+                    positions,
+                    ..
+                } => {
+                    remove(
+                        host,
+                        (uuid, centre),
+                        &original,
+                        creative,
+                        tool.as_ref(),
+                        &positions,
+                    );
                 }
             }
         }

@@ -18,7 +18,9 @@
 
 use std::collections::HashSet;
 
-use crate::rules::contraption::{Config, Fail, Found, State, World, is_brittle, movement_necessary, search};
+use crate::rules::contraption::{
+    Config, Fail, Found, State, World, is_brittle, movement_necessary, search,
+};
 use crate::rules::piston::convert_to_linear;
 use crate::{Axis, Dir, Pos};
 
@@ -32,7 +34,11 @@ pub const IMPACT: f32 = 4.0;
 
 /// `Level.getMinBuildHeight`: the Overworld's -64, the other dimensions' 0.
 pub fn min_build_height(dimension: &str) -> i32 {
-    if dimension == "minecraft:overworld" { -64 } else { 0 }
+    if dimension == "minecraft:overworld" {
+        -64
+    } else {
+        0
+    }
 }
 
 /// `PulleyBlockEntity.getExtensionRange`: the rope's longest reach from a pulley at height `y`.
@@ -88,7 +94,10 @@ pub fn anchor(pos: Pos, offset: i32) -> Pos {
 /// `PulleyContraption.isAnchoringBlockAt`: the rope's own cells above the anchor never join.
 pub fn anchoring(anchor: Pos, initial: i32) -> impl Fn(Pos) -> bool {
     move |p: Pos| {
-        p[0] == anchor[0] && p[2] == anchor[2] && p[1] > anchor[1] && p[1] <= anchor[1] + initial + 1
+        p[0] == anchor[0]
+            && p[2] == anchor[2]
+            && p[1] > anchor[1]
+            && p[1] <= anchor[1] + initial + 1
     }
 }
 
@@ -126,7 +135,11 @@ pub fn picks_up(world: &dyn World, state: &State, pos: Pos) -> bool {
 /// `HorizontalAxisKineticBlock.getStateForPlacement` without a shaft beside it it would prefer:
 /// the pulley's axis is the horizontal direction's, a quarter turn clockwise.
 pub fn placement_axis(horizontal: Dir) -> Axis {
-    if horizontal.axis() == Axis::X { Axis::Z } else { Axis::X }
+    if horizontal.axis() == Axis::X {
+        Axis::Z
+    } else {
+        Axis::X
+    }
 }
 
 /// What `AbstractPulleyRenderer.renderSafe` draws below the pulley for a rope `offset` out:
@@ -142,7 +155,8 @@ pub struct Plan {
 pub fn plan(offset: f32, running: bool) -> Plan {
     let magnet = (running || offset == 0.0).then(|| (offset, offset <= 0.25));
     let f = offset % 1.0;
-    let half_rope = (offset > 0.75 && (f < 0.25 || f > 0.75)).then(|| if f > 0.75 { f - 1.0 } else { f });
+    let half_rope =
+        (offset > 0.75 && (f < 0.25 || f > 0.75)).then(|| if f > 0.75 { f - 1.0 } else { f });
     let mut ropes = Vec::new();
     if running {
         let mut i = 0;
@@ -151,7 +165,11 @@ pub fn plan(offset: f32, running: bool) -> Plan {
             i += 1;
         }
     }
-    Plan { magnet, half_rope, ropes }
+    Plan {
+        magnet,
+        half_rope,
+        ropes,
+    }
 }
 
 #[cfg(test)]
@@ -163,7 +181,12 @@ mod tests {
 
     impl World for Grid {
         fn state(&self, pos: Pos) -> Option<State> {
-            Some(self.0.get(&pos).cloned().unwrap_or_else(|| State::new("minecraft:air")))
+            Some(
+                self.0
+                    .get(&pos)
+                    .cloned()
+                    .unwrap_or_else(|| State::new("minecraft:air")),
+            )
         }
         fn collision_empty(&self, pos: Pos) -> bool {
             self.0.get(&pos).is_none_or(State::is_air)
@@ -227,7 +250,8 @@ mod tests {
         }
         grid.0.insert([0, 7, 0], State::new(MAGNET));
         // Below the magnet: a slime block with stone beside it, and a torch hanging off the stone.
-        grid.0.insert([0, 6, 0], State::new("minecraft:slime_block"));
+        grid.0
+            .insert([0, 6, 0], State::new("minecraft:slime_block"));
         grid.0.insert([1, 6, 0], State::new("minecraft:stone"));
         grid.0.insert([2, 6, 0], State::new("minecraft:stone"));
         let at = anchor(pulley, rope_length(&|p| grid.state(p), pulley));
@@ -238,7 +262,9 @@ mod tests {
         assert!(!cells.contains(&[2, 6, 0]) && !cells.contains(&[0, 7, 0]));
         // The column the rope fills never joins, even if the search could reach it.
         let column = anchoring(at, 3);
-        assert!(column([0, 7, 0]) && column([0, 10, 0]) && !column([0, 11, 0]) && !column([0, 6, 0]));
+        assert!(
+            column([0, 7, 0]) && column([0, 10, 0]) && !column([0, 11, 0]) && !column([0, 6, 0])
+        );
         assert!(!column([1, 8, 0]));
         // Nothing below: nothing to carry, which is still a rope.
         grid.0.remove(&[0, 6, 0]);
@@ -283,7 +309,11 @@ mod tests {
     fn only_a_block_that_moves_is_picked_up_off_the_magnet() {
         let grid = Grid(HashMap::new());
         let stone = State::new("minecraft:stone");
-        assert!(picks_up(&Grid(HashMap::from([([0, 0, 0], stone.clone())])), &stone, [0, 0, 0]));
+        assert!(picks_up(
+            &Grid(HashMap::from([([0, 0, 0], stone.clone())])),
+            &stone,
+            [0, 0, 0]
+        ));
         assert!(!picks_up(&grid, &State::new("minecraft:air"), [0, 0, 0]));
         assert!(!picks_up(&grid, &State::new("minecraft:torch"), [0, 0, 0]));
     }

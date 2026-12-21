@@ -98,7 +98,9 @@ pub fn use_pack(style: u8, packs_on: bool) -> bool {
 pub fn override_table(vanilla: &ColorTable, samples: &[Sample], shader: bool) -> ColorTable {
     let mut t = vanilla.clone();
     for s in samples {
-        let Some((mc, _)) = vanilla.get(s.id) else { continue };
+        let Some((mc, _)) = vanilla.get(s.id) else {
+            continue;
+        };
         let mut rgb = sample_rgb(s);
         if shader {
             rgb = shader_tint(rgb);
@@ -137,7 +139,11 @@ pub struct AverageCache {
 }
 
 impl AverageCache {
-    pub fn get(&mut self, name: &str, load: impl FnOnce(&str) -> Option<(u32, u32, Vec<u8>)>) -> Option<u32> {
+    pub fn get(
+        &mut self,
+        name: &str,
+        load: impl FnOnce(&str) -> Option<(u32, u32, Vec<u8>)>,
+    ) -> Option<u32> {
         if let Some(v) = self.map.get(name) {
             return *v;
         }

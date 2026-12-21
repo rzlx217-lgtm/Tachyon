@@ -460,7 +460,9 @@ impl ModelLibrary {
                     .or_else(|| {
                         ["gui", "fixed", "ground"]
                             .into_iter()
-                            .find_map(|k| perspectives.get(k).and_then(|p| p.textures.get("particle")))
+                            .find_map(|k| {
+                                perspectives.get(k).and_then(|p| p.textures.get("particle"))
+                            })
                             .cloned()
                     })
                     .or_else(|| {

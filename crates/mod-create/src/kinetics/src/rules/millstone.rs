@@ -170,7 +170,14 @@ mod tests {
     }
 
     fn put(slots: &mut [Option<(char, u32)>], item: char, count: u32) -> Option<(char, u32)> {
-        insert_stacked(slots, (item, count), |s| s.1, |s, n| s.1 = n, |a, b| a.0 == b.0, 64)
+        insert_stacked(
+            slots,
+            (item, count),
+            |s| s.1,
+            |s, n| s.1 = n,
+            |a, b| a.0 == b.0,
+            64,
+        )
     }
 
     #[test]

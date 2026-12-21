@@ -138,7 +138,11 @@ fn touch_sanitize_bounds_nonfinite_values_and_limits_buttons() {
     assert!(s.sensitivity.is_nan());
     s.sanitize();
     assert_eq!(
-        [s.sensitivity, s.sensitivity_horizontal, s.sensitivity_vertical],
+        [
+            s.sensitivity,
+            s.sensitivity_horizontal,
+            s.sensitivity_vertical
+        ],
         [1.0, 0.1, 3.0]
     );
     assert_eq!(
@@ -263,7 +267,10 @@ fn a_touched_point_aims_through_the_perspective() {
     let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
     // Facing south (+Z) with +Y up: the right of the screen is west (-X).
     let (forward, up) = ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-    assert!(close(screen_direction(forward, up, [0.5, 0.5], 16.0 / 9.0, 70.0), forward));
+    assert!(close(
+        screen_direction(forward, up, [0.5, 0.5], 16.0 / 9.0, 70.0),
+        forward
+    ));
     let right = screen_direction(forward, up, [1.0, 0.5], 1.0, 90.0);
     let s = 0.5f64.sqrt();
     assert!(close(right, [-s, 0.0, s]));

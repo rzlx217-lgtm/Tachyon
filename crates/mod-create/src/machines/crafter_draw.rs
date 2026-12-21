@@ -7,13 +7,13 @@
 //! update (`Anchor`: the `CountDown` then, at game time `Since`) at the count-down speed, which
 //! is what Create's own client tick does.
 
+use crate::compat::{
+    BlockEntityDraw, BlockEntitySubmitEvent, Compound, DisplayContext, Hooks, Host, ItemStack,
+};
 use create_kinetics::belt::SpriteShift;
 use create_kinetics::rules::crafter::{self as rules, Pointing};
 use create_kinetics::rules::crafter_grid::{Grid, Phase};
 use create_kinetics::{Axis, Dir};
-use crate::compat::{
-    BlockEntityDraw, BlockEntitySubmitEvent, Compound, DisplayContext, Hooks, Host, ItemStack,
-};
 
 use super::crafter_world::{self as world, ANCHOR, BEFORE, COVERED, GROUPED, PHASE, SINCE};
 use crate::{kinetic, util};
@@ -66,8 +66,10 @@ fn stack_of(nbt: &Compound, key: &str) -> Option<ItemStack> {
 pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let state = event.state;
     let (Some(facing), Some(pointing)) = (
-        host.block_state_property(state, "facing").and_then(Dir::from_name),
-        host.block_state_property(state, "pointing").and_then(Pointing::from_name),
+        host.block_state_property(state, "facing")
+            .and_then(Dir::from_name),
+        host.block_state_property(state, "pointing")
+            .and_then(Pointing::from_name),
     ) else {
         return;
     };
@@ -82,7 +84,8 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let covered = util::boolean(nbt, COVERED);
     let draw = &mut *event.draw;
     // A Ponder scene counts from its own tick (`Since` is a scene tick there).
-    let now = crate::float(nbt, crate::ponder::TICK).unwrap_or(draw.game_time as f32 + draw.partial);
+    let now =
+        crate::float(nbt, crate::ponder::TICK).unwrap_or(draw.game_time as f32 + draw.partial);
     let count_down = rules::estimated_count_down(
         util::int(nbt, ANCHOR),
         speed,
@@ -116,7 +119,9 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         .then(|| {
             Some((
                 util::facing(host, target, "facing")?,
-                host.block_property(target, "pointing").as_deref().and_then(Pointing::from_name)?,
+                host.block_property(target, "pointing")
+                    .as_deref()
+                    .and_then(Pointing::from_name)?,
             ))
         })
         .flatten();
@@ -207,7 +212,11 @@ fn draw_items(
         }
         draw.push();
         draw.translate([*x as f32 * distance, *y as f32 * distance, 0.0]);
-        let layer = if phase == Phase::Exporting { rules::export_layer(pointing) } else { 0 };
+        let layer = if phase == Phase::Exporting {
+            rules::export_layer(pointing)
+        } else {
+            0
+        };
         draw.rotate_about(UP, 180.0, ORIGIN);
         draw.translate([0.0, 0.0, (*x + *y * 3 + layer * 9) as f32 / 1024.0]);
         host.draw_item(draw, stack, DisplayContext::Fixed, None, 0);

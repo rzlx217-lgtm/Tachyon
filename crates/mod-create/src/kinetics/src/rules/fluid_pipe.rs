@@ -80,7 +80,11 @@ pub fn refreshed(
 /// `FluidPipeBlock.canConnectTo`, the `isPipe(neighbour)` branch: a pipe joins a neighbouring
 /// pipe, unless the neighbour carries a bracket and `towards` (the way from the pipe to the
 /// neighbour) is not along the neighbour's straight run (`getStraightPipeAxis`).
-pub fn joins_pipe(neighbour_bracketed: bool, neighbour_straight: Option<Axis>, towards: Dir) -> bool {
+pub fn joins_pipe(
+    neighbour_bracketed: bool,
+    neighbour_straight: Option<Axis>,
+    towards: Dir,
+) -> bool {
     !neighbour_bracketed || neighbour_straight == Some(towards.axis())
 }
 
@@ -90,7 +94,9 @@ pub fn straight_axis(sides: &Sides) -> Option<Axis> {
     let mut found = None;
     let mut connections = 0;
     for axis in Axis::ALL {
-        let negative = Dir::ALL.into_iter().find(|d| d.axis() == axis && d.sign() < 0)?;
+        let negative = Dir::ALL
+            .into_iter()
+            .find(|d| d.axis() == axis && d.sign() < 0)?;
         let positive = negative.opposite();
         let (a, b) = (open(sides, negative), open(sides, positive));
         connections += usize::from(a) + usize::from(b);
@@ -120,7 +126,11 @@ pub fn glass_axis(sides: &Sides, clicked: Dir) -> Option<Axis> {
             .find(|d| open(sides, *d) && d.axis() != clicked.axis())
             .map(Dir::axis)
     })?;
-    if clicked.axis() == axis { None } else { Some(axis) }
+    if clicked.axis() == axis {
+        None
+    } else {
+        Some(axis)
+    }
 }
 
 /// `FluidPipeBlock`'s shape: the 8 pixel core (`PipeBlock(4 / 16f)`) and an arm to each open
@@ -148,9 +158,27 @@ pub fn shape(sides: &Sides) -> Vec<[f32; 6]> {
 /// from the block's `facing` and `axis_along_first`.
 pub fn valve_rotation_axis(facing: Dir, along_first: bool) -> Axis {
     match facing.axis() {
-        Axis::X => if along_first { Axis::Y } else { Axis::Z },
-        Axis::Y => if along_first { Axis::X } else { Axis::Z },
-        Axis::Z => if along_first { Axis::X } else { Axis::Y },
+        Axis::X => {
+            if along_first {
+                Axis::Y
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Y => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Z
+            }
+        }
+        Axis::Z => {
+            if along_first {
+                Axis::X
+            } else {
+                Axis::Y
+            }
+        }
     }
 }
 
@@ -173,7 +201,11 @@ pub fn valve_pipe_axis(facing: Dir, along_first: bool) -> Axis {
 
 /// `SmartFluidPipeBlock.getPipeAxis`: Y on a wall, else the axis of its horizontal `facing`.
 pub fn smart_pipe_axis(face: &str, facing: Dir) -> Axis {
-    if face == "wall" { Axis::Y } else { facing.axis() }
+    if face == "wall" {
+        Axis::Y
+    } else {
+        facing.axis()
+    }
 }
 
 #[cfg(test)]
@@ -184,8 +216,14 @@ mod tests {
     fn a_bracketed_pipe_keeps_its_sides_and_only_joins_along_its_axis() {
         // A straight pipe along y with a bracket: a pipe appearing to its east changes nothing.
         let straight = sides(&[Dir::Up, Dir::Down]);
-        assert_eq!(refreshed(true, &straight, Dir::North, None, |d| d == Dir::East), straight);
-        assert_ne!(refreshed(false, &straight, Dir::North, None, |d| d == Dir::East), straight);
+        assert_eq!(
+            refreshed(true, &straight, Dir::North, None, |d| d == Dir::East),
+            straight
+        );
+        assert_ne!(
+            refreshed(false, &straight, Dir::North, None, |d| d == Dir::East),
+            straight
+        );
         // The bracketed neighbour is joined along its axis, not across it.
         assert!(joins_pipe(true, Some(Axis::Y), Dir::Up));
         assert!(joins_pipe(true, Some(Axis::Y), Dir::Down));
@@ -234,7 +272,9 @@ mod tests {
 
     #[test]
     fn two_connections_make_a_corner() {
-        let state = update_sides(&[false; 6], Dir::Up, None, |d| d == Dir::East || d == Dir::Down);
+        let state = update_sides(&[false; 6], Dir::Up, None, |d| {
+            d == Dir::East || d == Dir::Down
+        });
         assert_eq!(state, sides(&[Dir::East, Dir::Down]));
     }
 
@@ -247,7 +287,10 @@ mod tests {
         assert_eq!(update_sides(&corner, Dir::Up, None, |_| false), corner);
         // A tee that lost every neighbour becomes a run along the preferred direction.
         let tee = sides(&[Dir::East, Dir::West, Dir::Down]);
-        assert_eq!(update_sides(&tee, Dir::Up, None, |_| false), sides(&[Dir::Up, Dir::Down]));
+        assert_eq!(
+            update_sides(&tee, Dir::Up, None, |_| false),
+            sides(&[Dir::Up, Dir::Down])
+        );
     }
 
     #[test]
@@ -259,9 +302,15 @@ mod tests {
 
     #[test]
     fn straight_pipes_are_found_by_their_open_sides() {
-        assert_eq!(straight_axis(&sides(&[Dir::East, Dir::West])), Some(Axis::X));
+        assert_eq!(
+            straight_axis(&sides(&[Dir::East, Dir::West])),
+            Some(Axis::X)
+        );
         assert_eq!(straight_axis(&sides(&[Dir::East, Dir::Down])), None);
-        assert_eq!(straight_axis(&sides(&[Dir::East, Dir::West, Dir::Up])), None);
+        assert_eq!(
+            straight_axis(&sides(&[Dir::East, Dir::West, Dir::Up])),
+            None
+        );
         assert_eq!(straight_axis(&axis_sides(Axis::Y)), Some(Axis::Y));
         assert_eq!(straight_axis(&[false; 6]), None);
     }

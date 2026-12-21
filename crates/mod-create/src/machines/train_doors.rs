@@ -29,8 +29,8 @@ use create_kinetics::rules::actor::is_disabled;
 use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::trains::carriage_pose::CarriagePose;
 use create_kinetics::rules::trains::train_doors::{
-    DOOR_SOUND_VOLUME, DoorControl, DoorData, bounds_centre, door_facing, is_sliding_door, should_open,
-    should_open_in_elevator, tick_open, world_door_matches,
+    DOOR_SOUND_VOLUME, DoorControl, DoorData, bounds_centre, door_facing, is_sliding_door,
+    should_open, should_open_in_elevator, tick_open, world_door_matches,
 };
 
 use crate::compat::{Hooks, Host, ModBlockEntity, Tag};
@@ -51,14 +51,27 @@ impl Hooks for Doors {}
 const BLOCKS: usize = 4;
 
 fn state_at(rt: &CarriageRt, local: Pos) -> Option<State> {
-    rt.structure.blocks.iter().find(|b| b.local == local).map(|b| b.state.clone())
+    rt.structure
+        .blocks
+        .iter()
+        .find(|b| b.local == local)
+        .map(|b| b.state.clone())
 }
 
 /// The door in the world that a carriage's door faces (`inWorldDoor`): the block next to the carriage's door, along its
 /// facing. Both halves are set to `open`.
-fn open_world_door(host: &mut dyn Host, centre: [f64; 3], facing: create_kinetics::Dir, open: bool) {
+fn open_world_door(
+    host: &mut dyn Host,
+    centre: [f64; 3],
+    facing: create_kinetics::Dir,
+    open: bool,
+) {
     let n = facing.normal();
-    let cell = [centre[0].floor() as i32 + n[0], centre[1].floor() as i32 + n[1], centre[2].floor() as i32 + n[2]];
+    let cell = [
+        centre[0].floor() as i32 + n[0],
+        centre[1].floor() as i32 + n[1],
+        centre[2].floor() as i32 + n[2],
+    ];
     let name = host.block(cell);
     if !name.ends_with("_door") {
         return;
@@ -74,7 +87,16 @@ fn open_world_door(host: &mut dyn Host, centre: [f64; 3], facing: create_kinetic
     }
     let value = if open { "true" } else { "false" };
     host.set_block_property(cell, "open", value);
-    let other = [cell[0], cell[1] + if state.get("half") == Some("upper") { -1 } else { 1 }, cell[2]];
+    let other = [
+        cell[0],
+        cell[1]
+            + if state.get("half") == Some("upper") {
+                -1
+            } else {
+                1
+            },
+        cell[2],
+    ];
     if host.block(other) == name {
         host.set_block_property(other, "open", value);
     }
@@ -93,7 +115,13 @@ pub fn tick(
     mode: Option<DoorControl>,
 ) -> bool {
     let _ = dimension;
-    let doors: Vec<Pos> = rt.structure.blocks.iter().filter(|b| is_sliding_door(&b.state.name)).map(|b| b.local).collect();
+    let doors: Vec<Pos> = rt
+        .structure
+        .blocks
+        .iter()
+        .filter(|b| is_sliding_door(&b.state.name))
+        .map(|b| b.local)
+        .collect();
     if doors.is_empty() {
         return false;
     }
@@ -108,12 +136,25 @@ pub fn tick(
     let disabled_filters = rt.structure.disabled.clone().unwrap_or_default();
     let mut changed = false;
     for local in doors {
-        let Some(state) = state_at(rt, local) else { continue };
-        let Some(state_facing) = state.dir("facing") else { continue };
+        let Some(state) = state_at(rt, local) else {
+            continue;
+        };
+        let Some(state_facing) = state.dir("facing") else {
+            continue;
+        };
         let facing = door_facing(state_facing, local, centre, &rotate);
         let disabled = is_disabled(&disabled_filters, &state.name);
         let wanted = should_open(disabled, speed, mode, facing);
-        let other_at = [local[0], local[1] + if state.get("half") == Some("upper") { -1 } else { 1 }, local[2]];
+        let other_at = [
+            local[0],
+            local[1]
+                + if state.get("half") == Some("upper") {
+                    -1
+                } else {
+                    1
+                },
+            local[2],
+        ];
         let other = state_at(rt, other_at);
         let data = rt.doors.entry(local).or_default();
         let toggle = tick_open(data, &state, local, other.as_ref(), wanted, facing);
@@ -125,7 +166,15 @@ pub fn tick(
             }
         }
         changed = true;
-        let world = at.to_global_vector([f64::from(local[0]) + 0.5, f64::from(local[1]) + 0.5, f64::from(local[2]) + 0.5], 1.0, false);
+        let world = at.to_global_vector(
+            [
+                f64::from(local[0]) + 0.5,
+                f64::from(local[1]) + 0.5,
+                f64::from(local[2]) + 0.5,
+            ],
+            1.0,
+            false,
+        );
         open_world_door(host, world, toggle.world_door.0, toggle.world_door.1);
         host.play_sound(toggle.sound, world, BLOCKS, DOOR_SOUND_VOLUME, 1.0);
     }
@@ -136,7 +185,8 @@ pub fn tick(
 
 /// What each cabin's door actors remember (`context.data.Open`, `firstMovement`), by dimension and controller. Not saved: a
 /// reload starts every door afresh, as `startMoving` does.
-static CABINS: LazyLock<Mutex<HashMap<(String, Pos), HashMap<Pos, DoorData>>>> = LazyLock::new(Mutex::default);
+static CABINS: LazyLock<Mutex<HashMap<(String, Pos), HashMap<Pos, DoorData>>>> =
+    LazyLock::new(Mutex::default);
 
 /// The saved key of `DoorControlBehaviour` (`NBTHelper.writeEnum(nbt, "DoorControl", mode)`).
 pub const DOOR_CONTROL: &str = "DoorControl";
@@ -172,10 +222,21 @@ pub fn tick_elevator(
     mode: Option<DoorControl>,
 ) -> bool {
     let dimension = host.dimension().to_owned();
-    let Some(live) = engine::live(&dimension, controller, &entity.nbt) else { return false };
-    let doors: Vec<Pos> = live.moving.blocks.iter().filter(|b| is_sliding_door(&b.state.name)).map(|b| b.local).collect();
+    let Some(live) = engine::live(&dimension, controller, &entity.nbt) else {
+        return false;
+    };
+    let doors: Vec<Pos> = live
+        .moving
+        .blocks
+        .iter()
+        .filter(|b| is_sliding_door(&b.state.name))
+        .map(|b| b.local)
+        .collect();
     if doors.is_empty() {
-        CABINS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&(dimension, controller));
+        CABINS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(dimension, controller));
         return false;
     }
     let mut moving = live.moving.clone();
@@ -190,12 +251,25 @@ pub fn tick_elevator(
         .unwrap_or_default();
     let mut changed = false;
     for local in doors {
-        let Some(state) = state_of(&moving, local) else { continue };
-        let Some(state_facing) = state.dir("facing") else { continue };
+        let Some(state) = state_of(&moving, local) else {
+            continue;
+        };
+        let Some(state_facing) = state.dir("facing") else {
+            continue;
+        };
         let facing = door_facing(state_facing, local, centre, &rotate);
         let disabled = is_disabled(&disabled_filters, &state.name);
         let wanted = should_open_in_elevator(disabled, speed, stalled, arrived, mode, facing);
-        let other_at = [local[0], local[1] + if state.get("half") == Some("upper") { -1 } else { 1 }, local[2]];
+        let other_at = [
+            local[0],
+            local[1]
+                + if state.get("half") == Some("upper") {
+                    -1
+                } else {
+                    1
+                },
+            local[2],
+        ];
         let other = state_of(&moving, other_at);
         let door = data.entry(local).or_default();
         let toggle = tick_open(door, &state, local, other.as_ref(), wanted, facing);
@@ -211,19 +285,31 @@ pub fn tick_elevator(
         open_world_door(host, world, toggle.world_door.0, toggle.world_door.1);
         host.play_sound(toggle.sound, world, BLOCKS, DOOR_SOUND_VOLUME, 1.0);
     }
-    CABINS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((dimension.clone(), controller), data);
+    CABINS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert((dimension.clone(), controller), data);
     if changed {
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+        entity
+            .nbt
+            .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
         engine::set_live(&dimension, controller, moving);
     }
     changed
 }
 
 fn state_of(moving: &super::contraption::Moving, local: Pos) -> Option<State> {
-    moving.blocks.iter().find(|b| b.local == local).map(|b| b.state.clone())
+    moving
+        .blocks
+        .iter()
+        .find(|b| b.local == local)
+        .map(|b| b.state.clone())
 }
 
 /// A cabin that was set down forgets its doors.
 pub fn forget_elevator(dimension: &str, controller: Pos) {
-    CABINS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&(dimension.to_owned(), controller));
+    CABINS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&(dimension.to_owned(), controller));
 }

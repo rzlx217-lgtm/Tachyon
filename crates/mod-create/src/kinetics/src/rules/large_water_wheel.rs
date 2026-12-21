@@ -39,7 +39,10 @@ pub fn offsets(axis: Axis) -> Vec<Pos> {
                 continue;
             }
             let n = d2.normal();
-            push(&mut out, [central[0] + n[0], central[1] + n[1], central[2] + n[2]]);
+            push(
+                &mut out,
+                [central[0] + n[0], central[1] + n[1], central[2] + n[2]],
+            );
         }
     }
     out
@@ -90,10 +93,17 @@ pub fn structure(axis: Axis) -> Vec<(Pos, Dir)> {
             continue;
         }
         for secondary in [false, true] {
-            let target = if secondary { clockwise(side, axis) } else { side };
+            let target = if secondary {
+                clockwise(side, axis)
+            } else {
+                side
+            };
             let base = if secondary { side.normal() } else { [0; 3] };
             let n = target.normal();
-            out.push(([base[0] + n[0], base[1] + n[1], base[2] + n[2]], target.opposite()));
+            out.push((
+                [base[0] + n[0], base[1] + n[1], base[2] + n[2]],
+                target.opposite(),
+            ));
         }
     }
     out
@@ -158,7 +168,10 @@ mod tests {
             assert!(around.iter().all(|p| p[axis.index()] == 0));
             // Every one is two out in one direction and at most one across in the other.
             for p in &around {
-                let along: Vec<i32> = (0..3).filter(|i| *i != axis.index()).map(|i| p[i].abs()).collect();
+                let along: Vec<i32> = (0..3)
+                    .filter(|i| *i != axis.index())
+                    .map(|i| p[i].abs())
+                    .collect();
                 assert!(along.contains(&2) && along.iter().all(|v| *v <= 2), "{p:?}");
             }
         }
@@ -168,9 +181,21 @@ mod tests {
     fn water_falling_beside_the_rim_turns_it() {
         // Axle along x, falling water at the south (+z) side, two out: the rim there moves down
         // when the wheel turns the positive way about +x.
-        let south = |p: Pos| if p == [0, 0, 2] { [0.0, -1.0, 0.0] } else { [0.0; 3] };
+        let south = |p: Pos| {
+            if p == [0, 0, 2] {
+                [0.0, -1.0, 0.0]
+            } else {
+                [0.0; 3]
+            }
+        };
         assert_eq!(score(Axis::X, south), 1);
-        let north = |p: Pos| if p == [0, 0, -2] { [0.0, -1.0, 0.0] } else { [0.0; 3] };
+        let north = |p: Pos| {
+            if p == [0, 0, -2] {
+                [0.0, -1.0, 0.0]
+            } else {
+                [0.0; 3]
+            }
+        };
         assert_eq!(score(Axis::X, north), -1);
         assert_eq!(speed(score(Axis::X, north)), -4.0);
     }
@@ -179,10 +204,22 @@ mod tests {
     fn a_corner_block_counts_by_its_diagonal_direction() {
         // The corner (0, 1, 2): its normal is (0, 1, 2) / sqrt(5), the rim there moves along
         // (0, -2, 1) / sqrt(5) for the positive way. Straight down is only 0.89 along it: counts.
-        let corner = |p: Pos| if p == [0, 1, 2] { [0.0, -1.0, 0.0] } else { [0.0; 3] };
+        let corner = |p: Pos| {
+            if p == [0, 1, 2] {
+                [0.0, -1.0, 0.0]
+            } else {
+                [0.0; 3]
+            }
+        };
         assert_eq!(score(Axis::X, corner), 1);
         // A current along the diagonal's own normal pushes no rim.
-        let radial = |p: Pos| if p == [0, 1, 2] { [0.0, 1.0, 2.0] } else { [0.0; 3] };
+        let radial = |p: Pos| {
+            if p == [0, 1, 2] {
+                [0.0, 1.0, 2.0]
+            } else {
+                [0.0; 3]
+            }
+        };
         assert_eq!(score(Axis::X, radial), 0);
     }
 
@@ -206,7 +243,10 @@ mod tests {
             // through the block beside it.
             for (pos, facing) in &blocks {
                 let next = master_step(*pos, *facing);
-                assert!(next == [0, 0, 0] || blocks.iter().any(|(p, _)| *p == next), "{pos:?} {facing:?}");
+                assert!(
+                    next == [0, 0, 0] || blocks.iter().any(|(p, _)| *p == next),
+                    "{pos:?} {facing:?}"
+                );
             }
         }
     }

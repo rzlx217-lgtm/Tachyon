@@ -35,7 +35,10 @@ const CORNERS: [Corner; 4] = [
 
 /// The four corners' labels for Options > Mods choice settings.
 fn corner_options() -> Vec<String> {
-    fps_overlay::CORNERS.iter().map(|c| c.1.to_owned()).collect()
+    fps_overlay::CORNERS
+        .iter()
+        .map(|c| c.1.to_owned())
+        .collect()
 }
 
 fn key_mapping([id, label, key]: [&str; 3]) -> KeyMapping {
@@ -73,7 +76,12 @@ impl Game<'_> {
         self.on(mod_id)
     }
     /// Reads a Tachyon built-in mod's saved key binding, or its default.
-    pub(in crate::game) fn tachyon_mod_key(&self, mod_id: &str, name: &str, default: &str) -> String {
+    pub(in crate::game) fn tachyon_mod_key(
+        &self,
+        mod_id: &str,
+        name: &str,
+        default: &str,
+    ) -> String {
         self.settings.mods.binding(mod_id, name, (default, 0)).0
     }
     pub(super) fn tachyon_megamap_frame(&mut self) {
@@ -106,10 +114,7 @@ impl Game<'_> {
     }
     pub(super) fn tachyon_command(&mut self, command: &str, ran: &mut bool) {
         coords_hud_command(self, command, ran);
-        if !*ran
-            && self.on(megamap_glue::ID)
-            && megamap_glue::command(self, command)
-        {
+        if !*ran && self.on(megamap_glue::ID) && megamap_glue::command(self, command) {
             *ran = true;
         }
     }
@@ -158,10 +163,7 @@ impl Game<'_> {
         }
     }
     pub(super) fn tachyon_screen_release(&self, button: i32, canceled: &mut bool) {
-        if !*canceled
-            && self.on(megamap_glue::ID)
-            && megamap_glue::screen_release(self, button)
-        {
+        if !*canceled && self.on(megamap_glue::ID) && megamap_glue::screen_release(self, button) {
             *canceled = true;
         }
     }
@@ -171,9 +173,7 @@ impl Game<'_> {
         delta: [f32; 2],
         canceled: &mut bool,
     ) {
-        if !*canceled
-            && self.on(megamap_glue::ID)
-            && megamap_glue::screen_drag(self, screen, delta)
+        if !*canceled && self.on(megamap_glue::ID) && megamap_glue::screen_drag(self, screen, delta)
         {
             *canceled = true;
         }
@@ -192,18 +192,12 @@ impl Game<'_> {
         }
     }
     pub(super) fn tachyon_screen_key(&self, key: &str, canceled: &mut bool) {
-        if !*canceled
-            && self.on(megamap_glue::ID)
-            && megamap_glue::screen_key(self, key)
-        {
+        if !*canceled && self.on(megamap_glue::ID) && megamap_glue::screen_key(self, key) {
             *canceled = true;
         }
     }
     pub(super) fn tachyon_screen_char(&self, c: char, canceled: &mut bool) {
-        if !*canceled
-            && self.on(megamap_glue::ID)
-            && megamap_glue::screen_char(self, c)
-        {
+        if !*canceled && self.on(megamap_glue::ID) && megamap_glue::screen_char(self, c) {
             *canceled = true;
         }
     }

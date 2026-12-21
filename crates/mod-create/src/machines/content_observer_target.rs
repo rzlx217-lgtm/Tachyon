@@ -20,13 +20,11 @@
 //!   (`getStateForPlacement` reads the block entities around): that is done just after the
 //!   placement, so the block first appears as it would with nothing to read.
 
+use crate::compat::{BlockStateId, Hooks, Host, ItemStack, LevelHost, StateForPlacementEvent};
 use create_kinetics::rules::chute::Amount;
 use create_kinetics::rules::content_observer_target::{self as rules, Target};
 use create_kinetics::rules::fluids as fluid_rules;
 use create_kinetics::{Dir, Pos, looking};
-use crate::compat::{
-    BlockStateId, Hooks, Host, ItemStack, LevelHost, StateForPlacementEvent,
-};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -98,7 +96,12 @@ fn looks_uncached(level: &dyn LevelHost, state: BlockStateId) -> Option<Looks> {
         if signal::takes(level, state, "level", "0") {
             return None;
         }
-        return Some(Looks { which: Which::Observer, target, facing, powered });
+        return Some(Looks {
+            which: Which::Observer,
+            target,
+            facing,
+            powered,
+        });
     }
     signal::takes(level, state, "level", "5").then_some(Looks {
         which: Which::Switch,
@@ -115,8 +118,14 @@ pub fn view(host: &dyn Host, pos: Pos) -> Option<(Which, Target, Dir)> {
         SWITCH => Which::Switch,
         _ => return None,
     };
-    let target = host.block_property(pos, "target").as_deref().and_then(Target::from_name)?;
-    let facing = host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)?;
+    let target = host
+        .block_property(pos, "target")
+        .as_deref()
+        .and_then(Target::from_name)?;
+    let facing = host
+        .block_property(pos, "facing")
+        .as_deref()
+        .and_then(Dir::from_name)?;
     Some((which, target, facing))
 }
 
@@ -140,9 +149,16 @@ pub fn placed_state(
         return None;
     }
     let nearest = looking(context.yaw, context.pitch);
-    let (target, facing) = rules::placement(None, nearest, rules::horizontal(context.yaw), context.sneaking);
+    let (target, facing) = rules::placement(
+        None,
+        nearest,
+        rules::horizontal(context.yaw),
+        context.sneaking,
+    );
     let state = level.state_with_property(event.state, "target", target.name())?;
-    level.state_with_property(state, "facing", facing.name()).map(Some)
+    level
+        .state_with_property(state, "facing", facing.name())
+        .map(Some)
 }
 
 /// Whether the block at `at` is something a Smart Observer (`observer`) or a Threshold Switch
@@ -156,7 +172,8 @@ fn readable(host: &mut dyn Host, at: Pos, observer: bool) -> bool {
         return true;
     }
     let dimension = host.dimension();
-    host.fluid_tanks_mut(dimension, at, util::direction(Dir::Up)).is_some()
+    host.fluid_tanks_mut(dimension, at, util::direction(Dir::Up))
+        .is_some()
 }
 
 /// `getStateForPlacement`'s loop over `getNearestLookingDirections`: the block just placed at
@@ -170,14 +187,22 @@ pub fn orient(host: &mut dyn Host, pos: Pos) {
     };
     let sneaking = player.sneaking;
     let order = rules::ordered_by_nearest(player.yaw, player.pitch);
-    let found = order
-        .into_iter()
-        .find(|side| readable(host, util::add(pos, side.normal()), which == Which::Observer));
+    let found = order.into_iter().find(|side| {
+        readable(
+            host,
+            util::add(pos, side.normal()),
+            which == Which::Observer,
+        )
+    });
     let Some(found) = found else {
         return;
     };
-    let (want_target, want_facing) =
-        rules::placement(Some(found), order[0], rules::horizontal(player.yaw), sneaking);
+    let (want_target, want_facing) = rules::placement(
+        Some(found),
+        order[0],
+        rules::horizontal(player.yaw),
+        sneaking,
+    );
     if want_target != target {
         host.set_block_property(pos, "target", want_target.name());
     }
@@ -269,7 +294,11 @@ pub fn inventory_has(host: &mut dyn Host, pos: Pos, filter: &Filter) -> Option<b
         return None;
     }
     let items = inv::items_of(host, pos).unwrap_or_default();
-    Some(items.iter().any(|(_, stack)| stack.count > 0 && filter.test(host, stack)))
+    Some(
+        items
+            .iter()
+            .any(|(_, stack)| stack.count > 0 && filter.test(host, stack)),
+    )
 }
 
 /// A tank as the side reaches it.
@@ -287,7 +316,11 @@ pub fn read_tanks(host: &mut dyn Host, pos: Pos) -> Option<Vec<Tank>> {
     Some(
         tanks
             .into_iter()
-            .map(|t| Tank { fluid: t.fluid, amount: t.amount, capacity: t.capacity })
+            .map(|t| Tank {
+                fluid: t.fluid,
+                amount: t.amount,
+                capacity: t.capacity,
+            })
             .collect(),
     )
 }
@@ -310,10 +343,19 @@ mod tests {
         // A block with a `facing` and a `powered` but no `target` (a lever, a button).
         level.block(&[("facing", FACING), ("powered", BOOL)]);
 
-        let observer = level.find(&[("target", "ceiling"), ("facing", "east"), ("powered", "true")]);
+        let observer = level.find(&[
+            ("target", "ceiling"),
+            ("facing", "east"),
+            ("powered", "true"),
+        ]);
         assert_eq!(
             looks(&level, observer),
-            Some(Looks { which: Which::Observer, target: Target::Ceiling, facing: Dir::East, powered: true })
+            Some(Looks {
+                which: Which::Observer,
+                target: Target::Ceiling,
+                facing: Dir::East,
+                powered: true
+            })
         );
         let switch = level.find(&[("target", "wall"), ("facing", "south"), ("level", "3")]);
         let seen = looks(&level, switch).expect("a switch");
@@ -324,17 +366,40 @@ mod tests {
 
     #[test]
     fn the_target_block_is_the_neighbour_on_the_looked_at_side() {
-        assert_eq!(target_pos([5, 5, 5], Target::Wall, Dir::East), ([6, 5, 5], Dir::East));
-        assert_eq!(target_pos([5, 5, 5], Target::Ceiling, Dir::East), ([5, 6, 5], Dir::Up));
-        assert_eq!(target_pos([5, 5, 5], Target::Floor, Dir::North), ([5, 4, 5], Dir::Down));
+        assert_eq!(
+            target_pos([5, 5, 5], Target::Wall, Dir::East),
+            ([6, 5, 5], Dir::East)
+        );
+        assert_eq!(
+            target_pos([5, 5, 5], Target::Ceiling, Dir::East),
+            ([5, 6, 5], Dir::Up)
+        );
+        assert_eq!(
+            target_pos([5, 5, 5], Target::Floor, Dir::North),
+            ([5, 4, 5], Dir::Down)
+        );
     }
 
     #[test]
     fn a_bucket_filters_its_fluid_and_an_item_filter_no_fluid() {
-        let stack = |item: &str| ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
-        let none = Filter { item: None, amount: Amount::default() };
-        let water = Filter { item: Some(stack("minecraft:water_bucket")), amount: Amount::default() };
-        let stone = Filter { item: Some(stack("minecraft:stone")), amount: Amount::default() };
+        let stack = |item: &str| ItemStack {
+            item: item.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
+        let none = Filter {
+            item: None,
+            amount: Amount::default(),
+        };
+        let water = Filter {
+            item: Some(stack("minecraft:water_bucket")),
+            amount: Amount::default(),
+        };
+        let stone = Filter {
+            item: Some(stack("minecraft:stone")),
+            amount: Amount::default(),
+        };
         assert!(passes_fluid(&none, "minecraft:lava"));
         assert!(passes_fluid(&water, "minecraft:water"));
         assert!(!passes_fluid(&water, "minecraft:lava"));

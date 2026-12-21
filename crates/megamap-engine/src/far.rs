@@ -82,11 +82,18 @@ impl FarGrid {
             let i = self.cursor;
             self.cursor += 1;
             let (cx, cz) = (i % n, i / n);
-            let (x, z) = (self.origin[0] + cx as i32 * self.step, self.origin[1] + cz as i32 * self.step);
+            let (x, z) = (
+                self.origin[0] + cx as i32 * self.step,
+                self.origin[1] + cz as i32 * self.step,
+            );
             let Some((h, c)) = src.surface(x, z) else {
                 continue;
             };
-            let at = |j: Option<usize>| j.map(|j| self.heights[j]).filter(|&v| v != i32::MIN).unwrap_or(h);
+            let at = |j: Option<usize>| {
+                j.map(|j| self.heights[j])
+                    .filter(|&v| v != i32::MIN)
+                    .unwrap_or(h)
+            };
             let w = at((cx > 0).then(|| i - 1));
             let no = at((cz > 0).then(|| i - n));
             let nw = at((cx > 1 && cz > 1).then(|| i - 2 * n - 2));
@@ -113,7 +120,10 @@ impl FarGrid {
 
     #[inline]
     pub fn sample(&self, x: i32, z: i32) -> u32 {
-        let (gx, gz) = ((x - self.origin[0]).div_euclid(self.step), (z - self.origin[1]).div_euclid(self.step));
+        let (gx, gz) = (
+            (x - self.origin[0]).div_euclid(self.step),
+            (z - self.origin[1]).div_euclid(self.step),
+        );
         if gx < 0 || gz < 0 || gx as usize >= self.cells || gz as usize >= self.cells {
             return 0;
         }
@@ -148,13 +158,22 @@ pub struct TintTable {
 impl TintTable {
     #[inline]
     pub fn get(&self, biome: u16) -> (u32, u32, u32) {
-        self.tints.get(biome as usize).copied().unwrap_or((0x7FB2_38, 0x59AE_30, 0x3F76_E4))
+        self.tints
+            .get(biome as usize)
+            .copied()
+            .unwrap_or((0x7FB2_38, 0x59AE_30, 0x3F76_E4))
     }
 }
 
 impl Surface {
     /// The map pixel (albedo with the water material, see `color::water`) and the height of the column's top block.
-    pub fn pixel(&self, x: i32, z: i32, table: &super::baker::ColorTable, tints: &TintTable) -> Option<(i32, u32)> {
+    pub fn pixel(
+        &self,
+        x: i32,
+        z: i32,
+        table: &super::baker::ColorTable,
+        tints: &TintTable,
+    ) -> Option<(i32, u32)> {
         use super::baker::{MC_GRASS, MC_PLANT};
         let (g, f, w) = tints.get(self.biome);
         let ground = table.get(self.state).map(|(mc, rgb)| match mc {
@@ -187,7 +206,13 @@ pub fn bake_surfaces(
     table: &super::baker::ColorTable,
     tints: &TintTable,
 ) -> Option<super::baker::BakedChunk> {
-    let mut out = super::baker::BakedChunk { cx, cz, color: [color::UNKNOWN; 256], height: [i16::MIN; 256], block: [0; 256] };
+    let mut out = super::baker::BakedChunk {
+        cx,
+        cz,
+        color: [color::UNKNOWN; 256],
+        height: [i16::MIN; 256],
+        block: [0; 256],
+    };
     let mut any = false;
     for (i, s) in columns.iter().enumerate().take(256) {
         let Some(s) = s else { continue };
@@ -196,7 +221,11 @@ pub fn bake_surfaces(
             out.color[i] = c;
             out.height[i] = h.clamp(i16::MIN as i32 + 1, i16::MAX as i32) as i16;
             // The top block for its texture (water columns show none).
-            out.block[i] = if color::water_depth(c) > 0 { 0 } else { s.state };
+            out.block[i] = if color::water_depth(c) > 0 {
+                0
+            } else {
+                s.state
+            };
             any = true;
         }
     }
@@ -214,7 +243,12 @@ pub struct Spiral {
 
 impl Spiral {
     pub fn new(center: [i32; 2], radius: i32) -> Self {
-        Spiral { center, radius, ring: 0, i: 0 }
+        Spiral {
+            center,
+            radius,
+            ring: 0,
+            i: 0,
+        }
     }
     /// Starts over from the centre (a new centre, or another pass over the same rings).
     pub fn restart(&mut self, center: [i32; 2]) {
@@ -371,7 +405,9 @@ pub fn spread_grid(
             let (x, z) = (cx * 16 + lx, cz * 16 + lz);
             let (ix, iz) = ((x - x0).div_euclid(stride), (z - z0).div_euclid(stride));
             let s = if ix >= 0 && iz >= 0 && (ix as usize) < side && (iz as usize) < side {
-                grid.get(iz as usize * side + ix as usize).copied().flatten()
+                grid.get(iz as usize * side + ix as usize)
+                    .copied()
+                    .flatten()
             } else {
                 None
             };

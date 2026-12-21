@@ -35,7 +35,11 @@ pub enum Wear {
 
 pub fn wear(damage: u32) -> Wear {
     let total = damage.saturating_add(1);
-    if total >= DURABILITY { Wear::Broken } else { Wear::Damaged(total) }
+    if total >= DURABILITY {
+        Wear::Broken
+    } else {
+        Wear::Damaged(total)
+    }
 }
 
 /// `SandPaperItem.triggerUseEffects`: after 6 ticks of use the sound plays every 7th tick.
@@ -48,7 +52,11 @@ pub fn sounds_now(ticks_using: i32) -> bool {
 /// takes its item from: `SandPaperItem.use` reads `otherHand`, the one the paper is NOT in. `selected` is the
 /// hotbar slot of the main hand.
 pub fn other_hand_slot(paper_in_main_hand: bool, selected: u8) -> u32 {
-    if paper_in_main_hand { OFF_HAND_SLOT } else { u32::from(selected) }
+    if paper_in_main_hand {
+        OFF_HAND_SLOT
+    } else {
+        u32::from(selected)
+    }
 }
 
 /// The inventory number of the off hand.
@@ -68,7 +76,11 @@ pub fn sound_levels(volume_roll: f32, pitch_roll: f32) -> (f32, f32) {
 /// The unit vector a player looks along (`Entity.getViewVector`): yaw 0 faces south (+z).
 pub fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]
+    [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
 }
 
 /// Where the ray `eye` + `direction` * `distance` ends: the point a floor item is looked for
@@ -80,15 +92,25 @@ pub fn hit_point(eye: [f64; 3], direction: [f64; 3], distance: f64) -> [f64; 3] 
 
 /// The box `getEntitiesOfClass(ItemEntity.class, new AABB(hit, hit).inflate(1))`: min and max.
 pub fn pick_up_box(hit: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    (hit.map(|v| v - PICK_UP_INFLATE), hit.map(|v| v + PICK_UP_INFLATE))
+    (
+        hit.map(|v| v - PICK_UP_INFLATE),
+        hit.map(|v| v + PICK_UP_INFLATE),
+    )
 }
 
 /// Which of the item entities found in [`pick_up_box`] the player picks: the first that is
 /// within [`PICK_UP_DISTANCE`] of them and that `polishable` takes. `items` are positions, in the
 /// order the game listed them.
-pub fn pick_item(player: [f64; 3], items: &[[f64; 3]], polishable: impl Fn(usize) -> bool) -> Option<usize> {
+pub fn pick_item(
+    player: [f64; 3],
+    items: &[[f64; 3]],
+    polishable: impl Fn(usize) -> bool,
+) -> Option<usize> {
     items.iter().enumerate().find_map(|(index, at)| {
-        let distance = (0..3).map(|i| (at[i] - player[i]).powi(2)).sum::<f64>().sqrt();
+        let distance = (0..3)
+            .map(|i| (at[i] - player[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
         (distance <= PICK_UP_DISTANCE && polishable(index)).then_some(index)
     })
 }

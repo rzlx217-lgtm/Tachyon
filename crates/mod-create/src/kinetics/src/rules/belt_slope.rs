@@ -47,7 +47,10 @@ pub fn next_segment(pos: Pos, facing: Dir, slope: Slope, part: Part, forward: bo
     if (part == Part::End && forward) || (part == Part::Start && !forward) {
         return None;
     }
-    Some(add(pos, scale(step(facing, slope), if forward { 1 } else { -1 })))
+    Some(add(
+        pos,
+        scale(step(facing, slope), if forward { 1 } else { -1 }),
+    ))
 }
 
 /// Where the blocks of one belt are (`BeltHelper.getPositionForOffset`): its controller, the way
@@ -94,7 +97,11 @@ pub fn vector_for_offset(chain: Chain, offset: f32) -> [f64; 3] {
     }
     vertical *= offset.min(chain.length as f32 - 0.5) - 0.5;
     let n = chain.facing.normal();
-    let along = if chain.slope == Slope::Vertical { 0.0 } else { offset - 0.5 };
+    let along = if chain.slope == Slope::Vertical {
+        0.0
+    } else {
+        offset - 0.5
+    };
     [
         f64::from(chain.controller[0]) + 0.5 + f64::from(n[0] as f32 * along),
         f64::from(chain.controller[1]) + 0.5 + f64::from(vertical),
@@ -117,18 +124,26 @@ pub fn movement_direction(
         return [0, 0, 0];
     }
     let axis = facing.axis();
-    let mut movement = if axis == Axis::X { Dir::West } else { Dir::South };
+    let mut movement = if axis == Axis::X {
+        Dir::West
+    } else {
+        Dir::South
+    };
     if rpm < 0.0 {
         movement = movement.opposite();
     }
     let n = movement.normal();
     let slope_before_half = (part == Part::End) == (facing.sign() > 0);
-    let on_slope =
-        slope != Slope::Horizontal && (part == Part::Middle || slope_before_half == first_half || ignore_halves);
+    let on_slope = slope != Slope::Horizontal
+        && (part == Part::Middle || slope_before_half == first_half || ignore_halves);
     if !on_slope {
         return n;
     }
-    let up_slope = if movement == facing { Slope::Upward } else { Slope::Downward };
+    let up_slope = if movement == facing {
+        Slope::Upward
+    } else {
+        Slope::Downward
+    };
     [n[0], if slope == up_slope { 1 } else { -1 }, n[2]]
 }
 
@@ -160,8 +175,17 @@ pub struct Connection {
 /// Two shafts side by side across their axis make a flat belt; one a block up for every block
 /// along makes a diagonal one; one straight above the other, a vertical one; and two upright
 /// shafts (axis Y) a sideways one.
-pub fn connect(first: Pos, second: Pos, axis: Axis, second_axis: Axis) -> Result<Connection, Refusal> {
-    let diff = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
+pub fn connect(
+    first: Pos,
+    second: Pos,
+    axis: Axis,
+    second_axis: Axis,
+) -> Result<Connection, Refusal> {
+    let diff = [
+        second[0] - first[0],
+        second[1] - first[1],
+        second[2] - first[2],
+    ];
     if diff == [0, 0, 0] {
         return Err(Refusal::Same);
     }
@@ -182,7 +206,11 @@ pub fn connect(first: Pos, second: Pos, axis: Axis, second_axis: Axis) -> Result
     // `getSlopeBetween`.
     let slope = if diff[1] != 0 {
         if diff[0] != 0 || diff[2] != 0 {
-            if diff[1] > 0 { Slope::Upward } else { Slope::Downward }
+            if diff[1] > 0 {
+                Slope::Upward
+            } else {
+                Slope::Downward
+            }
         } else {
             Slope::Vertical
         }
@@ -190,7 +218,11 @@ pub fn connect(first: Pos, second: Pos, axis: Axis, second_axis: Axis) -> Result
         Slope::Horizontal
     };
     // `getFacingFromTo`: along x unless the two share an x; straight up or down by the way up.
-    let belt_axis = if first[0] == second[0] { Axis::Z } else { Axis::X };
+    let belt_axis = if first[0] == second[0] {
+        Axis::Z
+    } else {
+        Axis::X
+    };
     let positive = if diff[0] == 0 && diff[2] == 0 {
         diff[1] > 0
     } else {
@@ -225,8 +257,16 @@ pub fn connect(first: Pos, second: Pos, axis: Axis, second_axis: Axis) -> Result
     }
     chain.push(second);
     // `pulley && shaftState.getValue(AXIS) == Axis.Y`: shafts standing upright lay it sideways.
-    let slope = if axis == Axis::Y { Slope::Sideways } else { slope };
-    Ok(Connection { facing, slope, chain })
+    let slope = if axis == Axis::Y {
+        Slope::Sideways
+    } else {
+        slope
+    };
+    Ok(Connection {
+        facing,
+        slope,
+        chain,
+    })
 }
 
 /// Where an item rides, as `BeltRenderer.renderItem` puts it: from the block `controller` corner,
@@ -253,9 +293,10 @@ pub fn item_pose(facing: Dir, slope: Slope, length: i32, offset: f32) -> ItemPos
     } else {
         verticality * (offset.min(length as f32 - 0.5) - 0.5)
     };
-    let on_slope = slope != Slope::Horizontal
-        && offset.clamp(0.5, (length as f32 - 0.5).max(0.5)) == offset;
-    let tilt_forward = ((slope == Slope::Downward) ^ (facing.sign() > 0)) == (facing.axis() == Axis::Z);
+    let on_slope =
+        slope != Slope::Horizontal && offset.clamp(0.5, (length as f32 - 0.5).max(0.5)) == offset;
+    let tilt_forward =
+        ((slope == Slope::Downward) ^ (facing.sign() > 0)) == (facing.axis() == Axis::Z);
     ItemPose {
         vertical,
         on_slope,
@@ -264,7 +305,11 @@ pub fn item_pose(facing: Dir, slope: Slope, length: i32, offset: f32) -> ItemPos
         } else {
             0.0
         },
-        tilt_axis: if facing.axis() == Axis::X { Axis::Z } else { Axis::X },
+        tilt_axis: if facing.axis() == Axis::X {
+            Axis::Z
+        } else {
+            Axis::X
+        },
         lift: if on_slope { 1.0 / 8.0 } else { 0.0 },
     }
 }
@@ -293,32 +338,70 @@ mod tests {
     #[test]
     fn next_segment_follows_the_slope_and_stops_at_the_ends() {
         let at = [4, 10, 4];
-        assert_eq!(next_segment(at, Dir::East, Slope::Upward, Part::Middle, true), Some([5, 11, 4]));
-        assert_eq!(next_segment(at, Dir::East, Slope::Upward, Part::Middle, false), Some([3, 9, 4]));
-        assert_eq!(next_segment(at, Dir::East, Slope::Downward, Part::Start, true), Some([5, 9, 4]));
-        assert_eq!(next_segment(at, Dir::South, Slope::Vertical, Part::Middle, true), Some([4, 11, 4]));
-        assert_eq!(next_segment(at, Dir::North, Slope::Vertical, Part::Pulley, true), Some([4, 9, 4]));
-        assert_eq!(next_segment(at, Dir::East, Slope::Upward, Part::End, true), None);
-        assert_eq!(next_segment(at, Dir::East, Slope::Upward, Part::Start, false), None);
+        assert_eq!(
+            next_segment(at, Dir::East, Slope::Upward, Part::Middle, true),
+            Some([5, 11, 4])
+        );
+        assert_eq!(
+            next_segment(at, Dir::East, Slope::Upward, Part::Middle, false),
+            Some([3, 9, 4])
+        );
+        assert_eq!(
+            next_segment(at, Dir::East, Slope::Downward, Part::Start, true),
+            Some([5, 9, 4])
+        );
+        assert_eq!(
+            next_segment(at, Dir::South, Slope::Vertical, Part::Middle, true),
+            Some([4, 11, 4])
+        );
+        assert_eq!(
+            next_segment(at, Dir::North, Slope::Vertical, Part::Pulley, true),
+            Some([4, 9, 4])
+        );
+        assert_eq!(
+            next_segment(at, Dir::East, Slope::Upward, Part::End, true),
+            None
+        );
+        assert_eq!(
+            next_segment(at, Dir::East, Slope::Upward, Part::Start, false),
+            None
+        );
     }
 
     #[test]
     fn positions_for_an_offset_climb_with_the_slope_and_level_off_past_the_ends() {
-        let chain = Chain { controller: [0, 5, 0], facing: Dir::South, slope: Slope::Upward, length: 4 };
+        let chain = Chain {
+            controller: [0, 5, 0],
+            facing: Dir::South,
+            slope: Slope::Upward,
+            length: 4,
+        };
         assert_eq!(chain.at(0), [0, 5, 0]);
         assert_eq!(chain.at(3), [0, 8, 3]);
         // Past either end: along the facing, at the height of the last block (`Mth.clamp`).
         assert_eq!(chain.at(4), [0, 8, 4]);
         assert_eq!(chain.at(-1), [0, 5, -1]);
-        let down = Chain { slope: Slope::Downward, ..chain };
+        let down = Chain {
+            slope: Slope::Downward,
+            ..chain
+        };
         assert_eq!(down.at(2), [0, 3, 2]);
         assert_eq!(down.at(4), [0, 2, 4]);
         // Inverse: the controller from any block.
         for index in 0..4 {
-            assert_eq!(Chain::controller_of(chain.at(index), Dir::South, Slope::Upward, index), [0, 5, 0]);
-            assert_eq!(Chain::controller_of(down.at(index), Dir::South, Slope::Downward, index), [0, 5, 0]);
+            assert_eq!(
+                Chain::controller_of(chain.at(index), Dir::South, Slope::Upward, index),
+                [0, 5, 0]
+            );
+            assert_eq!(
+                Chain::controller_of(down.at(index), Dir::South, Slope::Downward, index),
+                [0, 5, 0]
+            );
         }
-        let vertical = Chain { slope: Slope::Vertical, ..chain };
+        let vertical = Chain {
+            slope: Slope::Vertical,
+            ..chain
+        };
         assert_eq!(vertical.at(2), [0, 7, 0]);
         assert!(!vertical.transports());
         assert!(chain.transports());
@@ -327,7 +410,12 @@ mod tests {
     #[test]
     fn a_horizontal_belt_is_unchanged_by_the_slope_rules() {
         // The old horizontal chain: `controller + offset * facing`.
-        let chain = Chain { controller: [10, 3, 5], facing: Dir::West, slope: Slope::Horizontal, length: 5 };
+        let chain = Chain {
+            controller: [10, 3, 5],
+            facing: Dir::West,
+            slope: Slope::Horizontal,
+            length: 5,
+        };
         for offset in -2..8 {
             assert_eq!(chain.at(offset), [10 - offset, 3, 5]);
         }
@@ -335,19 +423,33 @@ mod tests {
 
     #[test]
     fn the_surface_line_rises_with_the_slope_between_the_half_blocks() {
-        let chain = Chain { controller: [0, 0, 0], facing: Dir::South, slope: Slope::Upward, length: 4 };
+        let chain = Chain {
+            controller: [0, 0, 0],
+            facing: Dir::South,
+            slope: Slope::Upward,
+            length: 4,
+        };
         // Before the middle of the first block: level; then one block up for each block along.
         assert_eq!(vector_for_offset(chain, 0.25), [0.5, 0.5, 0.25 + 0.0]);
         assert_eq!(vector_for_offset(chain, 0.5), [0.5, 0.5, 0.5 + 0.0 + 0.0]);
         let v = vector_for_offset(chain, 2.5);
-        assert!((v[1] - 2.5).abs() < 1e-6 && (v[2] - 2.5).abs() < 1e-6, "{v:?}");
+        assert!(
+            (v[1] - 2.5).abs() < 1e-6 && (v[2] - 2.5).abs() < 1e-6,
+            "{v:?}"
+        );
         // Past the last block's middle it stops rising.
         let end = vector_for_offset(chain, 4.0);
         assert!((end[1] - 3.5).abs() < 1e-6, "{end:?}");
-        let down = Chain { slope: Slope::Downward, ..chain };
+        let down = Chain {
+            slope: Slope::Downward,
+            ..chain
+        };
         assert!((vector_for_offset(down, 2.5)[1] + 1.5).abs() < 1e-6);
         // Horizontal: never up.
-        let flat = Chain { slope: Slope::Horizontal, ..chain };
+        let flat = Chain {
+            slope: Slope::Horizontal,
+            ..chain
+        };
         assert_eq!(vector_for_offset(flat, 3.5)[1], 0.5);
     }
 
@@ -355,19 +457,49 @@ mod tests {
     fn items_fly_off_a_slope_along_it() {
         // `getBeltChainDirection`: up the slope going with the facing, down going against it.
         // Axis Z: the belt top moves south (positive) at a positive speed.
-        assert_eq!(movement_direction(32.0, Dir::South, Slope::Upward, Part::Middle, true, true), [0, 1, 1]);
-        assert_eq!(movement_direction(-32.0, Dir::South, Slope::Upward, Part::Middle, true, true), [0, -1, -1]);
-        assert_eq!(movement_direction(32.0, Dir::North, Slope::Upward, Part::End, true, true), [0, -1, 1]);
+        assert_eq!(
+            movement_direction(32.0, Dir::South, Slope::Upward, Part::Middle, true, true),
+            [0, 1, 1]
+        );
+        assert_eq!(
+            movement_direction(-32.0, Dir::South, Slope::Upward, Part::Middle, true, true),
+            [0, -1, -1]
+        );
+        assert_eq!(
+            movement_direction(32.0, Dir::North, Slope::Upward, Part::End, true, true),
+            [0, -1, 1]
+        );
         // Along x the positive speed moves west.
-        assert_eq!(movement_direction(32.0, Dir::East, Slope::Upward, Part::Middle, true, true), [-1, -1, 0]);
-        assert_eq!(movement_direction(32.0, Dir::West, Slope::Upward, Part::Middle, true, true), [-1, 1, 0]);
+        assert_eq!(
+            movement_direction(32.0, Dir::East, Slope::Upward, Part::Middle, true, true),
+            [-1, -1, 0]
+        );
+        assert_eq!(
+            movement_direction(32.0, Dir::West, Slope::Upward, Part::Middle, true, true),
+            [-1, 1, 0]
+        );
         // A flat belt never rises, and a stopped one doesn't move.
-        assert_eq!(movement_direction(32.0, Dir::South, Slope::Horizontal, Part::Middle, true, true), [0, 0, 1]);
-        assert_eq!(movement_direction(0.0, Dir::South, Slope::Upward, Part::Middle, true, true), [0, 0, 0]);
+        assert_eq!(
+            movement_direction(
+                32.0,
+                Dir::South,
+                Slope::Horizontal,
+                Part::Middle,
+                true,
+                true
+            ),
+            [0, 0, 1]
+        );
+        assert_eq!(
+            movement_direction(0.0, Dir::South, Slope::Upward, Part::Middle, true, true),
+            [0, 0, 0]
+        );
         // An end half of a slope block is flat on one half: the flat half doesn't rise.
         // On the end block, the half before the end is the sloped one.
-        let slope_half = movement_direction(32.0, Dir::South, Slope::Upward, Part::End, true, false);
-        let flat_half = movement_direction(32.0, Dir::South, Slope::Upward, Part::End, false, false);
+        let slope_half =
+            movement_direction(32.0, Dir::South, Slope::Upward, Part::End, true, false);
+        let flat_half =
+            movement_direction(32.0, Dir::South, Slope::Upward, Part::End, false, false);
         assert_eq!(slope_half, [0, 1, 1]);
         assert_eq!(flat_half, [0, 0, 1]);
     }
@@ -400,18 +532,30 @@ mod tests {
         assert_eq!((c.facing, c.slope), (Dir::South, Slope::Downward));
         // One block of height for two along isn't a belt, and a diagonal in the shafts' own
         // plane isn't either.
-        assert_eq!(connect([0, 0, 0], [4, 2, 0], Axis::Z, Axis::Z), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [2, 2, 0], Axis::X, Axis::X), Err(Refusal::NotInLine));
+        assert_eq!(
+            connect([0, 0, 0], [4, 2, 0], Axis::Z, Axis::Z),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [2, 2, 0], Axis::X, Axis::X),
+            Err(Refusal::NotInLine)
+        );
         // Too far: the distance counts the height too.
         assert!(connect([0, 0, 0], [14, 14, 0], Axis::Z, Axis::Z).is_ok());
-        assert_eq!(connect([0, 0, 0], [15, 15, 0], Axis::Z, Axis::Z), Err(Refusal::TooFar));
+        assert_eq!(
+            connect([0, 0, 0], [15, 15, 0], Axis::Z, Axis::Z),
+            Err(Refusal::TooFar)
+        );
     }
 
     #[test]
     fn a_vertical_connection_faces_across_the_shafts_and_goes_up_with_its_sign() {
         let c = ok([0, 0, 0], [0, 4, 0], Axis::X);
         assert_eq!((c.facing, c.slope), (Dir::South, Slope::Vertical));
-        assert_eq!(c.chain, vec![[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]]);
+        assert_eq!(
+            c.chain,
+            vec![[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]]
+        );
         let c = ok([0, 4, 0], [0, 0, 0], Axis::X);
         assert_eq!((c.facing, c.slope), (Dir::North, Slope::Vertical));
         assert_eq!(c.chain.first(), Some(&[0, 4, 0]));
@@ -422,7 +566,10 @@ mod tests {
         assert_eq!((c.facing, c.slope), (Dir::West, Slope::Vertical));
         // Whichever way it faces, `nextSegmentPosition` goes the way the chain was laid.
         let c = ok([2, 9, 2], [2, 5, 2], Axis::Z);
-        assert_eq!(next_segment(c.chain[0], c.facing, c.slope, Part::Start, true), Some(c.chain[1]));
+        assert_eq!(
+            next_segment(c.chain[0], c.facing, c.slope, Part::Start, true),
+            Some(c.chain[1])
+        );
     }
 
     #[test]
@@ -433,9 +580,18 @@ mod tests {
         let c = ok([0, 0, 3], [0, 0, 0], Axis::Y);
         assert_eq!((c.facing, c.slope), (Dir::North, Slope::Sideways));
         // Upright shafts can't be on a diagonal in the ground plane, nor at different heights.
-        assert_eq!(connect([0, 0, 0], [2, 0, 2], Axis::Y, Axis::Y), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [2, 2, 0], Axis::Y, Axis::Y), Err(Refusal::NotInLine));
-        assert_eq!(connect([0, 0, 0], [0, 3, 0], Axis::Y, Axis::Y), Err(Refusal::NotInLine));
+        assert_eq!(
+            connect([0, 0, 0], [2, 0, 2], Axis::Y, Axis::Y),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [2, 2, 0], Axis::Y, Axis::Y),
+            Err(Refusal::NotInLine)
+        );
+        assert_eq!(
+            connect([0, 0, 0], [0, 3, 0], Axis::Y, Axis::Y),
+            Err(Refusal::NotInLine)
+        );
     }
 
     #[test]
@@ -454,9 +610,20 @@ mod tests {
             let last = c.chain.len() - 1;
             for (i, pair) in c.chain.windows(2).enumerate() {
                 let part = if i == 0 { Part::Start } else { Part::Middle };
-                assert_eq!(next_segment(pair[0], c.facing, c.slope, part, true), Some(pair[1]), "{first:?} {second:?}");
-                let part = if i + 1 == last { Part::End } else { Part::Middle };
-                assert_eq!(next_segment(pair[1], c.facing, c.slope, part, false), Some(pair[0]));
+                assert_eq!(
+                    next_segment(pair[0], c.facing, c.slope, part, true),
+                    Some(pair[1]),
+                    "{first:?} {second:?}"
+                );
+                let part = if i + 1 == last {
+                    Part::End
+                } else {
+                    Part::Middle
+                };
+                assert_eq!(
+                    next_segment(pair[1], c.facing, c.slope, part, false),
+                    Some(pair[0])
+                );
             }
         }
     }
@@ -471,7 +638,10 @@ mod tests {
         assert_eq!(pose.lift, 0.125);
         assert!((pose.vertical - 2.0).abs() < 1e-6);
         // Along x it tilts about z.
-        assert_eq!(item_pose(Dir::East, Slope::Upward, 4, 2.5).tilt_axis, Axis::Z);
+        assert_eq!(
+            item_pose(Dir::East, Slope::Upward, 4, 2.5).tilt_axis,
+            Axis::Z
+        );
         // Going up and going down tilt opposite ways.
         let up = item_pose(Dir::South, Slope::Upward, 4, 2.5).tilt;
         let down = item_pose(Dir::South, Slope::Downward, 4, 2.5).tilt;

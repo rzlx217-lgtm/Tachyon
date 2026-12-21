@@ -55,7 +55,11 @@ pub fn flow_direction(speed: f32, facing: Dir) -> Option<Dir> {
         return None;
     }
     let converted = if facing.sign() > 0 { speed } else { -speed };
-    Some(if converted > 0.0 { facing } else { facing.opposite() })
+    Some(if converted > 0.0 {
+        facing
+    } else {
+        facing.opposite()
+    })
 }
 
 /// `AirCurrent.pushing`: the air leaves the front of the fan.
@@ -89,8 +93,13 @@ fn is_full_block(boxes: &[Aabb]) -> bool {
 }
 
 /// `AirCurrent.DEPTH_TEST_COORDINATES`.
-const DEPTH_TEST_COORDINATES: [[f64; 2]; 5] =
-    [[0.25, 0.25], [0.25, 0.75], [0.5, 0.5], [0.75, 0.25], [0.75, 0.75]];
+const DEPTH_TEST_COORDINATES: [[f64; 2]; 5] = [
+    [0.25, 0.25],
+    [0.25, 0.75],
+    [0.5, 0.5],
+    [0.75, 0.25],
+    [0.75, 0.75],
+];
 
 /// `AirCurrent.findMaxDepth`: how deep a shape reaches into the block along `direction`, tested
 /// at five points across it; infinite when one of them goes through a hole. `VoxelShape.min`
@@ -198,7 +207,12 @@ pub enum Kind {
 impl Kind {
     /// Highest priority first: the order `FanProcessingType.getAt` asks them in
     /// (`getPriority`: splashing 400, haunting 300, smoking 200, blasting 100).
-    pub const BY_PRIORITY: [Kind; 4] = [Kind::Splashing, Kind::Haunting, Kind::Smoking, Kind::Blasting];
+    pub const BY_PRIORITY: [Kind; 4] = [
+        Kind::Splashing,
+        Kind::Haunting,
+        Kind::Smoking,
+        Kind::Blasting,
+    ];
 
     /// The id Create registers it under (`Create.asResource(name)`).
     pub const fn id(self) -> &'static str {
@@ -212,13 +226,11 @@ impl Kind {
 
     /// `AllFanProcessingTypes.parseLegacy`: an id, or Create's old upper-case names.
     pub fn parse(text: &str) -> Option<Kind> {
-        Kind::BY_PRIORITY
-            .into_iter()
-            .find(|k| {
-                k.id() == text
-                    || (k.id()[7..].eq_ignore_ascii_case(text)
-                        && text.chars().all(|c| c.is_ascii_uppercase()))
-            })
+        Kind::BY_PRIORITY.into_iter().find(|k| {
+            k.id() == text
+                || (k.id()[7..].eq_ignore_ascii_case(text)
+                    && text.chars().all(|c| c.is_ascii_uppercase()))
+        })
     }
 
     /// The block tag of this type's catalysts (`AllBlockTags.FAN_PROCESSING_CATALYSTS_*`).
@@ -267,8 +279,16 @@ pub enum Blast {
 /// smoking recipe makes the same item (food is smoked, not burnt, so lava destroys it); with none
 /// it is destroyed. `same_result` says the smoking recipe's result is the smelting recipe's
 /// (`ItemStack.isSameItem`), asked only when there is a smoking recipe.
-pub fn blast(smelting_or_blasting: bool, smoking: bool, same_result: impl FnOnce() -> bool) -> Blast {
-    if smelting_or_blasting && (!smoking || !same_result()) { Blast::Smelt } else { Blast::Destroy }
+pub fn blast(
+    smelting_or_blasting: bool,
+    smoking: bool,
+    same_result: impl FnOnce() -> bool,
+) -> Blast {
+    if smelting_or_blasting && (!smoking || !same_result()) {
+        Blast::Smelt
+    } else {
+        Blast::Destroy
+    }
 }
 
 /// `blast` where the recipe lookups may not have been answered (`None`: the engine could not say,
@@ -421,7 +441,9 @@ impl Cell {
 
     /// `FanProcessingType.getAt`: the first type, by priority, that holds here.
     pub fn kind(&self) -> Option<Kind> {
-        Kind::BY_PRIORITY.into_iter().find(|kind| self.is_valid_for(*kind))
+        Kind::BY_PRIORITY
+            .into_iter()
+            .find(|kind| self.is_valid_for(*kind))
     }
 }
 
@@ -457,7 +479,11 @@ pub fn segments(
     mut kind_at: impl FnMut(i32) -> Option<Kind>,
 ) -> Vec<Segment> {
     let limit = limit(max_distance);
-    let (search_start, search_end, step) = if pushing { (1, limit, 1) } else { (limit, 1, -1) };
+    let (search_start, search_end, step) = if pushing {
+        (1, limit, 1)
+    } else {
+        (limit, 1, -1)
+    };
     let to_offset = if pushing { -1 } else { 0 };
     let mut out = Vec::new();
     let mut kind = None;
@@ -469,12 +495,20 @@ pub fn segments(
         }
         match current {
             None => {
-                current = Some(Segment { kind, start: i + to_offset, end: 0 });
+                current = Some(Segment {
+                    kind,
+                    start: i + to_offset,
+                    end: 0,
+                });
             }
             Some(mut segment) if segment.kind != kind => {
                 segment.end = i + to_offset;
                 out.push(segment);
-                current = Some(Segment { kind, start: i + to_offset, end: 0 });
+                current = Some(Segment {
+                    kind,
+                    start: i + to_offset,
+                    end: 0,
+                });
             }
             Some(_) => {}
         }
@@ -498,9 +532,15 @@ pub fn kind_at_offset(
         return None;
     }
     if pushing {
-        segments.iter().find(|s| offset <= s.end as f32).and_then(|s| s.kind)
+        segments
+            .iter()
+            .find(|s| offset <= s.end as f32)
+            .and_then(|s| s.kind)
     } else {
-        segments.iter().find(|s| offset >= s.end as f32).and_then(|s| s.kind)
+        segments
+            .iter()
+            .find(|s| offset >= s.end as f32)
+            .and_then(|s| s.kind)
     }
 }
 
@@ -529,7 +569,8 @@ pub fn push_velocity(
     let sneak_modifier: f32 = if sneaking { 4096.0 } else { 512.0 };
     // Create divides by zero for an entity exactly at the middle of the fan; keep it finite.
     let distance = distance_to_fan.max(1e-4);
-    let acceleration = (f64::from(speed / sneak_modifier) / (distance / f64::from(max_distance))) as f32;
+    let acceleration =
+        (f64::from(speed / sneak_modifier) / (distance / f64::from(max_distance))) as f32;
     let max = f64::from(MAX_ACCELERATION);
     let normal = flow.normal();
     let mut velocity = previous;
@@ -695,8 +736,22 @@ mod tests {
     #[test]
     fn transparent_blocks_and_unloaded_ground() {
         let full = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-        assert_eq!(flow_limit(10.0, Dir::East, |i| if i < 3 { Passage::Transparent } else { boxes(&[full]) }), 3.0);
-        assert_eq!(flow_limit(10.0, Dir::East, |i| if i < 4 { Passage::Transparent } else { Passage::Unloaded }), 4.0);
+        assert_eq!(
+            flow_limit(10.0, Dir::East, |i| if i < 3 {
+                Passage::Transparent
+            } else {
+                boxes(&[full])
+            }),
+            3.0
+        );
+        assert_eq!(
+            flow_limit(10.0, Dir::East, |i| if i < 4 {
+                Passage::Transparent
+            } else {
+                Passage::Unloaded
+            }),
+            4.0
+        );
     }
 
     #[test]
@@ -705,12 +760,26 @@ mod tests {
         // Blowing sideways over a bottom slab: the samples above it find nothing, so the air
         // goes on.
         assert_eq!(shape_depth(&[bottom_slab], Dir::East), f64::INFINITY);
-        assert_eq!(flow_limit(20.0, Dir::East, |i| if i == 2 { boxes(&[bottom_slab]) } else { boxes(&[]) }), 20.0);
+        assert_eq!(
+            flow_limit(20.0, Dir::East, |i| if i == 2 {
+                boxes(&[bottom_slab])
+            } else {
+                boxes(&[])
+            }),
+            20.0
+        );
         // Blowing up into it, it is 0 deep from below and the air stops 1/32 past its block's
         // near face; blowing down onto it, it is half deep.
         assert_eq!(shape_depth(&[bottom_slab], Dir::Up), 0.0);
         assert_eq!(shape_depth(&[bottom_slab], Dir::Down), 0.5);
-        assert_eq!(flow_limit(20.0, Dir::Down, |i| if i == 2 { boxes(&[bottom_slab]) } else { boxes(&[]) }), 2.5 + 1.0 / 32.0);
+        assert_eq!(
+            flow_limit(20.0, Dir::Down, |i| if i == 2 {
+                boxes(&[bottom_slab])
+            } else {
+                boxes(&[])
+            }),
+            2.5 + 1.0 / 32.0
+        );
     }
 
     #[test]
@@ -736,10 +805,16 @@ mod tests {
     #[test]
     fn a_stair_has_a_hole_and_stacked_halves_have_none() {
         // A bottom stair seen from the side: the high quarter is empty, so one sample misses.
-        let stair = [[0.0, 0.0, 0.0, 1.0, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0, 1.0, 0.5]];
+        let stair = [
+            [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
+            [0.0, 0.0, 0.0, 1.0, 1.0, 0.5],
+        ];
         assert_eq!(shape_depth(&stair, Dir::East), f64::INFINITY);
         // Cells are `[low, high)`: two halves meeting at 0.5 cover the sample at 0.5 once.
-        let halves = [[0.0, 0.0, 0.0, 1.0, 0.5, 1.0], [0.0, 0.5, 0.0, 1.0, 1.0, 1.0]];
+        let halves = [
+            [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
+            [0.0, 0.5, 0.0, 1.0, 1.0, 1.0],
+        ];
         assert_eq!(shape_depth(&halves, Dir::East), 0.0);
     }
 
@@ -753,43 +828,94 @@ mod tests {
     #[test]
     fn the_bounds_run_from_the_fans_face() {
         assert_eq!(bounds([0, 0, 0], Dir::East, 0.2), None);
-        assert_eq!(bounds([5, 64, 5], Dir::East, 3.0), Some(([6.0, 64.0, 5.0], [9.0, 65.0, 6.0])));
-        assert_eq!(bounds([5, 64, 5], Dir::North, 2.5), Some(([5.0, 64.0, 2.5], [6.0, 65.0, 5.0])));
-        assert_eq!(bounds([5, 64, 5], Dir::Up, 0.5), Some(([5.0, 65.0, 5.0], [6.0, 65.5, 6.0])));
-        assert_eq!(bounds([5, 64, 5], Dir::Down, 4.0), Some(([5.0, 60.0, 5.0], [6.0, 64.0, 6.0])));
+        assert_eq!(
+            bounds([5, 64, 5], Dir::East, 3.0),
+            Some(([6.0, 64.0, 5.0], [9.0, 65.0, 6.0]))
+        );
+        assert_eq!(
+            bounds([5, 64, 5], Dir::North, 2.5),
+            Some(([5.0, 64.0, 2.5], [6.0, 65.0, 5.0]))
+        );
+        assert_eq!(
+            bounds([5, 64, 5], Dir::Up, 0.5),
+            Some(([5.0, 65.0, 5.0], [6.0, 65.5, 6.0]))
+        );
+        assert_eq!(
+            bounds([5, 64, 5], Dir::Down, 4.0),
+            Some(([5.0, 60.0, 5.0], [6.0, 64.0, 6.0]))
+        );
     }
 
     #[test]
     fn catalysts_follow_create_s_rules() {
         let none = Cell::default();
         assert_eq!(none.kind(), None);
-        let water = Cell { water: true, ..none };
+        let water = Cell {
+            water: true,
+            ..none
+        };
         assert_eq!(water.kind(), Some(Kind::Splashing));
         let lava = Cell { lava: true, ..none };
         assert_eq!(lava.kind(), Some(Kind::Blasting));
-        let fire = Cell { in_smoking: true, ..none };
+        let fire = Cell {
+            in_smoking: true,
+            ..none
+        };
         assert_eq!(fire.kind(), Some(Kind::Smoking));
-        let soul_fire = Cell { in_haunting: true, ..none };
+        let soul_fire = Cell {
+            in_haunting: true,
+            ..none
+        };
         assert_eq!(soul_fire.kind(), Some(Kind::Haunting));
         // An unlit campfire does nothing.
-        let campfire = Cell { in_smoking: true, campfire: true, lit: Some(true), ..none };
+        let campfire = Cell {
+            in_smoking: true,
+            campfire: true,
+            lit: Some(true),
+            ..none
+        };
         assert_eq!(campfire.kind(), Some(Kind::Smoking));
-        let out = Cell { lit: Some(false), ..campfire };
+        let out = Cell {
+            lit: Some(false),
+            ..campfire
+        };
         assert_eq!(out.kind(), None);
-        let soul_campfire = Cell { in_haunting: true, campfire: true, lit: Some(true), ..none };
+        let soul_campfire = Cell {
+            in_haunting: true,
+            campfire: true,
+            lit: Some(true),
+            ..none
+        };
         assert_eq!(soul_campfire.kind(), Some(Kind::Haunting));
-        assert_eq!(Cell { lit: Some(false), ..soul_campfire }.kind(), None);
+        assert_eq!(
+            Cell {
+                lit: Some(false),
+                ..soul_campfire
+            }
+            .kind(),
+            None
+        );
     }
 
     #[test]
     fn blaze_burners_heat_the_air_by_their_level() {
-        let burner = |heat| Cell { in_smoking: true, in_blasting: true, heat: Some(heat), ..Cell::default() };
+        let burner = |heat| Cell {
+            in_smoking: true,
+            in_blasting: true,
+            heat: Some(heat),
+            ..Cell::default()
+        };
         assert_eq!(burner(Heat::None).kind(), None);
         assert_eq!(burner(Heat::Smouldering).kind(), Some(Kind::Smoking));
         assert_eq!(burner(Heat::Fading).kind(), Some(Kind::Blasting));
         assert_eq!(burner(Heat::Kindled).kind(), Some(Kind::Blasting));
         assert_eq!(burner(Heat::Seething).kind(), Some(Kind::Blasting));
-        let lit = |flame| Cell { in_smoking: true, in_haunting: true, flame: Some(flame), ..Cell::default() };
+        let lit = |flame| Cell {
+            in_smoking: true,
+            in_haunting: true,
+            flame: Some(flame),
+            ..Cell::default()
+        };
         assert_eq!(lit(Flame::Regular).kind(), Some(Kind::Smoking));
         assert_eq!(lit(Flame::Soul).kind(), Some(Kind::Haunting));
     }
@@ -816,21 +942,48 @@ mod tests {
     #[test]
     fn lava_never_destroys_on_an_unanswered_lookup() {
         // Both answered: the same decision as `blast`.
-        assert_eq!(blast_if_known(Some(true), Some(false), || panic!("not asked")), Some(Blast::Smelt));
-        assert_eq!(blast_if_known(Some(false), Some(false), || true), Some(Blast::Destroy));
+        assert_eq!(
+            blast_if_known(Some(true), Some(false), || panic!("not asked")),
+            Some(Blast::Smelt)
+        );
+        assert_eq!(
+            blast_if_known(Some(false), Some(false), || true),
+            Some(Blast::Destroy)
+        );
         // Raw beef stays destroyed (smoking makes the same item), by Create's rule.
-        assert_eq!(blast_if_known(Some(true), Some(true), || true), Some(Blast::Destroy));
+        assert_eq!(
+            blast_if_known(Some(true), Some(true), || true),
+            Some(Blast::Destroy)
+        );
         // Either lookup unanswered (the engine could not say): nothing is decided, so no Destroy.
         assert_eq!(blast_if_known(None, Some(false), || true), None);
         assert_eq!(blast_if_known(Some(true), None, || true), None);
         assert_eq!(blast_if_known(None, None, || true), None);
         // `canProcess`: a recipe that answered yes decides; an unanswered one with no yes waits.
-        assert_eq!(blasting_can_process_if_known(Some(true), None, || panic!("not asked")), Some(true));
-        assert_eq!(blasting_can_process_if_known(None, Some(true), || panic!("not asked")), Some(true));
-        assert_eq!(blasting_can_process_if_known(None, Some(false), || false), None);
-        assert_eq!(blasting_can_process_if_known(Some(false), None, || false), None);
-        assert_eq!(blasting_can_process_if_known(Some(false), Some(false), || true), Some(false));
-        assert_eq!(blasting_can_process_if_known(Some(false), Some(false), || false), Some(true));
+        assert_eq!(
+            blasting_can_process_if_known(Some(true), None, || panic!("not asked")),
+            Some(true)
+        );
+        assert_eq!(
+            blasting_can_process_if_known(None, Some(true), || panic!("not asked")),
+            Some(true)
+        );
+        assert_eq!(
+            blasting_can_process_if_known(None, Some(false), || false),
+            None
+        );
+        assert_eq!(
+            blasting_can_process_if_known(Some(false), None, || false),
+            None
+        );
+        assert_eq!(
+            blasting_can_process_if_known(Some(false), Some(false), || true),
+            Some(false)
+        );
+        assert_eq!(
+            blasting_can_process_if_known(Some(false), Some(false), || false),
+            Some(true)
+        );
     }
 
     #[test]
@@ -844,9 +997,20 @@ mod tests {
 
     #[test]
     fn water_beats_everything_and_haunting_beats_smoking() {
-        let all = Cell { water: true, lava: true, in_haunting: true, in_smoking: true, ..Cell::default() };
+        let all = Cell {
+            water: true,
+            lava: true,
+            in_haunting: true,
+            in_smoking: true,
+            ..Cell::default()
+        };
         assert_eq!(all.kind(), Some(Kind::Splashing));
-        let fire = Cell { lava: true, in_haunting: true, in_smoking: true, ..Cell::default() };
+        let fire = Cell {
+            lava: true,
+            in_haunting: true,
+            in_smoking: true,
+            ..Cell::default()
+        };
         assert_eq!(fire.kind(), Some(Kind::Haunting));
     }
 
@@ -866,13 +1030,24 @@ mod tests {
         assert_eq!(
             found,
             vec![
-                Segment { kind: None, start: 0, end: 2 },
-                Segment { kind: Some(Kind::Splashing), start: 2, end: 6 },
+                Segment {
+                    kind: None,
+                    start: 0,
+                    end: 2
+                },
+                Segment {
+                    kind: Some(Kind::Splashing),
+                    start: 2,
+                    end: 6
+                },
             ]
         );
         assert_eq!(kind_at_offset(&found, 6.0, true, 1.0), None);
         assert_eq!(kind_at_offset(&found, 6.0, true, 2.0), None);
-        assert_eq!(kind_at_offset(&found, 6.0, true, 2.5), Some(Kind::Splashing));
+        assert_eq!(
+            kind_at_offset(&found, 6.0, true, 2.5),
+            Some(Kind::Splashing)
+        );
         assert_eq!(kind_at_offset(&found, 6.0, true, 6.5), None);
     }
 
@@ -883,12 +1058,23 @@ mod tests {
         assert_eq!(
             found,
             vec![
-                Segment { kind: None, start: 6, end: 5 },
-                Segment { kind: Some(Kind::Blasting), start: 5, end: 0 },
+                Segment {
+                    kind: None,
+                    start: 6,
+                    end: 5
+                },
+                Segment {
+                    kind: Some(Kind::Blasting),
+                    start: 5,
+                    end: 0
+                },
             ]
         );
         assert_eq!(kind_at_offset(&found, 6.0, false, 5.5), None);
-        assert_eq!(kind_at_offset(&found, 6.0, false, 4.0), Some(Kind::Blasting));
+        assert_eq!(
+            kind_at_offset(&found, 6.0, false, 4.0),
+            Some(Kind::Blasting)
+        );
     }
 
     #[test]
@@ -898,9 +1084,18 @@ mod tests {
 
     #[test]
     fn distance_is_taken_from_the_fans_face() {
-        assert_eq!(aligned_distance_to_face([5, 64, 5], Dir::East, [8.5, 64.0, 5.5]), 2.5);
-        assert_eq!(aligned_distance_to_face([5, 64, 5], Dir::West, [2.0, 64.0, 5.5]), 3.0);
-        assert_eq!(aligned_distance_to_face([5, 64, 5], Dir::Up, [5.5, 67.0, 5.5]), 2.0);
+        assert_eq!(
+            aligned_distance_to_face([5, 64, 5], Dir::East, [8.5, 64.0, 5.5]),
+            2.5
+        );
+        assert_eq!(
+            aligned_distance_to_face([5, 64, 5], Dir::West, [2.0, 64.0, 5.5]),
+            3.0
+        );
+        assert_eq!(
+            aligned_distance_to_face([5, 64, 5], Dir::Up, [5.5, 67.0, 5.5]),
+            2.0
+        );
     }
 
     #[test]

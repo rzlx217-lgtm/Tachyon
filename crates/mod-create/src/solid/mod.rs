@@ -48,7 +48,15 @@ pub enum Sample {
     Turn { axis: Axis, now: f32, prev: f32 },
     /// A carriage of a train (`OrientedContraptionEntity`): the entity's position (the bogey's block's bottom middle)
     /// and its yaw and pitch (`yaw`, `pitch` as the entity keeps them), now and a tick ago.
-    Oriented { now: [f64; 3], prev: [f64; 3], initial_yaw: f32, yaw: f32, prev_yaw: f32, pitch: f32, prev_pitch: f32 },
+    Oriented {
+        now: [f64; 3],
+        prev: [f64; 3],
+        initial_yaw: f32,
+        yaw: f32,
+        prev_yaw: f32,
+        pitch: f32,
+        prev_pitch: f32,
+    },
 }
 
 /// The block entities that are controllers of a structure, by id.
@@ -94,12 +102,19 @@ pub(crate) fn sample_of(
 pub(crate) fn light_copy(id: &str, nbt: &crate::compat::Compound) -> crate::compat::ModBlockEntity {
     let mut out = crate::compat::Compound::new();
     for (key, value) in nbt {
-        if matches!(value, crate::compat::Tag::Compound(_)) && key.to_string_lossy().starts_with("Contraption") {
+        if matches!(value, crate::compat::Tag::Compound(_))
+            && key.to_string_lossy().starts_with("Contraption")
+        {
             continue;
         }
         out.insert(key.clone(), value.clone());
     }
-    crate::compat::ModBlockEntity { id: id.to_owned(), nbt: out, items: Vec::new(), data: Vec::new() }
+    crate::compat::ModBlockEntity {
+        id: id.to_owned(),
+        nbt: out,
+        items: Vec::new(),
+        data: Vec::new(),
+    }
 }
 
 /// The solid of a structure: its blocks' boxes by `shape`, widened round the axis when it turns.
@@ -108,12 +123,17 @@ pub(crate) fn build_solid(
     turn_axis: Option<Axis>,
     shape: &dyn Fn(&create_kinetics::rules::contraption::State) -> std::sync::Arc<[Aabb]>,
 ) -> Solid {
-    let boxes: Vec<std::sync::Arc<[Aabb]>> = moving.blocks.iter().map(|b| shape(&b.state)).collect();
+    let boxes: Vec<std::sync::Arc<[Aabb]>> =
+        moving.blocks.iter().map(|b| shape(&b.state)).collect();
     let blocks: Vec<SolidBlock<'_>> = moving
         .blocks
         .iter()
         .zip(&boxes)
-        .map(|(b, boxes)| SolidBlock { local: b.local, name: &b.state.name, boxes })
+        .map(|(b, boxes)| SolidBlock {
+            local: b.local,
+            name: &b.state.name,
+            boxes,
+        })
         .collect();
     Solid::build(&blocks, turn_axis)
 }

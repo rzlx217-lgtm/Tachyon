@@ -2,7 +2,9 @@
 
 use crate::catalog::{self, BlockRole};
 use crate::mass::{BlockCell, MassProperties};
-use crate::math::{Quat, Vec3, air_density, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len, v_scale};
+use crate::math::{
+    Quat, Vec3, air_density, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len, v_scale,
+};
 
 /// Normalized pilot controls for airships, planes, and offroad rovers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -65,7 +67,16 @@ pub fn step_aero(
     input: PilotInput,
 ) -> AeroResult {
     let net = crate::onboard::evaluate_onboard(blocks, world_y, v_len(velocity_world));
-    step_driven(world_y, velocity_world, orientation, omega_local, mass, blocks, input, &net)
+    step_driven(
+        world_y,
+        velocity_world,
+        orientation,
+        omega_local,
+        mass,
+        blocks,
+        input,
+        &net,
+    )
 }
 
 pub(crate) fn step_driven(
@@ -127,13 +138,16 @@ pub(crate) fn step_driven(
                     || {
                         // The transmission already signs its RPM. Only the auxiliary
                         // drive needs to account for blade pitch here.
-                        let reversed = cell.machine.as_deref().and_then(|m| m.get("reversed")) == Some("true");
+                        let reversed =
+                            cell.machine.as_deref().and_then(|m| m.get("reversed")) == Some("true");
                         let speed = engine_mult * f64::from(input.throttle);
                         if reversed { -speed } else { speed }
                     },
                     |rpm| f64::from(*rpm) / 64.0,
                 );
-                if drive == 0.0 { continue; }
+                if drive == 0.0 {
+                    continue;
+                }
                 propellers += 1;
                 let mag = 5_200.0 * drive * (0.35 + 0.65 * rho);
                 total_thrust_n += mag.abs();
@@ -144,7 +158,11 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
             }
             BlockRole::SteamVent => {
-                let active = if cell.powered { 1.0 } else { f64::from(input.throttle.abs()) };
+                let active = if cell.powered {
+                    1.0
+                } else {
+                    f64::from(input.throttle.abs())
+                };
                 let mag = 3_600.0 * active * (0.4 + 0.6 * rho);
                 total_thrust_n += mag;
                 let dir = cell.facing.unit();
@@ -243,14 +261,29 @@ mod tests {
         let force = |reversed: bool, throttle, rpm| {
             let mut prop = BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::East);
             prop.machine = Some(Box::new(crate::mass::Machine {
-                properties: vec![("reversed".into(), reversed.to_string())], ..Default::default()
+                properties: vec![("reversed".into(), reversed.to_string())],
+                ..Default::default()
             }));
             let blocks = [prop];
             let mass = crate::mass::compute_mass_properties(&blocks);
             let mut net = crate::onboard::OnboardNetworkState::default();
-            if let Some(speed) = rpm { net.drives.insert([0; 3], speed); }
-            step_driven(80., [0.; 3], [1., 0., 0., 0.], [0.; 3], &mass, &blocks,
-                PilotInput { throttle, ..Default::default() }, &net).force_world[0]
+            if let Some(speed) = rpm {
+                net.drives.insert([0; 3], speed);
+            }
+            step_driven(
+                80.,
+                [0.; 3],
+                [1., 0., 0., 0.],
+                [0.; 3],
+                &mass,
+                &blocks,
+                PilotInput {
+                    throttle,
+                    ..Default::default()
+                },
+                &net,
+            )
+            .force_world[0]
         };
         let forward = force(false, 1., None);
         assert!(forward > 0.);
@@ -277,7 +310,10 @@ mod tests {
             [0.0; 3],
             &mass,
             &blocks,
-            PilotInput { pitch: 1.0, ..Default::default() },
+            PilotInput {
+                pitch: 1.0,
+                ..Default::default()
+            },
         );
         let roll_res = step_aero(
             80.0,
@@ -286,7 +322,10 @@ mod tests {
             [0.0; 3],
             &mass,
             &blocks,
-            PilotInput { roll: 1.0, ..Default::default() },
+            PilotInput {
+                roll: 1.0,
+                ..Default::default()
+            },
         );
         assert!(pitch_res.torque_local[0] > 0.0 && pitch_res.wing_lift_n > 0.0);
         assert!(roll_res.torque_local[2] > 0.0);

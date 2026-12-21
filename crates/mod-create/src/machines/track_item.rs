@@ -24,18 +24,21 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::TextExt;
+use crate::compat::{
+    ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack,
+    LevelTickPostEvent, NativeInventoryKind, NativeServerPlayer, Tag, Text, UseItemEvent,
+    UseItemOnEvent,
+};
+use create_kinetics::Axis;
+use create_kinetics::Pos;
 use create_kinetics::rules::trains::placement::{ConnectingFrom, PlacementInput, try_connect};
-use create_kinetics::rules::trains::track_block::{self as rules, COMPONENT, MATERIAL, TRACK, WorldAsk};
+use create_kinetics::rules::trains::track_block::{
+    self as rules, COMPONENT, MATERIAL, TRACK, WorldAsk,
+};
+use create_kinetics::rules::trains::track_paver::{self as paver, Straight};
 use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::vec::Vec3;
-use create_kinetics::Pos;
-use crate::compat::TextExt;
-use create_kinetics::rules::trains::track_paver::{self as paver, Straight};
-use create_kinetics::Axis;
-use crate::compat::{
-    ComponentTypesEvent, EquipmentSlot, Flow, Hooks, Host, InventoryTickEvent, ItemStack, LevelTickPostEvent,
-    NativeInventoryKind, NativeServerPlayer, Tag, Text, UseItemEvent, UseItemOnEvent,
-};
 
 use super::track as world;
 use crate::util;
@@ -61,7 +64,8 @@ const GLINT: &str = "minecraft:enchantment_glint_override";
 
 /// What each player's selection should be on the held stack: `Some(None)` clears it. Written by the next inventory tick
 /// and read first by every click (the stack lags a tick behind).
-static PENDING: LazyLock<Mutex<HashMap<u128, Option<ConnectingFrom>>>> = LazyLock::new(Mutex::default);
+static PENDING: LazyLock<Mutex<HashMap<u128, Option<ConnectingFrom>>>> =
+    LazyLock::new(Mutex::default);
 static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -114,7 +118,8 @@ fn selection(uuid: u128, stack: &ItemStack) -> Option<ConnectingFrom> {
 // --- messages -------------------------------------------------------------------------------------------------------
 
 fn say(host: &mut dyn Host, uuid: u128, key: &str) {
-    let line = Text::translate_with_fallback(&rules::message_key(key), rules::message_text(key), &[]);
+    let line =
+        Text::translate_with_fallback(&rules::message_key(key), rules::message_text(key), &[]);
     host.action_bar(uuid, line);
 }
 
@@ -128,7 +133,13 @@ fn deny(host: &mut dyn Host, player: &NativeServerPlayer) {
 fn clear(host: &mut dyn Host, player: &NativeServerPlayer) {
     set_pending(player.uuid, None);
     say(host, player.uuid, "track.selection_cleared");
-    host.play_sound("minecraft:entity.item_frame.remove_item", player.position, BLOCKS, 0.75, 1.0);
+    host.play_sound(
+        "minecraft:entity.item_frame.remove_item",
+        player.position,
+        BLOCKS,
+        0.75,
+        1.0,
+    );
 }
 
 /// The first click: a track piece picked as the curve's start (`TrackBlockItem.useOn` without a selection). `None`
@@ -149,7 +160,13 @@ fn start(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos) -> Option<F
     }
     let look = world::look_of(player.yaw, player.pitch);
     set_pending(player.uuid, Some(rules::select(pos, shape, look)));
-    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.75, 1.0);
+    host.play_sound(
+        "minecraft:entity.item_frame.add_item",
+        util::centre(pos),
+        BLOCKS,
+        0.75,
+        1.0,
+    );
     Some(Flow::Cancel)
 }
 
@@ -175,7 +192,13 @@ fn count_tracks(host: &dyn Host, uuid: u128) -> i32 {
 }
 
 /// The second click (`TrackBlockItem.useOn` with a selection): the curve, or the message why not.
-fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFrom, clicked: Pos, face: [i32; 3]) -> Flow {
+fn connect(
+    host: &mut dyn Host,
+    player: &NativeServerPlayer,
+    from: ConnectingFrom,
+    clicked: Pos,
+    face: [i32; 3],
+) -> Flow {
     if !util::first_click(&*host, player.uuid, clicked) {
         return Flow::Cancel;
     }
@@ -183,20 +206,29 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
     // The clicked end: a track piece, or the block a piece would be put in.
     let placing = world::shape_at(&*host, clicked).is_none();
     let (pos2, shape2) = if placing {
-        let pos = if world::can_replace(&*host, clicked) { clicked } else { util::add(clicked, face) };
+        let pos = if world::can_replace(&*host, clicked) {
+            clicked
+        } else {
+            util::add(clicked, face)
+        };
         if !world::can_replace(&*host, pos) {
             return Flow::Cancel;
         }
         (pos, world::placement_shape(&*host, pos, look, player.yaw))
     } else {
-        (clicked, world::shape_at(&*host, clicked).unwrap_or(TrackShape::Zo))
+        (
+            clicked,
+            world::shape_at(&*host, clicked).unwrap_or(TrackShape::Zo),
+        )
     };
     let (axis2, normal2, end2) = rules::target_end(pos2, shape2, look);
     let shape1 = world::shape_at(&*host, from.pos);
     let start1 = |axis: Vec3| rules::curve_start(from.pos, axis);
     let start2 = |axis: Vec3| rules::curve_start(pos2, axis);
     // `AllBlocks.METAL_GIRDER.isIn(offhandItem)`.
-    let has_girder = host.player_equipment(player.uuid, EquipmentSlot::OffHand).is_some_and(|s| &*s.item == GIRDER);
+    let has_girder = host
+        .player_equipment(player.uuid, EquipmentSlot::OffHand)
+        .is_some_and(|s| &*s.item == GIRDER);
     let input = PlacementInput {
         from,
         original_has_be: shape1.is_some(),
@@ -221,7 +253,9 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
         deny(host, player);
         return Flow::Cancel;
     }
-    let Some(shape1) = shape1 else { return Flow::Cancel };
+    let Some(shape1) = shape1 else {
+        return Flow::Cancel;
+    };
     let curve = info.curve.clone();
     let connected = |host: &dyn Host| {
         curve.as_ref().is_some_and(|bc| {
@@ -230,14 +264,20 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
                 && world::shape_at(host, t2).is_some()
                 && host.block_property(t1, "turn").as_deref() == Some("true")
                 && host.block_property(t2, "turn").as_deref() == Some("true")
-                && world::connections_at(host, t1).iter().any(|c| c.key() == t2 && bc.key() == t2)
+                && world::connections_at(host, t1)
+                    .iter()
+                    .any(|c| c.key() == t2 && bc.key() == t2)
         })
     };
     let plan = {
         let h: &dyn Host = &*host;
         let can_replace = |p: Pos| world::can_replace(h, p);
         let track_at = |p: Pos| world::shape_at(h, p);
-        let ask = WorldAsk { can_replace: &can_replace, track_at: &track_at, already_connected: connected(h) };
+        let ask = WorldAsk {
+            can_replace: &can_replace,
+            track_at: &track_at,
+            already_connected: connected(h),
+        };
         rules::plan_tracks(&info, shape1, shape2, &ask)
     };
     // `paveTracks` with a girder: the girders beside each straight run, and the curve's own cost.
@@ -246,8 +286,16 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
         let curve_extra = i32::from(info.curve.is_some());
         let below = |p: Pos| [p[0], p[1] - 1, p[2]];
         let runs = [
-            Straight { start: below(info.pos1), direction: info.axis1, extent: info.end1_extent + curve_extra },
-            Straight { start: below(info.pos2), direction: info.axis2, extent: info.end2_extent + curve_extra },
+            Straight {
+                start: below(info.pos1),
+                direction: info.axis1,
+                extent: info.end1_extent + curve_extra,
+            },
+            Straight {
+                start: below(info.pos2),
+                direction: info.axis2,
+                extent: info.end2_extent + curve_extra,
+            },
         ];
         let free = |p: Pos| h.block(p) != GIRDER && world::can_replace(h, p);
         paver::pave(&runs, info.curve.as_ref().map(|c| c.segment_count()), free)
@@ -266,7 +314,8 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
                 .player_equipment(player.uuid, EquipmentSlot::OffHand)
                 .filter(|s| &*s.item == GIRDER)
                 .map_or(0, |s| s.count as usize);
-            let Some(share) = paver::off_hand_share(pavement.required, in_inventory, in_off_hand) else {
+            let Some(share) = paver::off_hand_share(pavement.required, in_inventory, in_off_hand)
+            else {
                 say(host, player.uuid, "track.not_enough_pavement");
                 deny(host, player);
                 return Flow::Cancel;
@@ -293,7 +342,9 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
             if existing.is_none() {
                 host.set_block(&dimension, block.pos, track, util::UPDATE_ALL);
             }
-            if existing != Some(block.shape) && (existing.is_some() || block.shape != TrackShape::Zo) {
+            if existing != Some(block.shape)
+                && (existing.is_some() || block.shape != TrackShape::Zo)
+            {
                 host.set_block_property(block.pos, "shape", block.shape.serialized_name());
             }
         }
@@ -324,7 +375,13 @@ fn connect(host: &mut dyn Host, player: &NativeServerPlayer, from: ConnectingFro
         world::queue_added(&dimension, block.pos);
     }
     set_pending(player.uuid, None);
-    host.play_sound("minecraft:block.metal.place", util::centre(pos2), BLOCKS, 1.0, 1.2);
+    host.play_sound(
+        "minecraft:block.metal.place",
+        util::centre(pos2),
+        BLOCKS,
+        1.0,
+        1.2,
+    );
     Flow::Cancel
 }
 
@@ -336,12 +393,23 @@ impl Hooks for TrackItem {
         }
         let owed: Vec<(u128, usize, u8)> = std::mem::take(&mut *lock(&OWED_GIRDERS));
         for (uuid, count, tries) in owed {
-            let Some(stack) = host.player_equipment(uuid, EquipmentSlot::OffHand).filter(|s| &*s.item == GIRDER) else {
+            let Some(stack) = host
+                .player_equipment(uuid, EquipmentSlot::OffHand)
+                .filter(|s| &*s.item == GIRDER)
+            else {
                 continue;
             };
             let left = (stack.count as usize).saturating_sub(count);
             let new = (left > 0).then(|| stack.clone().with_count(left as u32));
-            let done = host.set_inventory_slot_typed(uuid, NativeInventoryKind::Player, OFF_HAND_SLOT, Some(&stack), new).is_ok();
+            let done = host
+                .set_inventory_slot_typed(
+                    uuid,
+                    NativeInventoryKind::Player,
+                    OFF_HAND_SLOT,
+                    Some(&stack),
+                    new,
+                )
+                .is_ok();
             if !done && tries > 0 {
                 lock(&OWED_GIRDERS).push((uuid, count, tries - 1));
             }
@@ -359,7 +427,9 @@ impl Hooks for TrackItem {
         if &*event.stack.item != TRACK {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
@@ -380,7 +450,9 @@ impl Hooks for TrackItem {
         if &*event.stack.item != TRACK {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.sneaking && selection(player.uuid, event.stack).is_some() {
             clear(host, &player);
             return Flow::Cancel;
@@ -393,9 +465,15 @@ impl Hooks for TrackItem {
         if !event.selected || PENDING_COUNT.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
-        let Some(value) = lock(&PENDING).get(&player.uuid).copied() else { return };
-        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
+        let Some(value) = lock(&PENDING).get(&player.uuid).copied() else {
+            return;
+        };
+        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else {
+            return;
+        };
         if &*stack.item != TRACK {
             return;
         }

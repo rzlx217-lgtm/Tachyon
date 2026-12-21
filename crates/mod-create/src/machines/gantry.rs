@@ -23,17 +23,17 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, LevelTicksHost, ModBlockEntity,
+    RightClickBlockEvent, StateForPlacementEvent, Tag, UpdateShapeEvent, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{self as rules, Transform, add, relative};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::gantry::{self as gantry, Part, ShaftState};
 use create_kinetics::rules::piston as piston_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, LevelTicksHost, ModBlockEntity, RightClickBlockEvent, StateForPlacementEvent,
-    Tag, UpdateShapeEvent, UseItemOnEvent,
-};
 
 use super::actor;
 use super::actor_draw;
@@ -41,8 +41,8 @@ use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, RUNNING, SYNC_TIME,
 };
 use super::portable_interface_motion as psi_motion;
-use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 use crate::{kinetic, util};
+use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 
 const SHAFT: &str = gantry::SHAFT;
 const CARRIAGE: &str = gantry::CARRIAGE;
@@ -86,12 +86,24 @@ pub(crate) fn solid_sample(
     }
     let facing = util::facing(host, pos, "facing")?;
     let speed = gantry::pinion_speed(psi_motion::moving_rpm(entity, kinetic::speed(entity)));
-    let at = |t: f64| piston_rules::position(anchor, facing, gantry::offset_at(state.offset, state.time, speed, t));
-    Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+    let at = |t: f64| {
+        piston_rules::position(
+            anchor,
+            facing,
+            gantry::offset_at(state.offset, state.time, speed, t),
+        )
+    };
+    Some(crate::solid::Sample::Slide {
+        now: at(t),
+        prev: at(t - 1.0),
+    })
 }
 
 fn dir_of_index(index: i32) -> Dir {
-    usize::try_from(index).ok().and_then(|i| Dir::ALL.get(i).copied()).unwrap_or(Dir::North)
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| Dir::ALL.get(i).copied())
+        .unwrap_or(Dir::North)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -144,9 +156,10 @@ fn poll_power(host: &mut dyn Host, nbt: &mut Compound, pos: Pos, facing: Dir, po
         }
         last.insert(key, signal) != Some(signal)
     };
-    let neighbour_powered = facing.axis_dirs().iter().any(|d| {
-        shaft_at(&*host, relative(pos, *d, 1)).is_some_and(|(f, _, p)| f == facing && p)
-    });
+    let neighbour_powered = facing
+        .axis_dirs()
+        .iter()
+        .any(|d| shaft_at(&*host, relative(pos, *d, 1)).is_some_and(|(f, _, p)| f == facing && p));
     // A powered shaft with no signal of its own is looked at now and then: whatever powered it
     // may be gone.
     let now = util::game_time(&*host);
@@ -163,7 +176,13 @@ fn poll_power(host: &mut dyn Host, nbt: &mut Compound, pos: Pos, facing: Dir, po
         for _ in 0..LINE_LIMIT {
             match shaft_at(&*host, current) {
                 Some((f, _, p)) if f == facing => {
-                    line.insert(current, ShaftState { facing: f, powered: p });
+                    line.insert(
+                        current,
+                        ShaftState {
+                            facing: f,
+                            powered: p,
+                        },
+                    );
                     current = relative(current, d, 1);
                 }
                 _ => break,
@@ -172,7 +191,10 @@ fn poll_power(host: &mut dyn Host, nbt: &mut Compound, pos: Pos, facing: Dir, po
     }
     let mut signals: HashMap<Pos, bool> = HashMap::new();
     for cell in line.keys().copied().collect::<Vec<_>>() {
-        signals.insert(cell, cell == pos && signal || (cell != pos && host.neighbor_signal(&dimension, cell) > 0));
+        signals.insert(
+            cell,
+            cell == pos && signal || (cell != pos && host.neighbor_signal(&dimension, cell) > 0),
+        );
     }
     let changes = gantry::power_changes(
         ShaftState { facing, powered },
@@ -254,7 +276,11 @@ fn try_assemble(
             };
             gantry::assemble(&world, carriage, d).map(|found| {
                 // `isCollidingWithWorld` for the first step.
-                let movement = if speed > 0.0 { facing } else { facing.opposite() };
+                let movement = if speed > 0.0 {
+                    facing
+                } else {
+                    facing.opposite()
+                };
                 let mut states = std::collections::BTreeMap::new();
                 for (p, state) in &found.blocks {
                     states.insert(rules::sub(*p, carriage), state.clone());
@@ -282,12 +308,24 @@ fn try_assemble(
         if blocked || found.blocks.is_empty() {
             continue;
         }
-        let moving = engine::capture(host, carriage, &found.blocks, &[], &|p| rules::sub(p, carriage));
-        engine::remove_from_world(host, &moving, &|local| add(local, carriage), &mut |_, _, _| false);
+        let moving = engine::capture(host, carriage, &found.blocks, &[], &|p| {
+            rules::sub(p, carriage)
+        });
+        engine::remove_from_world(
+            host,
+            &moving,
+            &|local| add(local, carriage),
+            &mut |_, _, _| false,
+        );
         engine::set_live(&dimension, pos, moving.clone());
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+        entity
+            .nbt
+            .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
         entity.nbt.insert(RUNNING.into(), flag(true));
-        entity.nbt.insert(FACING.into(), Tag::Int(Dir::ALL.iter().position(|x| *x == d).unwrap_or(0) as i32));
+        entity.nbt.insert(
+            FACING.into(),
+            Tag::Int(Dir::ALL.iter().position(|x| *x == d).unwrap_or(0) as i32),
+        );
         util::set_float(&mut entity.nbt, OFFSET, 0.0);
         entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
         engine::store_exception(entity, None);
@@ -377,12 +415,19 @@ fn check_collision(
     let offset = gantry::offset_at(state.offset, state.time, held, now as f64);
     let cell = gantry::grid_offset(offset);
     let anchor = live.moving.anchor;
-    let movement = if held > 0.0 { facing } else { facing.opposite() };
+    let movement = if held > 0.0 {
+        facing
+    } else {
+        facing.opposite()
+    };
     let next = gantry::offset_at(state.offset, state.time, held, (now + 1) as f64);
     let at = piston_rules::collision_anchor(piston_rules::position(anchor, facing, next), movement);
     let colliders = live.colliders(movement);
-    let blocked = HostWorld::new(&*host)
-        .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, at))));
+    let blocked = HostWorld::new(&*host).is_some_and(|world| {
+        colliders
+            .iter()
+            .any(|c| rules::blocked_by(&world, add(*c, at)))
+    });
     blocked.then_some(cell)
 }
 
@@ -406,9 +451,18 @@ fn tick_structure(
     let held = psi_motion::is_stalled(&entity.nbt);
     let speed = gantry::pinion_speed(psi_motion::moving_rpm(entity, rpm));
     let anchor = live.moving.anchor;
-    let origin = |t: f64| piston_rules::position(anchor, facing, gantry::offset_at(from, at, speed, t));
+    let origin =
+        |t: f64| piston_rules::position(anchor, facing, gantry::offset_at(from, at, speed, t));
     let pose = psi_motion::Pose::Translating { origin: &origin };
-    let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
+    let acted = actor::tick(
+        host,
+        pos,
+        entity,
+        &pose,
+        now,
+        Carrier::Controlled,
+        Structure::Other,
+    );
     let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
     if want != held {
         // The snapshot moves to now, then the structure follows no speed (or its own again).
@@ -449,7 +503,10 @@ impl Hooks for Gantries {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         match entity.id.as_str() {
             CARRIAGE => Some(kinetic::update_tag(entity)),
@@ -459,14 +516,25 @@ impl Hooks for Gantries {
                 tag.insert(RUNNING.into(), flag(state.running));
                 util::set_float(&mut tag, OFFSET, state.offset);
                 tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
-                tag.insert(FACING.into(), Tag::Int(Dir::ALL.iter().position(|d| *d == state.carriage).unwrap_or(0) as i32));
+                tag.insert(
+                    FACING.into(),
+                    Tag::Int(
+                        Dir::ALL
+                            .iter()
+                            .position(|d| *d == state.carriage)
+                            .unwrap_or(0) as i32,
+                    ),
+                );
                 let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
                     Some(Tag::String(s)) => s.to_string_lossy(),
                     _ => String::new(),
                 };
                 tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
                 tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-                tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+                tag.insert(
+                    psi_motion::STALLED.into(),
+                    psi_motion::tag_value(&entity.nbt),
+                );
                 Some(tag)
             }
             _ => None,
@@ -479,12 +547,19 @@ impl Hooks for Gantries {
         let rpm = kinetic::speed(event.entity);
         if event.block == CARRIAGE {
             let (Some(facing), along_first) = (
-                host.block_state_property(event.state, "facing").and_then(Dir::from_name),
+                host.block_state_property(event.state, "facing")
+                    .and_then(Dir::from_name),
                 host.block_state_property(event.state, "axis_along_first") == Some("true"),
             ) else {
                 return;
             };
-            kinetic::draw_shaft(host, &mut *event.draw, piston_rules::rotation_axis(facing, along_first), rpm, event.pos);
+            kinetic::draw_shaft(
+                host,
+                &mut *event.draw,
+                piston_rules::rotation_axis(facing, along_first),
+                rpm,
+                event.pos,
+            );
             event.draw.keep();
             return;
         }
@@ -492,7 +567,8 @@ impl Hooks for Gantries {
             return;
         }
         let (Some(facing), Some(part), powered) = (
-            host.block_state_property(event.state, "facing").and_then(Dir::from_name),
+            host.block_state_property(event.state, "facing")
+                .and_then(Dir::from_name),
             host.block_state_property(event.state, "part"),
             host.block_state_property(event.state, "powered") == Some("true"),
         ) else {
@@ -504,7 +580,11 @@ impl Hooks for Gantries {
         host.draw_block(
             draw,
             SHAFT,
-            &[("facing", facing.name()), ("part", part), ("powered", if powered { "true" } else { "false" })],
+            &[
+                ("facing", facing.name()),
+                ("part", part),
+                ("powered", if powered { "true" } else { "false" }),
+            ],
         );
         draw.still();
         let state = saved(event.entity);
@@ -529,14 +609,21 @@ impl Hooks for Gantries {
     }
 
     /// Where the structure draws: along the shaft, as far as a line of shafts goes.
-    fn block_entity_render_bounding_box(&self, host: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        host: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != SHAFT {
             return;
         }
         let Some(parsed) = engine::parsed(event.pos, event.entity) else {
             return;
         };
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(facing) = host
+            .block_state_property(event.state, "facing")
+            .and_then(Dir::from_name)
+        else {
             return;
         };
         let (e, n) = (parsed.extent, facing.normal());
@@ -559,27 +646,41 @@ impl Hooks for Gantries {
         let pos = [context.pos.x, context.pos.y, context.pos.z];
         let read = |p: Pos| shaft_facing(level, level.block_state(p));
         if item == SHAFT {
-            let base = drill_rules::placement_facing(looking(context.yaw, context.pitch), context.sneaking);
+            let base = drill_rules::placement_facing(
+                looking(context.yaw, context.pitch),
+                context.sneaking,
+            );
             let face = util::dir(context.face);
             let behind = read(relative(pos, base, -1));
             let clicked_on = read(relative(pos, face, -1));
             let facing = gantry::shaft_placement(base, context.sneaking, behind, clicked_on);
-            return level.state_with_property(event.state, "facing", facing.name()).map(Some);
+            return level
+                .state_with_property(event.state, "facing", facing.name())
+                .map(Some);
         }
         if item == CARRIAGE {
             let clicked = util::dir(context.face);
             let horizontal = create_kinetics::rules::saw::horizontal_direction(context.yaw);
-            let (facing, along_first) = gantry::carriage_placement(clicked, horizontal, read(relative(pos, clicked, -1)));
+            let (facing, along_first) =
+                gantry::carriage_placement(clicked, horizontal, read(relative(pos, clicked, -1)));
             let state = level.state_with_property(event.state, "facing", facing.name())?;
             return level
-                .state_with_property(state, "axis_along_first", if along_first { "true" } else { "false" })
+                .state_with_property(
+                    state,
+                    "axis_along_first",
+                    if along_first { "true" } else { "false" },
+                )
                 .map(Some);
         }
         None
     }
 
     /// `GantryShaftBlock.updateShape`: shafts side by side join into start, middle and end.
-    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockStateId> {
+    fn update_shape(
+        &self,
+        level: &mut dyn LevelTicksHost,
+        event: &mut UpdateShapeEvent,
+    ) -> Option<BlockStateId> {
         let level: &dyn LevelHost = &*level;
         let own = event.state;
         let facing = shaft_facing(level, own)?;
@@ -587,7 +688,9 @@ impl Hooks for Gantries {
         let towards = util::dir(event.direction);
         let connect = shaft_facing(level, event.neighbour) == Some(facing);
         let new = gantry::update_part(part, facing, towards, connect);
-        (new != part).then(|| level.state_with_property(own, "part", new.name())).flatten()
+        (new != part)
+            .then(|| level.state_with_property(own, "part", new.name()))
+            .flatten()
     }
 
     /// An empty hand on the carriage asks the shaft behind it to take it on
@@ -603,7 +706,10 @@ impl Hooks for Gantries {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         let Some(facing) = util::facing(&*host, pos, "facing") else {
@@ -642,21 +748,30 @@ impl Hooks for Gantries {
                 if running {
                     return;
                 }
-                let Some(facing) = util::facing(host, pos, "facing") else { return };
+                let Some(facing) = util::facing(host, pos, "facing") else {
+                    return;
+                };
                 let next = drill_rules::wrench_facing(facing, clicked);
                 if next != facing {
                     host.set_block_property(pos, "facing", next.name());
                 }
                 return;
             }
-            let Some(facing) = util::facing(host, pos, "facing") else { return };
-            let along_first = host.block_property(pos, "axis_along_first").as_deref() == Some("true");
+            let Some(facing) = util::facing(host, pos, "facing") else {
+                return;
+            };
+            let along_first =
+                host.block_property(pos, "axis_along_first").as_deref() == Some("true");
             let (next_facing, next_along) = piston_rules::wrench(facing, along_first, clicked);
             if next_facing != facing {
                 host.set_block_property(pos, "facing", next_facing.name());
             }
             if next_along != along_first {
-                host.set_block_property(pos, "axis_along_first", if next_along { "true" } else { "false" });
+                host.set_block_property(
+                    pos,
+                    "axis_along_first",
+                    if next_along { "true" } else { "false" },
+                );
             }
         })
     }
@@ -679,7 +794,12 @@ impl Hooks for Gantries {
         };
         let now = util::game_time(&*host);
         let speed = gantry::pinion_speed(psi_motion::moving_rpm(&entity, kinetic::speed(&entity)));
-        let cell = gantry::grid_offset(gantry::offset_at(state.offset, state.time, speed, now as f64));
+        let cell = gantry::grid_offset(gantry::offset_at(
+            state.offset,
+            state.time,
+            speed,
+            now as f64,
+        ));
         set_down(host, pos, &entity.nbt, facing, cell);
         Flow::Continue
     }
@@ -696,7 +816,10 @@ fn tick_carriage(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     ) else {
         return;
     };
-    let node = Node::passive(Kind::pinion(piston_rules::rotation_axis(facing, along_first), facing));
+    let node = Node::passive(Kind::pinion(
+        piston_rules::rotation_axis(facing, along_first),
+        facing,
+    ));
     let Some((_, changed)) = kinetic::tick(host, pos, event.entity, node) else {
         return; // The network jammed and the block broke.
     };
@@ -720,7 +843,11 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     };
     poll_power(host, &mut event.entity.nbt, pos, facing, powered);
     // A powered shaft turns with the carriage beside it; an unpowered one is a plain shaft.
-    let node = Node::passive(if powered { Kind::gantry_shaft(facing) } else { Kind::Shaft(facing.axis()) });
+    let node = Node::passive(if powered {
+        Kind::gantry_shaft(facing)
+    } else {
+        Kind::Shaft(facing.axis())
+    });
     let previous = kinetic::speed(event.entity);
     let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else {
         return; // The network jammed and the block broke.
@@ -762,7 +889,12 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
     // A click of the Wrench, or the structure's end.
     let held = gantry::pinion_speed(psi_motion::moving_rpm(entity, rpm));
-    let cell_now = gantry::grid_offset(gantry::offset_at(state.offset, state.time, held, now as f64));
+    let cell_now = gantry::grid_offset(gantry::offset_at(
+        state.offset,
+        state.time,
+        held,
+        now as f64,
+    ));
     let asked_to_stop = util::boolean(&entity.nbt, DISASSEMBLE);
     let mut stop_at = if asked_to_stop {
         Some(cell_now)
@@ -770,7 +902,16 @@ fn tick_shaft(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         check_shaft(host, pos, entity, facing, rpm, held, now)
     };
     if stop_at.is_none() {
-        stop_at = tick_structure(host, pos, entity, facing, rpm, now, state.offset, state.time);
+        stop_at = tick_structure(
+            host,
+            pos,
+            entity,
+            facing,
+            rpm,
+            now,
+            state.offset,
+            state.time,
+        );
     }
     if let Some(cell) = stop_at {
         set_down(host, pos, &entity.nbt.clone(), facing, cell);

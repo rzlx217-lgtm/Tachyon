@@ -10,11 +10,11 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::compat::{Compound, Hooks, Host, Tag};
 use create_kinetics::Pos;
 use create_kinetics::rules::display_link::{
     Config, Reading, Source, Stats, Target, lectern_pages, provide_text, sign_writes,
 };
-use crate::compat::{Compound, Hooks, Host, Tag};
 
 use super::{flap_display, nixie_tube};
 
@@ -69,7 +69,10 @@ pub fn stats(host: &dyn Host, pos: Pos, target: Target) -> Stats {
         Target::Sign => Stats::SIGN,
         Target::Lectern => Stats::LECTERN,
         Target::DisplayBoard => flap_display::stats(host, pos),
-        Target::NixieTube => Stats { rows: 1, columns: nixie_tube::row_of(host, pos).len() * 2 },
+        Target::NixieTube => Stats {
+            rows: 1,
+            columns: nixie_tube::row_of(host, pos).len() * 2,
+        },
     }
 }
 
@@ -93,7 +96,10 @@ pub fn deliver(
         Target::NixieTube => {
             let text = provide_text(source, config, reading, &stats, target);
             let first = text.into_iter().next().unwrap_or_default();
-            for (index, at) in nixie_tube::row_of(&*host, target_pos).into_iter().enumerate() {
+            for (index, at) in nixie_tube::row_of(&*host, target_pos)
+                .into_iter()
+                .enumerate()
+            {
                 nixie_tube::display_text(host, at, &first, index);
             }
         }
@@ -200,14 +206,18 @@ fn write_lectern(host: &mut dyn Host, link: Pos, pos: Pos, line: usize, text: &[
     };
     let (pages, writable): (Vec<Tag>, bool) = match id.as_str() {
         "minecraft:writable_book" => (
-            match component(book, "minecraft:writable_book_content").and_then(|c| c.get(&"pages".into())) {
+            match component(book, "minecraft:writable_book_content")
+                .and_then(|c| c.get(&"pages".into()))
+            {
                 Some(Tag::List(pages)) => pages.clone(),
                 _ => Vec::new(),
             },
             true,
         ),
         "minecraft:written_book" => (
-            match component(book, "minecraft:written_book_content").and_then(|c| c.get(&"pages".into())) {
+            match component(book, "minecraft:written_book_content")
+                .and_then(|c| c.get(&"pages".into()))
+            {
                 Some(Tag::List(pages)) => pages.clone(),
                 _ => Vec::new(),
             },
@@ -245,14 +255,19 @@ fn write_lectern(host: &mut dyn Host, link: Pos, pos: Pos, line: usize, text: &[
         c.insert("author".into(), string_tag("Data Gatherer"));
         c
     } else {
-        component(&book, "minecraft:written_book_content").cloned().unwrap_or_default()
+        component(&book, "minecraft:written_book_content")
+            .cloned()
+            .unwrap_or_default()
     };
     content.insert("pages".into(), Tag::List(pages_tag));
     if writable {
         components.remove(&"minecraft:writable_book_content".into());
         book.insert("id".into(), string_tag("minecraft:written_book"));
     }
-    components.insert("minecraft:written_book_content".into(), Tag::Compound(content));
+    components.insert(
+        "minecraft:written_book_content".into(),
+        Tag::Compound(content),
+    );
     book.insert("components".into(), Tag::Compound(components));
     let mut out = tag.clone();
     out.insert("Book".into(), Tag::Compound(book));
@@ -284,13 +299,33 @@ pub fn to_snbt(tag: &Tag) -> String {
         Tag::Float(bits) => format!("{:?}f", f32::from_bits(*bits)),
         Tag::Double(bits) => format!("{:?}d", f64::from_bits(*bits)),
         Tag::String(text) => quote(&text.to_string_lossy()),
-        Tag::ByteArray(a) => format!("[B;{}]", a.iter().map(|v| format!("{}B", *v as i8)).collect::<Vec<_>>().join(",")),
-        Tag::IntArray(a) => format!("[I;{}]", a.iter().map(i32::to_string).collect::<Vec<_>>().join(",")),
-        Tag::LongArray(a) => format!("[L;{}]", a.iter().map(|v| format!("{v}L")).collect::<Vec<_>>().join(",")),
-        Tag::List(list) => format!("[{}]", list.iter().map(to_snbt).collect::<Vec<_>>().join(",")),
+        Tag::ByteArray(a) => format!(
+            "[B;{}]",
+            a.iter()
+                .map(|v| format!("{}B", *v as i8))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Tag::IntArray(a) => format!(
+            "[I;{}]",
+            a.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
+        ),
+        Tag::LongArray(a) => format!(
+            "[L;{}]",
+            a.iter()
+                .map(|v| format!("{v}L"))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Tag::List(list) => format!(
+            "[{}]",
+            list.iter().map(to_snbt).collect::<Vec<_>>().join(",")
+        ),
         Tag::Compound(c) => {
-            let fields: Vec<String> =
-                c.iter().map(|(k, v)| format!("{}:{}", quote(&k.to_string_lossy()), to_snbt(v))).collect();
+            let fields: Vec<String> = c
+                .iter()
+                .map(|(k, v)| format!("{}:{}", quote(&k.to_string_lossy()), to_snbt(v)))
+                .collect();
             format!("{{{}}}", fields.join(","))
         }
     }
@@ -303,13 +338,19 @@ mod tests {
     #[test]
     fn snbt_quotes_and_nests() {
         let tag = Tag::compound([
-            ("messages", Tag::List(vec![string_tag("a \"b\""), string_tag("")])),
+            (
+                "messages",
+                Tag::List(vec![string_tag("a \"b\""), string_tag("")]),
+            ),
             ("is_waxed", Tag::Byte(0)),
             ("n", Tag::Int(3)),
             ("at", Tag::IntArray(vec![1, 2, 3])),
         ]);
         let text = to_snbt(&tag);
-        assert!(text.contains("\"messages\":[\"a \\\"b\\\"\",\"\"]"), "{text}");
+        assert!(
+            text.contains("\"messages\":[\"a \\\"b\\\"\",\"\"]"),
+            "{text}"
+        );
         assert!(text.contains("\"is_waxed\":0b"));
         assert!(text.contains("\"at\":[I;1,2,3]"));
         assert!(text.starts_with('{') && text.ends_with('}'));
@@ -318,7 +359,15 @@ mod tests {
     #[test]
     fn a_sign_side_keeps_its_colour_and_other_lines() {
         let side = Tag::compound([
-            ("messages", Tag::List(vec![string_tag("a"), string_tag("b"), string_tag("c"), string_tag("d")])),
+            (
+                "messages",
+                Tag::List(vec![
+                    string_tag("a"),
+                    string_tag("b"),
+                    string_tag("c"),
+                    string_tag("d"),
+                ]),
+            ),
             ("color", string_tag("red")),
             ("has_glowing_text", Tag::Byte(1)),
         ]);
@@ -329,7 +378,15 @@ mod tests {
         let Some(Tag::List(messages)) = out.get(&"messages".into()) else {
             panic!("messages");
         };
-        assert_eq!(messages, &vec![string_tag("a"), string_tag("new"), string_tag("c"), string_tag("d")]);
+        assert_eq!(
+            messages,
+            &vec![
+                string_tag("a"),
+                string_tag("new"),
+                string_tag("c"),
+                string_tag("d")
+            ]
+        );
         // A sign with nothing yet gets four lines.
         let Tag::Compound(fresh) = sign_side(None, &[(0, "x".to_owned())]) else {
             panic!("a compound");

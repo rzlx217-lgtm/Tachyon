@@ -134,7 +134,14 @@ fn for_each_surface_box(body: &RigidContraption, mut f: impl FnMut(Vec3, Vec3)) 
     }
 }
 
-fn support_point(center: Vec3, axes: &[Vec3; 3], half: Vec3, n: Vec3, fixed: Vec3, fixed_half: Vec3) -> Vec3 {
+fn support_point(
+    center: Vec3,
+    axes: &[Vec3; 3],
+    half: Vec3,
+    n: Vec3,
+    fixed: Vec3,
+    fixed_half: Vec3,
+) -> Vec3 {
     let mut pt = center;
     for j in 0..3 {
         let d = v_dot(axes[j], n);
@@ -185,7 +192,8 @@ pub(crate) fn resolve_terrain<S: AsRef<[[f64; 6]]>>(
                         if let Some((n, depth)) =
                             frame.contact(v_sub(center, obstacle), half, fixed_half)
                         {
-                            let point = support_point(center, &frame.axes, half, n, obstacle, fixed_half);
+                            let point =
+                                support_point(center, &frame.axes, half, n, obstacle, fixed_half);
                             contacts.push(Contact {
                                 point,
                                 normal: n,
@@ -286,11 +294,14 @@ pub fn resolve_pair(a: &mut RigidContraption, b: &mut RigidContraption) -> bool 
                         continue;
                     };
                     for (fixed, radius) in boxes(cell) {
-                        if let Some((n, depth)) = frame.contact(v_sub(center, fixed), half, radius) {
+                        if let Some((n, depth)) = frame.contact(v_sub(center, fixed), half, radius)
+                        {
                             let normal = quat_rotate(b.orientation, n);
-                            let local_pt = support_point(center, &frame.axes, half, n, fixed, radius);
+                            let local_pt =
+                                support_point(center, &frame.axes, half, n, fixed, radius);
                             let point = b.local_to_world(local_pt);
-                            let eff = 1. / (inverse_mass(a, point, normal) + inverse_mass(b, point, normal));
+                            let eff = 1.
+                                / (inverse_mass(a, point, normal) + inverse_mass(b, point, normal));
                             contacts.push(PairContact {
                                 point,
                                 normal,
@@ -447,14 +458,22 @@ mod tests {
         let mut deck_blocks = Vec::new();
         for x in -2..=2 {
             for z in -2..=2 {
-                deck_blocks.push(BlockCell::new([x, 0, z], "minecraft:iron_block", Facing::North));
+                deck_blocks.push(BlockCell::new(
+                    [x, 0, z],
+                    "minecraft:iron_block",
+                    Facing::North,
+                ));
             }
         }
         let mut carrier = RigidContraption::from_blocks(1, [0.0, 64.0, 0.0], deck_blocks);
         let mut craft_blocks = Vec::new();
         for x in -1..=1 {
             for z in -1..=1 {
-                craft_blocks.push(BlockCell::new([x, 0, z], "minecraft:oak_planks", Facing::North));
+                craft_blocks.push(BlockCell::new(
+                    [x, 0, z],
+                    "minecraft:oak_planks",
+                    Facing::North,
+                ));
             }
         }
         let mut craft = RigidContraption::from_blocks(2, [0.0, 65.05, 0.0], craft_blocks);
@@ -464,7 +483,11 @@ mod tests {
             craft.step(0.05, PilotInput::default(), floor);
             resolve_pair(&mut craft, &mut carrier);
             resolve_terrain(&mut carrier, &|p: Pos| -> &[[f64; 6]] {
-                if floor(p) { &[[0., 0., 0., 1., 1., 1.]] } else { &[] }
+                if floor(p) {
+                    &[[0., 0., 0., 1., 1., 1.]]
+                } else {
+                    &[]
+                }
             });
         }
         assert!(craft.grounded);

@@ -86,7 +86,9 @@ fn compute_surface_indices(blocks: &[BlockCell]) -> Vec<usize> {
                     [0, 0, -1],
                 ]
                 .iter()
-                .any(|d| !full_cubes.contains(&[b.local[0] + d[0], b.local[1] + d[1], b.local[2] + d[2]]))
+                .any(|d| {
+                    !full_cubes.contains(&[b.local[0] + d[0], b.local[1] + d[1], b.local[2] + d[2]])
+                })
             {
                 Some(i)
             } else {
@@ -311,13 +313,22 @@ impl RigidContraption {
         input: PilotInput,
         is_solid: impl Fn(Pos) -> bool,
     ) -> StepTelemetry {
-        self.step_with_shapes(dt,input,|pos| -> &[[f64;6]] {
-            if is_solid(pos) { &[[0.,0.,0.,1.,1.,1.]] } else { &[] }
+        self.step_with_shapes(dt, input, |pos| -> &[[f64; 6]] {
+            if is_solid(pos) {
+                &[[0., 0., 0., 1., 1., 1.]]
+            } else {
+                &[]
+            }
         })
     }
 
     /// Like `step`, querying the actual local collision boxes (slabs, stairs, etc.).
-    pub fn step_with_shapes<S: AsRef<[[f64;6]]>>(&mut self, dt:f64,input:PilotInput, shapes: impl Fn(Pos)->S) -> StepTelemetry {
+    pub fn step_with_shapes<S: AsRef<[[f64; 6]]>>(
+        &mut self,
+        dt: f64,
+        input: PilotInput,
+        shapes: impl Fn(Pos) -> S,
+    ) -> StepTelemetry {
         crate::rapier_world::step_vessels(&mut [self], &[input], dt, &shapes)
             .into_iter()
             .next()
@@ -347,11 +358,21 @@ impl RigidContraption {
     pub fn landing_anchor(&self, steps: i32) -> Pos {
         let center = self.mass.center_of_mass;
         let [x, y, z] = v_sub([0.5; 3], center);
-        let rotated = match steps { 1 => [-z, y, x], 2 => [-x, y, -z], 3 => [z, y, -x], _ => [x,y,z] };
+        let rotated = match steps {
+            1 => [-z, y, x],
+            2 => [-x, y, -z],
+            3 => [z, y, -x],
+            _ => [x, y, z],
+        };
         v_add(v_add(self.position, center), rotated).map(|v| v.floor() as i32)
     }
 }
 
 fn rotate_grid([x, y, z]: Pos, steps: i32) -> Pos {
-    match steps { 1 => [-z,y,x], 2 => [-x,y,-z], 3 => [z,y,-x], _ => [x,y,z] }
+    match steps {
+        1 => [-z, y, x],
+        2 => [-x, y, -z],
+        3 => [z, y, -x],
+        _ => [x, y, z],
+    }
 }

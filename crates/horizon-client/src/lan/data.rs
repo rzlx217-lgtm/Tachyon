@@ -1795,13 +1795,20 @@ mod tests {
         };
         sync.add_damage_type(&definition, &["minecraft:bypasses_armor"]);
         // Loaded vanilla entries have no explicit data in Dynamic.
-        sync.dynamic.registries.get_mut("minecraft:damage_type").unwrap()[0].1 = None;
+        sync.dynamic
+            .registries
+            .get_mut("minecraft:damage_type")
+            .unwrap()[0]
+            .1 = None;
         definition.name = "create:crush".into();
         definition.message_id = "create.crush".into();
         definition.scaling = Scaling::Always;
         sync.add_damage_type(&definition, &["minecraft:bypasses_armor"]);
         sync.add_damage_type(&definition, &["minecraft:bypasses_armor"]);
-        assert_eq!(sync.id("minecraft:damage_type", "minecraft:generic"), Some(0));
+        assert_eq!(
+            sync.id("minecraft:damage_type", "minecraft:generic"),
+            Some(0)
+        );
         assert_eq!(sync.id("minecraft:damage_type", "create:crush"), Some(1));
         assert_eq!(sync.tags.registries[0].tags[0].ids, [0, 1]);
         for known_pack in [false, true] {

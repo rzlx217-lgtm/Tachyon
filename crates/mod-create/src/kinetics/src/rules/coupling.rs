@@ -119,7 +119,10 @@ pub fn try_couple(
     if degree(links, a) >= MAX_PER_CART || degree(links, b) >= MAX_PER_CART {
         return Err(Refusal::TwoCouplingsMax);
     }
-    if links.iter().any(|l| (l.a == a && l.b == b) || (l.a == b && l.b == a)) {
+    if links
+        .iter()
+        .any(|l| (l.a == a && l.b == b) || (l.a == b && l.b == a))
+    {
         return Err(Refusal::Already);
     }
     if connected(links, a, b) {
@@ -159,7 +162,10 @@ pub fn soft_step(
     velocities: [[f64; 3]; 2],
     length_wanted: f64,
 ) -> [[f64; 3]; 2] {
-    let motions = [clamp(velocities[0], MAX_MOTION), clamp(velocities[1], MAX_MOTION)];
+    let motions = [
+        clamp(velocities[0], MAX_MOTION),
+        clamp(velocities[1], MAX_MOTION),
+    ];
     // `MinecartSim2020.predictNextPositionOf`: where each is a tick on.
     let next = [add(positions[0], motions[0]), add(positions[1], motions[1])];
     let stress = length_wanted - length(sub(next[0], next[1]));
@@ -175,7 +181,11 @@ pub fn soft_step(
         }
         let magnitude = -stress / 2.0;
         let correction = clamp(
-            [link[0] / size * magnitude, link[1] / size * magnitude, link[2] / size * magnitude],
+            [
+                link[0] / size * magnitude,
+                link[1] / size * magnitude,
+                link[2] / size * magnitude,
+            ],
             MAX_SPEED,
         );
         out[current] = add(out[current], correction);
@@ -191,7 +201,11 @@ mod tests {
     fn two_free_carts_couple_at_their_distance_and_at_least_two() {
         assert_eq!(
             try_couple(&[], 1, 2, 5.7, MAX_LENGTH),
-            Ok(Link { a: 1, b: 2, length: 5 })
+            Ok(Link {
+                a: 1,
+                b: 2,
+                length: 5
+            })
         );
         assert_eq!(try_couple(&[], 1, 2, 0.4, MAX_LENGTH).unwrap().length, 2);
         assert_eq!(try_couple(&[], 1, 1, 3.0, MAX_LENGTH), Err(Refusal::Same));
@@ -200,31 +214,86 @@ mod tests {
     #[test]
     fn a_pair_too_far_apart_is_refused() {
         assert_eq!(try_couple(&[], 1, 2, 32.0, MAX_LENGTH).unwrap().length, 32);
-        assert_eq!(try_couple(&[], 1, 2, 33.0, MAX_LENGTH), Err(Refusal::TooFar));
-        assert_eq!(Refusal::TooFar.message(), Some("Minecarts are too far apart"));
+        assert_eq!(
+            try_couple(&[], 1, 2, 33.0, MAX_LENGTH),
+            Err(Refusal::TooFar)
+        );
+        assert_eq!(
+            Refusal::TooFar.message(),
+            Some("Minecarts are too far apart")
+        );
     }
 
     #[test]
     fn a_cart_has_two_couplings_at_most() {
-        let links = [Link { a: 1, b: 2, length: 3 }, Link { a: 2, b: 3, length: 3 }];
-        assert_eq!(try_couple(&links, 2, 4, 3.0, MAX_LENGTH), Err(Refusal::TwoCouplingsMax));
+        let links = [
+            Link {
+                a: 1,
+                b: 2,
+                length: 3,
+            },
+            Link {
+                a: 2,
+                b: 3,
+                length: 3,
+            },
+        ];
+        assert_eq!(
+            try_couple(&links, 2, 4, 3.0, MAX_LENGTH),
+            Err(Refusal::TwoCouplingsMax)
+        );
         assert!(try_couple(&links, 3, 4, 3.0, MAX_LENGTH).is_ok());
     }
 
     #[test]
     fn a_chain_never_closes_into_a_loop() {
-        let links = [Link { a: 1, b: 2, length: 3 }, Link { a: 2, b: 3, length: 3 }];
+        let links = [
+            Link {
+                a: 1,
+                b: 2,
+                length: 3,
+            },
+            Link {
+                a: 2,
+                b: 3,
+                length: 3,
+            },
+        ];
         // 1 and 3 each have one coupling: joining them would close the loop.
-        assert_eq!(try_couple(&links, 1, 3, 3.0, MAX_LENGTH), Err(Refusal::NoLoops));
+        assert_eq!(
+            try_couple(&links, 1, 3, 3.0, MAX_LENGTH),
+            Err(Refusal::NoLoops)
+        );
         // The same pair twice is quietly refused.
-        assert_eq!(try_couple(&links, 1, 2, 3.0, MAX_LENGTH), Err(Refusal::TwoCouplingsMax));
-        let one = [Link { a: 1, b: 2, length: 3 }];
-        assert_eq!(try_couple(&one, 2, 1, 3.0, MAX_LENGTH), Err(Refusal::Already));
+        assert_eq!(
+            try_couple(&links, 1, 2, 3.0, MAX_LENGTH),
+            Err(Refusal::TwoCouplingsMax)
+        );
+        let one = [Link {
+            a: 1,
+            b: 2,
+            length: 3,
+        }];
+        assert_eq!(
+            try_couple(&one, 2, 1, 3.0, MAX_LENGTH),
+            Err(Refusal::Already)
+        );
     }
 
     #[test]
     fn decoupling_removes_the_carts_links() {
-        let mut links = vec![Link { a: 1, b: 2, length: 3 }, Link { a: 2, b: 3, length: 3 }];
+        let mut links = vec![
+            Link {
+                a: 1,
+                b: 2,
+                length: 3,
+            },
+            Link {
+                a: 2,
+                b: 3,
+                length: 3,
+            },
+        ];
         assert_eq!(decouple(&mut links, 2), 2);
         assert!(links.is_empty());
         assert_eq!(decouple(&mut links, 2), 0);

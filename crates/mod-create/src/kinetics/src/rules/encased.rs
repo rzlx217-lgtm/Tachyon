@@ -24,7 +24,11 @@ pub const LARGE_COGWHEEL: &str = "create:large_cogwheel";
 pub const VARIANTS: [(&str, &str, &str); 6] = [
     ("create:andesite_encased_shaft", ANDESITE_CASING, SHAFT),
     ("create:brass_encased_shaft", BRASS_CASING, SHAFT),
-    ("create:andesite_encased_cogwheel", ANDESITE_CASING, COGWHEEL),
+    (
+        "create:andesite_encased_cogwheel",
+        ANDESITE_CASING,
+        COGWHEEL,
+    ),
     ("create:brass_encased_cogwheel", BRASS_CASING, COGWHEEL),
     (
         "create:andesite_encased_large_cogwheel",
@@ -160,12 +164,12 @@ mod tests {
         );
         assert_eq!(encased_by("create:shaft", SHAFT), None);
         assert_eq!(encased_by(BRASS_CASING, "create:gearbox"), None);
-        assert_eq!(
-            plain_of("create:brass_encased_cogwheel"),
-            Some(COGWHEEL)
-        );
+        assert_eq!(plain_of("create:brass_encased_cogwheel"), Some(COGWHEEL));
         assert_eq!(cog_kind("create:brass_encased_cogwheel"), Some(false));
-        assert_eq!(cog_kind("create:andesite_encased_large_cogwheel"), Some(true));
+        assert_eq!(
+            cog_kind("create:andesite_encased_large_cogwheel"),
+            Some(true)
+        );
         assert_eq!(cog_kind("create:andesite_encased_shaft"), None);
     }
 
@@ -194,7 +198,10 @@ mod tests {
         assert_eq!(encased_cog_shafts(Axis::Y, toward), (true, false));
         assert_eq!(encased_cog_shafts(Axis::X, toward), (true, false));
         assert_eq!(encased_cog_shafts(Axis::Z, toward), (false, false));
-        assert_eq!(encased_cog_shafts(Axis::Y, |d| d == Dir::Down), (false, true));
+        assert_eq!(
+            encased_cog_shafts(Axis::Y, |d| d == Dir::Down),
+            (false, true)
+        );
     }
 
     #[test]
@@ -211,13 +218,34 @@ mod tests {
     fn turning_a_cogwheel_keeps_its_shaft_ends_where_they_point() {
         // `swapShaftsForRotation` swaps the ends for a clockwise turn about X of a y cogwheel,
         // about Y of a z one and about Z of an x one, and for no other.
-        assert_eq!(rotate_cog(Axis::Y, true, false, Axis::X), (Axis::Z, false, true));
-        assert_eq!(rotate_cog(Axis::Z, true, false, Axis::Y), (Axis::X, false, true));
-        assert_eq!(rotate_cog(Axis::X, true, false, Axis::Z), (Axis::Y, false, true));
-        assert_eq!(rotate_cog(Axis::Y, true, false, Axis::Z), (Axis::X, true, false));
-        assert_eq!(rotate_cog(Axis::Z, true, false, Axis::X), (Axis::Y, true, false));
-        assert_eq!(rotate_cog(Axis::X, true, false, Axis::Y), (Axis::Z, true, false));
+        assert_eq!(
+            rotate_cog(Axis::Y, true, false, Axis::X),
+            (Axis::Z, false, true)
+        );
+        assert_eq!(
+            rotate_cog(Axis::Z, true, false, Axis::Y),
+            (Axis::X, false, true)
+        );
+        assert_eq!(
+            rotate_cog(Axis::X, true, false, Axis::Z),
+            (Axis::Y, false, true)
+        );
+        assert_eq!(
+            rotate_cog(Axis::Y, true, false, Axis::Z),
+            (Axis::X, true, false)
+        );
+        assert_eq!(
+            rotate_cog(Axis::Z, true, false, Axis::X),
+            (Axis::Y, true, false)
+        );
+        assert_eq!(
+            rotate_cog(Axis::X, true, false, Axis::Y),
+            (Axis::Z, true, false)
+        );
         // Along the face's own axis nothing turns.
-        assert_eq!(rotate_cog(Axis::Y, true, false, Axis::Y), (Axis::Y, true, false));
+        assert_eq!(
+            rotate_cog(Axis::Y, true, false, Axis::Y),
+            (Axis::Y, true, false)
+        );
     }
 }

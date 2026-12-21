@@ -18,6 +18,7 @@
 /saves/
 /backups/
 /tools/logs/
+/tools/.tachyon-session-handoff.md
 .DS_Store
 # What the client writes to its working directory when run from the repo root.
 /options.txt

@@ -13,7 +13,10 @@ pub struct Config {
     pub replants: bool,
 }
 
-pub const DEFAULTS: Config = Config { partial: false, replants: true };
+pub const DEFAULTS: Config = Config {
+    partial: false,
+    replants: true,
+};
 
 /// A block as the harvester sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +34,10 @@ pub struct Plant<'a> {
 
 /// `IntegerProperty.getPossibleValues().size()` of the `age` property.
 pub fn age_values(block: &str) -> Option<i32> {
-    facts::AGE_VALUES.iter().find(|(name, _)| *name == block).map(|(_, n)| *n)
+    facts::AGE_VALUES
+        .iter()
+        .find(|(name, _)| *name == block)
+        .map(|(_, n)| *n)
 }
 
 fn is_crop(block: &str) -> bool {
@@ -46,7 +52,9 @@ fn is_cocoa(block: &str) -> bool {
 pub fn is_valid_crop(config: Config, plant: &Plant<'_>) -> bool {
     let age = plant.age;
     if is_crop(plant.block) {
-        let (Some(age), Some(values)) = (age, age_values(plant.block)) else { return false };
+        let (Some(age), Some(values)) = (age, age_values(plant.block)) else {
+            return false;
+        };
         if config.partial {
             // `state != crop.getStateForAge(0) || !replant`.
             return age != 0 || !config.replants;
@@ -54,7 +62,9 @@ pub fn is_valid_crop(config: Config, plant: &Plant<'_>) -> bool {
         return age == values - 1;
     }
     if plant.collision_empty || is_cocoa(plant.block) {
-        let (Some(age), Some(values)) = (age, age_values(plant.block)) else { return false };
+        let (Some(age), Some(values)) = (age, age_values(plant.block)) else {
+            return false;
+        };
         if facts::SWEET_BERRY.contains(&plant.block) && age <= 1 && config.replants {
             return false;
         }
@@ -86,7 +96,9 @@ pub fn is_valid_other(plant: &Plant<'_>) -> bool {
             return false;
         }
         // `BushBlock` (the mushroom's Farmer's Delight case is another mod's), `SpecialPlantable`.
-        if facts::VEGETATION.contains(&plant.block) || facts::SPECIAL_PLANTABLE.contains(&plant.block) {
+        if facts::VEGETATION.contains(&plant.block)
+            || facts::SPECIAL_PLANTABLE.contains(&plant.block)
+        {
             return true;
         }
     }
@@ -100,7 +112,11 @@ pub enum Reap {
     Skip,
     /// Break it: with shears for leaves (`effectChance` .45), the drops rolled as the
     /// tool's. `cuttable` is `notCropButCuttable`: its drops keep the seed.
-    Cut { shears: bool, effect_chance: f32, cuttable: bool },
+    Cut {
+        shears: bool,
+        effect_chance: f32,
+        cuttable: bool,
+    },
 }
 
 /// `visitNewPosition`'s decision: air and `AllBlockTags.NON_HARVESTABLE` are passed over.
@@ -116,9 +132,17 @@ pub fn assess(config: Config, plant: &Plant<'_>, air: bool, non_harvestable: boo
         cuttable = true;
     }
     if plant.leaves {
-        return Reap::Cut { shears: true, effect_chance: 0.45, cuttable };
+        return Reap::Cut {
+            shears: true,
+            effect_chance: 0.45,
+            cuttable,
+        };
     }
-    Reap::Cut { shears: false, effect_chance: 1.0, cuttable }
+    Reap::Cut {
+        shears: false,
+        effect_chance: 1.0,
+        cuttable,
+    }
 }
 
 /// What stands where the plant was (`cutCrop`).
@@ -153,7 +177,10 @@ pub fn cut_crop(config: Config, plant: &Plant<'_>) -> Left {
 
 /// `ItemHelper.sameItem(stack, new ItemStack(state.getBlock()))`: the item a block stands for.
 pub fn block_item(block: &str) -> &str {
-    facts::BLOCK_ITEM.iter().find(|(name, _)| *name == block).map_or(block, |(_, item)| item)
+    facts::BLOCK_ITEM
+        .iter()
+        .find(|(name, _)| *name == block)
+        .map_or(block, |(_, item)| item)
 }
 
 #[cfg(test)]
@@ -161,7 +188,13 @@ mod tests {
     use super::*;
 
     fn plant<'a>(block: &'a str, age: Option<i32>) -> Plant<'a> {
-        Plant { block, age, collision_empty: true, leaves: false, cane_variant: block == "minecraft:sugar_cane" }
+        Plant {
+            block,
+            age,
+            collision_empty: true,
+            leaves: false,
+            cane_variant: block == "minecraft:sugar_cane",
+        }
     }
 
     #[test]
@@ -170,25 +203,52 @@ mod tests {
         assert!(!is_valid_crop(DEFAULTS, &plant("minecraft:wheat", Some(6))));
         assert!(!is_valid_crop(DEFAULTS, &plant("minecraft:wheat", Some(0))));
         // Beetroots grow to 3.
-        assert!(is_valid_crop(DEFAULTS, &plant("minecraft:beetroots", Some(3))));
-        assert!(!is_valid_crop(DEFAULTS, &plant("minecraft:beetroots", Some(2))));
+        assert!(is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:beetroots", Some(3))
+        ));
+        assert!(!is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:beetroots", Some(2))
+        ));
     }
 
     #[test]
     fn partial_harvesting_takes_anything_but_a_seedling() {
-        let partial = Config { partial: true, replants: true };
+        let partial = Config {
+            partial: true,
+            replants: true,
+        };
         assert!(is_valid_crop(partial, &plant("minecraft:wheat", Some(3))));
         assert!(!is_valid_crop(partial, &plant("minecraft:wheat", Some(0))));
-        let no_replant = Config { partial: true, replants: false };
-        assert!(is_valid_crop(no_replant, &plant("minecraft:wheat", Some(0))));
+        let no_replant = Config {
+            partial: true,
+            replants: false,
+        };
+        assert!(is_valid_crop(
+            no_replant,
+            &plant("minecraft:wheat", Some(0))
+        ));
     }
 
     #[test]
     fn berries_and_wart_grow_up_before_they_are_taken() {
-        assert!(is_valid_crop(DEFAULTS, &plant("minecraft:sweet_berry_bush", Some(3))));
-        assert!(!is_valid_crop(DEFAULTS, &plant("minecraft:sweet_berry_bush", Some(1))));
-        assert!(is_valid_crop(DEFAULTS, &plant("minecraft:nether_wart", Some(3))));
-        assert!(!is_valid_crop(DEFAULTS, &plant("minecraft:nether_wart", Some(2))));
+        assert!(is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:sweet_berry_bush", Some(3))
+        ));
+        assert!(!is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:sweet_berry_bush", Some(1))
+        ));
+        assert!(is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:nether_wart", Some(3))
+        ));
+        assert!(!is_valid_crop(
+            DEFAULTS,
+            &plant("minecraft:nether_wart", Some(2))
+        ));
         let mut cocoa = plant("minecraft:cocoa", Some(2));
         cocoa.collision_empty = false;
         assert!(is_valid_crop(DEFAULTS, &cocoa));
@@ -199,14 +259,32 @@ mod tests {
     #[test]
     fn cane_leaves_and_bushes_are_cut_without_a_seed_kept() {
         let cane = plant("minecraft:sugar_cane", Some(0));
-        assert_eq!(assess(DEFAULTS, &cane, false, false), Reap::Cut { shears: false, effect_chance: 1.0, cuttable: true });
+        assert_eq!(
+            assess(DEFAULTS, &cane, false, false),
+            Reap::Cut {
+                shears: false,
+                effect_chance: 1.0,
+                cuttable: true
+            }
+        );
         let mut leaves = plant("minecraft:oak_leaves", None);
         leaves.collision_empty = false;
         leaves.leaves = true;
-        assert_eq!(assess(DEFAULTS, &leaves, false, false), Reap::Cut { shears: true, effect_chance: 0.45, cuttable: true });
+        assert_eq!(
+            assess(DEFAULTS, &leaves, false, false),
+            Reap::Cut {
+                shears: true,
+                effect_chance: 0.45,
+                cuttable: true
+            }
+        );
         assert_eq!(
             assess(DEFAULTS, &plant("minecraft:dandelion", None), false, false),
-            Reap::Cut { shears: false, effect_chance: 1.0, cuttable: true }
+            Reap::Cut {
+                shears: false,
+                effect_chance: 1.0,
+                cuttable: true
+            }
         );
         // A young sapling: a VegetationBlock without an age.
         assert!(is_valid_other(&plant("minecraft:oak_sapling", None)));
@@ -214,27 +292,57 @@ mod tests {
 
     #[test]
     fn fire_air_and_solid_things_are_skipped() {
-        assert_eq!(assess(DEFAULTS, &plant("minecraft:air", None), true, false), Reap::Skip);
-        assert_eq!(assess(DEFAULTS, &plant("minecraft:fire", None), false, true), Reap::Skip);
+        assert_eq!(
+            assess(DEFAULTS, &plant("minecraft:air", None), true, false),
+            Reap::Skip
+        );
+        assert_eq!(
+            assess(DEFAULTS, &plant("minecraft:fire", None), false, true),
+            Reap::Skip
+        );
         let mut stone = plant("minecraft:stone", None);
         stone.collision_empty = false;
         assert_eq!(assess(DEFAULTS, &stone, false, false), Reap::Skip);
         // A crop that isn't grown isn't cut either.
-        assert_eq!(assess(DEFAULTS, &plant("minecraft:wheat", Some(2)), false, false), Reap::Skip);
+        assert_eq!(
+            assess(DEFAULTS, &plant("minecraft:wheat", Some(2)), false, false),
+            Reap::Skip
+        );
     }
 
     #[test]
     fn what_is_left_standing() {
-        assert_eq!(cut_crop(DEFAULTS, &plant("minecraft:wheat", Some(7))), Left::Aged(0));
-        assert_eq!(cut_crop(DEFAULTS, &plant("minecraft:sweet_berry_bush", Some(3))), Left::Aged(1));
-        assert_eq!(cut_crop(DEFAULTS, &plant("minecraft:sugar_cane", Some(0))), Left::Nothing);
-        assert_eq!(cut_crop(DEFAULTS, &plant("minecraft:kelp", Some(1))), Left::Nothing);
-        assert_eq!(cut_crop(DEFAULTS, &plant("minecraft:nether_wart", Some(3))), Left::Aged(0));
+        assert_eq!(
+            cut_crop(DEFAULTS, &plant("minecraft:wheat", Some(7))),
+            Left::Aged(0)
+        );
+        assert_eq!(
+            cut_crop(DEFAULTS, &plant("minecraft:sweet_berry_bush", Some(3))),
+            Left::Aged(1)
+        );
+        assert_eq!(
+            cut_crop(DEFAULTS, &plant("minecraft:sugar_cane", Some(0))),
+            Left::Nothing
+        );
+        assert_eq!(
+            cut_crop(DEFAULTS, &plant("minecraft:kelp", Some(1))),
+            Left::Nothing
+        );
+        assert_eq!(
+            cut_crop(DEFAULTS, &plant("minecraft:nether_wart", Some(3))),
+            Left::Aged(0)
+        );
         let mut cocoa = plant("minecraft:cocoa", Some(2));
         cocoa.collision_empty = false;
         assert_eq!(cut_crop(DEFAULTS, &cocoa), Left::Aged(0));
-        let no_replant = Config { partial: false, replants: false };
-        assert_eq!(cut_crop(no_replant, &plant("minecraft:wheat", Some(7))), Left::Nothing);
+        let no_replant = Config {
+            partial: false,
+            replants: false,
+        };
+        assert_eq!(
+            cut_crop(no_replant, &plant("minecraft:wheat", Some(7))),
+            Left::Nothing
+        );
     }
 
     #[test]

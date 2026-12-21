@@ -5,7 +5,9 @@ mod tests {
     use horizon_client::{
         gamepad::{self, Button},
         input,
-        tachyon_touch::{Control, Mode, Settings, TouchContext, TouchControls, TouchFrame, TouchRequest},
+        tachyon_touch::{
+            Control, Mode, Settings, TouchContext, TouchControls, TouchFrame, TouchRequest,
+        },
     };
     use std::time::Duration;
 
@@ -165,8 +167,7 @@ mod tests {
                 for y in [-1.0f32, -0.45, 0.0, 0.45, 1.0] {
                     let expected = input::keyboard_direction(y > 0.0, y < 0.0, x < 0.0, x > 0.0);
                     assert_eq!(
-                        gamepad::java_move_vector([x * scale, y * scale], 0.0)
-                            .unwrap_or([0.0; 2]),
+                        gamepad::java_move_vector([x * scale, y * scale], 0.0).unwrap_or([0.0; 2]),
                         expected
                     );
                 }
@@ -207,7 +208,10 @@ mod tests {
             assert!(!t.visible(Control::Sprint));
             assert!(t.down(1, point(&t, [0.0, 0.8]), Duration::ZERO));
             t.moved(1, point(&t, [0.0, 1.2]));
-            assert_eq!(t.poll_frame().pad.held(Button::LeftStick), mode != Mode::Dpad);
+            assert_eq!(
+                t.poll_frame().pad.held(Button::LeftStick),
+                mode != Mode::Dpad
+            );
             t.moved(1, point(&t, [0.0, 0.8]));
             assert!(!t.poll_frame().pad.held(Button::LeftStick));
         }
@@ -271,7 +275,9 @@ mod tests {
 
     #[test]
     fn schemes_visibility_and_shared_geometry_do_not_rewrite_layouts() {
-        for ((mode, split, _), crosshair) in Mode::SCHEMES.into_iter().zip([true, false, false, true]) {
+        for ((mode, split, _), crosshair) in
+            Mode::SCHEMES.into_iter().zip([true, false, false, true])
+        {
             let mut t = touch(mode);
             t.settings.split_controls = split;
             assert_eq!(t.visible(Control::Attack), crosshair);
@@ -285,7 +291,10 @@ mod tests {
         let mut t = touch(Mode::Crosshair);
         let stored = t.settings.layouts;
         let before = t.placement(Control::Jump);
-        let outside = [before.center[0] + before.size / ASPECT * 0.7, before.center[1]];
+        let outside = [
+            before.center[0] + before.size / ASPECT * 0.7,
+            before.center[1],
+        ];
         assert_eq!(t.control_at(outside), None);
         t.settings.button_scale = 1.5;
         assert_eq!(t.control_at(outside), Some(Control::Jump));
@@ -330,7 +339,10 @@ mod tests {
             down(&mut t, id as u64, control, 0);
             t.up(id as u64);
         }
-        assert_eq!(t.poll_frame().requests, requests.map(|(_, request)| request));
+        assert_eq!(
+            t.poll_frame().requests,
+            requests.map(|(_, request)| request)
+        );
         assert_eq!(t.poll_frame(), TouchFrame::default());
         down(&mut t, 10, Control::Move, 0);
         down(&mut t, 11, Control::Jump, 0);

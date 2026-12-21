@@ -65,8 +65,14 @@ impl Prop {
 
 impl State {
     /// `defaultBlockState()`: a pole along y with nothing joined.
-    pub const GIRDER: State =
-        State { encased: false, x: false, z: false, top: false, bottom: false, axis: Axis::Y };
+    pub const GIRDER: State = State {
+        encased: false,
+        x: false,
+        z: false,
+        top: false,
+        bottom: false,
+        axis: Axis::Y,
+    };
 
     pub fn get(&self, prop: Prop) -> bool {
         match prop {
@@ -139,15 +145,23 @@ pub fn update_vertical(state: State, prop: Prop, side: &Side, d: Dir) -> State {
         can_attach = true;
     } else if side.up {
         can_attach = true;
-    } else if side.hanging.is_some_and(|hanging| (d == Dir::Down) == hanging) {
+    } else if side
+        .hanging
+        .is_some_and(|hanging| (d == Dir::Down) == hanging)
+    {
         // `LanternBlock`: a lantern hangs below a girder or stands on top of one.
         can_attach = true;
     } else if side.chain_y {
         can_attach = true;
     } else if let Some(face) = side.face {
-        can_attach = (face == Face::Ceiling && d == Dir::Down) || (face == Face::Floor && d == Dir::Up);
+        can_attach =
+            (face == Face::Ceiling && d == Dir::Down) || (face == Face::Floor && d == Dir::Up);
     }
-    if can_attach { state.with(prop, true) } else { state }
+    if can_attach {
+        state.with(prop, true)
+    } else {
+        state
+    }
 }
 
 /// `GirderBlock.updateState` for a girder (never an encased shaft): the property on side `d` is
@@ -203,7 +217,11 @@ pub fn directions_in_axis(axis: Axis) -> [Dir; 2] {
 pub fn update_shape(mut state: State, direction: Dir, side: &dyn Fn(Dir) -> Side) -> State {
     if state.encased {
         if direction.axis() == Axis::Y {
-            let prop = if direction == Dir::Up { Prop::Top } else { Prop::Bottom };
+            let prop = if direction == Dir::Up {
+                Prop::Top
+            } else {
+                Prop::Bottom
+            };
             let neighbour = side(direction);
             if neighbour.support_empty() {
                 state = state.with(prop, false);
@@ -260,7 +278,11 @@ pub fn encase_girder(girder: &State, clicked_axis: Axis) -> State {
         z: false,
         top: girder.top,
         bottom: girder.bottom,
-        axis: if girder.x || clicked_axis == Axis::Z { Axis::Z } else { Axis::X },
+        axis: if girder.x || clicked_axis == Axis::Z {
+            Axis::Z
+        } else {
+            Axis::X
+        },
     }
 }
 
@@ -275,7 +297,11 @@ pub fn encase_shaft(shaft_axis: Axis) -> Option<State> {
         z: false,
         top: false,
         bottom: false,
-        axis: if shaft_axis == Axis::Z { Axis::Z } else { Axis::X },
+        axis: if shaft_axis == Axis::Z {
+            Axis::Z
+        } else {
+            Axis::X
+        },
     })
 }
 
@@ -287,7 +313,11 @@ pub fn girder_of(encased: &State) -> State {
         z: encased.axis == Axis::X,
         top: encased.top,
         bottom: encased.bottom,
-        axis: if encased.axis == Axis::X { Axis::Z } else { Axis::X },
+        axis: if encased.axis == Axis::X {
+            Axis::Z
+        } else {
+            Axis::X
+        },
     }
 }
 
@@ -303,7 +333,11 @@ pub enum Action {
 /// `GirderWrenchBehavior.getValidDirections`: the vertical connections the Wrench can toggle on a
 /// girder, given the girders (or none) above and below it. Horizontal ones are commented out in
 /// Create.
-pub fn valid_directions(state: &State, above: Option<State>, below: Option<State>) -> Vec<(Dir, Action)> {
+pub fn valid_directions(
+    state: &State,
+    above: Option<State>,
+    below: Option<State>,
+) -> Vec<(Dir, Action)> {
     let mut out = Vec::new();
     if state.encased || (!state.x && !state.z) {
         return out;
@@ -335,7 +369,9 @@ pub fn ordered_by_distance(hit_from_centre: [f64; 3], allowed: &[Dir]) -> Vec<Di
         .iter()
         .map(|d| {
             let n = d.normal();
-            let dist = (0..3).map(|i| (f64::from(n[i]) - hit_from_centre[i]).powi(2)).sum::<f64>();
+            let dist = (0..3)
+                .map(|i| (f64::from(n[i]) - hit_from_centre[i]).powi(2))
+                .sum::<f64>();
             (*d, dist.sqrt())
         })
         .collect();
@@ -352,7 +388,10 @@ pub fn post_process(state: State) -> State {
     if state.axis != Axis::Y {
         return state;
     }
-    State { axis: if state.x { Axis::X } else { Axis::Z }, ..state }
+    State {
+        axis: if state.x { Axis::X } else { Axis::Z },
+        ..state
+    }
 }
 
 // --- the placement assist (`GirderPlacementHelper`) -------------------------------------------
@@ -375,10 +414,18 @@ pub fn can_extend_toward(state: &State, side: Dir) -> bool {
 /// `GirderPlacementHelper.withAxis`: the new block takes the axis the line runs along.
 pub fn with_axis(state: &State, axis: Axis) -> State {
     if !state.encased {
-        return State { x: axis == Axis::X, z: axis == Axis::Z, axis, ..*state };
+        return State {
+            x: axis == Axis::X,
+            z: axis == Axis::Z,
+            axis,
+            ..*state
+        };
     }
     if axis != Axis::Y {
-        return State { axis: if axis == Axis::X { Axis::Z } else { Axis::X }, ..*state };
+        return State {
+            axis: if axis == Axis::X { Axis::Z } else { Axis::X },
+            ..*state
+        };
     }
     *state
 }
@@ -410,14 +457,21 @@ pub fn extension(
     read: &dyn Fn([i32; 3]) -> Option<State>,
     replaceable: &dyn Fn([i32; 3]) -> bool,
 ) -> Option<([i32; 3], Axis)> {
-    let allowed: Vec<Dir> = Dir::ALL.into_iter().filter(|d| can_extend_toward(state, *d)).collect();
+    let allowed: Vec<Dir> = Dir::ALL
+        .into_iter()
+        .filter(|d| can_extend_toward(state, *d))
+        .collect();
     for dir in ordered_by_distance(hit_from_centre, &allowed) {
         let poles = attached_poles(pos, dir, read);
         if poles >= PLACEMENT_ASSIST_RANGE {
             continue;
         }
         let n = dir.normal();
-        let at = [pos[0] + n[0] * (poles + 1), pos[1] + n[1] * (poles + 1), pos[2] + n[2] * (poles + 1)];
+        let at = [
+            pos[0] + n[0] * (poles + 1),
+            pos[1] + n[1] * (poles + 1),
+            pos[2] + n[2] * (poles + 1),
+        ];
         if !replaceable(at) {
             continue;
         }
@@ -449,7 +503,10 @@ pub fn wrench_click(
     }
     let dirs: Vec<Dir> = valid.iter().map(|(d, _)| *d).collect();
     let dir = *ordered_by_distance(hit_from_centre, &dirs).first()?;
-    let action = valid.iter().find(|(d, _)| *d == dir).map_or(Action::Single, |(_, a)| *a);
+    let action = valid
+        .iter()
+        .find(|(d, _)| *d == dir)
+        .map_or(Action::Single, |(_, a)| *a);
     let (mine, theirs, other) = if dir == Dir::Up {
         (Prop::Top, Prop::Bottom, above)
     } else {
@@ -493,7 +550,11 @@ pub fn settle(mut state: State, side: &dyn Fn(Dir) -> Side) -> State {
 /// does not carry).
 pub fn hit_from_centre(eye: [f64; 3], yaw: f32, pitch: f32, pos: [i32; 3], face: Dir) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    let look = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
     let (mut near, mut far) = (0.0_f64, f64::INFINITY);
     for i in 0..3 {
         let lo = f64::from(pos[i]);
@@ -518,7 +579,10 @@ mod tests {
     use super::*;
 
     fn nothing(_: Dir) -> Side {
-        Side { air: true, ..Side::default() }
+        Side {
+            air: true,
+            ..Side::default()
+        }
     }
 
     fn solid() -> Side {
@@ -537,85 +601,196 @@ mod tests {
     #[test]
     fn a_pole_placed_on_a_floor_is_joined_up_and_down() {
         let state = for_placement(Axis::Y, &nothing);
-        assert_eq!(state, State { top: true, bottom: true, ..State::GIRDER });
+        assert_eq!(
+            state,
+            State {
+                top: true,
+                bottom: true,
+                ..State::GIRDER
+            }
+        );
         assert!(!state.x && !state.z);
     }
 
     #[test]
     fn a_beam_beside_a_girder_that_runs_the_same_way_joins_it() {
-        let neighbour = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let neighbour = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         let side = move |d: Dir| {
-            if d == Dir::East { Side { girder: Some(neighbour), ..Side::default() } } else { Side::default() }
+            if d == Dir::East {
+                Side {
+                    girder: Some(neighbour),
+                    ..Side::default()
+                }
+            } else {
+                Side::default()
+            }
         };
         // A state across a different axis whose east side has an x girder takes `x`.
-        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::East, &side(Dir::East));
+        let state = update_state(
+            State {
+                axis: Axis::Z,
+                ..State::GIRDER
+            },
+            Dir::East,
+            &side(Dir::East),
+        );
         assert!(state.x);
-        let state = update_state(State { axis: Axis::Z, ..State::GIRDER }, Dir::West, &side(Dir::West));
+        let state = update_state(
+            State {
+                axis: Axis::Z,
+                ..State::GIRDER
+            },
+            Dir::West,
+            &side(Dir::West),
+        );
         assert!(!state.x);
     }
 
     #[test]
     fn an_encased_shaft_across_the_axis_joins_a_beam() {
-        let encased = State { encased: true, axis: Axis::X, ..State::GIRDER };
-        let side = Side { girder: Some(encased), ..Side::default() };
+        let encased = State {
+            encased: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
+        let side = Side {
+            girder: Some(encased),
+            ..Side::default()
+        };
         // The shaft runs along x: a beam along z reaches out to it from north and south, not
         // along x.
-        assert!(update_state(State { axis: Axis::Y, ..State::GIRDER }, Dir::North, &side).z);
-        assert!(!update_state(State { axis: Axis::Y, ..State::GIRDER }, Dir::East, &side).x);
+        assert!(
+            update_state(
+                State {
+                    axis: Axis::Y,
+                    ..State::GIRDER
+                },
+                Dir::North,
+                &side
+            )
+            .z
+        );
+        assert!(
+            !update_state(
+                State {
+                    axis: Axis::Y,
+                    ..State::GIRDER
+                },
+                Dir::East,
+                &side
+            )
+            .x
+        );
     }
 
     #[test]
     fn losing_its_neighbours_cuts_a_beam_short_unless_it_runs_that_way() {
         // A girder with x joined and axis z (it was placed on a z face) loses the neighbour on its
         // east: both x sides are open, so x goes off.
-        let state = State { x: true, axis: Axis::Z, ..State::GIRDER };
+        let state = State {
+            x: true,
+            axis: Axis::Z,
+            ..State::GIRDER
+        };
         let after = update_shape(state, Dir::East, &nothing);
         assert!(!after.x);
         // One side solid: it stays.
         let solid_west = |d: Dir| if d == Dir::West { solid() } else { nothing(d) };
         assert!(update_shape(state, Dir::East, &solid_west).x);
         // The axis it was placed along always keeps its property.
-        let along = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let along = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         assert!(update_shape(along, Dir::East, &nothing).x);
     }
 
     #[test]
     fn a_beam_loses_its_ends_when_there_is_nothing_above_or_below() {
-        let state = State { x: true, axis: Axis::X, top: true, bottom: true, ..State::GIRDER };
+        let state = State {
+            x: true,
+            axis: Axis::X,
+            top: true,
+            bottom: true,
+            ..State::GIRDER
+        };
         let after = update_shape(state, Dir::Up, &nothing);
         assert!(!after.top && !after.bottom);
         // A pole (axis y) keeps both ends however empty it is.
-        let pole = State { top: true, bottom: true, ..State::GIRDER };
+        let pole = State {
+            top: true,
+            bottom: true,
+            ..State::GIRDER
+        };
         assert!(update_shape(pole, Dir::Up, &nothing).top);
     }
 
     #[test]
     fn walls_lanterns_chains_and_buttons_take_a_pole() {
-        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
-        let wall = Side { up: true, ..Side::default() };
+        let beam = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
+        let wall = Side {
+            up: true,
+            ..Side::default()
+        };
         assert!(update_vertical(beam, Prop::Top, &wall, Dir::Up).top);
         // A lantern hangs from below (d = down: hanging) or stands on top (d = up: not hanging).
-        let hanging = Side { hanging: Some(true), ..Side::default() };
-        let standing = Side { hanging: Some(false), ..Side::default() };
+        let hanging = Side {
+            hanging: Some(true),
+            ..Side::default()
+        };
+        let standing = Side {
+            hanging: Some(false),
+            ..Side::default()
+        };
         assert!(update_vertical(beam, Prop::Bottom, &hanging, Dir::Down).bottom);
         assert!(!update_vertical(beam, Prop::Top, &hanging, Dir::Up).top);
         assert!(update_vertical(beam, Prop::Top, &standing, Dir::Up).top);
-        let chain = Side { chain_y: true, ..Side::default() };
+        let chain = Side {
+            chain_y: true,
+            ..Side::default()
+        };
         assert!(update_vertical(beam, Prop::Top, &chain, Dir::Up).top);
-        let button = Side { face: Some(Face::Ceiling), ..Side::default() };
+        let button = Side {
+            face: Some(Face::Ceiling),
+            ..Side::default()
+        };
         assert!(update_vertical(beam, Prop::Bottom, &button, Dir::Down).bottom);
         assert!(!update_vertical(beam, Prop::Top, &button, Dir::Up).top);
     }
 
     #[test]
     fn an_encased_shaft_keeps_the_ends_that_have_something() {
-        let encased = State { encased: true, axis: Axis::Z, top: true, ..State::GIRDER };
+        let encased = State {
+            encased: true,
+            axis: Axis::Z,
+            top: true,
+            ..State::GIRDER
+        };
         // Nothing above: the top goes.
-        let none = |_: Dir| Side { air: true, ..Side::default() };
+        let none = |_: Dir| Side {
+            air: true,
+            ..Side::default()
+        };
         assert!(!update_shape(encased, Dir::Up, &none).top);
         // A girder above: it stays (and `bottom` isn't touched by a change above).
         let above = |d: Dir| {
-            if d == Dir::Up { Side { girder: Some(State::GIRDER), ..Side::default() } } else { none(d) }
+            if d == Dir::Up {
+                Side {
+                    girder: Some(State::GIRDER),
+                    ..Side::default()
+                }
+            } else {
+                none(d)
+            }
         };
         assert!(update_shape(encased, Dir::Up, &above).top);
         // A horizontal change leaves it alone.
@@ -624,7 +799,12 @@ mod tests {
 
     #[test]
     fn a_shaft_clicked_into_a_girder_turns_across_the_beam() {
-        let along_x = State { x: true, axis: Axis::X, top: true, ..State::GIRDER };
+        let along_x = State {
+            x: true,
+            axis: Axis::X,
+            top: true,
+            ..State::GIRDER
+        };
         let encased = encase_girder(&along_x, Axis::X);
         assert!(encased.encased && encased.axis == Axis::Z && encased.top);
         // A pole clicked on a z face: the shaft runs along z; on an x face, along x.
@@ -637,30 +817,54 @@ mod tests {
 
     #[test]
     fn the_wrench_turns_an_encased_shaft_back_into_a_beam_across_it() {
-        let encased = State { encased: true, axis: Axis::Z, bottom: true, ..State::GIRDER };
+        let encased = State {
+            encased: true,
+            axis: Axis::Z,
+            bottom: true,
+            ..State::GIRDER
+        };
         let girder = girder_of(&encased);
         assert!(girder.x && !girder.z && girder.axis == Axis::X && girder.bottom);
-        let encased = State { encased: true, axis: Axis::X, ..State::GIRDER };
+        let encased = State {
+            encased: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         let girder = girder_of(&encased);
         assert!(!girder.x && girder.z && girder.axis == Axis::Z);
     }
 
     #[test]
     fn the_wrench_toggles_the_ends_of_a_single_beam() {
-        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         assert_eq!(
             valid_directions(&beam, None, None),
             vec![(Dir::Down, Action::Single), (Dir::Up, Action::Single)]
         );
         // Poles and crosses have nothing to toggle.
         assert!(valid_directions(&State::GIRDER, None, None).is_empty());
-        let cross = State { x: true, z: true, ..State::GIRDER };
+        let cross = State {
+            x: true,
+            z: true,
+            ..State::GIRDER
+        };
         assert!(valid_directions(&cross, None, None).is_empty());
         // Two beams above each other toggle together.
         let pair = valid_directions(&beam, Some(beam), None);
-        assert_eq!(pair, vec![(Dir::Down, Action::Single), (Dir::Up, Action::Pair)]);
+        assert_eq!(
+            pair,
+            vec![(Dir::Down, Action::Single), (Dir::Up, Action::Pair)]
+        );
         // A beam under a cross: nothing on that side.
-        assert!(!valid_directions(&beam, Some(cross), None).iter().any(|(d, _)| *d == Dir::Up));
+        assert!(
+            !valid_directions(&beam, Some(cross), None)
+                .iter()
+                .any(|(d, _)| *d == Dir::Up)
+        );
     }
 
     #[test]
@@ -673,13 +877,30 @@ mod tests {
 
     #[test]
     fn a_beam_with_one_end_joined_takes_the_axis_it_runs_along() {
-        let beam = State { x: true, axis: Axis::Y, top: true, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::Y,
+            top: true,
+            ..State::GIRDER
+        };
         assert_eq!(post_process(beam).axis, Axis::X);
-        let both = State { top: true, bottom: true, ..beam };
+        let both = State {
+            top: true,
+            bottom: true,
+            ..beam
+        };
         assert_eq!(post_process(both).axis, Axis::Y);
-        let z = State { z: true, axis: Axis::Y, ..State::GIRDER };
+        let z = State {
+            z: true,
+            axis: Axis::Y,
+            ..State::GIRDER
+        };
         assert_eq!(post_process(z).axis, Axis::Z);
-        let already = State { x: true, axis: Axis::Z, ..State::GIRDER };
+        let already = State {
+            x: true,
+            axis: Axis::Z,
+            ..State::GIRDER
+        };
         assert_eq!(post_process(already).axis, Axis::Z);
     }
 
@@ -687,21 +908,41 @@ mod tests {
     fn a_line_of_girders_extends_along_its_beam() {
         let pole = State::GIRDER;
         assert!(can_extend_toward(&pole, Dir::Up) && !can_extend_toward(&pole, Dir::East));
-        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         assert!(can_extend_toward(&beam, Dir::West) && !can_extend_toward(&beam, Dir::North));
-        let cross = State { x: true, z: true, ..State::GIRDER };
+        let cross = State {
+            x: true,
+            z: true,
+            ..State::GIRDER
+        };
         assert!(Dir::ALL.iter().all(|d| can_extend_toward(&cross, *d)));
-        let encased = State { encased: true, axis: Axis::Z, ..State::GIRDER };
+        let encased = State {
+            encased: true,
+            axis: Axis::Z,
+            ..State::GIRDER
+        };
         assert!(can_extend_toward(&encased, Dir::East) && !can_extend_toward(&encased, Dir::South));
         assert!(!can_extend_toward(&encased, Dir::Up));
     }
 
     #[test]
     fn an_extended_girder_takes_the_axis_of_the_line() {
-        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         let next = with_axis(&beam, Axis::Z);
         assert!(!next.x && next.z && next.axis == Axis::Z);
-        let encased = State { encased: true, axis: Axis::Z, ..State::GIRDER };
+        let encased = State {
+            encased: true,
+            axis: Axis::Z,
+            ..State::GIRDER
+        };
         // The line runs along x: the shaft runs across it, along z.
         assert_eq!(with_axis(&encased, Axis::X).axis, Axis::Z);
         assert_eq!(with_axis(&encased, Axis::Z).axis, Axis::X);
@@ -710,23 +951,52 @@ mod tests {
 
     #[test]
     fn extending_a_line_stops_at_the_range_and_at_solid_blocks() {
-        let beam = State { x: true, axis: Axis::X, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::X,
+            ..State::GIRDER
+        };
         // Two girders already east of the clicked one: the new one is the third beyond.
-        let read = |p: [i32; 3]| if (1..=2).contains(&p[0]) && p[1] == 0 && p[2] == 0 { Some(beam) } else { None };
+        let read = |p: [i32; 3]| {
+            if (1..=2).contains(&p[0]) && p[1] == 0 && p[2] == 0 {
+                Some(beam)
+            } else {
+                None
+            }
+        };
         let free = |_: [i32; 3]| true;
         let hit = [0.45, 0.0, 0.0];
-        assert_eq!(extension(&beam, [0, 0, 0], hit, &read, &free), Some(([3, 0, 0], Axis::X)));
+        assert_eq!(
+            extension(&beam, [0, 0, 0], hit, &read, &free),
+            Some(([3, 0, 0], Axis::X))
+        );
         // Blocked there: the other end (west) is tried.
         let blocked = |p: [i32; 3]| p != [3, 0, 0];
-        assert_eq!(extension(&beam, [0, 0, 0], hit, &read, &blocked), Some(([-1, 0, 0], Axis::X)));
+        assert_eq!(
+            extension(&beam, [0, 0, 0], hit, &read, &blocked),
+            Some(([-1, 0, 0], Axis::X))
+        );
         // A line already at the range is skipped.
-        let long = |p: [i32; 3]| if (1..=20).contains(&p[0]) && p[1] == 0 && p[2] == 0 { Some(beam) } else { None };
-        assert_eq!(extension(&beam, [0, 0, 0], hit, &long, &free), Some(([-1, 0, 0], Axis::X)));
+        let long = |p: [i32; 3]| {
+            if (1..=20).contains(&p[0]) && p[1] == 0 && p[2] == 0 {
+                Some(beam)
+            } else {
+                None
+            }
+        };
+        assert_eq!(
+            extension(&beam, [0, 0, 0], hit, &long, &free),
+            Some(([-1, 0, 0], Axis::X))
+        );
     }
 
     #[test]
     fn a_wrench_click_on_a_pair_toggles_both_girders() {
-        let beam = State { x: true, axis: Axis::Y, ..State::GIRDER };
+        let beam = State {
+            x: true,
+            axis: Axis::Y,
+            ..State::GIRDER
+        };
         let change = wrench_click(&beam, Some(beam), None, [0.0, 0.4, 0.0]).unwrap();
         assert!(change.this.top);
         // One end joined: the beam takes the axis it runs along.
@@ -752,11 +1022,29 @@ mod tests {
 
     #[test]
     fn a_settled_girder_follows_what_is_around_it() {
-        let state = State { x: true, axis: Axis::X, top: true, bottom: true, ..State::GIRDER };
-        let air = |_: Dir| Side { air: true, ..Side::default() };
+        let state = State {
+            x: true,
+            axis: Axis::X,
+            top: true,
+            bottom: true,
+            ..State::GIRDER
+        };
+        let air = |_: Dir| Side {
+            air: true,
+            ..Side::default()
+        };
         let settled = settle(state, &air);
         assert!(settled.x && !settled.top && !settled.bottom);
         assert_eq!(state.properties().len(), 5);
-        assert_eq!(State { encased: true, axis: Axis::Z, ..State::GIRDER }.properties().len(), 3);
+        assert_eq!(
+            State {
+                encased: true,
+                axis: Axis::Z,
+                ..State::GIRDER
+            }
+            .properties()
+            .len(),
+            3
+        );
     }
 }

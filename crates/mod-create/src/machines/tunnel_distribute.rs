@@ -2,12 +2,12 @@
 //! `insertIntoTunnel`, `gatherValidOutputs`, `grabAllStacksOfGroup`): the glue that reads the
 //! world for `create_kinetics::rules::tunnel_brass` and applies what it decides.
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 use create_kinetics::belt::{Item, movement_speed};
 use create_kinetics::rules::tunnel_brass::{
     self as rules, Gathered, Group, Member, Neighbour, Output, Sink, TIMER, Tick,
 };
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, ModBlockEntity, Tag};
 
 use super::tunnel_world::{self as world, BRASS};
 use crate::{belt, int, util};
@@ -102,20 +102,25 @@ impl Brass<'_> {
         let offset = world::add(world::below(tunnel), side);
         let funnel = world::above(offset);
         let name = self.host.block(funnel);
-        if matches!(name.as_str(), "create:andesite_belt_funnel" | "create:brass_belt_funnel")
-            && self.host.block_property(funnel, "shape").as_deref() == Some("pulling")
+        if matches!(
+            name.as_str(),
+            "create:andesite_belt_funnel" | "create:brass_belt_funnel"
+        ) && self.host.block_property(funnel, "shape").as_deref() == Some("pulling")
             && util::facing(&*self.host, funnel, "facing") == Some(side)
         {
             return Neighbour::PullingFunnel;
         }
         match belt::can_insert_from_side(&*self.host, offset, side) {
             Some(accepts) => Neighbour::Input(accepts),
-            None => Neighbour::NoInput { open: !belt::face_full(&*self.host, offset, side.opposite()) },
+            None => Neighbour::NoInput {
+                open: !belt::face_full(&*self.host, offset, side.opposite()),
+            },
         }
     }
 
     fn loaded(&self, at: Pos) -> bool {
-        self.host.chunk_is_loaded(self.host.dimension(), [at[0] >> 4, at[2] >> 4])
+        self.host
+            .chunk_is_loaded(self.host.dimension(), [at[0] >> 4, at[2] >> 4])
     }
 }
 
@@ -137,7 +142,10 @@ impl Group for Brass<'_> {
         let Some(view) = world::view(&*self.host, self.pos) else {
             return Gathered::default();
         };
-        let mut gathered = Gathered { complete: true, ..Gathered::default() };
+        let mut gathered = Gathered {
+            complete: true,
+            ..Gathered::default()
+        };
         let members = world::group(&*self.host, self.pos, view.axis);
         for &at in &members {
             if !self.loaded(at) {
@@ -221,7 +229,8 @@ pub fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         for other in members.into_iter().filter(|m| *m != pos) {
             host.change_mod_block_entity(other, &mut |e| {
                 if util::boolean(&e.nbt, world::SYNCED) != active {
-                    e.nbt.insert(world::SYNCED.into(), Tag::Byte(i8::from(active)));
+                    e.nbt
+                        .insert(world::SYNCED.into(), Tag::Byte(i8::from(active)));
                 }
             });
         }

@@ -21,7 +21,9 @@ pub enum Kind {
     Roller,
     Deployer,
     /// An Andesite (`brass: false`) or Brass Funnel.
-    Funnel { brass: bool },
+    Funnel {
+        brass: bool,
+    },
     Seat,
     /// `ContraptionControlsMovement`: it acts on no block, it only decides which others may.
     Controls,
@@ -32,7 +34,9 @@ pub enum Kind {
     /// `CampfireMovementBehaviour`, for the campfire and the soul campfire.
     Campfire,
     /// `DispenserMovementBehaviour` (`dropper: false`) or `DropperMovementBehaviour`.
-    Dispenser { dropper: bool },
+    Dispenser {
+        dropper: bool,
+    },
 }
 
 pub const DRILL: &str = "create:mechanical_drill";
@@ -91,7 +95,11 @@ fn normal(dir: Dir) -> Vec3 {
 /// `Vec3.normalize`: the zero vector below 1e-5.
 fn normalised(v: Vec3) -> Vec3 {
     let l = length(v);
-    if l < 1.0e-5 { [0.0; 3] } else { scale(v, 1.0 / l) }
+    if l < 1.0e-5 {
+        [0.0; 3]
+    } else {
+        scale(v, 1.0 / l)
+    }
 }
 
 /// `VecHelper.isVecPointingTowards`: the normalised vector within 0.75 of the direction's normal.
@@ -114,7 +122,9 @@ const FIFTEEN: f64 = 0.15;
 /// `MovementBehaviour.getActiveAreaOffset`: where in front of its block an actor acts, in the
 /// structure's own frame. `state` reads the block state's properties.
 pub fn active_area_offset(kind: Kind, facing: Option<Dir>, extracting: bool) -> Vec3 {
-    let Some(facing) = facing else { return [0.0; 3] };
+    let Some(facing) = facing else {
+        return [0.0; 3];
+    };
     let n = normal(facing);
     match kind {
         // `DrillMovementBehaviour`, `SawMovementBehaviour`.
@@ -139,7 +149,9 @@ pub fn active_area_offset(kind: Kind, facing: Option<Dir>, extracting: bool) -> 
         // `ContactMovementBehaviour.getActiveAreaOffset`.
         Kind::Contact => scale(n, SIXTY_FIVE),
         // The default `getActiveAreaOffset`: the block's own centre.
-        Kind::Seat | Kind::Controls | Kind::Bell(_) | Kind::Campfire | Kind::Dispenser { .. } => [0.0; 3],
+        Kind::Seat | Kind::Controls | Kind::Bell(_) | Kind::Campfire | Kind::Dispenser { .. } => {
+            [0.0; 3]
+        }
     }
 }
 
@@ -147,7 +159,13 @@ pub fn active_area_offset(kind: Kind, facing: Option<Dir>, extracting: bool) -> 
 /// (`MovementBehaviour.isActive` and each behaviour's own addition): the Drill, Saw, Harvester and
 /// Plough sleep while the structure moves with their back first, the Roller only works going
 /// forward and not on a Rope Pulley's structure (`PulleyContraption`).
-pub fn is_active(kind: Kind, disabled: bool, facing: Option<Dir>, relative_motion: Vec3, on_pulley: bool) -> bool {
+pub fn is_active(
+    kind: Kind,
+    disabled: bool,
+    facing: Option<Dir>,
+    relative_motion: Vec3,
+    on_pulley: bool,
+) -> bool {
     if disabled {
         return false;
     }
@@ -211,7 +229,8 @@ impl Context {
             self.motion = sub(position, previous);
             self.relative_motion = reverse(self.motion);
             visited = floor(previous) != floor(position)
-                || ((length(self.relative_motion) > 0.0 || ignore_first_motion) && self.first_movement);
+                || ((length(self.relative_motion) > 0.0 || ignore_first_motion)
+                    && self.first_movement);
         }
         self.position = Some(position);
         visited.then(|| floor(position))
@@ -279,7 +298,15 @@ impl Structure {
 /// round, or stopped, and `Contraption.stop` runs (`LinearActuatorBlockEntity.onSpeedChanged`,
 /// `GantryContraptionEntity.tickContraption`). Java's `signum(0)` is 0, unlike Rust's.
 pub fn speed_reversed(previous: f32, now: f32) -> bool {
-    let sign = |v: f32| if v > 0.0 { 1 } else if v < 0.0 { -1 } else { 0 };
+    let sign = |v: f32| {
+        if v > 0.0 {
+            1
+        } else if v < 0.0 {
+            -1
+        } else {
+            0
+        }
+    };
     previous != 0.0 && sign(previous) != sign(now)
 }
 
@@ -333,7 +360,9 @@ pub fn is_disabled(disabled: &[String], block: &str) -> bool {
     if block == CONTROLS {
         return false;
     }
-    disabled.iter().any(|filter| filter.is_empty() || filter == block)
+    disabled
+        .iter()
+        .any(|filter| filter.is_empty() || filter == block)
 }
 
 // --- block breaking -----------------------------------------------------------------------------------
@@ -358,7 +387,11 @@ pub enum Step {
     Cracking { pos: Pos, stage: i32 },
     /// The block broke: clear the crack at `cleared`, then break `pos` (the top of a column of
     /// falling blocks, `shouldDestroyStartBlock` permitting) and run `onBlockBroken` for `original`.
-    Broken { cleared: Pos, pos: Pos, original: Pos },
+    Broken {
+        cleared: Pos,
+        pos: Pos,
+        original: Pos,
+    },
 }
 
 /// `BlockBreakingMovementBehaviour`'s `context.data`: `BreakingPos`, `Progress`,
@@ -428,7 +461,11 @@ impl Breaker {
                 self.forget();
             }
             ctx.stall = false;
-            return if had_progress { Step::Cleared(breaking) } else { Step::Idle };
+            return if had_progress {
+                Step::Cleared(breaking)
+            } else {
+                Step::Idle
+            };
         }
         let step = ((speed / aim.hardness) as i32).clamp(1, (10 - self.progress).max(1));
         self.progress += step;
@@ -440,10 +477,17 @@ impl Breaker {
             }
             ctx.stall = false;
             self.forget();
-            return Step::Broken { cleared: original, pos: top, original };
+            return Step::Broken {
+                cleared: original,
+                pos: top,
+                original,
+            };
         }
         self.ticks_until_next = (aim.hardness / speed) as i32;
-        Step::Cracking { pos: breaking, stage: self.progress }
+        Step::Cracking {
+            pos: breaking,
+            stage: self.progress,
+        }
     }
 
     /// `tick`'s tail: the wait after a falling block broke or the Roller paved
@@ -513,7 +557,10 @@ mod tests {
         assert!((v[0] - 0.65).abs() < 1e-6 && v[1] == 0.0);
         let v = active_area_offset(Kind::Roller, Some(Dir::South), false);
         assert!((v[2] - 0.45).abs() < 1e-6 && v[1] == -2.0);
-        assert_eq!(active_area_offset(Kind::Deployer, Some(Dir::Up), false), [0.0, 2.0, 0.0]);
+        assert_eq!(
+            active_area_offset(Kind::Deployer, Some(Dir::Up), false),
+            [0.0, 2.0, 0.0]
+        );
         let funnel = Kind::Funnel { brass: true };
         assert!((active_area_offset(funnel, Some(Dir::West), true)[0] + 0.15).abs() < 1e-9);
         assert!((active_area_offset(funnel, Some(Dir::West), false)[0] + 0.65).abs() < 1e-6);
@@ -576,7 +623,10 @@ mod tests {
         let mut b = Breaker::default();
         b.start([5, 0, 0]);
         ctx.stall = true;
-        let stone = |_: Pos| Target { hardness: 1.5, breakable: true };
+        let stone = |_: Pos| Target {
+            hardness: 1.5,
+            breakable: true,
+        };
         let nothing_falls = |_: Pos| false;
         // Speed 0.5: progress (0.5/1.5) = 0 clamps to 1 a stage, waiting 3 ticks between.
         let mut stages = Vec::new();
@@ -602,16 +652,25 @@ mod tests {
         still(&mut ctx);
         let mut b = Breaker::default();
         b.start([1, 0, 0]);
-        let dirt = |_: Pos| Target { hardness: 0.5, breakable: true };
+        let dirt = |_: Pos| Target {
+            hardness: 0.5,
+            breakable: true,
+        };
         let nothing_falls = |_: Pos| false;
         // 4 / 0.5 = 8 stages at once.
         assert_eq!(
             b.tick_breaker(&mut ctx, 4.0, &dirt, &nothing_falls),
-            Step::Cracking { pos: [1, 0, 0], stage: 8 }
+            Step::Cracking {
+                pos: [1, 0, 0],
+                stage: 8
+            }
         );
         // Then clamped to what is left: 2.
         b.ticks_until_next = 0;
-        assert!(matches!(b.tick_breaker(&mut ctx, 4.0, &dirt, &nothing_falls), Step::Broken { .. }));
+        assert!(matches!(
+            b.tick_breaker(&mut ctx, 4.0, &dirt, &nothing_falls),
+            Step::Broken { .. }
+        ));
     }
 
     #[test]
@@ -622,9 +681,15 @@ mod tests {
         let mut b = Breaker::default();
         b.start([1, 0, 0]);
         b.progress = 3;
-        let bedrock = |_: Pos| Target { hardness: -1.0, breakable: false };
+        let bedrock = |_: Pos| Target {
+            hardness: -1.0,
+            breakable: false,
+        };
         let none = |_: Pos| false;
-        assert_eq!(b.tick_breaker(&mut ctx, 1.0, &bedrock, &none), Step::Cleared([1, 0, 0]));
+        assert_eq!(
+            b.tick_breaker(&mut ctx, 1.0, &bedrock, &none),
+            Step::Cleared([1, 0, 0])
+        );
         assert!(!ctx.stall);
         assert_eq!(b.breaking, None);
     }
@@ -636,11 +701,18 @@ mod tests {
         let mut b = Breaker::default();
         b.start([0, 0, 0]);
         b.progress = 9;
-        let sand = |_: Pos| Target { hardness: 0.5, breakable: true };
+        let sand = |_: Pos| Target {
+            hardness: 0.5,
+            breakable: true,
+        };
         let falls = |p: Pos| p[1] <= 2;
         assert_eq!(
             b.tick_breaker(&mut ctx, 1.0, &sand, &falls),
-            Step::Broken { cleared: [0, 0, 0], pos: [0, 2, 0], original: [0, 0, 0] }
+            Step::Broken {
+                cleared: [0, 0, 0],
+                pos: [0, 2, 0],
+                original: [0, 0, 0]
+            }
         );
     }
 
@@ -650,7 +722,10 @@ mod tests {
         ctx.stall = true;
         let mut b = Breaker::default();
         b.start([1, 0, 0]);
-        let stone = |_: Pos| Target { hardness: 1.5, breakable: true };
+        let stone = |_: Pos| Target {
+            hardness: 1.5,
+            breakable: true,
+        };
         let none = |_: Pos| false;
         assert_eq!(b.tick_breaker(&mut ctx, 1.0, &stone, &none), Step::Idle);
         assert!(!ctx.stall);
@@ -671,7 +746,11 @@ mod tests {
 
     #[test]
     fn controls_disable_the_actors_they_name() {
-        let off = disabled_filters(&[(true, Some("create:mechanical_drill")), (false, None), (true, Some("create:mechanical_drill"))]);
+        let off = disabled_filters(&[
+            (true, Some("create:mechanical_drill")),
+            (false, None),
+            (true, Some("create:mechanical_drill")),
+        ]);
         assert_eq!(off, vec!["create:mechanical_drill".to_owned()]);
         assert!(is_disabled(&off, DRILL));
         assert!(!is_disabled(&off, SAW));
@@ -685,7 +764,10 @@ mod tests {
     fn the_blocks_with_a_behaviour() {
         assert_eq!(kind_of(DRILL), Some(Kind::Drill));
         assert_eq!(kind_of("create:white_seat"), Some(Kind::Seat));
-        assert_eq!(kind_of("create:brass_funnel"), Some(Kind::Funnel { brass: true }));
+        assert_eq!(
+            kind_of("create:brass_funnel"),
+            Some(Kind::Funnel { brass: true })
+        );
         assert_eq!(kind_of("minecraft:stone"), None);
     }
 
@@ -706,8 +788,15 @@ mod tests {
                 let turned = rotate_vec(local, crate::Axis::Y, angle);
                 let ahead = rotate_vec(offset, crate::Axis::Y, angle);
                 let position = [0.5 + turned[0] + ahead[0], 0.5, 0.5 + turned[2] + ahead[2]];
-                let visited = ctx.arrive(position, &|v| rotate_vec(v, crate::Axis::Y, -angle), false);
-                if !is_active(Kind::Harvester, false, Some(facing), ctx.relative_motion, false) {
+                let visited =
+                    ctx.arrive(position, &|v| rotate_vec(v, crate::Axis::Y, -angle), false);
+                if !is_active(
+                    Kind::Harvester,
+                    false,
+                    Some(facing),
+                    ctx.relative_motion,
+                    false,
+                ) {
                     continue;
                 }
                 awake += 1;

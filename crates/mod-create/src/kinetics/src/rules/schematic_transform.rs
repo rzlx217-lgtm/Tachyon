@@ -54,9 +54,14 @@ impl Rotation {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Rotation::None, Rotation::Clockwise90, Rotation::Clockwise180, Rotation::Counterclockwise90]
-            .into_iter()
-            .find(|r| r.name() == name || (*r == Rotation::Clockwise180 && name == "clockwise_180"))
+        [
+            Rotation::None,
+            Rotation::Clockwise90,
+            Rotation::Clockwise180,
+            Rotation::Counterclockwise90,
+        ]
+        .into_iter()
+        .find(|r| r.name() == name || (*r == Rotation::Clockwise180 && name == "clockwise_180"))
     }
 
     pub fn then(self, other: Rotation) -> Rotation {
@@ -82,7 +87,9 @@ impl Mirror {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Mirror::None, Mirror::LeftRight, Mirror::FrontBack].into_iter().find(|m| m.name() == name)
+        [Mirror::None, Mirror::LeftRight, Mirror::FrontBack]
+            .into_iter()
+            .find(|m| m.name() == name)
     }
 }
 
@@ -152,7 +159,11 @@ fn map_shape(shape: &str, f: &dyn Fn(&str) -> Option<&'static str>) -> Option<St
     let vertical = |w: &str| w == "north" || w == "south";
     let (first, second) = if vertical(&a) == vertical(&b) {
         // north_south or east_west: the same axis twice.
-        if vertical(&a) { ("north".to_owned(), "south".to_owned()) } else { ("east".to_owned(), "west".to_owned()) }
+        if vertical(&a) {
+            ("north".to_owned(), "south".to_owned())
+        } else {
+            ("east".to_owned(), "west".to_owned())
+        }
     } else if vertical(&a) {
         (a, b)
     } else {
@@ -172,8 +183,10 @@ fn is_rail_shape(shape: &str) -> bool {
 /// The four sides of a fence, a wall, a pane, redstone dust, a vine or a multiface block, moved by
 /// `f` (each value goes where its side goes).
 fn move_sides(state: &mut State, f: &dyn Fn(&str) -> Option<&'static str>) {
-    let sides: Vec<(&str, Option<String>)> =
-        HORIZONTAL.iter().map(|side| (*side, state.get(side).map(str::to_owned))).collect();
+    let sides: Vec<(&str, Option<String>)> = HORIZONTAL
+        .iter()
+        .map(|side| (*side, state.get(side).map(str::to_owned)))
+        .collect();
     for (side, value) in sides {
         if let (Some(value), Some(to)) = (value, f(side)) {
             state.set(to, &value);
@@ -203,7 +216,14 @@ fn rotate_state(state: &State, rotation: Rotation) -> State {
     }
     // Create's `DirectionalAxisKineticBlock`: the axis flips on a quarter turn.
     if state.has("axis_along_first") && q % 2 == 1 {
-        out.set("axis_along_first", if state.flag("axis_along_first") { "false" } else { "true" });
+        out.set(
+            "axis_along_first",
+            if state.flag("axis_along_first") {
+                "false"
+            } else {
+                "true"
+            },
+        );
     }
     // Signs, banners and heads: 16 steps, 4 to a quarter turn.
     if let Some(r) = state.get("rotation").and_then(|r| r.parse::<i32>().ok()) {
@@ -212,7 +232,10 @@ fn rotate_state(state: &State, rotation: Rotation) -> State {
     // `orientation` (the crafter, the jigsaw): a front and a top, each turned if it is horizontal.
     if let Some(orientation) = state.get("orientation") {
         if let Some((front, top)) = orientation.split_once('_') {
-            out.set("orientation", &format!("{}_{}", map_word(front, &turn), map_word(top, &turn)));
+            out.set(
+                "orientation",
+                &format!("{}_{}", map_word(front, &turn), map_word(top, &turn)),
+            );
         }
     }
     if state.has("north") || state.has("east") || state.has("south") || state.has("west") {
@@ -259,7 +282,10 @@ fn mirror_state(state: &State, mirror: Mirror) -> State {
     }
     if let Some(orientation) = state.get("orientation") {
         if let Some((front, top)) = orientation.split_once('_') {
-            out.set("orientation", &format!("{}_{}", map_word(front, &reflect), map_word(top, &reflect)));
+            out.set(
+                "orientation",
+                &format!("{}_{}", map_word(front, &reflect), map_word(top, &reflect)),
+            );
         }
     }
     if state.has("north") || state.has("east") || state.has("south") || state.has("west") {
@@ -298,7 +324,14 @@ fn mirror_state(state: &State, mirror: Mirror) -> State {
     }
     // `DoorBlock.mirror`: a mirrored door swaps its hinge.
     if state.has("hinge") {
-        out.set("hinge", if state.get("hinge") == Some("left") { "right" } else { "left" });
+        out.set(
+            "hinge",
+            if state.get("hinge") == Some("left") {
+                "right"
+            } else {
+                "left"
+            },
+        );
     }
     out
 }
@@ -375,7 +408,10 @@ impl Transformation {
         x *= f64::from(self.scale_fb);
         z *= f64::from(self.scale_lr);
         let (x, z) = rotate_y(x, z, self.rotation);
-        [(x + self.x_origin).floor() as i32, (z + self.z_origin).floor() as i32]
+        [
+            (x + self.x_origin).floor() as i32,
+            (z + self.z_origin).floor() as i32,
+        ]
     }
 
     /// `fromAnchor`: the target that puts the anchor where it is.
@@ -433,14 +469,22 @@ impl Transformation {
 
     /// `move(x, y, z)`.
     pub fn shift(&mut self, by: Pos) {
-        self.target = [self.target[0] + by[0], self.target[1] + by[1], self.target[2] + by[2]];
+        self.target = [
+            self.target[0] + by[0],
+            self.target[1] + by[1],
+            self.target[2] + by[2],
+        ];
     }
 
     /// Where the hologram's lower corner goes when the player deploys it with `selected` as the
     /// block clicked: `DeployTool.handleRightClick` puts the centre of its footprint there.
     pub fn deploy_target(selected: Pos, size: Pos) -> Pos {
         // `bounds.getCenter()` truncated: half the size, rounded down.
-        [selected[0] - size[0] / 2, selected[1], selected[2] - size[2] / 2]
+        [
+            selected[0] - size[0] / 2,
+            selected[1],
+            selected[2] - size[2] / 2,
+        ]
     }
 
     /// Where the centre of the block at template position `p` (a block of the template) is shown,
@@ -480,36 +524,79 @@ mod tests {
     #[test]
     fn positions_turn_as_vanilla_turns_them() {
         // East of the origin, clockwise from above: south.
-        assert_eq!(transform_pos([1, 0, 0], Mirror::None, Rotation::Clockwise90), [0, 0, 1]);
-        assert_eq!(transform_pos([1, 0, 0], Mirror::None, Rotation::Counterclockwise90), [0, 0, -1]);
-        assert_eq!(transform_pos([1, 2, 3], Mirror::None, Rotation::Clockwise180), [-1, 2, -3]);
-        assert_eq!(transform_pos([1, 2, 3], Mirror::FrontBack, Rotation::None), [-1, 2, 3]);
-        assert_eq!(transform_pos([1, 2, 3], Mirror::LeftRight, Rotation::None), [1, 2, -3]);
+        assert_eq!(
+            transform_pos([1, 0, 0], Mirror::None, Rotation::Clockwise90),
+            [0, 0, 1]
+        );
+        assert_eq!(
+            transform_pos([1, 0, 0], Mirror::None, Rotation::Counterclockwise90),
+            [0, 0, -1]
+        );
+        assert_eq!(
+            transform_pos([1, 2, 3], Mirror::None, Rotation::Clockwise180),
+            [-1, 2, -3]
+        );
+        assert_eq!(
+            transform_pos([1, 2, 3], Mirror::FrontBack, Rotation::None),
+            [-1, 2, 3]
+        );
+        assert_eq!(
+            transform_pos([1, 2, 3], Mirror::LeftRight, Rotation::None),
+            [1, 2, -3]
+        );
         // Mirrored first, then turned.
-        assert_eq!(transform_pos([1, 0, 2], Mirror::FrontBack, Rotation::Clockwise90), [-2, 0, -1]);
+        assert_eq!(
+            transform_pos([1, 0, 2], Mirror::FrontBack, Rotation::Clockwise90),
+            [-2, 0, -1]
+        );
         assert_eq!(rotate_size([2, 3, 5], Rotation::Clockwise90), [5, 3, 2]);
     }
 
     #[test]
     fn facings_axes_and_sides_turn_with_the_block() {
         let lever = s("minecraft:lever[face=wall,facing=north]");
-        assert_eq!(transform_state(&lever, Mirror::None, Rotation::Clockwise90).get("facing"), Some("east"));
-        assert_eq!(transform_state(&lever, Mirror::None, Rotation::Counterclockwise90).get("facing"), Some("west"));
+        assert_eq!(
+            transform_state(&lever, Mirror::None, Rotation::Clockwise90).get("facing"),
+            Some("east")
+        );
+        assert_eq!(
+            transform_state(&lever, Mirror::None, Rotation::Counterclockwise90).get("facing"),
+            Some("west")
+        );
         let piston = s("minecraft:piston[facing=up]");
-        assert_eq!(transform_state(&piston, Mirror::None, Rotation::Clockwise90).get("facing"), Some("up"));
+        assert_eq!(
+            transform_state(&piston, Mirror::None, Rotation::Clockwise90).get("facing"),
+            Some("up")
+        );
         let log = s("minecraft:oak_log[axis=x]");
-        assert_eq!(transform_state(&log, Mirror::None, Rotation::Clockwise90).get("axis"), Some("z"));
-        assert_eq!(transform_state(&log, Mirror::None, Rotation::Clockwise180).get("axis"), Some("x"));
+        assert_eq!(
+            transform_state(&log, Mirror::None, Rotation::Clockwise90).get("axis"),
+            Some("z")
+        );
+        assert_eq!(
+            transform_state(&log, Mirror::None, Rotation::Clockwise180).get("axis"),
+            Some("x")
+        );
         let fence = s("minecraft:oak_fence[north=true,east=false,south=false,west=false]");
         let turned = transform_state(&fence, Mirror::None, Rotation::Clockwise90);
         assert_eq!(turned.get("east"), Some("true"));
         assert_eq!(turned.get("north"), Some("false"));
-        let wall = s("minecraft:cobblestone_wall[north=tall,east=none,south=low,west=none,up=true]");
+        let wall =
+            s("minecraft:cobblestone_wall[north=tall,east=none,south=low,west=none,up=true]");
         let turned = transform_state(&wall, Mirror::None, Rotation::Clockwise180);
-        assert_eq!((turned.get("south"), turned.get("north")), (Some("tall"), Some("low")));
+        assert_eq!(
+            (turned.get("south"), turned.get("north")),
+            (Some("tall"), Some("low"))
+        );
         let sign = s("minecraft:oak_sign[rotation=0]");
-        assert_eq!(transform_state(&sign, Mirror::None, Rotation::Clockwise90).get("rotation"), Some("4"));
-        assert_eq!(transform_state(&sign, Mirror::None, Rotation::Counterclockwise90).get("rotation"), Some("12"));
+        assert_eq!(
+            transform_state(&sign, Mirror::None, Rotation::Clockwise90).get("rotation"),
+            Some("4")
+        );
+        assert_eq!(
+            transform_state(&sign, Mirror::None, Rotation::Counterclockwise90).get("rotation"),
+            Some("12")
+        );
     }
 
     #[test]
@@ -523,25 +610,52 @@ mod tests {
         assert_eq!(same.get("facing"), Some("north"));
         assert_eq!(same.get("shape"), Some("inner_left"));
         let door = s("minecraft:oak_door[facing=east,half=lower,hinge=left,open=false]");
-        assert_eq!(transform_state(&door, Mirror::FrontBack, Rotation::None).get("hinge"), Some("right"));
-        assert_eq!(transform_state(&door, Mirror::FrontBack, Rotation::None).get("facing"), Some("west"));
+        assert_eq!(
+            transform_state(&door, Mirror::FrontBack, Rotation::None).get("hinge"),
+            Some("right")
+        );
+        assert_eq!(
+            transform_state(&door, Mirror::FrontBack, Rotation::None).get("facing"),
+            Some("west")
+        );
         let sign = s("minecraft:oak_sign[rotation=4]");
         // 4 is west: front-back (x negated) makes it east, 12; left-right keeps west.
-        assert_eq!(transform_state(&sign, Mirror::FrontBack, Rotation::None).get("rotation"), Some("12"));
-        assert_eq!(transform_state(&sign, Mirror::LeftRight, Rotation::None).get("rotation"), Some("4"));
+        assert_eq!(
+            transform_state(&sign, Mirror::FrontBack, Rotation::None).get("rotation"),
+            Some("12")
+        );
+        assert_eq!(
+            transform_state(&sign, Mirror::LeftRight, Rotation::None).get("rotation"),
+            Some("4")
+        );
     }
 
     #[test]
     fn rails_keep_vanilla_s_names() {
         let rail = s("minecraft:rail[shape=north_south]");
-        assert_eq!(transform_state(&rail, Mirror::None, Rotation::Clockwise90).get("shape"), Some("east_west"));
+        assert_eq!(
+            transform_state(&rail, Mirror::None, Rotation::Clockwise90).get("shape"),
+            Some("east_west")
+        );
         let corner = s("minecraft:rail[shape=south_east]");
         // Clockwise: south -> west, east -> south.
-        assert_eq!(transform_state(&corner, Mirror::None, Rotation::Clockwise90).get("shape"), Some("south_west"));
-        assert_eq!(transform_state(&corner, Mirror::FrontBack, Rotation::None).get("shape"), Some("south_west"));
+        assert_eq!(
+            transform_state(&corner, Mirror::None, Rotation::Clockwise90).get("shape"),
+            Some("south_west")
+        );
+        assert_eq!(
+            transform_state(&corner, Mirror::FrontBack, Rotation::None).get("shape"),
+            Some("south_west")
+        );
         let slope = s("minecraft:powered_rail[shape=ascending_east,powered=true]");
-        assert_eq!(transform_state(&slope, Mirror::None, Rotation::Clockwise90).get("shape"), Some("ascending_south"));
-        assert_eq!(transform_state(&slope, Mirror::None, Rotation::Clockwise90).get("powered"), Some("true"));
+        assert_eq!(
+            transform_state(&slope, Mirror::None, Rotation::Clockwise90).get("shape"),
+            Some("ascending_south")
+        );
+        assert_eq!(
+            transform_state(&slope, Mirror::None, Rotation::Clockwise90).get("powered"),
+            Some("true")
+        );
     }
 
     #[test]
@@ -552,23 +666,40 @@ mod tests {
             Some("east_up")
         );
         let down = s("minecraft:crafter[orientation=down_east]");
-        assert_eq!(transform_state(&down, Mirror::None, Rotation::Clockwise90).get("orientation"), Some("down_south"));
+        assert_eq!(
+            transform_state(&down, Mirror::None, Rotation::Clockwise90).get("orientation"),
+            Some("down_south")
+        );
     }
 
     #[test]
     fn rotation_and_mirror_have_names() {
-        assert_eq!(Rotation::from_name("clockwise_90"), Some(Rotation::Clockwise90));
-        assert_eq!(Rotation::from_name(Rotation::Clockwise180.name()), Some(Rotation::Clockwise180));
+        assert_eq!(
+            Rotation::from_name("clockwise_90"),
+            Some(Rotation::Clockwise90)
+        );
+        assert_eq!(
+            Rotation::from_name(Rotation::Clockwise180.name()),
+            Some(Rotation::Clockwise180)
+        );
         assert_eq!(Rotation::from_name("sideways"), None);
         assert_eq!(Mirror::from_name("left_right"), Some(Mirror::LeftRight));
-        assert_eq!(Rotation::Clockwise90.then(Rotation::Clockwise180), Rotation::Counterclockwise90);
+        assert_eq!(
+            Rotation::Clockwise90.then(Rotation::Clockwise180),
+            Rotation::Counterclockwise90
+        );
     }
 
     /// The anchor the tools store puts the cells the printer fills (anchor + `transform_pos`) where
     /// the hologram shows them, for every size, turn and mirror.
     #[test]
     fn the_anchor_matches_the_hologram() {
-        let rotations = [Rotation::None, Rotation::Clockwise90, Rotation::Clockwise180, Rotation::Counterclockwise90];
+        let rotations = [
+            Rotation::None,
+            Rotation::Clockwise90,
+            Rotation::Clockwise180,
+            Rotation::Counterclockwise90,
+        ];
         let mirrors = [Mirror::None, Mirror::LeftRight, Mirror::FrontBack];
         for sx in 1..=5 {
             for sz in 1..=5 {
@@ -577,9 +708,17 @@ mod tests {
                     for mirror in mirrors {
                         let t = Transformation::new([10, 64, -20], rotation, mirror, size);
                         let (rotation_back, mirror_back) = t.settings();
-                        assert_eq!((rotation_back, mirror_back), (rotation, mirror), "settings {size:?}");
+                        assert_eq!(
+                            (rotation_back, mirror_back),
+                            (rotation, mirror),
+                            "settings {size:?}"
+                        );
                         let anchor = t.anchor();
-                        assert_eq!(anchor, [10, 64, -20], "anchor {size:?} {rotation:?} {mirror:?}");
+                        assert_eq!(
+                            anchor,
+                            [10, 64, -20],
+                            "anchor {size:?} {rotation:?} {mirror:?}"
+                        );
                         for x in 0..sx {
                             for z in 0..sz {
                                 let at = transform_pos([x, 1, z], mirror_back, rotation_back);
@@ -618,7 +757,11 @@ mod tests {
                 let a = t.anchor();
                 assert_eq!(
                     t.shown_centre([x, 0, z], size),
-                    [f64::from(a[0] + at[0]) + 0.5, f64::from(a[1]) + 0.5, f64::from(a[2] + at[2]) + 0.5]
+                    [
+                        f64::from(a[0] + at[0]) + 0.5,
+                        f64::from(a[1]) + 0.5,
+                        f64::from(a[2] + at[2]) + 0.5
+                    ]
                 );
             }
         }
@@ -629,6 +772,9 @@ mod tests {
         t.flip_z();
         // Both mirrors are a half turn.
         assert_eq!(t.settings(), (Rotation::Clockwise180, Mirror::None));
-        assert_eq!(Transformation::deploy_target([20, 64, 20], [5, 3, 4]), [18, 64, 18]);
+        assert_eq!(
+            Transformation::deploy_target([20, 64, 20], [5, 3, 4]),
+            [18, 64, 18]
+        );
     }
 }

@@ -7,8 +7,10 @@
 //! wheel with no material is spruce, as Create's is, and any plank block that isn't a vanilla one draws as that too.
 
 /// The woods that have a wheel model of their own (all of vanilla's `minecraft:<wood>_planks`, spruce being the default).
-pub const WOODS: [&str; 12] =
-    ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo", "crimson", "warped"];
+pub const WOODS: [&str; 12] = [
+    "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+    "bamboo", "crimson", "warped",
+];
 
 /// The wood a plank block is made of: `minecraft:crimson_planks` is `crimson`. `None` for any block that is not one of the woods.
 pub fn wood_of(planks: &str) -> Option<&'static str> {
@@ -28,7 +30,14 @@ pub fn model(base: &str, material: Option<&str>) -> String {
 
 /// Every model name a wheel model `base` can be drawn as: its own and one for each wood but spruce.
 pub fn models(base: &str) -> Vec<String> {
-    std::iter::once(base.to_owned()).chain(WOODS.into_iter().filter(|wood| *wood != "spruce").map(|wood| format!("{base}_{wood}"))).collect()
+    std::iter::once(base.to_owned())
+        .chain(
+            WOODS
+                .into_iter()
+                .filter(|wood| *wood != "spruce")
+                .map(|wood| format!("{base}_{wood}")),
+        )
+        .collect()
 }
 
 #[cfg(test)]
@@ -47,15 +56,39 @@ mod tests {
 
     #[test]
     fn a_wheel_without_a_material_is_spruce() {
-        assert_eq!(model("create:block/water_wheel/wheel", None), "create:block/water_wheel/wheel");
-        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:spruce_planks")), "create:block/water_wheel/wheel");
-        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:stone")), "create:block/water_wheel/wheel");
+        assert_eq!(
+            model("create:block/water_wheel/wheel", None),
+            "create:block/water_wheel/wheel"
+        );
+        assert_eq!(
+            model(
+                "create:block/water_wheel/wheel",
+                Some("minecraft:spruce_planks")
+            ),
+            "create:block/water_wheel/wheel"
+        );
+        assert_eq!(
+            model("create:block/water_wheel/wheel", Some("minecraft:stone")),
+            "create:block/water_wheel/wheel"
+        );
     }
 
     #[test]
     fn another_wood_draws_its_own_model() {
-        assert_eq!(model("create:block/large_water_wheel/block", Some("minecraft:birch_planks")), "create:block/large_water_wheel/block_birch");
-        assert_eq!(model("create:block/large_water_wheel/block_extension", Some("minecraft:jungle_planks")), "create:block/large_water_wheel/block_extension_jungle");
+        assert_eq!(
+            model(
+                "create:block/large_water_wheel/block",
+                Some("minecraft:birch_planks")
+            ),
+            "create:block/large_water_wheel/block_birch"
+        );
+        assert_eq!(
+            model(
+                "create:block/large_water_wheel/block_extension",
+                Some("minecraft:jungle_planks")
+            ),
+            "create:block/large_water_wheel/block_extension_jungle"
+        );
     }
 
     #[test]
@@ -63,7 +96,10 @@ mod tests {
         let all = models("create:block/water_wheel/wheel");
         assert_eq!(all.len(), WOODS.len());
         for wood in WOODS {
-            assert!(all.contains(&model("create:block/water_wheel/wheel", Some(&format!("minecraft:{wood}_planks")))));
+            assert!(all.contains(&model(
+                "create:block/water_wheel/wheel",
+                Some(&format!("minecraft:{wood}_planks"))
+            )));
         }
     }
 }

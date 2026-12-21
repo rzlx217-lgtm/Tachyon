@@ -39,7 +39,10 @@ pub fn fill(block_state: &str, fluid: &str, available: i32) -> Option<Fill> {
     match name.as_str() {
         // `StateChangingBehavior.setTo(250, isWater, Blocks.MUD)`.
         "minecraft:dirt" | "minecraft:coarse_dirt" | "minecraft:rooted_dirt" => {
-            (fluid == WATER && available >= 250).then(|| Fill { amount: 250, state: "minecraft:mud".to_owned() })
+            (fluid == WATER && available >= 250).then(|| Fill {
+                amount: 250,
+                state: "minecraft:mud".to_owned(),
+            })
         }
         // `StateChangingBehavior.incrementingState(100, isWater, FarmBlock.MOISTURE)`.
         "minecraft:farmland" => {
@@ -48,7 +51,10 @@ pub fn fill(block_state: &str, fluid: &str, available: i32) -> Option<Fill> {
                 return None;
             }
             props.insert("moisture".into(), (moisture + 1).to_string());
-            Some(Fill { amount: 100, state: state::format(&name, &props) })
+            Some(Fill {
+                amount: 100,
+                state: state::format(&name, &props),
+            })
         }
         // `StateChangingBehavior.incrementingState(250, isWater, LayeredCauldronBlock.LEVEL)`.
         "minecraft:water_cauldron" => {
@@ -57,14 +63,21 @@ pub fn fill(block_state: &str, fluid: &str, available: i32) -> Option<Fill> {
                 return None;
             }
             props.insert("level".into(), (level + 1).to_string());
-            Some(Fill { amount: 250, state: state::format(&name, &props) })
+            Some(Fill {
+                amount: 250,
+                state: state::format(&name, &props),
+            })
         }
         // `CauldronSpoutingBehavior`: `CAULDRON_INFO` has water (250, a water cauldron) and lava (1000, a lava cauldron).
         "minecraft:cauldron" => match fluid {
-            WATER if available >= 250 => {
-                Some(Fill { amount: 250, state: "minecraft:water_cauldron[level=1]".to_owned() })
-            }
-            LAVA if available >= 1000 => Some(Fill { amount: 1000, state: "minecraft:lava_cauldron".to_owned() }),
+            WATER if available >= 250 => Some(Fill {
+                amount: 250,
+                state: "minecraft:water_cauldron[level=1]".to_owned(),
+            }),
+            LAVA if available >= 1000 => Some(Fill {
+                amount: 1000,
+                state: "minecraft:lava_cauldron".to_owned(),
+            }),
             _ => None,
         },
         _ => None,
@@ -77,19 +90,36 @@ mod tests {
 
     #[test]
     fn dirt_becomes_mud_for_a_quarter_bucket_of_water() {
-        for dirt in ["minecraft:dirt", "minecraft:coarse_dirt", "minecraft:rooted_dirt"] {
-            assert_eq!(fill(dirt, WATER, 250), Some(Fill { amount: 250, state: "minecraft:mud".into() }), "{dirt}");
+        for dirt in [
+            "minecraft:dirt",
+            "minecraft:coarse_dirt",
+            "minecraft:rooted_dirt",
+        ] {
+            assert_eq!(
+                fill(dirt, WATER, 250),
+                Some(Fill {
+                    amount: 250,
+                    state: "minecraft:mud".into()
+                }),
+                "{dirt}"
+            );
             assert_eq!(fill(dirt, WATER, 249), None);
             assert_eq!(fill(dirt, LAVA, 1000), None);
         }
-        assert_eq!(fill("minecraft:grass_block[snowy=false]", WATER, 1000), None);
+        assert_eq!(
+            fill("minecraft:grass_block[snowy=false]", WATER, 1000),
+            None
+        );
     }
 
     #[test]
     fn farmland_takes_a_tenth_of_a_bucket_a_step_up_to_seven() {
         assert_eq!(
             fill("minecraft:farmland[moisture=3]", WATER, 100),
-            Some(Fill { amount: 100, state: "minecraft:farmland[moisture=4]".into() })
+            Some(Fill {
+                amount: 100,
+                state: "minecraft:farmland[moisture=4]".into()
+            })
         );
         assert_eq!(
             fill("minecraft:farmland[moisture=6]", WATER, 1000).map(|f| f.state),
@@ -104,7 +134,10 @@ mod tests {
     fn a_water_cauldron_takes_a_quarter_bucket_a_level_up_to_three() {
         assert_eq!(
             fill("minecraft:water_cauldron[level=1]", WATER, 250),
-            Some(Fill { amount: 250, state: "minecraft:water_cauldron[level=2]".into() })
+            Some(Fill {
+                amount: 250,
+                state: "minecraft:water_cauldron[level=2]".into()
+            })
         );
         assert_eq!(fill("minecraft:water_cauldron[level=3]", WATER, 1000), None);
         assert_eq!(fill("minecraft:water_cauldron[level=1]", WATER, 100), None);
@@ -114,12 +147,18 @@ mod tests {
     fn an_empty_cauldron_takes_water_by_the_quarter_and_lava_by_the_bucket() {
         assert_eq!(
             fill("minecraft:cauldron", WATER, 250),
-            Some(Fill { amount: 250, state: "minecraft:water_cauldron[level=1]".into() })
+            Some(Fill {
+                amount: 250,
+                state: "minecraft:water_cauldron[level=1]".into()
+            })
         );
         assert_eq!(fill("minecraft:cauldron", WATER, 249), None);
         assert_eq!(
             fill("minecraft:cauldron", LAVA, 1000),
-            Some(Fill { amount: 1000, state: "minecraft:lava_cauldron".into() })
+            Some(Fill {
+                amount: 1000,
+                state: "minecraft:lava_cauldron".into()
+            })
         );
         assert_eq!(fill("minecraft:cauldron", LAVA, 999), None);
         assert_eq!(fill("minecraft:cauldron", "create:honey", 1000), None);

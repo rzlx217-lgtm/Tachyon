@@ -341,9 +341,9 @@ pub(super) fn add_all(stacks: &mut Vec<Held>, made: &[Held]) {
 /// exist) at `[0]`, followed by the first output if present.
 pub(super) fn remote_millstone_takes(shown: &[(String, u32)], grinds: Option<&str>) -> bool {
     if let Some(item) = grinds {
-        shown.first().is_none_or(|(it, amt)| {
-            it.is_empty() || (it == item && *amt < INPUT_MAX)
-        })
+        shown
+            .first()
+            .is_none_or(|(it, amt)| it.is_empty() || (it == item && *amt < INPUT_MAX))
     } else {
         !shown.is_empty()
     }
@@ -489,7 +489,10 @@ mod tests {
         };
         m.give_back(sheet.clone(), false);
         assert_eq!(m.take_one(false).unwrap().0.item, "x:sheet");
-        assert_eq!(m.take_one(true).unwrap(), (Held { count: 1, ..sheet }, false));
+        assert_eq!(
+            m.take_one(true).unwrap(),
+            (Held { count: 1, ..sheet }, false)
+        );
         let (ingot, input) = m.take_one(true).unwrap();
         assert_eq!((ingot.item.as_str(), input), ("minecraft:iron_ingot", true));
         assert_eq!(m.input.as_ref().unwrap().count, 1);
@@ -524,16 +527,25 @@ mod tests {
         assert!(!remote_millstone_takes(&[], None));
 
         let partial = vec![("minecraft:cobblestone".to_owned(), 10)];
-        assert!(remote_millstone_takes(&partial, Some("minecraft:cobblestone")));
+        assert!(remote_millstone_takes(
+            &partial,
+            Some("minecraft:cobblestone")
+        ));
         assert!(!remote_millstone_takes(&partial, Some("minecraft:wheat")));
         assert!(remote_millstone_takes(&partial, None));
 
         let full = vec![("minecraft:cobblestone".to_owned(), INPUT_MAX)];
-        assert!(!remote_millstone_takes(&full, Some("minecraft:cobblestone")));
+        assert!(!remote_millstone_takes(
+            &full,
+            Some("minecraft:cobblestone")
+        ));
         assert!(remote_millstone_takes(&full, None));
 
         let outputs_only = vec![(String::new(), 0), ("minecraft:gravel".to_owned(), 3)];
-        assert!(remote_millstone_takes(&outputs_only, Some("minecraft:cobblestone")));
+        assert!(remote_millstone_takes(
+            &outputs_only,
+            Some("minecraft:cobblestone")
+        ));
         assert!(remote_millstone_takes(&outputs_only, None));
     }
 }

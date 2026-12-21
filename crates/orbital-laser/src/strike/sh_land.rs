@@ -47,69 +47,69 @@ pub(super) enum Class {
 pub(super) const TINT_GRASS: u8 = 1 << 3;
 pub(super) const TINT_FOLIAGE: u8 = 2 << 3;
 pub(super) const MATS: [([u8; 3], [u8; 3], f32, u8); 63] = [
-    ([122, 112, 100], [122, 112, 100], 0.18, 0),             // 0 anything else
-    ([147, 147, 147], [134, 96, 67], 0.14, 4 | TINT_GRASS),  // 1 grass block
-    ([134, 96, 67], [134, 96, 67], 0.18, 0),                 // 2 dirt
-    ([119, 85, 59], [119, 85, 59], 0.22, 0),                 // 3 coarse dirt
-    ([91, 63, 24], [134, 96, 67], 0.16, 4),                  // 4 podzol
-    ([144, 103, 76], [144, 103, 76], 0.18, 0),               // 5 rooted dirt
-    ([60, 57, 60], [60, 57, 60], 0.12, 0),                   // 6 mud
-    ([148, 121, 65], [134, 96, 67], 0.07, 4),                // 7 dirt path
-    ([90, 50, 22], [134, 96, 67], 0.16, 4),                  // 8 farmland
-    ([111, 98, 101], [134, 96, 67], 0.07, 4),                // 9 mycelium
-    ([249, 254, 254], [240, 247, 249], 0.02, 0),             // 10 snow
-    ([145, 183, 253], [145, 183, 253], 0.05, 0),             // 11 ice
-    ([125, 125, 125], [125, 125, 125], 0.09, 0),             // 12 stone
-    ([127, 127, 127], [127, 127, 127], 0.23, 0),             // 13 cobblestone
-    ([136, 136, 136], [136, 136, 136], 0.12, 0),             // 14 andesite
-    ([188, 188, 188], [188, 188, 188], 0.18, 0),             // 15 diorite
-    ([149, 103, 85], [149, 103, 85], 0.18, 0),               // 16 granite
-    ([108, 109, 102], [108, 109, 102], 0.19, 0),             // 17 tuff
-    ([80, 80, 82], [80, 80, 82], 0.26, 0),                   // 18 deepslate
-    ([223, 224, 220], [223, 224, 220], 0.09, 0),             // 19 calcite
-    ([131, 127, 126], [131, 127, 126], 0.13, 0),             // 20 gravel
-    ([219, 207, 163], [219, 207, 163], 0.05, 0),             // 21 sand
-    ([190, 102, 33], [190, 102, 33], 0.06, 0),               // 22 red sand
-    ([160, 166, 179], [160, 166, 179], 0.04, 0),             // 23 clay
-    ([152, 94, 67], [152, 94, 67], 0.05, 0),                 // 24 terracotta
-    ([46, 84, 182], [46, 84, 182], 0.1, 3),                  // 25 water
-    ([216, 104, 26], [216, 104, 26], 0.19, 0),               // 26 lava
-    ([89, 109, 45], [89, 109, 45], 0.15, 0),                 // 27 moss
-    ([151, 121, 73], [109, 85, 50], 0.24, 2),                // 28 oak log
-    ([108, 80, 46], [58, 37, 16], 0.2, 2),                   // 29 spruce log
-    ([193, 179, 135], [216, 215, 210], 0.25, 2),             // 30 birch log
-    ([67, 45, 22], [60, 46, 26], 0.18, 2),                   // 31 dark oak log
-    ([149, 109, 70], [85, 67, 25], 0.19, 2),                 // 32 other logs (jungle's)
+    ([122, 112, 100], [122, 112, 100], 0.18, 0), // 0 anything else
+    ([147, 147, 147], [134, 96, 67], 0.14, 4 | TINT_GRASS), // 1 grass block
+    ([134, 96, 67], [134, 96, 67], 0.18, 0),     // 2 dirt
+    ([119, 85, 59], [119, 85, 59], 0.22, 0),     // 3 coarse dirt
+    ([91, 63, 24], [134, 96, 67], 0.16, 4),      // 4 podzol
+    ([144, 103, 76], [144, 103, 76], 0.18, 0),   // 5 rooted dirt
+    ([60, 57, 60], [60, 57, 60], 0.12, 0),       // 6 mud
+    ([148, 121, 65], [134, 96, 67], 0.07, 4),    // 7 dirt path
+    ([90, 50, 22], [134, 96, 67], 0.16, 4),      // 8 farmland
+    ([111, 98, 101], [134, 96, 67], 0.07, 4),    // 9 mycelium
+    ([249, 254, 254], [240, 247, 249], 0.02, 0), // 10 snow
+    ([145, 183, 253], [145, 183, 253], 0.05, 0), // 11 ice
+    ([125, 125, 125], [125, 125, 125], 0.09, 0), // 12 stone
+    ([127, 127, 127], [127, 127, 127], 0.23, 0), // 13 cobblestone
+    ([136, 136, 136], [136, 136, 136], 0.12, 0), // 14 andesite
+    ([188, 188, 188], [188, 188, 188], 0.18, 0), // 15 diorite
+    ([149, 103, 85], [149, 103, 85], 0.18, 0),   // 16 granite
+    ([108, 109, 102], [108, 109, 102], 0.19, 0), // 17 tuff
+    ([80, 80, 82], [80, 80, 82], 0.26, 0),       // 18 deepslate
+    ([223, 224, 220], [223, 224, 220], 0.09, 0), // 19 calcite
+    ([131, 127, 126], [131, 127, 126], 0.13, 0), // 20 gravel
+    ([219, 207, 163], [219, 207, 163], 0.05, 0), // 21 sand
+    ([190, 102, 33], [190, 102, 33], 0.06, 0),   // 22 red sand
+    ([160, 166, 179], [160, 166, 179], 0.04, 0), // 23 clay
+    ([152, 94, 67], [152, 94, 67], 0.05, 0),     // 24 terracotta
+    ([46, 84, 182], [46, 84, 182], 0.1, 3),      // 25 water
+    ([216, 104, 26], [216, 104, 26], 0.19, 0),   // 26 lava
+    ([89, 109, 45], [89, 109, 45], 0.15, 0),     // 27 moss
+    ([151, 121, 73], [109, 85, 50], 0.24, 2),    // 28 oak log
+    ([108, 80, 46], [58, 37, 16], 0.2, 2),       // 29 spruce log
+    ([193, 179, 135], [216, 215, 210], 0.25, 2), // 30 birch log
+    ([67, 45, 22], [60, 46, 26], 0.18, 2),       // 31 dark oak log
+    ([149, 109, 70], [85, 67, 25], 0.19, 2),     // 32 other logs (jungle's)
     ([144, 144, 144], [144, 144, 144], 0.22, 1 | TINT_FOLIAGE), // 33 oak leaves
-    ([48, 76, 48], [48, 76, 48], 0.27, 1),                   // 34 spruce leaves (#619961)
-    ([65, 85, 43], [65, 85, 43], 0.16, 1),                   // 35 birch leaves (#80a755)
+    ([48, 76, 48], [48, 76, 48], 0.27, 1),       // 34 spruce leaves (#619961)
+    ([65, 85, 43], [65, 85, 43], 0.16, 1),       // 35 birch leaves (#80a755)
     ([150, 150, 148], [150, 150, 148], 0.18, 1 | TINT_FOLIAGE), // 36 other tinted leaves
-    ([229, 172, 194], [229, 172, 194], 0.17, 1),             // 37 cherry leaves
-    ([162, 130, 78], [162, 130, 78], 0.19, 0),               // 38 oak planks
-    ([114, 84, 48], [114, 84, 48], 0.16, 0),                 // 39 dark planks
-    ([122, 121, 122], [122, 121, 122], 0.15, 0),             // 40 stone bricks
-    ([150, 97, 83], [150, 97, 83], 0.19, 0),                 // 41 bricks
-    ([175, 213, 219], [175, 213, 219], 0.12, 0),             // 42 glass
-    ([166, 136, 38], [166, 136, 38], 0.18, 0),               // 43 hay
-    ([85, 85, 85], [85, 85, 85], 0.4, 0),                    // 44 bedrock
-    ([42, 35, 40], [42, 35, 40], 0.3, 0),                    // 45 blackstone
-    ([73, 72, 77], [73, 72, 77], 0.22, 0),                   // 46 basalt
-    ([97, 38, 38], [97, 38, 38], 0.24, 0),                   // 47 netherrack
-    ([15, 10, 24], [15, 10, 24], 0.3, 0),                    // 48 obsidian
-    ([216, 203, 155], [216, 203, 155], 0.08, 0),             // 49 sandstone
-    ([186, 99, 29], [186, 99, 29], 0.12, 0),                 // 50 red sandstone
-    ([142, 106, 79], [142, 106, 79], 0.09, 0),               // 51 packed mud
-    ([158, 158, 158], [158, 158, 158], 0.11, 0),             // 52 smooth stone
-    ([110, 118, 94], [110, 118, 94], 0.21, 0),               // 53 mossy cobblestone
-    ([233, 236, 236], [233, 236, 236], 0.05, 0),             // 54 wool, concrete and the like
-    ([90, 114, 44], [90, 114, 44], 0.21, 1),                 // 55 azalea leaves
-    ([188, 86, 23], [188, 86, 23], 0.24, 1),                 // 56 orange poplar leaves
-    ([153, 44, 39], [153, 44, 39], 0.26, 1),                 // 57 red poplar leaves
-    ([214, 133, 40], [214, 133, 40], 0.23, 1),               // 58 yellow poplar leaves
-    ([116, 121, 114], [116, 121, 114], 0.26, 1),             // 59 pale oak leaves
-    ([136, 122, 110], [79, 60, 42], 0.2, 2),                 // 60 poplar log
-    ([198, 189, 187], [87, 77, 75], 0.25, 2),                // 61 pale oak log
-    ([185, 141, 137], [54, 33, 44], 0.24, 2),                // 62 cherry log
+    ([229, 172, 194], [229, 172, 194], 0.17, 1), // 37 cherry leaves
+    ([162, 130, 78], [162, 130, 78], 0.19, 0),   // 38 oak planks
+    ([114, 84, 48], [114, 84, 48], 0.16, 0),     // 39 dark planks
+    ([122, 121, 122], [122, 121, 122], 0.15, 0), // 40 stone bricks
+    ([150, 97, 83], [150, 97, 83], 0.19, 0),     // 41 bricks
+    ([175, 213, 219], [175, 213, 219], 0.12, 0), // 42 glass
+    ([166, 136, 38], [166, 136, 38], 0.18, 0),   // 43 hay
+    ([85, 85, 85], [85, 85, 85], 0.4, 0),        // 44 bedrock
+    ([42, 35, 40], [42, 35, 40], 0.3, 0),        // 45 blackstone
+    ([73, 72, 77], [73, 72, 77], 0.22, 0),       // 46 basalt
+    ([97, 38, 38], [97, 38, 38], 0.24, 0),       // 47 netherrack
+    ([15, 10, 24], [15, 10, 24], 0.3, 0),        // 48 obsidian
+    ([216, 203, 155], [216, 203, 155], 0.08, 0), // 49 sandstone
+    ([186, 99, 29], [186, 99, 29], 0.12, 0),     // 50 red sandstone
+    ([142, 106, 79], [142, 106, 79], 0.09, 0),   // 51 packed mud
+    ([158, 158, 158], [158, 158, 158], 0.11, 0), // 52 smooth stone
+    ([110, 118, 94], [110, 118, 94], 0.21, 0),   // 53 mossy cobblestone
+    ([233, 236, 236], [233, 236, 236], 0.05, 0), // 54 wool, concrete and the like
+    ([90, 114, 44], [90, 114, 44], 0.21, 1),     // 55 azalea leaves
+    ([188, 86, 23], [188, 86, 23], 0.24, 1),     // 56 orange poplar leaves
+    ([153, 44, 39], [153, 44, 39], 0.26, 1),     // 57 red poplar leaves
+    ([214, 133, 40], [214, 133, 40], 0.23, 1),   // 58 yellow poplar leaves
+    ([116, 121, 114], [116, 121, 114], 0.26, 1), // 59 pale oak leaves
+    ([136, 122, 110], [79, 60, 42], 0.2, 2),     // 60 poplar log
+    ([198, 189, 187], [87, 77, 75], 0.25, 2),    // 61 pale oak log
+    ([185, 141, 137], [54, 33, 44], 0.24, 2),    // 62 cherry log
 ];
 
 /// A block's material and class, by its name (`minecraft:snow`).
@@ -170,10 +170,46 @@ pub(super) fn material(name: &str) -> (u8, Class) {
     }
     // (what is too thin or small to show on a slab: plants, crops, carpets, torches, fences, doors, signs and the like)
     const THIN: [&str; 40] = [
-        "grass", "fern", "flower", "tulip", "orchid", "allium", "bluet", "daisy", "poppy", "dandelion", "cornflower",
-        "lily", "rose", "peony", "lilac", "bush", "sapling", "mushroom", "petals", "litter", "vine", "lichen", "carpet",
-        "torch", "lantern", "fence", "door", "sign", "rail", "button", "plate", "pane", "bars", "ladder", "wheat",
-        "carrots", "potatoes", "beetroots", "sugar_cane", "kelp",
+        "grass",
+        "fern",
+        "flower",
+        "tulip",
+        "orchid",
+        "allium",
+        "bluet",
+        "daisy",
+        "poppy",
+        "dandelion",
+        "cornflower",
+        "lily",
+        "rose",
+        "peony",
+        "lilac",
+        "bush",
+        "sapling",
+        "mushroom",
+        "petals",
+        "litter",
+        "vine",
+        "lichen",
+        "carpet",
+        "torch",
+        "lantern",
+        "fence",
+        "door",
+        "sign",
+        "rail",
+        "button",
+        "plate",
+        "pane",
+        "bars",
+        "ladder",
+        "wheat",
+        "carrots",
+        "potatoes",
+        "beetroots",
+        "sugar_cane",
+        "kelp",
     ];
     if has("leaves") {
         return (36, Leaves);
@@ -181,7 +217,13 @@ pub(super) fn material(name: &str) -> (u8, Class) {
     if ends("_log") || ends("_wood") || ends("_stem") || ends("_hyphae") {
         return (32, Log);
     }
-    if !n.ends_with("_block") && (THIN.iter().any(|t| has(t)) || n == "seagrass" || n == "tall_seagrass" || ends("_bed") || n == "bell") {
+    if !n.ends_with("_block")
+        && (THIN.iter().any(|t| has(t))
+            || n == "seagrass"
+            || n == "tall_seagrass"
+            || ends("_bed")
+            || n == "bell")
+    {
         return (0, Air);
     }
     let m = if has("ice") {
@@ -210,7 +252,14 @@ pub(super) fn material(name: &str) -> (u8, Class) {
         42
     } else if has("spruce") || has("dark_oak") || has("mangrove") {
         39
-    } else if has("planks") || has("oak") || has("birch") || has("jungle") || has("acacia") || has("bamboo") || has("cherry") {
+    } else if has("planks")
+        || has("oak")
+        || has("birch")
+        || has("jungle")
+        || has("acacia")
+        || has("bamboo")
+        || has("cherry")
+    {
         38
     } else if has("ore") || has("stone") {
         12
@@ -233,8 +282,18 @@ pub(super) fn material(name: &str) -> (u8, Class) {
 pub(super) fn mat_words() -> Vec<u32> {
     let mut w = Vec::with_capacity(MATS.len() * 2);
     for (top, side, var, kind) in MATS {
-        w.push(u32::from(top[0]) | u32::from(top[1]) << 8 | u32::from(top[2]) << 16 | u32::from(kind) << 24);
-        w.push(u32::from(side[0]) | u32::from(side[1]) << 8 | u32::from(side[2]) << 16 | ((var * 255.0) as u32) << 24);
+        w.push(
+            u32::from(top[0])
+                | u32::from(top[1]) << 8
+                | u32::from(top[2]) << 16
+                | u32::from(kind) << 24,
+        );
+        w.push(
+            u32::from(side[0])
+                | u32::from(side[1]) << 8
+                | u32::from(side[2]) << 16
+                | ((var * 255.0) as u32) << 24,
+        );
     }
     w
 }
@@ -282,7 +341,12 @@ impl ColInfo {
     pub fn words(&self, slab: Option<usize>) -> [u32; 3] {
         let h = (self.h.clamp(-256, 255) + 256) as u32;
         let s = slab.map_or(0, |k| (k as u32 + 1).min(511));
-        let a = h | u32::from(self.top & 63) << 9 | u32::from(self.under & 63) << 15 | s << 21 | u32::from(self.snow) << 30 | 1 << 31;
+        let a = h
+            | u32::from(self.top & 63) << 9
+            | u32::from(self.under & 63) << 15
+            | s << 21
+            | u32::from(self.snow) << 30
+            | 1 << 31;
         let b = u32::from(self.deep & 63)
             | u32::from(self.log & 63) << 6
             | u32::from(self.log_top.min(15)) << 12
@@ -334,14 +398,23 @@ impl ColInfo {
 /// A column worked out from its blocks (`stack`, bottom first, its top `base`: one above its highest block that is not
 /// air; `below` of them under it), each block's material and class given by `mats`, `gy` the target's ground: none for
 /// one with nothing in it.
-pub(super) fn col_info(stack: &[u16], base: i32, below: i32, mats: &[(u8, Class)], gy: i32) -> Option<ColInfo> {
+pub(super) fn col_info(
+    stack: &[u16],
+    base: i32,
+    below: i32,
+    mats: &[(u8, Class)],
+    gy: i32,
+) -> Option<ColInfo> {
     let y0 = base - below;
     let mut c = ColInfo::default();
     let (mut leaf_lo, mut leaf_hi, mut log_hi) = (i32::MAX, i32::MIN, i32::MIN);
     let mut snow = false;
     let mut ground = None;
     for i in (0..stack.len()).rev() {
-        let (m, class) = mats.get(stack[i] as usize).copied().unwrap_or((0, Class::Ground));
+        let (m, class) = mats
+            .get(stack[i] as usize)
+            .copied()
+            .unwrap_or((0, Class::Ground));
         let y = y0 + i as i32;
         match class {
             Class::Air => {}
@@ -373,8 +446,16 @@ pub(super) fn col_info(stack: &[u16], base: i32, below: i32, mats: &[(u8, Class)
         }
     };
     let gyb = y0 + gi as i32;
-    let mat = |i: usize| mats.get(stack[i] as usize).filter(|m| m.1 == Class::Ground).map_or(0, |m| m.0);
-    c.top = if ground.is_some() { mat(gi) } else { c.log.max(c.leaf) };
+    let mat = |i: usize| {
+        mats.get(stack[i] as usize)
+            .filter(|m| m.1 == Class::Ground)
+            .map_or(0, |m| m.0)
+    };
+    c.top = if ground.is_some() {
+        mat(gi)
+    } else {
+        c.log.max(c.leaf)
+    };
     c.under = if gi >= 1 { mat(gi - 1) } else { c.top };
     c.deep = if gi >= 4 { mat(gi - 4) } else { c.under };
     if c.under == 0 {
@@ -385,7 +466,10 @@ pub(super) fn col_info(stack: &[u16], base: i32, below: i32, mats: &[(u8, Class)
     }
     c.h = gyb + 1 - gy;
     // (snow lying on the ground block; snow on leaves alone is left to them)
-    c.snow = snow && stack.get(gi + 1).is_some_and(|&b| mats.get(b as usize).is_some_and(|m| m.1 == Class::Snow));
+    c.snow = snow
+        && stack
+            .get(gi + 1)
+            .is_some_and(|&b| mats.get(b as usize).is_some_and(|m| m.1 == Class::Snow));
     if c.log > 0 {
         c.log_top = (log_hi - gyb).clamp(1, 15) as u8;
     }
@@ -428,11 +512,14 @@ impl Land {
     /// Column (x, z)'s index in the square round the target (bx, bz), if it is in it.
     pub fn index(bx: i32, bz: i32, x: i32, z: i32) -> Option<usize> {
         let (i, k) = (x - bx + SH_G, z - bz + SH_G);
-        (i >= 0 && k >= 0 && (i as usize) < SH_GW && (k as usize) < SH_GW).then(|| k as usize * SH_GW + i as usize)
+        (i >= 0 && k >= 0 && (i as usize) < SH_GW && (k as usize) < SH_GW)
+            .then(|| k as usize * SH_GW + i as usize)
     }
     /// Column (x, z)'s top, if it was read.
     pub fn top_at(&self, bx: i32, bz: i32, x: i32, z: i32) -> Option<i32> {
-        Land::index(bx, bz, x, z).map(|i| self.top[i]).filter(|t| *t != i32::MIN)
+        Land::index(bx, bz, x, z)
+            .map(|i| self.top[i])
+            .filter(|t| *t != i32::MIN)
     }
     /// Column (x, z)'s ground (one above its highest ground block), if it was read.
     pub fn ground_at(&self, bx: i32, bz: i32, x: i32, z: i32, gy: i32) -> Option<i32> {
@@ -441,8 +528,19 @@ impl Land {
         (a >> 31 == 1).then(|| (a & 511) as i32 - 256 + gy)
     }
     /// Column (x, z), worked out: kept, and counted into its slab's bounds.
-    pub fn put(&mut self, bx: i32, bz: i32, x: i32, z: i32, top: i32, c: Option<ColInfo>, slab: Option<usize>) {
-        let Some(i) = Land::index(bx, bz, x, z) else { return };
+    pub fn put(
+        &mut self,
+        bx: i32,
+        bz: i32,
+        x: i32,
+        z: i32,
+        top: i32,
+        c: Option<ColInfo>,
+        slab: Option<usize>,
+    ) {
+        let Some(i) = Land::index(bx, bz, x, z) else {
+            return;
+        };
         self.top[i] = top;
         let Some(c) = c else { return };
         let w = c.words(slab);
@@ -464,7 +562,8 @@ impl Land {
 /// (ground left standing: the pass lights the slabs as it sees that lit).
 pub(super) fn read_columns(g: &ShGeo, bx: i32, bz: i32, k0: usize, k1: usize) -> Vec<(i32, i32)> {
     const IN2: f64 = (super::sinkhole::SH_R * 0.84) * (super::sinkhole::SH_R * 0.84);
-    const OUT2: f64 = (super::sinkhole::SH_R * 1.16 + READ_PAST) * (super::sinkhole::SH_R * 1.16 + READ_PAST);
+    const OUT2: f64 =
+        (super::sinkhole::SH_R * 1.16 + READ_PAST) * (super::sinkhole::SH_R * 1.16 + READ_PAST);
     let mut out = Vec::new();
     for k in k0..k1.min(SH_GW) {
         let z = bz - SH_G + k as i32;
@@ -489,7 +588,17 @@ pub(super) fn read_columns(g: &ShGeo, bx: i32, bz: i32, k0: usize, k1: usize) ->
 /// Answer `a`'s columns from `start` on, up to PER_TICK of them, worked out into `land`; where it got to.
 /// `retry`: the answer to asking again for columns missing before.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn work(land: &mut Land, g: &ShGeo, a: &crate::columns::Answer, mats: &[(u8, Class)], bx: i32, gy: i32, bz: i32, start: usize, retry: bool) -> usize {
+pub(super) fn work(
+    land: &mut Land,
+    g: &ShGeo,
+    a: &crate::columns::Answer,
+    mats: &[(u8, Class)],
+    bx: i32,
+    gy: i32,
+    bz: i32,
+    start: usize,
+    retry: bool,
+) -> usize {
     let end = (start + PER_TICK).min(a.columns.len());
     for i in start..end {
         let (x, z) = a.columns[i];
@@ -562,7 +671,10 @@ mod tests {
         assert_eq!(material("minecraft:oak_fence").1, Class::Air);
         assert_eq!(material("minecraft:jungle_leaves"), (36, Class::Leaves));
         assert_eq!(material("minecraft:stripped_spruce_log"), (32, Class::Log));
-        assert_eq!(material("minecraft:cobblestone_stairs"), (13, Class::Ground));
+        assert_eq!(
+            material("minecraft:cobblestone_stairs"),
+            (13, Class::Ground)
+        );
         assert_eq!(material("minecraft:iron_ore"), (12, Class::Ground));
         assert_eq!(material("minecraft:grass_block"), (1, Class::Ground));
         assert_eq!(material("minecraft:moss_carpet").1, Class::Air);
@@ -573,14 +685,26 @@ mod tests {
         assert_eq!(rgb888(rgb565(0xDF6827)) >> 19, 0xDF6827 >> 19);
         // (snow white, stone grey, leaves green, logs brown)
         assert!(MATS[10].0.iter().all(|c| *c > 230));
-        assert!(MATS[34].0[1] > MATS[34].0[0] && MATS[34].0[1] > MATS[34].0[2] && MATS[33].3 & TINT_FOLIAGE != 0);
+        assert!(
+            MATS[34].0[1] > MATS[34].0[0]
+                && MATS[34].0[1] > MATS[34].0[2]
+                && MATS[33].3 & TINT_FOLIAGE != 0
+        );
         assert!(MATS[28].1[0] > MATS[28].1[2]);
     }
 
     #[test]
     fn a_column_round_trips() {
         // snow on a grass block over dirt over stone, a spruce standing on it: its trunk 6 up, leaves from 3 to 9 up
-        let names = ["minecraft:air", "minecraft:stone", "minecraft:dirt", "minecraft:grass_block", "minecraft:snow", "minecraft:spruce_log", "minecraft:spruce_leaves"];
+        let names = [
+            "minecraft:air",
+            "minecraft:stone",
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:snow",
+            "minecraft:spruce_log",
+            "minecraft:spruce_leaves",
+        ];
         let m = mats(&names);
         let mut stack = vec![1u16; 25];
         // (bottom first: y = base - 24 + i; the ground block at i 12)
@@ -635,6 +759,9 @@ mod tests {
         let c3 = col_info(&s3, 70, 24, &wm, 64).unwrap();
         assert!(c3.wet && c3.top == 21);
         assert_eq!(c3.h, 70 - 24 + 17 + 1 - 64);
-        assert_eq!(ColInfo::from_words(c3.words(Some(3))).unwrap(), (c3, Some(3)));
+        assert_eq!(
+            ColInfo::from_words(c3.words(Some(3))).unwrap(),
+            (c3, Some(3))
+        );
     }
 }

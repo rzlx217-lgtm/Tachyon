@@ -40,15 +40,22 @@ impl Adapter<'_> {
 // --- particles -----------------------------------------------------------------------------------------------
 
 /// The new API issues a particle key at registration only; `register_particles` asks for the ones the glue uses.
-static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> = LazyLock::new(Mutex::default);
+static PARTICLE_KEYS: LazyLock<Mutex<HashMap<&'static str, mod_api::ParticleKey>>> =
+    LazyLock::new(Mutex::default);
 
 const PARTICLE_IDS: [(ParticleType, &str); 15] = [
     (ParticleType::LargeSmoke, "minecraft:large_smoke"),
     (ParticleType::HappyVillager, "minecraft:happy_villager"),
     (ParticleType::Dust, "minecraft:dust"),
     (ParticleType::Smoke, "minecraft:smoke"),
-    (ParticleType::CampfireCosySmoke, "minecraft:campfire_cosy_smoke"),
-    (ParticleType::CampfireSignalSmoke, "minecraft:campfire_signal_smoke"),
+    (
+        ParticleType::CampfireCosySmoke,
+        "minecraft:campfire_cosy_smoke",
+    ),
+    (
+        ParticleType::CampfireSignalSmoke,
+        "minecraft:campfire_signal_smoke",
+    ),
     (ParticleType::Soul, "minecraft:soul"),
     (ParticleType::Flame, "minecraft:flame"),
     (ParticleType::Block, "minecraft:block"),
@@ -75,25 +82,42 @@ pub(super) fn particle_new(options: &ParticleOptions) -> Option<mod_api::Particl
         return None;
     };
     Some(match options.ty {
-        ParticleType::Dust => mod_api::ParticleOptions::dust(key, [options.color[0], options.color[1], options.color[2]], options.scale),
+        ParticleType::Dust => mod_api::ParticleOptions::dust(
+            key,
+            [options.color[0], options.color[1], options.color[2]],
+            options.scale,
+        ),
         _ => mod_api::ParticleOptions::simple(key),
     })
 }
 
 /// `ClientLevel.addParticle` of one plain particle of the glue's kind, for a client hook that holds a `ClientHost`.
-pub fn add_client_particle(host: &mut dyn mod_api::ClientHost, ty: ParticleType, at: [f64; 3], velocity: [f64; 3]) -> bool {
-    let Some(options) = particle_new(&ParticleOptions::simple(ty)) else { return false };
+pub fn add_client_particle(
+    host: &mut dyn mod_api::ClientHost,
+    ty: ParticleType,
+    at: [f64; 3],
+    velocity: [f64; 3],
+) -> bool {
+    let Some(options) = particle_new(&ParticleOptions::simple(ty)) else {
+        return false;
+    };
     let added = host.add_particle(&options, at, velocity);
-    super::fx_stats::bump(if added { &super::fx_stats::CLIENT_TRUE } else { &super::fx_stats::CLIENT_FALSE });
+    super::fx_stats::bump(if added {
+        &super::fx_stats::CLIENT_TRUE
+    } else {
+        &super::fx_stats::CLIENT_FALSE
+    });
     added
 }
 
 pub(super) fn sound_source(index: usize) -> mod_api::SoundSource {
     use mod_api::SoundSource::*;
-    [Master, Music, Records, Weather, Blocks, Hostile, Neutral, Players, Ambient, Voice, Ui]
-        .get(index)
-        .copied()
-        .unwrap_or(Blocks)
+    [
+        Master, Music, Records, Weather, Blocks, Hostile, Neutral, Players, Ambient, Voice, Ui,
+    ]
+    .get(index)
+    .copied()
+    .unwrap_or(Blocks)
 }
 
 // --- stacks --------------------------------------------------------------------------------------------------
@@ -129,7 +153,9 @@ fn main_slots(host: &dyn mod_api::Host, player: PlayerRef) -> Vec<(u32, ItemStac
 
 /// How many of `stack` (whatever its count) the main inventory has room for.
 pub(super) fn room_for(host: &dyn mod_api::Host, player: PlayerRef, stack: &ItemStack) -> u32 {
-    let Some(limit) = max_stack(host, &stack.item) else { return 0 };
+    let Some(limit) = max_stack(host, &stack.item) else {
+        return 0;
+    };
     let limit = if stack.damage > 0 { 1 } else { limit };
     let held = main_slots(host, player);
     let mut room = 0;
@@ -149,8 +175,14 @@ pub(super) fn give(host: &mut dyn ServerHost, player: PlayerRef, stack: &ItemSta
     if gave == 0 {
         return 0;
     }
-    let Some(new) = events::stack_new(&*host, &stack.with_count(gave)) else { return 0 };
-    if player.give_stack(host, new).is_ok() { gave } else { 0 }
+    let Some(new) = events::stack_new(&*host, &stack.with_count(gave)) else {
+        return 0;
+    };
+    if player.give_stack(host, new).is_ok() {
+        gave
+    } else {
+        0
+    }
 }
 
 /// Takes up to `count` plain `item` from the player, the selected slot first.
@@ -168,7 +200,11 @@ pub(super) fn take(host: &mut dyn ServerHost, player: PlayerRef, item: &str, cou
         }
         let take = stack.count.min(count - taken);
         let left = stack.with_count(stack.count - take);
-        let new = if left.count == 0 { None } else { events::stack_new(&*host, &left) };
+        let new = if left.count == 0 {
+            None
+        } else {
+            events::stack_new(&*host, &left)
+        };
         if player.set_inventory_slot(host, slot, new).is_ok() {
             taken += take;
         }
@@ -189,10 +225,15 @@ pub(super) fn player_view(host: &dyn mod_api::Host, player: PlayerRef) -> Native
         uuid: player.uuid(),
         name: player.name(host).unwrap_or_default(),
         permission: player.permission_level(host).unwrap_or(0),
-        dimension: player.dimension(host).map(|id| id.to_string()).unwrap_or_else(|| host.dimension().to_owned()),
+        dimension: player
+            .dimension(host)
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| host.dimension().to_owned()),
         position: entity.position(host).unwrap_or([0.0; 3]),
         game_mode: player.game_mode(host).map_or(0, |mode| mode as i32),
-        health: living.and_then(|living| living.health(host)).unwrap_or(20.0),
+        health: living
+            .and_then(|living| living.health(host))
+            .unwrap_or(20.0),
         yaw,
         pitch,
         entity_id: entity.id() as i32,
@@ -213,10 +254,16 @@ pub(super) fn player_view(host: &dyn mod_api::Host, player: PlayerRef) -> Native
         nickname: None,
         hidden: None,
         fake: player.is_fake(host).unwrap_or(false),
-        using_item: living.and_then(|living| living.item_use_remaining(host)).is_some_and(|ticks| ticks > 0),
-        blocking: living.and_then(|living| living.is_blocking(host)).unwrap_or(false),
+        using_item: living
+            .and_then(|living| living.item_use_remaining(host))
+            .is_some_and(|ticks| ticks > 0),
+        blocking: living
+            .and_then(|living| living.is_blocking(host))
+            .unwrap_or(false),
         sprinting: entity.is_sprinting(host).unwrap_or(false),
-        gliding: living.and_then(|living| living.is_gliding(host)).unwrap_or(false),
+        gliding: living
+            .and_then(|living| living.is_gliding(host))
+            .unwrap_or(false),
     }
 }
 
@@ -235,8 +282,13 @@ pub(super) fn recipes(host: &dyn mod_api::Host, kind: &str) -> &'static [CustomR
             return list;
         }
     }
-    let list: Vec<CustomRecipe> =
-        fresh.iter().map(|recipe| CustomRecipe { id: recipe.id.clone(), json: recipe.json.clone() }).collect();
+    let list: Vec<CustomRecipe> = fresh
+        .iter()
+        .map(|recipe| CustomRecipe {
+            id: recipe.id.clone(),
+            json: recipe.json.clone(),
+        })
+        .collect();
     let list: &'static [CustomRecipe] = Box::leak(list.into_boxed_slice());
     table.insert(kind.to_owned(), (fresh, list));
     list
@@ -247,7 +299,9 @@ pub(super) fn recipes(host: &dyn mod_api::Host, kind: &str) -> &'static [CustomR
 /// The item slots of a mod block entity that declares a container (none for the others).
 pub(super) fn slots_of(host: &dyn mod_api::Host, entity: BlockEntityRef) -> Vec<Option<ItemStack>> {
     // Asking for a slot past the end answers with the slot count.
-    let Err(mod_api::BlockEntityItemError::SlotOutOfBounds { slots, .. }) = entity.item_slot(host, u32::MAX) else {
+    let Err(mod_api::BlockEntityItemError::SlotOutOfBounds { slots, .. }) =
+        entity.item_slot(host, u32::MAX)
+    else {
         return Vec::new();
     };
     (0..slots)
@@ -268,15 +322,20 @@ static RANDOMS: LazyLock<Mutex<HashMap<String, RandomPtr>>> = LazyLock::new(Mute
 
 /// A random of the mod's own per dimension, seeded once from the level's stream (the new API lends a copy of the
 /// level's stream through `with_random` only, not a borrow that outlives the call).
-pub(super) fn level_random(host: &mut dyn ServerHost, dimension: &str) -> Option<&'static mut LegacyRandom> {
+pub(super) fn level_random(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+) -> Option<&'static mut LegacyRandom> {
     let mut table = lock(&RANDOMS);
     if !table.contains_key(dimension) {
         let seed = host.level(dimension)?.random(&*host)?;
         let seed = i64::from_ne_bytes(seed.state().to_ne_bytes());
-        table.insert(dimension.to_owned(), RandomPtr(Box::leak(Box::new(LegacyRandom::new(seed)))));
+        table.insert(
+            dimension.to_owned(),
+            RandomPtr(Box::leak(Box::new(LegacyRandom::new(seed)))),
+        );
     }
     let ptr = table.get(dimension)?.0;
     // SAFETY: leaked once, never freed; one thread draws.
     Some(unsafe { &mut *ptr })
 }
-

@@ -28,26 +28,26 @@
 //! by a hand: a change of speed never assembles or sets it down), and it refuses a structure with
 //! fewer than `minimumWindmillSails` sails. Known differences are listed in `rules::windmill`.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::bearing as bearing_rules;
-use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
+use create_kinetics::rules::windmill as windmill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
-};
 
+use super::actor;
+use super::actor_draw;
 use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, RUNNING, SYNC_TIME,
 };
-use super::actor;
-use super::actor_draw;
 use super::portable_interface_motion as psi_motion;
-use create_kinetics::rules::actor::{Carrier, Structure};
 use crate::{kinetic, util};
+use create_kinetics::rules::actor::{Carrier, Structure};
 
 const MECHANICAL: &str = "create:mechanical_bearing";
 const WINDMILL: &str = windmill_rules::BEARING;
@@ -171,7 +171,9 @@ fn assemble(
     let assembled = assembled.and_then(|(anchor, found)| {
         // `BearingContraption.assemble`: a windmill needs its sails.
         if windmill && !found.blocks.is_empty() {
-            windmill_rules::check_sails(windmill_rules::count_sails(found.blocks.iter().map(|(_, s)| s)))?;
+            windmill_rules::check_sails(windmill_rules::count_sails(
+                found.blocks.iter().map(|(_, s)| s),
+            ))?;
         }
         Ok((anchor, found))
     });
@@ -195,7 +197,12 @@ fn assemble(
         [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]]
     });
     moving.sails = windmill_rules::count_sails(found.blocks.iter().map(|(_, s)| s));
-    engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
+    engine::remove_from_world(
+        host,
+        &moving,
+        &|local| add(local, anchor),
+        &mut |_, _, _| false,
+    );
     engine::set_live(&dimension, pos, moving.clone());
     entity
         .nbt
@@ -247,7 +254,8 @@ impl Hooks for Bearing {
         _: &mut dyn Host,
         event: &mut BlockEntityEvent<'_>,
     ) -> Option<(String, Compound)> {
-        is_bearing(event.block).then(|| (event.block.to_owned(), new_entity(event.block == WINDMILL)))
+        is_bearing(event.block)
+            .then(|| (event.block.to_owned(), new_entity(event.block == WINDMILL)))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
@@ -276,8 +284,10 @@ impl Hooks for Bearing {
             } else {
                 0
             };
-            let rotation =
-                windmill_rules::Rotation::from_value(util::int(&event.entity.nbt, windmill_rules::DIRECTION_KEY));
+            let rotation = windmill_rules::Rotation::from_value(util::int(
+                &event.entity.nbt,
+                windmill_rules::DIRECTION_KEY,
+            ));
             Node {
                 generated: windmill_rules::generated_speed(running, sails, rotation),
                 capacity: windmill_rules::CAPACITY,
@@ -304,7 +314,12 @@ impl Hooks for Bearing {
         // one from here.
         if changed {
             if state.running {
-                let angle = angle_at(state.angle, state.time, psi_motion::moving_rpm(entity, previous), now as f64);
+                let angle = angle_at(
+                    state.angle,
+                    state.time,
+                    psi_motion::moving_rpm(entity, previous),
+                    now as f64,
+                );
                 util::set_float(&mut entity.nbt, ANGLE, angle);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.angle = angle;
@@ -322,7 +337,12 @@ impl Hooks for Bearing {
 
         // A click on a running bearing sets it down (`MechanicalBearingBlock.useItemOn`).
         if state.running && state.disassemble {
-            let angle = angle_at(state.angle, state.time, psi_motion::moving_rpm(entity, rpm), now as f64);
+            let angle = angle_at(
+                state.angle,
+                state.time,
+                psi_motion::moving_rpm(entity, rpm),
+                now as f64,
+            );
             set_down(host, pos, &entity.nbt.clone(), facing, angle);
             stop(entity, now);
             host.block_entity_sync(pos);
@@ -357,9 +377,21 @@ impl Hooks for Bearing {
                 let held = psi_motion::is_stalled(&entity.nbt);
                 let spin = psi_motion::moving_rpm(entity, rpm);
                 let angle = |t: f64| f64::from(angle_at(state.angle, state.time, spin, t));
-                let pose = psi_motion::Pose::Turning { anchor: live.moving.anchor, axis: facing.axis(), angle: &angle };
+                let pose = psi_motion::Pose::Turning {
+                    anchor: live.moving.anchor,
+                    axis: facing.axis(),
+                    angle: &angle,
+                };
                 // The actors on the structure (drills, saws...) may stall it too (`tickActors`).
-                let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Other);
+                let acted = actor::tick(
+                    host,
+                    pos,
+                    entity,
+                    &pose,
+                    now,
+                    Carrier::Controlled,
+                    Structure::Other,
+                );
                 let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
                 if want != held {
                     let at = angle_at(state.angle, state.time, spin, now as f64);
@@ -372,7 +404,10 @@ impl Hooks for Bearing {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if !is_bearing(&entity.id) {
             return None;
@@ -388,7 +423,10 @@ impl Hooks for Bearing {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(
+            psi_motion::STALLED.into(),
+            psi_motion::tag_value(&entity.nbt),
+        );
         Some(tag)
     }
 
@@ -413,7 +451,10 @@ impl Hooks for Bearing {
         let parsed = engine::parsed(event.pos, event.entity);
         // The turn is the game's: `degrees * game_time + phase`, with the snapshot's angle
         // worked back to game time 0 (in f64, then reduced: an f32 phase would lose it).
-        let rate = f64::from(bearing_rules::convert_to_angular(psi_motion::moving_rpm(event.entity, rpm)));
+        let rate = f64::from(bearing_rules::convert_to_angular(psi_motion::moving_rpm(
+            event.entity,
+            rpm,
+        )));
         let turning = parsed.is_some() && rate != 0.0;
         let phase = if parsed.is_some() {
             (f64::from(state.angle) - rate * state.time as f64).rem_euclid(360.0) as f32
@@ -422,7 +463,11 @@ impl Hooks for Bearing {
         };
         // A Ponder scene's `rotateBearing` turns the top by itself (`rules::ponder_anim`).
         let scripted = crate::float(&event.entity.nbt, crate::ponder::ANIMATED);
-        let still_angle = if parsed.is_some() { state.angle } else { scripted.unwrap_or(0.0) };
+        let still_angle = if parsed.is_some() {
+            state.angle
+        } else {
+            scripted.unwrap_or(0.0)
+        };
         if turning {
             draw.spin(axis, CENTRE, rate as f32, phase);
         } else if still_angle != 0.0 {
@@ -450,7 +495,10 @@ impl Hooks for Bearing {
             actor_draw::set_motion(if psi_motion::is_stalled(&event.entity.nbt) {
                 actor_draw::Motion::Stalled
             } else {
-                actor_draw::Motion::Turn { axis: facing.axis(), radians: (rate as f32).to_radians() }
+                actor_draw::Motion::Turn {
+                    axis: facing.axis(),
+                    radians: (rate as f32).to_radians(),
+                }
             });
             engine::draw_blocks(host, draw, &parsed, base);
             draw.still();
@@ -513,13 +561,16 @@ impl Hooks for Bearing {
             };
             // The windmill's value box is on a side: the Wrench toggles the direction there.
             if block == WINDMILL
-                && windmill_rules::wrench(facing, clicked) == windmill_rules::Wrench::ToggleDirection
+                && windmill_rules::wrench(facing, clicked)
+                    == windmill_rules::Wrench::ToggleDirection
             {
                 let mut line = None;
                 host.change_mod_block_entity(pos, &mut |entity| {
                     let current = util::int(&entity.nbt, windmill_rules::DIRECTION_KEY);
                     let next = windmill_rules::Rotation::from_value(current).toggled();
-                    entity.nbt.insert(windmill_rules::DIRECTION_KEY.into(), Tag::Int(next.value()));
+                    entity
+                        .nbt
+                        .insert(windmill_rules::DIRECTION_KEY.into(), Tag::Int(next.value()));
                     line = Some(format!("Rotation Direction: {}", next.name()));
                 });
                 if let (Some(line), Some(player)) = (line, host.acting_player()) {
@@ -555,7 +606,10 @@ impl Hooks for Bearing {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         // Once a click: the off hand's turn would ask for the opposite (a bearing just set down

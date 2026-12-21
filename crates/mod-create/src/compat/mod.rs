@@ -23,13 +23,13 @@ include!("types_names.rs");
 pub mod adapter;
 mod host_services;
 pub use host_services::{add_client_particle, register_particles};
-pub mod events;
-pub mod items;
 pub mod client;
 pub mod containers;
-pub mod world;
+pub mod events;
+pub mod items;
 pub mod menu_input;
 pub mod recipe_lookup;
+pub mod world;
 pub use adapter::Adapter;
 
 use std::collections::BTreeSet;
@@ -47,20 +47,30 @@ pub fn guarded<R>(hook: &'static str, module: usize, fallback: R, call: impl FnO
     static ANY_BROKEN: AtomicBool = AtomicBool::new(false);
     static BROKEN: Mutex<BTreeSet<(&'static str, usize)>> = Mutex::new(BTreeSet::new());
     // Nothing has panicked yet: one atomic read per call.
-    if ANY_BROKEN.load(Ordering::Relaxed) && BROKEN.lock().unwrap_or_else(PoisonError::into_inner).contains(&(hook, module)) {
+    if ANY_BROKEN.load(Ordering::Relaxed)
+        && BROKEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&(hook, module))
+    {
         return fallback;
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
         Ok(answer) => answer,
         Err(payload) => {
-            BROKEN.lock().unwrap_or_else(PoisonError::into_inner).insert((hook, module));
+            BROKEN
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert((hook, module));
             ANY_BROKEN.store(true, Ordering::Relaxed);
             let message = payload
                 .downcast_ref::<&str>()
                 .map(|text| (*text).to_owned())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_default();
-            eprintln!("create: hook {hook} of module #{module} panicked and is skipped from now on: {message}");
+            eprintln!(
+                "create: hook {hook} of module #{module} panicked and is skipped from now on: {message}"
+            );
             fallback
         }
     }
@@ -71,7 +81,9 @@ pub fn guarded<R>(hook: &'static str, module: usize, fallback: R, call: impl FnO
 pub fn gap(name: &'static str) {
     let mut seen = GAPS_SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     if seen.insert(name) {
-        eprintln!("create: compat gap: Host::{name} has no match in the new API (neutral value returned)");
+        eprintln!(
+            "create: compat gap: Host::{name} has no match in the new API (neutral value returned)"
+        );
     }
 }
 
@@ -79,7 +91,12 @@ static GAPS_SEEN: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
 
 /// The gaps hit so far (a mod's `eprintln!` never reaches the game's log, so `/createdebug` shows them in chat).
 pub fn gaps_seen() -> Vec<&'static str> {
-    GAPS_SEEN.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().collect()
+    GAPS_SEEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .copied()
+        .collect()
 }
 
 /// Counters for the particle path, read by `/createdebug` (particles were never seen in game).
@@ -102,8 +119,16 @@ pub mod fx_stats {
         let r = |c: &AtomicU64| c.load(Ordering::Relaxed);
         format!(
             "fx: no_key {} client ok/false {}/{} send ok/false/no_level/no_server {}/{}/{}/{} burner ticks/no_heat/puffs {}/{}/{}",
-            r(&NO_KEY), r(&CLIENT_TRUE), r(&CLIENT_FALSE), r(&SEND_TRUE), r(&SEND_FALSE), r(&SEND_NO_LEVEL),
-            r(&SEND_NO_SERVER), r(&BURNER_TICKS), r(&BURNER_NO_HEAT), r(&BURNER_PUFFS)
+            r(&NO_KEY),
+            r(&CLIENT_TRUE),
+            r(&CLIENT_FALSE),
+            r(&SEND_TRUE),
+            r(&SEND_FALSE),
+            r(&SEND_NO_LEVEL),
+            r(&SEND_NO_SERVER),
+            r(&BURNER_TICKS),
+            r(&BURNER_NO_HEAT),
+            r(&BURNER_PUFFS)
         )
     }
 }

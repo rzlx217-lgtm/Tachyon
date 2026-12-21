@@ -32,14 +32,14 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::stockpile_switch::{self as rules, Kind, Level};
-use create_kinetics::{Dir, Pos};
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
     Compound, EquipmentSlot, Flow, Hooks, Host, IsSignalSourceEvent, LevelHost, ModBlockEntity,
     PlaceBlockEvent, RightClickBlockEvent, ServerTickEvent, ServerTickPhase,
     StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::stockpile_switch::{self as rules, Kind, Level};
+use create_kinetics::{Dir, Pos};
 
 use super::chute_inv::{self as inv, Filter};
 use super::content_observer_target::{self as target, SWITCH, Which};
@@ -74,7 +74,13 @@ fn flag(value: bool) -> Tag {
 
 fn new_entity() -> Compound {
     let mut nbt = Compound::new();
-    inv::write_filter(&mut nbt, &Filter { item: None, amount: Default::default() });
+    inv::write_filter(
+        &mut nbt,
+        &Filter {
+            item: None,
+            amount: Default::default(),
+        },
+    );
     nbt.insert(ON_ABOVE.into(), Tag::Int(rules::ON_ABOVE));
     nbt.insert(OFF_BELOW.into(), Tag::Int(rules::OFF_BELOW));
     nbt.insert(INVERTED.into(), flag(false));
@@ -118,10 +124,16 @@ fn read_level(host: &mut dyn Host, at: Pos, filter: &Filter) -> Option<(Level, K
         return None;
     }
     let (mut current, mut max) = (0, 0);
-    let kind = if slots.is_some() { Kind::Items } else { Kind::Fluids };
+    let kind = if slots.is_some() {
+        Kind::Items
+    } else {
+        Kind::Fluids
+    };
     if let Some(slots) = slots {
         for slot in &slots {
-            let size = slot.as_ref().map(|s| host.max_stack_size(&s.item).unwrap_or(64));
+            let size = slot
+                .as_ref()
+                .map(|s| host.max_stack_size(&s.item).unwrap_or(64));
             let space = rules::slot_space(size, 64);
             if space == 0 {
                 continue;
@@ -147,7 +159,14 @@ fn read_level(host: &mut dyn Host, at: Pos, filter: &Filter) -> Option<(Level, K
             }
         }
     }
-    Some((Level { min: 0, current, max }, kind))
+    Some((
+        Level {
+            min: 0,
+            current,
+            max,
+        },
+        kind,
+    ))
 }
 
 // --- the tick -----------------------------------------------------------------------------------------
@@ -167,7 +186,9 @@ fn update_power(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
 
 fn schedule(entity: &mut ModBlockEntity) {
     if int(&entity.nbt, POWER_DELAY) == 0 {
-        entity.nbt.insert(POWER_DELAY.into(), Tag::Int(rules::POWER_DELAY));
+        entity
+            .nbt
+            .insert(POWER_DELAY.into(), Tag::Int(rules::POWER_DELAY));
     }
 }
 
@@ -209,7 +230,11 @@ fn update_level(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
         int(&entity.nbt, ON_ABOVE),
         int(&entity.nbt, OFF_BELOW),
     );
-    for (key, value) in [(CURRENT, current), (CURRENT_MIN, level.min), (CURRENT_MAX, level.max)] {
+    for (key, value) in [
+        (CURRENT, current),
+        (CURRENT_MIN, level.min),
+        (CURRENT_MAX, level.max),
+    ] {
         if int(&entity.nbt, key) != value || !util::has(&entity.nbt, key) {
             entity.nbt.insert(key.into(), Tag::Int(value));
         }
@@ -237,7 +262,10 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // The level's scheduled tick.
     let delay = int(&event.entity.nbt, POWER_DELAY);
     if delay > 0 {
-        event.entity.nbt.insert(POWER_DELAY.into(), Tag::Int(delay - 1));
+        event
+            .entity
+            .nbt
+            .insert(POWER_DELAY.into(), Tag::Int(delay - 1));
         if delay == 1 {
             update_power(host, pos, event.entity);
         }
@@ -260,7 +288,11 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 fn status(nbt: &Compound, kind: Kind) -> String {
     let (on, off) = (int(nbt, ON_ABOVE), int(nbt, OFF_BELOW));
     let (current, max) = (int(nbt, CURRENT), int(nbt, CURRENT_MAX));
-    let invert = if util::boolean(nbt, INVERTED) { ", inverted" } else { "" };
+    let invert = if util::boolean(nbt, INVERTED) {
+        ", inverted"
+    } else {
+        ""
+    };
     let show = |value: i32| match kind {
         Kind::Fluids => format!("{} buckets", f64::from(value) / f64::from(rules::BUCKET)),
         _ => format!("{value} items"),
@@ -283,9 +315,13 @@ fn kind_at(host: &mut dyn Host, pos: Pos) -> (Kind, i32, i32) {
         return (Kind::Unsupported, 0, 0);
     };
     let (at, _) = target::target_pos(pos, tgt, facing);
-    let filter = host
-        .mod_block_entity(pos)
-        .map_or(Filter { item: None, amount: Default::default() }, |e| inv::filter_of(&e.nbt));
+    let filter = host.mod_block_entity(pos).map_or(
+        Filter {
+            item: None,
+            amount: Default::default(),
+        },
+        |e| inv::filter_of(&e.nbt),
+    );
     match read_level(host, at, &filter) {
         Some((level, kind)) => (kind, level.min, level.max),
         None => (Kind::Unsupported, 0, 0),
@@ -354,7 +390,10 @@ impl Hooks for Switches {
 
     /// Prunes the switches that stopped ticking (their chunk unloaded, or the block went).
     fn server_tick(&self, _: &mut dyn Host, event: &mut ServerTickEvent<'_>) {
-        if let ServerTickPhase::ServerTickStart { world_running: true } = event.phase {
+        if let ServerTickPhase::ServerTickStart {
+            world_running: true,
+        } = event.phase
+        {
             let now = NOW.fetch_add(1, Ordering::Relaxed) + 1;
             if let Ok(mut table) = SIGNALS.lock() {
                 table.retain(|_, (_, seen)| now - *seen < MAX_AGE);
@@ -404,14 +443,20 @@ impl Hooks for Switches {
             return Flow::Continue;
         }
         let held = host.player_equipment(player.uuid, EquipmentSlot::MainHand);
-        if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
+        if held
+            .as_ref()
+            .is_some_and(|stack| &*stack.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         // A click reaches `right_click_block` for each hand, and a step must happen once.
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        if held.as_ref().is_some_and(|stack| &*stack.item == REDSTONE_TORCH) {
+        if held
+            .as_ref()
+            .is_some_and(|stack| &*stack.item == REDSTONE_TORCH)
+        {
             invert(host, pos);
         } else {
             step(host, pos);
@@ -431,7 +476,9 @@ impl Hooks for Switches {
                 .lock()
                 .ok()
                 .and_then(|table| {
-                    table.get(&(signal::level_index(event.dimension), at)).map(|&(on, _)| on)
+                    table
+                        .get(&(signal::level_index(event.dimension), at))
+                        .map(|&(on, _)| on)
                 })
                 .unwrap_or(false);
             event.signal = create_kinetics::rules::content_observer_target::signal_towards(
@@ -460,7 +507,10 @@ mod tests {
         let pos = [3, 4, 5];
         assert!(publish(7, pos, true));
         assert!(!publish(7, pos, false));
-        assert_eq!(SIGNALS.lock().unwrap().get(&(7, pos)).map(|e| e.0), Some(false));
+        assert_eq!(
+            SIGNALS.lock().unwrap().get(&(7, pos)).map(|e| e.0),
+            Some(false)
+        );
     }
 
     #[test]

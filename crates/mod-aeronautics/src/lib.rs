@@ -1,19 +1,22 @@
 //! Create Aeronautics (`aeronautics`, `simulated`, `offroad`) Horizon native runtime for Tachyon.
 
-pub mod net;
 mod entity_collision;
 mod fx;
 mod glue;
 mod interact;
+pub mod net;
 mod placement;
+mod plunger;
 mod render;
+mod rope;
 mod server;
+pub mod solid;
+mod spring;
+pub mod touch;
 mod transfer;
 mod ui;
-pub mod solid;
-pub mod touch;
-pub use render::{ACTIVE_ASSEMBLER, rotor_models};
 use render::rotor_id;
+pub use render::{ACTIVE_ASSEMBLER, rotor_models};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -24,8 +27,8 @@ use mod_api::{
     InputKeyEvent, KeyAction, MouseScrollingEvent, MovementInputEvent, PayloadBytes,
     PayloadContextError, PayloadDirection, PayloadHandleError, PayloadId, PlayerLoggedInEvent,
     PlayerLoggedOutEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
-    ServerHost, ServerStoppedEvent, ServerStoppingEvent, SubmitCustomGeometryEvent,
+    RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent, ServerHost,
+    ServerStoppedEvent, ServerStoppingEvent, SubmitCustomGeometryEvent,
 };
 
 pub const ID: &str = "tachyon_aeronautics";
@@ -61,35 +64,58 @@ fn reset_pilot_inputs() {
     PENDING_DISMOUNT.store(false, Ordering::Relaxed);
     SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
     BRAKING.store(false, Ordering::Relaxed);
-    *MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = PilotInput::default();
+    *MOUSE_STEER_ANCHOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *LATEST_INPUT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = PilotInput::default();
     touch::cancel();
 }
 
 fn steer(mut input: PilotInput, from: (f32, f32), look: [f32; 2]) -> PilotInput {
     let dyaw = (look[0] - from.0 + 180.).rem_euclid(360.) - 180.;
     let dpitch = look[1] - from.1;
-    if dyaw.abs() > 1.75 { input.yaw = -dyaw / 35.; }
-    if dpitch.abs() > 1.5 && input.pitch == 0. { input.pitch = -dpitch / 30.; }
+    if dyaw.abs() > 1.75 {
+        input.yaw = -dyaw / 35.;
+    }
+    if dpitch.abs() > 1.5 && input.pitch == 0. {
+        input.pitch = -dpitch / 30.;
+    }
     input.clamped()
 }
 
 fn merge_controls(keys: PilotInput, pad: PilotInput) -> PilotInput {
     let brake = keys.brake || pad.brake;
     PilotInput {
-        throttle: if brake { 0. } else { keys.throttle + pad.throttle },
+        throttle: if brake {
+            0.
+        } else {
+            keys.throttle + pad.throttle
+        },
         pitch: keys.pitch + pad.pitch,
         yaw: keys.yaw + pad.yaw,
         roll: keys.roll + pad.roll,
         vertical: keys.vertical + pad.vertical,
         brake,
-    }.clamped()
+    }
+    .clamped()
 }
 
 #[test]
 fn mouse_wraps_in_both_directions_and_keeps_keyboard_trim() {
-    let keys = PilotInput { throttle: -1., pitch: 1., yaw: -1., ..Default::default() };
-    let pad = PilotInput { throttle: -1., vertical: -1., roll: 1., ..Default::default() };
+    let keys = PilotInput {
+        throttle: -1.,
+        pitch: 1.,
+        yaw: -1.,
+        ..Default::default()
+    };
+    let pad = PilotInput {
+        throttle: -1.,
+        vertical: -1.,
+        roll: 1.,
+        ..Default::default()
+    };
     let mut input = merge_controls(keys, pad);
     assert_eq!((input.throttle, input.vertical, input.roll), (-1., -1., 1.));
     assert_eq!(steer(input, (0., 0.), [0.5, 0.5]), input);
@@ -121,29 +147,77 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
-                        net::ServerMsg::Drives { vessel_id, sequence, readings } => solid::set_drives(vessel_id, sequence, readings),
-                        net::ServerMsg::CargoUpdate { vessel_id, block_index, revision, slots, player } => ui::update_cargo(vessel_id, block_index, revision, slots, player),
+                        net::ServerMsg::Drives {
+                            vessel_id,
+                            sequence,
+                            readings,
+                        } => solid::set_drives(vessel_id, sequence, readings),
+                        net::ServerMsg::CargoUpdate {
+                            vessel_id,
+                            block_index,
+                            revision,
+                            slots,
+                            player,
+                        } => ui::update_cargo(vessel_id, block_index, revision, slots, player),
                         net::ServerMsg::Snapshot(snap) => solid::apply_snapshot(snap),
                         net::ServerMsg::PoseUpdate(upd) => solid::apply_pose_update(upd),
+                        net::ServerMsg::Spring(update) => spring::apply(update),
+                        net::ServerMsg::Plunger(update) => plunger::apply(update),
+                        net::ServerMsg::Rope(update) => rope::apply(update),
                         net::ServerMsg::Glue(view) => glue::update(Some(view)),
                         net::ServerMsg::Remove(id) => solid::remove_vessel(id),
                         net::ServerMsg::SetLocalPilot(id) => {
-                            let uuid = context.client_host().map_err(failed)?.local_player().map(|p| p.uuid());
+                            let uuid = context
+                                .client_host()
+                                .map_err(failed)?
+                                .local_player()
+                                .map(|p| p.uuid());
                             solid::set_local_pilot_vessel(id, uuid);
                         }
                         net::ServerMsg::SetLocalGrab(id) => solid::set_local_grab_vessel(id),
-                        net::ServerMsg::VesselName { vessel_id, name } => solid::set_name(vessel_id, name),
-                        net::ServerMsg::OpenNameplate { vessel_id, block_index, name } => {
-                            ui::queue_nameplate(context.client_host().map_err(failed)?, vessel_id, block_index, &name);
+                        net::ServerMsg::VesselName { vessel_id, name } => {
+                            solid::set_name(vessel_id, name)
                         }
-                        net::ServerMsg::OpenDiagram { vessel_id, block_index, mass_kg, glue_zones } => {
+                        net::ServerMsg::OpenNameplate {
+                            vessel_id,
+                            block_index,
+                            name,
+                        } => {
+                            ui::queue_nameplate(
+                                context.client_host().map_err(failed)?,
+                                vessel_id,
+                                block_index,
+                                &name,
+                            );
+                        }
+                        net::ServerMsg::OpenDiagram {
+                            vessel_id,
+                            block_index,
+                            mass_kg,
+                            glue_zones,
+                        } => {
                             ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
                         }
-                        net::ServerMsg::OpenAltitudeSensor { vessel_id, block_index, min_y, max_y } => {
+                        net::ServerMsg::OpenAltitudeSensor {
+                            vessel_id,
+                            block_index,
+                            min_y,
+                            max_y,
+                        } => {
                             ui::queue_altitude_sensor(vessel_id, block_index, min_y, max_y);
                         }
-                        net::ServerMsg::OpenLinkedTypewriter { vessel_id, block_index, held_item, frequencies } => {
-                            ui::queue_linked_typewriter(vessel_id, block_index, held_item, frequencies);
+                        net::ServerMsg::OpenLinkedTypewriter {
+                            vessel_id,
+                            block_index,
+                            held_item,
+                            frequencies,
+                        } => {
+                            ui::queue_linked_typewriter(
+                                vessel_id,
+                                block_index,
+                                held_item,
+                                frequencies,
+                            );
                         }
                         net::ServerMsg::OpenValueBox {
                             vessel_id,
@@ -153,7 +227,15 @@ impl IPayloadHandler for NetHandler {
                             min,
                             max,
                             step,
-                        } => ui::queue_value_box(vessel_id, block_index, kind, current, min, max, step),
+                        } => ui::queue_value_box(
+                            vessel_id,
+                            block_index,
+                            kind,
+                            current,
+                            min,
+                            max,
+                            step,
+                        ),
                         net::ServerMsg::OpenCargo {
                             vessel_id,
                             block_index,
@@ -161,7 +243,14 @@ impl IPayloadHandler for NetHandler {
                             title,
                             cargo_slots,
                             player_slots,
-                        } => ui::queue_cargo(vessel_id, block_index, revision, title, cargo_slots, player_slots),
+                        } => ui::queue_cargo(
+                            vessel_id,
+                            block_index,
+                            revision,
+                            title,
+                            cargo_slots,
+                            player_slots,
+                        ),
                     }
                 }
             }
@@ -175,11 +264,15 @@ struct Mod;
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
-    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         glue::register(r);
         fx::register(r);
+        if cx.mods().get("aeronautics").is_some() {
+            server::cannon::register(r);
+        }
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
         r.block_part_tag("simulated:swivel_bearings", server::swivel::Bearing);
+        r.block_part_tag("simulated:docking_connectors", server::dock::Connector);
         // The native hooks load even before the optional Simulated pack is imported.
         placement::register(r);
         let mut handlers = r.payload_handlers();
@@ -208,26 +301,25 @@ impl Hooks for Mod {
         server::clear();
     }
 
-    fn client_disconnecting(&self, _host: &dyn ClientHost, _: &mut mod_api::ClientDisconnectingEvent) {
+    fn client_disconnecting(
+        &self,
+        _host: &dyn ClientHost,
+        _: &mut mod_api::ClientDisconnectingEvent,
+    ) {
         solid::clear();
         glue::update(None);
+        spring::apply(spring::Update::Reset);
+        plunger::apply(plunger::Update::Reset);
+        rope::apply(rope::Update::Reset);
         ui::clear();
         reset_pilot_inputs();
     }
 
-    fn player_logged_in(
-        &self,
-        host: &mut dyn ServerHost,
-        event: &mut PlayerLoggedInEvent<'_>,
-    ) {
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         server::player_logged_in(host, event.player);
     }
 
-    fn player_logged_out(
-        &self,
-        host: &mut dyn ServerHost,
-        event: &mut PlayerLoggedOutEvent<'_>,
-    ) {
+    fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         server::player_logged_out(host, event.player);
     }
 
@@ -238,32 +330,38 @@ impl Hooks for Mod {
     }
 
     fn level_tick_post(&self, host: HostSide<'_>, event: &mut mod_api::LevelTickPostEvent) {
-        if let HostSide::Server(host) = host { server::level_tick(host, event.level); }
-    }
-
-    fn right_click_block(
-        &self,
-        host: HostSide<'_>,
-        event: &mut RightClickBlockEvent<'_>,
-    ) -> Flow {
-        match host {
-            HostSide::Server(server_host) => server::right_click_block(server_host, event),
-            HostSide::Client(_) => Flow::Continue,
+        if let HostSide::Server(host) = host {
+            server::level_tick(host, event.level);
         }
     }
 
-    fn right_click_item(
-        &self,
-        host: HostSide<'_>,
-        event: &mut RightClickItemEvent<'_>,
-    ) -> Flow {
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(server_host) => {
+                if let Flow::Cancel = placement::right_click_sail_server(server_host, event) {
+                    Flow::Cancel
+                } else {
+                    server::right_click_block(server_host, event)
+                }
+            }
+            HostSide::Client(client_host) => {
+                placement::right_click_sail_client(&*client_host, event)
+            }
+        }
+    }
+
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
         match host {
             HostSide::Server(server_host) => server::right_click_item(server_host, event),
             HostSide::Client(_) => Flow::Continue,
         }
     }
 
-    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> Flow {
+    fn left_click_block(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::LeftClickBlockEvent,
+    ) -> Flow {
         if server::remove_glue(host, event.pos) == Flow::Cancel {
             return Flow::Cancel;
         }
@@ -331,11 +429,7 @@ impl Hooks for Mod {
         }
     }
 
-    fn register_commands(
-        &self,
-        _host: &mut dyn ServerHost,
-        event: &mut RegisterCommandsEvent<'_>,
-    ) {
+    fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         server::register_commands(event.commands);
     }
 
@@ -348,7 +442,9 @@ impl Hooks for Mod {
     }
 
     fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
-        if solid::local_pilot_vessel_id().is_none() { return; }
+        if solid::local_pilot_vessel_id().is_none() {
+            return;
+        }
         if !host.playing() || !host.window_focused() {
             reset_pilot_inputs();
         } else if event.sneak {
@@ -361,13 +457,25 @@ impl Hooks for Mod {
             let mut input = PilotInput {
                 throttle: event.forward,
                 yaw: event.strafe,
-                pitch: axis(host.is_key_down("key.keyboard.i"), host.is_key_down("key.keyboard.k")),
-                roll: axis(host.is_key_down("key.keyboard.o"), host.is_key_down("key.keyboard.u")),
-                vertical: axis(event.jump, host.is_key_down("key.keyboard.c")
-                    || host.is_key_down("key.keyboard.left.control")),
+                pitch: axis(
+                    host.is_key_down("key.keyboard.i"),
+                    host.is_key_down("key.keyboard.k"),
+                ),
+                roll: axis(
+                    host.is_key_down("key.keyboard.o"),
+                    host.is_key_down("key.keyboard.u"),
+                ),
+                vertical: axis(
+                    event.jump,
+                    host.is_key_down("key.keyboard.c")
+                        || host.is_key_down("key.keyboard.left.control"),
+                ),
                 brake: host.is_key_down("key.keyboard.b"),
-            }.clamped();
-            let mut anchor = MOUSE_STEER_ANCHOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            .clamped();
+            let mut anchor = MOUSE_STEER_ANCHOR
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if matches!(host.mapping("key.use"), Ok(Some(m)) if m.down)
                 && let Some(look) = host.local_player().and_then(|p| p.entity().rotation(host))
             {
@@ -375,7 +483,9 @@ impl Hooks for Mod {
             } else {
                 *anchor = None;
             }
-            *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = input;
+            *LATEST_INPUT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = input;
         }
         // Keep player movement from fighting vessel helm seat while piloting.
         event.forward = 0.0;
@@ -411,10 +521,19 @@ impl Hooks for Mod {
             return;
         }
         let action = match event.key {
-            "key.keyboard.v" => Some((solid::local_pilot_vessel_id().unwrap_or(0), net::ACTION_TOGGLE_PILOT)),
-            "key.keyboard.right.bracket" => solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_BURNER_UP)),
-            "key.keyboard.left.bracket" => solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_BURNER_DOWN)),
-            "key.keyboard.x" => solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_DISASSEMBLE)),
+            "key.keyboard.v" => Some((
+                solid::local_pilot_vessel_id().unwrap_or(0),
+                net::ACTION_TOGGLE_PILOT,
+            )),
+            "key.keyboard.right.bracket" => {
+                solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_BURNER_UP))
+            }
+            "key.keyboard.left.bracket" => {
+                solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_BURNER_DOWN))
+            }
+            "key.keyboard.x" => {
+                solid::local_pilot_vessel_id().map(|id| (id, net::ACTION_DISASSEMBLE))
+            }
             _ => None,
         };
         if let Some((vessel_id, action)) = action {
@@ -466,16 +585,30 @@ impl Hooks for Mod {
             reset_pilot_inputs();
             Default::default()
         };
-        let keys = std::mem::take(&mut *LATEST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-        if pilot.is_none() && tap != Some(net::ACTION_TOGGLE_PILOT) { return; }
+        let keys = std::mem::take(
+            &mut *LATEST_INPUT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if pilot.is_none() && tap != Some(net::ACTION_TOGGLE_PILOT) {
+            return;
+        }
         let action = if PENDING_DISMOUNT.swap(false, Ordering::Relaxed) {
             net::ACTION_TOGGLE_PILOT
         } else {
             tap.unwrap_or(net::ACTION_CONTROL)
         };
-        let input = if action == net::ACTION_CONTROL { merge_controls(keys, pad) } else { PilotInput::default() };
+        let input = if action == net::ACTION_CONTROL {
+            merge_controls(keys, pad)
+        } else {
+            PilotInput::default()
+        };
         BRAKING.store(input.brake, Ordering::Relaxed);
-        let pkt = net::PilotPacket { vessel_id: pilot.unwrap_or(0), input, action };
+        let pkt = net::PilotPacket {
+            vessel_id: pilot.unwrap_or(0),
+            input,
+            action,
+        };
         let _ = host.send_payload_to_server(
             &PayloadId(net::PAYLOAD_ID.to_owned()),
             PayloadBytes(pkt.encode()),

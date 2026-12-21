@@ -9,12 +9,12 @@
 
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::Pos;
-use create_kinetics::rules::tree_fertilizer as rules;
 use crate::compat::{
     Flow, Hooks, Host, ItemStack, LevelTickPostEvent, ParticleOptions, ParticleType, RandomSource,
     Text, UseItemOnEvent,
 };
+use create_kinetics::Pos;
+use create_kinetics::rules::tree_fertilizer as rules;
 
 use crate::util;
 
@@ -82,7 +82,11 @@ impl Hooks for TreeFertilizer {
         if let Ok(mut queue) = QUEUE.lock() {
             queue.push(Growth {
                 dimension: dimension.to_owned(),
-                saplings: plan.saplings.iter().map(|offset| (at(*offset), name.clone())).collect(),
+                saplings: plan
+                    .saplings
+                    .iter()
+                    .map(|offset| (at(*offset), name.clone()))
+                    .collect(),
                 origin: at(plan.origin),
                 feature: plan.feature,
             });
@@ -104,8 +108,9 @@ impl Hooks for TreeFertilizer {
         let dimension = host.dimension();
         let waiting: Vec<Growth> = match QUEUE.lock() {
             Ok(mut queue) => {
-                let (mine, rest): (Vec<Growth>, Vec<Growth>) =
-                    std::mem::take(&mut *queue).into_iter().partition(|g| g.dimension == dimension);
+                let (mine, rest): (Vec<Growth>, Vec<Growth>) = std::mem::take(&mut *queue)
+                    .into_iter()
+                    .partition(|g| g.dimension == dimension);
                 *queue = rest;
                 mine
             }
@@ -133,7 +138,12 @@ impl Hooks for TreeFertilizer {
                     pos[0], pos[1], pos[2]
                 ));
             }
-            let stack = ItemStack { item: ID.into(), count: 1, damage: 0, extra: None };
+            let stack = ItemStack {
+                item: ID.into(),
+                count: 1,
+                damage: 0,
+                extra: None,
+            };
             util::spawn_item(host, util::centre(growth.origin), &stack, [0.0; 3], 10);
         }
     }

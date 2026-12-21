@@ -210,20 +210,29 @@ pub enum Part {
     Flywheel(Axis),
     /// Create's mechanical saw: its blade's facing and, facing up or down,
     /// whether its shaft runs along x (DirectionalAxisKineticBlock).
-    Saw { facing: Dir, along_first: bool },
+    Saw {
+        facing: Dir,
+        along_first: bool,
+    },
     /// Create's mechanical drill (DrillBlock, a DirectionalKineticBlock): its head's facing, its
     /// shaft out of the back.
     Drill(Dir),
     /// Create's deployer (DeployerBlock, a DirectionalAxisKineticBlock): its hand's facing
     /// and whether its shaft runs along the first other axis (`deployer::shaft_axis`).
-    Deployer { facing: Dir, along_first: bool },
+    Deployer {
+        facing: Dir,
+        along_first: bool,
+    },
     /// Create's fluid pipe: the sides it is open to (`fluids::bit`).
     Pipe(u8),
     /// Create's mechanical pump: pushing out of its facing, turned as a small cogwheel along it.
     Pump(Dir),
     /// Create's fluid valve (DirectionalAxisKineticBlock): a pipe along the axis neither its
     /// facing nor its shaft's, open while its shaft turns (`fluids.rs`).
-    Valve { facing: Dir, along_first: bool },
+    Valve {
+        facing: Dir,
+        along_first: bool,
+    },
     /// Create's smart fluid pipe: a straight pipe along its axis (`fluids.rs`).
     SmartPipe(Axis),
     /// Create's hose pulley, facing: its shaft out of its clockwise side, its pipe out of the
@@ -324,7 +333,10 @@ impl Part {
             Part::Millstone | Part::Arm => d == Dir::Down,
             Part::Press(a) => d.axis() == a && d != Dir::Down,
             Part::Mixer => d == Dir::Up,
-            Part::Saw { facing, along_first } => {
+            Part::Saw {
+                facing,
+                along_first,
+            } => {
                 if facing.axis() == Axis::Y {
                     d.axis() == if along_first { Axis::X } else { Axis::Z }
                 } else {
@@ -333,9 +345,14 @@ impl Part {
             }
             Part::SpeedController(a) => a != Axis::Y && d.axis() == a,
             Part::Drill(facing) => d == facing.opposite(),
-            Part::Deployer { facing, along_first } | Part::Valve { facing, along_first } => {
-                d.axis() == super::deployer::shaft_axis(facing, along_first)
+            Part::Deployer {
+                facing,
+                along_first,
             }
+            | Part::Valve {
+                facing,
+                along_first,
+            } => d.axis() == super::deployer::shaft_axis(facing, along_first),
             Part::HosePulley(facing) => d == super::hose::clockwise(facing),
             // Its pulleys' shafts, out of its sides.
             Part::Belt(a) => d.axis() != a && d.axis() != Axis::Y,
@@ -669,36 +686,47 @@ pub fn solve_with(
                 let Some(&other) = parts.get(&next) else {
                     continue;
                 };
-                let (from, to, want) = if let Some(targeting) = speed_controller::connection(part, other, diff) {
-                    let (controller, wheel) = if targeting { (next, pos) } else { (pos, next) };
-                    let target = targets.get(&controller).copied()
-                        .unwrap_or(speed_controller::DEFAULT_SPEED);
-                    // A target does not generate rotation. At zero the two
-                    // sides are disconnected, as Create's stopped output.
-                    if here == 0.0 || target == 0 {
-                        continue;
-                    }
-                    let shaft_speed = network.get(&(controller, 0)).copied().unwrap_or(0.0);
-                    let wheel_speed = network.get(&(wheel, 0)).copied().unwrap_or(0.0);
-                    let drive = match controller_sources.get(&controller) {
-                        None => speed_controller::Drive::None,
-                        Some(p) if *p == wheel => speed_controller::Drive::Wheel,
-                        Some(_) => speed_controller::Drive::Shaft,
+                let (from, to, want) =
+                    if let Some(targeting) = speed_controller::connection(part, other, diff) {
+                        let (controller, wheel) = if targeting { (next, pos) } else { (pos, next) };
+                        let target = targets
+                            .get(&controller)
+                            .copied()
+                            .unwrap_or(speed_controller::DEFAULT_SPEED);
+                        // A target does not generate rotation. At zero the two
+                        // sides are disconnected, as Create's stopped output.
+                        if here == 0.0 || target == 0 {
+                            continue;
+                        }
+                        let shaft_speed = network.get(&(controller, 0)).copied().unwrap_or(0.0);
+                        let wheel_speed = network.get(&(wheel, 0)).copied().unwrap_or(0.0);
+                        let drive = match controller_sources.get(&controller) {
+                            None => speed_controller::Drive::None,
+                            Some(p) if *p == wheel => speed_controller::Drive::Wheel,
+                            Some(_) => speed_controller::Drive::Shaft,
+                        };
+                        (
+                            0,
+                            0,
+                            speed_controller::conveyed(
+                                target,
+                                shaft_speed,
+                                wheel_speed,
+                                drive,
+                                targeting,
+                            ),
+                        )
+                    } else {
+                        let Some((from, to, mut factor)) = link(part, other, diff) else {
+                            continue;
+                        };
+                        if let (Some(a), Some(_)) = (part.chain(), other.chain())
+                            && a.pick(diff) == 0
+                        {
+                            factor *= chained(pos, part) / chained(next, other);
+                        }
+                        (from, to, here * factor)
                     };
-                    (0, 0, speed_controller::conveyed(
-                        target, shaft_speed, wheel_speed, drive, targeting,
-                    ))
-                } else {
-                    let Some((from, to, mut factor)) = link(part, other, diff) else {
-                        continue;
-                    };
-                    if let (Some(a), Some(_)) = (part.chain(), other.chain())
-                        && a.pick(diff) == 0
-                    {
-                        factor *= chained(pos, part) / chained(next, other);
-                    }
-                    (from, to, here * factor)
-                };
                 if from != half {
                     continue;
                 }
@@ -753,7 +781,11 @@ pub fn solve_with(
 pub fn angle(part: Part, pos: [i32; 3], speed: f32, ticks: f64) -> f32 {
     let base = (ticks * f64::from(speed) * 0.3).rem_euclid(360.0) as f32;
     // ArmRenderer's cog has the same tooth offset as a small cogwheel.
-    let part = if part == Part::Arm { Part::Cog(Axis::Y) } else { part };
+    let part = if part == Part::Arm {
+        Part::Cog(Axis::Y)
+    } else {
+        part
+    };
     let offset = match part {
         Part::Cog(axis)
         | Part::LargeCog(axis)
@@ -785,7 +817,12 @@ mod tests {
     }
 
     fn solve1(p: &HashMap<[i32; 3], Part>, sources: &[([i32; 3], f32)]) -> Solved {
-        solve(p, &sources.iter().copied().collect(), &HashSet::new(), &HashMap::new())
+        solve(
+            p,
+            &sources.iter().copied().collect(),
+            &HashSet::new(),
+            &HashMap::new(),
+        )
     }
 
     #[test]
@@ -977,9 +1014,16 @@ mod tests {
                 assert_eq!(link(large, small, axis.dirs()[1].offset()), None);
             }
         }
-        assert_eq!(link(Part::EncasedCog(Axis::Y), Part::Cog(Axis::Z), [1, 0, 0]), None);
         assert_eq!(
-            link(Part::EncasedLargeCog(Axis::Y), Part::LargeCog(Axis::Y), [1, 0, 1]),
+            link(Part::EncasedCog(Axis::Y), Part::Cog(Axis::Z), [1, 0, 0]),
+            None
+        );
+        assert_eq!(
+            link(
+                Part::EncasedLargeCog(Axis::Y),
+                Part::LargeCog(Axis::Y),
+                [1, 0, 1]
+            ),
             None
         );
     }
@@ -987,7 +1031,10 @@ mod tests {
     #[test]
     fn encased_large_cogs_mesh_at_right_angles() {
         for (from, to) in [
-            (Part::EncasedLargeCog(Axis::X), Part::EncasedLargeCog(Axis::Z)),
+            (
+                Part::EncasedLargeCog(Axis::X),
+                Part::EncasedLargeCog(Axis::Z),
+            ),
             (Part::EncasedLargeCog(Axis::X), Part::LargeCog(Axis::Z)),
             (Part::LargeCog(Axis::X), Part::EncasedLargeCog(Axis::Z)),
         ] {
@@ -1067,10 +1114,24 @@ mod tests {
 
     #[test]
     fn a_saw_takes_its_shaft_behind_a_sideways_blade_or_across_an_upward_one() {
-        let side = Part::Saw { facing: Dir::East, along_first: false };
-        assert!(side.shaft_toward(Dir::West) && !side.shaft_toward(Dir::East) && !side.shaft_toward(Dir::Up));
-        let up = Part::Saw { facing: Dir::Up, along_first: true };
-        assert!(up.shaft_toward(Dir::East) && up.shaft_toward(Dir::West) && !up.shaft_toward(Dir::North));
+        let side = Part::Saw {
+            facing: Dir::East,
+            along_first: false,
+        };
+        assert!(
+            side.shaft_toward(Dir::West)
+                && !side.shaft_toward(Dir::East)
+                && !side.shaft_toward(Dir::Up)
+        );
+        let up = Part::Saw {
+            facing: Dir::Up,
+            along_first: true,
+        };
+        assert!(
+            up.shaft_toward(Dir::East)
+                && up.shaft_toward(Dir::West)
+                && !up.shaft_toward(Dir::North)
+        );
         assert_eq!(up.impact(), 4.0);
         let line = parts(&[([0, 0, 0], Part::Motor(Dir::East)), ([1, 0, 0], side)]);
         let s = solve1(&line, &[([0, 0, 0], 32.0)]);
@@ -1119,7 +1180,13 @@ mod tests {
             ([0, 1, 0], Part::ChainGearshift(Axis::Y)),
             ([1, 1, 0], Part::ChainDrive(Axis::Y)),
         ]);
-        let s = solve_with(&one, &sources, &HashSet::new(), &HashMap::new(), &signals_at([0, 1, 0]));
+        let s = solve_with(
+            &one,
+            &sources,
+            &HashSet::new(),
+            &HashMap::new(),
+            &signals_at([0, 1, 0]),
+        );
         assert_eq!(s.speeds[&[1, 1, 0]][0], 32.0);
     }
 
@@ -1140,13 +1207,19 @@ mod tests {
         let on = HashSet::from([[1, 0, 0]]);
         let off = HashSet::new();
         let clutch = line(Part::Clutch(Axis::X));
-        assert_eq!(solve(&clutch, &sources, &off, &HashMap::new()).speeds[&[2, 0, 0]][0], 32.0);
+        assert_eq!(
+            solve(&clutch, &sources, &off, &HashMap::new()).speeds[&[2, 0, 0]][0],
+            32.0
+        );
         let parted = solve(&clutch, &sources, &on, &HashMap::new());
         assert_eq!(parted.speeds.get(&[2, 0, 0]), None);
         // The motor's half turns, the other doesn't.
         assert_eq!(parted.speeds[&[1, 0, 0]], [32.0, 0.0]);
         let shift = line(Part::Gearshift(Axis::X));
-        assert_eq!(solve(&shift, &sources, &off, &HashMap::new()).speeds[&[2, 0, 0]][0], 32.0);
+        assert_eq!(
+            solve(&shift, &sources, &off, &HashMap::new()).speeds[&[2, 0, 0]][0],
+            32.0
+        );
         let reversed = solve(&shift, &sources, &on, &HashMap::new());
         assert_eq!(reversed.speeds[&[2, 0, 0]][0], -32.0);
         assert_eq!(reversed.speeds[&[1, 0, 0]], [32.0, -32.0]);
@@ -1207,7 +1280,10 @@ mod tests {
             assert!(s.jammed.is_empty());
             assert_eq!(
                 s.stress[&[0, 1, 0]],
-                Stress { load: 384.0, capacity: 256.0 }
+                Stress {
+                    load: 384.0,
+                    capacity: 256.0
+                }
             );
             assert!(s.stress[&[0, 1, 0]].over());
         }
@@ -1227,8 +1303,14 @@ mod tests {
         assert_eq!(s.speeds.get(&[1, 0, 0]), None);
         assert_eq!(s.stress[&[1, 1, 0]].load, 256.0);
         // Not from a shaft under it.
-        let p = parts(&[([0, 0, 0], Part::Motor(Dir::Up)), ([0, 1, 0], Part::Press(Axis::Y))]);
-        assert_eq!(solve1(&p, &[([0, 0, 0], 32.0)]).speeds.get(&[0, 1, 0]), None);
+        let p = parts(&[
+            ([0, 0, 0], Part::Motor(Dir::Up)),
+            ([0, 1, 0], Part::Press(Axis::Y)),
+        ]);
+        assert_eq!(
+            solve1(&p, &[([0, 0, 0], 32.0)]).speeds.get(&[0, 1, 0]),
+            None
+        );
     }
 
     #[test]
@@ -1261,7 +1343,10 @@ mod tests {
         assert_eq!(s.stress[&[0, 1, 0]].load, 64.0);
         assert_eq!(capacity(Part::Arm, 32.0), 0.0);
         for pos in [[0, 1, 0], [1, 1, 0], [-2, 0, 3]] {
-            assert_eq!(angle(Part::Arm, pos, 32.0, 12.5), angle(Part::Cog(Axis::Y), pos, 32.0, 12.5));
+            assert_eq!(
+                angle(Part::Arm, pos, 32.0, 12.5),
+                angle(Part::Cog(Axis::Y), pos, 32.0, 12.5)
+            );
         }
     }
 
@@ -1283,8 +1368,14 @@ mod tests {
         assert_eq!(s.speeds.get(&[1, 0, 3]), None);
         assert_eq!(s.speeds.get(&[1, 1, 2]), None);
         // Not from a shaft at its end.
-        let p = parts(&[([0, 0, 0], Part::Motor(Dir::East)), ([1, 0, 0], Part::Belt(Axis::X))]);
-        assert_eq!(solve1(&p, &[([0, 0, 0], 32.0)]).speeds.get(&[1, 0, 0]), None);
+        let p = parts(&[
+            ([0, 0, 0], Part::Motor(Dir::East)),
+            ([1, 0, 0], Part::Belt(Axis::X)),
+        ]);
+        assert_eq!(
+            solve1(&p, &[([0, 0, 0], 32.0)]).speeds.get(&[1, 0, 0]),
+            None
+        );
     }
 
     #[test]

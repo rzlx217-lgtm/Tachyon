@@ -5,8 +5,7 @@
 pub const ID: &str = "horizon_quests";
 pub const NAME: &str = "Horizon Quests";
 pub const VERSION: &str = "0.22.2";
-pub const DESCRIPTION: &str =
-    "An FTB Quests-style quest book: a graphical book, quests with tasks and rewards, synced with the server.";
+pub const DESCRIPTION: &str = "An FTB Quests-style quest book: a graphical book, quests with tasks and rewards, synced with the server.";
 
 /// The key that opens the quest book: its id among the mod's keys, the
 /// translation key of its label on Options > Controls (`assets/.../lang`),
@@ -34,7 +33,10 @@ pub fn book_components() -> Vec<(String, serde_json::Value)> {
     use serde_json::json;
     vec![
         ("minecraft:item_name".into(), json!({ "text": BOOK_NAME })),
-        ("minecraft:lore".into(), json!([{ "text": "Right-click to open your quests", "color": "gray", "italic": false }])),
+        (
+            "minecraft:lore".into(),
+            json!([{ "text": "Right-click to open your quests", "color": "gray", "italic": false }]),
+        ),
         ("minecraft:enchantment_glint_override".into(), json!(true)),
         ("!minecraft:enchantable".into(), json!({})),
     ]
@@ -51,21 +53,34 @@ mod tests {
 
     #[test]
     fn id_is_a_valid_registry_id() {
-        assert!(ID.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
+        assert!(
+            ID.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        );
     }
 
     #[test]
     fn the_book_is_ours_and_named() {
         assert_eq!(BOOK_ITEM.split_once(':').map(|(ns, _)| ns), Some(ID));
         let components = book_components();
-        assert!(components.iter().all(|(k, _)| k.trim_start_matches('!').starts_with("minecraft:")));
-        let name = components.iter().find(|(k, _)| k == "minecraft:item_name").map(|(_, v)| v["text"].clone());
+        assert!(
+            components
+                .iter()
+                .all(|(k, _)| k.trim_start_matches('!').starts_with("minecraft:"))
+        );
+        let name = components
+            .iter()
+            .find(|(k, _)| k == "minecraft:item_name")
+            .map(|(_, v)| v["text"].clone());
         assert_eq!(name, Some(serde_json::json!(BOOK_NAME)));
     }
 
     #[test]
     fn texts_name_the_mod() {
         assert_eq!(title(), format!("{NAME} {VERSION}"));
-        assert_eq!(command_reply("Steve"), format!("{NAME} {VERSION} is running on this server. Hello Steve!"));
+        assert_eq!(
+            command_reply("Steve"),
+            format!("{NAME} {VERSION} is running on this server. Hello Steve!")
+        );
     }
 }

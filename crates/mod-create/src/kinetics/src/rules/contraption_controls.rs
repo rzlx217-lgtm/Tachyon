@@ -107,9 +107,15 @@ pub const FILTER_TAG: &str = "create:contraption_controlled";
 pub fn status_keys(filtered: bool, enabled: bool) -> [(&'static str, &'static str); 2] {
     [
         if filtered {
-            ("create.contraption.controls.specific_actor_toggle", "%1$s Actors: %2$s")
+            (
+                "create.contraption.controls.specific_actor_toggle",
+                "%1$s Actors: %2$s",
+            )
         } else {
-            ("create.contraption.controls.all_actor_toggle", "All Actors: %1$s")
+            (
+                "create.contraption.controls.all_actor_toggle",
+                "All Actors: %1$s",
+            )
         },
         if enabled {
             ("create.contraption.controls.actor_toggle.on", "On")
@@ -177,13 +183,22 @@ mod tests {
         assert_eq!(off.clicked(), on);
         // Power turns it off, and taking the power away turns it back on.
         let powered = on.power_update(true).unwrap();
-        assert_eq!(powered, Controls { disabled: true, powered: true });
+        assert_eq!(
+            powered,
+            Controls {
+                disabled: true,
+                powered: true
+            }
+        );
         assert_eq!(powered.power_update(true), None);
         assert_eq!(powered.power_update(false), Some(Controls::default()));
         // A click while powered flips only `disabled`, which the signal's next change overwrites.
         assert_eq!(
             powered.clicked(),
-            Controls { disabled: false, powered: true }
+            Controls {
+                disabled: false,
+                powered: true
+            }
         );
         // An unpowered, switched-off block stays off until it is clicked or powered.
         assert_eq!(off.power_update(false), None);
@@ -192,7 +207,14 @@ mod tests {
     #[test]
     fn the_indicator_turns_a_half_turn_when_off() {
         assert_eq!(Controls::default().indicator(), 0);
-        assert_eq!(Controls { disabled: true, powered: false }.indicator(), 4);
+        assert_eq!(
+            Controls {
+                disabled: true,
+                powered: false
+            }
+            .indicator(),
+            4
+        );
     }
 
     #[test]
@@ -208,11 +230,17 @@ mod tests {
     #[test]
     fn the_status_line_names_the_filter() {
         assert_eq!(status(None, true), "All Actors: On");
-        assert_eq!(status(Some("Mechanical Drill"), false), "Mechanical Drill Actors: Off");
+        assert_eq!(
+            status(Some("Mechanical Drill"), false),
+            "Mechanical Drill Actors: Off"
+        );
         assert_ne!(status_colour(true), status_colour(false));
         assert_eq!(status_keys(false, true)[1].1, "On");
         assert_eq!(status_keys(true, false)[0].1, "%1$s Actors: %2$s");
-        assert_eq!(block_item_key("create:mechanical_drill"), "block.create.mechanical_drill");
+        assert_eq!(
+            block_item_key("create:mechanical_drill"),
+            "block.create.mechanical_drill"
+        );
         assert_eq!(block_item_key("minecraft:bell"), "block.minecraft.bell");
         assert!(click_pitch(true) < click_pitch(false));
         assert!(same_filter(None, None));

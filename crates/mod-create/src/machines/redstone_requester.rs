@@ -20,16 +20,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId,
+    Compound, DestroyBlockEvent, Flow, HasAnalogOutputEvent, Hooks, Host, ItemStack, LevelHost,
+    NativeCommand, PerformCommandEvent, PlaceBlockEvent, RegisterCommandsEvent,
+    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::Pos;
 use create_kinetics::rules::filter::display_name;
 use create_kinetics::rules::packager::RequestType;
 use create_kinetics::rules::redstone_requester::{AutoRequestData, Message, Requester, Trigger};
 use create_kinetics::rules::stock_commands::{self as commands, Requester as Command};
-use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    HasAnalogOutputEvent, Hooks, Host, ItemStack, LevelHost, NativeCommand, PerformCommandEvent, PlaceBlockEvent,
-    RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
-};
 
 use super::diodes_signal as signal;
 use super::logistics as network;
@@ -51,7 +52,8 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// The order a requester was placed with, until its block entity ticks and takes it.
-static INITIAL: LazyLock<Mutex<BTreeMap<(String, Pos), AutoRequestData<ItemStack>>>> = LazyLock::new(Mutex::default);
+static INITIAL: LazyLock<Mutex<BTreeMap<(String, Pos), AutoRequestData<ItemStack>>>> =
+    LazyLock::new(Mutex::default);
 /// The requester each player has open, for `/requester`.
 static OPEN: LazyLock<Mutex<BTreeMap<u128, Pos>>> = LazyLock::new(Mutex::default);
 /// The requesters whose last request went out (`lastRequestSucceeded`), for the comparator.
@@ -71,7 +73,9 @@ fn tell(host: &mut dyn Host, uuid: u128, line: impl Into<String>) {
 fn read(nbt: &Compound) -> Requester<ItemStack> {
     Requester {
         allow_partial_requests: util::boolean(nbt, ALLOW_PARTIAL),
-        encoded_request: util::get(nbt, REQUEST).and_then(items::context_of).unwrap_or_default(),
+        encoded_request: util::get(nbt, REQUEST)
+            .and_then(items::context_of)
+            .unwrap_or_default(),
         encoded_target_address: match util::get(nbt, ADDRESS) {
             Some(Tag::String(text)) => text.to_string_lossy(),
             _ => String::new(),
@@ -86,8 +90,14 @@ fn diff(nbt: &Compound, state: &Requester<ItemStack>) -> Vec<(&'static str, Tag)
     let mut wanted = vec![
         (POWERED, Tag::Byte(i8::from(state.redstone_powered))),
         (SUCCESS, Tag::Byte(i8::from(state.last_request_succeeded))),
-        (ALLOW_PARTIAL, Tag::Byte(i8::from(state.allow_partial_requests))),
-        (ADDRESS, Tag::String(state.encoded_target_address.as_str().into())),
+        (
+            ALLOW_PARTIAL,
+            Tag::Byte(i8::from(state.allow_partial_requests)),
+        ),
+        (
+            ADDRESS,
+            Tag::String(state.encoded_target_address.as_str().into()),
+        ),
         (REQUEST, items::context_tag(&state.encoded_request)),
     ];
     wanted.retain(|(key, value)| util::differs(nbt, key, value));
@@ -112,7 +122,12 @@ pub(super) fn state_at(host: &dyn Host, pos: Pos) -> Option<Requester<ItemStack>
 
 /// `RedstoneRequesterConfigurationPacket.applySettings` through `change`: written to the block entity and synced. False when there
 /// is no requester at `pos` or `uuid` may not use its network.
-pub(super) fn change_state(host: &mut dyn Host, uuid: u128, pos: Pos, change: impl FnOnce(&mut Requester<ItemStack>)) -> bool {
+pub(super) fn change_state(
+    host: &mut dyn Host,
+    uuid: u128,
+    pos: Pos,
+    change: impl FnOnce(&mut Requester<ItemStack>),
+) -> bool {
     if host.block(pos) != ID {
         return false;
     }
@@ -139,12 +154,24 @@ fn is_requester_state(level: &dyn LevelHost, state: BlockStateId) -> bool {
 }
 
 fn describe(state: &Requester<ItemStack>) -> String {
-    let order: Vec<String> =
-        state.encoded_request.stacks.iter().map(|(key, count)| format!("{} x{count}", display_name(&key.item))).collect();
+    let order: Vec<String> = state
+        .encoded_request
+        .stacks
+        .iter()
+        .map(|(key, count)| format!("{} x{count}", display_name(&key.item)))
+        .collect();
     format!(
         "Redstone Requester: {} | address: {} | partial requests: {}",
-        if order.is_empty() { "no order".to_owned() } else { order.join(", ") },
-        if state.encoded_target_address.is_empty() { "none" } else { state.encoded_target_address.as_str() },
+        if order.is_empty() {
+            "no order".to_owned()
+        } else {
+            order.join(", ")
+        },
+        if state.encoded_target_address.is_empty() {
+            "none"
+        } else {
+            state.encoded_target_address.as_str()
+        },
         state.allow_partial_requests
     )
 }
@@ -156,7 +183,12 @@ fn configure(state: &mut Requester<ItemStack>, command: Command) -> Result<(), S
     commands::configure(
         state,
         command,
-        &|id| ItemStack { item: id.into(), count: 1, damage: 0, extra: None },
+        &|id| ItemStack {
+            item: id.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        },
         &|key| key.item.to_string(),
     )
 }
@@ -200,7 +232,11 @@ fn run(host: &mut dyn Host, uuid: u128, line: &str) {
 // --- the hooks ---------------------------------------------------------------------------------------------
 
 impl Hooks for Requesters {
-    fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+    fn block_entity(
+        &self,
+        _: &mut dyn Host,
+        event: &mut BlockEntityEvent<'_>,
+    ) -> Option<(String, Compound)> {
         (event.block == ID).then(|| (event.block.to_owned(), Compound::new()))
     }
 
@@ -211,7 +247,11 @@ impl Hooks for Requesters {
     }
 
     /// `RedstoneRequesterBlock.getStateForPlacement`: the axis the player looks along.
-    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockStateId>> {
         let context = event.context;
         if &*context.item != ID {
             return None;
@@ -231,7 +271,9 @@ impl Hooks for Requesters {
             host.set_block_property(pos, "powered", "true");
         }
         // `AutoRequestData.readFromItem`: the order the item carries.
-        let programmed = host.acting_player().and_then(|player| network::stack_request(event.stack).map(|data| (player.uuid, data)));
+        let programmed = host
+            .acting_player()
+            .and_then(|player| network::stack_request(event.stack).map(|data| (player.uuid, data)));
         network::note_placed(host, pos, event.stack);
         if let Some((uuid, carried)) = programmed {
             let (data, message) = carried.read_from_item(dimension, pos);
@@ -244,7 +286,9 @@ impl Hooks for Requesters {
                 uuid,
                 match message {
                     Message::KeeperConnected => "Redstone Requester connected to its Stock Ticker",
-                    Message::KeeperTooFarAway => "The Stock Ticker is too far away (128 blocks, same dimension)",
+                    Message::KeeperTooFarAway => {
+                        "The Stock Ticker is too far away (128 blocks, same dimension)"
+                    }
                 },
             );
         }
@@ -275,7 +319,8 @@ impl Hooks for Requesters {
         // `RedstoneRequesterBlock.neighborChanged`: the signal the neighbour event left (`signals`).
         let signal_now = crate::signals::read(host, &mut event.entity.nbt, pos) > 0;
         if let Some(freq) = freq {
-            let change = state.on_redstone_power_changed(signal_now, || network::summary(host, freq, true));
+            let change =
+                state.on_redstone_power_changed(signal_now, || network::summary(host, freq, true));
             if change.changed {
                 changed = true;
                 // `pLevel.setBlockAndUpdate(pPos, pState.setValue(POWERED, hasNeighborSignal))`.
@@ -286,7 +331,11 @@ impl Hooks for Requesters {
                 Trigger::Denied => {
                     util::create_sound_at(host, "deny", pos, 0.5, 1.0);
                 }
-                Trigger::Send { order, address, success_effect } => {
+                Trigger::Send {
+                    order,
+                    address,
+                    success_effect,
+                } => {
                     network::broadcast(host, freq, RequestType::Redstone, &order, &address);
                     if success_effect {
                         util::create_sound_at(host, "confirm", pos, 0.5, 1.5);
@@ -351,7 +400,10 @@ impl Hooks for Requesters {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if player.sneaking || player.game_mode == util::SPECTATOR || host.held_stack(player.uuid).is_some() {
+        if player.sneaking
+            || player.game_mode == util::SPECTATOR
+            || host.held_stack(player.uuid).is_some()
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
@@ -374,12 +426,18 @@ impl Hooks for Requesters {
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(NativeCommand::new("requester"));
-        event.commands.push(NativeCommand::new("requester <text:text>"));
+        event
+            .commands
+            .push(NativeCommand::new("requester <text:text>"));
     }
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "requester" { Some("") } else { line.strip_prefix("requester ") }) else {
+        let Some(rest) = (if line == "requester" {
+            Some("")
+        } else {
+            line.strip_prefix("requester ")
+        }) else {
             return Flow::Continue;
         };
         run(host, event.player.uuid, rest);
@@ -403,6 +461,10 @@ impl Requesters {
             return;
         }
         tell(host, uuid, describe(&read(&entity.nbt)));
-        tell(host, uuid, "/requester set <item> <count>, remove <item>, clear, address <text>, partial <true|false>");
+        tell(
+            host,
+            uuid,
+            "/requester set <item> <count>, remove <item>, clear, address <text>, partial <true|false>",
+        );
     }
 }

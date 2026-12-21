@@ -25,9 +25,10 @@ use super::hq_session::{self as session, Rules, Session, Verb};
 use super::hq_store as store;
 use super::hq_validate::{self as validate, Loaded};
 use mod_api::{
-    Command as GameCommand, CommandArgumentValue, CommandInvocation, CommandSource, Config, ConfigFile, ConfigKind,
-    FileToIdConverter, Host, Identifier, ItemStack, PayloadBytes, PlayerRef, ReloadApply, ReloadResourceError,
-    ServerHost, ServerReloadContext, ServerReloadListener, ServerReloadListeners, ServerTickPhase, Text,
+    Command as GameCommand, CommandArgumentValue, CommandInvocation, CommandSource, Config,
+    ConfigFile, ConfigKind, FileToIdConverter, Host, Identifier, ItemStack, PayloadBytes,
+    PlayerRef, ReloadApply, ReloadResourceError, ServerHost, ServerReloadContext,
+    ServerReloadListener, ServerReloadListeners, ServerTickPhase, Text,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -48,8 +49,19 @@ const ADVANCEMENT_LISTENER: &str = "horizon_quests:advancements";
 /// What a book is told about edit mode: whether this player may edit, where
 /// the pack comes from, and the advancements an editor may pick.
 fn editor_message(allowed: bool, source: &str) -> ToClient {
-    let advancements = if allowed { ADVANCEMENTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() } else { Vec::new() };
-    ToClient::Editor { allowed, source: source.to_owned(), advancements }
+    let advancements = if allowed {
+        ADVANCEMENTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    } else {
+        Vec::new()
+    };
+    ToClient::Editor {
+        allowed,
+        source: source.to_owned(),
+        advancements,
+    }
 }
 
 /// The open world's quest state; None while no world is open.
@@ -97,11 +109,15 @@ struct State {
 const REPORT_LIMIT: usize = 8;
 
 fn state() -> MutexGuard<'static, Option<State>> {
-    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn server_config() -> ServerConfig {
-    *CONFIG.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    *CONFIG
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The pack: `<world>/horizon-quests/quests/` when the world has one, else
@@ -114,25 +130,53 @@ fn load_pack(dir: Option<&Path>, modpack: Option<&Path>) -> (Loaded, &'static st
     if let Some(quests) = dir.map(|d| d.join(store::PACK_FOLDER))
         && quests.join("quests.json").is_file()
     {
-        return (validate::load_dir(&quests), "the world's quests folder", edit::SOURCE_WORLD);
+        return (
+            validate::load_dir(&quests),
+            "the world's quests folder",
+            edit::SOURCE_WORLD,
+        );
     }
     if let Some(quests) = modpack.filter(|m| m.join("quests.json").is_file()) {
-        return (validate::load_dir(quests), "the modpack's quests folder (config/horizon_quests/quests/)", edit::SOURCE_MODPACK);
+        return (
+            validate::load_dir(quests),
+            "the modpack's quests folder (config/horizon_quests/quests/)",
+            edit::SOURCE_MODPACK,
+        );
     }
     let data = validate::load_data(&DATA.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     if let Some(loaded) = data {
-        return (loaded, "the data packs (data/<namespace>/horizon_quests/)", edit::SOURCE_DATA_PACKS);
+        return (
+            loaded,
+            "the data packs (data/<namespace>/horizon_quests/)",
+            edit::SOURCE_DATA_PACKS,
+        );
     }
     if !server_config().example_chapter {
         let empty = validate::load_pack(None, &[], &[]);
-        return (empty, "nowhere: the example chapters are turned off (example_chapter = false)", edit::SOURCE_NONE);
+        return (
+            empty,
+            "nowhere: the example chapters are turned off (example_chapter = false)",
+            edit::SOURCE_NONE,
+        );
     }
-    (validate::load_pack(Some(built_in::SETTINGS), built_in::CHAPTERS, built_in::TABLES), "the built-in example pack", edit::SOURCE_BUILT_IN)
+    (
+        validate::load_pack(
+            Some(built_in::SETTINGS),
+            built_in::CHAPTERS,
+            built_in::TABLES,
+        ),
+        "the built-in example pack",
+        edit::SOURCE_BUILT_IN,
+    )
 }
 
 /// What the server's settings ask of the session.
 fn rules(config: &ServerConfig) -> Rules {
-    Rules { parties: config.parties, party_size: config.party_size, detection_delay: config.detection_delay }
+    Rules {
+        parties: config.parties,
+        party_size: config.party_size,
+        detection_delay: config.detection_delay,
+    }
 }
 
 fn update_tachyon_bridge(file: &QuestFile) {
@@ -159,15 +203,25 @@ fn update_tachyon_bridge(file: &QuestFile) {
 /// A new state for the open world, its pack loaded and reported in the log.
 fn open(host: &dyn ServerHost) -> State {
     let dir = host.world_dir().map(|w| w.join(store::FOLDER));
-    let modpack = Some(host.instance_dir().join("config").join(meta::ID).join(store::PACK_FOLDER));
+    let modpack = Some(
+        host.instance_dir()
+            .join("config")
+            .join(meta::ID)
+            .join(store::PACK_FOLDER),
+    );
     let (loaded, from, source) = load_pack(dir.as_deref(), modpack.as_deref());
     let report = commands::report(&loaded, REPORT_LIMIT);
     log::info!("{}: quests from {from}: {}", meta::NAME, report.join(" | "));
     update_tachyon_bridge(&loaded.file);
     let mut session = Session::new(Book::new(loaded.file));
-    let parties = dir.as_deref().map_or_else(|| Ok(Default::default()), store::load_teams);
+    let parties = dir
+        .as_deref()
+        .map_or_else(|| Ok(Default::default()), store::load_teams);
     if let Err(e) = &parties {
-        log::error!("{}: the parties are not readable, so they are off and the file stays as it is: {e}", meta::NAME);
+        log::error!(
+            "{}: the parties are not readable, so they are off and the file stays as it is: {e}",
+            meta::NAME
+        );
     }
     session.set_parties(parties);
     session.set_rules(rules(&server_config()));
@@ -211,7 +265,9 @@ pub(super) fn world_closed() {
         save(&mut s);
     }
     super::tachyon_bridge::set_active(false, Vec::new());
-    DATA.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+    DATA.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
 }
 
 /// Writes every changed progress, and the parties when they changed.
@@ -233,7 +289,10 @@ fn save(s: &mut State) {
 
 /// A team's progress as its file says, for a team none of whose members is on.
 fn load_team(dir: Option<&Path>, team: &str) -> Result<Progress, String> {
-    dir.map_or_else(|| Ok(Progress::default()), |dir| store::load_progress(dir, team))
+    dir.map_or_else(
+        || Ok(Progress::default()),
+        |dir| store::load_progress(dir, team),
+    )
 }
 
 pub(super) fn logged_in(host: &mut dyn ServerHost, player: u128, name: &str) {
@@ -246,9 +305,16 @@ pub(super) fn logged_in(host: &mut dyn ServerHost, player: u128, name: &str) {
     };
     // Their team's progress: in play already when a member is on.
     let team = s.session.team_of(player);
-    let progress = if s.session.team_loaded(&team) { Ok(Progress::default()) } else { load_team(s.dir.as_deref(), &team) };
+    let progress = if s.session.team_loaded(&team) {
+        Ok(Progress::default())
+    } else {
+        load_team(s.dir.as_deref(), &team)
+    };
     if let Err(e) = &progress {
-        log::error!("{}: {name}'s progress ({team}) is not readable, it will not be saved: {e}", meta::NAME);
+        log::error!(
+            "{}: {name}'s progress ({team}) is not readable, it will not be saved: {e}",
+            meta::NAME
+        );
     }
     s.session.join(player, name, progress);
 }
@@ -277,7 +343,12 @@ pub(super) fn poke(player: u128) {
 
 pub(super) fn mob_killed(player: u128, kind: &str) {
     if let Some(s) = state().as_mut() {
-        s.session.push(player, QuestEvent::Killed { entity: session::entity_id(kind) });
+        s.session.push(
+            player,
+            QuestEvent::Killed {
+                entity: session::entity_id(kind),
+            },
+        );
     }
 }
 
@@ -330,10 +401,16 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
         }
         for report in super::tachyon_bridge::drain() {
             if report.max_rpm > 0 {
-                s.session.push(report.uuid, QuestEvent::KineticSpeed { rpm: report.max_rpm });
+                s.session.push(
+                    report.uuid,
+                    QuestEvent::KineticSpeed {
+                        rpm: report.max_rpm,
+                    },
+                );
             }
             for structure in report.structures {
-                s.session.push(report.uuid, QuestEvent::Structure { structure });
+                s.session
+                    .push(report.uuid, QuestEvent::Structure { structure });
             }
         }
         let mut probes = Vec::new();
@@ -362,7 +439,10 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
         // under (tracked apart from saving: an unsaveable one is sent once).
         for (uuid, id, progress) in s.session.take_unsynced() {
             if let Some(sender) = s.senders.get_mut(&uuid) {
-                let _ = sender.send(&ToClient::Progress { player: id, progress });
+                let _ = sender.send(&ToClient::Progress {
+                    player: id,
+                    progress,
+                });
             }
         }
         for (uuid, name) in s.session.take_party_changes() {
@@ -376,9 +456,17 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
             .into_iter()
             .map(|(uuid, effect)| Action {
                 uuid,
-                name: s.session.player(uuid).map(|p| p.name.clone()).unwrap_or_default(),
+                name: s
+                    .session
+                    .player(uuid)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
                 line: match effect {
-                    Effect::QuestCompleted { .. } | Effect::ChapterCompleted { .. } if !config.completion_messages => None,
+                    Effect::QuestCompleted { .. } | Effect::ChapterCompleted { .. }
+                        if !config.completion_messages =>
+                    {
+                        None
+                    }
                     _ => commands::announce(book, &effect),
                 },
                 reward: match effect {
@@ -390,9 +478,23 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
         for uuid in std::mem::take(&mut s.books) {
             actions.push(Action {
                 uuid,
-                name: s.session.player(uuid).map(|p| p.name.clone()).unwrap_or_default(),
-                line: Some(format!("Here is your {}: right-click it to open your quests.", meta::BOOK_NAME)),
-                reward: Some((None, RewardKind::Item { item: meta::BOOK_ITEM.to_owned(), count: 1, max_count: None })),
+                name: s
+                    .session
+                    .player(uuid)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+                line: Some(format!(
+                    "Here is your {}: right-click it to open your quests.",
+                    meta::BOOK_NAME
+                )),
+                reward: Some((
+                    None,
+                    RewardKind::Item {
+                        item: meta::BOOK_ITEM.to_owned(),
+                        count: 1,
+                        max_count: None,
+                    },
+                )),
             });
         }
         save(s);
@@ -405,7 +507,8 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
             }
         }
         let senders = &s.senders;
-        s.greeting.retain(|uuid| senders.get(uuid).is_some_and(|sender| sender.waiting() > 0));
+        s.greeting
+            .retain(|uuid| senders.get(uuid).is_some_and(|sender| sender.waiting() > 0));
 
         (actions, outgoing, probes)
     };
@@ -421,9 +524,17 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
     // player's experience says, advancements asked of vanilla's selectors,
     // once the lock is released.
     for (uuid, name, probe) in probes {
-        let level = probe.level.and_then(|_| player(host, uuid)?.experience(host)).map(|xp| xp.level);
-        let mut asks = |line: Option<String>| line.is_some_and(|line| host.commands().run_command(&line));
-        let done: Vec<String> = probe.advancements.into_iter().filter(|a| asks(session::advancement_probe_command(&name, a))).collect();
+        let level = probe
+            .level
+            .and_then(|_| player(host, uuid)?.experience(host))
+            .map(|xp| xp.level);
+        let mut asks =
+            |line: Option<String>| line.is_some_and(|line| host.commands().run_command(&line));
+        let done: Vec<String> = probe
+            .advancements
+            .into_iter()
+            .filter(|a| asks(session::advancement_probe_command(&name, a)))
+            .collect();
         if let Some(s) = state().as_mut() {
             if let Some(level) = level {
                 s.session.set_level(uuid, level);
@@ -440,7 +551,10 @@ pub(super) fn server_tick(host: &mut dyn ServerHost, phase: ServerTickPhase) {
         };
         let mut put_back = Vec::new();
         for frame in frames {
-            if to.send_payload(host, &channel, PayloadBytes(frame.clone())).is_err() {
+            if to
+                .send_payload(host, &channel, PayloadBytes(frame.clone()))
+                .is_err()
+            {
                 put_back.push(frame);
             }
         }
@@ -460,7 +574,13 @@ fn stacks(host: &dyn ServerHost, uuid: u128) -> Option<Vec<(String, u32, bool)>>
     Some(
         slots
             .into_iter()
-            .map(|(_, stack)| (stack.item().id(host), stack.count(), stack.damage() == 0 && stack.components().is_none()))
+            .map(|(_, stack)| {
+                (
+                    stack.item().id(host),
+                    stack.count(),
+                    stack.damage() == 0 && stack.components().is_none(),
+                )
+            })
             .collect(),
     )
 }
@@ -475,7 +595,10 @@ fn look_at_inventory(host: &dyn ServerHost, session: &mut Session, uuid: u128) {
     let Some(held) = stacks(host, uuid) else {
         return;
     };
-    let counted: Vec<(&str, u32)> = held.iter().map(|(item, count, _)| (item.as_str(), *count)).collect();
+    let counted: Vec<(&str, u32)> = held
+        .iter()
+        .map(|(item, count, _)| (item.as_str(), *count))
+        .collect();
     let tags = |tag: &str, item: &str| in_tag(host, tag, item);
     for event in session::item_events(&wanted, &counted, &tags) {
         session.push(uuid, event);
@@ -493,7 +616,9 @@ fn place(host: &dyn ServerHost, uuid: u128) -> Option<(String, [f64; 3])> {
 fn in_tag(host: &dyn Host, tag: &str, item: &str) -> bool {
     let tags = host.tags();
     let (Some(item), Some(tag)) = (
-        Identifier::parse(item).ok().and_then(|id| host.item_key(&id)),
+        Identifier::parse(item)
+            .ok()
+            .and_then(|id| host.item_key(&id)),
         Identifier::parse(tag).ok().and_then(|id| tags.key(&id)),
     ) else {
         return false;
@@ -503,28 +628,45 @@ fn in_tag(host: &dyn Host, tag: &str, item: &str) -> bool {
 
 /// Gives a reward; `title` is what the pack calls it. Items that do not fit
 /// are dropped at the player's feet, as `/give` does.
-fn give(host: &mut dyn ServerHost, uuid: u128, name: &str, title: Option<&str>, reward: RewardKind) {
+fn give(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    name: &str,
+    title: Option<&str>,
+    reward: RewardKind,
+) {
     let given = match reward {
         RewardKind::Item { item, count, .. } => {
-            let stack = Identifier::parse(&item).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, count));
+            let stack = Identifier::parse(&item)
+                .ok()
+                .and_then(|id| host.item_key(&id))
+                .and_then(|key| ItemStack::new(key, count));
             match (stack, player(host, uuid)) {
                 (Some(stack), Some(player)) => player.give_stack(host, stack).is_ok(),
                 _ => false,
             }
         }
-        RewardKind::Xp { points } => player(host, uuid).is_some_and(|player| player.give_experience_points(host, points)),
-        RewardKind::XpLevels { levels } => {
-            player(host, uuid).is_some_and(|player| player.give_levels(host, i32::try_from(levels).unwrap_or(i32::MAX)))
+        RewardKind::Xp { points } => {
+            player(host, uuid).is_some_and(|player| player.give_experience_points(host, points))
         }
-        RewardKind::Command { command } => {
-            session::reward_command(&command, name, uuid).is_some_and(|line| host.commands().run_command(&line))
-        }
+        RewardKind::XpLevels { levels } => player(host, uuid).is_some_and(|player| {
+            player.give_levels(host, i32::try_from(levels).unwrap_or(i32::MAX))
+        }),
+        RewardKind::Command { command } => session::reward_command(&command, name, uuid)
+            .is_some_and(|line| host.commands().run_command(&line)),
         RewardKind::Toast { text } => {
             // On the screen of a player whose book has talked to us, else
             // in their chat.
             let (title, text) = session::toast(title, &text);
-            let toast = ToClient::Toast { title: title.clone(), text: text.clone(), icon: None };
-            let sent = state().as_mut().and_then(|s| s.senders.get_mut(&uuid)).is_some_and(|sender| sender.send(&toast).is_ok());
+            let toast = ToClient::Toast {
+                title: title.clone(),
+                text: text.clone(),
+                icon: None,
+            };
+            let sent = state()
+                .as_mut()
+                .and_then(|s| s.senders.get_mut(&uuid))
+                .is_some_and(|sender| sender.send(&toast).is_ok());
             if !sent {
                 tell(host, uuid, &session::toast_line(&title, &text));
             }
@@ -547,7 +689,10 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
         let Some(s) = guard.as_mut() else {
             return;
         };
-        let receiver = s.receivers.entry(player_id).or_insert_with(|| net::Receiver::new(net::SERVER_MAX_PARTS));
+        let receiver = s
+            .receivers
+            .entry(player_id)
+            .or_insert_with(|| net::Receiver::new(net::SERVER_MAX_PARTS));
         match receiver.push::<ToServer>(data) {
             Ok(Some(msg)) => msg,
             Ok(None) => return,
@@ -559,10 +704,15 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
     };
 
     // Whether this player may edit: an operator, or one `/quests edit` let in.
-    let level = player(host, player_id).and_then(|p| p.permission_level(host)).unwrap_or(0);
+    let level = player(host, player_id)
+        .and_then(|p| p.permission_level(host))
+        .unwrap_or(0);
     let may_edit = |s: &State| s.granted.contains(&player_id) || level >= edit::EDIT_LEVEL;
     match to_server {
-        ToServer::Hello { protocol, version: _ } => {
+        ToServer::Hello {
+            protocol,
+            version: _,
+        } => {
             let mut guard = state();
             let Some(s) = guard.as_mut() else {
                 return;
@@ -576,11 +726,18 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
             let sender = s.senders.entry(player_id).or_default();
             let _ = sender.send(&net::greet(protocol, meta::VERSION));
             if protocol == net::PROTOCOL {
-                let _ = sender.send(&ToClient::Book { file: s.session.book().file().clone() });
+                let _ = sender.send(&ToClient::Book {
+                    file: s.session.book().file().clone(),
+                });
                 if let Some(progress) = s.session.progress(player_id) {
-                    let _ = sender.send(&ToClient::Progress { player: session::player_id(player_id), progress: progress.clone() });
+                    let _ = sender.send(&ToClient::Progress {
+                        player: session::player_id(player_id),
+                        progress: progress.clone(),
+                    });
                 }
-                let _ = sender.send(&ToClient::Party { name: s.session.party_of(player_id) });
+                let _ = sender.send(&ToClient::Party {
+                    name: s.session.party_of(player_id),
+                });
                 let _ = sender.send(&editor_message(allowed, s.source));
                 s.editors.insert(player_id, allowed);
             }
@@ -600,7 +757,11 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
                 }
             };
             if !line.is_empty() {
-                let _ = s.senders.entry(player_id).or_default().send(&ToClient::Notice { text: line });
+                let _ = s
+                    .senders
+                    .entry(player_id)
+                    .or_default()
+                    .send(&ToClient::Notice { text: line });
             }
         }
         ToServer::Mark { id, done } => {
@@ -611,12 +772,21 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
             let result = if !may_edit(s) {
                 Err("Only operators can mark tasks and rewards.".to_owned())
             } else if s.session.book().find_task(&id).is_some() {
-                s.session.mark_task(player_id, &id, done, session::now()).map(|effects| s.pending.extend(effects.into_iter().map(|e| (player_id, e))))
+                s.session
+                    .mark_task(player_id, &id, done, session::now())
+                    .map(|effects| {
+                        s.pending
+                            .extend(effects.into_iter().map(|e| (player_id, e)))
+                    })
             } else {
                 s.session.mark_reward(player_id, &id, done)
             };
             if let Err(line) = result {
-                let _ = s.senders.entry(player_id).or_default().send(&ToClient::Notice { text: line });
+                let _ = s
+                    .senders
+                    .entry(player_id)
+                    .or_default()
+                    .send(&ToClient::Notice { text: line });
             }
         }
         ToServer::Check { .. } | ToServer::Claim { .. } | ToServer::ClaimAll => {
@@ -632,7 +802,11 @@ pub(super) fn from_client(host: &mut dyn ServerHost, player_id: u128, data: &[u8
             if let Some(line) = lines.first()
                 && let Some(s) = state().as_mut()
             {
-                let _ = s.senders.entry(player_id).or_default().send(&ToClient::Notice { text: line.clone() });
+                let _ = s
+                    .senders
+                    .entry(player_id)
+                    .or_default()
+                    .send(&ToClient::Notice { text: line.clone() });
             }
         }
     }
@@ -644,7 +818,10 @@ fn apply_edit(s: &mut State, change: &Edit) -> Result<(), String> {
     let mut file = s.session.book().file().clone();
     edit::apply(&mut file, change)?;
     let file = edit::check(&file)?;
-    let dir = s.dir.as_deref().ok_or_else(|| "This world has no folder to save quests in.".to_owned())?;
+    let dir = s
+        .dir
+        .as_deref()
+        .ok_or_else(|| "This world has no folder to save quests in.".to_owned())?;
     store::save_pack(&dir.join(store::PACK_FOLDER), &file).map_err(|e| {
         log::error!("{}: could not save the edited quests: {e}", meta::NAME);
         "The quests could not be saved: see the log.".to_owned()
@@ -657,7 +834,10 @@ fn apply_edit(s: &mut State, change: &Edit) -> Result<(), String> {
 /// Puts `file` in use and sends it, and where it comes from, to every book.
 fn set_pack(s: &mut State, file: QuestFile) {
     update_tachyon_bridge(&file);
-    let loaded = Loaded { file: file.clone(), problems: Vec::new() };
+    let loaded = Loaded {
+        file: file.clone(),
+        problems: Vec::new(),
+    };
     s.report = commands::report(&loaded, REPORT_LIMIT);
     s.session.set_book(Book::new(file.clone()));
     for (player, sender) in &mut s.senders {
@@ -685,7 +865,12 @@ fn save_to_modpack(s: &State) -> String {
 /// Puts the world's own quests aside (renamed, never deleted) and loads
 /// the modpack's, or whatever comes next.
 fn use_modpack(s: &mut State) -> String {
-    let Some(own) = s.dir.as_ref().map(|d| d.join(store::PACK_FOLDER)).filter(|own| own.is_dir()) else {
+    let Some(own) = s
+        .dir
+        .as_ref()
+        .map(|d| d.join(store::PACK_FOLDER))
+        .filter(|own| own.is_dir())
+    else {
         return "This world has no quests of its own.".to_owned();
     };
     let aside = own.with_file_name(format!("{}-aside-{}", store::PACK_FOLDER, session::now()));
@@ -696,7 +881,10 @@ fn use_modpack(s: &mut State) -> String {
     let (loaded, from, source) = load_pack(s.dir.as_deref(), s.modpack.as_deref());
     s.source = source;
     set_pack(s, loaded.file);
-    format!("Now using {from}. This world's quests were kept in {}.", aside.file_name().unwrap_or_default().to_string_lossy())
+    format!(
+        "Now using {from}. This world's quests were kept in {}.",
+        aside.file_name().unwrap_or_default().to_string_lossy()
+    )
 }
 
 /// The mod's server config file: `config/horizon_quests-server.toml`, or the
@@ -716,20 +904,32 @@ pub(super) fn config_read(file: &ConfigFile, reloaded: bool) {
     for problem in &problems {
         log::warn!("{}: {}: {problem}", meta::NAME, file.file);
     }
-    let before = std::mem::replace(&mut *CONFIG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), read);
+    let before = std::mem::replace(
+        &mut *CONFIG
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        read,
+    );
     if let Some(s) = state().as_mut() {
         s.session.set_rules(rules(&read));
     }
     if reloaded && before != read {
         let lines = reload();
-        log::info!("{}: {} changed: {}", meta::NAME, file.file, lines.join(" | "));
+        log::info!(
+            "{}: {} changed: {}",
+            meta::NAME,
+            file.file,
+            lines.join(" | ")
+        );
     }
 }
 
 /// The server stopped: the next world reads its config again.
 pub(super) fn config_dropped(file: &ConfigFile) {
     if file.mod_id == meta::ID && file.kind == ConfigKind::Server {
-        *CONFIG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = ServerConfig::default();
+        *CONFIG
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = ServerConfig::default();
     }
 }
 
@@ -740,7 +940,10 @@ struct DataFolder {
 }
 
 impl ServerReloadListener for DataFolder {
-    fn prepare(&self, context: &ServerReloadContext) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
+    fn prepare(
+        &self,
+        context: &ServerReloadContext,
+    ) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
         let mut files = Vec::new();
         for id in context.list() {
             let Some(bytes) = context.read(id) else {
@@ -759,13 +962,28 @@ impl ServerReloadListener for DataFolder {
 
 /// The data packs' quest and advancement folders.
 pub(super) fn reload_listeners(listeners: &mut dyn ServerReloadListeners) {
-    for (id, folder) in [(LISTENER, validate::DATA_FOLDER), (ADVANCEMENT_LISTENER, edit::ADVANCEMENT_FOLDER)] {
+    for (id, folder) in [
+        (LISTENER, validate::DATA_FOLDER),
+        (ADVANCEMENT_LISTENER, edit::ADVANCEMENT_FOLDER),
+    ] {
         let added = Identifier::parse(id)
             .map_err(|e| format!("{e:?}"))
-            .and_then(|name| Ok((name, FileToIdConverter::json(folder).map_err(|e| format!("{e:?}"))?)))
-            .and_then(|(name, converter)| listeners.add_listener(name, converter, Arc::new(DataFolder { id })).map_err(|e| format!("{e:?}")));
+            .and_then(|name| {
+                Ok((
+                    name,
+                    FileToIdConverter::json(folder).map_err(|e| format!("{e:?}"))?,
+                ))
+            })
+            .and_then(|(name, converter)| {
+                listeners
+                    .add_listener(name, converter, Arc::new(DataFolder { id }))
+                    .map_err(|e| format!("{e:?}"))
+            });
         if let Err(e) = added {
-            log::error!("{}: could not read the data packs' {folder} folder: {e}", meta::NAME);
+            log::error!(
+                "{}: could not read the data packs' {folder} folder: {e}",
+                meta::NAME
+            );
         }
     }
 }
@@ -775,20 +993,30 @@ pub(super) fn reload_listeners(listeners: &mut dyn ServerReloadListeners) {
 /// `/quests reload` does.
 fn data_read(listener: &str, files: Vec<(String, serde_json::Value)>) {
     if listener == ADVANCEMENT_LISTENER {
-        *ADVANCEMENTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = edit::advancements(&files);
+        *ADVANCEMENTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = edit::advancements(&files);
         return;
     }
     *DATA.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = files;
     if state().is_some() {
         let lines = reload();
-        log::info!("{}: the data packs were read again: {}", meta::NAME, lines.join(" | "));
+        log::info!(
+            "{}: the data packs were read again: {}",
+            meta::NAME,
+            lines.join(" | ")
+        );
     }
 }
 
 /// The mod's commands in every player's command tree.
 pub(super) fn commands(list: &mut Vec<GameCommand>) {
     for (usage, level, _) in commands::USAGES {
-        list.push(if level == 0 { GameCommand::new(usage) } else { GameCommand::op(usage, level) });
+        list.push(if level == 0 {
+            GameCommand::new(usage)
+        } else {
+            GameCommand::op(usage, level)
+        });
     }
 }
 
@@ -808,7 +1036,11 @@ fn command_line(invocation: &CommandInvocation) -> String {
 
 /// `/quests ...`, run inside the player's turn: what needs every player in
 /// reach waits for the tick. True when it was ours.
-pub(super) fn perform(host: &mut dyn ServerHost, source: &CommandSource, invocation: &CommandInvocation) -> bool {
+pub(super) fn perform(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    invocation: &CommandInvocation,
+) -> bool {
     if invocation.literals.first().map(String::as_str) != Some("quests") {
         return false;
     }
@@ -829,7 +1061,12 @@ pub(super) fn perform(host: &mut dyn ServerHost, source: &CommandSource, invocat
     true
 }
 
-fn run(host: &mut dyn ServerHost, player: PlayerRef, permission: u8, command: Command) -> Vec<String> {
+fn run(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    permission: u8,
+    command: Command,
+) -> Vec<String> {
     let me = player.uuid();
     if let Command::Submit { task } = &command {
         return match pick_task(me, Verb::Submit, task) {
@@ -878,8 +1115,15 @@ fn run(host: &mut dyn ServerHost, player: PlayerRef, permission: u8, command: Co
         Command::Edit => {
             s.granted.insert(me);
             s.editors.insert(me, true);
-            let _ = s.senders.entry(me).or_default().send(&editor_message(true, s.source));
-            vec!["The pencil is in your quest book (bottom right): it turns edit mode on.".to_owned()]
+            let _ = s
+                .senders
+                .entry(me)
+                .or_default()
+                .send(&editor_message(true, s.source));
+            vec![
+                "The pencil is in your quest book (bottom right): it turns edit mode on."
+                    .to_owned(),
+            ]
         }
         Command::Complete { player, quest } => match target(&s.session, &player).and_then(|uuid| {
             let effects = s.session.force_complete(uuid, &quest, session::now())?;
@@ -889,16 +1133,22 @@ fn run(host: &mut dyn ServerHost, player: PlayerRef, permission: u8, command: Co
             Ok(()) => vec![format!("Completed {quest} for {player}.")],
             Err(e) => vec![e],
         },
-        Command::Reset { player, quest } => match target(&s.session, &player).and_then(|uuid| s.session.reset(uuid, &quest)) {
-            Ok(true) => vec![format!("Reset {quest} for {player}.")],
-            Ok(false) => vec![format!("{player} had nothing to reset in {quest}.")],
-            Err(e) => vec![e],
-        },
-        Command::ResetAll { player } => match target(&s.session, &player).and_then(|uuid| s.session.reset_all(uuid)) {
-            Ok(()) => vec![format!("Reset all of {player}'s progress.")],
-            Err(e) => vec![e],
-        },
-        Command::Check { .. } | Command::Submit { .. } | Command::Reload | Command::Team(_) => Vec::new(),
+        Command::Reset { player, quest } => {
+            match target(&s.session, &player).and_then(|uuid| s.session.reset(uuid, &quest)) {
+                Ok(true) => vec![format!("Reset {quest} for {player}.")],
+                Ok(false) => vec![format!("{player} had nothing to reset in {quest}.")],
+                Err(e) => vec![e],
+            }
+        }
+        Command::ResetAll { player } => {
+            match target(&s.session, &player).and_then(|uuid| s.session.reset_all(uuid)) {
+                Ok(()) => vec![format!("Reset all of {player}'s progress.")],
+                Err(e) => vec![e],
+            }
+        }
+        Command::Check { .. } | Command::Submit { .. } | Command::Reload | Command::Team(_) => {
+            Vec::new()
+        }
     }
 }
 
@@ -939,15 +1189,25 @@ fn party(host: &mut dyn ServerHost, me: u128, command: TeamCommand) -> Vec<Strin
 fn pick_task(me: u128, verb: Verb, typed: &str) -> Result<String, Vec<String>> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
-        return Err(vec!["Horizon Quests is not running in this world.".to_owned()]);
+        return Err(vec![
+            "Horizon Quests is not running in this world.".to_owned(),
+        ]);
     };
     if !typed.trim().is_empty() {
         return Ok(s.session.resolve(me, verb, typed));
     }
     let open = s.session.open_for(me, verb);
     let (none, header, name) = match verb {
-        Verb::Check => ("No checkmark task is open to you.", "Tick one with /quests check <id>:", "check"),
-        Verb::Submit => ("No task waits for items you hand in.", "Hand in with /quests submit <id>:", "submit"),
+        Verb::Check => (
+            "No checkmark task is open to you.",
+            "Tick one with /quests check <id>:",
+            "check",
+        ),
+        Verb::Submit => (
+            "No task waits for items you hand in.",
+            "Hand in with /quests submit <id>:",
+            "submit",
+        ),
     };
     match open.as_slice() {
         [] => Err(vec![none.to_owned()]),
@@ -955,7 +1215,9 @@ fn pick_task(me: u128, verb: Verb, typed: &str) -> Result<String, Vec<String>> {
         _ => {
             let mut lines = vec![header.to_owned()];
             lines.extend(open.iter().map(|(id, title)| format!(" - {id} ({title})")));
-            lines.push(format!("A quest's id alone is enough when it has one such task: /quests {name} <quest>."));
+            lines.push(format!(
+                "A quest's id alone is enough when it has one such task: /quests {name} <quest>."
+            ));
             Err(lines)
         }
     }
@@ -966,8 +1228,14 @@ fn pick_task(me: u128, verb: Verb, typed: &str) -> Result<String, Vec<String>> {
 /// otherwise the line saying why not.
 fn submit(host: &mut dyn ServerHost, me: u128, task: &str) -> Vec<String> {
     let request = state().as_ref().map(|s| {
-        let name = s.session.player(me).map(|p| p.name.clone()).unwrap_or_default();
-        s.session.submit_request(me, task).map(|wanted| (wanted, name))
+        let name = s
+            .session
+            .player(me)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        s.session
+            .submit_request(me, task)
+            .map(|wanted| (wanted, name))
     });
     let (wanted, name) = match request {
         Some(Ok(found)) => found,
@@ -978,10 +1246,19 @@ fn submit(host: &mut dyn ServerHost, me: u128, task: &str) -> Vec<String> {
         return vec!["You cannot hand items in right now.".to_owned()];
     };
     if taken == 0 {
-        return vec![format!("You carry nothing this task takes ({}).", String::from(wanted.item))];
+        return vec![format!(
+            "You carry nothing this task takes ({}).",
+            String::from(wanted.item)
+        )];
     }
     if let Some(s) = state().as_mut() {
-        s.session.push(me, QuestEvent::Submitted { task: task.to_owned(), count: taken });
+        s.session.push(
+            me,
+            QuestEvent::Submitted {
+                task: task.to_owned(),
+                count: taken,
+            },
+        );
     }
     Vec::new()
 }
@@ -991,12 +1268,17 @@ fn submit(host: &mut dyn ServerHost, me: u128, task: &str) -> Vec<String> {
 /// be read right now (logging in, or dead).
 fn take_items(host: &mut dyn ServerHost, uuid: u128, name: &str, wanted: &Wanted) -> Option<u64> {
     let held = stacks(host, uuid)?;
-    let listed: Vec<(&str, u32, bool)> = held.iter().map(|(item, count, plain)| (item.as_str(), *count, *plain)).collect();
+    let listed: Vec<(&str, u32, bool)> = held
+        .iter()
+        .map(|(item, count, plain)| (item.as_str(), *count, *plain))
+        .collect();
     let tags = |tag: &str, item: &str| in_tag(host, tag, item);
     let plan = session::hand_in_plan(wanted, &listed, &tags);
     let mut taken = 0;
     for (item, count) in plan {
-        if session::clear_command(name, &item, count).is_some_and(|line| host.commands().run_command(&line)) {
+        if session::clear_command(name, &item, count)
+            .is_some_and(|line| host.commands().run_command(&line))
+        {
             taken += u64::from(count);
         }
     }
@@ -1027,5 +1309,7 @@ fn reload() -> Vec<String> {
 
 /// The player on with this name, for an admin command.
 fn target(session: &Session, name: &str) -> Result<u128, String> {
-    session.find_by_name(name).ok_or_else(|| format!("{name} is not on."))
+    session
+        .find_by_name(name)
+        .ok_or_else(|| format!("{name} is not on."))
 }

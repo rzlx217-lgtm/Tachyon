@@ -26,12 +26,12 @@
 //!   ingredient: the transitional item or the recipe's ingredient is checked by `applies`
 //!   instead, which is the same test.
 
-use create_kinetics::rules::sequenced::{self as rules, Advance, Carried, Machine};
 use crate::compat::serde_json::Value;
 use crate::compat::{
     ComponentTypesEvent, Compound, Hooks, Host, ItemBarEvent, ItemStack, RandomSource, Tag, Text,
     TooltipEvent,
 };
+use create_kinetics::rules::sequenced::{self as rules, Advance, Carried, Machine};
 
 use crate::recipes::{self, Output, Processing};
 
@@ -115,7 +115,9 @@ impl Step {
             Advance::Finished => {
                 let weights: Vec<f32> = self.pool.iter().map(|output| output.chance).collect();
                 let dimension = host.dimension();
-                let unit = host.level_random(dimension).map_or(0.0, |random| random.next_float());
+                let unit = host
+                    .level_random(dimension)
+                    .map_or(0.0, |random| random.next_float());
                 rules::pick(&weights, unit).map(|index| self.pool[index].stack.clone())
             }
         }
@@ -130,7 +132,9 @@ impl Step {
                 self.forced(host)
             } else {
                 let dimension = host.dimension();
-                recipes::roll(host, dimension, std::slice::from_ref(output)).into_iter().next()
+                recipes::roll(host, dimension, std::slice::from_ref(output))
+                    .into_iter()
+                    .next()
             };
             made.extend(stack.filter(|stack| stack.count > 0));
         }
@@ -165,7 +169,9 @@ pub(crate) fn find(
             .and_then(|item| item.get("id"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        let carried = have.as_ref().map(|(id, step, _)| Carried { id, step: *step });
+        let carried = have
+            .as_ref()
+            .map(|(id, step, _)| Carried { id, step: *step });
         if !rules::applies(carried, &recipe.id, transitional, &stack.item, || {
             ingredient_takes(host, json, stack)
         }) {
@@ -178,19 +184,32 @@ pub(crate) fn find(
         let Some(next) = sequence.get(rules::next_index(step, sequence.len())) else {
             continue;
         };
-        if next.get("type").and_then(Value::as_str).and_then(Machine::of_type) != Some(machine) {
+        if next
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(Machine::of_type)
+            != Some(machine)
+        {
             continue;
         }
         let Some(processing) = recipes::parse(host, &recipe.id, next) else {
             continue;
         };
-        let Some(transitional) = json.get("transitional_item").and_then(|t| host.recipe_result(t)) else {
+        let Some(transitional) = json
+            .get("transitional_item")
+            .and_then(|t| host.recipe_result(t))
+        else {
             continue;
         };
         let pool: Vec<Output> = json
             .get("results")
             .and_then(Value::as_array)
-            .map(|results| results.iter().filter_map(|r| recipes::output(host, r)).collect())
+            .map(|results| {
+                results
+                    .iter()
+                    .filter_map(|r| recipes::output(host, r))
+                    .collect()
+            })
             .unwrap_or_default();
         let found = Step {
             assembly: recipe.id.clone(),
@@ -201,7 +220,10 @@ pub(crate) fn find(
                 .and_then(Value::as_i64)
                 .map_or(rules::DEFAULT_LOOPS, |loops| loops as i32),
             recipe: processing,
-            keep_held: next.get("keep_held_item").and_then(Value::as_bool).unwrap_or(false),
+            keep_held: next
+                .get("keep_held_item")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             transitional,
             pool,
         };
@@ -219,8 +241,16 @@ fn is_assembly_item(id: &str) -> bool {
     ITEMS.contains(&id)
 }
 
-fn description(lang: &create_kinetics::rules::goggles::Lang, host: &dyn Host, assembly: &str, index: usize) -> Option<String> {
-    let recipe = host.recipes_of_type(TYPE).iter().find(|r| r.id == assembly)?;
+fn description(
+    lang: &create_kinetics::rules::goggles::Lang,
+    host: &dyn Host,
+    assembly: &str,
+    index: usize,
+) -> Option<String> {
+    let recipe = host
+        .recipes_of_type(TYPE)
+        .iter()
+        .find(|r| r.id == assembly)?;
     let step = recipe.json.get("sequence")?.get(index)?;
     let machine = Machine::of_type(step.get("type")?.as_str()?)?;
     let key = machine.description_key();
@@ -228,11 +258,19 @@ fn description(lang: &create_kinetics::rules::goggles::Lang, host: &dyn Host, as
         Machine::Deploying => {
             // `ingredients.get(1).getItems()[0]`.
             let held = step.get("ingredients")?.get(1)?;
-            let first = host.recipe_ingredient(&recipes::modern_ingredient(held))?.order.first()?.clone();
+            let first = host
+                .recipe_ingredient(&recipes::modern_ingredient(held))?
+                .order
+                .first()?
+                .clone();
             lang.tr(key, &[lang.item_name(&first)])
         }
         Machine::Filling => {
-            let fluid = step.get("ingredients")?.as_array()?.iter().find(|i| i.get("amount").is_some())?;
+            let fluid = step
+                .get("ingredients")?
+                .as_array()?
+                .iter()
+                .find(|i| i.get("amount").is_some())?;
             let name = match fluid.get("fluid").and_then(Value::as_str) {
                 Some(id) => fluid_name(lang, id),
                 None => "Invalid".to_owned(),
@@ -246,10 +284,13 @@ fn description(lang: &create_kinetics::rules::goggles::Lang, host: &dyn Host, as
 /// `FluidStack.getHoverName` of a fluid id: `block.minecraft.water`, `fluid.create.honey`.
 fn fluid_name(lang: &create_kinetics::rules::goggles::Lang, id: &str) -> String {
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
-    [format!("block.{namespace}.{path}"), format!("fluid.{namespace}.{path}")]
-        .iter()
-        .find_map(|key| lang.get(key).map(str::to_owned))
-        .unwrap_or_else(|| path.replace('_', " "))
+    [
+        format!("block.{namespace}.{path}"),
+        format!("fluid.{namespace}.{path}"),
+    ]
+    .iter()
+    .find_map(|key| lang.get(key).map(str::to_owned))
+    .unwrap_or_else(|| path.replace('_', " "))
 }
 
 impl Hooks for Sequenced {
@@ -277,7 +318,11 @@ impl Hooks for Sequenced {
         let Some(recipe) = host.recipes_of_type(TYPE).iter().find(|r| r.id == assembly) else {
             return;
         };
-        let len = recipe.json.get("sequence").and_then(Value::as_array).map_or(0, Vec::len);
+        let len = recipe
+            .json
+            .get("sequence")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
         let loops = recipe
             .json
             .get("loops")
@@ -290,7 +335,10 @@ impl Hooks for Sequenced {
         let outline = rules::outline(step, len, loops);
         // `ChatFormatting.GRAY`, `DARK_GRAY`, `AQUA`, `DARK_AQUA`.
         event.lines.push((Text::literal(String::new()), u32::MAX));
-        event.lines.push((Text::literal(lang.tr("recipe.sequenced_assembly", &[])), 0xFFAA_AAAA));
+        event.lines.push((
+            Text::literal(lang.tr("recipe.sequenced_assembly", &[])),
+            0xFFAA_AAAA,
+        ));
         event.lines.push((
             Text::literal(lang.tr(
                 "recipe.assembly.progress",
@@ -303,9 +351,14 @@ impl Hooks for Sequenced {
                 continue;
             };
             if i == 0 {
-                event.lines.push((Text::literal(lang.tr("recipe.assembly.next", &[text])), 0xFF55_FFFF));
+                event.lines.push((
+                    Text::literal(lang.tr("recipe.assembly.next", &[text])),
+                    0xFF55_FFFF,
+                ));
             } else {
-                event.lines.push((Text::literal(format!("-> {text}")), 0xFF00_AAAA));
+                event
+                    .lines
+                    .push((Text::literal(format!("-> {text}")), 0xFF00_AAAA));
             }
         }
     }

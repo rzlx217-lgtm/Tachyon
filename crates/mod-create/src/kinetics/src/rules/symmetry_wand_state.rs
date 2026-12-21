@@ -91,7 +91,11 @@ fn mirror_rotation(flip: Flip, dir: &str) -> Quarters {
 
 /// `Mirror.mirror(Direction)`.
 fn mirror_dir(flip: Flip, dir: &str) -> String {
-    if mirror_rotation(flip, dir) == CLOCKWISE_180 { rotate_dir(dir, CLOCKWISE_180) } else { dir.to_owned() }
+    if mirror_rotation(flip, dir) == CLOCKWISE_180 {
+        rotate_dir(dir, CLOCKWISE_180)
+    } else {
+        dir.to_owned()
+    }
 }
 
 fn swapped(value: &str, a: &str, b: &str) -> String {
@@ -105,15 +109,20 @@ fn swapped(value: &str, a: &str, b: &str) -> String {
 }
 
 fn is_rail(props: &Props) -> bool {
-    props.get("shape").is_some_and(|s| RAIL_SHAPES.contains(&s.as_str()))
+    props
+        .get("shape")
+        .is_some_and(|s| RAIL_SHAPES.contains(&s.as_str()))
 }
 
 fn is_stairs(props: &Props) -> bool {
     props.contains_key("facing")
         && props.contains_key("half")
-        && props
-            .get("shape")
-            .is_some_and(|s| matches!(s.as_str(), "straight" | "inner_left" | "inner_right" | "outer_left" | "outer_right"))
+        && props.get("shape").is_some_and(|s| {
+            matches!(
+                s.as_str(),
+                "straight" | "inner_left" | "inner_right" | "outer_left" | "outer_right"
+            )
+        })
 }
 
 fn has_sides(props: &Props) -> bool {
@@ -158,7 +167,11 @@ pub fn rotate(props: &mut Props, quarters: Quarters) {
     if let Some(o) = props.get_mut("orientation")
         && let Some((front, top)) = o.split_once('_')
     {
-        *o = format!("{}_{}", rotate_dir(front, quarters), rotate_dir(top, quarters));
+        *o = format!(
+            "{}_{}",
+            rotate_dir(front, quarters),
+            rotate_dir(top, quarters)
+        );
     }
     if quarters % 2 == 1 {
         if let Some(a) = props.get_mut("axis") {
@@ -180,7 +193,11 @@ pub fn rotate(props: &mut Props, quarters: Quarters) {
 
 /// `Mirror.mirror(int rotation, 16)`.
 fn mirror_rotation16(rotation: i32, flip: Flip) -> i32 {
-    let j = if rotation > 8 { rotation - 16 } else { rotation };
+    let j = if rotation > 8 {
+        rotation - 16
+    } else {
+        rotation
+    };
     match flip {
         Flip::FrontBack => (16 - j).rem_euclid(16),
         Flip::LeftRight => (8 - j).rem_euclid(16),
@@ -199,13 +216,17 @@ pub fn mirror(props: &mut Props, flip: Flip) {
         let shape = props["shape"].clone();
         let out = match flip {
             Flip::LeftRight => match shape.as_str() {
-                "ascending_north" | "ascending_south" => swapped(&shape, "ascending_north", "ascending_south"),
+                "ascending_north" | "ascending_south" => {
+                    swapped(&shape, "ascending_north", "ascending_south")
+                }
                 "south_east" | "north_east" => swapped(&shape, "south_east", "north_east"),
                 "south_west" | "north_west" => swapped(&shape, "south_west", "north_west"),
                 _ => shape,
             },
             Flip::FrontBack => match shape.as_str() {
-                "ascending_east" | "ascending_west" => swapped(&shape, "ascending_east", "ascending_west"),
+                "ascending_east" | "ascending_west" => {
+                    swapped(&shape, "ascending_east", "ascending_west")
+                }
                 "south_east" | "south_west" => swapped(&shape, "south_east", "south_west"),
                 "north_west" | "north_east" => swapped(&shape, "north_west", "north_east"),
                 _ => shape,
@@ -232,7 +253,10 @@ pub fn mirror(props: &mut Props, flip: Flip) {
     }
     if let Some(facing) = props.get("facing").cloned() {
         // `state.rotate(mirror.getRotation(facing))`; a six-way facing (`DirectionalBlock.mirror`) turns the same.
-        props.insert("facing".into(), rotate_dir(&facing, mirror_rotation(flip, &facing)));
+        props.insert(
+            "facing".into(),
+            rotate_dir(&facing, mirror_rotation(flip, &facing)),
+        );
         // `DoorBlock.mirror` cycles the hinge.
         if let Some(h) = props.get_mut("hinge") {
             *h = swapped(h, "left", "right");
@@ -308,7 +332,10 @@ mod tests {
         assert_eq!(name, "minecraft:oak_stairs");
         assert_eq!(props["facing"], "east");
         assert_eq!(format(&name, &props), text);
-        assert_eq!(parse("minecraft:stone"), ("minecraft:stone".to_owned(), Props::new()));
+        assert_eq!(
+            parse("minecraft:stone"),
+            ("minecraft:stone".to_owned(), Props::new())
+        );
     }
 
     #[test]
@@ -349,11 +376,20 @@ mod tests {
     #[test]
     fn the_diagonal_turns_swap_axes() {
         // `flipD1` = counterclockwise quarter turn then a front-back mirror: a log along x ends along z.
-        assert_eq!(turned("minecraft:oak_log[axis=x]", &[Turn::D1]), "minecraft:oak_log[axis=z]");
+        assert_eq!(
+            turned("minecraft:oak_log[axis=x]", &[Turn::D1]),
+            "minecraft:oak_log[axis=z]"
+        );
         // A facing: north -> (ccw) west -> (front-back) east.
-        assert_eq!(turned("minecraft:furnace[facing=north]", &[Turn::D1]), "minecraft:furnace[facing=east]");
+        assert_eq!(
+            turned("minecraft:furnace[facing=north]", &[Turn::D1]),
+            "minecraft:furnace[facing=east]"
+        );
         // north -> west -> (left-right leaves west) west.
-        assert_eq!(turned("minecraft:furnace[facing=north]", &[Turn::D2]), "minecraft:furnace[facing=west]");
+        assert_eq!(
+            turned("minecraft:furnace[facing=north]", &[Turn::D2]),
+            "minecraft:furnace[facing=west]"
+        );
         // Create's `axis_along_first` flips on a quarter turn.
         assert_eq!(
             turned("create:gearbox[axis_along_first=true]", &[Turn::D1]),
@@ -365,23 +401,42 @@ mod tests {
     fn stairs_turn_round_across_the_mirror_and_swap_corners() {
         let (_, mut p) = parse("minecraft:oak_stairs[facing=north,half=bottom,shape=inner_left]");
         mirror(&mut p, Flip::LeftRight);
-        assert_eq!((p["facing"].as_str(), p["shape"].as_str()), ("south", "inner_right"));
+        assert_eq!(
+            (p["facing"].as_str(), p["shape"].as_str()),
+            ("south", "inner_right")
+        );
         let (_, mut p) = parse("minecraft:oak_stairs[facing=east,half=top,shape=outer_right]");
         mirror(&mut p, Flip::LeftRight);
-        assert_eq!((p["facing"].as_str(), p["shape"].as_str()), ("east", "outer_left"));
+        assert_eq!(
+            (p["facing"].as_str(), p["shape"].as_str()),
+            ("east", "outer_left")
+        );
         let (_, mut p) = parse("minecraft:oak_stairs[facing=east,half=top,shape=straight]");
         mirror(&mut p, Flip::FrontBack);
-        assert_eq!((p["facing"].as_str(), p["shape"].as_str(), p["half"].as_str()), ("west", "straight", "top"));
+        assert_eq!(
+            (
+                p["facing"].as_str(),
+                p["shape"].as_str(),
+                p["half"].as_str()
+            ),
+            ("west", "straight", "top")
+        );
     }
 
     #[test]
     fn doors_swap_hinge_and_chests_swap_type() {
         let (_, mut p) = parse("minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]");
         mirror(&mut p, Flip::FrontBack);
-        assert_eq!((p["facing"].as_str(), p["hinge"].as_str()), ("north", "right"));
+        assert_eq!(
+            (p["facing"].as_str(), p["hinge"].as_str()),
+            ("north", "right")
+        );
         let (_, mut p) = parse("minecraft:chest[facing=north,type=left]");
         mirror(&mut p, Flip::LeftRight);
-        assert_eq!((p["facing"].as_str(), p["type"].as_str()), ("south", "right"));
+        assert_eq!(
+            (p["facing"].as_str(), p["type"].as_str()),
+            ("south", "right")
+        );
         // A slab's `type` is no chest's.
         let (_, mut p) = parse("minecraft:stone_slab[type=bottom]");
         mirror(&mut p, Flip::LeftRight);
@@ -390,7 +445,9 @@ mod tests {
 
     #[test]
     fn sides_swap_across_the_mirror_and_cycle_on_a_turn() {
-        let (_, mut p) = parse("minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]");
+        let (_, mut p) = parse(
+            "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]",
+        );
         mirror(&mut p, Flip::FrontBack);
         assert_eq!((p["east"].as_str(), p["west"].as_str()), ("false", "true"));
         let (_, mut p) = parse("minecraft:oak_fence[east=true,north=false,south=false,west=false]");
@@ -417,14 +474,26 @@ mod tests {
 
     #[test]
     fn rails_mirror_and_turn() {
-        assert_eq!(turned("minecraft:rail[shape=ascending_east]", &[Turn::X]), "minecraft:rail[shape=ascending_west]");
-        assert_eq!(turned("minecraft:rail[shape=south_east]", &[Turn::Z]), "minecraft:rail[shape=north_east]");
-        assert_eq!(turned("minecraft:rail[shape=north_south]", &[Turn::D1]), "minecraft:rail[shape=east_west]");
+        assert_eq!(
+            turned("minecraft:rail[shape=ascending_east]", &[Turn::X]),
+            "minecraft:rail[shape=ascending_west]"
+        );
+        assert_eq!(
+            turned("minecraft:rail[shape=south_east]", &[Turn::Z]),
+            "minecraft:rail[shape=north_east]"
+        );
+        assert_eq!(
+            turned("minecraft:rail[shape=north_south]", &[Turn::D1]),
+            "minecraft:rail[shape=east_west]"
+        );
     }
 
     #[test]
     fn the_crafters_orientation_turns() {
-        assert_eq!(turned("minecraft:crafter[orientation=east_up]", &[Turn::X]), "minecraft:crafter[orientation=west_up]");
+        assert_eq!(
+            turned("minecraft:crafter[orientation=east_up]", &[Turn::X]),
+            "minecraft:crafter[orientation=west_up]"
+        );
         assert_eq!(
             turned("minecraft:crafter[orientation=north_up]", &[Turn::D1]),
             "minecraft:crafter[orientation=east_up]"
@@ -434,7 +503,13 @@ mod tests {
     #[test]
     fn two_turns_apply_in_order() {
         // `flipX(flipZ(block))`: the z flip first.
-        assert_eq!(turned("minecraft:furnace[facing=north]", &[Turn::Z, Turn::X]), "minecraft:furnace[facing=south]");
-        assert_eq!(turned("minecraft:stone", &[Turn::Z, Turn::X]), "minecraft:stone");
+        assert_eq!(
+            turned("minecraft:furnace[facing=north]", &[Turn::Z, Turn::X]),
+            "minecraft:furnace[facing=south]"
+        );
+        assert_eq!(
+            turned("minecraft:stone", &[Turn::Z, Turn::X]),
+            "minecraft:stone"
+        );
     }
 }

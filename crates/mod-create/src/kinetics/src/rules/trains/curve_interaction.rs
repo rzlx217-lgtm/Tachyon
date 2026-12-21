@@ -89,7 +89,11 @@ impl BreakProgress {
             }
             self.ticks += 1;
             self.timeout = TIMEOUT;
-            self.progress += if input.creative { 0.125 } else { input.destroy_progress / 8.0 };
+            self.progress += if input.creative {
+                0.125
+            } else {
+                input.destroy_progress / 8.0
+            };
             out.push(Effect::Particle);
             out.push(Effect::Crack(picked, (self.progress * 10.0) as i32 - 1));
             out.push(Effect::Swing);
@@ -125,7 +129,11 @@ fn put_pos(out: &mut Vec<u8>, p: Pos) {
 }
 
 fn take_pos(data: &[u8], at: usize) -> Option<Pos> {
-    let word = |i: usize| data.get(at + i * 4..at + i * 4 + 4).and_then(|b| b.try_into().ok()).map(i32::from_be_bytes);
+    let word = |i: usize| {
+        data.get(at + i * 4..at + i * 4 + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(i32::from_be_bytes)
+    };
     Some([word(0)?, word(1)?, word(2)?])
 }
 
@@ -153,7 +161,12 @@ impl CurveDestroy {
 
     pub fn decode(data: &[u8]) -> Option<CurveDestroy> {
         let wrench = *data.first()? != 0;
-        Some(CurveDestroy { wrench, block: take_pos(data, 1)?, curve: take_pos(data, 13)?, sound_source: take_pos(data, 25)? })
+        Some(CurveDestroy {
+            wrench,
+            block: take_pos(data, 1)?,
+            curve: take_pos(data, 13)?,
+            sound_source: take_pos(data, 25)?,
+        })
     }
 }
 
@@ -174,7 +187,10 @@ impl CurveBreakStage {
 
     pub fn decode(data: &[u8]) -> Option<CurveBreakStage> {
         let stage = i32::from_be_bytes(data.get(12..16)?.try_into().ok()?);
-        Some(CurveBreakStage { block: take_pos(data, 0)?, stage: stage.clamp(-1, 9) })
+        Some(CurveBreakStage {
+            block: take_pos(data, 0)?,
+            stage: stage.clamp(-1, 9),
+        })
     }
 }
 
@@ -211,7 +227,8 @@ pub fn may_destroy(game_mode: i32, eye: [f64; 3], block: Pos) -> bool {
 
 /// What a crack stage from a client may ask for: the same reach as the break itself.
 pub fn may_show_stage(game_mode: i32, eye: [f64; 3], block: Pos) -> bool {
-    matches!(game_mode, 0 | 1) && can_interact_with_block(eye, block, f64::from(MAX_TRACK_PLACEMENT_LENGTH + 16))
+    matches!(game_mode, 0 | 1)
+        && can_interact_with_block(eye, block, f64::from(MAX_TRACK_PLACEMENT_LENGTH + 16))
 }
 
 /// `addItemsToPlayer`: the stacks a Wrench gives for a curve, tracks first and then girders, 64 at a time (`true` for a girder).
@@ -232,7 +249,14 @@ mod tests {
     use super::*;
 
     fn input(attack: bool) -> Input {
-        Input { may_build: true, attack_down: attack, picked: Some([3, 64, 3]), block_is_air: false, creative: false, destroy_progress: 0.04 }
+        Input {
+            may_build: true,
+            attack_down: attack,
+            picked: Some([3, 64, 3]),
+            block_is_air: false,
+            creative: false,
+            destroy_progress: 0.04,
+        }
     }
 
     #[test]
@@ -264,7 +288,10 @@ mod tests {
         }
         // 0.04 / 8 = 0.005 a tick: 200 ticks for one.
         assert!(matches!(destroyed_at, Some(198..=200)), "{destroyed_at:?}");
-        assert_eq!(crack_stages[0], -1, "the first crack is stage (int)(0.05) - 1");
+        assert_eq!(
+            crack_stages[0], -1,
+            "the first crack is stage (int)(0.05) - 1"
+        );
         assert!(crack_stages.iter().any(|s| *s == 8));
     }
 
@@ -287,8 +314,13 @@ mod tests {
     #[test]
     fn the_hit_sound_comes_every_fourth_tick() {
         let mut state = BreakProgress::default();
-        let sounds: Vec<bool> = (0..9).map(|_| state.tick(&input(true)).contains(&Effect::HitSound)).collect();
-        assert_eq!(sounds, [true, false, false, false, true, false, false, false, true]);
+        let sounds: Vec<bool> = (0..9)
+            .map(|_| state.tick(&input(true)).contains(&Effect::HitSound))
+            .collect();
+        assert_eq!(
+            sounds,
+            [true, false, false, false, true, false, false, false, true]
+        );
     }
 
     #[test]
@@ -301,7 +333,10 @@ mod tests {
         // One tick of grace, then the crack is cleared.
         assert!(state.tick(&input(false)).is_empty());
         assert!(state.progress() > 0.0);
-        assert_eq!(state.tick(&input(false)), vec![Effect::Crack([3, 64, 3], -1)]);
+        assert_eq!(
+            state.tick(&input(false)),
+            vec![Effect::Crack([3, 64, 3], -1)]
+        );
         assert_eq!(state.progress(), 0.0);
         // And nothing more happens while idle.
         assert!(state.tick(&input(false)).is_empty());
@@ -324,12 +359,23 @@ mod tests {
 
     #[test]
     fn the_messages_round_trip() {
-        let d = CurveDestroy { block: [1, -64, 3], curve: [-10, 70, 33], sound_source: [0, 65, 9], wrench: true };
+        let d = CurveDestroy {
+            block: [1, -64, 3],
+            curve: [-10, 70, 33],
+            sound_source: [0, 65, 9],
+            wrench: true,
+        };
         assert_eq!(CurveDestroy::decode(&d.encode()), Some(d));
         assert_eq!(CurveDestroy::decode(&d.encode()[..20]), None);
-        let s = CurveBreakStage { block: [5, 5, 5], stage: 7 };
+        let s = CurveBreakStage {
+            block: [5, 5, 5],
+            stage: 7,
+        };
         assert_eq!(CurveBreakStage::decode(&s.encode()), Some(s));
-        let wild = CurveBreakStage { block: [5, 5, 5], stage: 400 };
+        let wild = CurveBreakStage {
+            block: [5, 5, 5],
+            stage: 400,
+        };
         assert_eq!(CurveBreakStage::decode(&wild.encode()).unwrap().stage, 9);
     }
 
@@ -362,6 +408,9 @@ mod tests {
         assert_eq!(tracks as usize, bc.track_item_cost());
         assert_eq!(girders as usize, bc.girder_item_cost());
         assert!(items.iter().all(|(_, n)| *n >= 1 && *n <= 64));
-        assert!(items.iter().position(|(g, _)| *g) > items.iter().rposition(|(g, _)| !*g), "tracks come first");
+        assert!(
+            items.iter().position(|(g, _)| *g) > items.iter().rposition(|(g, _)| !*g),
+            "tracks come first"
+        );
     }
 }

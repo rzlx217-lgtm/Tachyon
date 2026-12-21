@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 28] = [
+const STATES: [&str; 82] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -35,6 +35,60 @@ const STATES: [&str; 28] = [
     "simulated:swivel_bearing[assembled=true,facing=up,powered=true]",
     "simulated:swivel_bearing[assembled=false,facing=south,powered=false]",
     "simulated:swivel_bearing[assembled=true,facing=south,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=always_locked,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=always_locked,powered=true]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=locked_default,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=locked_default,powered=true]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=unlocked_default,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=unlocked_default,powered=true]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=always_unlocked,powered=false]",
+    "simulated:swivel_bearing[assembled=true,facing=up,locking=always_unlocked,powered=true]",
+    "simulated:swivel_bearing[assembled=false,facing=up,locking=always_unlocked,powered=false]",
+    "simulated:swivel_bearing[assembled=false,facing=up,locking=always_unlocked,powered=true]",
+    "simulated:swivel_bearing[assembled=false,facing=up,locking=locked_default,powered=false]",
+    "simulated:swivel_bearing[assembled=false,facing=up,locking=locked_default,powered=true]",
+    "aeronautics:wooden_propeller[facing=up,reversed=false]",
+    "simulated:spring[facing=east,size=medium]",
+    "simulated:spring[facing=east,size=large]",
+    "simulated:spring[facing=east,size=small]",
+    "simulated:spring[facing=west,size=medium]",
+    "simulated:spring[facing=west,size=large]",
+    "simulated:spring[facing=west,size=small]",
+    "simulated:spring[facing=up,size=medium]",
+    "simulated:spring[facing=up,size=large]",
+    "simulated:spring[facing=up,size=small]",
+    "simulated:spring[facing=down,size=medium]",
+    "simulated:spring[facing=down,size=large]",
+    "simulated:spring[facing=down,size=small]",
+    "simulated:spring[facing=south,size=medium]",
+    "simulated:spring[facing=south,size=large]",
+    "simulated:spring[facing=south,size=small]",
+    "simulated:spring[facing=north,size=medium]",
+    "simulated:spring[facing=north,size=large]",
+    "simulated:spring[facing=north,size=small]",
+    "simulated:rope_winch[axis_along_first=true,facing=up]",
+    "simulated:rope_connector[axis_along_first=false,facing=west]",
+    "simulated:rope_connector[axis_along_first=false,facing=east]",
+    "simulated:rope_winch[axis_along_first=false,facing=up]",
+    "simulated:rope_connector[axis_along_first=false,facing=south]",
+    "simulated:docking_connector[extended=false,facing=east,powered=false]",
+    "simulated:docking_connector[extended=false,facing=east,powered=true]",
+    "simulated:docking_connector[extended=true,facing=east,powered=true]",
+    "simulated:docking_connector[extended=false,facing=west,powered=false]",
+    "simulated:docking_connector[extended=false,facing=west,powered=true]",
+    "simulated:docking_connector[extended=true,facing=west,powered=true]",
+    "simulated:paired_docking_connector[facing=west]",
+    "simulated:paired_docking_connector[facing=east]",
+    "minecraft:redstone_block",
+    "offroad:borehead_bearing[axis_along_first=true,facing=south]",
+    "offroad:rockcutting_wheel[axis_along_first=false,facing=south]",
+    "minecraft:bedrock",
+    "minecraft:ancient_debris",
+    "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=false,facing=south,powered=false]",
+    "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=false,facing=south,powered=true]",
+    "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=false]",
+    "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=true]",
+    "minecraft:mangrove_trapdoor[open=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -49,6 +103,24 @@ struct World {
     file: RefCell<Option<Vec<u8>>>,
     refuse_save: bool,
     signal: i32,
+    clock: Option<i64>,
+    feet: Option<Vec3>,
+    comparator_updates: Vec<Pos>,
+    held: Option<ItemStack>,
+    journal: api::testing::FakeJournal<(Option<ItemStack>, usize, usize)>,
+    shots: Vec<(Vec3, Compound)>,
+    refuse_shot: Option<usize>,
+    refuse_ammo: bool,
+    clip: Option<Pos>,
+    damage: Vec<(u32, String, f32)>,
+    discarded: Vec<u32>,
+    sounds: Vec<String>,
+    pushes: Vec<(u32, Vec3)>,
+    creative: bool,
+    deny_build: bool,
+    online: Vec<PlayerRef>,
+    sent: Vec<(u128, PayloadBytes)>,
+    drops: Vec<(Pos, ItemStack)>,
 }
 
 impl ConfigFiles for World {
@@ -85,6 +157,7 @@ api::impl_host_areas!(
     except(
         config,
         entities,
+        items,
         block_states,
         block_entities,
         mod_state,
@@ -92,6 +165,32 @@ api::impl_host_areas!(
         players
     )
 );
+impl KeysBackend for World {
+    fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(5) {
+            return "minecraft:potato".into();
+        }
+        if key == api::__private::parts_installation::item_key(4) {
+            return "minecraft:cobblestone".into();
+        }
+        String::new()
+    }
+}
+impl ItemsHost for World {
+    fn max_stack_size(&self, _: api::ItemKey) -> Option<u32> {
+        Some(64)
+    }
+    fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
+        match id.to_string().as_str() {
+            spring::BLOCK => Some(api::__private::parts_installation::item_key(1)),
+            crate::rope::COUPLING => Some(api::__private::parts_installation::item_key(2)),
+            crate::plunger::ITEM => Some(api::__private::parts_installation::item_key(3)),
+            "minecraft:cobblestone" => Some(api::__private::parts_installation::item_key(4)),
+            "minecraft:potato" => Some(api::__private::parts_installation::item_key(5)),
+            _ => None,
+        }
+    }
+}
 impl TagsHost for World {
     fn block_in_tag(&self, _: api::BlockKey, _: &str) -> Option<bool> {
         Some(false)
@@ -103,6 +202,9 @@ impl ConfigHost for World {
     }
 }
 impl EntitiesHost for World {
+    fn entity(&self, id: u32) -> Option<api::EntityRef> {
+        (id >= 1000).then(|| api::EntityRef::new(api::WorldEpoch::new(1), id))
+    }
     fn level(&self, id: &str) -> Option<LevelRef> {
         (id == DIM).then(|| LevelRef::new(api::WorldEpoch::new(1), api::DimensionKey::OVERWORLD))
     }
@@ -133,8 +235,8 @@ impl ModStateHost for World {
     }
 }
 impl PlayersHost for World {
-    fn player(&self, _: u128) -> Option<PlayerRef> {
-        None
+    fn player(&self, uuid: u128) -> Option<PlayerRef> {
+        self.online.iter().copied().find(|p| p.uuid() == uuid)
     }
 }
 impl api::ServerHost for World {
@@ -142,7 +244,30 @@ impl api::ServerHost for World {
         Some(api::BackendMutRef::of(self))
     }
 }
-api::impl_server_host_areas!(World, except(config, services));
+api::impl_server_host_areas!(World, except(config, services, mod_state, entities));
+impl EntitiesServerHost for World {
+    fn summon(&mut self, dim: &str, kind: &str, pos: Vec3, nbt: Compound) -> Option<u32> {
+        assert_eq!((dim, kind), (DIM, "minecraft:snowball"));
+        if self.refuse_shot == Some(self.shots.len()) {
+            return None;
+        }
+        self.shots.push((pos, nbt));
+        Some(1000 + self.shots.len() as u32)
+    }
+}
+impl ModStateServerHost for World {
+    fn transaction_open(&mut self) -> api::TransactionSeal {
+        self.journal
+            .open((self.held.clone(), self.drops.len(), self.shots.len()))
+    }
+    fn transaction_close(&mut self, seal: &api::TransactionSeal, commit: bool) {
+        if let Some((held, drops, shots)) = self.journal.close(seal, commit) {
+            self.held = held;
+            self.drops.truncate(drops);
+            self.shots.truncate(shots);
+        }
+    }
+}
 impl ConfigServerHost for World {
     fn world_data_files(&self) -> &dyn ConfigFiles {
         self
@@ -155,17 +280,94 @@ impl ServicesServerHost for World {
 }
 impl api::Players for World {
     fn server_players(&self) -> Vec<PlayerRef> {
-        vec![]
+        self.online.clone()
     }
 }
 impl api::Backend for World {}
-api::impl_backend_areas!(World, except(levels, block_states, block_entities));
+api::impl_backend_areas!(
+    World,
+    except(
+        levels,
+        block_states,
+        block_entities,
+        players,
+        entities,
+        keys
+    )
+);
+impl EntitiesBackend for World {
+    fn entity_velocity(&self, entity: api::EntityRef) -> Option<Vec3> {
+        (entity.id() == 1001).then_some([0., 0., 2.5])
+    }
+    fn entity_position(&self, _: api::EntityRef) -> Option<Vec3> {
+        self.feet
+    }
+}
+impl PlayersClientBackend for World {}
+impl PlayersClientBackendMut for World {}
+impl PlayersBackend for World {
+    fn player_dimension(&self, _: PlayerRef) -> Option<api::Identifier> {
+        api::Identifier::parse(DIM).ok()
+    }
+    fn player_selected_slot(&self, _: PlayerRef) -> Option<usize> {
+        Some(3)
+    }
+    fn player_inventory_slots(&self, _: PlayerRef) -> Option<Vec<(u32, ItemStack)>> {
+        Some(
+            self.held
+                .clone()
+                .map(|stack| (3, stack))
+                .into_iter()
+                .collect(),
+        )
+    }
+    fn player_may_build(&self, _: PlayerRef) -> Option<bool> {
+        Some(!self.deny_build)
+    }
+    fn player_has_infinite_materials(&self, _: PlayerRef) -> Option<bool> {
+        Some(self.creative)
+    }
+}
 impl LevelsBackend for World {
+    fn level_random(&self, _: LevelRef) -> Option<api::LegacyRandom> {
+        Some(api::LegacyRandom::new(42))
+    }
+    fn level_clip(
+        &self,
+        _: LevelRef,
+        from: Vec3,
+        to: Vec3,
+        blocks: api::ClipBlock,
+        fluids: api::ClipFluid,
+    ) -> Option<api::ClipHit> {
+        assert_eq!(blocks, api::ClipBlock::Collider);
+        assert_eq!(fluids, api::ClipFluid::None);
+        Some(api::ClipHit {
+            miss: self.clip.is_none(),
+            block: self.clip.unwrap_or_default(),
+            face: api::BlockFace::North,
+            location: [0, 1, 2].map(|i| (from[i] + to[i]) / 2.),
+            inside: false,
+            world_border: false,
+        })
+    }
+    fn level_entities_in(&self, _: LevelRef, _: Vec3, _: Vec3) -> Option<Vec<api::EntityRef>> {
+        Some(vec![])
+    }
+    fn level_block_face_sturdy(
+        &self,
+        _: LevelRef,
+        pos: Pos,
+        _: api::BlockFace,
+        _: api::SupportType,
+    ) -> Option<bool> {
+        Some(self.blocks.get(&pos).is_some_and(|&b| b == state(1)))
+    }
     fn level_best_neighbor_signal(&self, _: LevelRef, _: Pos) -> Option<i32> {
         Some(self.signal)
     }
     fn level_game_time(&self, _: LevelRef) -> Option<i64> {
-        Some(10)
+        Some(self.clock.unwrap_or(10))
     }
     fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
         Some((-64, 384))
@@ -191,8 +393,14 @@ impl LevelsBackend for World {
     }
 }
 impl BlockStatesBackend for World {
+    fn block_state_destroy_speed(&self, s: BlockState) -> Option<f32> {
+        Some(if s == state(75) { -1. } else { 1.5 })
+    }
+    fn block_state_replaceable(&self, s: BlockState) -> Option<bool> {
+        Some(s == state(0))
+    }
     fn block_state_has_block_entity(&self, s: BlockState) -> Option<bool> {
-        Some(s == state(3) || s == state(4) || (9..=12).any(|i| s == state(i)))
+        Some((3..=4).chain(9..=12).chain(77..=80).any(|i| s == state(i)))
     }
 }
 impl BlockEntitiesBackend for World {
@@ -201,7 +409,72 @@ impl BlockEntitiesBackend for World {
     }
 }
 impl api::BackendMut for World {}
-api::impl_backend_mut_areas!(World, except(levels, block_entities));
+api::impl_backend_mut_areas!(
+    World,
+    except(levels, block_entities, players, payloads, entities)
+);
+impl EntitiesBackendMut for World {
+    fn entity_uuid(&mut self, _: api::EntityRef) -> Option<u128> {
+        None
+    }
+    fn entity_push(&mut self, entity: api::EntityRef, delta: Vec3) -> bool {
+        self.pushes.push((entity.id(), delta));
+        true
+    }
+    fn entity_hurt(
+        &mut self,
+        entity: api::EntityRef,
+        kind: &str,
+        amount: f32,
+        direct: Option<api::EntityRef>,
+        causing: Option<api::EntityRef>,
+    ) -> Option<bool> {
+        assert!(direct.is_none() && causing.is_none());
+        self.damage.push((entity.id(), kind.into(), amount));
+        Some(true)
+    }
+    fn entity_discard(&mut self, entity: api::EntityRef) -> bool {
+        self.discarded.push(entity.id());
+        true
+    }
+}
+impl PayloadsBackendMut for World {
+    fn player_send_payload(
+        &mut self,
+        player: PlayerRef,
+        channel: &PayloadId,
+        bytes: PayloadBytes,
+    ) -> Result<api::PayloadAccepted, api::PayloadSendError> {
+        assert_eq!(channel.0, PAYLOAD_ID);
+        self.sent.push((player.uuid(), bytes));
+        Ok(api::PayloadAccepted::Queued)
+    }
+}
+impl PlayersBackendMut for World {
+    fn player_give_stack(
+        &mut self,
+        _: PlayerRef,
+        stack: ItemStack,
+    ) -> Result<(), api::PlayerDataRefusal> {
+        let count = self.held.as_ref().map_or(0, |s| {
+            assert!(s.is_stackable_with(&stack));
+            s.count()
+        });
+        self.held = ItemStack::new(stack.item(), count + stack.count());
+        Ok(())
+    }
+
+    fn player_set_inventory_slot(
+        &mut self,
+        _: PlayerRef,
+        slot: u32,
+        stack: Option<ItemStack>,
+    ) -> Result<(), api::PlayerDataRefusal> {
+        assert_eq!(slot, 3);
+        self.held = stack;
+        Ok(())
+    }
+}
 impl api::LevelHost for World {
     fn state_block(&self, block: BlockState) -> Option<&str> {
         STATES.iter().enumerate().find_map(|(i, name)| {
@@ -210,6 +483,59 @@ impl api::LevelHost for World {
     }
 }
 impl LevelsBackendMut for World {
+    fn level_play_sound(
+        &mut self,
+        _: LevelRef,
+        sound: &str,
+        _: Vec3,
+        _: api::SoundSource,
+        _: f32,
+        _: f32,
+    ) -> bool {
+        self.sounds.push(sound.into());
+        true
+    }
+    fn level_destroy_block(
+        &mut self,
+        _: LevelRef,
+        pos: Pos,
+        drop: bool,
+        tool: Option<&ItemStack>,
+        collect: bool,
+    ) -> Result<Option<Vec<ItemStack>>, api::StackWriteError> {
+        assert!(drop && collect);
+        assert!(tool.is_none());
+        if self.blocks.remove(&pos).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(vec![
+            ItemStack::new(api::__private::parts_installation::item_key(4), 2).unwrap(),
+        ]))
+    }
+
+    fn level_update_neighbors(
+        &mut self,
+        _: LevelRef,
+        pos: Pos,
+        _: BlockState,
+        update: api::NeighbourUpdate,
+    ) -> Result<bool, api::LevelWriteError> {
+        if matches!(update, api::NeighbourUpdate::OutputSignal) {
+            self.comparator_updates.push(pos);
+        }
+        Ok(true)
+    }
+
+    fn level_pop_resource(
+        &mut self,
+        _: LevelRef,
+        pos: Pos,
+        stack: ItemStack,
+    ) -> Result<Option<api::EntityRef>, api::StackWriteError> {
+        self.drops.push((pos, stack));
+        Ok(None)
+    }
+
     fn level_set_block(
         &mut self,
         _: LevelRef,
@@ -223,20 +549,46 @@ impl LevelsBackendMut for World {
         }
         // The old plate hears the write before the transfer can commit or roll back.
         let old = self.blocks.insert(pos, s).unwrap_or_else(|| state(0));
-        if old != s && [old, s].iter().any(|&b| api::LevelHost::state_block(self, b) == Some(swivel::BASE)) {
+        if old != s
+            && [old, s].iter().any(|&b| {
+                matches!(
+                    api::LevelHost::state_block(self, b),
+                    Some(dock::BASE | dock::HEAD)
+                )
+            })
+        {
+            api::BlockPart::on_block_state_change(
+                &dock::Connector,
+                api::LevelSide::Server(self),
+                &mut api::OnBlockStateChangeEvent {
+                    dimension: api::LevelDimension::Overworld,
+                    pos: api::BlockPos::new(pos[0], pos[1], pos[2]),
+                    state: s,
+                    old,
+                    new: s,
+                    predicted: false,
+                },
+            );
+        }
+        if old != s
+            && [old, s]
+                .iter()
+                .any(|&b| api::LevelHost::state_block(self, b) == Some(swivel::BASE))
+        {
             api::BlockPart::on_block_state_change(
                 &swivel::Bearing,
                 api::LevelSide::Server(self),
                 &mut api::OnBlockStateChangeEvent {
                     dimension: api::LevelDimension::Overworld,
                     pos: api::BlockPos::new(pos[0], pos[1], pos[2]),
-                    state: s, old, new: s, predicted: false,
+                    state: s,
+                    old,
+                    new: s,
+                    predicted: false,
                 },
             );
         }
-        if old != s
-            && api::LevelHost::state_block(self, old).is_some_and(crate::is_nameplate)
-        {
+        if old != s && api::LevelHost::state_block(self, old).is_some_and(crate::is_nameplate) {
             api::BlockPart::on_block_state_change(
                 &nameplate::Plate,
                 api::LevelSide::Server(self),
@@ -259,6 +611,9 @@ impl BlockEntitiesBackendMut for World {
         be: api::BlockEntityRef,
         data: Compound,
     ) -> Result<bool, api::BlockEntityError> {
+        if self.refuse_ammo && data.contains_key(&"inventory".into()) {
+            return Ok(false);
+        }
         self.contents.insert(be.fields().position, data);
         Ok(true)
     }
@@ -283,14 +638,19 @@ fn two_viewers_cannot_overwrite_a_newer_slot_and_disk_full_rolls_back() {
         item.insert("id".into(), Tag::String("minecraft:iron_ingot".into()));
         item.insert("count".into(), Tag::Int(3));
         item.insert("Slot".into(), Tag::Byte(0));
-        first.store_slots(Compound::new(), [(0, item)].into()).unwrap();
+        first
+            .store_slots(Compound::new(), [(0, item)].into())
+            .unwrap();
         commit_cargo(&world, &mut s, 1, target, first).unwrap();
         assert!(commit_cargo(&world, &mut s, 2, target, stale).is_err());
         let mut fresh = s.vessels[&id].cargo[0].clone();
         fresh.replace_data(&Compound::new()).unwrap();
         world.refuse_save = true;
         assert!(commit_cargo(&world, &mut s, 2, target, fresh.clone()).is_err());
-        assert_eq!(s.vessels[&id].cargo[0].read_items(), vec![(0, "minecraft:iron_ingot".into(), 3)]);
+        assert_eq!(
+            s.vessels[&id].cargo[0].read_items(),
+            vec![(0, "minecraft:iron_ingot".into(), 3)]
+        );
         world.refuse_save = false;
         commit_cargo(&world, &mut s, 2, target, fresh).unwrap();
     }
@@ -304,33 +664,38 @@ fn two_viewers_cannot_overwrite_a_newer_slot_and_disk_full_rolls_back() {
 fn moving_tank_fills_from_motor_and_lands_with_its_new_air() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();
-    let tank = [10,65,10];
-    let motor = [10,66,10];
-    for (pos, i) in [(tank,11),(motor,10)] {
-        world.blocks.insert(pos,state(i));
-        world.contents.insert(pos,Compound::new());
+    let tank = [10, 65, 10];
+    let motor = [10, 66, 10];
+    for (pos, i) in [(tank, 11), (motor, 10)] {
+        world.blocks.insert(pos, state(i));
+        world.contents.insert(pos, Compound::new());
     }
     load(&world);
-    lock().glued_boxes.insert(DIM.into(),vec![[tank,motor]]);
-    let (id, _) = assemble_at(&mut world,DIM,tank,None).unwrap();
+    lock().glued_boxes.insert(DIM.into(), vec![[tank, motor]]);
+    let (id, _) = assemble_at(&mut world, DIM, tank, None).unwrap();
     {
         let mut state = lock();
         let v = state.vessels.get_mut(&id).unwrap();
         sublevel::configure(&mut v.body.blocks[1], &mut v.cargo[1], 128).unwrap();
-        v.body.velocity = [1.,0.,0.];
+        v.body.velocity = [1., 0., 0.];
         let batch = sublevel::Batch::capture(v);
         v.body.step(0.05, Default::default(), |_| false);
-        batch.tick(&mut world,&mut v.body).unwrap().apply(v);
+        batch.tick(&mut world, &mut v.body).unwrap().apply(v);
         let packet = sublevel::instruments(&v.body);
-        let Some(ServerMsg::Drives{readings,..}) = ServerMsg::decode(&packet.encode()) else { panic!("drive packet") };
-        assert_eq!((readings[0].rpm,readings[0].stress),(-128.,512.));
+        let Some(ServerMsg::Drives { readings, .. }) = ServerMsg::decode(&packet.encode()) else {
+            panic!("drive packet")
+        };
+        assert_eq!((readings[0].rpm, readings[0].stress), (-128., 512.));
     }
     save(&world);
     clear();
     load(&world);
-    disassemble_vessel(&mut world,id,None).unwrap();
-    assert_eq!(world.contents[&tank].get(&"Air".into()),Some(&Tag::Int(1)));
-    assert_eq!(world.contents[&motor].get(&"ScrollValue".into()),Some(&Tag::Int(128)));
+    disassemble_vessel(&mut world, id, None).unwrap();
+    assert_eq!(world.contents[&tank].get(&"Air".into()), Some(&Tag::Int(1)));
+    assert_eq!(
+        world.contents[&motor].get(&"ScrollValue".into()),
+        Some(&Tag::Int(128))
+    );
     clear();
 }
 
@@ -338,21 +703,28 @@ fn moving_tank_fills_from_motor_and_lands_with_its_new_air() {
 fn crank_reverses_and_expires_without_pilot_fallback() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();
-    let crank = [10,65,10];
-    let prop = [11,65,10];
-    world.blocks.insert(crank,state(12));
-    world.contents.insert(crank,Compound::new());
-    world.blocks.insert(prop,state(13));
+    let crank = [10, 65, 10];
+    let prop = [11, 65, 10];
+    world.blocks.insert(crank, state(12));
+    world.contents.insert(crank, Compound::new());
+    world.blocks.insert(prop, state(13));
     load(&world);
-    lock().glued_boxes.insert(DIM.into(),vec![[crank,prop]]);
-    let (id, _) = assemble_at(&mut world,DIM,crank,None).unwrap();
+    lock().glued_boxes.insert(DIM.into(), vec![[crank, prop]]);
+    let (id, _) = assemble_at(&mut world, DIM, crank, None).unwrap();
     let mut state = lock();
     let v = state.vessels.get_mut(&id).unwrap();
-    sublevel::configure(&mut v.body.blocks[0],&mut v.cargo[0], -1).unwrap();
+    sublevel::configure(&mut v.body.blocks[0], &mut v.cargo[0], -1).unwrap();
     for t in 0..11 {
         let batch = sublevel::Batch::capture(v);
-        v.body.step(0.05, PilotInput { throttle: 1., ..Default::default() }, |_| false);
-        batch.tick(&mut world,&mut v.body).unwrap().apply(v);
+        v.body.step(
+            0.05,
+            PilotInput {
+                throttle: 1.,
+                ..Default::default()
+            },
+            |_| false,
+        );
+        batch.tick(&mut world, &mut v.body).unwrap().apply(v);
         assert_eq!(v.body.engine_rpm, if t < 10 { 32. } else { 0. });
     }
     drop(state);
@@ -675,7 +1047,9 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
             }
         }
         load(&world);
-        lock().glued_boxes.insert(DIM.into(), vec![[[0, 65, 0], [width-1, 65, width-1]]]);
+        lock()
+            .glued_boxes
+            .insert(DIM.into(), vec![[[0, 65, 0], [width - 1, 65, width - 1]]]);
         let (id, count) = assemble_at(&mut world, DIM, [0, 65, 0], None).unwrap();
         assert_eq!(count, (width * width) as usize);
         let mut vessel = lock().vessels[&id].clone();
@@ -684,14 +1058,27 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
         let mut player = EntityBody::new([-0.26, 65.0, 0.5], 0.6, 1.8);
         player.motion = [0.2, 0.0, 0.0];
         player.max_up_step = 0.6;
-        assert!(crate::entity_collision::collide(&hull, &snap, (snap.position, snap.orientation),
-            &mut player, &mut |motion, _| motion).is_some());
+        assert!(
+            crate::entity_collision::collide(
+                &hull,
+                &snap,
+                (snap.position, snap.orientation),
+                &mut player,
+                &mut |motion, _| motion
+            )
+            .is_some()
+        );
         assert!(player.motion[0].abs() < 1e-6);
         vessel.last_input.throttle = 1.0;
         let drive = vessel.take_drive(None);
         assert_eq!(drive, VesselDrive::default());
         let air = |_: Pos| -> &[[f64; 6]] { &[] };
-        aeronautics_physics::step_vessels_with_drives(&mut [&mut vessel.body], &[drive], 0.05, &air);
+        aeronautics_physics::step_vessels_with_drives(
+            &mut [&mut vessel.body],
+            &[drive],
+            0.05,
+            &air,
+        );
         assert!(vessel.body.velocity[1] < 0.0);
         assert!(vessel.body.velocity[0].abs() < 1e-6 && vessel.body.velocity[2].abs() < 1e-6);
         vessel.pilot = Some(7);
@@ -700,11 +1087,19 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
         assert_eq!(vessel.take_drive(None).input.throttle, 0.0);
         vessel.pilot = None;
         vessel.pilot_seat = None;
-        let grab = GrabTarget { target_world: [2., 67., 0.], grab_local: [0.5; 3] };
+        let grab = GrabTarget {
+            target_world: [2., 67., 0.],
+            grab_local: [0.5; 3],
+        };
         assert_eq!(vessel.take_drive(Some(grab)).grab, Some(grab));
         vessel.pending_impulse[0] = 8.0 * vessel.body.mass.total_mass;
         let drive = vessel.take_drive(None);
-        aeronautics_physics::step_vessels_with_drives(&mut [&mut vessel.body], &[drive], 0.05, &air);
+        aeronautics_physics::step_vessels_with_drives(
+            &mut [&mut vessel.body],
+            &[drive],
+            0.05,
+            &air,
+        );
         assert!(vessel.body.velocity[0] > 5.0);
         assert_eq!(vessel.take_drive(None), VesselDrive::default());
         clear();
@@ -724,12 +1119,25 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
     assert!(assemble_at(&mut world, DIM, deck, Some(1)).is_err());
     assert_eq!(world.blocks[&deck], state(5));
     let (first, _) = assemble_at(&mut world, DIM, chair, None).unwrap();
-    let input = PilotInput { throttle: -1.0, yaw: 0.4, pitch: 0.5, roll: -0.7, vertical: 0.8, brake: true };
+    let input = PilotInput {
+        throttle: -1.0,
+        yaw: 0.4,
+        pitch: 0.5,
+        roll: -0.7,
+        vertical: 0.8,
+        brake: true,
+    };
     {
         let mut s = lock();
-        assert_eq!(s.nearest_station(DIM, [0.5, 66., 0.5], 4.5), Some((first, [0; 3])));
+        assert_eq!(
+            s.nearest_station(DIM, [0.5, 66., 0.5], 4.5),
+            Some((first, [0; 3]))
+        );
         assert!(s.nearest_station(DIM, [5.5, 66., 0.5], 4.5).is_none());
-        assert!(s.nearest_station("elsewhere", [0.5, 66., 0.5], 4.5).is_none());
+        assert!(
+            s.nearest_station("elsewhere", [0.5, 66., 0.5], 4.5)
+                .is_none()
+        );
         assert!(s.sit(1, DIM, first, [1, 0, 0]).is_err());
         assert!(s.sit(1, "elsewhere", first, [0; 3]).is_err());
         assert_eq!(s.sit(1, DIM, first, [0; 3]).unwrap().len(), 1);
@@ -740,8 +1148,13 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
         s.controls(1, "elsewhere", first, input);
         assert_eq!(s.vessels[&first].last_input, PilotInput::default());
         s.controls(1, DIM, first, input);
-        assert_eq!(s.vessels.get_mut(&first).unwrap().take_drive(None).input, input);
-        for _ in 0..9 { assert!(s.expire_controls(DIM, |_| true).is_empty()); }
+        assert_eq!(
+            s.vessels.get_mut(&first).unwrap().take_drive(None).input,
+            input
+        );
+        for _ in 0..9 {
+            assert!(s.expire_controls(DIM, |_| true).is_empty());
+        }
         assert_eq!(s.vessels[&first].last_input, input);
         assert!(s.expire_controls(DIM, |_| true).is_empty());
         assert_eq!(s.vessels[&first].last_input, PilotInput::default());
@@ -773,6 +1186,26 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
 #[path = "smart_tests.rs"]
 mod smart_tests;
 
+#[path = "borehead_tests.rs"]
+mod borehead_tests;
+#[path = "cannon_tests.rs"]
+mod cannon_tests;
+
+#[path = "dock_tests.rs"]
+mod dock_tests;
+
+#[path = "plunger_tests.rs"]
+mod plunger_tests;
+
+#[path = "rope_tests.rs"]
+mod rope_tests;
+
+#[path = "spring_tests.rs"]
+mod spring_tests;
+
+#[path = "swivel_drive_tests.rs"]
+mod swivel_drive_tests;
+
 #[test]
 fn swivel_wrench_rotates_inventory_and_glue_atomically_and_reassembles() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -781,7 +1214,9 @@ fn swivel_wrench_rotates_inventory_and_glue_atomically_and_reassembles() {
     let level = world.level(DIM).unwrap();
     let [base, root, chest, landed] = [[10, 64, 10], [10, 65, 10], [11, 65, 10], [10, 65, 11]];
     let flags = BlockUpdateFlags::CLIENTS;
-    world.level_set_block(level, base, state(22), flags).unwrap();
+    world
+        .level_set_block(level, base, state(22), flags)
+        .unwrap();
     assert_eq!(lock().bearings.get(&(DIM.into(), base)), Some(&false));
     world.blocks.insert(root, state(5));
     world.blocks.insert(chest, state(3));
@@ -810,7 +1245,9 @@ fn swivel_wrench_rotates_inventory_and_glue_atomically_and_reassembles() {
         assert_eq!(v.cargo.len(), 2);
         assert_eq!(v.bearing_drive.unwrap().pivot, [10.5, 65.5, 10.5]);
         let bytes = ServerMsg::Snapshot(v.snapshot(None)).encode();
-        let Some(ServerMsg::Snapshot(packet)) = ServerMsg::decode(&bytes) else {panic!("rotor snapshot")};
+        let Some(ServerMsg::Snapshot(packet)) = ServerMsg::decode(&bytes) else {
+            panic!("rotor snapshot")
+        };
         assert_eq!(packet.blocks.len(), 3);
         let link = &packet.blocks[2];
         assert_eq!(link.block_id, swivel::LINK);
@@ -857,13 +1294,65 @@ fn swivel_redstone_unlocks_and_a_broken_base_releases_the_rotor_intact() {
     world.signal = 15;
     swivel::tick(&mut world, level, DIM);
     assert!(lock().vessels[&1].bearing_drive.unwrap().unlocked);
-    assert_eq!(world.blocks[&base], state(25));
-    world.level_set_block(level, base, state(0), BlockUpdateFlags::CLIENTS).unwrap();
+    assert_eq!(world.blocks[&base], state(23));
+    world
+        .level_set_block(level, base, state(0), BlockUpdateFlags::CLIENTS)
+        .unwrap();
     swivel::tick(&mut world, level, DIM);
     assert!(lock().vessels[&1].bearing_drive.is_none());
     assert_eq!(lock().vessels[&1].snapshot(None).blocks.len(), 1);
     disassemble_vessel(&mut world, 1, None).unwrap();
     assert_eq!(world.contents[&motor], data);
+    clear();
+}
+
+#[test]
+fn swivel_switches_lock_modes_on_a_live_rotor_and_keeps_the_mode_after_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    load(&world);
+    let level = world.level(DIM).unwrap();
+    let base = [10, 64, 10];
+    world.blocks.insert(base, state(36));
+    world.blocks.insert([10, 65, 10], state(1));
+    swivel::wrench(&mut world, DIM, base, STATES[36], 7).unwrap();
+    // In Simulated 1.3.3 the powered flag follows the lock, not the input signal.
+    for (mode, off, on) in [
+        (28, true, true),
+        (30, true, false),
+        (32, false, true),
+        (34, false, false),
+    ] {
+        world
+            .level_set_block(level, base, state(mode), BlockUpdateFlags::CLIENTS)
+            .unwrap();
+        for (signal, locked) in [(0, off), (1, on), (15, on), (0, off)] {
+            world.signal = signal;
+            swivel::tick(&mut world, level, DIM);
+            assert_eq!(world.blocks[&base], state(mode + u32::from(locked)));
+            // A stopped cog brakes an already spinning rotor only while locked.
+            let mut state = lock();
+            let rotor = state.vessels.get_mut(&1).unwrap();
+            let drive = rotor.take_drive(None);
+            rotor.body.angular_velocity = [0.0, 1.0, 0.0];
+            aeronautics_physics::step_vessels_with_drives(
+                &mut [&mut rotor.body],
+                &[drive],
+                0.05,
+                &|_| Vec::<[f64; 6]>::new(),
+            );
+            let speed = rotor.body.angular_velocity[1];
+            assert!(if locked { speed == 0.0 } else { speed > 0.5 });
+        }
+    }
+    swivel::wrench(&mut world, DIM, base, STATES[34], 7).unwrap();
+    assert_eq!(world.blocks[&base], state(36));
+    swivel::wrench(&mut world, DIM, base, STATES[36], 7).unwrap();
+    clear();
+    load(&world);
+    swivel::tick(&mut world, level, DIM);
+    assert_eq!(world.blocks[&base], state(34));
+    assert!(lock().vessels[&2].bearing_drive.unwrap().unlocked);
     clear();
 }
 

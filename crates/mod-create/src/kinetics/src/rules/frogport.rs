@@ -52,7 +52,11 @@ pub fn settle_menu<B: Clone + PartialEq>(
     let mut slots = Vec::with_capacity(SLOTS);
     let mut back = Vec::new();
     for i in 0..SLOTS {
-        let (before, now, shown) = (at(snapshot, i), at(block, i), view.get(i).cloned().flatten());
+        let (before, now, shown) = (
+            at(snapshot, i),
+            at(block, i),
+            view.get(i).cloned().flatten(),
+        );
         if shown == before {
             slots.push(now);
         } else if now != before {
@@ -150,7 +154,8 @@ pub fn pose(diff: [f64; 3], progress: Option<f32>, depositing: bool, opened_by_h
     match progress {
         Some(progress) if depositing => {
             let m = (1.0 - ((progress - 0.25) * 4.0 - 1.0).powi(4)).max(0.0);
-            item_distance = (tongue_length * (1.0f32).min((progress - 0.25) * 3.0)).max(tongue_length * m);
+            item_distance =
+                (tongue_length * (1.0f32).min((progress - 0.25) * 3.0)).max(tongue_length * m);
             tongue_length *= (1.0 - ((progress * 1.25 - 0.25) * 4.0 - 1.0).powi(4)).max(0.0);
             modifier = (1.0 - ((progress * 1.25) * 2.0 - 1.0).powi(4)).max(0.0);
             scale = 0.25 + progress * 3.0 / 4.0;
@@ -206,7 +211,11 @@ pub struct Port<B> {
 
 impl<B> Default for Port<B> {
     fn default() -> Self {
-        Self { slots: (0..SLOTS).map(|_| None).collect(), animation: None, failed_last_export: false }
+        Self {
+            slots: (0..SLOTS).map(|_| None).collect(),
+            animation: None,
+            failed_last_export: false,
+        }
     }
 }
 
@@ -222,7 +231,9 @@ impl<B: Clone> Port<B> {
 
     /// `isAnimationInProgress`.
     pub fn animating(&self, now: i64) -> bool {
-        self.animation.as_ref().is_some_and(|a| now - a.start < ANIMATION_TICKS)
+        self.animation
+            .as_ref()
+            .is_some_and(|a| now - a.start < ANIMATION_TICKS)
     }
 
     /// The animation's progress, 0 to 1, `partial` ticks after `now`.
@@ -234,13 +245,19 @@ impl<B: Clone> Port<B> {
 
     /// `startAnimation(box, deposit)`: the caller has checked the target (`deposit` needs one).
     pub fn start_animation(&mut self, item: B, depositing: bool, now: i64) {
-        self.animation = Some(Animation { start: now, depositing, item: Some(item) });
+        self.animation = Some(Animation {
+            start: now,
+            depositing,
+            item: Some(item),
+        });
     }
 
     /// The first slot that holds a box the port should send (see [`pulls`]); `test` is asked
     /// of each box.
     pub fn first_slot(&self, test: &mut dyn FnMut(&B) -> bool) -> Option<usize> {
-        self.slots.iter().position(|slot| slot.as_ref().is_some_and(&mut *test))
+        self.slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(&mut *test))
     }
 
     /// `ItemHandlerHelper.insertItem` of a package (one per slot): the first free slot.
@@ -287,7 +304,9 @@ mod tests {
         let block = snapshot.clone();
         // The player swapped slot 0's package for a stick, put a package in slot 1 and took slot 3's.
         let view = vec![Some("stick"), Some("pkg"), None, None];
-        let (slots, back) = super::settle_menu(&snapshot, &block, view, |s| s.starts_with('p') || s.len() == 1);
+        let (slots, back) = super::settle_menu(&snapshot, &block, view, |s| {
+            s.starts_with('p') || s.len() == 1
+        });
         assert_eq!(slots.len(), super::SLOTS);
         assert_eq!(slots[0], None);
         assert_eq!(slots[1], Some("pkg"));
@@ -311,7 +330,10 @@ mod tests {
     fn an_unopened_pause_runs_out() {
         assert!(super::menu_pauses(100, 150));
         assert!(!super::menu_pauses(100, 100 + super::MENU_PAUSE_LIMIT));
-        assert!((super::close_pitch(0.0) - 1.25).abs() < 1e-6 && (super::close_pitch(1.0) - 1.5).abs() < 1e-6);
+        assert!(
+            (super::close_pitch(0.0) - 1.25).abs() < 1e-6
+                && (super::close_pitch(1.0) - 1.5).abs() < 1e-6
+        );
     }
 
     /// The in-game report: a Frogport placed by `setblock` never attached to the chain.
@@ -321,7 +343,9 @@ mod tests {
         assert!(super::attach_due(false, 203, 97));
         assert!(!super::attach_due(false, 201, 0));
         assert!(!super::attach_due(true, 200, 0));
-        let due = (0..300).filter(|now| super::attach_due(false, *now, 7)).count();
+        let due = (0..300)
+            .filter(|now| super::attach_due(false, *now, 7))
+            .count();
         assert_eq!(due, 3);
     }
 

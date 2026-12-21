@@ -46,13 +46,48 @@ pub struct Container {
 /// What `GenericItemEmptying` and `GenericItemFilling` know of: the vanilla buckets
 /// (`FluidBucketWrapper`), Create's, and the two bottles of the datagen recipes.
 pub const CONTAINERS: [Container; 7] = [
-    Container { full: "minecraft:water_bucket", empty: "minecraft:bucket", fluid: WATER, amount: BUCKET },
-    Container { full: "minecraft:lava_bucket", empty: "minecraft:bucket", fluid: LAVA, amount: BUCKET },
-    Container { full: "minecraft:milk_bucket", empty: "minecraft:bucket", fluid: MILK, amount: BUCKET },
-    Container { full: "create:honey_bucket", empty: "minecraft:bucket", fluid: HONEY, amount: BUCKET },
-    Container { full: "create:chocolate_bucket", empty: "minecraft:bucket", fluid: CHOCOLATE, amount: BUCKET },
-    Container { full: "minecraft:honey_bottle", empty: "minecraft:glass_bottle", fluid: HONEY, amount: BOTTLE },
-    Container { full: "create:builders_tea", empty: "minecraft:glass_bottle", fluid: TEA, amount: BOTTLE },
+    Container {
+        full: "minecraft:water_bucket",
+        empty: "minecraft:bucket",
+        fluid: WATER,
+        amount: BUCKET,
+    },
+    Container {
+        full: "minecraft:lava_bucket",
+        empty: "minecraft:bucket",
+        fluid: LAVA,
+        amount: BUCKET,
+    },
+    Container {
+        full: "minecraft:milk_bucket",
+        empty: "minecraft:bucket",
+        fluid: MILK,
+        amount: BUCKET,
+    },
+    Container {
+        full: "create:honey_bucket",
+        empty: "minecraft:bucket",
+        fluid: HONEY,
+        amount: BUCKET,
+    },
+    Container {
+        full: "create:chocolate_bucket",
+        empty: "minecraft:bucket",
+        fluid: CHOCOLATE,
+        amount: BUCKET,
+    },
+    Container {
+        full: "minecraft:honey_bottle",
+        empty: "minecraft:glass_bottle",
+        fluid: HONEY,
+        amount: BOTTLE,
+    },
+    Container {
+        full: "create:builders_tea",
+        empty: "minecraft:glass_bottle",
+        fluid: TEA,
+        amount: BOTTLE,
+    },
 ];
 
 /// `GenericItemEmptying.canItemBeEmptied` and `emptyItem`: what a held item gives.
@@ -76,12 +111,20 @@ pub fn is_container(item: &str) -> bool {
 
 /// `FluidHelper.getEmptySound`: the sound of a fluid put into a tank.
 pub fn empty_sound(fluid: &str) -> &'static str {
-    if fluid == LAVA { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" }
+    if fluid == LAVA {
+        "minecraft:item.bucket.empty_lava"
+    } else {
+        "minecraft:item.bucket.empty"
+    }
 }
 
 /// `FluidHelper.getFillSound`: the sound of a fluid taken out of a tank.
 pub fn fill_sound(fluid: &str) -> &'static str {
-    if fluid == LAVA { "minecraft:item.bucket.fill_lava" } else { "minecraft:item.bucket.fill" }
+    if fluid == LAVA {
+        "minecraft:item.bucket.fill_lava"
+    } else {
+        "minecraft:item.bucket.fill"
+    }
 }
 
 /// The pitch of the sound a tank makes when a bucket is emptied into it or filled from it:
@@ -152,7 +195,8 @@ pub fn saved_tank_views(
                 .filter(|tank| **tank < capacities.len())
                 .map(|&tank| {
                     let (fluid, amount) = saved.get(tank).cloned().unwrap_or((None, 0));
-                    let empty = amount <= 0 || fluid.as_deref().is_none_or(|f| f == "minecraft:empty");
+                    let empty =
+                        amount <= 0 || fluid.as_deref().is_none_or(|f| f == "minecraft:empty");
                     TankView {
                         tank,
                         fluid: if empty { None } else { fluid },
@@ -182,7 +226,10 @@ mod tests {
     fn a_handler_needs_a_block_entity() {
         assert!(has_capability(true, true));
         assert!(!has_capability(true, false));
-        assert!(!has_capability(false, true), "the cauldron has no block entity");
+        assert!(
+            !has_capability(false, true),
+            "the cauldron has no block entity"
+        );
         assert!(!has_capability(false, false));
     }
 
@@ -202,7 +249,10 @@ mod tests {
     #[test]
     fn empty_tanks_have_no_fluid_and_drain_only_ones_take_no_fill() {
         let faces: [Vec<usize>; 6] = [(); 6].map(|()| vec![0, 1]);
-        let saved = [(Some("minecraft:empty".to_string()), 5), (Some("minecraft:lava".to_string()), 0)];
+        let saved = [
+            (Some("minecraft:empty".to_string()), 5),
+            (Some("minecraft:lava".to_string()), 0),
+        ];
         let views = saved_tank_views(&[1000, 1000], &faces, &[0], &[0, 1], 0, &saved);
         assert!(views.iter().all(|v| v.fluid.is_none() && v.amount == 0));
         assert!(views[0].can_fill && !views[1].can_fill && views[1].can_drain);
@@ -214,16 +264,28 @@ mod tests {
     #[test]
     fn a_bucket_of_honey_gives_a_bucket_and_a_bottle_a_quarter() {
         let bucket = emptied("create:honey_bucket").unwrap();
-        assert_eq!((bucket.fluid, bucket.amount, bucket.empty), (HONEY, 1000, "minecraft:bucket"));
+        assert_eq!(
+            (bucket.fluid, bucket.amount, bucket.empty),
+            (HONEY, 1000, "minecraft:bucket")
+        );
         let bottle = emptied("minecraft:honey_bottle").unwrap();
-        assert_eq!((bottle.fluid, bottle.amount, bottle.empty), (HONEY, 250, "minecraft:glass_bottle"));
+        assert_eq!(
+            (bottle.fluid, bottle.amount, bottle.empty),
+            (HONEY, 250, "minecraft:glass_bottle")
+        );
         assert!(emptied("minecraft:stick").is_none());
     }
 
     #[test]
     fn an_empty_container_is_filled_with_the_fluid_it_holds_when_full() {
-        assert_eq!(filled("minecraft:bucket", WATER).unwrap().full, "minecraft:water_bucket");
-        assert_eq!(filled("minecraft:glass_bottle", TEA).unwrap().full, "create:builders_tea");
+        assert_eq!(
+            filled("minecraft:bucket", WATER).unwrap().full,
+            "minecraft:water_bucket"
+        );
+        assert_eq!(
+            filled("minecraft:glass_bottle", TEA).unwrap().full,
+            "create:builders_tea"
+        );
         assert!(filled("minecraft:bucket", TEA).is_none());
         // `GenericItemFilling.canItemBeFilled`: a milk bucket is never filled.
         assert!(filled("minecraft:bucket", MILK).is_none());

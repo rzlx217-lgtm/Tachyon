@@ -35,7 +35,9 @@ impl State {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [State::Charged, State::Launching, State::Retracting].into_iter().find(|s| s.name() == name)
+        [State::Charged, State::Launching, State::Retracting]
+            .into_iter()
+            .find(|s| s.name() == name)
     }
 }
 
@@ -108,7 +110,10 @@ impl Launcher {
     /// `applyMotion`: the velocity an entity leaves with, facing `facing`
     /// (`motion.x * .91, motion.y * .98, motion.z * .91`).
     pub fn motion(&self, facing: Dir) -> [f64; 3] {
-        let v = rotate_y([0.0, self.y_motion, self.x_motion], f64::from(horizontal_angle(facing)));
+        let v = rotate_y(
+            [0.0, self.y_motion, self.x_motion],
+            f64::from(horizontal_angle(facing)),
+        );
         [v[0] * 0.91, v[1] * 0.98, v[2] * 0.91]
     }
 
@@ -146,7 +151,8 @@ impl Launcher {
     /// `y(t)`: how high after `t` ticks.
     pub fn y(&self, t: f64) -> f32 {
         let f = 0.98_f64.powf(t);
-        (self.y_motion * -49.4983 * f + 49.4983 * self.y_motion - 194.033 * f - 3.92 * t + 194.033) as f32
+        (self.y_motion * -49.4983 * f + 49.4983 * self.y_motion - 194.033 * f - 3.92 * t + 194.033)
+            as f32
     }
 
     pub fn dx(&self, t: f64) -> f32 {
@@ -165,15 +171,18 @@ impl Launcher {
 
         // Interpolated correction from observed inaccuracies in-game (Create's comment).
         let x_error = (-0.0007 * (x_target + 0.5).powi(2) + 0.484)
-            - (y_target.min(5.0) / 5.0) * (0.076 * x_target - 0.0014 * x_target * x_target).min(1.0);
+            - (y_target.min(5.0) / 5.0)
+                * (0.076 * x_target - 0.0014 * x_target * x_target).min(1.0);
 
-        let y_peak = (y_target + (x_target + 0.5) / 8.0).max(0.0) + if x_target <= 1.0 { 1.0 } else { 4.0 };
+        let y_peak =
+            (y_target + (x_target + 0.5) / 8.0).max(0.0) + if x_target <= 1.0 { 1.0 } else { 4.0 };
         self.y_motion = (2.0 * y_peak / 13.0).sqrt() + 0.015 * y_peak;
         let t_peak = (98.0 / (25.0 * self.y_motion + 98.0)).ln()
             / (2.0 * 7.0_f64.ln() - 2.0 * 5.0_f64.ln() - 2.0_f64.ln());
         self.total_flying_ticks =
             (y_peak - self.y_motion).sqrt() * 4.87 + 0.115 * (y_peak - self.y_motion) + t_peak;
-        self.x_motion = (x_target - x_error + 0.5) / (-10.6033 * (-1.0 + 0.91_f64.powf(self.total_flying_ticks)));
+        self.x_motion = (x_target - x_error + 0.5)
+            / (-10.6033 * (-1.0 + 0.91_f64.powf(self.total_flying_ticks)));
     }
 }
 
@@ -192,7 +201,15 @@ pub fn wind_up_speed(rpm: f32, horizontal: i32, vertical: i32) -> f32 {
 /// The lid at game time `now`, `0` shut and charged and `1` open, for an ejector that entered `state` at
 /// `start` with the lid at `lid0` and turns at `rpm`: wound up each tick by [`wind_up_speed`] while
 /// retracting, thrown open by [`launch_chase`] while launching.
-pub fn lid_at(state: State, lid0: f32, start: i64, now: i64, rpm: f32, horizontal: i32, vertical: i32) -> f32 {
+pub fn lid_at(
+    state: State,
+    lid0: f32,
+    start: i64,
+    now: i64,
+    rpm: f32,
+    horizontal: i32,
+    vertical: i32,
+) -> f32 {
     let elapsed = (now - start).max(0);
     match state {
         State::Charged => 0.0,
@@ -213,7 +230,9 @@ pub fn lid_at(state: State, lid0: f32, start: i64, now: i64, rpm: f32, horizonta
 /// ejector -> ejector.activateDeferred())`), then thrown open and wound back as an ejector's is (`State::Launching` until the lid is
 /// out far enough, then `State::Retracting` from fully open). `None` for one the scene never launched.
 pub fn scene_lid(launched: Option<i64>, now: i64, rpm: f32, horizontal: i32, vertical: i32) -> f32 {
-    let Some(launched) = launched.filter(|&at| now >= at) else { return 0.0 };
+    let Some(launched) = launched.filter(|&at| now >= at) else {
+        return 0.0;
+    };
     // `EjectorBlockEntity.tick`: while launching it chases one more step each tick and flips to retracting once it is open.
     let (mut lid, mut opened) = (0.0, launched);
     while !lid_is_open(lid) {
@@ -221,9 +240,25 @@ pub fn scene_lid(launched: Option<i64>, now: i64, rpm: f32, horizontal: i32, ver
         opened += 1;
     }
     if now < opened {
-        lid_at(State::Launching, 0.0, launched, now, rpm, horizontal, vertical)
+        lid_at(
+            State::Launching,
+            0.0,
+            launched,
+            now,
+            rpm,
+            horizontal,
+            vertical,
+        )
     } else {
-        lid_at(State::Retracting, 1.0, opened, now, rpm, horizontal, vertical)
+        lid_at(
+            State::Retracting,
+            1.0,
+            opened,
+            now,
+            rpm,
+            horizontal,
+            vertical,
+        )
     }
 }
 
@@ -236,7 +271,11 @@ pub fn wind_up(lid: f32, speed: f32) -> f32 {
 /// way to 1 (`Chaser.EXP` snaps when closer than 1 / 4096).
 pub fn launch_chase(lid: f32) -> f32 {
     let next = lid + (1.0 - lid) * 0.8;
-    if (1.0 - next).abs() < 1.0 / 4096.0 { 1.0 } else { next }
+    if (1.0 - next).abs() < 1.0 / 4096.0 {
+        1.0
+    } else {
+        next
+    }
 }
 
 /// The lid is out far enough to start retracting (`lid > 1 - 1 / 16`).
@@ -281,7 +320,11 @@ pub fn valid_direction(placed: Pos, selected: Pos, max: i32) -> Option<Dir> {
 /// ejector placed at `placed`: `h = |dx + dz|` and `v = -dy` of the placed position minus the
 /// selection.
 pub fn distances(placed: Pos, selected: Pos) -> (i32, i32) {
-    let diff = [placed[0] - selected[0], placed[1] - selected[1], placed[2] - selected[2]];
+    let diff = [
+        placed[0] - selected[0],
+        placed[1] - selected[1],
+        placed[2] - selected[2],
+    ];
     ((diff[0] + diff[2]).abs(), -diff[1])
 }
 
@@ -295,7 +338,11 @@ pub fn target_distances(horizontal: i32, vertical: i32) -> (i32, i32) {
 pub fn target_position(pos: Pos, facing: Dir, horizontal: i32, vertical: i32) -> Pos {
     let n = facing.normal();
     let ahead = horizontal.max(1);
-    [pos[0] + n[0] * ahead, pos[1] + vertical, pos[2] + n[2] * ahead]
+    [
+        pos[0] + n[0] * ahead,
+        pos[1] + vertical,
+        pos[2] + n[2] * ahead,
+    ]
 }
 
 /// `ejectIfTriggered`'s conditions that read only numbers: whether the held stack is big enough
@@ -347,7 +394,11 @@ mod tests {
     fn a_launcher_for_the_default_target_is_a_short_hop() {
         // The constructor's `new EntityLauncher(1, 0)`.
         let l = Launcher::new(1, 0);
-        assert!(l.total_flying_ticks() > 3.0 && l.total_flying_ticks() < 20.0, "{}", l.total_flying_ticks());
+        assert!(
+            l.total_flying_ticks() > 3.0 && l.total_flying_ticks() < 20.0,
+            "{}",
+            l.total_flying_ticks()
+        );
         assert!(l.y_motion > 0.0 && l.x_motion > 0.0);
     }
 
@@ -359,10 +410,16 @@ mod tests {
             let l = Launcher::new(h, v);
             let end = l.global_pos(l.total_flying_ticks(), Dir::South, [0, 0, 0]);
             // Facing south: +z. The item is `h` ahead and `v` up from the block's centre.
-            assert!((end[2] - (0.5 + f64::from(h))).abs() < 1e-3, "{h},{v}: {end:?}");
+            assert!(
+                (end[2] - (0.5 + f64::from(h))).abs() < 1e-3,
+                "{h},{v}: {end:?}"
+            );
             // Create's approximation of the height of the arc (`Simi's approximation`) lands
             // within a few blocks of the target's: the correction closes half the gap, so far throws end short.
-            assert!((end[1] - (0.5 + f64::from(v))).abs() < 5.0, "{h},{v}: {end:?}");
+            assert!(
+                (end[1] - (0.5 + f64::from(v))).abs() < 5.0,
+                "{h},{v}: {end:?}"
+            );
             assert!((end[0] - 0.5).abs() < 1e-6);
         }
     }

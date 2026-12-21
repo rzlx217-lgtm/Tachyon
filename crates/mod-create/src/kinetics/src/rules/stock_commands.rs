@@ -42,7 +42,9 @@ pub fn nearest_ticker(player: [f64; 3], tickers: &[[i32; 3]]) -> Option<[i32; 3]
     tickers
         .iter()
         .map(|t| {
-            let d: f64 = (0..3).map(|i| (f64::from(t[i]) + 0.5 - player[i]).powi(2)).sum();
+            let d: f64 = (0..3)
+                .map(|i| (f64::from(t[i]) + 0.5 - player[i]).powi(2))
+                .sum();
             (d, *t)
         })
         .filter(|(d, _)| *d <= range * range)
@@ -91,7 +93,11 @@ pub enum Requester {
 /// `namespace:path`, with `minecraft` when the player left the namespace out.
 pub fn item_id(text: &str) -> String {
     let text = text.trim().to_lowercase();
-    if text.contains(':') { text } else { format!("minecraft:{text}") }
+    if text.contains(':') {
+        text
+    } else {
+        format!("minecraft:{text}")
+    }
 }
 
 fn parse_count(text: &str) -> Result<Count, String> {
@@ -117,7 +123,10 @@ pub(crate) fn parse_flag(text: &str) -> Result<bool, String> {
 pub(crate) fn rest_after(line: &str, words: usize) -> &str {
     let mut rest = line.trim_start();
     for _ in 0..words {
-        rest = rest.trim_start().split_once(char::is_whitespace).map_or("", |(_, tail)| tail);
+        rest = rest
+            .trim_start()
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, tail)| tail);
     }
     rest.trim()
 }
@@ -131,15 +140,28 @@ pub fn parse_stock(line: &str) -> Result<Stock, String> {
     match *first {
         "list" => match words.get(1) {
             None => Ok(Stock::List(1)),
-            Some(page) => page.parse::<usize>().ok().filter(|p| *p > 0).map(Stock::List).ok_or_else(|| format!("'{page}' is not a page")),
+            Some(page) => page
+                .parse::<usize>()
+                .ok()
+                .filter(|p| *p > 0)
+                .map(Stock::List)
+                .ok_or_else(|| format!("'{page}' is not a page")),
         },
         "add" | "remove" => {
-            let item = item_id(words.get(1).ok_or("Name an item: /stock add <item> [count]")?);
+            let item = item_id(
+                words
+                    .get(1)
+                    .ok_or("Name an item: /stock add <item> [count]")?,
+            );
             let count = match words.get(2) {
                 None => Count::Exactly(1),
                 Some(text) => parse_count(text)?,
             };
-            Ok(if *first == "add" { Stock::Add { item, count } } else { Stock::Remove { item, count } })
+            Ok(if *first == "add" {
+                Stock::Add { item, count }
+            } else {
+                Stock::Remove { item, count }
+            })
         }
         "clear" => Ok(Stock::Clear),
         "address" => Ok(Stock::Address(rest_after(line, 1).to_owned())),
@@ -152,7 +174,9 @@ pub fn parse_stock(line: &str) -> Result<Stock, String> {
                 _ => Err("Use /stock open <x> <y> <z>".to_owned()),
             }
         }
-        other => Err(format!("Unknown: /stock {other} (list, add, remove, clear, address, send, program)")),
+        other => Err(format!(
+            "Unknown: /stock {other} (list, add, remove, clear, address, send, program)"
+        )),
     }
 }
 
@@ -167,15 +191,25 @@ pub fn parse_requester(line: &str) -> Result<Requester, String> {
             let item = item_id(words.get(1).ok_or("Use /requester set <item> <count>")?);
             let count = match words.get(2) {
                 None => 1,
-                Some(text) => text.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| format!("'{text}' is not a count"))?,
+                Some(text) => text
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| format!("'{text}' is not a count"))?,
             };
             Ok(Requester::Set { item, count })
         }
-        "remove" => Ok(Requester::Remove { item: item_id(words.get(1).ok_or("Use /requester remove <item>")?) }),
+        "remove" => Ok(Requester::Remove {
+            item: item_id(words.get(1).ok_or("Use /requester remove <item>")?),
+        }),
         "clear" => Ok(Requester::Clear),
         "address" => Ok(Requester::Address(rest_after(line, 1).to_owned())),
-        "partial" => Ok(Requester::Partial(parse_flag(words.get(1).ok_or("Use /requester partial <true|false>")?)?)),
-        other => Err(format!("Unknown: /requester {other} (set, remove, clear, address, partial)")),
+        "partial" => Ok(Requester::Partial(parse_flag(
+            words.get(1).ok_or("Use /requester partial <true|false>")?,
+        )?)),
+        other => Err(format!(
+            "Unknown: /requester {other} (set, remove, clear, address, partial)"
+        )),
     }
 }
 
@@ -193,15 +227,27 @@ pub fn configure<K: PartialEq + Clone>(
     let address = state.encoded_target_address.clone();
     let partial = state.allow_partial_requests;
     let amounts = |state: &super::redstone_requester::Requester<K>| -> Vec<i32> {
-        state.encoded_request.stacks.iter().map(|(_, count)| (*count).min(i32::MAX as u32) as i32).collect()
+        state
+            .encoded_request
+            .stacks
+            .iter()
+            .map(|(_, count)| (*count).min(i32::MAX as u32) as i32)
+            .collect()
     };
     match command {
         Requester::Show => {}
         Requester::Set { item, count } => {
             let key = key_of(&item);
-            match state.encoded_request.stacks.iter().position(|(k, _)| *k == key) {
+            match state
+                .encoded_request
+                .stacks
+                .iter()
+                .position(|(k, _)| *k == key)
+            {
                 Some(index) => state.encoded_request.stacks[index].1 = count,
-                None if state.encoded_request.stacks.len() < super::redstone_requester::GHOST_SLOTS => {
+                None if state.encoded_request.stacks.len()
+                    < super::redstone_requester::GHOST_SLOTS =>
+                {
                     state.encoded_request.stacks.push((key, count));
                 }
                 None => return Err("A requester holds nine different items at most".to_owned()),
@@ -211,7 +257,10 @@ pub fn configure<K: PartialEq + Clone>(
         }
         Requester::Remove { item } => {
             let before = state.encoded_request.stacks.len();
-            state.encoded_request.stacks.retain(|(key, _)| id_of(key) != item);
+            state
+                .encoded_request
+                .stacks
+                .retain(|(key, _)| id_of(key) != item);
             if state.encoded_request.stacks.len() == before {
                 return Err("It is not in the order".to_owned());
             }
@@ -238,7 +287,10 @@ mod tests {
     #[test]
     fn the_nearest_ticker_in_range_opens() {
         let player = [10.5, 64.0, 10.5];
-        assert_eq!(nearest_ticker(player, &[[14, 64, 10], [11, 64, 10]]), Some([11, 64, 10]));
+        assert_eq!(
+            nearest_ticker(player, &[[14, 64, 10], [11, 64, 10]]),
+            Some([11, 64, 10])
+        );
         assert_eq!(nearest_ticker(player, &[[40, 64, 10]]), None);
         assert_eq!(nearest_ticker(player, &[]), None);
     }
@@ -253,10 +305,31 @@ mod tests {
     fn stock_commands_parse() {
         assert_eq!(parse_stock(""), Ok(Stock::Show));
         assert_eq!(parse_stock("list 2"), Ok(Stock::List(2)));
-        assert_eq!(parse_stock("add iron_ingot 12"), Ok(Stock::Add { item: "minecraft:iron_ingot".into(), count: Count::Exactly(12) }));
-        assert_eq!(parse_stock("add create:cogwheel"), Ok(Stock::Add { item: "create:cogwheel".into(), count: Count::Exactly(1) }));
-        assert_eq!(parse_stock("remove stone stack"), Ok(Stock::Remove { item: "minecraft:stone".into(), count: Count::Stack }));
-        assert_eq!(parse_stock("address My Farm  1"), Ok(Stock::Address("My Farm  1".into())));
+        assert_eq!(
+            parse_stock("add iron_ingot 12"),
+            Ok(Stock::Add {
+                item: "minecraft:iron_ingot".into(),
+                count: Count::Exactly(12)
+            })
+        );
+        assert_eq!(
+            parse_stock("add create:cogwheel"),
+            Ok(Stock::Add {
+                item: "create:cogwheel".into(),
+                count: Count::Exactly(1)
+            })
+        );
+        assert_eq!(
+            parse_stock("remove stone stack"),
+            Ok(Stock::Remove {
+                item: "minecraft:stone".into(),
+                count: Count::Stack
+            })
+        );
+        assert_eq!(
+            parse_stock("address My Farm  1"),
+            Ok(Stock::Address("My Farm  1".into()))
+        );
         assert_eq!(parse_stock("address"), Ok(Stock::Address(String::new())));
         assert_eq!(parse_stock("open 1 -2 3"), Ok(Stock::Open([1, -2, 3])));
         assert!(parse_stock("add").is_err());
@@ -277,20 +350,50 @@ mod tests {
         let key = |id: &str| id.to_owned();
         let id = |k: &String| k.clone();
         let mut state: State<String> = State::default();
-        let set = |item: &str, count| Requester::Set { item: item.into(), count };
+        let set = |item: &str, count| Requester::Set {
+            item: item.into(),
+            count,
+        };
         configure(&mut state, set("minecraft:stone", 4), &key, &id).unwrap();
         configure(&mut state, set("minecraft:iron_ingot", 9), &key, &id).unwrap();
         configure(&mut state, set("minecraft:stone", 6), &key, &id).unwrap();
-        assert_eq!(state.encoded_request.stacks, vec![("minecraft:stone".to_owned(), 6), ("minecraft:iron_ingot".to_owned(), 9)]);
+        assert_eq!(
+            state.encoded_request.stacks,
+            vec![
+                ("minecraft:stone".to_owned(), 6),
+                ("minecraft:iron_ingot".to_owned(), 9)
+            ]
+        );
         configure(&mut state, Requester::Address("Mill".into()), &key, &id).unwrap();
         configure(&mut state, Requester::Partial(true), &key, &id).unwrap();
         assert_eq!(state.encoded_target_address, "Mill");
         assert!(state.allow_partial_requests);
         // An address change keeps the order, a partial switch keeps the address.
         assert_eq!(state.encoded_request.stacks.len(), 2);
-        configure(&mut state, Requester::Remove { item: "minecraft:stone".into() }, &key, &id).unwrap();
-        assert_eq!(state.encoded_request.stacks, vec![("minecraft:iron_ingot".to_owned(), 9)]);
-        assert!(configure(&mut state, Requester::Remove { item: "minecraft:stone".into() }, &key, &id).is_err());
+        configure(
+            &mut state,
+            Requester::Remove {
+                item: "minecraft:stone".into(),
+            },
+            &key,
+            &id,
+        )
+        .unwrap();
+        assert_eq!(
+            state.encoded_request.stacks,
+            vec![("minecraft:iron_ingot".to_owned(), 9)]
+        );
+        assert!(
+            configure(
+                &mut state,
+                Requester::Remove {
+                    item: "minecraft:stone".into()
+                },
+                &key,
+                &id
+            )
+            .is_err()
+        );
         configure(&mut state, Requester::Clear, &key, &id).unwrap();
         assert!(state.encoded_request.stacks.is_empty());
         assert_eq!(state.encoded_target_address, "Mill");
@@ -303,11 +406,40 @@ mod tests {
         let id = |k: &String| k.clone();
         let mut state: State<String> = State::default();
         for n in 0..9 {
-            configure(&mut state, Requester::Set { item: format!("minecraft:item_{n}"), count: 1 }, &key, &id).unwrap();
+            configure(
+                &mut state,
+                Requester::Set {
+                    item: format!("minecraft:item_{n}"),
+                    count: 1,
+                },
+                &key,
+                &id,
+            )
+            .unwrap();
         }
-        assert!(configure(&mut state, Requester::Set { item: "minecraft:tenth".into(), count: 1 }, &key, &id).is_err());
+        assert!(
+            configure(
+                &mut state,
+                Requester::Set {
+                    item: "minecraft:tenth".into(),
+                    count: 1
+                },
+                &key,
+                &id
+            )
+            .is_err()
+        );
         // An item already there is changed, not added.
-        configure(&mut state, Requester::Set { item: "minecraft:item_3".into(), count: 20 }, &key, &id).unwrap();
+        configure(
+            &mut state,
+            Requester::Set {
+                item: "minecraft:item_3".into(),
+                count: 20,
+            },
+            &key,
+            &id,
+        )
+        .unwrap();
         assert_eq!(state.encoded_request.stacks.len(), 9);
         assert_eq!(state.encoded_request.stacks[3].1, 20);
     }
@@ -315,9 +447,18 @@ mod tests {
     #[test]
     fn requester_commands_parse() {
         assert_eq!(parse_requester(""), Ok(Requester::Show));
-        assert_eq!(parse_requester("set stone 4"), Ok(Requester::Set { item: "minecraft:stone".into(), count: 4 }));
+        assert_eq!(
+            parse_requester("set stone 4"),
+            Ok(Requester::Set {
+                item: "minecraft:stone".into(),
+                count: 4
+            })
+        );
         assert_eq!(parse_requester("partial on"), Ok(Requester::Partial(true)));
-        assert_eq!(parse_requester("address Mill"), Ok(Requester::Address("Mill".into())));
+        assert_eq!(
+            parse_requester("address Mill"),
+            Ok(Requester::Address("Mill".into()))
+        );
         assert!(parse_requester("partial maybe").is_err());
         assert!(parse_requester("set stone x").is_err());
     }

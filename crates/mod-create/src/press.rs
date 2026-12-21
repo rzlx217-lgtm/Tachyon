@@ -30,6 +30,10 @@
 //! - No particles, no advancement, and a press can be placed directly above a basin
 //!   (`MechanicalPressBlock.canSurvive` needs a block read a placement hook doesn't have).
 
+use crate::compat::serde_json::{Value, json};
+use crate::compat::{
+    BlockEntityDraw, Compound, Host, ItemStack, ModBlockEntity, RandomSource, Tag,
+};
 use create_kinetics::belt::Processing;
 use create_kinetics::press::{
     self, BASIN_POLL, ENTITY_SCAN, IMPACT, InWorld, Mode, Next, PICKUP_DELAY, Press, Step, TOSS,
@@ -37,10 +41,6 @@ use create_kinetics::press::{
 use create_kinetics::rules::basin::BACKUP_CHECK_TICKS;
 use create_kinetics::rules::sequenced::Machine;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
-use crate::compat::serde_json::{Value, json};
-use crate::compat::{
-    BlockEntityDraw, Compound, Host, ItemStack, ModBlockEntity, RandomSource, Tag,
-};
 
 use std::collections::BTreeMap;
 
@@ -187,7 +187,9 @@ pub fn tick(
                     _ => None,
                 };
                 if kept != Some(signature) {
-                    entity.nbt.insert(SIGNATURE.into(), Tag::Long(signature as i64));
+                    entity
+                        .nbt
+                        .insert(SIGNATURE.into(), Tag::Long(signature as i64));
                 }
                 if kept != Some(signature) || backup {
                     recheck = true;
@@ -254,12 +256,17 @@ pub fn tick(
     }
 
     if recheck != util::boolean(&entity.nbt, RECHECK) {
-        entity.nbt.insert(RECHECK.into(), Tag::Byte(i8::from(recheck)));
+        entity
+            .nbt
+            .insert(RECHECK.into(), Tag::Byte(i8::from(recheck)));
     }
     write(entity, old, state);
     // Clients run the head from `Ticks` at `Since`: renew the pair whenever the progress moved,
     // so the update tag is right whenever it is made.
-    if state.running && (state.ticks != old.ticks || sync || speed_changed) && long(&entity.nbt, SINCE) != now {
+    if state.running
+        && (state.ticks != old.ticks || sync || speed_changed)
+        && long(&entity.nbt, SINCE) != now
+    {
         entity.nbt.insert(SINCE.into(), Tag::Long(now));
     }
     sync || (state.running && speed_changed)
@@ -404,14 +411,7 @@ fn press_items(host: &mut dyn Host, pos: Pos) -> bool {
         }
         found = true;
         if let Some(recipe) = recipe_for(host, &item.stack) {
-            press_one(
-                host,
-                dimension,
-                item.id,
-                item.position,
-                item.stack,
-                &recipe,
-            );
+            press_one(host, dimension, item.id, item.position, item.stack, &recipe);
         }
         if !press::BULK {
             break;
@@ -616,7 +616,13 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos, facing: Dir, 
     let axis = facing.axis();
     // `KineticBlockEntityRenderer.getRotationOffsetForPosition`, so the shaft lines up with its neighbours.
     let phase = crate::machines::encased::shaft_phase(axis, pos);
-    crate::draw::spin(draw, axis.unit(), rpm * 0.3, phase, float(nbt, crate::ponder::ANGLE));
+    crate::draw::spin(
+        draw,
+        axis.unit(),
+        rpm * 0.3,
+        phase,
+        float(nbt, crate::ponder::ANGLE),
+    );
     host.draw_block(draw, "create:shaft", &[("axis", axis.name())]);
     draw.still();
 
@@ -658,8 +664,8 @@ pub fn draw(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos, facing: Dir, 
 #[cfg(test)]
 mod glue_tests {
     use super::*;
-    use crate::compat::adapter::{Write, entity_writes};
     use crate::compat::ModBlockEntity;
+    use crate::compat::adapter::{Write, entity_writes};
     use std::collections::HashMap;
     use std::sync::Arc;
 
@@ -716,19 +722,31 @@ mod glue_tests {
             if entity.items.iter().any(Option::is_some) {
                 let mut saved = self.saved.borrow_mut();
                 saved.push(entity.items.clone());
-                entity.nbt.insert("Items".into(), Tag::Int(saved.len() as i32 - 1));
+                entity
+                    .nbt
+                    .insert("Items".into(), Tag::Int(saved.len() as i32 - 1));
             }
             Some(entity)
         }
         /// The adapter's writes (`self.plan`), each with the engine's semantics, all or nothing.
-        fn change_mod_block_entity(&mut self, pos: Pos, change: &mut dyn FnMut(&mut ModBlockEntity)) -> bool {
-            let Some(mut entity) = self.mod_block_entity(pos) else { return false };
+        fn change_mod_block_entity(
+            &mut self,
+            pos: Pos,
+            change: &mut dyn FnMut(&mut ModBlockEntity),
+        ) -> bool {
+            let Some(mut entity) = self.mod_block_entity(pos) else {
+                return false;
+            };
             let before = entity.clone();
             change(&mut entity);
             if entity == before {
                 return true;
             }
-            let slots = if self.blocks.get(&pos).is_some_and(|b| b == depot::ID) { 9 } else { 0 };
+            let slots = if self.blocks.get(&pos).is_some_and(|b| b == depot::ID) {
+                9
+            } else {
+                0
+            };
             let mut engine = self.entities[&pos].clone();
             for write in (self.plan)(&before, &entity) {
                 match write {
@@ -746,7 +764,9 @@ mod glue_tests {
                     // not asked; a slot past the count or a stack past the limit is refused.
                     Write::Slot(index, stack) => {
                         let index = index as usize;
-                        if index >= slots || stack.as_ref().is_some_and(|s| s.count == 0 || s.count > 64) {
+                        if index >= slots
+                            || stack.as_ref().is_some_and(|s| s.count == 0 || s.count > 64)
+                        {
                             self.refused += 1;
                             return false;
                         }
@@ -769,7 +789,11 @@ mod glue_tests {
             true
         }
         fn recipes_of_type(&self, kind: &str) -> &[crate::compat::CustomRecipe] {
-            if self.recipes.first().is_some_and(|r| r.json["type"] == kind) { &self.recipes } else { &[] }
+            if self.recipes.first().is_some_and(|r| r.json["type"] == kind) {
+                &self.recipes
+            } else {
+                &[]
+            }
         }
         fn recipe_ingredient(&self, json: &Value) -> Option<crate::compat::Ingredient> {
             let item = json.as_str()?.to_owned();
@@ -790,7 +814,9 @@ mod glue_tests {
 
     impl World {
         fn new(slots: usize) -> Self {
-            let mut world = World { blocks: HashMap::new(), entities: HashMap::new(),
+            let mut world = World {
+                blocks: HashMap::new(),
+                entities: HashMap::new(),
                 recipes: Vec::new(),
                 refused: 0,
                 saved: Default::default(),
@@ -807,12 +833,23 @@ mod glue_tests {
             world.blocks.insert(DEPOT, depot::ID.into());
             world.entities.insert(
                 DEPOT,
-                ModBlockEntity { id: depot::ID.into(), items: vec![None; slots], ..Default::default() },
+                ModBlockEntity {
+                    id: depot::ID.into(),
+                    items: vec![None; slots],
+                    ..Default::default()
+                },
             );
             world.blocks.insert(PRESS, ID.into());
             let mut nbt = Compound::new();
             new_entity(&mut nbt);
-            world.entities.insert(PRESS, ModBlockEntity { id: ID.into(), nbt, ..Default::default() });
+            world.entities.insert(
+                PRESS,
+                ModBlockEntity {
+                    id: ID.into(),
+                    nbt,
+                    ..Default::default()
+                },
+            );
             world
         }
 
@@ -846,7 +883,13 @@ mod glue_tests {
         }
 
         fn count(&self, item: &str) -> u32 {
-            self.entities[&DEPOT].items.iter().flatten().filter(|s| &*s.item == item).map(|s| s.count).sum()
+            self.entities[&DEPOT]
+                .items
+                .iter()
+                .flatten()
+                .filter(|s| &*s.item == item)
+                .map(|s| s.count)
+                .sum()
         }
 
         /// Runs until `done` or `ticks` are spent; true when `done` held.
@@ -869,10 +912,19 @@ mod glue_tests {
 
     fn describe(world: &World) -> String {
         let depot = &world.entities[&DEPOT];
-        format!("depot items {:?} nbt {:?}; press nbt {:?}; refused {}", depot.items, depot.nbt, world.entities[&PRESS].nbt, world.refused)
+        format!(
+            "depot items {:?} nbt {:?}; press nbt {:?}; refused {}",
+            depot.items, depot.nbt, world.entities[&PRESS].nbt, world.refused
+        )
     }
 
-    fn moving_recipe(kind: &str, machine: &str, container: Option<&str>, inputs: &[&str], result: &str) {
+    fn moving_recipe(
+        kind: &str,
+        machine: &str,
+        container: Option<&str>,
+        inputs: &[&str],
+        result: &str,
+    ) {
         use crate::sublevel::Sublevel;
         use create_kinetics::rules::contraption::State;
         let mut services = World::new(9);
@@ -886,11 +938,20 @@ mod glue_tests {
         }];
         let mut level = Sublevel::default();
         let mut data = Compound::new();
-        data.insert("Items".into(), Tag::List(inputs.iter().enumerate().map(|(i, item)| {
-            let mut stack = ItemStack::new(item, 1).to_tag();
-            stack.insert("Slot".into(), Tag::Byte(i as i8));
-            Tag::Compound(stack)
-        }).collect()));
+        data.insert(
+            "Items".into(),
+            Tag::List(
+                inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let mut stack = ItemStack::new(item, 1).to_tag();
+                        stack.insert("Slot".into(), Tag::Byte(i as i8));
+                        Tag::Compound(stack)
+                    })
+                    .collect(),
+            ),
+        );
         let inventory = if let Some(id) = container {
             assert!(level.insert(PRESS, State::new(machine), Some(Compound::new())));
             assert!(level.insert(DEPOT, State::new(id), Some(data)));
@@ -901,19 +962,38 @@ mod glue_tests {
         };
         let mut solved = create_kinetics::Solution::default();
         for tick in 0..160 {
-            solved.speeds.insert(PRESS, if (1..40).contains(&tick) { 0. } else { -128. });
+            solved
+                .speeds
+                .insert(PRESS, if (1..40).contains(&tick) { 0. } else { -128. });
             assert!(level.step(&mut services, &solved, &Default::default()));
             let mut next = Sublevel::default();
             for (pos, state, data) in level.into_entities() {
                 if pos == inventory && (tick == 39 || tick == 159) {
-                    let Tag::List(items) = &data[&"Items".into()] else { panic!("missing inventory") };
-                    let saved: Vec<_> = items.iter().map(|entry| {
-                        let Tag::Compound(stack) = entry else { panic!("invalid stack") };
-                        let item = ItemStack::from_tag(stack).unwrap();
-                        (item.item.to_string(), item.count)
-                    }).collect();
-                    let expected = if tick == 39 { inputs } else { std::slice::from_ref(&result) };
-                    assert_eq!(saved, expected.iter().map(|id| (id.to_string(), 1)).collect::<Vec<_>>());
+                    let Tag::List(items) = &data[&"Items".into()] else {
+                        panic!("missing inventory")
+                    };
+                    let saved: Vec<_> = items
+                        .iter()
+                        .map(|entry| {
+                            let Tag::Compound(stack) = entry else {
+                                panic!("invalid stack")
+                            };
+                            let item = ItemStack::from_tag(stack).unwrap();
+                            (item.item.to_string(), item.count)
+                        })
+                        .collect();
+                    let expected = if tick == 39 {
+                        inputs
+                    } else {
+                        std::slice::from_ref(&result)
+                    };
+                    assert_eq!(
+                        saved,
+                        expected
+                            .iter()
+                            .map(|id| (id.to_string(), 1))
+                            .collect::<Vec<_>>()
+                    );
                 }
                 assert!(next.insert(pos, state, Some(data)));
             }
@@ -924,13 +1004,24 @@ mod glue_tests {
 
     #[test]
     fn moving_millstone_resumes_grinding_after_reload() {
-        moving_recipe("create:milling", "create:millstone", None, &["minecraft:wheat"], "create:wheat_flour");
+        moving_recipe(
+            "create:milling",
+            "create:millstone",
+            None,
+            &["minecraft:wheat"],
+            "create:wheat_flour",
+        );
     }
 
     #[test]
     fn moving_mixer_consumes_both_basin_inputs_once_after_reload() {
-        moving_recipe("create:mixing", "create:mechanical_mixer", Some("create:basin"),
-            &["minecraft:red_dye", "minecraft:blue_dye"], "minecraft:purple_dye");
+        moving_recipe(
+            "create:mixing",
+            "create:mechanical_mixer",
+            Some("create:basin"),
+            &["minecraft:red_dye", "minecraft:blue_dye"],
+            "minecraft:purple_dye",
+        );
     }
 
     #[test]
@@ -939,34 +1030,48 @@ mod glue_tests {
         use create_kinetics::rules::contraption::State;
         let mut services = World::new(9);
         let mut stack = ItemStack::new("minecraft:iron_ingot", 2).to_tag();
-        stack.insert("Slot".into(),Tag::Byte(0));
+        stack.insert("Slot".into(), Tag::Byte(0));
         let mut depot = Compound::new();
         depot.insert("Items".into(), Tag::List(vec![Tag::Compound(stack)]));
         let mut level = Sublevel::default();
-        assert!(level.insert(DEPOT,State::new(depot::ID),Some(depot)));
-        assert!(level.insert(PRESS,State::new(ID),Some(services.entities[&PRESS].nbt.clone())));
+        assert!(level.insert(DEPOT, State::new(depot::ID), Some(depot)));
+        assert!(level.insert(
+            PRESS,
+            State::new(ID),
+            Some(services.entities[&PRESS].nbt.clone())
+        ));
         let mut solved = create_kinetics::Solution::default();
         for t in 0..190 {
-            solved.speeds.insert(PRESS, if (8..100).contains(&t) { 0. } else { 128. });
-            assert!(level.step(&mut services,&solved,&Default::default()));
+            solved
+                .speeds
+                .insert(PRESS, if (8..100).contains(&t) { 0. } else { 128. });
+            assert!(level.step(&mut services, &solved, &Default::default()));
             let mut reloaded = Sublevel::default();
-            for (pos,state,data) in level.into_entities() {
+            for (pos, state, data) in level.into_entities() {
                 if pos == DEPOT && (t == 99 || t == 189) {
-                    let Tag::List(items) = &data[&"Items".into()] else { panic!("empty depot") };
+                    let Tag::List(items) = &data[&"Items".into()] else {
+                        panic!("empty depot")
+                    };
                     let mut counts = HashMap::new();
                     for entry in items {
-                        let Tag::Compound(stack) = entry else { panic!("invalid stack") };
+                        let Tag::Compound(stack) = entry else {
+                            panic!("invalid stack")
+                        };
                         let item = ItemStack::from_tag(stack).unwrap();
                         *counts.entry(item.item.to_string()).or_insert(0_u32) += item.count;
                     }
-                    let expected = if t == 99 { "minecraft:iron_ingot" } else { "create:iron_sheet" };
-                    assert_eq!(counts,HashMap::from([(expected.to_owned(),2)]));
+                    let expected = if t == 99 {
+                        "minecraft:iron_ingot"
+                    } else {
+                        "create:iron_sheet"
+                    };
+                    assert_eq!(counts, HashMap::from([(expected.to_owned(), 2)]));
                 }
-                assert!(reloaded.insert(pos,state,Some(data)));
+                assert!(reloaded.insert(pos, state, Some(data)));
             }
             level = reloaded;
         }
-        assert_eq!(services.count("create:iron_sheet"),0);
+        assert_eq!(services.count("create:iron_sheet"), 0);
     }
 
     #[test]
@@ -975,8 +1080,14 @@ mod glue_tests {
             for slots in [0, 9] {
                 let mut world = World::new(slots);
                 world.hand(ItemStack::new("minecraft:iron_ingot", 3));
-                let ok = world.run(depot_first, 3000, |w| w.count("create:iron_sheet") == 3 && w.count("minecraft:iron_ingot") == 0);
-                assert!(ok, "depot first {depot_first}, {slots} slots: {}", describe(&world));
+                let ok = world.run(depot_first, 3000, |w| {
+                    w.count("create:iron_sheet") == 3 && w.count("minecraft:iron_ingot") == 0
+                });
+                assert!(
+                    ok,
+                    "depot first {depot_first}, {slots} slots: {}",
+                    describe(&world)
+                );
                 assert_eq!(world.refused, 0);
             }
         }
@@ -990,10 +1101,20 @@ mod glue_tests {
         let mut world = World::new(9);
         world.plan = legacy_writes;
         world.hand(ItemStack::new("minecraft:iron_ingot", 3));
-        assert_eq!(world.count("minecraft:iron_ingot"), 0, "{}", describe(&world));
+        assert_eq!(
+            world.count("minecraft:iron_ingot"),
+            0,
+            "{}",
+            describe(&world)
+        );
         let mut world = World::new(9);
         world.hand(ItemStack::new("minecraft:iron_ingot", 3));
-        assert_eq!(world.count("minecraft:iron_ingot"), 3, "{}", describe(&world));
+        assert_eq!(
+            world.count("minecraft:iron_ingot"),
+            3,
+            "{}",
+            describe(&world)
+        );
     }
 
     #[test]
@@ -1001,7 +1122,9 @@ mod glue_tests {
         for depot_first in [true, false] {
             let mut world = World::new(9);
             world.hopper(ItemStack::new("minecraft:iron_ingot", 64));
-            let ok = world.run(depot_first, 64 * 130, |w| w.count("create:iron_sheet") == 64 && w.count("minecraft:iron_ingot") == 0);
+            let ok = world.run(depot_first, 64 * 130, |w| {
+                w.count("create:iron_sheet") == 64 && w.count("minecraft:iron_ingot") == 0
+            });
             assert!(ok, "depot first {depot_first}: {}", describe(&world));
             assert_eq!(world.refused, 0);
         }

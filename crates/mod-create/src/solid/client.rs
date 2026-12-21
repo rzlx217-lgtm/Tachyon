@@ -42,7 +42,9 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
         // The structure was set down (the entry is there only if it ran): the packet
         // `ContraptionDisassemblyPacket` makes the client run `moveCollidedEntitiesOnDisassembly`.
         if let Some(last) = registry::take(Side::Client, dimension, pos)
-            && let Some(now) = host.level(dimension).and_then(|level| level.game_time(&*host))
+            && let Some(now) = host
+                .level(dimension)
+                .and_then(|level| level.game_time(&*host))
         {
             set_down(dimension, pos, &last, id == "create:windmill_bearing", now);
         }
@@ -52,8 +54,15 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
         registry::forget(Side::Client, dimension, pos);
         return;
     };
-    let Some(anchor) = anchor_of(contraption) else { return };
-    let Some(now) = host.level(dimension).and_then(|level| level.game_time(&*host)) else { return };
+    let Some(anchor) = anchor_of(contraption) else {
+        return;
+    };
+    let Some(now) = host
+        .level(dimension)
+        .and_then(|level| level.game_time(&*host))
+    else {
+        return;
+    };
     let light = super::light_copy(id, nbt);
     let sample = {
         let adapter = Adapter::Client(&*host);
@@ -70,23 +79,48 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
     let solid = match registry::token(Side::Client, dimension, pos) {
         Some((known, solid)) if known == token => solid,
         _ => {
-            let Some(moving) = Moving::from_nbt(contraption) else { return };
+            let Some(moving) = Moving::from_nbt(contraption) else {
+                return;
+            };
             let shapes = palette_shapes(contraption, "Shape");
-            remember_blocks(dimension, pos, id == "create:elevator_pulley", &moving, &palette_shapes(contraption, "Outline"));
+            remember_blocks(
+                dimension,
+                pos,
+                id == "create:elevator_pulley",
+                &moving,
+                &palette_shapes(contraption, "Outline"),
+            );
             let turn_axis = match sample {
                 Sample::Turn { axis, .. } => Some(axis),
                 Sample::Slide { .. } => None,
                 // `expandBoundsAroundAxis(Axis.Y)` of an assembled carriage.
                 Sample::Oriented { .. } => Some(create_kinetics::Axis::Y),
             };
-            Arc::new(build_solid(&moving, turn_axis, &|state: &State| match shapes.get(&shapes::text(state)) {
-                Some(boxes) => boxes.clone(),
-                None => shapes::boxes_of(state),
-            }))
+            Arc::new(build_solid(
+                &moving,
+                turn_axis,
+                &|state: &State| match shapes.get(&shapes::text(state)) {
+                    Some(boxes) => boxes.clone(),
+                    None => shapes::boxes_of(state),
+                },
+            ))
         }
     };
-    registry::put(Side::Client, dimension, pos, Entry { solid, anchor, sample, seen: now, token });
-    *DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dimension.to_owned();
+    registry::put(
+        Side::Client,
+        dimension,
+        pos,
+        Entry {
+            solid,
+            anchor,
+            sample,
+            seen: now,
+            token,
+        },
+    );
+    *DIMENSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = dimension.to_owned();
 }
 
 /// The dimension the client's structures are in.
@@ -94,7 +128,9 @@ static DIMENSION: Mutex<String> = Mutex::new(String::new());
 
 /// A structure that isn't a block entity (a cart's) reports the dimension it is in.
 pub(crate) fn note_dimension(dimension: &str) {
-    let mut guard = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = DIMENSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *guard != dimension {
         *guard = dimension.to_owned();
     }
@@ -120,7 +156,13 @@ type ClickBlocks = Arc<Vec<(Pos, String, Arc<[Aabb]>)>>;
 
 static CLICK_BLOCKS: Mutex<Option<HashMap<(String, Pos), (bool, ClickBlocks)>>> = Mutex::new(None);
 
-fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Moving, outlines: &HashMap<String, Arc<[Aabb]>>) {
+fn remember_blocks(
+    dimension: &str,
+    controller: Pos,
+    elevator: bool,
+    moving: &Moving,
+    outlines: &HashMap<String, Arc<[Aabb]>>,
+) {
     let blocks: Vec<_> = moving
         .blocks
         .iter()
@@ -144,7 +186,10 @@ fn remember_blocks(dimension: &str, controller: Pos, elevator: bool, moving: &Mo
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
-        .insert((dimension.to_owned(), controller), (elevator, Arc::new(blocks)));
+        .insert(
+            (dimension.to_owned(), controller),
+            (elevator, Arc::new(blocks)),
+        );
 }
 
 /// The block of a structure a client ray met.
@@ -165,12 +210,18 @@ pub struct ClientHit {
 pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit> {
     use create_kinetics::rules::contraption_click::{ClickBlock, ray_trace};
     let now = registry::client_now()?;
-    let dimension = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let dimension = DIMENSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let target = [0, 1, 2].map(|i| eye[i] + look[i] * reach);
     let mut best: Option<ClientHit> = None;
     for (controller, entry) in registry::active(Side::Client, &dimension, now) {
         let bounds = entry.solid.world_bounds(&entry.pose(now));
-        if (0..3).any(|i| eye[i].max(target[i]) + 1.0 < bounds.min[i] || eye[i].min(target[i]) - 1.0 > bounds.max[i]) {
+        if (0..3).any(|i| {
+            eye[i].max(target[i]) + 1.0 < bounds.min[i]
+                || eye[i].min(target[i]) - 1.0 > bounds.max[i]
+        }) {
             continue;
         }
         let Some((elevator, blocks)) = CLICK_BLOCKS
@@ -184,13 +235,31 @@ pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit>
         let pose = entry.pose(now);
         let from = pose.to_local_vector(eye, 1.0, false);
         let to = pose.to_local_vector(target, 1.0, false);
-        let clicks = blocks.iter().map(|(local, _, boxes)| ClickBlock { local: *local, boxes });
-        let Some(hit) = ray_trace(clicks, from, to) else { continue };
+        let clicks = blocks.iter().map(|(local, _, boxes)| ClickBlock {
+            local: *local,
+            boxes,
+        });
+        let Some(hit) = ray_trace(clicks, from, to) else {
+            continue;
+        };
         let world = pose.to_global_vector(hit.point, 1.0, false);
-        let distance = (0..3).map(|i| (eye[i] - world[i]).powi(2)).sum::<f64>().sqrt();
+        let distance = (0..3)
+            .map(|i| (eye[i] - world[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
         if best.as_ref().is_none_or(|b| distance < b.distance) {
-            let name = blocks.iter().find(|(local, ..)| *local == hit.local).map(|(_, n, _)| n.clone()).unwrap_or_default();
-            best = Some(ClientHit { distance, controller, local: hit.local, name, elevator });
+            let name = blocks
+                .iter()
+                .find(|(local, ..)| *local == hit.local)
+                .map(|(_, n, _)| n.clone())
+                .unwrap_or_default();
+            best = Some(ClientHit {
+                distance,
+                controller,
+                local: hit.local,
+                name,
+                elevator,
+            });
         }
     }
     best
@@ -199,17 +268,29 @@ pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit>
 /// The palette's `key` shape (`Shape` or `Outline`) of each entry of the structure, by the state's text.
 pub(crate) fn palette_shapes(contraption: &Compound, key: &str) -> HashMap<String, Arc<[Aabb]>> {
     let mut out = HashMap::new();
-    let Some(Tag::Compound(blocks)) = util::get(contraption, "Blocks") else { return out };
-    let Some(Tag::List(palette)) = util::get(blocks, "Palette") else { return out };
+    let Some(Tag::Compound(blocks)) = util::get(contraption, "Blocks") else {
+        return out;
+    };
+    let Some(Tag::List(palette)) = util::get(blocks, "Palette") else {
+        return out;
+    };
     for entry in palette {
-        let Tag::Compound(entry) = entry else { continue };
-        let Some(Tag::String(name)) = util::get(entry, "Name") else { continue };
-        let Some(shape) = util::get(entry, key).and_then(shapes::from_tag) else { continue };
+        let Tag::Compound(entry) = entry else {
+            continue;
+        };
+        let Some(Tag::String(name)) = util::get(entry, "Name") else {
+            continue;
+        };
+        let Some(shape) = util::get(entry, key).and_then(shapes::from_tag) else {
+            continue;
+        };
         let mut state = State::new(&name.to_string_lossy());
         if let Some(Tag::Compound(props)) = util::get(entry, "Properties") {
             for (key, value) in props {
                 if let Tag::String(value) = value {
-                    state.props.push((key.to_string_lossy(), value.to_string_lossy()));
+                    state
+                        .props
+                        .push((key.to_string_lossy(), value.to_string_lossy()));
                 }
             }
         }
@@ -243,7 +324,10 @@ static COOLDOWN: Mutex<i32> = Mutex::new(0);
 /// `collideEntities` for the local player over every structure of the client, in Create's order,
 /// then `saveClientPlayerFromClipping` on the one the lock is on. `world(motion, box)` is
 /// `Entity.collideBoundingBox` against the world's blocks. Whether the player changed.
-pub fn local_player_pass(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3]) -> bool {
+pub fn local_player_pass(
+    player: &mut LocalPlayer,
+    world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3],
+) -> bool {
     // A structure set down since the last tick first: the shift the blocks' snap asks of the player.
     let shifted = apply_set_downs(player);
     collide_local_player(player, world) || shifted
@@ -262,7 +346,9 @@ struct SetDown {
 static SET_DOWNS: Mutex<Vec<SetDown>> = Mutex::new(Vec::new());
 
 fn colliding() -> std::sync::MutexGuard<'static, Option<HashMap<(String, Pos), Colliding<()>>>> {
-    COLLIDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    COLLIDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A controller's structure was set down (its client copy stopped running): if the local player
@@ -273,30 +359,47 @@ fn set_down(dimension: &str, pos: Pos, last: &Entry, windmill: bool, now: i64) {
     let key = (dimension.to_owned(), pos);
     let stood = {
         let mut guard = colliding();
-        let Some(set) = guard.as_mut().and_then(|map| map.remove(&key)) else { return };
+        let Some(set) = guard.as_mut().and_then(|map| map.remove(&key)) else {
+            return;
+        };
         !set.alive(now).is_empty()
     };
     if stood {
         let pose = last.pose(last.seen);
-        SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(SetDown { pose, windmill });
+        SET_DOWNS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(SetDown { pose, windmill });
     }
 }
 
 /// `entity.setPos(transformed.x, transformed.y + 1 / 16f, transformed.z)` for each structure set down.
 fn apply_set_downs(player: &mut LocalPlayer) -> bool {
-    let pending = std::mem::take(&mut *SET_DOWNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let pending = std::mem::take(
+        &mut *SET_DOWNS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
     for done in &pending {
         player.position = moved_on_disassembly(&done.pose, done.windmill, player.position);
     }
     !pending.is_empty()
 }
 
-fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3]) -> bool {
+fn collide_local_player(
+    player: &mut LocalPlayer,
+    world: &mut dyn FnMut([f64; 3], [[f64; 3]; 2]) -> [f64; 3],
+) -> bool {
     if player.passenger || !registry::client_any() {
         return false;
     }
-    let Some(now) = registry::client_now() else { return false };
-    let dimension = DIMENSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let Some(now) = registry::client_now() else {
+        return false;
+    };
+    let dimension = DIMENSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let entries = registry::active(Side::Client, &dimension, now);
     if entries.is_empty() {
         return false;
@@ -309,7 +412,9 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
     body.fall_distance = player.fall_distance;
     let start = body;
     let mut scratch = CollisionList::new();
-    let mut lock = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut lock = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (pos, entry) in &entries {
         if entry.solid.is_empty() {
             continue;
@@ -321,9 +426,15 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
             && lock_dimension == dimension
             && lock_pos == *pos
         {
-            let mut cooldown = COOLDOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cooldown = COOLDOWN
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut ray = |from: [f64; 3], to: [f64; 3]| {
-                ray_boxes(&entry.solid.list, pose.to_local_vector(from, 1.0, false), pose.to_local_vector(to, 1.0, false))
+                ray_boxes(
+                    &entry.solid.list,
+                    pose.to_local_vector(from, 1.0, false),
+                    pose.to_local_vector(to, 1.0, false),
+                )
             };
             let decision = save_client_player_from_clipping(
                 &pose,
@@ -358,7 +469,11 @@ fn collide_local_player(player: &mut LocalPlayer, world: &mut dyn FnMut([f64; 3]
         );
         if outcome.registered_colliding {
             // `contraptionEntity.registerColliding(entity)`.
-            colliding().get_or_insert_with(HashMap::new).entry((dimension.clone(), *pos)).or_default().register((), now);
+            colliding()
+                .get_or_insert_with(HashMap::new)
+                .entry((dimension.clone(), *pos))
+                .or_default()
+                .register((), now);
         }
         if let Some(offset) = outcome.safety_lock {
             *lock = Some((dimension.clone(), *pos, offset));

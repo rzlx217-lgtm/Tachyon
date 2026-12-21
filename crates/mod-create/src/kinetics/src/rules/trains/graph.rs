@@ -17,8 +17,8 @@ use super::observer::TrackObserver;
 use super::signal::SignalBoundary;
 use super::station::GlobalStation;
 use super::vec::{
-    Plane, Vec3, add, aabb_intersects, aabb_intersects_segment, block_containing, dot, equal, floor, intersect_ranged,
-    lerp, normalize, round, scale, sub,
+    Plane, Vec3, aabb_intersects, aabb_intersects_segment, add, block_containing, dot, equal,
+    floor, intersect_ranged, lerp, normalize, round, scale, sub,
 };
 use crate::Pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,14 +71,21 @@ impl TrackNodeLocation {
 
     /// `equalsIgnoreDim`.
     pub fn equals_ignore_dim(&self, other: &TrackNodeLocation) -> bool {
-        self.x == other.x && self.y == other.y && self.z == other.z && self.y_offset_pixels == other.y_offset_pixels
+        self.x == other.x
+            && self.y == other.y
+            && self.z == other.z
+            && self.y_offset_pixels == other.y_offset_pixels
     }
 
     /// `allAdjacent()`: the blocks within an eighth of a block of the node, the node's own tilt removed.
     pub fn all_adjacent(&self) -> BTreeSet<Pos> {
         let mut set = BTreeSet::new();
         let loc = self.location();
-        let v = [loc[0], loc[1] - f64::from(self.y_offset_pixels) / 16.0, loc[2]];
+        let v = [
+            loc[0],
+            loc[1] - f64::from(self.y_offset_pixels) / 16.0,
+            loc[2],
+        ];
         let step = 0.125;
         for x in [1.0, -1.0] {
             for y in [1.0, -1.0] {
@@ -160,7 +167,9 @@ impl DiscoveredLocation {
     /// `notInLineWith(direction)`.
     pub fn not_in_line_with(&self, direction: Vec3) -> bool {
         match self.direction {
-            Some(d) => dot(direction, d).max(dot(direction, scale(d, -1.0))) < f64::from(7.0_f32 / 8.0),
+            Some(d) => {
+                dot(direction, d).max(dot(direction, scale(d, -1.0))) < f64::from(7.0_f32 / 8.0)
+            }
             None => false,
         }
     }
@@ -185,7 +194,11 @@ pub enum EdgePointType {
 }
 
 impl EdgePointType {
-    pub const ALL: [EdgePointType; 3] = [EdgePointType::Signal, EdgePointType::Station, EdgePointType::Observer];
+    pub const ALL: [EdgePointType; 3] = [
+        EdgePointType::Signal,
+        EdgePointType::Station,
+        EdgePointType::Observer,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -232,7 +245,11 @@ pub struct TrackEdgePoint {
 }
 
 impl TrackEdgePoint {
-    pub fn new_signal(id: Uuid, edge_location: [TrackNodeLocation; 2], position: f64) -> TrackEdgePoint {
+    pub fn new_signal(
+        id: Uuid,
+        edge_location: [TrackNodeLocation; 2],
+        position: f64,
+    ) -> TrackEdgePoint {
         TrackEdgePoint {
             id,
             ty: EdgePointType::Signal,
@@ -243,7 +260,11 @@ impl TrackEdgePoint {
     }
 
     /// `new GlobalStation()` placed on an edge.
-    pub fn new_station(id: Uuid, edge_location: [TrackNodeLocation; 2], position: f64) -> TrackEdgePoint {
+    pub fn new_station(
+        id: Uuid,
+        edge_location: [TrackNodeLocation; 2],
+        position: f64,
+    ) -> TrackEdgePoint {
         TrackEdgePoint {
             id,
             ty: EdgePointType::Station,
@@ -254,7 +275,11 @@ impl TrackEdgePoint {
     }
 
     /// `new TrackObserver()` placed on an edge.
-    pub fn new_observer(id: Uuid, edge_location: [TrackNodeLocation; 2], position: f64) -> TrackEdgePoint {
+    pub fn new_observer(
+        id: Uuid,
+        edge_location: [TrackNodeLocation; 2],
+        position: f64,
+    ) -> TrackEdgePoint {
         TrackEdgePoint {
             id,
             ty: EdgePointType::Observer,
@@ -278,8 +303,19 @@ impl TrackEdgePoint {
         }
     }
 
-    pub fn new_plain(ty: EdgePointType, id: Uuid, edge_location: [TrackNodeLocation; 2], position: f64) -> TrackEdgePoint {
-        TrackEdgePoint { id, ty, edge_location, position, data: PointData::Plain }
+    pub fn new_plain(
+        ty: EdgePointType,
+        id: Uuid,
+        edge_location: [TrackNodeLocation; 2],
+        position: f64,
+    ) -> TrackEdgePoint {
+        TrackEdgePoint {
+            id,
+            ty,
+            edge_location,
+            position,
+            data: PointData::Plain,
+        }
     }
 
     /// `isPrimary(node1)`: `edgeLocation.second` is this edge's first node.
@@ -289,7 +325,11 @@ impl TrackEdgePoint {
 
     /// `getLocationOn(edge)`: how far along `edge` (from its first node) the point is.
     pub fn location_on(&self, edge: &TrackEdge) -> f64 {
-        if self.is_primary(&edge.loc1) { edge.length() - self.position } else { self.position }
+        if self.is_primary(&edge.loc1) {
+            edge.length() - self.position
+        } else {
+            self.position
+        }
     }
 
     pub fn signal(&self) -> Option<&SignalBoundary> {
@@ -348,7 +388,10 @@ pub struct EdgePointStorage {
 
 impl EdgePointStorage {
     pub fn put(&mut self, point: TrackEdgePoint) {
-        self.points.entry(point.ty).or_default().insert(point.id, point);
+        self.points
+            .entry(point.ty)
+            .or_default()
+            .insert(point.id, point);
     }
     pub fn get(&self, ty: EdgePointType, id: Uuid) -> Option<&TrackEdgePoint> {
         self.points.get(&ty)?.get(&id)
@@ -360,10 +403,16 @@ impl EdgePointStorage {
         self.points.get_mut(&ty)?.remove(&id)
     }
     pub fn values(&self, ty: EdgePointType) -> Vec<&TrackEdgePoint> {
-        self.points.get(&ty).map(|m| m.values().collect()).unwrap_or_default()
+        self.points
+            .get(&ty)
+            .map(|m| m.values().collect())
+            .unwrap_or_default()
     }
     pub fn ids(&self, ty: EdgePointType) -> Vec<Uuid> {
-        self.points.get(&ty).map(|m| m.keys().copied().collect()).unwrap_or_default()
+        self.points
+            .get(&ty)
+            .map(|m| m.keys().copied().collect())
+            .unwrap_or_default()
     }
     pub fn is_empty(&self) -> bool {
         self.points.values().all(|m| m.is_empty())
@@ -396,7 +445,8 @@ impl TrackEdgeIntersection {
 
     /// `targets(a, b)`: crosses the edge between these two nodes, either way round.
     pub fn targets(&self, a: &TrackNodeLocation, b: &TrackNodeLocation) -> bool {
-        (*a == self.target[0] && *b == self.target[1]) || (*a == self.target[1] && *b == self.target[0])
+        (*a == self.target[0] && *b == self.target[1])
+            || (*a == self.target[1] && *b == self.target[0])
     }
 }
 
@@ -421,7 +471,11 @@ pub struct EdgeData {
 
 impl Default for EdgeData {
     fn default() -> Self {
-        EdgeData { single_signal_group: Some(PASSIVE_GROUP), points: Vec::new(), intersections: Vec::new() }
+        EdgeData {
+            single_signal_group: Some(PASSIVE_GROUP),
+            points: Vec::new(),
+            intersections: Vec::new(),
+        }
     }
 }
 
@@ -447,18 +501,28 @@ impl EdgeData {
 
     /// `next(type, minPosition)`: the first point of the type strictly after `min_position`.
     pub fn next_of(&self, ty: EdgePointType, min_position: f64) -> Option<EdgePointRef> {
-        self.points.iter().find(|p| p.ty == ty && p.location_on > min_position).copied()
+        self.points
+            .iter()
+            .find(|p| p.ty == ty && p.location_on > min_position)
+            .copied()
     }
 
     /// `next(minPosition)`: the first point of any type.
     pub fn next(&self, min_position: f64) -> Option<EdgePointRef> {
-        self.points.iter().find(|p| p.location_on > min_position).copied()
+        self.points
+            .iter()
+            .find(|p| p.location_on > min_position)
+            .copied()
     }
 
     /// `get(type, exactPosition)`.
     pub fn get(&self, ty: EdgePointType, exact_position: f64) -> Option<EdgePointRef> {
         let next = self.next_of(ty, exact_position - f64::from(0.5_f32))?;
-        if equal(next.location_on, exact_position) { Some(next) } else { None }
+        if equal(next.location_on, exact_position) {
+            Some(next)
+        } else {
+            None
+        }
     }
 
     /// `getGroupAtPosition(graph, position)`: the signal group the stretch of this edge at
@@ -482,7 +546,9 @@ impl EdgeData {
             if r.ty != EdgePointType::Signal {
                 continue;
             }
-            let Some(p) = points.get(r.ty, r.id) else { continue };
+            let Some(p) = points.get(r.ty, r.id) else {
+                continue;
+            };
             let Some(s) = p.signal() else { continue };
             if r.location_on >= position {
                 return current;
@@ -494,7 +560,11 @@ impl EdgeData {
 
     /// The insertion `addPoint` does: sorted by position, after any equal one.
     pub fn insert_point(&mut self, r: EdgePointRef) {
-        let i = self.points.iter().position(|p| p.location_on > r.location_on).unwrap_or(self.points.len());
+        let i = self
+            .points
+            .iter()
+            .position(|p| p.location_on > r.location_on)
+            .unwrap_or(self.points.len());
         self.points.insert(i, r);
     }
 }
@@ -681,9 +751,15 @@ impl TrackEdge {
 
         let Some(turn) = &self.turn else {
             if other.turn.is_none() {
-                return intersect_ranged(v1, w1, v2, w2, Plane::Y).into_iter().collect();
+                return intersect_ranged(v1, w1, v2, w2, Plane::Y)
+                    .into_iter()
+                    .collect();
             }
-            return other.intersections_with(self).into_iter().map(|a| [a[1], a[0]]).collect();
+            return other
+                .intersections_with(self)
+                .into_iter()
+                .map(|a| [a[1], a[0]])
+                .collect();
         };
 
         let bb = turn.bounds();
@@ -746,7 +822,11 @@ mod tests {
     use super::*;
 
     fn node(id: NodeId, v: Vec3) -> TrackNode {
-        TrackNode { location: TrackNodeLocation::new(v, 0), net_id: id, normal: [0.0, 1.0, 0.0] }
+        TrackNode {
+            location: TrackNodeLocation::new(v, 0),
+            net_id: id,
+            normal: [0.0, 1.0, 0.0],
+        }
     }
 
     #[test]
@@ -761,8 +841,14 @@ mod tests {
         let t = TrackNodeLocation::new([0.0, 64.0, 0.0], 0).with_y_offset(8);
         assert_eq!(t.location()[1], 64.5);
         // Dimension and tilt are part of the identity.
-        assert_ne!(TrackNodeLocation::new([0.0; 3], 0), TrackNodeLocation::new([0.0; 3], 1));
-        assert!(TrackNodeLocation::new([0.0; 3], 0).equals_ignore_dim(&TrackNodeLocation::new([0.0; 3], 1)));
+        assert_ne!(
+            TrackNodeLocation::new([0.0; 3], 0),
+            TrackNodeLocation::new([0.0; 3], 1)
+        );
+        assert!(
+            TrackNodeLocation::new([0.0; 3], 0)
+                .equals_ignore_dim(&TrackNodeLocation::new([0.0; 3], 1))
+        );
         assert!(!t.equals_ignore_dim(&TrackNodeLocation::new([0.0, 64.0, 0.0], 0)));
     }
 
@@ -812,13 +898,31 @@ mod tests {
 
     #[test]
     fn crossing_straight_edges_report_distances() {
-        let e = TrackEdge::new(&node(1, [0.0, 64.0, 0.0]), &node(2, [4.0, 64.0, 0.0]), None, None, 1);
-        let f = TrackEdge::new(&node(3, [2.0, 64.0, -1.0]), &node(4, [2.0, 64.0, 1.0]), None, None, 2);
+        let e = TrackEdge::new(
+            &node(1, [0.0, 64.0, 0.0]),
+            &node(2, [4.0, 64.0, 0.0]),
+            None,
+            None,
+            1,
+        );
+        let f = TrackEdge::new(
+            &node(3, [2.0, 64.0, -1.0]),
+            &node(4, [2.0, 64.0, 1.0]),
+            None,
+            None,
+            2,
+        );
         let hits = e.intersections_with(&f);
         assert_eq!(hits.len(), 1);
         assert!((hits[0][0] - 2.0).abs() < 1e-9 && (hits[0][1] - 1.0).abs() < 1e-9);
         // Different heights never cross.
-        let g = TrackEdge::new(&node(5, [2.0, 66.0, -1.0]), &node(6, [2.0, 66.0, 1.0]), None, None, 3);
+        let g = TrackEdge::new(
+            &node(5, [2.0, 66.0, -1.0]),
+            &node(6, [2.0, 66.0, 1.0]),
+            None,
+            None,
+            3,
+        );
         assert!(e.intersections_with(&g).is_empty());
     }
 
@@ -826,10 +930,25 @@ mod tests {
     fn edge_points_sort_by_position_and_are_found() {
         let mut d = EdgeData::default();
         assert!(!d.has_signal_boundaries());
-        d.insert_point(EdgePointRef { ty: EdgePointType::Signal, id: 2, location_on: 5.0 });
-        d.insert_point(EdgePointRef { ty: EdgePointType::Station, id: 1, location_on: 2.0 });
-        d.insert_point(EdgePointRef { ty: EdgePointType::Signal, id: 3, location_on: 7.0 });
-        assert_eq!(d.points.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+        d.insert_point(EdgePointRef {
+            ty: EdgePointType::Signal,
+            id: 2,
+            location_on: 5.0,
+        });
+        d.insert_point(EdgePointRef {
+            ty: EdgePointType::Station,
+            id: 1,
+            location_on: 2.0,
+        });
+        d.insert_point(EdgePointRef {
+            ty: EdgePointType::Signal,
+            id: 3,
+            location_on: 7.0,
+        });
+        assert_eq!(
+            d.points.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
         assert_eq!(d.next(0.0).unwrap().id, 1);
         assert_eq!(d.next_of(EdgePointType::Signal, 0.0).unwrap().id, 2);
         assert_eq!(d.next_of(EdgePointType::Signal, 5.0).unwrap().id, 3);
@@ -843,14 +962,25 @@ mod tests {
 
     #[test]
     fn point_types() {
-        assert_eq!(EdgePointType::from_id("create:station"), Some(EdgePointType::Station));
+        assert_eq!(
+            EdgePointType::from_id("create:station"),
+            Some(EdgePointType::Station)
+        );
         assert!(EdgePointType::Signal.can_merge() && !EdgePointType::Station.can_merge());
         assert!(EdgePointType::Signal.can_coexist_with(EdgePointType::Signal));
         assert!(!EdgePointType::Signal.can_coexist_with(EdgePointType::Station));
         let loc = |x| TrackNodeLocation::new([x, 0.0, 0.0], 0);
         let e = TrackEdge::new(
-            &TrackNode { location: loc(0.0), net_id: 1, normal: [0.0, 1.0, 0.0] },
-            &TrackNode { location: loc(10.0), net_id: 2, normal: [0.0, 1.0, 0.0] },
+            &TrackNode {
+                location: loc(0.0),
+                net_id: 1,
+                normal: [0.0, 1.0, 0.0],
+            },
+            &TrackNode {
+                location: loc(10.0),
+                net_id: 2,
+                normal: [0.0, 1.0, 0.0],
+            },
             None,
             None,
             1,
@@ -860,8 +990,16 @@ mod tests {
         assert!(!p.is_primary(&loc(0.0)) && p.is_primary(&loc(10.0)));
         assert_eq!(p.location_on(&e), 3.0);
         let reverse = TrackEdge::new(
-            &TrackNode { location: loc(10.0), net_id: 2, normal: [0.0, 1.0, 0.0] },
-            &TrackNode { location: loc(0.0), net_id: 1, normal: [0.0, 1.0, 0.0] },
+            &TrackNode {
+                location: loc(10.0),
+                net_id: 2,
+                normal: [0.0, 1.0, 0.0],
+            },
+            &TrackNode {
+                location: loc(0.0),
+                net_id: 1,
+                normal: [0.0, 1.0, 0.0],
+            },
             None,
             None,
             2,

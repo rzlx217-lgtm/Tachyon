@@ -14,7 +14,11 @@ fn files(dir: &Path, below: &str, out: &mut Vec<(String, PathBuf)>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let rel = if below.is_empty() { name } else { format!("{below}/{name}") };
+        let rel = if below.is_empty() {
+            name
+        } else {
+            format!("{below}/{name}")
+        };
         if path.is_dir() {
             files(&path, &rel, out);
         } else if let Some(stem) = rel.strip_suffix(".json") {
@@ -29,7 +33,11 @@ fn chronicles_data_pack_loads_and_completes_cleanly() {
     let mut read = Vec::new();
     for entry in std::fs::read_dir(&data).unwrap() {
         let namespace_dir = entry.unwrap().path();
-        let namespace = namespace_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let namespace = namespace_dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let folder = namespace_dir.join(DATA_FOLDER);
         if !folder.is_dir() {
             continue;
@@ -37,7 +45,8 @@ fn chronicles_data_pack_loads_and_completes_cleanly() {
         let mut found = Vec::new();
         files(&folder, "", &mut found);
         for (path, file) in found {
-            let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
             read.push((format!("{namespace}:{path}"), json));
         }
     }
@@ -63,21 +72,49 @@ fn chronicles_data_pack_loads_and_completes_cleanly() {
             let event = match &task.kind {
                 TaskKind::Checkmark => QuestEvent::Check { task: id },
                 TaskKind::Item { consume: false, .. } => {
-                    assert!(wanted_items(&book, &progress).iter().any(|w| w.task == id), "{id}");
-                    QuestEvent::ItemCount { task: id, count: task.kind.goal() }
+                    assert!(
+                        wanted_items(&book, &progress).iter().any(|w| w.task == id),
+                        "{id}"
+                    );
+                    QuestEvent::ItemCount {
+                        task: id,
+                        count: task.kind.goal(),
+                    }
                 }
                 TaskKind::KineticSpeed { rpm } => QuestEvent::KineticSpeed { rpm: *rpm },
-                TaskKind::Structure { structure } => QuestEvent::Structure { structure: structure.clone() },
+                TaskKind::Structure { structure } => QuestEvent::Structure {
+                    structure: structure.clone(),
+                },
                 other => panic!("unexpected Chronicles task kind: {other:?}"),
             };
             effects.extend(apply(&book, &mut progress, &Actor::new("steve", now), &event).effects);
         }
-        assert!(progress.is_completed(&book.nodes()[n].id), "{} did not complete", book.nodes()[n].id);
+        assert!(
+            progress.is_completed(&book.nodes()[n].id),
+            "{} did not complete",
+            book.nodes()[n].id
+        );
     }
     now += 1;
-    effects.extend(apply(&book, &mut progress, &Actor::new("steve", now), &QuestEvent::ClaimAll).effects);
-    assert!(!effects.iter().any(|e| matches!(e, Effect::Refused(_))), "{effects:?}");
+    effects.extend(
+        apply(
+            &book,
+            &mut progress,
+            &Actor::new("steve", now),
+            &QuestEvent::ClaimAll,
+        )
+        .effects,
+    );
+    assert!(
+        !effects.iter().any(|e| matches!(e, Effect::Refused(_))),
+        "{effects:?}"
+    );
     for chapter in ["machine_age", "metals", "lost_realms"] {
-        assert!(effects.contains(&Effect::ChapterCompleted { chapter: chapter.into() }), "{chapter}");
+        assert!(
+            effects.contains(&Effect::ChapterCompleted {
+                chapter: chapter.into()
+            }),
+            "{chapter}"
+        );
     }
 }

@@ -92,7 +92,12 @@ impl Track {
     /// `amount` more, from wherever the track has got to at `tick`.
     pub fn add(&mut self, amount: V3, tick: f32, duration: f32) {
         let from = self.at(tick);
-        *self = Self { from, to: std::array::from_fn(|i| from[i] + amount[i]), start: tick, duration };
+        *self = Self {
+            from,
+            to: std::array::from_fn(|i| from[i] + amount[i]),
+            start: tick,
+            duration,
+        };
     }
 }
 
@@ -112,8 +117,16 @@ impl Fade {
         if !self.incoming && progress >= 1.0 {
             return None;
         }
-        let distance = if self.incoming { -0.5 * (1.0 - progress).powi(2) } else { 0.5 * progress.powi(2) };
-        Some(self.direction.unwrap_or([0.0; 3]).map(|axis| axis * distance))
+        let distance = if self.incoming {
+            -0.5 * (1.0 - progress).powi(2)
+        } else {
+            0.5 * progress.powi(2)
+        };
+        Some(
+            self.direction
+                .unwrap_or([0.0; 3])
+                .map(|axis| axis * distance),
+        )
     }
 }
 
@@ -147,7 +160,14 @@ pub struct Element {
 }
 
 impl Element {
-    pub fn new(kind: Kind, base: V3, appear: f32, yaw: f32, pose: Pose, direction: Option<V3>) -> Self {
+    pub fn new(
+        kind: Kind,
+        base: V3,
+        appear: f32,
+        yaw: f32,
+        pose: Pose,
+        direction: Option<V3>,
+    ) -> Self {
         Self {
             kind,
             base,
@@ -155,7 +175,11 @@ impl Element {
             yaw,
             offset: Track::default(),
             turn: Track::default(),
-            fade_in: Some(Fade { start: appear, direction, incoming: true }),
+            fade_in: Some(Fade {
+                start: appear,
+                direction,
+                incoming: true,
+            }),
             fade_out: None,
             gone: None,
             poses: vec![(appear, pose)],
@@ -164,11 +188,25 @@ impl Element {
     }
 
     pub fn parrot(base: V3, appear: f32, pose: Pose) -> Self {
-        Self::new(Kind::Parrot, base, appear, START_YAW, pose, Some([0.0, -1.0, 0.0]))
+        Self::new(
+            Kind::Parrot,
+            base,
+            appear,
+            START_YAW,
+            pose,
+            Some([0.0, -1.0, 0.0]),
+        )
     }
 
     pub fn cart(base: V3, appear: f32, angle: f32) -> Self {
-        Self::new(Kind::Cart, base, appear, angle, Pose::Flap, Some([0.0, -1.0, 0.0]))
+        Self::new(
+            Kind::Cart,
+            base,
+            appear,
+            angle,
+            Pose::Flap,
+            Some([0.0, -1.0, 0.0]),
+        )
     }
 
     /// A mob in place from the first tick (a scene makes it where it stands).
@@ -180,7 +218,11 @@ impl Element {
 
     pub fn hide(&mut self, tick: f32, direction: Option<V3>) {
         if self.fade_out.is_none() {
-            self.fade_out = Some(Fade { start: tick, direction, incoming: false });
+            self.fade_out = Some(Fade {
+                start: tick,
+                direction,
+                incoming: false,
+            });
         }
     }
 
@@ -189,11 +231,19 @@ impl Element {
     }
 
     pub fn conducts(&self, tick: f32) -> bool {
-        self.conductor.iter().rev().find(|(at, _)| *at <= tick).is_some_and(|&(_, on)| on)
+        self.conductor
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= tick)
+            .is_some_and(|&(_, on)| on)
     }
 
     pub fn pose(&self, tick: f32) -> Pose {
-        self.poses.iter().rev().find(|(at, _)| *at <= tick).map_or(Pose::FacePointOfInterest, |&(_, pose)| pose)
+        self.poses
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= tick)
+            .map_or(Pose::FacePointOfInterest, |&(_, pose)| pose)
     }
 
     /// Where its feet are at `tick`, the slide of a fade included; `None` while it isn't there.
@@ -226,8 +276,12 @@ impl Element {
             if self.pose(at) != Pose::FacePointOfInterest {
                 return;
             }
-            let Some(&(_, point)) = poi.iter().rev().find(|(when, _)| *when <= at) else { return };
-            let Some(feet) = self.position(at) else { return };
+            let Some(&(_, point)) = poi.iter().rev().find(|(when, _)| *when <= at) else {
+                return;
+            };
+            let Some(feet) = self.position(at) else {
+                return;
+            };
             let (target_yaw, target_pitch) = facing(feet, point);
             *yaw += shortest(*yaw, target_yaw) * CHASE;
             *pitch += (target_pitch - *pitch) * CHASE;
@@ -291,9 +345,17 @@ pub struct Sample {
 
 /// The yaw (0 faces +z, 90 faces -x) and pitch (positive looks down) from `feet` toward `point`.
 pub fn facing(feet: V3, point: V3) -> (f32, f32) {
-    let [dx, dy, dz] = [point[0] - feet[0], point[1] - (feet[1] + EYE_HEIGHT), point[2] - feet[2]];
+    let [dx, dy, dz] = [
+        point[0] - feet[0],
+        point[1] - (feet[1] + EYE_HEIGHT),
+        point[2] - feet[2],
+    ];
     let ground = dx.hypot(dz);
-    let yaw = if ground < 1.0e-4 { START_YAW } else { (-dx).atan2(dz).to_degrees() };
+    let yaw = if ground < 1.0e-4 {
+        START_YAW
+    } else {
+        (-dx).atan2(dz).to_degrees()
+    };
     (yaw, -dy.atan2(ground.max(1.0e-4)).to_degrees())
 }
 
@@ -349,7 +411,12 @@ const IRON: &str = "block/iron_block";
 const METAL: u32 = 0xFF8C_8C98;
 
 const fn cart_box(from: V3, to: V3, sprite: &'static str, tint: u32) -> CartBox {
-    CartBox { from, to, sprite, tint }
+    CartBox {
+        from,
+        to,
+        sprite,
+        tint,
+    }
 }
 
 /// A minecart as boxes: the 20 by 16 floor and four 8 texel walls of the vanilla model (`MinecartModel`), lifted 2 texels
@@ -364,8 +431,18 @@ pub fn cart_boxes(kind: &str) -> Vec<CartBox> {
         cart_box([24.0, 4.0, 10.0], [26.0, 12.0, 22.0], IRON, METAL),
     ];
     match kind {
-        "chest" => boxes.push(cart_box([9.0, 4.0, 9.0], [23.0, 14.0, 23.0], "block/oak_planks", 0xFFB0_9060)),
-        "furnace" => boxes.push(cart_box([9.0, 4.0, 9.0], [23.0, 16.0, 23.0], "block/furnace_side", 0xFFFF_FFFF)),
+        "chest" => boxes.push(cart_box(
+            [9.0, 4.0, 9.0],
+            [23.0, 14.0, 23.0],
+            "block/oak_planks",
+            0xFFB0_9060,
+        )),
+        "furnace" => boxes.push(cart_box(
+            [9.0, 4.0, 9.0],
+            [23.0, 16.0, 23.0],
+            "block/furnace_side",
+            0xFFFF_FFFF,
+        )),
         _ => {}
     }
     boxes
@@ -402,14 +479,30 @@ mod tests {
     #[test]
     fn a_fade_slides_in_and_out_and_a_hidden_element_is_gone() {
         let up = Some([0.0, 1.0, 0.0]);
-        let incoming = Fade { start: 0.0, direction: up, incoming: true };
+        let incoming = Fade {
+            start: 0.0,
+            direction: up,
+            incoming: true,
+        };
         assert_eq!(incoming.offset(0.0), Some([0.0, -0.5, 0.0]));
         assert_eq!(incoming.offset(10.0), Some([0.0; 3]));
-        let outgoing = Fade { start: 0.0, direction: up, incoming: false };
+        let outgoing = Fade {
+            start: 0.0,
+            direction: up,
+            incoming: false,
+        };
         assert_eq!(outgoing.offset(0.0), Some([0.0; 3]));
         assert!(outgoing.offset(14.0).is_some());
         assert_eq!(outgoing.offset(15.0), None);
-        assert_eq!(Fade { start: 0.0, direction: None, incoming: false }.offset(5.0), Some([0.0; 3]));
+        assert_eq!(
+            Fade {
+                start: 0.0,
+                direction: None,
+                incoming: false
+            }
+            .offset(5.0),
+            Some([0.0; 3])
+        );
     }
 
     #[test]
@@ -462,7 +555,10 @@ mod tests {
         let (start, _) = parrot.head(0.0, &poi);
         assert!((start - 180.0).abs() > 10.0, "first step {start}");
         let (settled, _) = parrot.head(60.0, &poi);
-        assert!(near(settled.rem_euclid(360.0), 0.0) || near(settled.rem_euclid(360.0), 360.0), "settled {settled}");
+        assert!(
+            near(settled.rem_euclid(360.0), 0.0) || near(settled.rem_euclid(360.0), 360.0),
+            "settled {settled}"
+        );
         // The same moment is the same answer, and the turn is continuous between ticks.
         assert_eq!(parrot.head(7.25, &poi), parrot.head(7.25, &poi));
         let (a, _) = parrot.head(7.0, &poi);
@@ -474,10 +570,18 @@ mod tests {
     #[test]
     fn a_new_point_of_interest_turns_it_again() {
         let parrot = Element::parrot([0.0; 3], 0.0, Pose::FacePointOfInterest);
-        let poi = [(0.0, [0.0, EYE_HEIGHT, 5.0]), (60.0, [-5.0, EYE_HEIGHT, 0.0])];
+        let poi = [
+            (0.0, [0.0, EYE_HEIGHT, 5.0]),
+            (60.0, [-5.0, EYE_HEIGHT, 0.0]),
+        ];
         let (before, _) = parrot.head(59.0, &poi);
         let (after, _) = parrot.head(120.0, &poi);
-        assert!(near(before.rem_euclid(360.0).min(360.0 - before.rem_euclid(360.0)), 0.0));
+        assert!(near(
+            before
+                .rem_euclid(360.0)
+                .min(360.0 - before.rem_euclid(360.0)),
+            0.0
+        ));
         assert!(near(after, 90.0), "after {after}");
     }
 
@@ -495,7 +599,10 @@ mod tests {
     fn only_the_facing_pose_chases_and_a_pose_change_keeps_the_head() {
         let mut parrot = Element::parrot([0.0; 3], 0.0, Pose::FacePointOfInterest);
         parrot.poses.push((30.0, Pose::FaceCursor));
-        let poi = [(0.0, [0.0, EYE_HEIGHT, 5.0]), (40.0, [-5.0, EYE_HEIGHT, 0.0])];
+        let poi = [
+            (0.0, [0.0, EYE_HEIGHT, 5.0]),
+            (40.0, [-5.0, EYE_HEIGHT, 0.0]),
+        ];
         let frozen = parrot.head(31.0, &poi);
         assert_eq!(parrot.head(100.0, &poi), frozen);
         assert!(parrot.sample(100.0, &poi).unwrap().faces_viewer);
@@ -514,7 +621,9 @@ mod tests {
     #[test]
     fn a_dancing_parrot_sways_its_head_within_bounds() {
         let parrot = Element::parrot([0.0; 3], 0.0, Pose::Dance);
-        let sway = (0..200).map(|t| parrot.sample(t as f32, &[]).unwrap().head_yaw.abs()).fold(0.0, f32::max);
+        let sway = (0..200)
+            .map(|t| parrot.sample(t as f32, &[]).unwrap().head_yaw.abs())
+            .fold(0.0, f32::max);
         assert!(sway > 10.0 && sway <= 22.0);
     }
 
@@ -523,7 +632,12 @@ mod tests {
         let mut parrot = Element::parrot([0.0; 3], 0.0, Pose::FacePointOfInterest);
         parrot.conductor.push((10.0, true));
         parrot.conductor.push((50.0, false));
-        assert!(!parrot.conducts(9.0) && parrot.conducts(10.0) && parrot.conducts(49.0) && !parrot.conducts(50.0));
+        assert!(
+            !parrot.conducts(9.0)
+                && parrot.conducts(10.0)
+                && parrot.conducts(49.0)
+                && !parrot.conducts(50.0)
+        );
         assert!(parrot.sample(20.0, &[]).unwrap().conductor);
     }
 
@@ -537,7 +651,14 @@ mod tests {
 
     #[test]
     fn a_thrown_item_goes_on_from_where_it_is_when_pushed() {
-        let mut item = Thrown { link: 1, id: "create:iron_ingot", start: 10.0, origin: [0.0; 3], velocity: [0.0, 1.0, 0.0], end: 40.0 };
+        let mut item = Thrown {
+            link: 1,
+            id: "create:iron_ingot",
+            start: 10.0,
+            origin: [0.0; 3],
+            velocity: [0.0, 1.0, 0.0],
+            end: 40.0,
+        };
         assert!(item.alive(10.0) && item.alive(50.0) && !item.alive(51.0) && !item.alive(9.0));
         item.push(20.0, [-0.2, 0.0, 0.0]);
         assert_eq!(item.at(20.0), [0.0, 10.0, 0.0]);
@@ -550,7 +671,13 @@ mod tests {
     fn a_minecart_is_boxes_inside_its_frame_and_the_cargo_carts_have_one_more() {
         for kind in ["minecart", "chest", "furnace"] {
             for cart in cart_boxes(kind) {
-                assert!(cart.from.iter().chain(&cart.to).all(|&v| (0.0..=32.0).contains(&v)), "{kind} {cart:?}");
+                assert!(
+                    cart.from
+                        .iter()
+                        .chain(&cart.to)
+                        .all(|&v| (0.0..=32.0).contains(&v)),
+                    "{kind} {cart:?}"
+                );
                 assert!((0..3).all(|i| cart.from[i] < cart.to[i]));
             }
         }

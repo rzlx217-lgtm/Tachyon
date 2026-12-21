@@ -7,16 +7,16 @@
 //! more here: a sneaking player placing one of these beside a shaft gets the axis they look along,
 //! where Create gives the face clicked (a placement hook can't read the face).
 
-use create_kinetics::generators::preferred_shaft;
-use create_kinetics::rules::encased::{
-    self, ANDESITE_CASING, BRASS_CASING, CogWrench, VARIANTS, cog_wrench, encased_by,
-};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host,
     LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent,
 };
+use create_kinetics::generators::preferred_shaft;
+use create_kinetics::rules::encased::{
+    self, ANDESITE_CASING, BRASS_CASING, CogWrench, VARIANTS, cog_wrench, encased_by,
+};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 
 use crate::{kinetic, util};
 
@@ -268,8 +268,10 @@ impl Hooks for Encased {
                 draw.pop();
                 draw.still();
                 let kind_on = |key| host.block_state_property(event.state, key) == Some("true");
-                for (face, key) in [(positive(axis), "top_shaft"), (negative(axis), "bottom_shaft")]
-                {
+                for (face, key) in [
+                    (positive(axis), "top_shaft"),
+                    (negative(axis), "bottom_shaft"),
+                ] {
                     if kind_on(key) {
                         // A large cogwheel's shaft isn't offset by the half step
                         // (`getAngleForLargeCogShaft`).

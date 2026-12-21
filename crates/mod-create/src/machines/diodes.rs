@@ -24,13 +24,6 @@
 //!   as a tinted box with the model's own texture, and updated at 1/32 steps of progress.
 //! - Right-clicking with the hand full still toggles (`BrassDiodeBlock.useItemOn` does too).
 
-use create_kinetics::rules::analog_lever::mix_colours;
-use create_kinetics::rules::diodes::{
-    self, BRASS_DELAY, Brass, LATCH_DELAY, Latch, Toggle, brass_output, brass_step, default_value,
-    diode_tick, latch_click, latch_output, latch_sides, latch_tick, latch_wants_tick, toggle_tick,
-    wants_tick,
-};
-use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId, Compound,
@@ -38,6 +31,13 @@ use crate::compat::{
     ModBlockEntity, PlaceBlockEvent, RightClickBlockEvent, StateForPlacementEvent, Tag,
     UseItemOnEvent,
 };
+use create_kinetics::rules::analog_lever::mix_colours;
+use create_kinetics::rules::diodes::{
+    self, BRASS_DELAY, Brass, LATCH_DELAY, Latch, Toggle, brass_output, brass_step, default_value,
+    diode_tick, latch_click, latch_output, latch_sides, latch_tick, latch_wants_tick, toggle_tick,
+    wants_tick,
+};
+use create_kinetics::{Axis, Dir, Pos, looking};
 
 use super::diodes_signal as signal;
 use crate::{int, util};
@@ -111,8 +111,9 @@ impl Decoded {
 }
 
 /// States already decoded: a state never changes, so each is looked at once.
-static DECODED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, Option<Decoded>>>> =
-    std::sync::LazyLock::new(Default::default);
+static DECODED: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<u32, Option<Decoded>>>,
+> = std::sync::LazyLock::new(Default::default);
 
 /// Tells a diode's state from any other by its properties: `powering` with a horizontal `facing`,
 /// and `inverted` (the brass diodes), `powered_side` (the Powered Latch) or neither (the Powered
@@ -141,7 +142,12 @@ fn decode_uncached(level: &dyn LevelHost, state: BlockStateId) -> Option<Decoded
     } else {
         (DecodedKind::Toggle, false)
     };
-    Some(Decoded { kind, powering, inverted, facing })
+    Some(Decoded {
+        kind,
+        powering,
+        inverted,
+        facing,
+    })
 }
 
 // --- the block entity ---------------------------------------------------------------------------
@@ -242,7 +248,11 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, kind: Kind) 
                     }
                 }
                 Kind::Latch => {
-                    let now = Latch { powered, powering, powered_side };
+                    let now = Latch {
+                        powered,
+                        powering,
+                        powered_side,
+                    };
                     let next = latch_tick(now, should, side);
                     if next.powered != powered {
                         set(host, pos, "powered", next.powered);
@@ -253,13 +263,23 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, kind: Kind) 
                     if next.powering != powering {
                         set(host, pos, "powering", next.powering);
                     }
-                    (powered, powering, powered_side) = (next.powered, next.powering, next.powered_side);
+                    (powered, powering, powered_side) =
+                        (next.powered, next.powering, next.powered_side);
                 }
             }
         }
     } else {
         let wanted = match kind {
-            Kind::Latch => latch_wants_tick(Latch { powered, powering, powered_side }, should, side, false),
+            Kind::Latch => latch_wants_tick(
+                Latch {
+                    powered,
+                    powering,
+                    powered_side,
+                },
+                should,
+                side,
+                false,
+            ),
             _ => wants_tick(powered, should, false),
         };
         if wanted {
@@ -329,7 +349,10 @@ impl Hooks for Diodes {
     }
 
     /// What the client draws the indicator with: the counter and the interval.
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let Some(Kind::Brass(_)) = kind_of(&event.entity.id) else {
             return None;
         };
@@ -349,7 +372,12 @@ impl Hooks for Diodes {
         let max = interval(&event.entity.nbt, brass);
         let progress = diodes::progress(int(&event.entity.nbt, STATE), max);
         let colour = mix_colours(0x2C0300, 0xCD0000, progress);
-        let face = |uv: [f32; 4]| Some(CubeFace { sprite: INDICATOR_SPRITE, uv: Some(uv) });
+        let face = |uv: [f32; 4]| {
+            Some(CubeFace {
+                sprite: INDICATOR_SPRITE,
+                uv: Some(uv),
+            })
+        };
         host.draw_cube(
             &mut *event.draw,
             [3.96875, 1.96875, 3.96875],
@@ -498,7 +526,10 @@ impl Hooks for Diodes {
             let state = diodes::clamp_state(int(&entity.nbt, STATE), next);
             write(host, pos, STATE, state);
             host.block_entity_sync(pos);
-            signal::tell(host, &format!("Redstone Interval: {}", diodes::format(next)));
+            signal::tell(
+                host,
+                &format!("Redstone Interval: {}", diodes::format(next)),
+            );
         })
     }
 }
@@ -516,12 +547,26 @@ mod tests {
         let mut level = Registry::default();
         // The three kinds of diode, and the blocks that must not be taken for one: a Rose Quartz
         // Lamp (no `facing`), a Redstone Link (no `powering`) and a repeater (`delay`).
-        level.block(&[("facing", FACING), ("powered", BOOL), ("powering", BOOL), ("inverted", BOOL)]);
-        level.block(&[("facing", FACING), ("powered", BOOL), ("powering", BOOL), ("powered_side", BOOL)]);
+        level.block(&[
+            ("facing", FACING),
+            ("powered", BOOL),
+            ("powering", BOOL),
+            ("inverted", BOOL),
+        ]);
+        level.block(&[
+            ("facing", FACING),
+            ("powered", BOOL),
+            ("powering", BOOL),
+            ("powered_side", BOOL),
+        ]);
         level.block(&[("facing", FACING), ("powered", BOOL), ("powering", BOOL)]);
         level.block(&[("activate", BOOL), ("powered", BOOL), ("powering", BOOL)]);
         level.block(&[("facing", FACING), ("powered", BOOL), ("receiver", BOOL)]);
-        level.block(&[("facing", FACING), ("powered", BOOL), ("delay", &["1", "2"])]);
+        level.block(&[
+            ("facing", FACING),
+            ("powered", BOOL),
+            ("delay", &["1", "2"]),
+        ]);
 
         let brass = level.find(&[
             ("facing", "south"),
@@ -530,7 +575,10 @@ mod tests {
             ("inverted", "true"),
         ]);
         let d = decode(&level, brass).expect("a brass diode");
-        assert_eq!((d.kind, d.facing, d.powering, d.inverted), (DecodedKind::Brass, Dir::South, true, true));
+        assert_eq!(
+            (d.kind, d.facing, d.powering, d.inverted),
+            (DecodedKind::Brass, Dir::South, true, true)
+        );
         // Powering and inverted cancel.
         assert_eq!(d.output(), 0);
         let plain = level.find(&[
@@ -548,15 +596,33 @@ mod tests {
             ("powered_side", "false"),
         ]);
         let d = decode(&level, latch).expect("a powered latch");
-        assert_eq!((d.kind, d.facing, d.output()), (DecodedKind::Latch, Dir::East, 15));
+        assert_eq!(
+            (d.kind, d.facing, d.output()),
+            (DecodedKind::Latch, Dir::East, 15)
+        );
 
-        let toggle = level.find(&[("facing", "north"), ("powered", "false"), ("powering", "false")]);
+        let toggle = level.find(&[
+            ("facing", "north"),
+            ("powered", "false"),
+            ("powering", "false"),
+        ]);
         let d = decode(&level, toggle).expect("a toggle latch");
-        assert_eq!((d.kind, d.facing, d.output()), (DecodedKind::Toggle, Dir::North, 0));
+        assert_eq!(
+            (d.kind, d.facing, d.output()),
+            (DecodedKind::Toggle, Dir::North, 0)
+        );
 
-        let lamp = level.find(&[("activate", "false"), ("powered", "true"), ("powering", "true")]);
+        let lamp = level.find(&[
+            ("activate", "false"),
+            ("powered", "true"),
+            ("powering", "true"),
+        ]);
         assert!(decode(&level, lamp).is_none());
-        let link = level.find(&[("facing", "north"), ("powered", "true"), ("receiver", "true")]);
+        let link = level.find(&[
+            ("facing", "north"),
+            ("powered", "true"),
+            ("receiver", "true"),
+        ]);
         assert!(decode(&level, link).is_none());
         let repeater = level.find(&[("facing", "north"), ("powered", "true"), ("delay", "2")]);
         assert!(decode(&level, repeater).is_none());

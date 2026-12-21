@@ -13,7 +13,12 @@ pub struct Trail {
 
 impl Trail {
     pub fn new(cap: usize, min_step: i32) -> Self {
-        Trail { points: VecDeque::with_capacity(cap), cap, min_step2: (min_step as i64).pow(2), generation: 0 }
+        Trail {
+            points: VecDeque::with_capacity(cap),
+            cap,
+            min_step2: (min_step as i64).pow(2),
+            generation: 0,
+        }
     }
 
     /// Records a position; returns whether a point was added. A jump over 128 blocks (teleport, respawn) starts a
@@ -71,13 +76,19 @@ impl Trail {
         self.points.clear();
         for line in text.lines() {
             if let Some(rest) = line.strip_prefix("- ") {
-                let v: Vec<i32> = rest.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+                let v: Vec<i32> = rest
+                    .split_whitespace()
+                    .filter_map(|t| t.parse().ok())
+                    .collect();
                 if v.len() == 2 {
                     self.raw_push([v[0], i32::MIN, v[1]]);
                 }
                 continue;
             }
-            let v: Vec<i32> = line.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            let v: Vec<i32> = line
+                .split_whitespace()
+                .filter_map(|t| t.parse().ok())
+                .collect();
             if v.len() == 3 {
                 self.raw_push([v[0], v[1], v[2]]);
             }

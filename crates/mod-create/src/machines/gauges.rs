@@ -6,16 +6,16 @@
 //! dial's value is the block entity's `Value` (as in Create); `From` and `Since` are this port's,
 //! so a client can ease the dial from where it was on the server's clock.
 
-use create_kinetics::rules::gauges::{
-    Context, Placing, dial_after, head_faces, head_turn, horizontal, placement, rotation_axis,
-    speed_dial, stress_dial, wrenched,
-};
-use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost,
     PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
+use create_kinetics::rules::gauges::{
+    Context, Placing, dial_after, head_faces, head_turn, horizontal, placement, rotation_axis,
+    speed_dial, stress_dial, wrenched,
+};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 
 use super::encased;
 use crate::{kinetic, util};
@@ -94,12 +94,9 @@ impl Hooks for Gauges {
         };
         let axis = rotation_axis(facing, flag(host, pos, "axis_along_first"));
         // `CStress.setNoImpact`: a gauge joins the network without costing it anything.
-        let Some((speed, mut changed)) = kinetic::tick(
-            host,
-            pos,
-            event.entity,
-            Node::passive(Kind::Shaft(axis)),
-        ) else {
+        let Some((speed, mut changed)) =
+            kinetic::tick(host, pos, event.entity, Node::passive(Kind::Shaft(axis)))
+        else {
             return;
         };
 
@@ -107,7 +104,9 @@ impl Hooks for Gauges {
             speed_dial(speed)
         } else {
             let network = kinetic::networks().network_at(host.dimension(), pos);
-            network.map_or(0.0, |n| stress_dial(n.stress, n.capacity, n.overstressed, speed))
+            network.map_or(0.0, |n| {
+                stress_dial(n.stress, n.capacity, n.overstressed, speed)
+            })
         };
         let nbt = &event.entity.nbt;
         let had = util::float(nbt, VALUE).unwrap_or(0.0);
@@ -124,7 +123,9 @@ impl Hooks for Gauges {
         }
         if event.entity.id == STRESSOMETER {
             // `StressGaugeBlockEntity.stress` and `capacity`, for the goggles' readout in su.
-            let n = kinetic::networks().network_at(host.dimension(), pos).unwrap_or_default();
+            let n = kinetic::networks()
+                .network_at(host.dimension(), pos)
+                .unwrap_or_default();
             for (key, value) in [(STRESS, n.stress), (CAPACITY, n.capacity)] {
                 if util::float(&event.entity.nbt, key) != Some(value) {
                     util::set_float(&mut event.entity.nbt, key, value);
@@ -165,7 +166,8 @@ impl Hooks for Gauges {
         else {
             return;
         };
-        let along_first = host.block_state_property(event.state, "axis_along_first") == Some("true");
+        let along_first =
+            host.block_state_property(event.state, "axis_along_first") == Some("true");
         let nbt = &event.entity.nbt;
         let rpm = kinetic::speed(event.entity);
         let value = util::float(nbt, VALUE).unwrap_or(0.0);
@@ -250,7 +252,8 @@ impl Hooks for Gauges {
             return;
         };
         let beside = |host: &dyn Host, side: Dir| {
-            encased::neighbour_kind(host, pos, side).is_some_and(|kind| kind.has_shaft(side.opposite()))
+            encased::neighbour_kind(host, pos, side)
+                .is_some_and(|kind| kind.has_shaft(side.opposite()))
         };
         let on_shaft = encased::neighbour_kind(host, pos, face.opposite())
             .is_some_and(|kind| kind.has_shaft(face));

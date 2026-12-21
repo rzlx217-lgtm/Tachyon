@@ -27,7 +27,13 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Theme; 5] = [Theme::Auto, Theme::Day, Theme::Sunset, Theme::Night, Theme::Storm];
+    pub const ALL: [Theme; 5] = [
+        Theme::Auto,
+        Theme::Day,
+        Theme::Sunset,
+        Theme::Night,
+        Theme::Storm,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Theme::Auto => "auto",
@@ -134,11 +140,19 @@ pub struct Palette {
 }
 
 fn rgbf(c: u32) -> [f32; 3] {
-    [((c >> 16) & 0xFF) as f32, ((c >> 8) & 0xFF) as f32, (c & 0xFF) as f32]
+    [
+        ((c >> 16) & 0xFF) as f32,
+        ((c >> 8) & 0xFF) as f32,
+        (c & 0xFF) as f32,
+    ]
 }
 
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 fn scale3(a: [f32; 3], k: f32) -> [f32; 3] {
@@ -155,11 +169,19 @@ const END: [u32; 3] = [0xB490E6, 0x241634, 0xEED6FF];
 const END_SHIMMER: u32 = 0x78D8E8;
 
 fn fixed(p: [u32; 3]) -> Palette {
-    Palette { lit: rgbf(p[0]), shade: rgbf(p[1]), rim: rgbf(p[2]) }
+    Palette {
+        lit: rgbf(p[0]),
+        shade: rgbf(p[1]),
+        rim: rgbf(p[2]),
+    }
 }
 
 fn blend(a: Palette, b: Palette, t: f32) -> Palette {
-    Palette { lit: lerp3(a.lit, b.lit, t), shade: lerp3(a.shade, b.shade, t), rim: lerp3(a.rim, b.rim, t) }
+    Palette {
+        lit: lerp3(a.lit, b.lit, t),
+        shade: lerp3(a.shade, b.shade, t),
+        rim: lerp3(a.rim, b.rim, t),
+    }
 }
 
 #[inline]
@@ -176,7 +198,10 @@ pub fn sun_height(day_time: u32) -> f32 {
 /// Daylight (0 night..1 day) and twilight (1 at sunrise/sunset) for a day time.
 pub fn daylight(day_time: u32) -> (f32, f32) {
     let s = sun_height(day_time);
-    (smooth(-0.25, 0.3, s), (1.0 - s.abs() / 0.35).clamp(0.0, 1.0))
+    (
+        smooth(-0.25, 0.3, s),
+        (1.0 - s.abs() / 0.35).clamp(0.0, 1.0),
+    )
 }
 
 /// Storm strength 0..=1 this frame (rain and thunder, or the fixed storm theme).
@@ -184,8 +209,16 @@ fn storminess(p: &Params) -> f32 {
     if p.look != Look::Overworld {
         return 0.0;
     }
-    let w = if p.weather { (p.rain * 0.55 + p.thunder * 0.45).clamp(0.0, 1.0) } else { 0.0 };
-    if p.theme == Theme::Storm { w.max(0.6) } else { w }
+    let w = if p.weather {
+        (p.rain * 0.55 + p.thunder * 0.45).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if p.theme == Theme::Storm {
+        w.max(0.6)
+    } else {
+        w
+    }
 }
 
 fn thunder(p: &Params) -> f32 {
@@ -193,7 +226,11 @@ fn thunder(p: &Params) -> f32 {
         return 0.0;
     }
     let t = if p.weather { p.thunder } else { 0.0 };
-    if p.theme == Theme::Storm { t.max(0.6) } else { t }
+    if p.theme == Theme::Storm {
+        t.max(0.6)
+    } else {
+        t
+    }
 }
 
 /// The tone the gaps between clouds show over unexplored ground: sky far below in the overworld, a glowing
@@ -215,12 +252,20 @@ pub fn sky(p: &Params) -> [f32; 3] {
         Theme::Storm => rgbf(STORM_SKY),
         Theme::Auto => {
             let (day, twilight) = daylight(p.day_time);
-            lerp3(lerp3(rgbf(NIGHT_SKY), rgbf(DAY_SKY), day), rgbf(SUNSET_SKY), twilight * 0.7)
+            lerp3(
+                lerp3(rgbf(NIGHT_SKY), rgbf(DAY_SKY), day),
+                rgbf(SUNSET_SKY),
+                twilight * 0.7,
+            )
         }
     };
     let st = storminess(p);
     let (day, _) = daylight(p.day_time);
-    lerp3(base, scale3(rgbf(STORM_SKY), 0.4 + 0.6 * day), (st * 0.9).min(0.85))
+    lerp3(
+        base,
+        scale3(rgbf(STORM_SKY), 0.4 + 0.6 * day),
+        (st * 0.9).min(0.85),
+    )
 }
 
 pub fn palette(p: &Params) -> Palette {
@@ -258,7 +303,9 @@ pub fn palette(p: &Params) -> Palette {
 
 #[inline]
 fn hash3(x: i32, y: i32, z: i32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x8DA6_B343) ^ (y as u32).wrapping_mul(0xD816_3841) ^ (z as u32).wrapping_mul(0xCB1A_B31F);
+    let mut h = (x as u32).wrapping_mul(0x8DA6_B343)
+        ^ (y as u32).wrapping_mul(0xD816_3841)
+        ^ (z as u32).wrapping_mul(0xCB1A_B31F);
     h ^= h >> 13;
     h = h.wrapping_mul(0x85EB_CA6B);
     h ^= h >> 16;
@@ -413,7 +460,14 @@ struct Noise {
 impl Noise {
     fn mix(a: Noise, b: Noise, k: f32) -> Noise {
         let l = |x: f32, y: f32| x + (y - x) * k;
-        Noise { d: l(a.d, b.d), hi: l(a.hi, b.hi), hi_shadow: l(a.hi_shadow, b.hi_shadow), aux: l(a.aux, b.aux), lo: l(a.lo, b.lo), ok: true }
+        Noise {
+            d: l(a.d, b.d),
+            hi: l(a.hi, b.hi),
+            hi_shadow: l(a.hi_shadow, b.hi_shadow),
+            aux: l(a.aux, b.aux),
+            lo: l(a.lo, b.lo),
+            ok: true,
+        }
     }
 }
 
@@ -437,13 +491,21 @@ struct NoiseCfg {
 fn sample_noise(wx: f64, wz: f64, c: &NoiseCfg, scale: f32) -> Noise {
     let nyq = scale * c.node_blocks;
     let (drift, morph, warp, puff) = (c.drift, c.morph, c.warp, c.puff);
-    let (x, z) = ((wx as f32 + drift) * scale, (wz as f32 + drift * 0.35) * scale);
+    let (x, z) = (
+        (wx as f32 + drift) * scale,
+        (wz as f32 + drift * 0.35) * scale,
+    );
     // Domain warp: two cheap low-octave fields bend the coordinates into curls and wisps.
     let qx = fbm_aa(x * 0.5 + 5.2, z * 0.5 + 1.3, morph * 0.7, 2, nyq * 0.5) - 0.5;
     let qz = fbm_aa(x * 0.5 - 3.1, z * 0.5 + 7.7, morph * 0.7, 2, nyq * 0.5) - 0.5;
     let (ux, uz) = (x + qx * warp * 2.0, z + qz * warp * 2.0);
     let base = fbm_aa(ux, uz, morph, c.octaves, nyq);
-    let heap = if puff > 0.05 { worley(ux * 0.9 + morph * 0.6, uz * 0.9, 7) * 0.6 + worley(ux * 1.9, uz * 1.9 - morph, 11) * 0.4 } else { 0.5 };
+    let heap = if puff > 0.05 {
+        worley(ux * 0.9 + morph * 0.6, uz * 0.9, 7) * 0.6
+            + worley(ux * 1.9, uz * 1.9 - morph, 11) * 0.4
+    } else {
+        0.5
+    };
     // fbm piles up around 0.5: stretch it so the density threshold has a real range to cut.
     let raw = base * (1.0 - puff * 0.5) + heap * puff * 0.5;
     let d = smooth(0.0, 1.0, ((raw - 0.5) * 2.2 + 0.5).clamp(0.0, 1.0));
@@ -452,7 +514,10 @@ fn sample_noise(wx: f64, wz: f64, c: &NoiseCfg, scale: f32) -> Noise {
         // High layer: elongated streaks, faster and in another direction, world anchored like the deck (a
         // camera parallax made it slide over the map while dragging); its shadow falls away from the sun.
         let streak = |ox: f32, oz: f32| {
-            let (hx, hz) = ((wx as f32 + ox + drift * 1.8) * scale * 0.7, (wz as f32 + oz - drift * 0.6) * scale * 0.7);
+            let (hx, hz) = (
+                (wx as f32 + ox + drift * 1.8) * scale * 0.7,
+                (wz as f32 + oz - drift * 0.6) * scale * 0.7,
+            );
             // Stretched along x: long thin cirrus.
             let n = fbm_aa(hx * 0.45 + qz, hz * 2.4, morph * 1.3 + 9.0, 4, nyq * 1.2);
             smooth(0.56, 0.78, n)
@@ -472,7 +537,14 @@ fn sample_noise(wx: f64, wz: f64, c: &NoiseCfg, scale: f32) -> Noise {
     // Billows at a few times the cloud scale: the fine detail stays in the deck, so the fill's own edge never
     // steps from node to node.
     let lo = fbm_aa(ux * 1.3 + 17.0, uz * 1.3 - 4.0, morph, 3, nyq * 1.3);
-    Noise { d, hi, hi_shadow, aux, lo, ok: true }
+    Noise {
+        d,
+        hi,
+        hi_shadow,
+        aux,
+        lo,
+        ok: true,
+    }
 }
 
 /// Nodes of the cloud grid beyond the visible lattice on every side: the light march and the edge shape near
@@ -615,7 +687,13 @@ pub fn detail_tile() -> Vec<f32> {
     // 0.3.4: a fourth octave at 2 texels (about 3.4 px) and a slower falloff, so the finest band carries the crisp
     // rims the references have (tools/cloud_detail.py: fine-band energy 0.14x the references at q3 in 0.3.3).
     for (o, period) in [8usize, 16, 32, 64].into_iter().enumerate() {
-        let g = |x: usize, y: usize| unit(hash3((x % period) as i32, (y % period) as i32, 977 + o as i32));
+        let g = |x: usize, y: usize| {
+            unit(hash3(
+                (x % period) as i32,
+                (y % period) as i32,
+                977 + o as i32,
+            ))
+        };
         let step = TILE as f32 / period as f32;
         for y in 0..TILE {
             for x in 0..TILE {
@@ -632,8 +710,11 @@ pub fn detail_tile() -> Vec<f32> {
     }
     // Stretch to use the whole 0..1 range around 0.5.
     let mean = t.iter().sum::<f32>() / t.len() as f32;
-    let dev = (t.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / t.len() as f32).sqrt().max(1e-4);
-    t.iter_mut().for_each(|v| *v = (0.5 + (*v - mean) / dev * 0.18).clamp(0.0, 1.0));
+    let dev = (t.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / t.len() as f32)
+        .sqrt()
+        .max(1e-4);
+    t.iter_mut()
+        .for_each(|v| *v = (0.5 + (*v - mean) / dev * 0.18).clamp(0.0, 1.0));
     t
 }
 
@@ -642,7 +723,10 @@ pub fn detail_tile() -> Vec<f32> {
 fn tile_at(t: &[f32], u: f32, v: f32) -> f32 {
     let ((iu, fu), (iv, fv)) = (ffloor(u), ffloor(v));
     // TILE is a power of two: the mask is the Euclidean remainder.
-    let (x0, y0) = ((iu & (TILE as i32 - 1)) as usize, (iv & (TILE as i32 - 1)) as usize);
+    let (x0, y0) = (
+        (iu & (TILE as i32 - 1)) as usize,
+        (iv & (TILE as i32 - 1)) as usize,
+    );
     let (x1, y1) = ((x0 + 1) & (TILE - 1), (y0 + 1) & (TILE - 1));
     let (tx, ty) = (u - fu, v - fv);
     let a = t[y0 * TILE + x0] + (t[y0 * TILE + x1] - t[y0 * TILE + x0]) * tx;
@@ -671,7 +755,9 @@ pub const LOD_FRONT_MIN_PX: f32 = 4.0;
 /// The far-terrain front width in image pixels at `bpp`: `LOD_FRONT_BLOCKS`, at least `LOD_FRONT_MIN_PX`, within
 /// `reach_cap_px`.
 pub fn lod_front_px(bpp: f64, w: usize, h: usize) -> f32 {
-    (LOD_FRONT_BLOCKS / bpp.max(1e-6) as f32).max(LOD_FRONT_MIN_PX).min(reach_cap_px(w, h).max(LOD_FRONT_MIN_PX))
+    (LOD_FRONT_BLOCKS / bpp.max(1e-6) as f32)
+        .max(LOD_FRONT_MIN_PX)
+        .min(reach_cap_px(w, h).max(LOD_FRONT_MIN_PX))
 }
 
 /// Seconds the fog takes to thin out over far terrain that has just streamed in.
@@ -706,7 +792,18 @@ pub fn reach_fade_px(rpx: f32) -> f32 {
 /// One thread scope: each band of output rows computes its own horizontal rows plus an `m`-row halo, so no
 /// second spawn and no barrier between the passes (the spawns were most of the cost at a small reach).
 #[allow(clippy::too_many_arguments)]
-fn reach_mask(out: &mut Vec<u8>, pool: &mut Vec<Vec<u16>>, img: &[u8], w: usize, h: usize, m: usize, rpx: f32, val: u8, eq: bool, src_margin: impl Fn(isize, isize) -> bool + Sync) {
+fn reach_mask(
+    out: &mut Vec<u8>,
+    pool: &mut Vec<Vec<u16>>,
+    img: &[u8],
+    w: usize,
+    h: usize,
+    m: usize,
+    rpx: f32,
+    val: u8,
+    eq: bool,
+    src_margin: impl Fn(isize, isize) -> bool + Sync,
+) {
     // A source pixel: alpha `val` (`eq`) or any other alpha (`!eq`).
     let is = move |a: u8| (a == val) == eq;
     let ew = w + 2 * m;
@@ -744,13 +841,19 @@ fn reach_mask(out: &mut Vec<u8>, pool: &mut Vec<Vec<u16>>, img: &[u8], w: usize,
             let mut x = 0;
             while x < w {
                 if alpha0(x) {
-                    let k = px[x * 4..].chunks_exact(4).position(|p| !is(p[3])).unwrap_or(w - x);
+                    let k = px[x * 4..]
+                        .chunks_exact(4)
+                        .position(|p| !is(p[3]))
+                        .unwrap_or(w - x);
                     row[x..x + k].fill(0);
                     x += k;
                     run = 0;
                     any = true;
                 } else if run >= cap {
-                    let k = px[x * 4..].chunks_exact(4).position(|p| is(p[3])).unwrap_or(w - x);
+                    let k = px[x * 4..]
+                        .chunks_exact(4)
+                        .position(|p| is(p[3]))
+                        .unwrap_or(w - x);
                     row[x..x + k].fill(far);
                     x += k;
                 } else {
@@ -803,7 +906,11 @@ fn reach_mask(out: &mut Vec<u8>, pool: &mut Vec<Vec<u16>>, img: &[u8], w: usize,
         // Extended rows y0 + m - rr .. y0 + n + m + rr.
         let (e0, en) = (y0 + m - rr, n + 2 * rr);
         hd.resize(en * w, far);
-        let any: Vec<bool> = hd.chunks_exact_mut(w).enumerate().map(|(k, row)| hrow(e0 + k, row)).collect();
+        let any: Vec<bool> = hd
+            .chunks_exact_mut(w)
+            .enumerate()
+            .map(|(k, row)| hrow(e0 + k, row))
+            .collect();
         let mut best = vec![u16::MAX; w];
         for (j, orow) in rows.chunks_exact_mut(w).enumerate() {
             if !any[j..=j + 2 * rr].iter().any(|&a| a) {
@@ -835,7 +942,11 @@ fn reach_mask(out: &mut Vec<u8>, pool: &mut Vec<Vec<u16>>, img: &[u8], w: usize,
             }
         }
     };
-    let nt = if w * h < 16 * 1024 { 1 } else { threads().min(h) };
+    let nt = if w * h < 16 * 1024 {
+        1
+    } else {
+        threads().min(h)
+    };
     // Kept per-band buffers: a fresh few hundred KB a frame would page-fault every time.
     if pool.len() < nt {
         pool.resize_with(nt, Vec::new);
@@ -892,15 +1003,27 @@ fn chamfer(out: &mut [f32], nw: usize, nh: usize, seed: impl Fn(usize) -> bool, 
     // Each pass: first the terms from the previous row for the whole row (branch-free, vectorised), then the
     // serial run along the row. `min` is exact, so the result is the same as the textbook per-node order.
     let from_row = |out: &mut [f32], y: usize, p: usize| {
-        let (a, b) = if p < y { out.split_at_mut(y * nw) } else { let (b, a) = out.split_at_mut(p * nw); (a, b) };
-        let (prev, cur) = if p < y { (&a[p * nw..(p + 1) * nw], &mut b[..nw]) } else { (&a[..nw], &mut b[y * nw..(y + 1) * nw]) };
+        let (a, b) = if p < y {
+            out.split_at_mut(y * nw)
+        } else {
+            let (b, a) = out.split_at_mut(p * nw);
+            (a, b)
+        };
+        let (prev, cur) = if p < y {
+            (&a[p * nw..(p + 1) * nw], &mut b[..nw])
+        } else {
+            (&a[..nw], &mut b[y * nw..(y + 1) * nw])
+        };
         cur[0] = cur[0].min(prev[0] + 1.0);
         if nw > 1 {
             cur[0] = cur[0].min(prev[1] + D);
             cur[nw - 1] = cur[nw - 1].min(prev[nw - 1] + 1.0).min(prev[nw - 2] + D);
         }
         for x in 1..nw.saturating_sub(1) {
-            cur[x] = cur[x].min(prev[x] + 1.0).min(prev[x - 1] + D).min(prev[x + 1] + D);
+            cur[x] = cur[x]
+                .min(prev[x] + 1.0)
+                .min(prev[x - 1] + D)
+                .min(prev[x + 1] + D);
         }
     };
     for y in 0..nh {
@@ -926,7 +1049,14 @@ fn chamfer(out: &mut [f32], nw: usize, nh: usize, seed: impl Fn(usize) -> bool, 
 /// Doubles the resolution of an `nw` x `nh` grid of 8-vectors spaced `cell` pixels: new nodes halfway use the
 /// 4-tap (-1, 9, 9, -1) / 16 interpolator, old nodes stay. Alpha and fill are clamped to 0..1, colours to >= 0.
 /// Returns the new size and spacing. `cell` must be even.
-fn refine(src: &[[f32; 8]], nw: usize, nh: usize, cell: usize, out: &mut Vec<[f32; 8]>, tmp: &mut Vec<[f32; 8]>) -> (usize, usize, usize) {
+fn refine(
+    src: &[[f32; 8]],
+    nw: usize,
+    nh: usize,
+    cell: usize,
+    out: &mut Vec<[f32; 8]>,
+    tmp: &mut Vec<[f32; 8]>,
+) -> (usize, usize, usize) {
     let (rw, rh) = (2 * nw - 1, 2 * nh - 1);
     // Every element of both is written below: no zero fill when the size holds (3.6 MB a frame at full size).
     if tmp.len() != rw * nh {
@@ -1014,7 +1144,10 @@ fn box_blur(v: &mut [f32], tmp: &mut [f32], nw: usize, nh: usize, r: usize) {
         }
     }
     for y in 0..nh {
-        let (add, sub) = (row(y as isize + r as isize + 1), row(y as isize - r as isize));
+        let (add, sub) = (
+            row(y as isize + r as isize + 1),
+            row(y as isize - r as isize),
+        );
         let out = &mut v[y * nw..(y + 1) * nw];
         for x in 0..nw {
             out[x] = acc[x] * k;
@@ -1085,7 +1218,15 @@ impl Clouds {
     /// a pan only moves the lattice origin and a sub-pixel offset. The explored flags, the distance field and the
     /// noise are therefore the same for the same ground wherever it is on screen; the noise is reused from the last
     /// frame for every node still in view at the same time step, so a drag computes only the newly revealed edge.
-    pub fn update(&mut self, img: &[u8], w: usize, h: usize, view: &super::view::View, t: f32, p: &Params) -> bool {
+    pub fn update(
+        &mut self,
+        img: &[u8],
+        w: usize,
+        h: usize,
+        view: &super::view::View,
+        t: f32,
+        p: &Params,
+    ) -> bool {
         let cell = cell_for(p.quality);
         // Reach: `p.reach` blocks in the world, so the same at every zoom (in pixels it shrinks as the map zooms
         // out), capped on a deep zoom so the clouds do not drown the screen.
@@ -1100,7 +1241,13 @@ impl Clouds {
         let lcap = lfeather * EDGE_OUT + 6.0;
         let lr = ((lfeather / 2.5).round() as usize).clamp(1, 24);
         // The distance domain reaches past the grid as far as an unexplored node still shapes the edge (capped).
-        let dm = ((cap + 3.0 * r as f32).ceil() as usize).max(if p.far_fog { 0 } else { (lcap + 3.0 * lr as f32).ceil() as usize }).min(40);
+        let dm = ((cap + 3.0 * r as f32).ceil() as usize)
+            .max(if p.far_fog {
+                0
+            } else {
+                (lcap + 3.0 * lr as f32).ceil() as usize
+            })
+            .min(40);
         self.resize(w, h, cell, dm);
         let (nw, nh, dw, dh) = (self.nw, self.nh, self.dw, self.dh);
         self.dots.clear();
@@ -1123,21 +1270,35 @@ impl Clouds {
         let cf = cell as f64;
         let (fx0, fy0) = ((ua / cf).floor(), (va / cf).floor());
         self.g0 = [fx0 as i64 - EXTRA as i64, fy0 as i64 - EXTRA as i64];
-        self.off = [ua - fx0 * cf + (EXTRA * cell) as f64, va - fy0 * cf + (EXTRA * cell) as f64];
+        self.off = [
+            ua - fx0 * cf + (EXTRA * cell) as f64,
+            va - fy0 * cf + (EXTRA * cell) as f64,
+        ];
         let (g0, off) = (self.g0, self.off);
-        let lkey = (cell | (p.far_fog as usize) << 16, bpp.to_bits(), view.rotation.to_bits());
+        let lkey = (
+            cell | (p.far_fog as usize) << 16,
+            bpp.to_bits(),
+            view.rotation.to_bits(),
+        );
         // World block of grid node (i, j), straight from its global index: bit-identical for every pan.
         let node_world = move |i: usize, j: usize| -> [f64; 2] {
-            let (u, v) = ((g0[0] + i as i64) as f64 * cf * bpp, (g0[1] + j as i64) as f64 * cf * bpp);
+            let (u, v) = (
+                (g0[0] + i as i64) as f64 * cf * bpp,
+                (g0[1] + j as i64) as f64 * cf * bpp,
+            );
             [u * rc - v * rs, u * rs + v * rc]
         };
 
         // Which node cells hold unexplored / explored pixels: every pixel counts (a sparse sample would miss
         // thin unexplored strips and leave them uncovered). Pixel x belongs to the node nearest to it.
         self.colx.clear();
-        self.colx.extend((0..w).map(|x| (((x as f64 + off[0]) / cf + 0.5).floor() as usize + dm) as u32));
+        self.colx.extend(
+            (0..w).map(|x| (((x as f64 + off[0]) / cf + 0.5).floor() as usize + dm) as u32),
+        );
         self.rowy.clear();
-        self.rowy.extend((0..h).map(|y| (((y as f64 + off[1]) / cf + 0.5).floor() as usize + dm) as u32));
+        self.rowy.extend(
+            (0..h).map(|y| (((y as f64 + off[1]) / cf + 0.5).floor() as usize + dm) as u32),
+        );
         self.flags.iter_mut().for_each(|f| *f = 0);
         {
             // By node row in parallel: the image rows of node row j are a run (rowy is monotonic).
@@ -1149,17 +1310,22 @@ impl Clouds {
                 _ => 13,
             });
             let (j0, j1) = (rowy[0] as usize, rowy[h - 1] as usize);
-            par_rows(&mut self.flags[j0 * dw..(j1 + 1) * dw], dw, 8192, |jj, out| {
-                let j = (j0 + jj) as u32;
-                let y0 = rowy.partition_point(|&r| r < j);
-                let y1 = rowy.partition_point(|&r| r <= j);
-                for y in y0..y1 {
-                    let row = &img[y * w * 4..(y + 1) * w * 4];
-                    for x in 0..w {
-                        out[colx[x] as usize] |= lut[row[x * 4 + 3] as usize];
+            par_rows(
+                &mut self.flags[j0 * dw..(j1 + 1) * dw],
+                dw,
+                8192,
+                |jj, out| {
+                    let j = (j0 + jj) as u32;
+                    let y0 = rowy.partition_point(|&r| r < j);
+                    let y1 = rowy.partition_point(|&r| r <= j);
+                    for y in y0..y1 {
+                        let row = &img[y * w * 4..(y + 1) * w * 4];
+                        for x in 0..w {
+                            out[colx[x] as usize] |= lut[row[x * 4 + 3] as usize];
+                        }
                     }
-                }
-            });
+                },
+            );
         }
         let any = self.flags.iter().any(|f| f & 1 != 0);
         lap(0, &mut self.prof);
@@ -1179,8 +1345,15 @@ impl Clouds {
                 }
                 let mut v = 0u8;
                 if seen_ok {
-                    let (pi, pj) = (dg[0] + i as i64 - self.seen_g0[0], dg[1] + j as i64 - self.seen_g0[1]);
-                    if pi >= 0 && pj >= 0 && (pi as usize) < self.seen_dw && (pj as usize) < self.seen_dh {
+                    let (pi, pj) = (
+                        dg[0] + i as i64 - self.seen_g0[0],
+                        dg[1] + j as i64 - self.seen_g0[1],
+                    );
+                    if pi >= 0
+                        && pj >= 0
+                        && (pi as usize) < self.seen_dw
+                        && (pj as usize) < self.seen_dh
+                    {
                         let s = self.seen[pj as usize * self.seen_dw + pi as usize];
                         if s & 4 != 0 {
                             v = s;
@@ -1212,7 +1385,18 @@ impl Clouds {
                 (Some(i), Some(j)) => flags[j * dw + i] & 3 == 1,
                 _ => false,
             };
-            reach_mask(&mut self.kmask, &mut self.khd, img, w, h, m, rpx, 255, false, margin);
+            reach_mask(
+                &mut self.kmask,
+                &mut self.khd,
+                img,
+                w,
+                h,
+                m,
+                rpx,
+                255,
+                false,
+                margin,
+            );
             self.mw = w;
         }
         // Far terrain in the image: the fog keeps off it but for a narrow front at the void (`lod_front_px`), cut
@@ -1222,10 +1406,13 @@ impl Clouds {
         self.easing = false;
         if !p.far_fog && self.flags.iter().any(|&f| f & 16 != 0) {
             let now = std::time::Instant::now();
-            let dt = self.void_at.map_or(1.0, |t| now.saturating_duration_since(t).as_secs_f32());
+            let dt = self
+                .void_at
+                .map_or(1.0, |t| now.saturating_duration_since(t).as_secs_f32());
             self.void_at = Some(now);
             let step = dt / VOID_FADE_S;
-            let prev_ok = self.void_key == Some(lkey) && self.voidv.len() == self.void_dw * self.void_dh;
+            let prev_ok =
+                self.void_key == Some(lkey) && self.voidv.len() == self.void_dw * self.void_dh;
             std::mem::swap(&mut self.voidv, &mut self.void_prev);
             self.voidv.clear();
             self.voidv.resize(dw * dh, 0.0);
@@ -1239,7 +1426,11 @@ impl Clouds {
                         1.0
                     } else if prev_ok {
                         let (pi, pj) = (dg[0] + i as i64 - pg[0], dg[1] + j as i64 - pg[1]);
-                        if pi >= 0 && pj >= 0 && (pi as usize) < pw && (pj as usize) < ph { (self.void_prev[pj as usize * pw + pi as usize] - step).max(0.0) } else { 0.0 }
+                        if pi >= 0 && pj >= 0 && (pi as usize) < pw && (pj as usize) < ph {
+                            (self.void_prev[pj as usize * pw + pi as usize] - step).max(0.0)
+                        } else {
+                            0.0
+                        }
                     } else {
                         0.0
                     };
@@ -1260,7 +1451,18 @@ impl Clouds {
                 (Some(i), Some(j)) => flags[j * dw + i] & 8 != 0,
                 _ => false,
             };
-            reach_mask(&mut self.kfar, &mut self.khd, img, w, h, m, lrpx, 0, true, margin);
+            reach_mask(
+                &mut self.kfar,
+                &mut self.khd,
+                img,
+                w,
+                h,
+                m,
+                lrpx,
+                0,
+                true,
+                margin,
+            );
             let (kfar, voidv) = (&self.kfar, &self.voidv);
             let far_a = super::view::FAR_ALPHA;
             par_rows(&mut self.kmask[..w * h], w, 64 * 1024, |y, row| {
@@ -1431,7 +1633,11 @@ impl Clouds {
                         a
                     } else {
                         let b = sample_noise(wx, wz, &cfg, scale0 * 0.5);
-                        if mixk >= 1.0 { b } else { Noise::mix(a, b, mixk) }
+                        if mixk >= 1.0 {
+                            b
+                        } else {
+                            Noise::mix(a, b, mixk)
+                        }
                     };
                 }
             });
@@ -1442,7 +1648,8 @@ impl Clouds {
         self.noise_g0 = g0;
         self.noise_w = nw;
         {
-            let (dout, dsm, noise, dvoid, dvsm) = (&self.dout, &self.dsm, &self.noise, &self.dvoid, &self.dvsm);
+            let (dout, dsm, noise, dvoid, dvsm) =
+                (&self.dout, &self.dsm, &self.noise, &self.dvoid, &self.dvsm);
             // On this thread: a few thousand cheap nodes, where the thread spawns cost more than they save.
             par_rows(&mut self.field, nw, usize::MAX, |ny, row| {
                 for (nx, f) in row.iter_mut().enumerate() {
@@ -1462,19 +1669,28 @@ impl Clouds {
                     // The opaque fill stops short of the deck, so the deck's own puffs make the outer edge. The
                     // floor on the raw distance keeps every unexplored pixel fully hidden: the four nodes around
                     // any such pixel lie within 1.5 nodes of a node that holds it.
-                    let mut cg = (1.0 - smooth(-0.35, 0.85, te)).max(1.0 - smooth(1.5, 1.5 + 16.0 / cell as f32, dout[di]));
+                    let mut cg = (1.0 - smooth(-0.35, 0.85, te))
+                        .max(1.0 - smooth(1.5, 1.5 + 16.0 / cell as f32, dout[di]));
                     let mut edge = edge.max(cg);
                     if lod {
                         // The same edge against the void, over the wider far front and rougher (the far coverage
                         // comes in chunk and region squares: the billows break its straight sides), with the same
                         // floor that keeps every no-terrain pixel hidden.
                         let tv = (dvsm[di] - 1.0).max(0.0) / lfeather - rough * 0.6;
-                        let cgv = (1.0 - smooth(-0.35, 0.85, tv)).max(1.0 - smooth(1.5, 1.5 + 16.0 / cell as f32, dvoid[di]));
+                        let cgv = (1.0 - smooth(-0.35, 0.85, tv))
+                            .max(1.0 - smooth(1.5, 1.5 + 16.0 / cell as f32, dvoid[di]));
                         let ev = (1.0 - smooth(0.15, EDGE_OUT - 0.1, tv)).max(cgv);
                         edge = edge.min(ev);
                         cg = cg.min(cgv);
                     }
-                    *f = Field { d: n.d, hi: n.hi, hi_shadow: n.hi_shadow, aux: n.aux, edge, cg };
+                    *f = Field {
+                        d: n.d,
+                        hi: n.hi,
+                        hi_shadow: n.hi_shadow,
+                        aux: n.aux,
+                        edge,
+                        cg,
+                    };
                 }
             });
         }
@@ -1505,11 +1721,16 @@ impl Clouds {
         let _pal = palette(p);
         let sun_col = if p.look == Look::Overworld {
             let warm = lerp3(rgbf(0xFFF4E0), rgbf(0xFFB070), twilight);
-            if sun_h > 0.0 { scale3(warm, 0.55 + 0.45 * day) } else { scale3(rgbf(0x9DB4FF), 0.45) }
+            if sun_h > 0.0 {
+                scale3(warm, 0.55 + 0.45 * day)
+            } else {
+                scale3(rgbf(0x9DB4FF), 0.45)
+            }
         } else {
             [0.0; 3]
         };
-        let shaft_k = (0.25 + twilight * 0.6) * (1.0 - storm * 0.7) * if sun_h > 0.0 { 1.0 } else { 0.35 };
+        let shaft_k =
+            (0.25 + twilight * 0.6) * (1.0 - storm * 0.7) * if sun_h > 0.0 { 1.0 } else { 0.35 };
         let intensity = p.intensity.clamp(0.0, 2.0);
         let glow_col = rgbf(NETHER_GLOW);
         let shimmer_col = rgbf(END_SHIMMER);
@@ -1534,7 +1755,10 @@ impl Clouds {
                 let at = |xx: usize, yy: usize| &field[yy * nw + xx];
                 let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
                 let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
-                (l(l(a.d, b.d, tx), l(c.d, d.d, tx), ty), l(l(a.edge, b.edge, tx), l(c.edge, d.edge, tx), ty))
+                (
+                    l(l(a.d, b.d, tx), l(c.d, d.d, tx), ty),
+                    l(l(a.edge, b.edge, tx), l(c.edge, d.edge, tx), ty),
+                )
             };
             par_rows(&mut self.node, nw, 1024, |ny, row| {
                 for (nx, out) in row.iter_mut().enumerate() {
@@ -1552,8 +1776,13 @@ impl Clouds {
                     // the light gives the sculpted billows; a march towards the light finds taller tops that
                     // shade this one (Beer-Lambert through what sticks out above the ray).
                     let g = |dx: f32, dy: f32| dens(fx + dx, fy + dy).0;
-                    let (gx, gy) = ((g(2.0, 0.0) - g(-2.0, 0.0)) * 0.25 * kn, (g(0.0, 2.0) - g(0.0, -2.0)) * 0.25 * kn);
-                    let lambert = (((-gx * sun_img.0 - gy * sun_img.1) * lh + lv) / (gx * gx + gy * gy + 1.0).sqrt()).clamp(0.0, 1.0);
+                    let (gx, gy) = (
+                        (g(2.0, 0.0) - g(-2.0, 0.0)) * 0.25 * kn,
+                        (g(0.0, 2.0) - g(0.0, -2.0)) * 0.25 * kn,
+                    );
+                    let lambert = (((-gx * sun_img.0 - gy * sun_img.1) * lh + lv)
+                        / (gx * gx + gy * gy + 1.0).sqrt())
+                    .clamp(0.0, 1.0);
                     let mut tau = 0.0f32;
                     for k in 1..=steps {
                         let kk = k as f32 * if volumetric { 0.7 } else { 1.0 };
@@ -1583,7 +1812,10 @@ impl Clouds {
                                 let mut open = 0.0;
                                 let mut occl = 0.0f32;
                                 for k in 1..=10 {
-                                    let s = sample(fx + sun_img.0 * 2.2 * k as f32, fy + sun_img.1 * 2.2 * k as f32);
+                                    let s = sample(
+                                        fx + sun_img.0 * 2.2 * k as f32,
+                                        fy + sun_img.1 * 2.2 * k as f32,
+                                    );
                                     let sa = alpha_of(s);
                                     open += 1.0 - sa;
                                     occl = occl.max(sa);
@@ -1597,13 +1829,21 @@ impl Clouds {
                         Look::Nether => {
                             // Lava light from below shows through thin ash; thick cores and veins stay dark.
                             let pulse = 0.8 + 0.2 * (t * 1.3 + fx * 0.07 + fy * 0.05).sin();
-                            let under = (1.0 - smooth(thr + 0.05, thr + 0.55, f.d)) * f.edge * pulse;
+                            let under =
+                                (1.0 - smooth(thr + 0.05, thr + 0.55, f.d)) * f.edge * pulse;
                             let vein = smooth(0.8, 0.96, f.aux) * smooth(thr, thr + 0.3, f.d) * 0.8;
                             let k = (under * 0.75 * intensity) * (1.0 - vein);
                             for c in 0..3 {
                                 add[c] += glow_col[c] * k;
                             }
-                            *out = Node { a: a.max(f.edge * 0.55 * intensity.min(1.0)), lum: (lum * (1.0 - vein * 0.85)).clamp(0.0, 1.0), rim: rim * 0.5, add, wisp: 0.0, cg: f.cg };
+                            *out = Node {
+                                a: a.max(f.edge * 0.55 * intensity.min(1.0)),
+                                lum: (lum * (1.0 - vein * 0.85)).clamp(0.0, 1.0),
+                                rim: rim * 0.5,
+                                add,
+                                wisp: 0.0,
+                                cg: f.cg,
+                            };
                             continue;
                         }
                         Look::End => {
@@ -1611,11 +1851,25 @@ impl Clouds {
                             for c in 0..3 {
                                 add[c] += shimmer_col[c] * sh * 0.22 * a;
                             }
-                            *out = Node { a: (a * 0.85).max(f.edge * 0.5), lum, rim: rim * 0.8, add, wisp: 0.0, cg: f.cg };
+                            *out = Node {
+                                a: (a * 0.85).max(f.edge * 0.5),
+                                lum,
+                                rim: rim * 0.8,
+                                add,
+                                wisp: 0.0,
+                                cg: f.cg,
+                            };
                             continue;
                         }
                     }
-                    *out = Node { a, lum, rim, add, wisp: f.hi * f.edge * 0.75, cg: f.cg };
+                    *out = Node {
+                        a,
+                        lum,
+                        rim,
+                        add,
+                        wisp: f.hi * f.edge * 0.75,
+                        cg: f.cg,
+                    };
                 }
             });
         }
@@ -1640,20 +1894,37 @@ impl Clouds {
                     }
                 }
                 if let Some(i) = at {
-                    let gpos = [(self.g0[0] + (i % nw) as i64) as f64, (self.g0[1] + (i / nw) as i64) as f64];
+                    let gpos = [
+                        (self.g0[0] + (i % nw) as i64) as f64,
+                        (self.g0[1] + (i / nw) as i64) as f64,
+                    ];
                     self.strike = Some((gpos, slot as f32 / 4.0, seed));
                 }
             }
             if let Some((gpos, start, seed)) = self.strike {
                 // The strike stays on its ground while the map pans.
-                let (cx, cy) = ((gpos[0] - self.g0[0] as f64) as f32, (gpos[1] - self.g0[1] as f64) as f32);
-                let pos = [cx * cell as f32 - self.off[0] as f32, cy * cell as f32 - self.off[1] as f32];
+                let (cx, cy) = (
+                    (gpos[0] - self.g0[0] as f64) as f32,
+                    (gpos[1] - self.g0[1] as f64) as f32,
+                );
+                let pos = [
+                    cx * cell as f32 - self.off[0] as f32,
+                    cy * cell as f32 - self.off[1] as f32,
+                ];
                 let age = t - start;
                 if !(0.0..0.6).contains(&age) {
                     self.strike = None;
                 } else {
                     // Two flickers then a fade.
-                    let flick = if age < 0.08 { 1.0 } else if age < 0.14 { 0.3 } else if age < 0.22 { 0.85 } else { (1.0 - (age - 0.22) / 0.38).max(0.0) * 0.6 };
+                    let flick = if age < 0.08 {
+                        1.0
+                    } else if age < 0.14 {
+                        0.3
+                    } else if age < 0.22 {
+                        0.85
+                    } else {
+                        (1.0 - (age - 0.22) / 0.38).max(0.0) * 0.6
+                    };
                     let radius = 90.0 / cell as f32;
                     let flash = rgbf(0xE8EEFF);
                     for ny in 0..nh {
@@ -1717,22 +1988,41 @@ impl Clouds {
     /// Fill coverage and deck alpha at image pixel (`x`, `y`) as the last `composite` drew them (for tests).
     /// The hard reach factor at an image pixel (1 on the unexplored, 0 past the reach), for tests.
     pub fn kmask_at(&self, x: usize, y: usize) -> f32 {
-        self.kmask.get(y * self.mw + x).map_or(1.0, |&k| k as f32 / 255.0)
+        self.kmask
+            .get(y * self.mw + x)
+            .map_or(1.0, |&k| k as f32 / 255.0)
     }
 
     pub fn mask_at(&self, x: usize, y: usize) -> (f32, f32) {
         let (cell, rw) = (self.rcell.max(1) as f64, self.rnw);
         let rh = self.col.len() / rw.max(1);
         let sk = (SKIP * self.cell) as f64;
-        let (u, v) = ((x as f64 + self.off[0] - sk) / cell, (y as f64 + self.off[1] - sk) / cell);
-        let (nx, ny) = ((u.floor() as usize).min(rw - 2), (v.floor() as usize).min(rh - 2));
+        let (u, v) = (
+            (x as f64 + self.off[0] - sk) / cell,
+            (y as f64 + self.off[1] - sk) / cell,
+        );
+        let (nx, ny) = (
+            (u.floor() as usize).min(rw - 2),
+            (v.floor() as usize).min(rh - 2),
+        );
         let (tx, ty) = ((u - nx as f64) as f32, (v - ny as f64) as f32);
         let i = ny * rw + nx;
         let f = |n: &[f32; 8]| (n[7], n[0]);
-        let (a, b, c, d) = (f(&self.col[i]), f(&self.col[i + 1]), f(&self.col[i + rw]), f(&self.col[i + rw + 1]));
+        let (a, b, c, d) = (
+            f(&self.col[i]),
+            f(&self.col[i + 1]),
+            f(&self.col[i + rw]),
+            f(&self.col[i + rw + 1]),
+        );
         let l = |p: f32, q: f32, t: f32| p + (q - p) * t;
-        let k = self.kmask.get(y * self.mw + x).map_or(1.0, |&k| k as f32 / 255.0);
-        (l(l(a.0, b.0, tx), l(c.0, d.0, tx), ty) * k, l(l(a.1, b.1, tx), l(c.1, d.1, tx), ty) * k)
+        let k = self
+            .kmask
+            .get(y * self.mw + x)
+            .map_or(1.0, |&k| k as f32 / 255.0);
+        (
+            l(l(a.0, b.0, tx), l(c.0, d.0, tx), ty) * k,
+            l(l(a.1, b.1, tx), l(c.1, d.1, tx), ty) * k,
+        )
     }
 
     /// A jagged bolt from `from`, with one branch, as dots.
@@ -1744,7 +2034,8 @@ impl Clouds {
             rng = hash3(rng as i32, 17, 23);
             unit(rng)
         };
-        let mut paths: Vec<([f32; 2], f32, usize)> = vec![(from, next() * std::f32::consts::TAU, 18)];
+        let mut paths: Vec<([f32; 2], f32, usize)> =
+            vec![(from, next() * std::f32::consts::TAU, 18)];
         let mut b = 0;
         while b < paths.len() && b < 4 {
             let (mut p, mut ang, len) = paths[b];
@@ -1758,23 +2049,53 @@ impl Clouds {
                     let (x, y) = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f);
                     if x >= 0.0 && y >= 0.0 && (x as usize) < w && (y as usize) < h {
                         let fade = 1.0 - s as f32 / len as f32 * 0.6;
-                        self.dots.push(Dot { x, y, c: glow, k: 0.45 * k * fade, big: true });
-                        self.dots.push(Dot { x, y, c: col, k: 0.95 * k * fade, big: false });
+                        self.dots.push(Dot {
+                            x,
+                            y,
+                            c: glow,
+                            k: 0.45 * k * fade,
+                            big: true,
+                        });
+                        self.dots.push(Dot {
+                            x,
+                            y,
+                            c: col,
+                            k: 0.95 * k * fade,
+                            big: false,
+                        });
                     }
                 }
                 p = q;
                 if b == 0 && s == len / 2 && paths.len() < 3 {
-                    paths.push((p, ang + 0.9 * if next() > 0.5 { 1.0 } else { -1.0 }, len / 2));
+                    paths.push((
+                        p,
+                        ang + 0.9 * if next() > 0.5 { 1.0 } else { -1.0 },
+                        len / 2,
+                    ));
                 }
             }
             b += 1;
         }
     }
 
-    fn motes(&mut self, w: usize, h: usize, view: &super::view::View, t: f32, look: Look, intensity: f32) {
+    fn motes(
+        &mut self,
+        w: usize,
+        h: usize,
+        view: &super::view::View,
+        t: f32,
+        look: Look,
+        intensity: f32,
+    ) {
         // Spacing grows with zoom so the count on screen stays about the same.
         let spacing = (14.0 * view.bpp).max(4.0) as f32;
-        let corners = [[0.0, 0.0], [w as f64, 0.0], [0.0, h as f64], [w as f64, h as f64]].map(|c| view.to_world(w, h, c[0], c[1]));
+        let corners = [
+            [0.0, 0.0],
+            [w as f64, 0.0],
+            [0.0, h as f64],
+            [w as f64, h as f64],
+        ]
+        .map(|c| view.to_world(w, h, c[0], c[1]));
         let (mut x0, mut x1, mut z0, mut z1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
         for c in corners {
             x0 = x0.min(c[0]);
@@ -1782,8 +2103,14 @@ impl Clouds {
             z0 = z0.min(c[1]);
             z1 = z1.max(c[1]);
         }
-        let (gx0, gx1) = ((x0 / spacing as f64).floor() as i32, (x1 / spacing as f64).ceil() as i32);
-        let (gz0, gz1) = ((z0 / spacing as f64).floor() as i32, (z1 / spacing as f64).ceil() as i32);
+        let (gx0, gx1) = (
+            (x0 / spacing as f64).floor() as i32,
+            (x1 / spacing as f64).ceil() as i32,
+        );
+        let (gz0, gz1) = (
+            (z0 / spacing as f64).floor() as i32,
+            (z1 / spacing as f64).ceil() as i32,
+        );
         if (gx1 - gx0) as i64 * (gz1 - gz0) as i64 > 40_000 {
             return;
         }
@@ -1806,14 +2133,21 @@ impl Clouds {
                 let age = ((t + phase) % life) / life;
                 let epoch = ((t + phase) / life).floor() as i32;
                 let h2 = hash3(gx, gz, epoch);
-                let (mut wx, mut wz) = ((gx as f32 + unit(h2)) * spacing, (gz as f32 + unit(h2 >> 16)) * spacing);
+                let (mut wx, mut wz) = (
+                    (gx as f32 + unit(h2)) * spacing,
+                    (gz as f32 + unit(h2 >> 16)) * spacing,
+                );
                 let (c, k, big) = match look {
                     Look::Nether => {
                         // Embers drift with the hot air and flicker out.
                         wx += age * spacing * 0.8;
                         wz -= age * spacing * 1.4;
                         let flick = 0.7 + 0.3 * (t * 13.0 + gx as f32).sin();
-                        (lerp3(hot, ember, age), (1.0 - age) * flick, unit(h2 >> 9) > 0.7)
+                        (
+                            lerp3(hot, ember, age),
+                            (1.0 - age) * flick,
+                            unit(h2 >> 9) > 0.7,
+                        )
                     }
                     _ => {
                         let tw = (age * std::f32::consts::PI).sin();
@@ -1826,13 +2160,23 @@ impl Clouds {
                     continue;
                 }
                 // Only over the clouds.
-                let (gx, gy) = ((ix + self.off[0] as f32) / cell, (iy + self.off[1] as f32) / cell);
-                let ni = (gy.round() as usize).min(self.nh - 1) * nw + (gx.round() as usize).min(nw - 1);
+                let (gx, gy) = (
+                    (ix + self.off[0] as f32) / cell,
+                    (iy + self.off[1] as f32) / cell,
+                );
+                let ni =
+                    (gy.round() as usize).min(self.nh - 1) * nw + (gx.round() as usize).min(nw - 1);
                 let a = self.node[ni].a;
                 if a < 0.2 {
                     continue;
                 }
-                self.dots.push(Dot { x: ix, y: iy, c, k: k * a * intensity.min(1.3), big });
+                self.dots.push(Dot {
+                    x: ix,
+                    y: iy,
+                    c,
+                    k: k * a * intensity.min(1.3),
+                    big,
+                });
             }
         }
     }
@@ -1857,7 +2201,11 @@ impl Clouds {
         let fill = lerp3(fog, sky, 0.9);
         for i in 0..nw * nh {
             let gi = (i / nw + SKIP) * gw + i % nw + SKIP;
-            let nd = if gi < self.node.len() { self.node[gi] } else { Node::default() };
+            let nd = if gi < self.node.len() {
+                self.node[gi]
+            } else {
+                Node::default()
+            };
             let a = nd.a.max(nd.wisp);
             if a <= 0.0 && nd.add == [0.0; 3] && nd.cg <= 0.0 {
                 self.coarse[i] = [0.0; 8];
@@ -1872,7 +2220,16 @@ impl Clouds {
             }
             // Premultiplied by alpha, so a cloud edge fading to nothing does not fade through black (the dark
             // halo the plain colour interpolation drew against empty nodes).
-            self.coarse[i] = [a, c[0] * a, c[1] * a, c[2] * a, nd.add[0], nd.add[1], nd.add[2], nd.cg];
+            self.coarse[i] = [
+                a,
+                c[0] * a,
+                c[1] * a,
+                c[2] * a,
+                nd.add[0],
+                nd.add[1],
+                nd.add[2],
+                nd.cg,
+            ];
         }
         // Refine the node grid to half the cell size with a 4-tap interpolating filter: plain bilinear between
         // the coarse nodes kinks the shading at every node row and column, which showed as faint grid seams.
@@ -1881,15 +2238,29 @@ impl Clouds {
         self.rcell = cell;
         let inv = 1.0 / cell as f32;
         let col = &self.col;
-        let (tile, daff, grain) = (&self.tile, self.daff, if self.tile.len() == TILE * TILE { self.grain } else { 0.0 });
+        let (tile, daff, grain) = (
+            &self.tile,
+            self.daff,
+            if self.tile.len() == TILE * TILE {
+                self.grain
+            } else {
+                0.0
+            },
+        );
         // Refined node (i, j) sits at image pixel (i * cell - offx, j * cell - offy): the sub-pixel offset of the
         // world-anchored lattice, so the clouds slide with the map instead of snapping node to node.
-        let (offx, offy, rc) = ((self.off[0] - (SKIP * self.cell) as f64) as f32, (self.off[1] - (SKIP * self.cell) as f64) as f32, cell as f32);
+        let (offx, offy, rc) = (
+            (self.off[0] - (SKIP * self.cell) as f64) as f32,
+            (self.off[1] - (SKIP * self.cell) as f64) as f32,
+            cell as f32,
+        );
         // Per frame: pixel bounds of every cell column and the empty cells (all four corners clear), so the row
         // loop neither recomputes them per row nor per segment.
         let empty = |c: &[f32; 8]| c[0] == 0.0 && c[4] + c[5] + c[6] == 0.0 && c[7] == 0.0;
         self.cxe.clear();
-        self.cxe.extend((0..nw).map(|nx| ((((nx + 1) as f32) * rc - offx).ceil().max(0.0) as usize).min(w)));
+        self.cxe.extend(
+            (0..nw).map(|nx| ((((nx + 1) as f32) * rc - offx).ceil().max(0.0) as usize).min(w)),
+        );
         self.cemp.clear();
         self.cemp.extend((0..nw * nh).map(|i| empty(&col[i])));
         let (cxe, cemp, kmask) = (&self.cxe, &self.cemp, &self.kmask);
@@ -1940,13 +2311,20 @@ impl Clouds {
                     d[k] = (r - a) * inv;
                     l[k] = a + (r - a) * fx;
                 }
-                for (px, &km) in row[x * 4..xe * 4].chunks_exact_mut(4).zip(&kmask[y * w + x..y * w + xe]) {
+                for (px, &km) in row[x * 4..xe * 4]
+                    .chunks_exact_mut(4)
+                    .zip(&kmask[y * w + x..y * w + xe])
+                {
                     // One rule for every pixel, explored or not: the map, then the opaque fill, then the
                     // deck. No per-pixel switch, so nothing of the explored border's shape shows; the fill
                     // coverage is 1 over all unexplored pixels by construction (see `Field::cg`). The hard reach
                     // factor `km` scales all three (exactly 0 past the reach, 1 on the unexplored).
                     let kf = km as f32 * (1.0 / 255.0);
-                    let (a, cg, ad) = if km == 255 { (l[0], l[7], 1.0) } else { (l[0] * kf, l[7] * kf, kf) };
+                    let (a, cg, ad) = if km == 255 {
+                        (l[0], l[7], 1.0)
+                    } else {
+                        (l[0] * kf, l[7] * kf, kf)
+                    };
                     if km != 0 && (a > 0.002 || cg > 0.002 || (l[4] + l[5] + l[6]) * ad > 0.5) {
                         // Grain: erodes the deck's soft edges into crisp billows (strongest at half
                         // coverage) and shades its inside a little. The fill under it is untouched, so

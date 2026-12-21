@@ -115,7 +115,11 @@ pub fn react(lamp: Lamp, signal: bool) -> Reaction {
 
 /// The state a lamp takes when it lights (`neighborChanged`): powered, powering and activating.
 pub fn lit() -> Lamp {
-    Lamp { powered: true, powering: true, activate: true }
+    Lamp {
+        powered: true,
+        powering: true,
+        activate: true,
+    }
 }
 
 /// `RoseQuartzLampBlock.tick`: where a lamp is after its scheduled tick, if the tick changes its
@@ -123,7 +127,11 @@ pub fn lit() -> Lamp {
 /// `ACTIVATE` said.
 pub fn scheduled_tick(lamp: Lamp) -> Option<Lamp> {
     if lamp.powering || lamp.activate {
-        Some(Lamp { activate: false, powering: lamp.activate, ..lamp })
+        Some(Lamp {
+            activate: false,
+            powering: lamp.activate,
+            ..lamp
+        })
     } else {
         None
     }
@@ -146,7 +154,12 @@ pub fn distance_to_powered(mut lamp_at: impl FnMut(i32) -> Option<bool>) -> i32 
 
 /// `RoseQuartzLampBlock.getSignal` for a block `reader` the lamp powers: 0 for another lamp, the
 /// distance for a comparator, else 15 when powering.
-pub fn signal(powering: bool, reader_is_lamp: bool, reader_is_comparator: bool, distance: i32) -> i32 {
+pub fn signal(
+    powering: bool,
+    reader_is_lamp: bool,
+    reader_is_comparator: bool,
+    distance: i32,
+) -> i32 {
     if reader_is_lamp {
         0
     } else if reader_is_comparator {
@@ -168,7 +181,14 @@ mod tests {
         assert_eq!(react(off, false), Reaction::None);
         assert_eq!(react(off, true), Reaction::Light);
         let on = lit();
-        assert_eq!(on, Lamp { powered: true, powering: true, activate: true });
+        assert_eq!(
+            on,
+            Lamp {
+                powered: true,
+                powering: true,
+                activate: true
+            }
+        );
         assert_eq!(react(on, true), Reaction::None);
         assert_eq!(react(on, false), Reaction::Unpower);
     }
@@ -178,23 +198,40 @@ mod tests {
         let on = lit();
         assert_eq!(
             scheduled_tick(on),
-            Some(Lamp { powered: true, powering: true, activate: false })
+            Some(Lamp {
+                powered: true,
+                powering: true,
+                activate: false
+            })
         );
         // A lamp that was switched off by the cluster keeps being off.
-        let dimmed = Lamp { powered: true, powering: false, activate: false };
+        let dimmed = Lamp {
+            powered: true,
+            powering: false,
+            activate: false,
+        };
         assert_eq!(scheduled_tick(dimmed), None);
         // A lit lamp ticked without `activate` goes out (it was never meant to stay).
-        let lit_idle = Lamp { powered: true, powering: true, activate: false };
+        let lit_idle = Lamp {
+            powered: true,
+            powering: true,
+            activate: false,
+        };
         assert_eq!(
             scheduled_tick(lit_idle),
-            Some(Lamp { powered: true, powering: false, activate: false })
+            Some(Lamp {
+                powered: true,
+                powering: false,
+                activate: false
+            })
         );
     }
 
     #[test]
     fn the_cluster_is_the_lamps_joined_to_the_origin_within_16_blocks() {
         // A row of lamps along x from 1 to 20, and a lamp that touches nothing.
-        let is_lamp = |p: Pos| (p[1] == 0 && p[2] == 0 && (1..=20).contains(&p[0])) || p == [0, 5, 5];
+        let is_lamp =
+            |p: Pos| (p[1] == 0 && p[2] == 0 && (1..=20).contains(&p[0])) || p == [0, 5, 5];
         let found = cluster([0, 0, 0], is_lamp);
         assert_eq!(found.len(), 16);
         assert_eq!(found[0], [1, 0, 0]);
@@ -215,8 +252,14 @@ mod tests {
         // A row of lamps; the third from a comparator (at x = 0) lights.
         let cluster = [[1, 0, 0], [2, 0, 0], [4, 0, 0]];
         let steps = lighting([3, 0, 0], &cluster);
-        let first_notify = steps.iter().position(|s| matches!(s, Step::Notify(_))).unwrap();
-        let last_set = steps.iter().rposition(|s| matches!(s, Step::Powering(..))).unwrap();
+        let first_notify = steps
+            .iter()
+            .position(|s| matches!(s, Step::Notify(_)))
+            .unwrap();
+        let last_set = steps
+            .iter()
+            .rposition(|s| matches!(s, Step::Powering(..)))
+            .unwrap();
         assert!(last_set < first_notify);
         assert!(steps.contains(&Step::Powering([3, 0, 0], true)));
         assert!(steps.contains(&Step::Powering([1, 0, 0], false)));
@@ -235,7 +278,10 @@ mod tests {
             13
         );
         // The first lamp is lit: 15. No lamp where one should be: 0.
-        assert_eq!(distance_to_powered(|step| (step < 3).then_some(step == 0)), 15);
+        assert_eq!(
+            distance_to_powered(|step| (step < 3).then_some(step == 0)),
+            15
+        );
         assert_eq!(distance_to_powered(|_| None), 0);
         // Fifteen unlit lamps in a row: nothing.
         assert_eq!(distance_to_powered(|_| Some(false)), 0);

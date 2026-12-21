@@ -27,7 +27,11 @@ impl Mode {
 
     /// `NBTHelper.readEnum`: the first constant for an unknown name.
     pub fn from_name(name: &str) -> Self {
-        if name == "TAKE" { Mode::Take } else { Mode::Deposit }
+        if name == "TAKE" {
+            Mode::Take
+        } else {
+            Mode::Deposit
+        }
     }
 
     /// `cycleMode`.
@@ -222,7 +226,9 @@ pub fn block_title(name: &str) -> String {
     path.split('_')
         .map(|word| {
             let mut chars = word.chars();
-            chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+            chars
+                .next()
+                .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -242,11 +248,14 @@ pub fn interaction(ty: PointType, pos: Pos, facing: Option<Dir>) -> ([f64; 3], D
     };
     match ty {
         // `TopFaceArmInteractionPoint` (chutes, jukeboxes), the crushing wheels, the respawn anchor.
-        PointType::Chute | PointType::Jukebox | PointType::CrushingWheels | PointType::RespawnAnchor => {
-            (plus(pos, [0.5, 1.0, 0.5]), Dir::Down)
-        }
+        PointType::Chute
+        | PointType::Jukebox
+        | PointType::CrushingWheels
+        | PointType::RespawnAnchor => (plus(pos, [0.5, 1.0, 0.5]), Dir::Down),
         // `DepotPoint` (depots, ejectors, saws) and `BeltPoint`.
-        PointType::Depot | PointType::Belt | PointType::Saw => (plus(pos, [0.5, 14.0 / 16.0, 0.5]), Dir::Down),
+        PointType::Depot | PointType::Belt | PointType::Saw => {
+            (plus(pos, [0.5, 14.0 / 16.0, 0.5]), Dir::Down)
+        }
         PointType::Composter => (plus(pos, [0.5, 13.0 / 16.0, 0.5]), Dir::Down),
         // `CrafterPoint`: half a block out of the back of the crafter (`facing.getOpposite()`).
         PointType::Crafter => {
@@ -263,12 +272,20 @@ pub fn interaction(ty: PointType, pos: Pos, facing: Option<Dir>) -> ([f64; 3], D
             Some(f) => (along(f, -0.15), f.opposite()),
             None => (centre, Dir::Up),
         },
-        PointType::Basin | PointType::BlazeBurner | PointType::Millstone | PointType::Campfire => (centre, Dir::Down),
+        PointType::Basin | PointType::BlazeBurner | PointType::Millstone | PointType::Campfire => {
+            (centre, Dir::Down)
+        }
     }
 }
 
 /// `getTargetAngles` of a point.
-pub fn point_angles(ty: PointType, point: Pos, facing: Option<Dir>, arm: Pos, ceiling: bool) -> Angles {
+pub fn point_angles(
+    ty: PointType,
+    point: Pos,
+    facing: Option<Dir>,
+    arm: Pos,
+    ceiling: bool,
+) -> Angles {
     let (at, claw) = interaction(ty, point, facing);
     target_angles(arm, at, claw, ceiling)
 }
@@ -305,12 +322,21 @@ impl Flush {
     pub fn message(&self) -> Option<(String, bool)> {
         if self.removed > 0 {
             return Some((
-                format!("{} selected interaction point(s) removed due to range limitations.", self.removed),
+                format!(
+                    "{} selected interaction point(s) removed due to range limitations.",
+                    self.removed
+                ),
                 true,
             ));
         }
         (self.inputs + self.outputs > 0).then(|| {
-            (format!("Mechanical Arm has {} input(s) and {} output(s).", self.inputs, self.outputs), false)
+            (
+                format!(
+                    "Mechanical Arm has {} input(s) and {} output(s).",
+                    self.inputs, self.outputs
+                ),
+                false,
+            )
         })
     }
 }
@@ -334,7 +360,11 @@ impl Selection {
             Some(i) => i,
             None => {
                 let ty = ty?;
-                self.points.push(Point { ty, pos, mode: Mode::Deposit });
+                self.points.push(Point {
+                    ty,
+                    pos,
+                    mode: Mode::Deposit,
+                });
                 self.points.len() - 1
             }
         };
@@ -359,10 +389,20 @@ impl Selection {
 
     /// `flushSettings`: what stays when an arm is placed at `arm`.
     pub fn flush(&self, arm: Pos) -> Flush {
-        let points: Vec<Point> = self.points.iter().copied().filter(|p| in_range(arm, p.pos)).collect();
+        let points: Vec<Point> = self
+            .points
+            .iter()
+            .copied()
+            .filter(|p| in_range(arm, p.pos))
+            .collect();
         let removed = self.points.len() - points.len();
         let outputs = points.iter().filter(|p| p.mode == Mode::Deposit).count();
-        Flush { inputs: points.len() - outputs, outputs, removed, points }
+        Flush {
+            inputs: points.len() - outputs,
+            outputs,
+            removed,
+            points,
+        }
     }
 }
 
@@ -423,11 +463,19 @@ pub enum Fed {
 }
 
 /// The outcome of `tryInsert` for a stack of `count`: `accepted` says the fuel was taken.
-pub fn blaze_burner_fed(count: u32, accepted: bool, creative_cake: bool, has_container: bool) -> Fed {
+pub fn blaze_burner_fed(
+    count: u32,
+    accepted: bool,
+    creative_cake: bool,
+    has_container: bool,
+) -> Fed {
     if creative_cake || !accepted {
         Fed::Unchanged
     } else {
-        Fed::Took { left: count.saturating_sub(1), container: has_container }
+        Fed::Took {
+            left: count.saturating_sub(1),
+            container: has_container,
+        }
     }
 }
 
@@ -487,7 +535,13 @@ mod tests {
         props: &'a dyn Fn(&str) -> Option<String>,
         above: &'a str,
     ) -> Block<'a> {
-        Block { name, property: props, above, campfire: false, moving: true }
+        Block {
+            name,
+            property: props,
+            above,
+            campfire: false,
+            moving: true,
+        }
     }
 
     #[test]
@@ -506,26 +560,48 @@ mod tests {
             ("minecraft:jukebox", PointType::Jukebox),
             ("minecraft:respawn_anchor", PointType::RespawnAnchor),
         ] {
-            assert_eq!(classify(&facts(name, &none, "minecraft:air")), Some(ty), "{name}");
+            assert_eq!(
+                classify(&facts(name, &none, "minecraft:air")),
+                Some(ty),
+                "{name}"
+            );
         }
-        assert_eq!(classify(&facts("minecraft:chest", &none, "minecraft:air")), None);
-        assert_eq!(classify(&facts("create:item_vault", &none, "minecraft:air")), None);
+        assert_eq!(
+            classify(&facts("minecraft:chest", &none, "minecraft:air")),
+            None
+        );
+        assert_eq!(
+            classify(&facts("create:item_vault", &none, "minecraft:air")),
+            None
+        );
     }
 
     #[test]
     fn a_belt_under_a_tunnel_or_standing_up_is_no_point() {
         let flat = |_: &str| None;
         let vertical = |k: &str| (k == "slope").then(|| "vertical".to_owned());
-        assert_eq!(classify(&facts("create:belt", &flat, "create:brass_tunnel")), None);
-        assert_eq!(classify(&facts("create:belt", &vertical, "minecraft:air")), None);
+        assert_eq!(
+            classify(&facts("create:belt", &flat, "create:brass_tunnel")),
+            None
+        );
+        assert_eq!(
+            classify(&facts("create:belt", &vertical, "minecraft:air")),
+            None
+        );
     }
 
     #[test]
     fn a_saw_is_a_point_only_upright_and_turning() {
         let up = |k: &str| (k == "facing").then(|| "up".to_owned());
         let side = |k: &str| (k == "facing").then(|| "north".to_owned());
-        assert_eq!(classify(&facts("create:mechanical_saw", &up, "minecraft:air")), Some(PointType::Saw));
-        assert_eq!(classify(&facts("create:mechanical_saw", &side, "minecraft:air")), None);
+        assert_eq!(
+            classify(&facts("create:mechanical_saw", &up, "minecraft:air")),
+            Some(PointType::Saw)
+        );
+        assert_eq!(
+            classify(&facts("create:mechanical_saw", &side, "minecraft:air")),
+            None
+        );
         let mut still = facts("create:mechanical_saw", &up, "minecraft:air");
         still.moving = false;
         assert_eq!(classify(&still), None);
@@ -536,9 +612,18 @@ mod tests {
         let extracting = |k: &str| (k == "extracting").then(|| "true".to_owned());
         let pushing = |k: &str| (k == "shape").then(|| "pushing".to_owned());
         let none = |_: &str| None;
-        assert_eq!(classify(&facts("create:brass_funnel", &none, "x")), Some(PointType::Funnel));
-        assert_eq!(classify(&facts("create:brass_funnel", &extracting, "x")), None);
-        assert_eq!(classify(&facts("create:andesite_belt_funnel", &pushing, "x")), None);
+        assert_eq!(
+            classify(&facts("create:brass_funnel", &none, "x")),
+            Some(PointType::Funnel)
+        );
+        assert_eq!(
+            classify(&facts("create:brass_funnel", &extracting, "x")),
+            None
+        );
+        assert_eq!(
+            classify(&facts("create:andesite_belt_funnel", &pushing, "x")),
+            None
+        );
     }
 
     #[test]
@@ -559,10 +644,22 @@ mod tests {
     fn clicking_selects_then_toggles_and_deposit_only_stays() {
         let mut s = Selection::default();
         assert_eq!(s.right_click([1, 0, 0], None), None);
-        assert_eq!(s.right_click([1, 0, 0], Some(PointType::Depot)), Some((PointType::Depot, Mode::Take)));
-        assert_eq!(s.right_click([1, 0, 0], None), Some((PointType::Depot, Mode::Deposit)));
-        assert_eq!(s.right_click([2, 0, 0], Some(PointType::Funnel)), Some((PointType::Funnel, Mode::Deposit)));
-        assert_eq!(s.right_click([2, 0, 0], None), Some((PointType::Funnel, Mode::Deposit)));
+        assert_eq!(
+            s.right_click([1, 0, 0], Some(PointType::Depot)),
+            Some((PointType::Depot, Mode::Take))
+        );
+        assert_eq!(
+            s.right_click([1, 0, 0], None),
+            Some((PointType::Depot, Mode::Deposit))
+        );
+        assert_eq!(
+            s.right_click([2, 0, 0], Some(PointType::Funnel)),
+            Some((PointType::Funnel, Mode::Deposit))
+        );
+        assert_eq!(
+            s.right_click([2, 0, 0], None),
+            Some((PointType::Funnel, Mode::Deposit))
+        );
         assert!(s.left_click([1, 0, 0]));
         assert!(!s.left_click([1, 0, 0]));
         assert_eq!(s.points.len(), 1);
@@ -580,14 +677,24 @@ mod tests {
         assert_eq!(flush.removed, 1);
         assert_eq!((flush.inputs, flush.outputs), (3, 0));
         assert!(flush.message().unwrap().1);
-        let ok = Selection { points: s.points[..2].to_vec() }.flush([0, 0, 0]);
-        assert_eq!(ok.message().unwrap().0, "Mechanical Arm has 2 input(s) and 0 output(s).");
+        let ok = Selection {
+            points: s.points[..2].to_vec(),
+        }
+        .flush([0, 0, 0]);
+        assert_eq!(
+            ok.message().unwrap().0,
+            "Mechanical Arm has 2 input(s) and 0 output(s)."
+        );
         assert_eq!(Selection::default().flush([0, 0, 0]).message(), None);
     }
 
     #[test]
     fn the_points_split_into_inputs_and_outputs_in_order() {
-        let p = |mode| Point { ty: PointType::Depot, pos: [0; 3], mode };
+        let p = |mode| Point {
+            ty: PointType::Depot,
+            pos: [0; 3],
+            mode,
+        };
         let (inputs, outputs) = split(&[p(Mode::Take), p(Mode::Deposit), p(Mode::Take)]);
         assert_eq!((inputs, outputs), (vec![0, 2], vec![1]));
     }
@@ -598,32 +705,58 @@ mod tests {
         let limit = |_: usize| 64;
         let all = |_: usize| true;
         assert_eq!(insert_into_slots(&slots, &"a", 10, &limit, &all), 0);
-        assert_eq!(insert_into_slots(&slots, &"a", 200, &limit, &all), 200 - 4 - 64);
+        assert_eq!(
+            insert_into_slots(&slots, &"a", 200, &limit, &all),
+            200 - 4 - 64
+        );
         let only_first = |i: usize| i == 0;
         assert_eq!(insert_into_slots(&slots, &"a", 10, &limit, &only_first), 6);
     }
 
     #[test]
     fn the_burner_keeps_a_creative_cake_and_shrinks_other_fuel() {
-        assert_eq!(blaze_burner_fed(3, true, false, false), Fed::Took { left: 2, container: false });
-        assert_eq!(blaze_burner_fed(1, true, false, true), Fed::Took { left: 0, container: true });
+        assert_eq!(
+            blaze_burner_fed(3, true, false, false),
+            Fed::Took {
+                left: 2,
+                container: false
+            }
+        );
+        assert_eq!(
+            blaze_burner_fed(1, true, false, true),
+            Fed::Took {
+                left: 0,
+                container: true
+            }
+        );
         assert_eq!(blaze_burner_fed(3, true, true, false), Fed::Unchanged);
         assert_eq!(blaze_burner_fed(3, false, false, false), Fed::Unchanged);
     }
 
     #[test]
     fn small_blocks_follow_their_rules() {
-        assert_eq!(respawn_anchor_charge("minecraft:glowstone", Some(3)), Some(4));
+        assert_eq!(
+            respawn_anchor_charge("minecraft:glowstone", Some(3)),
+            Some(4)
+        );
         assert_eq!(respawn_anchor_charge("minecraft:glowstone", Some(4)), None);
         assert_eq!(respawn_anchor_charge("minecraft:stone", Some(0)), None);
-        assert!(jukebox_takes(true, false) && !jukebox_takes(true, true) && !jukebox_takes(false, false));
-        assert!(composter_takes(6, true) && !composter_takes(7, true) && !composter_takes(0, false));
+        assert!(
+            jukebox_takes(true, false)
+                && !jukebox_takes(true, true)
+                && !jukebox_takes(false, false)
+        );
+        assert!(
+            composter_takes(6, true) && !composter_takes(7, true) && !composter_takes(0, false)
+        );
         assert_eq!(composter_output(8), Some("minecraft:bone_meal"));
         assert_eq!(composter_output(7), None);
         assert_eq!(campfire_takes(Some(600), 1), Some(600));
         assert_eq!(campfire_takes(Some(600), 0), None);
         assert_eq!(campfire_takes(None, 4), None);
-        assert!(funnel_takes(false, true) && !funnel_takes(true, true) && !funnel_takes(false, false));
+        assert!(
+            funnel_takes(false, true) && !funnel_takes(true, true) && !funnel_takes(false, false)
+        );
     }
 
     #[test]
@@ -631,7 +764,10 @@ mod tests {
         assert_eq!(block_title("create:blaze_burner"), "Blaze Burner");
         assert_eq!(block_title("minecraft:soul_campfire"), "Soul Campfire");
         assert_eq!(block_title("create:belt"), "Belt");
-        assert_eq!(vanilla_container_size("minecraft:red_shulker_box"), Some(27));
+        assert_eq!(
+            vanilla_container_size("minecraft:red_shulker_box"),
+            Some(27)
+        );
         assert_eq!(vanilla_container_size("minecraft:stone"), None);
         assert_eq!(Mode::Take.line("Basin"), "Take items from Basin");
         assert_eq!(PointType::from_id("create:saw"), Some(PointType::Saw));

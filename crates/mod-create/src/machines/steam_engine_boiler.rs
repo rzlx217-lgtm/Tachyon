@@ -28,13 +28,13 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use create_kinetics::rules::basin::HeatLevel;
-use create_kinetics::rules::steam_engine::{self as rules, Boiler, Sampler};
-use create_kinetics::{Axis, Dir};
 use crate::compat::{
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Hooks, Host,
     ModBlockEntity, StandaloneModelsEvent, Tag,
 };
+use create_kinetics::rules::basin::HeatLevel;
+use create_kinetics::rules::steam_engine::{self as rules, Boiler, Sampler};
+use create_kinetics::{Axis, Dir};
 
 use super::fluid_tank::{self, BoilerApi};
 use super::fluids::{CREATIVE_FLUID_TANK, FLUID_TANK};
@@ -101,7 +101,8 @@ type Reports = HashMap<(String, Pos), HashMap<Pos, (Attached, i64)>>;
 static REPORTS: LazyLock<Mutex<Reports>> = LazyLock::new(Mutex::default);
 /// When a loaded boiler first found no engine reporting.
 static FIRST_SEEN: LazyLock<Mutex<HashMap<(String, Pos), i64>>> = LazyLock::new(Mutex::default);
-static SAMPLERS: LazyLock<Mutex<HashMap<(String, Pos), (Sampler, i64)>>> = LazyLock::new(Mutex::default);
+static SAMPLERS: LazyLock<Mutex<HashMap<(String, Pos), (Sampler, i64)>>> =
+    LazyLock::new(Mutex::default);
 /// The gauges' occlusion, by tank, as last worked out: `[south, west, north, east]` and the game
 /// time of it (client).
 static OCCLUSION: LazyLock<Mutex<HashMap<Pos, ([bool; 4], i64)>>> = LazyLock::new(Mutex::default);
@@ -231,7 +232,10 @@ fn boiler_tag(boiler: &Boiler) -> Tag {
     let mut tag = Compound::new();
     tag.insert(SUPPLY.into(), Tag::Float(boiler.water_supply.to_bits()));
     tag.insert(ACTIVE_HEAT.into(), Tag::Int(boiler.active_heat));
-    tag.insert(PASSIVE_HEAT.into(), Tag::Byte(i8::from(boiler.passive_heat)));
+    tag.insert(
+        PASSIVE_HEAT.into(),
+        Tag::Byte(i8::from(boiler.passive_heat)),
+    );
     tag.insert(ENGINES.into(), Tag::Int(boiler.engines));
     tag.insert(WHISTLES.into(), Tag::Int(boiler.whistles));
     tag.insert(UPDATE.into(), Tag::Byte(0));
@@ -305,7 +309,12 @@ fn heat_at(host: &dyn Host, at: Pos) -> i32 {
             .and_then(HeatLevel::from_name)
             .unwrap_or(HeatLevel::None)
     });
-    let campfire = tagged(host, &block, "minecraft:campfires", block.ends_with("campfire"));
+    let campfire = tagged(
+        host,
+        &block,
+        "minecraft:campfires",
+        block.ends_with("campfire"),
+    );
     // `data/create/tags/block/passive_boiler_heaters.json`: lava, magma, campfires and fire; the
     // lit Blaze Burner is in Create's own tag too.
     let heater = tagged(
@@ -315,7 +324,11 @@ fn heat_at(host: &dyn Host, at: Pos) -> i32 {
         campfire
             || matches!(
                 block.as_str(),
-                "create:lit_blaze_burner" | "minecraft:magma_block" | "minecraft:lava" | "minecraft:fire" | "minecraft:soul_fire"
+                "create:lit_blaze_burner"
+                    | "minecraft:magma_block"
+                    | "minecraft:lava"
+                    | "minecraft:fire"
+                    | "minecraft:soul_fire"
             ),
     );
     // `BlockHelper.isNotUnheated`: an unlit campfire doesn't heat.
@@ -353,7 +366,10 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             (engines, whistles) = (boiler.engines, boiler.whistles);
         }
     } else {
-        FIRST_SEEN.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+        FIRST_SEEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&key);
     }
     // `evaluate`: a new count asks for a look at the heat.
     let mut changed = boiler.set_attached(engines, whistles);

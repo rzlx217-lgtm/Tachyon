@@ -29,16 +29,16 @@
 //! - Funnels on an upright saw (`SawBlockEntity` allows belt funnels) are not belt funnels.
 //! - Collision boxes are cut to the block's own cell.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
+    ModBlockEntity, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag,
+    UseItemOnEvent,
+};
 use create_kinetics::belt::Item;
 use create_kinetics::rules::chute::{self as chute, Mode};
 use create_kinetics::rules::funnel::{self as rules, Activity, Kind, Reaction, Shape};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
-    LevelHost, ModBlockEntity, PlaceBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::chute_inv::{self as inv, Filter};
 use crate::belt::{self, BeltInput};
@@ -71,11 +71,12 @@ pub fn hooks() -> Box<dyn Hooks> {
     belt::register_input(BeltInput {
         claims: |block| is_funnel(block),
         can_insert: |host, pos, _side| {
-            view(host, pos).is_some_and(|v| {
-                rules::supports_direct_belt_input(!v.belt, v.extracting, v.facing)
-            })
+            view(host, pos)
+                .is_some_and(|v| rules::supports_direct_belt_input(!v.belt, v.extracting, v.facing))
         },
-        insert: |host, pos, _side, item, simulate| direct_belt_input(host, pos, &item.stack, simulate),
+        insert: |host, pos, _side, item, simulate| {
+            direct_belt_input(host, pos, &item.stack, simulate)
+        },
     });
     Box::new(Funnels)
 }
@@ -94,7 +95,11 @@ fn is_belt_funnel(block: &str) -> bool {
 
 /// `getEquivalentBeltFunnel`'s block.
 fn belt_variant(block: &str) -> &'static str {
-    if is_brass(block) { BRASS_BELT } else { ANDESITE_BELT }
+    if is_brass(block) {
+        BRASS_BELT
+    } else {
+        ANDESITE_BELT
+    }
 }
 
 /// What a belt funnel falls back to (`BeltFunnelBlock.parent`).
@@ -150,7 +155,9 @@ fn view(host: &dyn Host, pos: Pos) -> Option<View> {
 
 /// The facing of the belt block at `pos`, none for another block (`AllBlocks.BELT.has`).
 fn belt_facing(host: &dyn Host, pos: Pos) -> Option<Dir> {
-    if host.block(pos) != belt::ID || host.block_property(pos, "slope").as_deref() != Some("horizontal") {
+    if host.block(pos) != belt::ID
+        || host.block_property(pos, "slope").as_deref() != Some("horizontal")
+    {
         return None;
     }
     util::facing(host, pos, "facing")
@@ -177,18 +184,28 @@ fn activity(host: &dyn Host, pos: Pos, v: &View) -> Activity {
         } else {
             None
         };
-        Kind::Belt { shape: v.shape, belt_moves_towards_facing: moves }
+        Kind::Belt {
+            shape: v.shape,
+            belt_moves_towards_facing: moves,
+        }
     } else {
-        Kind::Plain { extracting: v.extracting }
+        Kind::Plain {
+            extracting: v.extracting,
+        }
     };
     rules::determine_activity(kind, v.powered)
 }
 
 fn kind_of(v: &View) -> Kind {
     if v.belt {
-        Kind::Belt { shape: v.shape, belt_moves_towards_facing: None }
+        Kind::Belt {
+            shape: v.shape,
+            belt_moves_towards_facing: None,
+        }
     } else {
-        Kind::Plain { extracting: v.extracting }
+        Kind::Plain {
+            extracting: v.extracting,
+        }
     }
 }
 
@@ -201,7 +218,10 @@ fn filter_of(v: &View, nbt: &Compound) -> Filter {
     if v.brass {
         inv::filter_of(nbt)
     } else {
-        Filter { item: None, amount: chute::Amount::default() }
+        Filter {
+            item: None,
+            amount: chute::Amount::default(),
+        }
     }
 }
 
@@ -254,7 +274,9 @@ fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     match mode {
         Activity::PushingToBelt if attempt => push_to_belt(host, pos, entity, &v, now),
         Activity::Extract if attempt => extract(host, pos, entity, &v, now),
-        Activity::Collect if phase % rules::COLLECT_SCAN == 0 => collect(host, pos, entity, &v, now),
+        Activity::Collect if phase % rules::COLLECT_SCAN == 0 => {
+            collect(host, pos, entity, &v, now)
+        }
         _ => {}
     }
 }
@@ -285,22 +307,41 @@ fn refresh_state(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: 
             return false;
         }
         let shape = rules::shape_for_position(belt_facing(host, below), v.facing, v.extracting);
-        swap(host, pos, entity, belt_variant(&v.block), &[
-            ("facing", v.facing.name()),
-            ("powered", bool_name(v.powered)),
-            ("shape", shape.name()),
-        ]);
+        swap(
+            host,
+            pos,
+            entity,
+            belt_variant(&v.block),
+            &[
+                ("facing", v.facing.name()),
+                ("powered", bool_name(v.powered)),
+                ("shape", shape.name()),
+            ],
+        );
         return true;
     }
     if !supported {
-        swap(host, pos, entity, plain_variant(&v.block), &[
-            ("facing", v.facing.name()),
-            ("powered", bool_name(v.powered)),
-            ("extracting", bool_name(rules::falls_back_extracting(v.shape))),
-        ]);
+        swap(
+            host,
+            pos,
+            entity,
+            plain_variant(&v.block),
+            &[
+                ("facing", v.facing.name()),
+                ("powered", bool_name(v.powered)),
+                (
+                    "extracting",
+                    bool_name(rules::falls_back_extracting(v.shape)),
+                ),
+            ],
+        );
         return true;
     }
-    let wanted = rules::shape_for_position(belt_facing(host, below), v.facing, v.shape == Shape::Pushing);
+    let wanted = rules::shape_for_position(
+        belt_facing(host, below),
+        v.facing,
+        v.shape == Shape::Pushing,
+    );
     let next = rules::updated_shape(v.shape, wanted);
     if next != v.shape {
         host.set_block_property(pos, "shape", next.name());
@@ -310,7 +351,13 @@ fn refresh_state(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: 
 
 /// Replaces the funnel at `pos` with another block (a belt funnel and its funnel), keeping what
 /// the block entity holds that isn't about its type: the filter and the cooldown.
-fn swap(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity, block: &str, props: &[(&str, &str)]) {
+fn swap(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &ModBlockEntity,
+    block: &str,
+    props: &[(&str, &str)],
+) {
     let carry: Vec<(&str, Tag)> = [inv::FILTER, inv::FILTER_AMOUNT, inv::UP_TO, COOLDOWN]
         .into_iter()
         .filter_map(|key| util::get(&entity.nbt, key).map(|tag| (key, tag.clone())))
@@ -341,7 +388,9 @@ fn start_cooldown(entity: &mut ModBlockEntity) {
 
 /// `FunnelBlockEntity.flap`: the flaps swing, in (`inward`) or out.
 fn flap(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, inward: bool, now: i64) {
-    entity.nbt.insert(FLAP_KEY.into(), Tag::Byte(if inward { -1 } else { 1 }));
+    entity
+        .nbt
+        .insert(FLAP_KEY.into(), Tag::Byte(if inward { -1 } else { 1 }));
     entity.nbt.insert(FLAP_TICK.into(), Tag::Long(now));
     // `AllSoundEvents.FUNNEL_FLAP.playAt(level, worldPosition, 1, 1, true)`.
     util::create_sound_at(host, "funnel_flap", pos, 1.0, 1.0);
@@ -373,7 +422,9 @@ fn extract(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View,
     {
         return;
     }
-    let Some(plan) = inv::plan(host, source, mode, amount, &mut |host, stack| filter.test(host, stack)) else {
+    let Some(plan) = inv::plan(host, source, mode, amount, &mut |host, stack| {
+        filter.test(host, stack)
+    }) else {
         return;
     };
     let Some(stack) = inv::take(host, source, v.facing, &plan) else {
@@ -566,7 +617,9 @@ fn take_from_depot(
     let Some(inside) = host.mod_block_entity(depot) else {
         return;
     };
-    let order: Vec<usize> = (1..inside.items.len()).chain(0..1.min(inside.items.len())).collect();
+    let order: Vec<usize> = (1..inside.items.len())
+        .chain(0..1.min(inside.items.len()))
+        .collect();
     for slot in order {
         let Some(stack) = inside.items[slot].clone() else {
             continue;
@@ -590,7 +643,12 @@ fn take_from_depot(
 
 /// `FunnelBlockEntity.handleDirectBeltInput`: a stack a belt ends at the funnel with goes into
 /// the inventory behind it. What is left.
-fn direct_belt_input(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate: bool) -> ItemStack {
+fn direct_belt_input(
+    host: &mut dyn Host,
+    pos: Pos,
+    stack: &ItemStack,
+    simulate: bool,
+) -> ItemStack {
     let (Some(v), Some(entity)) = (view(host, pos), host.mod_block_entity(pos)) else {
         return stack.clone();
     };
@@ -607,9 +665,19 @@ fn direct_belt_input(host: &mut dyn Host, pos: Pos, stack: &ItemStack, simulate:
 /// the funnel at `funnel` takes `stack` into the inventory behind it if it is a belt funnel in its pulling shape facing
 /// `side`. `None` when the block there is no such funnel (the stack goes on as it would), the stack itself when the funnel
 /// is powered, else what is left. The funnel flaps when it took something.
-pub(crate) fn export_from_below(host: &mut dyn Host, funnel: Pos, stack: &ItemStack, side: Dir) -> Option<ItemStack> {
+pub(crate) fn export_from_below(
+    host: &mut dyn Host,
+    funnel: Pos,
+    stack: &ItemStack,
+    side: Dir,
+) -> Option<ItemStack> {
     let v = view(host, funnel)?;
-    if !create_kinetics::rules::item_drain::belt_funnel_applies(v.belt, v.shape == Shape::Pulling, v.facing, side) {
+    if !create_kinetics::rules::item_drain::belt_funnel_applies(
+        v.belt,
+        v.shape == Shape::Pulling,
+        v.facing,
+        side,
+    ) {
         return None;
     }
     let mut entity = host.mod_block_entity(funnel)?;
@@ -619,7 +687,10 @@ pub(crate) fn export_from_below(host: &mut dyn Host, funnel: Pos, stack: &ItemSt
     let now = util::game_time(host);
     let rest = try_insert(host, funnel, &mut entity, &v, stack, now);
     if rest.count != stack.count {
-        let (key, tick) = (util::get(&entity.nbt, FLAP_KEY).cloned(), util::get(&entity.nbt, FLAP_TICK).cloned());
+        let (key, tick) = (
+            util::get(&entity.nbt, FLAP_KEY).cloned(),
+            util::get(&entity.nbt, FLAP_TICK).cloned(),
+        );
         host.change_mod_block_entity(funnel, &mut |e| {
             if let (Some(key), Some(tick)) = (&key, &tick) {
                 e.nbt.insert(FLAP_KEY.into(), key.clone());
@@ -657,7 +728,9 @@ fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let belt = is_belt_funnel(event.block);
     let kind = if belt {
         Kind::Belt {
-            shape: property("shape").and_then(Shape::from_name).unwrap_or(Shape::Retracted),
+            shape: property("shape")
+                .and_then(Shape::from_name)
+                .unwrap_or(Shape::Retracted),
             belt_moves_towards_facing: None,
         }
     } else {
@@ -678,11 +751,19 @@ fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let model = if belt { BELT_FLAP } else { FLAP };
     let draw = &mut *event.draw;
     draw.push();
-    draw.rotate_about([0.0, 1.0, 0.0], horizontal_angle(facing.opposite()), [0.5; 3]);
+    draw.rotate_about(
+        [0.0, 1.0, 0.0],
+        horizontal_angle(facing.opposite()),
+        [0.5; 3],
+    );
     draw.translate([rules::FLAP_X_OFFSET, 0.0, -rules::flap_offset(kind)]);
     for segment in 0..rules::FLAP_COUNT {
         draw.push();
-        draw.rotate_about([1.0, 0.0, 0.0], rules::flap_angle(flapness, segment), rules::FLAP_PIVOT);
+        draw.rotate_about(
+            [1.0, 0.0, 0.0],
+            rules::flap_angle(flapness, segment),
+            rules::FLAP_PIVOT,
+        );
         host.draw_model(draw, model, 0xFF_FFFF);
         draw.pop();
         draw.translate([rules::FLAP_SEGMENT_STEP, 0.0, 0.0]);
@@ -721,7 +802,10 @@ impl Hooks for Funnels {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         if !is_funnel(&event.entity.id) {
             return None;
         }
@@ -798,7 +882,11 @@ impl Hooks for Funnels {
         }
         // Hand insertion: through the funnel's open face, if it takes things in.
         let open = Dir::from_normal(event.face) == Some(v.facing);
-        if v.belt || !open || item == MECHANICAL_ARM || !rules::can_insert_into(v.powered, v.extracting) {
+        if v.belt
+            || !open
+            || item == MECHANICAL_ARM
+            || !rules::can_insert_into(v.powered, v.extracting)
+        {
             return Flow::Continue;
         }
         let Some(mut entity) = host.mod_block_entity(pos) else {
@@ -808,7 +896,10 @@ impl Hooks for Funnels {
         let rest = try_insert(host, pos, &mut entity, &v, event.stack, now);
         let moved = event.stack.count.saturating_sub(rest.count);
         if moved > 0 {
-            if host.acting_player().is_some_and(|p| p.game_mode == util::SURVIVAL) {
+            if host
+                .acting_player()
+                .is_some_and(|p| p.game_mode == util::SURVIVAL)
+            {
                 host.take_items(&event.stack.item, moved);
             }
             let flapped = util::get(&entity.nbt, FLAP_TICK).cloned();

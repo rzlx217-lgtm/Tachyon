@@ -64,18 +64,31 @@ pub fn placement(look: Dir, horizontal: Dir) -> (AttachFace, Dir) {
 
 /// `NbtUtils.createUUID` / `uuidFromIntArray`: a UUID as four ints, the most significant first.
 pub fn freq_to_ints(freq: Freq) -> [i32; 4] {
-    [(freq >> 96) as u32 as i32, (freq >> 64) as u32 as i32, (freq >> 32) as u32 as i32, freq as u32 as i32]
+    [
+        (freq >> 96) as u32 as i32,
+        (freq >> 64) as u32 as i32,
+        (freq >> 32) as u32 as i32,
+        freq as u32 as i32,
+    ]
 }
 
 /// The inverse of [`freq_to_ints`].
 pub fn freq_from_ints(ints: [i32; 4]) -> Freq {
-    ints.iter().fold(0u128, |acc, i| (acc << 32) | u128::from(*i as u32))
+    ints.iter()
+        .fold(0u128, |acc, i| (acc << 32) | u128::from(*i as u32))
 }
 
 /// A UUID's text form (`8-4-4-4-12` hex digits), for a chat line.
 pub fn freq_text(freq: Freq) -> String {
     let hex = format!("{freq:032x}");
-    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }
 
 /// `BlockPos.asLong`: x in 26 bits, z in 26 bits, y in 12 bits.
@@ -98,15 +111,27 @@ mod tests {
     #[test]
     fn connected_direction_follows_the_face() {
         assert_eq!(connected_direction(AttachFace::Floor, Dir::North), Dir::Up);
-        assert_eq!(connected_direction(AttachFace::Ceiling, Dir::North), Dir::Down);
+        assert_eq!(
+            connected_direction(AttachFace::Ceiling, Dir::North),
+            Dir::Down
+        );
         assert_eq!(connected_direction(AttachFace::Wall, Dir::East), Dir::East);
     }
 
     #[test]
     fn placement_takes_the_first_looking_direction() {
-        assert_eq!(placement(Dir::Down, Dir::South), (AttachFace::Floor, Dir::South));
-        assert_eq!(placement(Dir::Up, Dir::South), (AttachFace::Ceiling, Dir::North));
-        assert_eq!(placement(Dir::West, Dir::South), (AttachFace::Wall, Dir::East));
+        assert_eq!(
+            placement(Dir::Down, Dir::South),
+            (AttachFace::Floor, Dir::South)
+        );
+        assert_eq!(
+            placement(Dir::Up, Dir::South),
+            (AttachFace::Ceiling, Dir::North)
+        );
+        assert_eq!(
+            placement(Dir::West, Dir::South),
+            (AttachFace::Wall, Dir::East)
+        );
     }
 
     #[test]

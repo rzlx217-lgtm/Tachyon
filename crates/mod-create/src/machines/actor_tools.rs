@@ -22,26 +22,26 @@
 //!   `create_kinetics::rules::deployer_print`): no `onBlockPlace` event, no track advancement, and no
 //!   Universal Creative Crate on a structure, so every block takes its items.
 
+use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 use create_kinetics::rules::actor::{self as rules, Kind, Target};
+use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::deployer::{self as deployer_rules, Mode};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::rules::harvester::{self as harvester, DEFAULTS, Left, Plant, Reap};
 use create_kinetics::rules::plough::{self as plough, Cell};
-use create_kinetics::rules::contraption::State;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, Tag};
 
 use super::actor::{Actor, Cx};
 use super::chute_inv;
 use super::contraption as engine;
 use super::deployer_use::{self as hand, Crack, Items};
+use super::saw;
 use super::schematic as schematic_item;
 use super::schematic_files;
 use super::schematic_world;
+use crate::util;
 use create_kinetics::rules::deployer_print;
 use create_kinetics::rules::schematic_printer::Layout;
-use super::saw;
-use crate::util;
 
 struct Shared;
 
@@ -66,7 +66,10 @@ pub(super) enum Extra {
     /// A Redstone Contact's `lastContact`.
     Contact(Option<Pos>),
     /// A bell's `temporaryData`: the elevator's `moved` flag, or a Haunted Bell's recharge.
-    Bell { moved: bool, recharge: Option<i32> },
+    Bell {
+        moved: bool,
+        recharge: Option<i32>,
+    },
 }
 
 /// `DeployerFakePlayer`'s state: what is in its hand, the block it is mining, the stall's timer.
@@ -116,7 +119,12 @@ pub(super) fn visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
         Kind::Deployer => deployer_visit(cx, actor, cell),
         Kind::Funnel { brass } => funnel(cx, actor, cell, brass),
         Kind::Roller => super::roller_actor::visit(cx, actor, cell),
-        Kind::Seat | Kind::Controls | Kind::Contact | Kind::Bell(_) | Kind::Campfire | Kind::Dispenser { .. } => {
+        Kind::Seat
+        | Kind::Controls
+        | Kind::Contact
+        | Kind::Bell(_)
+        | Kind::Campfire
+        | Kind::Dispenser { .. } => {
             super::actor_more::visit(cx, actor, cell);
         }
     }
@@ -128,7 +136,12 @@ pub(super) fn tick(cx: &mut Cx<'_>, actor: &mut Actor) {
         Kind::Drill | Kind::Saw | Kind::Plough | Kind::Roller => breaker_tick(cx, actor),
         Kind::Deployer => deployer_tick(cx, actor),
         Kind::Harvester | Kind::Funnel { .. } => {}
-        Kind::Seat | Kind::Controls | Kind::Contact | Kind::Bell(_) | Kind::Campfire | Kind::Dispenser { .. } => super::actor_more::tick(cx, actor),
+        Kind::Seat
+        | Kind::Controls
+        | Kind::Contact
+        | Kind::Bell(_)
+        | Kind::Campfire
+        | Kind::Dispenser { .. } => super::actor_more::tick(cx, actor),
     }
 }
 
@@ -143,7 +156,12 @@ pub(super) fn stop(cx: &mut Cx<'_>, actor: &mut Actor) {
         Kind::Drill | Kind::Saw | Kind::Plough | Kind::Roller => cancel_stall(cx, actor),
         Kind::Deployer => deployer_stop(cx, actor),
         Kind::Harvester | Kind::Funnel { .. } => {}
-        Kind::Seat | Kind::Controls | Kind::Contact | Kind::Bell(_) | Kind::Campfire | Kind::Dispenser { .. } => super::actor_more::stop(cx, actor),
+        Kind::Seat
+        | Kind::Controls
+        | Kind::Contact
+        | Kind::Bell(_)
+        | Kind::Campfire
+        | Kind::Dispenser { .. } => super::actor_more::stop(cx, actor),
     }
 }
 
@@ -178,9 +196,13 @@ pub(super) fn can_break(host: &dyn Host, kind: Kind, pos: Pos) -> bool {
         // `SawMovementBehaviour.canBreak`: `super.canBreak(..) && isSawable`.
         Kind::Saw => saw::sawable(host, &block),
         Kind::Roller => {
-            let portal_beside = Dir::ALL
-                .iter()
-                .any(|side| in_tag(host, &host.block(util::add(pos, side.normal())), "minecraft:portals"));
+            let portal_beside = Dir::ALL.iter().any(|side| {
+                in_tag(
+                    host,
+                    &host.block(util::add(pos, side.normal())),
+                    "minecraft:portals",
+                )
+            });
             !portal_beside && solid()
         }
         _ => false,
@@ -189,14 +211,21 @@ pub(super) fn can_break(host: &dyn Host, kind: Kind, pos: Pos) -> bool {
 
 fn target_of(host: &dyn Host, kind: Kind, pos: Pos) -> Target {
     let block = host.block(pos);
-    Target { hardness: drill_rules::hardness(&block), breakable: can_break(host, kind, pos) }
+    Target {
+        hardness: drill_rules::hardness(&block),
+        breakable: can_break(host, kind, pos),
+    }
 }
 
 /// `BlockBreakingMovementBehaviour.visitNewPosition`.
 fn breaker_visit(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
     let kind = actor.kind;
     // `!stateVisited.isRedstoneConductor`: a full block has nobody inside it.
-    let solid = cx.host.block_collision(pos).iter().any(|b| *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let solid = cx
+        .host
+        .block_collision(pos)
+        .iter()
+        .any(|b| *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     if !solid {
         damage_entities(cx, actor, pos);
     }
@@ -210,9 +239,13 @@ fn breaker_visit(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
 /// `SawMovementBehaviour.visitNewPosition`'s tail: a saw turned to face up or down lets go of its
 /// block.
 fn saw_visit(cx: &mut Cx<'_>, actor: &mut Actor) {
-    let Some(facing) = actor.state.dir("facing") else { return };
+    let Some(facing) = actor.state.dir("facing") else {
+        return;
+    };
     let turned = cx.rotated(facing.normal().map(f64::from));
-    if super::actor::nearest(turned).axis() == create_kinetics::Axis::Y && actor.breaker.breaking.is_some() {
+    if super::actor::nearest(turned).axis() == create_kinetics::Axis::Y
+        && actor.breaker.breaking.is_some()
+    {
         actor.breaker.breaking = None;
         actor.ctx.stall = false;
     }
@@ -248,18 +281,21 @@ fn breaker_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
     let kind = actor.kind;
     let step = {
         let host: &dyn Host = &*cx.host;
-        actor.breaker.tick_breaker(
-            &mut actor.ctx,
-            speed,
-            &|p| target_of(host, kind, p),
-            &|p| rules::is_falling(&host.block(p)),
-        )
+        actor
+            .breaker
+            .tick_breaker(&mut actor.ctx, speed, &|p| target_of(host, kind, p), &|p| {
+                rules::is_falling(&host.block(p))
+            })
     };
     match step {
         rules::Step::Idle => {}
         rules::Step::Cleared(pos) => cx.host.set_break_progress(actor.id, pos, -1),
         rules::Step::Cracking { pos, stage } => cx.host.set_break_progress(actor.id, pos, stage),
-        rules::Step::Broken { cleared, pos, original } => {
+        rules::Step::Broken {
+            cleared,
+            pos,
+            original,
+        } => {
             cx.host.set_break_progress(actor.id, cleared, -1);
             let broken = host_block(cx, pos);
             // `shouldDestroyStartBlock`: always, as the Saw's dynamic trees are another mod's.
@@ -309,7 +345,10 @@ fn on_block_broken(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos, broken: &str) {
             // further it was from the actor.
             let centre = util::centre(at);
             let distance = ctx.position.map_or(1.0, |p| {
-                ((centre[0] - p[0]).powi(2) + (centre[1] - p[1]).powi(2) + (centre[2] - p[2]).powi(2)).sqrt()
+                ((centre[0] - p[0]).powi(2)
+                    + (centre[1] - p[1]).powi(2)
+                    + (centre[2] - p[2]).powi(2))
+                .sqrt()
             });
             let motion = ctx.relative_motion.map(|c| c * (distance / 20.0));
             util::spawn_item(host, centre, &rest, motion, 0);
@@ -322,8 +361,16 @@ fn on_block_broken(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos, broken: &str) {
     }
     if actor.kind == Kind::Plough && plough::drops_with_shovel(broken) {
         // `PloughMovementBehaviour.onBlockBroken`: snow's drops, rolled for an iron shovel.
-        let shovel = ItemStack { item: "minecraft:iron_shovel".into(), count: 1, damage: 0, extra: None };
-        let drops = cx.host.destroy_block(pos, Some(&shovel), true).unwrap_or_default();
+        let shovel = ItemStack {
+            item: "minecraft:iron_shovel".into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
+        let drops = cx
+            .host
+            .destroy_block(pos, Some(&shovel), true)
+            .unwrap_or_default();
         for stack in drops {
             cx.collect_or_drop(&actor.ctx, stack);
         }
@@ -341,20 +388,31 @@ pub(super) fn damage_entities(cx: &mut Cx<'_>, actor: &Actor, pos: Pos) {
         _ => None,
     };
     // The Plough only throws (`throwsEntities`); the others both hurt and throw.
-    let throws = matches!(actor.kind, Kind::Drill | Kind::Saw | Kind::Roller | Kind::Plough);
+    let throws = matches!(
+        actor.kind,
+        Kind::Drill | Kind::Saw | Kind::Roller | Kind::Plough
+    );
     let host = &mut *cx.host;
     let dimension = host.dimension();
     let [x, y, z] = pos.map(f64::from);
     let motion = actor.ctx.relative_motion;
     let speed = (motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]).sqrt();
     let damage = (6.0 * speed.powf(0.4) + 1.0).clamp(2.0, 10.0) as f32;
-    for id in host.entities_in(dimension, [x - 1.0, y - 3.0, z - 1.0], [x + 2.0, y + 1.0, z + 2.0]) {
-        let Some(entity) = host.entity(id) else { continue };
+    for id in host.entities_in(
+        dimension,
+        [x - 1.0, y - 3.0, z - 1.0],
+        [x + 2.0, y + 1.0, z + 2.0],
+    ) {
+        let Some(entity) = host.entity(id) else {
+            continue;
+        };
         let kind = host.entity_kind(entity).unwrap_or_default();
         if kind == "minecraft:item" || kind == "minecraft:marker" {
             continue;
         }
-        let Some(bounds) = host.entity_bounding_box(entity) else { continue };
+        let Some(bounds) = host.entity_bounding_box(entity) else {
+            continue;
+        };
         if !(bounds[0][0] < x + 1.0
             && bounds[1][0] > x
             && bounds[0][1] < y + 1.0
@@ -376,7 +434,10 @@ pub(super) fn damage_entities(cx: &mut Cx<'_>, actor: &Actor, pos: Pos) {
                 boost = boost.map(|c| c - c / length * (length - 4.0));
             }
             let have = host.entity_velocity(entity).unwrap_or([0.0; 3]);
-            host.entity_set_velocity(entity, [have[0] + boost[0], have[1] + boost[1], have[2] + boost[2]]);
+            host.entity_set_velocity(
+                entity,
+                [have[0] + boost[0], have[1] + boost[1], have[2] + boost[2]],
+            );
         }
     }
 }
@@ -393,16 +454,33 @@ fn plough_till(cx: &mut Cx<'_>, _actor: &Actor, pos: Pos) {
     let under = below(pos);
     let air_above = drill_rules::is_air(&host.block(pos));
     let block = host.block(under);
-    let Some(tilled) = plough::till(&block, air_above) else { return };
+    let Some(tilled) = plough::till(&block, air_above) else {
+        return;
+    };
     let new_state = State::new(tilled.block);
     // A tilled block keeps nothing of the old one; farmland starts dry (`moisture` 0).
-    let new_state = if tilled.block == "minecraft:farmland" { new_state.with("moisture", "0") } else { new_state };
+    let new_state = if tilled.block == "minecraft:farmland" {
+        new_state.with("moisture", "0")
+    } else {
+        new_state
+    };
     if !engine::place_state(host, under, &new_state) {
         return;
     }
-    host.play_sound("minecraft:item.hoe.till", util::centre(under), BLOCKS, 1.0, 1.0);
+    host.play_sound(
+        "minecraft:item.hoe.till",
+        util::centre(under),
+        BLOCKS,
+        1.0,
+        1.0,
+    );
     if let Some(item) = tilled.drops {
-        let stack = ItemStack { item: item.into(), count: 1, damage: 0, extra: None };
+        let stack = ItemStack {
+            item: item.into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
         util::spawn_item(host, util::centre(pos), &stack, [0.0; 3], 10);
     }
 }
@@ -421,11 +499,22 @@ fn harvest(cx: &mut Cx<'_>, actor: &mut Actor, pos: Pos) {
         leaves: in_tag(&*cx.host, &state.name, "minecraft:leaves"),
         cane_variant: in_tag(&*cx.host, &state.name, "create:sugar_cane_variants"),
     };
-    let Reap::Cut { shears, cuttable, .. } = harvester::assess(DEFAULTS, &plant, air, non_harvestable) else {
+    let Reap::Cut {
+        shears, cuttable, ..
+    } = harvester::assess(DEFAULTS, &plant, air, non_harvestable)
+    else {
         return;
     };
-    let tool = shears.then(|| ItemStack { item: "minecraft:shears".into(), count: 1, damage: 0, extra: None });
-    let drops = cx.host.destroy_block(pos, tool.as_ref(), true).unwrap_or_default();
+    let tool = shears.then(|| ItemStack {
+        item: "minecraft:shears".into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    });
+    let drops = cx
+        .host
+        .destroy_block(pos, tool.as_ref(), true)
+        .unwrap_or_default();
     // `harvesterReplants`: one of the seed it drops stays in the ground.
     let seed = harvester::block_item(&state.name).to_owned();
     let mut seed_subtracted = cuttable;
@@ -474,7 +563,9 @@ pub(super) fn write_hand(data: &mut Compound, items: &Items) {
         .enumerate()
         .filter_map(|(slot, stack)| {
             let stack = stack.as_ref()?;
-            let Tag::Compound(mut tag) = util::stack_tag(stack) else { return None };
+            let Tag::Compound(mut tag) = util::stack_tag(stack) else {
+                return None;
+            };
             tag.insert(SLOT.into(), Tag::Byte(slot as i8));
             Some(Tag::Compound(tag))
         })
@@ -482,17 +573,28 @@ pub(super) fn write_hand(data: &mut Compound, items: &Items) {
     data.insert("Items".into(), Tag::List(list));
     data.insert(
         "HeldItem".into(),
-        items.first().cloned().flatten().map_or_else(|| Tag::Compound(Compound::new()), |s| util::stack_tag(&s)),
+        items
+            .first()
+            .cloned()
+            .flatten()
+            .map_or_else(|| Tag::Compound(Compound::new()), |s| util::stack_tag(&s)),
     );
 }
 
 fn hand_mut(actor: &mut Actor) -> &mut Hand {
     if !matches!(actor.extra, Extra::Deployer(_)) {
-        actor.extra = Extra::Deployer(Box::new(Hand { items: hand_of(&actor.data), crack: None, timer: 0, print: None }));
+        actor.extra = Extra::Deployer(Box::new(Hand {
+            items: hand_of(&actor.data),
+            crack: None,
+            timer: 0,
+            print: None,
+        }));
     }
     match &mut actor.extra {
         Extra::Deployer(hand) => hand,
-        Extra::None | Extra::Contact(_) | Extra::Bell { .. } => unreachable!("the hand was just made"),
+        Extra::None | Extra::Contact(_) | Extra::Bell { .. } => {
+            unreachable!("the hand was just made")
+        }
     }
 }
 
@@ -514,7 +616,11 @@ fn virtual_deployer(cell: Pos, facing: Dir) -> Pos {
 fn grab(cx: &mut Cx<'_>, actor: &mut Actor) {
     let filter = chute_inv::filter_of(&actor.data);
     // `AllItems.SCHEMATIC.isIn(filter.item())`: the filter slot holds a printer's Schematic, not a stack to fetch.
-    if filter.item.as_ref().is_some_and(|item| &*item.item == schematic_item::SCHEMATIC) {
+    if filter
+        .item
+        .as_ref()
+        .is_some_and(|item| &*item.item == schematic_item::SCHEMATIC)
+    {
         return;
     }
     let hand = hand_mut(actor);
@@ -541,7 +647,12 @@ fn dispose_excess(cx: &mut Cx<'_>, actor: &mut Actor) {
         }
     }
     // A held item the filter no longer passes is sent back too.
-    let passes = hand.items.first().cloned().flatten().is_none_or(|held| filter.test(&*cx.host, &held));
+    let passes = hand
+        .items
+        .first()
+        .cloned()
+        .flatten()
+        .is_none_or(|held| filter.test(&*cx.host, &held));
     if !passes && let Some(stack) = hand.items[0].take() {
         cx.collect_or_drop(&ctx, stack);
     }
@@ -549,11 +660,17 @@ fn dispose_excess(cx: &mut Cx<'_>, actor: &mut Actor) {
 
 /// `DeployerHandler.activate` on the visited cell, as the stationary Deployer does it.
 fn activate(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
-    if let Some(data) = chute_inv::filter_of(&actor.data).item.as_ref().and_then(schematic_item::data_of) {
+    if let Some(data) = chute_inv::filter_of(&actor.data)
+        .item
+        .as_ref()
+        .and_then(schematic_item::data_of)
+    {
         print_schematic(cx, actor, cell, &data);
         return;
     }
-    let Some(facing) = actor.state.dir("facing") else { return };
+    let Some(facing) = actor.state.dir("facing") else {
+        return;
+    };
     // The facing turned by the structure, to the nearest block direction.
     let turned = super::actor::nearest(cx.rotated(facing.normal().map(f64::from)));
     let mode = mode_of(actor);
@@ -573,19 +690,35 @@ fn print_schematic(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, data: &schemat
         return;
     }
     // `SchematicInstances.get`: the blocks of the file, laid out about the anchor.
-    let key = format!("{}|{}|{}", data.file, data.rotation.name(), data.mirror.name());
+    let key = format!(
+        "{}|{}|{}",
+        data.file,
+        data.rotation.name(),
+        data.mirror.name()
+    );
     let hand = hand_mut(actor);
     if hand.print.as_ref().is_none_or(|(have, _)| *have != key) {
-        let Ok(template) = schematic_files::load(&*cx.host, &data.file) else { return };
+        let Ok(template) = schematic_files::load(&*cx.host, &data.file) else {
+            return;
+        };
         if template.size == [0, 0, 0] {
             return;
         }
         hand.print = Some((key, Layout::new(&template, data.rotation, data.mirror)));
     }
-    let Some((_, layout)) = &hand.print else { return };
+    let Some((_, layout)) = &hand.print else {
+        return;
+    };
     let host: &dyn Host = &*cx.host;
     let item_exists = |item: &str| host.max_stack_size(item).is_some();
-    let Some(print) = deployer_print::plan(layout, data.deployed, data.anchor, cell, &existing, &item_exists) else {
+    let Some(print) = deployer_print::plan(
+        layout,
+        data.deployed,
+        data.anchor,
+        cell,
+        &existing,
+        &item_exists,
+    ) else {
         return;
     };
     // Every item must be there before any is taken (the simulated pass, then the real one).
@@ -597,7 +730,12 @@ fn print_schematic(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, data: &schemat
     }
     for (item, count) in &print.items {
         let test = |stack: &ItemStack| &*stack.item == item.as_str();
-        cx.store.extract(&*cx.host, &test, i32::try_from(*count).unwrap_or(i32::MAX), true);
+        cx.store.extract(
+            &*cx.host,
+            &test,
+            i32::try_from(*count).unwrap_or(i32::MAX),
+            true,
+        );
     }
     schematic_world::place_schematic_block(cx.host, cell, &print.state, print.data.as_ref());
 }
@@ -605,7 +743,9 @@ fn print_schematic(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, data: &schemat
 /// `DeployerMovementBehaviour.visitNewPosition`.
 fn deployer_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
     grab(cx, actor);
-    let Some(facing) = actor.state.dir("facing") else { return };
+    let Some(facing) = actor.state.dir("facing") else {
+        return;
+    };
     let turned = super::actor::nearest(cx.rotated(facing.normal().map(f64::from)));
     let mode = mode_of(actor);
     {
@@ -694,7 +834,11 @@ fn funnel_extract(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, brass: bool) {
     let Some(at) = actor.ctx.position else { return };
     let facing = actor.state.dir("facing");
     // `entityPos = position`, a half block lower unless the funnel faces down.
-    let drop_at = if facing == Some(Dir::Down) { at } else { [at[0], at[1] - f64::from(0.5f32), at[2]] };
+    let drop_at = if facing == Some(Dir::Down) {
+        at
+    } else {
+        [at[0], at[1] - f64::from(0.5f32), at[2]]
+    };
     let drop_cell = drop_at.map(|c| c.floor() as i32);
     let dimension = host.dimension();
     let lo = drop_cell.map(f64::from);
@@ -706,10 +850,21 @@ fn funnel_extract(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, brass: bool) {
     let (count, up_to) = (filter.amount.count, filter.amount.up_to);
     let amount = if brass { count } else { 1 };
     let test = |stack: &ItemStack| filter.test(host, stack);
-    let Some(stack) = cx.store.extract(host, &test, amount.max(1), !up_to || !brass) else { return };
+    let Some(stack) = cx
+        .store
+        .extract(host, &test, amount.max(1), !up_to || !brass)
+    else {
+        return;
+    };
     let spawned = util::spawn_item(cx.host, drop_at, &stack, [0.0; 3], 5);
     if spawned.is_some() {
-        cx.host.play_sound("minecraft:entity.item.pickup", util::centre(cell), BLOCKS, 1.0 / 16.0, 0.1);
+        cx.host.play_sound(
+            "minecraft:entity.item.pickup",
+            util::centre(cell),
+            BLOCKS,
+            1.0 / 16.0,
+            0.1,
+        );
     }
 }
 

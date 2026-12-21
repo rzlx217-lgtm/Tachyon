@@ -27,7 +27,12 @@ pub fn compare_handles(a: Vec3, b: Vec3) -> bool {
 
 /// `TrackBlockEntityTilt.getYOffsetForAxisEnd(end)`: `tilted` is `smoothingAngle.isPresent()`, `previous` the handles
 /// `captureSmoothingHandles` kept (start and first smoothing value of each curve) from before a curve was removed.
-pub fn y_offset_for_axis_end(tilted: bool, curves: &[BezierConnection], previous: &[(Vec3, i32)], end: Vec3) -> i32 {
+pub fn y_offset_for_axis_end(
+    tilted: bool,
+    curves: &[BezierConnection],
+    previous: &[(Vec3, i32)],
+    end: Vec3,
+) -> i32 {
     if !tilted {
         return 0;
     }
@@ -46,7 +51,10 @@ pub fn y_offset_for_axis_end(tilted: bool, curves: &[BezierConnection], previous
 
 /// `captureSmoothingHandles`: each curve's first start and first smoothing value (0 without any).
 pub fn capture_handles(curves: &[BezierConnection]) -> Vec<(Vec3, i32)> {
-    curves.iter().map(|bc| (bc.starts[0], bc.smoothing.map_or(0, |s| s[0]))).collect()
+    curves
+        .iter()
+        .map(|bc| (bc.starts[0], bc.smoothing.map_or(0, |s| s[0])))
+        .collect()
 }
 
 /// What `tryApplySmoothing` made: the angle (`smoothingAngle`, degrees, negative when flipped) and the two curves it changed, the
@@ -58,8 +66,21 @@ pub struct Smoothed {
 }
 
 /// The same curve with other starts, axes and smoothing (the runtime is worked out again).
-fn rebuilt(bc: &BezierConnection, starts: [Vec3; 2], axes: [Vec3; 2], smoothing: Option<[i32; 2]>) -> BezierConnection {
-    let mut out = BezierConnection::new(bc.be_positions, starts, axes, bc.normals, bc.primary, bc.has_girder, bc.material.clone());
+fn rebuilt(
+    bc: &BezierConnection,
+    starts: [Vec3; 2],
+    axes: [Vec3; 2],
+    smoothing: Option<[i32; 2]>,
+) -> BezierConnection {
+    let mut out = BezierConnection::new(
+        bc.be_positions,
+        starts,
+        axes,
+        bc.normals,
+        bc.primary,
+        bc.has_girder,
+        bc.material.clone(),
+    );
     out.smoothing = smoothing;
     out
 }
@@ -69,7 +90,11 @@ fn rebuilt(bc: &BezierConnection, starts: [Vec3; 2], axes: [Vec3; 2], smoothing:
 ///
 /// `None` when the block isn't a flat run of one axis with exactly two curves that go opposite ways, one falling and one climbing
 /// away from it.
-pub fn try_apply_smoothing(axes: &[Vec3], bound: bool, connections: &[BezierConnection]) -> Option<Smoothed> {
+pub fn try_apply_smoothing(
+    axes: &[Vec3],
+    bound: bool,
+    connections: &[BezierConnection],
+) -> Option<Smoothed> {
     if axes.len() != 1 || axes[0][1] != 0.0 || bound {
         return None;
     }
@@ -106,7 +131,11 @@ pub fn try_apply_smoothing(axes: &[Vec3], bound: bool, connections: &[BezierConn
 
     let h_distance = low.length() + high.length();
     let base_axis = low.axes[0];
-    let base_axis_length = if base_axis[0] != 0.0 && base_axis[2] != 0.0 { std::f64::consts::SQRT_2 } else { 1.0 };
+    let base_axis_length = if base_axis[0] != 0.0 && base_axis[2] != 0.0 {
+        std::f64::consts::SQRT_2
+    } else {
+        1.0
+    };
     let v_distance = highest[1] - lowest[1];
     let m = v_distance / h_distance;
 
@@ -116,7 +145,10 @@ pub fn try_apply_smoothing(axes: &[Vec3], bound: bool, connections: &[BezierConn
 
     let param = ((m * base_axis_length * 16.0) as i32).clamp(0, 15);
     let raised = scale(
-        normalize(add(normalize(diff), [0.0, m.clamp(0.0, 1.0 - f64::from(1.0_f32 / 512.0)), 0.0])),
+        normalize(add(
+            normalize(diff),
+            [0.0, m.clamp(0.0, 1.0 - f64::from(1.0_f32 / 512.0)), 0.0],
+        )),
         base_axis_length,
     );
     let raised_start = add(low_starts[0], raised);
@@ -129,10 +161,16 @@ pub fn try_apply_smoothing(axes: &[Vec3], bound: bool, connections: &[BezierConn
         let apply = if is_first { 0 } else { param };
         let smoothing = Some([apply, bc.smoothing.map_or(0, |s| s[1])]);
         let mut axes = bc.axes;
-        axes[0] = normalize(add(axes[0], [0.0, (if is_first { 1.0 } else { -1.0 }) * -m, 0.0]));
+        axes[0] = normalize(add(
+            axes[0],
+            [0.0, (if is_first { 1.0 } else { -1.0 }) * -m, 0.0],
+        ));
         rebuilt(bc, starts, axes, smoothing)
     };
-    Some(Smoothed { angle, curves: [make(low, true), make(high, false)] })
+    Some(Smoothed {
+        angle,
+        curves: [make(low, true), make(high, false)],
+    })
 }
 
 /// `restoreToOriginalCurve`: the first end back to the grid node and flat, no smoothing at it (none at all once both are 0).
@@ -243,9 +281,18 @@ mod tests {
         let param = high.smoothing.expect("smoothing")[0];
         assert!((1..=15).contains(&param), "{param}");
         // The angle is the slope's: 2 up over the two curves' length, about 7 degrees; it points one way for east.
-        assert!(smoothed.angle.abs() > 3.0 && smoothed.angle.abs() < 12.0, "{}", smoothed.angle);
+        assert!(
+            smoothed.angle.abs() > 3.0 && smoothed.angle.abs() < 12.0,
+            "{}",
+            smoothed.angle
+        );
         // The axes lean with the slope: the low one down, the high one up.
-        assert!(low.axes[0][1] < 0.0 && high.axes[0][1] > 0.0, "{:?} {:?}", low.axes[0], high.axes[0]);
+        assert!(
+            low.axes[0][1] < 0.0 && high.axes[0][1] > 0.0,
+            "{:?} {:?}",
+            low.axes[0],
+            high.axes[0]
+        );
     }
 
     #[test]
@@ -283,13 +330,26 @@ mod tests {
         let param = high.smoothing.unwrap()[0];
         assert_eq!(high.y_offset_at([1.0, 64.0, 0.5]), param);
         assert_eq!(high.y_offset_at(high.starts[1]), 0);
-        assert_eq!(slope()[0].y_offset_at([1.0, 64.0, 0.5]), 0, "a curve without smoothing never offsets");
+        assert_eq!(
+            slope()[0].y_offset_at([1.0, 64.0, 0.5]),
+            0,
+            "a curve without smoothing never offsets"
+        );
         // The block answers for an end through its curves, and from what it kept once the curve is gone.
         let curves = smoothed.curves.to_vec();
-        assert_eq!(y_offset_for_axis_end(true, &curves, &[], [1.0, 64.0, 0.5]), param);
-        assert_eq!(y_offset_for_axis_end(false, &curves, &[], [1.0, 64.0, 0.5]), 0);
+        assert_eq!(
+            y_offset_for_axis_end(true, &curves, &[], [1.0, 64.0, 0.5]),
+            param
+        );
+        assert_eq!(
+            y_offset_for_axis_end(false, &curves, &[], [1.0, 64.0, 0.5]),
+            0
+        );
         let kept = capture_handles(&curves);
-        assert_eq!(y_offset_for_axis_end(true, &[], &kept, [1.0, 64.0, 0.5]), param);
+        assert_eq!(
+            y_offset_for_axis_end(true, &[], &kept, [1.0, 64.0, 0.5]),
+            param
+        );
         assert_eq!(y_offset_for_axis_end(true, &[], &[], [1.0, 64.0, 0.5]), 0);
     }
 
@@ -330,13 +390,25 @@ mod tests {
         let ahead = tilt_point([1.0, 0.25, 0.5], TrackShape::Xo, angle);
         let behind = tilt_point([0.0, 0.25, 0.5], TrackShape::Xo, angle);
         assert!(close(behind, [0.0, 0.25, 0.5]), "{behind:?}");
-        assert!((ahead[1] - (0.25 + angle.to_radians().sin())).abs() < 1e-9, "{ahead:?}");
-        assert!((ahead[0] - angle.to_radians().cos()).abs() < 1e-9 && (ahead[2] - 0.5).abs() < 1e-9, "{ahead:?}");
+        assert!(
+            (ahead[1] - (0.25 + angle.to_radians().sin())).abs() < 1e-9,
+            "{ahead:?}"
+        );
+        assert!(
+            (ahead[0] - angle.to_radians().cos()).abs() < 1e-9 && (ahead[2] - 0.5).abs() < 1e-9,
+            "{ahead:?}"
+        );
         // A negative angle tips it the other way: the same lift, mirrored about the block's middle.
         let flipped = tilt_point([1.0, 0.25, 0.5], TrackShape::Xo, -angle);
-        assert!((flipped[1] - ahead[1]).abs() < 1e-9 && (flipped[0] - (1.0 - ahead[0])).abs() < 1e-9, "{flipped:?}");
+        assert!(
+            (flipped[1] - ahead[1]).abs() < 1e-9 && (flipped[0] - (1.0 - ahead[0])).abs() < 1e-9,
+            "{flipped:?}"
+        );
         // Along z (turned a quarter) the lift is along z instead.
         let along_z = tilt_point([0.5, 0.25, 1.0], TrackShape::Zo, angle);
-        assert!((along_z[1] - ahead[1]).abs() < 1e-9 && (along_z[0] - 0.5).abs() < 1e-9, "{along_z:?}");
+        assert!(
+            (along_z[1] - ahead[1]).abs() < 1e-9 && (along_z[0] - 0.5).abs() < 1e-9,
+            "{along_z:?}"
+        );
     }
 }

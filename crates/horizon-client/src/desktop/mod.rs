@@ -125,7 +125,10 @@ fn game() -> i32 {
         jar.as_deref(),
     );
     let aero_jar = (home.ancestors().take(4))
-        .map(|d| d.join("cache").join(crate::tachyon::fetch::AERONAUTICS.file))
+        .map(|d| {
+            d.join("cache")
+                .join(crate::tachyon::fetch::AERONAUTICS.file)
+        })
         .find(|j| j.is_file());
     crate::tachyon::aeronautics_port::refresh_all(&home, aero_jar.as_deref());
     horizon_client::spans::startup::init(std::time::Instant::now());
@@ -152,7 +155,10 @@ fn game_resources() -> Option<PathBuf> {
         return Some(dir.into());
     }
     let beside = std::env::current_exe().ok()?.parent()?.join("resources");
-    beside.join("horizon-resources.json").is_file().then_some(beside)
+    beside
+        .join("horizon-resources.json")
+        .is_file()
+        .then_some(beside)
 }
 
 /// Imports `file` into the game folder `HORIZON_HOME`, saying how it went

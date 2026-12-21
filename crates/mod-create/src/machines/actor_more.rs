@@ -21,11 +21,13 @@
 //!   (`cow_spawn_egg` makes a `cow`). With a container in front the item goes into it; a full container is
 //!   not told from none, so the item is thrown out then (Create leaves it in the dispenser).
 
+use crate::compat::{
+    Compound, Hooks, Host, ItemStack, ParticleOptions, ParticleType, RandomSource, Tag,
+};
 use create_kinetics::rules::actor::Kind;
 use create_kinetics::rules::actor_misc::{self as misc, BellKind, Rng};
 use create_kinetics::rules::redstone_contact as rules;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, ParticleOptions, ParticleType, RandomSource, Tag};
 
 use super::actor::{Actor, Cx};
 use super::actor_tools::Extra;
@@ -58,12 +60,17 @@ struct Dice<'a>(&'a mut dyn Host);
 impl Rng for Dice<'_> {
     fn unit(&mut self) -> f64 {
         let dimension = self.0.dimension();
-        self.0.level_random(dimension).map_or(0.5, |random| f64::from(random.next_float()))
+        self.0
+            .level_random(dimension)
+            .map_or(0.5, |random| f64::from(random.next_float()))
     }
 
     fn int(&mut self, bound: i32) -> i32 {
         let dimension = self.0.dimension();
-        self.0.level_random(dimension).and_then(|random| random.next_int_bound(bound).ok()).unwrap_or(0)
+        self.0
+            .level_random(dimension)
+            .and_then(|random| random.next_int_bound(bound).ok())
+            .unwrap_or(0)
     }
 }
 
@@ -94,12 +101,18 @@ pub(super) fn tick(cx: &mut Cx<'_>, actor: &mut Actor) {
     match actor.kind {
         Kind::Bell(BellKind::Haunted) => {
             let recharge = recharge_of(actor);
-            actor.extra = Extra::Bell { moved: false, recharge: Some(misc::haunted_tick(recharge)) };
+            actor.extra = Extra::Bell {
+                moved: false,
+                recharge: Some(misc::haunted_tick(recharge)),
+            };
         }
         Kind::Bell(kind) => {
             let moved = matches!(actor.extra, Extra::Bell { moved: true, .. });
             let (moved, rings) = misc::bell_tick(moved, cx.elevator_arrived);
-            actor.extra = Extra::Bell { moved, recharge: None };
+            actor.extra = Extra::Bell {
+                moved,
+                recharge: None,
+            };
             if rings {
                 ring(cx, actor, kind);
             }
@@ -141,8 +154,17 @@ pub(super) fn stop(cx: &mut Cx<'_>, actor: &mut Actor) {
                 // `writeExtraData`.
                 let recharge = recharge_of(actor);
                 let local = actor.local;
-                if let Some(block) = cx.store.moving_mut().blocks.iter_mut().find(|b| b.local == local) {
-                    block.data.get_or_insert_with(Compound::new).insert("Recharge".into(), Tag::Int(recharge));
+                if let Some(block) = cx
+                    .store
+                    .moving_mut()
+                    .blocks
+                    .iter_mut()
+                    .find(|b| b.local == local)
+                {
+                    block
+                        .data
+                        .get_or_insert_with(Compound::new)
+                        .insert("Recharge".into(), Tag::Int(recharge));
                 }
                 actor.data.insert("Recharge".into(), Tag::Int(recharge));
             }
@@ -156,13 +178,19 @@ pub(super) fn stop(cx: &mut Cx<'_>, actor: &mut Actor) {
 
 /// `ContactMovementBehaviour.visitNewPosition`.
 fn contact_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
-    let Some(facing) = actor.state.dir("facing") else { return };
+    let Some(facing) = actor.state.dir("facing") else {
+        return;
+    };
     let own = super::actor::nearest(cx.rotated(facing.normal().map(f64::from)));
     let visited = {
         let host: &dyn Host = &*cx.host;
         let block = host.block(cell);
         let is_contact = block == rules::ID || block == rules::ELEVATOR_ID;
-        if is_contact { util::facing(host, cell, "facing").map(|f| (block == rules::ID, f)) } else { None }
+        if is_contact {
+            util::facing(host, cell, "facing").map(|f| (block == rules::ID, f))
+        } else {
+            None
+        }
     };
     let level = signal::host_level(&*cx.host);
     let result = rules::visit(actor.ctx.first_movement, last_of(actor), cell, own, visited);
@@ -179,7 +207,9 @@ fn contact_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos) {
 
 /// `BellMovementBehaviour.playSound`: at the block position the actor is at.
 fn ring(cx: &mut Cx<'_>, actor: &Actor, kind: BellKind) {
-    let Some(position) = actor.ctx.position else { return };
+    let Some(position) = actor.ctx.position else {
+        return;
+    };
     let cell = create_kinetics::rules::actor::floor(position);
     play(cx.host, misc::bell_sound(kind), util::centre(cell));
 }
@@ -187,7 +217,10 @@ fn ring(cx: &mut Cx<'_>, actor: &Actor, kind: BellKind) {
 /// `HauntedBellMovementBehaviour.getRecharge`: the saved `Recharge` until the behaviour has its own.
 fn recharge_of(actor: &Actor) -> i32 {
     match actor.extra {
-        Extra::Bell { recharge: Some(recharge), .. } => recharge,
+        Extra::Bell {
+            recharge: Some(recharge),
+            ..
+        } => recharge,
         _ => crate::int(&actor.data, "Recharge"),
     }
 }
@@ -195,7 +228,10 @@ fn recharge_of(actor: &Actor) -> i32 {
 /// `HauntedBellMovementBehaviour.visitNewPosition`: when recharged, it pulses (not drawn), recharges and rings.
 fn haunted_visit(cx: &mut Cx<'_>, actor: &mut Actor) {
     if let Some(next) = misc::haunted_visit(recharge_of(actor)) {
-        actor.extra = Extra::Bell { moved: false, recharge: Some(next) };
+        actor.extra = Extra::Bell {
+            moved: false,
+            recharge: Some(next),
+        };
         ring(cx, actor, BellKind::Haunted);
     }
 }
@@ -204,7 +240,9 @@ fn haunted_visit(cx: &mut Cx<'_>, actor: &mut Actor) {
 
 /// `CampfireMovementBehaviour.tick`.
 fn campfire_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
-    let Some(position) = actor.ctx.position else { return };
+    let Some(position) = actor.ctx.position else {
+        return;
+    };
     let puffs = misc::campfire_smoke(
         actor.state.flag("lit"),
         actor.ctx.disabled,
@@ -213,9 +251,20 @@ fn campfire_tick(cx: &mut Cx<'_>, actor: &mut Actor) {
         &mut Dice(cx.host),
     );
     for puff in puffs {
-        let ty = if puff.signal { ParticleType::CampfireSignalSmoke } else { ParticleType::CampfireCosySmoke };
+        let ty = if puff.signal {
+            ParticleType::CampfireSignalSmoke
+        } else {
+            ParticleType::CampfireCosySmoke
+        };
         // A `count` of 0 sends the spread as the velocity and the speed as its scale.
-        cx.host.send_particles(&ParticleOptions::simple(ty), None, puff.at, misc::SMOKE_MOTION, 1.0, 0);
+        cx.host.send_particles(
+            &ParticleOptions::simple(ty),
+            None,
+            puff.at,
+            misc::SMOKE_MOTION,
+            1.0,
+            0,
+        );
     }
 }
 
@@ -235,7 +284,9 @@ fn read_slots(data: Option<&Compound>) -> Vec<Option<ItemStack>> {
     let mut slots: Vec<Option<ItemStack>> = vec![None; misc::DISPENSER_SLOTS];
     if let Some(Tag::List(list)) = data.and_then(|d| util::get(d, "Items")) {
         for entry in list {
-            let (Some(index), Some(stack)) = (slot_index(entry), util::stack_of(entry)) else { continue };
+            let (Some(index), Some(stack)) = (slot_index(entry), util::stack_of(entry)) else {
+                continue;
+            };
             if index < slots.len() && stack.count > 0 {
                 slots[index] = Some(stack);
             }
@@ -247,8 +298,12 @@ fn read_slots(data: Option<&Compound>) -> Vec<Option<ItemStack>> {
 fn write_slots(data: &mut Compound, slots: &[Option<ItemStack>]) {
     let mut entries = Vec::new();
     for (index, stack) in slots.iter().enumerate() {
-        let Some(stack) = stack.as_ref().filter(|s| s.count > 0) else { continue };
-        let Tag::Compound(mut tag) = util::stack_tag(stack) else { continue };
+        let Some(stack) = stack.as_ref().filter(|s| s.count > 0) else {
+            continue;
+        };
+        let Tag::Compound(mut tag) = util::stack_tag(stack) else {
+            continue;
+        };
         tag.insert("Slot".into(), Tag::Byte(index as i8));
         entries.push(Tag::Compound(tag));
     }
@@ -256,7 +311,13 @@ fn write_slots(data: &mut Compound, slots: &[Option<ItemStack>]) {
 }
 
 fn write_back(cx: &mut Cx<'_>, local: Pos, slots: &[Option<ItemStack>]) {
-    if let Some(block) = cx.store.moving_mut().blocks.iter_mut().find(|b| b.local == local) {
+    if let Some(block) = cx
+        .store
+        .moving_mut()
+        .blocks
+        .iter_mut()
+        .find(|b| b.local == local)
+    {
         write_slots(block.data.get_or_insert_with(Compound::new), slots);
     }
 }
@@ -268,18 +329,33 @@ fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
 
 /// `DropperMovementBehaviour.visitNewPosition`.
 fn dispense_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, dropper: bool) {
-    let Some(facing) = actor.state.dir("facing") else { return };
+    let Some(facing) = actor.state.dir("facing") else {
+        return;
+    };
     let local = actor.local;
-    let own = cx.store.moving_mut().blocks.iter().find(|b| b.local == local).and_then(|b| b.data.clone());
+    let own = cx
+        .store
+        .moving_mut()
+        .blocks
+        .iter()
+        .find(|b| b.local == local)
+        .and_then(|b| b.data.clone());
     let mut slots = read_slots(own.as_ref());
     // `getSlot`: the filled slots, the nearly empty ones topped off from the whole structure.
     let mut filled = Vec::new();
     for index in 0..slots.len() {
-        let Some(stack) = slots[index].clone() else { continue };
+        let Some(stack) = slots[index].clone() else {
+            continue;
+        };
         let max = i32::try_from(cx.host.max_stack_size(&stack.item).unwrap_or(64)).unwrap_or(64);
-        if let Some(wanted) = misc::top_off_wanted(i32::try_from(stack.count).unwrap_or(i32::MAX), max) {
+        if let Some(wanted) =
+            misc::top_off_wanted(i32::try_from(stack.count).unwrap_or(i32::MAX), max)
+        {
             let like = stack.clone();
-            let Some(extra) = cx.store.extract(&*cx.host, &|other| same_item(&like, other), wanted, false) else {
+            let Some(extra) =
+                cx.store
+                    .extract(&*cx.host, &|other| same_item(&like, other), wanted, false)
+            else {
                 continue;
             };
             let mut topped = stack;
@@ -297,10 +373,16 @@ fn dispense_visit(cx: &mut Cx<'_>, actor: &mut Actor, cell: Pos, dropper: bool) 
     let normal = {
         let n = cx.rotated(facing.normal().map(f64::from));
         let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        if length < 1.0e-5 { [0.0; 3] } else { n.map(|c| c / length) }
+        if length < 1.0e-5 {
+            [0.0; 3]
+        } else {
+            n.map(|c| c / length)
+        }
     };
     // The behaviours take a copy and answer what is left.
-    let Some(stack) = slots[index].clone() else { return };
+    let Some(stack) = slots[index].clone() else {
+        return;
+    };
     let rest = dispense(cx, stack, cell, normal, actor.ctx.motion, dropper);
     slots[index] = Some(rest).filter(|s| s.count > 0);
     write_back(cx, local, &slots);
@@ -312,14 +394,23 @@ fn motion_tag(motion: [f64; 3]) -> Tag {
 
 /// `DefaultMountedDispenseBehavior.dispense` and the behaviours Create registers that are ported here: the
 /// stack that is left.
-fn dispense(cx: &mut Cx<'_>, mut stack: ItemStack, cell: Pos, normal: [f64; 3], motion: [f64; 3], dropper: bool) -> ItemStack {
+fn dispense(
+    cx: &mut Cx<'_>,
+    mut stack: ItemStack,
+    cell: Pos,
+    normal: [f64; 3],
+    motion: [f64; 3],
+    dropper: bool,
+) -> ItemStack {
     let dir: Dir = misc::closest(normal);
     let step = dir.normal();
     // A container in front takes one item as a hopper would (`HopperBlockEntity.addItem`).
     let target = [cell[0] + step[0], cell[1] + step[1], cell[2] + step[2]];
     let mut one = stack.clone();
     one.count = 1;
-    let rest = cx.host.insert_item(target, util::direction(dir.opposite()), one);
+    let rest = cx
+        .host
+        .insert_item(target, util::direction(dir.opposite()), one);
     if rest.is_none_or(|r| r.count == 0) {
         stack.count = stack.count.saturating_sub(1);
         return stack;
@@ -337,7 +428,11 @@ fn dispense(cx: &mut Cx<'_>, mut stack: ItemStack, cell: Pos, normal: [f64; 3], 
     } else if let Some(mob) = misc::egg_entity(&item).filter(|_| !dropper) {
         // `AllMountedDispenseItemBehaviors.SPAWN_EGG`: the mob appears at the bottom centre of the block.
         let egg = misc::spawn_egg_cell(cell, normal);
-        let at = [f64::from(egg[0]) + 0.5, f64::from(egg[1]), f64::from(egg[2]) + 0.5];
+        let at = [
+            f64::from(egg[0]) + 0.5,
+            f64::from(egg[1]),
+            f64::from(egg[2]) + 0.5,
+        ];
         let mut nbt = Compound::new();
         nbt.insert("Motion".into(), motion_tag(misc::spawn_egg_motion(motion)));
         cx.host.summon(&dimension, &mob, at, nbt);
@@ -352,6 +447,13 @@ fn dispense(cx: &mut Cx<'_>, mut stack: ItemStack, cell: Pos, normal: [f64; 3], 
     // `playSound` (levelEvent 1000) and `playAnimation` (2000, smoke towards the facing).
     play(cx.host, misc::DISPENSE_SOUND, centre);
     let front = [0, 1, 2].map(|a| centre[a] + f64::from(step[a]) * 0.6);
-    cx.host.send_particles(&ParticleOptions::simple(ParticleType::Smoke), None, front, [0.1, 0.1, 0.1], 0.02, 10);
+    cx.host.send_particles(
+        &ParticleOptions::simple(ParticleType::Smoke),
+        None,
+        front,
+        [0.1, 0.1, 0.1],
+        0.02,
+        10,
+    );
     stack
 }

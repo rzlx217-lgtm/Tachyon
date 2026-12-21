@@ -332,6 +332,10 @@ impl WorldDrawContext for GameWorldDrawContext<'_, '_> {
     fn usage(&self) -> WorldDrawUsage {
         self.game.native_world_draw_usage(&*self.surface)
     }
+    fn block_previews(&mut self, previews: &[BlockPreview]) -> Result<(), DrawError> {
+        self.game
+            .native_world_draw_block_previews(&mut *self.surface, previews)
+    }
     fn draw_model_instances(
         &mut self,
         model: ModelRef,

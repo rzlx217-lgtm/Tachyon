@@ -1,5 +1,7 @@
 //! Untextured, unlit geometry submitted for one world view.
 
+use crate::BlockState;
+
 /// Whether world geometry is hidden by nearer world surfaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -64,6 +66,31 @@ impl WorldQuad {
     }
 }
 
+/// One resource-pack block model placed in a custom world preview.
+#[derive(horizon_mod_api_macros::Wire, Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BlockPreview {
+    /// The resolved block and properties whose active resource-pack model is drawn.
+    pub state: BlockState,
+    /// World-space block position used for model variant selection.
+    pub position: [i32; 3],
+    /// Uniform scale about the centre of the block. Must be finite and positive.
+    pub scale: f32,
+    /// Multiplier applied to every model face, from zero to one.
+    pub alpha: f32,
+}
+impl BlockPreview {
+    /// Describe one resource-pack model copy for an atomic preview batch.
+    pub fn new(state: BlockState, position: [i32; 3], scale: f32, alpha: f32) -> Self {
+        Self {
+            state,
+            position,
+            scale,
+            alpha,
+        }
+    }
+}
+
 /// Why a whole geometry batch was refused; nothing from that batch was appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -75,6 +102,14 @@ pub enum DrawError {
     InvalidWidth,
     /// The batch would exceed this view's setup-time capacity.
     CapacityExceeded,
+    /// The requested block state has no usable baked model or atlas faces.
+    ModelUnavailable,
+    /// A preview scale is finite but not positive.
+    InvalidScale,
+    /// Preview alpha must be in the inclusive range from zero to one.
+    InvalidAlpha,
+    /// Pre-tessellated geometry must contain complete four-vertex quads.
+    InvalidVertexCount,
 }
 
 /// Where in the world's frame a stage's geometry is drawn: NeoForge 26.3's

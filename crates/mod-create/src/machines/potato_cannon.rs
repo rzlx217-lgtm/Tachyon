@@ -31,13 +31,13 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use create_kinetics::rules::backtank as tank;
-use create_kinetics::rules::potato_cannon::{self as rules, Type, Wear};
-use create_kinetics::rules::sandpaper::view_vector;
 use crate::compat::{
     Compound, Flow, HearsProjectileImpactsEvent, Hooks, Host, InventoryTickEvent, ItemStack,
     LevelTickPostEvent, ProjectileImpactEvent, RandomSource, Tag, UseItemEvent,
 };
+use create_kinetics::rules::backtank as tank;
+use create_kinetics::rules::potato_cannon::{self as rules, Type, Wear};
+use create_kinetics::rules::sandpaper::view_vector;
 
 use super::diving;
 use crate::util;
@@ -50,8 +50,9 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 #[derive(Clone)]
 struct Shot {
-    kind: usize,
-    owner: u32,
+    kind: &'static Type,
+    /// A mounted shot has no player owner and deals double damage.
+    owner: Option<u32>,
     born: i64,
     dimension: &'static str,
 }
@@ -72,14 +73,34 @@ fn is_cannon(stack: &ItemStack) -> bool {
     &*stack.item == rules::POTATO_CANNON
 }
 
-fn index_of(t: &Type) -> usize {
-    rules::TYPES.iter().position(|o| o.name == t.name).unwrap_or(0)
+pub(crate) fn clear_shots() {
+    lock(&SHOTS).clear();
+}
+
+fn projectile_nbt(stack: Compound, motion: [f64; 3]) -> Compound {
+    let mut nbt = Compound::new();
+    nbt.insert(
+        "Motion".into(),
+        Tag::List(motion.map(|v| Tag::Double(v.to_bits())).into()),
+    );
+    nbt.insert("Item".into(), Tag::Compound(stack));
+    nbt
 }
 
 /// A vector of length 1 at `angle` degrees round `axis`, perpendicular to it: the spray's direction.
 fn perpendicular(axis: [f64; 3], angle: f32) -> [f64; 3] {
-    let up = if axis[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let up = if axis[1].abs() > 0.99 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
     let norm = |v: [f64; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         [v[0] / l, v[1] / l, v[2] / l]
@@ -88,6 +109,86 @@ fn perpendicular(axis: [f64; 3], angle: f32) -> [f64; 3] {
     let up = norm(cross(right, axis));
     let (s, c) = f64::from(angle).to_radians().sin_cos();
     [0, 1, 2].map(|i| right[i] * c + up[i] * s)
+}
+
+/// Fire one mounted round. Publish the IDs to the same impact listener as the
+/// handheld cannon only after every projectile in the spray has spawned.
+pub fn fire_mounted_potato(
+    host: &mut dyn mod_api::ServerHost,
+    center: [f64; 3],
+    barrel: [f64; 3],
+    aim: [f64; 3],
+    mut ammo: Compound,
+) -> Option<i32> {
+    use crate::compat::Adapter;
+    use mod_api::HostTransaction;
+
+    let Tag::String(id) = ammo.get(&"id".into())? else {
+        return None;
+    };
+    let kind = rules::type_for(&id.to_string_lossy())?;
+    ammo.remove(&"Slot".into());
+    ammo.remove(&"Count".into());
+    ammo.insert("count".into(), Tag::Int(1));
+    let dimension = host.dimension();
+    let born = host.level(dimension)?.game_time(&*host)?;
+    let mut adapter = Adapter::Server(host);
+    let random = adapter.level_random(dimension);
+    let (angles, pitch) = if let Some(rng) = random {
+        let base = rng.next_float();
+        let jitter = if kind.split > 1 {
+            (0..kind.split)
+                .map(|_| rng.next_float())
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        (
+            rules::spray_angles(kind.split, base, &jitter),
+            rng.next_float(),
+        )
+    } else {
+        (rules::spray_angles(kind.split, 0.0, &[]), 0.5)
+    };
+    let motion = aim.map(|v| v * rules::muzzle_speed(kind));
+    let ids = host
+        .transaction(|host, _| {
+            (0..kind.split as usize)
+                .map(|i| {
+                    let mut velocity = motion;
+                    if let Some(angle) = angles.get(i) {
+                        // The mounted spray adds a fixed transverse speed.
+                        let offset = perpendicular(aim, *angle);
+                        for k in 0..3 {
+                            velocity[k] += offset[k] * rules::SPRAY_RADIUS;
+                        }
+                    }
+                    host.summon(
+                        dimension,
+                        "minecraft:snowball",
+                        barrel,
+                        projectile_nbt(ammo.clone(), velocity),
+                    )
+                    .ok_or(())
+                })
+                .collect::<Result<Vec<_>, ()>>()
+        })
+        .ok()?;
+    let shot = Shot {
+        kind,
+        owner: None,
+        born,
+        dimension,
+    };
+    lock(&SHOTS).extend(ids.into_iter().map(|id| (id, shot.clone())));
+    util::create_sound(
+        &mut Adapter::Server(host),
+        "fwoomp",
+        center,
+        1.0,
+        kind.sound_pitch + pitch * 0.2,
+    );
+    Some(kind.split)
 }
 
 impl Hooks for Cannon {
@@ -110,13 +211,27 @@ impl Hooks for Cannon {
         }
         // Ammunition: the off hand, then the inventory in order.
         let creative = player.game_mode == util::CREATIVE;
-        let mut slots: Vec<Option<String>> = vec![host.player_equipment(uuid, crate::compat::EquipmentSlot::OffHand).filter(|s| s.extra.is_none()).map(|s| s.item.to_string())];
-        slots.extend(host.player_stacks(uuid).unwrap_or_default().into_iter().map(|s| s.filter(|s| s.extra.is_none()).map(|s| s.item.to_string())));
+        let mut slots: Vec<Option<String>> = vec![
+            host.player_equipment(uuid, crate::compat::EquipmentSlot::OffHand)
+                .filter(|s| s.extra.is_none())
+                .map(|s| s.item.to_string()),
+        ];
+        slots.extend(
+            host.player_stacks(uuid)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| s.filter(|s| s.extra.is_none()).map(|s| s.item.to_string())),
+        );
         let ids: Vec<Option<&str>> = slots.iter().map(Option::as_deref).collect();
         let Some((_, kind)) = rules::find_ammo(&ids) else {
             return Flow::Continue;
         };
-        let item = kind.items.iter().find(|i| ids.iter().any(|s| *s == Some(**i))).copied().unwrap_or(kind.items[0]);
+        let item = kind
+            .items
+            .iter()
+            .find(|i| ids.iter().any(|s| *s == Some(**i)))
+            .copied()
+            .unwrap_or(kind.items[0]);
         if !creative && host.take_items(item, 1) == 0 {
             return Flow::Continue;
         }
@@ -124,7 +239,11 @@ impl Hooks for Cannon {
         // The projectile(s).
         let dimension = host.dimension();
         let look = view_vector(player.yaw, player.pitch);
-        let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
+        let eye = [
+            player.position[0],
+            player.position[1] + f64::from(player.eye_height),
+            player.position[2],
+        ];
         // A point ahead of the eye, a little to the right and low (`getGunBarrelVec(.75, -.15, 1.5)`).
         let right = [-look[2], 0.0, look[0]];
         let rl = (right[0] * right[0] + right[2] * right[2]).sqrt().max(1e-6);
@@ -136,7 +255,13 @@ impl Hooks for Cannon {
         let speed = rules::muzzle_speed(kind);
         let motion = look.map(|c| c * speed);
         let (base_roll, jitter, pitch_roll) = match host.level_random(dimension) {
-            Some(random) => (random.next_float(), (0..kind.split.max(1)).map(|_| random.next_float()).collect::<Vec<_>>(), random.next_float()),
+            Some(random) => (
+                random.next_float(),
+                (0..kind.split.max(1))
+                    .map(|_| random.next_float())
+                    .collect::<Vec<_>>(),
+                random.next_float(),
+            ),
             None => (0.0, vec![0.5; kind.split.max(1) as usize], 0.5),
         };
         let angles = rules::spray_angles(kind.split, base_roll, &jitter);
@@ -148,17 +273,29 @@ impl Hooks for Cannon {
                     m[k] += offset[k] * rules::SPRAY_RADIUS * speed;
                 }
             }
-            let mut nbt = Compound::new();
-            nbt.insert("Motion".into(), Tag::List(m.iter().map(|c| Tag::Double(c.to_bits())).collect()));
             let mut stack = Compound::new();
             stack.insert("id".into(), Tag::String(item.into()));
             stack.insert("count".into(), Tag::Int(1));
-            nbt.insert("Item".into(), Tag::Compound(stack));
+            let nbt = projectile_nbt(stack, m);
             if let Some(id) = host.summon(dimension, "minecraft:snowball", barrel, nbt) {
-                lock(&SHOTS).insert(id, Shot { kind: index_of(kind), owner: player.entity_id as u32, born: now, dimension });
+                lock(&SHOTS).insert(
+                    id,
+                    Shot {
+                        kind,
+                        owner: Some(player.entity_id as u32),
+                        born: now,
+                        dimension,
+                    },
+                );
             }
         }
-        util::create_sound(host, "fwoomp", barrel, 1.0, kind.sound_pitch + (pitch_roll - 0.5) / 4.0);
+        util::create_sound(
+            host,
+            "fwoomp",
+            barrel,
+            1.0,
+            kind.sound_pitch + (pitch_roll - 0.5) / 4.0,
+        );
 
         lock(&READY).insert(uuid, now + i64::from(kind.reload_ticks));
         // Wear, or a worn backtank's air.
@@ -178,21 +315,40 @@ impl Hooks for Cannon {
     }
 
     /// `PotatoProjectileEntity.onHitEntity` and `onHitBlock`: the shot lands.
-    fn projectile_impact(&self, host: &mut dyn Host, event: &mut ProjectileImpactEvent<'_>) -> Flow {
-        let Some(shot) = lock(&SHOTS).remove(&event.projectile) else {
-            return Flow::Continue;
-        };
-        let kind = &rules::TYPES[shot.kind];
-        let dimension = shot.dimension;
-        if let Some(target) = event.entity {
-            if target == shot.owner && shot.owner != 0 {
-                // It can't hit its owner: it flies on.
-                lock(&SHOTS).insert(event.projectile, shot);
+    fn projectile_impact(
+        &self,
+        host: &mut dyn Host,
+        event: &mut ProjectileImpactEvent<'_>,
+    ) -> Flow {
+        let shot = {
+            let mut shots = lock(&SHOTS);
+            let Some(shot) = shots.get(&event.projectile) else {
+                return Flow::Continue;
+            };
+            if shot.dimension != event.dimension || event.kind != "minecraft:snowball" {
+                return Flow::Continue;
+            }
+            if shot
+                .owner
+                .is_some_and(|id| id != 0 && event.entity == Some(id))
+            {
                 return Flow::Cancel;
             }
-            let attacker = (shot.owner != 0).then_some(shot.owner);
+            shots.remove(&event.projectile).unwrap()
+        };
+        let kind = shot.kind;
+        let dimension = shot.dimension;
+        if let Some(target) = event.entity {
+            let attacker = shot.owner.filter(|id| *id != 0);
             if kind.damage > 0 {
-                host.hurt_entity(dimension, target, kind.damage as f32, rules::DAMAGE_TYPE, attacker);
+                let multiplier = if shot.owner.is_none() { 2.0 } else { 1.0 };
+                host.hurt_entity(
+                    dimension,
+                    target,
+                    kind.damage as f32 * multiplier,
+                    rules::DAMAGE_TYPE,
+                    attacker,
+                );
             }
             if let Some(entity) = host.entity(target) {
                 if kind.fire_ticks > 0 {
@@ -203,14 +359,22 @@ impl Hooks for Cannon {
                         host.run_command(&rules::effect_command(uuid, effect));
                     }
                 }
-                let flight = host.entity(event.projectile).and_then(|p| p.velocity(host.new_host())).map_or([0.0, 0.0], |v| [v[0], v[2]]);
+                let flight = host
+                    .entity(event.projectile)
+                    .and_then(|p| p.velocity(host.new_host()))
+                    .map_or([0.0, 0.0], |v| [v[0], v[2]]);
                 if let Some(push) = rules::extra_knockback_push(kind, flight) {
                     entity.push(host.new_server(), push);
                 }
             }
         }
         if let Some(drop) = kind.drop {
-            let stack = ItemStack { item: drop.into(), count: 1, damage: 0, extra: None };
+            let stack = ItemStack {
+                item: drop.into(),
+                count: 1,
+                damage: 0,
+                extra: None,
+            };
             util::spawn_item(host, event.at, &stack, [0.0; 3], 10);
         }
         // `playOnServer(world, BlockPos.containing(location))`: the centre of the block it hit, at 1 and 1.

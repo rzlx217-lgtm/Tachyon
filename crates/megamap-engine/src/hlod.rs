@@ -118,24 +118,37 @@ pub fn parse(raw: &[u8], out: &mut [Option<Surface>; 256]) -> bool {
     let u32_ = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
     let u16_ = |b: &[u8]| u16::from_le_bytes(b.try_into().unwrap());
     for slot in out.iter_mut() {
-        let Some(tag) = take(1).map(|b| b[0]) else { return false };
+        let Some(tag) = take(1).map(|b| b[0]) else {
+            return false;
+        };
         if tag > 2 {
             return false;
         }
         *slot = None;
         if tag > 0 {
-            let (Some(h), Some(st), Some(bi)) = (take(4).map(i32_), take(4).map(u32_), take(2).map(u16_)) else {
+            let (Some(h), Some(st), Some(bi)) =
+                (take(4).map(i32_), take(4).map(u32_), take(2).map(u16_))
+            else {
                 return false;
             };
             let water = if tag == 2 {
-                let (Some(wh), Some(ws)) = (take(4).map(i32_), take(4).map(u32_)) else { return false };
+                let (Some(wh), Some(ws)) = (take(4).map(i32_), take(4).map(u32_)) else {
+                    return false;
+                };
                 Some((wh, ws))
             } else {
                 None
             };
-            *slot = Some(Surface { height: h, state: st, biome: bi, water });
+            *slot = Some(Surface {
+                height: h,
+                state: st,
+                biome: bi,
+                water,
+            });
         }
-        let Some(count) = take(2).map(u16_) else { return false };
+        let Some(count) = take(2).map(u16_) else {
+            return false;
+        };
         // Spans (solid runs below the surface) are not drawn by the map: skip them.
         if take(count as usize * 12).is_none() {
             return false;

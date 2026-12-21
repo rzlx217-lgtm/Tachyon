@@ -65,7 +65,13 @@ pub fn chain_at(world: &World<'_>, pos: Pos) -> Option<(Chain, i32)> {
     let mut controller = pos;
     let mut segment = here;
     let mut index = 0;
-    while let Some(back) = next_segment(controller, segment.facing, segment.slope, segment.part, false) {
+    while let Some(back) = next_segment(
+        controller,
+        segment.facing,
+        segment.slope,
+        segment.part,
+        false,
+    ) {
         match (world.belt)(back) {
             Some(before) if before.facing == here.facing && before.slope == here.slope => {
                 controller = back;
@@ -88,7 +94,15 @@ pub fn chain_at(world: &World<'_>, pos: Pos) -> Option<(Chain, i32)> {
             _ => break,
         }
     }
-    Some((Chain { controller, facing: here.facing, slope: here.slope, length }, index))
+    Some((
+        Chain {
+            controller,
+            facing: here.facing,
+            slope: here.slope,
+            length,
+        },
+        index,
+    ))
 }
 
 struct Riding {
@@ -112,7 +126,9 @@ impl Surroundings<Link> for Around<'_> {
     }
 
     fn held(&mut self, _segment: i32, item: &Item<Link>) -> Option<Processing> {
-        self.stalled.contains(&item.stack).then_some(Processing::Hold)
+        self.stalled
+            .contains(&item.stack)
+            .then_some(Processing::Hold)
     }
 }
 
@@ -138,13 +154,18 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
                         let slot = match belts.iter().position(|b| b.chain == chain) {
                             Some(slot) => slot,
                             None => {
-                                belts.push(Riding { chain, items: Inventory::default() });
+                                belts.push(Riding {
+                                    chain,
+                                    items: Inventory::default(),
+                                });
                                 belts.len() - 1
                             }
                         };
                         let rpm = (world.rpm)(chain.controller, tick);
                         let positive = chain_speed(rpm, chain.facing) > 0.0;
-                        belts[slot].items.insert(Item::dropped(*link, index, 180, positive));
+                        belts[slot]
+                            .items
+                            .insert(Item::dropped(*link, index, 180, positive));
                     } else {
                         resting.push((*link, *pos));
                     }
@@ -160,7 +181,10 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
                 Action::Stall { link, stalled: on } => {
                     if *on {
                         stalled.insert(*link);
-                        for item in belts.iter_mut().flat_map(|belt| belt.items.items.iter_mut()) {
+                        for item in belts
+                            .iter_mut()
+                            .flat_map(|belt| belt.items.items.iter_mut())
+                        {
                             if item.stack == *link {
                                 item.locked = true;
                             }
@@ -179,7 +203,11 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
             let rpm = (world.rpm)(chain.controller, tick);
             let speed = chain_speed(rpm, chain.facing);
             // The block past the end the belt is moving towards.
-            let beyond = if speed > 0.0 { chain.at(chain.length) } else { chain.at(-1) };
+            let beyond = if speed > 0.0 {
+                chain.at(chain.length)
+            } else {
+                chain.at(-1)
+            };
             let mut around = Around {
                 ending: (world.ending)(beyond),
                 stalled: &stalled,
@@ -194,13 +222,20 @@ pub fn run(world: &World<'_>, actions: &[(i64, Action)], until: i64) -> Vec<Plac
         for item in &belt.items.items {
             let at = vector_for_offset(belt.chain, item.pos);
             // The stack lies on the belt's surface: the block's own height plus how far up the slope it is.
-            placed.push(Placed { stack: stacks[&item.stack], at: [at[0], at[1] - 0.5 + 0.92, at[2]] });
+            placed.push(Placed {
+                stack: stacks[&item.stack],
+                at: [at[0], at[1] - 0.5 + 0.92, at[2]],
+            });
         }
     }
     for &(link, pos) in &resting {
         placed.push(Placed {
             stack: stacks[&link],
-            at: [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.92, f64::from(pos[2]) + 0.5],
+            at: [
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.92,
+                f64::from(pos[2]) + 0.5,
+            ],
         });
     }
     placed
@@ -211,7 +246,11 @@ mod tests {
     use super::*;
 
     /// A belt of `length` blocks along +x from `[0, 1, 0]`, moving at `rpm`.
-    fn lay(length: i32, rpm: f32, ending: Ending) -> (impl Fn(Pos) -> Option<Segment>, f32, Ending) {
+    fn lay(
+        length: i32,
+        rpm: f32,
+        ending: Ending,
+    ) -> (impl Fn(Pos) -> Option<Segment>, f32, Ending) {
         let belt = move |pos: Pos| {
             (pos[1] == 1 && pos[2] == 0 && (0..length).contains(&pos[0])).then(|| Segment {
                 facing: Dir::East,
@@ -229,19 +268,37 @@ mod tests {
     }
 
     fn put(link: Link, pos: Pos) -> Action {
-        Action::Put { link, stack: 7, pos }
+        Action::Put {
+            link,
+            stack: 7,
+            pos,
+        }
     }
 
-    fn run_on(length: i32, rpm: f32, ending: Ending, actions: &[(i64, Action)], until: i64) -> Vec<Placed> {
+    fn run_on(
+        length: i32,
+        rpm: f32,
+        ending: Ending,
+        actions: &[(i64, Action)],
+        until: i64,
+    ) -> Vec<Placed> {
         let (belt, rpm, ending) = lay(length, rpm, ending);
-        let world = World { belt: &belt, rpm: &move |_, _| rpm, ending: &move |_| ending };
+        let world = World {
+            belt: &belt,
+            rpm: &move |_, _| rpm,
+            ending: &move |_| ending,
+        };
         run(&world, actions, until)
     }
 
     #[test]
     fn a_belt_is_found_whole_from_any_of_its_blocks() {
         let (belt, _, _) = lay(4, 16.0, Ending::Eject);
-        let world = World { belt: &belt, rpm: &|_, _| 16.0, ending: &|_| Ending::Eject };
+        let world = World {
+            belt: &belt,
+            rpm: &|_, _| 16.0,
+            ending: &|_| Ending::Eject,
+        };
         let (chain, index) = chain_at(&world, [2, 1, 0]).unwrap();
         assert_eq!((chain.controller, chain.length, index), ([0, 1, 0], 4, 2));
         assert!(chain_at(&world, [9, 1, 0]).is_none());
@@ -276,7 +333,10 @@ mod tests {
             4,
             0.0,
             Ending::Blocked,
-            &[(0, put(1, [1, 1, 0])), (5, Action::Remove { pos: [1, 1, 0] })],
+            &[
+                (0, put(1, [1, 1, 0])),
+                (5, Action::Remove { pos: [1, 1, 0] }),
+            ],
             9,
         );
         assert!(belt.is_empty());
@@ -284,15 +344,27 @@ mod tests {
             4,
             16.0,
             Ending::Blocked,
-            &[(0, put(1, [8, 1, 8])), (20, Action::Remove { pos: [8, 1, 8] })],
+            &[
+                (0, put(1, [8, 1, 8])),
+                (20, Action::Remove { pos: [8, 1, 8] }),
+            ],
             10,
         );
-        assert_eq!(depot, vec![Placed { stack: 7, at: [8.5, 1.92, 8.5] }]);
+        assert_eq!(
+            depot,
+            vec![Placed {
+                stack: 7,
+                at: [8.5, 1.92, 8.5]
+            }]
+        );
         let gone = run_on(
             4,
             16.0,
             Ending::Blocked,
-            &[(0, put(1, [8, 1, 8])), (20, Action::Remove { pos: [8, 1, 8] })],
+            &[
+                (0, put(1, [8, 1, 8])),
+                (20, Action::Remove { pos: [8, 1, 8] }),
+            ],
             20,
         );
         assert!(gone.is_empty());
@@ -302,8 +374,20 @@ mod tests {
     fn a_stalled_item_waits_and_goes_on_when_released() {
         let stalled = [
             (0, put(1, [0, 1, 0])),
-            (0, Action::Stall { link: 1, stalled: true }),
-            (40, Action::Stall { link: 1, stalled: false }),
+            (
+                0,
+                Action::Stall {
+                    link: 1,
+                    stalled: true,
+                },
+            ),
+            (
+                40,
+                Action::Stall {
+                    link: 1,
+                    stalled: false,
+                },
+            ),
         ];
         let early = run_on(6, -128.0, Ending::Blocked, &stalled, 30)[0].at[0];
         let late = run_on(6, -128.0, Ending::Blocked, &stalled, 70)[0].at[0];
@@ -314,7 +398,10 @@ mod tests {
 
     #[test]
     fn changing_an_items_stack_changes_what_is_drawn() {
-        let both = [(0, put(1, [0, 1, 0])), (5, Action::Change { link: 1, stack: 9 })];
+        let both = [
+            (0, put(1, [0, 1, 0])),
+            (5, Action::Change { link: 1, stack: 9 }),
+        ];
         assert_eq!(run_on(4, 16.0, Ending::Blocked, &both, 20)[0].stack, 9);
     }
 }

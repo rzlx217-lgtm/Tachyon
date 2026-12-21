@@ -20,14 +20,15 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use crate::compat::{
+    ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand,
+    PerformCommandEvent, RegisterCommandsEvent, Tag, Text, TooltipEvent, UseItemEvent,
+    UseItemOnEvent,
+};
 use create_kinetics::rules::snbt::Value;
 use create_kinetics::rules::trains::schedule::Schedule;
 use create_kinetics::rules::trains::schedule_edit::{self as edit, ScheduleCommand};
 use create_kinetics::rules::trains::schedule_nbt::{read_schedule, write_schedule};
-use crate::compat::{
-    ComponentTypesEvent, Compound, Flow, Hooks, Host, InventoryTickEvent, ItemStack, NativeCommand, PerformCommandEvent,
-    RegisterCommandsEvent, Tag, Text, TooltipEvent, UseItemEvent, UseItemOnEvent,
-};
 
 use super::train_net as net;
 
@@ -58,7 +59,11 @@ fn value_of(tag: &Tag) -> Option<Value> {
         Tag::Long(v) => Value::Long(*v),
         Tag::String(s) => Value::Str(s.to_string_lossy()),
         Tag::List(items) => Value::List(items.iter().filter_map(value_of).collect()),
-        Tag::Compound(c) => Value::Compound(c.iter().filter_map(|(k, v)| Some((k.to_string_lossy(), value_of(v)?))).collect()),
+        Tag::Compound(c) => Value::Compound(
+            c.iter()
+                .filter_map(|(k, v)| Some((k.to_string_lossy(), value_of(v)?)))
+                .collect(),
+        ),
         _ => return None,
     })
 }
@@ -85,7 +90,9 @@ fn tag_of(value: Value) -> Tag {
 
 /// The schedule in a player's main hand (`ScheduleItem.getSchedule` of the held stack).
 pub fn held_schedule(host: &dyn Host, uuid: u128) -> Option<Schedule> {
-    host.held_stack(uuid).filter(|stack| &*stack.item == SCHEDULE).and_then(|stack| schedule_of(&stack))
+    host.held_stack(uuid)
+        .filter(|stack| &*stack.item == SCHEDULE)
+        .and_then(|stack| schedule_of(&stack))
 }
 
 /// `ScheduleItem.getSchedule`: the stack's schedule, none for a stack without the component.
@@ -99,8 +106,14 @@ pub fn schedule_of(stack: &ItemStack) -> Option<Schedule> {
 
 /// A Schedule item holding `schedule` (`Train.runtime.returnSchedule`'s stack), none when the host won't set the data.
 pub fn stack_with(host: &dyn Host, schedule: &Schedule) -> Option<ItemStack> {
-    let mut stack = ItemStack { item: SCHEDULE.into(), count: 1, damage: 0, extra: None };
-    host.set_component(&mut stack, COMPONENT, tag_for(schedule)).ok()?;
+    let mut stack = ItemStack {
+        item: SCHEDULE.into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    host.set_component(&mut stack, COMPONENT, tag_for(schedule))
+        .ok()?;
     Some(stack)
 }
 
@@ -141,7 +154,11 @@ fn show(host: &mut dyn Host, uuid: u128, schedule: &Schedule) {
     for line in edit::summary(schedule) {
         net::tell(host, uuid, line);
     }
-    net::tell(host, uuid, "Edit it with /schedule stop <station>, when <n> <condition>, or <n> <condition>, remove <n>, move <n> up|down, loop, clear");
+    net::tell(
+        host,
+        uuid,
+        "Edit it with /schedule stop <station>, when <n> <condition>, or <n> <condition>, remove <n>, move <n> up|down, loop, clear",
+    );
 }
 
 impl Hooks for Schedules {
@@ -156,7 +173,9 @@ impl Hooks for Schedules {
         if &*event.stack.item != SCHEDULE {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.sneaking {
             return Flow::Continue;
         }
@@ -170,7 +189,9 @@ impl Hooks for Schedules {
         if &*event.stack.item != SCHEDULE {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.sneaking {
             return Flow::Continue;
         }
@@ -187,21 +208,31 @@ impl Hooks for Schedules {
         if &*event.stack.item != SCHEDULE {
             return;
         }
-        let Some(schedule) = schedule_of(event.stack) else { return };
+        let Some(schedule) = schedule_of(event.stack) else {
+            return;
+        };
         for (line, current) in edit::tooltip(&schedule) {
             // The caret or the arrow is grey and the name gold or yellow in Create: one colour a line here, the name's.
-            event.lines.push((Text::literal(line), if current { YELLOW } else { GOLD }));
+            event
+                .lines
+                .push((Text::literal(line), if current { YELLOW } else { GOLD }));
         }
     }
 
     fn register_commands(&self, _: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(NativeCommand::new("schedule"));
-        event.commands.push(NativeCommand::new("schedule <text:text>"));
+        event
+            .commands
+            .push(NativeCommand::new("schedule <text:text>"));
     }
 
     fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
         let line = event.command.trim();
-        let Some(rest) = (if line == "schedule" { Some("") } else { line.strip_prefix("schedule ") }) else {
+        let Some(rest) = (if line == "schedule" {
+            Some("")
+        } else {
+            line.strip_prefix("schedule ")
+        }) else {
             return Flow::Continue;
         };
         let uuid = event.player.uuid;
@@ -236,9 +267,15 @@ impl Hooks for Schedules {
         if !event.selected || PENDING_COUNT.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let Some(player) = host.acting_player() else { return };
-        let Some(tag) = net::lock(&PENDING).get(&player.uuid).cloned() else { return };
-        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else { return };
+        let Some(player) = host.acting_player() else {
+            return;
+        };
+        let Some(tag) = net::lock(&PENDING).get(&player.uuid).cloned() else {
+            return;
+        };
+        let Some(mut stack) = host.carried_stack(event.slot).map(|s| s.clone()) else {
+            return;
+        };
         if &*stack.item != SCHEDULE {
             return;
         }

@@ -95,7 +95,11 @@ impl Section {
 
     /// How many flaps (`spinning.length`).
     pub fn flaps(&self) -> usize {
-        if self.single_flap { 1 } else { (self.size / MONOSPACE).max(0.0) as usize }
+        if self.single_flap {
+            1
+        } else {
+            (self.size / MONOSPACE).max(0.0) as usize
+        }
     }
 
     /// `setText` and `refresh(true)`: the text a display link or a name tag gave, cut to the flaps
@@ -106,11 +110,19 @@ impl Section {
         let new = if self.single_flap {
             text.to_owned()
         } else {
-            let mut cut = if self.right_aligned { text.trim().to_owned() } else { text.to_owned() };
+            let mut cut = if self.right_aligned {
+                text.trim().to_owned()
+            } else {
+                text.to_owned()
+            };
             cut = cut.to_uppercase();
             let kept: String = cut.chars().take(flaps).collect();
             let whitespace = " ".repeat(flaps - kept.chars().count());
-            if self.right_aligned { whitespace + &kept } else { kept + &whitespace }
+            if self.right_aligned {
+                whitespace + &kept
+            } else {
+                kept + &whitespace
+            }
         };
         if new != self.text {
             self.prev = std::mem::replace(&mut self.text, new);
@@ -123,8 +135,11 @@ impl Section {
         if self.single_flap {
             return vec![self.prev != self.text];
         }
-        let (prev, text): (Vec<char>, Vec<char>) = (self.prev.chars().collect(), self.text.chars().collect());
-        (0..self.flaps()).map(|i| prev.get(i) != text.get(i)).collect()
+        let (prev, text): (Vec<char>, Vec<char>) =
+            (self.prev.chars().collect(), self.text.chars().collect());
+        (0..self.flaps())
+            .map(|i| prev.get(i) != text.get(i))
+            .collect()
     }
 
     pub fn options(&self) -> Vec<String> {
@@ -147,7 +162,10 @@ pub struct Layout {
 impl Layout {
     /// `new FlapDisplayLayout(maxCharCount)`.
     pub fn new(max_chars: i32) -> Self {
-        let mut layout = Layout { key: String::new(), sections: Vec::new() };
+        let mut layout = Layout {
+            key: String::new(),
+            sections: Vec::new(),
+        };
         layout.load_default(max_chars);
         layout
     }
@@ -155,7 +173,12 @@ impl Layout {
     pub fn load_default(&mut self, max_chars: i32) {
         self.configure(
             "Default",
-            vec![Section::new(max_chars.max(0) as f32 * MONOSPACE, "alphabet", false, false)],
+            vec![Section::new(
+                max_chars.max(0) as f32 * MONOSPACE,
+                "alphabet",
+                false,
+                false,
+            )],
         );
     }
 
@@ -195,7 +218,9 @@ impl Board {
         Board {
             x_size,
             y_size,
-            lines: (0..rows).map(|_| Layout::new(max_char_count(x_size, 0))).collect(),
+            lines: (0..rows)
+                .map(|_| Layout::new(max_char_count(x_size, 0)))
+                .collect(),
             colour: vec![None; rows],
             glowing: vec![false; rows],
             manual: vec![false; rows],
@@ -244,7 +269,12 @@ impl Board {
 
     /// `DisplayBoardTarget.isReserved`: another link that is still there wrote the line, or it was
     /// set by hand. A reservation whose link is gone is dropped.
-    pub fn is_reserved(&mut self, line: usize, link: Pos, link_exists: &dyn Fn(Pos) -> bool) -> bool {
+    pub fn is_reserved(
+        &mut self,
+        line: usize,
+        link: Pos,
+        link_exists: &dyn Fn(Pos) -> bool,
+    ) -> bool {
         let by_link = match self.reserved.get(line).copied().flatten() {
             Some(other) if other != link && link_exists(other) => true,
             Some(_) => {
@@ -265,7 +295,9 @@ pub fn max_char_count(x_size: i32, gaps: i32) -> i32 {
 /// `FlapDisplayBlockEntity.getLineIndexAt`: the line of a board whose top block is at height
 /// `block_y` that a click at height `y` is on, clamped as Create does.
 pub fn line_index_at(block_y: i32, y: f64, y_size: i32) -> usize {
-    (2.0 * (f64::from(block_y) - y + 1.0)).floor().clamp(0.0, f64::from(y_size * 2)) as usize
+    (2.0 * (f64::from(block_y) - y + 1.0))
+        .floor()
+        .clamp(0.0, f64::from(y_size * 2)) as usize
 }
 
 /// `DisplayBoardTarget.acceptFlapText`: writes the rows `text` (each a list of the texts of a
@@ -370,7 +402,11 @@ pub fn controller_sizes(
             y_size += 1;
         }
     }
-    Sizes { controller, x_size, y_size }
+    Sizes {
+        controller,
+        x_size,
+        y_size,
+    }
 }
 
 // --- the spin ----------------------------------------------------------------------------------
@@ -394,7 +430,11 @@ impl Rng {
 
     /// `RandomSource.nextInt(bound)`.
     pub fn below(&mut self, bound: i32) -> i32 {
-        if bound <= 1 { 0 } else { (self.next() % bound as u32) as i32 }
+        if bound <= 1 {
+            0
+        } else {
+            (self.next() % bound as u32) as i32
+        }
     }
 }
 
@@ -406,8 +446,16 @@ pub fn spin_limit(options: usize) -> i32 {
 /// A seed for the spin of one section: the board, line and section, and when the text changed.
 pub fn spin_seed(controller: Pos, line: usize, section: usize, since: i64) -> u64 {
     let mut h = since as u64;
-    for v in [controller[0], controller[1], controller[2], line as i32, section as i32] {
-        h = h.wrapping_mul(0x0000_0100_0000_01B3).wrapping_add(v as u32 as u64 + 0x9E37);
+    for v in [
+        controller[0],
+        controller[1],
+        controller[2],
+        line as i32,
+        section as i32,
+    ] {
+        h = h
+            .wrapping_mul(0x0000_0100_0000_01B3)
+            .wrapping_add(v as u32 as u64 + 0x9E37);
     }
     h
 }
@@ -471,7 +519,11 @@ pub fn spinning_glyph(
     line_index: usize,
     paused: bool,
 ) -> char {
-    let speed = if spinning_ticks > 5 && spinning_ticks < 20 { 1.75 } else { 2.5 };
+    let speed = if spinning_ticks > 5 && spinning_ticks < 20 {
+        1.75
+    } else {
+        2.5
+    };
     let cycle = time / speed + char_index as f32 * 16.83 + line_index as f32 * 0.75;
     let partial = cycle - cycle.floor();
     let shown = options
@@ -564,20 +616,51 @@ mod tests {
     fn a_link_writes_lines_down_the_board_until_one_is_taken() {
         let mut board = Board::new(2, 2);
         board.apply_text_manually(2, Some("mine"), 0);
-        let text = vec![vec!["one".to_owned()], vec!["two".to_owned()], vec!["three".to_owned()]];
-        accept_flap_text(&mut board, 0, &text, false, [1, 1, 1], &|_| true, 5, &|_, _| {});
+        let text = vec![
+            vec!["one".to_owned()],
+            vec!["two".to_owned()],
+            vec!["three".to_owned()],
+        ];
+        accept_flap_text(
+            &mut board,
+            0,
+            &text,
+            false,
+            [1, 1, 1],
+            &|_| true,
+            5,
+            &|_, _| {},
+        );
         assert_eq!(board.lines[0].sections[0].text.trim(), "ONE");
         assert_eq!(board.lines[1].sections[0].text.trim(), "TWO");
         // Line 2 was set by hand, so the third row stops there.
         assert_eq!(board.lines[2].sections[0].text.trim(), "MINE");
         // A shorter list clears the lines below, unless the source is a single line.
         let short = vec![vec!["x".to_owned()]];
-        accept_flap_text(&mut board, 0, &short, false, [1, 1, 1], &|_| true, 6, &|_, _| {});
+        accept_flap_text(
+            &mut board,
+            0,
+            &short,
+            false,
+            [1, 1, 1],
+            &|_| true,
+            6,
+            &|_, _| {},
+        );
         assert_eq!(board.lines[1].sections[0].text.trim(), "");
         let mut other = Board::new(2, 2);
         other.apply_text_manually(1, Some("keep"), 0);
         other.manual[1] = false;
-        accept_flap_text(&mut other, 0, &short, true, [1, 1, 1], &|_| true, 6, &|_, _| {});
+        accept_flap_text(
+            &mut other,
+            0,
+            &short,
+            true,
+            [1, 1, 1],
+            &|_| true,
+            6,
+            &|_, _| {},
+        );
         assert_eq!(other.lines[1].sections[0].text.trim(), "KEEP");
     }
 
@@ -596,9 +679,23 @@ mod tests {
     #[test]
     fn the_top_left_board_is_the_controller_and_counts_the_block() {
         let sizes = controller_sizes(false, false, |n| n < 3, |n| n < 1);
-        assert_eq!(sizes, Sizes { controller: true, x_size: 3, y_size: 2 });
+        assert_eq!(
+            sizes,
+            Sizes {
+                controller: true,
+                x_size: 3,
+                y_size: 2
+            }
+        );
         let inner = controller_sizes(false, true, |_| true, |_| true);
-        assert_eq!(inner, Sizes { controller: false, x_size: 1, y_size: 1 });
+        assert_eq!(
+            inner,
+            Sizes {
+                controller: false,
+                x_size: 1,
+                y_size: 1
+            }
+        );
         assert!(!controller_sizes(true, false, |_| true, |_| true).controller);
     }
 
@@ -652,10 +749,16 @@ mod tests {
         assert_eq!(layout.width(), 8.0 * 7.0 + 1.0);
         layout.configure(
             "x",
-            vec![Section::new(14.0, "alphabet", false, true), Section::new(14.0, "numeric", false, false)],
+            vec![
+                Section::new(14.0, "alphabet", false, true),
+                Section::new(14.0, "numeric", false, false),
+            ],
         );
         assert_eq!(layout.width(), 14.0 + 8.0 + 14.0 + 1.0);
-        assert_eq!(line_start(2, layout.width()), 32.0 - layout.width() / 2.0 + 1.0);
+        assert_eq!(
+            line_start(2, layout.width()),
+            32.0 - layout.width() / 2.0 + 1.0
+        );
         assert!(speed_fulfilled(-30.0));
         assert!(!speed_fulfilled(29.0));
     }

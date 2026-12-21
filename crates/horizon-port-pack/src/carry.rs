@@ -1814,7 +1814,10 @@ pub fn carry(
         // Without the oracle's classes an armour piece is known by its vanilla armour tag:
         // worn in its slot, one to a stack.
         let armor = tagged_armor(&inside);
-        for m in item_models.iter().filter(|m| !report.blocks.contains_key(*m)) {
+        for m in item_models
+            .iter()
+            .filter(|m| !report.blocks.contains_key(*m))
+        {
             let mut v = json!({"template": "minecraft:stick"});
             if let Some(slot) = armor.get(&format!("{id}:{m}")) {
                 v["max_stack_size"] = json!(1);
@@ -3969,7 +3972,10 @@ mod tests {
         };
         let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
         assert!(report.blocks.is_empty());
-        assert_eq!(report.blocks_unknown.keys().collect::<Vec<_>>(), ["weird_lamp"]);
+        assert_eq!(
+            report.blocks_unknown.keys().collect::<Vec<_>>(),
+            ["weird_lamp"]
+        );
         assert_eq!(report.items, 1);
         assert!(
             out.join("carry/assets/gizmo/items/weird_lamp.json")

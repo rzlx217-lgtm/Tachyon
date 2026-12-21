@@ -22,16 +22,16 @@
 //!   another way (an explosion, a piston) leaves the wheel standing until its own check puts it back.
 //! - The wheel isn't drawn lit from inside its own blocks and its render bounds are a fixed box.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, PlaceBlockEvent, StandaloneModelsEvent,
+    StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption_facts::REPLACEABLE;
 use create_kinetics::rules::large_water_wheel as rules;
 use create_kinetics::rules::wheel_material;
 use create_kinetics::{Axis, Dir, Kind, Node, looking};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
-    UseItemOnEvent,
-};
 
 use crate::{kinetic, util};
 
@@ -67,7 +67,9 @@ fn replaceable(block: &str) -> bool {
 }
 
 fn axis_of(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)
+    host.block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
 }
 
 /// The shaft ends along `axis`.
@@ -142,7 +144,9 @@ fn fill_structure(host: &mut dyn Host, pos: Pos, axis: Axis) {
 /// `LargeWaterWheelBlock.updateShape`: `extension` while another large wheel is on the negative side
 /// of the axis.
 fn update_extension(host: &mut dyn Host, pos: Pos, axis: Axis) {
-    let negative = Dir::ALL.into_iter().find(|d| d.axis() == axis && d.sign() < 0);
+    let negative = Dir::ALL
+        .into_iter()
+        .find(|d| d.axis() == axis && d.sign() < 0);
     let Some(negative) = negative else {
         return;
     };
@@ -155,10 +159,14 @@ fn update_extension(host: &mut dyn Host, pos: Pos, axis: Axis) {
 
 impl Hooks for Wheel {
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
-        event.models.extend([BLOCK_MODEL, EXTENSION_MODEL].map(str::to_owned));
+        event
+            .models
+            .extend([BLOCK_MODEL, EXTENSION_MODEL].map(str::to_owned));
         // One of each for every wood (`rules::wheel_material`).
         for base in [BLOCK_MODEL, EXTENSION_MODEL] {
-            event.models.extend(wheel_material::models(base).into_iter().skip(1));
+            event
+                .models
+                .extend(wheel_material::models(base).into_iter().skip(1));
         }
     }
 
@@ -238,10 +246,16 @@ impl Hooks for Wheel {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         (event.entity.id == WHEEL).then(|| {
             let mut tag = kinetic::update_tag(event.entity);
-            tag.insert(FLOW_SCORE.into(), Tag::Int(util::int(&event.entity.nbt, FLOW_SCORE)));
+            tag.insert(
+                FLOW_SCORE.into(),
+                Tag::Int(util::int(&event.entity.nbt, FLOW_SCORE)),
+            );
             if let Some(material) = util::get(&event.entity.nbt, MATERIAL) {
                 tag.insert(MATERIAL.into(), material.clone());
             }
@@ -270,10 +284,16 @@ impl Hooks for Wheel {
         if event.block != WHEEL {
             return;
         }
-        let Some(axis) = host.block_state_property(event.state, "axis").and_then(Axis::from_name) else {
+        let Some(axis) = host
+            .block_state_property(event.state, "axis")
+            .and_then(Axis::from_name)
+        else {
             return;
         };
-        let extension = host.block_state_property(event.state, "extension").as_deref() == Some("true");
+        let extension = host
+            .block_state_property(event.state, "extension")
+            .as_deref()
+            == Some("true");
         let rpm = kinetic::speed(event.entity);
         let draw = &mut *event.draw;
         draw.spin(axis.unit(), CENTRE, rpm * 0.3, 0.0);
@@ -288,8 +308,16 @@ impl Hooks for Wheel {
             Some(Tag::String(id)) => Some(id.to_string_lossy()),
             _ => None,
         };
-        let base = if extension { EXTENSION_MODEL } else { BLOCK_MODEL };
-        host.draw_model(draw, &wheel_material::model(base, material.as_deref()), 0xFF_FFFF);
+        let base = if extension {
+            EXTENSION_MODEL
+        } else {
+            BLOCK_MODEL
+        };
+        host.draw_model(
+            draw,
+            &wheel_material::model(base, material.as_deref()),
+            0xFF_FFFF,
+        );
         draw.pop();
         draw.still();
         draw.keep();
@@ -306,7 +334,9 @@ impl Hooks for Wheel {
             return None;
         }
         let axis = looking(event.context.yaw, event.context.pitch).axis();
-        level.state_with_property(event.state, "axis", axis.name()).map(Some)
+        level
+            .state_with_property(event.state, "axis", axis.name())
+            .map(Some)
     }
 
     /// `LargeWaterWheelBlock.getStateForPlacement`: nothing is placed unless the eight blocks round
@@ -323,14 +353,21 @@ impl Hooks for Wheel {
             return Flow::Continue;
         };
         // Where the block would go: the clicked block if it can be replaced, else beside it.
-        let target = if replaceable(&host.block(pos)) { pos } else { add(pos, clicked.normal()) };
+        let target = if replaceable(&host.block(pos)) {
+            pos
+        } else {
+            add(pos, clicked.normal())
+        };
         let axis = looking(player.yaw, player.pitch).axis();
         let free = rules::footprint(axis).iter().all(|offset| {
             let at = add(target, *offset);
             replaceable(&host.block(at))
         });
         if !free {
-            host.action_bar(player.uuid, Text::literal("Clear Blocks for Placement".to_owned()));
+            host.action_bar(
+                player.uuid,
+                Text::literal("Clear Blocks for Placement".to_owned()),
+            );
             return Flow::Cancel;
         }
         Flow::Continue
@@ -395,10 +432,19 @@ mod tests {
 
     #[test]
     fn only_air_water_and_plants_are_free_to_build_in() {
-        for free in ["minecraft:air", "minecraft:water", "minecraft:short_grass", "minecraft:lava"] {
+        for free in [
+            "minecraft:air",
+            "minecraft:water",
+            "minecraft:short_grass",
+            "minecraft:lava",
+        ] {
             assert!(replaceable(free));
         }
-        for solid in ["minecraft:stone", "create:water_wheel_structure", "create:shaft"] {
+        for solid in [
+            "minecraft:stone",
+            "create:water_wheel_structure",
+            "create:shaft",
+        ] {
             assert!(!replaceable(solid));
         }
     }

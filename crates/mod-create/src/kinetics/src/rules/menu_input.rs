@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use super::toolbox::{Stack, SLOT_LIMIT};
+use super::toolbox::{SLOT_LIMIT, Stack};
 
 /// `ClickType`'s ids as the click packet carries them.
 pub const PICKUP: i32 = 0;
@@ -51,7 +51,12 @@ impl Menu {
         let mut player = player;
         player.resize(PLAYER_SLOTS, None);
         slots.extend(player);
-        Self { slots, cursor: None, size, input }
+        Self {
+            slots,
+            cursor: None,
+            size,
+            input,
+        }
     }
 
     pub fn view(&self) -> &[Option<Stack>] {
@@ -142,7 +147,11 @@ impl Menu {
                 tidy(&mut self.cursor);
             }
             (Some(clicked), None) => {
-                let amount = if primary { clicked.count } else { clicked.count.div_ceil(2) };
+                let amount = if primary {
+                    clicked.count
+                } else {
+                    clicked.count.div_ceil(2)
+                };
                 self.cursor = self.take(s, amount);
             }
             (Some(clicked), Some(mut carried)) => {
@@ -177,7 +186,11 @@ impl Menu {
     /// `start` up (or `end` down when `backwards`). What is left stays in `stack`.
     fn move_to(&mut self, stack: &mut Stack, range: Range<usize>, backwards: bool) {
         let order = |from: &Range<usize>| -> Vec<usize> {
-            if backwards { from.clone().rev().collect() } else { from.clone().collect() }
+            if backwards {
+                from.clone().rev().collect()
+            } else {
+                from.clone().collect()
+            }
         };
         let slots = order(&range);
         if stack.item.stackable() {
@@ -185,7 +198,8 @@ impl Menu {
                 if stack.count == 0 {
                     break;
                 }
-                if self.may_place(i) && self.slots[i].as_ref().is_some_and(|have| same(have, stack)) {
+                if self.may_place(i) && self.slots[i].as_ref().is_some_and(|have| same(have, stack))
+                {
                     let amount = stack.count;
                     self.insert(i, stack, amount);
                 }
@@ -272,20 +286,28 @@ impl Menu {
     /// The PICKUP_ALL branch of `doClick` (a double click): everything of the cursor's kind, partly filled stacks
     /// first, from the first slot (left button) or the last.
     fn pickup_all(&mut self, s: usize, button: i32) {
-        let Some(carried) = self.cursor.clone() else { return };
+        let Some(carried) = self.cursor.clone() else {
+            return;
+        };
         if self.slots[s].is_some() {
             return;
         }
         let total = self.slots.len();
         let max = carried.item.max_stack;
-        let order: Vec<usize> = if button == 0 { (0..total).collect() } else { (0..total).rev().collect() };
+        let order: Vec<usize> = if button == 0 {
+            (0..total).collect()
+        } else {
+            (0..total).rev().collect()
+        };
         for pass in 0..2 {
             for &t in &order {
                 let have = self.cursor.as_ref().map_or(0, |c| c.count);
                 if have >= max {
                     break;
                 }
-                let Some(item) = self.slots[t].clone() else { continue };
+                let Some(item) = self.slots[t].clone() else {
+                    continue;
+                };
                 if !same(&item, &carried) || (pass == 0 && item.count == item.item.max_stack) {
                     continue;
                 }
@@ -305,7 +327,13 @@ mod tests {
     use crate::rules::toolbox::Item;
 
     fn item(id: &str, max: u32) -> Item {
-        Item { id: id.into(), components: String::new(), max_stack: max, damageable: false, fits: true }
+        Item {
+            id: id.into(),
+            components: String::new(),
+            max_stack: max,
+            damageable: false,
+            fits: true,
+        }
     }
     fn stack(id: &str, max: u32, count: u32) -> Option<Stack> {
         Some(Stack::new(item(id, max), count))
@@ -372,7 +400,11 @@ mod tests {
 
     #[test]
     fn shift_click_moves_between_the_view_and_the_inventory() {
-        let mut m = Menu::new(vec![stack("a", 64, 10), None], vec![stack("a", 64, 60)], 0..2);
+        let mut m = Menu::new(
+            vec![stack("a", 64, 10), None],
+            vec![stack("a", 64, 60)],
+            0..2,
+        );
         // From the inventory (menu slot 2): onto the same kind first, then the empty slot.
         m.click(2, 0, QUICK_MOVE);
         assert_eq!(m.slots[0], stack("a", 64, 64));
@@ -398,7 +430,12 @@ mod tests {
 
     #[test]
     fn double_click_gathers_the_kind_onto_the_cursor() {
-        let mut m = menu(vec![None, stack("a", 64, 20), stack("a", 64, 64), stack("b", 64, 5)]);
+        let mut m = menu(vec![
+            None,
+            stack("a", 64, 20),
+            stack("a", 64, 64),
+            stack("b", 64, 5),
+        ]);
         m.cursor = stack("a", 64, 1);
         m.click(0, 0, PICKUP_ALL);
         assert_eq!(m.cursor, stack("a", 64, 64));

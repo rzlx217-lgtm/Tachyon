@@ -41,7 +41,10 @@ pub struct Shape(pub Vec<(bool, [Vec3; 2])>);
 
 /// `Block.box(x1, y1, z1, x2, y2, z2)`, in sixteenths.
 fn px(x1: f64, y1: f64, z1: f64, x2: f64, y2: f64, z2: f64) -> [Vec3; 2] {
-    [[x1 / 16.0, y1 / 16.0, z1 / 16.0], [x2 / 16.0, y2 / 16.0, z2 / 16.0]]
+    [
+        [x1 / 16.0, y1 / 16.0, z1 / 16.0],
+        [x2 / 16.0, y2 / 16.0, z2 / 16.0],
+    ]
 }
 
 fn boxes(list: &[[Vec3; 2]]) -> Shape {
@@ -60,7 +63,10 @@ pub fn ortho_east() -> Shape {
 
 /// `AllShapes.TRACK_CROSS`: the two orthogonal shapes together.
 pub fn cross() -> Shape {
-    boxes(&[px(-14.0, 0.0, 0.0, 30.0, 4.0, 16.0), px(0.0, 0.0, -14.0, 16.0, 4.0, 30.0)])
+    boxes(&[
+        px(-14.0, 0.0, 0.0, 30.0, 4.0, 16.0),
+        px(0.0, 0.0, -14.0, 16.0, 4.0, 30.0),
+    ])
 }
 
 /// `TrackVoxelShapes.longOrthogonalZ()`.
@@ -75,13 +81,20 @@ pub fn long_ortho_offset() -> Shape {
 
 /// `LONG_CROSS`: `longOrthogonalZ` and `longOrthogonalX` together.
 pub fn long_cross() -> Shape {
-    boxes(&[px(-14.0, 0.0, -3.3, 30.0, 4.0, 19.3), px(-3.3, 0.0, -14.0, 19.3, 4.0, 30.0)])
+    boxes(&[
+        px(-14.0, 0.0, -3.3, 30.0, 4.0, 19.3),
+        px(-3.3, 0.0, -14.0, 19.3, 4.0, 30.0),
+    ])
 }
 
 const EPS: f64 = 1.0e-9;
 
 fn axis_cuts(shape: &Shape, axis: usize) -> Vec<f64> {
-    let mut cuts: Vec<f64> = shape.0.iter().flat_map(|(_, b)| [b[0][axis], b[1][axis]]).collect();
+    let mut cuts: Vec<f64> = shape
+        .0
+        .iter()
+        .flat_map(|(_, b)| [b[0][axis], b[1][axis]])
+        .collect();
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() < EPS);
     cuts
@@ -99,7 +112,11 @@ fn contains(shape: &Shape, p: Vec3) -> bool {
 
 /// `VoxelShape.forAllEdges`: the edges of the union, a straight run of them as one line.
 pub fn shape_edges(shape: &Shape) -> Vec<[Vec3; 2]> {
-    let cuts = [axis_cuts(shape, 0), axis_cuts(shape, 1), axis_cuts(shape, 2)];
+    let cuts = [
+        axis_cuts(shape, 0),
+        axis_cuts(shape, 1),
+        axis_cuts(shape, 2),
+    ];
     if cuts.iter().any(|c| c.len() < 2) {
         return Vec::new();
     }
@@ -120,7 +137,8 @@ pub fn shape_edges(shape: &Shape) -> Vec<[Vec3; 2]> {
     }
     // A cell by signed index; outside the grid is empty.
     let cell = |c: [i64; 3]| {
-        (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a]) && cells[index(c[0] as usize, c[1] as usize, c[2] as usize)]
+        (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a])
+            && cells[index(c[0] as usize, c[1] as usize, c[2] as usize)]
     };
     let mut lines = Vec::new();
     for axis in 0..3 {
@@ -227,7 +245,9 @@ pub fn selection_lines(shape: TrackShape, pos: [i32; 3]) -> Vec<[Vec3; 2]> {
     walk_shapes(shape)
         .into_iter()
         .flat_map(|(s, pose)| {
-            shape_edges(&s).into_iter().map(move |[a, b]| [add(pose.apply(a), origin), add(pose.apply(b), origin)])
+            shape_edges(&s)
+                .into_iter()
+                .map(move |[a, b]| [add(pose.apply(a), origin), add(pose.apply(b), origin)])
         })
         .collect()
 }
@@ -244,9 +264,15 @@ mod tests {
     fn a_box_has_twelve_edges() {
         let lines = shape_edges(&ortho_south());
         assert_eq!(lines.len(), 12);
-        let len: f64 = lines.iter().map(|[a, b]| (0..3).map(|i| (b[i] - a[i]).abs()).sum::<f64>()).sum();
+        let len: f64 = lines
+            .iter()
+            .map(|[a, b]| (0..3).map(|i| (b[i] - a[i]).abs()).sum::<f64>())
+            .sum();
         // Four edges of 44/16, four of 16/16 and four of 4/16.
-        assert!((len - (4.0 * 44.0 + 4.0 * 16.0 + 4.0 * 4.0) / 16.0).abs() < 1e-9, "{len}");
+        assert!(
+            (len - (4.0 * 44.0 + 4.0 * 16.0 + 4.0 * 4.0) / 16.0).abs() < 1e-9,
+            "{len}"
+        );
     }
 
     #[test]
@@ -262,13 +288,18 @@ mod tests {
         // Two separate pieces, each a box.
         assert_eq!(shape_edges(&shape).len(), 24);
         // Nothing is left of a shape taken away entirely.
-        shape.0.push((false, px(-20.0, -1.0, -1.0, 40.0, 5.0, 17.0)));
+        shape
+            .0
+            .push((false, px(-20.0, -1.0, -1.0, 40.0, 5.0, 17.0)));
         assert!(shape_edges(&shape).is_empty());
     }
 
     #[test]
     fn two_boxes_that_touch_by_an_edge_only_keep_the_edge() {
-        let shape = boxes(&[px(0.0, 0.0, 0.0, 8.0, 8.0, 8.0), px(8.0, 8.0, 0.0, 16.0, 16.0, 8.0)]);
+        let shape = boxes(&[
+            px(0.0, 0.0, 0.0, 8.0, 8.0, 8.0),
+            px(8.0, 8.0, 0.0, 16.0, 16.0, 8.0),
+        ]);
         // 24 edges; the one they share (two diagonal cells) is drawn once, and the four pairs that continue each other in a line
         // (two along x, two up) join: 24 - 1 - 4.
         assert_eq!(shape_edges(&shape).len(), 19);
@@ -290,10 +321,17 @@ mod tests {
         // `XO` draws `TRACK_ORTHO` east (long along z), `ZO` the south one (long along x).
         let xo = selection_lines(TrackShape::Xo, [10, 64, 20]);
         assert_eq!(xo.len(), 12);
-        assert!(xo.iter().any(|[a, b]| close(*a, [10.0, 64.0, 20.0 - 14.0 / 16.0]) || close(*b, [10.0, 64.0, 20.0 - 14.0 / 16.0])));
+        assert!(
+            xo.iter()
+                .any(|[a, b]| close(*a, [10.0, 64.0, 20.0 - 14.0 / 16.0])
+                    || close(*b, [10.0, 64.0, 20.0 - 14.0 / 16.0]))
+        );
         let zo = selection_lines(TrackShape::Zo, [0, 0, 0]);
         let xs: Vec<f64> = zo.iter().flat_map(|[a, b]| [a[0], b[0]]).collect();
-        assert!(xs.iter().cloned().fold(f64::MAX, f64::min) < -0.8 && xs.iter().cloned().fold(f64::MIN, f64::max) > 1.8);
+        assert!(
+            xs.iter().cloned().fold(f64::MAX, f64::min) < -0.8
+                && xs.iter().cloned().fold(f64::MIN, f64::max) > 1.8
+        );
     }
 
     #[test]
@@ -310,7 +348,10 @@ mod tests {
                 n += 1.0;
             }
         }
-        assert!((sum[0] / n - 0.5).abs() < 1e-9 && (sum[2] / n - 0.5).abs() < 1e-9, "{sum:?}");
+        assert!(
+            (sum[0] / n - 0.5).abs() < 1e-9 && (sum[2] / n - 0.5).abs() < 1e-9,
+            "{sum:?}"
+        );
     }
 
     #[test]
@@ -326,8 +367,14 @@ mod tests {
     fn a_slope_is_raised_and_pitched() {
         let lines = selection_lines(TrackShape::As, [0, 0, 0]);
         assert_eq!(lines.len(), 12);
-        let top = lines.iter().flat_map(|[a, b]| [a[1], b[1]]).fold(f64::MIN, f64::max);
-        let bottom = lines.iter().flat_map(|[a, b]| [a[1], b[1]]).fold(f64::MAX, f64::min);
+        let top = lines
+            .iter()
+            .flat_map(|[a, b]| [a[1], b[1]])
+            .fold(f64::MIN, f64::max);
+        let bottom = lines
+            .iter()
+            .flat_map(|[a, b]| [a[1], b[1]])
+            .fold(f64::MAX, f64::min);
         assert!(top > 1.0 && bottom < 0.5, "{bottom} {top}");
     }
 

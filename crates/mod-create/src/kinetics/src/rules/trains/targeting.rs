@@ -86,7 +86,11 @@ impl TargetingState {
 
     /// `getGlobalPosition()`: the target as a position, `block_pos` being the block entity's.
     pub fn global_position(&self, block_pos: Pos) -> Pos {
-        [block_pos[0] + self.target_track[0], block_pos[1] + self.target_track[1], block_pos[2] + self.target_track[2]]
+        [
+            block_pos[0] + self.target_track[0],
+            block_pos[1] + self.target_track[1],
+            block_pos[2] + self.target_track[2],
+        ]
     }
 
     /// `isOnCurve()`.
@@ -119,11 +123,18 @@ impl TargetingState {
         let ty = self.edge_point_type;
         let graph_id = loc.graph;
         let (edge_length, direction, direction_at, existing) = {
-            let Some(graph) = nets.graphs.get(&graph_id) else { return Placement::Nothing };
-            let (Some(node1), Some(node2)) = (graph.locate_node(&loc.edge[0]), graph.locate_node(&loc.edge[1])) else {
+            let Some(graph) = nets.graphs.get(&graph_id) else {
                 return Placement::Nothing;
             };
-            let Some(edge) = graph.edge(node1.net_id, node2.net_id) else { return Placement::Nothing };
+            let (Some(node1), Some(node2)) = (
+                graph.locate_node(&loc.edge[0]),
+                graph.locate_node(&loc.edge[1]),
+            ) else {
+                return Placement::Nothing;
+            };
+            let Some(edge) = graph.edge(node1.net_id, node2.net_id) else {
+                return Placement::Nothing;
+            };
             let existing: Vec<(EdgePointType, Uuid)> = if edge.edge_data.has_points() {
                 EdgePointType::ALL
                     .into_iter()
@@ -132,7 +143,12 @@ impl TargetingState {
             } else {
                 Vec::new()
             };
-            (edge.length(), edge.direction(true), edge.direction_at(loc.position), existing)
+            (
+                edge.length(),
+                edge.direction(true),
+                edge.direction_at(loc.position),
+                existing,
+            )
         };
 
         let front = self.target_positive;
@@ -165,7 +181,11 @@ impl TargetingState {
             if !other_type.can_merge() {
                 return Placement::Nothing;
             }
-            if let Some(p) = nets.graphs.get_mut(&graph_id).and_then(|g| g.edge_points.get_mut(ty, other_id)) {
+            if let Some(p) = nets
+                .graphs
+                .get_mut(&graph_id)
+                .and_then(|g| g.edge_points.get_mut(ty, other_id))
+            {
                 if let Some(s) = p.signal_mut() {
                     s.block_entity_added(be.pos, front, be.signal_type, be.reported_power);
                 }
@@ -176,13 +196,23 @@ impl TargetingState {
 
         let single = ty != EdgePointType::Signal;
         let reverse_edge = front || single;
-        let edge_location = if reverse_edge { loc.edge } else { [loc.edge[1], loc.edge[0]] };
-        let position = if reverse_edge { loc.position } else { edge_length - loc.position };
+        let edge_location = if reverse_edge {
+            loc.edge
+        } else {
+            [loc.edge[1], loc.edge[0]]
+        };
+        let position = if reverse_edge {
+            loc.position
+        } else {
+            edge_length - loc.position
+        };
 
         let mut point = match ty {
             EdgePointType::Signal => TrackEdgePoint::new_signal(self.id, edge_location, position),
             EdgePointType::Station => TrackEdgePoint::new_station(self.id, edge_location, position),
-            EdgePointType::Observer => TrackEdgePoint::new_observer(self.id, edge_location, position),
+            EdgePointType::Observer => {
+                TrackEdgePoint::new_observer(self.id, edge_location, position)
+            }
         };
         if let Some(s) = point.signal_mut() {
             s.block_entity_added(be.pos, front, be.signal_type, be.reported_power);
@@ -202,7 +232,11 @@ impl TargetingState {
     pub fn block_entity_removed(&self, nets: &mut RailNetworks, point: Uuid, pos: Pos) {
         match self.edge_point_type {
             EdgePointType::Signal => {
-                let graph = nets.graphs.iter().find(|(_, g)| g.point(EdgePointType::Signal, point).is_some()).map(|(id, _)| *id);
+                let graph = nets
+                    .graphs
+                    .iter()
+                    .find(|(_, g)| g.point(EdgePointType::Signal, point).is_some())
+                    .map(|(id, _)| *id);
                 if let Some(g) = graph {
                     nets.signal_block_entity_removed(g, point, pos);
                 }
@@ -218,7 +252,11 @@ mod tests {
     use super::*;
 
     fn at(g: Uuid, a: f64, b: f64, position: f64) -> TrackGraphLocation {
-        TrackGraphLocation { graph: g, edge: [loc(a, 0.0), loc(b, 0.0)], position }
+        TrackGraphLocation {
+            graph: g,
+            edge: [loc(a, 0.0), loc(b, 0.0)],
+            position,
+        }
     }
 
     fn be(signal: bool) -> BlockEntityInfo {
@@ -279,7 +317,10 @@ mod tests {
         assert_eq!(t3.id, 5);
         // A station where a signal is: nothing.
         let mut ts = TargetingState::new(EdgePointType::Station, 9);
-        assert_eq!(ts.create_edge_point(&mut nets, &at(g, 0.0, 100.0, 30.0), &be(false)), Placement::Nothing);
+        assert_eq!(
+            ts.create_edge_point(&mut nets, &at(g, 0.0, 100.0, 30.0), &be(false)),
+            Placement::Nothing
+        );
     }
 
     #[test]
@@ -297,7 +338,13 @@ mod tests {
         let p = t.create_edge_point(&mut nets, &at(g, 0.0, 100.0, 30.0), &be(false));
         assert_eq!(p, Placement::Created(1));
         // The station on the swapped... stations are `SingleBlockEntityEdgePoint`s: as given.
-        assert_eq!(nets.graphs[&g].point(EdgePointType::Station, 1).unwrap().position, 30.0);
+        assert_eq!(
+            nets.graphs[&g]
+                .point(EdgePointType::Station, 1)
+                .unwrap()
+                .position,
+            30.0
+        );
     }
 
     #[test]
@@ -305,8 +352,14 @@ mod tests {
         let mut nets = RailNetworks::new();
         let g = line(&mut nets, &[0.0, 100.0]);
         let mut t = TargetingState::new(EdgePointType::Station, 1);
-        assert_eq!(t.create_edge_point(&mut nets, &at(999, 0.0, 100.0, 1.0), &be(false)), Placement::Nothing);
-        assert_eq!(t.create_edge_point(&mut nets, &at(g, 0.0, 50.0, 1.0), &be(false)), Placement::Nothing);
+        assert_eq!(
+            t.create_edge_point(&mut nets, &at(999, 0.0, 100.0, 1.0), &be(false)),
+            Placement::Nothing
+        );
+        assert_eq!(
+            t.create_edge_point(&mut nets, &at(g, 0.0, 50.0, 1.0), &be(false)),
+            Placement::Nothing
+        );
     }
 
     #[test]
@@ -316,8 +369,15 @@ mod tests {
         let mut t = TargetingState::new(EdgePointType::Observer, 3);
         let mut info = be(false);
         info.filter = Some("create:cog".into());
-        assert_eq!(t.create_edge_point(&mut nets, &at(g, 0.0, 100.0, 10.0), &info), Placement::Created(3));
-        let o = nets.graphs[&g].point(EdgePointType::Observer, 3).unwrap().observer().unwrap();
+        assert_eq!(
+            t.create_edge_point(&mut nets, &at(g, 0.0, 100.0, 10.0), &info),
+            Placement::Created(3)
+        );
+        let o = nets.graphs[&g]
+            .point(EdgePointType::Observer, 3)
+            .unwrap()
+            .observer()
+            .unwrap();
         assert_eq!(o.filter.as_deref(), Some("create:cog"));
         t.block_entity_removed(&mut nets, 3, [5, 5, 5]);
         assert!(nets.graphs[&g].point(EdgePointType::Observer, 3).is_none());
@@ -335,7 +395,10 @@ mod tests {
         t.target_track = [0, -1, 2];
         assert_eq!(t.global_position([10, 20, 30]), [10, 19, 32]);
         assert!(!t.is_on_curve());
-        t.target_bezier = Some(BezierTrackPointLocation { curve_target: [1, 2, 3], segment: 4 });
+        t.target_bezier = Some(BezierTrackPointLocation {
+            curve_target: [1, 2, 3],
+            segment: 4,
+        });
         assert!(t.is_on_curve());
         t.transformed(9, Some([0.0, 0.0, 1.0]));
         assert_eq!((t.id, t.rotated_direction), (9, Some([0.0, 0.0, 1.0])));

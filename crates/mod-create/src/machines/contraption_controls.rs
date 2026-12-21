@@ -16,16 +16,16 @@
 //! - Redstone is polled each tick (`neighborChanged` in Create).
 //! - The status message's words come from Create's language keys.
 
-use create_kinetics::rules::contraption_controls::{
-    self as rules, Controls, FILTER_TAG, button_axis, button_at_rest, button_value, model_turn,
-};
-use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::TextExt;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack, LevelHost,
     RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use create_kinetics::rules::contraption_controls::{
+    self as rules, Controls, FILTER_TAG, button_at_rest, button_axis, button_value, model_turn,
+};
+use create_kinetics::{Axis, Dir, Pos, looking};
 
 use crate::util;
 
@@ -80,7 +80,8 @@ fn item_name(stack: &ItemStack) -> Text {
 /// `sendStatus`.
 pub(super) fn status(filter: Option<&ItemStack>, enabled: bool) -> Text {
     let [(line_key, line), (state_key, state)] = rules::status_keys(filter.is_some(), enabled);
-    let state = Text::translate_with_fallback(state_key, state, &[]).with_color(rules::status_colour(enabled));
+    let state = Text::translate_with_fallback(state_key, state, &[])
+        .with_color(rules::status_colour(enabled));
     match filter {
         None => Text::translate_with_fallback(line_key, line, &[state]),
         Some(stack) => Text::translate_with_fallback(line_key, line, &[item_name(stack), state]),
@@ -88,7 +89,9 @@ pub(super) fn status(filter: Option<&ItemStack>, enabled: bool) -> Text {
 }
 
 fn facing_at(host: &dyn Host, pos: Pos) -> Option<Dir> {
-    host.block_property(pos, "facing").as_deref().and_then(Dir::from_name)
+    host.block_property(pos, "facing")
+        .as_deref()
+        .and_then(Dir::from_name)
 }
 
 impl Hooks for ContraptionControls {
@@ -135,7 +138,10 @@ impl Hooks for ContraptionControls {
         }
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();
-        tag.insert(DISABLED.into(), Tag::Byte(i8::from(util::boolean(nbt, DISABLED))));
+        tag.insert(
+            DISABLED.into(),
+            Tag::Byte(i8::from(util::boolean(nbt, DISABLED))),
+        );
         tag.insert(PRESSED_AT.into(), Tag::Long(util::long(nbt, PRESSED_AT)));
         Some(tag)
     }
@@ -145,7 +151,9 @@ impl Hooks for ContraptionControls {
         if event.block != ID {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing") else { return };
+        let Some(facing) = host.block_state_property(event.state, "facing") else {
+            return;
+        };
         let disabled = util::boolean(&event.entity.nbt, DISABLED);
         let pressed_at = util::long(&event.entity.nbt, PRESSED_AT);
         let draw = &mut *event.draw;
@@ -160,7 +168,10 @@ impl Hooks for ContraptionControls {
         host.draw_model(draw, BUTTON_MODEL, 0xFF_FFFF);
         draw.pop();
 
-        let controls = Controls { disabled, powered: false };
+        let controls = Controls {
+            disabled,
+            powered: false,
+        };
         draw.push();
         draw.rotate_about(Axis::Y.unit(), -turn, CENTRE);
         host.draw_model(draw, &indicator_model(controls.indicator()), 0xFF_FFFF);
@@ -182,8 +193,14 @@ impl Hooks for ContraptionControls {
             return None;
         }
         let horizontal = looking(context.yaw, 0.0);
-        let facing = if context.sneaking { horizontal } else { horizontal.opposite() };
-        level.state_with_property(event.state, "facing", facing.name()).map(Some)
+        let facing = if context.sneaking {
+            horizontal
+        } else {
+            horizontal.opposite()
+        };
+        level
+            .state_with_property(event.state, "facing", facing.name())
+            .map(Some)
     }
 
     /// `useWithoutItem`: the click toggles; an item of the filter's kind sets the filter; sneaking with an
@@ -193,13 +210,18 @@ impl Hooks for ContraptionControls {
         if host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
         let held = host.held_stack(player.uuid).filter(|stack| stack.count > 0);
         // The Wrench has its own job (`use_item_on`), and a sneaking player with a block places it.
-        if held.as_ref().is_some_and(|stack| &*stack.item == util::WRENCH) {
+        if held
+            .as_ref()
+            .is_some_and(|stack| &*stack.item == util::WRENCH)
+        {
             return Flow::Continue;
         }
         if player.sneaking && held.is_some() {
@@ -218,9 +240,13 @@ impl Hooks for ContraptionControls {
             host.change_mod_block_entity(pos, &mut |entity| {
                 entity.nbt.insert(FILTER.into(), tag.clone());
             });
-            let line = Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", &[])
-                .append(Text::literal(": "))
-                .append(item_name(&one));
+            let line = Text::translate_with_fallback(
+                "create.contraptions.contoller.target",
+                "Targeted Component",
+                &[],
+            )
+            .append(Text::literal(": "))
+            .append(item_name(&one));
             host.action_bar(player.uuid, line);
             return Flow::Cancel;
         }
@@ -230,8 +256,12 @@ impl Hooks for ContraptionControls {
             });
             host.action_bar(
                 player.uuid,
-                Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", &[])
-                    .append(Text::literal(": ")),
+                Text::translate_with_fallback(
+                    "create.contraptions.contoller.target",
+                    "Targeted Component",
+                    &[],
+                )
+                .append(Text::literal(": ")),
             );
             return Flow::Cancel;
         }
@@ -248,7 +278,13 @@ impl Hooks for ContraptionControls {
             host.block_entity_sync(pos);
             host.action_bar(player.uuid, status(filter.as_ref(), !disabled));
             // `CONTROLLER_CLICK.play(level, null, pos, 1, disabled ? 0.8f : 1.5f)`.
-            util::create_sound_at(host, "controller_click", pos, 1.0, rules::click_pitch(disabled));
+            util::create_sound_at(
+                host,
+                "controller_click",
+                pos,
+                1.0,
+                rules::click_pitch(disabled),
+            );
         }
         Flow::Cancel
     }
@@ -259,7 +295,9 @@ impl Hooks for ContraptionControls {
         if &*event.stack.item != util::WRENCH || host.block(pos) != ID {
             return Flow::Continue;
         }
-        let Some(player) = host.acting_player() else { return Flow::Continue };
+        let Some(player) = host.acting_player() else {
+            return Flow::Continue;
+        };
         if !util::first_click(host, player.uuid, pos) {
             return Flow::Cancel;
         }

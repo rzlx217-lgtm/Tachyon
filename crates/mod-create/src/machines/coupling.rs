@@ -12,11 +12,11 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use create_kinetics::rules::coupling::{self as rules, Link};
 use crate::compat::{
     AttachmentCodec, AttachmentType, ClientTickPostEvent, Compound, Flow, Holder, Hooks, Host,
     InteractEntityEvent, LevelTickPostEvent, Tag, Text, WorldPrimitivesEvent,
 };
+use create_kinetics::rules::coupling::{self as rules, Link};
 
 use crate::util;
 
@@ -178,12 +178,20 @@ pub(super) fn couple(host: &mut dyn Host, first: u32, second: u32) -> bool {
         .entity(first)
         .zip(host.entity(second))
         .and_then(|(a, b)| host.entity_position(a).zip(host.entity_position(b)));
-    let Some((pa, pb)) = positions else { return false };
-    let distance = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
+    let Some((pa, pb)) = positions else {
+        return false;
+    };
+    let distance =
+        ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
     match rules::try_couple(&links, first, second, distance, rules::MAX_LENGTH) {
         Ok(link) => {
-            let (Some(ua), Some(ub)) = (uuid_of(host, first), uuid_of(host, second)) else { return false };
-            saved.push(Saved { link, uuids: [ua, ub] });
+            let (Some(ua), Some(ub)) = (uuid_of(host, first), uuid_of(host, second)) else {
+                return false;
+            };
+            saved.push(Saved {
+                link,
+                uuids: [ua, ub],
+            });
             store(host, &saved);
             true
         }
@@ -249,7 +257,8 @@ impl Hooks for Coupling {
             tell(host, "Parts of your train seem to be in unloaded chunks");
             return Flow::Cancel;
         };
-        let distance = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
+        let distance =
+            ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
         match rules::try_couple(&links, first, cart, distance, rules::MAX_LENGTH) {
             Ok(link) => {
                 let (Some(ua), Some(ub)) = (uuid_of(host, first), uuid_of(host, cart)) else {
@@ -259,7 +268,10 @@ impl Hooks for Coupling {
                 if player.game_mode != util::CREATIVE && host.take_items(ID, 1) != 1 {
                     return Flow::Cancel;
                 }
-                saved.push(Saved { link, uuids: [ua, ub] });
+                saved.push(Saved {
+                    link,
+                    uuids: [ua, ub],
+                });
                 store(host, &saved);
             }
             Err(refusal) => {
@@ -289,10 +301,12 @@ impl Hooks for Coupling {
                 continue;
             };
             // The ids of a cart that left and came back (or a restart) no longer name the same cart.
-            if [(a, 0), (b, 1)]
-                .iter()
-                .any(|(entity, i)| host.entity_uuid(*entity).map(|u| format!("{u:032x}")).as_deref() != Some(s.uuids[*i].as_str()))
-            {
+            if [(a, 0), (b, 1)].iter().any(|(entity, i)| {
+                host.entity_uuid(*entity)
+                    .map(|u| format!("{u:032x}"))
+                    .as_deref()
+                    != Some(s.uuids[*i].as_str())
+            }) {
                 continue;
             }
             keep.push(s.clone());

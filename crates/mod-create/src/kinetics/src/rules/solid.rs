@@ -14,7 +14,9 @@
 use std::collections::HashMap;
 
 use super::actor::Vec3;
-use super::collider::{BlockProps, CollideFacts, Rotation, StructurePose, bounce_multiplier, rotate};
+use super::collider::{
+    BlockProps, CollideFacts, Rotation, StructurePose, bounce_multiplier, rotate,
+};
 use super::collider_obb::{Aabb, CollisionList, vadd, vsub};
 use crate::{Axis, Pos};
 
@@ -59,7 +61,11 @@ impl Solid {
         if let Some(axis) = turn_axis {
             bounds = expand_bounds_around_axis(&bounds, blocks.iter().map(|b| b.local), axis);
         }
-        Solid { list, local_bounds: bounds, props }
+        Solid {
+            list,
+            local_bounds: bounds,
+            props,
+        }
     }
 
     /// The block at a local position, as the collider asks about it.
@@ -79,7 +85,11 @@ impl Solid {
 
 /// `Contraption.expandBoundsAroundAxis` and `getRadius`: the box grows to the farthest block's
 /// distance from the axis (plus one and two cells), the axis's own extent kept.
-pub fn expand_bounds_around_axis(bounds: &Aabb, blocks: impl Iterator<Item = Pos>, axis: Axis) -> Aabb {
+pub fn expand_bounds_around_axis(
+    bounds: &Aabb,
+    blocks: impl Iterator<Item = Pos>,
+    axis: Axis,
+) -> Aabb {
     let (a, b) = match axis {
         Axis::X => (1, 2),
         Axis::Y => (0, 2),
@@ -125,14 +135,22 @@ pub fn block_props(name: &str) -> BlockProps {
     let is_bed = name.starts_with("minecraft:") && path.ends_with("_bed");
     let friction = if is_slime {
         0.8
-    } else if name == "minecraft:ice" || name == "minecraft:packed_ice" || name == "minecraft:frosted_ice" {
+    } else if name == "minecraft:ice"
+        || name == "minecraft:packed_ice"
+        || name == "minecraft:frosted_ice"
+    {
         0.98
     } else if name == "minecraft:blue_ice" {
         0.989
     } else {
         0.6
     };
-    BlockProps { climbable, bounce: bounce_multiplier(is_slime, is_bed), friction, has_interactor: false }
+    BlockProps {
+        climbable,
+        bounce: bounce_multiplier(is_slime, is_bed),
+        friction,
+        has_interactor: false,
+    }
 }
 
 // --- which entities collide --------------------------------------------------------------------
@@ -161,7 +179,10 @@ pub fn entity_facts(kind: &str) -> KindFacts {
     facts.is_player = path == "player";
     facts.collide.is_player = facts.is_player;
     facts.is_item = path == "item";
-    facts.collide.is_hanging = matches!(path, "item_frame" | "glow_item_frame" | "painting" | "leash_knot");
+    facts.collide.is_hanging = matches!(
+        path,
+        "item_frame" | "glow_item_frame" | "painting" | "leash_knot"
+    );
     facts.collide.is_minecart = path.ends_with("minecart");
     facts.collide.is_projectile = matches!(
         path,
@@ -328,7 +349,9 @@ pub struct Colliding<K> {
 
 impl<K: Copy + Eq + std::hash::Hash> Default for Colliding<K> {
     fn default() -> Self {
-        Self { seen: HashMap::new() }
+        Self {
+            seen: HashMap::new(),
+        }
     }
 }
 
@@ -340,7 +363,11 @@ impl<K: Copy + Eq + std::hash::Hash> Colliding<K> {
 
     /// The entities still in the map at `now`: a counter that reached 4 is removed.
     pub fn alive(&self, now: i64) -> Vec<K> {
-        self.seen.iter().filter(|(_, at)| now - **at <= COLLIDING_TICKS).map(|(k, _)| *k).collect()
+        self.seen
+            .iter()
+            .filter(|(_, at)| now - **at <= COLLIDING_TICKS)
+            .map(|(k, _)| *k)
+            .collect()
     }
 
     /// Drops what has expired (the structure's per-tick `removeIf`).
@@ -372,7 +399,11 @@ impl Snap {
         let offset = [0, 1, 2].map(|i| (position[i] + 0.5).floor() as i32);
         // `if (xRotation != 0) { rotationAxis = Axis.X; angle = Math.round(xRotation / 90) * 90; }`
         if rotation == 0.0 || axis.is_none() {
-            return Snap { offset, axis: None, angle: 0 };
+            return Snap {
+                offset,
+                axis: None,
+                angle: 0,
+            };
         }
         // `Math.round(float)` is floor(x + 1/2).
         let mut angle = ((f64::from(rotation / 90.0) + 0.5).floor() as i32) * 90;
@@ -381,7 +412,11 @@ impl Snap {
         if angle < -90 {
             angle += 360;
         }
-        Snap { offset, axis, angle }
+        Snap {
+            offset,
+            axis,
+            angle,
+        }
     }
 
     /// `apply(Vec3 localVec)`: `applyWithoutOffset(localVec).add(offset)`, the turn about the
@@ -399,8 +434,16 @@ impl Snap {
 /// `applyRotation()` for a windmill), but `prevAngle` is left, and `getAngle(0)` reads that one.
 pub fn disassembly_pose(last: &StructurePose, windmill: bool) -> StructurePose {
     let mut pose = *last;
-    if windmill && let Rotation::Controlled { axis, prev_angle, .. } = pose.rotation {
-        pose.rotation = Rotation::Controlled { axis, angle: 0.0, prev_angle };
+    if windmill
+        && let Rotation::Controlled {
+            axis, prev_angle, ..
+        } = pose.rotation
+    {
+        pose.rotation = Rotation::Controlled {
+            axis,
+            angle: 0.0,
+            prev_angle,
+        };
     }
     pose
 }
@@ -428,7 +471,9 @@ pub fn moved_on_disassembly(last: &StructurePose, windmill: bool, position: Vec3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::collider::{ColliderFrame, Colliders, EntityBody, PlayerType, collide_entity};
+    use crate::rules::collider::{
+        ColliderFrame, Colliders, EntityBody, PlayerType, collide_entity,
+    };
     use crate::rules::portable_interface::rotate_vec;
 
     fn full(local: Pos, name: &'static str) -> (Pos, &'static str, [Aabb; 1]) {
@@ -436,14 +481,26 @@ mod tests {
     }
 
     fn solid_of(blocks: &[(Pos, &'static str, [Aabb; 1])], turn: Option<Axis>) -> Solid {
-        let list: Vec<SolidBlock<'_>> =
-            blocks.iter().map(|(local, name, boxes)| SolidBlock { local: *local, name, boxes }).collect();
+        let list: Vec<SolidBlock<'_>> = blocks
+            .iter()
+            .map(|(local, name, boxes)| SolidBlock {
+                local: *local,
+                name,
+                boxes,
+            })
+            .collect();
         Solid::build(&list, turn)
     }
 
     #[test]
     fn bounds_are_the_union_of_cells_and_include_the_anchor() {
-        let s = solid_of(&[full([2, 0, 0], "minecraft:stone"), full([0, 3, -1], "minecraft:stone")], None);
+        let s = solid_of(
+            &[
+                full([2, 0, 0], "minecraft:stone"),
+                full([0, 3, -1], "minecraft:stone"),
+            ],
+            None,
+        );
         assert_eq!(s.local_bounds, Aabb::new([0.0, 0.0, -1.0], [3.0, 4.0, 1.0]));
         assert_eq!(s.list.len(), 2);
     }
@@ -452,13 +509,22 @@ mod tests {
     fn a_turning_structure_widens_round_its_axis() {
         // A block 3 from the Y axis: radius 3, so X and Z run -4..5; Y keeps its own extent.
         let s = solid_of(&[full([3, 0, 0], "minecraft:stone")], Some(Axis::Y));
-        assert_eq!(s.local_bounds, Aabb::new([-4.0, 0.0, -4.0], [5.0, 1.0, 5.0]));
+        assert_eq!(
+            s.local_bounds,
+            Aabb::new([-4.0, 0.0, -4.0], [5.0, 1.0, 5.0])
+        );
         // A diagonal block: sqrt(2) rounds up to 2.
         let s = solid_of(&[full([1, 0, 1], "minecraft:stone")], Some(Axis::Y));
-        assert_eq!(s.local_bounds, Aabb::new([-3.0, 0.0, -3.0], [4.0, 1.0, 4.0]));
+        assert_eq!(
+            s.local_bounds,
+            Aabb::new([-3.0, 0.0, -3.0], [4.0, 1.0, 4.0])
+        );
         // About X: the Y and Z distances count.
         let s = solid_of(&[full([0, 0, 5], "minecraft:stone")], Some(Axis::X));
-        assert_eq!(s.local_bounds, Aabb::new([0.0, -6.0, -6.0], [1.0, 7.0, 7.0]));
+        assert_eq!(
+            s.local_bounds,
+            Aabb::new([0.0, -6.0, -6.0], [1.0, 7.0, 7.0])
+        );
     }
 
     #[test]
@@ -475,14 +541,26 @@ mod tests {
 
     #[test]
     fn entity_kinds() {
-        assert!(entity_facts("minecraft:zombie").collide.push_reaction_normal);
+        assert!(
+            entity_facts("minecraft:zombie")
+                .collide
+                .push_reaction_normal
+        );
         assert!(entity_facts("minecraft:item").is_item);
         assert!(entity_facts("minecraft:player").is_player);
         assert!(entity_facts("minecraft:item_frame").collide.is_hanging);
         assert!(entity_facts("minecraft:chest_minecart").collide.is_minecart);
         assert!(entity_facts("minecraft:arrow").collide.is_projectile);
-        assert!(!entity_facts("minecraft:marker").collide.push_reaction_normal);
-        assert!(entity_facts("create:something").collide.push_reaction_normal);
+        assert!(
+            !entity_facts("minecraft:marker")
+                .collide
+                .push_reaction_normal
+        );
+        assert!(
+            entity_facts("create:something")
+                .collide
+                .push_reaction_normal
+        );
     }
 
     #[test]
@@ -494,30 +572,48 @@ mod tests {
         assert!((out[1] + 0.5).abs() < 1e-12, "{out:?}");
         // Standing on it, walking sideways, it doesn't stop.
         let standing = Aabb::new([1.0, 1.0, 1.0], [1.6, 2.8, 1.6]);
-        assert_eq!(collide_bounding_box([0.2, 0.0, 0.1], &standing, &floor), [0.2, 0.0, 0.1]);
+        assert_eq!(
+            collide_bounding_box([0.2, 0.0, 0.1], &standing, &floor),
+            [0.2, 0.0, 0.1]
+        );
         // A wall: walking into it stops at the face.
         let wall = [Aabb::new([2.0, 0.0, 0.0], [3.0, 3.0, 4.0])];
         let out = collide_bounding_box([1.0, 0.0, 0.0], &standing, &wall);
         assert!((out[0] - 0.4).abs() < 1e-12, "{out:?}");
         // Moving along the wall's face doesn't catch on it (touching, not overlapping).
         let beside = Aabb::new([1.4, 1.0, 1.0], [2.0, 2.8, 1.6]);
-        assert_eq!(collide_bounding_box([0.0, 0.0, 0.3], &beside, &wall), [0.0, 0.0, 0.3]);
+        assert_eq!(
+            collide_bounding_box([0.0, 0.0, 0.3], &beside, &wall),
+            [0.0, 0.0, 0.3]
+        );
     }
 
     #[test]
     fn collide_bounding_box_with_no_boxes_is_the_movement() {
         let bb = Aabb::new([0.0; 3], [1.0; 3]);
-        assert_eq!(collide_bounding_box([1.0, -2.0, 3.0], &bb, &[]), [1.0, -2.0, 3.0]);
+        assert_eq!(
+            collide_bounding_box([1.0, -2.0, 3.0], &bb, &[]),
+            [1.0, -2.0, 3.0]
+        );
     }
 
     #[test]
     fn a_ray_down_finds_the_top_of_the_column() {
-        let s = solid_of(&[full([0, 0, 0], "minecraft:stone"), full([0, 1, 0], "minecraft:stone")], None);
+        let s = solid_of(
+            &[
+                full([0, 0, 0], "minecraft:stone"),
+                full([0, 1, 0], "minecraft:stone"),
+            ],
+            None,
+        );
         let hit = ray_boxes(&s.list, [0.5, 5.0, 0.5], [0.5, -5.0, 0.5]).expect("a hit");
         assert!((hit[1] - 2.0).abs() < 1e-12, "{hit:?}");
         assert_eq!(ray_boxes(&s.list, [3.5, 5.0, 0.5], [3.5, -5.0, 0.5]), None);
         // Starting inside a box: the start is the hit.
-        assert_eq!(ray_boxes(&s.list, [0.5, 0.5, 0.5], [0.5, -5.0, 0.5]), Some([0.5, 0.5, 0.5]));
+        assert_eq!(
+            ray_boxes(&s.list, [0.5, 0.5, 0.5], [0.5, -5.0, 0.5]),
+            Some([0.5, 0.5, 0.5])
+        );
     }
 
     #[test]
@@ -531,7 +627,10 @@ mod tests {
                 let b = crate::rules::collider::rotate(v, degrees, Some(axis));
                 for i in 0..3 {
                     // `Mth.sin` is a table (1/65536 of a turn): close to the exact value, not equal.
-                    assert!((a[i] - b[i]).abs() < 1e-3, "{axis:?} {degrees}: {a:?} vs {b:?}");
+                    assert!(
+                        (a[i] - b[i]).abs() < 1e-3,
+                        "{axis:?} {degrees}: {a:?} vs {b:?}"
+                    );
                 }
             }
         }
@@ -541,7 +640,10 @@ mod tests {
     fn standing_on_a_built_structure_rises_with_it() {
         // End to end through `Solid`: a 2x1x2 platform rising 0.1 a tick carries a player on it.
         let blocks: Vec<(Pos, &'static str, [Aabb; 1])> =
-            [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]].into_iter().map(|p| full(p, "create:shaft")).collect();
+            [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]]
+                .into_iter()
+                .map(|p| full(p, "create:shaft"))
+                .collect();
         let s = solid_of(&blocks, None);
         let pose = StructurePose::translating([0.0, 0.1, 0.0], [0.0; 3], [0.0, 0.1, 0.0]);
         let frame = ColliderFrame::new(&pose);
@@ -558,7 +660,11 @@ mod tests {
             &mut |m, _| m,
         );
         assert!(out.registered_colliding && e.on_ground);
-        assert!(e.position[1] > 1.09 && e.position[1] < 1.11, "{:?}", e.position);
+        assert!(
+            e.position[1] > 1.09 && e.position[1] < 1.11,
+            "{:?}",
+            e.position
+        );
         assert!(s.world_bounds(&pose).max[1] > 1.0);
     }
 
@@ -573,7 +679,10 @@ mod tests {
         // The anchor is at y 10.4: the blocks are set down in the cell 10 (floor(10.4 + .5)), 0.4 lower.
         let pose = StructurePose::translating([0.0, 10.4, 0.0], [0.0, 10.4, 0.0], [0.0; 3]);
         let moved = moved_on_disassembly(&pose, false, [0.5, 11.4, 0.5]);
-        assert!(close(moved, [0.5, 11.0 + SIXTEENTH, 0.5], 1e-9), "{moved:?}");
+        assert!(
+            close(moved, [0.5, 11.0 + SIXTEENTH, 0.5], 1e-9),
+            "{moved:?}"
+        );
     }
 
     #[test]
@@ -581,7 +690,10 @@ mod tests {
         // 10.6 sets down in the cell 11: the stone the player stands on rises 0.4, so he does too.
         let pose = StructurePose::translating([0.0, 10.6, 0.0], [0.0, 10.6, 0.0], [0.0; 3]);
         let moved = moved_on_disassembly(&pose, false, [0.5, 11.6, 0.5]);
-        assert!(close(moved, [0.5, 12.0 + SIXTEENTH, 0.5], 1e-9), "{moved:?}");
+        assert!(
+            close(moved, [0.5, 12.0 + SIXTEENTH, 0.5], 1e-9),
+            "{moved:?}"
+        );
     }
 
     #[test]
@@ -589,11 +701,17 @@ mod tests {
         // A piston going east: the anchor x is 5.3, the cell 5.
         let pose = StructurePose::translating([5.3, 7.0, -2.0], [5.3, 7.0, -2.0], [0.0; 3]);
         let moved = moved_on_disassembly(&pose, false, [6.1, 8.0, -1.5]);
-        assert!(close(moved, [5.8, 8.0 + SIXTEENTH, -1.5], 1e-9), "{moved:?}");
+        assert!(
+            close(moved, [5.8, 8.0 + SIXTEENTH, -1.5], 1e-9),
+            "{moved:?}"
+        );
         // At rest on a cell: only the sixteenth.
         let pose = StructurePose::translating([5.0, 7.0, -2.0], [5.0, 7.0, -2.0], [0.0; 3]);
         let moved = moved_on_disassembly(&pose, false, [6.1, 8.0, -1.5]);
-        assert!(close(moved, [6.1, 8.0 + SIXTEENTH, -1.5], 1e-9), "{moved:?}");
+        assert!(
+            close(moved, [6.1, 8.0 + SIXTEENTH, -1.5], 1e-9),
+            "{moved:?}"
+        );
     }
 
     #[test]
@@ -603,10 +721,17 @@ mod tests {
         // `moveCollidedEntitiesOnDisassembly` carries the rider the same 0.26 (this is Create's own behaviour).
         let pose = StructurePose::translating([300.74, 7.0, 0.0], [300.74, 7.0, 0.0], [0.0; 3]);
         let moved = moved_on_disassembly(&pose, false, [300.5, 8.0, 0.5]);
-        assert!(close(moved, [300.76, 8.0 + SIXTEENTH, 0.5], 1e-9), "{moved:?}");
+        assert!(
+            close(moved, [300.76, 8.0 + SIXTEENTH, 0.5], 1e-9),
+            "{moved:?}"
+        );
         // Not along the other axes, and not at all when it stopped on a cell.
         let pose = StructurePose::translating([301.0, 7.0, 0.0], [301.0, 7.0, 0.0], [0.0; 3]);
-        assert!(close(moved_on_disassembly(&pose, false, [300.5, 8.0, 0.5]), [300.5, 8.0 + SIXTEENTH, 0.5], 1e-9));
+        assert!(close(
+            moved_on_disassembly(&pose, false, [300.5, 8.0, 0.5]),
+            [300.5, 8.0 + SIXTEENTH, 0.5],
+            1e-9
+        ));
     }
 
     #[test]
@@ -620,7 +745,11 @@ mod tests {
         assert_eq!(at(280.0), 270);
         assert_eq!(at(350.0), 0);
         assert_eq!(at(-170.0), 180, "-180 is under -90: plus 360");
-        assert_eq!(Snap::new([0.0; 3], Some(Axis::Y), 0.0).axis, None, "no turn, no axis");
+        assert_eq!(
+            Snap::new([0.0; 3], Some(Axis::Y), 0.0).axis,
+            None,
+            "no turn, no axis"
+        );
         assert_eq!(Snap::new([2.5, 3.49, -0.5], None, 0.0).offset, [3, 3, 0]);
     }
 
@@ -631,7 +760,10 @@ mod tests {
         let pose = StructurePose::turning([0.0; 3], Axis::Y, 30.0, 30.0);
         let moved = moved_on_disassembly(&pose, false, [1.5, 0.5, 0.5]);
         let (s, c) = 30.0f64.to_radians().sin_cos();
-        assert!(close(moved, [0.5 + c, 0.5 + SIXTEENTH, 0.5 + s], 1e-3), "{moved:?}");
+        assert!(
+            close(moved, [0.5 + c, 0.5 + SIXTEENTH, 0.5 + s], 1e-3),
+            "{moved:?}"
+        );
     }
 
     #[test]
@@ -640,7 +772,10 @@ mod tests {
         let pose = StructurePose::turning([0.0; 3], Axis::Y, 50.0, 50.0);
         let moved = moved_on_disassembly(&pose, false, [0.5 + 2.0, 0.5, 0.5]);
         let (s, c) = 40.0f64.to_radians().sin_cos();
-        assert!(close(moved, [0.5 + 2.0 * c, 0.5 + SIXTEENTH, 0.5 - 2.0 * s], 1e-3), "{moved:?}");
+        assert!(
+            close(moved, [0.5 + 2.0 * c, 0.5 + SIXTEENTH, 0.5 - 2.0 * s], 1e-3),
+            "{moved:?}"
+        );
         // On the axis it only rises a sixteenth.
         let moved = moved_on_disassembly(&pose, false, [0.5, 3.0, 0.5]);
         assert!(close(moved, [0.5, 3.0 + SIXTEENTH, 0.5], 1e-9), "{moved:?}");
@@ -654,7 +789,10 @@ mod tests {
         assert!(close(moved, [4.5, 5.5 + SIXTEENTH, 6.5], 1e-9), "{moved:?}");
         // Stopped exactly on a quarter, nothing but the sixteenth moves, wherever the entity is.
         let at_90 = disassembly_snap(&pose, false);
-        assert_eq!((at_90.angle, at_90.axis, at_90.offset), (90, Some(Axis::Y), [4, 5, 6]));
+        assert_eq!(
+            (at_90.angle, at_90.axis, at_90.offset),
+            (90, Some(Axis::Y), [4, 5, 6])
+        );
         let moved = moved_on_disassembly(&pose, false, [4.5, 5.5, 4.5]);
         assert!(close(moved, [4.5, 5.5 + SIXTEENTH, 4.5], 1e-3), "{moved:?}");
     }
@@ -669,7 +807,10 @@ mod tests {
         let moved = moved_on_disassembly(&pose, true, [1.5, 0.5, 0.5]);
         let (s, c) = 99.0f64.to_radians().sin_cos();
         // rotate(+x, -99): x = cos, z = sin
-        assert!(close(moved, [0.5 + c, 0.5 + SIXTEENTH, 0.5 + s], 1e-3), "{moved:?}");
+        assert!(
+            close(moved, [0.5 + c, 0.5 + SIXTEENTH, 0.5 + s], 1e-3),
+            "{moved:?}"
+        );
     }
 
     #[test]

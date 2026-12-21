@@ -22,13 +22,21 @@ pub fn x_rot(face: AttachFace) -> f64 {
 
 /// `FactoryPanelBlock.getYRot` in degrees.
 pub fn y_rot(face: AttachFace, facing: Dir) -> f64 {
-    (if face == AttachFace::Ceiling { 180.0 } else { 0.0 }) + horizontal_angle(facing)
+    (if face == AttachFace::Ceiling {
+        180.0
+    } else {
+        0.0
+    }) + horizontal_angle(facing)
 }
 
 /// The panel's spot on the face, `lift` above the surface, in the block's own coordinates (`getCenterOfSlot` for `lift` 1.5/16;
 /// `getTargetedSlot` uses 0).
 pub fn slot_point(face: AttachFace, facing: Dir, slot: Slot, lift: f64) -> Vec3 {
-    let vec = [0.25 + f64::from(slot.x_offset()) * 0.5, lift, 0.25 + f64::from(slot.y_offset()) * 0.5];
+    let vec = [
+        0.25 + f64::from(slot.x_offset()) * 0.5,
+        lift,
+        0.25 + f64::from(slot.y_offset()) * 0.5,
+    ];
     let vec = rotate_centered(vec, 180.0, Axis::Y);
     let vec = rotate_centered(vec, x_rot(face) + 90.0, Axis::X);
     rotate_centered(vec, y_rot(face, facing), Axis::Y)
@@ -105,7 +113,14 @@ fn ceil_half(x: i32) -> i32 {
 /// `FactoryPanelConnection.getPath`: the half-block steps (horizontal directions in the face's frame) from the target panel towards
 /// the source. `bend_mode` -1 searches the modes 0 to 4 for one whose path doesn't pass through anything (`blocked(point)` is told
 /// the world point of each corner, `start` being the target's panel centre in the world).
-pub fn connection_path(diff: Vec3, bend_mode: i32, start: Vec3, face: AttachFace, facing: Dir, blocked: &dyn Fn(Vec3) -> bool) -> Vec<Dir> {
+pub fn connection_path(
+    diff: Vec3,
+    bend_mode: i32,
+    start: Vec3,
+    face: AttachFace,
+    facing: Dir,
+    blocked: &dyn Fn(Vec3) -> bool,
+) -> Vec<Dir> {
     let find_suitable = bend_mode == -1;
     let mut path: Vec<Dir> = Vec::new();
     for mode in 0..=4 {
@@ -115,20 +130,33 @@ pub fn connection_path(diff: Vec3, bend_mode: i32, start: Vec3, face: AttachFace
         }
         let desperate = mode == 4;
         let mut first = (0, 0);
-        let mut last = ((diff[0] * 2.0 + 0.1).floor() as i32, (diff[2] * 2.0 + 0.1).floor() as i32);
+        let mut last = (
+            (diff[0] * 2.0 + 0.1).floor() as i32,
+            (diff[2] * 2.0 + 0.1).floor() as i32,
+        );
         if mode > 1 {
             let flip_x = (diff[0] > 0.0) ^ (mode % 2 == 1);
             let flip_z = (diff[2] > 0.0) ^ (mode % 2 == 0);
             let (ceil_x, ceil_z) = (ceil_half(last.0), ceil_half(last.1));
             let (floor_x, floor_z) = (last.0.div_euclid(2), last.1.div_euclid(2));
-            first = (if flip_x { floor_x } else { ceil_x }, if flip_z { floor_z } else { ceil_z });
-            last = (if !flip_x { floor_x } else { ceil_x }, if !flip_z { floor_z } else { ceil_z });
+            first = (
+                if flip_x { floor_x } else { ceil_x },
+                if flip_z { floor_z } else { ceil_z },
+            );
+            last = (
+                if !flip_x { floor_x } else { ceil_x },
+                if !flip_z { floor_z } else { ceil_z },
+            );
         }
         let mut last_direction: Option<Dir> = None;
         let mut current: Option<Dir> = None;
         for mut travel in [first, last] {
             let z_is_farther = travel.1.abs() > travel.0.abs();
-            let z_preferred = if desperate { z_is_farther } else { mode % 2 == 1 };
+            let z_preferred = if desperate {
+                z_is_farther
+            } else {
+                mode % 2 == 1
+            };
             let order = if z_preferred {
                 [Dir::South, Dir::North, Dir::West, Dir::East]
             } else {
@@ -142,7 +170,9 @@ pub fn connection_path(diff: Vec3, bend_mode: i32, start: Vec3, face: AttachFace
                     if last_direction.is_some_and(|l| d == l.opposite()) {
                         continue;
                     }
-                    if current.is_none_or(|c| manhattan(step(travel, d)) < manhattan(step(travel, c))) {
+                    if current
+                        .is_none_or(|c| manhattan(step(travel, d)) < manhattan(step(travel, c)))
+                    {
                         current = Some(d);
                     }
                 }
@@ -159,11 +189,19 @@ pub fn connection_path(diff: Vec3, bend_mode: i32, start: Vec3, face: AttachFace
             let mut clear = true;
             for d in path.iter().take(path.len().saturating_sub(1)) {
                 travelled = step(travelled, *d);
-                let offset = [f64::from(travelled.0) * 0.5, 0.0, f64::from(travelled.1) * 0.5];
+                let offset = [
+                    f64::from(travelled.0) * 0.5,
+                    0.0,
+                    f64::from(travelled.1) * 0.5,
+                ];
                 let offset = rotate(offset, 180.0, Axis::Y);
                 let offset = rotate(offset, x_rot(face) + 90.0, Axis::X);
                 let offset = rotate(offset, y_rot(face, facing), Axis::Y);
-                if blocked([start[0] + offset[0], start[1] + offset[1], start[2] + offset[2]]) {
+                if blocked([
+                    start[0] + offset[0],
+                    start[1] + offset[1],
+                    start[2] + offset[2],
+                ]) {
                     clear = false;
                     break;
                 }
@@ -179,7 +217,14 @@ pub fn connection_path(diff: Vec3, bend_mode: i32, start: Vec3, face: AttachFace
 
 /// What `renderPath` shows of a panel's arrows besides the path: the colour (`getIngredientStatusColor`, RGB) and the height of the
 /// strip above the surface in 1/512 blocks (`yOffset`, before the per-direction 1/4 pixel).
-pub fn arrow_color(count: i32, missing_address: bool, redstone_powered: bool, waiting: bool, satisfied: bool, promised_satisfied: bool) -> u32 {
+pub fn arrow_color(
+    count: i32,
+    missing_address: bool,
+    redstone_powered: bool,
+    waiting: bool,
+    satisfied: bool,
+    promised_satisfied: bool,
+) -> u32 {
     if count == 0 || missing_address || redstone_powered {
         0x88_8898
     } else if waiting {
@@ -195,7 +240,13 @@ pub fn arrow_color(count: i32, missing_address: bool, redstone_powered: bool, wa
 
 /// `renderPath`'s `yOffset` for an ingredient arrow.
 pub fn arrow_height(satisfied: bool, promised_satisfied: bool) -> f64 {
-    1.0 + if promised_satisfied { 1.0 } else if satisfied { 0.0 } else { 2.0 }
+    1.0 + if promised_satisfied {
+        1.0
+    } else if satisfied {
+        0.0
+    } else {
+        2.0
+    }
 }
 
 /// The pose of one path segment (`renderPath`'s translations, before the three centred turns): the segment's offset on the panel's
@@ -215,7 +266,11 @@ pub fn segment(target: Slot, path: &[Dir], i: usize, height: f64) -> (Vec3, Dir)
         _ => 3,
     };
     (
-        [f64::from(target.x_offset()) * 0.5 + 0.25 + x, (height + f64::from(two_d % 2) * 0.125) / 512.0, f64::from(target.y_offset()) * 0.5 + 0.25 + z],
+        [
+            f64::from(target.x_offset()) * 0.5 + 0.25 + x,
+            (height + f64::from(two_d % 2) * 0.125) / 512.0,
+            f64::from(target.y_offset()) * 0.5 + 0.25 + z,
+        ],
         d.opposite(),
     )
 }
@@ -262,7 +317,12 @@ pub fn check_move(
     if packager_behind {
         return Some(MoveRefusal::OnPackager);
     }
-    let far = |p: &[i32; 3]| (0..3).map(|i| i64::from(p[i] - new_pos[i]).pow(2)).sum::<i64>() >= 24 * 24;
+    let far = |p: &[i32; 3]| {
+        (0..3)
+            .map(|i| i64::from(p[i] - new_pos[i]).pow(2))
+            .sum::<i64>()
+            >= 24 * 24
+    };
     if connected.iter().any(far) {
         return Some(MoveRefusal::TooFar);
     }
@@ -275,14 +335,34 @@ mod tests {
 
     #[test]
     fn a_move_is_checked() {
-        let ok = |active, gauge, same, conn: &[[i32; 3]], along, pack| check_move(active, gauge, same, conn, [0, 0, 0], along, pack);
+        let ok = |active, gauge, same, conn: &[[i32; 3]], along, pack| {
+            check_move(active, gauge, same, conn, [0, 0, 0], along, pack)
+        };
         assert_eq!(ok(false, true, true, &[[3, 0, 0]], 0, false), None);
-        assert_eq!(ok(true, true, true, &[], 0, false), Some(MoveRefusal::Occupied));
-        assert_eq!(ok(false, false, true, &[], 0, false), Some(MoveRefusal::NotAGauge));
-        assert_eq!(ok(false, true, false, &[], 0, false), Some(MoveRefusal::OtherState));
-        assert_eq!(ok(false, true, true, &[], 1, false), Some(MoveRefusal::OffSurface));
-        assert_eq!(ok(false, true, true, &[], 0, true), Some(MoveRefusal::OnPackager));
-        assert_eq!(ok(false, true, true, &[[24, 0, 0]], 0, false), Some(MoveRefusal::TooFar));
+        assert_eq!(
+            ok(true, true, true, &[], 0, false),
+            Some(MoveRefusal::Occupied)
+        );
+        assert_eq!(
+            ok(false, false, true, &[], 0, false),
+            Some(MoveRefusal::NotAGauge)
+        );
+        assert_eq!(
+            ok(false, true, false, &[], 0, false),
+            Some(MoveRefusal::OtherState)
+        );
+        assert_eq!(
+            ok(false, true, true, &[], 1, false),
+            Some(MoveRefusal::OffSurface)
+        );
+        assert_eq!(
+            ok(false, true, true, &[], 0, true),
+            Some(MoveRefusal::OnPackager)
+        );
+        assert_eq!(
+            ok(false, true, true, &[[24, 0, 0]], 0, false),
+            Some(MoveRefusal::TooFar)
+        );
         assert_eq!(ok(false, true, true, &[[23, 0, 0]], 0, false), None);
     }
 
@@ -294,7 +374,10 @@ mod tests {
     fn a_wall_gauge_has_its_four_panels_on_the_face() {
         // A gauge on the north face of its block's south neighbour... facing south: the face is the z = 0 plane or the z = 1 plane;
         // either way every slot centre is on one plane and the four are distinct, a half block apart.
-        let points: Vec<Vec3> = Slot::ALL.iter().map(|s| slot_point(AttachFace::Wall, Dir::South, *s, 0.0)).collect();
+        let points: Vec<Vec3> = Slot::ALL
+            .iter()
+            .map(|s| slot_point(AttachFace::Wall, Dir::South, *s, 0.0))
+            .collect();
         let z = points[0][2];
         assert!(points.iter().all(|p| (p[2] - z).abs() < 1e-9));
         assert!(z.abs() < 1e-9 || (z - 1.0).abs() < 1e-9, "z = {z}");
@@ -311,7 +394,11 @@ mod tests {
             for facing in [Dir::North, Dir::East, Dir::South, Dir::West] {
                 for slot in Slot::ALL {
                     let at = slot_point(face, facing, slot, 0.0);
-                    assert_eq!(targeted_slot(face, facing, at), slot, "{face:?} {facing:?} {slot:?}");
+                    assert_eq!(
+                        targeted_slot(face, facing, at),
+                        slot,
+                        "{face:?} {facing:?} {slot:?}"
+                    );
                     // A click a little to the side of the centre still means that panel.
                     let c = center_of_slot(face, facing, slot);
                     assert_eq!(targeted_slot(face, facing, c), slot);
@@ -330,10 +417,19 @@ mod tests {
 
     #[test]
     fn a_path_between_two_panels_walks_the_difference() {
-        let from = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomLeft };
-        let to = PanelPosition { pos: [2, 64, 0], slot: Slot::BottomLeft };
+        let from = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomLeft,
+        };
+        let to = PanelPosition {
+            pos: [2, 64, 0],
+            slot: Slot::BottomLeft,
+        };
         let diff = path_diff(AttachFace::Wall, Dir::South, from, to);
-        assert!(near([diff[0].abs(), diff[1], diff[2]], [2.0, 0.0, 0.0]), "{diff:?}");
+        assert!(
+            near([diff[0].abs(), diff[1], diff[2]], [2.0, 0.0, 0.0]),
+            "{diff:?}"
+        );
         let path = connection_path(diff, -1, [0.0; 3], AttachFace::Wall, Dir::South, &|_| false);
         // Two blocks apart is four half-block steps, none of them backwards, all along the one axis.
         assert_eq!(path.len(), 4);
@@ -343,8 +439,14 @@ mod tests {
 
     #[test]
     fn a_blocked_straight_path_bends() {
-        let from = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomLeft };
-        let to = PanelPosition { pos: [2, 66, 0], slot: Slot::BottomLeft };
+        let from = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomLeft,
+        };
+        let to = PanelPosition {
+            pos: [2, 66, 0],
+            slot: Slot::BottomLeft,
+        };
         let diff = path_diff(AttachFace::Wall, Dir::South, from, to);
         let free = connection_path(diff, -1, [0.0; 3], AttachFace::Wall, Dir::South, &|_| false);
         assert_eq!(free.len(), 8);
@@ -353,7 +455,9 @@ mod tests {
         assert_eq!(stuck.len(), 8);
         // A set bend mode is used as it is.
         for mode in 0..4 {
-            let path = connection_path(diff, mode, [0.0; 3], AttachFace::Wall, Dir::South, &|_| true);
+            let path = connection_path(diff, mode, [0.0; 3], AttachFace::Wall, Dir::South, &|_| {
+                true
+            });
             assert_eq!(path.len(), 8, "mode {mode}");
         }
     }
@@ -362,15 +466,26 @@ mod tests {
     fn a_link_takes_the_slot_nearest_the_panel() {
         // `FactoryPanelConnectionHandler`: a link in the same row as the panel, a block aside, is given a slot of that row, the one
         // whose path is shortest (the slot beside it on the near side).
-        let to = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomLeft };
+        let to = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomLeft,
+        };
         for link in [[2, 64, 0], [-2, 64, 0], [0, 64, 2]] {
             let best = best_link_slot(AttachFace::Wall, Dir::South, link, to);
             let length = |slot| {
-                let d = path_diff(AttachFace::Wall, Dir::South, PanelPosition { pos: link, slot }, to);
+                let d = path_diff(
+                    AttachFace::Wall,
+                    Dir::South,
+                    PanelPosition { pos: link, slot },
+                    to,
+                );
                 d[0] * d[0] + d[2] * d[2]
             };
             for other in Slot::ALL {
-                assert!(length(best) <= length(other) + 1e-9, "{link:?} {best:?} {other:?}");
+                assert!(
+                    length(best) <= length(other) + 1e-9,
+                    "{link:?} {best:?} {other:?}"
+                );
             }
             assert_eq!(best.y_offset(), to.slot.y_offset(), "{link:?}");
         }
@@ -378,10 +493,19 @@ mod tests {
 
     #[test]
     fn panels_on_the_same_block_are_a_half_block_apart() {
-        let from = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomLeft };
-        let to = PanelPosition { pos: [0, 64, 0], slot: Slot::BottomRight };
+        let from = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomLeft,
+        };
+        let to = PanelPosition {
+            pos: [0, 64, 0],
+            slot: Slot::BottomRight,
+        };
         let diff = path_diff(AttachFace::Wall, Dir::South, from, to);
-        assert!(near([diff[0].abs(), diff[1], diff[2]], [0.5, 0.0, 0.0]), "{diff:?}");
+        assert!(
+            near([diff[0].abs(), diff[1], diff[2]], [0.5, 0.0, 0.0]),
+            "{diff:?}"
+        );
         let path = connection_path(diff, -1, [0.0; 3], AttachFace::Wall, Dir::South, &|_| false);
         assert_eq!(path.len(), 1);
     }

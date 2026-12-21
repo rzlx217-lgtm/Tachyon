@@ -52,7 +52,11 @@ pub fn import(from: &Path, home: &Path) -> Result<usize, String> {
         if path.extension().is_none_or(|e| e != "json") {
             continue;
         }
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         match fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|json| Layout::parse(&json).map(|_| json))
@@ -82,7 +86,11 @@ pub fn export(home: &Path, to: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let file = to.join(format!(
         "{}.json",
-        if stem.is_empty() { "horizon-default" } else { &stem }
+        if stem.is_empty() {
+            "horizon-default"
+        } else {
+            &stem
+        }
     ));
     fs::write(&file, json).map_err(|e| e.to_string())?;
     Ok(file)

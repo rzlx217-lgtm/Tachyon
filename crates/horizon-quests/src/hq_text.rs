@@ -48,11 +48,19 @@ pub struct TextField {
 impl TextField {
     pub fn new(value: &str, max_length: usize) -> Self {
         let value: String = value.chars().take(max_length).collect();
-        Self { cursor: value.chars().count(), value, multiline: false, max_length }
+        Self {
+            cursor: value.chars().count(),
+            value,
+            multiline: false,
+            max_length,
+        }
     }
 
     pub fn lines(value: &str, max_length: usize) -> Self {
-        Self { multiline: true, ..Self::new(value, max_length) }
+        Self {
+            multiline: true,
+            ..Self::new(value, max_length)
+        }
     }
 
     fn len(&self) -> usize {
@@ -61,7 +69,10 @@ impl TextField {
 
     /// The byte where character `at` starts.
     fn byte(&self, at: usize) -> usize {
-        self.value.char_indices().nth(at).map_or(self.value.len(), |(i, _)| i)
+        self.value
+            .char_indices()
+            .nth(at)
+            .map_or(self.value.len(), |(i, _)| i)
     }
 
     /// A character typed. Control characters are keys, not text.
@@ -76,7 +87,11 @@ impl TextField {
 
     /// The (line, column) of the cursor, and each line's length.
     fn place(&self) -> (usize, usize, Vec<usize>) {
-        let lengths: Vec<usize> = self.value.split('\n').map(|line| line.chars().count()).collect();
+        let lengths: Vec<usize> = self
+            .value
+            .split('\n')
+            .map(|line| line.chars().count())
+            .collect();
         let mut left = self.cursor;
         for (line, &len) in lengths.iter().enumerate() {
             if left <= len {
@@ -117,7 +132,11 @@ impl TextField {
             }
             Key::Up | Key::Down => {
                 let (line, column, lengths) = self.place();
-                let to = if key == Key::Up { line.checked_sub(1) } else { Some(line + 1).filter(|&l| l < lengths.len()) };
+                let to = if key == Key::Up {
+                    line.checked_sub(1)
+                } else {
+                    Some(line + 1).filter(|&l| l < lengths.len())
+                };
                 if let Some(to) = to {
                     self.go_to(to, column, &lengths);
                 }
@@ -141,8 +160,18 @@ impl TextField {
     pub fn click(&mut self, line: usize, x: f32, scroll: usize, measure: &dyn Fn(&str) -> f32) {
         let (_, _, lengths) = self.place();
         let line = line.min(lengths.len() - 1);
-        let text: Vec<char> = self.value.split('\n').nth(line).unwrap_or("").chars().collect();
-        let start = if line == self.place().0 { scroll.min(text.len()) } else { 0 };
+        let text: Vec<char> = self
+            .value
+            .split('\n')
+            .nth(line)
+            .unwrap_or("")
+            .chars()
+            .collect();
+        let start = if line == self.place().0 {
+            scroll.min(text.len())
+        } else {
+            0
+        };
         let mut column = text.len();
         for k in start..text.len() {
             let left: String = text[start..k].iter().collect();
@@ -159,10 +188,22 @@ impl TextField {
     /// character shown, and the cursor's x in it when the cursor is on this
     /// line. The cursor's line scrolls to keep the cursor in sight; other
     /// lines show their start.
-    pub fn shown(&self, line: usize, width: f32, measure: &dyn Fn(&str) -> f32) -> (String, usize, Option<f32>) {
+    pub fn shown(
+        &self,
+        line: usize,
+        width: f32,
+        measure: &dyn Fn(&str) -> f32,
+    ) -> (String, usize, Option<f32>) {
         let (cursor_line, column, _) = self.place();
-        let text: Vec<char> = self.value.split('\n').nth(line).unwrap_or("").chars().collect();
-        let fits = |from: usize, to: usize| measure(&text[from..to].iter().collect::<String>()) <= width;
+        let text: Vec<char> = self
+            .value
+            .split('\n')
+            .nth(line)
+            .unwrap_or("")
+            .chars()
+            .collect();
+        let fits =
+            |from: usize, to: usize| measure(&text[from..to].iter().collect::<String>()) <= width;
         let mut start = 0;
         if line == cursor_line {
             while start < column && !fits(start, column) {
@@ -174,7 +215,8 @@ impl TextField {
             end += 1;
         }
         let shown: String = text[start..end].iter().collect();
-        let cursor_x = (line == cursor_line).then(|| measure(&text[start..column].iter().collect::<String>()));
+        let cursor_x =
+            (line == cursor_line).then(|| measure(&text[start..column].iter().collect::<String>()));
         (shown, start, cursor_x)
     }
 
@@ -187,7 +229,9 @@ impl TextField {
         let mut lines = Vec::new();
         let mut start = 0;
         loop {
-            let end = (start..chars.len()).find(|&i| chars[i] == '\n').unwrap_or(chars.len());
+            let end = (start..chars.len())
+                .find(|&i| chars[i] == '\n')
+                .unwrap_or(chars.len());
             let mut from = start;
             while end > from && wide(from, end) > width {
                 // The most that fits, then back to just after a space in it.
@@ -211,21 +255,37 @@ impl TextField {
 
     /// The line of `lines` (from `wrapped`) the cursor is on, and how far
     /// into it.
-    pub fn cursor_in(&self, lines: &[(usize, usize)], measure: &dyn Fn(&str) -> f32) -> (usize, f32) {
+    pub fn cursor_in(
+        &self,
+        lines: &[(usize, usize)],
+        measure: &dyn Fn(&str) -> f32,
+    ) -> (usize, f32) {
         let c = self.cursor;
         let line = (0..lines.len())
             .find(|&i| {
                 let (start, end) = lines[i];
-                start <= c && (c < end || (c == end && lines.get(i + 1).is_none_or(|next| next.0 != end)))
+                start <= c
+                    && (c < end || (c == end && lines.get(i + 1).is_none_or(|next| next.0 != end)))
             })
             .unwrap_or(lines.len().saturating_sub(1));
         let start = lines.get(line).map_or(0, |l| l.0);
-        let before: String = self.value.chars().skip(start).take(c.saturating_sub(start)).collect();
+        let before: String = self
+            .value
+            .chars()
+            .skip(start)
+            .take(c.saturating_sub(start))
+            .collect();
         (line, measure(&before))
     }
 
     /// The cursor put `x` pixels into line `line` of `lines`.
-    pub fn place_in(&mut self, lines: &[(usize, usize)], line: usize, x: f32, measure: &dyn Fn(&str) -> f32) {
+    pub fn place_in(
+        &mut self,
+        lines: &[(usize, usize)],
+        line: usize,
+        x: f32,
+        measure: &dyn Fn(&str) -> f32,
+    ) {
         let Some(&(start, end)) = lines.get(line.min(lines.len().saturating_sub(1))) else {
             return;
         };
@@ -247,9 +307,18 @@ impl TextField {
     }
 
     /// Up or Down by a line of `lines`, keeping the cursor's x.
-    pub fn step_line(&mut self, lines: &[(usize, usize)], down: bool, measure: &dyn Fn(&str) -> f32) {
+    pub fn step_line(
+        &mut self,
+        lines: &[(usize, usize)],
+        down: bool,
+        measure: &dyn Fn(&str) -> f32,
+    ) {
         let (line, x) = self.cursor_in(lines, measure);
-        let to = if down { Some(line + 1).filter(|&l| l < lines.len()) } else { line.checked_sub(1) };
+        let to = if down {
+            Some(line + 1).filter(|&l| l < lines.len())
+        } else {
+            line.checked_sub(1)
+        };
         if let Some(to) = to {
             self.place_in(lines, to, x, measure);
         }
@@ -316,7 +385,10 @@ mod tests {
         let (shown, start, x) = field.shown(0, 30.0, &measure);
         assert_eq!((shown.as_str(), start, x), ("fghij", 5, Some(30.0)));
         field.key(Key::Home);
-        assert_eq!(field.shown(0, 30.0, &measure), ("abcde".to_owned(), 0, Some(0.0)));
+        assert_eq!(
+            field.shown(0, 30.0, &measure),
+            ("abcde".to_owned(), 0, Some(0.0))
+        );
         field.click(0, 14.0, 0, &measure);
         assert_eq!(field.cursor, 2);
         field.click(0, 1000.0, 0, &measure);

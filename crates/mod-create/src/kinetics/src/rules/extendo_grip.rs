@@ -33,7 +33,9 @@ pub fn wanted_base(grips: u8) -> f64 {
 /// something else's, and left alone): none when it is right already.
 pub fn needs_update(base: f64, grips: u8) -> Option<f64> {
     let wanted = wanted_base(grips);
-    let ours = [0u8, 1, 2].iter().any(|g| (base - wanted_base(*g)).abs() < 1e-6);
+    let ours = [0u8, 1, 2]
+        .iter()
+        .any(|g| (base - wanted_base(*g)).abs() < 1e-6);
     (ours && (base - wanted).abs() > 1e-6).then_some(wanted)
 }
 
@@ -51,7 +53,11 @@ pub enum Wear {
 
 pub fn wear(damage: u32, uses: u32) -> Wear {
     let total = damage.saturating_add(uses);
-    if total >= MAX_DAMAGE { Wear::Broken } else { Wear::Damaged(total) }
+    if total >= MAX_DAMAGE {
+        Wear::Broken
+    } else {
+        Wear::Damaged(total)
+    }
 }
 
 #[cfg(test)]

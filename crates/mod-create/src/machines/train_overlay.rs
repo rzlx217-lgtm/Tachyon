@@ -36,24 +36,28 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::compat::{
+    Adapter, BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, CubeFace,
+    EquipmentSlot, Hooks, Host, ItemStack, NetFromServerEvent, StandaloneModelsEvent,
+    WorldPrimitivesEvent,
+};
 use create_kinetics::Pos;
+use create_kinetics::rules::deployer;
 use create_kinetics::rules::trains::bezier::BezierConnection;
+use create_kinetics::rules::trains::curve_interaction::{
+    self as breaking, BreakProgress, CurveBreakStage, CurveDestroy,
+};
 use create_kinetics::rules::trains::graph::EdgePointType;
 use create_kinetics::rules::trains::graph_helper::with_graph_location;
 use create_kinetics::rules::trains::targeting::{BezierTrackPointLocation, TargetingState};
-use create_kinetics::rules::deployer;
-use create_kinetics::rules::trains::curve_interaction::{self as breaking, BreakProgress, CurveBreakStage, CurveDestroy};
 use create_kinetics::rules::trains::track_block::{TRACK, nearest_track_axis};
 use create_kinetics::rules::trains::track_outline;
-use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::track_overlay::{
-    self as rules, Chain, CurveClick, CurvePick, CurveUse, Flag, Hover, Op, OverlaySpot, OverlayType, Preview,
+    self as rules, Chain, CurveClick, CurvePick, CurveUse, Flag, Hover, Op, OverlaySpot,
+    OverlayType, Preview,
 };
+use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::vec::{Vec3, add, block_containing, scale};
-use crate::compat::{
-    Adapter, BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, CubeFace, EquipmentSlot, Hooks, Host,
-    ItemStack, NetFromServerEvent, StandaloneModelsEvent, WorldPrimitivesEvent,
-};
 
 use super::track as world;
 use super::track_station;
@@ -159,7 +163,10 @@ struct View {
 
 fn view_of(host: &dyn Host) -> Option<View> {
     let state = host.client_state()?;
-    Some(View { eye: state.eye_position?, look: world::look_of(state.yaw, state.pitch) })
+    Some(View {
+        eye: state.eye_position?,
+        look: world::look_of(state.yaw, state.pitch),
+    })
 }
 
 fn held(host: &dyn Host) -> Option<ItemStack> {
@@ -171,16 +178,29 @@ fn distance_sqr(a: Vec3, b: Vec3) -> f64 {
 }
 
 /// The graphs, where this process has them (the integrated server's): `None` elsewhere, or while the server holds them.
-fn with_nets<R>(dimension: &str, f: impl FnOnce(&create_kinetics::rules::trains::network::RailNetworks) -> R) -> Option<R> {
+fn with_nets<R>(
+    dimension: &str,
+    f: impl FnOnce(&create_kinetics::rules::trains::network::RailNetworks) -> R,
+) -> Option<R> {
     world::try_with_networks(dimension, |nets| f(nets))
 }
 
 /// `TrackTargetingBlockItem.withGraphLocation`'s verdict for a spot, `true` where it can't be asked.
 fn spot_is_valid(host: &dyn Host, key: &Key, ty: EdgePointType) -> bool {
     let query = net::query(host);
-    let bezier = key.bezier.map(|(curve_target, segment)| BezierTrackPointLocation { curve_target, segment });
-    with_nets(host.dimension(), |nets| with_graph_location(&query, nets, key.block, key.front, bezier, ty).0.feedback().is_none())
-        .unwrap_or(true)
+    let bezier = key
+        .bezier
+        .map(|(curve_target, segment)| BezierTrackPointLocation {
+            curve_target,
+            segment,
+        });
+    with_nets(host.dimension(), |nets| {
+        with_graph_location(&query, nets, key.block, key.front, bezier, ty)
+            .0
+            .feedback()
+            .is_none()
+    })
+    .unwrap_or(true)
 }
 
 fn edge_type(item: &str) -> Option<EdgePointType> {
@@ -198,16 +218,40 @@ fn light_at(host: &dyn Host, pos: Pos) -> (u8, u8) {
 }
 
 /// The pose of the overlay at a spot, in the track block's frame (`prepareTrackOverlay`).
-fn spot_chain(host: &dyn Host, block: Pos, positive: bool, bezier: Option<(Pos, i32)>, size: f64) -> Option<Chain> {
+fn spot_chain(
+    host: &dyn Host,
+    block: Pos,
+    positive: bool,
+    bezier: Option<(Pos, i32)>,
+    size: f64,
+) -> Option<Chain> {
     match bezier {
         Some((curve, segment)) => {
-            let bc = world::connections_at(host, block).into_iter().find(|c| c.key() == curve)?;
-            rules::overlay_chain(OverlaySpot::Curve { curve: &bc, segment }, block, positive, size)
+            let bc = world::connections_at(host, block)
+                .into_iter()
+                .find(|c| c.key() == curve)?;
+            rules::overlay_chain(
+                OverlaySpot::Curve {
+                    curve: &bc,
+                    segment,
+                },
+                block,
+                positive,
+                size,
+            )
         }
         None => {
             let shape = world::shape_at(host, block)?;
             let axis = *shape.axes().first()?;
-            rules::overlay_chain(OverlaySpot::Straight { axis, up: shape.normal() }, block, positive, size)
+            rules::overlay_chain(
+                OverlaySpot::Straight {
+                    axis,
+                    up: shape.normal(),
+                },
+                block,
+                positive,
+                size,
+            )
         }
     }
 }
@@ -217,13 +261,20 @@ fn spot_chain(host: &dyn Host, block: Pos, positive: bool, bezier: Option<(Pos, 
 /// `TrackTargetingClient.clientTick`, `TrackBlockOutline.pickCurves` and `TrainRelocator.clientTick`'s hover, once a client tick.
 pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
     let mut adapter = Adapter::ClientMut(host);
-    let Some(view) = view_of(&adapter) else { return };
+    let Some(view) = view_of(&adapter) else {
+        return;
+    };
     let now = util::game_time(&adapter);
     let dimension = adapter.dimension();
 
-    let attack = adapter.client_host().is_some_and(|h| h.is_key_down("key.mouse.left"));
+    let attack = adapter
+        .client_host()
+        .is_some_and(|h| h.is_key_down("key.mouse.left"));
     let stack = held(&adapter);
-    let item = stack.as_ref().map(|s| s.item.to_string()).unwrap_or_default();
+    let item = stack
+        .as_ref()
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
     let ty = edge_type(&item);
     let wrench = item == util::WRENCH;
     let relocating = lock(&CLIENT).relocating;
@@ -231,7 +282,9 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
 
     // The aimed block and its distance (`mc.hitResult`).
     let hit = adapter.raycast(REACH as f32);
-    let aimed_sqr = hit.as_ref().map_or(f64::MAX, |h| distance_sqr(view.eye, [h.x, h.y, h.z]));
+    let aimed_sqr = hit
+        .as_ref()
+        .map_or(f64::MAX, |h| distance_sqr(view.eye, [h.x, h.y, h.z]));
 
     // `TrackBlockOutline.pickCurves`: every tick (the break, the outline and the clicks all read it).
     let pick = {
@@ -248,10 +301,23 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
     };
     lock(&CLIENT).pick = pick;
     let holding_track = item == TRACK;
-    straight_outline(&adapter, hit.as_ref().map(|h| ([h.block_x, h.block_y, h.block_z], h.block.as_str())), pick.is_some(), holding_track);
+    straight_outline(
+        &adapter,
+        hit.as_ref()
+            .map(|h| ([h.block_x, h.block_y, h.block_z], h.block.as_str())),
+        pick.is_some(),
+        holding_track,
+    );
     break_tick(&mut adapter, attack, pick, &item);
 
-    let hover = hovered(&adapter, &view, hit.as_ref().map(|h| ([h.block_x, h.block_y, h.block_z], h.block.as_str())), stack.as_ref(), pick);
+    let hover = hovered(
+        &adapter,
+        &view,
+        hit.as_ref()
+            .map(|h| ([h.block_x, h.block_y, h.block_z], h.block.as_str())),
+        stack.as_ref(),
+        pick,
+    );
     held_overlay(&adapter, ty, &item, hover.clone(), now);
 
     if relocating && wrench {
@@ -262,20 +328,34 @@ pub(crate) fn client_tick(host: &mut dyn mod_api::ClientHost) {
         client.preview = None;
     }
     let mut client = lock(&CLIENT);
-    if client.preview.as_ref().is_some_and(|(_, at)| now - *at > PREVIEW_KEEPS) {
+    if client
+        .preview
+        .as_ref()
+        .is_some_and(|(_, at)| now - *at > PREVIEW_KEEPS)
+    {
         client.preview = None;
     }
 }
 
 /// `TrackBlockOutline.drawCustomBlockSelection`: the lines of the straight track block under the cursor (not while a curve is picked,
 /// which takes the cursor's hit away in Create).
-fn straight_outline(host: &dyn Host, hit: Option<(Pos, &str)>, curve_picked: bool, holding_track: bool) {
-    let outline = hit.filter(|(_, block)| *block == TRACK && !curve_picked).and_then(|(pos, _)| {
-        let shape = world::shape_at(host, pos)?;
-        let tilted = world::is_tilted(host, pos);
-        let colour = track_outline::colour(holding_track, track_outline::can_connect_from(shape, tilted));
-        Some((track_outline::selection_lines(shape, pos), colour))
-    });
+fn straight_outline(
+    host: &dyn Host,
+    hit: Option<(Pos, &str)>,
+    curve_picked: bool,
+    holding_track: bool,
+) {
+    let outline = hit
+        .filter(|(_, block)| *block == TRACK && !curve_picked)
+        .and_then(|(pos, _)| {
+            let shape = world::shape_at(host, pos)?;
+            let tilted = world::is_tilted(host, pos);
+            let colour = track_outline::colour(
+                holding_track,
+                track_outline::can_connect_from(shape, tilted),
+            );
+            Some((track_outline::selection_lines(shape, pos), colour))
+        });
     let mut client = lock(&CLIENT);
     client.outline = outline;
     client.holding_track = holding_track;
@@ -307,12 +387,17 @@ fn break_tick(host: &mut Adapter<'_>, attack: bool, pick: Option<CurvePick>, ite
                 let changed = {
                     let mut client = lock(&CLIENT);
                     let new = Some((block, stage));
-                    let changed = client.sent_stage != new && !(stage < 0 && client.sent_stage.is_none());
+                    let changed =
+                        client.sent_stage != new && !(stage < 0 && client.sent_stage.is_none());
                     client.sent_stage = if stage < 0 { None } else { new };
                     changed
                 };
                 if changed {
-                    let _ = Host::net_send_to_server(host, breaking::CHANNEL_STAGE, &CurveBreakStage { block, stage }.encode());
+                    let _ = Host::net_send_to_server(
+                        host,
+                        breaking::CHANNEL_STAGE,
+                        &CurveBreakStage { block, stage }.encode(),
+                    );
                 }
             }
             breaking::Effect::Destroy => {
@@ -328,7 +413,12 @@ fn break_tick(host: &mut Adapter<'_>, attack: bool, pick: Option<CurvePick>, ite
 
 /// `new CurvedTrackDestroyPacket(pos, curveTarget, BlockPos.containing(vec), wrench)`.
 fn send_destroy(host: &mut Adapter<'_>, pick: &CurvePick, wrench: bool) {
-    let message = CurveDestroy { block: pick.block, curve: pick.curve, sound_source: block_containing(pick.anchor), wrench };
+    let message = CurveDestroy {
+        block: pick.block,
+        curve: pick.curve,
+        sound_source: block_containing(pick.anchor),
+        wrench,
+    };
     let _ = Host::net_send_to_server(host, breaking::CHANNEL_DESTROY, &message.encode());
 }
 
@@ -340,13 +430,27 @@ struct Hovered {
     bezier: Option<(Pos, i32)>,
 }
 
-fn hovered(host: &dyn Host, view: &View, hit: Option<(Pos, &str)>, stack: Option<&ItemStack>, pick: Option<CurvePick>) -> Option<Hovered> {
+fn hovered(
+    host: &dyn Host,
+    view: &View,
+    hit: Option<(Pos, &str)>,
+    stack: Option<&ItemStack>,
+    pick: Option<CurvePick>,
+) -> Option<Hovered> {
     // An item that has picked its spot already shows that.
     if let Some(selected) = stack.and_then(super::track_target::selection_of_stack) {
-        return Some(Hovered { block: selected.pos, front: selected.front, bezier: selected.bezier.map(|b| (b.curve_target, b.segment)) });
+        return Some(Hovered {
+            block: selected.pos,
+            front: selected.front,
+            bezier: selected.bezier.map(|b| (b.curve_target, b.segment)),
+        });
     }
     if let Some(pick) = pick {
-        return Some(Hovered { block: pick.block, front: rules::curve_front(view.look, pick.direction), bezier: Some((pick.curve, pick.segment)) });
+        return Some(Hovered {
+            block: pick.block,
+            front: rules::curve_front(view.look, pick.direction),
+            bezier: Some((pick.curve, pick.segment)),
+        });
     }
     let (pos, block) = hit?;
     if block != TRACK {
@@ -354,18 +458,33 @@ fn hovered(host: &dyn Host, view: &View, hit: Option<(Pos, &str)>, stack: Option
     }
     let axes = world::shape_at(host, pos)?.axes();
     let (_, front) = nearest_track_axis(&axes, view.look);
-    Some(Hovered { block: pos, front, bezier: None })
+    Some(Hovered {
+        block: pos,
+        front,
+        bezier: None,
+    })
 }
 
 /// `TrackTargetingClient.clientTick`'s second half: check the hovered spot and keep the overlay to draw.
-fn held_overlay(host: &dyn Host, ty: Option<EdgePointType>, item: &str, hover: Option<Hovered>, now: i64) {
+fn held_overlay(
+    host: &dyn Host,
+    ty: Option<EdgePointType>,
+    item: &str,
+    hover: Option<Hovered>,
+    now: i64,
+) {
     let (Some(ty), Some(hover)) = (ty, hover) else {
         let mut client = lock(&CLIENT);
         client.shown = None;
         client.key = None;
         return;
     };
-    let key = Key { item: item.to_owned(), block: hover.block, front: hover.front, bezier: hover.bezier };
+    let key = Key {
+        item: item.to_owned(),
+        block: hover.block,
+        front: hover.front,
+        bezier: hover.bezier,
+    };
     {
         let client = lock(&CLIENT);
         if client.key.as_ref() == Some(&key) && now - client.checked_at < RECHECK {
@@ -373,11 +492,21 @@ fn held_overlay(host: &dyn Host, ty: Option<EdgePointType>, item: &str, hover: O
         }
     }
     let shown = if spot_is_valid(host, &key, ty) {
-        OverlayType::of_item(item)
-            .and_then(|overlay| {
-                let chain = spot_chain(host, hover.block, hover.front, hover.bezier, rules::HELD_SCALE)?;
-                Some(Shown { block: hover.block, ty: overlay, rows: chain.affine().rows(), light: light_at(host, hover.block) })
+        OverlayType::of_item(item).and_then(|overlay| {
+            let chain = spot_chain(
+                host,
+                hover.block,
+                hover.front,
+                hover.bezier,
+                rules::HELD_SCALE,
+            )?;
+            Some(Shown {
+                block: hover.block,
+                ty: overlay,
+                rows: chain.affine().rows(),
+                light: light_at(host, hover.block),
             })
+        })
     } else {
         None
     };
@@ -395,7 +524,12 @@ fn sweep(host: &dyn Host, dimension: &'static str, now: i64, view: &View) {
     }
     client.swept_at = now;
     client.tracks.retain(|(d, pos), _| {
-        *d == dimension && distance_sqr(view.eye, [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])]) < 256.0 * 256.0 && host.block(*pos) == TRACK
+        *d == dimension
+            && distance_sqr(
+                view.eye,
+                [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])],
+            ) < 256.0 * 256.0
+            && host.block(*pos) == TRACK
     });
 }
 
@@ -457,22 +591,34 @@ enum Take {
 /// to the server (once for the click, whichever hooks and hands hear it). True when taken.
 fn curve_clicked(host: &mut dyn mod_api::ClientHost, main_hand: bool) -> bool {
     let mut adapter = Adapter::ClientMut(host);
-    let Some(view) = view_of(&adapter) else { return false };
+    let Some(view) = view_of(&adapter) else {
+        return false;
+    };
     let now = util::game_time(&adapter);
     let (pick, relocating, sent_at) = {
         let client = lock(&CLIENT);
         (client.pick, client.relocating, client.curve_sent_at)
     };
     let Some(pick) = pick else { return false };
-    let item = held(&adapter).map(|s| s.item.to_string()).unwrap_or_default();
-    let Some(purpose) = curve_use(&item, relocating, Host::sneaking(&adapter)) else { return false };
+    let item = held(&adapter)
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
+    let Some(purpose) = curve_use(&item, relocating, Host::sneaking(&adapter)) else {
+        return false;
+    };
     // The block hook, the item hook and the off hand's turn of one click: the first sends, the rest only take it.
     if sent_at == Some(now) || !main_hand {
         return sent_at == Some(now);
     }
     match purpose {
         Take::Send(purpose) => {
-            let click = CurveClick { purpose, block: pick.block, curve: pick.curve, segment: pick.segment, front: rules::curve_front(view.look, pick.direction) };
+            let click = CurveClick {
+                purpose,
+                block: pick.block,
+                curve: pick.curve,
+                segment: pick.segment,
+                front: rules::curve_front(view.look, pick.direction),
+            };
             let _ = Host::net_send_to_server(&mut adapter, rules::CHANNEL_CURVE, &click.encode());
         }
         Take::PickUp => {
@@ -485,8 +631,14 @@ fn curve_clicked(host: &mut dyn mod_api::ClientHost, main_hand: bool) -> bool {
     true
 }
 
-fn take_curve_click(host: &mut mod_api::HostSide<'_>, hand: mod_api::Hand, result: &mut mod_api::InteractionResult) -> mod_api::Flow {
-    let mod_api::HostSide::Client(host) = host else { return mod_api::Flow::Continue };
+fn take_curve_click(
+    host: &mut mod_api::HostSide<'_>,
+    hand: mod_api::Hand,
+    result: &mut mod_api::InteractionResult,
+) -> mod_api::Flow {
+    let mod_api::HostSide::Client(host) = host else {
+        return mod_api::Flow::Continue;
+    };
     if curve_clicked(&mut **host, hand == mod_api::Hand::Main) {
         *result = mod_api::InteractionResult::Consume;
         mod_api::Flow::Cancel
@@ -496,24 +648,44 @@ fn take_curve_click(host: &mut mod_api::HostSide<'_>, hand: mod_api::Hand, resul
 }
 
 /// `right_click_block` on the client: the curve under the cursor takes the click (Create clears `hitResult` so the block behind doesn't).
-pub(crate) fn right_click_block(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
+pub(crate) fn right_click_block(
+    host: &mut mod_api::HostSide<'_>,
+    event: &mut mod_api::RightClickBlockEvent<'_>,
+) -> mod_api::Flow {
     take_curve_click(host, event.click.hand, event.cancellation_result)
 }
 
 /// `right_click_item` on the client: the same, for a click that aims at the air.
-pub(crate) fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::RightClickItemEvent<'_>) -> mod_api::Flow {
+pub(crate) fn right_click_item(
+    host: &mut mod_api::HostSide<'_>,
+    event: &mut mod_api::RightClickItemEvent<'_>,
+) -> mod_api::Flow {
     take_curve_click(host, event.click.hand, event.cancellation_result)
 }
 
 // --- drawing ----------------------------------------------------------------------------------------------------------------------------
 
 /// `submit_custom_geometry`: the held item's overlay.
-pub(crate) fn submit_custom_geometry(_: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
-    let Some(shown) = lock(&CLIENT).shown.clone() else { return };
-    let Some(model) = crate::compat::adapter::model(shown.ty.model()) else { return };
+pub(crate) fn submit_custom_geometry(
+    _: &dyn mod_api::ClientHost,
+    event: &mut mod_api::SubmitCustomGeometryEvent<'_>,
+) {
+    let Some(shown) = lock(&CLIENT).shown.clone() else {
+        return;
+    };
+    let Some(model) = crate::compat::adapter::model(shown.ty.model()) else {
+        return;
+    };
     let origin = shown.block.map(f64::from);
-    let light = mod_api::LightCoords::new(shown.light.0, shown.light.1).unwrap_or(mod_api::LightCoords::FULL_BRIGHT);
-    let instance = mod_api::ModelInstance::new(origin, shown.rows, 0xFFFF_FFFF, light, mod_api::Overlay::NONE);
+    let light = mod_api::LightCoords::new(shown.light.0, shown.light.1)
+        .unwrap_or(mod_api::LightCoords::FULL_BRIGHT);
+    let instance = mod_api::ModelInstance::new(
+        origin,
+        shown.rows,
+        0xFFFF_FFFF,
+        light,
+        mod_api::Overlay::NONE,
+    );
     let _ = event.draw.draw_model_instances(model, &[instance]);
 }
 
@@ -521,7 +693,11 @@ pub(crate) fn submit_custom_geometry(_: &dyn mod_api::ClientHost, event: &mut mo
 fn lines(event: &mut WorldPrimitivesEvent<'_>) {
     let client = lock(&CLIENT);
     if let Some(pick) = client.pick {
-        let colour = if client.holding_track { rules::OUTLINE_TRACK_HELD } else { rules::OUTLINE_PLAIN };
+        let colour = if client.holding_track {
+            rules::OUTLINE_TRACK_HELD
+        } else {
+            rules::OUTLINE_PLAIN
+        };
         for [a, b] in rules::curve_outline(&pick) {
             event.primitives.line(a, b, colour, 2.0);
         }
@@ -533,7 +709,12 @@ fn lines(event: &mut WorldPrimitivesEvent<'_>) {
     }
     if let Some((preview, _)) = &client.preview {
         for line in rules::preview_lines(&preview.points, preview.valid, preview.upside_down) {
-            event.primitives.line(line.from, line.to, 0xFF00_0000 | line.colour, line.width * 16.0);
+            event.primitives.line(
+                line.from,
+                line.to,
+                0xFF00_0000 | line.colour,
+                line.width * 16.0,
+            );
         }
     }
 }
@@ -549,21 +730,48 @@ fn replay(draw: &mut BlockEntityDraw, chain: &Chain) {
 }
 
 fn offset_of(from: Pos, to: Pos) -> Vec3 {
-    [f64::from(to[0] - from[0]), f64::from(to[1] - from[1]), f64::from(to[2] - from[2])]
+    [
+        f64::from(to[0] - from[0]),
+        f64::from(to[1] - from[1]),
+        f64::from(to[2] - from[2]),
+    ]
 }
 
 /// `TrackTargetingBehaviour.render` for a placed edge point, in the pose of its block entity.
-fn draw_marker(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos, target: &TargetingState, ty: OverlayType) {
+fn draw_marker(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    pos: Pos,
+    target: &TargetingState,
+    ty: OverlayType,
+) {
     draw_marker_on(host, draw, pos, target, ty, None);
 }
 
 /// `draw_marker`; in a Ponder scene `scene` is the shape of the scene's own track block (the world has none there).
-fn draw_marker_on(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos, target: &TargetingState, ty: OverlayType, scene: Option<TrackShape>) {
+fn draw_marker_on(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    pos: Pos,
+    target: &TargetingState,
+    ty: OverlayType,
+    scene: Option<TrackShape>,
+) {
     let track = target.global_position(pos);
     let chain = match scene {
         Some(shape) => {
-            let Some(&axis) = shape.axes().first() else { return };
-            rules::overlay_chain(OverlaySpot::Straight { axis, up: shape.normal() }, track, target.target_positive, 1.0)
+            let Some(&axis) = shape.axes().first() else {
+                return;
+            };
+            rules::overlay_chain(
+                OverlaySpot::Straight {
+                    axis,
+                    up: shape.normal(),
+                },
+                track,
+                target.target_positive,
+                1.0,
+            )
         }
         None => {
             if host.block(track) != TRACK {
@@ -599,13 +807,19 @@ struct SceneStation {
 }
 
 fn scene_station(nbt: &crate::compat::Compound) -> Option<SceneStation> {
-    let Some(crate::compat::Tag::Compound(data)) = util::get(nbt, crate::ponder::STATION) else { return None };
+    let Some(crate::compat::Tag::Compound(data)) = util::get(nbt, crate::ponder::STATION) else {
+        return None;
+    };
     let shape = world::shape_named(&text(data, "Shape")).unwrap_or(TrackShape::Zo);
     let float = |key: &str| f64::from(util::float(data, key).unwrap_or_default());
     Some(SceneStation {
         shape,
         assembling: util::boolean(data, "Assembling"),
-        flag: Flag { from: float("FlagFrom") as f32, target: float("FlagTarget") as f32, since: float("FlagSince") },
+        flag: Flag {
+            from: float("FlagFrom") as f32,
+            target: float("FlagTarget") as f32,
+            since: float("FlagSince"),
+        },
         time: f64::from(util::float(nbt, crate::ponder::TICK).unwrap_or_default()),
     })
 }
@@ -619,7 +833,9 @@ fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let shape = match &scene {
         Some(scene) => scene.shape,
         None => {
-            let Some(shape) = world::shape_at(host, track) else { return };
+            let Some(shape) = world::shape_at(host, track) else {
+                return;
+            };
             shape
         }
     };
@@ -640,7 +856,10 @@ fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         Some(scene) => scene.flag,
         None => {
             let mut client = lock(&CLIENT);
-            let entry = client.flags.entry((dimension, pos)).or_insert_with(Flag::lowered);
+            let entry = client
+                .flags
+                .entry((dimension, pos))
+                .or_insert_with(Flag::lowered);
             *entry = entry.follow(rules::flag_wanted(train_present, assembling), time);
             *entry
         }
@@ -648,8 +867,15 @@ fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let value = flag.value_at(time);
     let settled = flag.settled_at(time);
     let step = if target.target_positive { 1.0 } else { -1.0 };
-    let axis = shape.axes().last().map(|a| scale(*a, step)).unwrap_or([0.0, 0.0, 1.0]);
-    let (y_rot, flipped) = rules::flag_angle(axis, [track[0] - pos[0], track[1] - pos[1], track[2] - pos[2]]);
+    let axis = shape
+        .axes()
+        .last()
+        .map(|a| scale(*a, step))
+        .unwrap_or([0.0, 0.0, 1.0]);
+    let (y_rot, flipped) = rules::flag_angle(
+        axis,
+        [track[0] - pos[0], track[1] - pos[1], track[2] - pos[2]],
+    );
     let model = rules::flag_model(assembling, train_present, value);
     let progress = rules::flag_progress(value, flag.target, settled);
     let flag_chain = rules::flag_chain(y_rot, flipped, progress);
@@ -660,7 +886,14 @@ fn draw_station(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.pop();
 
     if !assembling || train_present {
-        draw_marker_on(host, draw, pos, &target, OverlayType::Station, scene.as_ref().map(|scene| scene.shape));
+        draw_marker_on(
+            host,
+            draw,
+            pos,
+            &target,
+            OverlayType::Station,
+            scene.as_ref().map(|scene| scene.shape),
+        );
     } else if scene.is_none()
         && let Some(area) = area_of(host, pos, &target, time as i64)
     {
@@ -686,23 +919,43 @@ fn area_of(host: &dyn Host, pos: Pos, target: &TargetingState, now: i64) -> Opti
             return area.clone();
         }
     }
-    let area = track_station::refresh(host, target, pos)
-        .map(|a| Area { direction: a.direction, length: a.scan.length, bogeys: a.scan.bogey_locations.clone() });
-    lock(&CLIENT).areas.insert((dimension, pos), (now, area.clone()));
+    let area = track_station::refresh(host, target, pos).map(|a| Area {
+        direction: a.direction,
+        length: a.scan.length,
+        bogeys: a.scan.bogey_locations.clone(),
+    });
+    lock(&CLIENT)
+        .areas
+        .insert((dimension, pos), (now, area.clone()));
     area
 }
 
 /// `StationRenderer`'s loop: a coloured spot for each place a bogey may go and where one is.
 fn draw_assembly(host: &dyn Host, draw: &mut BlockEntityDraw, to_track: Vec3, area: &Area) {
-    let spots = rules::assembly_spots(area.length, &area.bogeys, |i| create_kinetics::rules::trains::station::is_valid_bogey_offset(i, &area.bogeys));
+    let spots = rules::assembly_spots(area.length, &area.bogeys, |i| {
+        create_kinetics::rules::trains::station::is_valid_bogey_offset(i, &area.bogeys)
+    });
     for spot in spots {
         draw.push();
         draw.translate(to_track.map(|v| v as f32));
         replay(draw, &rules::assembly_chain(area.direction, spot.step));
         for b in &rules::ASSEMBLY_BOXES {
             let face = |uv: [f32; 4]| Some(CubeFace::new(ASSEMBLY_SPRITE).with_uv(uv));
-            let faces = [face(b.down), face(b.up), face(b.north), face(b.south), None, None];
-            host.draw_cube(draw, b.from.map(|v| v as f32), b.to.map(|v| v as f32), faces, spot.colour);
+            let faces = [
+                face(b.down),
+                face(b.up),
+                face(b.north),
+                face(b.south),
+                None,
+                None,
+            ];
+            host.draw_cube(
+                draw,
+                b.from.map(|v| v as f32),
+                b.to.map(|v| v as f32),
+                faces,
+                spot.colour,
+            );
         }
         draw.pop();
     }
@@ -713,19 +966,29 @@ impl Hooks for Draws {
         for ty in OverlayType::ALL {
             event.models.push(ty.model().to_owned());
         }
-        for flag in [rules::FlagModel::On, rules::FlagModel::Off, rules::FlagModel::Assemble] {
+        for flag in [
+            rules::FlagModel::On,
+            rules::FlagModel::Off,
+            rules::FlagModel::Assemble,
+        ] {
             event.models.push(flag.model().to_owned());
         }
         // Named so that its texture is imported: the spots are drawn as boxes.
         event.models.push(ASSEMBLY_MODEL.to_owned());
-        event.models.push(create_kinetics::rules::trains::train_hat::MODEL.to_owned());
+        event
+            .models
+            .push(create_kinetics::rules::trains::train_hat::MODEL.to_owned());
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         match event.block {
             TRACK => {
                 // `TRACKS_WITH_TURNS`: remember the curves this block holds, to pick among them.
-                let curves: Vec<BezierConnection> = world::connections_in(&event.entity.nbt, event.pos).into_iter().filter(|c| c.is_primary()).collect();
+                let curves: Vec<BezierConnection> =
+                    world::connections_in(&event.entity.nbt, event.pos)
+                        .into_iter()
+                        .filter(|c| c.is_primary())
+                        .collect();
                 let mut client = lock(&CLIENT);
                 if curves.is_empty() {
                     client.tracks.remove(&(host.dimension(), event.pos));
@@ -745,14 +1008,24 @@ impl Hooks for Draws {
             }
             OBSERVER => {
                 let target = net::load(&event.entity.nbt, EdgePointType::Observer, event.pos);
-                draw_marker(host, &mut *event.draw, event.pos, &target, OverlayType::Observer);
+                draw_marker(
+                    host,
+                    &mut *event.draw,
+                    event.pos,
+                    &target,
+                    OverlayType::Observer,
+                );
             }
             _ => {}
         }
     }
 
     /// The marker is drawn away from the block: its box reaches the target track (and the curve a point is on).
-    fn block_entity_render_bounding_box(&self, host: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        host: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         let ty = match event.block {
             STATION => EdgePointType::Station,
             SIGNAL => EdgePointType::Signal,
@@ -765,7 +1038,9 @@ impl Hooks for Draws {
         let mut lo = [at[0] - 1.0, at[1] - 1.0, at[2] - 1.0];
         let mut hi = [at[0] + 2.0, at[1] + 2.0, at[2] + 2.0];
         if let Some(b) = target.target_bezier
-            && let Some(bc) = world::connections_at(host, track).into_iter().find(|c| c.key() == b.curve_target)
+            && let Some(bc) = world::connections_at(host, track)
+                .into_iter()
+                .find(|c| c.key() == b.curve_target)
         {
             let [a, z] = bc.bounds();
             let origin = event.pos.map(f64::from);

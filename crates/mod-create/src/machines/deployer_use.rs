@@ -29,10 +29,10 @@
 //! - Create's Deployer clicks on the face the ray meets, and so does this one, but the ray is
 //!   made from the block's collision boxes (`block_collision`), not its outline.
 
+use crate::compat::{Hooks, Host, ItemStack, NativeFakeUse, NativeUseTarget, RandomSource};
 use create_kinetics::rules::deployer::{self as rules, Mode, Punch};
 use create_kinetics::rules::drill;
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Hooks, Host, ItemStack, NativeFakeUse, NativeUseTarget, RandomSource};
 
 use super::deployer_apply as apply;
 use crate::util;
@@ -63,11 +63,20 @@ pub(super) struct Crack {
 }
 
 fn empty_stack() -> ItemStack {
-    ItemStack { item: "minecraft:air".into(), count: 0, damage: 0, extra: None }
+    ItemStack {
+        item: "minecraft:air".into(),
+        count: 0,
+        damage: 0,
+        extra: None,
+    }
 }
 
 fn add(a: Pos, b: Pos, times: i32) -> Pos {
-    [a[0] + b[0] * times, a[1] + b[1] * times, a[2] + b[2] * times]
+    [
+        a[0] + b[0] * times,
+        a[1] + b[1] * times,
+        a[2] + b[2] * times,
+    ]
 }
 
 // --- the hand's inventory -------------------------------------------------------------------------
@@ -207,7 +216,11 @@ fn cell_entities(host: &mut dyn Host, cell: Pos) -> Vec<(u32, [[f64; 3]; 2])> {
     let dimension = host.dimension();
     let [x, y, z] = cell.map(f64::from);
     let mut found = Vec::new();
-    for id in host.entities_in(dimension, [x - 1.0, y - 3.0, z - 1.0], [x + 2.0, y + 1.0, z + 2.0]) {
+    for id in host.entities_in(
+        dimension,
+        [x - 1.0, y - 3.0, z - 1.0],
+        [x + 2.0, y + 1.0, z + 2.0],
+    ) {
         let Some(entity) = host.entity(id) else {
             continue;
         };
@@ -239,9 +252,18 @@ fn use_on_entity(
     let held = items.first().cloned().flatten();
     // `Player.interactOn` at the middle of the entity, measured from its feet.
     let location = [0.0, (bounds[1][1] - bounds[0][1]) / 2.0, 0.0];
-    let target = NativeUseTarget::Entity { id: id as i32, location };
-    let Some(used) = host.use_as_player(held.unwrap_or_else(empty_stack), origin, yaw, pitch, target, false)
-    else {
+    let target = NativeUseTarget::Entity {
+        id: id as i32,
+        location,
+    };
+    let Some(used) = host.use_as_player(
+        held.unwrap_or_else(empty_stack),
+        origin,
+        yaw,
+        pitch,
+        target,
+        false,
+    ) else {
         return false;
     };
     let consumed = used.consumed;
@@ -267,13 +289,23 @@ fn attack(host: &mut dyn Host, pos: Pos, items: &mut Items, id: u32, bounds: [[f
 
 /// The ids of the item entities in the box.
 fn items_near(host: &dyn Host, lo: [f64; 3], hi: [f64; 3]) -> Vec<u32> {
-    host.item_entities(host.dimension(), lo, hi).iter().map(|item| item.id).collect()
+    host.item_entities(host.dimension(), lo, hi)
+        .iter()
+        .map(|item| item.id)
+        .collect()
 }
 
 /// `Entity.captureDrops` and `DeployerHandler.safeOnUse`: the item entities that appeared in the
 /// box since `before` (a mob's loot, a bush's berries, a composter's bone meal) are taken out of
 /// the world and into the hand's inventory.
-fn capture_drops(host: &mut dyn Host, pos: Pos, items: &mut Items, lo: [f64; 3], hi: [f64; 3], before: &[u32]) {
+fn capture_drops(
+    host: &mut dyn Host,
+    pos: Pos,
+    items: &mut Items,
+    lo: [f64; 3],
+    hi: [f64; 3],
+    before: &[u32],
+) {
     let dimension = host.dimension();
     for item in host.item_entities(dimension, lo, hi) {
         if before.contains(&item.id) {
@@ -310,7 +342,8 @@ fn use_block(
     // A Mechanical Crafter reacts to its own `useItemOn`: a cover, an item for the grid, or
     // the grid thrown out (`MechanicalCrafterBlock`).
     if block == super::crafter_world::ID
-        && let Some(new_held) = super::crafter_world::deploy(host, clicked, facing.opposite(), held.as_ref())
+        && let Some(new_held) =
+            super::crafter_world::deploy(host, clicked, facing.opposite(), held.as_ref())
     {
         if let Some(first) = items.first_mut() {
             *first = new_held;
@@ -320,10 +353,14 @@ fn use_block(
     // A Blaze Burner with a blaze takes fuel from the hand (`BlazeBurnerBlock.useItemOn` with a fake player: no overflow,
     // the fuel's container comes back to the hand).
     if block == super::burner::ID
-        && host.block_property(clicked, "blaze").as_deref().is_some_and(|heat| heat != "none")
+        && host
+            .block_property(clicked, "blaze")
+            .as_deref()
+            .is_some_and(|heat| heat != "none")
         && let Some(stack) = &held
     {
-        let (taken, creative, container) = super::burner::feed_from_arm(host, clicked, stack, false);
+        let (taken, creative, container) =
+            super::burner::feed_from_arm(host, clicked, stack, false);
         if taken {
             if !creative {
                 use_up(host, pos, items, false);
@@ -334,7 +371,10 @@ fn use_block(
             return;
         }
     }
-    if held.as_ref().is_some_and(|stack| &*stack.item == "minecraft:ender_pearl") {
+    if held
+        .as_ref()
+        .is_some_and(|stack| &*stack.item == "minecraft:ender_pearl")
+    {
         return;
     }
     // The ray through the cell, from its near face: where it hits is where the click lands.
@@ -343,11 +383,22 @@ fn use_block(
     let mut point = util::centre(clicked);
     let axis = facing.axis().index();
     point[axis] = f64::from(clicked[axis]) + hit.along;
-    let target = NativeUseTarget::Block { pos: clicked, face: util::direction(facing.opposite()), point };
+    let target = NativeUseTarget::Block {
+        pos: clicked,
+        face: util::direction(facing.opposite()),
+        point,
+    };
     let [x, y, z] = clicked.map(f64::from);
     let (lo, hi) = ([x - 1.0, y - 1.0, z - 1.0], [x + 2.0, y + 2.0, z + 2.0]);
     let before = items_near(&*host, lo, hi);
-    if let Some(used) = host.use_as_player(held.unwrap_or_else(empty_stack), origin, yaw, pitch, target, false) {
+    if let Some(used) = host.use_as_player(
+        held.unwrap_or_else(empty_stack),
+        origin,
+        yaw,
+        pitch,
+        target,
+        false,
+    ) {
         let consumed = used.consumed;
         take_back(host, pos, items, used);
         if consumed {
@@ -378,7 +429,13 @@ fn punch_block(
         if let Some(air) = host.default_state("minecraft:air") {
             host.set_block(dimension, beside, air, util::UPDATE_ALL);
         }
-        host.play_sound("minecraft:block.fire.extinguish", util::centre(beside), BLOCKS, 0.5, 2.6);
+        host.play_sound(
+            "minecraft:block.fire.extinguish",
+            util::centre(beside),
+            BLOCKS,
+            0.5,
+            2.6,
+        );
         return;
     }
     let Some(held) = items.first().cloned().flatten() else {
@@ -395,13 +452,20 @@ fn punch_block(
         Punch::Break => {
             // `tryHarvestBlock`: the block's drops, rolled for the tool, go into the hand's
             // inventory when the tool is right for them.
-            let drops = host.destroy_block(clicked, Some(&held), true).unwrap_or_default();
+            let drops = host
+                .destroy_block(clicked, Some(&held), true)
+                .unwrap_or_default();
             if harvests {
                 for stack in drops {
                     place_back(host, pos, items, stack);
                 }
             }
-            wear_held(host, pos, items, rules::wear_per_block(&held.item, hardness));
+            wear_held(
+                host,
+                pos,
+                items,
+                rules::wear_per_block(&held.item, hardness),
+            );
             host.set_break_progress(id, clicked, -1);
             *crack = None;
         }
@@ -410,7 +474,10 @@ fn punch_block(
             if let Some(stage) = stage {
                 host.set_break_progress(id, clicked, stage);
             }
-            *crack = Some(Crack { pos: clicked, progress });
+            *crack = Some(Crack {
+                pos: clicked,
+                progress,
+            });
         }
     }
 }
@@ -436,7 +503,12 @@ mod tests {
     }
 
     fn stack(item: &str, count: u32) -> ItemStack {
-        ItemStack { item: item.into(), count, damage: 0, extra: None }
+        ItemStack {
+            item: item.into(),
+            count,
+            damage: 0,
+            extra: None,
+        }
     }
 
     #[test]
@@ -444,12 +516,25 @@ mod tests {
         let mut host = World::default();
         let mut items: Items = vec![None; SLOTS];
         // Into the empty hand first.
-        place_back(&mut host, [0; 3], &mut items, stack("minecraft:cobblestone", 10));
+        place_back(
+            &mut host,
+            [0; 3],
+            &mut items,
+            stack("minecraft:cobblestone", 10),
+        );
         assert_eq!(items[0].as_ref().map(|s| s.count), Some(10));
         // Onto the same item in the hand.
-        place_back(&mut host, [0; 3], &mut items, stack("minecraft:cobblestone", 60));
+        place_back(
+            &mut host,
+            [0; 3],
+            &mut items,
+            stack("minecraft:cobblestone", 60),
+        );
         assert_eq!(items[0].as_ref().map(|s| s.count), Some(64));
-        assert_eq!(items[1].as_ref().map(|s| (&*s.item, s.count)), Some(("minecraft:cobblestone", 6)));
+        assert_eq!(
+            items[1].as_ref().map(|s| (&*s.item, s.count)),
+            Some(("minecraft:cobblestone", 6))
+        );
         // Another item takes the next free slot.
         place_back(&mut host, [0; 3], &mut items, stack("minecraft:dirt", 3));
         assert_eq!(items[2].as_ref().map(|s| &*s.item), Some("minecraft:dirt"));
@@ -498,7 +583,13 @@ mod tests {
         used.held = Some(stack("minecraft:water_bucket", 1));
         used.other = vec![stack("minecraft:glass_bottle", 1)];
         take_back(&mut host, [0; 3], &mut items, used);
-        assert_eq!(items[0].as_ref().map(|s| &*s.item), Some("minecraft:water_bucket"));
-        assert_eq!(items[1].as_ref().map(|s| &*s.item), Some("minecraft:glass_bottle"));
+        assert_eq!(
+            items[0].as_ref().map(|s| &*s.item),
+            Some("minecraft:water_bucket")
+        );
+        assert_eq!(
+            items[1].as_ref().map(|s| &*s.item),
+            Some("minecraft:glass_bottle")
+        );
     }
 }

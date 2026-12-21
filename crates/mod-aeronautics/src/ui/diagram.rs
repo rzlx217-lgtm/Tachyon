@@ -214,7 +214,14 @@ impl Diagram {
         if let Some(r) = data.drive {
             stats[1] = ("stress", format!("{:.0}", r.stress));
             stats[2] = ("capacity", format!("{:.0}", r.capacity));
-            stats[5] = ("rpm", if r.stalled { tr("stalled") } else { format!("{:.1}", r.rpm) });
+            stats[5] = (
+                "rpm",
+                if r.stalled {
+                    tr("stalled")
+                } else {
+                    format!("{:.1}", r.rpm)
+                },
+            );
         }
         for (i, (key, value)) in stats.iter().enumerate() {
             let row = y + 31.0 + i as f32 * (h - 80.0) / 6.0;

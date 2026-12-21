@@ -11,7 +11,10 @@ fn create() -> &'static dyn Hooks {
 
 /// The old air state, for a position the new level has no state for.
 fn air(level: &dyn mod_api::LevelHost) -> BlockStateId {
-    level.block_state_id("minecraft:air").map(Into::into).unwrap_or(BlockStateId(0))
+    level
+        .block_state_id("minecraft:air")
+        .map(Into::into)
+        .unwrap_or(BlockStateId(0))
 }
 
 // --- levels ----------------------------------------------------------------------------------------------
@@ -23,13 +26,22 @@ pub struct Level<'a> {
 
 impl LevelHost for Level<'_> {
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId {
-        self.inner.block_state(pos).map_or_else(|| air(self.inner), Into::into)
+        self.inner
+            .block_state(pos)
+            .map_or_else(|| air(self.inner), Into::into)
     }
     fn is_client_side(&self) -> bool {
         false /* the new LevelHost can't say which side it is (gap) */
     }
-    fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId> {
-        self.inner.state_with_property(state.state()?, key, value).map(Into::into)
+    fn state_with_property(
+        &self,
+        state: BlockStateId,
+        key: &str,
+        value: &str,
+    ) -> Option<BlockStateId> {
+        self.inner
+            .state_with_property(state.state()?, key, value)
+            .map(Into::into)
     }
 }
 
@@ -41,22 +53,33 @@ pub struct LevelTicks<'a> {
 impl LevelHost for LevelTicks<'_> {
     fn block_state(&self, pos: [i32; 3]) -> BlockStateId {
         let level: &dyn mod_api::LevelHost = &*self.inner;
-        level.block_state(pos).map_or_else(|| air(level), Into::into)
+        level
+            .block_state(pos)
+            .map_or_else(|| air(level), Into::into)
     }
     fn is_client_side(&self) -> bool {
         let level: &dyn mod_api::LevelHost = &*self.inner;
         false /* gap: see Level::is_client_side */
     }
-    fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId> {
+    fn state_with_property(
+        &self,
+        state: BlockStateId,
+        key: &str,
+        value: &str,
+    ) -> Option<BlockStateId> {
         let level: &dyn mod_api::LevelHost = &*self.inner;
-        level.state_with_property(state.state()?, key, value).map(Into::into)
+        level
+            .state_with_property(state.state()?, key, value)
+            .map(Into::into)
     }
 }
 
 impl LevelTicksHost for LevelTicks<'_> {
     fn schedule_block_tick(&mut self, pos: [i32; 3], block: &str, delay: i32) -> bool {
         let level: &dyn mod_api::LevelHost = &*self.inner;
-        let Some(key) = level.block_state_id(block).map(|state| state.block()) else { return false };
+        let Some(key) = level.block_state_id(block).map(|state| state.block()) else {
+            return false;
+        };
         self.inner.schedule_block_tick(pos, key, delay)
     }
     fn schedule_fluid_tick(&mut self, pos: [i32; 3], fluid: &str, delay: i32) -> bool {
@@ -82,21 +105,36 @@ pub fn stack_new(host: &dyn mod_api::Host, stack: &ItemStack) -> Option<mod_api:
     mod_api::ItemStack::from_nbt(host, &stack.to_tag())
 }
 
-pub fn items_old(host: &dyn mod_api::Host, slots: &[Option<mod_api::ItemStack>]) -> Vec<Option<ItemStack>> {
-    slots.iter().map(|slot| slot.as_ref().and_then(|stack| stack_old(host, stack))).collect()
+pub fn items_old(
+    host: &dyn mod_api::Host,
+    slots: &[Option<mod_api::ItemStack>],
+) -> Vec<Option<ItemStack>> {
+    slots
+        .iter()
+        .map(|slot| slot.as_ref().and_then(|stack| stack_old(host, stack)))
+        .collect()
 }
 
-pub fn items_new(host: &dyn mod_api::Host, slots: &[Option<ItemStack>]) -> Vec<Option<mod_api::ItemStack>> {
-    slots.iter().map(|slot| slot.as_ref().and_then(|stack| stack_new(host, stack))).collect()
+pub fn items_new(
+    host: &dyn mod_api::Host,
+    slots: &[Option<ItemStack>],
+) -> Vec<Option<mod_api::ItemStack>> {
+    slots
+        .iter()
+        .map(|slot| slot.as_ref().and_then(|stack| stack_new(host, stack)))
+        .collect()
 }
 
 /// The item slots of each ticking block entity as old stacks, as the last tick or write left them. The hooks that
 /// build a client's update tag have no host to name an item with, so they read this copy (a gap otherwise).
-static SLOT_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<[i32; 3], Vec<Option<ItemStack>>>>> =
-    std::sync::LazyLock::new(Default::default);
+static SLOT_CACHE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<[i32; 3], Vec<Option<ItemStack>>>>,
+> = std::sync::LazyLock::new(Default::default);
 
 pub fn cache_slots(pos: [i32; 3], items: &[Option<ItemStack>]) {
-    let mut cache = SLOT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = SLOT_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if items.iter().all(Option::is_none) {
         cache.remove(&pos);
     } else {
@@ -105,23 +143,36 @@ pub fn cache_slots(pos: [i32; 3], items: &[Option<ItemStack>]) {
 }
 
 fn cached_slots(pos: [i32; 3]) -> Vec<Option<ItemStack>> {
-    SLOT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&pos).cloned().unwrap_or_default()
+    SLOT_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&pos)
+        .cloned()
+        .unwrap_or_default()
 }
 
 // --- block parts ---------------------------------------------------------------------------------------
 
 /// The ids of the mod's own items by their keys, noted at registration: a placement hook gets only a `LevelHost`,
 /// which can't name an `ItemKey`, and a key stays valid until the game exits.
-static ITEM_IDS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<mod_api::ItemKey, &'static str>>> =
-    std::sync::LazyLock::new(Default::default);
+static ITEM_IDS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<mod_api::ItemKey, &'static str>>,
+> = std::sync::LazyLock::new(Default::default);
 
 /// Remembers that `key` is the item `id` (from `Hooks::register`).
 pub fn note_item(key: mod_api::ItemKey, id: &'static str) {
-    ITEM_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, id);
+    ITEM_IDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key, id);
 }
 
 fn item_id(key: mod_api::ItemKey) -> Option<&'static str> {
-    ITEM_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).copied()
+    ITEM_IDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
+        .copied()
 }
 
 pub fn state_for_placement(
@@ -134,7 +185,11 @@ pub fn state_for_placement(
         pos: c.pos,
         hit_pos: c.hit_pos,
         face: c.face,
-        hit: Vec3 { x: c.hit[0], y: c.hit[1], z: c.hit[2] },
+        hit: Vec3 {
+            x: c.hit[0],
+            y: c.hit[1],
+            z: c.hit[2],
+        },
         inside: c.inside,
         yaw: c.yaw,
         pitch: c.pitch,
@@ -151,11 +206,20 @@ pub fn state_for_placement(
         fluid: event.fluid,
     };
     let level = Level { inner: level };
-    create().state_for_placement(&level, &mut old).map(|answer| answer.and_then(BlockStateId::state))
+    create()
+        .state_for_placement(&level, &mut old)
+        .map(|answer| answer.and_then(BlockStateId::state))
 }
 
-pub fn can_survive(level: &dyn mod_api::LevelHost, event: &mut mod_api::CanSurviveEvent) -> Option<bool> {
-    let mut old = CanSurviveEvent { dimension: event.dimension, pos: event.pos, state: event.state.into() };
+pub fn can_survive(
+    level: &dyn mod_api::LevelHost,
+    event: &mut mod_api::CanSurviveEvent,
+) -> Option<bool> {
+    let mut old = CanSurviveEvent {
+        dimension: event.dimension,
+        pos: event.pos,
+        state: event.state.into(),
+    };
     create().can_survive(&Level { inner: level }, &mut old)
 }
 
@@ -171,10 +235,15 @@ pub fn update_shape(
         neighbour_pos: event.neighbour_pos,
         neighbour: event.neighbour.into(),
     };
-    create().update_shape(&mut LevelTicks { inner: level }, &mut old).and_then(BlockStateId::state)
+    create()
+        .update_shape(&mut LevelTicks { inner: level }, &mut old)
+        .and_then(BlockStateId::state)
 }
 
-pub fn neighbor_changed(level: &mut dyn mod_api::LevelTicksHost, event: &mut mod_api::NeighborChangedEvent) {
+pub fn neighbor_changed(
+    level: &mut dyn mod_api::LevelTicksHost,
+    event: &mut mod_api::NeighborChangedEvent,
+) {
     // The old event named the changed block by its registry number; the new one by a `BlockKey` with no number (gap).
     gap("NeighborChangedEvent::changed");
     let mut old = NeighborChangedEvent {
@@ -187,28 +256,46 @@ pub fn neighbor_changed(level: &mut dyn mod_api::LevelTicksHost, event: &mut mod
     create().neighbor_changed(&mut LevelTicks { inner: level }, &mut old);
 }
 
-pub fn tick_block(level: &mut dyn mod_api::LevelWriteHost, event: &mut mod_api::TickBlockEvent) -> mod_api::Flow {
-    let mut old = TickBlockEvent { dimension: event.dimension, pos: event.pos, state: event.state.into() };
+pub fn tick_block(
+    level: &mut dyn mod_api::LevelWriteHost,
+    event: &mut mod_api::TickBlockEvent,
+) -> mod_api::Flow {
+    let mut old = TickBlockEvent {
+        dimension: event.dimension,
+        pos: event.pos,
+        state: event.state.into(),
+    };
     // `LevelWriteHost` is a marker in the compat layer; the modules read through `LevelHost`.
     struct Write<'a>(&'a mut dyn mod_api::LevelWriteHost);
     impl LevelHost for Write<'_> {
         fn block_state(&self, pos: [i32; 3]) -> BlockStateId {
             let level: &dyn mod_api::LevelHost = &*self.0;
-            level.block_state(pos).map_or_else(|| air(level), Into::into)
+            level
+                .block_state(pos)
+                .map_or_else(|| air(level), Into::into)
         }
         fn is_client_side(&self) -> bool {
             let level: &dyn mod_api::LevelHost = &*self.0;
             false /* gap: see Level::is_client_side */
         }
-        fn state_with_property(&self, state: BlockStateId, key: &str, value: &str) -> Option<BlockStateId> {
+        fn state_with_property(
+            &self,
+            state: BlockStateId,
+            key: &str,
+            value: &str,
+        ) -> Option<BlockStateId> {
             let level: &dyn mod_api::LevelHost = &*self.0;
-            level.state_with_property(state.state()?, key, value).map(Into::into)
+            level
+                .state_with_property(state.state()?, key, value)
+                .map(Into::into)
         }
     }
     impl LevelTicksHost for Write<'_> {
         fn schedule_block_tick(&mut self, pos: [i32; 3], block: &str, delay: i32) -> bool {
             let level: &dyn mod_api::LevelHost = &*self.0;
-            let Some(key) = level.block_state_id(block).map(|state| state.block()) else { return false };
+            let Some(key) = level.block_state_id(block).map(|state| state.block()) else {
+                return false;
+            };
             self.0.schedule_block_tick(pos, key, delay)
         }
         fn schedule_fluid_tick(&mut self, pos: [i32; 3], fluid: &str, delay: i32) -> bool {
@@ -234,13 +321,22 @@ pub fn block_signal(level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockSi
 }
 
 pub fn is_signal_source(level: &dyn mod_api::LevelHost, event: &mut mod_api::IsSignalSourceEvent) {
-    let mut old = IsSignalSourceEvent { state: event.state.into(), source: event.source };
+    let mut old = IsSignalSourceEvent {
+        state: event.state.into(),
+        source: event.source,
+    };
     create().is_signal_source(&Level { inner: level }, &mut old);
     event.source = old.source;
 }
 
-pub fn has_analog_output(level: &dyn mod_api::LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
-    let mut old = HasAnalogOutputEvent { state: event.state.into(), output: event.output };
+pub fn has_analog_output(
+    level: &dyn mod_api::LevelHost,
+    event: &mut mod_api::HasAnalogOutputEvent,
+) {
+    let mut old = HasAnalogOutputEvent {
+        state: event.state.into(),
+        output: event.output,
+    };
     create().has_analog_output(&Level { inner: level }, &mut old);
     event.output = old.output;
 }
@@ -262,8 +358,14 @@ pub fn use_item_on(
     event: &mut mod_api::UseItemOnEvent<'_>,
 ) -> Option<mod_api::InteractionResult> {
     let click = event.click;
-    let Some(stack) = click.stack.and_then(|stack| stack_old(&*host, stack)) else { return None };
-    let mut old = UseItemOnEvent { stack: &stack, pos: click.pos, face: click.hit.face };
+    let Some(stack) = click.stack.and_then(|stack| stack_old(&*host, stack)) else {
+        return None;
+    };
+    let mut old = UseItemOnEvent {
+        stack: &stack,
+        pos: click.pos,
+        face: click.hit.face,
+    };
     let mut adapter = Adapter::Server(host);
     match create().use_item_on(&mut adapter, &mut old) {
         Flow::Continue => None,
@@ -278,12 +380,17 @@ pub fn block_entity(block: &str, state: mod_api::BlockState) -> Option<Compound>
     let mut adapter = Adapter::None;
     let mut old = BlockEntityEvent { block };
     // The old hook answered `(entity id, initial data)`; the new type's id is declared at registration.
-    create().block_entity(&mut adapter, &mut old).map(|(_, data)| data)
+    create()
+        .block_entity(&mut adapter, &mut old)
+        .map(|(_, data)| data)
 }
 
 pub fn block_entity_ticks(host: &dyn mod_api::Host, block: &str) -> bool {
     let mut adapter = Adapter::Base(host);
-    let mut old = BlockEntityTicksEvent { block, ticks: false };
+    let mut old = BlockEntityTicksEvent {
+        block,
+        ticks: false,
+    };
     create().block_entity_ticks(&mut adapter, &mut old);
     old.ticks
 }
@@ -298,7 +405,10 @@ pub fn block_entity_tick(host: &mut dyn ServerHost, event: &mut mod_api::BlockEn
     let before = old.clone();
     {
         let mut adapter = Adapter::Server(&mut *host);
-        let mut e = BlockEntityTickEvent { pos: event.pos, entity: &mut old };
+        let mut e = BlockEntityTickEvent {
+            pos: event.pos,
+            entity: &mut old,
+        };
         create().block_entity_tick(&mut adapter, &mut e);
     }
     // A running structure is solid: the controller reports where it is (`solid`).
@@ -321,7 +431,9 @@ pub fn block_entity_tick(host: &mut dyn ServerHost, event: &mut mod_api::BlockEn
     }
 }
 
-pub fn block_entity_update_tag(event: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+pub fn block_entity_update_tag(
+    event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+) -> Option<Compound> {
     // No host here (the hook can run on another thread), so the slots can't be named: a gap for modules that
     // read `entity.items` while building their tag.
     let old = ModBlockEntity {
@@ -330,7 +442,10 @@ pub fn block_entity_update_tag(event: &mut mod_api::BlockEntityUpdateTagEvent<'_
         items: cached_slots(event.pos),
         data: event.entity.data.clone(),
     };
-    let mut e = BlockEntityUpdateTagEvent { pos: event.pos, entity: &old };
+    let mut e = BlockEntityUpdateTagEvent {
+        pos: event.pos,
+        entity: &old,
+    };
     create().block_entity_update_tag(&mut e)
 }
 
@@ -378,15 +493,22 @@ pub fn block_entity_render_bounding_box(
 // --- global hooks --------------------------------------------------------------------------------------
 
 pub fn standalone_models(event: &mut mod_api::StandaloneModelsEvent<'_>) {
-    let mut old = StandaloneModelsEvent { models: &mut *event.models };
+    let mut old = StandaloneModelsEvent {
+        models: &mut *event.models,
+    };
     create().standalone_models(&mut old);
     // Remember the names: `draw_model` resolves them to handles once the client has baked them.
-    *adapter::MODEL_NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = event.models.clone();
+    *adapter::MODEL_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = event.models.clone();
 }
 
 pub fn server_tick(host: &mut dyn ServerHost, event: &mut mod_api::ServerTickEvent<'_>) {
     let context = NativeLifecycleContext;
-    let mut old = ServerTickEvent { context: &context, phase: event.phase };
+    let mut old = ServerTickEvent {
+        context: &context,
+        phase: event.phase,
+    };
     let mut adapter = Adapter::Server(host);
     create().server_tick(&mut adapter, &mut old);
 }
@@ -395,12 +517,16 @@ pub fn level_tick_post(host: HostSide<'_>) {
     match host {
         HostSide::Server(host) => {
             let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
+            let mut old = LevelTickPostEvent {
+                dimension: &dimension,
+            };
             create().level_tick_post(&mut Adapter::Server(host), &mut old);
         }
         HostSide::Client(host) => {
             let dimension = host.dimension().to_owned();
-            let mut old = LevelTickPostEvent { dimension: &dimension };
+            let mut old = LevelTickPostEvent {
+                dimension: &dimension,
+            };
             create().level_tick_post(&mut Adapter::ClientMut(host), &mut old);
         }
     }
@@ -412,23 +538,38 @@ pub fn client_tick_post(host: &mut dyn ClientHost) {
 }
 
 pub fn component_types(event: &mut mod_api::ComponentTypesEvent<'_>) {
-    let mut old = ComponentTypesEvent { types: &mut *event.types };
+    let mut old = ComponentTypesEvent {
+        types: &mut *event.types,
+    };
     create().component_types(&mut old);
 }
 
 /// The new hook fires on both sides; the old `right_click_block` was the server's only. On a client the modules
 /// would act on the client's copy (a Depot "took" the stack there) and their `Cancel` would stop the use packet, so
 /// the server never saw the click. The client lets the click through and the server decides, as before.
-pub fn right_click_block(host: HostSide<'_>, event: &mut mod_api::RightClickBlockEvent<'_>) -> mod_api::Flow {
-    let mut old = RightClickBlockEvent { pos: event.click.pos, face: event.click.hit.face };
+pub fn right_click_block(
+    host: HostSide<'_>,
+    event: &mut mod_api::RightClickBlockEvent<'_>,
+) -> mod_api::Flow {
+    let mut old = RightClickBlockEvent {
+        pos: event.click.pos,
+        face: event.click.hit.face,
+    };
     match host {
         HostSide::Server(host) => create().right_click_block(&mut Adapter::Server(host), &mut old),
         HostSide::Client(_) => mod_api::Flow::Continue,
     }
 }
 
-pub fn left_click_block(host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
-    let mut old = LeftClickBlockEvent { pos: event.pos, face: event.face, state: event.state.into() };
+pub fn left_click_block(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::LeftClickBlockEvent,
+) -> mod_api::Flow {
+    let mut old = LeftClickBlockEvent {
+        pos: event.pos,
+        face: event.face,
+        state: event.state.into(),
+    };
     create().left_click_block(&mut Adapter::Server(host), &mut old)
 }
 

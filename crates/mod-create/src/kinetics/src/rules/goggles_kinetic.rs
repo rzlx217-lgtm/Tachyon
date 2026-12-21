@@ -35,8 +35,16 @@ pub fn impact(block: &str) -> f32 {
         "chain_conveyor" => 1.0,
         // `TURNTABLE`, `MILLSTONE`, `MECHANICAL_MIXER`, `MECHANICAL_PUMP`, `MECHANICAL_BEARING`,
         // `MECHANICAL_DRILL`, `MECHANICAL_SAW`, `DEPLOYER`, and `mechanicalPiston(type)`.
-        "turntable" | "millstone" | "mechanical_mixer" | "mechanical_pump" | "mechanical_bearing" | "clockwork_bearing"
-        | "mechanical_drill" | "mechanical_saw" | "deployer" | "mechanical_piston"
+        "turntable"
+        | "millstone"
+        | "mechanical_mixer"
+        | "mechanical_pump"
+        | "mechanical_bearing"
+        | "clockwork_bearing"
+        | "mechanical_drill"
+        | "mechanical_saw"
+        | "deployer"
+        | "mechanical_piston"
         | "sticky_mechanical_piston" => 4.0,
         // `ROPE_PULLEY`, `ELEVATOR_PULLEY` (the gantry sets none) and `HOSE_PULLEY`.
         "rope_pulley" | "elevator_pulley" | "hose_pulley" => 4.0,
@@ -165,7 +173,11 @@ pub fn speed_text(lang: &Lang, speed: f32, overstressed: bool) -> Builder {
     let level = SpeedLevel::of(speed);
     let mut builder = Builder::new()
         .text(progress_bar(3, level as usize))
-        .tr(lang, &format!("tooltip.speedRequirement.{}", level.id()), &[])
+        .tr(
+            lang,
+            &format!("tooltip.speedRequirement.{}", level.id()),
+            &[],
+        )
         .space()
         .text("(")
         .number(f64::from(speed.abs()))
@@ -205,12 +217,21 @@ pub struct Kinetic {
 impl Kinetic {
     /// `getSpeed`: stopped while overstressed.
     pub fn speed(&self) -> f32 {
-        if self.overstressed { 0.0 } else { self.theoretical }
+        if self.overstressed {
+            0.0
+        } else {
+            self.theoretical
+        }
     }
 }
 
 /// `KineticBlockEntity.addStressImpactStats`: the impact's name and what it comes to.
-pub fn stress_impact_stats(lang: &Lang, tooltip: &mut Vec<Line>, stress_at_base: f32, theoretical: f32) {
+pub fn stress_impact_stats(
+    lang: &Lang,
+    tooltip: &mut Vec<Line>,
+    stress_at_base: f32,
+    theoretical: f32,
+) {
     Builder::new()
         .tr(lang, "tooltip.stressImpact", &[])
         .style(GRAY)
@@ -221,7 +242,11 @@ pub fn stress_impact_stats(lang: &Lang, tooltip: &mut Vec<Line>, stress_at_base:
         .tr(lang, "generic.unit.stress", &[])
         .style(AQUA)
         .space()
-        .add(Builder::new().tr(lang, "gui.goggles.at_current_speed", &[]).style(DARK_GRAY))
+        .add(
+            Builder::new()
+                .tr(lang, "gui.goggles.at_current_speed", &[])
+                .style(DARK_GRAY),
+        )
         .for_goggles_at(tooltip, 1);
 }
 
@@ -231,7 +256,9 @@ pub fn kinetic_goggles(lang: &Lang, kinetic: &Kinetic, tooltip: &mut Vec<Line>) 
     if equal(at_base, 0.0) {
         return false;
     }
-    Builder::new().tr(lang, "gui.goggles.kinetic_stats", &[]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.goggles.kinetic_stats", &[])
+        .for_goggles(tooltip);
     stress_impact_stats(lang, tooltip, at_base, kinetic.theoretical);
     true
 }
@@ -248,15 +275,24 @@ pub fn generating_goggles(
     if equal(capacity, 0.0) {
         return added;
     }
-    Builder::new().tr(lang, "gui.goggles.generator_stats", &[]).for_goggles(tooltip);
-    Builder::new().tr(lang, "tooltip.capacityProvided", &[]).style(GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.goggles.generator_stats", &[])
+        .for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.capacityProvided", &[])
+        .style(GRAY)
+        .for_goggles(tooltip);
     let total = f64::from(capacity) * f64::from(kinetic.theoretical.abs());
     Builder::new()
         .number(total)
         .tr(lang, "generic.unit.stress", &[])
         .style(AQUA)
         .space()
-        .add(Builder::new().tr(lang, "gui.goggles.at_current_speed", &[]).style(DARK_GRAY))
+        .add(
+            Builder::new()
+                .tr(lang, "gui.goggles.at_current_speed", &[])
+                .style(DARK_GRAY),
+        )
         .for_goggles_at(tooltip, 1);
     true
 }
@@ -272,13 +308,19 @@ pub fn kinetic_hover(
     let speed = kinetic.speed();
     let not_fast_enough = speed.abs() < minimum_speed(&kinetic.block) && speed != 0.0;
     if kinetic.overstressed {
-        Builder::new().tr(lang, "gui.stressometer.overstressed", &[]).style(GOLD).for_goggles(tooltip);
+        Builder::new()
+            .tr(lang, "gui.stressometer.overstressed", &[])
+            .style(GOLD)
+            .for_goggles(tooltip);
         let hint = lang.tr("gui.contraptions.network_overstressed", &[]);
         push_for_goggles(tooltip, cut_gray_and_white(&hint, width));
         return true;
     }
     if not_fast_enough {
-        Builder::new().tr(lang, "tooltip.speedRequirement", &[]).style(GOLD).for_goggles(tooltip);
+        Builder::new()
+            .tr(lang, "tooltip.speedRequirement", &[])
+            .style(GOLD)
+            .for_goggles(tooltip);
         let name = lang.block_name(&kinetic.block);
         let hint = lang.tr("gui.contraptions.not_fast_enough", &[name]);
         push_for_goggles(tooltip, cut_gray_and_white(&hint, width));
@@ -289,8 +331,13 @@ pub fn kinetic_hover(
 
 /// `GaugeBlockEntity.addToGoggleTooltip` and `SpeedGaugeBlockEntity.addToGoggleTooltip`.
 pub fn speedometer_goggles(lang: &Lang, kinetic: &Kinetic, tooltip: &mut Vec<Line>) -> bool {
-    Builder::new().tr(lang, "gui.gauge.info_header", &[]).for_goggles(tooltip);
-    Builder::new().tr(lang, "gui.speedometer.title", &[]).style(GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.gauge.info_header", &[])
+        .for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.speedometer.title", &[])
+        .style(GRAY)
+        .for_goggles(tooltip);
     speed_text(lang, kinetic.theoretical, kinetic.overstressed).for_goggles(tooltip);
     true
 }
@@ -303,11 +350,16 @@ pub fn stressometer_goggles(
     capacity: f32,
     tooltip: &mut Vec<Line>,
 ) -> bool {
-    Builder::new().tr(lang, "gui.gauge.info_header", &[]).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.gauge.info_header", &[])
+        .for_goggles(tooltip);
     let capacity = f64::from(capacity);
     let stress = f64::from(stress);
     let fraction = stress / if capacity == 0.0 { 1.0 } else { capacity };
-    Builder::new().tr(lang, "gui.stressometer.title", &[]).style(GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.stressometer.title", &[])
+        .style(GRAY)
+        .for_goggles(tooltip);
     if kinetic.theoretical == 0.0 {
         Builder::new()
             .text(progress_bar(3, 0))
@@ -316,7 +368,10 @@ pub fn stressometer_goggles(
             .for_goggles(tooltip);
     } else {
         stress_text(lang, fraction).for_goggles(tooltip);
-        Builder::new().tr(lang, "gui.stressometer.capacity", &[]).style(GRAY).for_goggles(tooltip);
+        Builder::new()
+            .tr(lang, "gui.stressometer.capacity", &[])
+            .style(GRAY)
+            .for_goggles(tooltip);
         let remaining = capacity - stress;
         let su = || Builder::new().tr(lang, "generic.unit.stress", &[]);
         let mut tip = Builder::new()
@@ -363,15 +418,24 @@ pub fn powered_shaft_goggles(
     if equal(added, 0.0) {
         return added_stats;
     }
-    Builder::new().tr(lang, "gui.goggles.generator_stats", &[]).for_goggles(tooltip);
-    Builder::new().tr(lang, "tooltip.capacityProvided", &[]).style(GRAY).for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "gui.goggles.generator_stats", &[])
+        .for_goggles(tooltip);
+    Builder::new()
+        .tr(lang, "tooltip.capacityProvided", &[])
+        .style(GRAY)
+        .for_goggles(tooltip);
     let total = (f64::from(base) * f64::from(speed)).abs();
     Builder::new()
         .number(total)
         .tr(lang, "generic.unit.stress", &[])
         .style(AQUA)
         .space()
-        .add(Builder::new().tr(lang, "gui.goggles.at_current_speed", &[]).style(DARK_GRAY))
+        .add(
+            Builder::new()
+                .tr(lang, "gui.goggles.at_current_speed", &[])
+                .style(DARK_GRAY),
+        )
         .for_goggles_at(tooltip, 1);
     true
 }
@@ -404,7 +468,10 @@ mod tests {
             ("create.tooltip.speedRequirement.slow", "Slow"),
             ("create.tooltip.speedRequirement.medium", "Moderate"),
             ("create.tooltip.speedRequirement.fast", "Fast"),
-            ("create.tooltip.capacityProvided", "Kinetic Stress Capacity:"),
+            (
+                "create.tooltip.capacityProvided",
+                "Kinetic Stress Capacity:",
+            ),
             ("create.generic.unit.stress", "su"),
             ("create.generic.unit.rpm", "RPM"),
             (
@@ -418,7 +485,12 @@ mod tests {
             ),
             ("block.create.mechanical_mixer", "Mechanical Mixer"),
         ];
-        Lang::new(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect::<BTreeMap<_, _>>())
+        Lang::new(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect::<BTreeMap<_, _>>(),
+        )
     }
 
     fn six(text: &str) -> f32 {
@@ -431,7 +503,11 @@ mod tests {
     }
 
     fn kinetic(block: &str, theoretical: f32, overstressed: bool) -> Kinetic {
-        Kinetic { block: block.to_owned(), theoretical, overstressed }
+        Kinetic {
+            block: block.to_owned(),
+            theoretical,
+            overstressed,
+        }
     }
 
     #[test]
@@ -461,7 +537,11 @@ mod tests {
         assert!(kinetic_goggles(&lang(), &kin, &mut tooltip));
         assert_eq!(
             texts(&tooltip),
-            ["    Kinetic Stats:", "    Kinetic Stress Impact:", "     256su at current speed"]
+            [
+                "    Kinetic Stats:",
+                "    Kinetic Stress Impact:",
+                "     256su at current speed"
+            ]
         );
         // The number and the unit are aqua, the rest dark gray.
         assert_eq!(tooltip[2][1].color, AQUA);
@@ -471,14 +551,22 @@ mod tests {
     #[test]
     fn a_block_that_costs_nothing_shows_no_stats() {
         let mut tooltip = Vec::new();
-        assert!(!kinetic_goggles(&lang(), &kinetic("create:shaft", 64.0, false), &mut tooltip));
+        assert!(!kinetic_goggles(
+            &lang(),
+            &kinetic("create:shaft", 64.0, false),
+            &mut tooltip
+        ));
         assert!(tooltip.is_empty());
     }
 
     #[test]
     fn an_overstressed_block_counts_its_theoretical_speed() {
         let mut tooltip = Vec::new();
-        kinetic_goggles(&lang(), &kinetic("create:mechanical_press", 64.0, true), &mut tooltip);
+        kinetic_goggles(
+            &lang(),
+            &kinetic("create:mechanical_press", 64.0, true),
+            &mut tooltip,
+        );
         assert_eq!(plain(&tooltip[2]), "     512su at current speed");
     }
 
@@ -497,13 +585,22 @@ mod tests {
         );
         // A generator of no capacity shows only the costs.
         let mut tooltip = Vec::new();
-        assert!(!generating_goggles(&lang(), &kinetic("create:shaft", 8.0, false), 0.0, &mut tooltip));
+        assert!(!generating_goggles(
+            &lang(),
+            &kinetic("create:shaft", 8.0, false),
+            0.0,
+            &mut tooltip
+        ));
     }
 
     #[test]
     fn the_speedometer_shows_its_level_and_strikes_an_overstressed_one() {
         let mut tooltip = Vec::new();
-        speedometer_goggles(&lang(), &kinetic("create:speedometer", 45.0, false), &mut tooltip);
+        speedometer_goggles(
+            &lang(),
+            &kinetic("create:speedometer", 45.0, false),
+            &mut tooltip,
+        );
         assert_eq!(
             texts(&tooltip),
             [
@@ -514,10 +611,23 @@ mod tests {
         );
         assert_eq!(tooltip[2][1].color, AQUA);
         let mut struck = Vec::new();
-        speedometer_goggles(&lang(), &kinetic("create:speedometer", 45.0, true), &mut struck);
-        assert!(struck[2].iter().skip(1).all(|seg| seg.strike && seg.color == DARK_GRAY));
+        speedometer_goggles(
+            &lang(),
+            &kinetic("create:speedometer", 45.0, true),
+            &mut struck,
+        );
+        assert!(
+            struck[2]
+                .iter()
+                .skip(1)
+                .all(|seg| seg.strike && seg.color == DARK_GRAY)
+        );
         let mut fast = Vec::new();
-        speedometer_goggles(&lang(), &kinetic("create:speedometer", -128.0, false), &mut fast);
+        speedometer_goggles(
+            &lang(),
+            &kinetic("create:speedometer", -128.0, false),
+            &mut fast,
+        );
         assert!(plain(&fast[2]).contains("Fast (128 RPM)"));
         assert_eq!(fast[2][1].color, LIGHT_PURPLE);
     }
@@ -547,8 +657,17 @@ mod tests {
         assert_eq!(plain(&idle[4]), "     16,384su");
         // Standing still: no rotation.
         let mut still = Vec::new();
-        stressometer_goggles(&lang(), &kinetic("create:stressometer", 0.0, false), 0.0, 0.0, &mut still);
-        assert_eq!(plain(&still[2]), "     \u{2592}\u{2592}\u{2592} No Rotation");
+        stressometer_goggles(
+            &lang(),
+            &kinetic("create:stressometer", 0.0, false),
+            0.0,
+            0.0,
+            &mut still,
+        );
+        assert_eq!(
+            plain(&still[2]),
+            "     \u{2592}\u{2592}\u{2592} No Rotation"
+        );
         assert_eq!(still.len(), 3);
     }
 
@@ -567,7 +686,10 @@ mod tests {
             16384.0,
             &mut tooltip,
         );
-        assert_eq!(plain(&tooltip[2]), "     \u{2588}\u{2588}\u{2588} Overstressed (122%) ");
+        assert_eq!(
+            plain(&tooltip[2]),
+            "     \u{2588}\u{2588}\u{2588} Overstressed (122%) "
+        );
         assert_eq!(tooltip[2][1].color, RED);
         // Over capacity: nothing remains, it reads negative as Create's does.
         assert_eq!(plain(&tooltip[4]), "     -3,616su / 16,384su");
@@ -590,22 +712,48 @@ mod tests {
         assert_eq!(plain(&tooltip[0]), "    Overstressed");
         assert_eq!(tooltip[0][1].color, GOLD);
         assert_eq!(tooltip.len(), 2);
-        let hint: String = tooltip[1..].iter().map(|l| plain(l).trim_start().to_owned() + " ").collect();
+        let hint: String = tooltip[1..]
+            .iter()
+            .map(|l| plain(l).trim_start().to_owned() + " ")
+            .collect();
         assert!(hint.starts_with("It appears that this contraption is overstressed."));
     }
 
     #[test]
     fn a_mixer_that_turns_too_slowly_says_so_by_name() {
         let mut tooltip = Vec::new();
-        assert!(kinetic_hover(&lang(), &kinetic("create:mechanical_mixer", 16.0, false), &six, &mut tooltip));
+        assert!(kinetic_hover(
+            &lang(),
+            &kinetic("create:mechanical_mixer", 16.0, false),
+            &six,
+            &mut tooltip
+        ));
         assert_eq!(plain(&tooltip[0]), "    Speed Requirement:");
-        let hint: String = tooltip[1..].iter().map(|l| plain(l).trim_start().to_owned() + " ").collect();
+        let hint: String = tooltip[1..]
+            .iter()
+            .map(|l| plain(l).trim_start().to_owned() + " ")
+            .collect();
         assert!(hint.contains("this Mechanical Mixer is not rotating"));
         // Fast enough, standing still and an unfussy block say nothing.
         let mut none = Vec::new();
-        assert!(!kinetic_hover(&lang(), &kinetic("create:mechanical_mixer", 32.0, false), &six, &mut none));
-        assert!(!kinetic_hover(&lang(), &kinetic("create:mechanical_mixer", 0.0, false), &six, &mut none));
-        assert!(!kinetic_hover(&lang(), &kinetic("create:mechanical_press", 1.0, false), &six, &mut none));
+        assert!(!kinetic_hover(
+            &lang(),
+            &kinetic("create:mechanical_mixer", 32.0, false),
+            &six,
+            &mut none
+        ));
+        assert!(!kinetic_hover(
+            &lang(),
+            &kinetic("create:mechanical_mixer", 0.0, false),
+            &six,
+            &mut none
+        ));
+        assert!(!kinetic_hover(
+            &lang(),
+            &kinetic("create:mechanical_press", 1.0, false),
+            &six,
+            &mut none
+        ));
         assert!(none.is_empty());
     }
 
@@ -625,6 +773,12 @@ mod tests {
         );
         // No engine: nothing to say.
         let mut none = Vec::new();
-        assert!(!powered_shaft_goggles(&lang(), &kinetic("create:powered_shaft", 0.0, false), 0.0, 0, &mut none));
+        assert!(!powered_shaft_goggles(
+            &lang(),
+            &kinetic("create:powered_shaft", 0.0, false),
+            0.0,
+            0,
+            &mut none
+        ));
     }
 }

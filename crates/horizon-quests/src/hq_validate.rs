@@ -3,8 +3,8 @@
 // quests.json refuses the pack. Every problem is reported with where it is,
 // so a pack author can fix the file. Pure: no game types (it reads files).
 use super::hq_model::{
-    AutoClaim, Chapter, FORMAT_VERSION, Quest, QuestFile, RewardKind, RewardTable, Settings, TaskKind, dependency_id,
-    quest_id, resource_id, valid_id,
+    AutoClaim, Chapter, FORMAT_VERSION, Quest, QuestFile, RewardKind, RewardTable, Settings,
+    TaskKind, dependency_id, quest_id, resource_id, valid_id,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -50,16 +50,26 @@ pub struct Loaded {
 
 impl Loaded {
     pub fn errors(&self) -> usize {
-        self.problems.iter().filter(|p| p.severity == Severity::Error).count()
+        self.problems
+            .iter()
+            .filter(|p| p.severity == Severity::Error)
+            .count()
     }
 
     fn refused(place: &str, message: String) -> Self {
-        Self { file: QuestFile::default(), problems: vec![error(place, message)] }
+        Self {
+            file: QuestFile::default(),
+            problems: vec![error(place, message)],
+        }
     }
 }
 
 fn error(place: &str, message: String) -> Problem {
-    Problem { severity: Severity::Error, place: place.to_owned(), message }
+    Problem {
+        severity: Severity::Error,
+        place: place.to_owned(),
+        message,
+    }
 }
 
 /// A problem and the chapter it is in (None: quests.json).
@@ -74,8 +84,18 @@ struct Finder {
 }
 
 impl Finder {
-    fn add(&mut self, severity: Severity, chapter: Option<usize>, place: &str, message: impl Into<String>) {
-        let problem = Problem { severity, place: place.to_owned(), message: message.into() };
+    fn add(
+        &mut self,
+        severity: Severity,
+        chapter: Option<usize>,
+        place: &str,
+        message: impl Into<String>,
+    ) {
+        let problem = Problem {
+            severity,
+            place: place.to_owned(),
+            message: message.into(),
+        };
         self.found.push(Found { chapter, problem });
     }
 
@@ -100,7 +120,10 @@ pub fn load_dir(dir: &Path) -> Loaded {
     let chapters = read_folder(dir, "chapters", &mut problems);
     let tables = read_folder(dir, TABLES_FOLDER, &mut problems);
     fn as_refs(files: &[(String, String)]) -> Vec<(&str, &str)> {
-        files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect()
+        files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect()
     }
     let mut loaded = load_pack(settings.as_deref(), &as_refs(&chapters), &as_refs(&tables));
     problems.append(&mut loaded.problems);
@@ -134,7 +157,8 @@ pub fn load_data(files: &[(String, serde_json::Value)]) -> Option<Loaded> {
                 problems.push(Problem {
                     severity: Severity::Warning,
                     place,
-                    message: "another data pack's quests.json came first: this one is not used".to_owned(),
+                    message: "another data pack's quests.json came first: this one is not used"
+                        .to_owned(),
                 });
             }
         } else if let Some(file) = path.strip_prefix("chapters/") {
@@ -142,15 +166,24 @@ pub fn load_data(files: &[(String, serde_json::Value)]) -> Option<Loaded> {
         } else if let Some(file) = path.strip_prefix(&format!("{TABLES_FOLDER}/")) {
             tables.push((format!("{namespace}:{file}.json"), text));
         } else {
-            let message = format!("not a quests.json, a chapters/ file or a {TABLES_FOLDER}/ file: left out ({name})");
-            problems.push(Problem { severity: Severity::Warning, place, message });
+            let message = format!(
+                "not a quests.json, a chapters/ file or a {TABLES_FOLDER}/ file: left out ({name})"
+            );
+            problems.push(Problem {
+                severity: Severity::Warning,
+                place,
+                message,
+            });
         }
     }
     if chapters.is_empty() {
         return None;
     }
     fn as_refs(files: &[(String, String)]) -> Vec<(&str, &str)> {
-        files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect()
+        files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect()
     }
     let mut loaded = load_pack(settings.as_deref(), &as_refs(&chapters), &as_refs(&tables));
     problems.append(&mut loaded.problems);
@@ -171,10 +204,17 @@ fn read_folder(dir: &Path, folder: &str, problems: &mut Vec<Problem>) -> Vec<(St
                 .collect();
             paths.sort();
             for path in paths {
-                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
                 match std::fs::read_to_string(&path) {
                     Ok(text) => sources.push((name, text)),
-                    Err(e) => problems.push(error(&format!("{folder}/{name}"), format!("cannot be read: {e}"))),
+                    Err(e) => problems.push(error(
+                        &format!("{folder}/{name}"),
+                        format!("cannot be read: {e}"),
+                    )),
                 }
             }
         }
@@ -195,7 +235,11 @@ pub fn load(settings: Option<&str>, chapters: &[(&str, &str)]) -> Loaded {
 /// The pack made of quests.json's text (None: default settings), the
 /// chapter files' and the reward table files' (name, text), each in
 /// file-name order.
-pub fn load_pack(settings: Option<&str>, chapters: &[(&str, &str)], tables: &[(&str, &str)]) -> Loaded {
+pub fn load_pack(
+    settings: Option<&str>,
+    chapters: &[(&str, &str)],
+    tables: &[(&str, &str)],
+) -> Loaded {
     let settings = match settings.map(|text| serde_json::from_str::<Settings>(without_bom(text))) {
         None => Settings::default(),
         Some(Ok(settings)) => settings,
@@ -218,7 +262,9 @@ pub fn load_pack(settings: Option<&str>, chapters: &[(&str, &str)], tables: &[(&
         match serde_json::from_str::<RewardTable>(without_bom(text)) {
             Ok(mut table) => {
                 let found = check_table(&place, &table, &reward_tables);
-                let sound = !found.iter().any(|problem| problem.severity == Severity::Error);
+                let sound = !found
+                    .iter()
+                    .any(|problem| problem.severity == Severity::Error);
                 problems.extend(found);
                 if sound {
                     for entry in &mut table.entries {
@@ -230,7 +276,10 @@ pub fn load_pack(settings: Option<&str>, chapters: &[(&str, &str)], tables: &[(&
             Err(e) => problems.push(error(&place, format!("not a valid reward table: {e}"))),
         }
     }
-    let table_ids: BTreeSet<&str> = reward_tables.iter().map(|table| table.id.as_str()).collect();
+    let table_ids: BTreeSet<&str> = reward_tables
+        .iter()
+        .map(|table| table.id.as_str())
+        .collect();
 
     let mut entries: Vec<(String, Chapter)> = Vec::new();
     for (name, text) in chapters {
@@ -247,18 +296,29 @@ pub fn load_pack(settings: Option<&str>, chapters: &[(&str, &str)], tables: &[(&
     // until what is left is sound.
     loop {
         let found = find(&settings, &entries, &table_ids);
-        if found.iter().any(|f| f.chapter.is_none() && f.problem.severity == Severity::Error) {
+        if found
+            .iter()
+            .any(|f| f.chapter.is_none() && f.problem.severity == Severity::Error)
+        {
             problems.extend(found.into_iter().map(|f| f.problem));
             entries.clear();
             break;
         }
-        let bad: BTreeSet<usize> =
-            found.iter().filter(|f| f.problem.severity == Severity::Error).filter_map(|f| f.chapter).collect();
+        let bad: BTreeSet<usize> = found
+            .iter()
+            .filter(|f| f.problem.severity == Severity::Error)
+            .filter_map(|f| f.chapter)
+            .collect();
         if bad.is_empty() {
             problems.extend(found.into_iter().map(|f| f.problem));
             break;
         }
-        problems.extend(found.into_iter().filter(|f| f.chapter.is_some_and(|c| bad.contains(&c))).map(|f| f.problem));
+        problems.extend(
+            found
+                .into_iter()
+                .filter(|f| f.chapter.is_some_and(|c| bad.contains(&c)))
+                .map(|f| f.problem),
+        );
         let mut index = 0;
         entries.retain(|_| {
             index += 1;
@@ -268,7 +328,14 @@ pub fn load_pack(settings: Option<&str>, chapters: &[(&str, &str)], tables: &[(&
 
     let mut chapters: Vec<Chapter> = entries.into_iter().map(|(_, chapter)| chapter).collect();
     chapters.iter_mut().for_each(write_ids_in_full);
-    Loaded { file: QuestFile { settings, chapters, reward_tables }, problems }
+    Loaded {
+        file: QuestFile {
+            settings,
+            chapters,
+            reward_tables,
+        },
+        problems,
+    }
 }
 
 /// `apple` becomes `minecraft:apple`.
@@ -291,7 +358,11 @@ fn write_ids_in_full(chapter: &mut Chapter) {
                 TaskKind::Dimension { dimension } => full(dimension),
                 TaskKind::Advancement { advancement } => full(advancement),
                 TaskKind::Structure { structure } => full(structure),
-                TaskKind::Location { dimension, from, to } => {
+                TaskKind::Location {
+                    dimension,
+                    from,
+                    to,
+                } => {
                     dimension.iter_mut().for_each(full);
                     for axis in 0..3 {
                         if from[axis] > to[axis] {
@@ -323,7 +394,11 @@ fn write_reward_ids_in_full(kind: &mut RewardKind) {
 fn kind_problems(kind: &RewardKind) -> Vec<(Severity, String)> {
     let mut found = Vec::new();
     match kind {
-        RewardKind::Item { item, count, max_count } => {
+        RewardKind::Item {
+            item,
+            count,
+            max_count,
+        } => {
             if resource_id(item).is_none() {
                 found.push((Severity::Error, format!("`{item}` is not an item id")));
             }
@@ -331,7 +406,10 @@ fn kind_problems(kind: &RewardKind) -> Vec<(Severity, String)> {
                 found.push((Severity::Error, "`count` must be at least 1".to_owned()));
             }
             if max_count.is_some_and(|max| max < *count) {
-                found.push((Severity::Error, "`max_count` must be at least `count`".to_owned()));
+                found.push((
+                    Severity::Error,
+                    "`max_count` must be at least `count`".to_owned(),
+                ));
             }
         }
         RewardKind::Xp { points: 0 } | RewardKind::XpLevels { levels: 0 } => {
@@ -355,21 +433,37 @@ fn kind_problems(kind: &RewardKind) -> Vec<(Severity, String)> {
 fn check_table(place: &str, table: &RewardTable, earlier: &[RewardTable]) -> Vec<Problem> {
     let mut found = Vec::new();
     let mut add = |severity: Severity, message: String| {
-        found.push(Problem { severity, place: place.to_owned(), message });
+        found.push(Problem {
+            severity,
+            place: place.to_owned(),
+            message,
+        });
     };
     if !valid_id(&table.id) {
         add(Severity::Error, format!("the reward table needs {ID_RULE}"));
     } else if earlier.iter().any(|other| other.id == table.id) {
-        add(Severity::Error, format!("another reward table already has the id `{}`", table.id));
+        add(
+            Severity::Error,
+            format!("another reward table already has the id `{}`", table.id),
+        );
     }
     if table.entries.is_empty() {
-        add(Severity::Error, "the reward table has no `entries`".to_owned());
+        add(
+            Severity::Error,
+            "the reward table has no `entries`".to_owned(),
+        );
     } else if table.entries.iter().all(|entry| entry.weight == 0) {
-        add(Severity::Error, "every entry has `weight` 0: nothing can be drawn".to_owned());
+        add(
+            Severity::Error,
+            "every entry has `weight` 0: nothing can be drawn".to_owned(),
+        );
     }
     for (e, entry) in table.entries.iter().enumerate() {
         if entry.kind.table().is_some() {
-            add(Severity::Error, format!("entry #{}: an entry cannot be another table", e + 1));
+            add(
+                Severity::Error,
+                format!("entry #{}: an entry cannot be another table", e + 1),
+            );
         }
         for (severity, message) in kind_problems(&entry.kind) {
             add(severity, format!("entry #{}: {message}", e + 1));
@@ -389,7 +483,11 @@ fn good_size(size: f32) -> bool {
 
 /// Everything wrong with the pack. `chapters` are (place, chapter);
 /// `tables` are the ids of the reward tables that loaded.
-fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&str>) -> Vec<Found> {
+fn find(
+    settings: &Settings,
+    chapters: &[(String, Chapter)],
+    tables: &BTreeSet<&str>,
+) -> Vec<Found> {
     let mut f = Finder::default();
 
     if !good_size(settings.default_size) {
@@ -398,9 +496,17 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
     let mut groups = BTreeSet::new();
     for group in &settings.groups {
         if !valid_id(&group.id) {
-            f.warning(None, SETTINGS_FILE, format!("group `{}` needs {ID_RULE}", group.id));
+            f.warning(
+                None,
+                SETTINGS_FILE,
+                format!("group `{}` needs {ID_RULE}", group.id),
+            );
         } else if !groups.insert(group.id.as_str()) {
-            f.warning(None, SETTINGS_FILE, format!("two groups have the id `{}`", group.id));
+            f.warning(
+                None,
+                SETTINGS_FILE,
+                format!("two groups have the id `{}`", group.id),
+            );
         }
     }
 
@@ -412,7 +518,11 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
             f.error(Some(c), place, format!("the chapter needs {ID_RULE}"));
             false
         } else if !chapter_ids.insert(chapter.id.as_str()) {
-            f.error(Some(c), place, format!("another chapter already has the id `{}`", chapter.id));
+            f.error(
+                Some(c),
+                place,
+                format!("another chapter already has the id `{}`", chapter.id),
+            );
             false
         } else {
             true
@@ -420,10 +530,25 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
         if chapter.title.trim().is_empty() {
             f.warning(Some(c), place, "the chapter has no `title`");
         }
-        if let Some(group) = chapter.group.as_deref().filter(|group| !groups.contains(group)) {
-            f.warning(Some(c), place, format!("group `{group}` is not in {SETTINGS_FILE}"));
+        if let Some(group) = chapter
+            .group
+            .as_deref()
+            .filter(|group| !groups.contains(group))
+        {
+            f.warning(
+                Some(c),
+                place,
+                format!("group `{group}` is not in {SETTINGS_FILE}"),
+            );
         }
-        check_look(&mut f, c, place, chapter.icon.as_deref(), chapter.default_size, "default_size");
+        check_look(
+            &mut f,
+            c,
+            place,
+            chapter.icon.as_deref(),
+            chapter.default_size,
+            "default_size",
+        );
 
         let mut quest_ids = BTreeSet::new();
         let mut cells = BTreeSet::new();
@@ -432,20 +557,32 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
             if !valid_id(&quest.id) {
                 f.error(Some(c), &place, format!("the quest needs {ID_RULE}"));
             } else if !quest_ids.insert(quest.id.as_str()) {
-                f.error(Some(c), &place, "another quest of this chapter already has this id");
+                f.error(
+                    Some(c),
+                    &place,
+                    "another quest of this chapter already has this id",
+                );
             } else if named {
                 quests.insert(quest_id(&chapter.id, &quest.id), (c, q));
             }
             // Adding 0 makes -0 the same cell as 0.
             if !cells.insert(((quest.x + 0.0).to_bits(), (quest.y + 0.0).to_bits())) {
-                f.warning(Some(c), &place, format!("another quest is already at x {}, y {}", quest.x, quest.y));
+                f.warning(
+                    Some(c),
+                    &place,
+                    format!("another quest is already at x {}, y {}", quest.x, quest.y),
+                );
             }
             check_quest(&mut f, c, &place, quest, tables);
         }
     }
 
     // Dependencies, now that every quest is known.
-    let index: BTreeMap<&str, usize> = quests.keys().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
+    let index: BTreeMap<&str, usize> = quests
+        .keys()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); quests.len()];
     for (c, (place, chapter)) in chapters.iter().enumerate() {
         for (q, quest) in chapter.quests.iter().enumerate() {
@@ -455,7 +592,11 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
             for dependency in &quest.dependencies {
                 let full = dependency_id(&chapter.id, dependency);
                 if !seen.insert(full.clone()) {
-                    f.warning(Some(c), &place, format!("dependency `{dependency}` is listed twice"));
+                    f.warning(
+                        Some(c),
+                        &place,
+                        format!("dependency `{dependency}` is listed twice"),
+                    );
                 } else if full == own {
                     f.error(Some(c), &place, "the quest depends on itself");
                 } else if let Some(&to) = index.get(full.as_str()) {
@@ -463,7 +604,11 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
                         edges[index[own.as_str()]].push(to);
                     }
                 } else {
-                    f.error(Some(c), &place, format!("unknown dependency `{dependency}`"));
+                    f.error(
+                        Some(c),
+                        &place,
+                        format!("unknown dependency `{dependency}`"),
+                    );
                 }
             }
             match quest.min_required {
@@ -471,7 +616,10 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
                 Some(min) if min as usize > seen.len() => f.error(
                     Some(c),
                     &place,
-                    format!("`min_required` is {min} but the quest has {} dependencies", seen.len()),
+                    format!(
+                        "`min_required` is {min} but the quest has {} dependencies",
+                        seen.len()
+                    ),
                 ),
                 _ => {}
             }
@@ -481,7 +629,11 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
     for (i, &(c, q)) in quests.values().enumerate() {
         if caught[i] {
             let (place, chapter) = &chapters[c];
-            f.error(Some(c), &quest_place(place, q, &chapter.quests[q]), "the quest is caught in a dependency cycle");
+            f.error(
+                Some(c),
+                &quest_place(place, q, &chapter.quests[q]),
+                "the quest is caught in a dependency cycle",
+            );
         }
     }
     f.found
@@ -490,10 +642,21 @@ fn find(settings: &Settings, chapters: &[(String, Chapter)], tables: &BTreeSet<&
 /// `chapters/01_start.json > first_wood`, or `… > quest #2` without a usable
 /// id.
 fn quest_place(chapter: &str, q: usize, quest: &Quest) -> String {
-    if valid_id(&quest.id) { format!("{chapter} > {}", quest.id) } else { format!("{chapter} > quest #{}", q + 1) }
+    if valid_id(&quest.id) {
+        format!("{chapter} > {}", quest.id)
+    } else {
+        format!("{chapter} > quest #{}", q + 1)
+    }
 }
 
-fn check_look(f: &mut Finder, c: usize, place: &str, icon: Option<&str>, size: Option<f32>, size_name: &str) {
+fn check_look(
+    f: &mut Finder,
+    c: usize,
+    place: &str,
+    icon: Option<&str>,
+    size: Option<f32>,
+    size_name: &str,
+) {
     if let Some(icon) = icon.filter(|icon| resource_id(icon).is_none()) {
         f.error(Some(c), place, format!("icon `{icon}` is not an item id"));
     }
@@ -517,7 +680,11 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
         if !valid_id(&task.id) {
             f.error(Some(c), place, format!("task #{} needs {ID_RULE}", t + 1));
         } else if !ids.insert(task.id.as_str()) {
-            f.error(Some(c), place, format!("two tasks have the id `{}`", task.id));
+            f.error(
+                Some(c),
+                place,
+                format!("two tasks have the id `{}`", task.id),
+            );
         }
         if task.kind.goal() == 0 {
             let field = match task.kind {
@@ -525,7 +692,11 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
                 TaskKind::KineticSpeed { .. } => "rpm",
                 _ => "count",
             };
-            f.error(Some(c), place, format!("task `{}`: `{field}` must be at least 1", task.id));
+            f.error(
+                Some(c),
+                place,
+                format!("task `{}`: `{field}` must be at least 1", task.id),
+            );
         }
         let (id, what) = match &task.kind {
             TaskKind::Kill { entity, .. } => (Some(entity), "an entity id"),
@@ -540,7 +711,11 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
             | TaskKind::KineticSpeed { .. } => (None, ""),
         };
         if let Some(id) = id.filter(|id| resource_id(id).is_none()) {
-            f.error(Some(c), place, format!("task `{}`: `{id}` is not {what}", task.id));
+            f.error(
+                Some(c),
+                place,
+                format!("task `{}`: `{id}` is not {what}", task.id),
+            );
         }
     }
     // A quest that starts over must cost something each time: tasks that
@@ -549,7 +724,10 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
     let used_up = |kind: &TaskKind| {
         matches!(
             kind,
-            TaskKind::Kill { .. } | TaskKind::Craft { .. } | TaskKind::Checkmark | TaskKind::Item { consume: true, .. }
+            TaskKind::Kill { .. }
+                | TaskKind::Craft { .. }
+                | TaskKind::Checkmark
+                | TaskKind::Item { consume: true, .. }
         )
     };
     if quest.repeatable && !quest.tasks.iter().any(|task| used_up(&task.kind)) {
@@ -560,7 +738,11 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
         );
     }
     if !quest.repeatable && quest.repeat_cooldown > 0 {
-        f.warning(Some(c), place, "`repeat_cooldown` does nothing without `repeatable`");
+        f.warning(
+            Some(c),
+            place,
+            "`repeat_cooldown` does nothing without `repeatable`",
+        );
     }
 
     let mut ids = BTreeSet::new();
@@ -568,19 +750,37 @@ fn check_quest(f: &mut Finder, c: usize, place: &str, quest: &Quest, tables: &BT
         if !valid_id(&reward.id) {
             f.error(Some(c), place, format!("reward #{} needs {ID_RULE}", r + 1));
         } else if !ids.insert(reward.id.as_str()) {
-            f.error(Some(c), place, format!("two rewards have the id `{}`", reward.id));
+            f.error(
+                Some(c),
+                place,
+                format!("two rewards have the id `{}`", reward.id),
+            );
         }
         for (severity, message) in kind_problems(&reward.kind) {
-            f.add(severity, Some(c), place, format!("reward `{}`: {message}", reward.id));
+            f.add(
+                severity,
+                Some(c),
+                place,
+                format!("reward `{}`: {message}", reward.id),
+            );
         }
         if let Some(table) = reward.kind.table().filter(|table| !tables.contains(table)) {
-            f.error(Some(c), place, format!("reward `{}`: unknown reward table `{table}`", reward.id));
+            f.error(
+                Some(c),
+                place,
+                format!("reward `{}`: unknown reward table `{table}`", reward.id),
+            );
         }
-        if matches!(reward.kind, RewardKind::Choice { .. }) && reward.auto_claim == AutoClaim::Enabled {
+        if matches!(reward.kind, RewardKind::Choice { .. })
+            && reward.auto_claim == AutoClaim::Enabled
+        {
             f.warning(
                 Some(c),
                 place,
-                format!("reward `{}`: a choice is never claimed automatically", reward.id),
+                format!(
+                    "reward `{}`: a choice is never claimed automatically",
+                    reward.id
+                ),
             );
         }
     }
@@ -629,7 +829,10 @@ mod tests {
                 )
             })
             .collect();
-        format!(r#"{{ "id": "{id}", "title": "{id}", "quests": [{}] }}"#, quests.join(","))
+        format!(
+            r#"{{ "id": "{id}", "title": "{id}", "quests": [{}] }}"#,
+            quests.join(",")
+        )
     }
 
     fn ids(loaded: &Loaded) -> Vec<&str> {
@@ -642,7 +845,14 @@ mod tests {
 
     #[test]
     fn a_sound_pack_loads_clean() {
-        let a = chapter("a", &[("one", &[], ""), ("two", &["one"], ""), ("three", &["one", "two"], "")]);
+        let a = chapter(
+            "a",
+            &[
+                ("one", &[], ""),
+                ("two", &["one"], ""),
+                ("three", &["one", "two"], ""),
+            ],
+        );
         let b = chapter("b", &[("far", &["a/three"], r#", "min_required": 1"#)]);
         let loaded = load(Some("{}"), &[("a.json", &a), ("b.json", &b)]);
         assert_eq!(messages(&loaded), Vec::<String>::new());
@@ -658,7 +868,10 @@ mod tests {
             ("3.json", r#"{ "id": "mid_a", "title": "t" }"#),
             ("4.json", r#"{ "id": "mid_b", "title": "t" }"#),
         ];
-        assert_eq!(ids(&load(None, &chapters)), ["first", "mid_a", "mid_b", "late"]);
+        assert_eq!(
+            ids(&load(None, &chapters)),
+            ["first", "mid_a", "mid_b", "late"]
+        );
     }
 
     #[test]
@@ -673,7 +886,11 @@ mod tests {
     #[test]
     fn broken_settings_refuse_the_pack() {
         let good = chapter("good", &[("one", &[], "")]);
-        for settings in ["{ nope", r#"{ "version": 999 }"#, r#"{ "default_size": 0 }"#] {
+        for settings in [
+            "{ nope",
+            r#"{ "version": 999 }"#,
+            r#"{ "default_size": 0 }"#,
+        ] {
             let loaded = load(Some(settings), &[("good.json", &good)]);
             assert!(loaded.file.chapters.is_empty(), "{settings}");
             assert_eq!(loaded.errors(), 1, "{settings}");
@@ -700,11 +917,21 @@ mod tests {
         let unnamed = r#"{ "id": "a", "title": "t", "quests": [ { "title": "t" }, { "id": "Bad Id", "title": "t", "x": 1 } ] }"#;
         let loaded = load(None, &[("a.json", unnamed)]);
         assert_eq!(loaded.errors(), 2);
-        assert!(messages(&loaded)[0].starts_with("error: chapters/a.json > quest #1: the quest needs an `id`"));
+        assert!(
+            messages(&loaded)[0]
+                .starts_with("error: chapters/a.json > quest #1: the quest needs an `id`")
+        );
         assert!(messages(&loaded)[1].starts_with("error: chapters/a.json > quest #2:"));
 
         let first = chapter("same", &[("one", &[], "")]);
-        let loaded = load(None, &[("1.json", &first), ("2.json", &first), ("3.json", r#"{ "title": "t" }"#)]);
+        let loaded = load(
+            None,
+            &[
+                ("1.json", &first),
+                ("2.json", &first),
+                ("3.json", r#"{ "title": "t" }"#),
+            ],
+        );
         assert_eq!(ids(&loaded), ["same"]);
         assert_eq!(
             messages(&loaded),
@@ -766,7 +993,14 @@ mod tests {
     #[test]
     fn cycles_are_found_across_chapters() {
         // a/one → b/two → a/three → a/one is a cycle; a/free and b/after are not on it.
-        let a = chapter("a", &[("one", &["three"], ""), ("three", &["b/two"], ""), ("free", &[], "")]);
+        let a = chapter(
+            "a",
+            &[
+                ("one", &["three"], ""),
+                ("three", &["b/two"], ""),
+                ("free", &[], ""),
+            ],
+        );
         let b = chapter("b", &[("two", &["a/one"], ""), ("after", &["two"], "")]);
         let c = chapter("c", &[("alone", &[], "")]);
         let loaded = load(None, &[("a.json", &a), ("b.json", &b), ("c.json", &c)]);
@@ -786,7 +1020,10 @@ mod tests {
         let bad = chapter("bad", &[("one", &["nowhere"], "")]);
         let needs = chapter("needs", &[("two", &["bad/one"], "")]);
         let fine = chapter("fine", &[("three", &[], "")]);
-        let loaded = load(None, &[("1.json", &bad), ("2.json", &needs), ("3.json", &fine)]);
+        let loaded = load(
+            None,
+            &[("1.json", &bad), ("2.json", &needs), ("3.json", &fine)],
+        );
         assert_eq!(ids(&loaded), ["fine"]);
         assert_eq!(
             messages(&loaded),
@@ -827,12 +1064,21 @@ mod tests {
         use serde_json::json;
         let file = |id: &str, value: serde_json::Value| (id.to_owned(), value);
         let files = [
-            file("alpha:chapters/one", json!({ "id": "one", "title": "One", "quests": [
-                { "id": "q", "title": "Q", "rewards": [ { "id": "r", "type": "random", "table": "loot" } ] } ] })),
+            file(
+                "alpha:chapters/one",
+                json!({ "id": "one", "title": "One", "quests": [
+                { "id": "q", "title": "Q", "rewards": [ { "id": "r", "type": "random", "table": "loot" } ] } ] }),
+            ),
             file("alpha:notes", json!({ "hello": 1 })),
             file("alpha:quests", json!({ "detection_delay": 40 })),
-            file("alpha:reward_tables/loot", json!({ "id": "loot", "entries": [ { "type": "xp", "points": 3 } ] })),
-            file("beta:chapters/two", json!({ "id": "two", "title": "Two", "quests": [ { "id": "q", "title": "Q" } ] })),
+            file(
+                "alpha:reward_tables/loot",
+                json!({ "id": "loot", "entries": [ { "type": "xp", "points": 3 } ] }),
+            ),
+            file(
+                "beta:chapters/two",
+                json!({ "id": "two", "title": "Two", "quests": [ { "id": "q", "title": "Q" } ] }),
+            ),
             file("beta:quests", json!({ "detection_delay": 99 })),
         ];
         let loaded = load_data(&files).unwrap();
@@ -843,14 +1089,28 @@ mod tests {
         assert_eq!(loaded.file.settings.detection_delay, 40);
         assert_eq!(loaded.errors(), 0, "{:?}", loaded.problems);
         let places: Vec<&str> = loaded.problems.iter().map(|p| p.place.as_str()).collect();
-        assert_eq!(places, ["data/alpha/horizon_quests/notes.json", "data/beta/horizon_quests/quests.json"]);
+        assert_eq!(
+            places,
+            [
+                "data/alpha/horizon_quests/notes.json",
+                "data/beta/horizon_quests/quests.json"
+            ]
+        );
 
         // No chapter: no pack from the data packs.
         assert!(load_data(&[file("alpha:quests", json!({}))]).is_none());
         assert!(load_data(&[]).is_none());
         // A broken chapter is reported under its namespace.
         let broken = load_data(&[file("gamma:chapters/bad", json!({ "id": "Bad Id" }))]).unwrap();
-        assert!(broken.errors() > 0 && broken.problems.iter().any(|p| p.place.contains("gamma:bad.json")), "{:?}", broken.problems);
+        assert!(
+            broken.errors() > 0
+                && broken
+                    .problems
+                    .iter()
+                    .any(|p| p.place.contains("gamma:bad.json")),
+            "{:?}",
+            broken.problems
+        );
     }
 
     #[test]
@@ -867,30 +1127,48 @@ mod tests {
             ("b.json", chapter("b", &[("q", &[], &empty)])),
             ("c.json", chapter("c", &[("q", &[], &nowhere)])),
         ];
-        let chapters: Vec<(&str, &str)> = chapters.iter().map(|(name, text)| (*name, text.as_str())).collect();
+        let chapters: Vec<(&str, &str)> = chapters
+            .iter()
+            .map(|(name, text)| (*name, text.as_str()))
+            .collect();
         let tables = [
             (
                 "1.json",
                 r#"{ "id": "good", "entries": [ { "type": "item", "item": "apple" }, { "weight": 0, "type": "xp", "points": 0 } ] }"#,
             ),
             ("2.json", r#"{ "id": "empty", "entries": [] }"#),
-            ("3.json", r#"{ "id": "good", "entries": [ { "type": "xp", "points": 1 } ] }"#),
+            (
+                "3.json",
+                r#"{ "id": "good", "entries": [ { "type": "xp", "points": 1 } ] }"#,
+            ),
             (
                 "4.json",
                 r#"{ "id": "nested", "entries": [ { "type": "random", "table": "good" }, { "type": "item", "item": "No Item" } ] }"#,
             ),
-            ("5.json", r#"{ "id": "idle", "entries": [ { "weight": 0, "type": "xp", "points": 1 } ] }"#),
+            (
+                "5.json",
+                r#"{ "id": "idle", "entries": [ { "weight": 0, "type": "xp", "points": 1 } ] }"#,
+            ),
             ("6.json", "not json"),
         ];
         let loaded = load_pack(None, &chapters, &tables);
 
         // The sound table is kept, its item ids written in full; the
         // chapters that named a table left out, or none at all, go too.
-        let kept: Vec<&str> = loaded.file.reward_tables.iter().map(|table| table.id.as_str()).collect();
+        let kept: Vec<&str> = loaded
+            .file
+            .reward_tables
+            .iter()
+            .map(|table| table.id.as_str())
+            .collect();
         assert_eq!(kept, ["good"]);
         assert_eq!(
             loaded.file.reward_tables[0].entries[0].kind,
-            RewardKind::Item { item: "minecraft:apple".into(), count: 1, max_count: None }
+            RewardKind::Item {
+                item: "minecraft:apple".into(),
+                count: 1,
+                max_count: None
+            }
         );
         assert_eq!(ids(&loaded), ["a"]);
 
@@ -906,7 +1184,11 @@ mod tests {
                 "error: reward_tables/5.json: every entry has `weight` 0: nothing can be drawn",
             ]
         );
-        assert!(found[6].starts_with("error: reward_tables/6.json: not a valid reward table: "), "{}", found[6]);
+        assert!(
+            found[6].starts_with("error: reward_tables/6.json: not a valid reward table: "),
+            "{}",
+            found[6]
+        );
         assert_eq!(
             found[7..],
             [
@@ -928,7 +1210,11 @@ mod tests {
                          { "id": "s", "type": "command", "command": "say a\nsay b" },
                          { "id": "t", "type": "choice", "table": "picks", "auto_claim": "enabled" } ]"#;
         let picks = r#"{ "id": "picks", "entries": [ { "type": "xp", "points": 1 } ] }"#;
-        let loaded = load_pack(None, &[("a.json", &chapter("a", &[("q", &[], quest)]))], &[("picks.json", picks)]);
+        let loaded = load_pack(
+            None,
+            &[("a.json", &chapter("a", &[("q", &[], quest)]))],
+            &[("picks.json", picks)],
+        );
         assert!(loaded.file.chapters.is_empty());
         let expected = [
             "error: chapters/a.json > q: task `a`: `levels` must be at least 1",
@@ -946,9 +1232,12 @@ mod tests {
 
     #[test]
     fn a_repeatable_quest_needs_a_task_that_is_used_up() {
-        let load_quest = |extra: &str| load(None, &[("a.json", &chapter("a", &[("q", &[], extra)]))]);
-        let refused = ["error: chapters/a.json > q: a repeatable quest needs a task that is used up each time: \
-                        a kill, a craft, a checkmark or a hand-in"];
+        let load_quest =
+            |extra: &str| load(None, &[("a.json", &chapter("a", &[("q", &[], extra)]))]);
+        let refused = [
+            "error: chapters/a.json > q: a repeatable quest needs a task that is used up each time: \
+                        a kill, a craft, a checkmark or a hand-in",
+        ];
         // Holding items and being somewhere stay true: the quest would
         // complete again at once, for ever. So would one without tasks.
         let idle = r#", "repeatable": true, "tasks": [ { "id": "t", "type": "item", "item": "apple" },
@@ -961,7 +1250,8 @@ mod tests {
             r#"{ "id": "t", "type": "craft", "item": "bread" }"#,
             r#"{ "id": "t", "type": "checkmark" }"#,
         ] {
-            let quest = format!(r#", "repeatable": true, "repeat_cooldown": 60, "tasks": [ {used_up} ]"#);
+            let quest =
+                format!(r#", "repeatable": true, "repeat_cooldown": 60, "tasks": [ {used_up} ]"#);
             assert_eq!(load_quest(&quest).problems, [], "{used_up}");
         }
     }
@@ -975,12 +1265,26 @@ mod tests {
         let loaded = load(None, &[("a.json", text)]);
         assert_eq!(loaded.problems, []);
         let tasks = &loaded.file.chapters[0].quests[0].tasks;
-        assert_eq!(tasks[0].kind, TaskKind::Dimension { dimension: "minecraft:the_nether".into() });
-        assert_eq!(tasks[1].kind, TaskKind::Advancement { advancement: "minecraft:story/mine_stone".into() });
+        assert_eq!(
+            tasks[0].kind,
+            TaskKind::Dimension {
+                dimension: "minecraft:the_nether".into()
+            }
+        );
+        assert_eq!(
+            tasks[1].kind,
+            TaskKind::Advancement {
+                advancement: "minecraft:story/mine_stone".into()
+            }
+        );
         // A box's corners are written low then high.
         assert_eq!(
             tasks[2].kind,
-            TaskKind::Location { dimension: Some("minecraft:overworld".into()), from: [-10, 60, -9], to: [10, 70, -5] }
+            TaskKind::Location {
+                dimension: Some("minecraft:overworld".into()),
+                from: [-10, 60, -9],
+                to: [10, 70, -5]
+            }
         );
     }
 
@@ -995,8 +1299,21 @@ mod tests {
         let quest = &chapter.quests[0];
         assert_eq!(chapter.icon.as_deref(), Some("minecraft:book"));
         assert_eq!(quest.icon.as_deref(), Some("create:gear"));
-        assert_eq!(quest.tasks[0].kind, TaskKind::Kill { entity: "minecraft:zombie".into(), count: 1 });
-        assert_eq!(quest.rewards[0].kind, RewardKind::Item { item: "minecraft:apple".into(), count: 1, max_count: None });
+        assert_eq!(
+            quest.tasks[0].kind,
+            TaskKind::Kill {
+                entity: "minecraft:zombie".into(),
+                count: 1
+            }
+        );
+        assert_eq!(
+            quest.rewards[0].kind,
+            RewardKind::Item {
+                item: "minecraft:apple".into(),
+                count: 1,
+                max_count: None
+            }
+        );
     }
 
     #[test]
@@ -1007,15 +1324,26 @@ mod tests {
 
         std::fs::create_dir_all(dir.join("chapters")).unwrap();
         std::fs::write(dir.join("quests.json"), r#"{ "progression": "flexible" }"#).unwrap();
-        std::fs::write(dir.join("chapters/02_b.json"), chapter("b", &[("two", &["a/one"], "")])).unwrap();
-        std::fs::write(dir.join("chapters/01_a.json"), chapter("a", &[("one", &[], "")])).unwrap();
+        std::fs::write(
+            dir.join("chapters/02_b.json"),
+            chapter("b", &[("two", &["a/one"], "")]),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("chapters/01_a.json"),
+            chapter("a", &[("one", &[], "")]),
+        )
+        .unwrap();
         std::fs::write(dir.join("chapters/03_c.json"), "oops").unwrap();
         std::fs::write(dir.join("chapters/notes.txt"), "not a chapter").unwrap();
         let loaded = load_dir(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(ids(&loaded), ["a", "b"]);
-        assert_eq!(loaded.file.settings.progression, super::super::hq_model::Progression::Flexible);
+        assert_eq!(
+            loaded.file.settings.progression,
+            super::super::hq_model::Progression::Flexible
+        );
         assert_eq!(loaded.errors(), 1);
         assert_eq!(loaded.problems[0].place, "chapters/03_c.json");
     }

@@ -17,17 +17,17 @@
 //! stops its actors (`onSpeedChanged`), and setting the structure down stops them first. The
 //! Roller sleeps on a pulley (`PulleyContraption`). The drills' heads turn with the rope's speed.
 
+use crate::compat::{
+    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound,
+    DestroyBlockEvent, Flow, Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent,
+    StandaloneModelsEvent, StateForPlacementEvent, Tag, UseItemOnEvent,
+};
 use create_kinetics::rules::contraption::{self as rules, Transform, add};
 use create_kinetics::rules::drill::hardness;
-use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::rules::piston as piston_rules;
+use create_kinetics::rules::pulley as pulley_rules;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
-use crate::compat::{
-    BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, ModBlockEntity, RightClickBlockEvent, StandaloneModelsEvent,
-    StateForPlacementEvent, Tag, UseItemOnEvent,
-};
 
 use super::actor;
 use super::actor_draw;
@@ -35,8 +35,8 @@ use super::contraption::{
     self as engine, ASSEMBLE, CONTRAPTION, HostWorld, LAST_EXCEPTION, RUNNING, SYNC_TIME,
 };
 use super::portable_interface_motion as psi_motion;
-use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 use crate::{kinetic, util};
+use create_kinetics::rules::actor::{Carrier, Structure, speed_reversed};
 
 const PULLEY: &str = pulley_rules::PULLEY;
 const ROPE: &str = pulley_rules::ROPE;
@@ -102,7 +102,9 @@ fn new_entity() -> Compound {
 }
 
 fn axis_of(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    host.block_property(pos, "axis").as_deref().and_then(Axis::from_name)
+    host.block_property(pos, "axis")
+        .as_deref()
+        .and_then(Axis::from_name)
 }
 
 fn range_at(host: &dyn Host, pos: Pos) -> i32 {
@@ -129,9 +131,16 @@ pub(crate) fn solid_sample(
     let range = range_at(host, pos);
     let at = |t: f64| {
         let offset = pulley_rules::offset_at(state.offset, state.time, spin, t, range);
-        [f64::from(anchor[0]), f64::from(anchor[1]) + f64::from(pulley_rules::rise(state.initial, offset)), f64::from(anchor[2])]
+        [
+            f64::from(anchor[0]),
+            f64::from(anchor[1]) + f64::from(pulley_rules::rise(state.initial, offset)),
+            f64::from(anchor[2]),
+        ]
     };
-    Some(crate::solid::Sample::Slide { now: at(t), prev: at(t - 1.0) })
+    Some(crate::solid::Sample::Slide {
+        now: at(t),
+        prev: at(t - 1.0),
+    })
 }
 
 fn below(pos: Pos, i: i32) -> Pos {
@@ -141,7 +150,9 @@ fn below(pos: Pos, i: i32) -> Pos {
 /// `PulleyBlockEntity.removeRopes`: the rope blocks and the magnet leave the world.
 fn remove_ropes(host: &mut dyn Host, pos: Pos, length: i32) {
     let dimension = host.dimension();
-    let Some(air) = host.default_state("minecraft:air") else { return };
+    let Some(air) = host.default_state("minecraft:air") else {
+        return;
+    };
     for i in 1..=length {
         let at = below(pos, i);
         let block = host.block(at);
@@ -172,11 +183,20 @@ fn make_ropes(host: &mut dyn Host, pos: Pos, length: i32) {
 }
 
 /// `PulleyBlockEntity.assemble`. Returns whether the pulley runs now.
-fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32, now: i64, manual: bool) -> bool {
+fn assemble(
+    host: &mut dyn Host,
+    pos: Pos,
+    entity: &mut ModBlockEntity,
+    rpm: f32,
+    now: i64,
+    manual: bool,
+) -> bool {
     let dimension = host.dimension().to_owned();
     let range = range_at(&*host, pos);
     let length = {
-        let Some(world) = HostWorld::new(&*host) else { return false };
+        let Some(world) = HostWorld::new(&*host) else {
+            return false;
+        };
         use create_kinetics::rules::contraption::World;
         pulley_rules::rope_length(&|p| world.state(p), pos)
     };
@@ -186,7 +206,9 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
     let anchor = pulley_rules::anchor(pos, length);
     engine::prepare(host);
     let checked = {
-        let Some(world) = HostWorld::new(&*host) else { return false };
+        let Some(world) = HostWorld::new(&*host) else {
+            return false;
+        };
         pulley_rules::assemble(&world, anchor, length).map(|found| {
             let mut states = std::collections::BTreeMap::new();
             for (p, state) in &found.blocks {
@@ -194,18 +216,18 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
             }
             let movement = if rpm > 0.0 { Dir::Down } else { Dir::Up };
             let first = create_kinetics::rules::contraption::relative(anchor, movement, 1);
-            let blocked = rules::colliders(&states, movement, &engine::solid).iter().any(|c| {
-                let cell = add(first, *c);
-                // `isCollidingWithWorld`: the magnet above the anchor block is let through when
-                // the structure moves up (a rope that takes the structure it set down back up).
-                let magnet = movement == Dir::Up
-                    && *c == [0, 0, 0]
-                    && {
+            let blocked = rules::colliders(&states, movement, &engine::solid)
+                .iter()
+                .any(|c| {
+                    let cell = add(first, *c);
+                    // `isCollidingWithWorld`: the magnet above the anchor block is let through when
+                    // the structure moves up (a rope that takes the structure it set down back up).
+                    let magnet = movement == Dir::Up && *c == [0, 0, 0] && {
                         use create_kinetics::rules::contraption::World;
                         world.state(cell).is_some_and(|s| s.is(MAGNET))
                     };
-                !magnet && rules::blocked_by(&world, cell)
-            });
+                    !magnet && rules::blocked_by(&world, cell)
+                });
             (found, blocked)
         })
     };
@@ -230,11 +252,20 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, rpm: f32
     let has_structure = !found.blocks.is_empty() && !blocked;
     if has_structure {
         let moving = engine::capture(host, anchor, &found.blocks, &[], &|p| rules::sub(p, anchor));
-        engine::remove_from_world(host, &moving, &|local| add(local, anchor), &mut |_, _, _| false);
+        engine::remove_from_world(
+            host,
+            &moving,
+            &|local| add(local, anchor),
+            &mut |_, _, _| false,
+        );
         engine::set_live(&dimension, pos, moving.clone());
-        entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
+        entity
+            .nbt
+            .insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
     }
-    entity.nbt.insert(NEEDS_CONTRAPTION.into(), flag(has_structure));
+    entity
+        .nbt
+        .insert(NEEDS_CONTRAPTION.into(), flag(has_structure));
     entity.nbt.insert(RUNNING.into(), flag(true));
     entity.nbt.insert(INITIAL_OFFSET.into(), Tag::Int(length));
     util::set_float(&mut entity.nbt, OFFSET, length as f32);
@@ -328,7 +359,8 @@ impl Hooks for Pulley {
                     actor::restart(host, pos, &entity.nbt);
                 }
                 let moved = psi_motion::moving_rpm(entity, previous);
-                let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+                let offset =
+                    pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
                 util::set_float(&mut entity.nbt, OFFSET, offset);
                 entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
                 state.offset = offset;
@@ -344,7 +376,8 @@ impl Hooks for Pulley {
         // A click of the Wrench on a running pulley.
         if state.running && util::boolean(&entity.nbt, DISASSEMBLE) {
             let moved = psi_motion::moving_rpm(entity, rpm);
-            let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+            let offset =
+                pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
             let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
             stop(entity, grid, now);
             host.block_entity_sync(pos);
@@ -359,7 +392,8 @@ impl Hooks for Pulley {
                     state.assemble = false;
                 } else if quiet >= engine::QUIET_TICKS {
                     let moved = psi_motion::moving_rpm(entity, previous);
-                    let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
+                    let offset =
+                        pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
                     let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
                     stop(entity, grid, now);
                     host.block_entity_sync(pos);
@@ -401,7 +435,15 @@ impl Hooks for Pulley {
                 ]
             };
             let pose = psi_motion::Pose::Translating { origin: &origin };
-            let acted = actor::tick(host, pos, entity, &pose, now, Carrier::Controlled, Structure::Pulley);
+            let acted = actor::tick(
+                host,
+                pos,
+                entity,
+                &pose,
+                now,
+                Carrier::Controlled,
+                Structure::Pulley,
+            );
             let want = psi_motion::tick(host, pos, &live.moving, &pose, now) | acted;
             if want != held {
                 let at_now = pulley_rules::offset_at(from, at, spin, now as f64, range);
@@ -416,7 +458,8 @@ impl Hooks for Pulley {
         let moved = psi_motion::moving_rpm(entity, rpm);
         let speed = pulley_rules::speed(moved);
         let offset = pulley_rules::offset_at(state.offset, state.time, moved, now as f64, range);
-        let next = pulley_rules::offset_at(state.offset, state.time, moved, (now + 1) as f64, range);
+        let next =
+            pulley_rules::offset_at(state.offset, state.time, moved, (now + 1) as f64, range);
         let mut settle_at = None;
         if let Some(live) = &live {
             if speed != 0.0 {
@@ -429,8 +472,11 @@ impl Hooks for Pulley {
                 ];
                 let cell = piston_rules::collision_anchor(position, movement);
                 let colliders = live.colliders(movement);
-                let blocked = HostWorld::new(&*host)
-                    .is_some_and(|world| colliders.iter().any(|c| rules::blocked_by(&world, add(*c, cell))));
+                let blocked = HostWorld::new(&*host).is_some_and(|world| {
+                    colliders
+                        .iter()
+                        .any(|c| rules::blocked_by(&world, add(*c, cell)))
+                });
                 if blocked {
                     settle_at = Some(offset);
                 }
@@ -440,7 +486,9 @@ impl Hooks for Pulley {
             let at = below(pos, next as i32 + 1);
             let pick = HostWorld::new(&*host).is_some_and(|world| {
                 use create_kinetics::rules::contraption::World;
-                world.state(at).is_some_and(|s| pulley_rules::picks_up(&world, &s, at))
+                world
+                    .state(at)
+                    .is_some_and(|s| pulley_rules::picks_up(&world, &s, at))
             });
             if pick {
                 let grid = set_down(host, pos, &entity.nbt.clone(), offset, state.initial);
@@ -450,7 +498,9 @@ impl Hooks for Pulley {
                 return;
             }
         }
-        if settle_at.is_none() && ((speed > 0.0 && next >= range as f32) || (speed < 0.0 && next <= 0.0)) {
+        if settle_at.is_none()
+            && ((speed > 0.0 && next >= range as f32) || (speed < 0.0 && next <= 0.0))
+        {
             settle_at = Some(next);
         }
         if let Some(offset) = settle_at {
@@ -460,7 +510,10 @@ impl Hooks for Pulley {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
         let entity = event.entity;
         if entity.id != PULLEY {
             return None;
@@ -477,7 +530,10 @@ impl Hooks for Pulley {
         };
         tag.insert(LAST_EXCEPTION.into(), Tag::String(line.as_str().into()));
         tag.insert(CONTRAPTION.into(), engine::client_contraption(entity));
-        tag.insert(psi_motion::STALLED.into(), psi_motion::tag_value(&entity.nbt));
+        tag.insert(
+            psi_motion::STALLED.into(),
+            psi_motion::tag_value(&entity.nbt),
+        );
         Some(tag)
     }
 
@@ -486,7 +542,10 @@ impl Hooks for Pulley {
         if event.block != PULLEY {
             return;
         }
-        let Some(axis) = host.block_state_property(event.state, "axis").and_then(Axis::from_name) else {
+        let Some(axis) = host
+            .block_state_property(event.state, "axis")
+            .and_then(Axis::from_name)
+        else {
             return;
         };
         let rpm = kinetic::speed(event.entity);
@@ -499,7 +558,10 @@ impl Hooks for Pulley {
         host.draw_model(draw, COIL, 0xFF_FFFF);
         draw.pop();
         let state = saved(event.entity);
-        let range = pulley_rules::extension_range(event.pos[1], pulley_rules::min_build_height(host.dimension()));
+        let range = pulley_rules::extension_range(
+            event.pos[1],
+            pulley_rules::min_build_height(host.dimension()),
+        );
         let now = draw.game_time as f64 + f64::from(draw.partial);
         // A held rope (an actor or an interface stalls the structure) follows no speed.
         let moved = psi_motion::moving_rpm(event.entity, rpm);
@@ -558,7 +620,11 @@ impl Hooks for Pulley {
     }
 
     /// Where the rope and the structure draw: below the pulley, as far as the rope goes.
-    fn block_entity_render_bounding_box(&self, _: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn Host,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
         if event.block != PULLEY {
             return;
         }
@@ -591,7 +657,9 @@ impl Hooks for Pulley {
         }
         let horizontal = create_kinetics::rules::saw::horizontal_direction(context.yaw);
         let axis = pulley_rules::placement_axis(horizontal);
-        level.state_with_property(event.state, "axis", axis.name()).map(Some)
+        level
+            .state_with_property(event.state, "axis", axis.name())
+            .map(Some)
     }
 
     /// The Wrench turns the pulley across (`IWrenchable`): a running one is set down first.
@@ -611,7 +679,9 @@ impl Hooks for Pulley {
             if running {
                 return;
             }
-            let Some(axis) = axis_of(host, pos) else { return };
+            let Some(axis) = axis_of(host, pos) else {
+                return;
+            };
             let next = if axis == Axis::X { Axis::Z } else { Axis::X };
             host.set_block_property(pos, "axis", next.name());
         })
@@ -629,7 +699,10 @@ impl Hooks for Pulley {
         if player.sneaking || player.game_mode == util::SPECTATOR || player.game_mode == 2 {
             return Flow::Continue;
         }
-        if host.held_stack(player.uuid).is_some_and(|stack| stack.count > 0) {
+        if host
+            .held_stack(player.uuid)
+            .is_some_and(|stack| stack.count > 0)
+        {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, pos) {
@@ -654,7 +727,8 @@ impl Hooks for Pulley {
                     let now = util::game_time(&*host);
                     let range = range_at(&*host, pos);
                     let rpm = psi_motion::moving_rpm(&entity, kinetic::speed(&entity));
-                    let offset = pulley_rules::offset_at(state.offset, state.time, rpm, now as f64, range);
+                    let offset =
+                        pulley_rules::offset_at(state.offset, state.time, rpm, now as f64, range);
                     set_down(host, pos, &entity.nbt, offset, state.initial);
                 }
             }
