@@ -395,10 +395,19 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    let mut docks = crate::docking::Docks::default();
+    step_with_docks(bodies, drives, &mut docks, dt, shapes)
+}
+
+/// Collect powered vessel connectors from the same tick's redstone solve.
+pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
-    if bodies.is_empty() {
-        return Vec::new();
-    }
 
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
@@ -431,6 +440,13 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             resting[idx] = true;
         }
         body.onboard = net;
+    }
+
+    let connections = docks.solve(bodies);
+    for connection in &connections {
+        for index in connection.bodies.iter().flatten() {
+            resting[*index] = false;
+        }
     }
 
     // Wake any resting vessel near a moving/active vessel so collisions stay responsive.
@@ -792,6 +808,10 @@ pub fn step_vessels_with_drives<S: AsRef<[[f64; 6]]>>(
             engine_rpm,
             grabbed,
         });
+    }
+
+    for connection in connections {
+        connection.attach(&mut rb_set, &mut impulse_joints, |i| metas[i].rb_handle);
     }
 
     THREAD_PIPELINE.with(|cell| {

@@ -1278,6 +1278,43 @@ fn expand_properties<R: Read + std::io::Seek>(
     out
 }
 
+const INDICATOR_PATH: &str = "assets/create/textures/gui/ponder/placement_indicator.png";
+
+fn open_ponder<R: Read + std::io::Seek>(
+    jar: &mut ZipArchive<R>,
+) -> Result<ZipArchive<Cursor<Vec<u8>>>, String> {
+    let name = jar
+        .file_names()
+        .flatten()
+        .find(|n| n.starts_with("META-INF/jarjar/ponder-") && n.ends_with(".jar"))
+        .ok_or_else(|| "Create jar lacks META-INF/jarjar/ponder-*.jar".to_owned())?
+        .into_owned();
+    let bytes = read_entry(jar, &name)?;
+    ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("{name}: {e}"))
+}
+
+fn import_indicator(
+    ponder: &mut ZipArchive<Cursor<Vec<u8>>>,
+    dest_dir: &Path,
+) -> Result<(), String> {
+    // Older Ponder jars can still use the triangle rendered by mod-create.
+    let name = "assets/ponder/textures/gui/placement_indicator.png";
+    if ponder.index_for_name(name).is_some() {
+        write_bytes(&dest_dir.join(INDICATOR_PATH), &read_entry(ponder, name)?)?;
+    }
+    Ok(())
+}
+
+/// Add the optional HUD sheet to an existing v4 installation without restaging its assets or data.
+pub(super) fn refresh_indicator(dest_dir: &Path, jar_path: &Path) -> Result<(), String> {
+    if dest_dir.join(INDICATOR_PATH).exists() {
+        return Ok(());
+    }
+    let file = fs::File::open(jar_path).map_err(|e| format!("{}: {e}", jar_path.display()))?;
+    let mut jar = ZipArchive::new(file).map_err(|e| format!("{}: {e}", jar_path.display()))?;
+    import_indicator(&mut open_ponder(&mut jar)?, dest_dir)
+}
+
 fn import_ponder<R: Read + std::io::Seek>(
     decl_dir: &Path,
     jar: &mut ZipArchive<R>,
@@ -1286,15 +1323,8 @@ fn import_ponder<R: Read + std::io::Seek>(
     dest_dir: &Path,
 ) -> Result<HashSet<String>, String> {
     let mut catalogue: Value = read_json(&decl_dir.join("ponder_storyboards.json"))?;
-    let ponder_jar_name = entries
-        .iter()
-        .find(|n| n.starts_with("META-INF/jarjar/ponder-") && n.ends_with(".jar"))
-        .cloned()
-        .ok_or_else(|| "Create jar lacks META-INF/jarjar/ponder-*.jar".to_owned())?;
-    let ponder_bytes = read_entry(jar, &ponder_jar_name)?;
-    let mut ponder_zip = ZipArchive::new(Cursor::new(ponder_bytes))
-        .map_err(|e| format!("{ponder_jar_name}: {e}"))?;
-
+    let mut ponder_zip = open_ponder(jar)?;
+    import_indicator(&mut ponder_zip, dest_dir)?;
     for name in ["logo", "widgets"] {
         let bytes = read_entry(&mut ponder_zip, &format!("assets/ponder/textures/gui/{name}.png"))?;
         write_bytes(
@@ -1560,6 +1590,9 @@ mod tests {
             pz.write_all(b"PNG").unwrap();
             pz.start_file("assets/ponder/textures/gui/widgets.png", opts).unwrap();
             pz.write_all(b"PNG").unwrap();
+            pz.start_file("assets/ponder/textures/gui/placement_indicator.png", opts)
+                .unwrap();
+            pz.write_all(b"indicator").unwrap();
             pz.start_file("assets/ponder/lang/en_us.json", opts).unwrap();
             pz.write_all(br#"{"ponder.ui.next":"Next"}"#).unwrap();
             pz.finish().unwrap();
@@ -1609,6 +1642,21 @@ mod tests {
         let goggles: Value = read_json(&dest.join("assets/create/goggles/lang.json")).unwrap();
         assert_eq!(goggles["create.gui.goggles.kinetic_stats"], "Kinetic Stats");
         assert!(goggles.get("unrelated").is_none());
+
+        let indicator = dest.join("assets/create/textures/gui/ponder/placement_indicator.png");
+        assert_eq!(fs::read(&indicator).unwrap(), b"indicator");
+        // Simulate a v4 installation created before the indicator was imported.
+        fs::remove_file(&indicator).unwrap();
+        let custom = dest.join("assets/create/textures/gui/ponder/widgets.png");
+        fs::write(&custom, b"custom").unwrap();
+        super::super::refresh(&dest, None);
+        assert!(!indicator.exists());
+        super::super::refresh(&dest, Some(&jar));
+        assert_eq!(fs::read(&indicator).unwrap(), b"indicator");
+        assert_eq!(fs::read(&custom).unwrap(), b"custom");
+        fs::write(&indicator, b"override").unwrap();
+        super::super::refresh(&dest, Some(&jar));
+        assert_eq!(fs::read(&indicator).unwrap(), b"override");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1624,6 +1672,11 @@ mod tests {
         assert!(dest.join("assets/create/textures/gui/filters.png").is_file());
         assert!(dest.join("assets/create/models/block/water_wheel/wheel_oak.json").is_file());
         assert!(dest.join("assets/create/ponder/catalog.json").is_file());
+        let root = horizon_assets::resource_source::ResourceSource::directory(dest.clone());
+        let atlas = horizon_client::hud::HudAtlas::build(&root).unwrap();
+        let rect = atlas.sprites["create:gui/ponder/placement_indicator"];
+        assert_eq!((rect.w, rect.h), (16, 256));
+        assert_eq!(rect.texels((atlas.width, atlas.height)), (16, 256));
         let _ = fs::remove_dir_all(&dest);
     }
 }

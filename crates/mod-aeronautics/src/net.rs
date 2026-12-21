@@ -348,6 +348,9 @@ impl DriveReading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    Spring(crate::spring::Update),
+    Plunger(crate::plunger::Update),
+    Rope(crate::rope::Update),
     Drives { vessel_id: u64, sequence: u64, readings: Vec<DriveReading> },
     CargoUpdate {
         vessel_id: u64,
@@ -793,6 +796,18 @@ impl ServerMsg {
                 out.extend_from_slice(&revision.to_le_bytes());
                 serde_json::to_writer(&mut out, &(slots, player)).expect("serializable slot lists");
             }
+            ServerMsg::Plunger(update) => {
+                out.push(20);
+                serde_json::to_writer(&mut out, update).expect("serializable plunger update");
+            }
+            ServerMsg::Rope(update) => {
+                out.push(19);
+                serde_json::to_writer(&mut out, update).expect("serializable rope update");
+            }
+            ServerMsg::Spring(update) => {
+                out.push(18);
+                serde_json::to_writer(&mut out, update).expect("serializable spring update");
+            }
             ServerMsg::Glue(view) => {
                 out.push(3);
                 serde_json::to_writer(&mut out, view).expect("serializable glue coordinates");
@@ -1001,6 +1016,18 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            20 if r.0.len() <= 2048 => {
+                let update: crate::plunger::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Plunger(update))
+            }
+            19 if r.0.len() <= 2048 => {
+                let update: crate::rope::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Rope(update))
+            }
+            18 if r.0.len() <= 2048 => {
+                let update: crate::spring::Update = serde_json::from_slice(r.0).ok()?;
+                update.valid().then_some(Self::Spring(update))
+            }
             tag @ (14 | 16) => {
                 let vessel_id = r.u64()?;
                 // Tag 14 predates machine strokes. Never infer the layout from

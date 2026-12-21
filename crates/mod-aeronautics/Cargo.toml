@@ -15,5 +15,8 @@ mod-create = { path = "../mod-create" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[dev-dependencies]
+horizon-mod-api = { path = "../horizon-mod-api", features = ["testing"] }
+
 [lints]
 workspace = true

@@ -27,7 +27,13 @@ counted by `usage().instances_used` against `instances_capacity`. A refused batc
 A model with a translucent face returns `InstanceError::Translucent` and is not drawn as solid.
 Copies outside the frustum are omitted and do not count. Shader packs and any route that cannot
 take GPU instances bake the same prepared geometry on the CPU instead of dropping the model; a
-`shaders/` pack shades those copies as block entities, as it shades `BlockEntityDrawContext::model`."#]
+`shaders/` pack shades those copies as block entities, as it shades `BlockEntityDrawContext::model`."
+
+`WorldDrawContext::block_previews` accepts a batch of active blockstate models. It uses each
+preview position's vanilla model seed, prepared atlas materials, model tint and face shading. Its
+uniform scale is about the block centre and its alpha applies to tinted and untinted faces.
+Translucent model textures are supported. A missing model or material, invalid scale or alpha, or
+capacity overflow refuses the whole batch without changing the view."#]
     #[hook(
         side = "client",
         contract = "listen",

@@ -2,9 +2,10 @@
 //! so transferring a rotor cannot duplicate the base or create a second collider.
 use super::*;
 use aeronautics_physics::SwivelDrive;
+use create_kinetics::rules::value_box_blocks::swivel as locking;
 use mod_api::{BlockPart, LevelRef, LevelSide, OnBlockStateChangeEvent};
 
-pub(super) const BASE: &str = "simulated:swivel_bearing";
+pub(super) const BASE: &str = locking::BLOCK;
 pub(super) const LINK: &str = "simulated:swivel_bearing_link_block";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +167,15 @@ fn detach(host: &mut dyn ServerHost, id: u64) {
 }
 
 pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'static str) {
+    tick_with_inputs(host, level, dimension, mod_create::swivel_inputs);
+}
+
+pub(super) fn tick_with_inputs(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    dimension: &'static str,
+    mut inputs: impl FnMut(&'static str, Pos, Dir) -> mod_create::SwivelInputs,
+) {
     let (mut bases, mut active) = {
         let state = lock();
         if !state.loaded {
@@ -209,9 +219,10 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'stat
             }
             continue;
         };
-        let powered = level.best_neighbor_signal(&*host, pos).unwrap_or(0) > 0;
-        if powered != state.flag("powered") {
-            state.set("powered", if powered { "true" } else { "false" });
+        let signal = level.best_neighbor_signal(&*host, pos).unwrap_or(0) > 0;
+        let locked = locking::locked(state.get(locking::PROPERTY), signal);
+        if locked != state.flag("powered") {
+            state.set("powered", if locked { "true" } else { "false" });
             if let Some(new) = host.block_state_id(&state.text()) {
                 let _ = level.set_block(
                     host,
@@ -221,16 +232,19 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'stat
                 );
             }
         }
-        let (rpm, shaft) = mod_create::swivel_inputs(dimension, pos, mount.dir());
+        let mod_create::SwivelInputs { cog_rpm, shaft } = inputs(dimension, pos, mount.dir());
         if let Some((id, old)) = current {
             if old != mount || !state.flag("assembled") {
                 detach(host, id);
             } else if let Some(v) = lock().vessels.get_mut(&id) {
-                v.bearing_drive = Some(mount.drive(rpm, powered, shaft));
+                v.bearing_drive = Some(mount.drive(cog_rpm.unwrap_or(0.0), !locked, shaft));
             }
-        } else if latched && rpm == 0.0 {
-            lock().bearings.insert((dimension.to_owned(), pos), false);
-        } else if !latched
+        } else if latched {
+            // A cold network after reload is not evidence the player stopped the motor.
+            if cog_rpm == Some(0.0) {
+                lock().bearings.insert((dimension.to_owned(), pos), false);
+            }
+        } else if let Some(rpm) = cog_rpm
             && rpm != 0.0
             && !state.flag("assembled")
             && level.game_time(&*host).unwrap_or(0).rem_euclid(5) == 0
@@ -244,7 +258,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'stat
             && let Ok((id, _)) = assemble(host, dimension, mount.origin(), None, Some(mount))
             && let Some(v) = lock().vessels.get_mut(&id)
         {
-            v.bearing_drive = Some(mount.drive(rpm, powered, shaft));
+            v.bearing_drive = Some(mount.drive(rpm, !locked, shaft));
         }
     }
     for (id, _) in active.into_values() {

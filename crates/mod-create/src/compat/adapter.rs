@@ -147,6 +147,10 @@ impl Adapter<'_> {
 }
 
 impl Host for Adapter<'_> {
+    fn translate(&self, key: &str) -> Option<String> {
+        self.client_host()?.translate(key)
+    }
+
     fn new_host(&self) -> &dyn mod_api::Host {
         match self {
             Adapter::Server(host) => &**host,

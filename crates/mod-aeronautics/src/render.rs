@@ -102,6 +102,9 @@ pub(crate) fn draw_animated_parts(
     event: &mut SubmitCustomGeometryEvent<'_>,
 ) {
     let vessels = solid::render_vessels(host.dimension(), f64::from(event.view.partial_tick));
+    crate::spring::draw(host, event, &vessels);
+    crate::rope::draw(host, event, &vessels);
+    crate::plunger::draw(host, event, &vessels);
     if vessels.is_empty() {
         return;
     }

@@ -44,7 +44,12 @@ pub fn looked_at(host: &dyn Host) -> Option<Looked> {
         return None;
     }
     let hit = host.raycast(vb::REACH as f32)?;
-    if !table::has_boxes(&hit.block) {
+    if !table::has_boxes(&hit.block)
+        || (hit.block == table::swivel::BLOCK
+            && host
+                .equipment(crate::compat::EquipmentSlot::MainHand)
+                .is_some_and(|stack| &*stack.item == crate::util::WRENCH))
+    {
         return None;
     }
     let pos = [hit.block_x, hit.block_y, hit.block_z];
@@ -83,18 +88,20 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
             let Some(pose) = def.slot.pose(p, side) else {
                 continue;
             };
-            let nbt = match nbt {
-                Some(tag) => tag,
-                None if matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })) => &empty,
-                None => continue,
+            let data = nbt.or_else(|| {
+                matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })).then_some(&empty)
+            });
+            let Some(values) = vb::read_values(host, p, data, def, side) else {
+                continue;
             };
-            let values = vb::values_of(host, nbt, def, side);
             out.push(Shown {
                 def,
                 pose,
                 hovered: def.slot.test_hit(p, side, looked.hit.local),
                 counts: vb::takes_board(def, p, &values),
-                filter: def.is_filter().then(|| vb::filter_item(nbt, def, side)).flatten(),
+                filter: nbt
+                    .filter(|_| def.is_filter())
+                    .and_then(|tag| vb::filter_item(tag, def, side)),
                 values,
             });
         }
@@ -103,8 +110,9 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
 }
 
 /// A language key in the player's language (the key itself where the package lacks it, as Minecraft shows it).
-fn say(host: &dyn Host, key: &str) -> String {
-    super::goggles::lang(host).translate(key, &[])
+pub(super) fn say(host: &dyn Host, key: &str) -> String {
+    host.translate(key)
+        .unwrap_or_else(|| super::goggles::lang(host).translate(key, &[]))
 }
 
 // --- the world --------------------------------------------------------------------------------------------
@@ -329,7 +337,21 @@ impl Hooks for Draw {
         if matches!(item.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
             lines[0].push_str(&format!("  {} RPM", item.values.scroll));
         }
+        // No block entity submit pass runs for the swivel. Show its mode in the HUD.
+        if item.def.slot == geo::Slot::Swivel
+            && let Some(behaviour) = item.def.behaviour()
+        {
+            lines.push(board::format(
+                behaviour,
+                item.values.max_stack,
+                board::settings_of(behaviour, &item.values),
+                &|key| say(host, key),
+            ));
+        }
         match item.def.kind {
+            Kind::Value { .. } if item.def.slot == geo::Slot::Swivel => {
+                lines.push(say(host, "tachyon_aeronautics.swivel.edit"));
+            }
             Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
             Kind::Filter { .. } => {
                 let tip = if item.filter.is_none() {

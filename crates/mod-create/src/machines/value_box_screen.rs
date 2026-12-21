@@ -15,8 +15,9 @@
 use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::gui_textures as tex;
-use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::ui_sounds::HoverSound;
+use create_kinetics::rules::value_box::Slot;
+use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
 use create_kinetics::{Dir, Pos};
@@ -27,7 +28,7 @@ use crate::compat::{
 };
 
 use super::gui_draw::{blit, blit_all};
-use super::value_box_draw::{looked_at, shown, Shown};
+use super::value_box_draw::{Shown, looked_at, say, shown};
 
 /// The mod's own screens belong to mod `create` (Ponder's too: only one is open at a time).
 const MOD: &str = "create";
@@ -101,8 +102,8 @@ fn client() -> std::sync::MutexGuard<'static, Client> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn say(host: &dyn Host, key: &str) -> String {
-    super::goggles::lang(host).translate(key, &[])
+fn uses_mapped_input(def: &BoxDef) -> bool {
+    def.slot == Slot::Swivel || matches!(def.behaviour(), Some(Behaviour::Kinetic { .. }))
 }
 
 /// The box with a board that the crosshair is on, if any (`ValueSettingsInputHandler`'s first hit that takes a value).
@@ -120,14 +121,14 @@ fn playing(host: &dyn Host) -> bool {
     host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
 
-/// Touch, controller and remapped keys use the same RPM board. Raw mouse state only
+/// Touch, controller and remapped keys open RPM and swivel boards. Raw mouse state only
 /// distinguishes a desktop drag from a tap here.
 pub(crate) fn kinetic_use(host: &dyn Host, press: bool) -> bool {
     if host.sneaking() || !playing(host) {
         return false;
     }
     let Some((target, _)) = board_target(host) else { return false };
-    if !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
+    if !uses_mapped_input(target.def) {
         return false;
     }
     let mut c = client();
@@ -137,10 +138,8 @@ pub(crate) fn kinetic_use(host: &dyn Host, press: bool) -> bool {
     c.hold.is_some()
 }
 
-fn board_action(outcome: Held, kind: Kind, touch: bool) -> (Held, bool) {
-    if outcome == Held::Short && matches!(kind, Kind::Value { behaviour, .. }
-        if touch || matches!(behaviour, Behaviour::Kinetic { .. }))
-    {
+fn board_action(outcome: Held, def: &BoxDef, touch: bool) -> (Held, bool) {
+    if outcome == Held::Short && !def.is_filter() && (touch || uses_mapped_input(def)) {
         (Held::Open, true)
     } else {
         (outcome, touch)
@@ -160,7 +159,7 @@ impl Hooks for Screen {
         }
         drop(c);
         if let Some((target, _)) = board_target(&*host)
-            && !matches!(target.def.behaviour(), Some(Behaviour::Kinetic { .. }))
+            && !uses_mapped_input(target.def)
         {
             client().hold = Some((Hold::start(), target));
         }
@@ -193,7 +192,11 @@ impl Hooks for Screen {
         let now = board_target(&*host);
         let valid = !host.sneaking()
             && now.as_ref().is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
-        let (outcome, sticky) = board_action(hold.tick(valid, down), target.def.kind, cfg!(target_os = "android"));
+        let (outcome, sticky) = board_action(
+            hold.tick(valid, down),
+            target.def,
+            cfg!(target_os = "android"),
+        );
         match outcome {
             Held::Waiting => client().hold = Some((hold, target)),
             Held::Cancelled => {}
@@ -287,6 +290,11 @@ impl Hooks for Screen {
         };
         if !open.sticky {
             return Flow::Continue;
+        }
+        // Closing is deferred to the next client tick. A second tap must not
+        // submit the selection twice or turn a cancellation into a confirmation.
+        if open.closing {
+            return Flow::Cancel;
         }
         let Some(layout) = open.layout.clone() else {
             return Flow::Cancel;
@@ -442,14 +450,20 @@ struct PanelGeometry {
     tip: String,
     tip_y: f32,
     buttons_y: f32,
-    additional: f32,
 }
 
 fn panel_geometry<F: Fn(&str) -> String>(host: &dyn Host, open: &Open, layout: &Layout, words: &F) -> PanelGeometry {
     let b = &layout.board;
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
-    let tip = words("create.gui.value_settings.release_to_confirm").replace("%1$s", "Right Button");
+    let tip = if open.sticky && open.target.def.slot == Slot::Swivel {
+        words("tachyon_aeronautics.swivel.confirm")
+    } else if open.sticky {
+        words("gui.done")
+    } else {
+        words("create.gui.value_settings.release_to_confirm")
+            .replace("%1$s", &words("key.mouse.right"))
+    };
     let touch_extra = if open.sticky { TOUCH_BAR_H } else { 0.0 };
     let additional = if icon { 46.0 } else { 33.0 } + touch_extra;
     let mut fattest = host.text_width(&tip).max(host.text_width(&open.title));
@@ -477,7 +491,6 @@ fn panel_geometry<F: Fn(&str) -> String>(host: &dyn Host, open: &Open, layout: &
         tip,
         tip_y,
         buttons_y,
-        additional,
     }
 }
 
@@ -520,7 +533,7 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
     let geom = panel_geometry(host, open, layout, &words);
-    let (left, bg_width, additional) = (geom.left, geom.bg_width, geom.additional);
+    let (left, bg_width) = (geom.left, geom.bg_width);
     let panel = [left, geom.top, bg_width, geom.bg_height];
     let outer = tex::VALUE_SETTINGS_OUTER_BG;
     // `VALUE_SETTINGS_OUTER_BG` stretched over the board and as a line above it, or the flat panel.
@@ -607,7 +620,10 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         host.text(
             event.batch,
             &text,
-            [left + (bg_width - host.text_width(&text)) / 2.0, y + layout.window_height as f32 + additional - 40.0],
+            [
+                left + (bg_width - host.text_width(&text)) / 2.0,
+                geom.tip_y - 13.0,
+            ],
             0xFB_DC7D,
             false,
         );
@@ -631,15 +647,22 @@ mod tests {
     use create_kinetics::rules::value_box_blocks::boxes;
 
     #[test]
-    fn rpm_tap_is_sticky_and_mouse_hold_still_commits_on_release() {
-        for block in ["create:creative_motor", "create:rotation_speed_controller"] {
-            let kind = boxes(block)[0].kind;
+    fn mapped_use_taps_are_sticky_and_mouse_holds_still_commit_on_release() {
+        for block in [
+            "create:creative_motor",
+            "create:rotation_speed_controller",
+            "simulated:swivel_bearing",
+        ] {
+            let kind = &boxes(block)[0];
             assert_eq!(board_action(Held::Short, kind, false), (Held::Open, true));
             assert_eq!(board_action(Held::Open, kind, false), (Held::Open, false));
             assert_eq!(board_action(Held::Open, kind, true), (Held::Open, true));
             assert_eq!(board_action(Held::Cancelled, kind, false).0, Held::Cancelled);
         }
         assert!(boxes("create:analog_lever").is_empty());
-        assert_eq!(board_action(Held::Short, boxes("create:smart_chute")[0].kind, true).0, Held::Short);
+        assert_eq!(
+            board_action(Held::Short, &boxes("create:smart_chute")[0], true).0,
+            Held::Short
+        );
     }
 }

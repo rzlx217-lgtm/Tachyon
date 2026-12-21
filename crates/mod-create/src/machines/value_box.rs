@@ -34,7 +34,7 @@ use std::sync::{Mutex, PoisonError};
 
 use create_kinetics::rules::chute as chute_rules;
 use create_kinetics::rules::value_box::{self as geo, Props, Slot, Vec3};
-use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
+use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind, swivel};
 use create_kinetics::rules::value_box_board::{self as board, Values};
 use create_kinetics::rules::value_box_input::{self as input, Hand, Message, Short};
 use create_kinetics::{Axis, Dir, Pos};
@@ -56,6 +56,9 @@ pub const FILTER: &str = "Filter";
 pub const FILTER_AMOUNT: &str = "FilterAmount";
 pub const UP_TO: &str = "UpTo";
 pub const FILTERS: &str = "Filters";
+
+#[cfg(test)]
+mod swivel_tests;
 
 struct ValueBox;
 
@@ -195,6 +198,29 @@ pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Va
     Values { scroll, count, up_to, max_stack }
 }
 
+/// A swivel stores the mode on the stationary block, even without a block entity.
+/// Other boxes still read their saved data or the client's update tag.
+pub(super) fn read_values(
+    host: &dyn Host,
+    p: &Props,
+    nbt: Option<&Compound>,
+    def: &BoxDef,
+    side: Dir,
+) -> Option<Values> {
+    if def.slot == Slot::Swivel {
+        let mode = p.text(swivel::PROPERTY);
+        let scroll = swivel::MODES
+            .iter()
+            .position(|&name| Some(name) == mode.as_deref())
+            .map_or_else(|| table::default_value(def), |index| index as i32);
+        return Some(Values {
+            scroll,
+            ..Values::default()
+        });
+    }
+    Some(values_of(host, nbt?, def, side))
+}
+
 /// Whether a box takes a value board: always for a scroll value or option; for a filter, when the block
 /// shows its amount and the item stacks (`FilteringBehaviour.acceptsValueSettings` = `isCountVisible`).
 pub fn takes_board(def: &BoxDef, p: &Props, values: &Values) -> bool {
@@ -330,6 +356,17 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
 
 /// `ValueSettingsBehaviour.setValueSettings`, from a settings message already checked.
 fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) {
+    if def.slot == Slot::Swivel {
+        // Reject stale or invalid option messages instead of clamping to a different mode.
+        if settings.row == 0
+            && let Some(&mode) = swivel::MODES.get(settings.value as usize)
+            && host.block_property(pos, swivel::PROPERTY).as_deref() != Some(mode)
+            && host.set_block_property(pos, swivel::PROPERTY, mode)
+        {
+            play_feedback(host, pos);
+        }
+        return;
+    }
     let Some(entity) = host.mod_block_entity(pos) else {
         return;
     };
@@ -367,7 +404,7 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     let Some(player) = host.acting_player() else {
         return Flow::Continue;
     };
-    if !can_interact(&player) {
+    if !can_interact(&player) || (block == swivel::BLOCK && hand_of(host, player.uuid).0.wrench) {
         return Flow::Continue;
     }
     let (eye, look) = eye_of(&player);
@@ -376,7 +413,8 @@ pub fn right_click(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
     };
     let found = with_props(&*host, pos, &block, |p, nbt| {
         let def = table::hit_box(&block, p, hit.side, hit.local)?;
-        let board = nbt.is_some_and(|nbt| takes_board(def, p, &values_of(&*host, nbt, def, hit.side)));
+        let board = read_values(host, p, nbt, def, hit.side)
+            .is_some_and(|values| takes_board(def, p, &values));
         Some((def, board))
     });
     let Some((def, board)) = found else {
@@ -417,7 +455,8 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: Message) {
     let block = host.block(pos);
     let found = with_props(&*host, pos, &block, |p, nbt| {
         let def = table::boxes(&block).iter().find(|d| d.net_id == net_id && (d.active)(p) && d.slot.exists(p, side))?;
-        Some((def, takes_board(def, p, &values_of(&*host, nbt?, def, side))))
+        let values = read_values(host, p, nbt, def, side)?;
+        Some((def, takes_board(def, p, &values)))
     });
     let Some((def, board)) = found else {
         return;

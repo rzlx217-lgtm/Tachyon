@@ -1691,6 +1691,10 @@ pub trait Host {
         gap("component");
         Ok(None)
     }
+    /// The active client language (compat only). Non-client hosts use the package fallback.
+    fn translate(&self, _key: &str) -> Option<String> {
+        None
+    }
     fn new_host(&self) -> &dyn mod_api::Host {
         panic!("compat: no new-API host behind this Host (a test double)")
     }

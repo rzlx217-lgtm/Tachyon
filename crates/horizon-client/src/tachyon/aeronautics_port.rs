@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "9";
+pub const VERSION: &str = "12";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -118,6 +118,10 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
     if !state_properties.is_empty() {
         obj.insert("state_properties".to_owned(), Value::Object(state_properties));
         obj.insert("default_state".to_owned(), Value::Object(default_state));
+    }
+    if spec.name == "paired_docking_connector" {
+        // Piston heads are created and removed by their base, never given to players.
+        obj.insert("item".into(), json!(false));
     }
     if spec.name.ends_with("_symmetric_sail") {
         obj.insert("shapes".into(), json!({"property": "axis", "values": {
@@ -294,6 +298,18 @@ fn simulated_specs() -> Vec<BlockSpec<'static>> {
             vec![
                 PropDef::Bool("assembled", "false"),
                 PropDef::Enum("facing", FACING_6, "up"),
+                // Simulated has no native block entity here. The base owns the setting
+                // across world saves, chunk updates and both directions of transfer.
+                PropDef::Enum(
+                    "locking",
+                    &[
+                        "always_locked",
+                        "locked_default",
+                        "unlocked_default",
+                        "always_unlocked",
+                    ],
+                    "locked_default",
+                ),
                 PropDef::Bool("powered", "false"),
             ],
         ),
@@ -315,7 +331,13 @@ fn simulated_specs() -> Vec<BlockSpec<'static>> {
                 PropDef::Bool("powered", "false"),
             ],
         ),
-        BlockSpec::new("paired_docking_connector", 2.5, "minecraft:iron_block", false, vec![]),
+        BlockSpec::new(
+            "paired_docking_connector",
+            2.5,
+            "minecraft:iron_block",
+            false,
+            vec![PropDef::Enum("facing", FACING_6, "south")],
+        ),
         BlockSpec::new(
             "analog_transmission",
             2.0,
@@ -751,7 +773,7 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
     for spec in &specs {
         // A native block part can subscribe to an empty tag before the
         // optional pack is installed. Keep each block in exactly one group.
-        if !spec.name.ends_with("_symmetric_sail") {
+        if !spec.name.ends_with("_symmetric_sail") && spec.name != "paired_docking_connector" {
             let dual = spec.props.iter().any(|p| matches!(p, PropDef::Bool("axis_along_first", _)));
             let group = spec.props.iter().find_map(|p| match p {
                 PropDef::Enum("facing", v, _) if *v == FACING_6 => Some(if dual { "directional_axis" } else { "facing" }),
@@ -780,6 +802,10 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
 
     if mod_id == "simulated" {
         write_json(
+            &dir.join("data/simulated/tags/block/docking_connectors.json"),
+            &json!({"replace": false, "values": ["simulated:docking_connector", "simulated:paired_docking_connector"]}),
+        )?;
+        write_json(
             &dir.join("data/simulated/tags/block/swivel_bearings.json"),
             &json!({"replace": false, "values": ["simulated:swivel_bearing"]}),
         )?;
@@ -787,7 +813,16 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
 
     for item in extra_items(mod_id) {
         let item_file = item_dir.join(format!("{item}.json"));
-        if !item_file.is_file() {
+        if mod_id == "simulated" && *item == "plunger_launcher" {
+            // Replace the generic stackable item left by earlier imports as well.
+            write_json(
+                &item_file,
+                &json!({
+                    "template": "minecraft:stick", "max_stack_size": 1,
+                    "components": {"minecraft:max_damage": 100, "minecraft:damage": 0}
+                }),
+            )?;
+        } else if !item_file.is_file() {
             write_json(&item_file, &json!({"template": "minecraft:stick"}))?;
         }
     }
@@ -1248,6 +1283,80 @@ fn redirect_variants(dir: &Path, ns: &str, name: &str, condition: &str, from: &s
     Ok(())
 }
 
+/// The head faces back at its base. Reuse the opposite base rotation and keep
+/// both piston models inside their respective cells, including on a cache refresh.
+fn docking_connector(dir: &Path) -> Result<(), String> {
+    let path = dir.join("assets/simulated/blockstates/docking_connector.json");
+    let Some(mut states) = read_json(&path) else {
+        return Ok(());
+    };
+    let model =
+        |part: &str| model_path(dir, "simulated", &format!("block/docking_connector/{part}"));
+    let Some(mut base) = read_json(&model("block")) else {
+        return Ok(());
+    };
+    let Some(head) = read_json(&model("main_piston_2")) else {
+        return Ok(());
+    };
+    let Some(obj) = base.as_object_mut() else {
+        return Ok(());
+    };
+    strip_tachyon_merged(obj);
+    let stem = "block/docking_connector/main_piston_1";
+    write_json(&model("tachyon_head"), &head)?;
+    merge_partials(
+        dir,
+        "simulated",
+        "block/docking_connector/tachyon_head",
+        &[(stem, [0., -4., 0.])],
+    )?;
+    write_json(&model("tachyon_extended"), &base)?;
+    merge_partials(
+        dir,
+        "simulated",
+        "block/docking_connector/tachyon_extended",
+        &[(stem, [0., 3., 0.])],
+    )?;
+    if let Some(mut powered) = read_json(&model("block_powered")) {
+        powered["parent"] = json!("simulated:block/docking_connector/tachyon_extended");
+        write_json(&model("tachyon_extended_powered"), &powered)?;
+    }
+    let mut heads = Map::new();
+    for (facing, back) in [
+        ("up", "down"),
+        ("down", "up"),
+        ("north", "south"),
+        ("south", "north"),
+        ("east", "west"),
+        ("west", "east"),
+    ] {
+        let key = format!("extended=false,facing={facing},powered=false");
+        let mut variant = states["variants"][&key].clone();
+        if !variant.is_object() {
+            continue;
+        }
+        variant["model"] = json!("simulated:block/docking_connector/tachyon_head");
+        heads.insert(format!("facing={back}"), variant);
+        for powered in [false, true] {
+            let key = format!("extended=true,facing={facing},powered={powered}");
+            let suffix = if powered { "_powered" } else { "" };
+            let name = format!("tachyon_extended{suffix}");
+            if model(&name).is_file() && states["variants"][&key].is_object() {
+                states["variants"][&key]["model"] =
+                    json!(format!("simulated:block/docking_connector/{name}"));
+            }
+        }
+    }
+    if heads.len() == 6 {
+        write_json(&path, &states)?;
+        write_json(
+            &path.with_file_name("paired_docking_connector.json"),
+            &json!({"variants": heads}),
+        )?;
+    }
+    Ok(())
+}
+
 /// The wheel partial is authored flat, around the centre of a block. Stand it
 /// upright on the post hub. Keep its UVs, material library and original OBJ so
 /// a later refresh can start from the same source without accumulating shifts.
@@ -1422,7 +1531,13 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 ("block/directional_gearshift/horizontal/middle", &[("block/directional_gearshift/barrel", z), ("block/directional_gearshift/barrel_shaft", z)]),
                 ("block/directional_gearshift/vertical/middle", &[("block/directional_gearshift/barrel", z), ("block/directional_gearshift/barrel_shaft", z)]),
                 ("block/redstone_accumulator/block_front", &[("block/redstone_accumulator/diode", z)]),
-                ("block/docking_connector/block", &[("block/docking_connector/main_piston_1", z), ("block/docking_connector/main_piston_2", z), ("block/docking_connector/side_piston_1", z), ("block/docking_connector/side_piston_2", z)]),
+                (
+                    "block/docking_connector/block",
+                    &[
+                        ("block/docking_connector/main_piston_1", z),
+                        ("block/docking_connector/main_piston_2", z),
+                    ],
+                ),
                 ("block/swivel_bearing/block", &[("block/swivel_bearing/ironcog", z)]),
                 ("block/swivel_bearing/block_assembled", &[("block/swivel_bearing/ironcog", z)]),
                 ("block/altitude_sensor/block", &[("block/altitude_sensor/indicator", z), ("block/altitude_sensor/linear_case", z), ("block/altitude_sensor/linear_hand", z)]),
@@ -1443,11 +1558,11 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             }
             for (name, parent) in [
                 ("merging_glue", "block/merging_glue/block"),
-                ("paired_docking_connector", "block/docking_connector/block"),
                 ("swivel_bearing_link_block", "block/swivel_bearing/bearing_plate"),
             ] {
                 block_item(dir, mod_id, name, parent)?;
             }
+            docking_connector(dir)?;
             steering_wheel(dir)?;
             active_assembler(dir)?;
             simulated_items(dir)?;
@@ -1678,6 +1793,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn upgrades_stackable_launcher_to_a_durable_tool() {
+        let dir = scratch("launcher");
+        let path = dir.join("data/simulated/horizon/item/plunger_launcher.json");
+        write_json(&path, &json!({"template": "minecraft:stick"})).unwrap();
+        fix("simulated", &dir).unwrap();
+        let item = read_json(&path).unwrap();
+        assert_eq!(item["max_stack_size"], 1);
+        assert_eq!(item["components"]["minecraft:max_damage"], 100);
+        assert_eq!(item["components"]["minecraft:damage"], 0);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

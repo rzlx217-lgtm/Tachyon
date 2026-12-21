@@ -3,7 +3,7 @@
 use aeronautics_physics::math::{Pos, Vec3, v_add, v_scale, v_sub};
 use aeronautics_physics::{RigidContraption, TireKind, is_seat};
 use create_kinetics::rules::nixie_tube::look_vector;
-use mod_api::{PlayerRef, ServerHost};
+use mod_api::{Host, PlayerRef};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct VesselHit {
@@ -62,7 +62,13 @@ pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
         || block_id.ends_with("_fence_gate")
 }
 
-fn ray_aabb(origin: Vec3, dir: Vec3, max_t: f64, box_min: Vec3, box_max: Vec3) -> Option<f64> {
+pub(crate) fn ray_aabb(
+    origin: Vec3,
+    dir: Vec3,
+    max_t: f64,
+    box_min: Vec3,
+    box_max: Vec3,
+) -> Option<f64> {
     let mut t_min = 0.0_f64;
     let mut t_max = max_t;
     for i in 0..3 {
@@ -99,33 +105,54 @@ pub(crate) fn raycast_vessel_blocks(
     for &(vessel_id, body) in vessels {
         let local_eye = body.world_to_local(eye);
         let local_far = body.world_to_local(far);
-        let local_dir = v_sub(local_far, local_eye);
-        for (block_index, cell) in body.blocks.iter().enumerate() {
-            let boxes = cell
-                .shape
-                .as_deref()
-                .unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]);
-            for b in boxes {
-                let bmin = [0, 1, 2].map(|i| f64::from(cell.local[i]) + f64::from(b[i]));
-                let bmax = [0, 1, 2].map(|i| f64::from(cell.local[i]) + f64::from(b[i + 3]));
-                if let Some(frac) = ray_aabb(local_eye, local_dir, 1.0, bmin, bmax) {
-                    let distance = frac * max_dist;
-                    if best.as_ref().is_none_or(|b| distance < b.distance) {
-                        let local_point = v_add(local_eye, v_scale(local_dir, frac));
-                        best = Some(VesselHit {
-                            vessel_id,
-                            block_index,
-                            local: cell.local,
-                            local_point,
-                            block_id: cell.id.clone(),
-                            distance,
-                        });
-                    }
+        let blocks = body
+            .blocks
+            .iter()
+            .map(|b| (b.local, b.id.as_str(), b.shape.as_deref()));
+        raycast_grid(&mut best, vessel_id, local_eye, local_far, max_dist, blocks);
+    }
+    best
+}
+
+/// Same local-space hit test for current server bodies and interpolated client meshes.
+pub(crate) fn raycast_grid<'a>(
+    best: &mut Option<VesselHit>,
+    vessel_id: u64,
+    eye: Vec3,
+    far: Vec3,
+    reach: f64,
+    blocks: impl Iterator<Item = (Pos, &'a str, Option<&'a [[f32; 6]]>)>,
+) {
+    let dir = v_sub(far, eye);
+    for (block_index, (local, id, shape)) in blocks.enumerate() {
+        for b in shape.unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]) {
+            let min = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i]));
+            let max = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i + 3]));
+            if let Some(frac) = ray_aabb(eye, dir, 1.0, min, max) {
+                let distance = frac * reach;
+                if best.as_ref().is_none_or(|b| distance < b.distance) {
+                    *best = Some(VesselHit {
+                        vessel_id,
+                        block_index,
+                        local,
+                        local_point: v_add(eye, v_scale(dir, frac)),
+                        block_id: id.to_owned(),
+                        distance,
+                    });
                 }
             }
         }
     }
-    best
+}
+
+impl VesselHit {
+    pub(crate) fn cube_face(&self) -> Option<create_kinetics::Dir> {
+        let rel = v_sub(self.local_point, self.local.map(|v| f64::from(v) + 0.5));
+        create_kinetics::Dir::ALL.into_iter().find(|dir| {
+            let n = dir.normal().map(f64::from);
+            (aeronautics_physics::math::v_dot(n, rel) - 0.5).abs() < 1e-6
+        })
+    }
 }
 
 pub(crate) fn classify_hit(
@@ -258,7 +285,7 @@ pub(crate) fn classify_hit(
     None
 }
 
-pub(crate) fn player_eye_and_look(host: &dyn ServerHost, player: PlayerRef) -> Option<(Vec3, Vec3)> {
+pub(crate) fn player_eye_and_look(host: &dyn Host, player: PlayerRef) -> Option<(Vec3, Vec3)> {
     let entity = player.entity();
     let pos = entity.position(host)?;
     let eye_h = entity.eye_height(host).unwrap_or(1.62);

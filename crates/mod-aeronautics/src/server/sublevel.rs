@@ -143,13 +143,19 @@ fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     Ok(())
 }
 
-pub(super) fn restore(body: &mut RigidContraption, cargo: &[CargoBlock]) -> Result<(), Text> {
+pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> Result<(), Text> {
     if body.blocks.len() != cargo.len() {
         return Err(error("cargo"));
     }
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
+        // Earlier packs shipped the cannon as a plain block. Give these
+        // vessels an empty entity before they can land, even before tick one.
+        if cell.id == super::cannon::BLOCK && saved.data()?.is_none() {
+            saved.replace_data(&Compound::new())?;
+        }
         project(cell, saved)?;
     }
+    super::borehead::connect(body);
     Ok(())
 }
 
@@ -175,22 +181,72 @@ pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, l
 
 /// Stage just the machine cargo outside the live vessel. A failure to encode
 /// any record discards the entire tick, including both sides of item transfers.
-pub(super) struct Batch(Vec<(usize, CargoBlock)>);
+#[derive(Default)]
+pub(super) struct Batch {
+    records: Vec<(usize, CargoBlock)>,
+    recoil: super::cannon::Recoil,
+}
 
 impl Batch {
     pub(super) fn capture(v: &ActiveVessel) -> Self {
         let records = v.body.blocks.iter().enumerate().filter_map(|(i, cell)| {
-            cell.id.starts_with("create:").then(|| (i, v.cargo[i].clone()))
+            (cell.id.starts_with("create:") || cell.id == super::cannon::BLOCK)
+                .then(|| (i, v.cargo[i].clone()))
         }).collect();
-        Self(records)
+        Self {
+            records,
+            ..Self::default()
+        }
     }
 
-    pub(super) fn tick(self, host: &mut dyn ServerHost, body: &mut RigidContraption) -> Result<Self, Text> {
-        if self.0.is_empty() { return Ok(self); }
+    pub(super) fn tick(
+        self,
+        host: &mut dyn ServerHost,
+        body: &mut RigidContraption,
+    ) -> Result<Self, Text> {
+        if self.records.is_empty() {
+            return Ok(self);
+        }
+        let mut shots = Vec::new();
+        let mut records = self.prepare(host, body, &mut shots)?;
+        // All machine data is now encodable. A failed summon leaves that
+        // cannon's original ammo and timer in place for a later tick.
+        let mut recoil = super::cannon::Recoil::default();
+        records.extend(
+            shots
+                .into_iter()
+                .filter_map(|shot| shot.fire(host, &mut recoil)),
+        );
+        for (index, cargo) in &records {
+            let cell = &mut body.blocks[*index];
+            if cell.id == super::cannon::BLOCK {
+                let state = CreateState::parse(&cargo.state);
+                cell.powered = state.flag("powered");
+                if let Some(machine) = &mut cell.machine {
+                    machine.properties = state.props;
+                }
+            }
+        }
+        Ok(Self { records, recoil })
+    }
+
+    fn prepare(
+        self,
+        host: &mut dyn ServerHost,
+        body: &mut RigidContraption,
+        shots: &mut Vec<super::cannon::Discharge>,
+    ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut records = std::collections::BTreeMap::new();
-        for (index, cargo) in self.0 {
+        let mut updates = Vec::new();
+        for (index, cargo) in self.records {
             let cell = &body.blocks[index];
+            if cell.id == super::cannon::BLOCK {
+                if let Some(cargo) = super::cannon::tick(host, body, index, cargo, shots)? {
+                    updates.push((index, cargo));
+                }
+                continue;
+            }
             if !body.onboard.solution.speeds.contains_key(&cell.local) && !mod_create::sublevel::processes(&cell.id) { continue; }
             let Some(data) = cargo.data()? else { continue };
             if !level.insert(cell.local, CreateState::parse(&cargo.state), Some(data.clone())) {
@@ -198,7 +254,9 @@ impl Batch {
             }
             records.insert(cell.local, (index, cargo, data));
         }
-        if records.is_empty() { return Ok(Self(vec![])); }
+        if records.is_empty() {
+            return Ok(updates);
+        }
         for cell in &body.blocks {
             if !records.contains_key(&cell.local) {
                 let mut state = CreateState::new(&cell.id);
@@ -206,8 +264,9 @@ impl Batch {
                 level.insert(cell.local, state, None);
             }
         }
-        if !level.tick(host, &body.onboard.solution, &body.onboard.signals) { return Ok(Self(vec![])); }
-        let mut updates = vec![];
+        if !level.tick(host, &body.onboard.solution, &body.onboard.signals) {
+            return Ok(updates);
+        }
         for (pos, state, data) in level.into_entities() {
             let (index, mut cargo, before) = records.remove(&pos).ok_or_else(|| error("cargo"))?;
             let text = state.text();
@@ -220,18 +279,19 @@ impl Batch {
             updates.push((index, cargo));
         }
         // Project all records before exposing even the first machine change.
-        let projected = updates.iter().map(|(index, cargo)| {
+        let projected = updates.iter().filter(|(index, _)| body.blocks[*index].id != super::cannon::BLOCK).map(|(index, cargo)| {
             let mut cell = body.blocks[*index].clone();
             project(&mut cell, cargo)?;
             Ok((*index, cell.machine))
         }).collect::<Result<Vec<_>, Text>>()?;
         for (index, machine) in projected { body.blocks[index].machine = machine; }
-        Ok(Self(updates))
+        Ok(updates)
     }
 
     pub(super) fn apply(self, v: &mut ActiveVessel) -> bool {
         let mut geometry_changed = false;
-        for (index, cargo) in self.0 {
+        v.recoil.merge(self.recoil);
+        for (index, cargo) in self.records {
             geometry_changed |= v.cargo[index].state != cargo.state;
             v.cargo[index] = cargo;
         }

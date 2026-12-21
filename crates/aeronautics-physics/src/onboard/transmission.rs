@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 const PORTABLE_CAPACITY: f32 = 32.0;
 const PROPELLER_LOAD: f32 = 8.0;
 const AXLE_LOAD: f32 = 4.0;
+const BOREHEAD_BEARING_LOAD: f32 = 8.0;
+const MOUNTED_POTATO_CANNON_LOAD: f32 = 2.0;
 
 fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
     let id = cell.id.as_str();
@@ -88,6 +90,11 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
             Kind::pinion(rules::piston::rotation_axis(facing, along), facing)
         }
         "create:turntable" => Kind::shafts(&[Dir::Down]),
+        "offroad:borehead_bearing"
+        | "simulated:rope_winch"
+        | "aeronautics:mounted_potato_cannon" => {
+            Kind::Shaft(rules::gauges::rotation_axis(facing, along))
+        }
         "create:speedometer" | "create:stressometer" => {
             Kind::Shaft(rules::gauges::rotation_axis(facing, along))
         }
@@ -104,6 +111,10 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
     };
     let impact = if id == rules::backtank::NETHERITE {
         rules::backtank::IMPACT
+    } else if id == "offroad:borehead_bearing" {
+        BOREHEAD_BEARING_LOAD * machine.cutters.len().max(1) as f32
+    } else if id == "aeronautics:mounted_potato_cannon" {
+        MOUNTED_POTATO_CANNON_LOAD
     } else {
         stress::default_impact(id)
     };
@@ -130,6 +141,13 @@ pub(super) fn solve(
     for (&index, &power) in indices.iter().zip(signal) {
         let cell = &blocks[index];
         let m = cell.machine.as_deref().unwrap_or(&defaults);
+        // A docking magnet consumes redstone but has no shaft or stress node.
+        if cell.id == crate::docking::CONNECTOR {
+            if power > 0 {
+                net.signals.insert(cell.local, power);
+            }
+            continue;
+        }
         let Some(part) = node(cell, power, m) else {
             continue;
         };
@@ -207,6 +225,75 @@ pub(super) fn solve(
 mod tests {
     use super::*;
     use crate::{Facing::*, onboard::evaluate_onboard};
+
+    #[test]
+    fn borehead_transmits_perpendicular_to_the_drill_and_never_drives_a_tire() {
+        let mut head = BlockCell::new([1, 0, 0], "offroad:borehead_bearing", South);
+        let machine = Machine {
+            properties: vec![("axis_along_first".into(), "true".into())],
+            ..Default::default()
+        };
+        head.machine = Some(Box::new(machine));
+        let mut blocks = [
+            BlockCell::new([0; 3], "create:creative_motor", East),
+            head,
+            BlockCell::new([2, 0, 0], "create:shaft", East),
+        ];
+        let net = evaluate_onboard(&blocks, 64., 0.);
+        assert_eq!(net.solution.speeds.get(&[2, 0, 0]), Some(&16.));
+        assert!(!net.drives.contains_key(&[1, 0, 0]));
+        blocks[1].machine.as_mut().unwrap().properties[0].1 = "false".into();
+        let net = evaluate_onboard(&blocks, 64., 0.);
+        assert_eq!(
+            net.solution.speeds.get(&[2, 0, 0]).copied().unwrap_or(0.),
+            0.
+        );
+    }
+
+    #[test]
+    fn mounted_potato_cannon_transmits_signed_speed_with_reference_impact() {
+        let mut motor = BlockCell::new([0, 0, 0], "create:creative_motor", East);
+        motor.machine = Some(Box::new(Machine {
+            target: Some(-32),
+            ..Default::default()
+        }));
+        let mut cannon = BlockCell::new([1, 0, 0], "aeronautics:mounted_potato_cannon", South);
+        cannon.machine = Some(Box::new(Machine {
+            properties: vec![
+                ("axis_along_first".into(), "true".into()),
+                ("blocked".into(), "true".into()),
+                ("powered".into(), "true".into()),
+            ],
+            ..Default::default()
+        }));
+        let mut lever = BlockCell::new([1, 0, 1], "minecraft:lever", North);
+        lever.powered = true;
+        let mut blocks = [
+            motor,
+            cannon,
+            BlockCell::new([2, 0, 0], "create:shaft", East),
+            lever,
+        ];
+
+        let net = evaluate_onboard(&blocks, 64.0, 0.0);
+        assert_eq!(net.solution.speeds.get(&[2, 0, 0]), Some(&-32.0));
+        assert_eq!(net.signals.get(&[1, 0, 0]), Some(&15));
+        assert!(!net.drives.contains_key(&[1, 0, 0]));
+        let network = net.solution.network_of[&[1, 0, 0]];
+        assert_eq!(net.solution.networks[network].stress, 64.0);
+
+        blocks[1].machine.as_mut().unwrap().properties[0].1 = "false".into();
+        let disconnected = evaluate_onboard(&blocks, 64.0, 0.0);
+        assert_eq!(
+            disconnected
+                .solution
+                .speeds
+                .get(&[2, 0, 0])
+                .copied()
+                .unwrap_or(0.0),
+            0.0
+        );
+    }
 
     #[test]
     fn propulsion_follows_each_shaft_even_at_full_pilot_input() {

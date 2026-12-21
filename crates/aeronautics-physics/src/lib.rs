@@ -7,11 +7,14 @@ pub mod body;
 pub mod buoyancy;
 pub mod catalog;
 pub mod contact;
+pub mod docking;
 pub mod mass;
 pub mod math;
 pub mod onboard;
 pub mod rapier_world;
+pub mod rope;
 pub mod sensors;
+pub mod spring;
 pub mod wheels;
 
 pub use aero::{AeroResult, PilotInput, compute_propeller_rpm, step_aero};

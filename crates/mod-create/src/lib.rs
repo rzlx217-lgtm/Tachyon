@@ -25,6 +25,7 @@ pub(crate) mod recipes;
 pub(crate) mod signals;
 pub mod solid;
 pub mod sublevel;
+pub use machines::potato_cannon::fire_mounted_potato;
 pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
 pub(crate) mod util;
@@ -77,24 +78,113 @@ pub(crate) fn networks() -> MutexGuard<'static, Networks> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The swivel's rim meshes with cogs. Its rear shaft is a separate input
-/// and must never couple the world's two networks together.
-pub fn swivel_inputs(
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SwivelInputs {
+    /// A newly reported rim has no speed until the next network solve.
+    pub cog_rpm: Option<f32>,
+    /// RPM and spare stress capacity on the independent rear shaft.
+    pub shaft: Option<(f32, f32)>,
+}
+
+/// A connected world winch passes rotation through both ends of its axle.
+pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32 {
+    report_shaft(&mut networks(), dimension, pos, axis, 0.)
+}
+
+const CANNON_IMPACT: f32 = 2.;
+
+/// A stationary mounted cannon transmits rotation and costs 2 SU per RPM.
+pub fn mounted_cannon_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32 {
+    report_shaft(&mut networks(), dimension, pos, axis, CANNON_IMPACT)
+}
+
+fn report_shaft(
+    table: &mut Networks,
     dimension: &'static str,
     pos: [i32; 3],
-    face: Dir,
-) -> (f32, Option<(f32, f32)>) {
+    axis: Axis,
+    impact: f32,
+) -> f32 {
+    let kind = Kind::Shaft(axis);
+    let same = table.kind_at(dimension, pos) == Some(kind);
+    let (rpm, broken) = table.report(
+        dimension,
+        pos,
+        Node {
+            impact,
+            ..Node::passive(kind)
+        },
+    );
+    if same && !broken { rpm } else { 0.0 }
+}
+
+#[test]
+fn stationary_cannon_reads_signed_speed_and_draws_two_su_per_rpm() {
+    let dim = "test:mounted_cannon";
+    let mut table = Networks::default();
+    table.report(
+        dim,
+        [0; 3],
+        Node {
+            generated: -64.,
+            capacity: 12.,
+            ..Node::passive(Kind::Motor(Dir::East))
+        },
+    );
+    let pos = [1, 0, 0];
+    assert_eq!(
+        report_shaft(&mut table, dim, pos, Axis::X, CANNON_IMPACT),
+        0.
+    );
+    table.advance();
+    assert_eq!(
+        report_shaft(&mut table, dim, pos, Axis::X, CANNON_IMPACT),
+        -64.
+    );
+    assert_eq!(table.network_at(dim, pos).unwrap().stress, 128.);
+}
+
+#[test]
+fn winch_uses_signed_world_speed_and_never_inherits_an_old_axis() {
+    let mut table = Networks::default();
+    let dim = "test:winch";
+    let read = |table: &mut Networks, axis| report_shaft(table, dim, [1, 0, 0], axis, 0.);
+    let motor = Node {
+        generated: -64.,
+        capacity: 12.,
+        ..Node::passive(Kind::Motor(Dir::East))
+    };
+    table.report(dim, [0; 3], motor);
+    assert_eq!(read(&mut table, Axis::X), 0.);
+    table.advance();
+    assert_eq!(read(&mut table, Axis::X), -64.);
+    assert_eq!(read(&mut table, Axis::Y), 0.);
+    table.advance();
+    assert_eq!(read(&mut table, Axis::Y), 0.);
+}
+
+/// The swivel's rim meshes with cogs. Its rear shaft is a separate input
+/// and must never couple the world's two networks together.
+pub fn swivel_inputs(dimension: &'static str, pos: [i32; 3], face: Dir) -> SwivelInputs {
     report_swivel(&mut networks(), dimension, pos, face)
 }
 
-fn report_swivel(
+/// Report a swivel to a specific Create network table.
+pub fn report_swivel(
     table: &mut Networks,
     dimension: &'static str,
     pos: [i32; 3],
     face: Dir,
-) -> (f32, Option<(f32, f32)>) {
+) -> SwivelInputs {
     let rim = Kind::encased_cog(face.axis(), false, false, false);
-    let (speed, breaks) = table.report(dimension, pos, Node::passive(rim));
+    // A block replaced at the same coordinates may still have a solved speed.
+    let same_rim = table.kind_at(dimension, pos) == Some(rim);
+    let (_, breaks) = table.report(dimension, pos, Node::passive(rim));
+    let cog_rpm = if same_rim && !breaks {
+        table.speed_at(dimension, pos)
+    } else {
+        None
+    };
     let rear = [0, 1, 2].map(|i| pos[i] - face.normal()[i]);
     let shaft = table
         .kind_at(dimension, rear)
@@ -104,7 +194,26 @@ fn report_swivel(
             let net = table.network_at(dimension, rear)?;
             Some((rpm, (net.capacity - net.stress).max(0.0)))
         });
-    (if breaks { 0.0 } else { speed }, shaft)
+    SwivelInputs { cog_rpm, shaft }
+}
+
+#[test]
+fn replacing_a_motor_with_a_swivel_does_not_drive_the_new_rim() {
+    let mut table = Networks::default();
+    let dim = "test:replacement";
+    let motor = Node {
+        kind: Kind::Motor(Dir::Up),
+        generated: 64.0,
+        capacity: 10.0,
+        impact: 0.0,
+    };
+    table.report(dim, [0; 3], motor);
+    table.advance();
+    assert_eq!(table.speed_at(dim, [0; 3]), Some(64.0));
+    let read = |table: &mut Networks| report_swivel(table, dim, [0; 3], Dir::Up).cog_rpm;
+    assert_eq!(read(&mut table), None);
+    table.advance();
+    assert_eq!(read(&mut table), Some(0.0));
 }
 
 #[test]
@@ -118,14 +227,26 @@ fn swivel_keeps_rim_and_rear_independent_and_forgets_removed_sources() {
         impact: 0.0,
     };
     let read = |table: &mut Networks| report_swivel(table, dim, [0; 3], Dir::Up);
-    assert_eq!(read(&mut table), (0.0, None));
+    assert_eq!(read(&mut table), SwivelInputs::default());
     table.report(dim, [1, 0, 0], Node::passive(Kind::Cogwheel(Axis::Y)));
     table.report(dim, [1, -1, 0], motor(16.0));
     table.report(dim, [0, -1, 0], motor(32.0));
     table.advance();
-    assert_eq!(read(&mut table), (-16.0, Some((32.0, 320.0))));
+    assert_eq!(
+        read(&mut table),
+        SwivelInputs {
+            cog_rpm: Some(-16.0),
+            shaft: Some((32.0, 320.0)),
+        }
+    );
     table.advance();
-    assert_eq!(read(&mut table), (0.0, None));
+    assert_eq!(
+        read(&mut table),
+        SwivelInputs {
+            cog_rpm: Some(0.0),
+            shaft: None,
+        }
+    );
 }
 
 /// The block entity's speed in RPM, saved and sent to clients.
@@ -828,6 +949,12 @@ impl mod_api::Hooks for Mod {
         compat::events::component_types(event)
     }
 
+    fn server_started(&self, _: &mut dyn mod_api::ServerHost, _: &mut mod_api::ServerStartedEvent) {
+        // The global table is keyed by dimension and position, which repeat across saves.
+        *networks() = Networks::default();
+        machines::potato_cannon::clear_shots();
+    }
+
     fn server_tick(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::ServerTickEvent<'_>) {
         compat::events::server_tick(host, event)
     }
@@ -842,8 +969,8 @@ impl mod_api::Hooks for Mod {
     }
 
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
-        machines::sail_placement::client_tick(&*host);
-        machines::cog_placement::client_tick(&*host);
+        let sail_target = machines::sail_placement::client_tick(&*host);
+        machines::cog_placement::client_tick(&*host, sail_target);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);

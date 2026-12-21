@@ -97,6 +97,12 @@ fn is_potential_redstone_source(id: &str) -> bool {
 
 fn mechanical(id: &str) -> bool {
     id.starts_with("create:") || catalog::is_engine(id) || id.ends_with("_encased_shaft")
+        || matches!(
+            id,
+            "simulated:rope_winch"
+                | "offroad:borehead_bearing"
+                | "aeronautics:mounted_potato_cannon"
+        )
         || matches!(id, "simulated:directional_gearshift" | "simulated:analog_transmission")
 }
 
@@ -110,6 +116,7 @@ pub fn has_onboard_sources(blocks: &[BlockCell]) -> bool {
 fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     if is_potential_redstone_source(&cell.id)
         || mechanical(&cell.id)
+        || cell.id == crate::docking::CONNECTOR
         || is_redstone_wire_or_gate(&cell.id)
     {
         return true;

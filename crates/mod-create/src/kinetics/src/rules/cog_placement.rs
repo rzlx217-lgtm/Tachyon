@@ -16,7 +16,8 @@
 //! is not in the Java tree here. They were read from the code Create 6.0.10 took them from, Create's own
 //! `foundation/placement` of the `mc1.20.1/0.5.1` branch (`IPlacementHelper.java`, `PlacementOffset.java`,
 //! `PlacementHelpers.java`, `foundation/utility/ghost/GhostBlocks.java`, `GhostBlockRenderer.java`); Catnip moved
-//! those classes over, so what a 6.0.10 detail differs in, if any, is unchecked.
+//! those classes over. The HUD indicator and angular chase were checked against Catnip's `PlacementClient`,
+//! `LerpedFloat` and `AngleHelper` in the Ponder 1.0.82 jar bundled with Create 6.0.10.
 //!
 //! The flow, as Create does it:
 //! - **Use** (`on_click`): `CogwheelBlockItem.onItemUseFirst` runs first for a cogwheel item (a helper whose state
@@ -607,7 +608,8 @@ pub fn target_angle(x: f64, y: f64, behind: bool) -> f32 {
 /// One `LerpedFloat.angular().chase(target, .25f, Chaser.EXP)` step: a quarter of the way along the shortest turn.
 pub fn chase_angle(value: f32, target: f32) -> f32 {
     let mut diff = (target - value).rem_euclid(360.0);
-    if diff > 180.0 {
+    // Catnip's `AngleHelper.getShortestAngleDiff` returns a turn in [-180, 180).
+    if diff >= 180.0 {
         diff -= 360.0;
     }
     if diff.abs() < 1e-3 {
@@ -1103,6 +1105,8 @@ mod tests {
         assert!((chase_angle(350.0, 10.0) - 355.0).abs() < 1e-4);
         // And back the other way.
         assert!((chase_angle(10.0, 350.0) - 5.0).abs() < 1e-4);
+        // A half turn from up to down starts towards the left.
+        assert_eq!(chase_angle(0.0, 180.0), 315.0);
         // Close enough snaps.
         assert_eq!(chase_angle(90.0, 90.0), 90.0);
     }

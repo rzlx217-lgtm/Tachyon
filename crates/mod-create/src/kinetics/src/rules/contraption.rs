@@ -1053,6 +1053,25 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
         return crate::rules::chassis::rotate(state, axis, quarters);
     }
     let mut out = state.clone();
+    // Holders and boreheads have two independent axes. Rotate both, including on roll
+    // and pitch, then express the new shaft relative to the new mounting face.
+    if matches!(
+        state.name.as_str(),
+        "simulated:rope_winch"
+            | "simulated:rope_connector"
+            | "offroad:borehead_bearing"
+            | "offroad:rockcutting_wheel"
+            | "aeronautics:mounted_potato_cannon"
+    ) && let Some(face) = state.dir("facing")
+    {
+        let shaft = crate::rules::gauges::rotation_axis(face, state.flag("axis_along_first"));
+        let turned = rotate_dir(face, axis, quarters);
+        let axle = rotate_dir(axis_positive(shaft), axis, quarters).axis();
+        let along = crate::rules::gauges::rotation_axis(turned, true) == axle;
+        out.set("facing", turned.name());
+        out.set("axis_along_first", if along { "true" } else { "false" });
+        return out;
+    }
     // Create's own `TransformableBlock`s: the directional axis blocks flip `axis_along_first` on
     // a quarter turn (`DirectionalAxisKineticBlock.rotate`).
     if axis == Axis::Y {
@@ -1482,6 +1501,51 @@ mod tests {
         assert_eq!(Transform::from_angle([0; 3], Axis::Y, 44.0).quarters, 0);
         assert_eq!(Transform::from_angle([0; 3], Axis::Y, 135.0).quarters, 2);
         assert_eq!(Transform::from_angle([0; 3], Axis::Y, 359.0).quarters, 0);
+    }
+
+    #[test]
+    fn borehead_and_cutters_keep_the_same_axle_after_a_roll() {
+        for id in ["offroad:borehead_bearing", "offroad:rockcutting_wheel"] {
+            let text = format!("{id}[axis_along_first=true,facing=south]");
+            let head = State::parse(&text);
+            let rolled = rotate_state(&head, Axis::Z, 1);
+            assert_eq!(rolled.get("facing"), Some("south"));
+            assert_eq!(rolled.get("axis_along_first"), Some("false"));
+            assert_eq!(rotate_state(&rolled, Axis::Z, -1), head);
+        }
+    }
+
+    #[test]
+    fn mounted_potato_cannon_keeps_its_mount_shaft_and_state_on_landing() {
+        let cannon = State::parse(
+            "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=true]",
+        );
+        let rolled = rotate_state(&cannon, Axis::Z, 1);
+        assert_eq!(rolled.get("facing"), Some("south"));
+        assert_eq!(rolled.get("axis_along_first"), Some("false"));
+        assert_eq!(rolled.get("blocked"), Some("true"));
+        assert_eq!(rolled.get("powered"), Some("true"));
+        assert_eq!(rotate_state(&rolled, Axis::Z, -1), cannon);
+
+        let pitched = rotate_state(&cannon, Axis::X, 1);
+        assert_eq!(pitched.get("facing"), Some("down"));
+        assert_eq!(pitched.get("axis_along_first"), Some("true"));
+        assert_eq!(rotate_state(&pitched, Axis::X, -1), cannon);
+    }
+
+    #[test]
+    fn rope_mount_and_shaft_follow_pitch_and_roll_on_landing() {
+        // An east-facing winch keeps its facing on roll about X, but its Y shaft becomes Z.
+        let winch = State::parse("simulated:rope_winch[axis_along_first=true,facing=east]");
+        let rolled = rotate_state(&winch, Axis::X, 1);
+        assert_eq!(rolled.get("facing"), Some("east"));
+        assert_eq!(rolled.get("axis_along_first"), Some("false"));
+        // Pitching around Z takes the west-facing connector to the floor-facing orientation.
+        // Its Z axle now occupies the second axis perpendicular to the mount.
+        let eye = State::parse("simulated:rope_connector[axis_along_first=false,facing=west]");
+        let pitched = rotate_state(&eye, Axis::Z, 1);
+        assert_eq!(pitched.get("facing"), Some("down"));
+        assert_eq!(pitched.get("axis_along_first"), Some("false"));
     }
 
     #[test]

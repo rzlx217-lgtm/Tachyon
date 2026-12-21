@@ -580,12 +580,13 @@ fn player_pass(dimension: Option<&str>, player: &mut LocalPlayer, allowed: &mut 
 }
 
 #[cfg(test)]
+pub(crate) static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::net::{RenderBlock, encode_role};
     use aeronautics_physics::{BlockRole, Facing, IDENTITY_QUAT, StepTelemetry};
-
-    static SOLID_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn only_the_assigned_pilot_attaches_to_a_real_station() {

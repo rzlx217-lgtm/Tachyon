@@ -1,14 +1,35 @@
 //! The typed submission surface; renderer storage is never exposed to mods.
 use super::Game;
 use super::mods;
+use crate::game::api_values::TryIntoEngine;
 use glam::{DVec3, Mat4, Vec3};
 use horizon_client::mesher::Vertex;
 use horizon_client::screen_effects::{CameraQuads, sampling};
 use horizon_client::world_geometry::{self, ModelBatch, WorldGeometry};
 use mod_api::{
-    DrawError, InstanceError, ModelInstance, ModelRef, PipelineDrawError, PipelineQuad,
-    RenderLevelStage, RenderPipelineRef, WorldDrawUsage, WorldLine, WorldQuad,
+    BlockPreview, DrawError, InstanceError, ModelInstance, ModelRef, PipelineDrawError,
+    PipelineQuad, RenderLevelStage, RenderPipelineRef, WorldDrawUsage, WorldLine, WorldQuad,
 };
+
+fn preview_transform(position: [i32; 3], camera: [f64; 3], scale: f32) -> Result<Mat4, DrawError> {
+    let relative = std::array::from_fn::<_, 3, _>(|axis| {
+        (f64::from(position[axis]) - camera[axis]) as f32 + 0.5
+    });
+    if relative.iter().any(|value| !value.is_finite()) {
+        return Err(DrawError::NonFinite);
+    }
+    Ok(Mat4::from_translation(Vec3::from_array(relative))
+        * Mat4::from_scale(Vec3::splat(scale))
+        * Mat4::from_translation(Vec3::splat(-0.5)))
+}
+
+fn apply_preview_alpha(vertices: &mut [Vertex], alpha: f32) {
+    let alpha = (alpha * 255.0).round() as u32;
+    for vertex in vertices {
+        let face_alpha = vertex.color >> 24;
+        vertex.color = vertex.color & 0x00FF_FFFF | (face_alpha * alpha / 255) << 24;
+    }
+}
 
 impl Game<'_> {
     /// A camera-space quad in solid `argb`, of the atlas's white texel.
@@ -112,6 +133,99 @@ impl Game<'_> {
     ) -> Result<(), DrawError> {
         draw.quads(quads)
     }
+    /// Bake every block preview before appending any of them. This keeps combined models such
+    /// as Create's sail frame and canvas atomic and preserves the active blockstate transforms.
+    pub(super) fn native_world_draw_block_previews(
+        &self,
+        draw: &mut WorldGeometry,
+        previews: &[BlockPreview],
+    ) -> Result<(), DrawError> {
+        if previews.is_empty() {
+            return Ok(());
+        }
+        let available = draw
+            .usage()
+            .quad_capacity
+            .saturating_sub(draw.usage().quads) as usize;
+        if previews.len() > available {
+            return Err(DrawError::CapacityExceeded);
+        }
+
+        let mut resolved = Vec::with_capacity(previews.len());
+        let mut quad_count = 0usize;
+        for preview in previews {
+            if !preview.scale.is_finite() || preview.scale <= 0.0 {
+                return Err(DrawError::InvalidScale);
+            }
+            if !preview.alpha.is_finite() || !(0.0..=1.0).contains(&preview.alpha) {
+                return Err(DrawError::InvalidAlpha);
+            }
+            let state = preview
+                .state
+                .try_into_engine(&())
+                .map_err(|_| DrawError::ModelUnavailable)?;
+            let block_pos = horizon_core::position::BlockPos::new(
+                preview.position[0],
+                preview.position[1],
+                preview.position[2],
+            );
+            let seed = horizon_core::random::position_seed(block_pos);
+            let models = self
+                .pack
+                .render
+                .model_catalog
+                .collect_seeded(state, seed)
+                .map_err(|_| DrawError::ModelUnavailable)?;
+            let mut faces = 0usize;
+            for (_, model) in &models {
+                for face in &model.faces {
+                    let available = self
+                        .pack
+                        .layer_names
+                        .get(&face.layer)
+                        .is_some_and(|name| self.gui.atlas.sprites.contains_key(name));
+                    if !available {
+                        return Err(DrawError::ModelUnavailable);
+                    }
+                    faces = faces.checked_add(1).ok_or(DrawError::CapacityExceeded)?;
+                }
+            }
+            if faces == 0 {
+                return Err(DrawError::ModelUnavailable);
+            }
+            quad_count = quad_count
+                .checked_add(faces)
+                .ok_or(DrawError::CapacityExceeded)?;
+            if quad_count > available {
+                return Err(DrawError::CapacityExceeded);
+            }
+            let transform = preview_transform(preview.position, draw.camera(), preview.scale)?;
+            resolved.push((state, seed, transform, preview.alpha, faces));
+        }
+
+        let mut vertices = Vec::with_capacity(quad_count * 4);
+        for (state, seed, transform, alpha, expected_faces) in resolved {
+            let start = vertices.len();
+            self.block_model_vertices(state, seed, transform, 0, false, &mut vertices);
+            if vertices.len() - start != expected_faces * 4 {
+                return Err(DrawError::ModelUnavailable);
+            }
+            if (vertices.len() - start) / 4 * 4 != vertices.len() - start
+                || vertices[start..].iter().any(|vertex| {
+                    vertex
+                        .pos
+                        .iter()
+                        .chain(vertex.uv.iter())
+                        .any(|value| !value.is_finite())
+                })
+            {
+                return Err(DrawError::NonFinite);
+            }
+            apply_preview_alpha(&mut vertices[start..], alpha);
+        }
+        draw.push_raw_quads_atomic(false, &vertices)
+    }
+
     /// Submit quads drawn by a mod pipeline atomically: the handle is checked against the
     /// published pipelines once, then the batch is validated and queued or refused whole.
     pub(super) fn native_world_draw_pipeline_quads(
@@ -1276,5 +1390,47 @@ mod tests {
             assert_eq!(entities.len(), 4);
             assert_eq!(game.prepared_model_draws.borrow()[0].cpu_vertices, 4);
         });
+    }
+}
+
+#[cfg(test)]
+mod block_preview_tests {
+    use super::*;
+
+    #[test]
+    fn block_preview_transform_scales_around_the_block_centre_camera_relative() {
+        let matrix = preview_transform(
+            [31_000_000, 70, -31_000_000],
+            [30_999_999.75, 68.5, -31_000_001.0],
+            0.85,
+        )
+        .unwrap();
+        let centre = matrix.transform_point3(Vec3::splat(0.5));
+        let expected_centre = Vec3::new(0.75, 2.0, 1.5);
+        assert!((centre - expected_centre).length() < 1.0e-6);
+        let corner = matrix.transform_point3(Vec3::ZERO);
+        let expected_corner = Vec3::new(0.325, 1.575, 1.075);
+        assert!((corner - expected_corner).length() < 1.0e-6);
+        assert_eq!(
+            preview_transform([0; 3], [f64::NAN, 0.0, 0.0], 1.0),
+            Err(DrawError::NonFinite)
+        );
+    }
+
+    #[test]
+    fn block_preview_alpha_multiplies_tinted_and_untinted_face_alpha() {
+        let mut vertices = [
+            Vertex {
+                color: 0x80AA_BBCC,
+                ..<Vertex as bytemuck::Zeroable>::zeroed()
+            },
+            Vertex {
+                color: 0xFF11_2233,
+                ..<Vertex as bytemuck::Zeroable>::zeroed()
+            },
+        ];
+        apply_preview_alpha(&mut vertices, 0.5);
+        assert_eq!(vertices[0].color, 0x40AA_BBCC);
+        assert_eq!(vertices[1].color, 0x8011_2233);
     }
 }

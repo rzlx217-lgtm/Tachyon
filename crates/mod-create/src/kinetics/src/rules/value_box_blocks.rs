@@ -14,6 +14,8 @@ use super::value_box::{Props, Slot, Vec3};
 use super::value_box_board::Behaviour;
 use crate::Dir;
 
+pub mod swivel;
+
 /// What a filter slot filters (`FilteringBehaviour.forRecipes`, `forFluids`): its label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterKind {
@@ -53,7 +55,8 @@ pub enum Kind {
 #[derive(Clone, Copy)]
 pub struct BoxDef {
     /// `ValueSettingsBehaviour.netId`: 0 for a scroll value or option, 1 for a filter. Says which of a block's
-    /// boxes a message is about.
+    /// boxes a message is about. The state-backed swivel uses 2 so a stale edit cannot
+    /// change an RPM box that replaced it or vice versa.
     pub net_id: u8,
     pub slot: Slot,
     pub kind: Kind,
@@ -226,6 +229,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:brass_tunnel" => &BRASS_TUNNEL,
         "create:mechanical_saw" => &SAW,
         "create:creative_motor" => &MOTOR,
+        swivel::BLOCK => &swivel::PANEL,
         "create:rotation_speed_controller" => &SPEED_CONTROLLER,
         "create:mechanical_arm" => &ARM,
         "create:cart_assembler" => &CART_ASSEMBLER,
@@ -265,6 +269,9 @@ pub fn is_replaceable(block: &str) -> bool {
 /// The value a box starts with before anything is saved: `ScrollValueBehaviour`'s `value` (0 unless the block
 /// sets it).
 pub fn default_value(def: &BoxDef) -> i32 {
+    if def.slot == Slot::Swivel {
+        return 1; // locked_default
+    }
     match def.kind {
         Kind::Value { behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. }, .. } => {
             default

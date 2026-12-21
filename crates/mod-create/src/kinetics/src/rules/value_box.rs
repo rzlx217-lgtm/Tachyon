@@ -164,6 +164,8 @@ pub enum Slot {
     Saw,
     /// `DeployerFilterSlot`.
     Deployer,
+    /// `SwivelBearingBlockEntity.SelectionModeValueBox` on the fixed base.
+    Swivel,
     /// `CreativeMotorBlockEntity.MotorValueBox`.
     Motor,
     /// `SpeedControllerBlockEntity.ControllerValueBoxTransform`.
@@ -215,6 +217,7 @@ impl Slot {
         match self {
             // `SmartPipeFilterSlot.getScale`: `super.getScale() * 1.02f`.
             Slot::SmartPipe => SCALE * 1.02,
+            Slot::Swivel => 0.35,
             _ => SCALE,
         }
     }
@@ -241,6 +244,7 @@ impl Slot {
     pub fn side_active(self, p: &Props, side: Dir) -> bool {
         match self {
             Slot::SmartChute => is_horizontal(side),
+            Slot::Swivel => p.dir("facing").is_some_and(|f| f.axis() != side.axis()),
             Slot::Funnel => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -355,6 +359,11 @@ impl Slot {
                     at[1] - n[1] / 16.0,
                     at[2] - n[2] / 16.0,
                 ])
+            }
+            Slot::Swivel => {
+                let at = sided_offset(voxel_space(8.0, 8.0, 15.75), side);
+                let n = normal(p.dir("facing")?);
+                Some([0, 1, 2].map(|i| at[i] - n[i] * 5.0 / 16.0))
             }
             Slot::SpeedController => Some(sided_offset(voxel_space(8.0, 11.0, 15.5), side)),
             // `getSouthLocation`: `voxelSpace(8, 7, 17.5)`, half a block out of the face.

@@ -4,11 +4,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use create_kinetics::{
     Axis, Dir,
-    rules::{cog_placement as ghost, deployer, funnel},
+    rules::{cog_placement as ghost, deployer, funnel, windmill},
 };
 use mod_api::{
-    BlockPart, BlockState, ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, Identifier,
-    LevelHost, PipelineBlend, PipelineQuad, PipelineTexture, Registrar, RenderPipeline,
+    BlockMetadata, BlockPart, BlockState, ClientHost, CrosshairTarget, EquipmentSlot,
+    HostBlockStates, Identifier, InteractionResult, LevelHost, PipelineBlend, PipelineQuad,
+    PipelineTexture, Registrar, RenderPipeline, RightClickBlockEvent, ServerHost,
     StateForPlacementEvent, SubmitCustomGeometryEvent, WorldDepth,
 };
 
@@ -95,8 +96,33 @@ fn destination(pos: [i32; 3], face: Dir, replaceable: bool) -> Option<[i32; 3]> 
 }
 
 fn sail_color(item: &str) -> Option<&'static str> {
-    let color = item.strip_prefix("simulated:")?.strip_suffix("_symmetric_sail")?;
+    let color = item
+        .strip_prefix("simulated:")?
+        .strip_suffix("_symmetric_sail")?;
     SAIL_COLORS.iter().copied().find(|known| *known == color)
+}
+
+fn axis_normal(axis: Axis) -> Dir {
+    match axis {
+        Axis::X => Dir::East,
+        Axis::Y => Dir::Up,
+        Axis::Z => Dir::South,
+    }
+}
+
+/// The Create sail helper picks the nearest replaceable neighbour on the sail's own plane.
+fn sail_row_target(
+    axis: Axis,
+    pos: [i32; 3],
+    hit: [f64; 3],
+    replaceable: &dyn Fn([i32; 3]) -> bool,
+) -> Option<[i32; 3]> {
+    let from_centre = [
+        hit[0] - f64::from(pos[0]) - 0.5,
+        hit[1] - f64::from(pos[1]) - 0.5,
+        hit[2] - f64::from(pos[2]) - 0.5,
+    ];
+    windmill::row_offset(axis_normal(axis), pos, from_centre, replaceable).map(|(target, _)| target)
 }
 
 fn side_pipeline_id(color: &str) -> String {
@@ -157,15 +183,17 @@ fn sail_preview_quads(
     let (mut sides, mut canvas) = (Vec::with_capacity(4), Vec::with_capacity(2));
     for (face, selectors) in FACE_CORNERS.into_iter().enumerate() {
         let is_canvas = face < 2;
-        let uv_bounds = if is_canvas { [0.0, 0.0, 16.0, 16.0] } else { [0.0, 0.0, 16.0, 4.0] };
+        let uv_bounds = if is_canvas {
+            [0.0, 0.0, 16.0, 16.0]
+        } else {
+            [0.0, 0.0, 16.0, 4.0]
+        };
         // The model rotates only the up face's canvas UVs by 180 degrees.
         let uv_rotation = usize::from(face == 1) * 2;
         let corners = selectors.map(|selector| {
             let point = std::array::from_fn(|i| bounds[i + usize::from(selector[i]) * 3]);
             let point = sail_model_point(axis, point).map(|value| value / 16.0);
-            std::array::from_fn(|i| {
-                origin[i] + 0.5 + (point[i] - 0.5) * ghost::GHOST_SCALE
-            })
+            std::array::from_fn(|i| origin[i] + 0.5 + (point[i] - 0.5) * ghost::GHOST_SCALE)
         });
         let uv = std::array::from_fn(|index| {
             let corner = (index + uv_rotation) % 4;
@@ -185,30 +213,201 @@ fn sail_preview_quads(
 }
 
 fn find_sail_target(host: &dyn ClientHost) -> Option<SailTarget> {
-    let player = host.local_player()?;
-    let stack = host.living(player.entity())?.equipment(host, EquipmentSlot::MainHand)?;
-    let color = sail_color(&stack.item().id(host))?;
+    let entity = host.camera_entity()?;
+    let living = host.living(entity)?;
     let Some(CrosshairTarget::Block { pos, state, hit }) = host.crosshair_target() else {
         return None;
     };
-    let face = Dir::from_normal(hit.face)?;
-    let [yaw, pitch] = player.entity().rotation(host)?;
-    let replaceable = host.block_states().replaceable(state)?;
-    let target = destination([pos.x, pos.y, pos.z], face, replaceable)?;
-    if !replaceable
-        && !host
-            .level(host.dimension())
-            .and_then(|level| level.block_state(host, target))
+    let clicked = [pos.x, pos.y, pos.z];
+    let helper_axis = if !entity.is_shift_key_down(host).unwrap_or(false)
+        && sail_color(&state.block().id(host)).is_some()
+    {
+        let metadata = host.block_states();
+        Some(
+            state
+                .property(&metadata, "axis")
+                .ok()
+                .flatten()
+                .and_then(Axis::from_name)?,
+        )
+    } else {
+        None
+    };
+    let [yaw, pitch] = entity.rotation(host)?;
+    let level = host.level(host.dimension())?;
+
+    for slot in [EquipmentSlot::MainHand, EquipmentSlot::OffHand] {
+        let Some(stack) = living.equipment(host, slot) else {
+            continue;
+        };
+        let Some(color) = sail_color(&stack.item().id(host)) else {
+            continue;
+        };
+        let target = if let Some(axis) = helper_axis {
+            sail_row_target(axis, clicked, hit.point, &|candidate| {
+                level
+                    .block_state(host, candidate)
+                    .and_then(|state| host.block_states().replaceable(state))
+                    .unwrap_or(false)
+            })
+        } else {
+            let face = Dir::from_normal(hit.face)?;
+            let replaceable = host.block_states().replaceable(state)?;
+            let target = destination(clicked, face, replaceable)?;
+            (replaceable
+                || level
+                    .block_state(host, target)
+                    .and_then(|state| host.block_states().replaceable(state))
+                    .unwrap_or(false))
+            .then_some(target)
+        };
+        if let Some(pos) = target {
+            return Some(SailTarget {
+                pos,
+                axis: helper_axis.unwrap_or_else(|| sail_normal(yaw, pitch).axis()),
+                color,
+            });
+        }
+    }
+    None
+}
+
+/// Handles Create's sail-row click on both sides, including its consume-on-failed-offset result.
+pub(crate) fn right_click_sail_client(
+    host: &dyn ClientHost,
+    event: &mut RightClickBlockEvent<'_>,
+) -> mod_api::Flow {
+    let Some(stack) = event.click.stack else {
+        return mod_api::Flow::Continue;
+    };
+    if sail_color(&stack.item().id(host)).is_none() {
+        return mod_api::Flow::Continue;
+    }
+    let Some(entity) = host.camera_entity() else {
+        return mod_api::Flow::Continue;
+    };
+    if entity.is_shift_key_down(host).unwrap_or(false) {
+        return mod_api::Flow::Continue;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return mod_api::Flow::Continue;
+    };
+    let Some(state) = level.block_state(host, event.click.pos) else {
+        return mod_api::Flow::Continue;
+    };
+    if sail_color(&state.block().id(host)).is_none() {
+        return mod_api::Flow::Continue;
+    }
+    let metadata = host.block_states();
+    if state
+        .property(&metadata, "axis")
+        .ok()
+        .flatten()
+        .and_then(Axis::from_name)
+        .is_none()
+    {
+        return mod_api::Flow::Continue;
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    mod_api::Flow::Cancel
+}
+
+pub(crate) fn right_click_sail_server(
+    host: &mut dyn ServerHost,
+    event: &mut RightClickBlockEvent<'_>,
+) -> mod_api::Flow {
+    let click = event.click;
+    let Some(stack) = click.stack else {
+        return mod_api::Flow::Continue;
+    };
+    let item = stack.item().id(host);
+    if sail_color(&item).is_none() {
+        return mod_api::Flow::Continue;
+    }
+    let Some(player) = host.player(click.player) else {
+        return mod_api::Flow::Continue;
+    };
+    if matches!(
+        player.game_mode(&*host),
+        Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)
+    ) || player.is_secondary_use_active(&*host).unwrap_or(false)
+    {
+        return mod_api::Flow::Continue;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return mod_api::Flow::Continue;
+    };
+    let Some(clicked_state) = level.block_state(&*host, click.pos) else {
+        return mod_api::Flow::Continue;
+    };
+    if sail_color(&clicked_state.block().id(&*host)).is_none() {
+        return mod_api::Flow::Continue;
+    }
+    let metadata = host.block_states();
+    let Some(axis) = clicked_state
+        .property(&metadata, "axis")
+        .ok()
+        .flatten()
+        .and_then(Axis::from_name)
+    else {
+        return mod_api::Flow::Continue;
+    };
+    let target = sail_row_target(axis, click.pos, click.hit.point, &|candidate| {
+        level
+            .block_state(&*host, candidate)
             .and_then(|state| host.block_states().replaceable(state))
             .unwrap_or(false)
-    {
-        return None;
+    });
+
+    *event.cancellation_result = InteractionResult::Success;
+    if let Some(target) = target {
+        let state = {
+            let Some(default) = host.block_state_id(&item) else {
+                return mod_api::Flow::Cancel;
+            };
+            let metadata = host.block_states();
+            metadata
+                .with(
+                    mod_api::BlockStateRecord::from(&default),
+                    "axis",
+                    axis.name(),
+                )
+                .ok()
+                .map(BlockState::from)
+        };
+        if let Some(state) = state
+            && player.place_block(host, level, target, state, true).is_ok()
+        {
+            if let Some(sound) = host.block_states().sound(state) {
+                let at = [
+                    f64::from(target[0]) + 0.5,
+                    f64::from(target[1]) + 0.5,
+                    f64::from(target[2]) + 0.5,
+                ];
+                level.play_sound(
+                    host,
+                    &sound.place,
+                    at,
+                    mod_api::SoundSource::Blocks,
+                    (sound.volume + 1.0) / 2.0,
+                    sound.pitch * 0.8,
+                );
+            }
+            if player.game_mode(&*host) != Some(mod_api::GameMode::Creative) {
+                let slot = match click.hand {
+                    mod_api::Hand::Main => EquipmentSlot::MainHand,
+                    mod_api::Hand::Off => EquipmentSlot::OffHand,
+                };
+                if let Some(living) = host.living(player.entity()) {
+                    let rest = living
+                        .equipment(&*host, slot)
+                        .and_then(|held| held.shrink(1));
+                    let _ = living.set_equipment(host, slot, rest);
+                }
+            }
+        }
     }
-    Some(SailTarget {
-        pos: target,
-        axis: sail_normal(yaw, pitch).axis(),
-        color,
-    })
+    mod_api::Flow::Cancel
 }
 
 pub(crate) fn client_tick(host: &dyn ClientHost) {
@@ -226,12 +425,12 @@ pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<
         };
         (target, shown.animation_tick)
     };
-    let side_id = Identifier::parse(&side_pipeline_id(target.color)).expect("static sail pipeline id");
+    let side_id =
+        Identifier::parse(&side_pipeline_id(target.color)).expect("static sail pipeline id");
     let canvas_id = Identifier::parse(SAIL_CANVAS_PIPELINE).expect("static sail pipeline id");
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
-    let alpha = ghost::breathing_alpha(millis)
-        * ghost::GHOST_ALPHA
-        * ghost::current_alpha(animation_tick);
+    let alpha =
+        ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
     let argb = ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF;
     let (side_quads, canvas_quads) = sail_preview_quads(target.pos, target.axis, argb);
     if let Ok(pipeline) = host.render_assets().render_pipeline(&side_id) {
@@ -259,6 +458,10 @@ impl Mount {
         match self {
             Self::Sail => set("axis", sail_normal(yaw, pitch).axis().name()),
             Self::Axis => set("axis", face.axis().name()),
+            Self::Facing if id == aeronautics_physics::docking::CONNECTOR => {
+                let look = funnel::nearest_looking(yaw, pitch)[0];
+                set("facing", orient(look.opposite()).name());
+            }
             Self::Facing => set("facing", orient(face).name()),
             Self::HorizontalAxis => {
                 let axis = if face.axis() == Axis::Y {
@@ -270,6 +473,17 @@ impl Mount {
                 if id == "aeronautics:smart_propeller" {
                     set("ceiling", if ceiling { "true" } else { "false" });
                 }
+            }
+            Self::DirectionalAxis if crate::rope::holder(id) => {
+                set("facing", face.name());
+                set(
+                    "axis_along_first",
+                    if horizontal.axis() == Axis::X {
+                        "false"
+                    } else {
+                        "true"
+                    },
+                );
             }
             Self::DirectionalAxis => {
                 let (dir, first) =
@@ -339,6 +553,37 @@ impl BlockPart for Mount {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn docking_connector_faces_the_player_unless_sneaking() {
+        let id = aeronautics_physics::docking::CONNECTOR;
+        for (pitch, sneak, expected) in [
+            (0., false, "north"),
+            (0., true, "south"),
+            (85., false, "up"),
+            (-85., false, "down"),
+        ] {
+            let mut facing = String::new();
+            Mount::Facing.properties(id, Dir::West, 0., pitch, false, sneak, |k, v| {
+                if k == "facing" {
+                    facing = v.to_owned();
+                }
+            });
+            assert_eq!(facing, expected);
+        }
+    }
+
+    #[test]
+    fn rope_holders_mount_to_the_clicked_face_and_use_horizontal_yaw_for_the_axle() {
+        for id in [crate::rope::WINCH, crate::rope::CONNECTOR] {
+            let wall = placed(Mount::DirectionalAxis, id, Dir::West, 0., true);
+            assert_eq!(wall["facing"], "west");
+            assert_eq!(wall["axis_along_first"], "true");
+            let ceiling = placed(Mount::DirectionalAxis, id, Dir::Down, 90., false);
+            assert_eq!(ceiling["facing"], "down");
+            assert_eq!(ceiling["axis_along_first"], "false");
+        }
+    }
 
     fn placed(kind: Mount, id: &str, side: Dir, yaw: f32, sneak: bool) -> BTreeMap<String, String> {
         let mut state = BTreeMap::from([

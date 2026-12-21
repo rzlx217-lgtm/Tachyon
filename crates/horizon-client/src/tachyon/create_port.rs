@@ -424,6 +424,11 @@ pub fn refresh(dir: &Path, jar: Option<&Path>) {
         .join(horizon_client::tachyon_native_mods::CREATE_HORIZON_STAMP)
         .is_file()
     {
+        if let Some(jar) = jar.filter(|j| j.is_file())
+            && let Err(e) = create_horizon_stage::refresh_indicator(dir, jar)
+        {
+            log::warn!("Tachyon: Create placement indicator unavailable: {e}");
+        }
         return;
     }
     if let Some(jar) = jar.filter(|j| j.is_file())

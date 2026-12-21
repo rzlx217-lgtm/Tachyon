@@ -1,8 +1,14 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
+mod borehead;
+pub(crate) mod cannon;
+pub(crate) mod dock;
 pub(crate) mod nameplate;
 mod pilot;
+mod plunger;
+mod rope;
 mod smart;
+mod spring;
 mod sublevel;
 pub(crate) mod swivel;
 
@@ -40,7 +46,7 @@ const USAGES: [(&str, u8); 5] = [
     ("aero pilot", 0),
     ("aero status", 0),
 ];
-const MAX_BLOCKS: usize = 2048;
+pub(crate) const MAX_BLOCKS: usize = 2048;
 
 #[derive(Clone, Debug)]
 struct StaffGrab {
@@ -59,6 +65,8 @@ struct ActiveVessel {
     bearing: Option<swivel::Mount>,
     #[serde(skip)]
     bearing_drive: Option<aeronautics_physics::SwivelDrive>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    boreheads: std::collections::BTreeMap<usize, borehead::Drive>,
     cargo: Vec<CargoBlock>,
     glue: Vec<[Pos; 2]>,
     #[serde(default)]
@@ -80,6 +88,8 @@ struct ActiveVessel {
     #[serde(skip)]
     pending_ang_impulse: Vec3,
     #[serde(skip)]
+    recoil: cannon::Recoil,
+    #[serde(skip)]
     last_broadcast_pos: Vec3,
     #[serde(skip)]
     last_broadcast_ori: Quat,
@@ -94,7 +104,7 @@ struct ActiveVessel {
 impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
-        VesselDrive {
+        let mut drive = VesselDrive {
             swivel: self.bearing_drive,
             input: if self.seated() {
                 self.last_input
@@ -104,7 +114,9 @@ impl ActiveVessel {
             grab,
             impulse_linear: std::mem::take(&mut self.pending_impulse),
             impulse_angular: std::mem::take(&mut self.pending_ang_impulse),
-        }
+        };
+        self.recoil.apply(&self.body, &mut drive);
+        drive
     }
 
     fn has_valid_cargo(&self) -> bool {
@@ -128,6 +140,7 @@ impl ActiveVessel {
                 block.state = Some(cargo.state.clone());
             }
         }
+        dock::append_heads(&mut snap);
         if let Some(mount) = self.bearing {
             snap.blocks.push(mount.link());
         }
@@ -198,9 +211,46 @@ struct State {
     burner_heat: HashMap<(String, Pos), u8>,
     #[serde(default, with = "position_map", skip_serializing_if = "HashMap::is_empty")]
     landed_names: HashMap<(String, Pos), String>,
+    #[serde(
+        default,
+        deserialize_with = "spring::read_links",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    springs: Vec<spring::Link>,
+    #[serde(
+        default,
+        deserialize_with = "rope::read_links",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    ropes: Vec<crate::rope::Link>,
+    #[serde(
+        default,
+        deserialize_with = "plunger::read_pairs",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    plungers: Vec<plunger::Pair>,
+    #[serde(skip)]
+    next_plunger: u64,
+    #[serde(skip)]
+    plunger_cooldown: HashMap<u128, i64>,
+    #[serde(skip)]
+    rope_start: HashMap<u128, crate::rope::Start>,
+    #[serde(skip)]
+    spring_start: HashMap<u128, spring::Start>,
     /// True after manual detachment until the cog comes to rest.
     #[serde(default, with = "position_map", skip_serializing_if = "HashMap::is_empty")]
     bearings: HashMap<(String, Pos), bool>,
+    // Index stationary bases and extension cells independently across chunk borders.
+    #[serde(
+        default,
+        with = "position_map",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    docks: HashMap<(String, Pos), dock::Part>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    dock_locks: HashMap<String, aeronautics_physics::docking::Locks>,
+    #[serde(skip)]
+    dock_outputs: HashMap<(String, Pos), u8>,
     #[serde(skip)]
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
@@ -247,12 +297,15 @@ pub(crate) fn load(host: &dyn ServerHost) {
                     saved.bearings.insert((v.dimension.clone(), mount.base), false);
                     v.bearing_drive = Some(mount.drive(0.0, false, None));
                 }
-                if sublevel::restore(&mut v.body, &v.cargo).is_err() {
+                if sublevel::restore(&mut v.body, &mut v.cargo).is_err() {
                     log::error!("Aeronautics: invalid machine data in vessel {}, saves disabled", v.body.id);
                     return;
                 }
                 v.body.ensure_caches();
             }
+            spring::validate_save(&mut saved);
+            rope::validate_save(&mut saved);
+            plunger::validate_save(&mut saved);
             saved.loaded = true;
             *s = saved;
         }
@@ -352,16 +405,23 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
             send_to_player(host, player_uuid, &ServerMsg::VesselName { vessel_id, name });
         }
     }
+    spring::login(host, player_uuid);
+    rope::login(host, player_uuid);
+    plunger::login(host, player_uuid);
 }
 
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
+    plunger::release(host, player_uuid);
     let mut stale_typewriter: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
     let updated = {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
+        s.spring_start.remove(&player_uuid);
+        s.rope_start.remove(&player_uuid);
         s.smart.remove(&player_uuid);
         s.glue_release.remove(&player_uuid);
         s.last_block_click.remove(&player_uuid);
+        s.plunger_cooldown.remove(&player_uuid);
         s.viewers.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
         for v in s.vessels.values_mut() {
@@ -520,7 +580,9 @@ fn assemble(
         let Some(state) = level.block_state(&*host, pos) else { missing.set(true); return None };
         let Some(text) = host.block_state_string(state) else { missing.set(true); return None };
         let (block_id, facing, powered, variant) = parse_state_props(&text);
-        if block_id.is_empty() || matches!(block_id.as_str(), swivel::BASE | swivel::LINK) {
+        if block_id.is_empty()
+            || matches!(block_id.as_str(), swivel::BASE | swivel::LINK | dock::HEAD)
+        {
             return None;
         }
         let key = (dimension.to_owned(), pos);
@@ -549,12 +611,30 @@ fn assemble(
         })
     };
 
-    let sticky = |pos, face| level.block_state(&*host, pos).and_then(|s| host.block_state_string(s))
-        .filter(|s| s.starts_with("create:") && s.contains("chassis"))
-        .map(|s| CreateState::parse(&s)).is_some_and(|s| chassis::is_chassis(&s.name) && chassis::is_sticky(&s, face));
+    let attached = |pos, face: Dir| {
+        let Some(text) = level
+            .block_state(&*host, pos)
+            .and_then(|s| host.block_state_string(s))
+        else {
+            return false;
+        };
+        let id = text.split('[').next().unwrap_or_default();
+        if crate::rope::holder(id) {
+            // Carry the mounting block in either traversal direction, never the rope span.
+            return CreateState::parse(&text).get("facing") == Some(face.opposite().name());
+        }
+        chassis::is_chassis(id) && chassis::is_sticky(&CreateState::parse(&text), face)
+    };
+    let attachments = spring::attachments(host, level, &next.springs, dimension);
     let connected = |a: Pos, b: Pos| {
+        if attachments.contains(&(a, b)) {
+            return true;
+        }
         let dir = Dir::from_normal([0,1,2].map(|i| b[i]-a[i])).expect("six-neighbour traversal");
-        glue.glued(a,dir) || create_glue.glued(a,dir) || sticky(a,dir) || sticky(b,dir.opposite())
+        glue.glued(a, dir)
+            || create_glue.glued(a, dir)
+            || attached(a, dir)
+            || attached(b, dir.opposite())
     };
     let assembled = assemble_connected(id, origin, MAX_BLOCKS, read_block, connected);
     if missing.get() { return Err(error("unloaded")); }
@@ -576,7 +656,20 @@ fn assemble(
         let boxes = level.block_shape(&*host, before.state, pos, mod_api::BlockShapeKind::Collision).ok_or_else(|| error("unloaded"))?;
         let shape: Vec<_> = boxes.iter().filter(|b| (0..3).all(|i| b[i] < b[i+3])).map(|b| b.map(|v| v as f32)).collect();
         if shape != [[0.,0.,0.,1.,1.,1.]] { cell.shape = Some(shape); }
-        cargo.push(before.pack(host)?);
+        let mut packed = before.pack(host)?;
+        if cell.id == dock::BASE {
+            dock::lift(
+                host,
+                level,
+                dimension,
+                pos,
+                &mut packed,
+                &mut edits,
+                &mut next,
+            )?;
+            cell.powered = false;
+        }
+        cargo.push(packed);
         edits.push(Edit { pos, before, after: Cell::empty(air) });
         next.mounted_tires.remove(&(dimension.to_owned(), pos));
         next.burner_heat.remove(&(dimension.to_owned(), pos));
@@ -591,7 +684,7 @@ fn assemble(
         edits.push(mount.edit(host, level, true)?);
         next.bearings.insert((dimension.to_owned(), mount.base), false);
     }
-    sublevel::restore(&mut contraption, &cargo)?;
+    sublevel::restore(&mut contraption, &mut cargo)?;
     contraption.refresh_structure();
 
     let count = contraption.blocks.len();
@@ -631,6 +724,7 @@ fn assemble(
         body: contraption,
         bearing,
         bearing_drive: bearing.map(|mount| mount.drive(0.0, false, None)),
+        boreheads: Default::default(),
         cargo,
         glue: carried,
         super_glue,
@@ -642,6 +736,7 @@ fn assemble(
         hull: None,
         pending_impulse: [0.0; 3],
         pending_ang_impulse: [0.0; 3],
+        recoil: Default::default(),
         last_broadcast_pos: init_pos,
         last_broadcast_ori: init_ori,
         last_broadcast_prop: 0.0,
@@ -650,6 +745,9 @@ fn assemble(
     };
     let snap = vessel.snapshot(None);
     vessel.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snap)));
+    let springs = spring::lift(&mut next, dimension, &positions, &vessel.body)?;
+    let ropes = rope::lift(&mut next, dimension, &positions, &vessel.body);
+    let plungers = plunger::lift(&mut next, dimension, &positions, &vessel.body);
     next.vessels.insert(id, vessel);
     if let Err(err) = transfer::apply(host, level, &edits, |host| commit_transfer(host, &next, &create_glue, &remaining)) {
         // Removing the plates also fired their block change hook. Restore their labels on rollback.
@@ -660,6 +758,9 @@ fn assemble(
     if let Some(uuid) = pilot_uuid { release_grab(host, uuid); }
     if let Some(old) = previous { broadcast_msg(host, &ServerMsg::Snapshot(old)); }
     broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    springs.send(host);
+    ropes.send(host);
+    plungers.send(host);
     if let Some((_, name)) = plates.into_iter().next() {
         broadcast_msg(host, &ServerMsg::VesselName { vessel_id: id, name });
     }
@@ -704,7 +805,10 @@ pub(crate) fn disassemble_vessel(
         if !host.block_state_string(before.state).is_some_and(|s| matches!(s.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")) {
             return Err(Text::translate("tachyon_aeronautics.transfer.blocked", pos.iter().map(|v| Text::literal(v.to_string())).collect()));
         }
-        let after = cargo.unpack(host, &transform)?;
+        let mut after = cargo.unpack(host, &transform)?;
+        if cell.id == dock::BASE {
+            dock::land(host, &vessel.dimension, pos, &mut after, &mut next)?;
+        }
         edits.push(Edit { pos, before, after });
         if crate::is_nameplate(&cell.id) && !vessel.name.is_empty() {
             next.landed_names.insert((vessel.dimension.clone(), pos), vessel.name.clone());
@@ -717,6 +821,10 @@ pub(crate) fn disassemble_vessel(
         }
     }
 
+    dock::release_vessel(&mut next, &vessel.dimension, vessel_id);
+    let springs = spring::land(&mut next, vessel_id, &transform);
+    let ropes = rope::land(&mut next, vessel_id, &transform);
+    let plungers = plunger::land(&mut next, vessel_id, &transform);
     let zones = next.glued_boxes.entry(vessel.dimension.clone()).or_default();
     for [a,b] in vessel.glue {
         let zone = GlueBox::span(a,b).transformed(&transform);
@@ -734,6 +842,9 @@ pub(crate) fn disassemble_vessel(
     for u in grabbers {
         send_to_player(host, u, &ServerMsg::SetLocalGrab(0));
     }
+    springs.send(host);
+    ropes.send(host);
+    plungers.send(host);
     broadcast_msg(host, &ServerMsg::Remove(vessel_id));
     if let Some(uuid) = actor_uuid {
         tell(host, uuid, &format!("Kendaraan didaratkan ({count} blok dipasang kembali)."));
@@ -1298,6 +1409,10 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 .player(player_uuid)
                 .map(|p| held_item_id(&*host, p))
                 .unwrap_or_default();
+            if held_id == crate::plunger::ITEM {
+                plunger::click(host, player_uuid);
+                return;
+            }
             if held_id == "simulated:creative_physics_staff" {
                 let sneaking = host
                     .player(player_uuid)
@@ -1477,6 +1592,15 @@ pub(crate) fn right_click_block(
     }
 
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if block_id == cannon::BLOCK && cannon::interact_world(host, player_uuid, level, pos) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
+    if held_id == crate::plunger::ITEM {
+        plunger::click(host, player_uuid);
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if block_id == swivel::BASE && held_id == "create:wrench" {
         if let Err(message) = swivel::wrench(host, &dimension, pos, &state_str, player_uuid) {
             tell_error(host, player_uuid, message);
@@ -1508,6 +1632,24 @@ pub(crate) fn right_click_block(
             *event.cancellation_result = InteractionResult::Consume;
             return Flow::Cancel;
         }
+    }
+
+    if rope::handles(&held_id, &block_id, sneaking) {
+        rope::click(host, player, &dimension, None, pos, &held_id, sneaking);
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
+    if held_id == spring::BLOCK || (block_id == spring::BLOCK && held_id == "create:wrench") {
+        spring::click(
+            host,
+            event,
+            player,
+            &dimension,
+            block_id == spring::BLOCK,
+            sneaking,
+        );
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
     }
 
     if !sneaking && held_id == "create:wrench" && crate::interact::reversible_propeller(&block_id) {
@@ -1769,6 +1911,25 @@ fn try_interact_vessel(
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
     let Some(hit) = hit else { return false };
+    if cannon::interact_vessel(host, player_uuid, &hit) {
+        return true;
+    }
+    if rope::handles(held_id, &hit.block_id, sneaking) {
+        rope::click(
+            host,
+            player,
+            &dim,
+            Some(hit.vessel_id),
+            hit.local,
+            held_id,
+            sneaking,
+        );
+        return true;
+    }
+    if held_id == spring::BLOCK || (hit.block_id == spring::BLOCK && held_id == "create:wrench") {
+        spring::onboard(host, player_uuid, &dim, &hit, held_id, sneaking);
+        return true;
+    }
     let Some(action) = crate::interact::classify_hit(&hit, held_id, sneaking) else {
         return false;
     };
@@ -2193,6 +2354,13 @@ pub(crate) fn right_click_item(
         .player(player_uuid)
         .and_then(|p| p.is_secondary_use_active(&*host))
         .unwrap_or(false);
+    if held_id == crate::plunger::ITEM {
+        if !at_block {
+            plunger::click(host, player_uuid);
+        }
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if !at_block && held_id == "simulated:creative_physics_staff"
         && finish_staff_grab(host, player_uuid, sneaking)
     {
@@ -2200,6 +2368,15 @@ pub(crate) fn right_click_item(
         return Flow::Cancel;
     }
     if !at_block && held_id != "simulated:honey_glue" && try_interact_vessel(host, player_uuid, None, &held_id) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
+    if !at_block && held_id == crate::rope::COUPLING && sneaking && rope::cancel(host, player_uuid)
+    {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
+    if !at_block && held_id == spring::BLOCK && sneaking && spring::cancel(host, player_uuid) {
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
@@ -2218,6 +2395,18 @@ pub(crate) fn right_click_item(
     Flow::Continue
 }
 
+fn vessel_active(
+    host: &dyn ServerHost,
+    level: mod_api::LevelRef,
+    body: &RigidContraption,
+    bottom: i32,
+    height: i32,
+) -> bool {
+    let mut pos = body.position.map(|v| v.floor() as i32);
+    pos[1] = pos[1].clamp(bottom, bottom + height - 1);
+    level.is_loaded(host, pos) && level.block_state(host, pos).is_some()
+}
+
 pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     if !WORLD_RUNNING.load(Ordering::Relaxed) {
         return;
@@ -2226,6 +2415,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let Some((bottom, height)) = level.height(&*host) else { return };
     let build_height = bottom..bottom.saturating_add(height);
     swivel::tick(host, level, dimension);
+    spring::tick(host, level, dimension, bottom, height);
+    rope::tick(host, level, dimension, bottom, height);
+    plunger::tick(host, level, dimension, bottom, height);
+    let mut docks = dock::prepare(host, level, dimension);
 
     // Keep held typewriter keys' manual link entries alive (Create's prune drops
     // entries nobody touches); releases remove them immediately.
@@ -2350,14 +2543,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         s.vessels
             .values_mut()
             .filter(|v| v.dimension == dimension)
-            .filter(|v| {
-                let anchor = [
-                    v.body.position[0].floor() as i32,
-                    (v.body.position[1].floor() as i32).clamp(bottom, bottom + height - 1),
-                    v.body.position[2].floor() as i32,
-                ];
-                level.block_state(&*host, anchor).is_some()
-            })
+            .filter(|v| vessel_active(&*host, level, &v.body, bottom, height))
             .map(|v| {
                 let vid = v.body.id;
                 let grab = grab_targets.get(&vid);
@@ -2372,20 +2558,17 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             })
             .collect()
     };
-    if moving.is_empty() {
-        return;
-    }
     moving.sort_unstable_by_key(|v| v.body.id);
+    let drives: Vec<VesselDrive> = moving.iter().map(|v| v.drive).collect();
 
     let terrain = std::cell::RefCell::new(HashMap::<Pos, Option<std::rc::Rc<[[f64; 6]]>>>::new());
     let empty: std::rc::Rc<[[f64; 6]]> = std::rc::Rc::from([]);
-    let drives: Vec<VesselDrive> = moving.iter().map(|v| v.drive).collect();
 
     let step_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for m in &mut moving { sublevel::sample_water(&mut m.body, &*host, level); }
         let mut refs: Vec<&mut RigidContraption> =
             moving.iter_mut().map(|m| &mut m.body).collect();
-        aeronautics_physics::step_vessels_with_drives(&mut refs, &drives, 0.05, &|pos| {
+        let shapes = |pos: Pos| {
             if !build_height.contains(&pos[1]) {
                 return empty.clone();
             }
@@ -2407,7 +2590,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 })
                 .clone()
                 .unwrap_or_else(|| empty.clone())
-        })
+        };
+        aeronautics_physics::rapier_world::step_with_docks(
+            &mut refs, &drives, &mut docks, 0.05, &shapes,
+        )
     }));
     let telemetries = match step_result {
         Ok(t) => t,
@@ -2416,12 +2602,15 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             return;
         }
     };
+    dock::publish(host, level, dimension, &mut docks);
     for (m, t) in moving.iter_mut().zip(telemetries) {
         m.telemetry = t;
     }
     let tick = level.game_time(&*host).unwrap_or(0) as u64;
     for mut v in moving {
+        let id = v.body.id;
         let changes = v.machines.tick(host, &mut v.body);
+        let mining = v.body.blocks.iter().any(|b| b.id == borehead::BEARING);
         crate::fx::tick_vessel_fx(host, level, &v.body, tick);
         if v.grabbed_by.is_some() {
             crate::fx::tick_grab_fx(host, level, &v.body, tick);
@@ -2434,13 +2623,14 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let mut s = lock();
             let watching: Vec<_> = s.viewers.iter().filter_map(|(&uuid,&(id,i))| (id == v.body.id).then_some((uuid,i))).collect();
             let Some(active) = s.vessels.get_mut(&v.body.id) else { continue };
-            let changed = match changes {
+            let mut changed = match changes {
                 Ok(batch) => batch.apply(active),
                 Err(_) => {
                     if tick % 200 == 0 { log::error!("Aeronautics: invalid machine cargo on vessel {}", v.body.id); }
                     false
                 }
             };
+            changed |= dock::update_cargo(&mut active.cargo, &mut v.body, &docks);
             let rpm_changed = active.body.onboard.drives != v.body.onboard.drives;
             let stroke_changed = active.body.blocks.iter().zip(&v.body.blocks).any(|(old, new)| {
                 old.machine.as_ref().and_then(|m| m.stroke) != new.machine.as_ref().and_then(|m| m.stroke)
@@ -2494,6 +2684,9 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let snap = active.pose_only_snapshot(v.grabbed_by);
             (hull, snap)
         };
+        if mining {
+            borehead::tick(host, level, id, &build_height, &air_states);
+        }
         crate::entity_collision::server_pass_with_hull(host, level, &hull, &pose_snap, v.previous);
         if let Some(snap) = geometry { broadcast_msg(host, &ServerMsg::Snapshot(snap)); }
         if let Some(msg) = instruments { broadcast_msg(host, &msg); }
@@ -2840,6 +3033,7 @@ mod tests {
                 body,
                 bearing: None,
                 bearing_drive: None,
+                boreheads: Default::default(),
                 cargo: Vec::new(),
                 glue: Vec::new(),
                 super_glue: Vec::new(),
@@ -2851,6 +3045,7 @@ mod tests {
                 hull: None,
                 pending_impulse: [0.0; 3],
                 pending_ang_impulse: [0.0; 3],
+                recoil: Default::default(),
                 last_broadcast_pos: [10.0, 70.0, -5.0],
                 last_broadcast_ori: [1.0, 0.0, 0.0, 0.0],
                 last_broadcast_prop: 0.0,
