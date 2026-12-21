@@ -218,7 +218,23 @@ pub(crate) fn winding_tension(
     winding: f64,
     dt: f64,
 ) -> [Pull; 2] {
-    guided_tension([a, b], None, length, winding, dt)
+    guided_tension([a, b], None, length, winding, dt, &mut CableStep::new(dt))
+}
+
+/// Correct existing stretch over a game tick. Velocity projection and
+/// predicted forces spend the same allowance, including across substeps.
+pub(crate) struct CableStep {
+    tick_dt: f64,
+    remaining: f64,
+}
+
+impl CableStep {
+    pub(crate) fn new(tick_dt: f64) -> Self {
+        Self {
+            tick_dt,
+            remaining: MAX_ENDPOINT_VELOCITY_CHANGE,
+        }
+    }
 }
 
 /// Frictionless world contacts carry the reaction between the two tangent
@@ -230,7 +246,11 @@ pub(crate) fn guided_tension(
     length: f64,
     winding: f64,
     dt: f64,
+    step: &mut CableStep,
 ) -> [Pull; 2] {
+    if step.remaining <= 0. {
+        return Default::default();
+    }
     let [start, end] = via.unwrap_or([b.position, a.position]);
     let distance = v_len(v_sub(start, a.position))
         + if via.is_some() {
@@ -265,13 +285,13 @@ pub(crate) fn guided_tension(
         speed - (length - distance) / dt
     } else {
         let taken_up = winding.min(distance - length);
-        speed + ((taken_up + 0.2 * (distance - length - taken_up)) / dt).min(10.)
+        speed + (taken_up / dt + 0.2 * (distance - length - taken_up) / step.tick_dt).min(10.)
     };
     if !requested.is_finite() {
         return Default::default();
     }
-    let impulse = (requested / effective_inverse_mass)
-        .min(MAX_ENDPOINT_VELOCITY_CHANGE / effective_inverse_mass);
+    let change = requested.min(step.remaining);
+    let impulse = change / effective_inverse_mass;
     if !impulse.is_finite() || impulse <= 0. {
         return Default::default();
     }
@@ -291,6 +311,7 @@ pub(crate) fn guided_tension(
     {
         return Default::default();
     }
+    step.remaining -= change;
     pulls
 }
 

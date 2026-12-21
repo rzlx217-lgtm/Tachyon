@@ -435,6 +435,7 @@ fn solve_guided_cable(
     hulls: [&RigidContraption; 2],
     cable: &crate::rope::Tether,
     dt: f64,
+    budget: &mut crate::rope::CableStep,
 ) {
     for predict in [false, true] {
         let points = [0, 1].map(|i| {
@@ -459,6 +460,7 @@ fn solve_guided_cable(
             cable.length,
             (cable.previous_length - cable.length).max(0.),
             dt,
+            budget,
         );
         for (i, pull) in pulls.into_iter().enumerate() {
             let rb = &mut set[handles[i]];
@@ -489,6 +491,20 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
     drives: &[VesselDrive],
     docks: &mut crate::docking::Docks,
     tethers: &[crate::rope::Tether],
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
+    step_with_constraints(bodies, drives, docks, tethers, &[], dt, shapes)
+}
+
+/// Re-evaluate compliant constraints against the current Rapier pose while
+/// keeping inputs, gas, machinery and world queries on the game tick.
+pub fn step_with_constraints<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    tethers: &[crate::rope::Tether],
+    springs: &[crate::spring::Connection],
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
@@ -544,13 +560,26 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
     let mut cables = Vec::with_capacity(tethers.len());
     let mut shared_load = false;
     let mut recovery = Vec::new();
-    if !tethers.is_empty() {
+    let mut live_springs = Vec::with_capacity(springs.len());
+    if !tethers.is_empty() || !springs.is_empty() {
         let indices: HashMap<_, _> = bodies.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+        let resolve = |ids: [Option<u64>; 2]| {
+            let ends = ids.map(|id| id.and_then(|id| indices.get(&id).copied()));
+            (ids[0] != ids[1] && ends.map(|i| i.is_some()) == ids.map(|id| id.is_some()))
+                .then_some(ends)
+        };
+        for spring in springs {
+            if let Some(ends) = resolve(spring.bodies) {
+                for i in ends.into_iter().flatten() {
+                    resting[i] = false;
+                }
+                live_springs.push((ends, spring));
+            }
+        }
         let mut held = vec![0usize; bodies.len()];
         recovery.resize(bodies.len(), crate::rope::Pull::default());
         for cable in tethers {
-            if cable.bodies[0] == cable.bodies[1]
-                || !(0.125..=crate::rope::RANGE).contains(&cable.length)
+            if !(0.125..=crate::rope::RANGE).contains(&cable.length)
                 || !(0.125..=crate::rope::RANGE).contains(&cable.previous_length)
                 || !cable.points.iter().all(|p| vec_finite(p))
                 || cable.via.is_some_and(|pins| {
@@ -559,12 +588,9 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             {
                 continue;
             }
-            let ends = cable
-                .bodies
-                .map(|id| id.and_then(|id| indices.get(&id).copied()));
-            if ends.map(|idx| idx.is_some()) != cable.bodies.map(|id| id.is_some()) {
+            let Some(ends) = resolve(cable.bodies) else {
                 continue;
-            }
+            };
             for i in ends.into_iter().flatten() {
                 resting[i] = false;
             }
@@ -703,15 +729,23 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             .collect();
     }
 
+    // Split the same twelve solver iterations into four fresh force samples
+    // only if a live spring or sliding rope needs them.
+    let slices = if live_springs.is_empty() && !cables.iter().any(|(_, c, _)| c.via.is_some()) {
+        1
+    } else {
+        4
+    };
+    let slice_dt = dt / slices as f64;
     let params = IntegrationParameters {
-        dt,
-        min_ccd_dt: dt / 32.0,
+        dt: slice_dt,
+        min_ccd_dt: slice_dt / 32.0,
         normalized_allowed_linear_error: LINEAR_SLOP,
         normalized_max_corrective_velocity: 3.0,
         normalized_prediction_distance: 0.03,
         contact_softness: SpringCoefficients::new(200.0, 10.0),
         static_contact_softness: SpringCoefficients::new(600.0, 10.0),
-        num_solver_iterations: 12,
+        num_solver_iterations: 12 / slices,
         // Simultaneous cable constraints share a load through off-center arms.
         num_internal_pgs_iterations: if shared_load { 10 } else { 3 },
         num_internal_stabilization_iterations: 1,
@@ -1049,12 +1083,12 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
         connection.attach(&mut rb_set, &mut impulse_joints, |i| metas[i].rb_handle);
     }
 
+    let mut guided = Vec::new();
     for (ends, cable, shift) in cables {
         if let [Some(a), Some(b)] = ends
             && cable.via.is_some()
         {
-            let handles = [a, b].map(|i| metas[i].rb_handle.expect("tether wakes hull"));
-            solve_guided_cable(&mut rb_set, handles, [bodies[a], bodies[b]], cable, dt);
+            guided.push(([a, b], cable, crate::rope::CableStep::new(dt)));
             continue;
         }
         let [(a, pa), (b, pb)] = [0, 1].map(|k| {
@@ -1088,23 +1122,95 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
         impulse_joints.insert(a, b, joint, true);
     }
 
+    // Rapier keeps user forces between steps. Save the background load of
+    // just the participating hulls, then replace (never accumulate) their
+    // spring and guided-cable forces at each new sample.
+    let mut moving_ends = Vec::new();
+    for &(ends, _) in &live_springs {
+        moving_ends.extend(ends.into_iter().flatten());
+    }
+    for &(ends, _, _) in &guided {
+        moving_ends.extend(ends);
+    }
+    moving_ends.sort_unstable();
+    moving_ends.dedup();
+    let moving_ends: Vec<_> = moving_ends
+        .into_iter()
+        .map(|i| {
+            let handle = metas[i].rb_handle.expect("constraint wakes vessel");
+            let rb = &rb_set[handle];
+            (i, handle, rb.user_force(), rb.user_torque())
+        })
+        .collect();
+
     THREAD_PIPELINE.with(|cell| {
         let mut pipeline = cell.borrow_mut();
-        pipeline.step(
-            DVec3::ZERO,
-            &params,
-            &mut islands,
-            &mut broad_phase,
-            &mut narrow_phase,
-            &mut rb_set,
-            &mut col_set,
-            &mut impulse_joints,
-            &mut multibody_joints,
-            &mut soft_bodies,
-            &mut ccd_solver,
-            &(),
-            &(),
-        );
+        for step in 0..slices {
+            for &(i, handle, force, torque) in &moving_ends {
+                let rb = &mut rb_set[handle];
+                if step != 0 {
+                    rb.reset_forces(false);
+                    rb.reset_torques(false);
+                    rb.add_force(force, false);
+                    rb.add_torque(torque, false);
+                }
+                let body = &mut bodies[i];
+                body.position = v_sub(from_dvec(rb.translation()), body.mass.center_of_mass);
+                body.orientation = from_drot(*rb.rotation());
+                body.velocity = from_dvec(rb.linvel());
+                body.angular_velocity = quat_rotate_inv(body.orientation, from_dvec(rb.angvel()));
+            }
+            for &(ends, spring) in &live_springs {
+                let [a, b] = [0, 1].map(|k| {
+                    crate::spring::End::new(
+                        ends[k].map(|i| &*bodies[i]),
+                        spring.positions[k],
+                        spring.facings[k],
+                    )
+                });
+                let (loads, _) = crate::spring::solve(a, b, spring.length, spring.size, slice_dt);
+                for (end, load) in ends.into_iter().zip(loads) {
+                    let Some(i) = end else {
+                        continue;
+                    };
+                    let rb = &mut rb_set[metas[i].rb_handle.unwrap()];
+                    rb.add_force(to_dvec(load.linear()) / slice_dt, false);
+                    let torque = quat_rotate(bodies[i].orientation, load.angular());
+                    rb.add_torque(to_dvec(torque) / slice_dt, false);
+                }
+            }
+            for (ends, cable, budget) in &mut guided {
+                let [a, b] = *ends;
+                let handles = [a, b].map(|i| metas[i].rb_handle.unwrap());
+                let mut span = **cable;
+                let change = (cable.length - cable.previous_length) / slices as f64;
+                span.previous_length += change * step as f64;
+                span.length = span.previous_length + change;
+                solve_guided_cable(
+                    &mut rb_set,
+                    handles,
+                    [bodies[a], bodies[b]],
+                    &span,
+                    slice_dt,
+                    budget,
+                );
+            }
+            pipeline.step(
+                DVec3::ZERO,
+                &params,
+                &mut islands,
+                &mut broad_phase,
+                &mut narrow_phase,
+                &mut rb_set,
+                &mut col_set,
+                &mut impulse_joints,
+                &mut multibody_joints,
+                &mut soft_bodies,
+                &mut ccd_solver,
+                &(),
+                &(),
+            );
+        }
     });
 
     let mut telemetry = Vec::with_capacity(bodies.len());
@@ -1338,6 +1444,50 @@ mod tests {
                 assert!((a.position[1] - 60.).abs() < 1e-5);
             } else {
                 assert!(a.position[1] > 61. && b.position[1] < 59.);
+            }
+        }
+    }
+
+    #[test]
+    fn guided_line_limits_recovery_and_shock_once_per_server_tick() {
+        for speed in [0., -16.] {
+            let hull = |id, x| {
+                let mut body = RigidContraption::from_blocks(
+                    id,
+                    [x, 60., 0.],
+                    vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
+                );
+                body.velocity[1] = speed;
+                body
+            };
+            let (mut a, mut b) = (hull(1, 0.), hull(2, 4.));
+            let cable = crate::rope::Tether {
+                via: Some([[0.5, 64.5, 0.5], [4.5, 64.5, 0.5]]),
+                bodies: [Some(1), Some(2)],
+                points: [[0.5; 3]; 2],
+                previous_length: 7.5,
+                length: 7.5,
+            };
+            let mut free = hull(3, 8.);
+            step_with_tethers(
+                &mut [&mut a, &mut b, &mut free],
+                &[],
+                &mut Default::default(),
+                &[cable],
+                0.05,
+                &|_| [],
+            );
+            if speed == 0. {
+                // Half a block of original stretch, 20% recovery shared by two loads.
+                assert!(
+                    (a.position[1] + b.position[1] - 120.1).abs() < 0.01,
+                    "{:?}",
+                    a.position
+                );
+            } else {
+                // Even across multiple samples the two arms share an 18 m/s cap.
+                let change = a.velocity[1] + b.velocity[1] - 2. * free.velocity[1];
+                assert!((change - 18.).abs() < 0.001, "{change}");
             }
         }
     }

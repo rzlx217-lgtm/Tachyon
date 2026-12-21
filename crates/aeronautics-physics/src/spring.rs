@@ -16,6 +16,17 @@ pub enum Size {
     Large,
 }
 
+/// A live spring. World anchors have no vessel ID. Coordinates and facing
+/// stay in the mounting grid, so a moving support can be sampled mid-tick.
+#[derive(Clone, Copy, Debug)]
+pub struct Connection {
+    pub bodies: [Option<u64>; 2],
+    pub positions: [Pos; 2],
+    pub facings: [Facing; 2],
+    pub length: f64,
+    pub size: Size,
+}
+
 /// A spring endpoint expressed in world coordinates with body-local velocity arms.
 #[derive(Clone, Copy)]
 pub struct End<'a> {
@@ -238,6 +249,14 @@ impl End<'_> {
     }
 }
 
+/// The moving controller measures the far block's centre from its own eye.
+pub fn beyond_snap_distance(a: End<'_>, b: End<'_>, length: f64) -> bool {
+    let (controller, partner) = if a.body.is_none() { (b, a) } else { (a, b) };
+    let distance_sq = v_len_sq(v_sub(partner.block_center, controller.eye));
+    let limit = length * 4. + 2.;
+    distance_sq.is_finite() && distance_sq > limit * limit
+}
+
 /// Evaluate once with the controller endpoint first when both ends move.
 /// A world anchor may be passed first, in which case the moving endpoint controls the solve.
 pub fn solve(a: End<'_>, b: End<'_>, length: f64, size: Size, dt: f64) -> ([Impulse; 2], bool) {
@@ -298,9 +317,7 @@ pub fn solve(a: End<'_>, b: End<'_>, length: f64, size: Size, dt: f64) -> ([Impu
     {
         return (Default::default(), false);
     }
-    let distance_sq = v_len_sq(span);
-    let snap_distance = length * 4.0 + 2.0;
-    let snaps = distance_sq.is_finite() && distance_sq > snap_distance * snap_distance;
+    let snaps = beyond_snap_distance(controller, partner, length);
     let impulses = if swapped {
         [partner_impulse, controller_impulse]
     } else {
@@ -398,6 +415,138 @@ mod tests {
                 BlockCell::new([0, 2, 0], "minecraft:iron_block", Facing::North),
             ],
         )
+    }
+
+    #[test]
+    fn falling_load_reacts_to_spring_motion_during_the_first_server_tick() {
+        // Initially stationary, vertical spring at rest. For the first tick
+        // no aerodynamic drag is sampled. The exact damped oscillator has
+        // v(t) = -g exp(-gamma t) sin(omega t) / omega.
+        let mut load = hull(1, 0.);
+        let spring = Connection {
+            bodies: [None, Some(1)],
+            positions: [[0, 67, 0], [0; 3]],
+            facings: [Facing::Down, Facing::Up],
+            length: 4.,
+            size: Size::Large,
+        };
+        let dt = 0.05;
+        let gamma = 36.0_f64 / (2. * 80.);
+        let omega = (580. / 80. - gamma * gamma).sqrt();
+        let expected = -9.81 * (-gamma * dt).exp() * (omega * dt).sin() / omega;
+        crate::rapier_world::step_with_constraints(
+            &mut [&mut load],
+            &[],
+            &mut Default::default(),
+            &[],
+            &[spring],
+            dt,
+            &|_| [],
+        );
+        assert!(
+            (load.velocity[1] - expected).abs() < 0.0025,
+            "actual {} expected {expected}",
+            load.velocity[1]
+        );
+        // A missing second vessel must not turn into a world pin.
+        let mut free = hull(1, 0.);
+        let missing = Connection {
+            bodies: [Some(2), Some(1)],
+            length: 1.,
+            ..spring
+        };
+        crate::rapier_world::step_with_constraints(
+            &mut [&mut free],
+            &[],
+            &mut Default::default(),
+            &[],
+            &[missing],
+            dt,
+            &|_| [],
+        );
+        assert!((free.velocity[1] + 9.81 * dt).abs() < 0.0001);
+    }
+
+    #[test]
+    fn live_suspension_and_twin_winch_share_time_but_not_travel() {
+        let mut suspended = hull(1, 0.);
+        let mut hoisted = hull(2, 6.);
+        hoisted.velocity[1] = -8.;
+        let spring = Connection {
+            bodies: [None, Some(1)],
+            positions: [[0, 67, 0], [0; 3]],
+            facings: [Facing::Down, Facing::Up],
+            length: 4.,
+            size: Size::Large,
+        };
+        let mut cables = [0.25, 0.75].map(|x| crate::rope::Tether {
+            via: None,
+            bodies: [Some(2), None],
+            points: [[x, 0.5, 0.5], [6. + x, 72.5, 0.5]],
+            previous_length: 8.,
+            length: 8.,
+        });
+        for tick in 0..480 {
+            for cable in &mut cables {
+                cable.previous_length = cable.length;
+                if (1..=16).contains(&tick) {
+                    cable.length -= 0.125;
+                }
+            }
+            crate::rapier_world::step_with_constraints(
+                &mut [&mut suspended, &mut hoisted],
+                &[],
+                &mut Default::default(),
+                &cables,
+                &[spring],
+                0.05,
+                &|_| [],
+            );
+            if tick <= 16 || tick > 40 {
+                let y = 64. + f64::from(tick.min(16)) * 0.125;
+                assert!(
+                    (hoisted.position[1] - y).abs() < 0.005,
+                    "{tick} {:?}",
+                    hoisted.position
+                );
+                assert!(v_len_sq(hoisted.angular_velocity) < 0.0001);
+            }
+            if tick >= 440 {
+                assert!((suspended.position[1] - (64. - 80. * 9.81 / 580.)).abs() < 0.01);
+                assert!(suspended.velocity[1].abs() < 0.025);
+            }
+        }
+    }
+
+    #[test]
+    fn two_falling_hulls_oscillate_about_their_shared_center() {
+        let (mut a, mut b) = (hull(1, 0.), hull(2, 4.));
+        let spring = Connection {
+            bodies: [Some(1), Some(2)],
+            positions: [[0; 3]; 2],
+            facings: [Facing::East, Facing::West],
+            length: 4.,
+            size: Size::Large,
+        };
+        let mut compressed = false;
+        let mut rebounded = false;
+        for _ in 0..48 {
+            crate::rapier_world::step_with_constraints(
+                &mut [&mut a, &mut b],
+                &[],
+                &mut Default::default(),
+                &[],
+                &[spring],
+                0.05,
+                &|_| [],
+            );
+            let gap = b.position[0] - a.position[0];
+            compressed |= gap < 2.6;
+            rebounded |= compressed && gap > 3.2;
+            assert!((a.position[0] + b.position[0] - 4.).abs() < 1e-6);
+            assert!((a.position[1] - b.position[1]).abs() < 1e-6);
+        }
+        assert!(rebounded);
     }
 
     #[test]

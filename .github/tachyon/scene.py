@@ -374,12 +374,12 @@ CREATE_SHOWCASE = [
     ("setblock", (-2, 0, 4), "create:cogwheel[axis=x]"),
     ("setblock", (-2, 1, 5), "create:large_cogwheel[axis=x]"),
     ("setblock", (-1, 0, 4), "create:gearbox[axis=y]"),
-    ("setblock", (0, 0, 4), "create:encased_fan[axis=x]"),
+    ("setblock", (0, 0, 4), "create:encased_fan[facing=east]"),
     ("setblock", (-1, 0, 3), "create:shaft[axis=z]"),
     ("setblock", (2, -1, 7), "create:creative_motor[facing=up]"),
     ("setblock", (2, 0, 7), "create:millstone"),
     ("setblock", (2, 1, 7), "minecraft:hopper[facing=down]"),
-    ("setblock", (5, 0, 7), "create:depot[facing=north]"),
+    ("setblock", (5, 0, 7), "create:depot"),
     ("setblock", (5, 2, 7), "create:mechanical_press[facing=north]"),
     ("setblock", (5, 2, 6), "create:creative_motor[facing=south]"),
     ("setblock", (6, 0, 7), "minecraft:hopper[facing=west]"),
@@ -396,7 +396,7 @@ CREATE_SHOWCASE = [
     ("setblock", (0, 1, 10), "create:creative_motor[facing=south]"),
     ("setblock", (-1, 0, 11), "minecraft:hopper[facing=down]"),
     # Create's water wheel (an OBJ model), along x.
-    ("setblock", (3, 1, 4), "create:water_wheel[facing=east]"),
+    ("setblock", (3, 1, 4), "create:water_wheel[axis=x]"),
 ]
 
 
@@ -787,13 +787,13 @@ def create(control, out):
         ("setblock", (-16, 0, -16), "create:item_vault[axis=x,large=false]"),
         ("setblock", (-17, 1, -16), "minecraft:hopper[facing=down]"),
         ("setblock", (-16, -1, -16), "minecraft:hopper[facing=down]"),
-        ("setblock", (-21, 0, -14), "create:analog_lever[face=floor,facing=north,power=0]"),
+        ("setblock", (-21, 0, -14), "create:analog_lever[face=floor,facing=north]"),
         ("setblock", (-20, 0, -14), "minecraft:redstone_lamp"),
         ("setblock", (-17, 0, -14), "create:powered_toggle_latch[facing=east,powered=false,powering=false]"),
         ("setblock", (-18, 0, -14), "minecraft:redstone_lamp"),
         # Two redstone links of the empty frequency: the lever's transmitter, a lamp's receiver.
-        ("setblock", (-22, 0, -14), "create:redstone_link[facing=up,powered=false,receiver=false,power=0]"),
-        ("setblock", (-14, 0, -15), "create:redstone_link[facing=up,powered=false,receiver=true,power=0]"),
+        ("setblock", (-22, 0, -14), "create:redstone_link[facing=up,powered=false,receiver=false]"),
+        ("setblock", (-14, 0, -15), "create:redstone_link[facing=up,powered=false,receiver=true]"),
         ("setblock", (-15, 0, -15), "minecraft:redstone_lamp"),
     ]
     for c in fluids:

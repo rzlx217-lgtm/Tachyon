@@ -3148,10 +3148,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     machines: sublevel::Batch::capture(v),
                     previous: (v.body.position, v.body.orientation),
                     body: v.body.clone(),
-                    drive: VesselDrive {
-                        spring: springs.get(&vid).copied().unwrap_or_default(),
-                        ..v.take_drive(grab.map(|(_, g)| *g))
-                    },
+                    drive: v.take_drive(grab.map(|(_, g)| *g)),
                     telemetry: v.telemetry,
                     grabbed_by: grab.map(|&(u, _)| u),
                 }
@@ -3192,8 +3189,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 .clone()
                 .unwrap_or_else(|| empty.clone())
         };
-        aeronautics_physics::rapier_world::step_with_tethers(
-            &mut refs, &drives, &mut docks, &cables, 0.05, &shapes,
+        aeronautics_physics::rapier_world::step_with_constraints(
+            &mut refs, &drives, &mut docks, &cables, &springs, 0.05, &shapes,
         )
     }));
     let telemetries = match step_result {

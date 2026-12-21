@@ -1,10 +1,12 @@
 //! A single saved constraint owns both spring blocks. Positions belong to the
 //! world grid until their support is lifted, then to the vessel's local grid.
 use super::*;
-use aeronautics_physics::spring::{End, Impulse, Size, SnapTimer, change_length, solve};
+use aeronautics_physics::spring::{
+    Connection, End, Size, SnapTimer, beyond_snap_distance, change_length,
+};
 use aeronautics_physics::{BlockCell, math::v_len_sq};
 use create_kinetics::rules::contraption::rotate_dir;
-use mod_api::{BlockFace, Identifier, LevelRef, SupportType};
+use mod_api::{BlockFace, Identifier, LevelRef, RandomSource, SupportType};
 
 use crate::spring::{Anchor, Coil, Update};
 pub(super) use crate::spring::{BLOCK, Start};
@@ -361,7 +363,7 @@ fn refresh(v: &mut ActiveVessel) {
 enum Change {
     Place(PlayerRef),
     Resize,
-    Remove,
+    Remove { drop_at: Option<Pos> },
 }
 
 fn commit(
@@ -374,7 +376,7 @@ fn commit(
     let mut edits = Vec::new();
     let mut touched = Vec::new();
     for end in link.ends {
-        let remove = matches!(change, Change::Remove);
+        let remove = matches!(change, Change::Remove { .. });
         let text = if remove {
             "minecraft:air".into()
         } else {
@@ -397,7 +399,7 @@ fn commit(
                     let i = end.index(v).ok_or_else(|| error("missing"))?;
                     v.cargo[i].state = text;
                 }
-                Change::Remove => {
+                Change::Remove { .. } => {
                     if !end.onboard(v, link.size) {
                         continue;
                     }
@@ -459,6 +461,18 @@ fn commit(
                 }
                 persist(host, &next)
             })
+        } else if let Change::Remove { drop_at: Some(pos) } = change {
+            // A snapped pair owns one spring item. Ordinary mining already
+            // ran the broken block's loot, so its partner never drops again.
+            host.transaction(|host, _| {
+                let key = host
+                    .item_key(&Identifier::parse(BLOCK).unwrap())
+                    .ok_or_else(|| error("state"))?;
+                level
+                    .pop_resource(host, pos, ItemStack::of(key))
+                    .map_err(|_| error("write"))?;
+                persist(host, &next)
+            })
         } else {
             persist(host, &next)
         }
@@ -469,7 +483,7 @@ fn commit(
     }
     let first = link.ends[0];
     let update = match change {
-        Change::Remove => Update::Remove {
+        Change::Remove { .. } => Update::Remove {
             dimension: link.dimension.clone(),
             first,
         },
@@ -637,7 +651,25 @@ pub(super) fn interact(
             Size::Large => Size::Small,
         };
         next.springs[i] = link.clone();
+        let clicked = link
+            .ends
+            .iter()
+            .find(|e| e.vessel == vessel && e.pos == pos)
+            .ok_or_else(|| message("invalid"))?;
+        let at = clicked.end(&next.vessels).center();
         commit(host, level, next, &link, Change::Resize)?;
+        // Create WRENCH_ROTATE wraps the wooden trapdoor at 0.25x volume
+        // and 1.25x pitch, with an extra random factor from SpringBlock.
+        if let Some(pitch) = level.with_random(host, |rng| 1.25 * (0.5 + rng.next_float())) {
+            level.play_sound(
+                host,
+                "create:wrench_rotate",
+                at,
+                SoundSource::Blocks,
+                0.25,
+                pitch,
+            );
+        }
         Ok(message(size_name(link.size)))
     } else {
         let delta = if sneaking { -0.25 } else { 0.25 };
@@ -659,15 +691,16 @@ fn length_message(length: f64) -> Text {
     )
 }
 
-/// Evaluate both ends together before moving bodies and cargo are copied for Rapier.
+/// Validate mounts and advance the break timer once per game tick. Rapier
+/// re-evaluates the live attachments as the supports move within that tick.
 pub(super) fn tick(
     host: &mut dyn ServerHost,
     level: LevelRef,
     dimension: &str,
     bottom: i32,
     height: i32,
-) -> HashMap<u64, Impulse> {
-    let mut loads = HashMap::<u64, Impulse>::new();
+) -> Vec<Connection> {
+    let mut connections = Vec::new();
     let mut broken = Vec::new();
     {
         let mut state = lock();
@@ -695,32 +728,35 @@ pub(super) fn tick(
                 continue;
             };
             if !first || !second {
-                broken.push(i);
+                broken.push((i, None));
                 continue;
             }
             if a.vessel == b.vessel {
                 continue;
             }
-            let (impulses, stretched) =
-                solve(a.end(vessels), b.end(vessels), link.length, link.size, DT);
+            let stretched = beyond_snap_distance(a.end(vessels), b.end(vessels), link.length);
             if link.timer.tick(stretched, DT) {
-                broken.push(i);
+                let controller = if a.vessel.is_some() { a } else { b };
+                let pos = controller.end(vessels).center().map(|n| n.floor() as i32);
+                broken.push((i, Some(pos)));
                 continue;
             }
-            for (end, impulse) in link.ends.into_iter().zip(impulses) {
-                if let Some(id) = end.vessel {
-                    loads.entry(id).or_default().accumulate(impulse);
-                }
-            }
+            connections.push(Connection {
+                bodies: link.ends.map(|e| e.vessel),
+                positions: link.ends.map(|e| e.pos),
+                facings: link.ends.map(|e| e.facing),
+                length: link.length,
+                size: link.size,
+            });
         }
     }
     // World writes can re-enter a block callback. Never hold the state mutex here.
-    for index in broken.into_iter().rev() {
+    for (index, drop_at) in broken.into_iter().rev() {
         let mut next = lock().clone();
         let link = next.springs.remove(index);
-        if commit(host, level, next, &link, Change::Remove).is_err() {
+        if commit(host, level, next, &link, Change::Remove { drop_at }).is_err() {
             log::warn!("Aeronautics: could not detach spring in {dimension}");
         }
     }
-    loads
+    connections
 }

@@ -177,6 +177,7 @@ fn both_ends_share_length_and_size_across_save_lift_and_rotated_landing() {
     );
     assert_eq!(w.blocks[&RIGHT], state(44));
     assert_eq!(lock().vessels[&id].cargo[1].state, STATES[41]);
+    assert!(w.sounds.is_empty());
     w.refuse_save = false;
     spring::interact(
         &mut w,
@@ -190,6 +191,12 @@ fn both_ends_share_length_and_size_across_save_lift_and_rotated_landing() {
     )
     .unwrap();
     assert_eq!(w.blocks[&RIGHT], state(45));
+    assert_eq!(w.sounds, ["create:wrench_rotate"]);
+    let (at, category, volume, pitch) = w.sound_params[0];
+    assert_eq!(at, [11.5, 65.5, 10.5]);
+    assert_eq!(category, api::SoundSource::Blocks);
+    assert_eq!(volume, 0.25);
+    assert!((0.625..1.875).contains(&pitch));
     load(&w);
     assert_eq!(lock().vessels[&id].cargo[1].state, STATES[42]);
     let h = std::f64::consts::FRAC_1_SQRT_2;
@@ -246,6 +253,7 @@ fn snap_after_sixteen_ticks_removes_the_world_and_moving_blocks_even_after_reloa
     tick(&mut w);
     assert_eq!(w.blocks[&RIGHT], state(44));
     assert_eq!(lock().vessels[&a].body.blocks.len(), 2);
+    assert!(w.drops.is_empty());
     w.refuse_save = false;
     let level = w.level(DIM).unwrap();
     level_tick(&mut w, level);
@@ -255,6 +263,14 @@ fn snap_after_sixteen_ticks_removes_the_world_and_moving_blocks_even_after_reloa
     load(&w);
     assert!(lock().springs.is_empty());
     assert_eq!(lock().vessels[&a].cargo.len(), 1);
+    tick(&mut w);
+    assert_eq!(w.drops.len(), 1);
+    assert_eq!(w.drops[0].0, [-19, 65, 10]);
+    assert_eq!(
+        w.drops[0].1.item(),
+        api::__private::parts_installation::item_key(1)
+    );
+    assert_eq!(w.drops[0].1.count(), 1);
     clear();
 }
 
@@ -268,6 +284,7 @@ fn replacing_a_world_end_clears_its_partner_and_preserves_the_replacement() {
     level_tick(&mut w, level);
     assert_eq!(w.blocks[&LEFT], state(2));
     assert_eq!(w.blocks[&RIGHT], state(0));
+    assert!(w.drops.is_empty());
     load(&w);
     assert!(lock().springs.is_empty());
     clear();

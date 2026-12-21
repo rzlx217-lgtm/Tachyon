@@ -263,7 +263,7 @@ mod tests {
     fn moving_hulls_are_pulled_along_their_own_spans_with_equal_tension() {
         use crate::{
             BlockCell, Facing, RigidContraption,
-            rope::{Point, guided_tension},
+            rope::{CableStep, Point, guided_tension},
         };
         let boat = |id, x| {
             RigidContraption::from_blocks(
@@ -285,6 +285,7 @@ mod tests {
                 length - 4.,
                 0.,
                 0.05,
+                &mut CableStep::new(0.05),
             )
         };
         let [left, right] = pulls(&a, 9.5);
