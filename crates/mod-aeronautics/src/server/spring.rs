@@ -390,14 +390,16 @@ fn commit(
                     if v.body.blocks.len() >= MAX_BLOCKS {
                         return Err(error("limit"));
                     }
-                    v.body
-                        .blocks
-                        .push(BlockCell::new(end.pos, BLOCK, end.facing));
-                    v.cargo.push(Cell::empty(state).pack(host)?);
+                    let mut cell = BlockCell::new(end.pos, BLOCK, end.facing);
+                    let cargo = Cell::empty(state).pack(host)?;
+                    super::sublevel::project(&mut cell, &cargo)?;
+                    v.body.blocks.push(cell);
+                    v.cargo.push(cargo);
                 }
                 Change::Resize => {
                     let i = end.index(v).ok_or_else(|| error("missing"))?;
                     v.cargo[i].state = text;
+                    super::sublevel::project(&mut v.body.blocks[i], &v.cargo[i])?;
                 }
                 Change::Remove { .. } => {
                     if !end.onboard(v, link.size) {

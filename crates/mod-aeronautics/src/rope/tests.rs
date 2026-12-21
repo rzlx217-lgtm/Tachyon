@@ -284,6 +284,35 @@ fn reeling_preserves_far_knots_while_teleporting_drops_old_swing() {
 }
 
 #[test]
+fn winding_across_a_whole_block_keeps_knots_on_the_floor_between_ticks() {
+    let ends = [[4., 2., 0.], [0., 2., 0.]];
+    let floor =
+        |from: Vec3, to: Vec3| (from[1] > 0.5 && to[1] <= 0.5).then_some([to[0], 0.5, to[2]]);
+    let mut strand = slack::Strand::default();
+    for _ in 0..80 {
+        strand.tick(ends, 6.125, floor);
+    }
+    let old = strand.points(ends, 6.125, 1.).unwrap();
+    strand.tick(ends, 5.875, floor);
+    assert_eq!(strand.points(ends, 6.125, 0.).unwrap(), old);
+    for (before, after) in [(6.125, 5.875), (5.875, 6.125)] {
+        if after > before {
+            strand.tick(ends, after, floor);
+        }
+        for t in [0.0, 0.25, 0.499, 0.5, 0.501, 0.75, 1.] {
+            let length = before + t * (after - before);
+            let path = strand.points(ends, length, t).unwrap();
+            assert_eq!(path.len(), length.ceil() as usize + 1);
+            assert_eq!([path[0], *path.last().unwrap()], ends);
+            assert!((path[path.len() - 4][1] - 0.625).abs() < 1e-6);
+            if length > 6. && length < 6.001 {
+                assert!(v_len(v_sub(path[1], ends[0])) < 0.002);
+            }
+        }
+    }
+}
+
+#[test]
 fn guide_packets_keep_the_line_on_the_support_while_both_free_ends_sag() {
     let mut pair = link();
     pair.guides = vec![[2., 1., 0.], [4., 1., 0.]];

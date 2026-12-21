@@ -140,6 +140,38 @@ fn placement_rolls_back_both_blocks_and_the_selected_stack_before_retry() {
 }
 
 #[test]
+fn wrench_resizes_the_vessel_hitbox_and_reload_preserves_clearance() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    pair(&mut w);
+    let (id, _) = assemble_at(&mut w, DIM, A, None).unwrap();
+    let aim = |height| {
+        let state = lock();
+        let body = &state.vessels[&id].body;
+        let eye = body.local_to_world([3., height, 0.5]);
+        crate::interact::raycast_vessel_blocks(&[(id, body)], eye, [-1., 0., 0.], 4.).unwrap()
+    };
+    assert_eq!(aim(0.78).local, [0, 0, 0]);
+    assert_eq!(aim(0.5).local_point[0], 1.25);
+    spring::interact(
+        &mut w,
+        player(7),
+        DIM,
+        Some(id),
+        [1, 0, 0],
+        None,
+        true,
+        false,
+    )
+    .unwrap();
+    assert_eq!(aim(0.78).local, [1, 0, 0]);
+    load(&w);
+    assert_eq!(aim(0.78).local_point[0], 1.25);
+    assert_eq!(aim(0.85).local, [0, 0, 0]);
+    clear();
+}
+
+#[test]
 fn both_ends_share_length_and_size_across_save_lift_and_rotated_landing() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

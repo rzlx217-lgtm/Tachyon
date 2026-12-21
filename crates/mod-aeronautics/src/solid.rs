@@ -459,6 +459,33 @@ pub fn has_vessels_in(dimension: &str) -> bool {
         .any(|v| v.snapshot.dimension == dimension)
 }
 
+/// Lightweight copies for the rope solver. Release the vessel registry before
+/// any terrain queries and share the immutable collider with player movement.
+pub(crate) struct MovingHull {
+    pub hull: Arc<Hull>,
+    pub com: Vec3,
+    pub previous: (Vec3, Quat),
+    pub current: (Vec3, Quat),
+}
+
+pub(crate) fn moving_hulls(dimension: &str) -> Vec<MovingHull> {
+    let map = vessels();
+    let mut hulls: Vec<_> = map
+        .values()
+        .filter(|v| v.snapshot.dimension == dimension)
+        .collect();
+    hulls.sort_unstable_by_key(|v| v.snapshot.id);
+    hulls
+        .into_iter()
+        .map(|v| MovingHull {
+            hull: Arc::clone(&v.hull),
+            com: v.snapshot.center_of_mass,
+            previous: (v.prev_position, v.prev_orientation),
+            current: (v.render_position, v.render_orientation),
+        })
+        .collect()
+}
+
 /// Resolve a socket at the current tick without copying the hull, wheels or drives.
 pub(crate) fn socket_position(dimension: &str, id: u64, local: Vec3) -> Option<Vec3> {
     let map = vessels();

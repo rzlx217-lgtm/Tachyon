@@ -12,11 +12,36 @@ use create_kinetics::rules::collider_obb::{
 };
 use create_kinetics::rules::solid::{collide_bounding_box, entity_facts, ray_boxes};
 use mod_api::{LevelRef, ServerHost};
+use std::{collections::HashMap, sync::OnceLock};
+
+// Keep the gameplay collider in its original order. Only a large vessel that
+// actually meets a slack strand needs the secondary, local-space index.
+#[derive(Debug, Default)]
+struct KnotGrid {
+    bins: HashMap<[i32; 3], Vec<usize>>,
+    reach: f64,
+}
+
+impl KnotGrid {
+    fn bin(p: Vec3) -> [i32; 3] {
+        p.map(|x| (x / 4.).floor() as i32)
+    }
+
+    fn build(list: &CollisionList) -> Self {
+        let mut grid = Self::default();
+        for (index, &center) in list.center.iter().enumerate() {
+            grid.bins.entry(Self::bin(center)).or_default().push(index);
+            grid.reach = list.extents[index].into_iter().fold(grid.reach, f64::max);
+        }
+        grid
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Hull {
     list: CollisionList,
     bounds: Aabb,
+    knots: OnceLock<KnotGrid>,
 }
 
 impl Hull {
@@ -38,7 +63,11 @@ impl Hull {
                 }
             }
         }
-        Self { list, bounds }
+        Self {
+            list,
+            bounds,
+            knots: OnceLock::new(),
+        }
     }
 
     pub(crate) fn world_bounds(&self, (position, orientation): (Vec3, Quat), com: Vec3) -> Aabb {
@@ -47,6 +76,74 @@ impl Hull {
         let axes = inverse_rotation(orientation).m;
         let extent = [0, 1, 2].map(|i| (0..3).map(|j| axes[j][i].abs() * half[j]).sum());
         Aabb::new(v_sub(c, extent), v_add(c, extent))
+    }
+
+    fn knot_candidates(&self, sweep: Aabb, out: &mut Vec<Aabb>) {
+        out.clear();
+        let mut visit = |i: usize| {
+            let center = self.list.center[i];
+            let ext = self.list.extents[i];
+            let b = Aabb::new(v_sub(center, ext), v_add(center, ext));
+            if sweep.intersects(&b) {
+                out.push(b);
+            }
+        };
+        if self.list.len() > 64 {
+            let grid = self.knots.get_or_init(|| KnotGrid::build(&self.list));
+            // Index each shape only once, including protruding block shapes.
+            let area = sweep.inflate(grid.reach);
+            let lo = KnotGrid::bin(area.min);
+            let hi = KnotGrid::bin(area.max);
+            // Bound work on a long sweep after a teleport or sharp rotation.
+            if (0..3).all(|i| hi[i].abs_diff(lo[i]) < 4) {
+                for x in lo[0]..=hi[0] {
+                    for y in lo[1]..=hi[1] {
+                        for z in lo[2]..=hi[2] {
+                            if let Some(indices) = grid.bins.get(&[x, y, z]) {
+                                indices.iter().copied().for_each(&mut visit);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        (0..self.list.len()).for_each(visit);
+    }
+
+    /// Sweep a knot in the vessel's local grid. Reuse the same partial
+    /// block shapes and axis clipping rules as loose items on the deck.
+    pub(crate) fn clip_knot(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        radius: f64,
+        scratch: &mut Vec<Aabb>,
+    ) -> Option<Vec3> {
+        let bb = Aabb::new(from, from).inflate(radius);
+        let motion = v_sub(to, from);
+        let sweep = bb.expand_towards(motion);
+        if !self.bounds.intersects(&sweep) {
+            return None;
+        }
+        self.knot_candidates(sweep, scratch);
+        let allowed = collide_bounding_box(motion, &bb, scratch);
+        let blocked = v_sub(motion, allowed);
+        if v_dot(blocked, blocked) < 1e-14 {
+            return None;
+        }
+        // Match the 20% tangential loss on terrain, in the moving deck's
+        // frame. Static knots acquire some of the deck's lateral motion.
+        let slide = [0, 1, 2].map(|i| {
+            if blocked[i].abs() > 1e-7 {
+                allowed[i]
+            } else {
+                0.8 * allowed[i]
+            }
+        });
+        // Friction may shorten a slide just enough that the other axis no
+        // longer clears a corner. Recheck against the same swept candidates.
+        Some(v_add(from, collide_bounding_box(slide, &bb, scratch)))
     }
 
     /// Create's clipping lock follows the deck point the player was standing on.
@@ -302,6 +399,35 @@ mod tests {
     use super::*;
     use crate::net::snapshot_from;
     use aeronautics_physics::{BlockCell, Facing, RigidContraption, StepTelemetry};
+
+    #[test]
+    fn knot_friction_cannot_slide_through_a_corner_on_a_large_deck() {
+        let mut blocks: Vec<_> = (-8..=0)
+            .flat_map(|x| {
+                (-4..=4).map(move |z| BlockCell::new([x, -1, z], "minecraft:stone", Facing::Up))
+            })
+            .collect();
+        blocks.push(BlockCell::new([0, 0, 0], "minecraft:stone", Facing::Up));
+        let body = RigidContraption::from_blocks(1, [0.; 3], blocks);
+        let snap = snapshot_from(&body, "minecraft:overworld", None, StepTelemetry::default());
+        let hull = Hull::new(&snap);
+        let mut scratch = Vec::new();
+        let contact = hull
+            .clip_knot([-0.5, 0.17, 0.1], [0.5, -0.1, 1.3], 0.125, &mut scratch)
+            .unwrap();
+        assert_eq!(contact[0], -0.125);
+        assert_eq!(contact[1], 0.125);
+        assert!((contact[2] - 1.06).abs() < 1e-9);
+        // The knot overlaps the neighbouring bin at x = -4, even though
+        // its centre lies in the other bin. A fast fall takes the long path.
+        for height in [0.4, 30.] {
+            let at = hull
+                .clip_knot([-4.05, height, 0.5], [-4.05, -1., 0.5], 0.125, &mut scratch)
+                .unwrap();
+            assert_eq!(at[1], 0.125);
+            assert_eq!(scratch.len(), 2);
+        }
+    }
 
     #[test]
     fn rotated_slab_collides_at_the_side_and_underside_but_leaves_the_gap_open() {

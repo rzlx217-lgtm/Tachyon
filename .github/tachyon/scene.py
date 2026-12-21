@@ -468,42 +468,87 @@ def constraints(control, out, base):
         if not control.send("screenshot " + os.path.join(out, name + ".png")).get("ok"):
             good = False
 
-    def stand(depth):
-        chat(f"tp @s {x+0.5} {y+3} {depth+0.5}")
-        time.sleep(1.5)
-        return [x + 0.5, y + 4.62, depth + 0.5]
+    # Chat runs on the integrated server. A late teleport restores the old
+    # yaw, so wait for the client to see the move and the item before aiming.
+    def wait_for(command, matches, label):
+        nonlocal good
+        deadline = time.monotonic() + 20
+        while True:
+            reply = control.send(command)
+            if matches(reply):
+                return True
+            if time.monotonic() >= deadline:
+                print("Timed out waiting for", label, reply.get("state"), reply.get("target"),
+                      reply.get("held"), reply.get("player"))
+                control.send("chat-log 10")
+                good = False
+                return False
+            time.sleep(0.5)
+
+    def check_block(dx, dy, block, prop=""):
+        return wait_for(f"block {x+dx} {y+dy} {row}",
+                        lambda r: r.get("block") == block and prop in r.get("state", ""),
+                        (dx, dy, block, prop))
+
+    def stand(depth, item=None):
+        feet = [x + 0.5, y + 3, depth + 0.5]
+        current = (control.send("status").get("player") or {}).get("position")
+        if not current or math.dist(current, feet) >= 0.03:
+            chat(f"tp @s {feet[0]} {feet[1]} {feet[2]}")
+        chat("item replace entity @s weapon.mainhand with " + (item or "minecraft:air"))
+
+        def ready(status):
+            position = (status.get("player") or {}).get("position")
+            return (position and math.dist(position, feet) < 0.03
+                    and (status.get("held") or {}).get("item") == item)
+
+        if wait_for("status", ready, (feet, item)):
+            return [feet[0], y + 4.62, feet[2]]
+        return None
+
+    def aim(eye, pos, block, item):
+        if eye is None:
+            return False
+        # The connector stem only reaches 6/16 from its backing block.
+        point = list(pos)
+        if block == "simulated:rope_connector":
+            point[2] -= 0.25
+
+        def on_target(status):
+            if (status.get("target") == {"block": block, "pos": pos}
+                    and (status.get("held") or {}).get("item") == item):
+                return True
+            look_at(control, eye, point)
+            return False
+
+        look_at(control, eye, point)
+        return wait_for("status", on_target, (block, pos, item))
 
     def overview(name):
-        chat("item replace entity @s weapon.mainhand with minecraft:air")
         eye = stand(z + 1)
-        look_at(control, eye, [x, y + 4.5, row])
-        picture(name)
+        if eye is not None:
+            look_at(control, eye, [x, y + 4.5, row])
+            picture(name)
 
     def connect(name, item, depth, targets):
         nonlocal good
+        last = targets[-1][0]
+        check_block(last[0] - x, last[1] - y, targets[-1][1])
         overview(name + "-before")
-        eye = stand(depth)
-        chat("item replace entity @s weapon.mainhand with " + item)
+        eye = stand(depth, item)
         for i, (pos, block) in enumerate(targets):
-            look_at(control, eye, pos)
-            deadline = time.monotonic() + 12
-            while True:
-                time.sleep(0.75)
-                status = control.send("status")
-                if status.get("target") == {"block": block, "pos": pos} and (status.get("held") or {}).get("item") == item:
-                    break
-                if time.monotonic() >= deadline:
-                    print("Missed attachment", name, status.get("target"), status.get("held"))
-                    picture(name + "-miss")
-                    control.send("chat-log 10")
-                    good = False
-                    return
+            if not aim(eye, pos, block, item):
+                picture(name + "-miss")
+                return
             if i == 1:
                 picture(name + "-preview")
             if not control.send("mouse right click").get("ok"):
                 good = False
             time.sleep(1.5)
             control.send("chat-log 5")
+        if name == "spring":
+            for dx in (-2, 2):
+                check_block(dx, 4, "simulated:spring", "size=medium")
         overview(name + "-after")
 
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
@@ -517,10 +562,10 @@ def constraints(control, out, base):
     # A fixed support interrupts the diagonal at its lower edge. Hold the
     # camera still when removing it to compare the released straight line.
     chat(f"setblock {x} {y+5} {row} minecraft:stone")
-    time.sleep(0.75)
+    check_block(0, 5, "minecraft:stone")
     picture("rope-supported")
     chat(f"setblock {x} {y+5} {row} minecraft:air")
-    time.sleep(0.75)
+    check_block(0, 5, "minecraft:air")
     picture("rope-released")
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     # Let the left drum pay out onto the stone floor, then cut the motor.
@@ -534,9 +579,11 @@ def constraints(control, out, base):
     ])
     look_at(control, [x+0.5, y+4.62, z+1.5], [x, y+4, row])
     chat(f"setblock {x-3} {y+5} {row} create:creative_motor[facing=east]")
+    check_block(-3, 5, "create:creative_motor")
     picture("winch-moving")
     time.sleep(1.5)
     chat(f"setblock {x-3} {y+5} {row} minecraft:air")
+    check_block(-3, 5, "minecraft:air")
     picture("winch-slack")
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     # Standing between the supports makes the two inward faces unambiguous.
@@ -547,19 +594,14 @@ def constraints(control, out, base):
     connect("spring", "simulated:spring", row, ends)
     # Resize the same mounted spring so position, distance and lighting match.
     for size in ["large", "small"]:
-        eye = stand(row)
-        chat("item replace entity @s weapon.mainhand with create:wrench")
-        pos = [x-2, y+4, row]
-        look_at(control, eye, pos)
-        time.sleep(1.5)
-        status = control.send("status")
-        if (status.get("target") != {"block": "simulated:spring", "pos": pos}
-                or (status.get("held") or {}).get("item") != "create:wrench"
+        eye = stand(row, "create:wrench")
+        if (not aim(eye, [x-2, y+4, row], "simulated:spring", "create:wrench")
                 or not control.send("mouse right click").get("ok")):
             good = False
             picture("spring-wrench-miss")
             break
-        time.sleep(1.5)
+        for dx in (-2, 2):
+            check_block(dx, 4, "simulated:spring", "size=" + size)
         control.send("chat-log 5")
         overview("spring-" + size)
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")

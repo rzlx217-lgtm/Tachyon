@@ -111,7 +111,7 @@ fn number(data: &Compound, key: &str) -> Option<i32> {
     }
 }
 
-fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
+pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     if !cell.id.starts_with("create:")
         && !cell.id.starts_with("aeronautics:")
         && !cell.id.starts_with("simulated:")
@@ -122,6 +122,17 @@ fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     let state = CreateState::parse(&cargo.state);
     if state.name != cell.id {
         return Err(error("cargo"));
+    }
+    // Rebuild old full-cube saves before the collider cache or snapshot is built.
+    if let Some(name) = cell.id.strip_prefix("simulated:")
+        && let Some(boxes) = crate::attachment_boxes(
+            name,
+            cell.facing.as_str(),
+            state.get("size").unwrap_or("medium"),
+            state.flag("axis_along_first"),
+        )
+    {
+        cell.shape = Some(boxes);
     }
     let data = cargo.data()?.unwrap_or_default();
     let mut m = Machine {

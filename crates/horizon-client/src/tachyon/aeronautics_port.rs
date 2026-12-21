@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "12";
+pub const VERSION: &str = "13";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -131,6 +131,34 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
     if spec.name == "paired_docking_connector" {
         // Piston heads are created and removed by their base, never given to players.
         obj.insert("item".into(), json!(false));
+    }
+    if matches!(
+        spec.name,
+        "spring" | "torsion_spring" | "rope_winch" | "rope_connector"
+    ) {
+        let (properties, variants): (&[&str], &[&str]) = match spec.name {
+            "spring" => (&["facing", "size"], &["small", "medium", "large"]),
+            "torsion_spring" => (&["facing"], &[""]),
+            _ => (&["facing", "axis_along_first"], &["false", "true"]),
+        };
+        let mut values = Map::new();
+        for &face in FACING_6 {
+            for &variant in variants {
+                let key = if variant.is_empty() {
+                    face.to_owned()
+                } else {
+                    format!("{face},{variant}")
+                };
+                let boxes =
+                    mod_aeronautics::attachment_boxes(spec.name, face, variant, variant == "true")
+                        .expect("known Simulated attachment state");
+                values.insert(key, json!(boxes));
+            }
+        }
+        obj.insert(
+            "shapes".into(),
+            json!({"properties": properties, "values": values}),
+        );
     }
     if spec.name.ends_with("_symmetric_sail") {
         obj.insert(
@@ -2189,6 +2217,31 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn imported_attachment_boxes_cover_every_pose_and_size() {
+        let dir = scratch("attachments");
+        fix("simulated", &dir).unwrap();
+        for (block, count) in [
+            ("spring", 18),
+            ("torsion_spring", 6),
+            ("rope_winch", 12),
+            ("rope_connector", 12),
+        ] {
+            let path = dir.join(format!("data/simulated/horizon/block/{block}.json"));
+            let shapes = &read_json(&path).unwrap()["shapes"];
+            let values = shapes["values"].as_object().unwrap();
+            assert_eq!(values.len(), count);
+            if block == "spring" {
+                assert_eq!(shapes["properties"], json!(["facing", "size"]));
+                assert_eq!(
+                    values["north,small"],
+                    json!([[0.3125, 0.3125, 0.75, 0.6875, 0.6875, 1.0]])
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Create Aeronautics (`aeronautics`, `simulated`, `offroad`) Horizon native runtime for Tachyon.
 
+mod attachment;
 mod entity_collision;
 mod fx;
 mod glue;
@@ -15,6 +16,7 @@ mod spring;
 pub mod touch;
 mod transfer;
 mod ui;
+pub use attachment::attachment_boxes;
 use render::rotor_id;
 pub use render::{ACTIVE_ASSEMBLER, rotor_models};
 
