@@ -104,13 +104,17 @@ impl Impulse {
 
     /// Accumulates this spring's impulse into the vessel's shared physics step.
     pub fn add_to(self, drive: &mut VesselDrive) {
-        let linear = v_add(drive.impulse_linear, self.linear);
-        let angular = v_add(drive.impulse_angular, self.angular);
+        drive.spring.accumulate(self);
+    }
+
+    pub fn accumulate(&mut self, other: Self) {
+        let linear = v_add(self.linear, other.linear);
+        let angular = v_add(self.angular, other.angular);
         if finite(linear) {
-            drive.impulse_linear = linear;
+            self.linear = linear;
         }
         if finite(angular) {
-            drive.impulse_angular = angular;
+            self.angular = angular;
         }
     }
 }
@@ -397,6 +401,32 @@ mod tests {
     }
 
     #[test]
+    fn suspended_load_oscillates_and_settles_at_the_weighted_extension() {
+        let mut body = hull(1, 0.);
+        let mount = End::new(None, [0, 67, 0], Facing::Down);
+        // Four blocks at rest put the controller at y=64. An 80 kg load
+        // extends a large (580 N/m) spring by about 1.35 blocks.
+        let equilibrium = 64. - 80. * 9.81 / 580.;
+        let mut low = 64.0_f64;
+        let mut rebound = false;
+        for tick in 0..480 {
+            let moving = End::new(Some(&body), [0; 3], Facing::Up);
+            let ([_, impulse], snap) = solve(mount, moving, 4., Size::Large, 0.05);
+            assert!(!snap);
+            let mut drive = VesselDrive::default();
+            impulse.add_to(&mut drive);
+            step_vessels_with_drives(&mut [&mut body], &[drive], 0.05, &|_| []);
+            low = low.min(body.position[1]);
+            rebound |= low < equilibrium - 0.5 && body.position[1] > equilibrium;
+            if tick >= 440 {
+                assert!((body.position[1] - equilibrium).abs() < 0.01);
+                assert!(body.velocity[1].abs() < 0.025);
+            }
+        }
+        assert!(rebound);
+    }
+
+    #[test]
     fn target_length_and_size_set_force_in_each_direction() {
         let body = hull(1, 0.0);
         let a = End::new(Some(&body), [0, 0, 0], Facing::East);
@@ -664,13 +694,13 @@ mod tests {
         );
 
         let mut drive = VesselDrive::default();
-        drive.impulse_angular = [f64::MAX, 0.0, 0.0];
+        drive.spring.angular = [f64::MAX, 0.0, 0.0];
         Impulse {
             linear: [0.0; 3],
             angular: [f64::MAX, 0.0, 0.0],
         }
         .add_to(&mut drive);
-        assert_eq!(drive.impulse_angular, [f64::MAX, 0.0, 0.0]);
+        assert_eq!(drive.spring.angular, [f64::MAX, 0.0, 0.0]);
     }
 
     #[test]

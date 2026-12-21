@@ -5,8 +5,21 @@ use crate::math::{
 };
 
 pub const RANGE: f64 = 40.0;
-/// Aeronautics stores rope points at one eighth of a block.
-pub const SEGMENT_LENGTH: f64 = 0.125;
+/// ServerRopeStrand.SEGMENT_LENGTH. Only the piece at the winch is fractional.
+pub const SEGMENT_LENGTH: f64 = 1.0;
+/// Finer arc samples for line rendering, independent of the model joints.
+const CURVE_SPACING: f64 = 0.125;
+
+/// Loaded endpoints for a single Rapier step. Points are in vessel grid coordinates
+/// for moving holders and in world coordinates for fixed holders.
+#[derive(Clone, Copy, Debug)]
+pub struct Tether {
+    pub bodies: [Option<u64>; 2],
+    pub points: [Vec3; 2],
+    pub length: f64,
+    /// Paid-out length at the start of the tick, before motor travel.
+    pub previous_length: f64,
+}
 
 // Tension is applied as a pending impulse before Rapier steps the hull. This
 // keeps a restored or very fast vessel from receiving an unbounded velocity
@@ -145,8 +158,7 @@ pub fn rope_points(a: Vec3, b: Vec3, length: f64, max_segments: usize) -> Vec<Ve
     let start = (rise / u.tanh() - length) * 0.5;
     let start_x = (start / scale).asinh();
     let start_y = scale.hypot(start);
-    // ServerRopeStrand uses a point every eighth of a block.
-    let required = (length / SEGMENT_LENGTH).ceil();
+    let required = (length / CURVE_SPACING).ceil();
     let segments = required.clamp(1.0, max_segments as f64) as usize;
 
     (0..=segments)
@@ -176,7 +188,16 @@ pub struct Pull {
 
 /// A unilateral velocity constraint with gradual correction of existing stretch.
 /// A fast approach releases tension, even before the cable becomes slack.
-pub fn tension([a, b]: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
+pub fn tension(points: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
+    winding_tension(points, length, 0., dt)
+}
+
+pub(crate) fn winding_tension(
+    [a, b]: [Point<'_>; 2],
+    length: f64,
+    winding: f64,
+    dt: f64,
+) -> [Pull; 2] {
     let offset = v_sub(b.position, a.position);
     let distance = v_len(offset);
     if a.body.map(|b| b.id) == b.body.map(|b| b.id)
@@ -204,7 +225,8 @@ pub fn tension([a, b]: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
     let requested = if distance < length {
         speed - (length - distance) / dt
     } else {
-        speed + (0.2 * (distance - length) / dt).min(10.)
+        let taken_up = winding.min(distance - length);
+        speed + ((taken_up + 0.2 * (distance - length - taken_up)) / dt).min(10.)
     };
     if !requested.is_finite() {
         return Default::default();
@@ -389,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn catenary_points_keep_reference_segment_spacing_when_capacity_allows() {
+    fn catenary_points_sample_the_arc_evenly_when_capacity_allows() {
         let points = rope_points([0., 10., 0.], [0.5, 10., 0.], 1., 64);
         assert_eq!(points.len(), 9);
         assert_eq!(points.first().copied(), Some([0., 10., 0.]));
@@ -400,8 +422,8 @@ mod tests {
             .collect();
         let shortest = spans.iter().copied().fold(f64::INFINITY, f64::min);
         let longest = spans.iter().copied().fold(0.0, f64::max);
-        assert!(shortest > SEGMENT_LENGTH * 0.95);
-        assert!(longest - shortest < SEGMENT_LENGTH * 0.05);
+        assert!(shortest > 0.125 * 0.95);
+        assert!(longest - shortest < 0.125 * 0.05);
     }
 
     #[test]

@@ -114,9 +114,97 @@ fn spring_length_is_interpolated_between_client_ticks() {
     let after = client.view(DIM).0.unwrap();
     let rendered = after[&c.ends[0]];
     assert_eq!(rendered.length_at(0.0), 5.0);
-    assert!(rendered.length_at(0.5) < 5.0);
-    assert!(rendered.length_at(1.0) < 5.0);
-    assert!(rendered.length_at(1.0) > shorter.length);
+    assert!((rendered.length_at(0.5) - 4.975).abs() < 1e-9);
+    assert!((rendered.length_at(1.0) - 4.95).abs() < 1e-9);
+    client.client_tick();
+    assert!((client.view(DIM).0.unwrap()[&c.ends[0]].length_at(1.0) - 4.91).abs() < 1e-9);
+}
+
+#[test]
+fn stressed_spring_pulses_after_the_render_threshold_and_saturates_at_snap() {
+    use std::f64::consts::FRAC_PI_2;
+    // Render length 4.75, target 3: onset at 11, break at 14 blocks.
+    let tint = |d, time| sleeve::stress(d, 4.75, 3., time);
+    assert_eq!(tint(11., 0.), 0x00eb3230);
+    assert_eq!(tint(12.5, 3. * FRAC_PI_2) >> 24, 38);
+    assert_eq!(tint(14., 3. * FRAC_PI_2) >> 24, 76);
+    assert_eq!(tint(16., 9. * FRAC_PI_2) >> 24, 19);
+}
+
+#[test]
+fn textured_spring_spans_both_eyes_and_repeats_over_its_rest_length() {
+    let ends = coil().ends.map(|e| e.mount(&[]).unwrap());
+    for (size, radius, width, repeats) in [
+        (Size::Small, 0.1875, 0.375, 4.25),
+        (Size::Medium, 0.25, 0.5, 4.25),
+        (Size::Large, 0.3125, 0.3125, 2.125),
+    ] {
+        let mut quads = Vec::new();
+        sleeve::build(
+            &mut quads,
+            ends,
+            Material::for_size(size),
+            5.,
+            [0.5, 3., 10.],
+            0,
+        );
+        let mut eyes = [0, 0];
+        let mut sides = [false; 2];
+        for quad in quads {
+            let inner = quad.uv[0][0] > 0.;
+            sides[usize::from(inner)] = true;
+            assert_eq!((quad.uv[0][0] - quad.uv[3][0]).abs(), width);
+            for ([x, y, z], [_, v]) in quad.corners.into_iter().zip(quad.uv) {
+                assert!(((x - 0.5).abs() - radius).abs() < 1e-8);
+                assert!(((z - 0.5).abs() - radius).abs() < 1e-8);
+                let expected = (y - 1.25) / 4.5 * repeats;
+                assert!((f64::from(v) - if inner { -expected } else { expected }).abs() < 1e-5);
+                for (i, height) in [1.25, 5.75].into_iter().enumerate() {
+                    if (y - height).abs() < 1e-8 {
+                        eyes[i] += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(eyes, [8, 8]);
+        assert_eq!(sides, [true, true]);
+    }
+}
+
+#[test]
+fn curved_spring_follows_rolled_mount_without_gaps_or_invalid_geometry() {
+    let [a, mut b] = coil().ends.map(|e| e.mount(&[]).unwrap());
+    b.center[0] += 2.;
+    b.normal = [-1., 0., 0.];
+    let (sin, cos) = 0.34_f64.sin_cos();
+    b.right = [0., cos, sin];
+    let mut quads = Vec::new();
+    let material = Material::for_size(Size::Medium);
+    sleeve::build(&mut quads, [a, a], material, 5., [0.; 3], 0);
+    sleeve::build(&mut quads, [a, b], material, f64::NAN, [0.; 3], 0);
+    assert!(quads.is_empty());
+    sleeve::build(&mut quads, [a, b], material, 5., [0.; 3], 0);
+    let mut far = 0;
+    for quad in &quads {
+        for (p, uv) in quad.corners.into_iter().zip(quad.uv) {
+            assert!(p.into_iter().all(f64::is_finite));
+            if uv[1].abs() == 4.25 {
+                let delta = v_sub(p, b.eye());
+                assert!(v_dot(delta, b.normal).abs() < 1e-9);
+                assert!((v_dot(delta, b.right).abs() - 0.25).abs() < 1e-9);
+                far += 1;
+            } else if uv[1] != 0. {
+                assert_eq!(
+                    quads
+                        .iter()
+                        .filter(|other| other.corners.contains(&p))
+                        .count(),
+                    4
+                );
+            }
+        }
+    }
+    assert_eq!(far, 8);
 }
 
 #[test]
@@ -125,7 +213,7 @@ fn vertical_winding_starts_and_ends_at_the_recessed_eyes_and_grows_with_size() {
     let mut previous = 0.;
     for size in [Size::Small, Size::Medium, Size::Large] {
         let mut mesh = Mesh::new([5., 4., 10.], 4096, 4096);
-        mesh.coil(mounts, size, 5., None);
+        mesh.coil(mounts, size, 5., geometry::Ink::Metal(0));
         assert!(!mesh.quads.is_empty());
         let start = mesh.quads.first().unwrap().corners;
         let end = mesh.quads.last().unwrap().corners;
@@ -155,13 +243,13 @@ fn preview_uses_center_distance_and_does_not_exceed_shared_geometry_capacity() {
     let mut mesh = Mesh::new([0.; 3], 10, 2);
     mesh.marker(a, PIN);
     mesh.marker(b, BAD);
-    mesh.coil([a, b], Size::Medium, 9., None);
+    mesh.coil([a, b], Size::Medium, 9., geometry::Ink::Metal(0));
     assert_eq!(mesh.lines.last().unwrap().to, b.eye());
     assert!(mesh.lines.len() <= 10 && mesh.quads.len() <= 2);
     let mut invalid = Mesh::new([0.; 3], 4096, 4096);
-    invalid.coil([a, a], Size::Medium, 1., None);
+    invalid.coil([a, a], Size::Medium, 1., geometry::Ink::Metal(0));
     b.center[0] = f64::NAN;
-    invalid.coil([a, b], Size::Medium, 1., None);
+    invalid.coil([a, b], Size::Medium, 1., geometry::Ink::Metal(0));
     assert!(invalid.lines.is_empty() && invalid.quads.is_empty());
 }
 
@@ -199,7 +287,7 @@ fn winding_rotates_with_its_support_even_when_the_axis_passes_through_vertical()
     let draw = |v: &RenderVessel| {
         let mounts = ends.map(|e| e.mount(std::slice::from_ref(v)).unwrap());
         let mut mesh = Mesh::new([0.; 3], 4096, 0);
-        mesh.coil(mounts, Size::Medium, 5., Some(GOOD));
+        mesh.coil(mounts, Size::Medium, 5., geometry::Ink::Preview(GOOD));
         mesh.lines
     };
     v.center_of_mass = [0.; 3];

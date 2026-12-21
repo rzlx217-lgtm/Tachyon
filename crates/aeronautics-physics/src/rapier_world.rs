@@ -1,7 +1,7 @@
 //! Official `rapier3d-f64` (Apache-2.0) 6-DOF rigid-body, voxel, compound, and CCD physics step.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rapier3d_f64::glamx::{DPose3, DRot3, DVec3, I64Vec3};
 use rapier3d_f64::prelude::*;
@@ -78,6 +78,7 @@ pub struct VesselDrive {
     pub input: PilotInput,
     pub swivel: Option<SwivelDrive>,
     pub grab: Option<GrabTarget>,
+    pub spring: crate::spring::Impulse,
     pub impulse_linear: Vec3,
     pub impulse_angular: Vec3,
 }
@@ -163,6 +164,8 @@ fn drive_is_neutral(drive: &VesselDrive) -> bool {
     let i = drive.input.clamped();
     drive.swivel.is_none()
         && drive.grab.is_none()
+        && v_len(drive.spring.linear()) < 1e-6
+        && v_len(drive.spring.angular()) < 1e-6
         && v_len(drive.impulse_linear) < 1e-6
         && v_len(drive.impulse_angular) < 1e-6
         && i.throttle.abs() < 1e-3
@@ -414,6 +417,20 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    step_with_tethers(bodies, drives, docks, &[], dt, shapes)
+}
+
+/// Solve taut ropes together with gravity, joint reactions and contacts. Applying
+/// each cable's pull independently before integration can double the correction
+/// on a shared load and leaves a hanging load one gravity step behind.
+pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    tethers: &[crate::rope::Tether],
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
 
     let mut backups = Vec::with_capacity(bodies.len());
@@ -458,6 +475,104 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
     for connection in &connections {
         for index in connection.bodies.iter().flatten() {
             resting[*index] = false;
+        }
+    }
+
+    // A missing vessel is an unloaded endpoint, never a fixed pin. Resolve
+    // both IDs before waking either hull or inserting a world anchor.
+    let mut cables = Vec::with_capacity(tethers.len());
+    let mut shared_load = false;
+    let mut recovery = Vec::new();
+    if !tethers.is_empty() {
+        let indices: HashMap<_, _> = bodies.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+        let mut held = vec![0usize; bodies.len()];
+        recovery.resize(bodies.len(), crate::rope::Pull::default());
+        for cable in tethers {
+            if cable.bodies[0] == cable.bodies[1]
+                || !(1.0..=crate::rope::RANGE).contains(&cable.length)
+                || !(1.0..=crate::rope::RANGE).contains(&cable.previous_length)
+                || !cable.points.iter().all(|point| vec_finite(point))
+            {
+                continue;
+            }
+            let ends = cable
+                .bodies
+                .map(|id| id.and_then(|id| indices.get(&id).copied()));
+            if ends.map(|idx| idx.is_some()) != cable.bodies.map(|id| id.is_some()) {
+                continue;
+            }
+            for i in ends.into_iter().flatten() {
+                resting[i] = false;
+            }
+            let span = [0, 1].map(|k| {
+                ends[k].map_or(cable.points[k], |i| {
+                    bodies[i].local_to_world(cable.points[k])
+                })
+            });
+            // Move the world pin along the cable so Rapier sees the spool's
+            // radial velocity through all substeps. Its final position is the
+            // true socket. A shorter static limit alone moves the load by
+            // positional bias and discards momentum when the winch stops.
+            let distance = v_len(v_sub(span[1], span[0]));
+            if distance >= cable.previous_length.min(cable.length) - LINEAR_SLOP {
+                for i in ends.into_iter().flatten() {
+                    held[i] += 1;
+                    shared_load |= held[i] > 1;
+                }
+            }
+            let travel = cable.previous_length - cable.length;
+            let shift = if travel != 0. && ends.contains(&None) {
+                let toward_load = if ends[0].is_none() {
+                    v_sub(span[1], span[0])
+                } else {
+                    v_sub(span[0], span[1])
+                };
+                v_scale(crate::math::v_norm(toward_load), travel)
+            } else {
+                [0.; 3]
+            };
+            cables.push((ends, cable, shift));
+        }
+        // Rapier removes positional bias from the final velocity. Reeling in
+        // or resuming with existing stretch must also impart momentum. Share
+        // that correction across sockets and preserve equal opposing impulses.
+        for &(ends, cable, _) in &cables {
+            let points = [0, 1]
+                .map(|k| crate::rope::Point::new(ends[k].map(|i| &*bodies[i]), cable.points[k]));
+            let recovery_length = if ends.contains(&None) {
+                cable.previous_length
+            } else {
+                cable.length
+            };
+            if v_len(v_sub(points[0].position, points[1].position)) <= recovery_length + LINEAR_SLOP
+            {
+                continue;
+            }
+            let count = ends
+                .into_iter()
+                .flatten()
+                .map(|i| held[i])
+                .max()
+                .unwrap_or(1);
+            let scale = 1.0 / count.max(1) as f64;
+            // Between mobile hulls there is no fixed pin to animate. Apply
+            // the winding speed at both sockets with equal opposing pulls.
+            let winding = if ends.contains(&None) {
+                0.
+            } else {
+                (cable.previous_length - cable.length).max(0.)
+            };
+            for (end, pull) in ends.into_iter().zip(crate::rope::winding_tension(
+                points,
+                recovery_length,
+                winding,
+                dt,
+            )) {
+                if let Some(i) = end {
+                    recovery[i].linear = v_add(recovery[i].linear, v_scale(pull.linear, scale));
+                    recovery[i].angular = v_add(recovery[i].angular, v_scale(pull.angular, scale));
+                }
+            }
         }
     }
 
@@ -520,7 +635,8 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
         contact_softness: SpringCoefficients::new(200.0, 10.0),
         static_contact_softness: SpringCoefficients::new(600.0, 10.0),
         num_solver_iterations: 12,
-        num_internal_pgs_iterations: 3,
+        // Simultaneous cable constraints share a load through off-center arms.
+        num_internal_pgs_iterations: if shared_load { 10 } else { 3 },
         num_internal_stabilization_iterations: 1,
         max_ccd_substeps: 3,
         contact_recycling: false,
@@ -571,7 +687,11 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
 
     let mut metas = Vec::with_capacity(bodies.len());
     for (idx, body) in bodies.iter_mut().enumerate() {
-        let drive = drives.get(idx).copied().unwrap_or_default();
+        let mut drive = drives.get(idx).copied().unwrap_or_default();
+        if let Some(pull) = recovery.get(idx) {
+            drive.impulse_linear = v_add(drive.impulse_linear, pull.linear);
+            drive.impulse_angular = v_add(drive.impulse_angular, pull.angular);
+        }
         let net = &body.onboard;
         let mut input = drive.input.clamped();
         if net.redstone_brake {
@@ -662,6 +782,15 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
         let mut total_torque_local = v_add(
             buoy.torque_local,
             v_add(aero.torque_local, wheel_res.torque_local),
+        );
+
+        // A spring acts over the entire step like gravity. Applying its whole
+        // impulse before the first substep leaves a settled load with a false
+        // downward velocity, which also pollutes the next damping calculation.
+        total_force = v_add(total_force, v_scale(drive.spring.linear(), dt.recip()));
+        total_torque_local = v_add(
+            total_torque_local,
+            v_scale(drive.spring.angular(), dt.recip()),
         );
 
         if body.grounded && input.brake && drive.grab.is_none() && v_len(body.velocity) < 1.5 {
@@ -852,6 +981,38 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
         connection.attach(&mut rb_set, &mut impulse_joints, |i| metas[i].rb_handle);
     }
 
+    for (ends, cable, shift) in cables {
+        let [(a, pa), (b, pb)] = [0, 1].map(|k| {
+            let point = cable.points[k];
+            if let Some(i) = ends[k] {
+                let arm = v_sub(point, bodies[i].mass.center_of_mass);
+                (metas[i].rb_handle.expect("tether wakes hull"), to_dvec(arm))
+            } else {
+                let pin = if shift == [0.; 3] {
+                    RigidBodyBuilder::fixed().translation(to_dvec(point))
+                } else {
+                    RigidBodyBuilder::kinematic_velocity_based()
+                        .translation(to_dvec(v_add(point, shift)))
+                        .linvel(to_dvec(v_scale(shift, -dt.recip())))
+                };
+                let base = rb_set.insert(pin);
+                (base, DVec3::ZERO)
+            }
+        });
+        // For two mobile holders the winding impulse already closes this
+        // tick's gap. A second positional correction would reel it in twice.
+        let limit = if ends.contains(&None) {
+            cable.length
+        } else {
+            cable.length.max(cable.previous_length)
+        };
+        let joint = RopeJointBuilder::new(limit)
+            .local_anchor1(pa)
+            .local_anchor2(pb)
+            .contacts_enabled(true);
+        impulse_joints.insert(a, b, joint, true);
+    }
+
     THREAD_PIPELINE.with(|cell| {
         let mut pipeline = cell.borrow_mut();
         pipeline.step(
@@ -1014,6 +1175,146 @@ mod tests {
     use super::*;
     use crate::Facing;
     use crate::mass::BlockCell;
+
+    #[test]
+    fn powered_winch_hoists_a_load_then_pays_out_under_gravity() {
+        let mut load = RigidContraption::from_blocks(
+            9,
+            [0., 60., 0.],
+            vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
+        );
+        let mut cable = crate::rope::Tether {
+            bodies: [None, Some(9)],
+            points: [[0.5, 68.5, 0.5], [0.5; 3]],
+            length: 8.,
+            previous_length: 8.,
+        };
+        for tick in 0..64 {
+            let rpm = match tick {
+                0..16 => -64.,
+                32..48 => 64.,
+                _ => 0.,
+            };
+            let distance = 68. - load.position[1];
+            cable.previous_length = cable.length;
+            cable.length = crate::rope::wind(cable.length, distance, rpm);
+            step_with_tethers(
+                &mut [&mut load],
+                &[],
+                &mut Default::default(),
+                &[cable],
+                0.05,
+                &|_| [],
+            );
+            if tick < 16 {
+                assert!((load.velocity[1] - 2.5).abs() < 0.01);
+                assert!((load.position[1] - (60. + 0.125 * f64::from(tick + 1))).abs() < 0.005);
+            } else if tick == 16 {
+                // The slackening line cannot brake the load on its way up.
+                assert!(load.velocity[1] > 1.9 && load.position[1] > 62.1);
+            } else if tick == 32 {
+                assert!((load.velocity[1] + 0.4905).abs() < 0.001);
+            } else if (43..48).contains(&tick) {
+                assert!((load.velocity[1] + 2.5).abs() < 0.01);
+            }
+            if tick == 31 || tick == 63 {
+                let expected = if tick == 31 { 62. } else { 60. };
+                assert!((load.position[1] - expected).abs() < 0.005);
+                assert!(v_len(load.velocity) < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn onboard_winch_keeps_pair_momentum_while_taking_up_slack() {
+        let hull = |id, x| {
+            RigidContraption::from_blocks(
+                id,
+                [x, 60., 0.],
+                vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
+            )
+        };
+        let (mut a, mut b) = (hull(1, 0.), hull(2, 6.));
+        let mut cable = crate::rope::Tether {
+            bodies: [Some(1), Some(2)],
+            points: [[0.5; 3]; 2],
+            length: 6.25,
+            previous_length: 6.25,
+        };
+        for tick in 0..10 {
+            cable.previous_length = cable.length;
+            cable.length -= 0.125;
+            step_with_tethers(
+                &mut [&mut a, &mut b],
+                &[],
+                &mut Default::default(),
+                &[cable],
+                0.05,
+                &|_| [],
+            );
+            assert!((a.velocity[0] + b.velocity[0]).abs() < 1e-8);
+            if tick < 2 {
+                assert!(a.velocity[0].abs() < 1e-6);
+            } else {
+                assert!((a.velocity[0] - b.velocity[0] - 2.5).abs() < 0.04);
+                assert!(
+                    (b.position[0] - a.position[0] - cable.length).abs() < 0.003,
+                    "{tick} gap {} target {}",
+                    b.position[0] - a.position[0],
+                    cable.length
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn two_ropes_share_a_falling_load_without_bouncing_or_sag_under_gravity() {
+        let mut load = RigidContraption::from_blocks(
+            7,
+            [0., 60., 0.],
+            vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
+        );
+        load.velocity = [0., -8., 0.];
+        let cables = [0.25, 0.75].map(|x| crate::rope::Tether {
+            bodies: [Some(7), None],
+            points: [[x, 0.5, 0.5], [x, 64.5, 0.5]],
+            length: 4.,
+            previous_length: 4.,
+        });
+        for _ in 0..60 {
+            step_with_tethers(
+                &mut [&mut load],
+                &[],
+                &mut Default::default(),
+                &cables,
+                0.05,
+                &|_| [],
+            );
+            assert!(
+                (load.position[1] - 60.).abs() < 0.003,
+                "{:?}",
+                load.position
+            );
+            assert!(v_len(load.velocity) < 0.01, "{:?}", load.velocity);
+            assert!(
+                v_len(load.angular_velocity) < 0.01,
+                "{:?}",
+                load.angular_velocity
+            );
+        }
+        let mut released = cables;
+        released[0].bodies[1] = Some(99);
+        released[1].length = 6.;
+        step_with_tethers(
+            &mut [&mut load],
+            &[],
+            &mut Default::default(),
+            &released,
+            0.05,
+            &|_| [],
+        );
+        assert!((load.velocity[1] + GRAVITY * 0.05).abs() < 0.001);
+    }
 
     #[test]
     fn blades_coast_with_thrust_after_the_shaft_stops_and_do_not_reverse_instantly() {

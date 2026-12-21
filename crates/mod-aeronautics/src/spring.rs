@@ -9,8 +9,9 @@ use aeronautics_physics::math::{
 use aeronautics_physics::{Facing, Pos, spring::Size};
 use create_kinetics::Dir;
 use mod_api::{
-    ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, SubmitCustomGeometryEvent,
-    WorldDepth, WorldLine, WorldQuad,
+    ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, Identifier, PipelineBlend,
+    PipelineQuad, PipelineTexture, RenderPipeline, SubmitCustomGeometryEvent, WorldDepth,
+    WorldLine, WorldQuad,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,9 @@ use crate::solid::RenderVessel;
 use crate::{interact, solid};
 
 mod geometry;
+mod sleeve;
 use geometry::Mesh;
+use sleeve::Material;
 
 pub(crate) const BLOCK: &str = "simulated:spring";
 
@@ -189,8 +192,7 @@ impl Client {
                 // Create's LerpedFloat uses an exponential chaser with a 0.2
                 // rate. This keeps quarter-block edits smooth without lagging
                 // behind a sequence of fast server updates.
-                visual.render_length +=
-                    (visual.coil.length - visual.render_length) * (1.0 - (-0.2_f64).exp());
+                visual.render_length += (visual.coil.length - visual.render_length) * 0.2;
             }
         }
     }
@@ -369,7 +371,12 @@ fn preview(
     mesh.marker(end, color);
     if let Some(a) = first {
         if let Some(length) = length {
-            mesh.coil([a, end], Size::Medium, length, Some(color));
+            mesh.coil(
+                [a, end],
+                Size::Medium,
+                length,
+                geometry::Ink::Preview(color),
+            );
         } else if v_len_sq(v_sub(a.eye(), end.eye())) <= 64.0 * 64.0 {
             mesh.line(a.eye(), end.eye(), BAD, 2.0);
         }
@@ -378,6 +385,24 @@ fn preview(
 
 pub(crate) fn placement_length(d: f64) -> Option<f64> {
     (d > 0. && d <= 9.).then_some((d + 1.).min(9.))
+}
+
+pub(crate) fn register_pipelines(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
+    for size in [Size::Small, Size::Medium, Size::Large] {
+        let material = Material::for_size(size);
+        event.pipelines.push(
+            RenderPipeline::new(
+                material.id(),
+                Identifier::parse("tachyon_aeronautics:spring").expect("spring shader"),
+                PipelineBlend::Translucent,
+                WorldDepth::Tested,
+            )
+            .textured(PipelineTexture::Sprite(
+                Identifier::parse(material.sprite).expect("spring sprite"),
+            ))
+            .optional(),
+        );
+    }
 }
 
 pub(crate) fn draw(
@@ -411,8 +436,26 @@ pub(crate) fn draw(
             }
         }
         visible.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut quads = Vec::new();
+        let time = event.view.game_time as f64 + partial;
         for (_, ends, visual) in visible {
-            mesh.coil(ends, visual.coil.size, visual.length_at(partial), None);
+            let size = visual.coil.size;
+            let length = visual.length_at(partial);
+            let material = Material::for_size(size);
+            let span = v_len(v_sub(ends[1].eye(), ends[0].eye()));
+            let stress = sleeve::stress(span, length, visual.coil.length, time);
+            if let Ok(pipeline) = host.render_assets().render_pipeline(&material.id()) {
+                quads.clear();
+                sleeve::build(&mut quads, ends, material, length, camera, stress);
+                if !quads.is_empty()
+                    && mesh.reserve_textured(quads.len(), || {
+                        event.draw.pipeline_quads(pipeline, &quads).is_ok()
+                    })
+                {
+                    continue;
+                }
+            }
+            mesh.coil(ends, size, length, geometry::Ink::Metal(stress));
         }
     }
     if !mesh.quads.is_empty() {

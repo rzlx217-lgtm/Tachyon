@@ -3,6 +3,11 @@
 use super::*;
 use std::f64::consts::TAU;
 
+pub(super) enum Ink {
+    Preview(u32),
+    Metal(u32),
+}
+
 pub(super) struct Mesh {
     camera: Vec3,
     line_limit: usize,
@@ -85,7 +90,17 @@ impl Mesh {
         }
     }
 
-    pub(super) fn coil(&mut self, ends: [Mount; 2], size: Size, length: f64, preview: Option<u32>) {
+    // Ordinary strips are queued until the end of the pass. A successful
+    // immediate pipeline submission must leave capacity for those strips.
+    pub(super) fn reserve_textured(&mut self, count: usize, submit: impl FnOnce() -> bool) -> bool {
+        if self.quad_limit - self.quads.len() < count || !submit() {
+            return false;
+        }
+        self.quad_limit -= count;
+        true
+    }
+
+    pub(super) fn coil(&mut self, ends: [Mount; 2], size: Size, length: f64, style: Ink) {
         let [a, b] = ends;
         let distance = v_len(v_sub(b.eye(), a.eye()));
         let near = v_len_sq(v_sub(a.eye(), self.camera)).min(v_len_sq(v_sub(b.eye(), self.camera)));
@@ -99,17 +114,20 @@ impl Mesh {
         };
         let turns = (length * 2.).max(3.);
         let steps = (turns * if near < 24. * 24. { 12. } else { 6. }).ceil() as usize;
-        let strip =
-            preview.is_none() && near < 24. * 24. && self.quad_limit - self.quads.len() >= steps;
-        let ink = preview.unwrap_or_else(|| {
-            if distance > 3. * length + 2. {
-                0xffeb6643
-            } else if distance > 2. * length + 1. {
-                0xffedac5d
-            } else {
-                0xffb6c5ce
+        let preview = matches!(style, Ink::Preview(_));
+        let strip = !preview && near < 24. * 24. && self.quad_limit - self.quads.len() >= steps;
+        let ink = match style {
+            Ink::Preview(color) => color,
+            Ink::Metal(stress) => {
+                let alpha = stress >> 24;
+                let blend = |shift: u32| {
+                    let base = (0xb6c5ceu32 >> shift) & 255;
+                    let red = (stress >> shift) & 255;
+                    ((base * (255 - alpha) + red * alpha) / 255) << shift
+                };
+                0xff000000 | blend(16) | blend(8) | blend(0)
             }
-        });
+        };
         let steps = if strip {
             steps
         } else {
@@ -122,12 +140,7 @@ impl Mesh {
         let points = winding(ends, radius, turns, steps);
         if !strip {
             for pair in points.windows(2) {
-                self.line(
-                    pair[0],
-                    pair[1],
-                    ink,
-                    if preview.is_some() { 2.0 } else { 1.5 },
-                );
+                self.line(pair[0], pair[1], ink, if preview { 2.0 } else { 1.5 });
             }
             return;
         }

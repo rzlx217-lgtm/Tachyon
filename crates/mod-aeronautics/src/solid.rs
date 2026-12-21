@@ -459,6 +459,19 @@ pub fn has_vessels_in(dimension: &str) -> bool {
         .any(|v| v.snapshot.dimension == dimension)
 }
 
+/// Resolve a socket at the current tick without copying the hull, wheels or drives.
+pub(crate) fn socket_position(dimension: &str, id: u64, local: Vec3) -> Option<Vec3> {
+    let map = vessels();
+    let v = map.get(&id).filter(|v| v.snapshot.dimension == dimension)?;
+    let point = to_world(
+        v.render_position,
+        v.render_orientation,
+        v.snapshot.center_of_mass,
+        local,
+    );
+    point.iter().all(|n| n.is_finite()).then_some(point)
+}
+
 /// Copy only the instrument readings. The diagram shares the existing render geometry.
 pub(crate) fn diagram_data(
     id: u64,

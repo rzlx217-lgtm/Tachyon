@@ -209,3 +209,74 @@ fn model_segments_meet_at_the_eyes_without_stretching_the_cross_section() {
         assert!(v_len(v_sub(previous, end)) < 1e-6);
     }
 }
+
+#[test]
+fn winch_takes_up_the_fractional_piece_without_sliding_or_scaling_knots() {
+    for winch in [0., 0.125, 0.25] {
+        let pieces = strand_copies([winch, 0., 0.], [4.375, 0., 0.], 4.375 - winch, 0xffffffff);
+        assert_eq!(pieces.len(), 5);
+        for (i, piece) in pieces[1..].iter().enumerate() {
+            let knot = joint(piece);
+            assert!(v_len(v_sub(knot.origin, [i as f64 + 0.375, 0., 0.])) < 1e-9);
+            for row in knot.transform.chunks_exact(4) {
+                assert!((0.5 * (row[0] + row[1] + row[2]) + row[3]).abs() < 1e-6);
+            }
+        }
+    }
+    let pieces = strand_copies([0.; 3], [5.0, 0., 0.], 4.001, 0xffffffff);
+    assert_eq!(pieces.len(), 4);
+    assert_eq!(pieces[0].origin, [0.; 3]);
+    assert_eq!(joint(&pieces[1]).transform[1], 1.0);
+}
+
+#[test]
+fn slack_knots_fall_with_inertia_interpolate_and_stop_at_a_slab() {
+    let ends = [[4., 2., 0.], [0., 2., 0.]];
+    let mut strand = slack::Strand::default();
+    let floor =
+        |from: Vec3, to: Vec3| (from[1] > 0.5 && to[1] <= 0.5).then_some([to[0], 0.5, to[2]]);
+    strand.tick(ends, 6., floor);
+    let first = strand.points(ends, 6., 1.).unwrap();
+    assert!((first[3][1] - (2. - 9.81 * 0.05 * 0.05)).abs() < 1e-9);
+    strand.tick(ends, 6., floor);
+    let second = strand.points(ends, 6., 1.).unwrap();
+    let middle = strand.points(ends, 6., 0.5).unwrap();
+    assert!(first[3][1] - second[3][1] > 2. - first[3][1]);
+    assert!((middle[3][1] - (first[3][1] + second[3][1]) / 2.).abs() < 1e-9);
+    for _ in 0..80 {
+        strand.tick(ends, 6., floor);
+        let points = strand.points(ends, 6., 1.).unwrap();
+        assert_eq!([points[0], points[6]], ends);
+        assert!(points.iter().all(|p| p[1] >= 0.625 - 1e-8));
+    }
+    let supported = strand.points(ends, 6., 1.).unwrap();
+    assert!((supported[3][1] - 0.625).abs() < 1e-7);
+    assert!(
+        supported
+            .windows(2)
+            .all(|pair| v_len(v_sub(pair[0], pair[1])) <= 1.012)
+    );
+    for _ in 0..8 {
+        strand.tick(ends, 6., |_, _| None);
+    }
+    assert!(strand.points(ends, 6., 1.).unwrap()[3][1] < 0.5);
+}
+
+#[test]
+fn reeling_preserves_far_knots_while_teleporting_drops_old_swing() {
+    let ends = [[5., 10., 0.], [0., 10., 0.]];
+    let mut strand = slack::Strand::default();
+    for _ in 0..30 {
+        strand.tick(ends, 7.2, |_, _| None);
+    }
+    let old = strand.points(ends, 7.2, 1.).unwrap();
+    assert!(old[4][1] < 8.5);
+    strand.tick(ends, 6.95, |_, _| None);
+    let previous = strand.points(ends, 6.95, 0.).unwrap();
+    assert_eq!(&previous[1..], &old[2..]);
+    let moved = ends.map(|p| v_add(p, [1024., 80., 0.]));
+    strand.tick(moved, 6.95, |_, _| None);
+    let relocated = strand.points(moved, 6.95, 0.5).unwrap();
+    assert!(relocated.iter().all(|p| p[0] >= 1024. && p[1] > 89.9));
+    assert_eq!(strand.points(moved, 5., 1.), None);
+}

@@ -1,7 +1,7 @@
 //! A single saved constraint owns both spring blocks. Positions belong to the
 //! world grid until their support is lifted, then to the vessel's local grid.
 use super::*;
-use aeronautics_physics::spring::{End, Size, SnapTimer, change_length, solve};
+use aeronautics_physics::spring::{End, Impulse, Size, SnapTimer, change_length, solve};
 use aeronautics_physics::{BlockCell, math::v_len_sq};
 use create_kinetics::rules::contraption::rotate_dir;
 use mod_api::{BlockFace, Identifier, LevelRef, SupportType};
@@ -666,7 +666,8 @@ pub(super) fn tick(
     dimension: &str,
     bottom: i32,
     height: i32,
-) {
+) -> HashMap<u64, Impulse> {
+    let mut loads = HashMap::<u64, Impulse>::new();
     let mut broken = Vec::new();
     {
         let mut state = lock();
@@ -707,15 +708,8 @@ pub(super) fn tick(
                 continue;
             }
             for (end, impulse) in link.ends.into_iter().zip(impulses) {
-                if let Some(v) = end.vessel.and_then(|id| vessels.get_mut(&id)) {
-                    let mut drive = VesselDrive {
-                        impulse_linear: v.pending_impulse,
-                        impulse_angular: v.pending_ang_impulse,
-                        ..Default::default()
-                    };
-                    impulse.add_to(&mut drive);
-                    v.pending_impulse = drive.impulse_linear;
-                    v.pending_ang_impulse = drive.impulse_angular;
+                if let Some(id) = end.vessel {
+                    loads.entry(id).or_default().accumulate(impulse);
                 }
             }
         }
@@ -728,4 +722,5 @@ pub(super) fn tick(
             log::warn!("Aeronautics: could not detach spring in {dimension}");
         }
     }
+    loads
 }

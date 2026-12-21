@@ -2,7 +2,7 @@
 use super::*;
 use crate::rope::{COUPLING, Holder, Link, Start, Update, WINCH, holder};
 use crate::spring::Anchor;
-use aeronautics_physics::rope::{Point, RANGE, motor_damping, tension, wind};
+use aeronautics_physics::rope::{Point, RANGE, Tether, motor_damping, wind};
 use create_kinetics::rules::{contraption::rotate_dir, gauges::rotation_axis};
 use mod_api::{Identifier, LevelRef};
 
@@ -396,8 +396,8 @@ pub(super) fn tick(
     dim: &'static str,
     bottom: i32,
     height: i32,
-) {
-    tick_with_inputs(host, level, dim, bottom, height, mod_create::rope_winch_rpm);
+) -> Vec<Tether> {
+    tick_with_inputs(host, level, dim, bottom, height, mod_create::rope_winch_rpm)
 }
 
 pub(super) fn tick_with_inputs(
@@ -407,7 +407,8 @@ pub(super) fn tick_with_inputs(
     bottom: i32,
     height: i32,
     mut speed: impl FnMut(&'static str, Pos, Axis) -> f32,
-) {
+) -> Vec<Tether> {
+    let mut cables = Vec::new();
     let mut changes = Vec::new();
     let mut broken = Vec::new();
     {
@@ -430,6 +431,7 @@ pub(super) fn tick_with_inputs(
                 (Status::Ready(axis), _) => axis,
             };
             let ends = link.ends.map(|h| h.physics(vessels));
+            let previous_length = link.length;
             let owner = link.ends[0];
             if owner.winch {
                 let anchor = owner.anchor;
@@ -452,17 +454,18 @@ pub(super) fn tick_with_inputs(
                     changes.push(link.put(anchor));
                 }
             }
-            let tension_pulls = tension(ends, link.length, 0.05);
-            let damping_pulls = motor_damping(ends, 0.05);
-            for (end, (tension, damping)) in link
-                .ends
-                .into_iter()
-                .zip(tension_pulls.into_iter().zip(damping_pulls))
-            {
-                let pull = aeronautics_physics::rope::Pull {
-                    linear: v_add(tension.linear, damping.linear),
-                    angular: v_add(tension.angular, damping.angular),
-                };
+            let bodies = link.ends.map(|h| h.anchor.vessel);
+            if bodies[0] == bodies[1] {
+                continue;
+            }
+            cables.push(Tether {
+                bodies,
+                points: link.ends.map(|h| h.point(false)),
+                length: link.length,
+                previous_length,
+            });
+            // The free socket motors damp slip even while the joint is slack.
+            for (end, pull) in link.ends.into_iter().zip(motor_damping(ends, 0.05)) {
                 if let Some(v) = end.anchor.vessel.and_then(|id| vessels.get_mut(&id)) {
                     v.pending_impulse = v_add(v.pending_impulse, pull.linear);
                     v.pending_ang_impulse = v_add(v.pending_ang_impulse, pull.angular);
@@ -492,4 +495,5 @@ pub(super) fn tick_with_inputs(
             log::warn!("Aeronautics: failed to detach rope in {dim}");
         }
     }
+    cables
 }

@@ -116,6 +116,7 @@ impl ActiveVessel {
                 PilotInput::default()
             },
             grab,
+            spring: Default::default(),
             impulse_linear: std::mem::take(&mut self.pending_impulse),
             impulse_angular: std::mem::take(&mut self.pending_ang_impulse),
         };
@@ -3008,8 +3009,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     };
     let build_height = bottom..bottom.saturating_add(height);
     swivel::tick(host, level, dimension);
-    spring::tick(host, level, dimension, bottom, height);
-    rope::tick(host, level, dimension, bottom, height);
+    let springs = spring::tick(host, level, dimension, bottom, height);
+    let cables = rope::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);
     let mut docks = dock::prepare(host, level, dimension);
 
@@ -3147,7 +3148,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     machines: sublevel::Batch::capture(v),
                     previous: (v.body.position, v.body.orientation),
                     body: v.body.clone(),
-                    drive: v.take_drive(grab.map(|(_, g)| *g)),
+                    drive: VesselDrive {
+                        spring: springs.get(&vid).copied().unwrap_or_default(),
+                        ..v.take_drive(grab.map(|(_, g)| *g))
+                    },
                     telemetry: v.telemetry,
                     grabbed_by: grab.map(|&(u, _)| u),
                 }
@@ -3188,8 +3192,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 .clone()
                 .unwrap_or_else(|| empty.clone())
         };
-        aeronautics_physics::rapier_world::step_with_docks(
-            &mut refs, &drives, &mut docks, 0.05, &shapes,
+        aeronautics_physics::rapier_world::step_with_tethers(
+            &mut refs, &drives, &mut docks, &cables, 0.05, &shapes,
         )
     }));
     let telemetries = match step_result {
@@ -3825,6 +3829,40 @@ mod tests {
         }
         assert!(!board_station("create:red_seat", "", false, false));
         assert!(!board_station("minecraft:stone", "", false, true));
+    }
+
+    #[test]
+    fn old_vessel_restores_gas_without_spin_and_preserves_both_on_next_save() {
+        use aeronautics_physics::BlockCell;
+        let mut body = RigidContraption::from_blocks(
+            5,
+            [0.; 3],
+            vec![
+                BlockCell::new([0; 3], "aeronautics:adjustable_burner", Facing::Up),
+                BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::North),
+                BlockCell::new([1, 3, 0], "aeronautics:white_envelope", Facing::North),
+                BlockCell::new([2, 0, 0], "aeronautics:wooden_propeller", Facing::East),
+            ],
+        );
+        body.balloons[0].gas_fill = 0.375;
+        let mut saved = serde_json::to_value(&body).unwrap();
+        saved.as_object_mut().unwrap().remove("blade_rpms");
+        saved["balloons"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("covariance");
+        let mut loaded: RigidContraption = serde_json::from_value(saved).unwrap();
+        loaded.ensure_caches();
+        assert_eq!(loaded.blade_rpm([2, 0, 0]), None);
+        assert_eq!(loaded.balloons[0].gas_fill, 0.375);
+        assert_eq!(loaded.balloons[0].covariance, [[0.; 3]; 3]);
+        loaded.refresh_structure();
+        loaded.blade_rpms.push(([2, 0, 0], -86.5));
+        let resumed: RigidContraption =
+            serde_json::from_slice(&serde_json::to_vec(&loaded).unwrap()).unwrap();
+        assert_eq!(resumed.blade_rpm([2, 0, 0]), Some(-86.5));
+        assert_eq!(resumed.balloons[0].gas_fill, 0.375);
+        assert!((resumed.balloons[0].covariance[0][1] - 1. / 9.).abs() < 1e-10);
     }
 
     #[test]

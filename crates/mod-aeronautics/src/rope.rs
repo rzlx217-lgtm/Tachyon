@@ -4,7 +4,7 @@ use crate::{
     spring::Anchor,
 };
 use aeronautics_physics::math::{Vec3, v_add, v_cross, v_len, v_len_sq, v_norm, v_scale, v_sub};
-use aeronautics_physics::rope::{RANGE, rope_points};
+use aeronautics_physics::rope::{RANGE, SEGMENT_LENGTH, rope_points};
 use mod_api::{
     ClientHost, EquipmentSlot, ModelInstance, ModelRef, SubmitCustomGeometryEvent, WorldDepth,
     WorldLine,
@@ -13,7 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+mod slack;
+
 pub(crate) const MODEL: &str = "simulated:block/rope/rope";
+pub(crate) const KNOT: &str = "simulated:block/rope/knot";
 pub(crate) const WINCH: &str = "simulated:rope_winch";
 pub(crate) const CONNECTOR: &str = "simulated:rope_connector";
 pub(crate) const COUPLING: &str = "simulated:rope_coupling";
@@ -22,7 +25,7 @@ pub(crate) fn holder(id: &str) -> bool {
     matches!(id, WINCH | CONNECTOR)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Holder {
     pub(crate) anchor: Anchor,
     pub(crate) winch: bool,
@@ -129,6 +132,9 @@ impl VisualLink {
 struct Client {
     links: HashMap<String, HashMap<Anchor, VisualLink>>,
     start: Option<Start>,
+    strand_dimension: String,
+    work: slack::Work,
+    strands: HashMap<[Holder; 2], slack::Strand>,
 }
 
 impl Client {
@@ -201,11 +207,34 @@ pub(crate) fn apply(update: Update) {
         .apply(update);
 }
 
-pub(crate) fn client_tick() {
-    CLIENT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .client_tick();
+pub(crate) fn client_tick(host: &dyn ClientHost) {
+    let dim = host.dimension();
+    let (mut work, mut strands) = {
+        let mut client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
+        client.client_tick();
+        if client.strand_dimension != dim {
+            client.strands.clear();
+            dim.clone_into(&mut client.strand_dimension);
+        }
+        let mut work = std::mem::take(&mut client.work);
+        let previous = std::mem::take(&mut client.strands);
+        let Some(links) = client.links.get(dim) else {
+            return;
+        };
+        work.links.clear();
+        work.links.extend(links.values().copied());
+        (work, previous)
+    };
+    // Collision queries and vessel interpolation must run outside the rope lock.
+    let Some(eye) = host.local_player().and_then(|p| p.entity().position(host)) else {
+        return;
+    };
+    work.advance(host, &mut strands, eye);
+    let mut client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
+    if client.strand_dimension == dim {
+        client.strands = strands;
+        client.work = work;
+    }
 }
 
 // Slack rope geometry follows the same catenary used by the physics helper.
@@ -248,22 +277,48 @@ fn strand(a: Vec3, b: Vec3, tint: u32) -> Option<ModelInstance> {
     Some(copy)
 }
 
+// The knot is a 4/16 cube authored about the model center. Use the
+// outgoing strand orientation, but never scale the knot with its length.
+fn joint(copy: &ModelInstance) -> ModelInstance {
+    let mut knot = *copy;
+    let axis = v_norm([0, 1, 2].map(|i| f64::from(copy.transform[i * 4 + 1])));
+    for (i, row) in knot.transform.chunks_exact_mut(4).enumerate() {
+        row[1] = axis[i] as f32;
+        row[3] -= 0.5 * row[1];
+    }
+    knot
+}
+
 fn strand_copies(a: Vec3, b: Vec3, length: f64, tint: u32) -> Vec<ModelInstance> {
     let points = rope_points(a, b, length, 320);
-    let mut copies = Vec::new();
-    for pair in points.windows(2) {
-        // A taut cable only has two curve points. Tile its material along
-        // the span rather than stretching one texture over the entire rope.
-        let span = v_sub(pair[1], pair[0]);
-        let count = v_len(span).ceil().clamp(1., 40.) as usize;
-        let mut from = pair[0];
-        for n in 1..=count {
-            let to = v_add(pair[0], v_scale(span, n as f64 / count as f64));
-            if let Some(copy) = strand(from, to, tint) {
-                copies.push(copy);
-            }
-            from = to;
+    if points.len() < 2 || !(1.0..=RANGE).contains(&length) {
+        return Vec::new();
+    }
+    // Sample the arc from the far eye so reeling changes the first segment
+    // without sliding every knot. A stretched cable keeps the same knot count.
+    let count = (length / SEGMENT_LENGTH).ceil() as usize;
+    let mut copies = Vec::with_capacity(count);
+    let mut from = a;
+    for remaining in (0..count).rev() {
+        let to = if remaining == 0 {
+            b
+        } else {
+            let t = 1.0 - remaining as f64 * SEGMENT_LENGTH / length;
+            let u = t * (points.len() - 1) as f64;
+            let i = (u.floor() as usize).min(points.len() - 2);
+            v_add(
+                points[i],
+                v_scale(v_sub(points[i + 1], points[i]), u - i as f64),
+            )
+        };
+        // RopeStrandRenderer skips the near-zero piece at a whole-block crossing.
+        if remaining == count - 1 && remaining > 0 && v_len_sq(v_sub(to, from)) < 0.001 {
+            continue;
         }
+        if let Some(copy) = strand(from, to, tint) {
+            copies.push(copy);
+        }
+        from = to;
     }
     copies
 }
@@ -273,6 +328,7 @@ pub(crate) fn draw(
     event: &mut SubmitCustomGeometryEvent<'_>,
     vessels: &[RenderVessel],
     model: Option<ModelRef>,
+    knot: Option<ModelRef>,
 ) {
     let usage = event.draw.usage();
     let limit = usage.line_capacity.saturating_sub(usage.lines) as usize;
@@ -281,10 +337,24 @@ pub(crate) fn draw(
     }
     let dim = host.dimension();
     let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
-    let (start, links) = CLIENT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .view_at(dim, partial);
+    let (start, links) = {
+        let client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, links) = client.view_at(dim, partial);
+        let visible = links
+            .into_iter()
+            .filter_map(|(ends, length)| {
+                let [Some(a), Some(b)] = ends.map(|h| h.world(vessels)) else {
+                    return None;
+                };
+                let points = (client.strand_dimension == dim)
+                    .then(|| client.strands.get(&ends))
+                    .flatten()
+                    .and_then(|s| s.points([a, b], length, partial));
+                Some((a, b, length, points))
+            })
+            .collect::<Vec<_>>();
+        (start, visible)
+    };
     let mut lines = Vec::new();
     if let Some(a) = start.and_then(|h| h.world(vessels))
         && let Some(player) = host.local_player()
@@ -304,26 +374,51 @@ pub(crate) fn draw(
         cable(&mut lines, limit, a, hand, 0., color);
     }
     let camera = event.view.camera;
-    for (ends, length) in links {
+    for (a, b, length, points) in links {
         if lines.len() >= limit && model.is_none() {
             break;
         }
-        let [Some(a), Some(b)] = ends.map(|h| h.world(vessels)) else {
-            continue;
-        };
         if v_len_sq(v_sub(a, camera)).min(v_len_sq(v_sub(b, camera))) > 96. * 96. {
             continue;
         }
         let stretched = v_len(v_sub(b, a)) > 1.25 * length;
         if let Some(model) = model {
             let tint = if stretched { 0xffff9c74 } else { 0xffffffff };
-            let copies = strand_copies(a, b, length, tint);
+            let copies = if let Some(path) = &points {
+                let mut start = a;
+                let mut copies = Vec::with_capacity(path.len() - 1);
+                for &end in &path[1..] {
+                    if copies.is_empty() && end != b && v_len_sq(v_sub(end, start)) < 0.001 {
+                        continue;
+                    }
+                    if let Some(copy) = strand(start, end, tint) {
+                        copies.push(copy);
+                    }
+                    start = end;
+                }
+                copies
+            } else {
+                strand_copies(a, b, length, tint)
+            };
             if !copies.is_empty() && event.draw.draw_model_instances(model, &copies).is_ok() {
+                if let Some(knot) = knot
+                    && copies.len() > 1
+                {
+                    let joints: Vec<_> = copies[1..].iter().map(joint).collect();
+                    let _ = event.draw.draw_model_instances(knot, &joints);
+                }
                 continue;
             }
         }
         let ink = if stretched { 0xffef7547 } else { 0xffbe9558 };
-        cable(&mut lines, limit, a, b, length, ink);
+        if let Some(path) = points.filter(|p| p.len() - 1 <= limit.saturating_sub(lines.len())) {
+            lines.extend(
+                path.windows(2)
+                    .map(|pair| WorldLine::new(pair[0], pair[1], ink, 3., WorldDepth::Tested)),
+            );
+        } else {
+            cable(&mut lines, limit, a, b, length, ink);
+        }
     }
     if !lines.is_empty() {
         let _ = event.draw.lines(&lines);

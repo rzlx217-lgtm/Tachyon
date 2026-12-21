@@ -515,12 +515,45 @@ def constraints(control, out, base):
         ends.append(([x+dx, y+dy, row], "simulated:rope_connector"))
     connect("rope", "simulated:rope_coupling", z, ends)
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
+    # Let the left drum pay out onto the stone floor, then cut the motor.
+    # Both screenshots keep the camera fixed to expose knot movement.
+    chat(f"setblock {x-2} {y+5} {row} simulated:rope_winch[axis_along_first=true,facing=south]")
+    chat(f"setblock {x+2} {y+5} {row-1} minecraft:stone")
+    chat(f"setblock {x+2} {y+5} {row} simulated:rope_connector[facing=south]")
+    connect("winch", "simulated:rope_coupling", z, [
+        ([x-2, y+5, row], "simulated:rope_winch"),
+        ([x+2, y+5, row], "simulated:rope_connector"),
+    ])
+    look_at(control, [x+0.5, y+4.62, z+1.5], [x, y+4, row])
+    chat(f"setblock {x-3} {y+5} {row} create:creative_motor[facing=east]")
+    picture("winch-moving")
+    time.sleep(1.5)
+    chat(f"setblock {x-3} {y+5} {row} minecraft:air")
+    picture("winch-slack")
+    chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     # Standing between the supports makes the two inward faces unambiguous.
     ends = []
     for dx in [-3, 3]:
         chat(f"setblock {x+dx} {y+4} {row} minecraft:stone")
         ends.append(([x+dx, y+4, row], "minecraft:stone"))
     connect("spring", "simulated:spring", row, ends)
+    # Resize the same mounted spring so position, distance and lighting match.
+    for size in ["large", "small"]:
+        eye = stand(row)
+        chat("item replace entity @s weapon.mainhand with create:wrench")
+        pos = [x-2, y+4, row]
+        look_at(control, eye, pos)
+        time.sleep(1.5)
+        status = control.send("status")
+        if (status.get("target") != {"block": "simulated:spring", "pos": pos}
+                or (status.get("held") or {}).get("item") != "create:wrench"
+                or not control.send("mouse right click").get("ok")):
+            good = False
+            picture("spring-wrench-miss")
+            break
+        time.sleep(1.5)
+        control.send("chat-log 5")
+        overview("spring-" + size)
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     chat("item replace entity @s weapon.mainhand with minecraft:air")
     return good
