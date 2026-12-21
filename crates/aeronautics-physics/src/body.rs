@@ -280,6 +280,9 @@ impl RigidContraption {
             return;
         }
         if self.surface_indices.is_empty() {
+            // Old saves contain only the diagonal. Restore the principal axes
+            // before the first spring or tether solve, without changing gas.
+            self.mass = mass::compute_mass_properties(&self.blocks);
             self.surface_indices = compute_surface_indices(&self.blocks);
         }
         let hash = compute_collider_hash(&self.blocks);

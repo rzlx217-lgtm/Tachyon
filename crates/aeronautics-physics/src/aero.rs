@@ -250,9 +250,11 @@ pub(crate) fn step_driven(
 
     // Pilot control torques from gyroscopic propellers + helm + aerodynamic control surfaces.
     let authority = 1.0 + (gyros as f64) * 0.7 + (helms as f64) * 0.35 + (sail_count as f64) * 0.08;
-    torque_local[0] += f64::from(input.pitch) * mass.inertia_diag[0] * 1.4 * authority;
-    torque_local[1] += f64::from(input.yaw) * mass.inertia_diag[1] * 1.6 * authority;
-    torque_local[2] += f64::from(input.roll) * mass.inertia_diag[2] * 1.3 * authority;
+    let mut target = [
+        f64::from(input.pitch) * 1.4 * authority,
+        f64::from(input.yaw) * 1.6 * authority,
+        f64::from(input.roll) * 1.3 * authority,
+    ];
 
     // Upright righting spring + strong angular damping keeps vessels controllable without uncontrollable spin.
     let up_local = quat_rotate_inv(orientation, [0.0, 1.0, 0.0]);
@@ -263,14 +265,13 @@ pub(crate) fn step_driven(
     } else {
         0.7
     };
-    torque_local[0] += righting[0] * mass.inertia_diag[0] * righting_strength;
-    torque_local[2] += righting[2] * mass.inertia_diag[2] * righting_strength;
-
-    // Rotational damping proportional to each inertia axis.
+    // Only the controller requests an acceleration. Keep forces at actual
+    // propeller and wing sockets free to twist an asymmetric hull.
     let damp = 3.2 + if input.brake { 4.0 } else { 0.0 };
-    torque_local[0] -= omega_local[0] * mass.inertia_diag[0] * damp;
-    torque_local[1] -= omega_local[1] * mass.inertia_diag[1] * (damp * 0.85);
-    torque_local[2] -= omega_local[2] * mass.inertia_diag[2] * damp;
+    target[0] += righting[0] * righting_strength - omega_local[0] * damp;
+    target[1] -= omega_local[1] * (damp * 0.85);
+    target[2] += righting[2] * righting_strength - omega_local[2] * damp;
+    torque_local = v_add(torque_local, mass.torque_for_acceleration(target));
 
     // Prevent NaN/Runaway in extreme angular velocity ticks.
     if v_dot(force_local, force_local).is_nan() {

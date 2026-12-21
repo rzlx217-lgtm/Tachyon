@@ -4,6 +4,8 @@ use crate::math::{
     Vec3, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len, v_scale, v_sub,
 };
 
+pub mod routing;
+
 pub const RANGE: f64 = 40.0;
 /// ServerRopeStrand.SEGMENT_LENGTH. Only the piece at the winch is fractional.
 pub const SEGMENT_LENGTH: f64 = 1.0;
@@ -16,6 +18,9 @@ const CURVE_SPACING: f64 = 0.125;
 pub struct Tether {
     pub bodies: [Option<u64>; 2],
     pub points: [Vec3; 2],
+    /// First and last support when two moving ends share the free length.
+    pub via: Option<[Vec3; 2]>,
+    /// Free span(s). Fixed spans along the supports have already been deducted.
     pub length: f64,
     /// Paid-out length at the start of the tick, before motor travel.
     pub previous_length: f64,
@@ -30,13 +35,18 @@ pub const LINEAR_MOTOR_DAMPING: f64 = 0.25;
 /// Sable's free-rope constraint configures angular velocity motors with this damping.
 pub const ANGULAR_MOTOR_DAMPING: f64 = 1.3;
 
+/// The winch stops winding in and starts creaking at the same strain.
+pub fn overstretched(length: f64, distance: f64) -> bool {
+    distance > length * 1.25
+}
+
 /// Create converts RPM to blocks per server tick. A stretched cable can still pay out.
 pub fn wind(length: f64, distance: f64, rpm: f32) -> f64 {
     if !rpm.is_finite() || !distance.is_finite() || !length.is_finite() {
         return length;
     }
     let delta = (f64::from(rpm) / 512.).clamp(-0.49, 0.49);
-    if (delta < 0. && distance > length * 1.25) || (delta > 0. && distance > RANGE) {
+    if (delta < 0. && overstretched(length, distance)) || (delta > 0. && distance > RANGE) {
         return length;
     }
     (length + delta).clamp(1., RANGE)
@@ -74,6 +84,16 @@ impl<'a> Point<'a> {
         }
     }
 
+    pub(crate) fn moving(mut self, linear: Vec3, spin: Vec3) -> Self {
+        if let Some(body) = self.body {
+            self.velocity = v_add(
+                linear,
+                v_cross(spin, quat_rotate(body.orientation, self.arm)),
+            );
+        }
+        self
+    }
+
     // Rapier receives world linear impulses and body-local angular impulses.
     // Use the same mass and inertia floors as step_vessels_with_drives.
     fn response(self, axis: Vec3) -> (f64, Vec3) {
@@ -81,10 +101,7 @@ impl<'a> Point<'a> {
             return (0., [0.; 3]);
         };
         let torque = v_cross(self.arm, quat_rotate_inv(b.orientation, axis));
-        let mut inv = 1. / b.mass.total_mass.max(10.);
-        for (component, inertia) in torque.into_iter().zip(b.mass.inertia_diag) {
-            inv += component * component / inertia.max(1.);
-        }
+        let inv = 1. / b.mass.total_mass.max(10.) + v_dot(torque, b.mass.angular_response(torque));
         (inv, torque)
     }
 }
@@ -189,6 +206,9 @@ pub struct Pull {
 /// A unilateral velocity constraint with gradual correction of existing stretch.
 /// A fast approach releases tension, even before the cable becomes slack.
 pub fn tension(points: [Point<'_>; 2], length: f64, dt: f64) -> [Pull; 2] {
+    if length < 1. {
+        return Default::default();
+    }
     winding_tension(points, length, 0., dt)
 }
 
@@ -198,12 +218,30 @@ pub(crate) fn winding_tension(
     winding: f64,
     dt: f64,
 ) -> [Pull; 2] {
-    let offset = v_sub(b.position, a.position);
-    let distance = v_len(offset);
+    guided_tension([a, b], None, length, winding, dt)
+}
+
+/// Frictionless world contacts carry the reaction between the two tangent
+/// directions. Only the component of socket motion along its own span takes
+/// up slack, with equal tension at the two ends even on unequal hulls.
+pub(crate) fn guided_tension(
+    [a, b]: [Point<'_>; 2],
+    via: Option<[Vec3; 2]>,
+    length: f64,
+    winding: f64,
+    dt: f64,
+) -> [Pull; 2] {
+    let [start, end] = via.unwrap_or([b.position, a.position]);
+    let distance = v_len(v_sub(start, a.position))
+        + if via.is_some() {
+            v_len(v_sub(end, b.position))
+        } else {
+            0.
+        };
     if a.body.map(|b| b.id) == b.body.map(|b| b.id)
         || !valid_point(a)
         || !valid_point(b)
-        || !(1.0..=RANGE).contains(&length)
+        || !(0.125..=RANGE).contains(&length)
         || !distance.is_finite()
         || distance <= 1e-9
         || !dt.is_finite()
@@ -211,10 +249,11 @@ pub(crate) fn winding_tension(
     {
         return Default::default();
     }
-    let axis = v_scale(offset, 1. / distance);
-    let (inv_a, torque_a) = a.response(axis);
-    let (inv_b, torque_b) = b.response(axis);
-    let speed = v_dot(v_sub(b.velocity, a.velocity), axis);
+    let axis_a = crate::math::v_norm(v_sub(start, a.position));
+    let axis_b = crate::math::v_norm(v_sub(end, b.position));
+    let (inv_a, torque_a) = a.response(axis_a);
+    let (inv_b, torque_b) = b.response(axis_b);
+    let speed = -v_dot(a.velocity, axis_a) - v_dot(b.velocity, axis_b);
     // Recover a fifth of the error per step, capped at ten blocks per second.
     let effective_inverse_mass = inv_a + inv_b;
     if !effective_inverse_mass.is_finite() || effective_inverse_mass <= 0.0 {
@@ -236,13 +275,13 @@ pub(crate) fn winding_tension(
     if !impulse.is_finite() || impulse <= 0. {
         return Default::default();
     }
-    let pulls = [(a, torque_a, impulse), (b, torque_b, -impulse)].map(|(p, torque, amount)| {
+    let pulls = [(a, torque_a, axis_a), (b, torque_b, axis_b)].map(|(p, torque, axis)| {
         if p.body.is_none() {
             Pull::default()
         } else {
             Pull {
-                linear: v_scale(axis, amount),
-                angular: v_scale(torque, amount),
+                linear: v_scale(axis, impulse),
+                angular: v_scale(torque, impulse),
             }
         }
     });
@@ -472,6 +511,34 @@ mod tests {
             let next = speed + pull.linear[0] / body.mass.total_mass.max(10.);
             assert!((next - expected).abs() < 1e-10);
         }
+    }
+
+    #[test]
+    fn diagonal_strut_limits_spin_and_stops_socket_slip_at_the_correct_tension() {
+        // The thin axis is (1,1,1). Along that axis the stabilised inertia
+        // is M/2. Perpendicular to it, two unit cubes at +/- (1,1,1) give
+        // I = M * (3 + 1/6). Pulling along Z at (1,-1,0) gives torque
+        // (-1,-1,0), with squared projections 4/3 and 2/3 respectively.
+        let mut body = RigidContraption::from_blocks(
+            9,
+            [0.; 3],
+            [[-1; 3], [1; 3]]
+                .map(|p| BlockCell::new(p, "minecraft:stone", Facing::Up))
+                .into(),
+        );
+        body.velocity[2] = -3.;
+        let eye = Point::new(Some(&body), [1.5, -0.5, 0.5]);
+        let fixed = Point::new(None, [1.5, -0.5, 4.5]);
+        let [pull, _] = tension([eye, fixed], 4., 0.05);
+        let expected = 3. * body.mass.total_mass / (1. + 8. / 3. + 4. / 19.);
+        assert!(
+            (pull.linear[2] - expected).abs() < 1e-6,
+            "{pull:?} vs {expected}"
+        );
+        body.velocity[2] += pull.linear[2] / body.mass.total_mass;
+        body.angular_velocity = body.mass.angular_response(pull.angular);
+        let stopped = Point::new(Some(&body), [1.5, -0.5, 0.5]);
+        assert!(stopped.velocity[2].abs() < 1e-9);
     }
 
     #[test]

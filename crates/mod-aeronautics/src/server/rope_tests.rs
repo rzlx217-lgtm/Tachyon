@@ -66,6 +66,76 @@ fn coupling_from_either_end_uses_the_winch_and_persists_signed_motion() {
 }
 
 #[test]
+fn overloaded_winch_creaks_at_its_socket_and_can_still_pay_out() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    pair(&mut w);
+    // At exactly 25% stretch the winch is still allowed to wind in.
+    lock().ropes[0].length = 4.95;
+    tick(&mut w, -64.);
+    assert!(w.sounds.is_empty());
+    let stalled = 4.825;
+    for _ in 0..100 {
+        tick(&mut w, -64.);
+    }
+    assert_eq!(lock().ropes[0].length, stalled);
+    assert_eq!(w.sounds, ["simulated:block.rope_winch.stretch"]);
+    let (at, source, volume, pitch) = w.sound_params[0];
+    assert_eq!(at, [10.5, 65.5, 10.5]);
+    assert_eq!(source, api::SoundSource::Blocks);
+    assert_eq!(volume, 0.1);
+    assert!((0.8..=1.).contains(&pitch));
+    for _ in 100..=300 {
+        tick(&mut w, -64.);
+    }
+    assert!(w.sounds.len() >= 2);
+    tick(&mut w, 128.);
+    assert_eq!(lock().ropes[0].length, stalled + 0.25);
+    let count = w.sounds.len();
+    for _ in 0..305 {
+        tick(&mut w, 0.);
+    }
+    assert_eq!(w.sounds.len(), count);
+    clear();
+}
+
+#[test]
+fn terrain_redirects_the_load_and_stalls_a_winch_until_the_support_is_removed() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    pair(&mut w);
+    let (id, _) = assemble_at(&mut w, DIM, B, None).unwrap();
+    w.online = vec![player(8)];
+    let level = w.level(DIM).unwrap();
+    let support = [13, 65, 10];
+    w.blocks.insert(support, state(1));
+    w.clip = Some(support);
+    // 6.1875 direct, just over 6.34 around the full cube. Only the
+    // routed length exceeds the 25% stall threshold for a 5-block line.
+    lock().ropes[0].length = 5.;
+    let solve = |w: &mut World| rope::tick_with_inputs(w, level, DIM, -64, 384, |_, _, _| -64.);
+    let cables = solve(&mut w);
+    assert_eq!(cables.len(), 1);
+    let cable = cables[0];
+    assert_eq!(cable.bodies, [None, Some(id)]);
+    assert_eq!(cable.points[0], [14.125, 66.125, 10.5]);
+    let fixed = 2.375_f64.hypot(0.625) + 1.25;
+    assert!((cable.length - (5. - fixed)).abs() < 1e-8);
+    assert_eq!(cable.previous_length, cable.length);
+    assert_eq!(lock().ropes[0].length, 5.);
+    assert!(matches!(&packets(&mut w)[..],[(8,Update::Put{link,..})] if link.guides.len()==2));
+    solve(&mut w);
+    assert!(packets(&mut w).is_empty());
+    w.clip = None;
+    w.blocks.remove(&support);
+    let direct = solve(&mut w)[0];
+    assert_eq!(direct.points[0], [10.5, 65.5, 10.5]);
+    assert_eq!((direct.previous_length, direct.length), (5., 4.875));
+    assert!(matches!(&packets(&mut w)[..],[(8,Update::Put{link,..})] if link.guides.is_empty()));
+    clear();
+}
+
+#[test]
 fn survival_attach_and_shear_are_atomic_with_the_world_save() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

@@ -114,7 +114,9 @@ struct World {
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
     discarded: Vec<u32>,
+    random: Option<api::LegacyRandom>,
     sounds: Vec<String>,
+    sound_params: Vec<(Vec3, api::SoundSource, f32, f32)>,
     pushes: Vec<(u32, Vec3)>,
     creative: bool,
     deny_build: bool,
@@ -330,7 +332,11 @@ impl PlayersBackend for World {
 }
 impl LevelsBackend for World {
     fn level_random(&self, _: LevelRef) -> Option<api::LegacyRandom> {
-        Some(api::LegacyRandom::new(42))
+        Some(
+            self.random
+                .clone()
+                .unwrap_or_else(|| api::LegacyRandom::new(42)),
+        )
     }
     fn level_clip(
         &self,
@@ -483,15 +489,20 @@ impl api::LevelHost for World {
     }
 }
 impl LevelsBackendMut for World {
+    fn level_set_random(&mut self, _: LevelRef, random: api::LegacyRandom) -> bool {
+        self.random = Some(random);
+        true
+    }
     fn level_play_sound(
         &mut self,
         _: LevelRef,
         sound: &str,
-        _: Vec3,
-        _: api::SoundSource,
-        _: f32,
-        _: f32,
+        at: Vec3,
+        source: api::SoundSource,
+        volume: f32,
+        pitch: f32,
     ) -> bool {
+        self.sound_params.push((at, source, volume, pitch));
         self.sounds.push(sound.into());
         true
     }
@@ -791,14 +802,14 @@ fn shared_name_survives_failed_save_landing_and_reassembly() {
         assert!(!nameplate::rename(&world, dimension, at, id, index, "No").unwrap());
     }
     assert!(lock().vessels[&id].name.is_empty());
-    assert!(nameplate::rename(&world, DIM, eye, id, 1, "Garuda ✈").unwrap());
+    assert!(nameplate::rename(&world, DIM, eye, id, 1, "Garuda âœˆ").unwrap());
     world.refuse_save = true;
     assert!(nameplate::rename(&world, DIM, eye, id, 2, "Lost").is_err());
-    assert_eq!(lock().vessels[&id].name, "Garuda ✈");
+    assert_eq!(lock().vessels[&id].name, "Garuda âœˆ");
     world.refuse_save = false;
     clear();
     load(&world);
-    assert_eq!(lock().vessels[&id].name, "Garuda ✈");
+    assert_eq!(lock().vessels[&id].name, "Garuda âœˆ");
     assert!(nameplate::rename(&world, DIM, eye, id, 2, "Rajawali").unwrap());
     disassemble_vessel(&mut world, id, None).unwrap();
     clear();

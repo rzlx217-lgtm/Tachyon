@@ -130,7 +130,7 @@ fn impulse_cap(end: End<'_>, dt: f64) -> (f64, f64) {
     let mass = body.mass.total_mass.max(10.0);
     let inertia = body
         .mass
-        .inertia_diag
+        .moments()
         .into_iter()
         .map(|value| value.max(1.0))
         .fold(f64::INFINITY, f64::min);
@@ -226,7 +226,7 @@ impl End<'_> {
         let angular_spring = v_add(to_local(alignment), v_cross(self.arm, force_local));
         let linear_velocity = to_local(body.velocity);
         let linear_change = v_scale(drag_local, dt / body.mass.total_mass);
-        let angular_change = [0, 1, 2].map(|k| angular_drag[k] * dt / body.mass.inertia_diag[k]);
+        let angular_change = v_scale(body.mass.angular_response(angular_drag), dt);
         let linear_scale = damping(linear_velocity, linear_change);
         let angular_scale = damping(body.angular_velocity, angular_change);
         let damped_linear = quat_rotate(body.orientation, v_scale(drag_local, linear_scale * dt));

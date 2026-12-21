@@ -196,12 +196,17 @@ fn has_active_lift_or_thrust(
     })
 }
 
-/// Gently aligns a braked grounded vessel upright and toward the nearest 90° cardinal yaw before landing.
+/// Gently aligns a braked grounded vessel upright and toward the nearest 90Ãƒâ€šÃ‚Â° cardinal yaw before landing.
 pub fn soft_landing_alignment_torque(
     orientation: [f64; 4],
     angular_velocity: Vec3,
     inertia_diag: Vec3,
 ) -> Vec3 {
+    let target = landing_acceleration(orientation, angular_velocity);
+    [0, 1, 2].map(|i| inertia_diag[i] * target[i])
+}
+
+fn landing_acceleration(orientation: [f64; 4], angular_velocity: Vec3) -> Vec3 {
     let up_local = quat_rotate_inv(orientation, [0.0, 1.0, 0.0]);
     let level_axis = v_cross([0.0, 1.0, 0.0], up_local);
     let (yaw_deg, _, _) = quat_to_yaw_pitch_roll(orientation);
@@ -212,9 +217,9 @@ pub fn soft_landing_alignment_torque(
     }
     let yaw_err_rad = yaw_err_deg.to_radians();
     [
-        inertia_diag[0] * (level_axis[0] * 18.0 - angular_velocity[0] * 5.0),
-        inertia_diag[1] * (yaw_err_rad * 52.0 - angular_velocity[1] * 6.5),
-        inertia_diag[2] * (level_axis[2] * 18.0 - angular_velocity[2] * 5.0),
+        level_axis[0] * 18.0 - angular_velocity[0] * 5.0,
+        yaw_err_rad * 52.0 - angular_velocity[1] * 6.5,
+        level_axis[2] * 18.0 - angular_velocity[2] * 5.0,
     ]
 }
 
@@ -420,6 +425,62 @@ pub fn step_with_docks<S: AsRef<[[f64; 6]]>>(
     step_with_tethers(bodies, drives, docks, &[], dt, shapes)
 }
 
+// A direct joint would cut through the support. Two independent joints would
+// prevent the heavy end from lifting the light end. Solve the single shared
+// length along its two tangents, first for existing momentum, then for the
+// forces acting through the step (including gravity, springs and buoyancy).
+fn solve_guided_cable(
+    set: &mut RigidBodySet,
+    handles: [RigidBodyHandle; 2],
+    hulls: [&RigidContraption; 2],
+    cable: &crate::rope::Tether,
+    dt: f64,
+) {
+    for predict in [false, true] {
+        let points = [0, 1].map(|i| {
+            let rb = &set[handles[i]];
+            let hull = hulls[i];
+            let mut linear = from_dvec(rb.linvel());
+            let mut spin = from_dvec(rb.angvel());
+            if predict {
+                linear = v_add(
+                    linear,
+                    v_scale(from_dvec(rb.user_force()), dt / hull.mass.total_mass),
+                );
+                let torque = quat_rotate_inv(hull.orientation, from_dvec(rb.user_torque()));
+                let alpha = quat_rotate(hull.orientation, hull.mass.angular_response(torque));
+                spin = v_add(spin, v_scale(alpha, dt));
+            }
+            crate::rope::Point::new(Some(hull), cable.points[i]).moving(linear, spin)
+        });
+        let pulls = crate::rope::guided_tension(
+            points,
+            cable.via,
+            cable.length,
+            (cable.previous_length - cable.length).max(0.),
+            dt,
+        );
+        for (i, pull) in pulls.into_iter().enumerate() {
+            let rb = &mut set[handles[i]];
+            let hull = hulls[i];
+            if predict {
+                rb.add_force(to_dvec(pull.linear) / dt, false);
+                rb.add_torque(
+                    to_dvec(quat_rotate(hull.orientation, pull.angular)) / dt,
+                    false,
+                );
+            } else {
+                rb.set_linvel(
+                    rb.linvel() + to_dvec(pull.linear) / hull.mass.total_mass,
+                    false,
+                );
+                let spin = quat_rotate(hull.orientation, hull.mass.angular_response(pull.angular));
+                rb.set_angvel(rb.angvel() + to_dvec(spin), false);
+            }
+        }
+    }
+}
+
 /// Solve taut ropes together with gravity, joint reactions and contacts. Applying
 /// each cable's pull independently before integration can double the correction
 /// on a shared load and leaves a hanging load one gravity step behind.
@@ -489,9 +550,12 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
         recovery.resize(bodies.len(), crate::rope::Pull::default());
         for cable in tethers {
             if cable.bodies[0] == cable.bodies[1]
-                || !(1.0..=crate::rope::RANGE).contains(&cable.length)
-                || !(1.0..=crate::rope::RANGE).contains(&cable.previous_length)
-                || !cable.points.iter().all(|point| vec_finite(point))
+                || !(0.125..=crate::rope::RANGE).contains(&cable.length)
+                || !(0.125..=crate::rope::RANGE).contains(&cable.previous_length)
+                || !cable.points.iter().all(|p| vec_finite(p))
+                || cable.via.is_some_and(|pins| {
+                    cable.bodies.contains(&None) || !pins.iter().all(|p| vec_finite(p))
+                })
             {
                 continue;
             }
@@ -513,6 +577,10 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             // radial velocity through all substeps. Its final position is the
             // true socket. A shorter static limit alone moves the load by
             // positional bias and discards momentum when the winch stops.
+            if cable.via.is_some() {
+                cables.push((ends, cable, [0.; 3]));
+                continue;
+            }
             let distance = v_len(v_sub(span[1], span[0]));
             if distance >= cable.previous_length.min(cable.length) - LINEAR_SLOP {
                 for i in ends.into_iter().flatten() {
@@ -537,6 +605,9 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
         // or resuming with existing stretch must also impart momentum. Share
         // that correction across sockets and preserve equal opposing impulses.
         for &(ends, cable, _) in &cables {
+            if cable.via.is_some() {
+                continue;
+            }
             let points = [0, 1]
                 .map(|k| crate::rope::Point::new(ends[k].map(|i| &*bodies[i]), cable.points[k]));
             let recovery_length = if ends.contains(&None) {
@@ -544,7 +615,13 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             } else {
                 cable.length
             };
-            if v_len(v_sub(points[0].position, points[1].position)) <= recovery_length + LINEAR_SLOP
+            // The moving pin supplies the payout velocity for a world anchor.
+            // For two boats, predict the instant they use up this tick's slack
+            // instead of letting a static joint stop both at the new limit.
+            let mobile_payout = !ends.contains(&None) && cable.length > cable.previous_length;
+            if !mobile_payout
+                && v_len(v_sub(points[0].position, points[1].position))
+                    <= recovery_length + LINEAR_SLOP
             {
                 continue;
             }
@@ -796,11 +873,10 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
         if body.grounded && input.brake && drive.grab.is_none() && v_len(body.velocity) < 1.5 {
             total_torque_local = v_add(
                 total_torque_local,
-                soft_landing_alignment_torque(
+                body.mass.torque_for_acceleration(landing_acceleration(
                     body.orientation,
                     body.angular_velocity,
-                    body.mass.inertia_diag,
-                ),
+                )),
             );
         }
 
@@ -824,11 +900,11 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             // Smoothly damp tumble and gently level roll/pitch while held.
             let world_up_local = quat_rotate_inv(body.orientation, [0.0, 1.0, 0.0]);
             let level_axis = v_cross([0.0, 1.0, 0.0], world_up_local);
-            for k in 0..3 {
-                let damp = -body.mass.inertia_diag[k] * body.angular_velocity[k] * 7.0;
-                let level = body.mass.inertia_diag[k] * level_axis[k] * 14.0;
-                total_torque_local[k] += damp + level;
-            }
+            let target = v_sub(v_scale(level_axis, 14.), v_scale(body.angular_velocity, 7.));
+            total_torque_local = v_add(
+                total_torque_local,
+                body.mass.torque_for_acceleration(target),
+            );
         }
 
         let total_torque_world = quat_rotate(body.orientation, total_torque_local);
@@ -840,7 +916,7 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             [0.0; 3]
         };
         let ang_delta = if vec_finite(&drive.impulse_angular) {
-            [0, 1, 2].map(|k| drive.impulse_angular[k] / body.mass.inertia_diag[k].max(1.0))
+            body.mass.angular_response(drive.impulse_angular)
         } else {
             [0.0; 3]
         };
@@ -854,15 +930,7 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
             ),
         );
 
-        let mprops = MassProperties::new(
-            DVec3::ZERO,
-            body.mass.total_mass.max(1e-6),
-            DVec3::new(
-                body.mass.inertia_diag[0].max(1e-6),
-                body.mass.inertia_diag[1].max(1e-6),
-                body.mass.inertia_diag[2].max(1e-6),
-            ),
-        );
+        let mprops = body.mass.rapier_mass();
 
         let use_ccd = v_len(init_vel) > 4.0 || grabbed;
         let rb = RigidBodyBuilder::dynamic()
@@ -982,6 +1050,13 @@ pub fn step_with_tethers<S: AsRef<[[f64; 6]]>>(
     }
 
     for (ends, cable, shift) in cables {
+        if let [Some(a), Some(b)] = ends
+            && cable.via.is_some()
+        {
+            let handles = [a, b].map(|i| metas[i].rb_handle.expect("tether wakes hull"));
+            solve_guided_cable(&mut rb_set, handles, [bodies[a], bodies[b]], cable, dt);
+            continue;
+        }
         let [(a, pa), (b, pb)] = [0, 1].map(|k| {
             let point = cable.points[k];
             if let Some(i) = ends[k] {
@@ -1177,6 +1252,97 @@ mod tests {
     use crate::mass::BlockCell;
 
     #[test]
+    fn mirrored_l_hulls_twist_opposite_ways_under_the_same_offset_spring() {
+        use crate::spring::{End, Size, solve};
+        // Three identical unit cubes, centred on (1.5, 1.5, 0.5) before
+        // mirroring. The xy block of I / m is [[6.5, +/-3], [+/-3, 6.5]].
+        // Pulling along Z at y = COM + 1 applies torque only about X.
+        for mirror in [-1, 1] {
+            let mut hull = RigidContraption::from_blocks(
+                1,
+                [0., 60., 0.],
+                [[0, 0, 0], [3 * mirror, 0, 0], [0, 3, 0]]
+                    .map(|pos| BlockCell::new(pos, "minecraft:stone", Facing::Up))
+                    .into(),
+            );
+            let m = hull.mass.total_mass / 3.;
+            let ([impulse, _], snapped) = solve(
+                End::new(Some(&hull), [mirror, 2, 0], Facing::South),
+                End::new(None, [mirror, 62, 5], Facing::North),
+                5.,
+                Size::Large,
+                0.05,
+            );
+            assert!(!snapped);
+            // One block of extension on a 580 N/m spring for 1/20 s.
+            let scale = 29. / (m * (6.5 * 6.5 - 9.));
+            assert_eq!(impulse.angular(), [29., 0., 0.]);
+            let mut kicked = hull.clone();
+            let drive = VesselDrive {
+                spring: impulse,
+                ..Default::default()
+            };
+            step_vessels_with_drives(&mut [&mut hull], &[drive], 0.05, &|_| []);
+            let kick = VesselDrive {
+                impulse_angular: impulse.angular(),
+                ..Default::default()
+            };
+            step_vessels_with_drives(&mut [&mut kicked], &[kick], 0.05, &|_| []);
+            for body in [hull, kicked] {
+                let [x, y, z] = body.angular_velocity;
+                assert!((x - 6.5 * scale).abs() < 1e-5, "{x} {y} {z}");
+                assert!((y + f64::from(mirror) * 3. * scale).abs() < 1e-5);
+                assert!(z.abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn routed_rope_holds_balanced_hulls_and_slides_under_a_counterweight() {
+        for count in [1, 2] {
+            let hull = |id, x, n| {
+                RigidContraption::from_blocks(
+                    id,
+                    [x, 60., 0.],
+                    (0..n)
+                        .map(|z| BlockCell::new([0, 0, z], "minecraft:stone", Facing::Up))
+                        .collect(),
+                )
+            };
+            let (mut a, mut b) = (hull(1, 0., 1), hull(2, 4., count));
+            let cable = crate::rope::Tether {
+                via: Some([[0.5, 64.5, 0.5], [4.5, 64.5, f64::from(count) / 2.]]),
+                bodies: [Some(1), Some(2)],
+                points: [a.mass.center_of_mass, b.mass.center_of_mass],
+                previous_length: 8.,
+                length: 8.,
+            };
+            for tick in 0..20 {
+                step_with_tethers(
+                    &mut [&mut a, &mut b],
+                    &[],
+                    &mut Default::default(),
+                    &[cable],
+                    0.05,
+                    &|_| [],
+                );
+                if tick == 0 {
+                    // Atwood machine: a = g (m2 - m1) / (m2 + m1).
+                    let expected = if count == 1 { 0. } else { GRAVITY * 0.05 / 3. };
+                    assert!((a.velocity[1] - expected).abs() < 1e-5, "{:?}", a.velocity);
+                    assert!((b.velocity[1] + expected).abs() < 1e-5, "{:?}", b.velocity);
+                }
+                assert!((a.position[1] + b.position[1] - 120.).abs() < 0.005);
+            }
+            if count == 1 {
+                assert!((a.position[1] - 60.).abs() < 1e-5);
+            } else {
+                assert!(a.position[1] > 61. && b.position[1] < 59.);
+            }
+        }
+    }
+
+    #[test]
     fn powered_winch_hoists_a_load_then_pays_out_under_gravity() {
         let mut load = RigidContraption::from_blocks(
             9,
@@ -1184,6 +1350,7 @@ mod tests {
             vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
         );
         let mut cable = crate::rope::Tether {
+            via: None,
             bodies: [None, Some(9)],
             points: [[0.5, 68.5, 0.5], [0.5; 3]],
             length: 8.,
@@ -1236,6 +1403,7 @@ mod tests {
         };
         let (mut a, mut b) = (hull(1, 0.), hull(2, 6.));
         let mut cable = crate::rope::Tether {
+            via: None,
             bodies: [Some(1), Some(2)],
             points: [[0.5; 3]; 2],
             length: 6.25,
@@ -1268,6 +1436,51 @@ mod tests {
     }
 
     #[test]
+    fn onboard_payout_limits_separation_without_killing_outward_momentum() {
+        // Two equally heavy boats drift apart faster than a +64 RPM spool.
+        // Once caught the pair can still open at 2.5 blocks/s with the same
+        // centre-of-mass velocity. Paying out faster must not push the boats.
+        let hull = |id, x, speed| {
+            let mut body = RigidContraption::from_blocks(
+                id,
+                [x, 60., 0.],
+                vec![BlockCell::new([0; 3], "minecraft:stone", Facing::Up)],
+            );
+            body.velocity[0] = speed;
+            body
+        };
+        let (mut a, mut b) = (hull(1, 0., -2.), hull(2, 6., 4.));
+        let mut cable = crate::rope::Tether {
+            via: None,
+            bodies: [Some(1), Some(2)],
+            points: [[0.5; 3]; 2],
+            length: 6.,
+            previous_length: 6.,
+        };
+        for tick in 0..12 {
+            cable.previous_length = cable.length;
+            cable.length += if tick < 8 { 0.125 } else { 0.25 };
+            let (mut free_a, mut free_b) = (a.clone(), b.clone());
+            step_vessels_with_drives(&mut [&mut free_a, &mut free_b], &[], 0.05, &|_| []);
+            step_with_tethers(
+                &mut [&mut a, &mut b],
+                &[],
+                &mut Default::default(),
+                &[cable],
+                0.05,
+                &|_| [],
+            );
+            // The first tick removes (6 - 2.5) / 2 from each outward speed.
+            // After that, drag makes the line slack. Neither boat gets a push.
+            let correction = if tick == 0 { 1.75 } else { 0. };
+            assert!((a.velocity[0] - free_a.velocity[0] - correction).abs() < 1e-6);
+            assert!((b.velocity[0] - free_b.velocity[0] + correction).abs() < 1e-6);
+            let gap = b.position[0] - a.position[0];
+            assert!(gap <= cable.length + 0.001 && gap > 6. + 0.11 * f64::from(tick + 1));
+        }
+    }
+
+    #[test]
     fn two_ropes_share_a_falling_load_without_bouncing_or_sag_under_gravity() {
         let mut load = RigidContraption::from_blocks(
             7,
@@ -1276,6 +1489,7 @@ mod tests {
         );
         load.velocity = [0., -8., 0.];
         let cables = [0.25, 0.75].map(|x| crate::rope::Tether {
+            via: None,
             bodies: [Some(7), None],
             points: [[x, 0.5, 0.5], [x, 64.5, 0.5]],
             length: 4.,

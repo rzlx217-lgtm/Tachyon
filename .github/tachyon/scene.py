@@ -514,6 +514,14 @@ def constraints(control, out, base):
         chat(f"setblock {x+dx} {y+dy} {row} simulated:rope_connector[facing=south]")
         ends.append(([x+dx, y+dy, row], "simulated:rope_connector"))
     connect("rope", "simulated:rope_coupling", z, ends)
+    # A fixed support interrupts the diagonal at its lower edge. Hold the
+    # camera still when removing it to compare the released straight line.
+    chat(f"setblock {x} {y+5} {row} minecraft:stone")
+    time.sleep(0.75)
+    picture("rope-supported")
+    chat(f"setblock {x} {y+5} {row} minecraft:air")
+    time.sleep(0.75)
+    picture("rope-released")
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     # Let the left drum pay out onto the stone floor, then cut the motor.
     # Both screenshots keep the camera fixed to expose knot movement.

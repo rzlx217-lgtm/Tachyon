@@ -21,6 +21,8 @@ fn link() -> Link {
             holder([6, 0, 0], Facing::West, false),
         ],
         length: 8.,
+        stretch_timer: 0,
+        guides: Vec::new(),
     }
 }
 
@@ -279,4 +281,41 @@ fn reeling_preserves_far_knots_while_teleporting_drops_old_swing() {
     let relocated = strand.points(moved, 6.95, 0.5).unwrap();
     assert!(relocated.iter().all(|p| p[0] >= 1024. && p[1] > 89.9));
     assert_eq!(strand.points(moved, 5., 1.), None);
+}
+
+#[test]
+fn guide_packets_keep_the_line_on_the_support_while_both_free_ends_sag() {
+    let mut pair = link();
+    pair.guides = vec![[2., 1., 0.], [4., 1., 0.]];
+    let packet = |link: Link| {
+        ServerMsg::Rope(Update::Put {
+            previous: link.ends[0].anchor,
+            link,
+        })
+        .encode()
+    };
+    let Some(ServerMsg::Rope(Update::Put { link: decoded, .. })) =
+        ServerMsg::decode(&packet(pair.clone()))
+    else {
+        panic!()
+    };
+    let path = routed_points([0., 1., 0.], &decoded.guides, [6., 1., 0.], 8.);
+    assert_eq!(path.len(), 9);
+    assert_eq!(&path[3..6], &[[2., 1., 0.], [3., 1., 0.], [4., 1., 0.]]);
+    assert!(path[1][1] < 1. && path[7][1] < 1.);
+    pair.guides = vec![[0.; 3]; routing::MAX_GUIDES + 1];
+    assert!(ServerMsg::decode(&packet(pair)).is_none());
+}
+
+#[test]
+fn fractional_contact_does_not_reset_knot_spacing_at_an_edge() {
+    let a = [0., 1., 0.];
+    let b = [5.5, 1., 0.];
+    let guides = [[1.125, 1., 0.], [3.125, 1., 0.]];
+    let path = routed_points(a, &guides, b, 5.5);
+    assert_eq!(
+        path.iter().map(|p| p[0]).collect::<Vec<_>>(),
+        [0., 0.5, 1.125, 1.5, 2.5, 3.125, 3.5, 4.5, 5.5]
+    );
+    assert!(routed_points([f64::NAN; 3], &guides, b, 5.5).is_empty());
 }

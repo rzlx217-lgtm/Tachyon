@@ -2,9 +2,11 @@
 use super::*;
 use crate::rope::{COUPLING, Holder, Link, Start, Update, WINCH, holder};
 use crate::spring::Anchor;
-use aeronautics_physics::rope::{Point, RANGE, Tether, motor_damping, wind};
+use aeronautics_physics::rope::{
+    Point, RANGE, Tether, motor_damping, overstretched, routing, wind,
+};
 use create_kinetics::rules::{contraption::rotate_dir, gauges::rotation_axis};
-use mod_api::{Identifier, LevelRef};
+use mod_api::{Identifier, LevelRef, RandomSource};
 
 fn message(key: &str) -> Text {
     Text::translate(format!("tachyon_aeronautics.rope.{key}"), vec![])
@@ -248,6 +250,8 @@ pub(super) fn interact(
     let link = Link {
         ends,
         length: distance.max(1.),
+        stretch_timer: 0,
+        guides: Vec::new(),
         dimension: dim.into(),
     };
     if !link.valid() {
@@ -301,6 +305,7 @@ fn relocate(s: &mut State, mut move_end: impl FnMut(&str, &mut Holder)) -> Chang
             move_end(&link.dimension, end);
         }
         if old != link.ends {
+            link.guides.clear();
             changes.0.push((None, link.put(old[0].anchor)));
         }
     }
@@ -390,6 +395,59 @@ fn status(
     )
 }
 
+// Trim only the cells containing fixed sockets. An onboard socket is
+// already outside the terrain grid. Probe the actual collider hit by the
+// centre line so slabs, stairs and empty blocks retain their shapes.
+fn world_guides(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    link: &Link,
+    [a, b]: [Vec3; 2],
+) -> Vec<Vec3> {
+    if v_len(v_sub(b, a)) > 2. * RANGE {
+        return Vec::new();
+    }
+    routing::route(a, b, &link.guides, |from, to| {
+        let [first, last] = link.ends.map(|h| h.anchor);
+        let start = if from == a && first.vessel.is_none() {
+            routing::outside_cell(from, to, first.pos)
+        } else {
+            from
+        };
+        let end = if to == b && last.vessel.is_none() {
+            routing::outside_cell(to, from, last.pos)
+        } else {
+            to
+        };
+        if aeronautics_physics::math::v_dot(v_sub(end, start), v_sub(to, from)) <= 1e-8 {
+            return None;
+        }
+        let hit = level.clip(
+            host,
+            start,
+            end,
+            mod_api::ClipBlock::Collider,
+            mod_api::ClipFluid::None,
+        )?;
+        if hit.miss || hit.world_border || !level.is_loaded(host, hit.block) {
+            return None;
+        }
+        let state = level.block_state(host, hit.block)?;
+        let boxes =
+            level.block_shape(host, state, hit.block, mod_api::BlockShapeKind::Collision)?;
+        boxes
+            .into_iter()
+            .map(|bounds| [0, 1, 2, 3, 4, 5].map(|i| bounds[i] + f64::from(hit.block[i % 3])))
+            .find(|bounds| {
+                (0..3).all(|i| {
+                    bounds[i] < bounds[i + 3]
+                        && hit.location[i] >= bounds[i] - 1e-6
+                        && hit.location[i] <= bounds[i + 3] + 1e-6
+                })
+            })
+    })
+}
+
 pub(super) fn tick(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -409,6 +467,7 @@ pub(super) fn tick_with_inputs(
     mut speed: impl FnMut(&'static str, Pos, Axis) -> f32,
 ) -> Vec<Tether> {
     let mut cables = Vec::new();
+    let mut creaks = Vec::new();
     let mut changes = Vec::new();
     let mut broken = Vec::new();
     {
@@ -431,6 +490,11 @@ pub(super) fn tick_with_inputs(
                 (Status::Ready(axis), _) => axis,
             };
             let ends = link.ends.map(|h| h.physics(vessels));
+            let positions = ends.map(|p| p.position);
+            let guides = world_guides(host, level, link, positions);
+            let rerouted = guides != link.guides;
+            link.guides = guides;
+            let distance = routing::distance(positions[0], &link.guides, positions[1]);
             let previous_length = link.length;
             let owner = link.ends[0];
             if owner.winch {
@@ -447,31 +511,80 @@ pub(super) fn tick_with_inputs(
                     (None, Some(axis)) => speed(dim, anchor.pos, axis),
                     _ => 0.,
                 };
-                let d = v_len(v_sub(ends[1].position, ends[0].position));
-                let length = wind(link.length, d, rpm);
-                if length != link.length {
-                    link.length = length;
-                    changes.push(link.put(anchor));
+                if link.stretch_timer == 0 && overstretched(link.length, distance) {
+                    creaks.push((index, anchor, ends[0].position));
                 }
+                link.stretch_timer = link.stretch_timer.saturating_sub(1);
+                link.length = wind(link.length, distance, rpm);
+            }
+            if rerouted || link.length != previous_length {
+                changes.push(link.put(owner.anchor));
             }
             let bodies = link.ends.map(|h| h.anchor.vessel);
             if bodies[0] == bodies[1] {
                 continue;
             }
-            cables.push(Tether {
+            let mut cable = Tether {
+                via: None,
                 bodies,
                 points: link.ends.map(|h| h.point(false)),
                 length: link.length,
                 previous_length,
-            });
+            };
             // The free socket motors damp slip even while the joint is slack.
-            for (end, pull) in link.ends.into_iter().zip(motor_damping(ends, 0.05)) {
+            let pulls = motor_damping(ends, 0.05);
+            if let (Some(&first), Some(&last)) = (link.guides.first(), link.guides.last()) {
+                // A fixed socket leaves only the far span free. Two moving
+                // sockets share a single free length across both outer spans.
+                let free = if let Some(fixed) = bodies.iter().position(Option::is_none) {
+                    let pin = if fixed == 0 { last } else { first };
+                    cable.points[fixed] = pin;
+                    v_len(v_sub(positions[1 - fixed], pin))
+                } else {
+                    cable.via = Some([first, last]);
+                    v_len(v_sub(positions[0], first)) + v_len(v_sub(positions[1], last))
+                };
+                let used = (distance - free).max(0.);
+                cable.length = (cable.length - used).max(0.125);
+                cable.previous_length = (cable.previous_length - used).max(0.125);
+            }
+            cables.push(cable);
+            for (end, pull) in link.ends.into_iter().zip(pulls) {
                 if let Some(v) = end.anchor.vessel.and_then(|id| vessels.get_mut(&id)) {
                     v.pending_impulse = v_add(v.pending_impulse, pull.linear);
                     v.pending_ang_impulse = v_add(v.pending_ang_impulse, pull.angular);
                 }
             }
         }
+    }
+    // Draw only on an audible tick, after releasing the simulation lock.
+    for (index, anchor, at) in creaks {
+        let Some((delay, pitch)) = level.with_random(host, |rng| {
+            let delay = rng.next_int_between_inclusive(100, 300).unwrap() as u16;
+            (delay, 0.8 + rng.next_float() * 0.2)
+        }) else {
+            continue;
+        };
+        {
+            let mut s = lock();
+            let Some(link) = s
+                .ropes
+                .get_mut(index)
+                .filter(|l| l.dimension == dim && l.ends[0].anchor == anchor)
+            else {
+                continue;
+            };
+            // RopeWinchBlockEntity decrements the timer on the triggering tick too.
+            link.stretch_timer = delay - 1;
+        }
+        level.play_sound(
+            host,
+            "simulated:block.rope_winch.stretch",
+            at,
+            SoundSource::Blocks,
+            0.1,
+            pitch,
+        );
     }
     for update in changes {
         broadcast_msg(host, &ServerMsg::Rope(update));

@@ -3832,6 +3832,27 @@ mod tests {
     }
 
     #[test]
+    fn first_impulse_after_loading_an_old_hull_uses_all_inertia_axes() {
+        use aeronautics_physics::BlockCell;
+        let hull = RigidContraption::from_blocks(
+            1,
+            [0., 60., 0.],
+            [[0, 0, 0], [3, 0, 0], [0, 0, 3]]
+                .map(|p| BlockCell::new(p, "minecraft:stone", Facing::Up))
+                .into(),
+        );
+        let mut loaded: RigidContraption =
+            serde_json::from_value(serde_json::to_value(&hull).unwrap()).unwrap();
+        loaded.ensure_caches();
+        let kick = [hull.mass.total_mass / 3., 0., 0.];
+        let [x, y, z] = loaded.mass.angular_response(kick);
+        // XZ section of the three cubes' inertia per cube mass is [[6.5,3],[3,6.5]].
+        assert!((x - 6.5 / 33.25).abs() < 1e-9);
+        assert!(y.abs() < 1e-9);
+        assert!((z + 3. / 33.25).abs() < 1e-9);
+    }
+
+    #[test]
     fn old_vessel_restores_gas_without_spin_and_preserves_both_on_next_save() {
         use aeronautics_physics::BlockCell;
         let mut body = RigidContraption::from_blocks(

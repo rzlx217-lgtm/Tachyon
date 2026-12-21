@@ -4,7 +4,7 @@ use crate::{
     spring::Anchor,
 };
 use aeronautics_physics::math::{Vec3, v_add, v_cross, v_len, v_len_sq, v_norm, v_scale, v_sub};
-use aeronautics_physics::rope::{RANGE, SEGMENT_LENGTH, rope_points};
+use aeronautics_physics::rope::{RANGE, SEGMENT_LENGTH, overstretched, rope_points, routing};
 use mod_api::{
     ClientHost, EquipmentSlot, ModelInstance, ModelRef, SubmitCustomGeometryEvent, WorldDepth,
     WorldLine,
@@ -67,6 +67,14 @@ pub struct Link {
     // A winch always owns the first end. Two plain connectors make a fixed-length rope.
     pub(crate) ends: [Holder; 2],
     pub(crate) length: f64,
+    // World-space contacts in socket order. Straight ropes keep the old
+    // packet and save representation. Each contact is rechecked next tick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) guides: Vec<Vec3>,
+    // Owned by the connection, so moving a winch keeps its cooldown while
+    // cutting or restoring the rope discards it. Never part of a packet.
+    #[serde(skip)]
+    pub(crate) stretch_timer: u16,
 }
 
 fn dimension_ok(dim: &str) -> bool {
@@ -81,6 +89,8 @@ impl Link {
             && b.valid()
             && (a.vessel, a.pos) != (b.vessel, b.pos)
             && !self.ends[1].winch
+            && self.guides.len() <= routing::MAX_GUIDES
+            && self.guides.iter().flatten().all(|x| x.abs() <= 30_000_001.)
             && (1.0..=RANGE).contains(&self.length)
     }
 }
@@ -104,8 +114,9 @@ impl Update {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct VisualLink {
+    guides: Vec<Vec3>,
     ends: [Holder; 2],
     previous_length: f64,
     render_length: f64,
@@ -116,13 +127,14 @@ impl VisualLink {
     fn new(ends: [Holder; 2], length: f64) -> Self {
         Self {
             ends,
+            guides: Vec::new(),
             previous_length: length,
             render_length: length,
             target_length: length,
         }
     }
 
-    fn length_at(self, partial: f64) -> f64 {
+    fn length_at(&self, partial: f64) -> f64 {
         let t = partial.clamp(0.0, 1.0);
         self.previous_length + (self.render_length - self.previous_length) * t
     }
@@ -143,17 +155,22 @@ impl Client {
         self.view_at(dim, 1.0)
     }
 
-    fn view_at(&self, dim: &str, partial: f64) -> (Option<Holder>, Vec<([Holder; 2], f64)>) {
-        let start = self
-            .start
+    fn selection(&self, dim: &str) -> Option<Holder> {
+        self.start
             .as_ref()
             .filter(|s| s.dimension == dim)
-            .map(|s| s.holder);
+            .map(|s| s.holder)
+    }
+
+    fn in_dimension(&self, dim: &str) -> impl Iterator<Item = &VisualLink> {
+        self.links.get(dim).into_iter().flat_map(|m| m.values())
+    }
+
+    #[cfg(test)]
+    fn view_at(&self, dim: &str, partial: f64) -> (Option<Holder>, Vec<([Holder; 2], f64)>) {
+        let start = self.selection(dim);
         let links = self
-            .links
-            .get(dim)
-            .into_iter()
-            .flat_map(|m| m.values().copied())
+            .in_dimension(dim)
             .map(|link| (link.ends, link.length_at(partial)))
             .collect();
         (start, links)
@@ -181,9 +198,12 @@ impl Client {
                 match links.get_mut(&first) {
                     Some(old) if old.ends == link.ends => {
                         old.target_length = link.length;
+                        old.guides = link.guides;
                     }
                     _ => {
-                        links.insert(first, VisualLink::new(link.ends, link.length));
+                        let mut visual = VisualLink::new(link.ends, link.length);
+                        visual.guides = link.guides;
+                        links.insert(first, visual);
                     }
                 }
             }
@@ -222,7 +242,8 @@ pub(crate) fn client_tick(host: &dyn ClientHost) {
             return;
         };
         work.links.clear();
-        work.links.extend(links.values().copied());
+        work.links
+            .extend(links.values().filter(|l| l.guides.is_empty()).cloned());
         (work, previous)
     };
     // Collision queries and vessel interpolation must run outside the rope lock.
@@ -323,6 +344,59 @@ fn strand_copies(a: Vec3, b: Vec3, length: f64, tint: u32) -> Vec<ModelInstance>
     copies
 }
 
+// Pin the visible line at the same world contacts used by the server.
+// The line between edges rests on the obstacle. Only the unsupported
+// spans can sag, so allocating slack never buries a knot inside the block.
+fn routed_points(a: Vec3, guides: &[Vec3], b: Vec3, length: f64) -> Vec<Vec3> {
+    let (Some(first), Some(last)) = (guides.first(), guides.last()) else {
+        return rope_points(a, b, length, 320);
+    };
+    let distance = routing::distance(a, guides, b);
+    if !distance.is_finite() || !(1.0..=RANGE).contains(&length) {
+        return Vec::new();
+    }
+    let free = v_len(v_sub(*first, a)) + v_len(v_sub(b, *last));
+    let slack = (length - distance).max(0.) / free.max(1e-9);
+    // Measure knots along the entire path from the far socket. A corner
+    // splits the mesh but must not restart the spacing at every edge.
+    let spacing = SEGMENT_LENGTH * (distance / length).max(1.);
+    let mut next = spacing;
+    let mut travelled = 0.;
+    let mut points = Vec::with_capacity(length.ceil() as usize + guides.len() + 1);
+    points.push(b);
+    let mut start = b;
+    for (i, &end) in guides.iter().rev().chain([&a]).enumerate() {
+        let span = v_len(v_sub(end, start));
+        let paid = if i == 0 || i == guides.len() {
+            span * (1. + slack)
+        } else {
+            span
+        };
+        let curve = rope_points(start, end, paid, 320);
+        if curve.len() < 2 {
+            return Vec::new();
+        }
+        while next < travelled + paid {
+            let t = (next - travelled) / paid;
+            let u = t * (curve.len() - 1) as f64;
+            let j = (u.floor() as usize).min(curve.len() - 2);
+            let p = v_add(
+                curve[j],
+                v_scale(v_sub(curve[j + 1], curve[j]), u - j as f64),
+            );
+            if v_len_sq(v_sub(p, start)).min(v_len_sq(v_sub(p, end))) >= 0.001 {
+                points.push(p);
+            }
+            next += spacing;
+        }
+        points.push(end);
+        travelled += paid;
+        start = end;
+    }
+    points.reverse();
+    points
+}
+
 pub(crate) fn draw(
     host: &dyn ClientHost,
     event: &mut SubmitCustomGeometryEvent<'_>,
@@ -337,23 +411,28 @@ pub(crate) fn draw(
     }
     let dim = host.dimension();
     let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
+    let camera = event.view.camera;
     let (start, links) = {
         let client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
-        let (start, links) = client.view_at(dim, partial);
-        let visible = links
-            .into_iter()
-            .filter_map(|(ends, length)| {
+        let visible = client
+            .in_dimension(dim)
+            .filter_map(|link| {
+                let ends = link.ends;
                 let [Some(a), Some(b)] = ends.map(|h| h.world(vessels)) else {
                     return None;
                 };
-                let points = (client.strand_dimension == dim)
+                if v_len_sq(v_sub(a, camera)).min(v_len_sq(v_sub(b, camera))) > 96. * 96. {
+                    return None;
+                }
+                let length = link.length_at(partial);
+                let points = (link.guides.is_empty() && client.strand_dimension == dim)
                     .then(|| client.strands.get(&ends))
                     .flatten()
                     .and_then(|s| s.points([a, b], length, partial));
-                Some((a, b, length, points))
+                Some((a, b, length, link.guides.clone(), points))
             })
             .collect::<Vec<_>>();
-        (start, visible)
+        (client.selection(dim), visible)
     };
     let mut lines = Vec::new();
     if let Some(a) = start.and_then(|h| h.world(vessels))
@@ -373,15 +452,18 @@ pub(crate) fn draw(
         };
         cable(&mut lines, limit, a, hand, 0., color);
     }
-    let camera = event.view.camera;
-    for (a, b, length, points) in links {
+    for (a, b, length, guides, mut points) in links {
         if lines.len() >= limit && model.is_none() {
             break;
         }
-        if v_len_sq(v_sub(a, camera)).min(v_len_sq(v_sub(b, camera))) > 96. * 96. {
-            continue;
+        if !guides.is_empty() {
+            let path = routed_points(a, &guides, b, length);
+            if path.len() < 2 {
+                continue;
+            }
+            points = Some(path);
         }
-        let stretched = v_len(v_sub(b, a)) > 1.25 * length;
+        let stretched = overstretched(length, routing::distance(a, &guides, b));
         if let Some(model) = model {
             let tint = if stretched { 0xffff9c74 } else { 0xffffffff };
             let copies = if let Some(path) = &points {

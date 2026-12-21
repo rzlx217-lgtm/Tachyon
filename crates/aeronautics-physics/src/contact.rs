@@ -82,10 +82,7 @@ fn inverse_mass(body: &RigidContraption, point: Vec3, direction: Vec3) -> f64 {
         arm_local(body, point),
         quat_rotate_inv(body.orientation, direction),
     );
-    1. / body.mass.total_mass
-        + (0..3)
-            .map(|i| torque[i].powi(2) / body.mass.inertia_diag[i])
-            .sum::<f64>()
+    1. / body.mass.total_mass + v_dot(torque, body.mass.angular_response(torque))
 }
 
 fn apply_impulse(body: &mut RigidContraption, point: Vec3, impulse: Vec3) {
@@ -94,9 +91,7 @@ fn apply_impulse(body: &mut RigidContraption, point: Vec3, impulse: Vec3) {
         arm_local(body, point),
         quat_rotate_inv(body.orientation, impulse),
     );
-    for (i, t) in torque.into_iter().enumerate() {
-        body.angular_velocity[i] += t / body.mass.inertia_diag[i];
-    }
+    body.angular_velocity = v_add(body.angular_velocity, body.mass.angular_response(torque));
 }
 
 fn center_half(offset: Pos, b: [f64; 6]) -> (Vec3, Vec3) {

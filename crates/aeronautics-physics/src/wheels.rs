@@ -209,8 +209,8 @@ pub(crate) fn step_with_raycast(
         let vel_local = quat_rotate_inv(orientation, body_vel);
         let speed_factor = (0.45 + v_dot(vel_local, vel_local).sqrt() * 0.12).clamp(0.45, 1.5);
         let steer_authority = f64::from(max_steer_rad / 0.45);
-        torque_local[1] +=
-            f64::from(input.yaw) * mass.inertia_diag[1] * 2.2 * speed_factor * steer_authority;
+        let yaw = f64::from(input.yaw) * 2.2 * speed_factor * steer_authority;
+        torque_local = v_add(torque_local, mass.torque_for_acceleration([0., yaw, 0.]));
     }
 
     WheelSummary {

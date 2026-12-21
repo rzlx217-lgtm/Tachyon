@@ -1,5 +1,8 @@
 //! Rigid-body mass, center of mass, and moment of inertia from contraption blocks.
 
+use rapier3d_f64::glamx::{DMat3, DVec3};
+use rapier3d_f64::prelude::MassProperties as RapierMass;
+
 use crate::catalog::{self, TireKind};
 use crate::math::{Facing, Pos, Vec3};
 
@@ -112,6 +115,10 @@ pub struct MassProperties {
     pub total_mass: f64,
     pub center_of_mass: Vec3,
     pub inertia_diag: Vec3,
+    /// For asymmetric hulls only. Rebuilt from the blocks on load. Rapier's
+    /// body origin is the centre of mass, not the hull's grid origin.
+    #[serde(skip)]
+    principal: Option<RapierMass>,
     pub bounds_min: Vec3,
     pub bounds_max: Vec3,
 }
@@ -122,13 +129,47 @@ impl Default for MassProperties {
             total_mass: 100.0,
             center_of_mass: [0.5, 0.5, 0.5],
             inertia_diag: [100.0, 100.0, 100.0],
+            principal: None,
             bounds_min: [0.0, 0.0, 0.0],
             bounds_max: [1.0, 1.0, 1.0],
         }
     }
 }
 
-/// Computes mass, center of mass, diagonal inertia tensor, and local bounding box.
+impl MassProperties {
+    pub(crate) fn rapier_mass(&self) -> RapierMass {
+        self.principal.unwrap_or_else(|| {
+            RapierMass::new(DVec3::ZERO, self.total_mass, self.inertia_diag.into())
+        })
+    }
+
+    pub(crate) fn moments(&self) -> Vec3 {
+        self.principal
+            .map_or(self.inertia_diag, |p| p.principal_inertia().to_array())
+    }
+
+    /// Body-local change in angular velocity from an angular impulse.
+    pub fn angular_response(&self, impulse: Vec3) -> Vec3 {
+        let Some(p) = self.principal else {
+            return [0, 1, 2].map(|i| impulse[i] / self.inertia_diag[i]);
+        };
+        let axes = p.principal_inertia_local_frame;
+        let local = axes.conjugate() * DVec3::from(impulse);
+        (axes * (local * p.inv_principal_inertia)).to_array()
+    }
+
+    /// Body-local torque required by a controller targeting an angular acceleration.
+    pub(crate) fn torque_for_acceleration(&self, acceleration: Vec3) -> Vec3 {
+        let Some(p) = self.principal else {
+            return [0, 1, 2].map(|i| acceleration[i] * self.inertia_diag[i]);
+        };
+        let axes = p.principal_inertia_local_frame;
+        let local = axes.conjugate() * DVec3::from(acceleration);
+        (axes * (local * p.principal_inertia())).to_array()
+    }
+}
+
+/// Computes mass, center of mass, full inertia tensor, and local bounding box.
 pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
     if blocks.is_empty() {
         return MassProperties::default();
@@ -163,6 +204,7 @@ pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
 
     // Unit cube box inertia around its own center is m / 6, plus m * d^2 parallel axis term.
     let mut inertia = [0.0_f64; 3];
+    let (mut xy, mut xz, mut yz) = (0., 0., 0.);
     for cell in blocks {
         let m = catalog::classify(&cell.id).mass_kg;
         let dx = f64::from(cell.local[0]) + 0.5 - com[0];
@@ -172,18 +214,39 @@ pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
         inertia[0] += self_i + m * (dy * dy + dz * dz);
         inertia[1] += self_i + m * (dx * dx + dz * dz);
         inertia[2] += self_i + m * (dx * dx + dy * dy);
+        xy -= m * dx * dy;
+        xz -= m * dx * dz;
+        yz -= m * dy * dz;
     }
 
-    // Clamp minimum inertia so single-block contraptions never suffer singular spin spikes.
+    // Clamp in principal space so a thin diagonal strut has the same spin
+    // limit as an axis-aligned strut. Ignore roundoff on symmetric hulls.
     let min_i = safe_mass * 0.5;
-    inertia[0] = inertia[0].max(min_i);
-    inertia[1] = inertia[1].max(min_i);
-    inertia[2] = inertia[2].max(min_i);
+    let tolerance = inertia.into_iter().fold(0., f64::max) * 1e-12;
+    let principal = if xy.abs().max(xz.abs()).max(yz.abs()) <= tolerance {
+        inertia = inertia.map(|moment| moment.max(min_i));
+        None
+    } else {
+        let tensor = DMat3::from_cols(
+            DVec3::new(inertia[0], xy, xz),
+            DVec3::new(xy, inertia[1], yz),
+            DVec3::new(xz, yz, inertia[2]),
+        );
+        let mut p = RapierMass::with_inertia_matrix(DVec3::ZERO, safe_mass, tensor);
+        let moments = p.principal_inertia();
+        if moments.min_element() < min_i {
+            p.inv_principal_inertia = moments.max(DVec3::splat(min_i)).recip();
+            let adjusted = p.reconstruct_inertia_matrix();
+            inertia = [adjusted.x_axis.x, adjusted.y_axis.y, adjusted.z_axis.z];
+        }
+        Some(p)
+    };
 
     MassProperties {
         total_mass: safe_mass,
         center_of_mass: com,
         inertia_diag: inertia,
+        principal,
         bounds_min: bmin,
         bounds_max: bmax,
     }
