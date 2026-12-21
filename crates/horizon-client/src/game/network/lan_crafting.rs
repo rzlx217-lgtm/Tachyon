@@ -438,6 +438,9 @@ impl Game<'_> {
     /// blaze powder slots) or a content mod's menu type (`Kind::Mod`) over the
     /// block entity's slots. False for other windows.
     pub(super) fn lan_machine_click(&mut self, conn: u32, p: &play::ContainerClick) -> bool {
+        if self.lan_pot_click(conn, p) {
+            return true;
+        }
         let Some(host) = self.lan.as_mut() else {
             return false;
         };
@@ -642,6 +645,86 @@ impl Game<'_> {
         if let Some(host) = self.lan.as_mut() {
             *host.menus.entry(conn).or_default().crafting.machine = Some((p.container, menu));
             host.hub.inventory_clicked(conn, p, &self.world, &changed);
+        }
+        true
+    }
+
+    // The cooking pot lives in the dimension save. A native window only
+    // mirrors its contents and must not be allowed to replace them on close.
+    fn lan_pot_click(&mut self, conn: u32, p: &play::ContainerClick) -> bool {
+        use mod_farmers_delight::pot::MENU;
+        let Some(host) = self.lan.as_mut() else {
+            return false;
+        };
+        let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
+            return false;
+        };
+        let guest = &host.hub.guests[gi];
+        let Some(open) = guest.menu.as_ref().filter(|m| {
+            m.window == p.container && m.slots == Slots::Native && &*m.registry_id == MENU
+        }) else {
+            return false;
+        };
+        let (Some(pos), Some(t)) = (open.pos, open.mod_type) else {
+            return true;
+        };
+        let pos = [pos.0, pos.1, pos.2];
+        if !guest.within_block_range(pos, 4.0) {
+            self.guest_close_menus_and_tell(conn);
+            return true;
+        }
+        if guest.spectator() {
+            host.hub.resend_menu(conn, p.container, &self.world);
+            return true;
+        }
+        let Some(mut pot) = self.fd_read_pot(pos) else {
+            self.guest_close_menus_and_tell(conn);
+            return true;
+        };
+        let items = Self::fd_pot_items(&pot);
+        let host = self.lan.as_mut().unwrap();
+        if host.hub.guests[gi].native_menu != items {
+            host.hub.set_native_menu_items(conn, p.container, items);
+            return true;
+        }
+        let kind = Kind::Mod(t);
+        let mut menu = host
+            .menus
+            .entry(conn)
+            .or_default()
+            .crafting
+            .machine
+            .take()
+            .filter(|(window, m)| *window == p.container && m.kind() == kind)
+            .map_or_else(|| Box::new(Menu::new(kind)), |(_, m)| m);
+        menu.set_registry_id(Some(MENU));
+        let result = self.guest_menu_op(gi, &mut menu, |menu, env| {
+            menu.load_container(env, &items);
+            let before: Vec<_> = (0..41).map(|i| menu.player_item(i).cloned()).collect();
+            let carried = menu.carried.clone();
+            let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
+            let after = menu.container_items();
+            if let Some(xp) = Self::fd_apply_click(&mut pot, &after) {
+                return Some((after, xp));
+            }
+            // Reject the entire operation, including keyboard swaps and throws.
+            for (i, s) in before.into_iter().enumerate() {
+                menu.set_player_item(i, s);
+            }
+            menu.carried = carried;
+            menu.dropped.clear();
+            None
+        });
+        if let Some(Some((after, xp))) = result {
+            if items != after {
+                self.fd_store_pot(pos, pot, xp);
+            }
+            if let Some(host) = self.lan.as_mut() {
+                *host.menus.entry(conn).or_default().crafting.machine = Some((p.container, menu));
+                host.hub.set_native_menu_items(conn, p.container, after);
+            }
+        } else if let Some(host) = self.lan.as_mut() {
+            host.hub.resend_menu(conn, p.container, &self.world);
         }
         true
     }

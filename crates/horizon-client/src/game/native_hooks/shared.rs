@@ -1,5 +1,7 @@
 #[path = "shared/book_screen.rs"]
 mod book_screen;
+#[path = "shared/cooking_pot.rs"]
+mod cooking_pot;
 #[path = "shared/item_fallthrough.rs"]
 mod item_fallthrough;
 #[path = "shared/loot.rs"]
@@ -3031,6 +3033,11 @@ impl Game<'_> {
             return false;
         };
         let atlas = &self.gui.atlas;
+        if s.block == mod_farmers_delight::pot::MENU {
+            self.draw_cooking_pot(batch, ox, oy, s);
+            self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+            return true;
+        }
         if !s.screen.own_background {
             let (w, h) = (s.screen.width, s.screen.height);
             batch.fill(atlas, ox, oy, w, h, rgba(0, 0, 0, 255));
@@ -3146,6 +3153,9 @@ impl Game<'_> {
         let Some((block, data, at)) = self.native_screen_at() else {
             return false;
         };
+        if block == mod_farmers_delight::pot::MENU {
+            return self.cooking_pot_press(at, right);
+        }
         let mut button = None;
         self.native_screen_click(&block, &data, at, right, &mut button);
         let Some(button) = button else {
@@ -3169,7 +3179,11 @@ impl Game<'_> {
             return;
         };
         let mut lines = Vec::new();
-        self.native_screen_tooltip(&block, &data, at, &mut lines);
+        if block == mod_farmers_delight::pot::MENU {
+            lines = self.cooking_pot_tooltip(at, &data, slot);
+        } else {
+            self.native_screen_tooltip(&block, &data, at, &mut lines);
+        }
         let lines: Vec<(horizon_client::text::Text, u32)> = lines
             .into_iter()
             .map(|l| (horizon_client::text::Text::literal(l), u32::MAX))

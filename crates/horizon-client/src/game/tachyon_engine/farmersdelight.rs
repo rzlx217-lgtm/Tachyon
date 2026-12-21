@@ -6,10 +6,12 @@ use horizon_assets::item_model::DisplayContext;
 use horizon_core::random::RandomSource;
 use mod_farmers_delight::{Stack, Station, feast, tool};
 
+mod screen;
+
 type Pos = [i32; 3];
 
 impl Game<'_> {
-    fn fd_block(&self, [x, y, z]: Pos) -> &str {
+    pub(in crate::game) fn fd_block(&self, [x, y, z]: Pos) -> &str {
         self.pack
             .assets
             .registry
@@ -111,7 +113,9 @@ impl Game<'_> {
             } else {
                 [x, y - 1, z]
             };
-            if let Some(change) = station.tick(self.fd_heat(source)) {
+            if let Some(change) = station.tick_with_limit(self.fd_heat(source), |id| {
+                self.stack_max_size(&ItemStack::new(id, 1))
+            }) {
                 for Stack(id, n) in change.output {
                     drops.push(([x, y + 1, z], ItemStack::new(&id, n)));
                 }
@@ -166,6 +170,16 @@ impl Game<'_> {
         let hand = held.as_ref().map(|s| &*s.item);
         let block = self.fd_block(pos).to_owned();
         let above = [pos[0], pos[1] + 1, pos[2]];
+        if block == mod_farmers_delight::pot::MENU
+            && horizon_client::containers::mod_menu_type(&block).is_some()
+        {
+            if self.lan_acting.is_some() {
+                self.fd_open_pot = Some(pos);
+            } else if self.remote.is_none() {
+                self.fd_open_local_pot(pos);
+            }
+            return true;
+        }
         match block.as_str() {
             "farmersdelight:stove" => {
                 let lit = self.fd_heat(pos);

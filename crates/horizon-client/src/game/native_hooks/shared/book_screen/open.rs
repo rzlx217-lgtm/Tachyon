@@ -58,10 +58,37 @@ impl Game<'_> {
         let mut container = None;
         self.native_block_entity_container(&block, &mut container);
         let opens = container.and_then(|c| mod_menu(c.menu.as_deref()?).map(|(m, _)| m));
-        if opens != Some(menu) {
+        let pot = block == mod_farmers_delight::pot::MENU && block == menu;
+        if !pot && opens != Some(menu) {
             return;
         }
-        let mut screen = mod_api::RecipeBookLayout::registered_screen(menu);
+        self.fd_book = false;
+        self.fd_preview = None;
+        let mut screen = if pot {
+            Some(mod_api::Screen {
+                width: 176.0,
+                height: 166.0,
+                slots: vec![
+                    Some([30., 17.]),
+                    Some([48., 17.]),
+                    Some([66., 17.]),
+                    Some([30., 35.]),
+                    Some([48., 35.]),
+                    Some([66., 35.]),
+                    Some([124., 26.]),
+                    Some([92., 55.]),
+                    Some([124., 55.]),
+                ],
+                inventory_x: 8.0,
+                inventory_y: 84.0,
+                own_labels: true,
+                own_background: true,
+                recipe_book: None,
+                recipe_book_toggle: None,
+            })
+        } else {
+            mod_api::RecipeBookLayout::registered_screen(menu)
+        };
         if screen.is_none() {
             self.native_screen(&block, &mut screen);
         }

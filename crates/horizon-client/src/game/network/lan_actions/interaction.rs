@@ -322,6 +322,7 @@ impl Game<'_> {
             }
             let logged = self.world.block_log.as_ref().map_or(0, Vec::len);
             let heard = self.audio.capture.as_ref().map_or(0, Vec::len);
+            self.fd_open_pot = None;
             let used = self
                 .as_guest_at(gi, conn, |g| {
                     let attempt = g.was_block_placement_attempt(hand);
@@ -347,6 +348,11 @@ impl Game<'_> {
                 })
                 .ok();
             consumed = used.is_some_and(|u| u.1);
+            if let Some(pos) = self.fd_open_pot.take()
+                && consumed
+            {
+                self.fd_open_guest_pot(conn, pos);
+            }
             let swung = used.map(|u| u.0);
             self.lan_swing_back(conn, swung);
             self.guest_use_sounds(conn, logged, heard);

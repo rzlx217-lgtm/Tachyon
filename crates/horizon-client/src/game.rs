@@ -1065,6 +1065,10 @@ struct Game<'a> {
     /// `Container.stillValid` holds only while every block entity the menu
     /// took is still there, so a half of a double chest (or the container)
     /// going away closes it.
+    fd_open_pot: Option<[i32; 3]>,
+    fd_local_pot: Option<[i32; 3]>,
+    fd_book: bool,
+    fd_preview: Option<usize>,
     open_container_slots: Option<((i32, i32, i32), usize)>,
     /// Open workstation menu (enchanting table, anvil, ...).
     station: Option<stations::Station>,
@@ -5388,6 +5392,11 @@ impl Game<'_> {
         self.recipe_ui.reset_screen();
         if self.remote.is_some() {
             return self.remote_close_container();
+        }
+        if self.fd_local_pot.take().is_some() {
+            self.world.block_entities.remove(&(i32::MIN, 0, 0));
+            self.container = None;
+            self.mod_screen = None;
         }
         let mut returned: Vec<ItemStack> = self.carried.take().into_iter().collect();
         returned.extend(self.craft_grid.iter_mut().filter_map(Option::take));
@@ -10779,6 +10788,10 @@ impl<'a> Game<'a> {
             last_inv_click: None,
             last_quick_moved: None,
             container: None,
+            fd_open_pot: None,
+            fd_local_pot: None,
+            fd_book: false,
+            fd_preview: None,
             open_container_slots: None,
             station: None,
             potions: Default::default(),

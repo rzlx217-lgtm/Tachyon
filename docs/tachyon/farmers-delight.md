@@ -31,13 +31,19 @@ cargo build --locked -p horizon-client --bin tachyon-desktop
 | Talenan | Klik kanan dengan bahan, lalu pakai pisau atau alat resep. Tangan kosong mengembalikan bahan. |
 | Kompor | Nyalakan memakai pemantik dan padamkan dengan sekop. Jika tidak tertutup, kompor dapat memanggang enam bahan dengan resep api unggun. |
 | Wajan | Taruh di atas sumber panas. Masukkan satu bahan yang bisa dipanggang. |
-| Panci | Masukkan sampai enam bahan satu per satu. Tangan kosong mengambil bahan terakhir. Arahkan kursor untuk melihat isi dan progres lokal. Ambil hasil dengan wadah sesuai resep. |
-| Sup bawang | Masukkan dua bawang, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
+| Panci | Klik kanan untuk membuka inventaris. Isi enam slot bahan di kiri. Masukkan wadah di bawah panah dan ambil sajian di kanan bawah. Slot kanan atas menunjukkan makanan di dalam panci. |
+| Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
 
-Sebagian fitur masih berupa adaptasi. Panci memakai klik kanan dan informasi
-di layar. GUI inventaris asli, pemindahan isi lewat item panci, animasi
+Tombol buku di kiri membuka pratinjau 28 resep. Pilih hidangan untuk
+melihat bahan dan wadah di slot kosong. Pada layar sempit, klik kiri
+atau kanan pada tombol untuk berpindah resep. Pratinjau tidak memakai
+bahan. Shift+klik memindahkan tumpukan bahan dan wadah ke panci.
+Panci memerlukan panas dari bawah. Resep dapat berlanjut setelah layar
+ditutup. Gunakan paket terbaru agar menu panci terdaftar.
+
+Pengisian resep otomatis, pemindahan isi lewat item panci, animasi
 membalik makanan dengan wajan di tangan, pertumbuhan tomat merambat, tali,
 efek makanan, dan distribusi tanaman liar belum mencapai kesetaraan penuh.
 Integrasi Immersive Engineering belum tersedia. Perilaku jarak jauh, mesin

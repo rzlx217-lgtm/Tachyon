@@ -373,6 +373,16 @@ impl Game<'_> {
         {
             return;
         }
+        if let Some(pos) = self.fd_local_pot {
+            if self.fd_block(pos) != mod_farmers_delight::pot::MENU
+                || !horizon_client::lan::guest::within_block_range(eye, self.reach() + 4.0, pos)
+            {
+                self.close_container();
+                self.set_screen(super::Screen::Playing);
+                self.capture(true);
+            }
+            return;
+        }
         // `Container.stillValidBlockEntity`: the menu holds a block entity per
         // part, and a part that went away (`getBlockEntity(pos) != this`) ends
         // it. A double chest whose other half broke would otherwise show a

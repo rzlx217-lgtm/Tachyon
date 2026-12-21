@@ -26,6 +26,7 @@ impl Game<'_> {
     pub(in crate::game) fn native_screen_menu(&self) -> Option<&str> {
         let screen = self.shown_native_screen()?;
         self.remote_menu_type()
+            .or(self.fd_local_pot.map(|_| mod_farmers_delight::pot::MENU))
             .or_else(|| self.mod_menu_at(screen.key))
     }
     pub(in crate::game) fn native_screen_toggle(&self) -> Option<[f32; 2]> {

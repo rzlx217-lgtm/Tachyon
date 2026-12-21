@@ -14,7 +14,18 @@ type Choices = Vec<String>;
 #[derive(Deserialize)]
 struct Cut(Choices, String, Vec<(String, u32, f32)>, Option<String>);
 #[derive(Deserialize)]
-struct Meal(Vec<Choices>, String, u32, u32, Option<String>, f32);
+pub struct Meal(
+    pub Vec<Vec<String>>,
+    pub String,
+    pub u32,
+    pub u32,
+    pub Option<String>,
+    pub f32,
+);
+
+pub fn cooking_recipes() -> &'static [Meal] {
+    &RECIPES.meals
+}
 #[derive(Deserialize)]
 struct Recipes {
     create: Vec<serde_json::Value>,
@@ -70,14 +81,8 @@ pub fn can_cut(id: &str) -> bool {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Stack(pub String, pub u32);
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
-pub struct Pot {
-    ingredients: Vec<String>,
-    progress: u32,
-    ready: Option<Stack>,
-    #[serde(default)]
-    experience: f32,
-}
+pub mod pot;
+pub use pot::Pot;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Grill {
@@ -127,7 +132,7 @@ impl Station {
     pub fn empty(&self) -> bool {
         match self {
             Self::Board(s) => s.is_empty(),
-            Self::Pot(p) => p.ingredients.is_empty() && p.ready.is_none(),
+            Self::Pot(p) => p.empty(),
             Self::Stove(g) | Self::Skillet(g) => g.is_empty(),
         }
     }
@@ -135,18 +140,7 @@ impl Station {
     /// Recipe, percent cooked, and the serving container for a finished portion.
     pub fn status(&self) -> Option<(&str, u32, Option<&str>)> {
         match self {
-            Self::Pot(p) => {
-                if let Some(ready) = &p.ready {
-                    let recipe = RECIPES.meals.iter().find(|r| r.1 == ready.0)?;
-                    return Some((&ready.0, 100, recipe.4.as_deref()));
-                }
-                let recipe = meal(&p.ingredients)?;
-                Some((
-                    &recipe.1,
-                    p.progress.saturating_mul(100) / recipe.3.max(1),
-                    None,
-                ))
-            }
+            Self::Pot(p) => p.status(),
             Self::Stove(g) | Self::Skillet(g) => {
                 let food = g.first()?;
                 Some((
@@ -162,7 +156,7 @@ impl Station {
     pub fn progressing(&self) -> bool {
         match self {
             Self::Board(_) => false,
-            Self::Pot(p) => p.progress > 0,
+            Self::Pot(p) => p.progressing(),
             Self::Stove(g) | Self::Skillet(g) => g.iter().any(|s| s.progress > 0),
         }
     }
@@ -172,10 +166,10 @@ impl Station {
             Self::Board(id) if !id.is_empty() => vec![(id.clone(), 1)],
             Self::Board(_) => Vec::new(),
             Self::Pot(p) => p
-                .ready
-                .iter()
-                .map(|s| (s.0.clone(), s.1))
-                .chain(p.ingredients.iter().map(|id| (id.clone(), 1)))
+                .slots()
+                .into_iter()
+                .flatten()
+                .map(|s| (s.0, s.1))
                 .collect(),
             Self::Stove(g) | Self::Skillet(g) => g.iter().map(|s| (s.raw.clone(), 1)).collect(),
         }
@@ -218,37 +212,7 @@ impl Station {
                     change.output.push(Stack(std::mem::take(id), 1));
                 }
             }
-            Self::Pot(p) => {
-                if let Some(ready) = &mut p.ready {
-                    let r = RECIPES.meals.iter().find(|r| r.1 == ready.0)?;
-                    if r.4.as_deref() != held {
-                        return None;
-                    }
-                    change.consume = held.is_some();
-                    change.output.push(Stack(ready.0.clone(), 1));
-                    change.experience = std::mem::take(&mut p.experience);
-                    if ready.1 <= 1 {
-                        p.ready = None
-                    } else {
-                        ready.1 -= 1
-                    }
-                } else if let Some(item) = held {
-                    if p.ingredients.len() >= 6
-                        || !RECIPES
-                            .meals
-                            .iter()
-                            .any(|r| r.0.iter().any(|alts| alts.iter().any(|v| v == item)))
-                    {
-                        return None;
-                    }
-                    p.ingredients.push(item.into());
-                    p.progress = 0;
-                    change.consume = true;
-                } else {
-                    change.output.push(Stack(p.ingredients.pop()?, 1));
-                    p.progress = 0;
-                }
-            }
+            Self::Pot(p) => p.interact(held, &mut change)?,
             Self::Stove(g) | Self::Skillet(g) => {
                 if let Some(raw) = held {
                     if g.len() >= if skillet { 1 } else { 6 } {
@@ -281,31 +245,14 @@ impl Station {
     /// Returns a change at the moment food finishes. A portion needing
     /// a container stays in the pot. Ingredient remainders come out now.
     pub fn tick(&mut self, heat: bool) -> Option<Change> {
+        self.tick_with_limit(heat, |_| 64)
+    }
+
+    pub fn tick_with_limit(&mut self, heat: bool, max: impl Fn(&str) -> u32) -> Option<Change> {
         let mut change = Change::default();
         match self {
             Self::Board(_) => return None,
-            Self::Pot(p) => {
-                if p.ready.is_some() {
-                    return None;
-                }
-                if !heat {
-                    p.progress = p.progress.saturating_sub(2);
-                    return None;
-                }
-                let r = meal(&p.ingredients)?;
-                p.progress += 1;
-                if p.progress < r.3 {
-                    return None;
-                }
-                for item in p.ingredients.drain(..) {
-                    if let Some(id) = RECIPES.remainders.get(&item) {
-                        change.output.push(Stack(id.clone(), 1));
-                    }
-                }
-                p.progress = 0;
-                p.ready = Some(Stack(r.1.clone(), r.2));
-                p.experience = r.5;
-            }
+            Self::Pot(p) => return p.tick(heat, max),
             Self::Stove(g) | Self::Skillet(g) => {
                 g.retain_mut(|s| {
                     s.progress = if heat {

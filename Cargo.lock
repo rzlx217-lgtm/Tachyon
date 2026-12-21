@@ -2076,6 +2076,7 @@ dependencies = [
  "log",
  "miniz_oxide 0.8.9",
  "mio",
+ "mod-farmers-delight",
  "naga",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

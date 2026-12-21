@@ -1,0 +1,247 @@
+//! The cooking pot owns its contents even with the screen closed. Menu order is
+//! six ingredients, the inaccessible meal, serving containers, then output.
+use super::{Change, Meal, RECIPES, Stack, meal};
+use serde::{Deserialize, Deserializer, Serialize};
+
+pub const MENU: &str = "farmersdelight:cooking_pot";
+pub type Slots = [Option<Stack>; 9];
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Pot {
+    #[serde(deserialize_with = "read_inputs")]
+    #[serde(alias = "ingredients")]
+    inputs: [Option<Stack>; 6],
+    progress: u32,
+    pub(super) ready: Option<Stack>,
+    #[serde(default)]
+    container: Option<Stack>,
+    #[serde(default)]
+    output: Option<Stack>,
+    #[serde(default)]
+    experience: f32,
+    #[serde(default)]
+    served_xp: f32,
+}
+
+fn read_inputs<'de, D: Deserializer<'de>>(d: D) -> Result<[Option<Stack>; 6], D::Error> {
+    // Earlier saves stored just the occupied item ids, one ingredient apiece.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Input {
+        Legacy(String),
+        Current(Option<Stack>),
+    }
+    let mut slots = [const { None }; 6];
+    for (i, entry) in Vec::<Input>::deserialize(d)?.into_iter().enumerate() {
+        let Some(slot) = slots.get_mut(i) else {
+            return Err(serde::de::Error::custom("too many pot inputs"));
+        };
+        *slot = match entry {
+            Input::Legacy(id) => Some(Stack(id, 1)),
+            Input::Current(s) => s,
+        };
+    }
+    Ok(slots)
+}
+
+pub fn accepts(slot: usize, item: &str) -> bool {
+    match slot {
+        0..=5 => RECIPES
+            .meals
+            .iter()
+            .any(|m| m.0.iter().flatten().any(|id| id == item)),
+        7 => RECIPES.meals.iter().any(|m| m.4.as_deref() == Some(item)),
+        _ => false,
+    }
+}
+
+fn take(slot: &mut Option<Stack>, n: u32) {
+    if let Some(s) = slot {
+        s.1 = s.1.saturating_sub(n);
+        if s.1 == 0 {
+            *slot = None;
+        }
+    }
+}
+
+impl Pot {
+    pub fn slots(&self) -> Slots {
+        std::array::from_fn(|i| match i {
+            6 => self.ready.clone(),
+            7 => self.container.clone(),
+            8 => self.output.clone(),
+            _ => self.inputs[i].clone(),
+        })
+    }
+
+    pub(super) fn empty(&self) -> bool {
+        self.inputs.iter().all(Option::is_none)
+            && self.container.is_none()
+            && self.output.is_none()
+            && self.ready.is_none()
+    }
+
+    fn recipe(&self) -> Option<&'static Meal> {
+        let ids: Vec<_> = self.inputs.iter().flatten().map(|s| s.0.clone()).collect();
+        meal(&ids)
+    }
+
+    pub fn arrow(&self) -> u32 {
+        if self.progress == 0 {
+            return 0;
+        }
+        self.recipe().map_or(0, |m| {
+            (self.progress.saturating_mul(24) / m.3.max(1)).min(24)
+        })
+    }
+
+    pub(super) fn status(&self) -> Option<(&str, u32, Option<&str>)> {
+        if let Some(s) = &self.ready {
+            return Some((
+                &s.0,
+                100,
+                RECIPES.meals.iter().find(|m| m.1 == s.0)?.4.as_deref(),
+            ));
+        }
+        if let Some(s) = &self.output {
+            return Some((&s.0, 100, None));
+        }
+        let r = self.recipe()?;
+        Some((&r.1, self.progress.saturating_mul(100) / r.3.max(1), None))
+    }
+
+    /// Apply an inventory transaction only if the stove has not advanced
+    /// since the click. No mutation on refusal, including XP or timer changes.
+    pub fn apply(&mut self, before: &Slots, mut after: Slots) -> Option<f32> {
+        if &self.slots() != before || before[6] != after[6] {
+            return None;
+        }
+        for (i, cell) in after.iter().enumerate() {
+            if let Some(Stack(id, n)) = cell {
+                if *n == 0 || *n > 64 {
+                    return None;
+                }
+                match i {
+                    6 => (),
+                    8 if before[8]
+                        .as_ref()
+                        .is_some_and(|old| old.0 == *id && old.1 >= *n) =>
+                    {
+                        ()
+                    }
+                    _ if accepts(i, id) => (),
+                    _ => return None,
+                }
+            }
+        }
+        for (i, input) in self.inputs.iter_mut().enumerate() {
+            if input.as_ref().map(|s| &s.0) != after[i].as_ref().map(|s| &s.0) {
+                self.progress = 0;
+            }
+            *input = after[i].take();
+        }
+        self.container = after[7].take();
+        self.output = after[8].take();
+        Some(if self.output != before[8] {
+            std::mem::take(&mut self.served_xp)
+        } else {
+            0.0
+        })
+    }
+
+    pub(super) fn interact(&mut self, held: Option<&str>, change: &mut Change) -> Option<()> {
+        if let Some(ready) = &self.ready {
+            let r = RECIPES.meals.iter().find(|r| r.1 == ready.0)?;
+            if r.4.as_deref() != held {
+                return None;
+            }
+            change.consume = held.is_some();
+            change.output.push(Stack(ready.0.clone(), 1));
+            change.experience = std::mem::take(&mut self.experience);
+            take(&mut self.ready, 1);
+        } else if let Some(id) = held {
+            if !accepts(0, id) {
+                return None;
+            }
+            *self.inputs.iter_mut().find(|s| s.is_none())? = Some(Stack(id.into(), 1));
+            self.progress = 0;
+            change.consume = true;
+        } else if let Some(s) = &self.output {
+            change.output.push(Stack(s.0.clone(), 1));
+            change.experience = std::mem::take(&mut self.served_xp);
+            take(&mut self.output, 1);
+        } else {
+            change
+                .output
+                .push(self.inputs.iter_mut().rev().find_map(Option::take)?);
+            self.progress = 0;
+        }
+        Some(())
+    }
+
+    fn serve(&mut self, max: &impl Fn(&str) -> u32) -> bool {
+        let Some(s) = &self.ready else { return false };
+        let Some(r) = RECIPES.meals.iter().find(|m| m.1 == s.0) else {
+            return false;
+        };
+        let mut n = s.1;
+        if let Some(id) = &r.4 {
+            let Some(bowls) = self.container.as_ref().filter(|b| b.0 == *id) else {
+                return false;
+            };
+            n = n.min(bowls.1);
+        }
+        if self.output.as_ref().is_some_and(|o| o.0 != s.0) {
+            return false;
+        }
+        let count = self.output.as_ref().map_or(0, |o| o.1);
+        n = n.min(max(&s.0).min(64).saturating_sub(count));
+        if n == 0 {
+            return false;
+        }
+        self.output = Some(Stack(s.0.clone(), count + n));
+        if r.4.is_some() {
+            take(&mut self.container, n);
+        }
+        take(&mut self.ready, n);
+        self.served_xp += std::mem::take(&mut self.experience);
+        true
+    }
+
+    pub(super) fn tick(&mut self, heat: bool, max: impl Fn(&str) -> u32) -> Option<Change> {
+        let mut change = Change::default();
+        let served = self.serve(&max);
+        if !heat {
+            self.progress = self.progress.saturating_sub(2);
+            return served.then_some(change);
+        }
+        let Some(r) = self.recipe() else {
+            return served.then_some(change);
+        };
+        let count = self.ready.as_ref().map_or(0, |s| s.1);
+        if self.ready.as_ref().is_some_and(|s| s.0 != r.1) || count + r.2 > max(&r.1).min(64) {
+            return served.then_some(change);
+        }
+        self.progress += 1;
+        if self.progress < r.3 {
+            return served.then_some(change);
+        }
+        for cell in &mut self.inputs {
+            if let Some(s) = cell
+                && let Some(id) = RECIPES.remainders.get(&s.0)
+            {
+                change.output.push(Stack(id.clone(), 1));
+            }
+            take(cell, 1);
+        }
+        self.progress = 0;
+        self.ready = Some(Stack(r.1.clone(), count + r.2));
+        self.experience += r.5;
+        self.serve(&max);
+        Some(change)
+    }
+
+    pub(super) fn progressing(&self) -> bool {
+        self.progress > 0
+    }
+}

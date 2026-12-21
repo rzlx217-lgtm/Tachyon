@@ -183,3 +183,107 @@ fn rice_grows_a_second_block_only_when_space_is_free() {
     assert_eq!(grow_rice(3, Some(1), false, 2), Some((3, Some(3))));
     assert_eq!(grow_rice(3, Some(3), false, 2), None);
 }
+
+fn stack(id: &str, count: u32) -> Option<Stack> {
+    Some(Stack(id.to_owned(), count))
+}
+
+#[test]
+fn onion_soup_with_gaps_and_a_bucket_survives_reload() {
+    let mut p = Pot::default();
+    let mut slots = p.slots();
+    slots[0] = stack("farmersdelight:onion", 3);
+    slots[2] = stack("minecraft:bread", 1);
+    slots[3] = stack("farmersdelight:onion", 1);
+    slots[5] = stack("minecraft:milk_bucket", 1);
+    slots[7] = stack("minecraft:bowl", 2);
+    assert_eq!(p.apply(&p.slots(), slots), Some(0.0));
+    for _ in 0..100 {
+        assert!(p.tick(true, |_| 64).is_none());
+    }
+    assert_eq!(p.arrow(), 12);
+    let mut p: Pot = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    for _ in 0..99 {
+        assert!(p.tick(true, |_| 64).is_none());
+    }
+    let stale = p.slots();
+    let change = p.tick(true, |_| 64).unwrap();
+    assert_eq!(change.output, vec![Stack("minecraft:bucket".into(), 1)]);
+    assert_eq!(p.apply(&stale, stale.clone()), None);
+    let served = p.slots();
+    assert_eq!(served[0], stack("farmersdelight:onion", 2));
+    assert_eq!(served[7], stack("minecraft:bowl", 1));
+    assert_eq!(served[8], stack("farmersdelight:onion_soup", 1));
+    assert!(served[1..7].iter().all(Option::is_none));
+    let mut picked = served.clone();
+    picked[8] = None;
+    assert_eq!(p.apply(&served, picked.clone()), Some(1.0));
+    assert_eq!(p.apply(&served, picked.clone()), None);
+    assert_eq!(p.apply(&picked, picked.clone()), Some(0.0));
+}
+
+#[test]
+fn legacy_pot_and_locked_slots() {
+    let mut p: Pot = serde_json::from_str(
+        r#"{"ingredients":["farmersdelight:rice"],"progress":99,"ready":null}"#,
+    )
+    .unwrap();
+    assert_eq!(p.arrow(), 23);
+    p.tick(true, |_| 64).unwrap();
+    let meal = p.slots();
+    assert_eq!(meal[6], stack("farmersdelight:cooked_rice", 1));
+    for (i, bad) in [
+        (6, None),
+        (8, meal[6].clone()),
+        (7, stack("minecraft:stone", 1)),
+        (0, stack("farmersdelight:rice", 65)),
+    ] {
+        let mut after = meal.clone();
+        after[i] = bad;
+        assert_eq!(p.apply(&meal, after), None);
+        assert_eq!(p.slots(), meal);
+    }
+}
+
+#[test]
+fn full_output_waits_and_serves_without_heat() {
+    let mut p = Pot::default();
+    let mut slots = p.slots();
+    slots[1] = stack("farmersdelight:rice", 2);
+    slots[7] = stack("minecraft:bowl", 2);
+    p.apply(&p.slots(), slots).unwrap();
+    for _ in 0..300 {
+        p.tick(true, |_| 1);
+    }
+    let full = p.slots();
+    assert_eq!(full[6], stack("farmersdelight:cooked_rice", 1));
+    assert_eq!(full[7], stack("minecraft:bowl", 1));
+    assert_eq!(full[8], full[6]);
+    let mut picked = full.clone();
+    picked[8] = None;
+    assert_eq!(p.apply(&full, picked), Some(0.35));
+    p.tick(false, |_| 1).unwrap();
+    assert!(p.slots()[6].is_none() && p.slots()[7].is_none());
+    assert_eq!(p.slots()[8], full[8]);
+}
+
+#[test]
+fn every_recipe_cooks_and_serves_in_the_nine_slot_menu() {
+    assert_eq!(cooking_recipes().len(), 28);
+    for m in cooking_recipes() {
+        let mut p = Pot::default();
+        let mut slots = p.slots();
+        for (i, choice) in m.0.iter().enumerate() {
+            slots[5 - i] = stack(&choice[0], 1);
+        }
+        if let Some(id) = &m.4 {
+            slots[7] = stack(id, m.2);
+        }
+        p.apply(&p.slots(), slots).unwrap();
+        for _ in 0..m.3 {
+            p.tick(true, |_| 64);
+        }
+        assert_eq!(p.slots()[8], stack(&m.1, m.2), "{}", m.1);
+        assert!(p.slots()[..8].iter().all(Option::is_none));
+    }
+}

@@ -4,7 +4,11 @@
 use super::*;
 
 /// `ArmorSlot.mayPlace`: the stack's own `equippable` slot is the slot's.
-fn armor_slot_accepts(items: &horizon_client::items::Items, stack: &ItemStack, slot: usize) -> bool {
+fn armor_slot_accepts(
+    items: &horizon_client::items::Items,
+    stack: &ItemStack,
+    slot: usize,
+) -> bool {
     let wanted = ["head", "chest", "legs", "feet"][slot - 500];
     horizon_client::item_sync::equippable_slot(stack, items).as_deref() == Some(wanted)
 }
@@ -408,6 +412,7 @@ impl Game<'_> {
                     Some(BlockEntity::Mod(_)) => {
                         match self
                             .remote_menu_type()
+                            .or(self.fd_local_pot.map(|_| mod_farmers_delight::pot::MENU))
                             .and_then(horizon_client::containers::mod_menu_type)
                         {
                             Some(t) => (Kind::Mod(t), t.slots),
@@ -468,6 +473,7 @@ impl Game<'_> {
             None
         } else {
             self.remote_menu_type()
+                .or(self.fd_local_pot.map(|_| mod_farmers_delight::pot::MENU))
         };
         menu.set_registry_id(menu_id);
         menu.set_block_pos(self.container.map(|(x, y, z)| [x, y, z]));
@@ -639,6 +645,12 @@ impl Game<'_> {
             self.merchant_sync_out(s);
         }
         let after: Vec<Option<ItemStack>> = (0..total).map(|i| menu.slot(i).cloned()).collect();
+        if let Some(pos) = self.fd_local_pot
+            && matches!(kind, Kind::Mod(t) if t.id == mod_farmers_delight::pot::MENU)
+            && !self.fd_commit_pot(pos, &before[..9], &after[..9])
+        {
+            return true;
+        }
         // Only a furnace has a result slot to compare: an enchanting table has two slots.
         let furnace_after = if matches!(kind, Kind::Furnace(_)) {
             after[2].as_ref().map_or(0, |s| s.count)
@@ -1047,9 +1059,10 @@ mod stack_component_click_tests {
             .data_mut()
             .set_other("minecraft:max_stack_size", Some(Tag::Int(16)));
         assert_eq!(merge_max(&items, &stone), 16);
-        stone
-            .data_mut()
-            .set_other("!minecraft:max_stack_size", Some(Tag::compound(Vec::<(&str, Tag)>::new())));
+        stone.data_mut().set_other(
+            "!minecraft:max_stack_size",
+            Some(Tag::compound(Vec::<(&str, Tag)>::new())),
+        );
         assert_eq!(merge_max(&items, &stone), 1);
     }
 }

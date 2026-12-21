@@ -1618,6 +1618,13 @@ impl Menu {
     // ---- Slot ----
 
     fn may_place(&self, env: &Env, s: usize, stack: &ItemStack) -> bool {
+        if matches!(self.state.kind, Kind::Mod(t) if t.id == mod_farmers_delight::pot::MENU && s < t.slots)
+            && (stack.extra.is_some()
+                || stack.damage != 0
+                || !mod_farmers_delight::pot::accepts(s, &stack.item))
+        {
+            return false;
+        }
         if self.state.slots[s].role == Role::Hidden {
             return false;
         }
@@ -1688,6 +1695,11 @@ impl Menu {
     }
 
     fn may_pickup(&self, env: &Env, s: usize) -> bool {
+        if s == 6
+            && matches!(self.state.kind, Kind::Mod(t) if t.id == mod_farmers_delight::pot::MENU)
+        {
+            return false;
+        }
         match self.state.slots[s].role {
             Role::Inert | Role::Hidden => false,
             Role::CraftResult => self.crafting_result_is_current(env, s),
@@ -2321,6 +2333,18 @@ impl Menu {
                 let n = rows * 9;
                 if index < n {
                     if !self.move_to(env, &mut stack, n, total, true) {
+                        return None;
+                    }
+                } else if t.id == mod_farmers_delight::pot::MENU {
+                    // Merge only into the input region, never the read-only meal or output.
+                    let (start, end) = if mod_farmers_delight::pot::accepts(7, &stack.item) {
+                        (7, 8)
+                    } else {
+                        (0, 6)
+                    };
+                    if !self.may_place(env, start, &stack)
+                        || !self.move_to(env, &mut stack, start, end, false)
+                    {
                         return None;
                     }
                 } else if !self.move_to(env, &mut stack, 0, n, false) {

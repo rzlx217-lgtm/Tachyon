@@ -1775,6 +1775,7 @@ impl Game<'_> {
                 });
             (split, nature, changed, drops)
         });
+        self.fd_sync_pots();
         for (p, stack) in drops {
             self.pop_resource(p, stack);
         }
