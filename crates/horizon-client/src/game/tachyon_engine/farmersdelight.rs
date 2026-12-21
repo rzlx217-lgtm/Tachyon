@@ -4,7 +4,9 @@ use super::{Game, ItemStack, OWNERS, Owner, Shown, Vertex};
 use glam::{DVec3, Mat4, Vec3};
 use horizon_assets::item_model::DisplayContext;
 use horizon_core::random::RandomSource;
-use mod_farmers_delight::{Stack, Station, feast, tool};
+use mod_farmers_delight::{
+    BUD, HANGING, ROPE, Stack, Station, VINE, feast, tomato_can_climb, tomato_stage, tool,
+};
 
 mod screen;
 
@@ -42,7 +44,7 @@ impl Game<'_> {
         id != old && self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
     }
 
-    fn fd_replace(&mut self, p: Pos, name: &str) -> bool {
+    pub(in crate::game) fn fd_replace(&mut self, p: Pos, name: &str) -> bool {
         let Some(id) = self.pack.assets.registry.default_state(name) else {
             return false;
         };
@@ -148,6 +150,11 @@ impl Game<'_> {
                 hand.is_empty() || tool(hand).is_some() || mod_farmers_delight::can_cut(hand)
             }
             "cooking_pot" => true,
+            "budding_tomatoes" | "tomatoes" | "tomatoes_on_rope"
+                if hand == "minecraft:bone_meal" =>
+            {
+                true
+            }
             "budding_tomatoes" => self.fd_property(p, "age") == Some("7"),
             "tomatoes" | "tomatoes_on_rope" => self.fd_property(p, "age") == Some("3"),
             "rice" | "rice_panicles" => hand == "minecraft:bone_meal",
@@ -157,6 +164,64 @@ impl Game<'_> {
             }
             _ => name.ends_with("_block") && (hand.is_empty() || hand == "minecraft:bowl"),
         }
+    }
+
+    fn fd_fertilize_tomato(&mut self, [x, y, z]: Pos) -> bool {
+        let mut changed = false;
+        for row in 0..3 {
+            let y = y + row;
+            let pos = [x, y, z];
+            let above = [x, y + 1, z];
+            let name = self.fd_block(pos).to_owned();
+            if row > 0 && name != HANGING {
+                break;
+            }
+            let Some(age) = self
+                .fd_property(pos, "age")
+                .and_then(|v| v.parse::<u8>().ok())
+            else {
+                break;
+            };
+            let can_climb = tomato_can_climb(
+                self.fd_block(above),
+                self.fd_block([x, y - 1, z]),
+                self.fd_block([x, y - 2, z]),
+            );
+            let growth = if name == BUD && age < 4 {
+                1 + self.world.random.next_int_bound(4).unwrap() as u8
+            } else {
+                (2 + self.world.random.next_int_bound(4).unwrap() as u8) / 2
+            };
+            let Some((new_block, new_age)) = tomato_stage(&name, age, growth) else {
+                break;
+            };
+            if name == BUD || age < 3 {
+                let registry = self.pack.assets.registry;
+                let Some(id) = registry.default_state(new_block) else {
+                    break;
+                };
+                let Some(mut state) = registry.state(id).cloned() else {
+                    break;
+                };
+                state.properties.insert("age".into(), new_age.to_string());
+                let Ok(next) = registry.resolve(&state) else {
+                    break;
+                };
+                changed = self.level_set(pos, next).is_ok() && self.world.block(x, y, z) == next;
+                if changed && name != BUD && can_climb && self.world.random.next_float() < 0.3 {
+                    self.fd_replace(above, HANGING);
+                }
+                break;
+            }
+            if can_climb {
+                changed = self.fd_replace(above, HANGING);
+                break;
+            }
+        }
+        if changed {
+            self.tachyon_spend_held(1);
+        }
+        changed
     }
 
     pub(super) fn fd_use(&mut self, pos: Pos) -> bool {
@@ -256,6 +321,9 @@ impl Game<'_> {
                     return true;
                 }
                 return false;
+            }
+            BUD | VINE | HANGING if hand == Some("minecraft:bone_meal") => {
+                return self.fd_fertilize_tomato(pos);
             }
             "farmersdelight:budding_tomatoes"
             | "farmersdelight:tomatoes"
@@ -658,6 +726,50 @@ impl super::super::GameLevel<'_> {
         };
         let (x, y, z) = (p.x, p.y, p.z);
         match s.name.as_str() {
+            BUD | VINE | HANGING => {
+                let age = s
+                    .properties
+                    .get("age")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(0);
+                let old = s.name.as_str();
+                // Use the engine's crop growth speed for the early, soil-dependent stages.
+                if old == BUD && age < 4 {
+                    return false;
+                }
+                let on_rope = s.properties.get("ropelogged").is_some_and(|v| v == "true");
+                let light = self.world.light(x, y, z);
+                if !on_rope && (light >> 4).max(light & 15) < 9 {
+                    return true;
+                }
+                let growth = u8::from(
+                    !on_rope
+                        && old != BUD
+                        && age < 3
+                        && self.world.random.next_int_bound(6).unwrap() == 0,
+                );
+                let Some((name, next)) =
+                    tomato_stage(if on_rope { HANGING } else { old }, age, growth)
+                else {
+                    return false;
+                };
+                if (old != name || age != next)
+                    && let Some(base) = self.registry.default_state(name)
+                    && let Some(id) =
+                        self.native_state_with_property(base, "age", &next.to_string())
+                {
+                    self.native_set_block(ticks, [x, y, z], id, 3);
+                }
+                let at = |y| {
+                    self.native_state_block(self.world.block(x, y, z))
+                        .unwrap_or("")
+                };
+                if tomato_can_climb(at(y + 1), at(y - 1), at(y - 2))
+                    && let Some(top) = self.registry.default_state(HANGING)
+                {
+                    self.native_set_block(ticks, [x, y + 1, z], top, 3);
+                }
+            }
             "farmersdelight:rice" | "farmersdelight:rice_panicles" => {
                 let base = s.name == "farmersdelight:rice";
                 let age = s
@@ -893,6 +1005,23 @@ impl super::super::GameLevel<'_> {
                     && self.native_state_block(neighbour) != Some("farmersdelight:rice") =>
             {
                 *new = self.registry.default_state("minecraft:air");
+            }
+            HANGING => {
+                // The inherited beetroot survival rule would break a supported vine.
+                *new = if d == Direction::Down
+                    && !matches!(
+                        self.native_state_block(neighbour),
+                        Some(
+                            BUD | VINE
+                                | HANGING
+                                | "minecraft:farmland"
+                                | "farmersdelight:rich_soil_farmland"
+                        )
+                    ) {
+                    self.registry.default_state(ROPE)
+                } else {
+                    Some(state)
+                };
             }
             "farmersdelight:rope" => *new = self.fd_rope(state, d, neighbour),
             MAT => {

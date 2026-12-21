@@ -117,7 +117,16 @@ impl Game<'_> {
     }
 
     pub(super) fn cooking_pot_press(&mut self, at: [f32; 2], right: bool) -> bool {
-        if toggle(at) {
+        if (89.0..114.0).contains(&at[0])
+            && (25.0..42.0).contains(&at[1])
+            && let Some(i) = self.fd_preview
+        {
+            if right {
+                self.fd_preview = None;
+            } else {
+                self.fd_select_recipe(i);
+            }
+        } else if toggle(at) {
             // When the side panel would clip, cycle the same previews in the pot.
             if self.cursor.0 - at[0] < 141. {
                 let n = cooking_recipes().len();
@@ -133,7 +142,10 @@ impl Game<'_> {
             }
         } else if self.fd_book && (-141.0..-2.0).contains(&at[0]) && (0.0..166.0).contains(&at[1]) {
             if let Some(i) = recipe_at(at) {
-                self.fd_preview = (self.fd_preview != Some(i) && !right).then_some(i);
+                self.fd_preview = Some(i);
+                if !right {
+                    self.fd_select_recipe(i);
+                }
             }
         } else {
             return false;

@@ -66,7 +66,11 @@ impl Game<'_> {
         {
             self.mod_harvest_check(pos, state, &mut correct_tool);
         }
-        let removed = self.remove_block_as_player(pos, creative, correct_tool);
+        let removed = if &*facts.name == mod_farmers_delight::HANGING {
+            self.fd_replace(pos, mod_farmers_delight::ROPE)
+        } else {
+            self.remove_block_as_player(pos, creative, correct_tool)
+        };
         (
             removed,
             state,

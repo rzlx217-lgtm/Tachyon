@@ -287,3 +287,62 @@ fn every_recipe_cooks_and_serves_in_the_nine_slot_menu() {
         assert!(p.slots()[..8].iter().all(Option::is_none));
     }
 }
+
+#[test]
+fn tomato_stages_and_rope_limit() {
+    assert_eq!(tomato_stage(BUD, 2, 1), Some((BUD, 3)));
+    assert_eq!(tomato_stage(BUD, 3, 1), Some((VINE, 0)));
+    assert_eq!(tomato_stage(BUD, 3, 4), Some((VINE, 3)));
+    assert_eq!(tomato_stage(BUD, 6, 0), Some((VINE, 2)));
+    assert_eq!(tomato_stage(VINE, 2, 2), Some((VINE, 3)));
+    assert_eq!(tomato_stage(HANGING, 0, 1), Some((HANGING, 1)));
+    assert_eq!(tomato_stage(ROPE, 0, 3), None);
+    assert!(tomato_can_climb(
+        ROPE,
+        "minecraft:farmland",
+        "minecraft:dirt"
+    ));
+    assert!(tomato_can_climb(ROPE, VINE, "minecraft:farmland"));
+    assert!(!tomato_can_climb(ROPE, HANGING, VINE));
+    assert!(!tomato_can_climb("minecraft:air", VINE, "minecraft:dirt"));
+}
+
+#[test]
+fn recipe_book_fills_only_complete_recipes_and_never_charges_an_item_twice() {
+    let mut pot = Pot::default();
+    let index = cooking_recipes()
+        .iter()
+        .position(|m| m.1 == "farmersdelight:onion_soup")
+        .unwrap();
+    let mut inventory = vec![
+        stack("minecraft:bread", 1),
+        stack("farmersdelight:onion", 1),
+        stack("minecraft:milk_bucket", 1),
+    ];
+    assert!(pot.fill_recipe(index, &inventory).is_none());
+    assert_eq!(pot, Pot::default());
+    inventory[1] = stack("farmersdelight:onion", 2);
+    let mut used = pot.fill_recipe(index, &inventory).unwrap();
+    used.sort();
+    assert_eq!(used, vec![0, 1, 1, 2]);
+    let mut empty = pot.slots();
+    empty[1] = None;
+    pot.apply(&pot.slots(), empty).unwrap();
+    assert_eq!(pot.fill_recipe(index, &inventory), Some(vec![1]));
+    assert!(pot.fill_recipe(index, &inventory).is_none());
+    assert!(pot.fill_recipe(usize::MAX, &inventory).is_none());
+}
+
+#[test]
+fn book_matches_all_meals_and_preserves_unrelated_slots() {
+    for (i, m) in cooking_recipes().iter().enumerate() {
+        let mut p = Pot::default();
+        let mut inv = vec![None, stack("minecraft:dirt", 64)];
+        inv.extend(m.0.iter().rev().map(|choices| stack(&choices[0], 1)));
+        let mut used = p.fill_recipe(i, &inv).unwrap();
+        used.sort();
+        assert_eq!(used, (2..inv.len()).collect::<Vec<_>>());
+        assert_eq!(p.status().unwrap().0, m.1);
+        assert!(p.slots()[6..].iter().all(Option::is_none));
+    }
+}

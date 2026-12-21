@@ -86,6 +86,89 @@ impl Pot {
         meal(&ids)
     }
 
+    /// Match every occupied slot and as many individual inventory units
+    /// as needed. One plan per ingredient mask bounds the search at 64,
+    /// even for overlapping tags and an inventory full of alternatives.
+    /// The returned inventory indices are charged only on success.
+    pub fn fill_recipe(&mut self, index: usize, inventory: &[Option<Stack>]) -> Option<Vec<usize>> {
+        let r = RECIPES.meals.get(index)?;
+        let n = r.0.len();
+        if !(1..=6).contains(&n) {
+            return None;
+        }
+        let full = (1usize << n) - 1;
+        let mut plans = vec![None; full + 1];
+        plans[0] = Some([0usize; 6]);
+        for (slot, entry) in self.inputs.iter().chain(inventory).enumerate() {
+            let Some(Stack(id, count)) = entry else {
+                continue;
+            };
+            let existing = slot < 6;
+            let choices = r.0.iter().enumerate().fold(0usize, |mask, (j, allowed)| {
+                if allowed.contains(id) {
+                    mask | (1 << j)
+                } else {
+                    mask
+                }
+            });
+            if choices == 0 {
+                if existing {
+                    return None;
+                }
+                continue;
+            }
+            let units = if existing {
+                1
+            } else {
+                (*count as usize).min(n)
+            };
+            for _ in 0..units {
+                // Descending masks ensure a single unit cannot fill two slots.
+                for mask in (0..=full).rev() {
+                    let Some(plan) = plans[mask] else {
+                        continue;
+                    };
+                    if existing {
+                        plans[mask] = None;
+                    }
+                    for j in 0..n {
+                        let bit = 1usize << j;
+                        if choices & bit != 0 && mask & bit == 0 && plans[mask | bit].is_none() {
+                            let mut extended = plan;
+                            extended[j] = slot;
+                            plans[mask | bit] = Some(extended);
+                        }
+                    }
+                }
+            }
+            if !existing && plans[full].is_some() {
+                break;
+            }
+        }
+        let mut filled = self.clone();
+        let mut taken = Vec::new();
+        for (j, &slot) in plans[full]?[..n].iter().enumerate() {
+            if slot < 6 {
+                continue;
+            }
+            let i = slot - 6;
+            let item = inventory[i].as_ref()?;
+            let dest = if filled.inputs[j].is_none() {
+                j
+            } else {
+                filled.inputs.iter().position(Option::is_none)?
+            };
+            filled.inputs[dest] = Some(Stack(item.0.clone(), 1));
+            taken.push(i);
+        }
+        if taken.is_empty() || filled.recipe()?.1 != r.1 {
+            return None;
+        }
+        filled.progress = 0;
+        *self = filled;
+        Some(taken)
+    }
+
     pub fn arrow(&self) -> u32 {
         if self.progress == 0 {
             return 0;

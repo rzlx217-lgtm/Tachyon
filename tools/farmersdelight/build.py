@@ -231,6 +231,8 @@ def declare_block(name, state):
     elif name in ("tomatoes", "tomatoes_on_rope") or name.endswith("_colony"):
         template = "beetroots"
         inherit.add("age")
+        if name in ("tomatoes", "tomatoes_on_rope"):
+            block["properties"] = dict(random_ticks=True)
     elif name == "rich_soil_farmland":
         template = "farmland"
         block["properties"] = dict(random_ticks=True)

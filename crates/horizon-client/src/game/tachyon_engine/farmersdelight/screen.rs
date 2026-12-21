@@ -16,7 +16,83 @@ fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
         .collect()
 }
 
+// Named and component-bearing stacks stay out of recipe transfers. The pot
+// would lose that data. Charge only the chosen units and keep slot order.
+fn fill(pot: &mut Pot, index: usize, inventory: &mut [Option<ItemStack>]) -> bool {
+    let available: Vec<_> = inventory
+        .iter()
+        .take(36)
+        .map(|s| {
+            let s = s.as_ref().filter(|s| s.extra.is_none() && s.damage == 0)?;
+            Some(Stack(s.item.to_string(), s.count))
+        })
+        .collect();
+    let Some(used) = pot.fill_recipe(index, &available) else {
+        return false;
+    };
+    for i in used {
+        let cell = &mut inventory[i];
+        let stack = cell
+            .as_mut()
+            .expect("recipe selected a present inventory unit");
+        stack.count -= 1;
+        if stack.count == 0 {
+            *cell = None;
+        }
+    }
+    true
+}
+
 impl Game<'_> {
+    pub(in crate::game) fn fd_select_recipe(&mut self, index: usize) {
+        if self.remote_button_click(index as i32) {
+            return;
+        }
+        if let Some(pos) = self.fd_local_pot
+            && let Some(mut pot) = self.fd_read_pot(pos)
+            && fill(&mut pot, index, &mut self.inventory)
+        {
+            self.fd_store_pot(pos, pot, 0.);
+            self.fd_sync_pots();
+        }
+    }
+
+    pub(in crate::game) fn fd_guest_recipe(&mut self, conn: u32, window: i32, id: i32) -> bool {
+        let Some(g) = self.lan.as_ref().and_then(|host| host.hub.guest(conn)) else {
+            return false;
+        };
+        let Some(m) = g
+            .menu
+            .as_ref()
+            .filter(|m| m.window == window && m.slots == Slots::Native && &*m.registry_id == MENU)
+        else {
+            return false;
+        };
+        let Some((x, y, z)) = m.pos else {
+            return true;
+        };
+        let pos = [x, y, z];
+        if g.spectator() || !g.within_block_range(pos, 4.) {
+            return true;
+        }
+        let Some(mut pot) = self.fd_read_pot(pos) else {
+            return true;
+        };
+        if g.native_menu != items(&pot) {
+            self.fd_sync_pots();
+            return true;
+        }
+        let mut inventory = g.inventory.clone();
+        if fill(&mut pot, id as usize, &mut inventory) {
+            self.fd_store_pot(pos, pot, 0.);
+            if let Some(host) = self.lan.as_mut() {
+                let _ = host.hub.update_guest(conn, |g| g.inventory = inventory);
+            }
+            self.fd_sync_pots();
+        }
+        true
+    }
+
     pub(in crate::game) fn fd_read_pot(&self, pos: Pos) -> Option<Pot> {
         if self.fd_block(pos) != MENU {
             return None;

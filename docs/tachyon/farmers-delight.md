@@ -35,16 +35,20 @@ cargo build --locked -p horizon-client --bin tachyon-desktop
 | Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
+| Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali dan bisa diberi tepung tulang. Klik kanan buah matang untuk memanen. |
 
-Tombol buku di kiri membuka pratinjau 28 resep. Pilih hidangan untuk
-melihat bahan dan wadah di slot kosong. Pada layar sempit, klik kiri
-atau kanan pada tombol untuk berpindah resep. Pratinjau tidak memakai
-bahan. Shift+klik memindahkan tumpukan bahan dan wadah ke panci.
+Tombol buku di kiri membuka 28 resep. Klik kanan hidangan untuk melihat
+bahan dan wadah di slot kosong. Klik kiri untuk memasukkan satu set
+bahan yang lengkap dari inventaris. Bahan yang sudah berada di panci
+ikut dihitung. Resep yang belum lengkap atau tidak sesuai hanya memberi
+pratinjau. Pada layar sempit, klik kiri atau kanan pada tombol buku untuk
+berpindah resep. Klik panah untuk mengisi resep yang sedang ditampilkan.
+Shift+klik memindahkan tumpukan bahan dan wadah ke panci.
 Panci memerlukan panas dari bawah. Resep dapat berlanjut setelah layar
 ditutup. Gunakan paket terbaru agar menu panci terdaftar.
 
-Pengisian resep otomatis, pemindahan isi lewat item panci, animasi
-membalik makanan dengan wajan di tangan, pertumbuhan tomat merambat, tali,
+Penyaringan dan pembukaan resep, pemindahan isi lewat item panci, animasi
+membalik makanan dengan wajan di tangan, dukungan tali mod lain,
 efek makanan, dan distribusi tanaman liar belum mencapai kesetaraan penuh.
 Integrasi Immersive Engineering belum tersedia. Perilaku jarak jauh, mesin
 Create, isi dapur saat putus sambungan, dan animasi item dinamis masih

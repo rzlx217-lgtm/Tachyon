@@ -74,6 +74,31 @@ pub fn tool(id: &str) -> Option<&'static str> {
     }
 }
 
+pub const BUD: &str = "farmersdelight:budding_tomatoes";
+pub const VINE: &str = "farmersdelight:tomatoes";
+pub const HANGING: &str = "farmersdelight:tomatoes_on_rope";
+pub const ROPE: &str = "farmersdelight:rope";
+
+/// Map the original bush and fruit stages, including old saves that
+/// represented both with the eight states of the seedling.
+pub fn tomato_stage(block: &str, age: u8, growth: u8) -> Option<(&'static str, u8)> {
+    let next = age.saturating_add(growth);
+    match block {
+        BUD if next < 4 => Some((BUD, next)),
+        BUD => Some((VINE, (next - 4).min(3))),
+        VINE => Some((VINE, next.min(3))),
+        HANGING => Some((HANGING, next.min(3))),
+        _ => None,
+    }
+}
+
+/// A supported stem and up to two more segments. Rope is replaced
+/// in place, so no rope and tomato models occupy the same block.
+pub fn tomato_can_climb(above: &str, below: &str, two_below: &str) -> bool {
+    let tomato = |s: &str| matches!(s, BUD | VINE | HANGING);
+    above == ROPE && !(tomato(below) && tomato(two_below))
+}
+
 pub fn can_cut(id: &str) -> bool {
     RECIPES.cuts.iter().any(|c| c.0.iter().any(|s| s == id))
 }
