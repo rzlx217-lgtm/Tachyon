@@ -4,7 +4,10 @@ use super::*;
 use aeronautics_physics::spring::{
     Connection, End, Size, SnapTimer, beyond_snap_distance, change_length,
 };
-use aeronautics_physics::{BlockCell, math::v_len_sq};
+use aeronautics_physics::{
+    BlockCell,
+    math::{quat_rotate, v_cross, v_len_sq},
+};
 use create_kinetics::rules::contraption::rotate_dir;
 use mod_api::{BlockFace, Identifier, LevelRef, RandomSource, SupportType};
 
@@ -351,10 +354,17 @@ impl Link {
 // fixed in world space, including on a rotated vessel.
 fn refresh(v: &mut ActiveVessel) {
     let origin = v.body.local_to_world([0.; 3]);
+    let old_center = v.body.local_to_world(v.body.mass.center_of_mass);
+    let angular_velocity = quat_rotate(v.body.orientation, v.body.angular_velocity);
     v.body.refresh_structure();
     v.body.position = v_add(
         v.body.position,
         v_sub(origin, v.body.local_to_world([0.; 3])),
+    );
+    let new_center = v.body.local_to_world(v.body.mass.center_of_mass);
+    v.body.velocity = v_add(
+        v.body.velocity,
+        v_cross(angular_velocity, v_sub(new_center, old_center)),
     );
     v.hull = None;
 }

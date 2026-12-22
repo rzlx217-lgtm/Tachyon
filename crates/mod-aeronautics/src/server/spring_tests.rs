@@ -1,5 +1,6 @@
 //! Spring endpoints use the same host, world edits, inventory journal and save as other transfers.
 use super::*;
+use aeronautics_physics::math::{quat_rotate, v_add, v_cross, v_sub};
 
 const A: Pos = [10, 65, 10];
 const B: Pos = [16, 65, 10];
@@ -39,6 +40,12 @@ fn saved(w: &World) -> serde_json::Value {
 fn tick(w: &mut World) {
     let level = w.level(DIM).unwrap();
     spring::tick(w, level, DIM, -64, 384);
+}
+
+fn grid_point_velocity(body: &RigidContraption, local: Vec3) -> Vec3 {
+    let angular_velocity = quat_rotate(body.orientation, body.angular_velocity);
+    let arm = quat_rotate(body.orientation, v_sub(local, body.mass.center_of_mass));
+    v_add(body.velocity, v_cross(angular_velocity, arm))
 }
 
 #[test]
@@ -328,8 +335,19 @@ fn direct_attachment_keeps_a_rotated_grid_fixed_and_moves_with_it() {
     let mut w = setup();
     let (id, _) = assemble_at(&mut w, DIM, A, None).unwrap();
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    lock().vessels.get_mut(&id).unwrap().body.orientation = [h, 0., h, 0.];
-    let origin = lock().vessels[&id].body.local_to_world([0.; 3]);
+    let grid_point = [0.5; 3];
+    let (origin, point, velocity) = {
+        let mut state = lock();
+        let body = &mut state.vessels.get_mut(&id).unwrap().body;
+        body.orientation = [h, 0., h, 0.];
+        body.velocity = [1.25, -0.5, 2.0];
+        body.angular_velocity = [0.35, -0.7, 0.2];
+        (
+            body.local_to_world([0.; 3]),
+            body.local_to_world(grid_point),
+            grid_point_velocity(body, grid_point),
+        )
+    };
     spring::interact(
         &mut w,
         player(7),
@@ -342,15 +360,27 @@ fn direct_attachment_keeps_a_rotated_grid_fixed_and_moves_with_it() {
     )
     .unwrap();
     place(&mut w, B, Dir::West).unwrap();
-    let grid = lock().vessels[&id].body.local_to_world([0.; 3]);
-    assert!(v_len(v_sub(grid, origin)) < 1e-9);
-    assert_eq!(lock().vessels[&id].cargo[1].state, STATES[53]);
+    {
+        let state = lock();
+        let body = &state.vessels[&id].body;
+        assert!(v_len(v_sub(body.local_to_world([0.; 3]), origin)) < 1e-9);
+        assert!(v_len(v_sub(body.local_to_world(grid_point), point)) < 1e-9);
+        assert!(v_len(v_sub(grid_point_velocity(body, grid_point), velocity)) < 1e-9);
+        assert!(v_len(v_sub(body.velocity, [1.25, -0.5, 2.0])) > 1e-4);
+        assert_eq!(state.vessels[&id].cargo[1].state, STATES[53]);
+    }
     assert_eq!(w.blocks[&RIGHT], state(44));
     w.blocks.insert(B, state(0));
     tick(&mut w);
-    let grid = lock().vessels[&id].body.local_to_world([0.; 3]);
-    assert!(v_len(v_sub(grid, origin)) < 1e-9);
-    assert_eq!(lock().vessels[&id].body.blocks.len(), 1);
+    {
+        let state = lock();
+        let body = &state.vessels[&id].body;
+        assert!(v_len(v_sub(body.local_to_world([0.; 3]), origin)) < 1e-9);
+        assert!(v_len(v_sub(body.local_to_world(grid_point), point)) < 1e-9);
+        assert!(v_len(v_sub(grid_point_velocity(body, grid_point), velocity)) < 1e-9);
+        assert!(v_len(v_sub(body.velocity, [1.25, -0.5, 2.0])) < 1e-9);
+        assert_eq!(body.blocks.len(), 1);
+    }
     assert_eq!(w.blocks[&RIGHT], state(0));
     clear();
 }
