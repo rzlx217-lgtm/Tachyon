@@ -449,7 +449,8 @@ impl Game<'_> {
             } else {
                 horizon_client::cit::Hand::Main
             };
-            let state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, cit_hand);
+            let mut state =
+                self.resolve_item_in_hand(&stack, context, Some(&owner), seed, cit_hand);
             // Combat feel Legacy: 1.8.9's pose for a flat item drawn with vanilla's display.
             if self.pvp_legacy_look()
                 && !state.layers.is_empty()
@@ -473,6 +474,45 @@ impl Game<'_> {
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
             );
+            if &*stack.item == "farmersdelight:skillet"
+                && used_hand == Some(hand)
+                && let Some((_, ticks)) = self.using
+                && let Some(pan) = &self.use_start.skillet
+            {
+                use glam::{Mat4, Vec3};
+                use std::f32::consts::PI;
+                let (t, turned) = pan.flip.sample(ticks, a);
+                let rise = (PI * t).sin();
+                let translate = |x, y, z| Mat4::from_translation(Vec3::new(x, y, z));
+                let base = translate(0., 5. / 16., -7. / 16.)
+                    * Mat4::from_scale(Vec3::splat(0.9))
+                    * translate(-0.5, -0.5, -0.5);
+                let pan_pose = base
+                    * translate(0., 0., 1.)
+                    * Mat4::from_rotation_x(-PI / 12. * (2. * PI * t).sin())
+                    * translate(0., 0., -1. - 0.2 * rise);
+                for layer in &mut state.layers {
+                    layer.matrix = pan_pose;
+                }
+                let mut ingredient = pan.raw.clone();
+                ingredient.count = 1;
+                let food = self.resolve_item(
+                    &ingredient,
+                    horizon_assets::item_model::DisplayContext::Fixed,
+                    None,
+                    0,
+                );
+                let food_pose = base
+                    * translate(0.5, 0.0625 + 0.4 * rise, 0.5)
+                    * Mat4::from_rotation_x(PI * (0.5 + t + if turned { 1. } else { 0. }))
+                    * Mat4::from_scale(Vec3::splat(0.5));
+                self.submit_item_world(
+                    &food,
+                    m * food_pose,
+                    block_entity_render::vertex_light(light),
+                    &mut out,
+                );
+            }
             self.submit_item_world(
                 &state,
                 m,

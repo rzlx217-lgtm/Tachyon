@@ -92,11 +92,22 @@ pub fn tomato_stage(block: &str, age: u8, growth: u8) -> Option<(&'static str, u
     }
 }
 
+/// IDs in the release's optional ropes tag. Store the namespace in the vine
+/// state so losing support restores the right kind of rope after a reload.
+pub fn rope_source(block: &str) -> Option<&'static str> {
+    match block {
+        ROPE => Some("farmersdelight"),
+        "quark:rope" => Some("quark"),
+        "supplementaries:rope" => Some("supplementaries"),
+        _ => None,
+    }
+}
+
 /// A supported stem and up to two more segments. Rope is replaced
 /// in place, so no rope and tomato models occupy the same block.
 pub fn tomato_can_climb(above: &str, below: &str, two_below: &str) -> bool {
     let tomato = |s: &str| matches!(s, BUD | VINE | HANGING);
-    above == ROPE && !(tomato(below) && tomato(two_below))
+    rope_source(above).is_some() && !(tomato(below) && tomato(two_below))
 }
 
 pub fn can_cut(id: &str) -> bool {
@@ -105,6 +116,66 @@ pub fn can_cut(id: &str) -> bool {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Stack(pub String, pub u32);
+
+/// Wall-clock recipe times are rounded down to whole seconds before the skillet bonus.
+pub fn skillet_ticks(campfire: u32, fire_aspect: u32) -> u32 {
+    let time = if campfire == 0 { 600 } else { campfire };
+    let factor = (0.2_f64 - f64::from(fire_aspect) * 0.05) as f32;
+    let seconds = ((time / 20) as f32 * factor) as u32;
+    (seconds * 20).max(60).min(time)
+}
+
+/// A single attack press turns the food over once. The simulation uses ticks,
+/// while the renderer samples the same arc between ticks.
+#[derive(Default)]
+pub struct Flip {
+    started: Option<u32>,
+    down: bool,
+    turned: bool,
+}
+impl Flip {
+    pub fn tick(&mut self, ticks: u32, pressed: bool) -> bool {
+        if self.started.is_some_and(|t| ticks.saturating_sub(t) >= 12) {
+            self.started = None;
+            self.turned = !self.turned;
+        }
+        if pressed && !self.down && self.started.is_none() {
+            self.started = Some(ticks);
+        }
+        self.down = pressed;
+        self.started.is_some_and(|t| ticks.saturating_sub(t) == 4)
+    }
+    pub fn sample(&self, ticks: u32, partial: f32) -> (f32, bool) {
+        let t = self.started.map_or(0.0, |start| {
+            ((ticks.saturating_sub(start) as f32 + partial) / 12.0).clamp(0.0, 1.0)
+        });
+        (t, self.turned)
+    }
+}
+
+/// The shared work field is a single byte-length-prefixed string. Never split
+/// an item name across packets or treat remote text as a translated component.
+pub fn kitchen_status(value: &str) -> Option<(&str, u32, Option<&str>)> {
+    if value.len() > 255 {
+        return None;
+    }
+    let (item, rest) = value.split_once('|')?;
+    let (percent, container) = rest.split_once('|')?;
+    let percent: u32 = percent.parse().ok()?;
+    let valid = |s: &str| {
+        s.split_once(':').is_some_and(|(ns, path)| {
+            !ns.is_empty()
+                && !path.is_empty()
+                && s.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_./-:".contains(&c))
+                && !path.contains(':')
+        })
+    };
+    if percent > 100 || !valid(item) || !(container.is_empty() || valid(container)) {
+        return None;
+    }
+    Some((item, percent, (!container.is_empty()).then_some(container)))
+}
 
 pub mod pot;
 pub use pot::Pot;
@@ -178,6 +249,13 @@ impl Station {
         }
     }
 
+    pub fn work_status(&self) -> Option<String> {
+        let (item, progress, container) = self.status()?;
+        let value = format!("{item}|{progress}|{}", container.unwrap_or_default());
+        kitchen_status(&value)?;
+        Some(value)
+    }
+
     pub fn progressing(&self) -> bool {
         match self {
             Self::Board(_) => false,
@@ -245,7 +323,7 @@ impl Station {
                     }
                     let (cooked, time) = cook?;
                     let total = if skillet {
-                        ((time / 100) * 20).max(60).min(time)
+                        skillet_ticks(time, 0)
                     } else {
                         time
                     };

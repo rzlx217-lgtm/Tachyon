@@ -238,7 +238,9 @@ impl Game<'_> {
                 break;
             }
             let state = self.world.block(at[0], at[1], at[2]);
-            if self.res.facts().get(state).full_collision {
+            if self.res.facts().get(state).full_collision
+                && !registry.state(state).is_some_and(|s| s.name == "farmersdelight:safety_net")
+            {
                 break;
             }
             if let Some(s) = registry.state(state)

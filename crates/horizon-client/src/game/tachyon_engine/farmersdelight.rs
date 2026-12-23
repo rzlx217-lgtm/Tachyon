@@ -64,7 +64,7 @@ impl Game<'_> {
         }
     }
 
-    fn fd_heat(&self, p: Pos) -> bool {
+    pub(in crate::game) fn fd_heat(&self, p: Pos) -> bool {
         match self.fd_block(p) {
             "farmersdelight:stove" | "minecraft:campfire" | "minecraft:soul_campfire" => {
                 self.fd_property(p, "lit") == Some("true")
@@ -115,6 +115,7 @@ impl Game<'_> {
             } else {
                 [x, y - 1, z]
             };
+            let was_progressing = station.progressing();
             if let Some(change) = station.tick_with_limit(self.fd_heat(source), |id| {
                 self.stack_max_size(&ItemStack::new(id, 1))
             }) {
@@ -122,7 +123,7 @@ impl Game<'_> {
                     drops.push(([x, y + 1, z], ItemStack::new(&id, n)));
                 }
                 changed = true;
-            } else if station.progressing() {
+            } else if was_progressing || station.progressing() {
                 owner.mills_changed = true;
             }
             !station.empty()
@@ -166,6 +167,29 @@ impl Game<'_> {
         }
     }
 
+    fn fd_climb(&mut self, p: Pos) -> bool {
+        let Some(source) = mod_farmers_delight::rope_source(self.fd_block(p)) else {
+            return false;
+        };
+        let registry = self.pack.assets.registry;
+        let Some(mut state) = registry
+            .default_state(HANGING)
+            .and_then(|id| registry.state(id))
+            .cloned()
+        else {
+            return false;
+        };
+        if state.properties.contains_key("rope_source") {
+            state.properties.insert("rope_source".into(), source.into());
+        } else if source != "farmersdelight" {
+            return false;
+        }
+        let Ok(id) = registry.resolve(&state) else {
+            return false;
+        };
+        self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
+    }
+
     fn fd_fertilize_tomato(&mut self, [x, y, z]: Pos) -> bool {
         let mut changed = false;
         for row in 0..3 {
@@ -197,7 +221,12 @@ impl Game<'_> {
             };
             if name == BUD || age < 3 {
                 let registry = self.pack.assets.registry;
-                let Some(id) = registry.default_state(new_block) else {
+                let base = if new_block == HANGING && name == HANGING {
+                    Some(self.world.block(x, y, z))
+                } else {
+                    registry.default_state(new_block)
+                };
+                let Some(id) = base else {
                     break;
                 };
                 let Some(mut state) = registry.state(id).cloned() else {
@@ -209,12 +238,12 @@ impl Game<'_> {
                 };
                 changed = self.level_set(pos, next).is_ok() && self.world.block(x, y, z) == next;
                 if changed && name != BUD && can_climb && self.world.random.next_float() < 0.3 {
-                    self.fd_replace(above, HANGING);
+                    self.fd_climb(above);
                 }
                 break;
             }
             if can_climb {
-                changed = self.fd_replace(above, HANGING);
+                changed = self.fd_climb(above);
                 break;
             }
         }
@@ -462,20 +491,19 @@ impl Game<'_> {
     pub(super) fn fd_hud(&self, pos: Pos) -> Option<Vec<String>> {
         let block = self.fd_block(pos);
         Station::new(block)?;
-        let items = self.tachyon_view(|_, shown| shown.held.get(&pos).cloned())?;
+        let (items, status) = self.tachyon_view(|_, shown| {
+            Some((shown.held.get(&pos)?.clone(), shown.work.get(&pos).cloned()))
+        })?;
         let mut lines = Vec::new();
-        if self.remote.is_none() {
-            OWNERS.with_borrow(|owners| {
-                let station = owners.get(self.dim.id())?.kitchens.get(&pos)?;
-                let (id, progress, container) = station.status()?;
-                let name = self.tachyon_item_name(id);
-                let status = if let Some(container) = container {
-                    format!("{} → {name}", self.tachyon_item_name(container))
-                } else {
-                    format!("{name}  {progress}%")
-                };
-                lines.push(status);
-                Some(())
+        if let Some((id, progress, container)) = status
+            .as_deref()
+            .and_then(mod_farmers_delight::kitchen_status)
+        {
+            let name = self.tachyon_item_name(id);
+            lines.push(if let Some(container) = container {
+                format!("{} → {name}", self.tachyon_item_name(container))
+            } else {
+                format!("{name}  {progress}%")
             });
         }
         if block == "farmersdelight:cooking_pot" {
@@ -754,7 +782,11 @@ impl super::super::GameLevel<'_> {
                     return false;
                 };
                 if (old != name || age != next)
-                    && let Some(base) = self.registry.default_state(name)
+                    && let Some(base) = if name == old {
+                        Some(state)
+                    } else {
+                        self.registry.default_state(name)
+                    }
                     && let Some(id) =
                         self.native_state_with_property(base, "age", &next.to_string())
                 {
@@ -765,7 +797,11 @@ impl super::super::GameLevel<'_> {
                         .unwrap_or("")
                 };
                 if tomato_can_climb(at(y + 1), at(y - 1), at(y - 2))
-                    && let Some(top) = self.registry.default_state(HANGING)
+                    && let Some(source) = mod_farmers_delight::rope_source(at(y + 1))
+                    && let Some(base) = self.registry.default_state(HANGING)
+                    && let Some(top) = self
+                        .native_state_with_property(base, "rope_source", source)
+                        .or_else(|| (source == "farmersdelight").then_some(base))
                 {
                     self.native_set_block(ticks, [x, y + 1, z], top, 3);
                 }
@@ -1018,7 +1054,14 @@ impl super::super::GameLevel<'_> {
                                 | "farmersdelight:rich_soil_farmland"
                         )
                     ) {
-                    self.registry.default_state(ROPE)
+                    let source = s
+                        .properties
+                        .get("rope_source")
+                        .map(String::as_str)
+                        .unwrap_or("farmersdelight");
+                    self.registry
+                        .default_state(&format!("{source}:rope"))
+                        .or_else(|| self.registry.default_state(ROPE))
                 } else {
                     Some(state)
                 };

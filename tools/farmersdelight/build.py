@@ -228,11 +228,15 @@ def declare_block(name, state):
     elif name.startswith("wild_") or name == "sandy_shrub":
         template = "tall_grass" if name == "wild_rice" else "dandelion"
         inherit.add("half")
+        if name == "wild_rice":
+            props["waterlogged"] = ["false", "true"]
     elif name in ("tomatoes", "tomatoes_on_rope") or name.endswith("_colony"):
         template = "beetroots"
         inherit.add("age")
         if name in ("tomatoes", "tomatoes_on_rope"):
             block["properties"] = dict(random_ticks=True)
+        if name == "tomatoes_on_rope":
+            props["rope_source"] = ["farmersdelight", "quark", "supplementaries"]
     elif name == "rich_soil_farmland":
         template = "farmland"
         block["properties"] = dict(random_ticks=True)
@@ -342,27 +346,68 @@ def crops(jar, files):
         tomato[f"age={age+4}"] = variants("tomatoes")[f"age={age},ropelogged=false"]
     files[DATA+"loot_table/blocks/budding_tomatoes.json"] = dict(
         type=MC+"block", pools=[simple_drop("tomato_seeds"), simple_drop("tomato", 2, "budding_tomatoes")])
-    # Use 26.3 simple_block features instead of NeoForge's wild_crop type.
+    # Resolve the NeoForge temperature filters against Tachyon's overworld
+    # biomes at conversion time. Keep the same origin for all layers of a patch.
+    temperate = ("beach birch_forest cherry_grove cold_ocean dappled_forest dark_forest "
+                 "deep_cold_ocean deep_dark deep_frozen_ocean deep_lukewarm_ocean deep_ocean "
+                 "dripstone_caves flower_forest forest lukewarm_ocean mangrove_swamp meadow "
+                 "ocean old_growth_birch_forest pale_garden plains river sulfur_caves "
+                 "sunflower_plains swamp warm_ocean")
     regions = {
         "wild_cabbages": "beach snowy_beach", "wild_beetroots": "beach snowy_beach",
-        "wild_onions": "plains forest birch_forest flower_forest meadow",
-        "wild_carrots": "plains sunflower_plains forest birch_forest",
-        "wild_tomatoes": "savanna savanna_plateau windswept_savanna",
-        "wild_rice": "swamp mangrove_swamp jungle sparse_jungle",
-        "wild_potatoes": "taiga snowy_taiga old_growth_pine_taiga old_growth_spruce_taiga",
+        "wild_onions": temperate, "wild_carrots": temperate,
+        "wild_tomatoes": "savanna savanna_plateau windswept_savanna desert badlands wooded_badlands eroded_badlands",
+        "wild_rice": "swamp mangrove_swamp jungle sparse_jungle bamboo_jungle",
+        "wild_potatoes": "taiga old_growth_pine_taiga old_growth_spruce_taiga stony_shore windswept_forest windswept_gravelly_hills windswept_hills",
         "brown_mushroom_colony": "mushroom_fields", "red_mushroom_colony": "mushroom_fields",
     }
+
+    def spread(radius):
+        return dict(type=MC+"trapezoid", min=-radius, max=radius, plateau=0)
+
+    def patch(config, radius, feature, filters):
+        return dict(feature=feature, placement=[
+            dict(type=MC+"count", count=config["tries"]),
+            dict(type=MC+"offset", x=spread(radius), y=spread(config["y_spread"]), z=spread(radius)),
+            *filters])
+
+    def simple(state):
+        return dict(type=MC+"simple_block", to_place=state)
+
     for name, regions_list in regions.items():
         path = "patch_"+name
+        config = read(jar, DATA+"worldgen/configured_feature/"+path+".json")["config"]
         original = read(jar, DATA+"worldgen/placed_feature/"+path+".json")
-        chance = next((p["chance"] for p in original["placement"] if "chance" in p), 30)
-        files[DATA+"worldgen/feature/"+path+".json"] = dict(type=MC+"simple_block", to_place=dict(id=FD+name))
-        spread = dict(type=MC+"trapezoid", min=-4, max=4, plateau=0)
-        files[DATA+"worldgen/placed_feature/"+path+".json"] = dict(feature=FD+path, placement=[
-            dict(type=MC+"rarity_filter", chance=chance), dict(type=MC+"in_square"),
-            dict(type=MC+"count", count=8), dict(type=MC+"offset", x=spread, y=0, z=spread),
-            dict(type=MC+"heightmap", heightmap="MOTION_BLOCKING"), dict(type=MC+"biome"),
-            dict(type=MC+"block_predicate_filter", predicate=dict(type=MC+"matching_block_tag", tag=MC+"air"))])
+        placement = [v for v in original["placement"] if v["type"].startswith(MC)]
+        layers = []
+        if name == "wild_rice":
+            for step in placement:
+                if step["type"] == MC+"heightmap":
+                    step["heightmap"] = "OCEAN_FLOOR_WG"
+            checks = [dict(type=MC+"matching_blocks", blocks=MC+"water"),
+                      dict(type=MC+"matching_blocks", blocks=MC+"air", offset=[0, 1, 0]),
+                      dict(type=MC+"matching_block_tag", tag=FD+"terrain", offset=[0, -1, 0])]
+            # The template describes the halves, but vanilla's double-plant
+            # placement table only knows vanilla IDs. Place both together.
+            halves = [dict(feature=simple(dict(id=FD+name, properties=dict(half=half, waterlogged=water))),
+                           placement=steps) for half, water, steps in [
+                               ("lower", "true", []), ("upper", "false", [dict(type=MC+"offset", x=0, y=1, z=0)])]]
+            layers.append(patch(config, config["xz_spread"], dict(type=MC+"sequence", features=halves),
+                                [dict(type=MC+"block_predicate_filter", predicate=dict(type=MC+"all_of", predicates=checks))]))
+        for key in ("floor_feature", "primary_feature", "secondary_feature"):
+            if key not in config:
+                continue
+            source = config[key]
+            provider = source["feature"]["config"]["to_place"]
+            if provider["type"] == MC+"randomized_int_state_provider":
+                state = dict(type=MC+"weighted", entries=[
+                    dict(weight=1, data=dict(id=FD+name, properties=dict(age=str(i)))) for i in range(4)])
+            else:
+                state = dict(id=provider["state"]["Name"])
+            radius = config["xz_spread"] - (2 if key == "primary_feature" else 0)
+            layers.append(patch(config, radius, simple(state), source["placement"]))
+        files[DATA+"worldgen/feature/"+path+".json"] = dict(type=MC+"overlay", features=layers)
+        files[DATA+"worldgen/placed_feature/"+path+".json"] = dict(feature=FD+path, placement=placement)
         files[DATA+"neoforge/biome_modifier/"+name+".json"] = dict(
             type="neoforge:add_features", biomes=[MC+b for b in regions_list.split()],
             features=FD+path, step="vegetal_decoration")
@@ -399,12 +444,15 @@ def build(jar):
             elif r["type"].startswith("create:"):
                 r.pop("neoforge:conditions", None)
                 create.append(r)
+            elif r["type"].startswith("immersiveengineering:"):
+                # Retain the mod_loaded guard and the original machine codec.
+                files[path] = r
             elif r["type"].startswith(MC) or r["type"] == FD+"dough":
                 files[path] = convert_recipe(r)
         elif path.startswith(DATA+"loot_table/blocks/"):
             files[path] = loot(read(jar, path))
         elif path.startswith((DATA+"tags/item/", DATA+"tags/block/", "data/minecraft/tags/block/",
-                              "data/minecraft/tags/item/")):
+                              "data/minecraft/tags/item/", "data/c/tags/block/")):
             files[path] = read(jar, path)
     for k, vs in tags.items():
         if k.startswith("c:"):

@@ -202,6 +202,11 @@ impl Game<'_> {
             may_build: self.may_build(),
             can_eat: self.creative
                 || self
+                    .potions
+                    .effects
+                    .get("farmersdelight:nourishment")
+                    .is_some()
+                || self
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),

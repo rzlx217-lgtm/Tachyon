@@ -115,6 +115,11 @@ impl Game<'_> {
         self.use_start = super::using_item::UseStart {
             ticks_set,
             item: Some(stack.clone()),
+            skillet: if &*stack.item == "farmersdelight:skillet" {
+                self.skillet_ingredient(self.held_slot())
+            } else {
+                None
+            },
         };
         // `LivingEntity.startUsingItem`: `causeUseVibration(ITEM_INTERACT_START)`
         // when the use effects of the stack ask for interaction vibrations.
@@ -134,6 +139,7 @@ impl Game<'_> {
         let (patched_ticks, patched_blocks) = horizon_client::item_sync::patched_use(stack);
         let mut duration = match &*stack.item {
             "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident" => 72_000,
+            "farmersdelight:skillet" => self.skillet_duration(stack),
             "minecraft:spyglass" => 1200,
             "minecraft:brush" => 200,
             _ if info.is_some_and(|i| i.bundle) => 200,
@@ -174,6 +180,9 @@ impl Game<'_> {
         if !self.mod_use(stack) {
             return false;
         }
+        if &*stack.item == "farmersdelight:skillet" {
+            return self.skillet_near_heat() && self.start_using_item();
+        }
         self.start_using_item();
         true
     }
@@ -209,6 +218,8 @@ impl Game<'_> {
         self.apply_use_cooldown(stack);
         if let Some(consumable) = self.consumable(stack) {
             self.finish_consuming(info, &consumable, stack);
+        } else if &*stack.item == "farmersdelight:skillet" {
+            self.finish_skillet(stack);
         } else if &*stack.item == "minecraft:spyglass" {
             self.stop_spyglass();
         }
@@ -487,6 +498,11 @@ impl Game<'_> {
     /// when hungry, then a mod's answer.
     pub(super) fn can_eat(&self, stack: Option<&ItemStack>, can_always_eat: bool) -> bool {
         let vanilla = can_always_eat
+            || self
+                .potions
+                .effects
+                .get("farmersdelight:nourishment")
+                .is_some()
             || self.creative
             || self
                 .player

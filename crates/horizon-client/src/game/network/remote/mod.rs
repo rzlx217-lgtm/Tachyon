@@ -4028,7 +4028,11 @@ impl Game<'_> {
                                     && let Some(stack) = self.stack_in(slot).cloned()
                                 {
                                     self.use_duration = self.use_duration(&stack);
+                                    let skillet = &*stack.item == "farmersdelight:skillet";
                                     self.use_start = super::using_item::UseStart::of(stack);
+                                    if skillet {
+                                        self.use_start.skillet = self.skillet_ingredient(slot);
+                                    }
                                 }
                             }
                             _ => {}
@@ -8661,6 +8665,13 @@ impl Game<'_> {
         // Another hotbar slot picked: LivingEntity.updatingUsingItem sees a
         // different stack in the hand. The off hand keeps its item.
         let in_hand = slot == self.selected || slot == super::shield::OFFHAND_SLOT;
+        if in_hand
+            && stack
+                .as_ref()
+                .is_some_and(|s| &*s.item == "farmersdelight:skillet")
+        {
+            self.animate_skillet(ticks);
+        }
         // A mod's item: held until the button lets go, counted for the mod.
         if self.mod_use_tick(slot, ticks, !self.right || !in_hand) {
             return;

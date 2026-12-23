@@ -8,17 +8,112 @@ use super::*;
 pub(super) struct UseStart {
     pub(super) ticks_set: bool,
     pub(super) item: Option<ItemStack>,
+    pub(super) skillet: Option<SkilletUse>,
 }
+/// Reserve an ingredient by identity. It stays in the other hand until the
+/// server finishes, so a release, disconnect or inventory edit cannot duplicate it.
+pub(super) struct SkilletUse {
+    slot: usize,
+    pub(super) raw: ItemStack,
+    pub(super) flip: mod_farmers_delight::Flip,
+}
+
 impl UseStart {
     pub(super) fn of(item: ItemStack) -> Self {
         Self {
             ticks_set: false,
             item: Some(item),
+            skillet: None,
         }
     }
 }
 
 impl Game<'_> {
+    pub(super) fn skillet_ingredient(&self, slot: usize) -> Option<SkilletUse> {
+        let slot = if slot == shield::OFFHAND_SLOT {
+            self.selected
+        } else {
+            shield::OFFHAND_SLOT
+        };
+        let raw = self.stack_in(slot)?.clone();
+        (raw.count > 0).then_some(SkilletUse {
+            slot,
+            raw,
+            flip: Default::default(),
+        })
+    }
+
+    pub(super) fn skillet_duration(&self, stack: &ItemStack) -> i32 {
+        let slot = self
+            .using
+            .map_or_else(|| self.held_slot(), |(slot, _)| slot);
+        let Some(input) = self.skillet_ingredient(slot) else {
+            return 0;
+        };
+        self.recipes()
+            .cook(&self.loop_context, "minecraft:campfire_cooking", &input.raw)
+            .map_or(0, |recipe| {
+                mod_farmers_delight::skillet_ticks(
+                    recipe.time,
+                    stack.enchantment_level("minecraft:fire_aspect"),
+                )
+                .min(i32::MAX as u32) as i32
+            })
+    }
+
+    pub(super) fn skillet_near_heat(&self) -> bool {
+        let Some(p) = &self.player else {
+            return false;
+        };
+        let pos = p.position;
+        if self.eye_in_water(pos.x, pos.y + f64::from(p.dimensions.eye_height), pos.z) {
+            return false;
+        }
+        let [x, y, z] = [pos.x, pos.y, pos.z].map(|v| v.floor() as i32);
+        p.fire_ticks > 0
+            || (-1..=1).any(|dx| {
+                (-1..=1).any(|dy| (-1..=1).any(|dz| self.fd_heat([x + dx, y + dy, z + dz])))
+            })
+    }
+
+    pub(super) fn animate_skillet(&mut self, ticks: u32) {
+        let Some(pan) = &mut self.use_start.skillet else {
+            return;
+        };
+        let sound = if pan.flip.tick(ticks, self.left) {
+            "farmersdelight:block.skillet.add_food"
+        } else if ticks % 50 == 0 {
+            "farmersdelight:block.skillet.sizzle"
+        } else {
+            return;
+        };
+        self.audio.play_unshared(sound, None, 0.4, 1.0);
+    }
+
+    pub(super) fn finish_skillet(&mut self, stack: &ItemStack) {
+        let Some(pan) = self.use_start.skillet.take() else {
+            return;
+        };
+        if !self.is_logical_server()
+            || self.stack_in(pan.slot) != Some(&pan.raw)
+            || (pan.slot != shield::OFFHAND_SLOT && pan.slot != self.selected)
+        {
+            return;
+        }
+        let Some(result) = self
+            .recipes()
+            .cook(&self.loop_context, "minecraft:campfire_cooking", &pan.raw)
+            .map(|recipe| recipe.result.clone())
+        else {
+            return;
+        };
+        let mut rest = pan.raw;
+        rest.count -= 1;
+        *self.stack_in_mut(pan.slot) = (rest.count > 0).then_some(rest);
+        self.give_or_drop(result);
+        self.trigger_item("minecraft:consume_item", stack);
+    }
+
     /// `Consumable.startConsuming` for a held consumable: food needs
     /// `Player.canEat` (`Consumable.canConsume`), anything else is always
     /// consumed. The right click is held for `consume_seconds`.
@@ -197,6 +292,15 @@ impl Game<'_> {
         if info.bundle {
             self.tick_bundle(slot, ticks, &stack, &info);
             return;
+        }
+        if let Some(pan) = &self.use_start.skillet {
+            if self.stack_in(pan.slot) != Some(&pan.raw)
+                || (pan.slot != shield::OFFHAND_SLOT && pan.slot != self.selected)
+            {
+                self.stop_using_item(&stack);
+                return;
+            }
+            self.animate_skillet(ticks);
         }
         if self.mod_use(&stack) {
             self.tick_mod_use(slot, ticks, &stack);

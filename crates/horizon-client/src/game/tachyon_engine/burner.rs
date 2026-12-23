@@ -242,6 +242,11 @@ impl Game<'_> {
     pub(super) fn tachyon_heat(&self, pos: [i32; 3]) -> Heat {
         let state = self.world.block(pos[0], pos[1], pos[2]);
         self.pack.assets.registry.state(state).map_or(Heat::None, |s| {
+            // The package cannot own Create's tag namespace. Apply the stove's
+            // passive heater entry here for boilers and basins, respecting lit.
+            if s.name == "farmersdelight:stove" && s.properties.get("lit").is_some_and(|v| v == "true") {
+                return Heat::Smouldering;
+            }
             heat(&s.name, s.properties.get("charges").map(String::as_str))
         })
     }

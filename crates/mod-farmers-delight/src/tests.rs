@@ -304,6 +304,13 @@ fn tomato_stages_and_rope_limit() {
     ));
     assert!(tomato_can_climb(ROPE, VINE, "minecraft:farmland"));
     assert!(!tomato_can_climb(ROPE, HANGING, VINE));
+    for source in ["quark", "supplementaries"] {
+        let id = format!("{source}:rope");
+        assert_eq!(rope_source(&id), Some(source));
+        assert!(tomato_can_climb(&id, VINE, "minecraft:farmland"));
+        assert!(!tomato_can_climb(&id, HANGING, VINE));
+    }
+    assert!(!tomato_can_climb("other:rope", VINE, "minecraft:farmland"));
     assert!(!tomato_can_climb("minecraft:air", VINE, "minecraft:dirt"));
 }
 
@@ -345,4 +352,134 @@ fn book_matches_all_meals_and_preserves_unrelated_slots() {
         assert_eq!(p.status().unwrap().0, m.1);
         assert!(p.slots()[6..].iter().all(Option::is_none));
     }
+}
+
+#[test]
+fn held_skillet_timing_and_flip_are_tick_based() {
+    assert_eq!(skillet_ticks(600, 0), 120);
+    assert_eq!(skillet_ticks(600, 1), 80);
+    assert_eq!(skillet_ticks(600, 2), 60);
+    assert_eq!(skillet_ticks(0, 0), 120);
+    assert_eq!(skillet_ticks(40, 5), 40);
+    let mut flip = Flip::default();
+    for tick in 0..=12 {
+        assert_eq!(flip.tick(tick, true), tick == 4);
+        if tick == 6 {
+            assert_eq!(flip.sample(tick, 0.), (0.5, false));
+        }
+    }
+    assert_eq!(flip.sample(12, 0.), (0., true));
+    flip.tick(13, false);
+    flip.tick(14, true);
+    flip.tick(26, false);
+    assert_eq!(flip.sample(26, 0.), (0., false));
+}
+
+#[test]
+fn remote_work_tracks_cooking_and_rejects_invalid_packets() {
+    let mut pan = Station::new("farmersdelight:skillet").unwrap();
+    assert_eq!(pan.work_status(), None);
+    pan.interact(
+        Some("minecraft:beef"),
+        Some((Stack("minecraft:cooked_beef".into(), 1), 600)),
+        || 0.,
+    )
+    .unwrap();
+    for _ in 0..60 {
+        pan.tick(true);
+    }
+    let wire = pan.work_status().unwrap();
+    assert_eq!(
+        kitchen_status(&wire),
+        Some(("minecraft:cooked_beef", 50, None))
+    );
+    assert_eq!(
+        kitchen_status("farmersdelight:soup|100|minecraft:bowl"),
+        Some(("farmersdelight:soup", 100, Some("minecraft:bowl")))
+    );
+    for s in [
+        "",
+        "minecraft:a|101|",
+        "a:b|2|x:y|",
+        "a:|12|",
+        "x:y|NaN|",
+        "x:y|0|\n",
+    ] {
+        assert!(kitchen_status(s).is_none());
+    }
+    assert!(kitchen_status(&format!("a:{}|1|", "b".repeat(255))).is_none());
+}
+
+#[test]
+fn wild_crop_layers_preserve_soil_water_and_spread() {
+    let overlay: serde_json::Value = serde_json::from_str(include_str!("overlay.json")).unwrap();
+    let data = &overlay["patches"];
+    let layers = |name: &str| {
+        data[format!("data/farmersdelight/worldgen/feature/patch_{name}.json")]["features"]
+            .as_array()
+            .unwrap()
+    };
+    for (name, soil) in [
+        ("wild_cabbages", "minecraft:sand"),
+        ("wild_beetroots", "minecraft:sand"),
+        ("wild_carrots", "minecraft:dirt"),
+        ("wild_onions", "minecraft:dirt"),
+        ("wild_potatoes", "minecraft:dirt"),
+        ("wild_tomatoes", "farmersdelight:terrain"),
+    ] {
+        let patch = layers(name);
+        let main = &patch[patch.len() - 2];
+        let placement = &main["placement"];
+        assert_eq!(placement[0]["count"], 64);
+        assert_eq!(placement[1]["x"]["max"], 4);
+        assert_eq!(placement[1]["y"]["max"], 3);
+        assert_eq!(placement[2]["predicate"]["predicates"][1]["tag"], soil);
+        assert_eq!(patch.last().unwrap()["placement"][1]["z"]["max"], 6);
+    }
+    assert_eq!(
+        layers("wild_carrots")[0]["feature"]["to_place"]["id"],
+        "minecraft:coarse_dirt"
+    );
+    let rice = &layers("wild_rice")[0];
+    assert_eq!(rice["placement"][0]["count"], 96);
+    let checks = &rice["placement"][2]["predicate"]["predicates"];
+    assert_eq!(checks[0]["blocks"], "minecraft:water");
+    assert_eq!(checks[1]["offset"], serde_json::json!([0, 1, 0]));
+    let halves = &rice["feature"]["features"];
+    assert_eq!(
+        halves[0]["feature"]["to_place"]["properties"]["waterlogged"],
+        "true"
+    );
+    assert_eq!(
+        halves[1]["feature"]["to_place"]["properties"]["half"],
+        "upper"
+    );
+    assert_eq!(halves[1]["placement"][0]["y"], 1);
+    assert_eq!(
+        layers("red_mushroom_colony")[0]["feature"]["to_place"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn optional_integrations_use_the_players_jar() {
+    let overlay: serde_json::Value = serde_json::from_str(include_str!("overlay.json")).unwrap();
+    let files: Vec<_> = overlay["copy"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(!files.iter().any(|p| p.starts_with("data/create/")));
+    assert!(files.contains(&"data/c/tags/block/ropes.json"));
+    assert_eq!(
+        files
+            .iter()
+            .filter(|p| p.contains("/integration/immersiveengineering/"))
+            .count(),
+        16
+    );
 }

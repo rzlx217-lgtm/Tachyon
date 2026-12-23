@@ -504,6 +504,9 @@ impl Game<'_> {
         }
         // a mod's item used over time: its Item.use, once a block item's
         // useOn had its turn.
+        if &*stack.item == "farmersdelight:skillet" && !sneaking {
+            return Ok(!on_block && self.start_mod_use(&stack));
+        }
         if !on_block && (info.block.is_none() || block_hit.is_none()) && self.start_mod_use(&stack)
         {
             return Ok(true);

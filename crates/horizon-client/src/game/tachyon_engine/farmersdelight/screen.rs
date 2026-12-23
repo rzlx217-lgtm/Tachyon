@@ -222,7 +222,7 @@ impl Game<'_> {
         let window = host.hub.open_menu_window(
             conn,
             MENU,
-            component_nbt(&Text::literal("Cooking Pot").component()),
+            component_nbt(&Text::translate("block.farmersdelight.cooking_pot", &[]).component()),
             Some(pos.into()),
             Slots::Native,
             items(&pot),

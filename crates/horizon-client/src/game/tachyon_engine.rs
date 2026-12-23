@@ -1930,6 +1930,9 @@ impl Game<'_> {
             for (p, station) in &owner.kitchens {
                 if self.world.loaded(p[0], p[2]) {
                     held.insert(*p, station.display());
+                    if let Some(status) = station.work_status() {
+                        work.insert(*p, status);
+                    }
                 }
             }
             let random = &mut self.world.random;

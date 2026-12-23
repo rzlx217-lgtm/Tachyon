@@ -475,7 +475,13 @@ impl Game<'_> {
                 self.with_hand(hand, Game::swing_arm);
                 return true;
             }
-            if item_used && held_block {
+            if item_used
+                && held_block
+                && (sneaking
+                    || !held
+                        .as_ref()
+                        .is_some_and(|s| &*s.item == "farmersdelight:skillet"))
+            {
                 let consumable = held
                     .as_ref()
                     .and_then(|stack| self.items().get(&stack.item).cloned())

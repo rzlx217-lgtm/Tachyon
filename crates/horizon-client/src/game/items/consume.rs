@@ -100,6 +100,39 @@ impl Game<'_> {
         // Consumable.onConsume applies these entries on the logical server only;
         // the client's listener, particles and sounds above still run there.
         if self.is_logical_server() {
+            match &*stack.item {
+                "farmersdelight:melon_juice" => {
+                    self.apply_effect_action(horizon_client::effects::EffectAction::Heal(2.0))
+                }
+                "farmersdelight:milk_bottle" | "farmersdelight:hot_cocoa" => {
+                    let cocoa = &*stack.item == "farmersdelight:hot_cocoa";
+                    let choices: Vec<_> = self
+                        .potions
+                        .effects
+                        .list
+                        .iter()
+                        .filter_map(|effect| {
+                            if cocoa
+                                && !horizon_client::brewing::effect(effect.id).is_some_and(|def| {
+                                    def.category == horizon_client::brewing::Category::Harmful
+                                })
+                            {
+                                return None;
+                            }
+                            effect.registry_index
+                        })
+                        .collect();
+                    if !choices.is_empty() {
+                        let i = self
+                            .world
+                            .random
+                            .next_int_bound(choices.len() as i32)
+                            .unwrap_or(0);
+                        self.remove_player_effects(Some(choices[i as usize]));
+                    }
+                }
+                _ => {}
+            }
             for effect in &consumable.effects {
                 self.apply_consume_effect(stack, effect, None);
             }
