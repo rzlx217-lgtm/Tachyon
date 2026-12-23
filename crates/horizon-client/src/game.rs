@@ -5315,6 +5315,7 @@ impl Game<'_> {
                     } else {
                         hud_layout::paint(batch, &g.gui.atlas, &draws);
                     }
+                    g.draw_assembler_progress(batch, wi, hi);
                 });
             }
             self.gui_layer("minecraft:hotbar", &mut batch, |g, batch| {

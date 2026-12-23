@@ -606,6 +606,37 @@ def constraints(control, out, base):
         overview("spring-" + size)
     chat(f"fill {x-4} {y+3} {row-1} {x+4} {y+7} {row} minecraft:air")
     chat("item replace entity @s weapon.mainhand with minecraft:air")
+
+    # The single assembler sits on the platform. Its world cell must only
+    # change after a full stroke, and a second stroke must land it again.
+    assembler = "simulated:physics_assembler"
+    pos = [x, y + 3, row]
+    chat(f"setblock {x} {y+3} {row} {assembler}[face=floor,facing=south]")
+    if check_block(0, 3, assembler) and aim(stand(z), pos, assembler, None):
+        picture("lever-rest")
+        for label, distance, expected in [("cancel", 42, assembler), ("assemble", 84, "minecraft:air"),
+                                          ("land", -84, assembler)]:
+            before = control.send("status")
+            try:
+                if not control.send("mouse right down").get("ok"):
+                    good = False
+                    break
+                moved = control.send(f"mouse-move 0 {distance}")
+                if not moved.get("ok") or any(moved.get(k) != before.get(k) for k in ("yaw", "pitch")):
+                    good = False
+                    break
+                picture("lever-" + label)
+            finally:
+                if not control.send("mouse right up").get("ok"):
+                    good = False
+            if not check_block(0, 3, expected):
+                break
+        if check_block(0, 3, assembler):
+            # In creative mode the normal left click still breaks the block.
+            if not control.send("mouse left click").get("ok"):
+                good = False
+            check_block(0, 3, "minecraft:air")
+        control.send("chat-log 8")
     return good
 
 

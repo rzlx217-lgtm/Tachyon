@@ -4,9 +4,19 @@ use super::*;
 use glam::{DVec3, Mat4, Vec3};
 use mod_aeronautics::assembler::{self, Pull, Target};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pointer {
+    Mouse,
+    Control,
+    #[cfg(target_os = "android")]
+    Touch,
+}
+
+const MOUSE_TRAVEL: f32 = 84.;
+
 pub(super) struct HeldAssembler {
     pull: Pull,
-    touch: bool,
+    owner: Pointer,
 }
 
 impl Game<'_> {
@@ -52,16 +62,27 @@ impl Game<'_> {
     }
 
     pub(super) fn assembler_mouse(&mut self, button: MouseButton, down: bool) -> bool {
+        self.assembler_button(button, down, Pointer::Mouse)
+    }
+
+    pub(super) fn control_assembler(&mut self, button: MouseButton, down: bool) -> bool {
+        self.assembler_button(button, down, Pointer::Control)
+    }
+
+    fn assembler_button(&mut self, button: MouseButton, down: bool, owner: Pointer) -> bool {
         if button != MouseButton::Right {
             return false;
         }
         if !down {
-            return self.assembler_pull.take_if(|held| !held.touch).is_some();
+            return self
+                .assembler_pull
+                .take_if(|held| held.owner == owner)
+                .is_some();
         }
         if self.assembler_pull.is_none() {
             self.assembler_pull = self.assembler_target().map(|target| HeldAssembler {
                 pull: Pull::new(target),
-                touch: false,
+                owner,
             });
         }
         self.assembler_pull.is_some()
@@ -74,26 +95,36 @@ impl Game<'_> {
         }
         self.assembler_pull = Some(HeldAssembler {
             pull: Pull::new(target),
-            touch: true,
+            owner: Pointer::Touch,
         });
         true
     }
 
     #[cfg(target_os = "android")]
     pub(super) fn end_touch_assembler(&mut self) {
-        self.assembler_pull.take_if(|held| held.touch);
+        self.assembler_pull
+            .take_if(|held| held.owner == Pointer::Touch);
     }
 
     /// Live and recorded mouse deltas must follow the same path.
     pub(super) fn captured_motion(&mut self, x: f64, y: f64) {
-        if !self.drag_assembler(x as f32, y as f32, 84., false) {
+        if !self.drag_assembler(x as f32, y as f32, MOUSE_TRAVEL, Pointer::Mouse) {
             self.mouse.on_move(0.0, 0.0, x, y, true, true);
         }
         self.last_input = Instant::now();
     }
 
-    pub(super) fn drag_assembler(&mut self, dx: f32, dy: f32, travel: f32, touch: bool) -> bool {
-        let Some(held) = self.assembler_pull.as_mut().filter(|p| p.touch == touch) else {
+    pub(super) fn drag_control_assembler(&mut self, dx: f64, dy: f64) -> bool {
+        self.drag_assembler(dx as f32, dy as f32, MOUSE_TRAVEL, Pointer::Control)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn drag_touch_assembler(&mut self, dx: f32, dy: f32, dp: f32) {
+        self.drag_assembler(dx, dy, 56. * dp, Pointer::Touch);
+    }
+
+    fn drag_assembler(&mut self, dx: f32, dy: f32, travel: f32, owner: Pointer) -> bool {
+        let Some(held) = self.assembler_pull.as_mut().filter(|p| p.owner == owner) else {
             return false;
         };
         if let Some(msg) = held.pull.motion(dx, dy, travel) {
@@ -103,6 +134,28 @@ impl Game<'_> {
             );
         }
         true
+    }
+
+    /// Draw above the reticle, clear of the attack indicator below it. The
+    /// bar measures input travel only. The server still decides the transfer.
+    pub(super) fn draw_assembler_progress(&self, batch: &mut HudBatch, w: i32, h: i32) {
+        let Some(held) = &self.assembler_pull else {
+            return;
+        };
+        let atlas = &self.gui.atlas;
+        let (x, y) = ((w / 2 - 14) as f32, (h / 2 - 18) as f32);
+        let progress = held.pull.progress();
+        batch.fill(atlas, x - 1., y - 1., 30., 5., rgba(15, 19, 24, 225));
+        batch.fill(atlas, x, y, 28., 3., rgba(85, 90, 96, 255));
+        let width = (progress * 28.).floor();
+        if width > 0. {
+            let color = if progress == 1. {
+                rgba(112, 231, 196, 255)
+            } else {
+                rgba(255, 194, 89, 255)
+            };
+            batch.fill(atlas, x, y, width, 3., color);
+        }
     }
 
     pub(super) fn draw_assembler(

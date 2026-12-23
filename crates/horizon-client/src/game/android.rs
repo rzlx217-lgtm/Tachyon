@@ -2195,7 +2195,7 @@ impl AndroidGame {
                                 *held = true;
                                 jni::vibrate(12);
                             }
-                            game.drag_assembler(delta.0, delta.1, 56. * self.dp, true);
+                            game.drag_touch_assembler(delta.0, delta.1, self.dp);
                             game.last_input = now;
                         }
                         return;
@@ -2276,14 +2276,18 @@ impl AndroidGame {
                 let cancelled = finger.phase == TouchPhase::Cancelled;
                 let quick = !contact.moved && !cancelled && now - contact.since <= LONG_PRESS;
                 match contact.role {
-                    Role::Assembler { held: true, .. } => {
-                        if let App::Ready(game) = &mut self.app {
-                            // Some phones coalesce the last movement into the lift event.
-                            game.drag_assembler(
+                    Role::Assembler { held, target } => {
+                        // A busy frame can delay the timer until after finger-up.
+                        // Android can deliver the entire stroke in that last event.
+                        if let App::Ready(game) = &mut self.app
+                            && (held
+                                || (now - contact.since >= LONG_PRESS
+                                    && game.begin_touch_assembler(target)))
+                        {
+                            game.drag_touch_assembler(
                                 at.0 - contact.at.0,
                                 at.1 - contact.at.1,
-                                56. * self.dp,
-                                true,
+                                self.dp,
                             );
                             game.end_touch_assembler();
                         }

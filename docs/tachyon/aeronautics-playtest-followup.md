@@ -1,5 +1,17 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Physics Assembler stroke on 23 December 2026
+
+Use an empty hand in a fresh creative world with Create and Aeronautics imported. Put a Physics Assembler on a flat stone pad. Aim at the block from three blocks away.
+
+| Action | Expected result |
+| --- | --- |
+| Hold right click on Windows or hold a finger still for 300 ms on Android. Drag halfway, reverse and release. | The lever and bar above the crosshair follow the stroke both ways. The camera stays put. The block stays on the pad and the bar disappears. |
+| Drag the full distance in small steps. Keep moving while held. Release, then repeat on the assembled vessel. | The bar fills once. The assembler leaves the grid and returns on the second stroke. A full bar measures input travel. Server checks still apply. |
+| Left click the landed block in creative mode. On Android try an early swipe before the hold on a replacement block. | The left click breaks the block. The early swipe turns the camera. Neither starts a pull. |
+
+The Windows Aeronautics scene in `.github/tachyon/scene.py` uses the control socket to run `mouse right down`, `mouse-move`, and `mouse right up`. It compares camera angles and world cells and captures the rest, half, assembled and landed views. Check the Aeronautics step and its screenshots separately because that step can fail without failing the Windows workflow. Physical input and phone timing need separate checks.
+
 ## Pilot controls and attachment guides on 23 December 2026
 
 The client sends held thrust in ordinary pilot packets. The existing server timeout still applies. A throttle lever keeps its own trim, so releasing the brake can restore the lever setting. The pilot's hold is cleared. The attachment guide uses the visible interpolated vessel poses. The server checks reach, occupancy, support and inventory again when the player clicks. A moving endpoint can cross a limit between frames.

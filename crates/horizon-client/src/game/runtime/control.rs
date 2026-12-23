@@ -856,6 +856,7 @@ impl Game<'_> {
                 ok()
             }
             "release" => {
+                self.control_assembler(MouseButton::Right, false);
                 self.keys.clear();
                 self.physical_keys.clear();
                 self.native_input.mappings.set_all_up();
@@ -905,6 +906,17 @@ impl Game<'_> {
                 }
                 if matches!(action, "up" | "click") {
                     self.mod_mappings_button(button, false);
+                }
+                // Raw mouse commands follow the same capture as a window press.
+                // Ordinary Use mappings and keyboard bindings stay independent.
+                if matches!(action, "down" | "click") && self.control_assembler(button, true) {
+                    if action == "click" {
+                        self.control_assembler(button, false);
+                    }
+                    return ok();
+                }
+                if action == "up" && self.control_assembler(button, false) {
+                    return ok();
                 }
                 match action {
                     "down" => {

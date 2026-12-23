@@ -51,9 +51,9 @@ pub fn target(
 #[derive(Debug)]
 pub struct Pull {
     pub target: Target,
-    progress: f32,
-    direction: Option<[f32; 2]>,
-    pending: [f32; 2],
+    progress: f64,
+    direction: Option<[f64; 2]>,
+    pending: [f64; 2],
 }
 impl Pull {
     pub fn new(target: Target) -> Self {
@@ -70,6 +70,9 @@ impl Pull {
         if !dx.is_finite() || !dy.is_finite() || !travel.is_finite() || travel <= 0. {
             return None;
         }
+        // Accumulate in double precision so high-rate input reaches the same
+        // endpoint as one coalesced event, even on high-density touchscreens.
+        let (dx, dy, travel) = (f64::from(dx), f64::from(dy), f64::from(travel));
         let delta = if let Some([x, y]) = self.direction {
             (dx * x + dy * y) / travel
         } else {
@@ -88,19 +91,33 @@ impl Pull {
             self.direction = Some([x / length, y / length]);
             length
         };
-        let message = self.drag(delta);
+        let message = self.advance(delta);
         if self.progress == 0. {
             self.direction = None;
         }
         message
     }
+    pub fn progress(&self) -> f32 {
+        self.progress as f32
+    }
     /// Signed fraction of one stroke. Backtracking undoes a partial stroke.
     pub fn drag(&mut self, delta: f32) -> Option<ClientMsg> {
+        self.advance(f64::from(delta))
+    }
+    fn advance(&mut self, delta: f64) -> Option<ClientMsg> {
         if !delta.is_finite() || self.progress >= 1. {
             return None;
         }
         self.progress = (self.progress + delta).clamp(0., 1.);
-        (self.progress >= 1.).then_some(ClientMsg::PullAssembler {
+        // Snap at the precision of the input samples, in both directions.
+        if self.progress <= f64::from(f32::EPSILON) {
+            self.progress = 0.;
+        }
+        if self.progress < 1. - f64::from(f32::EPSILON) {
+            return None;
+        }
+        self.progress = 1.;
+        Some(ClientMsg::PullAssembler {
             vessel_id: self.target.vessel_id,
             pos: self.target.pos,
         })
@@ -111,7 +128,7 @@ impl Pull {
 pub fn angle(pull: Option<&Pull>, target: Target) -> f32 {
     let p = pull
         .filter(|p| p.target == target)
-        .map_or(0., |p| p.progress);
+        .map_or(0., Pull::progress);
     (if target.vessel_id == 0 { p } else { 1. - p }) * 22.5_f32.to_radians()
 }
 
@@ -134,6 +151,24 @@ mod tests {
         assert!(can_pull("minecraft:stone", false));
         assert!(can_pull("", true));
         assert!(can_pull("", false));
+    }
+
+    #[test]
+    fn coalesced_and_single_pixel_strokes_complete_at_the_same_distance() {
+        let target = Target {
+            vessel_id: 0,
+            pos: [0; 3],
+        };
+        for travel in [56, 84, 112, 168, 224] {
+            let mut pull = Pull::new(target);
+            for _ in 1..travel {
+                assert_eq!(pull.motion(0., 1., travel as f32), None);
+            }
+            let mut single = Pull::new(target);
+            let expected = single.motion(0., travel as f32, travel as f32).unwrap();
+            assert_eq!(pull.motion(0., 1., travel as f32), Some(expected));
+            assert_eq!(pull.motion(0., 1., travel as f32), None);
+        }
     }
 
     #[test]
