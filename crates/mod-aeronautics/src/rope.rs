@@ -1,13 +1,13 @@
 //! Replicate endpoints and paid-out length. Vessel poses already arrive separately.
 use crate::{
+    guide::{Aim, Tip},
     solid::{self, RenderVessel},
     spring::Anchor,
 };
 use aeronautics_physics::math::{Vec3, v_add, v_cross, v_len, v_len_sq, v_norm, v_scale, v_sub};
 use aeronautics_physics::rope::{RANGE, SEGMENT_LENGTH, overstretched, rope_points, routing};
 use mod_api::{
-    ClientHost, EquipmentSlot, ModelInstance, ModelRef, SubmitCustomGeometryEvent, WorldDepth,
-    WorldLine,
+    ClientHost, ModelInstance, ModelRef, SubmitCustomGeometryEvent, WorldDepth, WorldLine,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -31,7 +31,77 @@ pub struct Holder {
     pub(crate) winch: bool,
 }
 
+pub(crate) fn placement_length(distance: f64) -> Option<f64> {
+    (0.0..RANGE).contains(&distance).then_some(distance.max(1.))
+}
+
 impl Holder {
+    pub(crate) fn from_block(
+        vessel: Option<u64>,
+        pos: [i32; 3],
+        id: &str,
+        facing: aeronautics_physics::Facing,
+    ) -> Option<Self> {
+        holder(id).then_some(Self {
+            anchor: Anchor {
+                vessel,
+                pos,
+                facing,
+            },
+            winch: id == WINCH,
+        })
+    }
+
+    pub(crate) fn from_state(
+        vessel: Option<u64>,
+        pos: [i32; 3],
+        state: &create_kinetics::rules::contraption::State,
+    ) -> Option<Self> {
+        Self::from_block(
+            vessel,
+            pos,
+            &state.name,
+            aeronautics_physics::Facing::from_name(state.get("facing")?)?,
+        )
+    }
+
+    fn present(self, host: &dyn ClientHost, vessels: &[RenderVessel]) -> bool {
+        let Anchor { vessel, pos, .. } = self.anchor;
+        let found = if let Some(id) = vessel {
+            vessels
+                .iter()
+                .find(|v| v.id == id)
+                .and_then(|v| v.blocks.iter().find(|b| b.local == pos))
+                .and_then(|b| Self::from_block(vessel, pos, &b.block_id, b.facing))
+        } else {
+            host.level(host.dimension())
+                .and_then(|l| l.block_state(host, pos))
+                .and_then(|state| host.block_state_string(state))
+                .and_then(|text| {
+                    Self::from_state(
+                        None,
+                        pos,
+                        &create_kinetics::rules::contraption::State::parse(&text),
+                    )
+                })
+        };
+        found == Some(self)
+    }
+
+    fn same_pin(self, other: Self) -> bool {
+        self.anchor.vessel == other.anchor.vessel && self.anchor.pos == other.anchor.pos
+    }
+
+    pub(crate) fn conflict(self, other: Self) -> Option<&'static str> {
+        if self.same_pin(other) {
+            Some("same")
+        } else if self.winch && other.winch {
+            Some("two_winches")
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn point(self, visual: bool) -> Vec3 {
         let center = self.anchor.pos.map(|n| f64::from(n) + 0.5);
         let inset = if self.winch {
@@ -432,17 +502,125 @@ fn path_lines(lines: &mut Vec<WorldLine>, limit: usize, path: &[Vec3], guides: &
     }
 }
 
+fn inspect(link: &VisualLink, vessels: &[RenderVessel], partial: f64, cut: bool) -> Option<Tip> {
+    let [a, b] = link.ends.map(|h| h.sockets(vessels));
+    let distance = routing::distance(a?[1], &link.guides, b?[1]);
+    let length = link.length_at(partial);
+    let winch = link.ends[0].winch;
+    let stretched = overstretched(length, distance);
+    let detail = if cut {
+        "cut"
+    } else if stretched && winch {
+        "blocked_winch"
+    } else if stretched {
+        "stretched"
+    } else if length > distance + 0.01 {
+        "slack"
+    } else {
+        "taut"
+    };
+    Some(
+        Tip::new(
+            if winch { "winch" } else { "fixed" },
+            detail,
+            stretched || cut,
+        )
+        .measure(length)
+        .measure(distance),
+    )
+}
+
+fn preview(
+    client: &Client,
+    dim: &str,
+    vessels: &[RenderVessel],
+    aim: Option<Aim>,
+    partial: f64,
+    lines: &mut Vec<WorldLine>,
+    limit: usize,
+) -> Option<Tip> {
+    let Aim::Rope { hand, target, cut } = aim? else {
+        return None;
+    };
+    let selected = client.selection(dim).filter(|_| !cut);
+    let occupied = |h: Holder| {
+        client
+            .in_dimension(dim)
+            .find(|l| l.ends.iter().any(|x| x.same_pin(h)))
+    };
+    if let Some(t) = target
+        && let Some(link) = occupied(t)
+        && selected.is_none()
+    {
+        return inspect(link, vessels, partial, cut);
+    }
+    if cut {
+        return None;
+    }
+    let Some(first) = selected else {
+        return target.map(|_| Tip::new("rope", "first", false));
+    };
+    let Some([eye, pin]) = first.sockets(vessels) else {
+        return Some(Tip::new("rope", "lost", true));
+    };
+    let Some(other) = target else {
+        let distance = v_len(v_sub(pin, hand));
+        if distance <= 64. {
+            cable(
+                lines,
+                limit,
+                eye,
+                hand,
+                0.,
+                if distance < RANGE {
+                    0xffefbd63
+                } else {
+                    0xffec6144
+                },
+            );
+        }
+        return Some(Tip::new("rope_second", "cancel", false));
+    };
+    let [end, other_pin] = other.sockets(vessels)?;
+    let distance = v_len(v_sub(pin, other_pin));
+    let problem = first
+        .conflict(other)
+        .or_else(|| (occupied(first).is_some() || occupied(other).is_some()).then_some("occupied"))
+        .or_else(|| placement_length(distance).is_none().then_some("range"));
+    if !first.same_pin(other) && distance <= 64. {
+        cable(
+            lines,
+            limit,
+            eye,
+            end,
+            0.,
+            if problem.is_some() {
+                0xffec6144
+            } else {
+                0xff55ffb2
+            },
+        );
+    }
+    let detail = problem.unwrap_or(if first.winch || other.winch {
+        "connect_winch"
+    } else {
+        "connect_fixed"
+    });
+    Some(Tip::new("rope_span", detail, problem.is_some()).measure(distance))
+}
+
 pub(crate) fn draw(
     host: &dyn ClientHost,
     event: &mut SubmitCustomGeometryEvent<'_>,
     vessels: &[RenderVessel],
     model: Option<ModelRef>,
     knot: Option<ModelRef>,
-) {
+    aim: Option<Aim>,
+) -> Option<Tip> {
     let usage = event.draw.usage();
     let limit = usage.line_capacity.saturating_sub(usage.lines) as usize;
-    if limit == 0 && model.is_none() {
-        return;
+    if limit == 0 && model.is_none() && !matches!(aim, Some(Aim::Rope { .. })) {
+        return None;
     }
     let dim = host.dimension();
     let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
@@ -455,7 +633,19 @@ pub(crate) fn draw(
         points: Option<Vec<Vec3>>,
         stretched: bool,
     }
-    let (start, mut links) = {
+    // Resolve world state outside the rope lock. A removed or turned first
+    // holder must not leave a green preview pointing at an empty voxel.
+    let missing = if matches!(aim, Some(Aim::Rope { cut: false, .. })) {
+        let selected = CLIENT
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .selection(dim);
+        selected.is_some_and(|h| !h.present(host, vessels))
+    } else {
+        false
+    };
+    let mut lines = Vec::new();
+    let (tip, mut links) = {
         let client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
         let visible = client
             .in_dimension(dim)
@@ -485,26 +675,13 @@ pub(crate) fn draw(
                 })
             })
             .collect::<Vec<_>>();
-        (client.selection(dim), visible)
-    };
-    let mut lines = Vec::new();
-    if let Some([a, _]) = start.and_then(|h| h.sockets(vessels))
-        && let Some(player) = host.local_player()
-        && host
-            .living(player.entity())
-            .and_then(|p| p.equipment(host, EquipmentSlot::MainHand))
-            .is_some_and(|s| s.item().id(host) == COUPLING)
-        && let Some((eye, look)) = crate::interact::player_eye_and_look(host, player)
-    {
-        let mut hand = v_add(eye, v_scale(look, 0.65));
-        hand[1] -= 0.25;
-        let color = if v_len(v_sub(a, hand)) < RANGE {
-            0xffefbd63
+        let tip = if missing {
+            Some(Tip::new("rope", "lost", true))
         } else {
-            0xffec6144
+            preview(&client, dim, vessels, aim, partial, &mut lines, limit)
         };
-        cable(&mut lines, limit, a, hand, 0., color);
-    }
+        (tip, visible)
+    };
     links.sort_unstable_by(|a, b| a.distance_sq.total_cmp(&b.distance_sq));
     for VisibleRope {
         eyes: [a, b],
@@ -563,6 +740,7 @@ pub(crate) fn draw(
     if !lines.is_empty() {
         let _ = event.draw.lines(&lines);
     }
+    tip
 }
 
 #[cfg(test)]

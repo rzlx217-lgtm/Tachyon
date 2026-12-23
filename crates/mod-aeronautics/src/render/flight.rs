@@ -1,0 +1,347 @@
+//! Shared pilot instruments. Fit complete readings so a sign or a unit never falls off-screen.
+use super::{draw_horizon, horizon_margin};
+use crate::solid::Instruments;
+use mod_api::DrawContext;
+
+fn row(draw: &dyn DrawContext, available: f32, groups: &[&str]) -> String {
+    let mut line = String::new();
+    for &group in groups.iter().filter(|s| !s.is_empty()) {
+        let len = line.len();
+        if len != 0 {
+            line.push_str("  ");
+        }
+        line.push_str(group);
+        if draw.text_width(&line) > available {
+            line.truncate(len);
+        }
+    }
+    line
+}
+
+pub(super) fn panel(
+    draw: &mut dyn DrawContext,
+    s: &Instruments,
+    mobile: bool,
+    braking: bool,
+    hold: i8,
+    tr: impl Fn(&str) -> String,
+) {
+    let [width, height] = draw.size();
+    if width < 64. || height < 40. {
+        return;
+    }
+    // The minimap uses the same size limit and is pinned to the top right while piloting.
+    let map = crate::touch::FlightHud.map_limit(height);
+    let gutter = if mobile && map >= 24. { map + 10. } else { 0. };
+    let space = width - gutter;
+    if space < 64. {
+        return;
+    }
+    let available = space - 20.;
+    let t = &s.telemetry;
+    let mode = tr(if t.grounded { "ground" } else { "air" });
+    let thrust = if braking {
+        tr("brake")
+    } else if hold != 0 {
+        format!("{} {:+}%", tr("held"), i16::from(hold) * 25)
+    } else {
+        format!("{} {:+.0}%", tr("throttle"), t.throttle * 100.)
+    };
+    let speed = format!("{:.1} m/s", t.speed_mps);
+    let alt = format!("{} {:.0} m", tr("alt"), t.altitude);
+    // Advisory only. Vertical speed is the server's world Y velocity, not altitude above terrain.
+    let sinking = !t.grounded && t.vertical_speed <= -6.;
+    let vy = if t.vertical_speed.abs() < 0.05 {
+        0.
+    } else {
+        t.vertical_speed
+    };
+    let rate = format!(
+        "{} {vy:+.1} m/s",
+        tr(if sinking { "sink" } else { "vertical" })
+    );
+    let lift = format!("{} {:.0}%", tr("lift"), t.lift_ratio * 100.);
+    let heat = format!("{} {}/15", tr("burner"), s.heat);
+    let stalled = s.drive.is_some_and(|r| r.stalled);
+    let (motor, load) = match s.drive {
+        Some(r) => (
+            format!("{:+.0} RPM", r.rpm),
+            format!("{:.0}/{:.0} SU", r.stress, r.capacity),
+        ),
+        None => (
+            format!("{} {:+.0} RPM", tr("manual"), s.engine_rpm),
+            String::new(),
+        ),
+    };
+    let alert = if stalled {
+        tr("stalled")
+    } else {
+        String::new()
+    };
+    // A stable row count keeps the horizon still as digits change. Leave the
+    // Android control bank (starting at 28.2% of screen height) untouched.
+    let three = space < 460. && (!mobile || height * 0.27 >= 45.);
+    let mut lines = if three {
+        vec![
+            row(draw, available, &[&rate, &alt, &speed, &mode]),
+            row(draw, available, &[&alert, &load, &motor]),
+            row(draw, available, &[&thrust, &lift, &heat]),
+        ]
+    } else {
+        vec![
+            row(draw, available, &[&thrust, &rate, &alt, &speed, &mode]),
+            row(draw, available, &[&alert, &load, &motor, &lift, &heat]),
+        ]
+    };
+    let margin = horizon_margin(
+        space,
+        draw.text_width(&lines[0]),
+        draw.text_width(&lines[1]),
+    );
+    if !mobile && height >= 165. {
+        // Five pixels above, eleven inside the box and eight clear of the crosshair.
+        let max_lines = ((height * 0.5 - 24.) / 11.) as usize;
+        let mut line = String::new();
+        for key in ["keys", "axes"] {
+            for group in tr(key).split("  ").map(str::trim).filter(|s| !s.is_empty()) {
+                if draw.text_width(group) > available {
+                    continue;
+                }
+                if !line.is_empty() && draw.text_width(&format!("{line}  {group}")) > available {
+                    lines.push(std::mem::take(&mut line));
+                }
+                if !line.is_empty() {
+                    line.push_str("  ");
+                }
+                line.push_str(group);
+            }
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+        lines.truncate(max_lines.max(3));
+    }
+    let inset = |row| if row < 2 { margin } else { 0. };
+    let widest = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| draw.text_width(line) + inset(i))
+        .fold(0., f32::max);
+    let w = (widest + 16.).clamp(24., space - 4.);
+    let h = 11. * lines.len() as f32 + 11.;
+    let x = ((width - w) * 0.5).min(space - w - 2.);
+    let y = if mobile {
+        (height * 0.27 - h).clamp(1., 24.)
+    } else {
+        5.
+    };
+    let warn = stalled || sinking;
+    crate::ui::draw_box(
+        draw,
+        [x, y, w, h],
+        0xD8_151C23,
+        if warn { 0xFF_E55E48 } else { 0xFF_C9A257 },
+    );
+    if margin > 0. {
+        draw_horizon(draw, [x + 18., y + 14.], t.pitch_deg, t.roll_deg);
+    }
+    for (i, line) in lines.iter().enumerate() {
+        let color = match i {
+            0 if sinking => 0xFF_FF876F,
+            0 if braking && !three => 0xFF_FFA57F,
+            0 => 0xFF_FFF0CB,
+            1 if stalled => 0xFF_FF876F,
+            1 => 0xFF_8BE3F9,
+            2 if three && braking => 0xFF_FFA57F,
+            2 if three => 0xFF_FFF0CB,
+            _ => 0xFF_DFD7C4,
+        };
+        let tx = x + (w + inset(i) - draw.text_width(line)) * 0.5;
+        draw.text(line, [tx, y + 5. + i as f32 * 11.], color, true);
+    }
+    let half = (w - 22.) / 2.;
+    let bar_y = y + h - 5.;
+    for (left, fraction, color, reverse) in [
+        (
+            x + 8.,
+            t.lift_ratio.abs() as f32 / 1.5,
+            if t.lift_ratio < 0. {
+                0xFF_FF7567
+            } else if t.lift_ratio >= 1. {
+                0xFF_6BD17D
+            } else {
+                0xFF_D6A64A
+            },
+            t.lift_ratio < 0.,
+        ),
+        (x + half + 14., f32::from(s.heat) / 15., 0xFF_F78832, false),
+    ] {
+        draw.fill([left, bar_y, half, 2.], 0xFF_514B3E);
+        let filled = half * fraction.clamp(0., 1.);
+        let start = if reverse { left + half - filled } else { left };
+        draw.fill([start, bar_y, filled, 2.], color);
+    }
+    // Neutral lift sits at 100% on the 0..150% scale.
+    draw.fill([x + 8. + half / 1.5, bar_y - 1., 1., 4.], 0xFF_FFF0CB);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::DriveReading;
+    use aeronautics_physics::StepTelemetry;
+
+    #[derive(Default)]
+    struct Hud {
+        size: [f32; 2],
+        text: Vec<(String, u32)>,
+        boxes: Vec<([f32; 4], u32)>,
+    }
+    impl DrawContext for Hud {
+        fn size(&self) -> [f32; 2] {
+            self.size
+        }
+        fn text_width(&self, s: &str) -> f32 {
+            s.chars().count() as f32 * 6.
+        }
+        fn text(&mut self, text: &str, [x, y]: [f32; 2], color: u32, _: bool) {
+            assert!(x >= 0. && x + self.text_width(text) <= self.size[0]);
+            assert!(y >= 0. && y + 8. <= self.size[1]);
+            self.text.push((text.into(), color));
+        }
+        fn fill(&mut self, rect: [f32; 4], color: u32) {
+            self.boxes.push((rect, color));
+        }
+        fn push_clip(&mut self, _: [f32; 4]) -> Result<(), mod_api::GuiClipRefusal> {
+            Err(mod_api::GuiClipRefusal::TooDeep)
+        }
+    }
+    fn instruments() -> Instruments {
+        Instruments {
+            telemetry: StepTelemetry {
+                vertical_speed: -6.,
+                speed_mps: 19.,
+                altitude: -61.,
+                lift_ratio: -0.5,
+                ..Default::default()
+            },
+            heat: 12,
+            drive: Some(DriveReading {
+                stalled: true,
+                stress: 1024.,
+                capacity: 512.,
+                ..Default::default()
+            }),
+            engine_rpm: 0.,
+        }
+    }
+    const LANG: [&str; 2] = [
+        include_str!(
+            "../../../../tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/en_us.json"
+        ),
+        include_str!(
+            "../../../../tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/id_id.json"
+        ),
+    ];
+    #[test]
+    fn flight_instruments_keep_both_warnings_and_held_thrust_clear_of_the_map_and_pad() {
+        for data in LANG {
+            let lang: serde_json::Value = serde_json::from_str(data).unwrap();
+            let tr = |key: &str| {
+                lang[format!("tachyon_aeronautics.pilot.{key}")]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            for size in [[320., 180.], [400., 300.], [600., 270.], [280., 150.]] {
+                let mut hud = Hud {
+                    size,
+                    ..Default::default()
+                };
+                panel(&mut hud, &instruments(), true, false, -2, tr);
+                let [x, y, w, h] = hud.boxes[0].0;
+                assert!(y + h < size[1] * 0.282);
+                assert!(x + w < size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
+                for key in ["sink", "stalled", "held"] {
+                    assert!(
+                        hud.text.iter().any(|(s, _)| s.contains(&tr(key))),
+                        "{key} {:?}",
+                        hud.text
+                    );
+                }
+                assert!(hud.text[0].0.contains("-6.0 m/s"));
+                assert_eq!(hud.text[0].1, 0xFF_FF876F);
+                assert_eq!(hud.text[1].1, 0xFF_FF876F);
+                assert!(
+                    hud.boxes
+                        .iter()
+                        .any(|(r, c)| *c == 0xFF_FF7567 && r[2] > 0.)
+                );
+                assert!(hud.text.iter().any(|(s, _)| s.contains("-50%")));
+            }
+        }
+    }
+    #[test]
+    fn desktop_keeps_braking_landing_and_exit_hints_above_the_crosshair() {
+        for data in LANG {
+            let lang: serde_json::Value = serde_json::from_str(data).unwrap();
+            let tr = |key: &str| {
+                lang[format!("tachyon_aeronautics.pilot.{key}")]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            for height in [165., 180., 240.] {
+                let mut hud = Hud {
+                    size: [320., height],
+                    ..Default::default()
+                };
+                panel(&mut hud, &instruments(), false, false, 2, tr);
+                let [_, y, _, h] = hud.boxes[0].0;
+                assert!(y + h <= height * 0.5 - 8.);
+                for key in ["keys", "axes"] {
+                    if key == "axes" && height < 180. {
+                        continue;
+                    }
+                    for hint in tr(key).split("  ") {
+                        assert!(
+                            hud.text.iter().any(|(s, _)| s.contains(hint)),
+                            "{hint} {:?}",
+                            hud.text
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn grounded_or_nearly_level_flight_never_warns_of_descent_or_shows_negative_zero() {
+        for (grounded, vy) in [(true, -8.), (false, -0.01), (false, -5.9)] {
+            let mut hud = Hud {
+                size: [640., 360.],
+                ..Default::default()
+            };
+            let mut s = instruments();
+            s.telemetry.grounded = grounded;
+            s.telemetry.vertical_speed = vy;
+            s.drive = None;
+            panel(&mut hud, &s, false, true, 0, str::to_owned);
+            let status = &hud.text[0].0;
+            assert!(status.contains("brake") && status.contains("vertical"));
+            assert!(!status.contains("sink") && !status.contains("-0.0"));
+            assert!(hud.text[1].0.contains("manual"));
+        }
+    }
+    #[test]
+    fn help_wraps_localized_instructions_and_unspaced_words_inside_small_screens() {
+        let mut hud = Hud {
+            size: [180., 180.],
+            ..Default::default()
+        };
+        let detail = "Jongkok + gunakan untuk membatalkan";
+        super::super::help_panel(&mut hud, "測".repeat(29).as_str(), detail, 0xFF_FFFFFF, 5.);
+        assert_eq!(hud.text.len(), 4);
+        assert!(hud.boxes[0].0[2] <= 176.);
+        assert_eq!(hud.text.last().unwrap().0, "membatalkan");
+    }
+}

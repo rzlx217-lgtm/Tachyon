@@ -23,6 +23,8 @@ enum Key {
     Exit,
     HeatUp,
     HeatDown,
+    HoldLess,
+    HoldMore,
     Land,
 }
 
@@ -54,7 +56,17 @@ const ENTER: [Button; 1] = [Button {
     label: "enter",
     rect: [0.415, 0.625, 0.17, 0.115],
 }];
-const CONTROLS: [Button; 15] = [
+const CONTROLS: [Button; 17] = [
+    Button {
+        key: Key::HoldLess,
+        label: "hold_less",
+        rect: [0.297, 0.282, 0.126, 0.125],
+    },
+    Button {
+        key: Key::HoldMore,
+        label: "hold_more",
+        rect: [0.577, 0.282, 0.126, 0.125],
+    },
     button(Key::HeatDown, "cool", 0, 0),
     button(Key::HeatUp, "heat", 1, 0),
     button(Key::Forward, "forward", 0, 1),
@@ -83,6 +95,9 @@ struct Pad {
     pilot: Option<u64>,
     fingers: BTreeMap<u64, (Button, bool)>,
     action: Option<u8>,
+    steps: i8,
+    brake_tap: bool,
+    manual_tap: bool,
 }
 
 impl Pad {
@@ -105,6 +120,9 @@ impl Pad {
     fn clear(&mut self) {
         self.fingers.clear();
         self.action = None;
+        self.steps = 0;
+        self.brake_tap = false;
+        self.manual_tap = false;
     }
     fn sync(&mut self, pilot: Option<u64>, nearby: bool) {
         if self.pilot != pilot || (!nearby && self.nearby) {
@@ -118,6 +136,8 @@ impl Pad {
         let Some(b) = self.layout().iter().find(|b| b.contains(point)) else {
             return false;
         };
+        self.brake_tap |= b.key == Key::Brake;
+        self.manual_tap |= matches!(b.key, Key::Forward | Key::Reverse);
         self.fingers.insert(finger, (*b, true));
         true
     }
@@ -128,7 +148,11 @@ impl Pad {
         *inside = b.contains(point);
         if end {
             let (b, inside) = self.fingers.remove(&finger).unwrap();
-            if inside && self.action.is_none() {
+            if inside && matches!(b.key, Key::HoldMore | Key::HoldLess) {
+                self.steps = self
+                    .steps
+                    .saturating_add(if b.key == Key::HoldMore { 1 } else { -1 });
+            } else if inside && self.action.is_none() {
                 self.action = match b.key {
                     Key::Pilot | Key::Exit => Some(net::ACTION_TOGGLE_PILOT),
                     Key::HeatUp => Some(net::ACTION_BURNER_UP),
@@ -139,6 +163,17 @@ impl Pad {
             }
         }
         true
+    }
+    fn adjust(&mut self, hold: &mut crate::ThrottleHold) {
+        let delta = std::mem::take(&mut self.steps);
+        if std::mem::take(&mut self.manual_tap)
+            || self.held(Key::Forward)
+            || self.held(Key::Reverse)
+        {
+            hold.steps = 0;
+        } else {
+            hold.step(delta);
+        }
     }
     fn read(&mut self, pilot: Option<u64>) -> (PilotInput, Option<u8>) {
         if !self.visible || self.pilot != pilot {
@@ -151,8 +186,9 @@ impl Pad {
             vertical: axis(Key::Up, Key::Down),
             pitch: axis(Key::PitchUp, Key::PitchDown),
             roll: axis(Key::RollLeft, Key::RollRight),
-            brake: self.held(Key::Brake),
+            brake: self.held(Key::Brake) || self.brake_tap,
         };
+        self.brake_tap = false;
         (input, self.action.take())
     }
 }
@@ -165,12 +201,16 @@ fn pad() -> MutexGuard<'static, Pad> {
 /// The platform owns visibility. Screens, focus changes and hidden controls release every finger.
 pub fn set_visible(visible: bool) {
     let mut p = pad();
+    if p.visible && !visible {
+        *crate::throttle_hold() = Default::default();
+    }
     p.visible = visible;
     if !visible {
         p.clear();
     }
 }
 pub fn cancel() {
+    *crate::throttle_hold() = Default::default();
     let mut p = pad();
     p.clear();
     p.sync(None, false);
@@ -238,6 +278,9 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
         });
     let mut p = pad();
     p.sync(pilot, nearby);
+    if pilot.is_some() && (p.manual_tap || p.steps != 0) {
+        p.adjust(&mut crate::throttle_hold());
+    }
     p.read(pilot)
 }
 
@@ -299,6 +342,37 @@ mod tests {
         assert_eq!(p.read(Some(8)).0.throttle, -1.);
         p.clear();
         assert_eq!(p.read(Some(8)), Default::default());
+    }
+    #[test]
+    fn trim_taps_require_release_inside_and_a_quick_brake_is_not_lost_between_ticks() {
+        let pilot = Some(42);
+        let mut p = Pad {
+            visible: true,
+            pilot,
+            ..Default::default()
+        };
+        for (i, key) in [Key::HoldLess, Key::HoldLess, Key::HoldMore, Key::HeatUp]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(p.start(i as u64, at(key)) && p.update(i as u64, at(key), true));
+        }
+        assert!(p.start(5, at(Key::HoldMore)) && p.update(5, [0.5; 2], true));
+        let mut hold = crate::ThrottleHold::default();
+        p.adjust(&mut hold);
+        assert_eq!(hold.steps, -1);
+        p.adjust(&mut hold);
+        assert_eq!(hold.steps, -1);
+        assert!(p.start(7, at(Key::Forward)) && p.update(7, at(Key::Forward), true));
+        p.adjust(&mut hold);
+        assert_eq!(hold.steps, 0);
+        assert_eq!(p.read(pilot).1, Some(net::ACTION_BURNER_UP));
+        assert!(p.start(6, at(Key::Brake)) && p.update(6, at(Key::Brake), true));
+        assert!(p.read(pilot).0.brake);
+        assert!(!p.read(pilot).0.brake);
+        assert!(p.start(8, at(Key::HoldLess)) && p.update(8, at(Key::HoldLess), true));
+        p.sync(Some(22), false);
+        assert_eq!(p.steps, 0);
     }
     #[test]
     fn burner_taps_keep_steering_and_brakes_until_release() {

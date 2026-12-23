@@ -4,6 +4,7 @@ mod attachment;
 mod entity_collision;
 mod fx;
 mod glue;
+mod guide;
 mod interact;
 pub mod net;
 mod placement;
@@ -61,6 +62,56 @@ static MOUSE_STEER_ANCHOR: LazyLock<Mutex<Option<(f32, f32)>>> = LazyLock::new(M
 static SNEAK_DISMOUNT_SENT: AtomicBool = AtomicBool::new(false);
 static PENDING_DISMOUNT: AtomicBool = AtomicBool::new(false);
 static BRAKING: AtomicBool = AtomicBool::new(false);
+
+// Client-side only. The server receives the usual bounded control packets and
+// its input timeout still clears the controls if the pilot loses connection.
+#[derive(Default)]
+struct ThrottleHold {
+    steps: i8,
+    brake_tap: bool,
+}
+
+impl ThrottleHold {
+    fn step(&mut self, delta: i8) {
+        self.steps = self.steps.saturating_add(delta).clamp(-4, 4);
+    }
+
+    fn press(&mut self, key: &str) {
+        match key {
+            "key.keyboard.comma" => self.step(-1),
+            "key.keyboard.period" => self.step(1),
+            "key.keyboard.b" => {
+                self.steps = 0;
+                // A press and release can both arrive between movement updates.
+                self.brake_tap = true;
+            }
+            "key.keyboard.v" | "key.keyboard.x" => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    fn apply(&mut self, packet: Option<&mut net::PilotPacket>, manual: bool) {
+        let Some(p) = packet.filter(|p| p.action == net::ACTION_CONTROL) else {
+            *self = Self::default();
+            return;
+        };
+        p.input.brake |= std::mem::take(&mut self.brake_tap);
+        if p.input.brake {
+            self.steps = 0;
+            p.input.throttle = 0.;
+        } else if manual {
+            self.steps = 0;
+        } else {
+            p.input.throttle = f32::from(self.steps) * 0.25;
+        }
+    }
+}
+
+fn throttle_hold() -> std::sync::MutexGuard<'static, ThrottleHold> {
+    static HOLD: LazyLock<Mutex<ThrottleHold>> = LazyLock::new(Mutex::default);
+    HOLD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 fn reset_pilot_inputs() {
     PENDING_DISMOUNT.store(false, Ordering::Relaxed);
@@ -181,6 +232,95 @@ fn mouse_wraps_in_both_directions_and_keeps_keyboard_trim() {
     assert_eq!(steer(input, (0., 0.), [0., 40.]).pitch, -1.);
     input.brake = true;
     assert_eq!(merge_controls(keys, input).throttle, 0.);
+}
+
+#[test]
+fn held_throttle_steps_both_ways_and_keeps_steering_and_burner_packets() {
+    let mut hold = ThrottleHold::default();
+    let mut input = PilotInput {
+        yaw: -1.,
+        vertical: 1.,
+        ..Default::default()
+    };
+    for (delta, expected) in [
+        (1, 0.25),
+        (1, 0.5),
+        (5, 1.),
+        (-4, 0.),
+        (-1, -0.25),
+        (-7, -1.),
+    ] {
+        hold.step(delta);
+        let mut pair = pilot_packets(
+            Some(12),
+            input,
+            PilotInput::default(),
+            Some(net::ACTION_BURNER_DOWN),
+            false,
+        );
+        hold.apply(pair[0].as_mut(), false);
+        let drive = pair[0].unwrap();
+        assert_eq!(
+            drive.input,
+            PilotInput {
+                throttle: expected,
+                ..input
+            }
+        );
+        assert_eq!(net::PilotPacket::decode(&drive.encode()), Some(drive));
+        assert_eq!(pair[1].unwrap().input, PilotInput::default());
+    }
+    input.throttle = 1.;
+    let mut pair = pilot_packets(Some(12), input, Default::default(), None, false);
+    hold.apply(pair[0].as_mut(), true);
+    assert_eq!(pair[0].unwrap().input, input);
+    assert_eq!(hold.steps, 0);
+}
+
+#[test]
+fn keyboard_brake_tap_between_ticks_overrides_forward_once() {
+    let mut hold = ThrottleHold::default();
+    hold.press("key.keyboard.period");
+    hold.press("key.keyboard.period");
+    hold.press("key.keyboard.comma");
+    assert_eq!(hold.steps, 1);
+    hold.press("key.keyboard.b");
+    for (brake, throttle) in [(true, 0.), (false, 1.)] {
+        let keys = PilotInput {
+            throttle: 1.,
+            ..Default::default()
+        };
+        let mut pair = pilot_packets(Some(12), keys, Default::default(), None, false);
+        hold.apply(pair[0].as_mut(), true);
+        let input = pair[0].unwrap().input;
+        assert_eq!((input.brake, input.throttle), (brake, throttle));
+    }
+    assert_eq!(hold.steps, 0);
+}
+
+#[test]
+fn brake_and_seat_actions_clear_held_throttle_before_the_next_drive() {
+    for (action, brake) in [
+        (None, true),
+        (Some(net::ACTION_TOGGLE_PILOT), false),
+        (Some(net::ACTION_DISASSEMBLE), false),
+    ] {
+        let mut hold = ThrottleHold::default();
+        hold.step(4);
+        let mut pair = pilot_packets(
+            Some(12),
+            Default::default(),
+            PilotInput {
+                brake,
+                ..Default::default()
+            },
+            action,
+            false,
+        );
+        hold.apply(pair[0].as_mut(), false);
+        assert_eq!(pair[0].unwrap().input.throttle, 0.);
+        assert_eq!(hold.steps, 0);
+    }
 }
 
 struct NetHandler;
@@ -362,6 +502,7 @@ impl Hooks for Mod {
     ) {
         solid::clear();
         glue::update(None);
+        guide::publish(None);
         spring::apply(spring::Update::Reset);
         plunger::apply(plunger::Update::Reset);
         rope::apply(rope::Update::Reset);
@@ -558,6 +699,9 @@ impl Hooks for Mod {
             );
             return;
         }
+        if solid::local_pilot_vessel_id().is_some() {
+            throttle_hold().press(event.key);
+        }
         let action = match event.key {
             "key.keyboard.v" => Some((
                 solid::local_pilot_vessel_id().unwrap_or(0),
@@ -631,7 +775,16 @@ impl Hooks for Mod {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         let dismount = PENDING_DISMOUNT.swap(false, Ordering::Relaxed);
-        let packets = pilot_packets(pilot, keys, pad, tap, dismount);
+        let mut packets = pilot_packets(pilot, keys, pad, tap, dismount);
+        if pilot.is_some() {
+            let manual = keys.throttle != 0.
+                || pad.throttle != 0.
+                || (throttle_hold().steps != 0
+                    && ["key.forward", "key.back"]
+                        .iter()
+                        .any(|key| matches!(host.mapping(key), Ok(Some(m)) if m.down)));
+            throttle_hold().apply(packets[0].as_mut(), manual);
+        }
         BRAKING.store(packets[0].is_some_and(|p| p.input.brake), Ordering::Relaxed);
         for pkt in packets.into_iter().flatten() {
             let _ = host.send_payload_to_server(

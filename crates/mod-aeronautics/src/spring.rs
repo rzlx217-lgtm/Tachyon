@@ -9,14 +9,16 @@ use aeronautics_physics::math::{
 use aeronautics_physics::{Facing, Pos, spring::Size};
 use create_kinetics::Dir;
 use mod_api::{
-    ClientHost, CrosshairTarget, EquipmentSlot, HostBlockStates, Identifier, PipelineBlend,
-    PipelineQuad, PipelineTexture, RenderPipeline, SubmitCustomGeometryEvent, WorldDepth,
-    WorldLine, WorldQuad,
+    ClientHost, HostBlockStates, Identifier, PipelineBlend, PipelineQuad, PipelineTexture,
+    RenderPipeline, SubmitCustomGeometryEvent, WorldDepth, WorldLine, WorldQuad,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::solid::RenderVessel;
-use crate::{interact, solid};
+use crate::{
+    guide::{Aim, Tip},
+    solid,
+};
 
 mod geometry;
 mod sleeve;
@@ -128,18 +130,21 @@ impl VisualCoil {
         }
     }
 
-    fn stress(self, [a, b]: [Mount; 2], shown: f64, time: f64) -> u32 {
+    fn controller_span(self, [a, b]: [Mount; 2]) -> f64 {
         // Follow the physics controller even if the world anchor was placed
         // first. The far eye is recessed, but the solver uses its block centre.
         let [first, second] = self.coil.ends;
-        let span = if first.vessel == second.vessel {
+        if first.vessel == second.vessel {
             0.
         } else if first.vessel.is_some() {
             v_len(v_sub(b.center, a.eye()))
         } else {
             v_len(v_sub(a.center, b.eye()))
-        };
-        sleeve::stress(span, shown, self.coil.length, time)
+        }
+    }
+
+    fn stress(self, ends: [Mount; 2], shown: f64, time: f64) -> u32 {
+        sleeve::stress(self.controller_span(ends), shown, self.coil.length, time)
     }
 
     fn length_at(self, partial: f64) -> f64 {
@@ -287,91 +292,87 @@ impl Anchor {
     }
 }
 
-fn aboard(
-    vessels: &[RenderVessel],
-    eye: Vec3,
-    look: Vec3,
-    reach: f64,
-) -> Option<interact::VesselHit> {
-    if !reach.is_finite() || reach <= 0.0 {
-        return None;
-    }
-    let far = v_add(eye, v_scale(look, reach));
-    let mut best = None;
-    for v in vessels {
-        let local = |p| solid::to_local(v.position, v.orientation, v.center_of_mass, p);
-        let blocks = v
-            .blocks
-            .iter()
-            .map(|b| (b.local, b.block_id.as_str(), b.shape.as_deref()));
-        interact::raycast_grid(&mut best, v.id, local(eye), local(far), reach, blocks);
-    }
-    best
-}
-
-fn candidate(
-    host: &dyn ClientHost,
-    vessels: &[RenderVessel],
-    player: mod_api::PlayerRef,
-) -> Option<Anchor> {
-    let (eye, look) = interact::player_eye_and_look(host, player)?;
-    let mut reach: f64 = if player.is_creative(host) == Some(true) {
-        5.0
-    } else {
-        4.5
-    };
-    let mut world = None;
-    let target = host.crosshair_target();
-    if let Some(CrosshairTarget::Entity { point, .. }) = target {
-        reach = reach.min(v_len(v_sub(point, eye)));
-    }
-    if let Some(CrosshairTarget::Block { pos, state, hit }) = target {
-        let distance = v_len(v_sub(hit.point, eye));
-        if distance <= reach {
-            reach = distance;
-            if host.block_state_string(state)?.split('[').next() != Some(BLOCK) {
-                world = Anchor::on_face(None, [pos.x, pos.y, pos.z], Dir::from_normal(hit.face)?);
-            }
-        }
-    }
-    if let Some(hit) = aboard(vessels, eye, look, reach) {
-        if hit.block_id == BLOCK {
-            return None;
-        }
-        return Anchor::on_face(Some(hit.vessel_id), hit.local, hit.cube_face()?);
-    }
-    world
-}
-
 const GOOD: u32 = 0xdc55ffb2;
 const BAD: u32 = 0xeaff604e;
 const PIN: u32 = 0xf0ffcf55;
+
+fn inspect(
+    visual: VisualCoil,
+    vessels: &[RenderVessel],
+    wrench: bool,
+    selected: bool,
+) -> Option<Tip> {
+    let [a, b] = visual.coil.ends.map(|a| a.mount(vessels));
+    let ends = [a?, b?];
+    let coil = visual.coil;
+    let span_sq = v_len_sq(v_sub(ends[0].center, ends[1].center));
+    let risk = visual.controller_span(ends) > aeronautics_physics::spring::snap_limit(coil.length);
+    let title = match coil.size {
+        Size::Small => "small",
+        Size::Medium => "medium",
+        Size::Large => "large",
+    };
+    let detail = if risk {
+        "snap"
+    } else if wrench {
+        "resize"
+    } else if selected {
+        "cancel"
+    } else {
+        let allowed =
+            |delta| aeronautics_physics::spring::change_length(coil.length, delta, span_sq).is_ok();
+        match (allowed(0.25), allowed(-0.25)) {
+            (true, true) => "adjust",
+            (true, false) => "lengthen",
+            (false, true) => "shorten",
+            (false, false) => "limit",
+        }
+    };
+    Some(
+        Tip::new(title, detail, risk)
+            .measure(coil.length)
+            .measure(span_sq.sqrt()),
+    )
+}
 
 fn preview(
     host: &dyn ClientHost,
     vessels: &[RenderVessel],
     start: Option<Anchor>,
+    links: Option<&VisualLinks>,
+    aim: Option<Aim>,
     mesh: &mut Mesh,
-) {
-    let Some(player) = host.local_player() else {
-        return;
+) -> Option<Tip> {
+    let Aim::Spring {
+        target,
+        existing,
+        wrench,
+    } = aim?
+    else {
+        return None;
     };
-    let stack = host
-        .living(player.entity())
-        .and_then(|p| p.equipment(host, EquipmentSlot::MainHand));
-    if !stack.is_some_and(|s| s.item().id(host) == BLOCK) {
-        return;
+    if let Some((id, pos)) = existing {
+        let visual = links?.values().find(|link| {
+            link.coil
+                .ends
+                .iter()
+                .any(|e| e.vessel == id && e.pos == pos)
+        })?;
+        return inspect(*visual, vessels, wrench, start.is_some());
+    }
+    if wrench {
+        return None;
     }
     let first = start.and_then(|a| a.mount(vessels));
     if let Some(a) = first {
         mesh.marker(a, PIN);
+    } else if start.is_some() {
+        return Some(Tip::new("spring", "lost", true));
     }
-    let Some(target) = candidate(host, vessels, player) else {
-        return;
+    let Some(target) = target else {
+        return start.map(|_| Tip::new("spring_second", "cancel", false));
     };
-    let Some(end) = target.mount(vessels) else {
-        return;
-    };
+    let end = target.mount(vessels)?;
     let slots = if start.is_some_and(|a| a.vessel == target.vessel) {
         2
     } else {
@@ -379,7 +380,8 @@ fn preview(
     };
     let free =
         target.open(host, vessels, slots) && start.is_none_or(|a| a.open(host, vessels, slots));
-    let length = first.and_then(|a| placement_length(v_len(v_sub(a.center, end.center))));
+    let distance = first.map(|a| v_len(v_sub(a.center, end.center)));
+    let length = distance.and_then(placement_length);
     let valid = free && (start.is_none() || length.is_some());
     let color = if valid { GOOD } else { BAD };
     mesh.marker(end, color);
@@ -395,6 +397,19 @@ fn preview(
             mesh.line(a.eye(), end.eye(), BAD, 2.0);
         }
     }
+    Some(match (distance, length) {
+        (Some(d), Some(l)) if free => Tip::new("spring_span", "place", false)
+            .measure(d)
+            .measure(l),
+        (Some(d), None) => Tip::new(
+            "spring_range",
+            if d == 0. { "same" } else { "closer" },
+            true,
+        )
+        .measure(d),
+        _ if !free => Tip::new("spring", "obstructed", true),
+        _ => Tip::new("spring", "support", false),
+    })
 }
 
 pub(crate) fn placement_length(d: f64) -> Option<f64> {
@@ -423,7 +438,8 @@ pub(crate) fn draw(
     host: &dyn ClientHost,
     event: &mut SubmitCustomGeometryEvent<'_>,
     vessels: &[RenderVessel],
-) {
+    aim: Option<Aim>,
+) -> Option<Tip> {
     let dim = host.dimension();
     let (visual_links, start) = CLIENT
         .lock()
@@ -436,7 +452,14 @@ pub(crate) fn draw(
         usage.line_capacity.saturating_sub(usage.lines) as usize,
         usage.quad_capacity.saturating_sub(usage.quads) as usize,
     );
-    preview(host, vessels, start, &mut mesh);
+    let tip = preview(
+        host,
+        vessels,
+        start,
+        visual_links.as_deref(),
+        aim,
+        &mut mesh,
+    );
     if let Some(visual_links) = visual_links {
         let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
         let mut visible = Vec::new();
@@ -477,6 +500,7 @@ pub(crate) fn draw(
     if !mesh.lines.is_empty() {
         let _ = event.draw.lines(&mesh.lines);
     }
+    tip
 }
 
 #[cfg(test)]

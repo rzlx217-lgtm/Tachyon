@@ -12,6 +12,8 @@ use mod_api::{
 
 use crate::solid;
 
+mod flight;
+
 const PROPELLER_WOOD: &str = "aeronautics:block/wooden_propeller/propeller";
 const PROPELLER_ANDESITE: &str = "aeronautics:block/andesite_propeller/propeller";
 pub const SMART_HINGE: &str = "aeronautics:block/smart_propeller/hinge";
@@ -159,12 +161,14 @@ pub(crate) fn draw_animated_parts(
     event: &mut SubmitCustomGeometryEvent<'_>,
 ) {
     let vessels = solid::render_vessels(host.dimension(), f64::from(event.view.partial_tick));
-    crate::spring::draw(host, event, &vessels);
+    let aim = crate::guide::aim(host, &vessels);
+    let spring = crate::spring::draw(host, event, &vessels, aim);
     let [rope_model, knot] = {
         let models = MODELS.lock().unwrap_or_else(PoisonError::into_inner);
         [crate::rope::MODEL, crate::rope::KNOT].map(|id| models.get(id).copied())
     };
-    crate::rope::draw(host, event, &vessels, rope_model, knot);
+    let rope = crate::rope::draw(host, event, &vessels, rope_model, knot, aim);
+    crate::guide::publish(spring.or(rope));
     crate::plunger::draw(host, event, &vessels);
     if vessels.is_empty() {
         return;
@@ -234,6 +238,57 @@ fn centered(draw: &mut dyn mod_api::DrawContext, text: &str, y: f32, color: u32)
     draw.text(text, [x, y], color, true);
 }
 
+pub(crate) fn help_panel(
+    draw: &mut dyn mod_api::DrawContext,
+    title: &str,
+    detail: &str,
+    color: u32,
+    top: f32,
+) {
+    let [width, height] = draw.size();
+    let available = width - 20.;
+    if available < 16. || height < 28. {
+        return;
+    }
+    let mut lines = Vec::new();
+    for (text, ink) in [(title, color), (detail, 0xFFFFDD8D)] {
+        let mut line = String::new();
+        for word in text.split_whitespace() {
+            if !line.is_empty() && draw.text_width(&format!("{line} {word}")) > available {
+                lines.push((std::mem::take(&mut line), ink));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            if draw.text_width(word) <= available {
+                line.push_str(word);
+            } else {
+                for ch in word.chars() {
+                    if draw.text_width(&format!("{line}{ch}")) > available {
+                        lines.push((std::mem::take(&mut line), ink));
+                    }
+                    line.push(ch);
+                }
+            }
+        }
+        if !line.is_empty() {
+            lines.push((line, ink));
+        }
+    }
+    lines.truncate(((height * 0.5 - 16.) / 11.).max(1.) as usize);
+    let w = lines
+        .iter()
+        .map(|(line, _)| draw.text_width(line))
+        .fold(0., f32::max)
+        + 16.;
+    let h = lines.len() as f32 * 11. + 6.;
+    let y = (top - (h - 28.).max(0.)).max(2.);
+    crate::ui::draw_box(draw, [(width - w) * 0.5, y, w, h], 0xE0162027, color);
+    for (i, (line, ink)) in lines.iter().enumerate() {
+        centered(draw, line, y + 5. + 11. * i as f32, *ink);
+    }
+}
+
 // Reserve space only in the two instrument rows, leaving the key hints
 // and the touch targets in their usual positions on narrow viewports.
 fn horizon_margin(width: f32, status: f32, power: f32) -> f32 {
@@ -275,7 +330,7 @@ fn draw_horizon(draw: &mut dyn mod_api::DrawContext, [x, y]: [f32; 2], pitch: f6
 pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
     let draw = &mut *event.draw;
     let [width, height] = draw.size();
-    let tr = |key| label(host, key);
+    let tr = |key: &str| label(host, key);
     let mobile = crate::touch::visible();
     for (button, pressed) in crate::touch::buttons() {
         let [x, y, w, h] = button.rect;
@@ -308,6 +363,7 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         draw.text(&text, [tx, y + (h - 8.) * 0.5 + lift], 0xFF_F6FAFF, true);
     }
     let Some(id) = solid::local_pilot_vessel_id() else {
+        crate::guide::draw(host, draw);
         if let Some((count, mass, limited)) = crate::glue::status(host.dimension()) {
             let label = |name: &str| {
                 let key = format!("tachyon_aeronautics.smart.{name}");
@@ -323,142 +379,27 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
             } else {
                 "keys"
             });
-            let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);
-            let y = (height - 90.).max(2.);
             let color = if limited || count < 2 {
                 0xFFFF7783
             } else {
                 0xFF57F3CE
             };
-            crate::ui::draw_box(draw, [(width - w) * 0.5, y, w, 28.], 0xE0162027, color);
-            centered(draw, &title, y + 5., color);
-            centered(draw, &keys, y + 16., 0xFFFFDD8D);
+            help_panel(draw, &title, &keys, color, height - 90.);
         } else if let Some((grab_id, count)) = solid::local_grab_info() {
             let title = tr("staff")
                 .replacen("%s", &grab_id.to_string(), 1)
                 .replacen("%s", &count.to_string(), 1);
             let keys = tr("staff_keys");
-            let w = (draw.text_width(&title).max(draw.text_width(&keys)) + 16.).min(width - 4.);
-            let y = (height - 86.).max(2.);
-            crate::ui::draw_box(
-                draw,
-                [(width - w) * 0.5, y, w, 28.],
-                0xD8_131B24,
-                0xFF_64D4FF,
-            );
-            centered(draw, &title, y + 5., 0xFF_83DDFF);
-            centered(draw, &keys, y + 16., 0xFF_E6F7FF);
+            help_panel(draw, &title, &keys, 0xFF_83DDFF, height - 86.);
         }
         return;
     };
     let Some(s) = solid::instruments(id, host.dimension()) else {
         return;
     };
-    let t = &s.telemetry;
-    let mode = tr(if t.grounded { "ground" } else { "air" });
     let braking = crate::BRAKING.load(std::sync::atomic::Ordering::Relaxed);
-    let thrust = if braking {
-        tr("brake")
-    } else {
-        format!("{} {:+.0}%", tr("throttle"), t.throttle * 100.)
-    };
-    let status = format!(
-        "{mode}  {:.1} m/s  {} {:.0} m  {thrust}",
-        t.speed_mps,
-        tr("alt"),
-        t.altitude
-    );
-    let drive = match s.drive {
-        Some(r) => format!(
-            "{:+.0} RPM   {:.0}/{:.0} SU{}",
-            r.rpm,
-            r.stress,
-            r.capacity,
-            if r.stalled {
-                format!("   {}", tr("stalled"))
-            } else {
-                String::new()
-            }
-        ),
-        None => format!("{}   {:+.0} RPM", tr("manual"), s.engine_rpm),
-    };
-    let power = format!("{drive}   {} {}/15", tr("burner"), s.heat);
-    let status_width = draw.text_width(&status);
-    let margin = horizon_margin(width, status_width, draw.text_width(&power));
-    let lift = format!("  {} {:.0}%", tr("lift"), t.lift_ratio * 100.);
-    let status = if status_width + draw.text_width(&lift) + margin + 16. <= width - 4. {
-        status + &lift
-    } else {
-        status
-    };
-    let mut lines = vec![status, power];
-    if !mobile && height >= 165. {
-        for key in ["keys", "axes"] {
-            let mut line = String::new();
-            for group in tr(key).split("  ").map(str::trim).filter(|s| !s.is_empty()) {
-                if !line.is_empty() && draw.text_width(&format!("{line}  {group}")) + 16. > width {
-                    lines.push(std::mem::take(&mut line));
-                }
-                if !line.is_empty() {
-                    line.push_str("  ");
-                }
-                line.push_str(group);
-            }
-            lines.push(line);
-        }
-    }
-    let inset = |row| if row < 2 { margin } else { 0. };
-    let widest = lines
-        .iter()
-        .enumerate()
-        .map(|(i, line)| draw.text_width(line) + inset(i))
-        .fold(0., f32::max);
-    let w = (widest + 16.).min(width - 4.);
-    let h = 11. * lines.len() as f32 + 11.;
-    let x = (width - w) * 0.5;
-    let y = if mobile {
-        (height * 0.27 - h).clamp(1., 24.)
-    } else {
-        5.
-    };
-    let warn = s.drive.is_some_and(|r| r.stalled);
-    crate::ui::draw_box(
-        draw,
-        [x, y, w, h],
-        0xD8_151C23,
-        if warn { 0xFF_E55E48 } else { 0xFF_C9A257 },
-    );
-    if margin > 0. {
-        draw_horizon(draw, [x + 18., y + 14.], t.pitch_deg, t.roll_deg);
-    }
-    for (i, line) in lines.iter().enumerate() {
-        let color = match i {
-            0 if braking => 0xFF_FFA57F,
-            0 => 0xFF_FFF0CB,
-            1 if warn => 0xFF_FF876F,
-            1 => 0xFF_8BE3F9,
-            _ => 0xFF_DFD7C4,
-        };
-        let tx = ((width + inset(i) - draw.text_width(line)) * 0.5).max(2.);
-        draw.text(line, [tx, y + 5. + i as f32 * 11.], color, true);
-    }
-    let half = (w - 22.) / 2.;
-    let bar_y = y + h - 5.;
-    for (left, fraction, color) in [
-        (
-            x + 8.,
-            t.lift_ratio as f32 / 1.5,
-            if t.lift_ratio >= 1. {
-                0xFF_6BD17D
-            } else {
-                0xFF_D6A64A
-            },
-        ),
-        (x + half + 14., f32::from(s.heat) / 15., 0xFF_F78832),
-    ] {
-        draw.fill([left, bar_y, half, 2.], 0xFF_514B3E);
-        draw.fill([left, bar_y, half * fraction.clamp(0., 1.), 2.], color);
-    }
+    let hold = crate::throttle_hold().steps;
+    flight::panel(draw, &s, mobile, braking, hold, tr);
 }
 
 #[test]

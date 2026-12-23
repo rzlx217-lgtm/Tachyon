@@ -309,8 +309,8 @@ fn rotated_vessel_preview_hits_local_face_only_in_front_of_world_obstruction() {
     let mut vessels = [support_vessel()];
     let eye = [0.5, 0.5, -3.];
     let dir = [0., 0., 1.];
-    assert!(aboard(&vessels, eye, dir, 2.9).is_none());
-    let hit = aboard(&vessels, eye, dir, 4.5).unwrap();
+    assert!(crate::guide::aboard(&vessels, eye, dir, 2.9).is_none());
+    let hit = crate::guide::aboard(&vessels, eye, dir, 4.5).unwrap();
     assert_eq!(hit.cube_face(), Some(Dir::East));
     let a = Anchor::on_face(Some(3), hit.local, Dir::East).unwrap();
     assert!(a.mount(&[]).is_none());
@@ -381,4 +381,43 @@ fn spring_warning_tracks_the_moving_controller_even_when_the_world_mount_is_firs
         VisualCoil::new(link).stress([moving, fixed], 3., time) >> 24,
         0
     );
+}
+
+#[test]
+fn spring_inspection_tracks_target_length_and_only_offers_allowed_edits() {
+    let mut visual = VisualCoil::new(coil());
+    let tip = inspect(visual, &[], false, false).unwrap();
+    assert_eq!(tip.values, [5., 4.]);
+    assert_eq!((tip.title, tip.detail), ("medium", "adjust"));
+    assert_eq!(inspect(visual, &[], true, false).unwrap().detail, "resize");
+    assert_eq!(inspect(visual, &[], false, true).unwrap().detail, "cancel");
+    visual.coil.size = Size::Large;
+    visual.coil.length = 9.;
+    let tip = inspect(visual, &[], false, false).unwrap();
+    assert_eq!((tip.title, tip.detail), ("large", "shorten"));
+    assert_eq!(tip.values, [9., 4.]);
+    visual.coil.length = 1.;
+    assert_eq!(
+        inspect(visual, &[], false, false).unwrap().detail,
+        "lengthen"
+    );
+}
+
+#[test]
+fn spring_inspection_snap_warning_requires_a_loaded_moving_controller() {
+    let mut c = coil();
+    c.length = 1.;
+    c.ends[1].vessel = Some(3);
+    let mut v = support_vessel();
+    v.position[1] = 1.75;
+    let read = |c, vessels: &[RenderVessel]| inspect(VisualCoil::new(c), vessels, false, false);
+    assert!(read(c, &[]).is_none());
+    // Physical eye is exactly 6 blocks away. The server starts its timer only above 6.
+    assert!(!read(c, &[v.clone()]).unwrap().warning);
+    v.position[1] += 0.01;
+    assert_eq!(read(c, &[v.clone()]).unwrap().detail, "snap");
+    c.ends.reverse();
+    assert!(read(c, &[v.clone()]).unwrap().warning);
+    c.ends[1].vessel = Some(3);
+    assert!(!read(c, &[v]).unwrap().warning);
 }

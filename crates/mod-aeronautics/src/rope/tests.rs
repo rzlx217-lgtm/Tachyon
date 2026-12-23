@@ -169,6 +169,47 @@ fn recessed_eye_rotates_around_the_vessel_center_and_waits_for_its_pose() {
 }
 
 #[test]
+fn selected_holder_must_still_match_the_vessel_block_and_its_orientation() {
+    use aeronautics_physics::{BlockCell, RigidContraption, StepTelemetry};
+    struct Host;
+    impl mod_api::Host for Host {}
+    mod_api::impl_host_areas!(Host);
+    impl ClientHost for Host {}
+    mod_api::impl_client_host_areas!(Host);
+
+    let mut selected = link().ends[1];
+    selected.anchor.vessel = Some(2);
+    let body = RigidContraption::from_blocks(
+        2,
+        [0.; 3],
+        vec![BlockCell::new(selected.anchor.pos, CONNECTOR, Facing::West)],
+    );
+    let snap = crate::net::snapshot_from(&body, DIM, None, StepTelemetry::default());
+    let mut vessels = [RenderVessel {
+        id: 2,
+        position: [8., 20., 4.],
+        orientation: [1., 0., 0., 0.],
+        center_of_mass: snap.center_of_mass,
+        drives: Arc::default(),
+        name: Arc::from(""),
+        engine_rpm: 0.,
+        burner_heat: 0,
+        propeller_angle: 0.,
+        wheel_visuals: vec![],
+        blocks: Arc::new(snap.blocks),
+    }];
+    assert!(selected.present(&Host, &vessels));
+    Arc::make_mut(&mut vessels[0].blocks)[0].facing = Facing::North;
+    assert!(!selected.present(&Host, &vessels));
+    let block = &mut Arc::make_mut(&mut vessels[0].blocks)[0];
+    block.facing = Facing::West;
+    block.block_id = WINCH.into();
+    assert!(!selected.present(&Host, &vessels));
+    vessels[0].blocks = Arc::default();
+    assert!(!selected.present(&Host, &vessels));
+}
+
+#[test]
 fn slack_cable_sags_between_fixed_eyes_and_respects_the_shared_line_budget() {
     let a = [0., 10., 0.];
     let b = [6., 10., 0.];
@@ -378,4 +419,120 @@ fn limited_lines_keep_the_terrain_route_or_skip_the_strand() {
     );
     assert_eq!((lines[3].from, lines[3].to, lines[4].to), (a, deck, b));
     assert_eq!(lines.len(), 5);
+}
+
+#[test]
+fn rope_guide_snaps_to_the_eye_but_applies_the_server_limit_at_the_pin() {
+    let [first, mut target] = link().ends;
+    let mut client = Client::default();
+    client.apply(Update::Select(Some(Start {
+        dimension: DIM.into(),
+        holder: first,
+    })));
+    let check = |target, limit| {
+        let mut lines = Vec::new();
+        let tip = preview(
+            &client,
+            DIM,
+            &[],
+            Some(Aim::Rope {
+                hand: [1.; 3],
+                target,
+                cut: false,
+            }),
+            0.,
+            &mut lines,
+            limit,
+        )
+        .unwrap();
+        (tip, lines)
+    };
+    let (tip, lines) = check(Some(target), 1);
+    assert_eq!(tip.detail, "connect_winch");
+    assert_eq!(tip.values, [6.1875]);
+    assert_eq!(lines[0].to, [6.75, 0.5, 0.5]);
+    assert_eq!(lines[0].from, [0.5; 3]);
+    assert!(!tip.warning);
+    assert_eq!(check(None, 1).1[0].to, [1.; 3]);
+    assert_eq!(check(Some(first), 1).0.detail, "same");
+    assert_eq!(
+        check(
+            Some(Holder {
+                winch: true,
+                ..target
+            }),
+            0
+        )
+        .0
+        .detail,
+        "two_winches"
+    );
+    target.anchor.pos[0] = 40;
+    assert_eq!(check(Some(target), 0).0.detail, "range");
+    target.anchor.facing = Facing::East;
+    assert!(!check(Some(target), 0).0.warning);
+    assert_eq!(placement_length(40.), None);
+    assert_eq!(placement_length(0.5), Some(1.));
+    assert_eq!(placement_length(f64::NAN), None);
+}
+
+#[test]
+fn inspection_uses_routed_distance_and_warns_at_the_same_winch_threshold() {
+    let pair = link();
+    let mut visual = VisualLink::new(pair.ends, 8.);
+    let info = inspect(&visual, &[], 1., false).unwrap();
+    assert_eq!(info.detail, "slack");
+    assert_eq!(info.values, [8., 6.1875]);
+    visual.guides = vec![[3., 8., 0.]];
+    let info = inspect(&visual, &[], 1., false).unwrap();
+    assert_eq!(info.detail, "blocked_winch");
+    assert!(info.warning && info.values[1] > 10.);
+    assert_eq!(inspect(&visual, &[], 0., true).unwrap().detail, "cut");
+    visual.ends[0].winch = false;
+    assert_eq!(
+        inspect(&visual, &[], 0., false).unwrap().detail,
+        "stretched"
+    );
+    visual.ends[0].anchor.vessel = Some(19);
+    assert!(inspect(&visual, &[], 0., false).is_none());
+}
+
+#[test]
+fn preview_checks_occupancy_on_either_end_in_the_selected_dimension() {
+    let pair = link();
+    let mut client = Client::default();
+    client.apply(Update::Put {
+        previous: pair.ends[0].anchor,
+        link: pair.clone(),
+    });
+    let mut free = pair.ends[1];
+    free.anchor.pos[2] = 2;
+    let check = |client: &Client, target, dim| {
+        preview(
+            client,
+            dim,
+            &[],
+            Some(Aim::Rope {
+                hand: [0.; 3],
+                target: Some(target),
+                cut: false,
+            }),
+            1.,
+            &mut vec![],
+            0,
+        )
+        .unwrap()
+    };
+    assert_eq!(check(&client, pair.ends[1], DIM).title, "winch");
+    for (holder, target) in [(free, pair.ends[1]), (pair.ends[0], free)] {
+        client.apply(Update::Select(Some(Start {
+            dimension: DIM.into(),
+            holder,
+        })));
+        assert_eq!(check(&client, target, DIM).detail, "occupied");
+        assert_eq!(
+            check(&client, target, "minecraft:the_nether").detail,
+            "first"
+        );
+    }
 }

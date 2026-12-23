@@ -1,5 +1,20 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Pilot controls and attachment guides on 23 December 2026
+
+The client sends held thrust in ordinary pilot packets. The existing server timeout still applies. A throttle lever keeps its own trim, so releasing the brake can restore the lever setting. The pilot's hold is cleared. The attachment guide uses the visible interpolated vessel poses. The server checks reach, occupancy, support and inventory again when the player clicks. A moving endpoint can cross a limit between frames.
+
+| Windows and Android playtest | Expected result |
+| --- | --- |
+| At the helm, tap `.` twice or the right `Gas +` button twice in Indonesian. Steer and change the burner. Tap `,` or `Gas -` three times. | Held thrust stays at +50% while steering and heating, passes through neutral, then reaches -25%. English touch labels are `Set +` and `Set -`. |
+| Tap the brake between ticks. Try manual forward or reverse, opening a menu, switching seats and losing focus. Repeat with a lever set to 50%. | A quick brake reaches the next drive packet. Each override clears the hold. Confirm the lever's independent behaviour on release. |
+| Descend at 6 m/s with an overloaded shaft. Repeat on the ground. Check a small desktop HUD and Android with the minimap enabled, in English and Indonesian. | The airborne descent advisory and network stall fit together. The descent advisory clears on the ground. Compare negative lift with the 100% mark. Check the map, flight pad and crosshair for overlap. |
+| Aim a coupling from a selected winch to another winch, an occupied holder and a free connector. Turn or remove the first holder. Repeat with a moving deck near the 40-block limit. | The guide explains invalid connections. The line meets the visible eye and the distance uses the physical pins. Placement requires less than 40 blocks. |
+| Route a line over a beam. Reel it in, unload it and inspect with shears. | The guide includes the detour in the path length. Above 125% of paid-out length it warns about reeling in. Shears offer a cut. |
+| Fit a spring between the world and a moving hull, reverse the placement order, then stretch it. Aim with a spring and a wrench. | The guide shows span and rest length, valid quarter-block edits, size and snap risk. The warning uses the moving controller eye in both orders. |
+
+Local library tests passed 3,123 cases with two ignored. They cover 121 physics, 186 Aeronautics, 2,627 kinetics and 189 Create cases. The separate Swivel world test and 12 importer and attachment checks with bundle 1.3.3 passed. Offline Cargo checks passed for the Windows desktop client and Android ARM64 with API 29 headers. The HUD tests use a simulated text width. The rendered checks above and a new LAN session are still pending.
+
 ## Sail forces and Smart Propellers on 23 December 2026
 
 The local 1.3.3 bundle's Symmetric Sail and propeller pressure tutorials, `SymmetricSailBlock`, `SmartPropellerBlockEntity` and `SmartPropellerRenderer` informed the direction of the loads, the symmetric drag factor of 1.75 and the single-axis hinge with 45 degrees of travel to either side. The ordinary canvas coefficients, 5,200 N at 64 RPM at sea level, reduced propeller torque and pilot assistance remain Tachyon tuning. Large rotor bearings still use the previous model.

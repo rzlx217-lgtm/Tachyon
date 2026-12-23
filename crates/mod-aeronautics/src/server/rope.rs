@@ -20,31 +20,9 @@ fn item(host: &dyn ServerHost) -> Result<ItemStack, Text> {
 }
 
 impl Holder {
-    fn from_state(vessel: Option<u64>, pos: Pos, state: &CreateState) -> Option<Self> {
-        if !holder(&state.name) {
-            return None;
-        }
-        let facing = Facing::from_name(state.get("facing")?)?;
-        Some(Self {
-            anchor: Anchor {
-                vessel,
-                pos,
-                facing,
-            },
-            winch: state.name == WINCH,
-        })
-    }
-
     fn onboard(v: &ActiveVessel, pos: Pos) -> Option<Self> {
         let block = v.body.blocks.iter().find(|b| b.local == pos)?;
-        holder(&block.id).then_some(Self {
-            anchor: Anchor {
-                vessel: Some(v.body.id),
-                pos,
-                facing: block.facing,
-            },
-            winch: block.id == WINCH,
-        })
+        Self::from_block(Some(v.body.id), pos, &block.id, block.facing)
     }
 
     fn at(
@@ -231,8 +209,7 @@ pub(super) fn interact(
         return Ok(message("start"));
     };
     let a = start.holder.anchor;
-    if (a.vessel, a.pos) == (vessel, pos)
-        || (start.holder.winch && target.winch)
+    if start.holder.conflict(target).is_some()
         || Holder::at(host, level, &next, dim, a.vessel, a.pos) != Some(start.holder)
         || next.ropes.iter().any(|l| l.contains(dim, a.vessel, a.pos))
     {
@@ -244,12 +221,10 @@ pub(super) fn interact(
     }
     let [p, q] = ends.map(|h| h.physics(&next.vessels).position);
     let distance = v_len(v_sub(q, p));
-    if !(0.0..RANGE).contains(&distance) {
-        return Err(message("distance"));
-    }
+    let length = crate::rope::placement_length(distance).ok_or_else(|| message("distance"))?;
     let link = Link {
         ends,
-        length: distance.max(1.),
+        length,
         stretch_timer: 0,
         guides: Vec::new(),
         dimension: dim.into(),
