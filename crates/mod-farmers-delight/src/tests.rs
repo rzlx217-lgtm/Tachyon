@@ -483,3 +483,41 @@ fn optional_integrations_use_the_players_jar() {
         16
     );
 }
+
+#[test]
+fn only_the_three_vanilla_soups_receive_nourishment() {
+    for item in ["minecraft:mushroom_stew", "minecraft:beetroot_soup"] {
+        assert_eq!(vanilla_soup(item), Some((3600, None)));
+    }
+    assert_eq!(
+        vanilla_soup("minecraft:rabbit_stew"),
+        Some((6000, Some((14, 21.0))))
+    );
+    assert_eq!(vanilla_soup("minecraft:suspicious_stew"), None);
+    assert_eq!(vanilla_soup("other:rabbit_stew"), None);
+}
+
+#[test]
+fn wild_plant_templates_support_their_patch_soil() {
+    let overlay: serde_json::Value = serde_json::from_str(include_str!("overlay.json")).unwrap();
+    let blocks = &overlay["patches"];
+    for name in [
+        "wild_cabbages",
+        "wild_beetroots",
+        "wild_tomatoes",
+        "sandy_shrub",
+    ] {
+        let block = &blocks[format!("data/farmersdelight/horizon/block/{name}.json")];
+        assert_eq!(block["template"], "minecraft:dead_bush");
+    }
+    for color in ["red", "brown"] {
+        let block =
+            &blocks[format!("data/farmersdelight/horizon/block/{color}_mushroom_colony.json")];
+        assert_eq!(block["template"], format!("minecraft:{color}_mushroom"));
+        assert_eq!(block["default_state"]["age"], "0");
+        assert_eq!(
+            block["state_properties"]["age"]["values"],
+            serde_json::json!(["0", "1", "2", "3"])
+        );
+    }
+}

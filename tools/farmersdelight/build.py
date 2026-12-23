@@ -225,16 +225,22 @@ def declare_block(name, state):
             for side in ("up", "down"):
                 for v in ("true", "false"):
                     state["variants"][f"facing={side},open={v}"] = state["variants"][f"facing=north,open={v}"]
-    elif name.startswith("wild_") or name == "sandy_shrub":
+    elif name in ("wild_cabbages", "wild_beetroots", "wild_tomatoes", "sandy_shrub"):
+        # SimpleBlockFeature checks the template's survival rule after the
+        # placement filters. Dandelions reject even a matching sand patch.
+        template = "dead_bush"
+    elif name.endswith("_colony"):
+        # Inherit mycelium support, then add the four ages from the variants.
+        template = name.removesuffix("_colony")
+    elif name.startswith("wild_"):
         template = "tall_grass" if name == "wild_rice" else "dandelion"
         inherit.add("half")
         if name == "wild_rice":
             props["waterlogged"] = ["false", "true"]
-    elif name in ("tomatoes", "tomatoes_on_rope") or name.endswith("_colony"):
+    elif name in ("tomatoes", "tomatoes_on_rope"):
         template = "beetroots"
         inherit.add("age")
-        if name in ("tomatoes", "tomatoes_on_rope"):
-            block["properties"] = dict(random_ticks=True)
+        block["properties"] = dict(random_ticks=True)
         if name == "tomatoes_on_rope":
             props["rope_source"] = ["farmersdelight", "quark", "supplementaries"]
     elif name == "rich_soil_farmland":

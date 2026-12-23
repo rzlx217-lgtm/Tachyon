@@ -117,6 +117,16 @@ pub fn can_cut(id: &str) -> bool {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Stack(pub String, pub u32);
 
+/// Default soup bonuses. Only apply when the mod's effect is registered.
+/// Pass the food values as defaults so an explicit stack component still wins.
+pub fn vanilla_soup(item: &str) -> Option<(i32, Option<(u32, f32)>)> {
+    match item {
+        "minecraft:mushroom_stew" | "minecraft:beetroot_soup" => Some((3600, None)),
+        "minecraft:rabbit_stew" => Some((6000, Some((14, 21.0)))),
+        _ => None,
+    }
+}
+
 /// Wall-clock recipe times are rounded down to whole seconds before the skillet bonus.
 pub fn skillet_ticks(campfire: u32, fire_aspect: u32) -> u32 {
     let time = if campfire == 0 { 600 } else { campfire };

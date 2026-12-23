@@ -71,7 +71,22 @@ impl Game<'_> {
         self.award_stat("used", &stack.item, 1);
         self.trigger_item("minecraft:consume_item", stack);
         // FoodProperties.onConsume, the player's one ConsumableListener.
-        if let Some((nutrition, saturation)) = horizon_client::item_sync::food(stack, info.food) {
+        let soup = mod_farmers_delight::vanilla_soup(&stack.item).filter(|_| {
+            horizon_client::brewing::effect("farmersdelight:nourishment").is_some()
+        });
+        let default_food = soup.and_then(|(_, food)| food).or(info.food);
+        if let Some((nutrition, saturation)) = horizon_client::item_sync::food(stack, default_food) {
+            if let Some((duration, _)) = soup
+                && self.is_logical_server()
+            {
+                let mut effect = horizon_client::effects::EffectInstance::new(
+                    "farmersdelight:nourishment",
+                    duration,
+                    0,
+                );
+                effect.visible = false;
+                self.add_player_effect(effect);
+            }
             let at = self.feet();
             let pitch = self.world.random.triangle_float(1.0, 0.4);
             self.audio.play(&consumable.sound, at, 1.0, pitch);
