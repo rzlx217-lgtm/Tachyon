@@ -693,3 +693,48 @@ fn advancement_catalog_preserves_recipe_rewards_and_main_tree() {
             .all(|key| rewards.contains(key.as_str()))
     );
 }
+
+#[test]
+fn server_predicates_keep_block_states_and_projectile_constraints() {
+    let overlay: serde_json::Value = serde_json::from_str(include_str!("overlay.json")).unwrap();
+    let mut placements = 0;
+    let mut harvest = 0;
+    let mut hit = 0;
+    for (path, entry) in overlay["patches"].as_object().unwrap() {
+        if !path.starts_with("data/farmersdelight/advancement/main/") {
+            continue;
+        }
+        for criterion in entry["criteria"].as_object().unwrap().values() {
+            let conditions = &criterion["conditions"];
+            match criterion["trigger"].as_str().unwrap() {
+                "minecraft:placed_block" => {
+                    assert_eq!(conditions["location"]["type"], "minecraft:match_block");
+                    assert!(conditions["location"]["blocks"].is_string());
+                    placements += 1;
+                }
+                "minecraft:default_block_use" => {
+                    let loc = &conditions["location"];
+                    assert_eq!(loc["type"], "minecraft:match_block");
+                    assert_eq!(loc["blocks"], "farmersdelight:tomatoes_on_rope");
+                    assert_eq!(loc["state"]["age"], "0");
+                    harvest += 1;
+                }
+                "minecraft:player_hurt_entity" => {
+                    let damage = &conditions["damage"]["type"];
+                    assert_eq!(
+                        damage["direct_entity"]["minecraft:entity_type"],
+                        "farmersdelight:rotten_tomato"
+                    );
+                    assert_eq!(damage["tags"][0]["id"], "#minecraft:is_projectile");
+                    assert_eq!(
+                        conditions["entity"]["predicate"]["minecraft:entity_type"],
+                        "#minecraft:raiders"
+                    );
+                    hit += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!((placements, harvest, hit), (31, 1, 1));
+}

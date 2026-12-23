@@ -517,11 +517,31 @@ def build(jar):
         elif path.startswith(DATA+"advancement/"):
             advancement = read(jar, path)
             # 26.3 indexes RecipeUnlockedTrigger by the plural recipes field.
-            # The predicate reader already accepts the original block conditions.
+            # Validate against the server codec before loading the advancement tree.
             for criterion in advancement["criteria"].values():
                 if criterion["trigger"] == MC+"recipe_unlocked":
                     conditions = criterion["conditions"]
                     conditions["recipes"] = conditions.pop("recipe")
+                elif criterion["trigger"] in (MC+"placed_block", MC+"default_block_use"):
+                    conditions = criterion["conditions"]
+                    pred, = conditions["location"]
+                    if pred["condition"] == MC+"block_state_property":
+                        assert set(pred) == {"block", "condition"}
+                        block = dict(blocks=pred["block"])
+                    else:
+                        assert pred["condition"] == MC+"location_check"
+                        block = pred["predicate"]["block"]
+                    conditions["location"] = dict(type=MC+"match_block", **block)
+                elif criterion["trigger"] == MC+"player_hurt_entity":
+                    conditions = criterion["conditions"]
+                    entity, = conditions["entity"]
+                    conditions["entity"] = entity
+                    entity["type"] = entity.pop("condition")
+                    damage = conditions["damage"]["type"]
+                    for pred in (entity["predicate"], damage["direct_entity"]):
+                        pred[MC+"entity_type"] = pred.pop("type")
+                    for tag in damage["tags"]:
+                        tag["id"] = "#"+tag["id"]
             if path == DATA+"advancement/main/root.json":
                 advancement["display"]["background"] = MC+"block/bricks"
             files[path] = advancement
