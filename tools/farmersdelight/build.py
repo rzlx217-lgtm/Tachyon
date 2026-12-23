@@ -482,6 +482,8 @@ def build(jar):
         if k.startswith("c:"):
             files["data/c/tags/item/"+k[2:]+".json"] = dict(values=vs)
     crops(jar, files)
+    files[DATA+"horizon/entity_type/rotten_tomato.json"] = dict(
+        template=MC+"snowball", item=FD+"rotten_tomato", damage=0.0)
     files[DATA+"horizon/menu/cooking_pot.json"] = dict(slots=9, results=[6, 8], data_slots=4)
     for name in sorted(blocks):
         decl = declare_block(name, files[ASSETS+"blockstates/"+name+".json"])

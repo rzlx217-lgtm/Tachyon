@@ -109,6 +109,30 @@ pub fn tool(id: &str) -> Option<&'static str> {
     }
 }
 
+/// Feed targets and effects in the release's dog_food_users / horse_feed_users tags.
+pub fn animal_feed(item: &str, target: &str, tame: bool) -> Option<&'static [(&'static str, i32)]> {
+    if !tame {
+        return None;
+    }
+    match (item, target) {
+        ("farmersdelight:dog_food", "minecraft:wolf") => Some(&[
+            ("minecraft:speed", 0),
+            ("minecraft:strength", 0),
+            ("minecraft:resistance", 0),
+        ]),
+        (
+            "farmersdelight:horse_feed",
+            "minecraft:horse"
+            | "minecraft:skeleton_horse"
+            | "minecraft:zombie_horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:llama",
+        ) => Some(&[("minecraft:speed", 1), ("minecraft:jump_boost", 0)]),
+        _ => None,
+    }
+}
+
 pub const BUD: &str = "farmersdelight:budding_tomatoes";
 pub const VINE: &str = "farmersdelight:tomatoes";
 pub const HANGING: &str = "farmersdelight:tomatoes_on_rope";

@@ -143,6 +143,12 @@ impl Game<'_> {
     }
 
     pub(super) fn fd_takes_use(&self, p: Pos, held: Option<&ItemStack>) -> bool {
+        if let Some(name) = self.fd_block(p).strip_prefix("minecraft:")
+            && (name == "cake" || name.ends_with("candle_cake"))
+        {
+            return held.is_some_and(|s| tool(&s.item) == Some("knife"))
+                && self.res.items().get("farmersdelight:cake_slice").is_some();
+        }
         let Some(name) = self.fd_block(p).strip_prefix("farmersdelight:") else {
             return false;
         };
@@ -268,16 +274,43 @@ impl Game<'_> {
     }
 
     pub(super) fn fd_use(&mut self, pos: Pos) -> bool {
-        if !self.fd_block(pos).starts_with("farmersdelight:") {
+        if !self.fd_takes_use(pos, self.held()) {
             return false;
         }
         let held = self.held().cloned();
-        if !self.fd_takes_use(pos, held.as_ref()) {
-            return false;
-        }
         let hand = held.as_ref().map(|s| &*s.item);
         let block = self.fd_block(pos).to_owned();
         let above = [pos[0], pos[1] + 1, pos[2]];
+        if block.starts_with("minecraft:")
+            && let Some(knife) = hand
+        {
+            let candle = block.strip_suffix("_cake");
+            let bites = self
+                .fd_property(pos, "bites")
+                .and_then(|n| n.parse::<u8>().ok())
+                .unwrap_or(0);
+            let changed = if candle.is_some() {
+                self.fd_replace(pos, "minecraft:cake") && self.fd_set(pos, "bites", "1")
+            } else if bites == 6 {
+                self.fd_replace(pos, "minecraft:air")
+            } else {
+                self.fd_set(pos, "bites", &(bites + 1).to_string())
+            };
+            if changed {
+                let at = [
+                    f64::from(pos[0]) + 0.1 * f64::from(bites),
+                    f64::from(pos[1]) + 0.2,
+                    f64::from(pos[2]) + 0.5,
+                ];
+                if let Some(id) = candle {
+                    self.spawn_item_own(ItemStack::new(id, 1), at, 10);
+                }
+                self.spawn_item_own(ItemStack::new("farmersdelight:cake_slice", 1), at, 10);
+                self.fd_sound(pos, "farmersdelight:block.food.slice");
+                self.award_stat("used", knife, 1);
+            }
+            return true;
+        }
         if block == mod_farmers_delight::pot::MENU
             && horizon_client::containers::mod_menu_type(&block).is_some()
         {

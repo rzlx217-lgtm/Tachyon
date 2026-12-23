@@ -116,6 +116,11 @@ impl Game<'_> {
         // the client's listener, particles and sounds above still run there.
         if self.is_logical_server() {
             match &*stack.item {
+                "farmersdelight:melon_popsicle" => {
+                    if let Some(p) = self.player.as_mut() {
+                        p.fire_ticks = 0;
+                    }
+                }
                 "farmersdelight:melon_juice" => {
                     self.apply_effect_action(horizon_client::effects::EffectAction::Heal(2.0))
                 }

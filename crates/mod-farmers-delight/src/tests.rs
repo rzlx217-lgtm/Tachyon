@@ -584,6 +584,39 @@ fn cooking_book_tracks_each_player_and_filters_by_available_units() {
 }
 
 #[test]
+fn animal_feed_checks_taming_and_target_before_granting_bonuses() {
+    let dog = "farmersdelight:dog_food";
+    let horse = "farmersdelight:horse_feed";
+    assert_eq!(
+        animal_feed(dog, "minecraft:wolf", true).unwrap(),
+        [
+            ("minecraft:speed", 0),
+            ("minecraft:strength", 0),
+            ("minecraft:resistance", 0)
+        ]
+    );
+    for target in [
+        "horse",
+        "skeleton_horse",
+        "zombie_horse",
+        "donkey",
+        "mule",
+        "llama",
+    ] {
+        let id = format!("minecraft:{target}");
+        assert_eq!(
+            animal_feed(horse, &id, true).unwrap(),
+            [("minecraft:speed", 1), ("minecraft:jump_boost", 0)]
+        );
+        assert!(animal_feed(horse, &id, false).is_none());
+        assert!(animal_feed(dog, &id, true).is_none());
+    }
+    assert!(animal_feed(dog, "minecraft:wolf", false).is_none());
+    assert!(animal_feed(horse, "minecraft:trader_llama", true).is_none());
+    assert!(animal_feed(horse, "minecraft:wolf", true).is_none());
+}
+
+#[test]
 fn cooking_advancements_cover_all_meals() {
     assert_eq!(RECIPES.unlocks.len(), cooking_recipes().len());
     assert_eq!(discovered_recipes(["minecraft:stone"].into_iter()), 0);

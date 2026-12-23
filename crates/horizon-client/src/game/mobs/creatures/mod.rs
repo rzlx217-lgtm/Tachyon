@@ -414,7 +414,7 @@ enum OrbOrder {
 }
 
 impl Game<'_> {
-    /// The game's own player's uuid and entity id — the identity behind
+    /// The game's own player's uuid and entity id â€” the identity behind
     /// [`Self::player_view`], so a tick that lends no guest's view names its
     /// player (arismoko/horizon#1077). None where the view stands for nobody: no player of
     /// the game's own, a fake one, or a guest's turn acting in its place.
@@ -734,7 +734,7 @@ impl Game<'_> {
     /// the only one this wears: it loses `max(1, damage / 4)` durability,
     /// Unbreaking applied, and at its maximum the slot empties and the break
     /// event goes out (`LivingEntity.entityEventForEquipmentBreak`: 65 for the
-    /// body — 49 to 52 are the four armour slots, which only a player's own
+    /// body â€” 49 to 52 are the four armour slots, which only a player's own
     /// pieces reach). A fire hit leaves a fire-resistant piece alone
     /// (`ItemStack.canBeHurtBy`).
     fn hurt_mob_armor(&mut self, id: u32, damage: f32, source: &HurtSource<'_>) {
@@ -751,8 +751,8 @@ impl Game<'_> {
         // A piece's maximum, or none when it may not lose durability at all.
         // `doHurtEquipment` starts from the item's `equippable` component
         // (`Equippable equippable = item.get(DataComponents.EQUIPPABLE)`), so a
-        // damageable item with no such component — a sword put in a horse's body
-        // slot by `/item replace` — never wears; `equip_damage_on_hurt` alone
+        // damageable item with no such component â€” a sword put in a horse's body
+        // slot by `/item replace` â€” never wears; `equip_damage_on_hurt` alone
         // cannot say that, since it defaults to true when the component is absent.
         fn wearable(me: &Game<'_>, stack: &ItemStack, name: &str) -> Option<u32> {
             let info = me.res.items().get(&stack.item)?;
@@ -1344,7 +1344,7 @@ impl Game<'_> {
         // The block writes since the last tick: mobs re-path around them.
         let mut path_writes = std::mem::take(self.world.path_writes.get_or_insert_with(Vec::new));
         // The mobs whose bodies go this tick: (id, feet, width, height, split).
-        // 🤖 Agent: the last field is the grown slime, magma cube or sulfur
+        // ðŸ¤– Agent: the last field is the grown slime, magma cube or sulfur
         // cube the body leaves behind (`AbstractCubeMob.remove`), captured as
         // the body goes because it has left the list by the time it splits.
         let mut gone = Vec::new();
@@ -1438,7 +1438,7 @@ impl Game<'_> {
         }
         self.native_tick_post_batch(round);
         // ... and entity event 60 goes out as it is: the poof.
-        // 🤖 Agent: the split follows the poof, as `LivingEntity.tickDeath`
+        // ðŸ¤– Agent: the split follows the poof, as `LivingEntity.tickDeath`
         // broadcasts event 60 before it calls `remove`.
         for (id, at, width, height, split) in gone {
             let at = [at.x, at.y, at.z];
@@ -1638,7 +1638,7 @@ impl Game<'_> {
             }
         }
         // The body keeps its scores until it is removed (`ServerLevel.
-        // EntityCallbacks.onDestroyed` → `Scoreboard.entityRemoved`, run by
+        // EntityCallbacks.onDestroyed` â†’ `Scoreboard.entityRemoved`, run by
         // `score_destroyed_entities`): LivingEntity.die does not reset them.
         // Raider.die's hero and Villager.tellWitnessesThatIWasMurdered go to
         // the causing entity, not the credited player: a tame wolf's kill is
@@ -5816,6 +5816,17 @@ impl Game<'_> {
                     }
                     _ => {}
                 }
+                if t.id == "farmersdelight:rotten_tomato" {
+                    let pitch = (self.world.random.next_float() - self.world.random.next_float())
+                        * 0.2
+                        + 1.0;
+                    self.audio.play(
+                        "farmersdelight:entity.rotten_tomato.hit",
+                        Some(atp),
+                        1.0,
+                        pitch,
+                    );
+                }
                 self.thrown_break_event(p.id, atp);
                 self.item_burst(atp, t.item);
             }
@@ -6259,8 +6270,16 @@ impl Game<'_> {
     pub(super) fn item_burst(&mut self, at: [f64; 3], item: &str) {
         let options = self.item_particle(&horizon_client::items::ItemStack::new(item, 1));
         let egg = item == "minecraft:egg";
-        for _ in 0..8 {
-            let v = if egg {
+        let tomato = item == "farmersdelight:rotten_tomato";
+        for _ in 0..(if tomato { 12 } else { 8 }) {
+            let v = if tomato {
+                let r = self.particles.random();
+                [
+                    (f64::from(r.next_float()) - 0.5) * 0.2,
+                    f64::from(r.next_float()) * 0.2,
+                    (f64::from(r.next_float()) - 0.5) * 0.2,
+                ]
+            } else if egg {
                 let r = self.particles.random();
                 [
                     (f64::from(r.next_float()) - 0.5) * 0.08,
@@ -6377,6 +6396,35 @@ impl Game<'_> {
         let Some(mut index) = self.mob_interaction_target(target) else {
             return Ok(false);
         };
+        // Feed before the normal sit or mount interaction takes the click.
+        if let Some(stack) = self.held().cloned()
+            && self.mobs[index].alive()
+            && let Some(effects) = mod_farmers_delight::animal_feed(
+                &stack.item,
+                &self.mobs[index].kind.id,
+                self.mobs[index].extra.tame,
+            )
+        {
+            let mob = &mut self.mobs[index];
+            mob.health = mob.attrs.max_health;
+            for &(effect, amplifier) in effects {
+                mob.add_effect(effect, 6000, amplifier);
+            }
+            let at = [mob.position.x, mob.position.y, mob.position.z];
+            let dog = &*stack.item == "farmersdelight:dog_food";
+            let sound = if dog {
+                "minecraft:entity.generic.eat"
+            } else {
+                "minecraft:entity.horse.eat"
+            };
+            self.audio.play(sound, Some(at), 0.8, 0.8);
+            self.consume_held();
+            if dog && !self.creative {
+                self.give_or_drop(ItemStack::new("minecraft:bowl", 1));
+            }
+            self.swing_arm();
+            return Ok(true);
+        }
         // CamelHusk.interact: any click on it keeps it (`setPersistenceRequired`).
         horizon_client::mobs::camel::keep_on_interact(&mut self.mobs[index]);
         // PlayerInteractTrigger: the name tag as it was before it named the mob.
@@ -7440,6 +7488,9 @@ impl Game<'_> {
         // second is the `use_cooldown` component, as for any thrown item.
         self.apply_use_cooldown(stack);
         let sound = match kind {
+            ProjectileKind::Thrown(t) if t.id == "farmersdelight:rotten_tomato" => {
+                "farmersdelight:entity.rotten_tomato.throw"
+            }
             ProjectileKind::Snowball | ProjectileKind::Thrown(_) => {
                 "minecraft:entity.snowball.throw"
             }
@@ -8517,7 +8568,7 @@ impl Game<'_> {
 }
 /// `ThrownItemRenderer.submit` turns the item by `CameraRenderState.orientation`
 /// (`Camera.setRotation`): the billboard's right and up axes are the camera's.
-/// They stay continuous at pitch ±90, and in third-person front view they are
+/// They stay continuous at pitch Â±90, and in third-person front view they are
 /// the turned-round camera's, not the player's.
 fn thrown_item_axes(
     camera_type: horizon_client::camera::CameraType,
@@ -9359,7 +9410,7 @@ mod shulker_arrow_tests {
     use horizon_core::random::{EntityRandom, LegacyRandom};
 
     /// `AbstractArrow.onHitEntity` after `hurtOrSimulate` fails and the target
-    /// still takes a projectile's side effects: `deflect(REVERSE, …, 0.2)`,
+    /// still takes a projectile's side effects: `deflect(REVERSE, â€¦, 0.2)`,
     /// and no hit sound. A closed shulker's refusal is that miss
     /// (`shulker::tests`). An enderman's teleport is `Dodged`, not this.
     #[test]
