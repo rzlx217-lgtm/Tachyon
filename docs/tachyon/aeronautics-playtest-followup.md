@@ -1,5 +1,23 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Sail forces and Smart Propellers on 23 December 2026
+
+The local 1.3.3 bundle's Symmetric Sail and propeller pressure tutorials, `SymmetricSailBlock`, `SmartPropellerBlockEntity` and `SmartPropellerRenderer` informed the direction of the loads, the symmetric drag factor of 1.75 and the single-axis hinge with 45 degrees of travel to either side. The ordinary canvas coefficients, 5,200 N at 64 RPM at sea level, reduced propeller torque and pilot assistance remain Tachyon tuning. Large rotor bearings still use the previous model.
+
+For each sail the simulation uses the velocity of the hull centre plus the rotational velocity at the sail. It resamples passive loads within a server tick when a light wing could overshoot, then passes the mean force and moment to Rapier. The shaft network, pilot input and propeller ramp still update once per tick. The lift readout includes the vertical component of propeller and vent thrust, buoyancy and ordinary canvas lift. It excludes passive drag, so a symmetric wing can slow a fall while showing zero lift.
+
+| Windows and Android playtest | Expected result |
+| --- | --- |
+| Fly straight with a forward propeller and two upward-facing Create sails. Repeat with symmetric sails and bare frames. | Ordinary canvas can sustain a climb. Symmetric canvas slows descent. Bare frames retain their mass and hull drag. |
+| Roll briefly, then centre the steering. Rotate the symmetric sails from horizontal to vertical and repeat with a tail fin. | Horizontal surfaces damp roll. A vertical fin behind the centre helps yaw. Sail control weakens as forward speed falls. Check for alternating roll after release. |
+| Bank a vessel carrying a floor-mounted Smart Propeller on axis X, then pitch with axis Z. Repeat beyond 45 degrees and with a ceiling mount. | The base stays on the hull. The hinge tilts in one plane, stopping at 45 degrees. Only the blades spin. The ceiling mount points downward on a level hull. |
+| Reverse the shaft in flight and then cut power. Compare wash, rotor rotation and the lift readout. | Wash and thrust follow actual blade speed through coasting. A forward propeller on a level craft contributes zero vertical thrust. Downward thrust reduces the reading. |
+| Refresh a version 13 resource cache, reload the vessel and compare the normal and reversed Smart Propeller models. | Importer version 14 separates the base, hinge and blades. Check for missing or duplicate parts on both platforms, including while stationary. |
+
+In a six-second Rapier check at the server's 20 Hz, a north-facing wooden propeller at the origin and two upward-facing sails at X = ±3 started at Y = 64 with 12 blocks/s forward speed, full auxiliary throttle and 0.1 rad/s roll. The ordinary pair gained 22.88 blocks. The symmetric pair lost 3.47 blocks. Both stayed below 0.00011 rad/s of roll during the final second. At 25 ms and 100 ms steps the direction of travel remained consistent, though the distances varied. These figures apply only to this test rig.
+
+Local checks passed 3,109 library tests across four crates, one Swivel world integration and 12 importer and attachment checks using the 1.3.3 bundle. Two library tests remained ignored (a benchmark and a file generator). Offline Cargo checks passed for `tachyon-desktop` on Windows and `tachyon-android` on ARM64 with API 29 headers. The visual and input checks above still require a rendered game.
+
 ## Winch timing and flight controls on 23 December 2026
 
 The mounted winch now reads the same shaft solution as the propellers for the current tick. Steering forces at each sail use its local forward speed, including rotation around the hull's centre of mass. The pilot HUD shows a horizon beside the instruments when both rows have space. The following checks still need a rendered Windows client and an Android device.

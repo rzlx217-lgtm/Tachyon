@@ -18,7 +18,7 @@ mod transfer;
 mod ui;
 pub use attachment::attachment_boxes;
 use render::rotor_id;
-pub use render::{ACTIVE_ASSEMBLER, rotor_models};
+pub use render::{ACTIVE_ASSEMBLER, SMART_HINGE, rotor_models, smart_hinge};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};

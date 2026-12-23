@@ -14,6 +14,7 @@ use crate::solid;
 
 const PROPELLER_WOOD: &str = "aeronautics:block/wooden_propeller/propeller";
 const PROPELLER_ANDESITE: &str = "aeronautics:block/andesite_propeller/propeller";
+pub const SMART_HINGE: &str = "aeronautics:block/smart_propeller/hinge";
 const PROPELLER_SMART: &str = "aeronautics:block/smart_propeller/propeller";
 const PROPELLER_PLATE: &str = "aeronautics:block/propeller_bearing/bearing_plate";
 const PROPELLER_GYRO_PLATE: &str =
@@ -67,7 +68,23 @@ pub fn rotor_models(block: &crate::net::RenderBlock) -> Option<(&'static str, &'
     Some((base, if flipped { reversed } else { normal }))
 }
 
-const STANDALONE_MODELS: [&str; 4] = [
+/// Hull-local hinge pose before the blade spin. Use the interpolated pose so
+/// rendering does not need a second stream of network hinge angles.
+pub fn smart_hinge(block: &crate::net::RenderBlock, orientation: Quat) -> Option<Quat> {
+    if block.block_id != "aeronautics:smart_propeller" {
+        return None;
+    }
+    let axis_x = block.state.as_deref().is_some_and(|s| s.contains("axis=x"));
+    let up = aeronautics_physics::quat_rotate_inv(orientation, [0., 1., 0.]);
+    Some(aeronautics_physics::aero::smart_tilt(
+        up,
+        axis_x,
+        block.facing == aeronautics_physics::Facing::Down,
+    ))
+}
+
+const STANDALONE_MODELS: [&str; 5] = [
+    SMART_HINGE,
     BURNER_FIRE,
     ACTIVE_ASSEMBLER,
     crate::rope::MODEL,
@@ -459,4 +476,35 @@ fn horizon_tracks_pitch_bank_and_inversion_without_widening_a_full_panel() {
     assert_eq!(horizon_margin(320., 256., 250.), 26.);
     assert_eq!(horizon_margin(320., 280., 250.), 0.);
     assert_eq!(horizon_margin(320., 250., 280.), 0.);
+}
+
+#[test]
+fn smart_rotor_tilt_matches_the_mounted_axis_for_both_blade_models() {
+    use aeronautics_physics::{BlockCell, Facing, quat_from_euler};
+    let q = quat_from_euler(0.6, 0., 0.3);
+    let mut block = crate::net::render_blocks_from(&[BlockCell::new(
+        [0; 3],
+        "aeronautics:smart_propeller",
+        Facing::Up,
+    )])
+    .remove(0);
+    for reversed in [false, true] {
+        block.state = Some(format!(
+            "aeronautics:smart_propeller[axis=x,ceiling=false,reversed={reversed}]"
+        ));
+        let tilt = smart_hinge(&block, q).unwrap();
+        let up = q_rotate(q, q_rotate(tilt, [0., 1., 0.]));
+        assert!((up[1] - 1.).abs() < 1e-9);
+        assert_eq!(
+            rotor_models(&block).unwrap().1.ends_with("_reversed"),
+            reversed
+        );
+    }
+    block.state = Some("aeronautics:smart_propeller[axis=z,ceiling=false]".into());
+    assert_eq!(
+        smart_hinge(&block, q),
+        Some(aeronautics_physics::IDENTITY_QUAT)
+    );
+    block.block_id = "aeronautics:wooden_propeller".into();
+    assert_eq!(smart_hinge(&block, q), None);
 }

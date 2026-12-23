@@ -142,6 +142,8 @@ pub fn is_envelope(id: &str) -> bool {
     name.ends_with("_envelope") || name.ends_with("_envelope_encased_shaft")
 }
 
+pub(crate) const SAIL_MASS_KG: f64 = 15.;
+
 /// Returns `true` if `id` is an aerodynamic sail or wing block.
 pub fn is_sail(id: &str) -> bool {
     if let Some(name) = id.strip_prefix("simulated:") {
@@ -179,7 +181,7 @@ pub fn classify(id: &str) -> BlockMass {
     }
     if is_sail(id) {
         return BlockMass {
-            mass_kg: 15.0,
+            mass_kg: SAIL_MASS_KG,
             drag_area: 1.4,
             buoyant_lift_n: 0.0,
             role: BlockRole::Sail,

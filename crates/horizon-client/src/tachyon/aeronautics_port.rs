@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "13";
+pub const VERSION: &str = "14";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -1704,8 +1704,8 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 (
                     "block/smart_propeller/block",
                     &[
-                        ("block/smart_propeller/hinge", z),
-                        ("block/smart_propeller/propeller", z),
+                        ("block/smart_propeller/hinge", [0., -1., 0.]),
+                        ("block/smart_propeller/propeller", [0., 10., 0.]),
                     ],
                 ),
                 (
@@ -1767,14 +1767,19 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                 merge_partials(dir, "aeronautics", target, parts)?;
                 // Keep the complete stationary model. Assembled rotors render
                 // their spinning part separately, including the reversed blades.
-                if let Some((rotor, _)) = parts.last()
+                if let Some((rotor, offset)) = parts.last()
                     && (rotor.ends_with("/propeller") || rotor.ends_with("bearing_plate"))
                     && let Some(base) = target.strip_suffix("/block")
                     && let Some(mut model) = read_json(&model_path(dir, "aeronautics", target))
                     && let Some(elements) = model["elements"].as_array_mut()
                 {
-                    let marker = format!("tachyon:{rotor}");
-                    elements.retain(|e| e["name"].as_str() != Some(marker.as_str()));
+                    // All merged parts move. The Smart Propeller hinge tilts
+                    // independently from both the block and the spinning rotor.
+                    elements.retain(|e| {
+                        !e["name"]
+                            .as_str()
+                            .is_some_and(|n| n.starts_with("tachyon:"))
+                    });
                     write_json(
                         &model_path(dir, "aeronautics", &format!("{base}/tachyon_base")),
                         &model,
@@ -1786,7 +1791,7 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
                         }
                         let rel = format!("{base}/tachyon_reversed");
                         let mut reversed = parts.to_vec();
-                        *reversed.last_mut().unwrap() = (&flipped, z);
+                        *reversed.last_mut().unwrap() = (&flipped, *offset);
                         write_json(&model_path(dir, mod_id, &rel), &model)?;
                         merge_partials(dir, mod_id, &rel, &reversed)?;
                         redirect_variants(
@@ -2401,7 +2406,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_smart_rotor_keeps_the_hinge_but_only_the_stationary_model_has_blades() {
+    fn moving_smart_rotor_separates_hinge_and_blades_on_refresh() {
         let dir = scratch("smart-rotor");
         let path = |part: &str| {
             model_path(
@@ -2410,7 +2415,10 @@ mod tests {
                 &format!("block/smart_propeller/{part}"),
             )
         };
-        for (i, part) in ["block", "hinge", "propeller"].iter().enumerate() {
+        for (i, part) in ["block", "hinge", "propeller", "propeller_reversed"]
+            .iter()
+            .enumerate()
+        {
             write_json(
                 &path(part),
                 &json!({"elements":[{"from":[0,i,0], "to":[16,i+1,16]}]}),
@@ -2420,13 +2428,14 @@ mod tests {
         for _ in 0..2 {
             fix("aeronautics", &dir).unwrap();
             let base = read_json(&path("tachyon_base")).unwrap();
-            assert_eq!(base["elements"].as_array().unwrap().len(), 2);
-            assert_eq!(
-                base["elements"][1]["name"],
-                "tachyon:block/smart_propeller/hinge"
-            );
-            let full = read_json(&path("block")).unwrap();
-            assert_eq!(full["elements"].as_array().unwrap().len(), 3);
+            assert_eq!(base["elements"].as_array().unwrap().len(), 1);
+            for (part, y) in [("block", 12.), ("tachyon_reversed", 13.)] {
+                let full = read_json(&path(part)).unwrap();
+                let elements = full["elements"].as_array().unwrap();
+                assert_eq!(elements.len(), 3);
+                assert_eq!(elements[1]["from"][1].as_f64(), Some(0.));
+                assert_eq!(elements[2]["from"][1].as_f64(), Some(y));
+            }
         }
         fs::remove_dir_all(dir).unwrap();
     }

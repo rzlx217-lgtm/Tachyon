@@ -4,7 +4,7 @@ use crate::catalog::{self, BlockRole};
 use crate::mass::{BlockCell, MassProperties};
 use crate::math::{
     Pos, Quat, Vec3, air_density, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_len,
-    v_scale,
+    v_scale, v_sub,
 };
 
 /// Normalized pilot controls for airships, planes, and offroad rovers.
@@ -56,6 +56,9 @@ pub struct AeroResult {
     pub force_world: Vec3,
     pub torque_local: Vec3,
     pub total_thrust_n: f64,
+    /// Signed support along world up. Horizontal thrust never counts as lift.
+    pub vertical_thrust_n: f64,
+    /// World-up component of lift from ordinary sail canvas.
     pub wing_lift_n: f64,
     pub active_propellers: usize,
 }
@@ -68,6 +71,126 @@ pub fn compute_propeller_rpm(engines: usize, base_rpm: f32, throttle: f32) -> f3
         base_rpm.max(32.0)
     };
     drive * throttle.clamp(-1.0, 1.0)
+}
+
+/// Rotation of a Smart Propeller relative to its mount, in hull coordinates.
+/// Its hinge travels in either the XY or the ZY plane, even on a yawed vessel.
+pub fn smart_tilt(up_local: Vec3, axis_x: bool, ceiling: bool) -> Quat {
+    let horizontal = up_local[if axis_x { 0 } else { 2 }];
+    // A vertical hinge pin has no preferred direction. Also avoid flipping
+    // between stops on a perfectly inverted craft due to roundoff.
+    if horizontal.abs() < 1e-10 {
+        return crate::IDENTITY_QUAT;
+    }
+    let limit = std::f64::consts::FRAC_PI_4;
+    let tilt = horizontal.atan2(up_local[1]).clamp(-limit, limit);
+    let (s, c) = (tilt * if ceiling { -0.5 } else { 0.5 }).sin_cos();
+    if axis_x {
+        [c, 0., 0., -s]
+    } else {
+        [c, s, 0., 0.]
+    }
+}
+
+/// Blade direction before applying the signed rotation rate, also used for wash.
+pub fn propeller_axis(cell: &BlockCell, up_local: Vec3) -> Vec3 {
+    let axis = cell.facing.unit();
+    if cell.id != "aeronautics:smart_propeller" {
+        return axis;
+    }
+    let axis_x = cell.machine.as_deref().and_then(|m| m.get("axis")) == Some("x");
+    quat_rotate(
+        smart_tilt(up_local, axis_x, cell.facing == crate::Facing::Down),
+        axis,
+    )
+}
+
+const PRESSURE_SCALE: f64 = 55.;
+const MAX_PRESSURE_SPEED: f64 = 18.;
+const SYMMETRIC_DRAG: f64 = 1.75;
+
+/// Integrate passive air loads separately from powered controls. Keeping their
+/// resultant and moment together preserves the centre of pressure when limiting
+/// a large drag impulse on a very light or rapidly rotating assembly.
+#[derive(Default)]
+struct SailLoads {
+    force: Vec3,
+    torque: Vec3,
+    lift: Vec3,
+}
+
+impl SailLoads {
+    fn add(&mut self, cell: &BlockCell, arm: Vec3, flow: Vec3, rho: f64) {
+        let normal = cell.facing.unit();
+        let through = v_dot(flow, normal);
+        let pressure = PRESSURE_SCALE * rho * v_len(flow).min(MAX_PRESSURE_SPEED);
+        let load = if cell.id.starts_with("simulated:") {
+            // SymmetricSailBlock has zero camber and a drag scalar of 1.75.
+            // Its two faces are equivalent. Edge-on flow exerts no force.
+            v_scale(normal, -SYMMETRIC_DRAG * pressure * through)
+        } else {
+            let across = v_sub(flow, v_scale(normal, through));
+            let lift = 0.35 * v_len(across);
+            self.lift = v_add(self.lift, v_scale(normal, pressure * lift));
+            // Retain the level-flight calibration. Profile drag also prevents
+            // camber from accelerating a climbing wing (0.35² < 4 * 1.6 * 0.04).
+            v_add(
+                v_scale(normal, pressure * (lift - 1.6 * through)),
+                v_scale(across, -0.04 * pressure),
+            )
+        };
+        self.force = v_add(self.force, load);
+        self.torque = v_add(self.torque, v_cross(arm, load));
+    }
+
+    fn integrate(
+        surfaces: &[(&BlockCell, Vec3)],
+        peak_speed: f64,
+        mass: &MassProperties,
+        mut velocity: Vec3,
+        mut omega: Vec3,
+        rho: f64,
+        dt: f64,
+    ) -> Self {
+        // Net power can hide an unstable roll mode: a heavy fuselage keeps
+        // descending while its light wingtips overshoot in opposite directions.
+        // Each sail contributes its own mass at the socket. Bound the fastest
+        // damping rate there and sample only the canvas at this finer interval.
+        let rate = SYMMETRIC_DRAG * PRESSURE_SCALE * rho * peak_speed.min(MAX_PRESSURE_SPEED)
+            / catalog::SAIL_MASS_KG;
+        let steps = (dt * rate / 0.7).ceil().clamp(1., 24.) as usize;
+        let fraction = 1. / steps as f64;
+        let h = dt * fraction;
+        let mut mean = Self::default();
+        for _ in 0..steps {
+            let mut loads = Self::default();
+            for &(cell, arm) in surfaces {
+                loads.add(cell, arm, v_add(velocity, v_cross(omega, arm)), rho);
+            }
+            loads.limit(mass, velocity, omega, h);
+            velocity = v_add(velocity, v_scale(loads.force, h / mass.total_mass));
+            omega = v_add(omega, v_scale(mass.angular_response(loads.torque), h));
+            mean.force = v_add(mean.force, v_scale(loads.force, fraction));
+            mean.torque = v_add(mean.torque, v_scale(loads.torque, fraction));
+            mean.lift = v_add(mean.lift, v_scale(loads.lift, fraction));
+        }
+        mean
+    }
+
+    fn limit(&mut self, mass: &MassProperties, velocity: Vec3, omega: Vec3, dt: f64) {
+        // The derivative of kinetic energy along this wrench reaches zero at
+        // -power / (F²/m + torque · I⁻¹ torque). Stop short of that point so
+        // one explicit tick cannot reverse a light wing through its own drag.
+        let loss = -v_dot(self.force, velocity) - v_dot(self.torque, omega);
+        let rate = v_dot(self.force, self.force) / mass.total_mass
+            + v_dot(self.torque, mass.angular_response(self.torque));
+        if dt * rate > 0.7 * loss && rate > 0. {
+            let scale = 0.7 * loss.max(0.) / (dt * rate);
+            self.force = v_scale(self.force, scale);
+            self.torque = v_scale(self.torque, scale);
+            self.lift = v_scale(self.lift, scale);
+        }
+    }
 }
 
 /// Evaluates propeller thrust, steam vents, sail wing lift, quadratic drag, and control torques.
@@ -111,6 +234,10 @@ pub(crate) fn step_driven(
     let rho = air_density(world_y);
     let vel_local = quat_rotate_inv(orientation, velocity_world);
     let speed = v_len(vel_local);
+    let up_local = quat_rotate_inv(orientation, [0., 1., 0.]);
+    let dt = blades.as_ref().map_or(0.05, |(_, dt)| *dt);
+    let mut surfaces = Vec::new();
+    let mut peak_speed_sq = 0_f64;
 
     let mut force_local = [0.0_f64; 3];
     let mut torque_local = [0.0_f64; 3];
@@ -119,17 +246,19 @@ pub(crate) fn step_driven(
     let mut propellers = 0_usize;
     let mut gyros = 0_usize;
     let mut helms = 0_usize;
-    let mut sail_count = 0_usize;
     let mut drag_area_total = 0.0_f64;
 
     for cell in blocks {
         let info = catalog::classify(&cell.id);
+        // Canvas drag is resolved at each sail. Bare frames remain hull area.
+        if info.role == BlockRole::Sail && cell.id != "create:sail_frame" {
+            continue;
+        }
         drag_area_total += info.drag_area;
         match info.role {
             BlockRole::Engine => engines += 1,
             BlockRole::GyroPropeller if net.drives.get(&cell.local) != Some(&0.0) => gyros += 1,
             BlockRole::Helm => helms += 1,
-            BlockRole::Sail => sail_count += 1,
             _ => {}
         }
     }
@@ -192,9 +321,11 @@ pub(crate) fn step_driven(
                     continue;
                 }
                 propellers += 1;
-                let mag = 5_200.0 * drive * (0.35 + 0.65 * rho);
+                // Pressure is sampled at the motor, including its height
+                // relative to the centre of mass when the craft banks.
+                let mag = 5_200.0 * drive * air_density(world_y + v_dot(up_local, r));
                 total_thrust_n += mag.abs();
-                let dir = cell.facing.unit();
+                let dir = propeller_axis(cell, up_local);
                 let f = v_scale(dir, mag);
                 force_local = v_add(force_local, f);
                 // Dampen off-center propeller torque by 75% so slightly asymmetric airships remain flyable.
@@ -213,10 +344,12 @@ pub(crate) fn step_driven(
                 force_local = v_add(force_local, f);
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.2));
             }
-            BlockRole::Sail => {
+            BlockRole::Sail if cell.id != "create:sail_frame" => {
                 // In a turn the outside wing moves faster than the hull centre.
                 // Measure airflow at this surface before limiting its authority.
                 let local_flow = v_add(vel_local, v_cross(omega_local, r));
+                peak_speed_sq = peak_speed_sq.max(v_dot(local_flow, local_flow));
+                surfaces.push((cell, r));
                 let fwd_speed = (-local_flow[2]).clamp(0., 24.);
                 if fwd_speed > 0.5 {
                     let lift_y = (-r[2] * f64::from(input.pitch) + r[0] * f64::from(input.roll))
@@ -225,8 +358,8 @@ pub(crate) fn step_driven(
                         * fwd_speed;
                     let rudder_x = r[2] * f64::from(input.yaw) * 32.0 * rho * fwd_speed;
                     let f = [
-                        rudder_x.clamp(-3_500.0, 3_500.0),
-                        lift_y.clamp(-4_500.0, 4_500.0),
+                        rudder_x.clamp(-3_500.0, 3_500.0) * cell.facing.unit()[0].abs(),
+                        lift_y.clamp(-4_500.0, 4_500.0) * cell.facing.unit()[1].abs(),
                         0.0,
                     ];
                     torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.35));
@@ -241,15 +374,22 @@ pub(crate) fn step_driven(
         *speeds = next_blades;
     }
 
-    // Sail wing lift: proportional to sail area * horizontal airspeed * (base camber + small pitch angle).
-    let horiz_speed = (vel_local[0] * vel_local[0] + vel_local[2] * vel_local[2]).sqrt();
-    let wing_lift_n = if sail_count > 0 && horiz_speed > 0.25 {
-        let aoa_factor = (0.35 - vel_local[1] / horiz_speed.max(1.0) * 1.6).clamp(-0.6, 1.4);
-        (sail_count as f64) * 55.0 * rho * horiz_speed * horiz_speed.min(18.0) * aoa_factor
-    } else {
-        0.0
-    };
-    force_local[1] += wing_lift_n;
+    let vertical_thrust_n = v_dot(force_local, up_local);
+    let mut wing_lift_n = 0.;
+    if !surfaces.is_empty() {
+        let sails = SailLoads::integrate(
+            &surfaces,
+            peak_speed_sq.sqrt(),
+            mass,
+            vel_local,
+            omega_local,
+            rho,
+            dt,
+        );
+        force_local = v_add(force_local, sails.force);
+        torque_local = v_add(torque_local, sails.torque);
+        wing_lift_n = v_dot(sails.lift, up_local);
+    }
 
     // Aerodynamic quadratic + linear drag scaled cleanly by ship frontal area.
     let eff_area = drag_area_total.sqrt() * 2.2;
@@ -263,8 +403,8 @@ pub(crate) fn step_driven(
         force_local = v_add(force_local, v_scale(vel_local, -mass.total_mass * 3.5));
     }
 
-    // Pilot control torques from gyroscopic propellers + helm + aerodynamic control surfaces.
-    let authority = 1.0 + (gyros as f64) * 0.7 + (helms as f64) * 0.35 + (sail_count as f64) * 0.08;
+    // Sail control torque already depends on speed, area and arm above.
+    let authority = 1.0 + (gyros as f64) * 0.7 + (helms as f64) * 0.35;
     let mut target = [
         f64::from(input.pitch) * 1.4 * authority,
         f64::from(input.yaw) * 1.6 * authority,
@@ -272,7 +412,6 @@ pub(crate) fn step_driven(
     ];
 
     // Upright righting spring + strong angular damping keeps vessels controllable without uncontrollable spin.
-    let up_local = quat_rotate_inv(orientation, [0.0, 1.0, 0.0]);
     let righting = v_cross([0.0, 1.0, 0.0], up_local);
     // Align body +Y back toward world +Y when pitch/roll aren't actively held.
     let righting_strength = if input.pitch.abs() < 0.05 && input.roll.abs() < 0.05 {
@@ -297,6 +436,7 @@ pub(crate) fn step_driven(
         force_world: quat_rotate(orientation, force_local),
         torque_local,
         total_thrust_n,
+        vertical_thrust_n,
         wing_lift_n,
         active_propellers: propellers,
     }
@@ -318,8 +458,9 @@ mod tests {
         ];
         let thrust = |blocks: &[BlockCell], throttle| {
             let mass = crate::mass::compute_mass_properties(blocks);
+            // Keep the propeller socket at sea level as the brake rig changes mass.
             step_aero(
-                64.,
+                64. + mass.center_of_mass[1] - 0.5,
                 [0.; 3],
                 crate::IDENTITY_QUAT,
                 [0.; 3],
@@ -423,7 +564,7 @@ mod tests {
     fn turning_changes_control_authority_at_the_sail_not_at_the_hull_centre() {
         let blocks = [
             BlockCell::new([0; 3], "minecraft:oak_planks", Facing::North),
-            BlockCell::new([4, 0, 0], "simulated:white_symmetric_sail", Facing::North),
+            BlockCell::new([4, 0, 0], "simulated:white_symmetric_sail", Facing::Up),
         ];
         let mass = crate::mass::compute_mass_properties(&blocks);
         let arm = 4.5 - mass.center_of_mass[0];
@@ -457,8 +598,8 @@ mod tests {
     fn symmetric_sail_control_surfaces_generate_pitch_and_roll_torque_at_airspeed() {
         let blocks = vec![
             BlockCell::new([0, 0, 0], "minecraft:oak_planks", Facing::North),
-            BlockCell::new([0, 0, 3], "simulated:white_symmetric_sail", Facing::North),
-            BlockCell::new([3, 0, 0], "simulated:white_symmetric_sail", Facing::North),
+            BlockCell::new([0, 0, 3], "simulated:white_symmetric_sail", Facing::Up),
+            BlockCell::new([3, 0, 0], "simulated:white_symmetric_sail", Facing::Up),
         ];
         let mass = crate::mass::compute_mass_properties(&blocks);
         let pitch_res = step_aero(
@@ -485,7 +626,245 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(pitch_res.torque_local[0] > 0.0 && pitch_res.wing_lift_n > 0.0);
+        assert!(pitch_res.torque_local[0] > 0.0 && pitch_res.wing_lift_n == 0.0);
         assert!(roll_res.torque_local[2] > 0.0);
+    }
+
+    fn flight(
+        blocks: &[BlockCell],
+        velocity: Vec3,
+        q: Quat,
+        omega: Vec3,
+        throttle: f32,
+    ) -> AeroResult {
+        step_aero(
+            64.,
+            velocity,
+            q,
+            omega,
+            &crate::mass::compute_mass_properties(blocks),
+            blocks,
+            PilotInput {
+                throttle,
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn symmetric_sails_only_resist_motion_through_their_plane_on_each_axis() {
+        for facing in [Facing::East, Facing::Up, Facing::North] {
+            let sail = BlockCell::new([0; 3], "simulated:red_symmetric_sail", facing);
+            let n = facing.unit();
+            let evaluate = |v| {
+                flight(
+                    std::slice::from_ref(&sail),
+                    v,
+                    crate::IDENTITY_QUAT,
+                    [0.; 3],
+                    0.,
+                )
+            };
+            let parallel = evaluate(v_cross(n, [5., 5., 5.]));
+            assert_eq!(parallel.force_world, [0.; 3]);
+            assert_eq!(parallel.wing_lift_n, 0.);
+            let forward = evaluate(v_scale(n, 3.));
+            let reverse = evaluate(v_scale(n, -3.));
+            assert!(v_dot(forward.force_world, n) < 0.);
+            assert_eq!(v_cross(forward.force_world, n), [0.; 3]);
+            assert_eq!(reverse.force_world, v_scale(forward.force_world, -1.));
+            assert_eq!(forward.wing_lift_n, 0.);
+        }
+    }
+
+    #[test]
+    fn bare_frames_do_not_generate_wing_lift_or_sail_steering() {
+        let blocks = [BlockCell::new([0; 3], "create:sail_frame", Facing::Up)];
+        let a = flight(&blocks, [0., 0., -8.], crate::IDENTITY_QUAT, [0.; 3], 0.);
+        assert_eq!(a.wing_lift_n, 0.);
+        assert_eq!(a.force_world[1], 0.);
+        assert!(a.force_world[2] > 0.);
+    }
+
+    #[test]
+    fn regular_sails_have_a_signed_lift_normal_and_a_centre_of_pressure() {
+        let run = |x, facing, q| {
+            let blocks = [
+                BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+                BlockCell::new([x, 0, 0], "create:white_sail", facing),
+            ];
+            flight(&blocks, [0., 0., -8.], q, [0.; 3], 0.)
+        };
+        let right = run(3, Facing::Up, crate::IDENTITY_QUAT);
+        let left = run(-3, Facing::Up, crate::IDENTITY_QUAT);
+        let down = run(3, Facing::Down, crate::IDENTITY_QUAT);
+        assert!(right.wing_lift_n > 0. && right.torque_local[2] > 0.);
+        assert_eq!(right.force_world, left.force_world);
+        assert_eq!(right.torque_local[2], -left.torque_local[2]);
+        assert_eq!(right.wing_lift_n, -down.wing_lift_n);
+        let fin = run(3, Facing::East, crate::IDENTITY_QUAT);
+        assert!(fin.force_world[0] > 0. && fin.wing_lift_n.abs() < 1e-8);
+        let inverted = run(
+            3,
+            Facing::Up,
+            crate::quat_from_euler(0., 0., std::f64::consts::PI),
+        );
+        assert!((inverted.wing_lift_n + right.wing_lift_n).abs() < 1e-8);
+    }
+
+    #[test]
+    fn control_surfaces_only_steer_in_their_plane_of_action_with_forward_flow() {
+        let steering = |id: &str, facing, speed: f64| {
+            let blocks = [
+                BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+                BlockCell::new([0, 0, 4], id, facing),
+            ];
+            let mass = crate::mass::compute_mass_properties(&blocks);
+            let response = |input| {
+                let loads = step_aero(
+                    64.,
+                    [0., 0., -speed],
+                    crate::IDENTITY_QUAT,
+                    [0.; 3],
+                    &mass,
+                    &blocks,
+                    input,
+                );
+                mass.angular_response(loads.torque_local)
+            };
+            v_sub(
+                response(PilotInput {
+                    pitch: 1.,
+                    yaw: 1.,
+                    ..Default::default()
+                }),
+                response(PilotInput::default()),
+            )
+        };
+        let id = "simulated:red_symmetric_sail";
+        let baseline = steering("create:sail_frame", Facing::Up, 10.);
+        let pitch = steering(id, Facing::Up, 10.);
+        let yaw = steering(id, Facing::West, 10.);
+        assert!(pitch[0] > baseline[0] && yaw[1] > baseline[1]);
+        assert_eq!(pitch[1], baseline[1]);
+        assert_eq!(yaw[0], baseline[0]);
+        assert_eq!(steering(id, Facing::North, 10.), baseline);
+        for speed in [-10., 0., 0.5] {
+            assert_eq!(steering(id, Facing::Up, speed), baseline);
+            assert_eq!(steering(id, Facing::East, speed), baseline);
+        }
+    }
+
+    #[test]
+    fn regular_sails_oppose_a_steep_climb_and_cushion_descent() {
+        let blocks = [
+            BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+            BlockCell::new([-1, 0, 0], "create:yellow_sail", Facing::Up),
+            BlockCell::new([1, 0, 0], "create:yellow_sail", Facing::Up),
+        ];
+        let force =
+            |dy| flight(&blocks, [0., dy, -10.], crate::IDENTITY_QUAT, [0.; 3], 0.).force_world[1];
+        assert!(force(-4.) > force(0.) && force(0.) > 0. && force(4.) < 0.);
+    }
+
+    #[test]
+    fn symmetric_tips_damp_roll_even_with_a_stationary_centre() {
+        let blocks =
+            [-4, 4].map(|x| BlockCell::new([x, 0, 0], "simulated:blue_symmetric_sail", Facing::Up));
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        for rate in [-2., 2.] {
+            let a = flight(&blocks, [0.; 3], crate::IDENTITY_QUAT, [0., 0., rate], 0.);
+            assert_eq!(a.force_world, [0.; 3]);
+            let roll = mass.angular_response(a.torque_local)[2];
+            assert!(
+                roll / rate < -3.2,
+                "sail drag should add to hull damping, got {roll}"
+            );
+        }
+    }
+
+    #[test]
+    fn pressure_is_sampled_at_each_rotor_in_world_space() {
+        let props = [-5, 5]
+            .map(|x| BlockCell::new([x, 0, 0], "aeronautics:wooden_propeller", Facing::North));
+        let q = crate::quat_from_euler(0., 0., std::f64::consts::FRAC_PI_2);
+        let banked = flight(&props, [0.; 3], q, [0.; 3], 1.);
+        let upright = flight(&props, [0.; 3], crate::IDENTITY_QUAT, [0.; 3], 1.);
+        let base = upright.total_thrust_n * 0.5;
+        assert_eq!(upright.torque_local[1], 0.);
+        assert!(
+            (banked.total_thrust_n - base * (air_density(59.) + air_density(69.))).abs() < 1e-8
+        );
+        assert!(
+            (banked.torque_local[1] - 1.25 * base * (air_density(69.) - air_density(59.))).abs()
+                < 1e-8
+        );
+    }
+
+    #[test]
+    fn sail_loads_cannot_add_energy_even_on_a_light_asymmetric_wing() {
+        let blocks = [
+            BlockCell::new([-6, 0, 2], "create:red_sail", Facing::Up),
+            BlockCell::new([1, 2, -4], "simulated:white_symmetric_sail", Facing::East),
+            BlockCell::new([3, -1, 1], "create:blue_sail", Facing::North),
+        ];
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        let omega = [2., -1., 0.2];
+        for dy in [-16., 0., 3., 12.] {
+            let velocity = [4., dy, -32.];
+            let mut loads = SailLoads::default();
+            for b in &blocks {
+                let r = v_sub(b.local.map(|v| f64::from(v) + 0.5), mass.center_of_mass);
+                loads.add(b, r, v_add(velocity, v_cross(omega, r)), 1.3);
+            }
+            let dt = 0.1;
+            loads.limit(&mass, velocity, omega, dt);
+            let energy =
+                |v, w| mass.total_mass * v_dot(v, v) + v_dot(w, mass.torque_for_acceleration(w));
+            let v = v_add(velocity, v_scale(loads.force, dt / mass.total_mass));
+            let w = v_add(omega, v_scale(mass.angular_response(loads.torque), dt));
+            assert!(energy(v, w) < energy(velocity, omega));
+        }
+    }
+
+    #[test]
+    fn a_smart_hinge_with_no_preferred_side_stays_neutral() {
+        for axis_x in [false, true] {
+            let mut vertical_pin = [0.; 3];
+            vertical_pin[if axis_x { 2 } else { 0 }] = 1.;
+            for up in [vertical_pin, [1e-15, -1., -1e-15]] {
+                for ceiling in [false, true] {
+                    assert_eq!(smart_tilt(up, axis_x, ceiling), crate::IDENTITY_QUAT);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn smart_propeller_compensates_one_axis_with_a_forty_five_degree_stop() {
+        let prop = |axis: &str, facing, pitch: f64, roll: f64, throttle| {
+            let mut rotor = BlockCell::new([0; 3], "aeronautics:smart_propeller", facing);
+            rotor.machine = Some(Box::new(crate::mass::Machine {
+                properties: vec![("axis".into(), axis.into())],
+                ..Default::default()
+            }));
+            let q = crate::quat_from_euler(0., pitch.to_radians(), roll.to_radians());
+            let a = flight(&[rotor], [0.; 3], q, [0.; 3], throttle);
+            v_scale(a.force_world, a.total_thrust_n.recip())
+        };
+        for (axis, pitch, roll) in [("x", 0., -30.), ("z", 30., 0.)] {
+            assert!((prop(axis, Facing::Up, pitch, roll, 1.)[1] - 1.).abs() < 1e-9);
+            assert!((prop(axis, Facing::Up, pitch, roll, -1.)[1] + 1.).abs() < 1e-9);
+            assert!(
+                (prop(axis, Facing::Up, roll, pitch, 1.)[1] - 30_f64.to_radians().cos()).abs()
+                    < 1e-9
+            );
+            assert!(
+                (prop(axis, Facing::Up, pitch * 2., roll * 2., 1.)[1] - 15_f64.to_radians().cos())
+                    .abs()
+                    < 1e-9
+            );
+            assert!((prop(axis, Facing::Down, pitch, roll, 1.)[1] + 0.5).abs() < 1e-9);
+        }
     }
 }

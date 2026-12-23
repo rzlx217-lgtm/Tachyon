@@ -2363,7 +2363,7 @@ impl Game<'_> {
                 let block_mat = vessel_mat * glam::Mat4::from_translation(offset);
                 if let Some(sid) = state_id {
                     let start = out.len();
-                    // Resolve both halves together so a missing partial falls back to
+                    // Resolve all moving parts together so a missing partial falls back to
                     // the complete stationary model. Use one pose and light sample.
                     let catalog = &self.pack.render.model_catalog;
                     let drive = vessel
@@ -2377,7 +2377,16 @@ impl Game<'_> {
                             .map(|base| (base, None))
                     } else {
                         mod_aeronautics::rotor_models(b).and_then(|(base, rotor)| {
-                            Some((catalog.standalone(base)?, Some(catalog.standalone(rotor)?)))
+                            let hinge = match mod_aeronautics::smart_hinge(b, vessel.orientation) {
+                                Some(tilt) => {
+                                    Some((catalog.standalone(mod_aeronautics::SMART_HINGE)?, tilt))
+                                }
+                                None => None,
+                            };
+                            Some((
+                                catalog.standalone(base)?,
+                                Some((catalog.standalone(rotor)?, hinge)),
+                            ))
                         })
                     };
                     let center = glam::Vec3::splat(0.5);
@@ -2400,7 +2409,26 @@ impl Game<'_> {
                         );
                         let pose = block_mat * around(rotation);
                         self.baked_model_vertices([active], pose, |_| light, true, |_| None, out);
-                        if let Some(rotor) = rotor {
+                        if let Some((rotor, hinge)) = rotor {
+                            let pose = if let Some((model, [w, x, y, z])) = hinge {
+                                // The pin tilts in hull space. Only the blades spin about
+                                // the resulting local Y axis, ten model units above centre.
+                                let tilt = glam::DQuat::from_xyzw(x, y, z, w).as_quat();
+                                let pivot =
+                                    block_mat * around(glam::Mat4::from_quat(tilt) * rotation);
+                                let lift = |dy| glam::Mat4::from_translation(glam::Vec3::Y * dy);
+                                self.baked_model_vertices(
+                                    [model],
+                                    pivot * lift(-1. / 16.),
+                                    |_| light,
+                                    true,
+                                    |_| None,
+                                    out,
+                                );
+                                pivot * lift(10. / 16.)
+                            } else {
+                                pose
+                            };
                             let angle = drive
                                 .map_or(vessel.propeller_angle, |r| r.rotation(partial as f32));
                             let spin = around(glam::Mat4::from_rotation_y(angle));

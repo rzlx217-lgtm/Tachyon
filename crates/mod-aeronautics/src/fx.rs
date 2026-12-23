@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use aeronautics_physics::math::v_len;
+use aeronautics_physics::math::{quat_rotate_inv, v_len, v_scale};
 use aeronautics_physics::{BlockRole, RigidContraption, catalog};
 use mod_api::{LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundSource};
 
@@ -35,6 +35,20 @@ pub(crate) fn tick_grab_fx(
         let opts = ParticleOptions::simple(key);
         level.send_particles(host, &opts, None, cm, [0.35, 0.35, 0.35], 0.01, 1);
     }
+}
+
+fn wash_origin(body: &RigidContraption, cell: &aeronautics_physics::BlockCell) -> Option<[f64; 3]> {
+    let rpm = body
+        .blade_rpm(cell.local)
+        .or_else(|| body.onboard.drives.get(&cell.local).copied())
+        .unwrap_or(body.engine_rpm);
+    if rpm.abs() <= 12. {
+        return None;
+    }
+    let up = quat_rotate_inv(body.orientation, [0., 1., 0.]);
+    let axis = aeronautics_physics::aero::propeller_axis(cell, up);
+    let wash = v_scale(axis, -0.85 * f64::from(rpm.signum()));
+    Some(body.local_to_world([0, 1, 2].map(|i| f64::from(cell.local[i]) + 0.5 + wash[i])))
 }
 
 /// Emits throttled flames, propeller wash, wheel dust, and ambient burner crackles.
@@ -93,23 +107,11 @@ pub(crate) fn tick_vessel_fx(
                     );
                 }
             }
-            BlockRole::Propeller | BlockRole::GyroPropeller
-                if body
-                    .blade_rpm(cell.local)
-                    .or_else(|| body.onboard.drives.get(&cell.local).copied())
-                    .unwrap_or(body.engine_rpm)
-                    .abs()
-                    > 12.0
-                    && prop_count < 4 =>
-            {
-                prop_count += 1;
-                if let Some(&cloud_key) = CLOUD.get() {
-                    let back = cell.facing.unit();
-                    let world = body.local_to_world([
-                        f64::from(cell.local[0]) + 0.5 - back[0] * 0.85,
-                        f64::from(cell.local[1]) + 0.5 - back[1] * 0.85,
-                        f64::from(cell.local[2]) + 0.5 - back[2] * 0.85,
-                    ]);
+            BlockRole::Propeller | BlockRole::GyroPropeller if prop_count < 4 => {
+                if let Some(&cloud_key) = CLOUD.get()
+                    && let Some(world) = wash_origin(body, cell)
+                {
+                    prop_count += 1;
                     if first_prop_world.is_none() {
                         first_prop_world = Some(world);
                     }
@@ -183,4 +185,21 @@ pub(crate) fn tick_vessel_fx(
             );
         }
     }
+}
+
+#[test]
+fn smart_wash_follows_the_hinge_and_coasting_blade_sign() {
+    use aeronautics_physics::{BlockCell, Facing, quat_from_euler};
+    let rotor = BlockCell::new([0; 3], "aeronautics:smart_propeller", Facing::Up);
+    let mut body = RigidContraption::from_blocks(1, [0.; 3], vec![rotor]);
+    body.orientation = quat_from_euler(0., 0.4, 0.);
+    body.onboard.drives.insert([0; 3], -64.);
+    for rpm in [32., -32.] {
+        body.blade_rpms = vec![([0; 3], rpm)];
+        let [x, y, z] = wash_origin(&body, &body.blocks[0]).unwrap();
+        assert!((x - 0.5).abs() < 1e-8 && (z - 0.5).abs() < 1e-8);
+        assert!((y - 0.5 + 0.85 * f64::from(rpm.signum())).abs() < 1e-8);
+    }
+    body.blade_rpms[0].1 = 0.;
+    assert!(wash_origin(&body, &body.blocks[0]).is_none());
 }

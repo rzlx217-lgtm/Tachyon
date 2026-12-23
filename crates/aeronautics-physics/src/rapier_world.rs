@@ -1085,7 +1085,10 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
             rb_handle: Some(rb_handle),
             colliders,
             weight_n,
-            lift_n: buoy.hot_air_lift_n + buoy.levitite_lift_n + aero.wing_lift_n,
+            lift_n: buoy.hot_air_lift_n
+                + buoy.levitite_lift_n
+                + aero.wing_lift_n
+                + aero.vertical_thrust_n,
             grounded_wheels: wheel_res.grounded_wheels,
             throttle: input.throttle,
             engine_rpm,
@@ -1721,6 +1724,115 @@ mod tests {
         ship.step(0.05, PilotInput::default(), |_| false);
         assert_eq!(ship.throttle, -0.75);
         assert!(ship.blade_rpm(prop).unwrap() < 0. && ship.velocity[0] < 0.);
+    }
+
+    #[test]
+    fn horizontal_symmetric_sails_slow_a_fall_and_settle_roll_on_a_heavy_hub() {
+        let drop = |facing| {
+            let mut ship = RigidContraption::from_blocks(
+                1,
+                [0., 180., 0.],
+                vec![
+                    BlockCell::new([0; 3], "minecraft:stone", Facing::North),
+                    BlockCell::new([-4, 0, 0], "simulated:white_symmetric_sail", facing),
+                    BlockCell::new([4, 0, 0], "simulated:white_symmetric_sail", facing),
+                ],
+            );
+            ship.angular_velocity[2] = 0.6;
+            for tick in 0..200 {
+                let state = ship.step(0.05, PilotInput::default(), |_| false);
+                assert_eq!(state.lift_ratio, 0.);
+                assert!(state.vertical_speed < 0. && state.speed_mps.is_finite());
+                if tick >= 180 {
+                    let roll = ship.angular_velocity[2];
+                    assert!(
+                        roll.abs() < 0.005,
+                        "{facing:?} tick {tick} still rolling at {roll}"
+                    );
+                }
+            }
+            ship.velocity[1]
+        };
+        let flat = drop(Facing::Up);
+        let edge = drop(Facing::East);
+        assert!(flat.abs() * 2. < edge.abs(), "flat {flat}, edge {edge}");
+    }
+
+    #[test]
+    fn a_powered_level_wing_climbs_while_the_same_symmetric_wing_sinks() {
+        for (id, climbs) in [
+            ("create:white_sail", true),
+            ("simulated:white_symmetric_sail", false),
+        ] {
+            let mut ship = RigidContraption::from_blocks(
+                1,
+                [0., 64., 0.],
+                vec![
+                    BlockCell::new([0; 3], "aeronautics:wooden_propeller", Facing::North),
+                    BlockCell::new([-3, 0, 0], id, Facing::Up),
+                    BlockCell::new([3, 0, 0], id, Facing::Up),
+                ],
+            );
+            ship.velocity[2] = -12.;
+            ship.angular_velocity[2] = 0.1;
+            for tick in 0..120 {
+                let state = ship.step(
+                    0.05,
+                    PilotInput {
+                        throttle: 1.,
+                        ..Default::default()
+                    },
+                    |_| false,
+                );
+                if climbs {
+                    assert!(state.lift_ratio > 1., "{id} tick {tick} {state:?}");
+                } else {
+                    assert!(state.lift_ratio.abs() < 1e-8, "{id} tick {tick} {state:?}");
+                }
+                if tick >= 100 {
+                    let roll = ship.angular_velocity[2];
+                    assert!(
+                        roll.abs() < 0.005,
+                        "{id} tick {tick} still rolling at {roll}"
+                    );
+                    assert_eq!(state.vertical_speed > 0., climbs, "{id} {state:?}");
+                }
+            }
+            assert_eq!(ship.position[1] > 64., climbs);
+        }
+    }
+
+    #[test]
+    fn lift_meter_tracks_actual_vertical_thrust_including_coast_and_reversal() {
+        for facing in [Facing::Up, Facing::Down, Facing::North] {
+            let mut ship = RigidContraption::from_blocks(
+                7,
+                [0., 63.5, 0.],
+                vec![BlockCell::new(
+                    [0; 3],
+                    "aeronautics:wooden_propeller",
+                    facing,
+                )],
+            );
+            for throttle in [1., 0., -1.] {
+                let altitude = ship.position[1] + 0.5;
+                let telemetry = ship.step(
+                    0.05,
+                    PilotInput {
+                        throttle,
+                        ..Default::default()
+                    },
+                    |_| false,
+                );
+                let rpm = f64::from(ship.blade_rpm([0; 3]).unwrap());
+                let expected =
+                    facing.unit()[1] * 5200. * (rpm / 64.) * crate::air_density(altitude);
+                assert!(
+                    (telemetry.lift_ratio * ship.mass.total_mass * GRAVITY - expected).abs() < 1e-7
+                );
+                assert_eq!(rpm < 0., throttle < 0.);
+            }
+        }
     }
 
     #[test]

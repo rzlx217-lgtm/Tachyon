@@ -382,6 +382,20 @@ fn imported_aeronautics_133_geometry() {
                     geometry.len() > base.len(),
                     "{block} {variant} missing blades"
                 );
+                if block == "smart_propeller" {
+                    let blade = if variant.contains("reversed=true") {
+                        "propeller_reversed"
+                    } else {
+                        "propeller"
+                    };
+                    let hinge = files.bake(&format!("{ns}:block/{block}/hinge"), turns);
+                    let blades = files.bake(&format!("{ns}:block/{block}/{blade}"), turns);
+                    assert_eq!(
+                        base.len() + hinge.len() + blades.len(),
+                        geometry.len(),
+                        "{variant} split rotor should draw every face once"
+                    );
+                }
                 let other = &variants[&variant.replace("reversed=true", "reversed=false")];
                 if variant.contains("reversed=true") {
                     let original = files.bake(other["model"].as_str().unwrap(), turns);
