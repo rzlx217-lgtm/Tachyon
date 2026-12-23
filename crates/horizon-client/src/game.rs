@@ -12,7 +12,7 @@ use resource_load::{Progress, launch_world, load_resources, named_scope, synchro
 /// The content tables the world plays with, as field-level borrows: the
 /// world's data packs' over the game's own. The `Game::items`/`recipes`/
 /// `stations` methods read the same tables, but taking `&self` blocks a
-/// `&mut self.â€¦` in the same scope; these expand to a match on the fields,
+/// `&mut self.…` in the same scope; these expand to a match on the fields,
 /// which borrows stay disjoint from.
 macro_rules! world_items {
     ($s:ident) => {
@@ -2163,7 +2163,7 @@ fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
 fn level_can_have_weather(sky_light: bool, has_ceiling: bool, is_end: bool) -> bool {
     sky_light && !has_ceiling && !is_end
 }
-/// `Camera.setRotation` (`rotationYXZ(Ï€ - yaw, -pitch, 0)`) for the player's
+/// `Camera.setRotation` (`rotationYXZ(π - yaw, -pitch, 0)`) for the player's
 /// view, turned round in third-person front view (`Camera.update`).
 fn camera_rotation(
     camera_type: horizon_client::camera::CameraType,
@@ -2197,12 +2197,8 @@ impl Game<'_> {
         let fx = pos.x - f64::from(bx);
         let fy = pos.y - f64::from(by);
         let fz = pos.z - f64::from(bz);
-        let near_boundary = fx < 0.25
-            || fx > 0.75
-            || fy < 0.25
-            || fy > 0.75
-            || fz < 0.25
-            || fz > 0.75;
+        let near_boundary =
+            fx < 0.25 || fx > 0.75 || fy < 0.25 || fy > 0.75 || fz < 0.25 || fz > 0.75;
         if center == 0 || near_boundary {
             for [dx, dy, dz] in [
                 [1, 0, 0],
@@ -2261,7 +2257,11 @@ impl Game<'_> {
             if !vessel_mat.is_finite() {
                 continue;
             }
-            let fallback_state = self.pack.assets.registry.default_state("minecraft:oak_planks");
+            let fallback_state = self
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:oak_planks");
             let mut states = std::collections::HashMap::new();
             let mut block_lights = std::collections::HashMap::new();
             for b in vessel.blocks.iter() {
@@ -2282,29 +2282,32 @@ impl Game<'_> {
                 let light = horizon_client::block_entity_render::vertex_light(packed_light);
                 let registry = &self.pack.assets.registry;
                 let captured = b.state.as_deref().and_then(|text| {
-                    *states.entry(text).or_insert_with(|| self.block_state_id(text))
+                    *states
+                        .entry(text)
+                        .or_insert_with(|| self.block_state_id(text))
                 });
-                let state_id = captured.or_else(|| registry
-                    .default_state(&b.block_id)
-                    .and_then(|def_id| {
-                        let mut st = registry.state(def_id)?.clone();
-                        if let Some(v) = st.properties.get_mut("facing") {
-                            *v = b.facing.as_str().to_owned();
-                            registry.id(&st).or(Some(def_id))
-                        } else if let Some(v) = st.properties.get_mut("axis") {
-                            *v = match b.facing {
-                                mod_aeronautics::solid::Facing::East
-                                | mod_aeronautics::solid::Facing::West => "x",
-                                mod_aeronautics::solid::Facing::Up
-                                | mod_aeronautics::solid::Facing::Down => "y",
-                                _ => "z",
+                let state_id = captured
+                    .or_else(|| {
+                        registry.default_state(&b.block_id).and_then(|def_id| {
+                            let mut st = registry.state(def_id)?.clone();
+                            if let Some(v) = st.properties.get_mut("facing") {
+                                *v = b.facing.as_str().to_owned();
+                                registry.id(&st).or(Some(def_id))
+                            } else if let Some(v) = st.properties.get_mut("axis") {
+                                *v = match b.facing {
+                                    mod_aeronautics::solid::Facing::East
+                                    | mod_aeronautics::solid::Facing::West => "x",
+                                    mod_aeronautics::solid::Facing::Up
+                                    | mod_aeronautics::solid::Facing::Down => "y",
+                                    _ => "z",
+                                }
+                                .to_owned();
+                                registry.id(&st).or(Some(def_id))
+                            } else {
+                                Some(def_id)
                             }
-                            .to_owned();
-                            registry.id(&st).or(Some(def_id))
-                        } else {
-                            Some(def_id)
-                        }
-                    }))
+                        })
+                    })
                     .or(fallback_state);
                 let offset = glam::Vec3::new(
                     b.local[0] as f32 - com[0] as f32,
@@ -2457,12 +2460,16 @@ impl Game<'_> {
         let forward = pick_view_vector(self.yaw, self.pitch);
         if let Some(point) = self.touch_aim
             && self.camera_type == horizon_client::camera::CameraType::FirstPerson
-            && let Some(size) = self.renderer.as_ref().map(|r| [r.config.width, r.config.height])
+            && let Some(size) = self
+                .renderer
+                .as_ref()
+                .map(|r| [r.config.width, r.config.height])
         {
             let fov = self.locator_camera.map_or(70.0, |c| f64::from(c.3));
             let up = view_vector(self.yaw, self.pitch - 90.0);
             let aspect = f64::from(size[0]) / f64::from(size[1].max(1));
-            let dir = horizon_client::tachyon_touch::screen_direction(forward, up, point, aspect, fov);
+            let dir =
+                horizon_client::tachyon_touch::screen_direction(forward, up, point, aspect, fov);
             return Some((self.eye_position()?, dir));
         }
         Some((self.eye_position()?, forward))
@@ -6342,7 +6349,7 @@ impl Game<'_> {
             // ProjectileUtil.getEntityHitResult: the mob the player rides
             // shares its root vehicle and is never the hit, nor is the
             // camera entity the pick starts from. EntitySelector.CAN_BE_PICKED
-            // is isPickable â€” `!isRemoved`, not alive: a health-0 fake player
+            // is isPickable — `!isRemoved`, not alive: a health-0 fake player
             // still answers a click.
             if m.removed || Some(m.id) == self.riding || Some(m.id) == self.remote_camera_id() {
                 continue;
@@ -7211,7 +7218,7 @@ impl Game<'_> {
             if self.dimension_type().water_evaporates && content.is_water() {
                 self.evaporation_smoke([emptied.x, emptied.y, emptied.z]);
             }
-            // `BucketItem.emptyContents` uses `playSound(player, â€¦)`: the
+            // `BucketItem.emptyContents` uses `playSound(player, …)`: the
             // actor's client already played the empty / evaporate sound from
             // its DryLevel prediction (#4684).
             self.keep_guest_bucket_sounds(sound);
@@ -7426,7 +7433,7 @@ impl Game<'_> {
     }
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle
     /// (`riding`): a mob, one of `object_target`'s kinds (boat, cart, armour
-    /// stand, item frame, painting) or a tracked special â€” the same chain
+    /// stand, item frame, painting) or a tracked special — the same chain
     /// `guest_target_box` resolves a guest's vehicle through.
     fn riding_box(&self) -> Option<Aabb> {
         let id = self.riding?;
@@ -9235,8 +9242,8 @@ impl Game<'_> {
                 (_, false) => KeyAction::Press,
                 (_, true) => KeyAction::Repeat,
             };
-            let last_owner = key_event.state != ElementState::Released
-                || !self.physical_keys.contains(&key);
+            let last_owner =
+                key_event.state != ElementState::Released || !self.physical_keys.contains(&key);
             if last_owner && self.debug_key(key, action) {
                 return;
             }
@@ -9372,7 +9379,7 @@ impl Game<'_> {
             return;
         }
         // ScreenEvent.KeyPressed.Pre: the open screen hears of the key before
-        // it acts on it, and a cancelled press goes no further â€” no focus
+        // it acts on it, and a cancelled press goes no further — no focus
         // move, no Escape-close, no inventory or hotbar key, no typing by the
         // key itself. It fires after the window's own
         // shortcuts (fullscreen, screenshot, the debug keys, the narrator) so
@@ -9485,7 +9492,7 @@ impl Game<'_> {
             }
             // ScreenEvent.MouseButtonPressed.Pre / MouseButtonReleased.Pre:
             // the open screen hears of the press before anything reads it, and
-            // a cancelled one goes no further â€” no hotbar key, no slot, no
+            // a cancelled one goes no further — no hotbar key, no slot, no
             // button, no sort, no drag. First in the event, so none of the
             // arms below (which hold the container hotkey and the sort and
             // header buttons too) see it. A click the pad or the keyboard's
@@ -9666,7 +9673,7 @@ impl Game<'_> {
                     let d = scaled(raw_y) as f32;
                     // ScreenEvent.MouseScrolled.Pre: the open screen hears of
                     // the wheel before anything scrolls, and a cancelled turn
-                    // scrolls nothing â€” no bundle, no list, slider or
+                    // scrolls nothing — no bundle, no list, slider or
                     // scrollbar. The hotbar below reads the wheel only while
                     // playing, which the gate excludes. A wheel the pad or the
                     // keyboard's focus made up is not the mouse: it fires
@@ -11443,9 +11450,7 @@ pub(in crate::game) fn bootstrap_mods(
 ) -> Result<()> {
     crate::entry::runtime_environment::capture_client_if_unset();
     native_hooks::install_block_contact_hooks();
-    options
-        .mods
-        .capture_code_switches(&settings.mods.disabled);
+    options.mods.capture_code_switches(&settings.mods.disabled);
     options.mods.select(game_dir, &settings.mods.enabled);
     static PROCESS_BOOTSTRAPPED: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);

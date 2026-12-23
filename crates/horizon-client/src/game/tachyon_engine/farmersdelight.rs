@@ -452,6 +452,9 @@ impl Game<'_> {
                         self.give_or_drop(ItemStack::new("farmersdelight:rotten_tomato", 1));
                     }
                     self.fd_sound(pos, "farmersdelight:block.tomatoes.pick_tomatoes");
+                    if block == HANGING {
+                        self.trigger_default_block_use(pos);
+                    }
                 }
                 return true;
             }
@@ -565,6 +568,9 @@ impl Game<'_> {
             self.tachyon_spend_held(1);
         }
         if change.wear {
+            if block == "farmersdelight:cutting_board" {
+                self.trigger("farmersdelight:use_cutting_board", |_, _| true);
+            }
             self.damage_held(1);
         }
         for Stack(id, n) in change.output {

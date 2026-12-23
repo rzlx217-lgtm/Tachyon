@@ -54,7 +54,11 @@ impl Game<'_> {
                 KeyCode::ShiftLeft,
             )
         });
-        self.click_inventory(right);
+        // Match inventory_press for native menu buttons, including the pot book.
+        // Slot clicks still use the normal inventory transfer path.
+        if !self.native_screen_press(right) {
+            self.click_inventory(right);
+        }
         if let Some(held) = held {
             horizon_client_input::modifiers::restore(
                 &mut self.modifiers,

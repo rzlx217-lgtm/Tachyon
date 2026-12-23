@@ -124,6 +124,13 @@ def declare_item(name, info):
     if name.endswith("_knife"):
         material = name.split("_")[0]
         item["template"] = MC+("stone" if material == "flint" else material)+"_sword"
+        # DiggerItem uses one point per block. A sword template alone would
+        # wear twice as fast and apply cobweb speeds to the wrong blocks.
+        speed = {"flint": 4, "iron": 6, "golden": 12, "diamond": 8, "netherite": 9}
+        components[MC+"tool"] = dict(rules=[dict(blocks="#"+FD+"mineable/knife",
+                                                  speed=speed[material], correct_for_drops=True)],
+                                     damage_per_block=1, can_destroy_blocks_in_creative=False)
+        components[MC+"weapon"] = dict(item_damage_per_attack=1)
         # KnifeItem.createAttributes uses the tier's bonus +0.5 and speed -2.
         damage = {"flint": 1.5, "iron": 2.5, "golden": 0.5, "diamond": 3.5, "netherite": 4.5}
         components[MC+"attribute_modifiers"] = [
@@ -201,6 +208,8 @@ def declare_block(name, state):
         components[MC+"max_damage"] = 250
         components[MC+"damage"] = 0
         components[MC+"enchantable"] = dict(value=14)
+        components[MC+"tool"] = dict(rules=[], damage_per_block=1)
+        components[MC+"weapon"] = dict(item_damage_per_attack=1)
         components[MC+"attribute_modifiers"] = [
             dict(type=MC+"attack_"+attr, id=ns+"base_attack_"+attr, amount=n,
                  operation="add_value", slot="mainhand")
@@ -505,6 +514,17 @@ def build(jar):
                 files[path] = model
             else:
                 files[path] = jar.read(path)
+        elif path.startswith(DATA+"advancement/"):
+            advancement = read(jar, path)
+            # 26.3 indexes RecipeUnlockedTrigger by the plural recipes field.
+            # The predicate reader already accepts the original block conditions.
+            for criterion in advancement["criteria"].values():
+                if criterion["trigger"] == MC+"recipe_unlocked":
+                    conditions = criterion["conditions"]
+                    conditions["recipes"] = conditions.pop("recipe")
+            if path == DATA+"advancement/main/root.json":
+                advancement["display"]["background"] = MC+"block/bricks"
+            files[path] = advancement
         elif path.startswith(DATA+"recipe/"):
             r = read(jar, path)
             if r["type"] in (FD+"cooking", FD+"cutting"):

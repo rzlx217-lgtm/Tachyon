@@ -642,3 +642,54 @@ fn cooking_advancements_cover_all_meals() {
         }
     }
 }
+
+#[test]
+fn skillet_attack_uses_charge_before_reset() {
+    assert_eq!(
+        skillet_hit(0.8, 0.75),
+        ("farmersdelight:item.skillet.attack.weak", 0.8, 0.9)
+    );
+    let (sound, volume, pitch) = skillet_hit(0.81, 0.5);
+    assert_eq!(
+        (sound, volume, pitch),
+        ("farmersdelight:item.skillet.attack.strong", 1.0, 1.0)
+    );
+}
+
+#[test]
+fn advancement_catalog_preserves_recipe_rewards_and_main_tree() {
+    let overlay: serde_json::Value = serde_json::from_str(include_str!("overlay.json")).unwrap();
+    let patches = overlay["patches"].as_object().unwrap();
+    let main = "data/farmersdelight/advancement/main/";
+    let count = overlay["copy"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v.as_str().unwrap().starts_with(main))
+        .count();
+    assert_eq!(
+        count + patches.keys().filter(|k| k.starts_with(main)).count(),
+        21
+    );
+    let mut rewards = std::collections::BTreeSet::new();
+    for (path, entry) in patches {
+        if !path.starts_with("data/farmersdelight/advancement/recipes/") {
+            continue;
+        }
+        let recipe = entry["rewards"]["recipes"][0].as_str().unwrap();
+        let unlocked = entry["criteria"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|c| c["trigger"] == "minecraft:recipe_unlocked")
+            .unwrap();
+        assert_eq!(unlocked["conditions"]["recipes"], recipe);
+        assert!(rewards.insert(recipe));
+    }
+    assert_eq!(rewards.len(), 197);
+    assert!(
+        recipe_ids()
+            .iter()
+            .all(|key| rewards.contains(key.as_str()))
+    );
+}

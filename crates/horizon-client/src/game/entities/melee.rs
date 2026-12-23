@@ -237,6 +237,10 @@ impl Game<'_> {
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
         let ((amount, scale, crit, magic), admitted) =
             self.melee_damage_with_admission(&target_kind, true, Some(self.mobs[index].id));
+        let skillet_charge = self
+            .held()
+            .filter(|s| &*s.item == "farmersdelight:skillet")
+            .and_then(|_| self.attack_strength_scale_at(0.0));
         // Player.onAttack: the hit starts the attack strength again, hurt or not.
         self.attack_ticks = 0;
         if !admitted {
@@ -265,6 +269,11 @@ impl Game<'_> {
             self.native_kill_event(index);
         }
         if landed {
+            if let Some(charge) = skillet_charge {
+                let (sound, volume, pitch) =
+                    mod_farmers_delight::skillet_hit(charge, self.world.random.next_float());
+                self.audio.play(sound, from, volume, pitch);
+            }
             let victim = self.mob_entity(&self.mobs[index]);
             self.player_hit(
                 &victim,
@@ -487,7 +496,8 @@ impl Game<'_> {
             && let Some(player) = self.player.as_ref()
         {
             let from = [player.position.x, player.position.y, player.position.z];
-            let factor = mod_farmers_delight::backstab(level, from, center, view_vector(yaw, pitch));
+            let factor =
+                mod_farmers_delight::backstab(level, from, center, view_vector(yaw, pitch));
             if factor > 1.0 {
                 amount *= factor;
                 self.audio

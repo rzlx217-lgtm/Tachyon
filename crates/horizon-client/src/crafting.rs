@@ -2664,7 +2664,7 @@ mod tests {
     }
 
     /// NeoForge's shapes keep their children, and matching a concrete
-    /// stack asks each child its own way â€” any for compound, all for
+    /// stack asks each child its own way — any for compound, all for
     /// intersection, base-but-not-subtracted for difference. A mod's own
     /// kind among the children answers through its hook the same way
     /// (proven on a staged build).
@@ -2711,7 +2711,7 @@ mod tests {
         );
         let items = Items::for_tests(tags);
         let json = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        // Compound (`CompoundIngredient`): any child matching is enough â€”
+        // Compound (`CompoundIngredient`): any child matching is enough —
         // the union of their items, a tag beside an item gives both.
         let union = Ingredient::parse(
             &json(r##"{"neoforge:ingredient_type":"neoforge:compound","children":["#minecraft:planks","minecraft:stone"]}"##),
@@ -2728,7 +2728,7 @@ mod tests {
                 "minecraft:stone"
             ]
         );
-        // Intersection: every child must match â€” only the items all name.
+        // Intersection: every child must match — only the items all name.
         let both = Ingredient::parse(
             &json(r##"{"type":"neoforge:intersection","children":["#minecraft:planks","minecraft:oak_planks"]}"##),
             &items)

@@ -34,7 +34,10 @@ impl Game<'_> {
     /// Whether `stack` shears as shears do (`ability`), vanilla's answer being that the item
     /// is the shears.
     pub(in crate::game) fn stack_shears(&self, stack: &ItemStack, ability: &str) -> bool {
-        self.stack_can_perform(stack, ability, &*stack.item == "minecraft:shears")
+        // KnifeItem grants SHEARS_CARVE but not SHEARS_HARVEST.
+        let carve = ability == ability::SHEARS_CARVE
+            && mod_farmers_delight::tool(&stack.item) == Some("knife");
+        self.stack_can_perform(stack, ability, carve || &*stack.item == "minecraft:shears")
     }
 
     /// Whether the held stack shears a mob (`shears_harvest`): shears, or a stack whose

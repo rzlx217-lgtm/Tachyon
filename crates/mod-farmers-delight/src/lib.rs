@@ -200,6 +200,19 @@ pub fn vanilla_soup(item: &str) -> Option<(i32, Option<(u32, f32)>)> {
     }
 }
 
+/// The skillet's hit sound uses the un-interpolated charge before attack reset.
+pub fn skillet_hit(charge: f32, random: f32) -> (&'static str, f32, f32) {
+    if charge > 0.8 {
+        (
+            "farmersdelight:item.skillet.attack.strong",
+            1.0,
+            0.9 + random * 0.2,
+        )
+    } else {
+        ("farmersdelight:item.skillet.attack.weak", 0.8, 0.9)
+    }
+}
+
 /// Wall-clock recipe times are rounded down to whole seconds before the skillet bonus.
 pub fn skillet_ticks(campfire: u32, fire_aspect: u32) -> u32 {
     let time = if campfire == 0 { 600 } else { campfire };

@@ -1,7 +1,8 @@
-name: Farmerâ€™s Delight for Tachyon Windows
+name: Farmer’s Delight for Tachyon Windows
 on:
   push:
     branches: [port/farmers-delight-1.3.4]
+    paths-ignore: ['docs/**']
   workflow_dispatch:
 permissions:
   contents: read
