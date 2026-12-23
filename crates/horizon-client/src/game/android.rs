@@ -247,6 +247,11 @@ enum Role {
         held: Option<MouseButton>,
         bedrock: Option<bool>,
     },
+    /// This finger can become a camera swipe before LONG_PRESS, never a mine.
+    Assembler {
+        target: mod_aeronautics::assembler::Target,
+        held: bool,
+    },
     /// Moving the menu's pointer; `held` once a long press pressed the button.
     Pointer { move_only: bool, held: bool },
     /// On the hotbar, over `slot`.
@@ -733,6 +738,7 @@ impl AndroidGame {
             }
         });
         if let App::Ready(game) = &mut self.app {
+            game.end_touch_assembler();
             game.set_touch_aim(None);
             game.cancel_touch_input();
             game.cancel_zalith_input();
@@ -951,6 +957,24 @@ impl AndroidGame {
             let on_control = with_overlay(|o| o.starling.control_at_point(point)).unwrap_or(false);
             if !on_control && (self.hotbar_slot(at).is_some() || self.on_minimap(at)) {
                 return false;
+            }
+            if !on_control {
+                let aim = with_overlay(|o| !o.starling.crosshair())
+                    .unwrap_or(false)
+                    .then_some(point);
+                if let Some(role) = self.assembler_contact(aim) {
+                    self.contacts.insert(
+                        finger.id,
+                        Contact {
+                            role,
+                            start: at,
+                            at,
+                            since: Instant::now(),
+                            moved: false,
+                        },
+                    );
+                    return true;
+                }
             }
         }
         let projectile = match &self.app {
@@ -1453,6 +1477,30 @@ impl AndroidGame {
         }
     }
 
+    fn assembler_contact(&mut self, aim: Option<[f32; 2]>) -> Option<Role> {
+        if self
+            .contacts
+            .values()
+            .any(|c| matches!(c.role, Role::Assembler { .. }))
+        {
+            return None;
+        }
+        let App::Ready(game) = &mut self.app else {
+            return None;
+        };
+        if game.assembler_pull.is_some() {
+            return None;
+        }
+        let saved = game.touch_aim;
+        game.set_touch_aim(aim);
+        let target = game.assembler_target();
+        game.set_touch_aim(saved);
+        Some(Role::Assembler {
+            target: target?,
+            held: false,
+        })
+    }
+
     /// Long presses: the menu pointer's button, the hotbar's drop and a gesture's hold.
     fn timers(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
         let mut hold = false;
@@ -1472,6 +1520,14 @@ impl AndroidGame {
                 } if !*held => {
                     *held = true;
                     hold = true;
+                }
+                Role::Assembler { target, held } if !*held => {
+                    if let App::Ready(game) = &mut self.app
+                        && game.begin_touch_assembler(*target)
+                    {
+                        *held = true;
+                        jni::vibrate(12);
+                    }
                 }
                 Role::Hotbar { dropped, .. } if !*dropped => {
                     *dropped = true;
@@ -2051,6 +2107,12 @@ impl AndroidGame {
                         },
                     },
                 };
+                let role = if matches!(role, Role::Look { .. }) && !self.on_minimap(at) {
+                    self.assembler_contact((bedrock == Some(true)).then_some(point))
+                        .unwrap_or(role)
+                } else {
+                    role
+                };
                 if matches!(
                     role,
                     Role::Pointer {
@@ -2122,6 +2184,31 @@ impl AndroidGame {
                 }
                 let delta = (at.0 - last.0, at.1 - last.1);
                 let moved = contact.moved;
+                if let Role::Assembler { target, held } = &mut contact.role {
+                    // The first motion may arrive before the next timer tick.
+                    if *held || now - contact.since >= LONG_PRESS {
+                        if let App::Ready(game) = &mut self.app {
+                            if !*held {
+                                if !game.begin_touch_assembler(*target) {
+                                    return;
+                                }
+                                *held = true;
+                                jni::vibrate(12);
+                            }
+                            game.drag_assembler(delta.0, delta.1, 56. * self.dp, true);
+                            game.last_input = now;
+                        }
+                        return;
+                    }
+                    if !moved {
+                        return;
+                    }
+                    contact.role = Role::Look {
+                        gestures: false,
+                        held: None,
+                        bedrock: None,
+                    };
+                }
                 match &mut contact.role {
                     Role::Look { bedrock, held, .. } => {
                         if let App::Ready(game) = &mut self.app {
@@ -2156,7 +2243,7 @@ impl AndroidGame {
                             self.select_slot(over);
                         }
                     }
-                    Role::Control => {}
+                    Role::Control | Role::Assembler { .. } => {}
                 }
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
@@ -2189,6 +2276,18 @@ impl AndroidGame {
                 let cancelled = finger.phase == TouchPhase::Cancelled;
                 let quick = !contact.moved && !cancelled && now - contact.since <= LONG_PRESS;
                 match contact.role {
+                    Role::Assembler { held: true, .. } => {
+                        if let App::Ready(game) = &mut self.app {
+                            // Some phones coalesce the last movement into the lift event.
+                            game.drag_assembler(
+                                at.0 - contact.at.0,
+                                at.1 - contact.at.1,
+                                56. * self.dp,
+                                true,
+                            );
+                            game.end_touch_assembler();
+                        }
+                    }
                     Role::Pointer {
                         move_only: false,
                         held,

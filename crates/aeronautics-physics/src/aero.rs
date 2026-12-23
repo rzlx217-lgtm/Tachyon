@@ -92,6 +92,16 @@ pub fn smart_tilt(up_local: Vec3, axis_x: bool, ceiling: bool) -> Quat {
     }
 }
 
+/// A nose-mounted hinge compensates pitch in the plane of its shaft.
+/// Project gravity onto the local horizontal direction to keep thrust level.
+pub fn smart_mount_tilt(up: Vec3, facing: crate::Facing, axis_x: bool) -> Quat {
+    use crate::Facing;
+    if matches!(facing, Facing::Up | Facing::Down) {
+        return smart_tilt(up, axis_x, facing == Facing::Down);
+    }
+    smart_tilt(up, matches!(facing, Facing::East | Facing::West), false)
+}
+
 /// Blade direction before applying the signed rotation rate, also used for wash.
 pub fn propeller_axis(cell: &BlockCell, up_local: Vec3) -> Vec3 {
     let axis = cell.facing.unit();
@@ -99,10 +109,7 @@ pub fn propeller_axis(cell: &BlockCell, up_local: Vec3) -> Vec3 {
         return axis;
     }
     let axis_x = cell.machine.as_deref().and_then(|m| m.get("axis")) == Some("x");
-    quat_rotate(
-        smart_tilt(up_local, axis_x, cell.facing == crate::Facing::Down),
-        axis,
-    )
+    quat_rotate(smart_mount_tilt(up_local, cell.facing, axis_x), axis)
 }
 
 const PRESSURE_SCALE: f64 = 55.;
@@ -837,6 +844,17 @@ mod tests {
                     assert_eq!(smart_tilt(up, axis_x, ceiling), crate::IDENTITY_QUAT);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn nose_rotor_tracks_the_horizon_without_turning_into_vertical_lift() {
+        for face in [Facing::North, Facing::East, Facing::West, Facing::South] {
+            let rotor = BlockCell::new([0; 3], "aeronautics:smart_propeller", face);
+            assert_eq!(propeller_axis(&rotor, [0., 1., 0.]), face.unit());
+            let up = v_add([0., 0.8, 0.], v_scale(face.unit(), 0.6));
+            let axis = propeller_axis(&rotor, up);
+            assert!(v_dot(axis, up).abs() < 1e-8 && v_dot(axis, face.unit()) > 0.79);
         }
     }
 

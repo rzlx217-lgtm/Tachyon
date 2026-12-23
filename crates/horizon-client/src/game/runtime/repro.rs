@@ -1302,8 +1302,7 @@ impl Game<'_> {
                 true
             }
             TraceKind::Motion { x, y } => {
-                self.mouse.on_move(0.0, 0.0, x, y, true, true);
-                self.last_input = Instant::now();
+                self.captured_motion(x, y);
                 true
             }
             TraceKind::Pad { button, action } => {
@@ -1321,6 +1320,7 @@ impl Game<'_> {
         self.keys.clear();
         self.physical_keys.clear();
         self.physical_buttons.clear();
+        self.assembler_pull = None;
         self.left = false;
         self.right = false;
         self.modifiers = winit::keyboard::ModifiersState::empty();

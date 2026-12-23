@@ -1542,6 +1542,7 @@ struct Game<'a> {
     /// The Bedrock-style controls' touched point (a share of the screen):
     /// targeting goes through it instead of the crosshair, in first person.
     touch_aim: Option<[f32; 2]>,
+    assembler_pull: Option<aeronautics_controls::HeldAssembler>,
     native_camera_frame: Option<mod_api::Camera>,
     /// The yaw and pitch a native mod's camera drew the last frame from (`native_camera_pose`),
     /// none when it drew from vanilla's.
@@ -2281,15 +2282,10 @@ impl Game<'_> {
         self.mark_entity(out.len(), "minecraft:block_display");
         for vessel in vessels {
             let com = vessel.center_of_mass;
-            // Subtle per-vessel offset prevents coplanar Z-fighting against flush ground chunks or other vessels.
-            let jitter_x = ((vessel.id % 5) as f64 - 2.0) * 0.00025;
-            let jitter_y = 0.0014 + ((vessel.id % 3) as f64) * 0.0002;
-            let jitter_z = (((vessel.id / 5) % 5) as f64 - 2.0) * 0.00025;
-            let cm_world = glam::DVec3::new(
-                vessel.position[0] + com[0] + jitter_x,
-                vessel.position[1] + com[1] + jitter_y,
-                vessel.position[2] + com[2] + jitter_z,
-            );
+            let cm_world = glam::DVec3::from_array(mod_aeronautics::solid::render_origin(
+                vessel.id,
+                vessel.position,
+            )) + glam::DVec3::from_array(com);
             let q_d = glam::DQuat::from_xyzw(
                 vessel.orientation[1],
                 vessel.orientation[2],
@@ -2363,6 +2359,21 @@ impl Game<'_> {
                 let block_mat = vessel_mat * glam::Mat4::from_translation(offset);
                 if let Some(sid) = state_id {
                     let start = out.len();
+                    if b.block_id == mod_aeronautics::assembler::ID
+                        && self.draw_assembler(
+                            mod_aeronautics::assembler::Target {
+                                vessel_id: vessel.id,
+                                pos: b.local,
+                            },
+                            sid,
+                            block_mat,
+                            light,
+                            out,
+                        )
+                    {
+                        self.lit_entity(start..out.len());
+                        continue;
+                    }
                     // Resolve all moving parts together so a missing partial falls back to
                     // the complete stationary model. Use one pose and light sample.
                     let catalog = &self.pack.render.model_catalog;
@@ -5899,6 +5910,9 @@ impl Game<'_> {
         self.mark_entity(out.len(), "minecraft:evoker_fangs");
         self.lit(&mut out, |g, o| g.fangs_geometry(camera, alpha, o));
         self.block_item_display_geometry(camera, alpha, &mut out);
+        let handles = out.len();
+        self.assembler_geometry(camera, &mut out);
+        self.lit_block_entity(handles..out.len());
         self.aeronautics_vessel_geometry(camera, alpha, &mut out);
         laps.lap("eg_players");
         let mut see_through = std::mem::take(&mut self.see_through_vertices);
@@ -9326,6 +9340,7 @@ impl Game<'_> {
             self.modifiers = winit::keyboard::ModifiersState::empty();
             self.physical_keys.clear();
             self.physical_buttons.clear();
+            self.assembler_pull = None;
             self.drag_button = None;
         }
         if let WindowEvent::ModifiersChanged(m) = &event {
@@ -10157,6 +10172,9 @@ impl Game<'_> {
                             let input = horizon_client::keybinds::mouse_name(button);
                             if self.key_mapping_canceled(Some(input.as_str()), pressed) {
                                 self.physical_buttons.remove(&button);
+                                return Ok(());
+                            }
+                            if self.assembler_mouse(button, pressed) {
                                 return Ok(());
                             }
                             self.extras_mouse(button, pressed);
@@ -11295,6 +11313,7 @@ impl<'a> Game<'a> {
             waypoints: Default::default(),
             locator_camera: None,
             touch_aim: None,
+            assembler_pull: None,
             native_camera_frame: None,
             posed_rotation: None,
             post_effects: Vec::new(),

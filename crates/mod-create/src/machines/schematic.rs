@@ -320,7 +320,7 @@ fn deploy(host: &mut dyn Host, uuid: u128, pos: Pos, face: [i32; 3]) {
 
 /// Where a deploying click puts the schematic: above a block's top, against its side, in a
 /// replaceable block itself (`SchematicToolBase.updateTargetPos`).
-fn picked_for_deploy(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
+pub(super) fn picked_for_deploy(host: &dyn Host, pos: Pos, face: [i32; 3]) -> Pos {
     let replaceable = REPLACEABLE.binary_search(&host.block(pos).as_str()).is_ok();
     if replaceable {
         pos
@@ -691,7 +691,7 @@ fn print(host: &mut dyn Host, uuid: u128) {
 /// Each player's last message, so a change is sent once.
 static SENT: Mutex<BTreeMap<u128, String>> = Mutex::new(BTreeMap::new());
 
-fn view_message(host: &dyn Host, uuid: u128) -> String {
+fn view_message(host: &dyn Host, uuid: u128) -> crate::compat::serde_json::Value {
     let held = host.held_stack(uuid);
     let holo = held.as_ref().and_then(data_of).map(|d| {
         let data = match lock(&PENDING).get(&uuid) {
@@ -713,7 +713,7 @@ fn view_message(host: &dyn Host, uuid: u128) -> String {
     } else {
         None
     };
-    json!({ "holo": holo, "sel": selection }).to_string()
+    json!({ "holo": holo, "sel": selection })
 }
 
 impl Hooks for Schematics {
@@ -848,13 +848,24 @@ impl Hooks for Schematics {
         let Some(player) = host.acting_player() else {
             return;
         };
-        let message = view_message(&*host, player.uuid);
-        let mut sent = lock(&SENT);
-        if sent.get(&player.uuid).is_some_and(|last| *last == message) {
+        let mut message = view_message(&*host, player.uuid);
+        let key = message.to_string();
+        if lock(&SENT).get(&player.uuid) == Some(&key) {
             return;
         }
-        sent.insert(player.uuid, message.clone());
-        drop(sent);
-        let _ = host.net_send_to_player(player.uuid, CHANNEL, message.as_bytes());
+        super::schematic_view::attach_preview(host, &mut message);
+        let payload = message.to_string();
+        // Keep the outline even for an unusually large palette.
+        let bytes = if payload.len() < 1_040_000 {
+            payload.as_bytes()
+        } else {
+            key.as_bytes()
+        };
+        if host.net_send_to_player(player.uuid, CHANNEL, bytes).is_ok() {
+            lock(&SENT).insert(player.uuid, key);
+        }
     }
 }
+
+#[cfg(test)]
+mod tests;

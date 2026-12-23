@@ -47,6 +47,8 @@ pub(crate) enum VesselInteraction {
         vessel_id: u64,
         block_index: usize,
     },
+    Lever,
+    Steer,
     TogglePilot {
         vessel_id: u64,
         seat: Pos,
@@ -212,13 +214,13 @@ pub(crate) fn classify_hit(
             block_index: hit.block_index,
         });
     }
-    if hit.block_id == "simulated:physics_assembler"
-        || (sneaking
-            && (held_id == "simulated:creative_physics_staff" || held_id == "create:wrench"))
-    {
+    if sneaking && (held_id == "simulated:creative_physics_staff" || held_id == "create:wrench") {
         return Some(VesselInteraction::Disassemble {
             vessel_id: hit.vessel_id,
         });
+    }
+    if hit.block_id == crate::assembler::ID && held_id != "simulated:creative_physics_staff" {
+        return Some(VesselInteraction::Lever);
     }
     if held_id == "simulated:creative_physics_staff" {
         return Some(VesselInteraction::GrabToggle {
@@ -270,10 +272,9 @@ pub(crate) fn classify_hit(
                 kind: VALUE_STEERING_LIMIT,
             });
         }
-        return Some(VesselInteraction::TogglePilot {
-            vessel_id: hit.vessel_id,
-            seat: hit.local,
-        });
+        // Holding Use steers from the existing seat. Consume the click so it
+        // cannot board the wheel or activate a world block behind it.
+        return Some(VesselInteraction::Steer);
     }
     if hit.block_id == "offroad:wheel_mount" {
         return Some(VesselInteraction::OpenValueBox {
@@ -383,7 +384,7 @@ mod tests {
         );
         assert_eq!(
             classify_hit(&hit, "", false),
-            Some(VesselInteraction::Disassemble { vessel_id: 9 })
+            Some(VesselInteraction::Lever)
         );
     }
 
@@ -428,6 +429,10 @@ mod tests {
             raycast_vessel_blocks(&[(3, &body)], from_back, back_dir, 6.0).expect("must hit back");
         assert_eq!(back_hit.local, [0, 0, 1]);
         assert_eq!(back_hit.block_id, "simulated:steering_wheel");
+        assert_eq!(
+            classify_hit(&back_hit, "", false),
+            Some(VesselInteraction::Steer)
+        );
         assert!(matches!(
             classify_hit(&back_hit, "simulated:creative_physics_staff", false),
             Some(VesselInteraction::GrabToggle { vessel_id: 3, .. })

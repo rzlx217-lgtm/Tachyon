@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "14";
+pub const VERSION: &str = "15";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -212,6 +212,7 @@ fn aeronautics_specs() -> Vec<BlockSpec<'static>> {
             false,
             vec![
                 PropDef::Enum("axis", AXIS_XZ, "z"),
+                PropDef::Bool("side", "false"),
                 PropDef::Bool("ceiling", "false"),
                 PropDef::Bool("reversed", "false"),
             ],
@@ -1363,8 +1364,8 @@ fn normalize_all_models_in_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Reuse the imported model's joint, texture slots and lever geometry. The normal
-/// block keeps its upright lever. Only the vessel renderer selects this model.
+/// Keep complete models for inventories and fallback. The live renderer draws
+/// the detached base and the imported handle around their common pivot.
 fn active_assembler(dir: &Path) -> Result<(), String> {
     let Some(mut model) = read_json(&model_path(
         dir,
@@ -1386,6 +1387,14 @@ fn active_assembler(dir: &Path) -> Result<(), String> {
     if tilted {
         write_json(
             &model_path(dir, "simulated", "block/physics_assembler/tachyon_active"),
+            &model,
+        )?;
+        model["elements"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|part| part["name"] != "tachyon:block/physics_assembler/lever");
+        write_json(
+            &model_path(dir, "simulated", "block/physics_assembler/tachyon_base"),
             &model,
         )?;
     }
@@ -1680,11 +1689,42 @@ fn levitite_blend(dir: &Path) -> Result<(), String> {
     write_json(&path, &model)
 }
 
+/// Extend the installed vertical models without changing the eight original poses.
+/// A side mount uses the shaft axis and its negative end (ceiling) as a signed face.
+fn smart_side_mounts(dir: &Path) -> Result<(), String> {
+    let path = dir.join("assets/aeronautics/blockstates/smart_propeller.json");
+    let Some(mut doc) = read_json(&path) else {
+        return Ok(());
+    };
+    let Some(variants) = doc["variants"].as_object_mut() else {
+        return Ok(());
+    };
+    for (key, variant) in std::mem::take(variants) {
+        if key.contains("side=true") {
+            continue;
+        }
+        let base = key.trim_end_matches(",side=false");
+        let y = match (base.contains("axis=x"), base.contains("ceiling=true")) {
+            (true, false) => 90,
+            (true, true) => 270,
+            (false, false) => 180,
+            (false, true) => 0,
+        };
+        variants.insert(
+            format!("{base},side=true"),
+            json!({"model":variant["model"],"x":90,"y":y}),
+        );
+        variants.insert(format!("{base},side=false"), variant);
+    }
+    write_json(&path, &doc)
+}
+
 fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
     restore_obj_models(mod_id, dir)?;
 
     match mod_id {
         "aeronautics" => {
+            smart_side_mounts(dir)?;
             levitite_blend(dir)?;
             block_item(dir, mod_id, "levitite_blend", "block/levitite_blend")?;
             let z = [0.0; 3];
@@ -2391,6 +2431,10 @@ mod tests {
             let idle = idle["elements"].as_array().unwrap();
             let active = active["elements"].as_array().unwrap();
             assert_eq!((idle.len(), active.len()), (3, 3));
+            assert_eq!(
+                read_json(&model("tachyon_base")).unwrap()["elements"],
+                json!([idle[0]])
+            );
             assert_eq!(idle[0], active[0]);
             for i in 1..=2 {
                 assert!(idle[i].get("rotation").is_none());

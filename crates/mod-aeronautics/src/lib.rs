@@ -1,5 +1,6 @@
 //! Create Aeronautics (`aeronautics`, `simulated`, `offroad`) Horizon native runtime for Tachyon.
 
+pub mod assembler;
 mod attachment;
 mod entity_collision;
 mod fx;
@@ -47,7 +48,7 @@ pub fn is_nameplate(id: &str) -> bool {
 pub use ui::{nameplate_pad_click, nameplate_typing};
 
 fn pilot_station(id: &str) -> bool {
-    aeronautics_physics::is_seat(id) || id == "simulated:steering_wheel"
+    aeronautics_physics::is_seat(id)
 }
 
 /// Static registration record matching `tachyon/content/tachyon_aeronautics/horizon-mod.toml`.

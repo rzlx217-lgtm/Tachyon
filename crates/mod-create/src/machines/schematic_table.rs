@@ -59,7 +59,7 @@ pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&uuid)
         .cloned();
-    let Some((dimension, pos)) =
+    let Some((_, pos)) =
         target.filter(|(d, pos)| d == host.dimension() && host.block(*pos) == TABLE)
     else {
         host.tell(
@@ -68,70 +68,10 @@ pub fn write(host: &mut dyn Host, uuid: u128, name: &str) {
         );
         return;
     };
-    let reply = |host: &mut dyn Host, line: String| {
-        host.tell(uuid, crate::compat::Text::literal(line));
-    };
-    let Some(player) = host.acting_player() else {
-        return;
-    };
-    let near = (0..3)
-        .map(|i| (player.position[i] - f64::from(pos[i])).powi(2))
-        .sum::<f64>()
-        < 12.0 * 12.0;
-    if !near {
-        reply(host, "That Schematic Table is too far away".to_owned());
-        return;
+    let reply = upload(host, uuid, pos, name, false);
+    if !reply.is_empty() {
+        host.tell(uuid, crate::compat::Text::literal(reply));
     }
-    let Some(entity) = host.mod_block_entity(pos) else {
-        return;
-    };
-    let mut slots = entity.items.clone();
-    slots.resize(SLOTS, None);
-    let accepts = slots[INPUT]
-        .as_ref()
-        .is_some_and(|s| matches!(&*s.item, EMPTY | QUILL | SCHEMATIC));
-    if !accepts {
-        reply(
-            host,
-            "Put an Empty Schematic in the first slot of the table".to_owned(),
-        );
-        return;
-    }
-    if slots[OUTPUT].is_some() {
-        reply(
-            host,
-            "Take the Schematic out of the second slot first".to_owned(),
-        );
-        return;
-    }
-    let names = files::list(&*host);
-    let file = match pick(&names, name) {
-        Ok(file) => file,
-        Err(error) => {
-            reply(host, error);
-            return;
-        }
-    };
-    match items::new_schematic(&*host, &file, &player.name) {
-        Ok(stack) => {
-            host.change_mod_block_entity(pos, &mut |e| {
-                e.items.resize(SLOTS, None);
-                e.items[INPUT] = None;
-                e.items[OUTPUT] = Some(stack.clone());
-            });
-            host.block_entity_sync(pos);
-            host.play_sound(
-                "minecraft:entity.item.pickup",
-                util::centre(pos),
-                4,
-                0.5,
-                1.0,
-            );
-            reply(host, format!("Upload Finished! {file}"));
-        }
-        Err(error) => reply(host, format!("Schematic failed to Load: {error}")),
-    }
-    let _ = dimension;
 }
 
 /// `/schematic give`: a written Schematic of a file of the folder into the player's inventory.
@@ -247,13 +187,40 @@ pub(super) fn screen_view(
     })
 }
 
+/// Recheck both slots inside the edit. One upload consumes just one sheet.
+fn write_one(
+    slots: &mut [Option<crate::compat::ItemStack>],
+    expected: &Option<crate::compat::ItemStack>,
+    output: crate::compat::ItemStack,
+) -> bool {
+    if slots[INPUT] != *expected || slots[OUTPUT].is_some() {
+        return false;
+    }
+    let Some(input) = slots[INPUT].as_mut().filter(|s| s.count > 0) else {
+        return false;
+    };
+    input.count -= 1;
+    if input.count == 0 {
+        slots[INPUT] = None;
+    }
+    slots[OUTPUT] = Some(output);
+    true
+}
+
 /// The screen's upload button (`ClientSchematicLoader.startNewUpload`), done at once: the file onto the input, the written
 /// Schematic into the output. The message is what the player is told.
 pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name: &str) -> String {
+    upload(host, uuid, pos, name, true)
+}
+
+fn upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name: &str, exact: bool) -> String {
     if host.block(pos) != TABLE {
         return "That Schematic Table is gone".to_owned();
     }
-    let Some(player) = host.acting_player().filter(|p| p.uuid == uuid) else {
+    let Some(player) = host
+        .acting_player()
+        .filter(|p| p.uuid == uuid && p.game_mode != util::SPECTATOR)
+    else {
         return String::new();
     };
     let near = (0..3)
@@ -278,17 +245,27 @@ pub(super) fn screen_upload(host: &mut dyn Host, uuid: u128, pos: [i32; 3], name
         return "Take the Schematic out of the second slot first".to_owned();
     }
     let names = files::list(&*host);
-    let file = match pick(&names, name) {
-        Ok(file) => file,
-        Err(error) => return error,
+    let file = if exact {
+        let Some(file) = names.into_iter().find(|n| n == name) else {
+            return String::new();
+        };
+        file
+    } else {
+        match pick(&names, name) {
+            Ok(file) => file,
+            Err(error) => return error,
+        }
     };
     match items::new_schematic(&*host, &file, &player.name) {
         Ok(stack) => {
-            host.change_mod_block_entity(pos, &mut |e| {
+            let mut written = false;
+            if !host.change_mod_block_entity(pos, &mut |e| {
                 e.items.resize(SLOTS, None);
-                e.items[INPUT] = None;
-                e.items[OUTPUT] = Some(stack.clone());
-            });
+                written = write_one(&mut e.items, &slots[INPUT], stack.clone());
+            }) || !written
+            {
+                return String::new();
+            }
             host.block_entity_sync(pos);
             host.play_sound(
                 "minecraft:entity.item.pickup",

@@ -248,11 +248,31 @@ struct Around {
     creative: bool,
 }
 
-static AROUND: Mutex<Option<HashMap<Pos, Around>>> = Mutex::new(None);
-/// The printer of each cannon (`SchematicPrinter`), loaded from its Schematic.
-static PRINTERS: Mutex<Option<HashMap<Pos, Printer>>> = Mutex::new(None);
+// LevelRef also distinguishes a reopened save and runtime dimensions.
+type CannonKey = (mod_api::LevelRef, Pos);
+static AROUND: Mutex<Option<HashMap<CannonKey, Around>>> = Mutex::new(None);
+/// A direct slot swap can replace a plan without an intervening empty tick.
+static PRINTERS: Mutex<Option<HashMap<CannonKey, (items::Data, Printer)>>> = Mutex::new(None);
+
+fn resume_plan(
+    cannon: &mut Cannon,
+    cached: Option<(items::Data, Printer)>,
+    current: Option<&items::Data>,
+) -> Option<Printer> {
+    let (old, printer) = cached?;
+    if Some(&old) == current {
+        return Some(printer);
+    }
+    cannon.blocks_placed = 0;
+    cannon.blocks_to_place = 0;
+    cannon.missing_item = None;
+    cannon.position_not_loaded = false;
+    cannon.printer_cooldown = 0;
+    cannon.stop();
+    None
+}
 /// The cannon each player right-clicked last, for the commands.
-static TARGETS: Mutex<Option<HashMap<u128, Pos>>> = Mutex::new(None);
+static TARGETS: Mutex<Option<HashMap<u128, CannonKey>>> = Mutex::new(None);
 
 /// `findInventories`.
 fn look_around(host: &mut dyn Host, pos: Pos) -> Around {
@@ -477,6 +497,15 @@ impl Hooks for Cannons {
         if &*event.stack.item != ID {
             return;
         }
+        if let Some(level) = host.level(host.dimension()) {
+            let key = (level, event.pos);
+            if let Some(cache) = lock(&PRINTERS).as_mut() {
+                cache.remove(&key);
+            }
+            if let Some(cache) = lock(&AROUND).as_mut() {
+                cache.remove(&key);
+            }
+        }
         let Some(player) = host.acting_player() else {
             return;
         };
@@ -496,6 +525,10 @@ impl Hooks for Cannons {
             return;
         }
         let pos = event.pos;
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let key = (level, pos);
         let now = util::game_time(&*host);
         let mut cannon = read_cannon(&event.entity.nbt, pos);
         let mut slots = event.entity.items.clone();
@@ -505,7 +538,7 @@ impl Hooks for Cannons {
         // `findInventories`, every `NEIGHBOUR_CHECKING` ticks while not stopped.
         let mut around = lock(&AROUND)
             .get_or_insert_with(HashMap::new)
-            .get(&pos)
+            .get(&key)
             .cloned()
             .unwrap_or_default();
         if around.checked == 0
@@ -515,13 +548,15 @@ impl Hooks for Cannons {
             around = look_around(host, pos);
             lock(&AROUND)
                 .get_or_insert_with(HashMap::new)
-                .insert(pos, around.clone());
+                .insert(key, around.clone());
         }
         cannon.has_creative_crate = around.creative;
 
-        let mut printer = lock(&PRINTERS)
+        let plan = slots[BLUEPRINT].as_ref().and_then(items::data_of);
+        let cached = lock(&PRINTERS)
             .get_or_insert_with(HashMap::new)
-            .remove(&pos);
+            .remove(&key);
+        let mut printer = resume_plan(&mut cannon, cached, plan.as_ref());
         let mut effects: Vec<Effect> = Vec::new();
         let previous = printer.as_ref().map(Printer::target);
 
@@ -576,10 +611,10 @@ impl Hooks for Cannons {
         }
 
         let target = printer.as_ref().map(Printer::target);
-        if let Some(printer) = printer {
+        if let (Some(printer), Some(plan)) = (printer, plan) {
             lock(&PRINTERS)
                 .get_or_insert_with(HashMap::new)
-                .insert(pos, printer);
+                .insert(key, (plan, printer));
         }
         let mut changed = store(event.entity, write_cannon(&cannon, target, previous));
         if slots != slots_before {
@@ -697,9 +732,11 @@ impl Hooks for Cannons {
         if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
-        lock(&TARGETS)
-            .get_or_insert_with(HashMap::new)
-            .insert(player.uuid, event.pos);
+        if let Some(level) = host.level(host.dimension()) {
+            lock(&TARGETS)
+                .get_or_insert_with(HashMap::new)
+                .insert(player.uuid, (level, event.pos));
+        }
         Flow::Continue
     }
 
@@ -719,9 +756,11 @@ impl Hooks for Cannons {
         if !util::first_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        lock(&TARGETS)
-            .get_or_insert_with(HashMap::new)
-            .insert(player.uuid, pos);
+        if let Some(level) = host.level(host.dimension()) {
+            lock(&TARGETS)
+                .get_or_insert_with(HashMap::new)
+                .insert(player.uuid, (level, pos));
+        }
         let Some(entity) = host.mod_block_entity(pos) else {
             return Flow::Cancel;
         };
@@ -830,7 +869,9 @@ fn command(host: &mut dyn Host, uuid: u128, rest: &str) {
         .get_or_insert_with(HashMap::new)
         .get(&uuid)
         .copied();
-    let Some(pos) = target.filter(|pos| host.block(*pos) == ID) else {
+    let Some((_, pos)) = target.filter(|(level, pos)| {
+        Some(*level) == host.level(host.dimension()) && host.block(*pos) == ID
+    }) else {
         say(host, uuid, "Right-click a Schematicannon first");
         return;
     };
@@ -1032,7 +1073,60 @@ pub(super) fn screen_act(
         Action::Replace(mode) => cannon.replace_mode = (*mode).clamp(0, 3),
         Action::SkipMissing(on) => cannon.skip_missing = *on,
         Action::ReplaceBlockEntities(on) => cannon.replace_block_entities = *on,
-        Action::Upload(_) => return,
+        Action::Close | Action::Upload(_) => return,
     }
     apply(host, pos, &cannon);
+}
+
+#[cfg(test)]
+pub(super) fn check_print(host: &mut dyn Host, stack: ItemStack, anchor: Pos) {
+    let mut slots = vec![Some(stack), None, None, None, None];
+    let around = Around {
+        creative: true,
+        ..Default::default()
+    };
+    let mut live = Live {
+        host,
+        items: &mut slots,
+        around: &around,
+    };
+    let mut cannon = Cannon::new([0, 64, 0]);
+    cannon.has_creative_crate = true;
+    let mut printer = None;
+    cannon.tick_loader(&mut printer, &mut live);
+    assert_eq!(cannon.status, "ready");
+    assert_eq!(printer.as_ref().unwrap().anchor, anchor);
+    let plan = live.slot_data(BLUEPRINT).unwrap();
+    let mut moved = plan.clone();
+    moved.anchor[0] += 1;
+    let mut swapped = cannon.clone();
+    swapped.blocks_placed = 3;
+    assert!(
+        resume_plan(
+            &mut swapped,
+            Some((plan.clone(), printer.clone().unwrap())),
+            Some(&moved)
+        )
+        .is_none()
+    );
+    assert_eq!((swapped.blocks_placed, swapped.blocks_to_place), (0, 0));
+    printer = resume_plan(
+        &mut cannon,
+        Some((plan.clone(), printer.take().unwrap())),
+        Some(&plan),
+    );
+    assert!(printer.is_some());
+    cannon.play();
+    let mut landed = Vec::new();
+    for tick in 0..200 {
+        cannon.tick_printer(&mut printer, &mut live, tick);
+        landed.extend(cannon.landed(tick));
+    }
+    let rotor = landed
+        .iter()
+        .find(|f| f.state.name == "aeronautics:smart_propeller")
+        .unwrap();
+    assert_eq!(rotor.target, [anchor[0], anchor[1], anchor[2] + 1]);
+    assert_eq!(rotor.state.get("axis"), Some("x"));
+    assert!(!rotor.state.flag("ceiling"));
 }

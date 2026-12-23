@@ -1,4 +1,4 @@
-//! What a player brings into a game folder from elsewhere: a world, a
+//! What a player brings into a game folder from elsewhere: a schematic, a world, a
 //! resource pack, a Horizon mod, or a Java mod's jar, whose content (blocks,
 //! items, recipes, loot, worldgen, textures) Horizon's own porting tool
 //! carries over (`horizon_port_pack::check`, as Horizon's launcher installs a
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Imported {
     pub what: Kind,
-    /// The world's, pack's or mod's name.
+    /// The name of the imported content.
     pub name: String,
     /// One line for the player: what came in, and what did not.
     pub note: String,
@@ -23,6 +23,7 @@ pub struct Imported {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     World,
+    Schematic,
     ResourcePack,
     Mod,
 }
@@ -53,6 +54,14 @@ pub fn import(
             "That is a Bedrock Edition file: Tachyon plays Java Edition worlds, packs and mods."
                 .into(),
         ),
+        "nbt" => {
+            let name = horizon_client::tachyon_native_mods::import_schematic(file, &stem, home)?;
+            Ok(Imported {
+                what: Kind::Schematic,
+                note: format!("Schematic Table · {name}"),
+                name,
+            })
+        }
         "jar" => java_mod(file, home, report),
         "hmod" => horizon_mod(file, &stem, home),
         "mrpack" => Err("That is a Modrinth modpack: import its mods' jars one by one.".into()),

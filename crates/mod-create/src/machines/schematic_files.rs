@@ -9,7 +9,7 @@
 //!   file is in `<instance folder>/schematics/`, which the client and the integrated server share, and
 //!   nothing is uploaded: a Schematic names a file and whoever reads it reads that folder (on a
 //!   dedicated server, the server's own `schematics/` beside its `server.properties`).
-//! - No size limits (`CSchematics.maxTotalSchematicSize`...) and no deletion of the oldest.
+//! - Imported structures share the Quill volume limit. Reading is limited to 512 MiB before and after gzip.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -42,6 +42,7 @@ pub fn safe_name(file: &str) -> bool {
         && file.ends_with(".nbt")
         && !file.starts_with('.')
         && !file.contains(['/', '\\', ':', '\0'])
+        && !file.chars().any(char::is_control)
         && !file.contains("..")
 }
 
@@ -53,7 +54,7 @@ pub fn list(host: &dyn Host) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".nbt"))
+        .filter(|name| safe_name(name))
         .collect();
     names.sort_by_key(|name| name.to_lowercase());
     names
@@ -112,17 +113,83 @@ pub fn tag_of(nbt: &Nbt) -> Tag {
 /// same file again and again.
 static CACHE: Mutex<Option<HashMap<PathBuf, (SystemTime, u64, Arc<Template>)>>> = Mutex::new(None);
 
-fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    // `NbtIo.readCompressed` wants gzip; a file that isn't compressed reads as it is.
-    if bytes.len() > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
-        let mut out = Vec::new();
-        flate2::read::GzDecoder::new(bytes)
-            .take(512 * 1024 * 1024)
-            .read_to_end(&mut out)
-            .map_err(|e| format!("not a gzip file: {e}"))?;
-        return Ok(out);
+const MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+fn read_structure(path: &Path) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Schematic exceeds 512 MiB".into());
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
+}
+
+/// Use the same parser for the launcher's file picker and the in-game table.
+fn decode_structure(bytes: &[u8]) -> Result<Template, String> {
+    let mut uncompressed = Vec::new();
+    let raw = if bytes.starts_with(&[0x1f, 0x8b]) {
+        flate2::read::GzDecoder::new(bytes)
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut uncompressed)
+            .map_err(|e| e.to_string())?;
+        if uncompressed.len() as u64 > MAX_BYTES {
+            return Err("Schematic exceeds 512 MiB".into());
+        }
+        uncompressed.as_slice()
+    } else {
+        bytes
+    };
+    let (_, root) = schematic_nbt::read(raw)?;
+    let template = Template::from_nbt(&root)?;
+    let size = template.size;
+    let volume = size
+        .into_iter()
+        .try_fold(1i64, |n, d| n.checked_mul(i64::from(d)));
+    if size.iter().any(|&n| n <= 0)
+        || volume.is_none_or(|v| v > super::schematic_world::MAX_VOLUME)
+        || template
+            .blocks
+            .iter()
+            .any(|block| (0..3).any(|i| !(0..size[i]).contains(&block.pos[i])))
+    {
+        return Err(format!("Invalid schematic bounds {size:?}"));
+    }
+    Ok(template)
+}
+
+/// Android gives the launcher a cache path separate from the display name.
+/// Keep the original NBT (including extra tags) and never replace a local build.
+pub fn import_schematic(source: &Path, stem: &str, home: &Path) -> Result<String, String> {
+    if !safe_name(&format!("{stem}.nbt")) {
+        return Err(format!("Invalid schematic name {stem}"));
+    }
+    let bytes = read_structure(source)?;
+    decode_structure(&bytes)?;
+    let dir = home.join("schematics");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for index in 1u64.. {
+        let name = if index == 1 {
+            format!("{stem}.nbt")
+        } else {
+            format!("{stem} ({index}).nbt")
+        };
+        let path = dir.join(&name);
+        let mut dest = match std::fs::File::create_new(&path) {
+            Ok(dest) => dest,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Err(e) = dest.write_all(&bytes).and_then(|()| dest.flush()) {
+            drop(dest);
+            let _ = std::fs::remove_file(path);
+            return Err(e.to_string());
+        }
+        return Ok(name);
+    }
+    unreachable!()
 }
 
 /// `SchematicItem.loadSchematic`: reads `file` from the folder. An error says what is wrong.
@@ -148,9 +215,7 @@ fn load_path(host: &dyn Host, path: &Path) -> Result<Arc<Template>, String> {
     {
         return Ok(template.clone());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("can't read the file: {e}"))?;
-    let (_, root) = schematic_nbt::read(&gunzip(&bytes)?)?;
-    let mut template = Template::from_nbt(&root)?;
+    let mut template = decode_structure(&read_structure(path)?)?;
     upgrade(host, &mut template);
     let template = Arc::new(template);
     CACHE
@@ -195,6 +260,14 @@ pub fn save(
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&raw).map_err(|e| e.to_string())?;
     let bytes = gz.finish().map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(&file), bytes).map_err(|e| format!("can't write {file}: {e}"))?;
+    let path = dir.join(&file);
+    std::fs::write(&path, bytes).map_err(|e| format!("can't write {file}: {e}"))?;
+    if let Some(cache) = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_mut()
+    {
+        cache.remove(&path);
+    }
     Ok(file)
 }

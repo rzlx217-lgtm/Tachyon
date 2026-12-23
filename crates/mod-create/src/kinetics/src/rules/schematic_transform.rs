@@ -338,6 +338,11 @@ fn mirror_state(state: &State, mirror: Mirror) -> State {
 
 /// What `StructureTemplate.placeInWorld` does to a state: `mirror`, then `rotate`.
 pub fn transform_state(state: &State, mirror: Mirror, rotation: Rotation) -> State {
+    if let Some(prop) = crate::rules::contraption::transform_smart_propeller(state, |face| {
+        crate::Dir::from_normal(transform_pos(face.normal(), mirror, rotation)).unwrap()
+    }) {
+        return prop;
+    }
     rotate_state(&mirror_state(state, mirror), rotation)
 }
 
@@ -519,6 +524,22 @@ mod tests {
 
     fn s(text: &str) -> State {
         State::parse(text)
+    }
+
+    #[test]
+    fn mirrored_nose_rotors_point_out_of_the_printed_hull() {
+        let rotor = s("aeronautics:smart_propeller[axis=z,ceiling=true,reversed=true,side=true]");
+        for mirror in [Mirror::None, Mirror::LeftRight, Mirror::FrontBack] {
+            for i in 0..4 {
+                let rotation = Rotation::from_quarters(i);
+                let out = transform_state(&rotor, mirror, rotation);
+                let face =
+                    crate::Dir::from_normal(transform_pos([0, 0, -1], mirror, rotation)).unwrap();
+                assert_eq!(out.get("axis"), Some(face.axis().name()));
+                assert_eq!(out.flag("ceiling"), face.sign() < 0);
+                assert!(out.flag("side") && out.flag("reversed"));
+            }
+        }
     }
 
     #[test]

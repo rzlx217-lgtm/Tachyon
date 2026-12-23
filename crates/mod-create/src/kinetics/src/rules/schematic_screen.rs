@@ -24,8 +24,8 @@ pub const TABLE_WINDOW_HEIGHT: i32 = 85 + 4 + 108;
 /// The table's window corner for a GUI of this size (`leftPos`, `topPos`).
 pub fn table_corner(width: i32, height: i32) -> (i32, i32) {
     (
-        (width - TABLE_SIZE.0) / 2 - 11,
-        (height - TABLE_WINDOW_HEIGHT) / 2 + 8,
+        ((width - TABLE_SIZE.0) / 2 - 11).max(0),
+        ((height - TABLE_WINDOW_HEIGHT) / 2 + 8).max(0),
     )
 }
 
@@ -34,8 +34,9 @@ pub mod table_at {
     pub const SELECTION: (i32, i32, i32, i32) = (45, 23, 139, 18);
     pub const LABEL: (i32, i32) = (51, 28);
     pub const CONFIRM: (i32, i32) = (44, 58);
-    pub const FOLDER: (i32, i32) = (20, 23);
-    pub const REFRESH: (i32, i32) = (206, 23);
+    pub const PREVIOUS: (i32, i32) = (20, 23);
+    pub const NEXT: (i32, i32) = (186, 23);
+
     pub const PROGRESS: (i32, i32) = (70, 59);
     pub const TITLE_Y: i32 = 4;
     pub const NO_SCHEMATICS: (i32, i32) = (54, 28);
@@ -80,6 +81,7 @@ pub enum View {
 pub enum Action {
     /// The table's upload button, with the file picked.
     Upload(String),
+    Close,
     /// `ConfigureSchematicannonPacket.Option`: play, pause, stop, the four replace modes and the two switches.
     Play,
     Pause,
@@ -168,6 +170,7 @@ pub fn decode_view(text: &str) -> Option<([i32; 3], View)> {
 pub fn encode_action(pos: [i32; 3], action: &Action) -> String {
     let word = match action {
         Action::Upload(file) => format!("upload:{file}"),
+        Action::Close => "close".to_owned(),
         Action::Play => "play".to_owned(),
         Action::Pause => "pause".to_owned(),
         Action::Stop => "stop".to_owned(),
@@ -189,6 +192,7 @@ pub fn decode_action(text: &str) -> Option<([i32; 3], Action)> {
         Some(("replace", n)) => Action::Replace(n.parse::<i32>().ok()?.clamp(0, 3)),
         Some(("skip", v)) => Action::SkipMissing(flag(v)),
         Some(("blockentities", v)) => Action::ReplaceBlockEntities(flag(v)),
+        None if word == "close" => Action::Close,
         None if word == "play" => Action::Play,
         None if word == "pause" => Action::Pause,
         None if word == "stop" => Action::Stop,
@@ -232,8 +236,8 @@ pub const CANNON_BOTTOM: (i32, i32) = (213, 99);
 /// The window of 213 x (42 + 99 + 2 + 108) shifted by `(-11, 0)`.
 pub fn cannon_corner(width: i32, height: i32) -> (i32, i32) {
     (
-        (width - CANNON_TOP.0) / 2 - 11,
-        (height - (CANNON_TOP.1 + CANNON_BOTTOM.1 + 2 + 108)) / 2,
+        ((width - CANNON_TOP.0) / 2 - 11).max(0),
+        ((height - (CANNON_TOP.1 + CANNON_BOTTOM.1 + 2 + 108)) / 2).max(0),
     )
 }
 
@@ -350,6 +354,7 @@ mod tests {
     #[test]
     fn actions_round_trip_and_bad_ones_are_refused() {
         for action in [
+            Action::Close,
             Action::Upload("castle.nbt".into()),
             Action::Play,
             Action::Pause,
@@ -407,6 +412,8 @@ mod tests {
 
     #[test]
     fn windows_are_centred_with_their_offsets() {
+        assert_eq!(cannon_corner(220, 144), (0, 0));
+        assert_eq!(table_corner(220, 144), (0, 0));
         assert_eq!(
             table_corner(640, 360),
             ((640 - 214) / 2 - 11, (360 - 197) / 2 + 8)

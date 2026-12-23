@@ -981,10 +981,13 @@ impl Launcher {
         ui.row(
             row,
             4,
-            lang.text("Worlds, packs and mods", "Dunia, paket dan mod"),
             lang.text(
-                "ZIP, HMOD or JAR. Java mods import content only.",
-                "ZIP, HMOD atau JAR. Mod Java hanya mengimpor konten.",
+                "Worlds, packs, mods and schematics",
+                "Dunia, paket, mod dan skema",
+            ),
+            lang.text(
+                "NBT, ZIP, HMOD or JAR. Java mods import content only.",
+                "NBT, ZIP, HMOD atau JAR. Mod Java hanya mengimpor konten.",
             ),
             90.0,
         );

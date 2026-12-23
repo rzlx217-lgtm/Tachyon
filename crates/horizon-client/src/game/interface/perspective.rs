@@ -327,7 +327,18 @@ impl Game<'_> {
             ),
             None => {
                 let mut entity = self.player_camera_entity()?;
-                if let Some(position) = self.remote_minecart_rider_position(partial) {
+                if let Some(position) = self.remote_minecart_rider_position(partial).or_else(|| {
+                    let dim = self
+                        .remote
+                        .as_ref()
+                        .map(|r| r.level.as_str())
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or_else(|| self.dim.id());
+                    mod_aeronautics::solid::pilot_render_position(
+                        dim,
+                        self.frame_world_partial_tick(),
+                    )
+                }) {
                     // Already evaluated at partial: do not linearly interpolate
                     // between tick endpoints across a corner a second time.
                     entity.position = position;

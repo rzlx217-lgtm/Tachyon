@@ -215,8 +215,8 @@ const SHOTS: [&str; 8] = [
 /// What can be imported.
 fn kinds(lang: Language) -> &'static str {
     lang.text(
-        "Worlds or resource packs (.zip), Horizon mods (.hmod), or Java mods (.jar).",
-        "Dunia atau paket sumber daya (.zip), mod Horizon (.hmod), atau mod Java (.jar).",
+        "Schematics (.nbt), worlds or packs (.zip), mods (.hmod or .jar).",
+        "Skema (.nbt), dunia atau paket (.zip), mod (.hmod atau .jar).",
     )
 }
 
@@ -1518,8 +1518,8 @@ impl Launcher {
             return;
         }
         let hint = lang.text(
-            "Drop a mod, world or resource pack here to import",
-            "Seret mod, dunia, atau paket sumber daya ke sini untuk mengimpor",
+            "Drop a schematic, mod, world or resource pack here",
+            "Seret skema, mod, dunia, atau paket sumber daya ke sini",
         );
         self.flight
             .icon(ui.c, 2, Rect::new(pad, button.y + 11.0, 22.0, 22.0));

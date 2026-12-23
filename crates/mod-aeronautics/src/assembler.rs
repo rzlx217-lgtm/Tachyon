@@ -1,0 +1,197 @@
+//! The client locks the first visible handle for one Use press. Keeping the
+//! target through the drag also prevents auto-repeat when the blocks move.
+use crate::{guide, net::ClientMsg, solid};
+use aeronautics_physics::{Pos, Vec3};
+
+pub const ID: &str = "simulated:physics_assembler";
+pub const LEVER: &str = "simulated:block/physics_assembler/lever";
+pub const BASE: &str = "simulated:block/physics_assembler/tachyon_base";
+
+/// Preserve the tools that handle Use before the lever on the server.
+pub fn can_pull(held: &str, sneaking: bool) -> bool {
+    held.is_empty()
+        || (!sneaking
+            && !matches!(
+                held,
+                "simulated:creative_physics_staff"
+                    | "simulated:honey_glue"
+                    | crate::interact::DIAGRAM_ITEM
+                    | crate::plunger::ITEM
+                    | crate::spring::BLOCK
+            ))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub vessel_id: u64,
+    pub pos: Pos,
+}
+
+pub fn target(
+    dim: &str,
+    partial: f64,
+    eye: Vec3,
+    look: Vec3,
+    reach: f64,
+    terrain: Option<(Pos, bool)>,
+) -> Option<Target> {
+    if solid::has_vessels_in(dim)
+        && let Some(hit) = guide::aboard(&solid::render_vessels(dim, partial), eye, look, reach)
+    {
+        return (hit.block_id == ID).then_some(Target {
+            vessel_id: hit.vessel_id,
+            pos: hit.local,
+        });
+    }
+    terrain
+        .filter(|(_, assembler)| *assembler)
+        .map(|(pos, _)| Target { vessel_id: 0, pos })
+}
+
+#[derive(Debug)]
+pub struct Pull {
+    pub target: Target,
+    progress: f32,
+    direction: Option<[f32; 2]>,
+    pending: [f32; 2],
+}
+impl Pull {
+    pub fn new(target: Target) -> Self {
+        Self {
+            target,
+            progress: 0.,
+            direction: None,
+            pending: [0.; 2],
+        }
+    }
+    /// Lock the stroke to the first deliberate movement. Wall, floor and
+    /// ceiling mounts may be approached from either side of the pivot.
+    pub fn motion(&mut self, dx: f32, dy: f32, travel: f32) -> Option<ClientMsg> {
+        if !dx.is_finite() || !dy.is_finite() || !travel.is_finite() || travel <= 0. {
+            return None;
+        }
+        let delta = if let Some([x, y]) = self.direction {
+            (dx * x + dy * y) / travel
+        } else {
+            // A tiny wobble on press must not lock out the intended direction.
+            // Count the full movement once the first 8% of travel is clear.
+            let [x, y] = [self.pending[0] + dx / travel, self.pending[1] + dy / travel];
+            let length = x.hypot(y);
+            if !length.is_finite() {
+                return None;
+            }
+            if length < 0.08 {
+                self.pending = [x, y];
+                return None;
+            }
+            self.pending = [0.; 2];
+            self.direction = Some([x / length, y / length]);
+            length
+        };
+        let message = self.drag(delta);
+        if self.progress == 0. {
+            self.direction = None;
+        }
+        message
+    }
+    /// Signed fraction of one stroke. Backtracking undoes a partial stroke.
+    pub fn drag(&mut self, delta: f32) -> Option<ClientMsg> {
+        if !delta.is_finite() || self.progress >= 1. {
+            return None;
+        }
+        self.progress = (self.progress + delta).clamp(0., 1.);
+        (self.progress >= 1.).then_some(ClientMsg::PullAssembler {
+            vessel_id: self.target.vessel_id,
+            pos: self.target.pos,
+        })
+    }
+}
+
+/// The active pose is the other end of the same arc.
+pub fn angle(pull: Option<&Pull>, target: Target) -> f32 {
+    let p = pull
+        .filter(|p| p.target == target)
+        .map_or(0., |p| p.progress);
+    (if target.vessel_id == 0 { p } else { 1. - p }) * 22.5_f32.to_radians()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tools_and_sneak_placement_keep_their_use_action() {
+        for tool in [
+            "simulated:honey_glue",
+            "simulated:creative_physics_staff",
+            crate::interact::DIAGRAM_ITEM,
+            crate::plunger::ITEM,
+            crate::spring::BLOCK,
+        ] {
+            assert!(!can_pull(tool, false));
+        }
+        assert!(!can_pull("create:wrench", true));
+        assert!(!can_pull("minecraft:stone", true));
+        assert!(can_pull("minecraft:stone", false));
+        assert!(can_pull("", true));
+        assert!(can_pull("", false));
+    }
+
+    #[test]
+    fn a_small_sideways_wobble_does_not_lock_the_stroke() {
+        let target = Target {
+            vessel_id: 0,
+            pos: [0; 3],
+        };
+        let mut p = Pull::new(target);
+        assert_eq!(p.motion(1., 0., 84.), None);
+        assert_eq!(p.motion(0., -2., 84.), None);
+        assert_eq!(angle(Some(&p), target), angle(None, target));
+        assert!(p.motion(0., -82., 84.).is_some());
+        assert_eq!(p.motion(0., -100., 84.), None);
+        let mut p = Pull::new(target);
+        for _ in 0..31 {
+            assert_eq!(p.motion(1., 0., 32.), None);
+        }
+        assert!(p.motion(1., 0., 32.).is_some());
+    }
+    #[test]
+    fn drag_is_relative_to_the_first_motion_and_requires_a_full_stroke() {
+        let target = Target {
+            vessel_id: 0,
+            pos: [0; 3],
+        };
+        for (dx, dy) in [(1., 0.), (0., -1.), (-1., 0.), (0., 1.)] {
+            let mut p = Pull::new(target);
+            assert!(p.motion(f32::NAN, 0., 80.).is_none());
+            assert!(p.motion(40. * dx, 40. * dy, 80.).is_none());
+            assert!(p.motion(-80. * dy, 80. * dx, 80.).is_none());
+            assert!(p.motion(-20. * dx, -20. * dy, 80.).is_none());
+            assert!(p.motion(60. * dx, 60. * dy, 80.).is_some());
+            assert!(p.motion(80. * dx, 80. * dy, 80.).is_none());
+        }
+    }
+    #[test]
+    fn lever_reverses_on_a_vessel_and_only_completes_one_full_stroke() {
+        for vessel_id in [0, 43] {
+            let target = Target {
+                vessel_id,
+                pos: [-10, 70, 12],
+            };
+            let mut pull = Pull::new(target);
+            let start = angle(None, target);
+            assert_eq!(pull.drag(0.), None);
+            assert_eq!(pull.drag(-1.), None);
+            assert_eq!(pull.drag(0.5), None);
+            assert_eq!(angle(Some(&pull), target), 11.25_f32.to_radians());
+            assert_eq!(pull.drag(-0.25), None);
+            assert_eq!(pull.drag(0.5), None);
+            let msg = pull.drag(0.25).unwrap();
+            assert_eq!(ClientMsg::decode(&msg.encode()), Some(msg.clone()));
+            assert_eq!(ClientMsg::decode(&msg.encode()[..21]), None);
+            assert_eq!(pull.drag(-0.5), None);
+            assert_eq!(pull.drag(1.), None);
+            assert_ne!(angle(Some(&pull), target), start);
+            assert_eq!(angle(None, target), start);
+        }
+    }
+}

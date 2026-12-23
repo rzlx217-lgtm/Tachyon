@@ -236,6 +236,17 @@ impl Game<'_> {
                 self.physical_buttons.remove(button);
             }
         }
+        // End a captured pull even if a mod consumes the release below.
+        let released_assembler = !virtual_mouse
+            && matches!(
+                &event,
+                WindowEvent::MouseInput {
+                    button: MouseButton::Right,
+                    state: ElementState::Released,
+                    ..
+                }
+            )
+            && self.assembler_mouse(MouseButton::Right, false);
         let mouse = if !self.pad_synthetic_input()
             && let WindowEvent::MouseInput { state, button, .. } = &event
         {
@@ -260,7 +271,9 @@ impl Game<'_> {
             self.mod_mappings_button(*button, *state == ElementState::Pressed);
         }
         let resized = matches!(event, WindowEvent::Resized(_));
-        self.handle_window_event_inner(event_loop, event);
+        if !released_assembler {
+            self.handle_window_event_inner(event_loop, event);
+        }
         if resized {
             self.notify_window_resize();
         }
@@ -527,8 +540,7 @@ impl ApplicationHandler for Game<'_> {
                 input_trace::InputOrigin::User,
                 input_trace::TraceKind::Motion { x, y },
             );
-            self.mouse.on_move(0.0, 0.0, x, y, true, true);
-            self.last_input = Instant::now();
+            self.captured_motion(x, y);
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

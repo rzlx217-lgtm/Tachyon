@@ -206,9 +206,10 @@ fn imported_aeronautics_133_geometry() {
         ("offroad", "rockcutting_wheel", 12, ""),
         ("aeronautics", "mounted_potato_cannon", 48, ""),
         ("simulated", "steering_wheel", 16, ""),
+        ("simulated", "physics_assembler", 12, ""),
         ("aeronautics", "wooden_propeller", 12, ""),
         ("aeronautics", "andesite_propeller", 12, ""),
-        ("aeronautics", "smart_propeller", 8, ""),
+        ("aeronautics", "smart_propeller", 16, ""),
     ] {
         let json = |path: &str| {
             read_json(&files.path(&format!("{ns}:{path}.json")))
@@ -303,6 +304,12 @@ fn imported_aeronautics_133_geometry() {
             if let Some(item) = &item {
                 assert_eq!(model, format!("{ns}:{parent}"));
                 assert_eq!(geometry.len(), item.len());
+            }
+            if block == "physics_assembler" {
+                let base = files.bake("simulated:block/physics_assembler/tachyon_base", turns);
+                let lever = files.bake("simulated:block/physics_assembler/lever", turns);
+                assert!(!base.is_empty() && !lever.is_empty());
+                assert_eq!(geometry.len(), base.len() + lever.len(), "{variant}");
             }
             if block == "docking_connector" {
                 assert_eq!(

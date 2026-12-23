@@ -563,6 +563,7 @@ fn parse_state_props(state_text: &str) -> (String, Facing, bool, String) {
     let mut powered = false;
     let mut variant = String::new();
     let mut ceiling: Option<bool> = None;
+    let mut side = false;
     if let Some(props) = parts.next().and_then(|p| p.strip_suffix(']')) {
         for kv in props.split(',') {
             if let Some((k, v)) = kv.split_once('=') {
@@ -576,6 +577,8 @@ fn parse_state_props(state_text: &str) -> (String, Facing, bool, String) {
                         "y" => Facing::Up,
                         _ => Facing::North,
                     };
+                } else if k == "side" {
+                    side = v == "true";
                 } else if k == "ceiling" {
                     ceiling = Some(v == "true");
                 } else if k == "powered" {
@@ -587,7 +590,14 @@ fn parse_state_props(state_text: &str) -> (String, Facing, bool, String) {
         }
     }
     if id == "aeronautics:smart_propeller" {
-        facing = if ceiling == Some(true) {
+        facing = if side {
+            match (facing == Facing::East, ceiling == Some(true)) {
+                (true, false) => Facing::East,
+                (true, true) => Facing::West,
+                (false, false) => Facing::South,
+                (false, true) => Facing::North,
+            }
+        } else if ceiling == Some(true) {
             Facing::Down
         } else {
             Facing::Up
@@ -1600,6 +1610,9 @@ fn handle_cargo_click(
 pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, data: &[u8]) {
     if let Some(msg) = ClientMsg::decode(data) {
         match msg {
+            ClientMsg::PullAssembler { vessel_id, pos } => {
+                pull_assembler(host, player_uuid, vessel_id, pos)
+            }
             ClientMsg::SetBlockSetting {
                 vessel_id,
                 block_index,
@@ -1900,14 +1913,194 @@ fn board_station(block: &str, held: &str, sneaking: bool, simulated: bool) -> bo
         )
 }
 
-fn should_world_assemble(block_id: &str, held_id: &str, sneaking: bool) -> bool {
+fn activate_assembler(
+    host: &mut dyn ServerHost,
+    player_uuid: u128,
+    dimension: &str,
+    pos: Pos,
+    staff: bool,
+) {
+    let Some(player) = host.player(player_uuid) else {
+        return;
+    };
+    let Some(level) = host.level(dimension) else {
+        return;
+    };
+    match assemble_at(host, dimension, pos, None) {
+        Ok((id, count)) => {
+            let pt = [
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.5,
+                f64::from(pos[2]) + 0.5,
+            ];
+            let _ = level.play_sound(
+                host,
+                "minecraft:block.piston.extend",
+                pt,
+                SoundSource::Blocks,
+                0.75,
+                1.1,
+            );
+            let _ = level.play_sound(
+                host,
+                "minecraft:block.lever.click",
+                pt,
+                SoundSource::Blocks,
+                0.65,
+                1.2,
+            );
+            if staff {
+                tell(
+                    host,
+                    player_uuid,
+                    &format!(
+                        "Blok fisika #{id} ({count} blok) siap! Klik bloknya untuk mengangkat & menggerakkan, pukul untuk melempar, Jongkok+klik untuk pasang kembali."
+                    ),
+                );
+            } else {
+                let _ = player.tell(host, assembled(id, count));
+            }
+        }
+        Err(err) => tell_error(host, player_uuid, err),
+    }
+}
+fn land_with_sound(host: &mut dyn ServerHost, player_uuid: u128, dim: &str, vessel_id: u64) {
+    let sound_pos = {
+        let s = lock();
+        s.vessels
+            .get(&vessel_id)
+            .map(|v| v.body.local_to_world(v.body.mass.center_of_mass))
+    };
+    match disassemble_vessel(host, vessel_id, Some(player_uuid)) {
+        Ok(_) => {
+            if let (Some(level), Some(pt)) = (host.level(dim), sound_pos) {
+                let _ = level.play_sound(
+                    host,
+                    "minecraft:block.piston.contract",
+                    pt,
+                    SoundSource::Blocks,
+                    0.75,
+                    0.95,
+                );
+                let _ = level.play_sound(
+                    host,
+                    "minecraft:block.lever.click",
+                    pt,
+                    SoundSource::Blocks,
+                    0.65,
+                    0.85,
+                );
+            }
+        }
+        Err(err) => tell_error(host, player_uuid, err),
+    }
+}
+
+/// The pointer can move outside the handle as it is pulled. Re-evaluate the
+/// locked target from the player's current eye, including intervening hulls.
+fn pull_assembler(host: &mut dyn ServerHost, uuid: u128, vessel_id: u64, pos: Pos) {
+    let Some(player) = host.player(uuid) else {
+        return;
+    };
+    if player.may_build(host) != Some(true)
+        || !crate::assembler::can_pull(
+            &held_item_id(host, player),
+            player.is_secondary_use_active(host).unwrap_or(false),
+        )
+    {
+        return;
+    }
+    let dim = player_dim(host, player);
+    let Some(level) = host.level(&dim) else {
+        return;
+    };
+    let Some((eye, _)) = crate::interact::player_eye_and_look(host, player) else {
+        return;
+    };
+    let reach = if player.game_mode(host).is_some_and(|mode| mode as i32 == 1) {
+        5.
+    } else {
+        4.5
+    };
+    let center = pos.map(|x| f64::from(x) + 0.5);
+    let (target, contact) = {
+        let state = lock();
+        let target = if vessel_id == 0 {
+            center
+        } else {
+            let Some(v) = state.vessels.get(&vessel_id).filter(|v| v.dimension == dim) else {
+                return;
+            };
+            v.body.local_to_world(center)
+        };
+        let delta = v_sub(target, eye);
+        let distance = v_len(delta);
+        if !(0.001..=reach + 0.87).contains(&distance) {
+            return;
+        }
+        let vessels: Vec<_> = state
+            .vessels
+            .values()
+            .filter(|v| v.dimension == dim)
+            .map(|v| (v.body.id, &v.body))
+            .collect();
+        (
+            target,
+            crate::interact::raycast_vessel_blocks(
+                &vessels,
+                eye,
+                v_scale(delta, distance.recip()),
+                distance,
+            ),
+        )
+    };
+    let Some(clip) = level.clip(
+        host,
+        eye,
+        target,
+        mod_api::ClipBlock::Collider,
+        mod_api::ClipFluid::None,
+    ) else {
+        return;
+    };
+    if clip.world_border {
+        return;
+    }
+    let terrain = v_len(v_sub(clip.location, eye));
+    if vessel_id == 0 {
+        if clip.miss
+            || clip.block != pos
+            || terrain > reach
+            || contact.is_some_and(|hit| hit.distance < terrain)
+            || !level.is_loaded(host, pos)
+        {
+            return;
+        }
+        let Some(state) = level
+            .block_state(host, pos)
+            .and_then(|b| host.block_state_string(b))
+        else {
+            return;
+        };
+        if state.split('[').next() == Some(crate::assembler::ID) {
+            activate_assembler(host, uuid, &dim, pos, false);
+        }
+    } else if let Some(hit) = contact
+        && hit.vessel_id == vessel_id
+        && hit.local == pos
+        && hit.block_id == crate::assembler::ID
+        && hit.distance <= reach
+        && (clip.miss || hit.distance < terrain)
+    {
+        land_with_sound(host, uuid, &dim, vessel_id);
+    }
+}
+
+fn captures_assembly_use(block_id: &str, held_id: &str, sneaking: bool) -> bool {
     if held_id == "simulated:creative_physics_staff" {
         return true;
     }
-    if block_id == "simulated:physics_assembler" {
-        return !(sneaking && !held_id.is_empty());
-    }
-    false
+    block_id == crate::assembler::ID && crate::assembler::can_pull(held_id, sneaking)
 }
 
 pub(crate) fn right_click_block(
@@ -2188,44 +2381,11 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    if should_world_assemble(&block_id, &held_id, sneaking) {
-        match assemble_at(host, &dimension, pos, None) {
-            Ok((id, count)) => {
-                let pt = [
-                    f64::from(pos[0]) + 0.5,
-                    f64::from(pos[1]) + 0.5,
-                    f64::from(pos[2]) + 0.5,
-                ];
-                let _ = level.play_sound(
-                    host,
-                    "minecraft:block.piston.extend",
-                    pt,
-                    SoundSource::Blocks,
-                    0.75,
-                    1.1,
-                );
-                let _ = level.play_sound(
-                    host,
-                    "minecraft:block.lever.click",
-                    pt,
-                    SoundSource::Blocks,
-                    0.65,
-                    1.2,
-                );
-                if held_id == "simulated:creative_physics_staff" {
-                    tell(
-                        host,
-                        player_uuid,
-                        &format!(
-                            "Blok fisika #{id} ({count} blok) siap! Klik bloknya untuk mengangkat & menggerakkan, pukul untuk melempar, Jongkok+klik untuk pasang kembali."
-                        ),
-                    );
-                } else {
-                    let _ = player.tell(host, assembled(id, count));
-                }
-            }
-            Err(err) => tell_error(host, player_uuid, err),
+    if captures_assembly_use(&block_id, &held_id, sneaking) {
+        if held_id == "simulated:creative_physics_staff" {
+            activate_assembler(host, player_uuid, &dimension, pos, true);
         }
+        // A normal Use only captures the lever. The drag sends PullAssembler.
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
@@ -2532,36 +2692,9 @@ fn try_interact_vessel(
             send_to_player(host, player_uuid, &msg);
             true
         }
+        crate::interact::VesselInteraction::Lever => true,
         crate::interact::VesselInteraction::Disassemble { vessel_id } => {
-            let sound_pos = {
-                let s = lock();
-                s.vessels
-                    .get(&vessel_id)
-                    .map(|v| v.body.local_to_world(v.body.mass.center_of_mass))
-            };
-            match disassemble_vessel(host, vessel_id, Some(player_uuid)) {
-                Ok(_) => {
-                    if let (Some(level), Some(pt)) = (host.level(&dim), sound_pos) {
-                        let _ = level.play_sound(
-                            host,
-                            "minecraft:block.piston.contract",
-                            pt,
-                            SoundSource::Blocks,
-                            0.75,
-                            0.95,
-                        );
-                        let _ = level.play_sound(
-                            host,
-                            "minecraft:block.lever.click",
-                            pt,
-                            SoundSource::Blocks,
-                            0.65,
-                            0.85,
-                        );
-                    }
-                }
-                Err(err) => tell_error(host, player_uuid, err),
-            }
+            land_with_sound(host, player_uuid, &dim, vessel_id);
             true
         }
         crate::interact::VesselInteraction::GrabToggle {
@@ -2910,6 +3043,7 @@ fn try_interact_vessel(
             );
             true
         }
+        crate::interact::VesselInteraction::Steer => true,
         crate::interact::VesselInteraction::TogglePilot { vessel_id, seat } => {
             pilot::mount(host, player_uuid, &dim, vessel_id, seat);
             true
@@ -3825,6 +3959,24 @@ mod tests {
     }
 
     #[test]
+    fn shaft_sign_survives_side_mount_assembly() {
+        for (axis, negative, dir) in [
+            ("x", false, Facing::East),
+            ("x", true, Facing::West),
+            ("z", true, Facing::North),
+            ("z", false, Facing::South),
+        ] {
+            assert_eq!(
+                parse_state_props(&format!(
+                    "aeronautics:smart_propeller[side=true,ceiling={negative},axis={axis}]"
+                ))
+                .1,
+                dir
+            );
+        }
+    }
+
+    #[test]
     fn smart_propeller_ceiling_maps_vertical_facing_and_station_use_respects_tools() {
         let (_, f_up, _, _) =
             parse_state_props("aeronautics:smart_propeller[axis=x,ceiling=false,reversed=false]");
@@ -3833,7 +3985,8 @@ mod tests {
         assert_eq!(f_up, Facing::Up);
         assert_eq!(f_dn, Facing::Down);
 
-        for station in ["simulated:steering_wheel", "create:red_seat"] {
+        assert!(!board_station("simulated:steering_wheel", "", false, true));
+        for station in ["create:white_seat", "create:red_seat"] {
             assert!(board_station(station, "", false, true));
             assert!(!board_station(station, "", true, true));
             for tool in [
@@ -3907,22 +4060,22 @@ mod tests {
 
     #[test]
     fn physics_assembler_item_places_without_assembling() {
-        assert!(!should_world_assemble(
+        assert!(!captures_assembly_use(
             "minecraft:oak_planks",
             "simulated:physics_assembler",
             false
         ));
-        assert!(should_world_assemble(
+        assert!(captures_assembly_use(
             "simulated:physics_assembler",
             "",
             false
         ));
-        assert!(!should_world_assemble(
+        assert!(!captures_assembly_use(
             "simulated:physics_assembler",
             "minecraft:oak_planks",
             true
         ));
-        assert!(should_world_assemble(
+        assert!(captures_assembly_use(
             "minecraft:stone",
             "simulated:creative_physics_staff",
             false

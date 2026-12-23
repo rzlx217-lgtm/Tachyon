@@ -176,6 +176,7 @@ impl Game<'_> {
         if !capture {
             self.stop_mining();
             self.studio.rmb_down = false;
+            self.assembler_pull = None;
         }
         // The real pointer takes over from an agent's.
         self.agent_pointer = false;

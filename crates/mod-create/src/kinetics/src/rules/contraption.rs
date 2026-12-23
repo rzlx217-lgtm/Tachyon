@@ -1115,6 +1115,38 @@ impl Transform {
     }
 }
 
+/// The horizontal mount uses `ceiling` as the negative end of the axis.
+/// Turn the full direction (including its sign) when landing or printing.
+pub(super) fn transform_smart_propeller(state: &State, turn: impl Fn(Dir) -> Dir) -> Option<State> {
+    if state.name != "aeronautics:smart_propeller" {
+        return None;
+    }
+    let shaft = if state.get("axis") == Some("x") {
+        Dir::East
+    } else {
+        Dir::South
+    };
+    let normal = if state.flag("side") { shaft } else { Dir::Up };
+    let face = turn(if state.flag("ceiling") {
+        normal.opposite()
+    } else {
+        normal
+    });
+    let mut out = state.clone();
+    let side = face.axis() != Axis::Y;
+    let axis = if side {
+        face.axis()
+    } else if turn(shaft).axis() != Axis::Y {
+        turn(shaft).axis()
+    } else {
+        turn(Dir::Up).axis()
+    };
+    out.set("axis", axis.name());
+    out.set("side", if side { "true" } else { "false" });
+    out.set("ceiling", if face.sign() < 0 { "true" } else { "false" });
+    Some(out)
+}
+
 /// `StructureTransform.apply(BlockState)` with `BlockState.rotate`: about Y vanilla's rotation
 /// (`facing`, `axis`, `rotation`, the sides, rails), about X and Z what Create special-cases
 /// (`facing`, `axis`, stairs, face-attached blocks, half turns).
@@ -1122,6 +1154,9 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
     let quarters = quarters.rem_euclid(4);
     if quarters == 0 {
         return state.clone();
+    }
+    if let Some(prop) = transform_smart_propeller(state, |face| rotate_dir(face, axis, quarters)) {
+        return prop;
     }
     // `AbstractChassisBlock.transform`: the sticky sides turn with the block.
     if crate::rules::chassis::is_chassis(&state.name) {
@@ -1645,6 +1680,19 @@ mod tests {
         assert_eq!(found.blocks.len(), 2);
         // A chest facing north: its left half is on the east side, so its partner is at +x.
         assert_eq!(clockwise(Dir::North), Dir::East);
+    }
+
+    #[test]
+    fn nose_rotor_survives_landing_on_its_back_or_side() {
+        let s = State::parse(
+            "aeronautics:smart_propeller[axis=z,ceiling=true,reversed=true,side=true]",
+        );
+        let up = rotate_state(&s, Axis::X, 1);
+        assert!(!up.flag("side") && !up.flag("ceiling") && up.flag("reversed"));
+        assert_eq!(rotate_state(&up, Axis::X, -1), s);
+        let south = rotate_state(&s, Axis::Y, 2);
+        assert!(south.flag("side") && !south.flag("ceiling"));
+        assert_eq!(south.get("axis"), Some("z"));
     }
 
     #[test]

@@ -408,7 +408,9 @@ impl Cannon {
     /// `SchematicannonBlockEntity.shouldPlace`.
     pub fn should_place(&self, c: &Candidate, item_exists: &dyn Fn(&str) -> bool) -> bool {
         // `pos.closerThan(getBlockPos(), 2f)`.
-        let d: i32 = (0..3).map(|i| (c.target[i] - self.pos[i]).pow(2)).sum();
+        let d: i64 = (0..3)
+            .map(|i| (i64::from(c.target[i]) - i64::from(self.pos[i])).pow(2))
+            .sum();
         if d < 4 {
             return false;
         }
@@ -606,6 +608,11 @@ impl Cannon {
             }
             return effects;
         }
+        // The creative crate supplies blocks without a positive fuel counter.
+        // An explicit pause or a newly loaded plan still waits for Play.
+        if self.state == RunState::Paused && matches!(self.status.as_str(), "paused" | "ready") {
+            return effects;
+        }
         if self.state == RunState::Paused
             && !self.position_not_loaded
             && self.missing_item.is_none()
@@ -633,13 +640,8 @@ impl Cannon {
                 return effects;
             }
         }
-        if self.has_creative_crate {
-            self.remaining_fuel = 0;
-            if self.missing_item.is_some() {
-                self.missing_item = None;
-                self.state = RunState::Running;
-            }
-        }
+        // If a crate just arrived, retry the current missing block before
+        // advancing. A successful launch clears missing_item below.
         let Some(print) = printer.as_mut() else {
             return effects;
         };
@@ -728,7 +730,9 @@ impl Cannon {
         self.launch(target, icon.unwrap_or_default(), state, data, now);
         effects.push(Effect::Fired);
         self.printer_cooldown = DELAY;
-        self.remaining_fuel -= 1;
+        if !self.has_creative_crate {
+            self.remaining_fuel -= 1;
+        }
         effects.push(Effect::Update);
         self.missing_item = None;
         effects
@@ -835,6 +839,7 @@ mod tests {
         anchor: Pos,
         stock: BTreeMap<String, u32>,
         fuel: u32,
+        creative: bool,
         world: BTreeMap<Pos, State>,
         unloaded: Vec<Pos>,
         output_empty: bool,
@@ -868,6 +873,7 @@ mod tests {
                 anchor: [10, 0, 10],
                 stock: BTreeMap::new(),
                 fuel: 0,
+                creative: false,
                 world: BTreeMap::new(),
                 unloaded: Vec::new(),
                 output_empty: true,
@@ -905,6 +911,9 @@ mod tests {
             true
         }
         fn take(&mut self, item: &str, count: u32, simulate: bool) -> bool {
+            if self.creative {
+                return true;
+            }
             let have = self.stock.get(item).copied().unwrap_or(0);
             if have < count {
                 return false;
@@ -932,6 +941,8 @@ mod tests {
         ticks: i64,
     ) -> Vec<Effect> {
         let mut all = Vec::new();
+        // Live::take and the cannon read the same adjacent inventories.
+        io.creative = cannon.has_creative_crate;
         for now in from..from + ticks {
             for landed in cannon.landed(now) {
                 io.world
@@ -955,6 +966,40 @@ mod tests {
             all.extend(step);
         }
         all
+    }
+
+    #[test]
+    fn a_creative_crate_respects_ready_and_explicit_pause() {
+        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone")]);
+        let mut cannon = Cannon::new([0; 3]);
+        cannon.has_creative_crate = true;
+        let mut printer = None;
+        assert!(!run(&mut cannon, &mut printer, &mut io, 0, 10).contains(&Effect::Fired));
+        assert_eq!(cannon.status, "ready");
+        cannon.play();
+        cannon.pause();
+        assert!(!run(&mut cannon, &mut printer, &mut io, 10, 10).contains(&Effect::Fired));
+        assert_eq!(cannon.status, "paused");
+        cannon.play();
+        assert!(run(&mut cannon, &mut printer, &mut io, 20, 50).contains(&Effect::Fired));
+        assert_eq!(io.world.len(), 1);
+        assert_eq!(cannon.remaining_fuel, 0);
+    }
+
+    #[test]
+    fn adding_a_creative_crate_retries_the_missing_block() {
+        let mut io = Fake::new(&[([0, 0, 0], "minecraft:stone")]);
+        let mut cannon = Cannon::new([0; 3]);
+        cannon.remaining_fuel = 2;
+        let mut printer = None;
+        run(&mut cannon, &mut printer, &mut io, 0, 1);
+        cannon.play();
+        run(&mut cannon, &mut printer, &mut io, 1, 5);
+        assert_eq!(cannon.status, "missingBlock");
+        cannon.has_creative_crate = true;
+        run(&mut cannon, &mut printer, &mut io, 6, 60);
+        assert_eq!(io.world[&[10, 0, 10]].name, "minecraft:stone");
+        assert_eq!(cannon.remaining_fuel, 2);
     }
 
     #[test]

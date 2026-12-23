@@ -141,15 +141,33 @@ impl Hooks for Screens {
                 .as_ref()
                 .and_then(|m| m.get(&player.uuid))
                 .is_some_and(|v| v.pos == pos && v.dimension == host.dimension());
+            if !watching {
+                continue;
+            }
+            if action == Action::Close {
+                if let Some(viewers) = VIEWERS
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_mut()
+                {
+                    viewers.remove(&player.uuid);
+                }
+                continue;
+            }
             let d: f64 = (0..3)
                 .map(|i| (player.position[i] - f64::from(pos[i]) - 0.5).powi(2))
                 .sum::<f64>()
                 .sqrt();
-            if !watching || d > REACH + 8.0 {
+            if player.game_mode == util::SPECTATOR || !d.is_finite() || d > REACH {
                 continue;
             }
             match &action {
                 Action::Upload(file) => {
+                    // A removed selection must not fall through to the command's
+                    // prefix search and silently write a different structure.
+                    if !super::schematic_files::safe_name(file) {
+                        continue;
+                    }
                     let reply = table::screen_upload(host, player.uuid, pos, file);
                     if !reply.is_empty() {
                         let _ = host.net_send_to_player(player.uuid, MESSAGE, reply.as_bytes());
@@ -290,8 +308,15 @@ impl SchematicScreen {
         let sel = table_at::SELECTION;
         if let Some(file) = self.picker.file(&t.files) {
             let shown = file.strip_suffix(".nbt").unwrap_or(file);
+            let mut label = String::new();
+            for ch in shown.chars() {
+                if c.text_width(&label) + c.text_width(&ch.to_string()) > (sel.2 - 10) as f32 {
+                    break;
+                }
+                label.push(ch);
+            }
             c.text(
-                shown,
+                &label,
                 x + table_at::LABEL.0,
                 y + table_at::LABEL.1,
                 if t.finished { 0xCCDDFF } else { 0xFFFFFF },
@@ -299,7 +324,7 @@ impl SchematicScreen {
             );
             if c.inside(x + sel.0, y + sel.1, sel.2, sel.3) {
                 c.tooltip(vec![
-                    "Available Schematics".to_owned(),
+                    file.to_owned(),
                     format!("{} / {}", self.picker.index + 1, t.files.len()),
                 ]);
             }
@@ -332,36 +357,38 @@ impl SchematicScreen {
             false,
             "OK",
         );
-        let folder = c.icon_button(
-            x + table_at::FOLDER.0,
-            y + table_at::FOLDER.1,
-            &gui::I_OPEN_FOLDER,
-            false,
-            false,
-            "F",
-        );
-        let refresh = c.icon_button(
-            x + table_at::REFRESH.0,
-            y + table_at::REFRESH.1,
-            &gui::I_REFRESH,
-            true,
-            false,
-            "R",
-        );
-        let _ = folder;
-        if refresh {
-            c.tooltip(vec!["Refresh Schematics".to_owned()]);
-        } else if c.inside(x + table_at::CONFIRM.0, y + table_at::CONFIRM.1, 18, 18) {
+        // Files are refreshed by the server. Both directions must be reachable
+        // with a single tap, including in a pointer-only phone layout.
+        for ((dx, dy), label, enabled) in [
+            (table_at::PREVIOUS, "<", self.picker.index > 0),
+            (table_at::NEXT, ">", self.picker.index + 1 < t.files.len()),
+        ] {
+            c.fill(
+                x + dx,
+                y + dy,
+                18,
+                18,
+                if enabled { 0xff62534a } else { 0xff928578 },
+            );
+            c.text(
+                label,
+                x + dx + 6,
+                y + dy + 5,
+                if enabled { 0xffffff } else { 0xbcb7b1 },
+                true,
+            );
+        }
+        if !t.files.is_empty() {
+            let page = format!("{} / {}", self.picker.index + 1, t.files.len());
+            c.text(&page, x + sel.0, y + sel.1 + 20, 0x505050, false);
+        }
+        if c.inside(x + table_at::CONFIRM.0, y + table_at::CONFIRM.1, 18, 18) {
             let tip = if !t.can_write {
                 "Put an Empty Schematic in the table first"
             } else {
                 "Upload Schematic"
             };
             c.tooltip(vec![tip.to_owned()]);
-        } else if c.inside(x + table_at::FOLDER.0, y + table_at::FOLDER.1, 18, 18) {
-            c.tooltip(vec![
-                "Open Schematics Folder (on the computer running the game)".to_owned(),
-            ]);
         }
         if let Some(m) = &self.message {
             let mw = c.text_width(m) as i32;
@@ -557,9 +584,9 @@ impl SchematicScreen {
                 let file = file.to_owned();
                 self.act(Action::Upload(file));
             }
-        } else if on(table_at::REFRESH) {
-            // The files come with every view: asking for the next one is all a refresh can do here.
-            self.message = Some("Schematics refreshed".to_owned());
+        } else if on(table_at::PREVIOUS) || on(table_at::NEXT) {
+            self.picker
+                .step(if on(table_at::PREVIOUS) { -1 } else { 1 }, len);
         } else if mx >= x + sel.0
             && mx < x + sel.0 + sel.2
             && my >= y + sel.1
@@ -667,7 +694,32 @@ impl ModScreen for SchematicScreen {
         }
     }
 
+    fn closing(&mut self) {
+        // Stop polling the folder or neighbouring containers after dismissal.
+        self.act(Action::Close);
+    }
+
     fn wants_close(&self) -> bool {
         self.close
+    }
+}
+
+#[test]
+fn phone_taps_can_revisit_an_earlier_file_without_scrolling() {
+    let mut screen = SchematicScreen::new(
+        [0; 3],
+        View::Table(TableView {
+            files: vec!["wing.nbt".into(), "tail.nbt".into()],
+            ..Default::default()
+        }),
+    );
+    let size = [220, 144];
+    for ((x, y), expected) in [
+        (table_at::NEXT, 1),
+        (table_at::NEXT, 1),
+        (table_at::PREVIOUS, 0),
+    ] {
+        screen.click_table(size, [(x + 9) as f32, (y + 9) as f32], 0);
+        assert_eq!(screen.picker.index, expected);
     }
 }

@@ -1114,6 +1114,15 @@ impl MeshTables {
                     .entry((face_id, d as u8))
                     .or_insert_with(|| fluid::coverage(shape, d));
             }
+            // Only divert a complete pair to the visible block entity pass.
+            // Resource packs without the moving parts keep the static mesh.
+            let moving_handle = name == "simulated:physics_assembler"
+                && ["tachyon_base", "lever"].iter().all(|part| {
+                    render
+                        .model_catalog
+                        .standalone(&format!("simulated:block/physics_assembler/{part}"))
+                        .is_some_and(|m| !m.faces.is_empty())
+                });
             info.push(Info {
                 solid: s.solid_render,
                 full: s.full_collision,
@@ -1123,8 +1132,8 @@ impl MeshTables {
                 tier: hdr_tier(name, s.emission),
                 emissive,
                 fluid: FluidState::from_block(state)?,
-                model: s.render_shape == RenderShape::Model,
-                block_entity: s.block_entity,
+                model: s.render_shape == RenderShape::Model && !moving_handle,
+                block_entity: s.block_entity || moving_handle,
                 tints,
                 tint_count,
                 colormap: None,

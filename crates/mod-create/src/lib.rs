@@ -17,6 +17,8 @@ mod draw;
 mod forward;
 pub(crate) mod kinetic;
 mod machines;
+pub use machines::schematic_files::import_schematic;
+pub use machines::schematic_view::set_map_colours;
 mod parts;
 mod parts_gen;
 mod ponder;

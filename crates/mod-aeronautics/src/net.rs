@@ -96,6 +96,11 @@ pub fn valid_typewriter_frequency(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
+    /// Zero identifies terrain, otherwise `pos` is vessel-local.
+    PullAssembler {
+        vessel_id: u64,
+        pos: Pos,
+    },
     SetBlockSetting {
         vessel_id: u64,
         block_index: u32,
@@ -138,6 +143,13 @@ impl ClientMsg {
         let mut out = Vec::with_capacity(24);
         out.push(CLIENT_MSG_MAGIC);
         match *self {
+            Self::PullAssembler { vessel_id, pos } => {
+                out.push(7);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for x in pos {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+            }
             Self::SetBlockSetting {
                 vessel_id,
                 block_index,
@@ -233,6 +245,10 @@ impl ClientMsg {
                 revision: if r.0.is_empty() { 0 } else { r.u64()? },
             }),
             3 => Some(Self::CargoClose),
+            7 if r.0.len() == 20 => Some(Self::PullAssembler {
+                vessel_id: r.u64()?,
+                pos: [r.i32()?, r.i32()?, r.i32()?],
+            }),
             6 => Some(Self::SetNameplate {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,

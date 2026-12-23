@@ -78,14 +78,16 @@ pub fn smart_hinge(block: &crate::net::RenderBlock, orientation: Quat) -> Option
     }
     let axis_x = block.state.as_deref().is_some_and(|s| s.contains("axis=x"));
     let up = aeronautics_physics::quat_rotate_inv(orientation, [0., 1., 0.]);
-    Some(aeronautics_physics::aero::smart_tilt(
+    Some(aeronautics_physics::aero::smart_mount_tilt(
         up,
+        block.facing,
         axis_x,
-        block.facing == aeronautics_physics::Facing::Down,
     ))
 }
 
-const STANDALONE_MODELS: [&str; 5] = [
+const STANDALONE_MODELS: [&str; 7] = [
+    crate::assembler::BASE,
+    crate::assembler::LEVER,
     SMART_HINGE,
     BURNER_FIRE,
     ACTIVE_ASSEMBLER,

@@ -471,7 +471,14 @@ impl Mount {
                 };
                 set("axis", axis.name());
                 if id == "aeronautics:smart_propeller" {
-                    set("ceiling", if ceiling { "true" } else { "false" });
+                    let side = face.axis() != Axis::Y;
+                    set("side", if side { "true" } else { "false" });
+                    let negative = if side {
+                        orient(face).sign() < 0
+                    } else {
+                        ceiling
+                    };
+                    set("ceiling", if negative { "true" } else { "false" });
                 }
             }
             Self::DirectionalAxis if crate::rope::holder(id) => {
@@ -704,6 +711,31 @@ mod tests {
                 assert_eq!(smart["axis"], dir.axis().name());
                 assert_eq!(smart["ceiling"], (side == Dir::Down).to_string());
                 assert_eq!(smart["reversed"], "true");
+            }
+        }
+    }
+
+    #[test]
+    fn side_propeller_follows_face_even_on_the_upper_half_and_sneak_reverses_it() {
+        for face in [Dir::North, Dir::South, Dir::East, Dir::West] {
+            for sneak in [true, false] {
+                for upper in [true, false] {
+                    let mut props = BTreeMap::new();
+                    Mount::HorizontalAxis.properties(
+                        "aeronautics:smart_propeller",
+                        face,
+                        0.,
+                        0.,
+                        upper,
+                        sneak,
+                        |k, v| {
+                            props.insert(k.to_owned(), v.to_owned());
+                        },
+                    );
+                    assert_eq!(props["side"], "true");
+                    assert_eq!(props["axis"], face.axis().name());
+                    assert_eq!(props["ceiling"], ((face.sign() < 0) ^ sneak).to_string());
+                }
             }
         }
     }

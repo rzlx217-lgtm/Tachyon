@@ -39,7 +39,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
         _ => None,
     };
     if let Some(impact) = actuator {
-        let kind = if id == "aeronautics:smart_propeller" {
+        let kind = if id == "aeronautics:smart_propeller" && facing.axis() == Axis::Y {
             Kind::Shaft(axis)
         } else {
             Kind::shafts(&[facing.opposite()])
@@ -209,7 +209,10 @@ pub(super) fn solve(
             let wheel = catalog::classify(&cell.id).role == BlockRole::WheelMount;
             // Shafts use the positive axis as their reference. Propellers use
             // their outward face. A common axle must drive both wheels alike.
-            if !wheel && cell.id != "aeronautics:smart_propeller" {
+            if !wheel
+                && (cell.id != "aeronautics:smart_propeller"
+                    || !matches!(cell.facing, crate::Facing::Up | crate::Facing::Down))
+            {
                 rpm *= Dir::from_name(cell.facing.as_str()).unwrap().sign() as f32;
             }
             if cell.machine.as_ref().and_then(|m| m.get("reversed")) == Some("true") {
@@ -300,6 +303,33 @@ mod tests {
                 .unwrap_or(0.0),
             0.0
         );
+    }
+
+    #[test]
+    fn smart_nose_takes_power_only_from_behind_and_reverses_thrust() {
+        for face in [North, South, East, West] {
+            let d = Dir::from_name(face.as_str()).unwrap();
+            let loc = d.normal();
+            let mut parts = [
+                BlockCell::new([0; 3], "create:creative_motor", face),
+                BlockCell::new(loc, "aeronautics:smart_propeller", face),
+            ];
+            let rpm = |parts: &[BlockCell]| {
+                evaluate_onboard(parts, 64., 0.)
+                    .drives
+                    .get(&loc)
+                    .copied()
+                    .unwrap_or_default()
+            };
+            assert!(rpm(&parts) > 0.);
+            parts[1].machine = Some(Box::new(Machine {
+                properties: vec![("reversed".into(), "true".into())],
+                ..Default::default()
+            }));
+            assert!(rpm(&parts) < 0.);
+            parts[1].facing = crate::Facing::from_name(d.opposite().name()).unwrap();
+            assert_eq!(rpm(&parts), 0.);
+        }
     }
 
     #[test]

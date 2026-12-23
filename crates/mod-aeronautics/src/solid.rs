@@ -548,20 +548,43 @@ pub(crate) fn to_local(pos: Vec3, ori: Quat, com: Vec3, world: Vec3) -> Vec3 {
 fn helm_local_pos(snap: &VesselSnapshot) -> Option<Vec3> {
     snap.pilot_uuid?;
     let pos = snap.pilot_seat?;
-    let b = snap
-        .blocks
+    snap.blocks
         .iter()
         .find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
-    let y = if aeronautics_physics::is_seat(&b.block_id) {
-        0.56
-    } else {
-        1.02
-    };
     Some([
         f64::from(pos[0]) + 0.5,
-        f64::from(pos[1]) + y,
+        f64::from(pos[1]) + 0.56,
         f64::from(pos[2]) + 0.5,
     ])
+}
+
+/// Small mesh separation shared by the hull renderer and its attached camera.
+pub fn render_origin(id: u64, position: Vec3) -> Vec3 {
+    v_add(
+        position,
+        [
+            ((id % 5) as f64 - 2.) * 0.00025,
+            0.0014 + (id % 3) as f64 * 0.0002,
+            (((id / 5) % 5) as f64 - 2.) * 0.00025,
+        ],
+    )
+}
+
+/// Use the same frame and rotation about the centre of mass as the hull. The
+/// collision pass intentionally keeps using the authoritative tick position.
+pub fn pilot_render_position(dimension: &str, partial: f64) -> Option<Vec3> {
+    let id = local_pilot_vessel_id()?;
+    let map = vessels();
+    let v = map.get(&id).filter(|v| v.snapshot.dimension == dimension)?;
+    let local = helm_local_pos(&v.snapshot)?;
+    let (position, orientation) = interpolated_pose(v, partial);
+    let seat = to_world(
+        render_origin(id, position),
+        orientation,
+        v.snapshot.center_of_mass,
+        local,
+    );
+    vec_finite_safe(&seat).then_some(seat)
 }
 
 pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
@@ -742,13 +765,14 @@ mod tests {
         assert!(!near_station("nether", [10.5, 61.5, 1.5], 4.5));
         assert!(!near_station(dim, [0.; 3], 4.5));
         s.pilot_uuid = Some(42);
-        for invalid in [None, Some([0; 3]), Some([200; 3])] {
+        for invalid in [None, Some([0; 3]), Some([2, 1, 0]), Some([200; 3])] {
             s.pilot_seat = invalid;
             apply_snapshot(s.clone());
             set_local_pilot_vessel(9, Some(42));
             assert_eq!(local_pilot_vessel_id(), None);
         }
-        for (pos, y) in [([0, 1, 0], 1.56), ([2, 1, 0], 2.02)] {
+        {
+            let (pos, y) = ([0, 1, 0], 1.56);
             s.pilot_seat = Some(pos);
             apply_snapshot(s.clone());
             assert!(!near_station(dim, [10.5, 61.5, 1.5], 4.5));
@@ -769,6 +793,22 @@ mod tests {
             assert!(local_player_pass(&mut player));
             assert_eq!(player.position, [10.5 + f64::from(pos[0]), 60. + y, 1.5]);
             assert_eq!(player.velocity, [0.; 3]);
+            assert!(pilot_render_position("elsewhere", 0.5).is_none());
+            {
+                let mut map = vessels();
+                let v = map.get_mut(&9).unwrap();
+                v.render_position[0] += 6.;
+                v.render_orientation = [0., 0., 1., 0.];
+            }
+            let frame = &render_vessels(dim, 0.5)[0];
+            let expected = to_world(
+                render_origin(9, frame.position),
+                frame.orientation,
+                frame.center_of_mass,
+                [0.5, 1.56, 0.5],
+            );
+            assert_eq!(pilot_render_position(dim, 0.5), Some(expected));
+            assert_ne!(expected, player.position);
             let mut taken = s.clone();
             taken.pilot_uuid = Some(43);
             apply_snapshot(taken);

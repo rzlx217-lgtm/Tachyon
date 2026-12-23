@@ -9,9 +9,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-// The Android importer depends on horizon-client, which links the native mod.
-// Expose the same shape lookup to both launchers and the vessel simulation.
+// Both launchers reach the native mods through horizon-client. Keep the
+// importers on the same shape lookup and structure parser as the game.
 pub use mod_aeronautics::attachment_boxes;
+pub use mod_create::import_schematic;
 
 /// Base statically linked `horizon-mod-api` mods bundled into Tachyon.
 const BUILTIN_BASE: &[mod_api::__private::native::BuiltMod] = &[
@@ -125,6 +126,7 @@ pub fn install() -> Runtime {
             mod_api::ModEntry::new(jei_horizon::BUILT.id, jei_horizon::hooks()),
         ];
         let builtin = if has_create {
+            mod_create::set_map_colours(&horizon_items::blocks::MAP_COLORS);
             mods.push(mod_api::ModEntry::new("create", mod_create::hooks()));
             CREATE_ACTIVE.store(true, Ordering::Relaxed);
             BUILTIN_WITH_CREATE

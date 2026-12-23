@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 82] = [
+const STATES: [&str; 83] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -89,6 +89,7 @@ const STATES: [&str; 82] = [
     "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=false]",
     "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=true]",
     "minecraft:mangrove_trapdoor[open=false]",
+    "simulated:physics_assembler[face=floor,facing=north]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -159,6 +160,7 @@ api::impl_host_areas!(
     except(
         config,
         entities,
+        living,
         items,
         block_states,
         block_entities,
@@ -169,6 +171,9 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(1) {
+            return spring::BLOCK.into();
+        }
         if key == api::__private::parts_installation::item_key(5) {
             return "minecraft:potato".into();
         }
@@ -236,6 +241,14 @@ impl ModStateHost for World {
         &mut self.glue
     }
 }
+impl LivingHost for World {
+    fn living(&self, entity: api::EntityRef) -> Option<api::LivingRef> {
+        self.online
+            .iter()
+            .any(|p| p.entity() == entity)
+            .then(|| api::LivingRef::new(entity))
+    }
+}
 impl PlayersHost for World {
     fn player(&self, uuid: u128) -> Option<PlayerRef> {
         self.online.iter().copied().find(|p| p.uuid() == uuid)
@@ -294,10 +307,17 @@ api::impl_backend_areas!(
         block_entities,
         players,
         entities,
+        living,
         keys
     )
 );
 impl EntitiesBackend for World {
+    fn entity_eye_height(&self, _: api::EntityRef) -> Option<f64> {
+        Some(1.62)
+    }
+    fn entity_rotation(&self, _: api::EntityRef) -> Option<[f32; 2]> {
+        Some([0.; 2])
+    }
     fn entity_velocity(&self, entity: api::EntityRef) -> Option<Vec3> {
         (entity.id() == 1001).then_some([0., 0., 2.5])
     }
@@ -307,7 +327,21 @@ impl EntitiesBackend for World {
 }
 impl PlayersClientBackend for World {}
 impl PlayersClientBackendMut for World {}
+impl LivingClientBackend for World {}
+impl LivingBackend for World {
+    fn living_equipment(&self, _: api::LivingRef, slot: EquipmentSlot) -> Option<ItemStack> {
+        (slot == EquipmentSlot::MainHand)
+            .then(|| self.held.clone())
+            .flatten()
+    }
+}
 impl PlayersBackend for World {
+    fn player_is_secondary_use_active(&self, _: PlayerRef) -> Option<bool> {
+        Some(false)
+    }
+    fn player_game_mode(&self, _: PlayerRef) -> Option<api::GameMode> {
+        None
+    }
     fn player_dimension(&self, _: PlayerRef) -> Option<api::Identifier> {
         api::Identifier::parse(DIM).ok()
     }
@@ -457,6 +491,9 @@ impl PayloadsBackendMut for World {
     }
 }
 impl PlayersBackendMut for World {
+    fn player_tell(&mut self, _: PlayerRef, _: api::Text) -> Result<bool, api::TextFormError> {
+        Ok(true)
+    }
     fn player_give_stack(
         &mut self,
         _: PlayerRef,
@@ -1171,12 +1208,17 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
         assert_eq!(s.vessels[&first].last_input, PilotInput::default());
         s.controls(1, DIM, first, input);
     }
-    world.refuse_save = true;
+    // A wheel cannot steal the pilot or even trigger an implicit assembly.
     assert!(assemble_at(&mut world, DIM, wheel, Some(1)).is_err());
+    assert_eq!(world.blocks[&wheel], state(15));
+    let other_chair = [12, 65, 0];
+    world.blocks.insert(other_chair, state(14));
+    world.refuse_save = true;
+    assert!(assemble_at(&mut world, DIM, other_chair, Some(1)).is_err());
     assert_eq!(lock().pilots.get(&1), Some(&first));
     assert_eq!(lock().vessels[&first].last_input, input);
     world.refuse_save = false;
-    let (second, _) = assemble_at(&mut world, DIM, wheel, Some(1)).unwrap();
+    let (second, _) = assemble_at(&mut world, DIM, other_chair, Some(1)).unwrap();
     {
         let mut s = lock();
         assert_eq!(s.vessels[&first].pilot, None);
@@ -1385,4 +1427,54 @@ fn horizontal_swivel_turns_a_motor_from_east_to_down() {
     assert_eq!(world.blocks[&motor], state(10));
     assert_eq!(world.contents[&motor], data);
     clear();
+}
+
+#[test]
+fn assembler_checks_reach_obstructions_and_target_again_before_both_transfers() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let pos = [0, 65, 3];
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = World {
+        online: vec![player],
+        feet: Some([0.5, 64., -9.]),
+        blocks: [(pos, state(82))].into(),
+        clip: Some(pos),
+        ..Default::default()
+    };
+    load(&w);
+    let pull = ClientMsg::PullAssembler { vessel_id: 0, pos }.encode();
+    on_client_packet(&mut w, 7, &pull);
+    assert_eq!(w.blocks[&pos], state(82));
+    w.feet = Some([0.5, 64., 0.5]);
+    w.clip = Some([0, 65, 1]);
+    on_client_packet(&mut w, 7, &pull);
+    assert_eq!(w.blocks[&pos], state(82));
+    w.clip = Some(pos);
+    w.deny_build = true;
+    on_client_packet(&mut w, 7, &pull);
+    assert_eq!(w.blocks[&pos], state(82));
+    w.deny_build = false;
+    // Switching to a spring after starting the drag leaves the build intact.
+    w.held = ItemStack::new(api::__private::parts_installation::item_key(1), 1);
+    on_client_packet(&mut w, 7, &pull);
+    assert_eq!(w.blocks[&pos], state(82));
+    w.held = None;
+    on_client_packet(&mut w, 7, &pull);
+    assert_eq!(w.blocks[&pos], state(0));
+    let id = *lock().vessels.keys().next().unwrap();
+    w.clip = None;
+    on_client_packet(&mut w, 7, &pull);
+    assert!(lock().vessels.contains_key(&id));
+    on_client_packet(
+        &mut w,
+        7,
+        &ClientMsg::PullAssembler {
+            vessel_id: id,
+            pos: [0; 3],
+        }
+        .encode(),
+    );
+    assert_eq!(w.blocks[&pos], state(82));
+    assert!(!lock().vessels.contains_key(&id));
 }
