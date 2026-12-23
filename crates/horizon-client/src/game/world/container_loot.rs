@@ -321,6 +321,11 @@ fn unpack_slots<R: RandomSource + Clone>(
     let Some(mut items) = loot.roll_container_with(&pending.table_id(), random, context) else {
         return;
     };
+    if let Some(bonus) = mod_farmers_delight::loot::chest(&pending.table_id())
+        && let Some(extra) = loot.roll_container_with(bonus, random, context)
+    {
+        items.extend(extra);
+    }
     hook(&mut items);
     let mut placed = vec![None; slots.len()];
     let free = slots

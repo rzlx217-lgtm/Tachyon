@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod import;
+pub mod loot;
 
 pub fn create_recipes() -> &'static [serde_json::Value] {
     &RECIPES.create
@@ -62,6 +63,7 @@ pub fn cooking_recipes() -> &'static [Meal] {
 }
 #[derive(Deserialize)]
 struct Recipes {
+    loot: loot::Tables,
     create: Vec<serde_json::Value>,
     unlocks: Vec<Choices>,
     cuts: Vec<Cut>,

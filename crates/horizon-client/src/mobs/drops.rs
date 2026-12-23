@@ -568,6 +568,13 @@ pub fn roll_death(m: &mut Mob, d: &Death, rolls: &mut dyn DeathRolls) -> Rolled 
         };
         let items = roll(d, &table, &params, rolls, m.extra.death_table_seed);
         out.extend(items.into_iter().filter(|i| !i.is_empty()).map(Drop::Item));
+        // The supplementary pools use the attacker's equipment (including a
+        // guest's), the victim's fire state and the ordinary player-kill gate.
+        const BONUS: &str = "farmersdelight:gameplay/scavenging";
+        if d.loot.has_table(BONUS) {
+            let extra = roll(d, BONUS, &params, rolls, 0);
+            out.extend(extra.into_iter().filter(|i| !i.is_empty()).map(Drop::Item));
+        }
         table_rolled = true;
     }
     Rolled {

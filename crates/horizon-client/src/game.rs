@@ -4227,6 +4227,23 @@ impl Game<'_> {
                 let silk = held
                     .as_ref()
                     .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
+                if held
+                    .as_ref()
+                    .is_some_and(|s| mod_farmers_delight::tool(&s.item) == Some("knife"))
+                    && let Some(block) = self.pack.assets.registry.state(state)
+                    && let Some(drop) = mod_farmers_delight::loot::harvest(
+                        &facts.name,
+                        block.properties.get("age").map(String::as_str),
+                        block.properties.get("bites").map(String::as_str),
+                        silk,
+                        || self.world.random.next_float(),
+                    )
+                {
+                    if let Some(replaced) = drop.replace {
+                        stacks.retain(|s| &*s.item != replaced);
+                    }
+                    stacks.push(ItemStack::new(drop.item, drop.count));
+                }
                 // Block.dropResources: the item entities, then spawnAfterBreak's
                 // experience, with the mods' say between the two.
                 let breaker = Some(self.native_acting_id());

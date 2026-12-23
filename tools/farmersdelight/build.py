@@ -427,6 +427,43 @@ def crops(jar, files):
             features=FD+path, step="vegetal_decoration")
 
 
+def bonus_loot(jar, files):
+    """Compile release modifiers without replacing vanilla or other data packs' tables."""
+    entries = read(jar, "data/neoforge/loot_modifiers/global_loot_modifiers.json")["entries"]
+    chests, blocks, pools = {}, {}, []
+    for key in entries:
+        name = key.removeprefix(FD)
+        rule = read(jar, DATA+"loot_modifiers/"+name+".json")
+        conditions = rule["conditions"]
+        if rule["type"] == FD+"add_loot_table":
+            source = conditions[0]["loot_table_id"]
+            path = DATA+"loot_table/"+rule["table"].removeprefix(FD)+".json"
+            files[path] = loot(read(jar, path))
+            chests[source] = rule["table"]
+        elif name.startswith(("slicing_", "straw_")) or name == "scavenging_pumpkin":
+            # These twelve rules use block state (including the number of bites).
+            # All target the knife tag or its alias, straw_harvesters.
+            block = next(c for c in conditions if "block" in c or "terms" in c)
+            chance = next((c["chance"] for c in conditions if "chance" in c), 1)
+            for target in block.get("terms", [block]):
+                output = rule.get("slice") or rule.get("added_item") or rule["item"]
+                count = rule.get("count", 7 if target["block"] == MC+"cake" else 4 if "slice" in rule else 1)
+                blocks[target["block"]] = [output, count, chance, target.get("properties", {}).get("age"),
+                                            "slice" in rule, rule.get("removed_item")]
+        else:
+            assert rule["type"] == FD+"add_item" and rule.get("count", 1) == 1
+            for condition in conditions:
+                for term in condition.get("terms", [condition]):
+                    if term["condition"] == MC+"entity_properties":
+                        term["predicate"] = {MC+("entity_type" if k == "type" else k): v
+                                             for k, v in term["predicate"].items()}
+            pools.append(loot(dict(rolls=1, conditions=conditions,
+                                  entries=[dict(type=MC+"item", name=rule["item"])])))
+    assert (len(entries), len(chests), len(pools), len(blocks)) == (37, 14, 11, 28)
+    files[DATA+"loot_table/gameplay/scavenging.json"] = dict(type=MC+"entity", pools=pools)
+    return dict(chests=chests, blocks=blocks)
+
+
 def build(jar):
     files = {"horizon-mod.toml": MANIFEST.encode(),
              DATA+"license.txt": (ROOT/"LICENSES/FarmersDelight.txt").read_bytes()}
@@ -520,6 +557,7 @@ def build(jar):
     remainders = {FD+k: MC+v["container"] for k, v in ITEMS.items() if "container" in v}
     remainders[MC+"milk_bucket"] = MC+"bucket"
     index = {"cuts": cuts, "meals": meals, "remainders": remainders, "create": create, "unlocks": unlocks}
+    index["loot"] = bonus_loot(jar, files)
     return files, index, aliases
 
 
