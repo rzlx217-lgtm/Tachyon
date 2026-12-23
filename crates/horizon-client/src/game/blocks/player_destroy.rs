@@ -67,7 +67,18 @@ impl Game<'_> {
             self.mod_harvest_check(pos, state, &mut correct_tool);
         }
         let removed = if &*facts.name == mod_farmers_delight::HANGING {
-            self.fd_replace(pos, mod_farmers_delight::ROPE)
+            let id = self
+                .pack
+                .assets
+                .registry
+                .state(state)
+                .and_then(|s| s.properties.get("rope_source"))
+                .map(|source| format!("{source}:rope"))
+                .filter(|id| {
+                    mod_farmers_delight::rope_source(id).is_some()
+                        && self.pack.assets.registry.default_state(id).is_some()
+                });
+            self.fd_replace(pos, id.as_deref().unwrap_or(mod_farmers_delight::ROPE))
         } else {
             self.remove_block_as_player(pos, creative, correct_tool)
         };

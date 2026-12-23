@@ -3154,7 +3154,7 @@ impl Game<'_> {
             return false;
         };
         if block == mod_farmers_delight::pot::MENU {
-            return self.cooking_pot_press(at, right);
+            return self.cooking_pot_press(at, right, &data);
         }
         let mut button = None;
         self.native_screen_click(&block, &data, at, right, &mut button);

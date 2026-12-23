@@ -1135,7 +1135,7 @@ impl Game<'_> {
         }
     }
     /// `AdvancementRewards.grant`'s pickup: volume 0.2 at the player's feet,
-    /// pitch `(nextFloat - nextFloat) * 0.7 + 1`, times 2. `playSound(null, …)`
+    /// pitch `(nextFloat - nextFloat) * 0.7 + 1`, times 2. `playSound(null, â€¦)`
     /// so the player hears it. The draws are the player's own random
     /// (`player.getRandom()`), which no level draw shares.
     fn advancement_pickup_sound(&mut self) {
@@ -1276,6 +1276,23 @@ impl Game<'_> {
             return;
         }
         self.adv.last_inventory = key;
+        if self.remote.is_none() && !self.no_player_here()
+            && self.pack.assets.registry.default_state(mod_farmers_delight::pot::MENU).is_some()
+        {
+            let ids = self
+                .inventory
+                .iter()
+                .chain(self.armor.iter())
+                .chain(std::iter::once(&self.offhand))
+                .flatten()
+                .map(|s| &*s.item);
+            let learned = mod_farmers_delight::discovered_recipes(ids);
+            for (i, name) in mod_farmers_delight::recipe_ids().iter().enumerate() {
+                if learned & (1 << i) != 0 {
+                    self.level.recipe_book.recipes.insert(name.clone());
+                }
+            }
+        }
         // Native mods hear the change before any criterion is looked at, so
         // they do with no `inventory_changed` advancement in the tree too
         // (`native_player_inventory_changed`, API 579).
@@ -2314,7 +2331,7 @@ impl Game<'_> {
     /// `CriteriaTriggers.CHANGED_DIMENSION` alone, without the
     /// `enteredNetherPosition` bookkeeping of
     /// `ServerPlayer.triggerDimensionChangeTriggers`: a respawn after the
-    /// credits triggers the criterion (`END` → `OVERWORLD`, whatever level
+    /// credits triggers the criterion (`END` â†’ `OVERWORLD`, whatever level
     /// the point is in) and leaves that position as it is.
     pub(super) fn trigger_changed_dimension(&mut self, from: Dim, to: Dim) {
         let (from_id, to_id) = (from.id().to_owned(), to.id().to_owned());
@@ -3223,7 +3240,7 @@ mod tests {
     fn toasts_slide_in_squared_and_out_after_five_seconds() {
         let mut toast = recipes(1);
         let (portions, finished) = run(&mut toast, 10, 10_000, &[0, 300, 600, 3000]);
-        // (300 / 600)² = 0.25: ToastInstance.calculateVisiblePortion.
+        // (300 / 600)Â² = 0.25: ToastInstance.calculateVisiblePortion.
         assert_eq!(portions, [0.0, 0.25, 1.0, 1.0]);
         // Fully in at 600, shown 5000 ms, out over 600 more.
         assert!(

@@ -19,6 +19,13 @@ impl Game<'_> {
         pos: BlockPos,
         ctx: &PlaceContext,
     ) {
+        if &*stack.item == mod_farmers_delight::pot::MENU
+            && self.is_logical_server()
+            && let Some(pot) = horizon_client::crafting::delight::read_pot(stack)
+            && self.fd_block([pos.x, pos.y, pos.z]) == mod_farmers_delight::pot::MENU
+        {
+            self.fd_store_pot([pos.x, pos.y, pos.z], pot, 0.);
+        }
         if &*stack.item == "farmersdelight:full_tatami_mat" {
             self.fd_place_mat_head(pos);
         }

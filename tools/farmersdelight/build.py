@@ -100,9 +100,6 @@ def ingredient(value):
 
 def convert_recipe(r):
     r.pop("neoforge:conditions", None)
-    if r["type"] == FD+"dough":
-        return dict(type=MC+"crafting_shapeless", category="food",
-                    ingredients=[MC+"wheat", MC+"water_bucket"], result=dict(id=FD+"wheat_dough"))
     if "key" in r:
         r["key"] = {k: ingredient(v) for k, v in r["key"].items()}
     if "ingredients" in r:
@@ -197,6 +194,17 @@ def declare_block(name, state):
     props = {}
     if auto and "stack" in ITEMS[name]:
         block["components"] = {MC+"max_stack_size": ITEMS[name]["stack"]}
+    if name in ("skillet", "cooking_pot"):
+        props["waterlogged"] = ["false", "true"]
+    if name == "skillet":
+        components = block.setdefault("components", {})
+        components[MC+"max_damage"] = 250
+        components[MC+"damage"] = 0
+        components[MC+"enchantable"] = dict(value=14)
+        components[MC+"attribute_modifiers"] = [
+            dict(type=MC+"attack_"+attr, id=ns+"base_attack_"+attr, amount=n,
+                 operation="add_value", slot="mainhand")
+            for attr, n, ns in (("damage", 7.0, MC), ("speed", -3.1, MC), ("knockback", 1.0, FD))]
     if name in ("rice", "rice_panicles"):
         template = "seagrass" if name == "rice" else "glass"
         if name == "rice":
@@ -423,7 +431,7 @@ def build(jar):
     files = {"horizon-mod.toml": MANIFEST.encode(),
              DATA+"license.txt": (ROOT/"LICENSES/FarmersDelight.txt").read_bytes()}
     tags = tag_values(jar)
-    cuts, meals, create = [], [], []
+    cuts, meals, create, unlocks = [], [], [], []
     aliases = {}
     blocks = set()
     for path in sorted(jar.namelist()):
@@ -447,13 +455,23 @@ def build(jar):
             r = read(jar, path)
             if r["type"] in (FD+"cooking", FD+"cutting"):
                 compile_kitchen(r, tags, cuts, meals)
+                if r["type"] == FD+"cooking":
+                    assert path == DATA+"recipe/cooking/"+meals[-1][1].split(":")[1]+".json"
+                    adv = read(jar, path.replace("/recipe/", "/advancement/recipes/"))
+                    criteria = [v["conditions"]["items"] for v in adv["criteria"].values()
+                                if v["trigger"] == MC+"inventory_changed"]
+                    assert len(criteria) == 1 and len(criteria[0]) == 1
+                    ids = criteria[0][0]["items"]
+                    unlocks.append([ids] if isinstance(ids, str) else ids)
             elif r["type"].startswith("create:"):
                 r.pop("neoforge:conditions", None)
                 create.append(r)
             elif r["type"].startswith("immersiveengineering:"):
                 # Retain the mod_loaded guard and the original machine codec.
                 files[path] = r
-            elif r["type"].startswith(MC) or r["type"] == FD+"dough":
+            elif r["type"] in (FD+"dough", FD+"food_serving"):
+                files[path] = r
+            elif r["type"].startswith(MC):
                 files[path] = convert_recipe(r)
         elif path.startswith(DATA+"loot_table/blocks/"):
             files[path] = loot(read(jar, path))
@@ -464,7 +482,7 @@ def build(jar):
         if k.startswith("c:"):
             files["data/c/tags/item/"+k[2:]+".json"] = dict(values=vs)
     crops(jar, files)
-    files[DATA+"horizon/menu/cooking_pot.json"] = dict(slots=9, results=[6, 8], data_slots=2)
+    files[DATA+"horizon/menu/cooking_pot.json"] = dict(slots=9, results=[6, 8], data_slots=4)
     for name in sorted(blocks):
         decl = declare_block(name, files[ASSETS+"blockstates/"+name+".json"])
         files[DATA+"horizon/block/"+name+".json"] = decl
@@ -477,13 +495,29 @@ def build(jar):
         if name not in blocks or name == "rice":
             files[DATA+"horizon/item/"+name+".json"] = declare_item(name, info)
         files[ASSETS+"items/"+name+".json"] = dict(model=dict(type=MC+"model", model=FD+"item/"+name))
+    # Resolve the two NeoForge data maps against this JAR. Tachyon reads the
+    # same chances from its built-in 26.3 context providers.
+    def components(id):
+        name = id.removeprefix(FD)
+        kind = "block" if name in blocks and name != "rice" else "item"
+        return files[DATA+"horizon/"+kind+"/"+name+".json"].setdefault("components", {})
+    fuels = read(jar, "data/neoforge/data_maps/item/furnace_fuels.json")
+    for key, value in fuels["values"].items():
+        for id in tags[key[1:]] if key.startswith("#") else [key]:
+            if id not in fuels["remove"]:
+                components(id)[MC+"cooking_fuel"] = dict(burn_time=value["burn_time"],
+                                                         speed_multiplier=MC+"cooking/speed_default")
+    providers = {0.3: "low", 0.5: "low_medium", 0.65: "medium", 0.85: "medium_high", 1: "always_add_one"}
+    compost = read(jar, "data/neoforge/data_maps/item/compostables.json")
+    for id, value in compost["values"].items():
+        components(id)[MC+"compostable"] = dict(layers=MC+"compostable/"+providers[value["chance"]])
     files[DATA+"horizon/creative_tab/main.json"] = dict(
         title="itemGroup.farmersdelight", icon=FD+"stove", items=[FD+k for k in ITEMS])
     for effect, color in (("comfort", 14545909), ("nourishment", 15971072)):
         files[DATA+"horizon/mob_effect/"+effect+".json"] = dict(category="beneficial", color=color)
     remainders = {FD+k: MC+v["container"] for k, v in ITEMS.items() if "container" in v}
     remainders[MC+"milk_bucket"] = MC+"bucket"
-    index = {"cuts": cuts, "meals": meals, "remainders": remainders, "create": create}
+    index = {"cuts": cuts, "meals": meals, "remainders": remainders, "create": create, "unlocks": unlocks}
     return files, index, aliases
 
 

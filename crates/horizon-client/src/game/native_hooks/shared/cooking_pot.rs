@@ -31,6 +31,32 @@ fn ghost(m: &Meal, slot: usize, phase: usize) -> Option<ItemStack> {
 }
 
 impl Game<'_> {
+    fn visible_meals(&self, data: &[i32]) -> Vec<usize> {
+        let word = |i: usize| u32::from(data.get(i).copied().unwrap_or_default() as u16);
+        let known = word(2) | (word(3) << 16);
+        let mut visible = (0..cooking_recipes().len())
+            .filter(|i| known & (1 << i) != 0)
+            .collect::<Vec<_>>();
+        if self.fd_filter {
+            let plain = |i| {
+                let s = self.slot_view(i)?;
+                (s.damage == 0 && s.extra.is_none())
+                    .then(|| mod_farmers_delight::Stack(s.item.to_string(), s.count))
+            };
+            let mut pot = mod_farmers_delight::Pot::default();
+            let mut slots = pot.slots();
+            for (i, cell) in slots.iter_mut().take(6).enumerate() {
+                *cell = plain(300 + i);
+            }
+            if pot.apply(&pot.slots(), slots).is_none() {
+                return Vec::new();
+            }
+            let inventory: Vec<_> = (0..36).map(plain).collect();
+            visible.retain(|&i| pot.can_prepare(i, &inventory));
+        }
+        visible
+    }
+
     pub(super) fn draw_cooking_pot(
         &self,
         batch: &mut HudBatch,
@@ -88,10 +114,11 @@ impl Game<'_> {
                     color,
                 );
             }
-            for (i, m) in cooking_recipes().iter().enumerate() {
+            for (i, recipe) in self.visible_meals(&s.data).into_iter().enumerate() {
+                let m = &cooking_recipes()[recipe];
                 let x = ox - 134. + (i % 5) as f32 * 25.;
                 let y = oy + 8. + (i / 5) as f32 * 25.;
-                let fill = if self.fd_preview == Some(i) {
+                let fill = if self.fd_preview == Some(recipe) {
                     rgba(107, 154, 72, 255)
                 } else if hovered == Some(i) {
                     rgba(235, 235, 235, 255)
@@ -116,7 +143,7 @@ impl Game<'_> {
         }
     }
 
-    pub(super) fn cooking_pot_press(&mut self, at: [f32; 2], right: bool) -> bool {
+    pub(super) fn cooking_pot_press(&mut self, at: [f32; 2], right: bool, data: &[i32]) -> bool {
         if (89.0..114.0).contains(&at[0])
             && (25.0..42.0).contains(&at[1])
             && let Some(i) = self.fd_preview
@@ -129,11 +156,19 @@ impl Game<'_> {
         } else if toggle(at) {
             // When the side panel would clip, cycle the same previews in the pot.
             if self.cursor.0 - at[0] < 141. {
-                let n = cooking_recipes().len();
-                let index = self.fd_preview.unwrap_or(n);
+                let visible = self.visible_meals(data);
+                let n = visible.len();
+                let index = visible
+                    .iter()
+                    .position(|&r| Some(r) == self.fd_preview)
+                    .unwrap_or(n);
                 let next = (index + if right { n } else { 1 }) % (n + 1);
-                self.fd_preview = (next < n).then_some(next);
+                self.fd_preview = visible.get(next).copied();
                 self.fd_book = false;
+            } else if right {
+                self.fd_filter = !self.fd_filter;
+                self.fd_preview = None;
+                self.fd_book = true;
             } else {
                 self.fd_book = !self.fd_book;
                 if !self.fd_book {
@@ -141,7 +176,9 @@ impl Game<'_> {
                 }
             }
         } else if self.fd_book && (-141.0..-2.0).contains(&at[0]) && (0.0..166.0).contains(&at[1]) {
-            if let Some(i) = recipe_at(at) {
+            if let Some(i) =
+                recipe_at(at).and_then(|cell| self.visible_meals(data).get(cell).copied())
+            {
                 self.fd_preview = Some(i);
                 if !right {
                     self.fd_select_recipe(i);
@@ -176,10 +213,16 @@ impl Game<'_> {
         if toggle(at) {
             return vec![
                 self.translate_with_fallback("gui.recipebook.toggleRecipes", "Show Recipes"),
+                horizon_client::lang::get(if self.fd_filter {
+                    "gui.recipebook.toggleRecipes.craftable"
+                } else {
+                    "gui.recipebook.toggleRecipes.all"
+                }),
             ];
         }
         if self.fd_book
-            && let Some(i) = recipe_at(at)
+            && let Some(i) =
+                recipe_at(at).and_then(|cell| self.visible_meals(data).get(cell).copied())
         {
             let m = &cooking_recipes()[i];
             return vec![

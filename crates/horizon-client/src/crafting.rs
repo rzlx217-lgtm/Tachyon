@@ -17,6 +17,7 @@ pub use snapshots::{
     FireworkShapeIngredient, RecipeRule, RecipeSnapshot, RecipeTemplate, RecipeTrimPattern,
 };
 mod cooking;
+pub mod delight;
 mod ingredient;
 pub mod mod_kinds;
 pub mod native_hooks;
@@ -214,13 +215,17 @@ pub enum Recipe {
     },
     /// The recipes with code of their own.
     Special(Special),
+    Delight(delight::Kind),
     /// A resolved owner and its opaque recipe value.
     Mod(mod_kinds::ModRecipe),
 }
 impl Recipe {
     /// `Recipe.isSpecial`: special recipes (e.g. firework rocket, dye) are not in the recipe book.
     pub fn is_special(&self) -> bool {
-        matches!(self, Recipe::Special(_) | Recipe::Mod(_))
+        matches!(
+            self,
+            Recipe::Special(_) | Recipe::Mod(_) | Recipe::Delight(_)
+        )
     }
 }
 /// The custom and transmuting crafting recipes.
@@ -1666,6 +1671,13 @@ impl Recipes {
                     }
                 }
             }
+            if let Some(kind) = json["type"].as_str().and_then(delight::Kind::read) {
+                crafting.push((name.clone(), Recipe::Delight(kind)));
+                if let Some(entry) = entry {
+                    by_type.entry(entry.kind.clone()).or_default().push(entry);
+                }
+                continue;
+            }
             if custom_type(json).is_some() {
                 if let Some(recipe) = mod_kinds::decode(name, json)
                     && let Some(entry) = entry
@@ -1987,6 +1999,7 @@ impl Recipes {
     ) -> Option<Option<ItemStack>> {
         match recipe {
             Recipe::Mod(_) => None,
+            Recipe::Delight(kind) => kind.assemble(&input.stacks()).map(Some),
             Recipe::Special(special) => special
                 .matches(ctx, input)
                 .then(|| special.assemble(ctx, input)),
@@ -2089,7 +2102,7 @@ impl Recipes {
                 None,
             ),
             // CustomRecipe.placementInfo: NOT_PLACEABLE.
-            Recipe::Special(_) | Recipe::Mod(_) => Placement::default(),
+            Recipe::Special(_) | Recipe::Mod(_) | Recipe::Delight(_) => Placement::default(),
         })
     }
     /// The `experience` of the cooking recipe with this file name, and 0 for one this data
@@ -2651,7 +2664,7 @@ mod tests {
     }
 
     /// NeoForge's shapes keep their children, and matching a concrete
-    /// stack asks each child its own way — any for compound, all for
+    /// stack asks each child its own way â€” any for compound, all for
     /// intersection, base-but-not-subtracted for difference. A mod's own
     /// kind among the children answers through its hook the same way
     /// (proven on a staged build).
@@ -2698,7 +2711,7 @@ mod tests {
         );
         let items = Items::for_tests(tags);
         let json = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        // Compound (`CompoundIngredient`): any child matching is enough —
+        // Compound (`CompoundIngredient`): any child matching is enough â€”
         // the union of their items, a tag beside an item gives both.
         let union = Ingredient::parse(
             &json(r##"{"neoforge:ingredient_type":"neoforge:compound","children":["#minecraft:planks","minecraft:stone"]}"##),
@@ -2715,7 +2728,7 @@ mod tests {
                 "minecraft:stone"
             ]
         );
-        // Intersection: every child must match — only the items all name.
+        // Intersection: every child must match â€” only the items all name.
         let both = Ingredient::parse(
             &json(r##"{"type":"neoforge:intersection","children":["#minecraft:planks","minecraft:oak_planks"]}"##),
             &items)

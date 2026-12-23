@@ -2370,7 +2370,7 @@ impl Game<'_> {
         if self.remote.is_some() {
             return false;
         }
-        if !self.tachyon_sneaking() && self.fd_use(pos) {
+        if (!self.tachyon_sneaking() || self.held().is_none()) && self.fd_use(pos) {
             return true;
         }
         let Some(kinds) = self.tachyon_kinds() else {
@@ -2604,7 +2604,7 @@ impl Game<'_> {
     /// both server `OWNERS` and guest `CLIENT.shown.held` so block placement against
     /// non-interacting faces is not swallowed on LAN clients).
     pub(super) fn tachyon_takes_use(&self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
-        if !self.tachyon_sneaking() && self.fd_takes_use(pos, held) {
+        if (!self.tachyon_sneaking() || held.is_none()) && self.fd_takes_use(pos, held) {
             return true;
         }
         let Some(kinds) = self.tachyon_kinds() else {

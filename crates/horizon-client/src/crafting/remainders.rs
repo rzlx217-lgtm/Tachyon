@@ -17,6 +17,9 @@ impl Recipes {
             .iter()
             .find(|(n, _)| n == recipe)
             .map(|(_, r)| r);
+        if let Some(Recipe::Delight(kind)) = kind {
+            return kind.remainders(grid, size);
+        }
         if let Some(Recipe::Mod(recipe)) = kind
             && let Some(result) = recipe.remainders(grid, size)
         {

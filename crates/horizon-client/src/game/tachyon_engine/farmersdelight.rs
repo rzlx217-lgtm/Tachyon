@@ -12,6 +12,17 @@ mod screen;
 
 type Pos = [i32; 3];
 
+fn tray_source(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:campfire"
+            | "minecraft:soul_campfire"
+            | "minecraft:fire"
+            | "minecraft:soul_fire"
+            | "minecraft:lava"
+    )
+}
+
 impl Game<'_> {
     pub(in crate::game) fn fd_block(&self, [x, y, z]: Pos) -> &str {
         self.pack
@@ -135,6 +146,9 @@ impl Game<'_> {
         let Some(name) = self.fd_block(p).strip_prefix("farmersdelight:") else {
             return false;
         };
+        if self.tachyon_sneaking() {
+            return name == "cooking_pot" && held.is_none();
+        }
         let hand = held.map_or("", |s| &*s.item);
         match name {
             "stove" | "skillet" => {
@@ -161,7 +175,7 @@ impl Game<'_> {
             "rice" | "rice_panicles" => hand == "minecraft:bone_meal",
             "rich_soil" => tool(hand) == Some("hoe"),
             "apple_pie" | "chocolate_pie" | "sweet_berry_cheesecake" | "pumpkin_pie" => {
-                hand.is_empty() || tool(hand) == Some("knife")
+                tool(hand) == Some("knife") || self.can_eat(None, false)
             }
             _ => name.ends_with("_block") && (hand.is_empty() || hand == "minecraft:bowl"),
         }
@@ -267,7 +281,36 @@ impl Game<'_> {
         if block == mod_farmers_delight::pot::MENU
             && horizon_client::containers::mod_menu_type(&block).is_some()
         {
-            if self.lan_acting.is_some() {
+            if hand.is_none() && self.tachyon_sneaking() {
+                let below = [pos[0], pos[1] - 1, pos[2]];
+                let support = if self.fd_property(pos, "support") != Some("handle") {
+                    "handle"
+                } else if tray_source(self.fd_block(below)) {
+                    "tray"
+                } else {
+                    "none"
+                };
+                if self.fd_set(pos, "support", support) {
+                    self.fd_sound(pos, "minecraft:block.lantern.place");
+                }
+            } else if let Some(hand) = hand
+                && let Some(mut pot) = self.fd_read_pot(pos)
+                && let Some(Stack(id, n)) = pot.serve_held(hand)
+            {
+                // CookingPotBlockEntity shrinks the actual container in both game modes.
+                self.edit_block_use_stack(|cell| {
+                    if let Some(s) = cell {
+                        s.count = s.count.saturating_sub(1);
+                        if s.count == 0 {
+                            *cell = None;
+                        }
+                    }
+                });
+                self.fd_store_pot(pos, pot, 0.);
+                self.give_or_drop(ItemStack::new(&id, n));
+                self.fd_sound(pos, "farmersdelight:block.food.take_portion");
+                self.fd_sync_pots();
+            } else if self.lan_acting.is_some() {
                 self.fd_open_pot = Some(pos);
             } else if self.remote.is_none() {
                 self.fd_open_local_pot(pos);
@@ -388,11 +431,31 @@ impl Game<'_> {
             if (bites == 3 && self.fd_replace(pos, "minecraft:air"))
                 || (bites < 3 && self.fd_set(pos, "bites", &(bites + 1).to_string()))
             {
-                if hand.is_some() {
-                    self.damage_held(1);
+                let slice = ItemStack::new(&format!("{block}_slice"), 1);
+                if let Some(knife) = hand.filter(|id| tool(id) == Some("knife")) {
+                    self.spawn_item_own(slice, pos.map(|v| f64::from(v) + 0.5), 10);
+                    self.award_stat("used", knife, 1);
+                    self.fd_sound(pos, "farmersdelight:block.food.slice");
+                } else {
+                    // PieBlock consumes the slice's food and effects without editing the hand.
+                    if let Some(info) = self.res.items().get(&slice.item) {
+                        let consumable = info.consumable.clone();
+                        if let Some((nutrition, saturation)) = info.food
+                            && let Some(player) = self.player.as_mut()
+                        {
+                            let food = &mut player.health.food;
+                            food.food = (food.food + nutrition as i32).clamp(0, 20);
+                            food.saturation =
+                                (food.saturation + saturation).clamp(0., food.food as f32);
+                        }
+                        if let Some(c) = consumable {
+                            for effect in &c.effects {
+                                self.apply_consume_effect(&slice, effect, None);
+                            }
+                        }
+                    }
+                    self.fd_sound(pos, "minecraft:entity.generic.eat");
                 }
-                self.give_or_drop(ItemStack::new(&format!("{block}_slice"), 1));
-                self.fd_sound(pos, "farmersdelight:block.food.slice");
             }
             return true;
         }
@@ -671,6 +734,11 @@ impl super::super::GameLevel<'_> {
         };
         if matches!(name, "cooking_pot" | "skillet") {
             let below = self.world.block(p.x, p.y - 1, p.z);
+            if self.fd_water(p.x, p.y, p.z) {
+                placed = self
+                    .native_state_with_property(placed, "waterlogged", "true")
+                    .unwrap_or(placed);
+            }
             placed = self
                 .fd_support(placed, below, context.face == Direction::Down)
                 .unwrap_or(placed);
@@ -955,16 +1023,7 @@ impl super::super::GameLevel<'_> {
         below: BlockStateId,
         hanging: bool,
     ) -> Option<BlockStateId> {
-        let tray = matches!(
-            self.native_state_block(below),
-            Some(
-                "minecraft:campfire"
-                    | "minecraft:soul_campfire"
-                    | "minecraft:fire"
-                    | "minecraft:soul_fire"
-                    | "minecraft:lava"
-            )
-        );
+        let tray = self.native_state_block(below).is_some_and(tray_source);
         let support = match self.native_state_block(state)? {
             "farmersdelight:skillet" => {
                 if tray {

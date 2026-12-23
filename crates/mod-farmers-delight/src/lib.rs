@@ -23,12 +23,47 @@ pub struct Meal(
     pub f32,
 );
 
+/// Inventory-change criteria from the JAR's cooking advancements.
+pub fn discovered_recipes<'a>(items: impl Iterator<Item = &'a str>) -> u32 {
+    items.fold(0, |mut known, id| {
+        for (i, alternatives) in RECIPES.unlocks.iter().enumerate() {
+            if alternatives.iter().any(|v| v == id) {
+                known |= 1 << i;
+            }
+        }
+        known
+    })
+}
+
+// Keep permanent knowledge by recipe id in the player's recipe book. The
+// compact mask is only used for a live menu, never as the save format.
+pub fn recipe_ids() -> &'static [String] {
+    static IDS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        RECIPES
+            .meals
+            .iter()
+            .map(|m| {
+                let name = m.1.split_once(':').expect("namespaced meal").1;
+                format!("farmersdelight:cooking/{name}")
+            })
+            .collect()
+    });
+    &IDS
+}
+
+pub fn known_meals(known: &std::collections::BTreeSet<String>, creative: bool) -> u32 {
+    recipe_ids().iter().enumerate().fold(0, |bits, (i, key)| {
+        bits | (u32::from(creative || known.contains(key)) << i)
+    })
+}
+
 pub fn cooking_recipes() -> &'static [Meal] {
     &RECIPES.meals
 }
 #[derive(Deserialize)]
 struct Recipes {
     create: Vec<serde_json::Value>,
+    unlocks: Vec<Choices>,
     cuts: Vec<Cut>,
     meals: Vec<Meal>,
     remainders: HashMap<String, String>,

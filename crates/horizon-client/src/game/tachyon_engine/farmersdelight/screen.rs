@@ -7,7 +7,7 @@ use horizon_client::{
     text::Text,
 };
 use horizon_protocol::packets::play::{self, Clientbound as C};
-use mod_farmers_delight::{Pot, pot::MENU};
+use mod_farmers_delight::{Pot, known_meals, pot::MENU};
 
 fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
     pot.slots()
@@ -48,7 +48,9 @@ impl Game<'_> {
         if self.remote_button_click(index as i32) {
             return;
         }
-        if let Some(pos) = self.fd_local_pot
+        if index < mod_farmers_delight::cooking_recipes().len()
+            && known_meals(&self.level.recipe_book.recipes, self.creative) & (1 << index) != 0
+            && let Some(pos) = self.fd_local_pot
             && let Some(mut pot) = self.fd_read_pot(pos)
             && fill(&mut pot, index, &mut self.inventory)
         {
@@ -72,7 +74,11 @@ impl Game<'_> {
             return true;
         };
         let pos = [x, y, z];
-        if g.spectator() || !g.within_block_range(pos, 4.) {
+        if g.spectator()
+            || !g.within_block_range(pos, 4.)
+            || id as usize >= mod_farmers_delight::cooking_recipes().len()
+            || known_meals(&g.recipe_book.recipes, g.creative()) & (1 << id) == 0
+        {
             return true;
         }
         let Some(mut pot) = self.fd_read_pot(pos) else {
@@ -153,6 +159,22 @@ impl Game<'_> {
         }
     }
 
+    pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) -> Option<Stack> {
+        let (meal, loose, xp) = pot.dismantle();
+        let drops = self
+            .ui
+            .rules
+            .bool_at(horizon_client::gamerules::vanilla::BLOCK_DROPS);
+        self.fd_store_pot(pos, Pot::default(), if drops { xp } else { 0. });
+        if drops {
+            let at = pos.map(|v| f64::from(v) + 0.5);
+            for Stack(id, count) in loose {
+                self.spawn_item_own(ItemStack::new(&id, count), at, 10);
+            }
+        }
+        meal
+    }
+
     pub(in crate::game) fn fd_commit_pot(
         &mut self,
         pos: Pos,
@@ -174,14 +196,19 @@ impl Game<'_> {
         true
     }
 
-    fn fd_pot_data(&self, [x, y, z]: Pos, pot: &Pot) -> [i16; 2] {
+    fn fd_pot_data(&self, [x, y, z]: Pos, pot: &Pot, known: u32) -> [i16; 4] {
         let below = [x, y - 1, z];
         let source = if matches!(self.fd_block(below), "minecraft:hopper" | "create:chute") {
             [x, y - 2, z]
         } else {
             below
         };
-        [i16::from(self.fd_heat(source)), pot.arrow() as i16]
+        [
+            i16::from(self.fd_heat(source)),
+            pot.arrow() as i16,
+            known as i16,
+            (known >> 16) as i16,
+        ]
     }
 
     pub(super) fn fd_open_local_pot(&mut self, pos: Pos) {
@@ -243,7 +270,8 @@ impl Game<'_> {
             {
                 view.items = items(&pot);
             }
-            for (k, v) in self.fd_pot_data(pos, &pot).into_iter().enumerate() {
+            let known = known_meals(&self.level.recipe_book.recipes, self.creative);
+            for (k, v) in self.fd_pot_data(pos, &pot, known).into_iter().enumerate() {
                 self.native_screen_data(0, k as i16, v);
             }
         }
@@ -261,15 +289,16 @@ impl Game<'_> {
                 }
                 let (x, y, z) = m.pos?;
                 let pos = [x, y, z];
-                Some((g.conn, m.window, pos, g.within_block_range(pos, 4.0)))
+                let known = known_meals(&g.recipe_book.recipes, g.creative());
+                Some((g.conn, m.window, pos, g.within_block_range(pos, 4.0), known))
             })
             .collect();
-        for (conn, window, pos, near) in windows {
+        for (conn, window, pos, near, known) in windows {
             let Some(pot) = self.fd_read_pot(pos).filter(|_| near) else {
                 self.guest_close_menus_and_tell(conn);
                 continue;
             };
-            let data = self.fd_pot_data(pos, &pot);
+            let data = self.fd_pot_data(pos, &pot, known);
             let slots = items(&pot);
             let Some(host) = self.lan.as_mut() else {
                 break;
@@ -289,7 +318,7 @@ impl Game<'_> {
                 }
                 host.hub.guests.update(i, |g| {
                     if let Some(m) = &mut g.menu {
-                        m.sent_data.resize(2, None);
+                        m.sent_data.resize(data.len(), None);
                         m.sent_data[k] = Some(value);
                     }
                 });

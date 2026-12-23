@@ -12,7 +12,7 @@ use resource_load::{Progress, launch_world, load_resources, named_scope, synchro
 /// The content tables the world plays with, as field-level borrows: the
 /// world's data packs' over the game's own. The `Game::items`/`recipes`/
 /// `stations` methods read the same tables, but taking `&self` blocks a
-/// `&mut self.…` in the same scope; these expand to a match on the fields,
+/// `&mut self.â€¦` in the same scope; these expand to a match on the fields,
 /// which borrows stay disjoint from.
 macro_rules! world_items {
     ($s:ident) => {
@@ -1068,6 +1068,7 @@ struct Game<'a> {
     fd_open_pot: Option<[i32; 3]>,
     fd_local_pot: Option<[i32; 3]>,
     fd_book: bool,
+    fd_filter: bool,
     fd_preview: Option<usize>,
     open_container_slots: Option<((i32, i32, i32), usize)>,
     /// Open workstation menu (enchanting table, anvil, ...).
@@ -2162,7 +2163,7 @@ fn view_vector(yaw: f32, pitch: f32) -> [f64; 3] {
 fn level_can_have_weather(sky_light: bool, has_ceiling: bool, is_end: bool) -> bool {
     sky_light && !has_ceiling && !is_end
 }
-/// `Camera.setRotation` (`rotationYXZ(π - yaw, -pitch, 0)`) for the player's
+/// `Camera.setRotation` (`rotationYXZ(Ï€ - yaw, -pitch, 0)`) for the player's
 /// view, turned round in third-person front view (`Camera.update`).
 fn camera_rotation(
     camera_type: horizon_client::camera::CameraType,
@@ -4191,9 +4192,18 @@ impl Game<'_> {
             .as_ref()
             .is_some_and(|(h, (honey, _))| !h.bees.is_empty() || honey.is_some_and(|l| l > 0));
         let creative = self.creative;
+        // Snapshot the pot while the block is present. Only consume it after a successful break.
+        let pot = if &*facts.name == mod_farmers_delight::pot::MENU {
+            self.fd_read_pot(pos)
+        } else {
+            None
+        };
         // The block's parts first, then playerWillDestroy and Level.removeBlock.
         let (removed, state, harvest) =
             self.player_destroy_block_removal(pos, state, &facts, held.as_ref(), filled_hive);
+        let meal = pot
+            .filter(|_| removed)
+            .and_then(|p| self.fd_remove_pot(pos, p));
         if !creative {
             // The stack as the removal left it: a listener may have swapped it.
             let held = self.held().cloned();
@@ -4206,7 +4216,14 @@ impl Game<'_> {
                 if let Some(p) = self.player.as_mut() {
                     p.cause_food_exhaustion(0.005);
                 }
-                let stacks = self.block_loot_at(pos, state, held.as_ref(), loot_entity);
+                let mut stacks = self.block_loot_at(pos, state, held.as_ref(), loot_entity);
+                if let Some(meal) = meal.as_ref()
+                    && let Some(item) = stacks
+                        .iter_mut()
+                        .find(|s| &*s.item == mod_farmers_delight::pot::MENU)
+                {
+                    horizon_client::crafting::delight::write_pot(item, Some(meal));
+                }
                 let silk = held
                     .as_ref()
                     .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
@@ -6308,7 +6325,7 @@ impl Game<'_> {
             // ProjectileUtil.getEntityHitResult: the mob the player rides
             // shares its root vehicle and is never the hit, nor is the
             // camera entity the pick starts from. EntitySelector.CAN_BE_PICKED
-            // is isPickable — `!isRemoved`, not alive: a health-0 fake player
+            // is isPickable â€” `!isRemoved`, not alive: a health-0 fake player
             // still answers a click.
             if m.removed || Some(m.id) == self.riding || Some(m.id) == self.remote_camera_id() {
                 continue;
@@ -7177,7 +7194,7 @@ impl Game<'_> {
             if self.dimension_type().water_evaporates && content.is_water() {
                 self.evaporation_smoke([emptied.x, emptied.y, emptied.z]);
             }
-            // `BucketItem.emptyContents` uses `playSound(player, …)`: the
+            // `BucketItem.emptyContents` uses `playSound(player, â€¦)`: the
             // actor's client already played the empty / evaporate sound from
             // its DryLevel prediction (#4684).
             self.keep_guest_bucket_sounds(sound);
@@ -7392,7 +7409,7 @@ impl Game<'_> {
     }
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle
     /// (`riding`): a mob, one of `object_target`'s kinds (boat, cart, armour
-    /// stand, item frame, painting) or a tracked special — the same chain
+    /// stand, item frame, painting) or a tracked special â€” the same chain
     /// `guest_target_box` resolves a guest's vehicle through.
     fn riding_box(&self) -> Option<Aabb> {
         let id = self.riding?;
@@ -9338,7 +9355,7 @@ impl Game<'_> {
             return;
         }
         // ScreenEvent.KeyPressed.Pre: the open screen hears of the key before
-        // it acts on it, and a cancelled press goes no further — no focus
+        // it acts on it, and a cancelled press goes no further â€” no focus
         // move, no Escape-close, no inventory or hotbar key, no typing by the
         // key itself. It fires after the window's own
         // shortcuts (fullscreen, screenshot, the debug keys, the narrator) so
@@ -9451,7 +9468,7 @@ impl Game<'_> {
             }
             // ScreenEvent.MouseButtonPressed.Pre / MouseButtonReleased.Pre:
             // the open screen hears of the press before anything reads it, and
-            // a cancelled one goes no further — no hotbar key, no slot, no
+            // a cancelled one goes no further â€” no hotbar key, no slot, no
             // button, no sort, no drag. First in the event, so none of the
             // arms below (which hold the container hotkey and the sort and
             // header buttons too) see it. A click the pad or the keyboard's
@@ -9632,7 +9649,7 @@ impl Game<'_> {
                     let d = scaled(raw_y) as f32;
                     // ScreenEvent.MouseScrolled.Pre: the open screen hears of
                     // the wheel before anything scrolls, and a cancelled turn
-                    // scrolls nothing — no bundle, no list, slider or
+                    // scrolls nothing â€” no bundle, no list, slider or
                     // scrollbar. The hotbar below reads the wheel only while
                     // playing, which the gate excludes. A wheel the pad or the
                     // keyboard's focus made up is not the mouse: it fires
@@ -10791,6 +10808,7 @@ impl<'a> Game<'a> {
             fd_open_pot: None,
             fd_local_pot: None,
             fd_book: false,
+            fd_filter: false,
             fd_preview: None,
             open_container_slots: None,
             station: None,

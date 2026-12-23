@@ -65,6 +65,45 @@ fn take(slot: &mut Option<Stack>, n: u32) {
 }
 
 impl Pot {
+    /// Only slot six travels with the pot. Derive its serving container from
+    /// the pinned recipe instead of trusting an arbitrary item component.
+    pub fn from_meal(meal: Stack) -> Option<Self> {
+        if !(1..=64).contains(&meal.1) || !RECIPES.meals.iter().any(|r| r.1 == meal.0) {
+            return None;
+        }
+        Some(Self {
+            ready: Some(meal),
+            ..Self::default()
+        })
+    }
+
+    pub fn carried_meal(&self) -> Option<&Stack> {
+        self.ready.as_ref()
+    }
+
+    pub fn serve_held(&mut self, hand: &str) -> Option<Stack> {
+        let meal = self.ready.as_ref()?;
+        if !RECIPES
+            .meals
+            .iter()
+            .any(|r| r.1 == meal.0 && r.4.as_deref() == Some(hand))
+        {
+            return None;
+        }
+        let serving = Stack(meal.0.clone(), 1);
+        take(&mut self.ready, 1);
+        Some(serving)
+    }
+
+    pub fn dismantle(mut self) -> (Option<Stack>, Vec<Stack>, f32) {
+        let meal = self.ready.take();
+        (
+            meal,
+            self.slots().into_iter().flatten().collect(),
+            self.experience + self.served_xp,
+        )
+    }
+
     pub fn slots(&self) -> Slots {
         std::array::from_fn(|i| match i {
             6 => self.ready.clone(),
@@ -84,6 +123,14 @@ impl Pot {
     fn recipe(&self) -> Option<&'static Meal> {
         let ids: Vec<_> = self.inputs.iter().flatten().map(|s| s.0.clone()).collect();
         meal(&ids)
+    }
+
+    pub fn can_prepare(&self, index: usize, inventory: &[Option<Stack>]) -> bool {
+        let Some(recipe) = RECIPES.meals.get(index) else {
+            return false;
+        };
+        self.recipe().is_some_and(|r| r.1 == recipe.1)
+            || self.clone().fill_recipe(index, inventory).is_some()
     }
 
     /// Match every occupied slot and as many individual inventory units
@@ -293,21 +340,19 @@ impl Pot {
 
     pub(super) fn tick(&mut self, heat: bool, max: impl Fn(&str) -> u32) -> Option<Change> {
         let mut change = Change::default();
-        let served = self.serve(&max);
-        if !heat {
-            self.progress = self.progress.saturating_sub(2);
-            return served.then_some(change);
-        }
-        let Some(r) = self.recipe() else {
-            return served.then_some(change);
-        };
+        // Cook before serving. The internal slot holds 64 portions even
+        // when only 16 portions fit in the output stack.
         let count = self.ready.as_ref().map_or(0, |s| s.1);
-        if self.ready.as_ref().is_some_and(|s| s.0 != r.1) || count + r.2 > max(&r.1).min(64) {
-            return served.then_some(change);
-        }
+        let Some(r) = self.recipe().filter(|r| {
+            heat && self.ready.as_ref().is_none_or(|s| s.0 == r.1)
+                && count.saturating_add(r.2) <= 64
+        }) else {
+            self.progress = self.progress.saturating_sub(2);
+            return self.serve(&max).then_some(change);
+        };
         self.progress += 1;
         if self.progress < r.3 {
-            return served.then_some(change);
+            return self.serve(&max).then_some(change);
         }
         for cell in &mut self.inputs {
             if let Some(s) = cell

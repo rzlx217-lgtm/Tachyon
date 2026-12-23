@@ -33,6 +33,9 @@ pub enum Reading {
 /// A namespace code owns must have registered its serializer; a carried content
 /// mod's own stays unread.
 pub fn recipe_type(file: &str, serializer: &str) -> Result<Reading, String> {
+    if delight::Kind::read(serializer).is_some() {
+        return Ok(Reading::Type("minecraft:crafting".into()));
+    }
     if super::VANILLA_RECIPE_SERIALIZERS.contains(&serializer) {
         return Ok(Reading::Type(
             if serializer.starts_with("minecraft:crafting_") {
@@ -237,6 +240,7 @@ impl Recipes {
         };
         for (id, recipe) in &self.crafting {
             let result = match recipe {
+                Recipe::Delight(_) if width < 2 || height < 2 => None,
                 Recipe::Mod(recipe) => input
                     .as_ref()
                     .and_then(|input| recipe.assemble_owned(input.clone())),
@@ -265,6 +269,9 @@ impl Recipes {
                 .map(|cell| cell.as_ref().and_then(default))
                 .collect()
         };
+        if let Some(Recipe::Delight(kind)) = self.recipe(id) {
+            return kind.remainders(grid, size);
+        }
         let Some(Recipe::Mod(recipe)) = self.recipe(id) else {
             return fallback();
         };

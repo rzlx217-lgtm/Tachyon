@@ -521,3 +521,79 @@ fn wild_plant_templates_support_their_patch_soil() {
         );
     }
 }
+
+#[test]
+fn meal_survives_transport_without_duplicate_loose_drops() {
+    let mut p = Pot::default();
+    let mut slots = p.slots();
+    slots[1] = stack("farmersdelight:rice", 64);
+    slots[7] = stack("minecraft:bowl", 2);
+    p.apply(&p.slots(), slots).unwrap();
+    for _ in 0..6400 {
+        p.tick(true, |_| 1);
+    }
+    let (meal, loose, xp) = p.dismantle();
+    assert_eq!(meal, stack("farmersdelight:cooked_rice", 63));
+    assert_eq!(
+        loose,
+        [
+            Stack("minecraft:bowl".into(), 1),
+            Stack("farmersdelight:cooked_rice".into(), 1)
+        ]
+    );
+    assert!((xp - 22.4).abs() < 0.001);
+    let mut pot = Pot::from_meal(meal.unwrap()).unwrap();
+    assert_eq!(pot.serve_held("minecraft:glass_bottle"), None);
+    for _ in 0..63 {
+        assert_eq!(
+            pot.serve_held("minecraft:bowl"),
+            stack("farmersdelight:cooked_rice", 1)
+        );
+    }
+    assert_eq!(pot.serve_held("minecraft:bowl"), None);
+    assert!(pot.empty());
+    for (id, count) in [
+        ("minecraft:diamond", 1),
+        ("farmersdelight:cooked_rice", 65),
+        ("farmersdelight:cooked_rice", 0),
+    ] {
+        assert!(Pot::from_meal(Stack(id.into(), count)).is_none());
+    }
+}
+
+#[test]
+fn cooking_book_tracks_each_player_and_filters_by_available_units() {
+    use std::collections::BTreeSet;
+    let mut known = BTreeSet::new();
+    let rice = "farmersdelight:rice";
+    let id = "farmersdelight:cooking/cooked_rice";
+    let i = recipe_ids().iter().position(|v| v == id).unwrap();
+    assert_eq!(known_meals(&known, false), 0);
+    assert_ne!(discovered_recipes([rice].into_iter()) & (1 << i), 0);
+    known.insert(id.to_owned());
+    assert_eq!(known_meals(&known, false), 1 << i);
+    assert_eq!(known_meals(&known, true).count_ones(), 28);
+    let mut pot = Pot::default();
+    assert!(!pot.can_prepare(i, &[]));
+    let items = [stack(rice, 1)];
+    assert!(pot.can_prepare(i, &items));
+    assert_eq!(pot, Pot::default());
+    pot.fill_recipe(i, &items).unwrap();
+    assert!(pot.can_prepare(i, &[]));
+    assert!(!pot.can_prepare(28, &items));
+}
+
+#[test]
+fn cooking_advancements_cover_all_meals() {
+    assert_eq!(RECIPES.unlocks.len(), cooking_recipes().len());
+    assert_eq!(discovered_recipes(["minecraft:stone"].into_iter()), 0);
+    for (i, choices) in RECIPES.unlocks.iter().enumerate() {
+        assert!(!choices.is_empty());
+        for id in choices {
+            assert_ne!(
+                discovered_recipes(std::iter::once(id.as_str())) & (1 << i),
+                0
+            );
+        }
+    }
+}

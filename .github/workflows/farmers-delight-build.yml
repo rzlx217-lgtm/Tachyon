@@ -50,5 +50,5 @@ jobs:
         with:
           key: fd-menu
           cache-on-failure: true
-      - name: Test cooking pot shift-clicks
-        run: cargo test -j 1 --locked -p horizon-client-lib --lib menu::tests::cooking_pot_quick_move -- --test-threads=1
+      - name: Test cooking pot transfers and crafting remainders
+        run: cargo test -j 1 --locked -p horizon-client-lib --lib cooking_pot_ -- --test-threads=1
