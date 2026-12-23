@@ -140,10 +140,13 @@ fn winch_length_is_interpolated_between_client_ticks() {
 #[test]
 fn recessed_eye_rotates_around_the_vessel_center_and_waits_for_its_pose() {
     let [winch, mut connector] = link().ends;
-    assert_eq!(winch.world(&[]), Some([0.5; 3]));
-    assert_eq!(connector.world(&[]), Some([6.75, 0.5, 0.5]));
+    assert_eq!(winch.sockets(&[]), Some([[0.5; 3]; 2]));
+    assert_eq!(
+        connector.sockets(&[]),
+        Some([[6.75, 0.5, 0.5], [6.6875, 0.5, 0.5]])
+    );
     connector.anchor.vessel = Some(2);
-    assert_eq!(connector.world(&[]), None);
+    assert_eq!(connector.sockets(&[]), None);
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let mut vessels = [RenderVessel {
         id: 2,
@@ -158,10 +161,11 @@ fn recessed_eye_rotates_around_the_vessel_center_and_waits_for_its_pose() {
         wheel_visuals: vec![],
         blocks: Arc::default(),
     }];
-    let eye = connector.world(&vessels).unwrap();
+    let [eye, pin] = connector.sockets(&vessels).unwrap();
+    assert!(v_len(v_sub(pin, [10.5, 64.5, 14.3125])) < 1e-9);
     assert!(v_len(v_sub(eye, [10.5, 64.5, 14.25])) < 1e-9);
     vessels[0].position[0] = f64::NAN;
-    assert_eq!(connector.world(&vessels), None);
+    assert_eq!(connector.sockets(&vessels), None);
 }
 
 #[test]
@@ -347,4 +351,31 @@ fn fractional_contact_does_not_reset_knot_spacing_at_an_edge() {
         [0., 0.5, 1.125, 1.5, 2.5, 3.125, 3.5, 4.5, 5.5]
     );
     assert!(routed_points([f64::NAN; 3], &guides, b, 5.5).is_empty());
+}
+
+#[test]
+fn limited_lines_keep_the_terrain_route_or_skip_the_strand() {
+    let a = [0., 1., 0.];
+    let b = [6., 1., 0.];
+    let guides = [[2., 2., 0.], [4., 2., 0.]];
+    let path = routed_points(a, &guides, b, 9.);
+    let mut lines = Vec::new();
+    path_lines(&mut lines, 2, &path, &guides, 0xffffffff);
+    assert!(lines.is_empty());
+    path_lines(&mut lines, 3, &path, &guides, 0xffffffff);
+    let spans: Vec<_> = lines.iter().map(|l| (l.from, l.to)).collect();
+    assert_eq!(
+        spans,
+        [(a, guides[0]), (guides[0], guides[1]), (guides[1], b)]
+    );
+    let deck = [3., 0.625, 0.];
+    path_lines(
+        &mut lines,
+        5,
+        &[a, [1., 0.8, 0.], deck, [5., 0.8, 0.], b],
+        &[],
+        0xffffffff,
+    );
+    assert_eq!((lines[3].from, lines[3].to, lines[4].to), (a, deck, b));
+    assert_eq!(lines.len(), 5);
 }

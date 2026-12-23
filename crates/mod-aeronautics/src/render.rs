@@ -217,6 +217,44 @@ fn centered(draw: &mut dyn mod_api::DrawContext, text: &str, y: f32, color: u32)
     draw.text(text, [x, y], color, true);
 }
 
+// Reserve space only in the two instrument rows, leaving the key hints
+// and the touch targets in their usual positions on narrow viewports.
+fn horizon_margin(width: f32, status: f32, power: f32) -> f32 {
+    if status.max(power) + 26. + 16. <= width - 4. {
+        26.
+    } else {
+        0.
+    }
+}
+
+// Screen y increases downwards. Pitching up drops the horizon, banking
+// right raises its right edge. Rotate the earth, keeping the wings fixed.
+fn horizon_bands([x, y]: [f32; 2], pitch: f64, bank: f64) -> [[[f32; 2]; 4]; 2] {
+    let (sin, cos) = (bank as f32).to_radians().sin_cos();
+    let point = |u, v| [x + u * cos + v * sin, y - u * sin + v * cos];
+    let offset = (pitch as f32 / 4.).clamp(-14., 14.);
+    // Both bands extend beyond the half-diagonal of the clipped window.
+    let band = |a, b| [point(-16., a), point(16., a), point(16., b), point(-16., b)];
+    [band(offset, offset + 1.), band(offset + 1., 16.)]
+}
+
+fn draw_horizon(draw: &mut dyn mod_api::DrawContext, [x, y]: [f32; 2], pitch: f64, bank: f64) {
+    let aperture = [x - 10., y - 9., 20., 18.];
+    if draw.push_clip(aperture).is_err() {
+        return;
+    }
+    draw.fill(aperture, 0xFF_397EAA);
+    let [line, ground] = horizon_bands([x, y], pitch, bank);
+    draw.quad(ground, 0xFF_895631);
+    draw.quad(line, 0xFF_F4FAFF);
+    for dx in [-9., 3.] {
+        draw.fill([x + dx, y - 1., 6., 3.], 0xFF_151C23);
+        draw.fill([x + dx, y, 6., 1.], 0xFF_FFCE64);
+    }
+    draw.fill([x - 1., y - 1., 2., 2.], 0xFF_FFCE64);
+    let _ = draw.pop_clip();
+}
+
 pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
     let draw = &mut *event.draw;
     let [width, height] = draw.size();
@@ -313,12 +351,6 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         tr("alt"),
         t.altitude
     );
-    let lift = format!("  {} {:.0}%", tr("lift"), t.lift_ratio * 100.);
-    let status = if draw.text_width(&status) + draw.text_width(&lift) + 16. <= width {
-        status + &lift
-    } else {
-        status
-    };
     let drive = match s.drive {
         Some(r) => format!(
             "{:+.0} RPM   {:.0}/{:.0} SU{}",
@@ -334,6 +366,14 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         None => format!("{}   {:+.0} RPM", tr("manual"), s.engine_rpm),
     };
     let power = format!("{drive}   {} {}/15", tr("burner"), s.heat);
+    let status_width = draw.text_width(&status);
+    let margin = horizon_margin(width, status_width, draw.text_width(&power));
+    let lift = format!("  {} {:.0}%", tr("lift"), t.lift_ratio * 100.);
+    let status = if status_width + draw.text_width(&lift) + margin + 16. <= width - 4. {
+        status + &lift
+    } else {
+        status
+    };
     let mut lines = vec![status, power];
     if !mobile && height >= 165. {
         for key in ["keys", "axes"] {
@@ -350,7 +390,13 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
             lines.push(line);
         }
     }
-    let w = (lines.iter().map(|l| draw.text_width(l)).fold(0., f32::max) + 16.).min(width - 4.);
+    let inset = |row| if row < 2 { margin } else { 0. };
+    let widest = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| draw.text_width(line) + inset(i))
+        .fold(0., f32::max);
+    let w = (widest + 16.).min(width - 4.);
     let h = 11. * lines.len() as f32 + 11.;
     let x = (width - w) * 0.5;
     let y = if mobile {
@@ -365,6 +411,9 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         0xD8_151C23,
         if warn { 0xFF_E55E48 } else { 0xFF_C9A257 },
     );
+    if margin > 0. {
+        draw_horizon(draw, [x + 18., y + 14.], t.pitch_deg, t.roll_deg);
+    }
     for (i, line) in lines.iter().enumerate() {
         let color = match i {
             0 if braking => 0xFF_FFA57F,
@@ -373,7 +422,8 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
             1 => 0xFF_8BE3F9,
             _ => 0xFF_DFD7C4,
         };
-        centered(draw, line, y + 5. + i as f32 * 11., color);
+        let tx = ((width + inset(i) - draw.text_width(line)) * 0.5).max(2.);
+        draw.text(line, [tx, y + 5. + i as f32 * 11.], color, true);
     }
     let half = (w - 22.) / 2.;
     let bar_y = y + h - 5.;
@@ -392,4 +442,21 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
         draw.fill([left, bar_y, half, 2.], 0xFF_514B3E);
         draw.fill([left, bar_y, half * fraction.clamp(0., 1.), 2.], color);
     }
+}
+
+#[test]
+fn horizon_tracks_pitch_bank_and_inversion_without_widening_a_full_panel() {
+    let centre = [18., 14.];
+    let [a, b, _, d] = horizon_bands(centre, 0., 0.)[0];
+    assert_eq!((a[1], b[1]), (14., 14.));
+    assert!(d[1] > a[1]);
+    let [a, b, ..] = horizon_bands(centre, 12., 0.)[0];
+    assert_eq!((a[1], b[1]), (17., 17.));
+    let [a, b, ..] = horizon_bands(centre, 0., 30.)[0];
+    assert!(a[1] > 14. && b[1] < 14.);
+    let [a, _, _, d] = horizon_bands(centre, 0., 180.)[0];
+    assert!(d[1] < a[1]);
+    assert_eq!(horizon_margin(320., 256., 250.), 26.);
+    assert_eq!(horizon_margin(320., 280., 250.), 0.);
+    assert_eq!(horizon_margin(320., 250., 280.), 0.);
 }

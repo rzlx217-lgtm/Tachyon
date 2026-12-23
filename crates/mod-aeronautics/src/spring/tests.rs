@@ -354,3 +354,31 @@ fn both_spring_eyes_follow_the_same_partial_tick_as_the_moving_hulls() {
     );
     solid::clear();
 }
+
+#[test]
+fn spring_warning_tracks_the_moving_controller_even_when_the_world_mount_is_first() {
+    let mut link = coil();
+    link.length = 3.;
+    let [fixed, mut moving] = link.ends.map(|e| e.mount(&[]).unwrap());
+    link.ends[1].vessel = Some(7);
+    // The controller eye is 14 blocks from the fixed block centre. The
+    // visible eye-to-eye span is only 13.75 on this reversed support.
+    let mut fixed = fixed;
+    fixed.normal = [0., -1., 0.];
+    moving.center[1] = fixed.center[1] + 13.75;
+    let time = 3. * std::f64::consts::FRAC_PI_2;
+    assert_eq!(
+        VisualCoil::new(link).stress([fixed, moving], 3., time) >> 24,
+        76
+    );
+    link.ends.reverse();
+    assert_eq!(
+        VisualCoil::new(link).stress([moving, fixed], 3., time) >> 24,
+        76
+    );
+    link.ends[1].vessel = Some(7);
+    assert_eq!(
+        VisualCoil::new(link).stress([moving, fixed], 3., time) >> 24,
+        0
+    );
+}

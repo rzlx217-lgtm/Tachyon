@@ -44,14 +44,20 @@ impl Holder {
         v_sub(center, v_scale(self.anchor.facing.unit(), inset))
     }
 
-    fn world(self, vessels: &[RenderVessel]) -> Option<Vec3> {
-        let local = self.point(true);
+    // Draw to the recessed eye, but measure tension at the physical pin.
+    // Both offsets must follow the same interpolated vessel pose.
+    fn sockets(self, vessels: &[RenderVessel]) -> Option<[Vec3; 2]> {
+        let local = [self.point(true), self.point(false)];
         let Some(id) = self.anchor.vessel else {
             return Some(local);
         };
         let v = vessels.iter().find(|v| v.id == id)?;
-        let p = solid::to_world(v.position, v.orientation, v.center_of_mass, local);
-        p.iter().all(|n| n.is_finite()).then_some(p)
+        let points = local.map(|p| solid::to_world(v.position, v.orientation, v.center_of_mass, p));
+        points
+            .iter()
+            .flatten()
+            .all(|n| n.is_finite())
+            .then_some(points)
     }
 }
 
@@ -397,6 +403,35 @@ fn routed_points(a: Vec3, guides: &[Vec3], b: Vec3, length: f64) -> Vec<Vec3> {
     points
 }
 
+// A full strand may exceed the remaining line budget on a crowded deck.
+// Keep each terrain contact. Never draw a shortcut through a solid support.
+fn path_lines(lines: &mut Vec<WorldLine>, limit: usize, path: &[Vec3], guides: &[Vec3], ink: u32) {
+    let available = limit.saturating_sub(lines.len());
+    if path.len() < 2 || available <= guides.len() {
+        return;
+    }
+    let mut from = path[0];
+    let mut segment = |to| {
+        lines.push(WorldLine::new(from, to, ink, 3., WorldDepth::Tested));
+        from = to;
+    };
+    if path.len() - 1 <= available {
+        for &to in &path[1..] {
+            segment(to);
+        }
+    } else if !guides.is_empty() {
+        for &to in guides.iter().chain(path.last()) {
+            segment(to);
+        }
+    } else {
+        // Downsample the simulated strand instead of replacing its motion
+        // and deck contacts with a new static catenary.
+        for i in 1..=available {
+            segment(path[(i * (path.len() - 1) + available / 2) / available]);
+        }
+    }
+}
+
 pub(crate) fn draw(
     host: &dyn ClientHost,
     event: &mut SubmitCustomGeometryEvent<'_>,
@@ -412,16 +447,25 @@ pub(crate) fn draw(
     let dim = host.dimension();
     let partial = f64::from(event.view.partial_tick).clamp(0.0, 1.0);
     let camera = event.view.camera;
-    let (start, links) = {
+    struct VisibleRope {
+        distance_sq: f64,
+        eyes: [Vec3; 2],
+        length: f64,
+        guides: Vec<Vec3>,
+        points: Option<Vec<Vec3>>,
+        stretched: bool,
+    }
+    let (start, mut links) = {
         let client = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
         let visible = client
             .in_dimension(dim)
             .filter_map(|link| {
                 let ends = link.ends;
-                let [Some(a), Some(b)] = ends.map(|h| h.world(vessels)) else {
+                let [Some([a, pin_a]), Some([b, pin_b])] = ends.map(|h| h.sockets(vessels)) else {
                     return None;
                 };
-                if v_len_sq(v_sub(a, camera)).min(v_len_sq(v_sub(b, camera))) > 96. * 96. {
+                let near = v_len_sq(v_sub(a, camera)).min(v_len_sq(v_sub(b, camera)));
+                if near > 96. * 96. {
                     return None;
                 }
                 let length = link.length_at(partial);
@@ -429,13 +473,22 @@ pub(crate) fn draw(
                     .then(|| client.strands.get(&ends))
                     .flatten()
                     .and_then(|s| s.points([a, b], length, partial));
-                Some((a, b, length, link.guides.clone(), points))
+                let stretched =
+                    overstretched(length, routing::distance(pin_a, &link.guides, pin_b));
+                Some(VisibleRope {
+                    distance_sq: near,
+                    eyes: [a, b],
+                    length,
+                    guides: link.guides.clone(),
+                    points,
+                    stretched,
+                })
             })
             .collect::<Vec<_>>();
         (client.selection(dim), visible)
     };
     let mut lines = Vec::new();
-    if let Some(a) = start.and_then(|h| h.world(vessels))
+    if let Some([a, _]) = start.and_then(|h| h.sockets(vessels))
         && let Some(player) = host.local_player()
         && host
             .living(player.entity())
@@ -452,7 +505,16 @@ pub(crate) fn draw(
         };
         cable(&mut lines, limit, a, hand, 0., color);
     }
-    for (a, b, length, guides, mut points) in links {
+    links.sort_unstable_by(|a, b| a.distance_sq.total_cmp(&b.distance_sq));
+    for VisibleRope {
+        eyes: [a, b],
+        length,
+        guides,
+        mut points,
+        stretched,
+        ..
+    } in links
+    {
         if lines.len() >= limit && model.is_none() {
             break;
         }
@@ -463,7 +525,6 @@ pub(crate) fn draw(
             }
             points = Some(path);
         }
-        let stretched = overstretched(length, routing::distance(a, &guides, b));
         if let Some(model) = model {
             let tint = if stretched { 0xffff9c74 } else { 0xffffffff };
             let copies = if let Some(path) = &points {
@@ -493,11 +554,8 @@ pub(crate) fn draw(
             }
         }
         let ink = if stretched { 0xffef7547 } else { 0xffbe9558 };
-        if let Some(path) = points.filter(|p| p.len() - 1 <= limit.saturating_sub(lines.len())) {
-            lines.extend(
-                path.windows(2)
-                    .map(|pair| WorldLine::new(pair[0], pair[1], ink, 3., WorldDepth::Tested)),
-            );
+        if let Some(path) = points {
+            path_lines(&mut lines, limit, &path, &guides, ink);
         } else {
             cable(&mut lines, limit, a, b, length, ink);
         }

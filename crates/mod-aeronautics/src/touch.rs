@@ -144,13 +144,13 @@ impl Pad {
         if !self.visible || self.pilot != pilot {
             return Default::default();
         }
-        let axis = |plus, minus| (i8::from(self.held(plus)) - i8::from(self.held(minus))) as f32;
+        let axis = |plus, minus| crate::axis(self.held(plus), self.held(minus));
         let input = PilotInput {
             throttle: axis(Key::Forward, Key::Reverse),
             yaw: axis(Key::Left, Key::Right),
             vertical: axis(Key::Up, Key::Down),
             pitch: axis(Key::PitchUp, Key::PitchDown),
-            roll: axis(Key::RollRight, Key::RollLeft),
+            roll: axis(Key::RollLeft, Key::RollRight),
             brake: self.held(Key::Brake),
         };
         (input, self.action.take())
@@ -282,7 +282,7 @@ mod tests {
                 throttle: 1.,
                 yaw: -1.,
                 pitch: -1.,
-                roll: -1.,
+                roll: 1.,
                 vertical: 1.,
                 brake: true
             }
@@ -300,6 +300,95 @@ mod tests {
         p.clear();
         assert_eq!(p.read(Some(8)), Default::default());
     }
+    #[test]
+    fn burner_taps_keep_steering_and_brakes_until_release() {
+        let pilot = Some(42);
+        let mut p = Pad {
+            visible: true,
+            pilot,
+            ..Default::default()
+        };
+        assert!(p.start(1, at(Key::Forward)) && p.start(2, at(Key::Left)));
+        assert!(p.start(3, at(Key::Brake)));
+        for (key, action, braking) in [
+            (Key::HeatUp, net::ACTION_BURNER_UP, true),
+            (Key::HeatDown, net::ACTION_BURNER_DOWN, false),
+        ] {
+            assert!(p.start(4, at(key)) && p.update(4, at(key), true));
+            let (held, tap) = p.read(pilot);
+            let [Some(drive), Some(heat)] =
+                crate::pilot_packets(pilot, PilotInput::default(), held, tap, false)
+            else {
+                panic!()
+            };
+            let keyboard =
+                crate::keyboard_controls(1., 1., false, |k| braking && k == "key.keyboard.b");
+            assert_eq!(drive.action, net::ACTION_CONTROL);
+            assert_eq!(
+                drive.input,
+                crate::merge_controls(keyboard, PilotInput::default())
+            );
+            assert_eq!(
+                (drive.vessel_id, heat.vessel_id, heat.action),
+                (42, 42, action)
+            );
+            for packet in [drive, heat] {
+                assert_eq!(net::PilotPacket::decode(&packet.encode()), Some(packet));
+            }
+            assert_eq!(p.read(pilot), (held, None));
+            if braking {
+                assert!(p.update(3, at(Key::Brake), true));
+            }
+        }
+        let held = p.read(pilot).0;
+        for (tap, exit, expected) in [
+            (net::ACTION_BURNER_UP, true, net::ACTION_TOGGLE_PILOT),
+            (net::ACTION_DISASSEMBLE, false, net::ACTION_DISASSEMBLE),
+        ] {
+            let [Some(one), None] =
+                crate::pilot_packets(pilot, PilotInput::default(), held, Some(tap), exit)
+            else {
+                panic!()
+            };
+            assert_eq!((one.action, one.input), (expected, PilotInput::default()));
+        }
+        assert_eq!(
+            crate::pilot_packets(None, held, held, None, true),
+            [None, None]
+        );
+    }
+
+    #[test]
+    fn bank_buttons_and_u_o_lower_the_same_wing() {
+        use aeronautics_physics::{BlockCell, Facing, RigidContraption, quat_rotate};
+        let pilot = Some(1);
+        for (button, key, wing) in [
+            (Key::RollLeft, "key.keyboard.u", -1.),
+            (Key::RollRight, "key.keyboard.o", 1.),
+        ] {
+            let mut p = Pad {
+                visible: true,
+                pilot,
+                ..Default::default()
+            };
+            assert!(p.start(1, at(button)));
+            let (input, _) = p.read(pilot);
+            assert_eq!(input, crate::keyboard_controls(0., 0., false, |k| k == key));
+            let mut ship = RigidContraption::from_blocks(
+                1,
+                [0., 64., 0.],
+                vec![BlockCell::new(
+                    [0; 3],
+                    "minecraft:oak_planks",
+                    Facing::North,
+                )],
+            );
+            let telemetry = ship.step(0.05, input, |_| false);
+            assert!(quat_rotate(ship.orientation, [wing, 0., 0.])[1] < 0.);
+            assert!(telemetry.roll_deg * wing > 0.);
+        }
+    }
+
     #[test]
     fn pilot_and_exit_require_a_release_inside_and_never_repeat() {
         let mut p = Pad {

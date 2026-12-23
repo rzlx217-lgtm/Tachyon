@@ -454,8 +454,17 @@ pub(super) fn tick(
     dim: &'static str,
     bottom: i32,
     height: i32,
+    onboard: impl Fn(u64, Pos) -> f32,
 ) -> Vec<Tether> {
-    tick_with_inputs(host, level, dim, bottom, height, mod_create::rope_winch_rpm)
+    tick_with_inputs(
+        host,
+        level,
+        dim,
+        bottom,
+        height,
+        onboard,
+        mod_create::rope_winch_rpm,
+    )
 }
 
 pub(super) fn tick_with_inputs(
@@ -464,6 +473,7 @@ pub(super) fn tick_with_inputs(
     dim: &'static str,
     bottom: i32,
     height: i32,
+    onboard: impl Fn(u64, Pos) -> f32,
     mut speed: impl FnMut(&'static str, Pos, Axis) -> f32,
 ) -> Vec<Tether> {
     let mut cables = Vec::new();
@@ -500,14 +510,7 @@ pub(super) fn tick_with_inputs(
             if owner.winch {
                 let anchor = owner.anchor;
                 let rpm = match (anchor.vessel, axis) {
-                    (Some(id), _) => vessels[&id]
-                        .body
-                        .onboard
-                        .solution
-                        .speeds
-                        .get(&anchor.pos)
-                        .copied()
-                        .unwrap_or(0.),
+                    (Some(id), _) => onboard(id, anchor.pos),
                     (None, Some(axis)) => speed(dim, anchor.pos, axis),
                     _ => 0.,
                 };

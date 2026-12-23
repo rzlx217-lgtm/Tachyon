@@ -46,7 +46,7 @@ impl Material {
 }
 
 pub(super) fn stress(distance: f64, shown: f64, desired: f64, tick: f64) -> u32 {
-    let snap = desired * 4. + 2.;
+    let snap = aeronautics_physics::spring::snap_limit(desired);
     let threshold = (shown - 0.75) * 0.3 + snap * 0.7;
     let amount = if distance > threshold && snap > threshold {
         let pulse = 0.625 + 0.375 * (tick / 3.).sin();

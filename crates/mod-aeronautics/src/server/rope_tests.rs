@@ -32,10 +32,18 @@ fn pair(w: &mut World) {
 }
 fn tick(w: &mut World, rpm: f32) {
     let level = w.level(DIM).unwrap();
-    rope::tick_with_inputs(w, level, DIM, -64, 384, |dim, pos, axis| {
-        assert_eq!((dim, pos, axis), (DIM, A, Axis::X));
-        rpm
-    });
+    rope::tick_with_inputs(
+        w,
+        level,
+        DIM,
+        -64,
+        384,
+        |_, _| unreachable!(),
+        |dim, pos, axis| {
+            assert_eq!((dim, pos, axis), (DIM, A, Axis::X));
+            rpm
+        },
+    );
 }
 fn packets(w: &mut World) -> Vec<(u128, Update)> {
     w.sent
@@ -113,7 +121,17 @@ fn terrain_redirects_the_load_and_stalls_a_winch_until_the_support_is_removed() 
     // 6.1875 direct, just over 6.34 around the full cube. Only the
     // routed length exceeds the 25% stall threshold for a 5-block line.
     lock().ropes[0].length = 5.;
-    let solve = |w: &mut World| rope::tick_with_inputs(w, level, DIM, -64, 384, |_, _, _| -64.);
+    let solve = |w: &mut World| {
+        rope::tick_with_inputs(
+            w,
+            level,
+            DIM,
+            -64,
+            384,
+            |_, _| unreachable!(),
+            |_, _, _| -64.,
+        )
+    };
     let cables = solve(&mut w);
     assert_eq!(cables.len(), 1);
     let cable = cables[0];
@@ -257,10 +275,18 @@ fn lift_and_landing_only_publish_after_commit_and_a_late_join_reconstructs_the_l
     let pos = lock().ropes[0].ends[0].anchor.pos;
     assert_eq!(w.blocks[&pos], state(62));
     let level = w.level(DIM).unwrap();
-    rope::tick_with_inputs(&mut w, level, DIM, -64, 384, |_, _, axis| {
-        assert_eq!(axis, Axis::Z);
-        64.
-    });
+    rope::tick_with_inputs(
+        &mut w,
+        level,
+        DIM,
+        -64,
+        384,
+        |_, _| unreachable!(),
+        |_, _, axis| {
+            assert_eq!(axis, Axis::Z);
+            64.
+        },
+    );
     assert_eq!(lock().ropes[0].length, moved.length + 0.125);
     clear();
 }
@@ -293,7 +319,7 @@ fn either_grid_lifts_with_its_mount_without_collecting_the_far_holder_or_side_bl
 }
 
 #[test]
-fn assembled_motor_reels_in_a_world_anchor_after_reload() {
+fn mounted_winch_follows_the_current_shaft_on_reload_reversal_and_stop() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
     let motor = [9, 65, 10];
@@ -307,20 +333,33 @@ fn assembled_motor_reels_in_a_world_anchor_after_reload() {
     assert_eq!(count, 2);
     load(&w);
     let level = w.level(DIM).unwrap();
+    let initial = lock().ropes[0].length;
+    // The saved motor must turn the drum on the first tick, even though
+    // the previous world's transient network was discarded on load.
     level_tick(&mut w, level);
-    assert_eq!(
-        lock().vessels[&id]
-            .body
-            .onboard
-            .solution
-            .speeds
-            .get(&[1, 0, 0]),
-        Some(&-64.)
-    );
-    let before = lock().ropes[0].length;
-    level_tick(&mut w, level);
-    assert_eq!(lock().ropes[0].length, before - 0.125);
+    assert_eq!(lock().ropes[0].length, initial - 0.125);
     assert!(lock().vessels[&id].body.velocity[0] > 0.);
+    for (rpm, expected) in [(128, initial + 0.125), (0, initial + 0.125)] {
+        {
+            let mut s = lock();
+            let motor = s
+                .vessels
+                .get_mut(&id)
+                .unwrap()
+                .body
+                .blocks
+                .iter_mut()
+                .find(|b| b.id == "create:creative_motor")
+                .unwrap();
+            motor.machine.as_mut().unwrap().target = Some(rpm);
+        }
+        level_tick(&mut w, level);
+        assert_eq!(
+            lock().vessels[&id].body.onboard.solution.speeds[&[1, 0, 0]],
+            rpm as f32
+        );
+        assert_eq!(lock().ropes[0].length, expected);
+    }
     clear();
 }
 

@@ -16,7 +16,7 @@ pub struct PilotInput {
     pub pitch: f32,
     /// Steering / rudder yaw (`-1.0..=1.0`, positive = left / CCW).
     pub yaw: f32,
-    /// Aileron roll (`-1.0..=1.0`).
+    /// Aileron roll (`-1.0..=1.0`, positive about local +Z lowers the left wing).
     pub roll: f32,
     /// Direct vertical lift trim (burner boost / vertical thrusters, `-1.0..=1.0`).
     pub vertical: f32,
@@ -25,6 +25,19 @@ pub struct PilotInput {
 }
 
 impl PilotInput {
+    pub(crate) fn with_onboard_controls(self, net: &crate::onboard::OnboardNetworkState) -> Self {
+        let mut input = self.clamped();
+        input.brake |= net.redstone_brake;
+        // Cruise trim must not re-engage the auxiliary motor while braking.
+        // A separately powered shaft still follows its own kinetic network.
+        if input.brake {
+            input.throttle = 0.;
+        } else if input.throttle.abs() < 1e-3 && net.analog_throttle_trim.abs() > 1e-3 {
+            input.throttle = net.analog_throttle_trim.clamp(-1., 1.);
+        }
+        input
+    }
+
     pub fn clamped(self) -> Self {
         Self {
             throttle: self.throttle.clamp(-1.0, 1.0),
@@ -75,7 +88,7 @@ pub fn step_aero(
         omega_local,
         mass,
         blocks,
-        input,
+        input.with_onboard_controls(&net),
         &net,
         None,
     )
@@ -201,8 +214,10 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.2));
             }
             BlockRole::Sail => {
-                // Aerodynamic control surfaces (`simulated:*_symmetric_sail`) deflect pitch/roll/yaw from airspeed.
-                let fwd_speed = (-vel_local[2]).max(0.0).min(24.0);
+                // In a turn the outside wing moves faster than the hull centre.
+                // Measure airflow at this surface before limiting its authority.
+                let local_flow = v_add(vel_local, v_cross(omega_local, r));
+                let fwd_speed = (-local_flow[2]).clamp(0., 24.);
                 if fwd_speed > 0.5 {
                     let lift_y = (-r[2] * f64::from(input.pitch) + r[0] * f64::from(input.roll))
                         * 42.0
@@ -293,6 +308,48 @@ mod tests {
     use crate::math::Facing;
 
     #[test]
+    fn redstone_brake_cuts_auxiliary_thrust_but_leaves_a_powered_shaft_running() {
+        let mut lever = BlockCell::new([0; 3], "simulated:throttle_lever", Facing::North);
+        lever.throttle_level = 0.5;
+        let mut blocks = vec![
+            lever,
+            BlockCell::new([1, 0, 0], "aeronautics:wooden_propeller", Facing::East),
+            BlockCell::new([0, 1, 0], "offroad:wheel_mount", Facing::East),
+        ];
+        let thrust = |blocks: &[BlockCell], throttle| {
+            let mass = crate::mass::compute_mass_properties(blocks);
+            step_aero(
+                64.,
+                [0.; 3],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                blocks,
+                PilotInput {
+                    throttle,
+                    ..Default::default()
+                },
+            )
+            .total_thrust_n
+        };
+        assert!(thrust(&blocks, 0.) > 0.);
+        blocks.push(BlockCell::new(
+            [0, 2, 0],
+            "minecraft:redstone_block",
+            Facing::North,
+        ));
+        assert_eq!(thrust(&blocks, 0.), 0.);
+        assert_eq!(thrust(&blocks, 1.), 0.);
+        let mut motor = BlockCell::new([0; 3], "create:creative_motor", Facing::East);
+        motor.machine = Some(Box::new(crate::mass::Machine {
+            target: Some(64),
+            ..Default::default()
+        }));
+        blocks[0] = motor;
+        assert_eq!(thrust(&blocks, 0.), 5200.);
+    }
+
+    #[test]
     fn off_center_vent_has_the_same_thrust_and_torque_on_wire_or_local_power() {
         let solve = |local, throttle| {
             let mut vent = BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North);
@@ -360,6 +417,40 @@ mod tests {
         assert!(wired > 0.);
         assert_eq!(force(true, 1., Some(-64.)), -wired);
         assert_eq!(force(true, 1., Some(0.)), 0.);
+    }
+
+    #[test]
+    fn turning_changes_control_authority_at_the_sail_not_at_the_hull_centre() {
+        let blocks = [
+            BlockCell::new([0; 3], "minecraft:oak_planks", Facing::North),
+            BlockCell::new([4, 0, 0], "simulated:white_symmetric_sail", Facing::North),
+        ];
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        let arm = 4.5 - mass.center_of_mass[0];
+        let roll_torque = |forward: f64, yaw_rate: f64| {
+            step_aero(
+                64.,
+                [0., 0., -forward],
+                crate::IDENTITY_QUAT,
+                [0., yaw_rate, 0.],
+                &mass,
+                &blocks,
+                PilotInput {
+                    roll: 1.,
+                    ..Default::default()
+                },
+            )
+            .torque_local[2]
+        };
+        // At +/- 4 m/s of extra tip speed the same control must behave as
+        // in straight flight at the corresponding airspeed, including stall.
+        let straight = roll_torque(4., 0.);
+        let inside = roll_torque(4., -4. / arm);
+        let outside = roll_torque(4., 4. / arm);
+        assert!(inside < straight && straight < outside);
+        assert!((inside - roll_torque(0., 0.)).abs() < 1e-6);
+        assert!((outside - roll_torque(8., 0.)).abs() < 1e-6);
+        assert!((roll_torque(24., 4. / arm) - roll_torque(24., 0.)).abs() < 1e-6);
     }
 
     #[test]

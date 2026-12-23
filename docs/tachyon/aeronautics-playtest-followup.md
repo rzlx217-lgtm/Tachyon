@@ -1,5 +1,17 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Winch timing and flight controls on 23 December 2026
+
+The mounted winch now reads the same shaft solution as the propellers for the current tick. Steering forces at each sail use its local forward speed, including rotation around the hull's centre of mass. The pilot HUD shows a horizon beside the instruments when both rows have space. The following checks still need a rendered Windows client and an Android device.
+
+| Playtest | Expected result |
+| --- | --- |
+| Save a vessel with a mounted winch at -64 RPM and a slack line to a fixed connector. Reload, switch to +128 RPM and stop. | The drum takes in 0.125 blocks on the first tick after reload, pays out 0.25 per tick on reversal, then holds length immediately. Keep the line away from both length limits. |
+| Route several lines over solid supports. Stretch a spring, then repeat with the world end placed first. | The rope warning follows the physical pins. A line with too little drawing capacity for its terrain contacts disappears instead of cutting through the support. The spring pulses at the same separation in either placement order. |
+| Set cruise trim, brake, then release. Compare an auxiliary propeller with one on a powered shaft. | The auxiliary blades coast down under braking and resume the saved trim on release. The shaft still drives its propeller. |
+| Hold forward and left, apply the brake and tap heat. Release the brake and tap cool. Compare with the bracket keys on Windows. | Heat changes once per tap. Steering stays active, braking suppresses throttle and forward thrust resumes on release. |
+| Bank with U and O and the equivalent touch buttons. Pitch up, roll past 90 degrees and invert. Try a narrow HUD with a stalled network. | U lowers the left wing and O lowers the right. The horizon drops as the nose rises. The ground appears above the aircraft when inverted. Long instrument text takes priority over the horizon. |
+
 ## Borehead Bearing and Mounted Potato Cannon on 20 December 2026
 
 The Borehead correction assigns 8 SU/RPM to each connected cutter. Mining progress remains attached to the same block for up to 20 ticks after the rotating wheel leaves its footprint. The Mounted Potato Cannon now joins an onboard kinetic shaft, keeps signed RPM, consumes the reference 2 SU/RPM, receives onboard redstone state and transforms its facing and shaft axis with vessel pitch and roll. The server now runs the same firing cycle on a vessel and on a world block. Each powered shaft adds `abs(RPM) / (64 * reload_ticks)` per tick. A fully charged cannon can fire after the shaft stops. The trigger samples redstone when it enters `FIRING`.

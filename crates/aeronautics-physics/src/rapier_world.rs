@@ -508,14 +508,46 @@ pub fn step_with_constraints<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    for (idx, body) in bodies.iter_mut().enumerate() {
+        prepare_onboard(body, drives.get(idx).and_then(|drive| drive.swivel));
+    }
+    step_prepared(bodies, drives, docks, tethers, springs, dt, shapes)
+}
+
+/// Sample once after external inputs (water wheels and bearings), before
+/// reading any shaft-driven constraints such as a mounted rope winch.
+pub fn prepare_onboard(body: &mut RigidContraption, swivel: Option<SwivelDrive>) {
+    sanitize_pose(body);
+    body.ensure_caches();
+    body.onboard = if body.has_onboard_sources == Some(false) && swivel.is_none() {
+        crate::onboard::OnboardNetworkState::default()
+    } else {
+        crate::onboard::evaluate_with_bearing(
+            &body.blocks,
+            body.position[1] + body.mass.center_of_mass[1],
+            v_len(body.velocity),
+            swivel,
+        )
+    };
+}
+
+/// Advance bodies after `prepare_onboard` has run for each one this tick.
+/// The server can build tethers from the same solution the propellers use.
+pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    tethers: &[crate::rope::Tether],
+    springs: &[crate::spring::Connection],
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
 
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
     let mut bounds = Vec::with_capacity(bodies.len());
     for (idx, body) in bodies.iter_mut().enumerate() {
-        sanitize_pose(body);
-        body.ensure_caches();
         backups.push((
             body.position,
             body.orientation,
@@ -523,29 +555,17 @@ pub fn step_with_constraints<S: AsRef<[[f64; 6]]>>(
             body.angular_velocity,
         ));
         bounds.push(body_world_bounds(body));
-        let cm_y = body.position[1] + body.mass.center_of_mass[1];
         let drive = drives.get(idx).copied().unwrap_or_default();
-        let net = if body.has_onboard_sources == Some(false) && drive.swivel.is_none() {
-            crate::onboard::OnboardNetworkState::default()
-        } else {
-            crate::onboard::evaluate_with_bearing(
-                &body.blocks,
-                cm_y,
-                v_len(body.velocity),
-                drive.swivel,
-            )
-        };
         if body.grounded
             && v_len(body.velocity) < 0.005
             && v_len(body.angular_velocity) < 0.005
             && drive_is_neutral(&drive)
-            && !needs_soft_alignment(body, &drive, &net)
-            && !has_active_lift_or_thrust(body, &net)
+            && !needs_soft_alignment(body, &drive, &body.onboard)
+            && !has_active_lift_or_thrust(body, &body.onboard)
             && has_floor_support(body, shapes)
         {
             resting[idx] = true;
         }
-        body.onboard = net;
     }
 
     let connections = docks.solve(bodies);
@@ -804,13 +824,7 @@ pub fn step_with_constraints<S: AsRef<[[f64; 6]]>>(
             drive.impulse_angular = v_add(drive.impulse_angular, pull.angular);
         }
         let net = &body.onboard;
-        let mut input = drive.input.clamped();
-        if net.redstone_brake {
-            input.brake = true;
-        }
-        if input.throttle.abs() < 1e-3 && net.analog_throttle_trim.abs() > 1e-3 {
-            input.throttle = net.analog_throttle_trim.clamp(-1.0, 1.0);
-        }
+        let input = drive.input.with_onboard_controls(net);
         body.throttle = input.throttle;
 
         if !active[idx] {
@@ -1678,6 +1692,35 @@ mod tests {
             &|_| [],
         );
         assert!((load.velocity[1] + GRAVITY * 0.05).abs() < 0.001);
+    }
+
+    #[test]
+    fn brake_overrides_cruise_trim_until_release_without_erasing_the_lever() {
+        let mut lever = BlockCell::new([0; 3], "simulated:throttle_lever", Facing::North);
+        lever.throttle_level = -0.75;
+        let prop = [1, 0, 0];
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 64., 0.],
+            vec![
+                lever,
+                BlockCell::new(prop, "aeronautics:wooden_propeller", Facing::East),
+            ],
+        );
+        for throttle in [0., 1.] {
+            let input = PilotInput {
+                brake: true,
+                throttle,
+                ..Default::default()
+            };
+            ship.step(0.05, input, |_| false);
+            assert_eq!(ship.throttle, 0.);
+            assert_eq!(ship.blade_rpm(prop), Some(0.));
+            assert_eq!(ship.velocity[0], 0.);
+        }
+        ship.step(0.05, PilotInput::default(), |_| false);
+        assert_eq!(ship.throttle, -0.75);
+        assert!(ship.blade_rpm(prop).unwrap() < 0. && ship.velocity[0] < 0.);
     }
 
     #[test]

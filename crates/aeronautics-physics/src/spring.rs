@@ -249,11 +249,16 @@ impl End<'_> {
     }
 }
 
+/// Separation at which the spring warning saturates and the snap timer can start.
+pub fn snap_limit(length: f64) -> f64 {
+    length * 4. + 2.
+}
+
 /// The moving controller measures the far block's centre from its own eye.
 pub fn beyond_snap_distance(a: End<'_>, b: End<'_>, length: f64) -> bool {
     let (controller, partner) = if a.body.is_none() { (b, a) } else { (a, b) };
     let distance_sq = v_len_sq(v_sub(partner.block_center, controller.eye));
-    let limit = length * 4. + 2.;
+    let limit = snap_limit(length);
     distance_sq.is_finite() && distance_sq > limit * limit
 }
 

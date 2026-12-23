@@ -128,6 +128,20 @@ impl VisualCoil {
         }
     }
 
+    fn stress(self, [a, b]: [Mount; 2], shown: f64, time: f64) -> u32 {
+        // Follow the physics controller even if the world anchor was placed
+        // first. The far eye is recessed, but the solver uses its block centre.
+        let [first, second] = self.coil.ends;
+        let span = if first.vessel == second.vessel {
+            0.
+        } else if first.vessel.is_some() {
+            v_len(v_sub(b.center, a.eye()))
+        } else {
+            v_len(v_sub(a.center, b.eye()))
+        };
+        sleeve::stress(span, shown, self.coil.length, time)
+    }
+
     fn length_at(self, partial: f64) -> f64 {
         let partial = partial.clamp(0.0, 1.0);
         self.previous_length + (self.render_length - self.previous_length) * partial
@@ -442,8 +456,7 @@ pub(crate) fn draw(
             let size = visual.coil.size;
             let length = visual.length_at(partial);
             let material = Material::for_size(size);
-            let span = v_len(v_sub(ends[1].eye(), ends[0].eye()));
-            let stress = sleeve::stress(span, length, visual.coil.length, time);
+            let stress = visual.stress(ends, length, time);
             if let Ok(pipeline) = host.render_assets().render_pipeline(&material.id()) {
                 quads.clear();
                 sleeve::build(&mut quads, ends, material, length, camera, stress);

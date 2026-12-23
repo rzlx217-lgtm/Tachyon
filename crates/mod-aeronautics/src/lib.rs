@@ -87,6 +87,30 @@ fn steer(mut input: PilotInput, from: (f32, f32), look: [f32; 2]) -> PilotInput 
     input.clamped()
 }
 
+fn axis(plus: bool, minus: bool) -> f32 {
+    (i8::from(plus) - i8::from(minus)) as f32
+}
+
+fn keyboard_controls(
+    forward: f32,
+    strafe: f32,
+    jump: bool,
+    down: impl Fn(&str) -> bool,
+) -> PilotInput {
+    PilotInput {
+        throttle: forward,
+        yaw: strafe,
+        pitch: axis(down("key.keyboard.i"), down("key.keyboard.k")),
+        roll: axis(down("key.keyboard.u"), down("key.keyboard.o")),
+        vertical: axis(
+            jump,
+            down("key.keyboard.c") || down("key.keyboard.left.control"),
+        ),
+        brake: down("key.keyboard.b"),
+    }
+    .clamped()
+}
+
 fn merge_controls(keys: PilotInput, pad: PilotInput) -> PilotInput {
     let brake = keys.brake || pad.brake;
     PilotInput {
@@ -102,6 +126,34 @@ fn merge_controls(keys: PilotInput, pad: PilotInput) -> PilotInput {
         brake,
     }
     .clamped()
+}
+
+// A burner tap is independent of the held axes, just like a bracket key.
+// Changing seats or disassembling must never send another drive for that seat.
+fn pilot_packets(
+    pilot: Option<u64>,
+    keys: PilotInput,
+    pad: PilotInput,
+    tap: Option<u8>,
+    dismount: bool,
+) -> [Option<net::PilotPacket>; 2] {
+    let packet = |action, input| net::PilotPacket {
+        vessel_id: pilot.unwrap_or(0),
+        input,
+        action,
+    };
+    let once = |action| packet(action, PilotInput::default());
+    if tap == Some(net::ACTION_TOGGLE_PILOT) || (pilot.is_some() && dismount) {
+        return [Some(once(net::ACTION_TOGGLE_PILOT)), None];
+    }
+    if pilot.is_none() {
+        return [None, None];
+    }
+    if tap == Some(net::ACTION_DISASSEMBLE) {
+        return [Some(once(net::ACTION_DISASSEMBLE)), None];
+    }
+    let drive = packet(net::ACTION_CONTROL, merge_controls(keys, pad));
+    [Some(drive), tap.map(once)]
 }
 
 #[test]
@@ -456,26 +508,9 @@ impl Hooks for Mod {
             }
         } else {
             SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
-            let axis = |plus: bool, minus: bool| (i8::from(plus) - i8::from(minus)) as f32;
-            let mut input = PilotInput {
-                throttle: event.forward,
-                yaw: event.strafe,
-                pitch: axis(
-                    host.is_key_down("key.keyboard.i"),
-                    host.is_key_down("key.keyboard.k"),
-                ),
-                roll: axis(
-                    host.is_key_down("key.keyboard.o"),
-                    host.is_key_down("key.keyboard.u"),
-                ),
-                vertical: axis(
-                    event.jump,
-                    host.is_key_down("key.keyboard.c")
-                        || host.is_key_down("key.keyboard.left.control"),
-                ),
-                brake: host.is_key_down("key.keyboard.b"),
-            }
-            .clamped();
+            let mut input = keyboard_controls(event.forward, event.strafe, event.jump, |key| {
+                host.is_key_down(key)
+            });
             let mut anchor = MOUSE_STEER_ANCHOR
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -595,29 +630,15 @@ impl Hooks for Mod {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        if pilot.is_none() && tap != Some(net::ACTION_TOGGLE_PILOT) {
-            return;
+        let dismount = PENDING_DISMOUNT.swap(false, Ordering::Relaxed);
+        let packets = pilot_packets(pilot, keys, pad, tap, dismount);
+        BRAKING.store(packets[0].is_some_and(|p| p.input.brake), Ordering::Relaxed);
+        for pkt in packets.into_iter().flatten() {
+            let _ = host.send_payload_to_server(
+                &PayloadId(net::PAYLOAD_ID.to_owned()),
+                PayloadBytes(pkt.encode()),
+            );
         }
-        let action = if PENDING_DISMOUNT.swap(false, Ordering::Relaxed) {
-            net::ACTION_TOGGLE_PILOT
-        } else {
-            tap.unwrap_or(net::ACTION_CONTROL)
-        };
-        let input = if action == net::ACTION_CONTROL {
-            merge_controls(keys, pad)
-        } else {
-            PilotInput::default()
-        };
-        BRAKING.store(input.brake, Ordering::Relaxed);
-        let pkt = net::PilotPacket {
-            vessel_id: pilot.unwrap_or(0),
-            input,
-            action,
-        };
-        let _ = host.send_payload_to_server(
-            &PayloadId(net::PAYLOAD_ID.to_owned()),
-            PayloadBytes(pkt.encode()),
-        );
     }
 
     fn submit_custom_geometry(

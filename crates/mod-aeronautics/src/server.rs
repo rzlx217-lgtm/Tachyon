@@ -3010,7 +3010,6 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let build_height = bottom..bottom.saturating_add(height);
     swivel::tick(host, level, dimension);
     let springs = spring::tick(host, level, dimension, bottom, height);
-    let cables = rope::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);
     let mut docks = dock::prepare(host, level, dimension);
 
@@ -3131,14 +3130,14 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         body: RigidContraption,
         machines: sublevel::Batch,
         previous: (Vec3, Quat),
-        drive: VesselDrive,
+        swivel: Option<aeronautics_physics::SwivelDrive>,
         telemetry: StepTelemetry,
         grabbed_by: Option<u128>,
     }
     let mut moving: Vec<_> = {
-        let mut s = lock();
+        let s = lock();
         s.vessels
-            .values_mut()
+            .values()
             .filter(|v| v.dimension == dimension)
             .filter(|v| vessel_active(&*host, level, &v.body, bottom, height))
             .map(|v| {
@@ -3148,7 +3147,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     machines: sublevel::Batch::capture(v),
                     previous: (v.body.position, v.body.orientation),
                     body: v.body.clone(),
-                    drive: v.take_drive(grab.map(|(_, g)| *g)),
+                    swivel: v.bearing_drive,
                     telemetry: v.telemetry,
                     grabbed_by: grab.map(|&(u, _)| u),
                 }
@@ -3156,7 +3155,6 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             .collect()
     };
     moving.sort_unstable_by_key(|v| v.body.id);
-    let drives: Vec<VesselDrive> = moving.iter().map(|v| v.drive).collect();
 
     let terrain = std::cell::RefCell::new(HashMap::<Pos, Option<std::rc::Rc<[[f64; 6]]>>>::new());
     let empty: std::rc::Rc<[[f64; 6]]> = std::rc::Rc::from([]);
@@ -3164,7 +3162,31 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let step_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for m in &mut moving {
             sublevel::sample_water(&mut m.body, &*host, level);
+            aeronautics_physics::rapier_world::prepare_onboard(&mut m.body, m.swivel);
         }
+        let cables = rope::tick(host, level, dimension, bottom, height, |id, pos| {
+            moving
+                .binary_search_by_key(&id, |v| v.body.id)
+                .ok()
+                .and_then(|i| moving[i].body.onboard.solution.speeds.get(&pos).copied())
+                .unwrap_or(0.)
+        });
+        // Include the damping impulses that rope::tick just deposited.
+        let drives: Vec<_> = {
+            let mut state = lock();
+            moving
+                .iter()
+                .map(|m| {
+                    let id = m.body.id;
+                    let grab = grab_targets.get(&id).map(|(_, g)| *g);
+                    state
+                        .vessels
+                        .get_mut(&id)
+                        .map(|v| v.take_drive(grab))
+                        .unwrap_or_default()
+                })
+                .collect()
+        };
         let mut refs: Vec<&mut RigidContraption> = moving.iter_mut().map(|m| &mut m.body).collect();
         let shapes = |pos: Pos| {
             if !build_height.contains(&pos[1]) {
@@ -3189,7 +3211,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 .clone()
                 .unwrap_or_else(|| empty.clone())
         };
-        aeronautics_physics::rapier_world::step_with_constraints(
+        aeronautics_physics::rapier_world::step_prepared(
             &mut refs, &drives, &mut docks, &cables, &springs, 0.05, &shapes,
         )
     }));
