@@ -1,4 +1,4 @@
-name: Farmer’s Delight for Tachyon Windows
+name: Farmerâ€™s Delight for Tachyon Windows
 on:
   push:
     branches: [port/farmers-delight-1.3.4]
@@ -33,4 +33,22 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Run kitchen tests
-        run: cargo test --locked -p mod-farmers-delight --lib --profile fast
+        run: cargo test -j 1 --locked -p mod-farmers-delight --lib --profile fast
+  pot-menu:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUSTFLAGS: -Zthreads=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fd-menu
+          cache-on-failure: true
+      - name: Test cooking pot shift-clicks
+        run: cargo test -j 1 --locked -p horizon-client-lib --lib menu::tests::cooking_pot_quick_move -- --test-threads=1

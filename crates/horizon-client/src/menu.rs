@@ -2335,18 +2335,6 @@ impl Menu {
                     if !self.move_to(env, &mut stack, n, total, true) {
                         return None;
                     }
-                } else if t.id == mod_farmers_delight::pot::MENU {
-                    // Merge only into the input region, never the read-only meal or output.
-                    let (start, end) = if mod_farmers_delight::pot::accepts(7, &stack.item) {
-                        (7, 8)
-                    } else {
-                        (0, 6)
-                    };
-                    if !self.may_place(env, start, &stack)
-                        || !self.move_to(env, &mut stack, start, end, false)
-                    {
-                        return None;
-                    }
                 } else if !self.move_to(env, &mut stack, 0, n, false) {
                     return None;
                 }
@@ -2376,6 +2364,18 @@ impl Menu {
                 let n = t.slots;
                 if index < n {
                     if !self.move_to(env, &mut stack, n, total, true) {
+                        return None;
+                    }
+                } else if t.id == mod_farmers_delight::pot::MENU {
+                    // Merge only into the input region, never the read-only meal or output.
+                    let (start, end) = if mod_farmers_delight::pot::accepts(7, &stack.item) {
+                        (7, 8)
+                    } else {
+                        (0, 6)
+                    };
+                    if !self.may_place(env, start, &stack)
+                        || !self.move_to(env, &mut stack, start, end, false)
+                    {
                         return None;
                     }
                 } else if !self.move_to(env, &mut stack, 0, n, false) {
@@ -5002,6 +5002,56 @@ pub(crate) mod tests {
             assert_eq!(menu.carried, stack("dirt", 10));
             assert_eq!(menu.player_item(0), None);
             assert_eq!(menu.slot(0), stack("dirt", 1).as_ref());
+        });
+    }
+
+    #[test]
+    fn cooking_pot_quick_move_uses_only_ingredient_and_container_slots() {
+        let kind = Kind::Mod(Box::leak(Box::new(crate::containers::ModMenuType {
+            id: mod_farmers_delight::pot::MENU,
+            slots: 9,
+            data_slots: 2,
+            results: vec![6, 8],
+            links: None,
+            crafting: None,
+        })));
+        bare_env(|env| {
+            let mut menu = Menu::new(kind);
+            menu.creative = false;
+            menu.set_slot(env, 44, stack("carrot", 1));
+            assert_eq!(menu.quick_move_landing(env, 44), [0]);
+            menu.set_slot(env, 44, stack("bowl", 1));
+            assert_eq!(menu.quick_move_landing(env, 44), [7]);
+            menu.set_slot(env, 44, stack("dirt", 1));
+            assert!(menu.quick_move_landing(env, 44).is_empty());
+
+            // Exercise the actual clicks, including a partial merge and a full pot.
+            let mut menu = Menu::new(kind);
+            menu.creative = false;
+            menu.set_slot(env, 0, stack("carrot", 63));
+            menu.set_slot(env, 6, stack("carrot", 2));
+            menu.set_slot(env, 8, stack("carrot", 3));
+            menu.set_slot(env, 44, stack("carrot", 4));
+            menu.click(env, 44, 0, Input::QuickMove).unwrap();
+            assert_eq!(menu.slot(0).map(|s| s.count), Some(64));
+            assert_eq!(menu.slot(1).map(|s| s.count), Some(3));
+            assert!(menu.slot(44).is_none());
+            for i in 0..6 {
+                menu.set_slot(env, i, stack("carrot", 64));
+            }
+            menu.set_slot(env, 44, stack("carrot", 4));
+            menu.click(env, 44, 0, Input::QuickMove).unwrap();
+            menu.click(env, 6, 0, Input::QuickMove).unwrap();
+            assert_eq!(menu.slot(6).map(|s| s.count), Some(2));
+            assert_eq!(menu.slot(8).map(|s| s.count), Some(3));
+            assert_eq!(menu.slot(44).map(|s| s.count), Some(4));
+            menu.set_slot(env, 43, stack("bowl", 12));
+            menu.click(env, 43, 1, Input::QuickMove).unwrap();
+            assert_eq!(menu.slot(7).map(|s| s.count), Some(12));
+            assert!(menu.slot(43).is_none());
+            menu.click(env, 8, 0, Input::QuickMove).unwrap();
+            assert_eq!(menu.slot(44).map(|s| s.count), Some(7));
+            assert!(menu.slot(8).is_none());
         });
     }
 
