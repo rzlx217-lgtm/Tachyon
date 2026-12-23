@@ -427,6 +427,23 @@ def crops(jar, files):
             features=FD+path, step="vegetal_decoration")
 
 
+def trades(files):
+    """VillagerEvents' default listings join the existing pools before selection."""
+    def offer(group, key, wants, gives, uses, xp):
+        path = group.split("/")[0]+"/"+key
+        files[DATA+"villager_trade/"+path+".json"] = dict(
+            wants=wants, gives=gives, max_uses=uses, xp=xp, reputation_discount=0.05)
+        tag = "data/minecraft/tags/villager_trade/"+group+".json"
+        files.setdefault(tag, dict(values=[]))["values"].append(FD+path)
+
+    emerald = dict(id=MC+"emerald")
+    for name, count, level in [("onion", 26, 1), ("tomato", 26, 1), ("cabbage", 16, 2), ("rice", 20, 2)]:
+        offer(f"farmer/level_{level}", name+"_emerald", dict(id=FD+name, count=count),
+              emerald, 16, 2 if level == 1 else 5)
+    for name in ("cabbage_seeds", "tomato_seeds", "rice", "onion"):
+        offer("wandering_trader/common", "emerald_"+name, emerald, dict(id=FD+name), 1, 12)
+
+
 def bonus_loot(jar, files):
     """Compile release modifiers without replacing vanilla or other data packs' tables."""
     entries = read(jar, "data/neoforge/loot_modifiers/global_loot_modifiers.json")["entries"]
@@ -519,6 +536,9 @@ def build(jar):
         if k.startswith("c:"):
             files["data/c/tags/item/"+k[2:]+".json"] = dict(values=vs)
     crops(jar, files)
+    trades(files)
+    for path in (DATA+"enchantment/backstabbing.json", "data/minecraft/tags/enchantment/non_treasure.json"):
+        files[path] = read(jar, path)
     files[DATA+"horizon/entity_type/rotten_tomato.json"] = dict(
         template=MC+"snowball", item=FD+"rotten_tomato", damage=0.0)
     files[DATA+"horizon/menu/cooking_pot.json"] = dict(slots=9, results=[6, 8], data_slots=4)

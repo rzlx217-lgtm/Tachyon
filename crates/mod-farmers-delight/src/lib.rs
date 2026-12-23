@@ -7,6 +7,18 @@ use std::{collections::HashMap, sync::LazyLock};
 pub mod import;
 pub mod loot;
 
+/// LivingIncomingDamage uses the full 3-D separation for normalization, then
+/// drops the vertical component before the dot product with the victim's view.
+pub fn backstab(level: u32, from: [f64; 3], target: [f64; 3], look: [f64; 3]) -> f32 {
+    let [x, y, z] = std::array::from_fn(|i| from[i] - target[i]);
+    let length = (x * x + y * y + z * z).sqrt();
+    if level > 0 && length >= 1.0e-4 && (x * look[0] + z * look[2]) / length < -0.5 {
+        1.4 + (level - 1) as f32 * 0.2
+    } else {
+        1.0
+    }
+}
+
 pub fn create_recipes() -> &'static [serde_json::Value] {
     &RECIPES.create
 }

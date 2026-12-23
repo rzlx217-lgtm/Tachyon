@@ -474,6 +474,26 @@ impl Game<'_> {
         }
         // Enchantment damage (sharpness, smite, bane) scaled by the attack strength.
         amount += enchant_bonus * scale;
+        // Apply the JAR's incoming-damage multiplier after ordinary attack
+        // scaling. This path is shared by host and guest melee strikes.
+        if damaging
+            && living
+            && let Some(stack) = self.held()
+            && let level = stack.enchantment_level("farmersdelight:backstabbing")
+            && level > 0
+            && let Some(entity) = victim.and_then(|id| self.entity(id))
+            && let Some(center) = self.entity_position(entity)
+            && let Some([yaw, pitch]) = self.entity_rotation(entity)
+            && let Some(player) = self.player.as_ref()
+        {
+            let from = [player.position.x, player.position.y, player.position.z];
+            let factor = mod_farmers_delight::backstab(level, from, center, view_vector(yaw, pitch));
+            if factor > 1.0 {
+                amount *= factor;
+                self.audio
+                    .play("minecraft:entity.player.attack.crit", Some(from), 1.0, 1.0);
+            }
+        }
         ((amount, scale, crit, enchant_bonus * scale > 0.0), damaging)
     }
 }

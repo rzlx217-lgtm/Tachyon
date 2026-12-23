@@ -584,6 +584,18 @@ fn cooking_book_tracks_each_player_and_filters_by_available_units() {
 }
 
 #[test]
+fn backstabbing_requires_a_rear_hit_and_counts_vertical_separation() {
+    let hit = |level, origin| backstab(level, origin, [0.; 3], [0., 0., 1.]);
+    for (level, boost) in [(0, 1.0), (1, 1.4), (2, 1.6), (3, 1.8)] {
+        assert!((hit(level, [0., 0., -2.]) - boost).abs() < 1e-6);
+        for pos in [[0.; 3], [0., 0., 1.], [2., 0., 0.], [0., 3., -1.]] {
+            assert_eq!(hit(level, pos), 1.0);
+        }
+    }
+    assert_eq!(backstab(3, [0., 0., -1.], [0.; 3], [0., 0., 0.5]), 1.0);
+}
+
+#[test]
 fn animal_feed_checks_taming_and_target_before_granting_bonuses() {
     let dog = "farmersdelight:dog_food";
     let horse = "farmersdelight:horse_feed";
