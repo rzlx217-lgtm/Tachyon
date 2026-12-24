@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "15";
+pub const VERSION: &str = "16";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -1299,6 +1299,35 @@ fn merge_partials(
     write_json(&target_path, &target)
 }
 
+const CANNON_PARTIAL_PREFIX: &str = "tachyon:block/mounted_potato_cannon/partials/";
+
+fn strip_cannon_partials(model: &mut Value) -> usize {
+    let Some(elements) = model.get_mut("elements").and_then(Value::as_array_mut) else {
+        return 0;
+    };
+    let before = elements.len();
+    elements.retain(|element| {
+        !element
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.starts_with(CANNON_PARTIAL_PREFIX))
+    });
+    before - elements.len()
+}
+
+fn write_cannon_base_model(dir: &Path, target_rel: &str) -> Result<(), String> {
+    let Some(suffix) = target_rel.strip_prefix("block/mounted_potato_cannon/block_") else {
+        return Ok(());
+    };
+    let target_path = model_path(dir, "aeronautics", target_rel);
+    let Some(mut model) = read_json(&target_path) else {
+        return Ok(());
+    };
+    strip_cannon_partials(&mut model);
+    let base_rel = format!("block/mounted_potato_cannon/tachyon_base_block_{suffix}");
+    write_json(&model_path(dir, "aeronautics", &base_rel), &model)
+}
+
 /// Ensures every cuboid element has `from[i] <= to[i]` and stays within `[-16, 32]`.
 fn normalize_cuboids_in_doc(doc: &mut Value) -> bool {
     let Some(els) = doc.get_mut("elements").and_then(Value::as_array_mut) else {
@@ -1805,6 +1834,9 @@ fn fix_models(mod_id: &str, dir: &Path) -> Result<(), String> {
             ];
             for (target, parts) in merges {
                 merge_partials(dir, "aeronautics", target, parts)?;
+                if target.starts_with("block/mounted_potato_cannon/block_") {
+                    write_cannon_base_model(dir, target)?;
+                }
                 // Keep the complete stationary model. Assembled rotors render
                 // their spinning part separately, including the reversed blades.
                 if let Some((rotor, offset)) = parts.last()
@@ -2262,6 +2294,50 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn cannon_static_base_removes_only_its_merged_moving_parts() {
+        let dir = scratch("cannon-base");
+        let source = model_path(
+            &dir,
+            "aeronautics",
+            "block/mounted_potato_cannon/block_horizontal",
+        );
+        let base = model_path(
+            &dir,
+            "aeronautics",
+            "block/mounted_potato_cannon/tachyon_base_block_horizontal",
+        );
+        write_json(
+            &source,
+            &json!({
+                "elements": [
+                    {"name": "frame"},
+                    {"name": "tachyon:block/mounted_potato_cannon/partials/barrel"},
+                    {"name": "tachyon:block/mounted_potato_cannon/partials/bellow"},
+                    {"name": "tachyon:block/mounted_potato_cannon/partials/cog"},
+                    {"name": "tachyon:block/mounted_potato_cannon/other"}
+                ]
+            }),
+        )
+        .unwrap();
+        write_cannon_base_model(&dir, "block/mounted_potato_cannon/block_horizontal").unwrap();
+        assert_eq!(
+            read_json(&base).unwrap()["elements"],
+            json!([
+                {"name": "frame"},
+                {"name": "tachyon:block/mounted_potato_cannon/other"}
+            ])
+        );
+        assert_eq!(
+            read_json(&source).unwrap()["elements"]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

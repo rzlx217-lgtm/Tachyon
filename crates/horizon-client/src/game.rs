@@ -2382,6 +2382,70 @@ impl Game<'_> {
                         .binary_search_by_key(&(index as u16), |r| r.index)
                         .ok()
                         .map(|i| vessel.drives[i]);
+                    if let Some(animation) =
+                        mod_aeronautics::cannon_animation(b, drive, partial as f32)
+                        && let Some(base_name) = mod_aeronautics::cannon_base_model(b)
+                        && let Some(base) = catalog.standalone(base_name)
+                        && let Some(barrel) = catalog.standalone(mod_aeronautics::CANNON_BARREL)
+                        && let Some(bellow) = catalog.standalone(mod_aeronautics::CANNON_BELLOW)
+                        && let Some(cog) = catalog.standalone(mod_aeronautics::CANNON_COG)
+                        && let Ok(variants) = catalog.collect_seeded(sid, 42)
+                        && let Some((variant, _)) = variants.first()
+                    {
+                        use glam::{Mat4, Vec3};
+                        let rows = horizon_assets::bake::BlockModelTransform::new(
+                            variant.rotations,
+                            false,
+                        )
+                        .matrix_rows();
+                        let rotation = horizon_client::world_geometry::row_major(
+                            rows.as_flattened().try_into().unwrap(),
+                        );
+                        let around = |m| {
+                            Mat4::from_translation(Vec3::splat(0.5))
+                                * m
+                                * Mat4::from_translation(Vec3::splat(-0.5))
+                        };
+                        let state_pose = around(rotation);
+                        let part_pose = |m| block_mat * state_pose * m;
+                        self.baked_model_vertices(
+                            [base],
+                            part_pose(Mat4::IDENTITY),
+                            |_| light,
+                            true,
+                            |_| None,
+                            out,
+                        );
+                        self.baked_model_vertices(
+                            [barrel],
+                            part_pose(Mat4::from_translation(Vec3::Z * animation.barrel_offset)),
+                            |_| light,
+                            true,
+                            |_| None,
+                            out,
+                        );
+                        self.baked_model_vertices(
+                            [bellow],
+                            part_pose(
+                                Mat4::from_rotation_z(std::f32::consts::PI)
+                                    * Mat4::from_translation(Vec3::Y * animation.bellow_offset),
+                            ),
+                            |_| light,
+                            true,
+                            |_| None,
+                            out,
+                        );
+                        self.baked_model_vertices(
+                            [cog],
+                            part_pose(around(Mat4::from_rotation_z(animation.cog_angle))),
+                            |_| light,
+                            true,
+                            |_| None,
+                            out,
+                        );
+                        self.lit_entity(start..out.len());
+                        continue;
+                    }
                     let replacement = if b.block_id == "simulated:physics_assembler" {
                         catalog
                             .standalone(mod_aeronautics::ACTIVE_ASSEMBLER)

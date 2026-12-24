@@ -85,6 +85,83 @@ pub fn smart_hinge(block: &crate::net::RenderBlock, orientation: Quat) -> Option
     ))
 }
 
+const CANNON: &str = "aeronautics:mounted_potato_cannon";
+pub const CANNON_BARREL: &str = "aeronautics:block/mounted_potato_cannon/partials/barrel";
+pub const CANNON_BELLOW: &str = "aeronautics:block/mounted_potato_cannon/partials/bellow";
+pub const CANNON_COG: &str = "aeronautics:block/mounted_potato_cannon/partials/cog";
+const CANNON_BASES: [&str; 4] = [
+    "aeronautics:block/mounted_potato_cannon/tachyon_base_block_horizontal",
+    "aeronautics:block/mounted_potato_cannon/tachyon_base_block_horizontal_powered",
+    "aeronautics:block/mounted_potato_cannon/tachyon_base_block_vertical",
+    "aeronautics:block/mounted_potato_cannon/tachyon_base_block_vertical_powered",
+];
+const CANNON_PARTS: [&str; 3] = [CANNON_BARREL, CANNON_BELLOW, CANNON_COG];
+
+fn block_property<'a>(block: &'a crate::net::RenderBlock, name: &str) -> Option<&'a str> {
+    block
+        .state
+        .as_deref()?
+        .split_once('[')?
+        .1
+        .trim_end_matches(']')
+        .split(',')
+        .find_map(|property| {
+            let (key, value) = property.split_once('=')?;
+            (key == name).then_some(value)
+        })
+}
+
+/// The stripped static model that matches the cannon's state variant.
+pub fn cannon_base_model(block: &crate::net::RenderBlock) -> Option<&'static str> {
+    if block.block_id != CANNON {
+        return None;
+    }
+    let facing = block_property(block, "facing").unwrap_or_else(|| block.facing.as_str());
+    let along_first = block_property(block, "axis_along_first") == Some("true");
+    let vertical = match facing {
+        "east" | "west" => along_first,
+        "north" | "south" => !along_first,
+        "up" | "down" => false,
+        _ => return None,
+    };
+    let powered = block_property(block, "powered") == Some("true");
+    Some(match (vertical, powered) {
+        (false, false) => CANNON_BASES[0],
+        (false, true) => CANNON_BASES[1],
+        (true, false) => CANNON_BASES[2],
+        (true, true) => CANNON_BASES[3],
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CannonAnimation {
+    /// Local model-space barrel translation along the cannon's +Z axis.
+    pub barrel_offset: f32,
+    /// Local model-space bellow translation. With charge NBT unavailable to the
+    /// render snapshot, this keeps the vanilla empty-cannon position.
+    pub bellow_offset: f32,
+    /// Cog angle in radians, interpolated from the onboard kinetic reading.
+    pub cog_angle: f32,
+}
+
+/// Available vessel snapshot state supports blocked-barrel and kinetic-cog
+/// motion. Charge and firing timers remain server-only for now.
+pub fn cannon_animation(
+    block: &crate::net::RenderBlock,
+    drive: Option<crate::net::DriveReading>,
+    partial: f32,
+) -> Option<CannonAnimation> {
+    (block.block_id == CANNON).then(|| CannonAnimation {
+        barrel_offset: if block_property(block, "blocked") == Some("true") {
+            -0.5
+        } else {
+            0.0
+        },
+        bellow_offset: -0.15,
+        cog_angle: drive.map_or(0.0, |reading| reading.rotation(partial)),
+    })
+}
+
 const STANDALONE_MODELS: [&str; 7] = [
     crate::assembler::BASE,
     crate::assembler::LEVER,
@@ -98,11 +175,16 @@ const STANDALONE_MODELS: [&str; 7] = [
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
-    for id in STANDALONE_MODELS.into_iter().chain(
-        ROTORS
-            .into_iter()
-            .flat_map(|(_, base, rotor, reversed)| [base, rotor, reversed]),
-    ) {
+    for id in STANDALONE_MODELS
+        .into_iter()
+        .chain(CANNON_BASES)
+        .chain(CANNON_PARTS)
+        .chain(
+            ROTORS
+                .into_iter()
+                .flat_map(|(_, base, rotor, reversed)| [base, rotor, reversed]),
+        )
+    {
         let s = id.to_owned();
         if !event.models.contains(&s) {
             event.models.push(s);
@@ -419,6 +501,76 @@ fn horizon_tracks_pitch_bank_and_inversion_without_widening_a_full_panel() {
     assert_eq!(horizon_margin(320., 256., 250.), 26.);
     assert_eq!(horizon_margin(320., 280., 250.), 0.);
     assert_eq!(horizon_margin(320., 250., 280.), 0.);
+}
+
+#[test]
+fn cannon_model_and_animation_follow_all_mount_axes_and_live_drive_state() {
+    use crate::net::DriveReading;
+    use aeronautics_physics::{BlockCell, Facing};
+
+    let states = [
+        (Facing::North, false, true),
+        (Facing::North, true, false),
+        (Facing::South, false, true),
+        (Facing::South, true, false),
+        (Facing::East, false, false),
+        (Facing::East, true, true),
+        (Facing::West, false, false),
+        (Facing::West, true, true),
+        (Facing::Up, false, false),
+        (Facing::Up, true, false),
+        (Facing::Down, false, false),
+        (Facing::Down, true, false),
+    ];
+    for (facing, along_first, vertical) in states {
+        for powered in [false, true] {
+            let block = crate::net::render_blocks_from(&[BlockCell::new([0; 3], CANNON, facing)])
+                .into_iter()
+                .next()
+                .unwrap();
+            let block = crate::net::RenderBlock {
+                state: Some(format!(
+                    "{CANNON}[axis_along_first={along_first},blocked=false,facing={},powered={powered}]",
+                    facing.as_str(),
+                )),
+                ..block
+            };
+            let model = cannon_base_model(&block).unwrap();
+            assert_eq!(
+                model.contains("_vertical"),
+                vertical,
+                "{facing:?} {along_first}"
+            );
+            assert_eq!(model.ends_with("_powered"), powered);
+        }
+    }
+
+    let make = |blocked| {
+        let block =
+            crate::net::render_blocks_from(&[BlockCell::new([0; 3], CANNON, Facing::South)])
+                .into_iter()
+                .next()
+                .unwrap();
+        crate::net::RenderBlock {
+            state: Some(format!(
+                "{CANNON}[axis_along_first=false,blocked={blocked},facing=south,powered=false]"
+            )),
+            ..block
+        }
+    };
+    let reading = DriveReading {
+        rpm: 120.0,
+        angle: 0.25,
+        ..DriveReading::default()
+    };
+    let open = cannon_animation(&make(false), Some(reading), 0.5).unwrap();
+    let blocked = cannon_animation(&make(true), Some(reading), 0.5).unwrap();
+    assert_eq!(open.barrel_offset, 0.0);
+    assert_eq!(blocked.barrel_offset, -0.5);
+    assert_eq!(open.bellow_offset, -0.15);
+    let expected_cog = 0.25 + 120.0 * 0.5 * std::f32::consts::TAU / 1200.0;
+    assert!((open.cog_angle - expected_cog).abs() < 1e-6);
+    assert_eq!(blocked.cog_angle, open.cog_angle);
 }
 
 #[test]
