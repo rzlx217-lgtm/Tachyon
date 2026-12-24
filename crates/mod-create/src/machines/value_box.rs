@@ -239,6 +239,12 @@ pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Va
     } else {
         table::default_value(def)
     };
+    if def.slot == Slot::Torsion {
+        return Values {
+            scroll: table::spring_limit(scroll),
+            ..Values::default()
+        };
+    }
     let max_stack = filter_item(nbt, def, side)
         .and_then(|stack| host.max_stack_size(&stack.item))
         .map_or(64, |max| max as i32);

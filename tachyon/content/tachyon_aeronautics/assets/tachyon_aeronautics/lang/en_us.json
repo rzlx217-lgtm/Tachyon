@@ -4,6 +4,8 @@
   "tachyon_aeronautics.diagram.stalled": "Stalled",
   "tachyon_aeronautics.drive.rpm": "Target RPM",
   "tachyon_aeronautics.drive.signal": "Redstone strength",
+  "tachyon_aeronautics.torsion.limit": "Angle limit",
+  "tachyon_aeronautics.torsion.degrees": "°",
   "tachyon_aeronautics.diagram.title": "Vessel diagram",
   "tachyon_aeronautics.diagram.world": "%s at %s is on the world grid. Honey Glue zones here: %s. Use the diagram on an assembled vessel.",
   "tachyon_aeronautics.diagram.missing": "Vessel no longer in view.",

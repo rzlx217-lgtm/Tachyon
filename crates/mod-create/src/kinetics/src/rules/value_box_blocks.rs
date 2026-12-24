@@ -16,6 +16,28 @@ use crate::Dir;
 
 pub mod swivel;
 
+pub const TORSION: &str = "simulated:torsion_spring";
+pub const ANGLE_LABEL: &str = "tachyon_aeronautics.torsion.limit";
+
+/// Use the reference default for unconfigured springs and malformed old cargo.
+pub fn spring_limit(saved: i32) -> i32 {
+    if (1..=360).contains(&saved) {
+        saved
+    } else {
+        90
+    }
+}
+
+static TORSION_PANEL: [BoxDef; 1] = [BoxDef {
+    net_id: 3,
+    slot: Slot::Torsion,
+    kind: Kind::Value {
+        label: ANGLE_LABEL,
+        behaviour: Behaviour::Angle,
+    },
+    active: always,
+}];
+
 /// What a filter slot filters (`FilteringBehaviour.forRecipes`, `forFluids`): its label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterKind {
@@ -291,6 +313,7 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:mechanical_saw" => &SAW,
         "create:creative_motor" => &MOTOR,
         swivel::BLOCK => &swivel::PANEL,
+        TORSION => &TORSION_PANEL,
         "create:rotation_speed_controller" => &SPEED_CONTROLLER,
         "create:mechanical_arm" => &ARM,
         "create:cart_assembler" => &CART_ASSEMBLER,
@@ -351,6 +374,9 @@ pub fn is_replaceable(block: &str) -> bool {
 /// The value a box starts with before anything is saved: `ScrollValueBehaviour`'s `value` (0 unless the block
 /// sets it).
 pub fn default_value(def: &BoxDef) -> i32 {
+    if def.slot == Slot::Torsion {
+        return spring_limit(0);
+    }
     if def.slot == Slot::Swivel {
         return 1; // locked_default
     }
@@ -369,6 +395,42 @@ mod tests {
 
     fn props<'a>(block: &'a str, get: &'a dyn Fn(&str) -> Option<String>) -> Props<'a> {
         Props::new(block, get)
+    }
+
+    #[test]
+    fn torsion_panel_tracks_the_base_and_edits_one_turn_in_eighths() {
+        use super::super::value_box_board as board;
+        let get = |key: &str| (key == "facing").then(|| "east".to_owned());
+        let p = props(TORSION, &get);
+        let def = hit_box(TORSION, &p, Dir::North, [0.1875, 0.5, 0.]).unwrap();
+        let at = def.slot.offset(&p, Dir::Up).unwrap();
+        assert!((at[0] - 0.1875).abs() < 1e-6 && (at[1] - 0.96875).abs() < 1e-6);
+        assert!(def.slot.test_hit(&p, Dir::Down, [0.1875, 0., 0.81]));
+        assert!(!def.slot.test_hit(&p, Dir::Down, [0.1875, 0., 0.84]));
+        for side in [Dir::East, Dir::West] {
+            assert!(!def.slot.exists(&p, side));
+        }
+        let behaviour = def.behaviour().unwrap();
+        let config = board::board(behaviour, 64, &|_| "°".into());
+        assert_eq!((config.max_value, config.milestone_interval), (360, 45));
+        let initial = board::Values {
+            scroll: default_value(def),
+            ..Default::default()
+        };
+        let change = |row, value| {
+            board::apply(behaviour, &initial, board::Settings { row, value }).map(|v| v.scroll)
+        };
+        assert_eq!(change(0, 90), None);
+        assert_eq!(change(0, 0), Some(1));
+        assert_eq!(change(0, 360), Some(360));
+        assert_eq!(change(0, 361), None);
+        assert_eq!(change(1, 135), None);
+        assert_eq!(
+            board::format(behaviour, 64, board::Settings { row: 0, value: 0 }, &|_| {
+                "°".into()
+            }),
+            "1°"
+        );
     }
 
     #[test]

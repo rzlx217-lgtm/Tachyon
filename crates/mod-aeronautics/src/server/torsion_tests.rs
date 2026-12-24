@@ -185,3 +185,68 @@ fn reversing_the_motor_finishes_the_current_step_and_pauses_before_reversing() {
         assert_eq!((angle(&data), torsion::queued(&data)), (expected, command));
     }
 }
+
+#[test]
+fn lateral_angle_setting_survives_landing_and_rejects_wrong_targets_and_values() {
+    use crate::interact::{VALUE_TORSION, VesselHit, VesselInteraction, classify_hit};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, v) = setup();
+    let id = v.body.id;
+    let i = v
+        .body
+        .blocks
+        .iter()
+        .position(|c| c.id == torsion::BLOCK)
+        .unwrap();
+    let motor = v
+        .body
+        .blocks
+        .iter()
+        .position(|c| c.id == "create:creative_motor")
+        .unwrap();
+    let cell = &v.body.blocks[i];
+    let mut hit = VesselHit {
+        vessel_id: id,
+        block_index: i,
+        local: cell.local,
+        local_point: [0.1875, 0.5, 0.],
+        block_id: cell.id.clone(),
+        distance: 2.,
+    };
+    assert_eq!(
+        classify_hit(&hit, "", false),
+        Some(VesselInteraction::OpenValueBox {
+            vessel_id: id,
+            block_index: i,
+            kind: VALUE_TORSION
+        })
+    );
+    assert!(torsion::panel_hit(&hit, cell));
+    hit.local_point = [0., 0.5, 0.5];
+    assert!(!torsion::panel_hit(&hit, cell));
+    assert_eq!(value_box_bounds(VALUE_TORSION, cell), Some((90, 1, 360, 1)));
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 7),
+        7,
+    ));
+    w.feet = Some([10.5, 64., 8.]);
+    lock().vessels.insert(id, v);
+    for value in [1, 360, 45] {
+        apply_block_setting(&mut w, 7, id, i, VALUE_TORSION, value);
+        assert_eq!(
+            value_box_bounds(VALUE_TORSION, &lock().vessels[&id].body.blocks[i]),
+            Some((value, 1, 360, 1))
+        );
+    }
+    for value in [0, 361, -1] {
+        apply_block_setting(&mut w, 7, id, i, VALUE_TORSION, value);
+    }
+    apply_block_setting(&mut w, 7, id, motor, VALUE_TORSION, 123);
+    w.feet = Some([10.5, 64., -50.]);
+    apply_block_setting(&mut w, 7, id, i, VALUE_TORSION, 123);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.contents[&POS][&"ScrollValue".into()], Tag::Int(45));
+    assert_eq!(w.contents[&MOTOR][&"ScrollValue".into()], Tag::Int(60));
+    assert_eq!(w.contents[&POS][&"Custom".into()], Tag::Int(42));
+    clear();
+}

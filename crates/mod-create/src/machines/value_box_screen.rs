@@ -103,7 +103,8 @@ fn client() -> std::sync::MutexGuard<'static, Client> {
 }
 
 fn uses_mapped_input(def: &BoxDef) -> bool {
-    def.slot == Slot::Swivel || matches!(def.behaviour(), Some(Behaviour::Kinetic { .. }))
+    matches!(def.slot, Slot::Swivel | Slot::Torsion)
+        || matches!(def.behaviour(), Some(Behaviour::Kinetic { .. }))
 }
 
 /// The box with a board that the crosshair is on, if any (`ValueSettingsInputHandler`'s first hit that takes a value).
@@ -834,6 +835,7 @@ mod tests {
             "create:creative_motor",
             "create:rotation_speed_controller",
             "simulated:swivel_bearing",
+            "simulated:torsion_spring",
         ] {
             let kind = &boxes(block)[0];
             assert_eq!(board_action(Held::Short, kind, false), (Held::Open, true));

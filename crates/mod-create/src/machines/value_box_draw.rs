@@ -85,7 +85,7 @@ pub struct Shown {
 pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
     let side = looked.hit.side;
     vb::with_props(host, looked.pos, &looked.block, |p, nbt| {
-        // A fresh chunk can arrive before its first entity update. Only numeric RPM
+        // A fresh chunk can arrive before its first entity update. Only kinetic and angle
         // slots have a known safe default. Filters need the actual inventory.
         let empty = crate::compat::Compound::new();
         let mut out = Vec::new();
@@ -97,7 +97,11 @@ pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
                 continue;
             };
             let data = nbt.or_else(|| {
-                matches!(def.behaviour(), Some(Behaviour::Kinetic { .. })).then_some(&empty)
+                matches!(
+                    def.behaviour(),
+                    Some(Behaviour::Kinetic { .. } | Behaviour::Angle)
+                )
+                .then_some(&empty)
             });
             let Some(values) = vb::read_values(host, p, data, def, side) else {
                 continue;
@@ -374,8 +378,8 @@ impl Hooks for Draw {
         if matches!(item.def.behaviour(), Some(Behaviour::Kinetic { .. })) {
             lines[0].push_str(&format!("  {} RPM", item.values.scroll));
         }
-        // No block entity submit pass runs for the swivel. Show its mode in the HUD.
-        if item.def.slot == geo::Slot::Swivel
+        // These Simulated parts use their own render paths. Keep the setting visible here.
+        if matches!(item.def.slot, geo::Slot::Swivel | geo::Slot::Torsion)
             && let Some(behaviour) = item.def.behaviour()
         {
             lines.push(board::format(
@@ -430,6 +434,15 @@ impl Hooks for Draw {
                     match item.def.kind {
                         Kind::Value { behaviour, .. } => {
                             let (text, color) = match behaviour {
+                                Behaviour::Angle => (
+                                    board::format(
+                                        behaviour,
+                                        item.values.max_stack,
+                                        board::settings_of(behaviour, &item.values),
+                                        &|key| say(host, key),
+                                    ),
+                                    0xEDEDED,
+                                ),
                                 Behaviour::Options { options } => {
                                     let key = options
                                         .get(item.values.scroll.max(0) as usize)

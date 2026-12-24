@@ -484,6 +484,14 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
             );
             let translated;
             let (title, val_label) = match vb.kind {
+                crate::interact::VALUE_TORSION => {
+                    let key = create_kinetics::rules::value_box_blocks::ANGLE_LABEL;
+                    translated = host.translate(key).unwrap_or_else(|| key.into());
+                    let unit = host
+                        .translate("tachyon_aeronautics.torsion.degrees")
+                        .unwrap_or_default();
+                    (translated.as_str(), format!("{}{unit}", vb.value))
+                }
                 crate::interact::VALUE_RPM | crate::interact::VALUE_SIGNAL => {
                     let key = if vb.kind == crate::interact::VALUE_RPM {
                         "tachyon_aeronautics.drive.rpm"
@@ -522,6 +530,12 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                 ],
                 BAR_FILL,
             );
+            if vb.kind == crate::interact::VALUE_TORSION {
+                for mark in 1..8 {
+                    let x = bar[0] + 2.0 + (bar[2] - 4.0) * (mark * 45 - 1) as f32 / 359.;
+                    event.draw.fill([x, bar[1] + bar[3] - 4., 1., 3.], BRASS);
+                }
+            }
             let knob_x = bar[0] + 2.0 + (bar[2] - 8.0) * frac;
             event
                 .draw

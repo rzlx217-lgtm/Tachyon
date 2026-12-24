@@ -152,7 +152,10 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
-        super::torsion::BLOCK => m.generated = super::torsion::queued(&data),
+        super::torsion::BLOCK => {
+            m.generated = super::torsion::queued(&data);
+            m.target = Some(super::torsion::limit(&data));
+        }
         "create:analog_lever" => m.signal = int("State").clamp(0, 15) as u8,
         "create:sequenced_gearshift" => m.modifier = int("Modifier").clamp(-2, 2),
         "create:windmill_bearing" if int("Running") != 0 => {
@@ -408,6 +411,9 @@ pub(super) fn configure(
         "create:hand_crank" => {
             data.insert("InUse".into(), Tag::Int(generators::CRANK_TICKS));
             data.insert("Backwards".into(), Tag::Byte(i8::from(setting < 0)));
+        }
+        super::torsion::BLOCK if (1..=360).contains(&setting) => {
+            data.insert("ScrollValue".into(), Tag::Int(setting));
         }
         "create:analog_lever" if (0..=15).contains(&setting) => {
             data.insert("State".into(), Tag::Int(setting));

@@ -6,7 +6,26 @@ use aeronautics_physics::RigidContraption;
 use create_kinetics::{Kind, Node, ShaftSource};
 use mod_api::{BlockEntityPart, BlockPart, Compound, Tag, Text};
 
-pub(super) const BLOCK: &str = "simulated:torsion_spring";
+use create_kinetics::rules::{value_box::Props, value_box_blocks as boxes};
+pub(super) const BLOCK: &str = boxes::TORSION;
+
+pub(super) fn limit(data: &Compound) -> i32 {
+    boxes::spring_limit(integer(data, "ScrollValue"))
+}
+
+pub(super) fn panel_hit(
+    hit: &crate::interact::VesselHit,
+    cell: &aeronautics_physics::BlockCell,
+) -> bool {
+    let Some(side) = hit.cube_face() else {
+        return false;
+    };
+    let get = |key: &str| (key == "facing").then(|| cell.facing.as_str().to_owned());
+    let props = Props::new(BLOCK, &get);
+    let local = [0, 1, 2].map(|i| hit.local_point[i] - f64::from(cell.local[i]));
+    boxes::hit_box(BLOCK, &props, side, local).is_some()
+}
+
 const OUTPUT: &str = "TorsionSpringOutput";
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
@@ -31,6 +50,16 @@ impl BlockEntityPart for Spring {
         _: &mut mod_api::BlockEntityEvent<'_>,
     ) -> Option<Compound> {
         Some(Compound::new())
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        // The client only needs the angle setting. Keep cargo and network data local.
+        let mut tag = Compound::new();
+        tag.insert("ScrollValue".into(), Tag::Int(limit(&event.entity.nbt)));
+        Some(tag)
     }
 
     fn block_entity_ticks(
@@ -185,10 +214,7 @@ pub(super) fn tick(
 /// or overloaded output must never consume angular travel at its requested RPM.
 pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool) -> bool {
     let previous = speed(data, "Speed");
-    let limit = match integer(data, "ScrollValue") {
-        n @ 1..=360 => f64::from(n),
-        _ => 90.,
-    };
+    let limit = f64::from(limit(data));
     let mut next = queued(data);
     let empty = Compound::new();
     let out = match data.get(&OUTPUT.into()) {

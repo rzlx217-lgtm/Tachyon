@@ -23,6 +23,7 @@ pub(crate) const VALUE_ALTITUDE_MAX: u8 = 5;
 pub(crate) const VALUE_VELOCITY_MAX: u8 = 6;
 pub(crate) const VALUE_RPM: u8 = 7;
 pub(crate) const VALUE_SIGNAL: u8 = 8;
+pub(crate) const VALUE_TORSION: u8 = 9;
 pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -230,6 +231,13 @@ pub(crate) fn classify_hit(
         });
     }
     match hit.block_id.as_str() {
+        create_kinetics::rules::value_box_blocks::TORSION if !sneaking => {
+            return Some(VesselInteraction::OpenValueBox {
+                vessel_id: hit.vessel_id,
+                block_index: hit.block_index,
+                kind: VALUE_TORSION,
+            });
+        }
         "create:hand_crank" => {
             return Some(VesselInteraction::Crank {
                 vessel_id: hit.vessel_id,

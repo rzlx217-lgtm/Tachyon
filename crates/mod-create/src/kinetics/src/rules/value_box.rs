@@ -166,6 +166,8 @@ pub enum Slot {
     Deployer,
     /// `SwivelBearingBlockEntity.SelectionModeValueBox` on the fixed base.
     Swivel,
+    /// The four lateral faces of the fixed base of a Torsion Spring.
+    Torsion,
     /// `CreativeMotorBlockEntity.MotorValueBox`.
     Motor,
     /// `SpeedControllerBlockEntity.ControllerValueBoxTransform`.
@@ -229,6 +231,7 @@ impl Slot {
     /// `distanceTo(offset) < scale / 3`), whose two boxes sit close together.
     fn hit_divisor(self) -> f64 {
         match self {
+            Slot::Torsion => 1.5,
             Slot::Roller { .. } => 3.0,
             _ => 2.0,
         }
@@ -247,7 +250,9 @@ impl Slot {
     pub fn side_active(self, p: &Props, side: Dir) -> bool {
         match self {
             Slot::SmartChute => is_horizontal(side),
-            Slot::Swivel => p.dir("facing").is_some_and(|f| f.axis() != side.axis()),
+            Slot::Swivel | Slot::Torsion => {
+                p.dir("facing").is_some_and(|f| f.axis() != side.axis())
+            }
             Slot::Funnel => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -374,8 +379,9 @@ impl Slot {
                     at[2] - n[2] / 16.0,
                 ])
             }
-            Slot::Swivel => {
-                let at = sided_offset(voxel_space(8.0, 8.0, 15.75), side);
+            Slot::Swivel | Slot::Torsion => {
+                let depth = if self == Slot::Torsion { 15.5 } else { 15.75 };
+                let at = sided_offset(voxel_space(8.0, 8.0, depth), side);
                 let n = normal(p.dir("facing")?);
                 Some([0, 1, 2].map(|i| at[i] - n[i] * 5.0 / 16.0))
             }
@@ -443,6 +449,13 @@ impl Slot {
                 };
                 turns.push((Axis::Y, y));
                 turns.push((Axis::X, x));
+                turns
+            }
+            Slot::Torsion if side.axis() == Axis::Y => {
+                let mut turns = sided_rotation(side);
+                if let Some(face) = p.dir("facing") {
+                    turns.insert(0, (Axis::Y, horizontal_angle(face) + 180.));
+                }
                 turns
             }
             Slot::Motor | Slot::FilteredDetector { .. } => {

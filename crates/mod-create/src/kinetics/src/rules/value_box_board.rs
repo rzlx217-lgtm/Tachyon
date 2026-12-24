@@ -26,6 +26,8 @@ pub struct Settings {
 pub enum Behaviour {
     /// `ScrollValueBehaviour`: one bar from 0 to `max`, every ten marked (`createBoard`: `max`, 10, "Value").
     Scroll { min: i32, max: i32, default: i32 },
+    /// Simulated's single row, with a major tick every eighth turn.
+    Angle,
     /// `KineticScrollValueBehaviour` (Creative Motor, Rotation Speed Controller): two bars of 256, the top
     /// clockwise, every 32 marked; the value is signed (`createBoard`: 256, 32, rows "⟳" and "⟲").
     Kinetic { min: i32, max: i32, default: i32 },
@@ -52,6 +54,12 @@ pub struct Board {
 /// `Amount` board; `translate` words a language key.
 pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> String) -> Board {
     match behaviour {
+        Behaviour::Angle => Board {
+            max_value: 360,
+            milestone_interval: 45,
+            rows: vec![translate("tachyon_aeronautics.torsion.degrees")],
+            icon_mode: false,
+        },
         Behaviour::Scroll { max, .. } => Board {
             max_value: max,
             milestone_interval: 10,
@@ -110,7 +118,7 @@ impl Default for Values {
 /// `ValueSettingsBehaviour.getValueSettings`.
 pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
     match behaviour {
-        Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings {
+        Behaviour::Angle | Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings {
             row: 0,
             value: v.scroll,
         },
@@ -136,6 +144,13 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
     }
     let mut next = *v;
     match behaviour {
+        Behaviour::Angle => {
+            // The leftmost mark is 0 on the board and maps to the minimum 1°.
+            if settings.row != 0 || !(0..=360).contains(&settings.value) {
+                return None;
+            }
+            next.scroll = settings.value.max(1);
+        }
         Behaviour::Scroll { min, max, .. } | Behaviour::Kinetic { min, max, .. } => {
             let value = if matches!(behaviour, Behaviour::Kinetic { .. }) {
                 let value = settings.value.max(1);
@@ -177,6 +192,11 @@ pub fn format(
     translate: &dyn Fn(&str) -> String,
 ) -> String {
     match behaviour {
+        Behaviour::Angle => format!(
+            "{}{}",
+            settings.value.clamp(1, 360),
+            translate("tachyon_aeronautics.torsion.degrees")
+        ),
         Behaviour::Scroll { .. } => settings.value.to_string(),
         Behaviour::Kinetic { .. } => {
             let arrow = if settings.row == 0 {

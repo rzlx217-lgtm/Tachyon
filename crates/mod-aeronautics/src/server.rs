@@ -1110,6 +1110,15 @@ fn value_box_bounds(
                 1,
             ))
         }
+        crate::interact::VALUE_TORSION if cell.id == torsion::BLOCK => {
+            let saved = cell.machine.as_ref()?.target.unwrap_or_default();
+            Some((
+                create_kinetics::rules::value_box_blocks::spring_limit(saved),
+                1,
+                360,
+                1,
+            ))
+        }
         crate::interact::VALUE_SIGNAL if cell.id == "create:analog_lever" => {
             Some((i32::from(cell.machine.as_ref()?.signal), 0, 15, 1))
         }
@@ -1248,7 +1257,9 @@ fn apply_block_setting(
                 return;
             };
             match kind {
-                crate::interact::VALUE_RPM | crate::interact::VALUE_SIGNAL => {
+                crate::interact::VALUE_RPM
+                | crate::interact::VALUE_SIGNAL
+                | crate::interact::VALUE_TORSION => {
                     let Some((_, min, max, _)) = value_box_bounds(kind, cell) else {
                         return;
                     };
@@ -3021,6 +3032,9 @@ fn try_interact_vessel(
                 let Some(cell) = v.body.blocks.get(block_index) else {
                     return false;
                 };
+                if kind == crate::interact::VALUE_TORSION && !torsion::panel_hit(&hit, cell) {
+                    return false;
+                }
                 let Some(b) = value_box_bounds(kind, cell) else {
                     return false;
                 };

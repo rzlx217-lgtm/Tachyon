@@ -4,6 +4,8 @@
   "tachyon_aeronautics.diagram.stalled": "Macet",
   "tachyon_aeronautics.drive.rpm": "Target RPM",
   "tachyon_aeronautics.drive.signal": "Kekuatan redstone",
+  "tachyon_aeronautics.torsion.limit": "Batas sudut",
+  "tachyon_aeronautics.torsion.degrees": "°",
   "tachyon_aeronautics.diagram.title": "Diagram kapal",
   "tachyon_aeronautics.diagram.world": "%s di %s masih berada di dunia. Zona Honey Glue di sini: %s. Gunakan diagram pada kapal yang sudah dirakit.",
   "tachyon_aeronautics.diagram.missing": "Kapal tidak lagi terlihat.",
