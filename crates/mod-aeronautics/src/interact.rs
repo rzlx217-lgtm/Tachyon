@@ -101,6 +101,7 @@ pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
     matches!(
         block_id,
         "minecraft:lever"
+            | "minecraft:comparator"
             | "simulated:throttle_lever"
             | "minecraft:redstone_lamp"
             | "minecraft:copper_bulb"

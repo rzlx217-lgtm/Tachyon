@@ -556,3 +556,33 @@ fn a_vessel_comparator_uses_the_stronger_side_and_its_saved_mode() {
     assert!(!net.signals.contains_key(&[0, 0, 2]));
     clear();
 }
+
+#[test]
+fn using_a_carried_comparator_switches_mode_without_rotating_it_or_losing_power() {
+    use crate::interact::{VesselHit, VesselInteraction, classify_hit};
+    let hit = VesselHit {
+        vessel_id: 9,
+        block_index: 2,
+        local: [0, 0, 1],
+        local_point: [0.5, 0.125, 1.5],
+        block_id: "minecraft:comparator".into(),
+        distance: 2.,
+    };
+    assert_eq!(
+        classify_hit(&hit, "", false),
+        Some(VesselInteraction::ToggleBlock {
+            vessel_id: 9,
+            block_index: 2
+        })
+    );
+    let mut state = "minecraft:comparator[facing=west,mode=compare,powered=true]".to_owned();
+    for (mode, pitch) in [("subtract", 0.55), ("compare", 0.5)] {
+        let (next, _, sound, tone) = toggle_onboard_block_state(&hit.block_id, &state).unwrap();
+        let changed = CreateState::parse(&next);
+        assert_eq!(changed.get("mode"), Some(mode));
+        assert_eq!(changed.get("facing"), Some("west"));
+        assert!(changed.flag("powered"));
+        assert_eq!((sound, tone), ("minecraft:block.comparator.click", pitch));
+        state = next;
+    }
+}

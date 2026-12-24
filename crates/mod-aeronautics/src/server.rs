@@ -2895,12 +2895,17 @@ fn try_interact_vessel(
             let mut world_pt = [0.0; 3];
             let mut sound_name: &'static str = "minecraft:block.lever.click";
             let mut sound_pitch: f32 = 1.0;
+            let mut volume = 0.7;
+            // Query the host before locking the vessel state.
+            let may_build =
+                host.player(player_uuid).and_then(|p| p.may_build(&*host)) == Some(true);
             {
                 let mut s = lock();
                 let grabber = grabber_of(&s.grabs, vessel_id);
                 if let Some(v) = s.vessels.get_mut(&vessel_id)
                     && let Some(cargo_entry) = v.cargo.get_mut(block_index)
                     && let Some(cell) = v.body.blocks.get_mut(block_index)
+                    && (cell.id != "minecraft:comparator" || may_build)
                     && let Some((new_state, active_now, snd, pitch)) =
                         toggle_onboard_block_state(&cell.id, &cargo_entry.state)
                 {
@@ -2915,7 +2920,12 @@ fn try_interact_vessel(
                         cell.powered = active_now;
                     }
                     let parsed = CreateState::parse(&new_state);
-                    if crate::interact::reversible_propeller(&cell_id) {
+                    if cell_id == "minecraft:comparator" {
+                        volume = 0.3;
+                    }
+                    if cell_id == "minecraft:comparator"
+                        || crate::interact::reversible_propeller(&cell_id)
+                    {
                         cell.machine.get_or_insert_with(Default::default).properties =
                             parsed.props.clone();
                     }
@@ -2958,7 +2968,7 @@ fn try_interact_vessel(
                         sound_name,
                         world_pt,
                         SoundSource::Blocks,
-                        0.7,
+                        volume,
                         sound_pitch,
                     );
                 }
@@ -3676,6 +3686,20 @@ pub(crate) fn toggle_onboard_block_state(
     state_str: &str,
 ) -> Option<(String, bool, &'static str, f32)> {
     let mut st = CreateState::parse(state_str);
+    if block_id == "minecraft:comparator" {
+        let subtract = match st.get("mode")? {
+            "compare" => true,
+            "subtract" => false,
+            _ => return None,
+        };
+        st.set("mode", if subtract { "subtract" } else { "compare" });
+        return Some((
+            st.text(),
+            subtract,
+            "minecraft:block.comparator.click",
+            if subtract { 0.55 } else { 0.5 },
+        ));
+    }
     if crate::interact::reversible_propeller(block_id) {
         let next = !st.flag("reversed");
         st.set("reversed", if next { "true" } else { "false" });
