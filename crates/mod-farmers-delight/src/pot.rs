@@ -4,6 +4,8 @@ use super::{Change, Meal, RECIPES, Stack, meal};
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub const MENU: &str = "farmersdelight:cooking_pot";
+pub const MEAL_COMPONENT: &str = "farmersdelight:meal";
+pub const CONTAINER_COMPONENT: &str = "farmersdelight:container";
 pub type Slots = [Option<Stack>; 9];
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -13,6 +15,8 @@ pub struct Pot {
     inputs: [Option<Stack>; 6],
     progress: u32,
     pub(super) ready: Option<Stack>,
+    #[serde(default)]
+    meal_container: Option<Stack>,
     #[serde(default)]
     container: Option<Stack>,
     #[serde(default)]
@@ -65,20 +69,52 @@ fn take(slot: &mut Option<Stack>, n: u32) {
 }
 
 impl Pot {
-    /// Only slot six travels with the pot. Derive its serving container from
-    /// the pinned recipe instead of trusting an arbitrary item component.
+    /// Derive the serving container from the pinned recipe. A carried item
+    /// component is accepted only when it agrees with that recipe.
     pub fn from_meal(meal: Stack) -> Option<Self> {
-        if !(1..=64).contains(&meal.1) || !RECIPES.meals.iter().any(|r| r.1 == meal.0) {
+        Self::from_meal_with_container(meal, None)
+    }
+
+    /// Reconstruct a picked-up cooking pot from Farmer's Delight's meal and
+    /// serving-container components. The container is only meaningful while a
+    /// meal is stored, matching `CookingPotBlockEntity.writeMeal`.
+    pub fn from_meal_with_container(meal: Stack, container: Option<Stack>) -> Option<Self> {
+        if !(1..=64).contains(&meal.1) {
             return None;
         }
+        let recipe = RECIPES.meals.iter().find(|r| r.1 == meal.0)?;
+        if container
+            .as_ref()
+            .is_some_and(|s| !(1..=64).contains(&s.1) || Some(s.0.as_str()) != recipe.4.as_deref())
+        {
+            return None;
+        }
+        let meal_container = container.or_else(|| recipe.4.as_ref().map(|id| Stack(id.clone(), 1)));
         Some(Self {
             ready: Some(meal),
+            meal_container,
             ..Self::default()
         })
     }
 
     pub fn carried_meal(&self) -> Option<&Stack> {
         self.ready.as_ref()
+    }
+
+    pub fn carried_container(&self) -> Option<Stack> {
+        let meal = self.ready.as_ref()?;
+        // Pots already placed in old worlds have no meal_container field.
+        self.meal_container.clone().or_else(|| {
+            let recipe = RECIPES.meals.iter().find(|r| r.1 == meal.0)?;
+            Some(Stack(recipe.4.clone()?, 1))
+        })
+    }
+
+    fn take_meal(&mut self, count: u32) {
+        take(&mut self.ready, count);
+        if self.ready.is_none() {
+            self.meal_container = None;
+        }
     }
 
     pub fn serve_held(&mut self, hand: &str) -> Option<Stack> {
@@ -91,7 +127,7 @@ impl Pot {
             return None;
         }
         let serving = Stack(meal.0.clone(), 1);
-        take(&mut self.ready, 1);
+        self.take_meal(1);
         Some(serving)
     }
 
@@ -288,7 +324,7 @@ impl Pot {
             change.consume = held.is_some();
             change.output.push(Stack(ready.0.clone(), 1));
             change.experience = std::mem::take(&mut self.experience);
-            take(&mut self.ready, 1);
+            self.take_meal(1);
         } else if let Some(id) = held {
             if !accepts(0, id) {
                 return None;
@@ -333,7 +369,7 @@ impl Pot {
         if r.4.is_some() {
             take(&mut self.container, n);
         }
-        take(&mut self.ready, n);
+        self.take_meal(n);
         self.served_xp += std::mem::take(&mut self.experience);
         true
     }
@@ -364,6 +400,7 @@ impl Pot {
         }
         self.progress = 0;
         self.ready = Some(Stack(r.1.clone(), count + r.2));
+        self.meal_container = r.4.as_ref().map(|id| Stack(id.clone(), 1));
         self.experience += r.5;
         self.serve(&max);
         Some(change)

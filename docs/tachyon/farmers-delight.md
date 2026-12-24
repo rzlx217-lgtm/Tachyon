@@ -7,52 +7,115 @@ Versi lain tetap memakai jalur impor generik Tachyon.
 
 ## Mencoba di Windows
 
-- Paket `FarmersDelight-1.3.4.hmod` memuat 132 blok dan 184 item. Gunakan
-  fitur impor paket di launcher atau opsi `--dev-mod` untuk pengujian.
-  Di Tachyon Windows #28 paket ini bisa dipakai untuk memeriksa model dan
-  konten deklaratif. Impor JAR khusus dan logika dapur baru memerlukan klien
-  yang dikompilasi dari cabang ini.
-- Di folder hasil uji lokal, `Play.cmd` membuka dunia kreatif Pantry dari
-  profil khusus `lab` dengan audio dinonaktifkan. Dapur berada di sekitar
-  posisi 0, 106, 0. Skrip memakai build debug cabang ini bila tersedia,
-  lalu memakai Windows #28 jika build tersebut belum ada.
-- Untuk mengompilasi perubahan gameplay, jalankan perintah berikut di root
-  repo dengan toolchain proyek. Impor JAR di launcher baru atau gunakan
-  paket hasil konversi. Pakai satu salinan mod dalam satu profil.
+Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
+paket hasil konversi dari revisi yang sama. Di folder uji, jalankan
+`Play-Kitchen.cmd` untuk membuka dunia kreatif Pantry dari profil `lab`.
+Skrip memakai `FarmersDelight-1.3.4-20261224.hmod` dan sumber daya lokal.
+Audio dimatikan. Dapur berada di sekitar `0 106 0`. Simpan cadangan jika
+memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
+secara bersamaan.
+
+Paket memuat 132 blok dan 184 item. Gunakan impor di launcher atau
+`--dev-mod` untuk pengujian dengan sumber daya Tachyon yang sudah disiapkan.
+Dari root repo, perintah berikut mengompilasi klien dengan profil Windows
+yang dipakai workflow.
 
 ```powershell
-cargo build --locked -p horizon-client --bin tachyon-desktop
+cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 ```
 
-## Cara bermain pada klien yang memuat perubahan Rust
+## Cara bermain
 
 | Blok | Interaksi |
 | --- | --- |
 | Talenan | Klik kanan dengan bahan, lalu pakai pisau atau alat resep. Tangan kosong mengembalikan bahan. |
 | Kompor | Nyalakan memakai pemantik dan padamkan dengan sekop. Jika tidak tertutup, kompor dapat memanggang enam bahan dengan resep api unggun. |
-| Wajan | Taruh di atas sumber panas. Masukkan satu bahan yang bisa dipanggang. |
+| Wajan di atas blok | Jongkok sambil klik kanan untuk meletakkan wajan di atas sumber panas. Masukkan bahan dengan resep api unggun. |
+| Wajan di tangan | Pegang wajan dan bahan pada tangan berbeda. Berdiri dekat kompor menyala, arahkan ke ruang kosong, lalu tahan klik kanan. Klik kiri untuk membalik bahan. |
 | Panci | Klik kanan untuk membuka inventaris. Isi enam slot bahan di kiri. Masukkan wadah di bawah panah dan ambil sajian di kanan bawah. Slot kanan atas menunjukkan makanan di dalam panci. |
 | Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
 | Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali dan bisa diberi tepung tulang. Klik kanan buah matang untuk memanen. |
 
-Tombol buku di kiri membuka 28 resep. Klik kanan hidangan untuk melihat
-bahan dan wadah di slot kosong. Klik kiri untuk memasukkan satu set
+Dalam mode bertahan hidup, bahan tertentu membuka resep untuk pemain yang
+memilikinya. Mode kreatif menampilkan semua 28 resep. Pada layar lebar,
+klik kanan tombol buku untuk menyaring resep yang dapat dibuat dengan isi
+panci dan inventaris. Klik kanan hidangan untuk melihat bahan dan wadah
+di slot kosong. Klik kiri untuk memasukkan satu set
 bahan yang lengkap dari inventaris. Bahan yang sudah berada di panci
 ikut dihitung. Resep yang belum lengkap atau tidak sesuai hanya memberi
 pratinjau. Pada layar sempit, klik kiri atau kanan pada tombol buku untuk
 berpindah resep. Klik panah untuk mengisi resep yang sedang ditampilkan.
-Shift+klik memindahkan tumpukan bahan dan wadah ke panci.
+Shift+klik memindahkan tumpukan bahan ke enam slot kiri dan wadah ke slot
+wadah. Dua bawang dalam satu tumpukan tetap perlu dipisah untuk sup bawang.
+Slot pratinjau tidak dapat diambil. Slot keluaran hanya untuk mengambil sajian.
 Panci memerlukan panas dari bawah. Resep dapat berlanjut setelah layar
 ditutup. Gunakan paket terbaru agar menu panci terdaftar.
 
-Penyaringan dan pembukaan resep, pemindahan isi lewat item panci, animasi
-membalik makanan dengan wajan di tangan, dukungan tali mod lain,
-efek makanan, dan distribusi tanaman liar belum mencapai kesetaraan penuh.
-Integrasi Immersive Engineering belum tersedia. Perilaku jarak jauh, mesin
-Create, isi dapur saat putus sambungan, dan animasi item dinamis masih
-memerlukan pengujian langsung pada build baru.
+Saat panci dipanen, makanan yang masih berada di slot 6 ikut terbawa
+bersama jenis wadah saji. Bahan, wadah yang belum dipakai dan sajian di
+slot keluaran jatuh terpisah jika aturan dunia mengizinkan. Gabungkan
+panci dengan satu wadah yang sesuai di kisi kerajinan untuk mengambil
+satu porsi. Panci berisi menampilkan bilah biru. Tooltip menunjukkan
+jumlah porsi, ikon, dan nama hidangan. Format lama yang menyimpan makanan di `minecraft:container`
+tetap dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
+
+### Wajan dan makanan
+
+Untuk resep api unggun berdurasi 600 tick, wajan di tangan memerlukan
+120 tick (6 detik), 80 tick dengan Fire Aspect I, atau 60 tick dengan
+Fire Aspect II. Animasi orang pertama berlangsung 12 tick. Membalik bahan
+tidak mempercepat pemasakan. Server mengurangi bahan di tangan lain saat
+matang, termasuk dalam mode kreatif. Melepas tombol sebelum matang atau
+mengganti bahan membatalkan tindakan tanpa memberikan hasil.
+
+| Makanan atau efek | Perilaku |
+| --- | --- |
+| Jus melon | Memulihkan dua poin kesehatan, setara satu hati. |
+| Cokelat panas | Menghapus satu efek buruk yang terdaftar secara acak. |
+| Susu botol | Menghapus satu efek aktif yang terdaftar secara acak. |
+| Sup jamur dan sup bit Minecraft | Memberi Nourishment selama 3 menit ketika efek mod terdaftar. |
+| Semur kelinci Minecraft | Memberi Nourishment selama 5 menit, dengan nilai dasar 14 nutrisi dan 21 saturasi sebelum dibatasi tingkat makanan. |
+| Nourishment | Mengizinkan makan saat kenyang dan menahan kelelahan saat saturasi tidak diperlukan untuk regenerasi alami. |
+| Comfort | Memulihkan satu poin kesehatan setiap 80 tick saat saturasi habis dan Regeneration tidak aktif. |
+
+### Tanaman liar dan integrasi
+
+Paket mendaftarkan sembilan fitur untuk chunk baru. Kubis dan bit tumbuh
+di pasir pantai, wortel dan bawang di wilayah beriklim sedang, kentang di
+wilayah sejuk, serta tomat di wilayah panas. Padi memerlukan air dangkal,
+ruang kosong di atasnya, dan tanah atau pasir di bawahnya. Kedua jenis
+koloni jamur tumbuh di miselium. Daftar bioma berasal dari pemetaan filter
+suhu ke bioma bawaan Tachyon saat konversi. Untuk memeriksa penempatan
+di dunia uji, buat bidang tanah sesuai jenisnya dan jalankan misalnya
+`/place feature farmersdelight:patch_wild_cabbages ~ ~ ~` di atas pasir.
+
+Panci menyimpan isi dan progres di server. Klien membaca ringkasan bahan,
+progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Kompor menyala
+menjadi sumber panas pasif Create. Jaring pengaman melewatkan aliran kipas.
+Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
+agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
+Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
+
+### Cakupan dan batas pengujian
+
+Uji logika mencakup semua 28 resep panci, buku resep, pengembalian wadah,
+penyimpanan, tanaman, waktu dan balikan wajan, serta validasi data jarak
+jauh. Uji menu klien memeriksa Shift+klik dan perlindungan slot hasil.
+Uji dalam game menggunakan profil sementara dan salinan Pantry. Uji dua
+pemain memakai `HORIZON_TEST_LOOPBACK=1` pada kedua proses untuk membatasi
+koneksi ke komputer yang sama. Tamu membuka panci, memindahkan tiga beras
+dan tiga mangkuk dengan Shift+klik, lalu keluar. Server melanjutkan pemasakan.
+Setelah memuat ulang dunia, periksa jumlah beras dan mangkuk termasuk porsi
+di keluaran. Uji `/place feature` memeriksa penempatan beserta syarat tanah
+dan air. Frekuensi alami tiap bioma belum diukur.
+
+Pekerjaan yang masih terbuka mencakup animasi balikan wajan untuk pengamat
+orang ketiga, aturan obat per efek NeoForge (`EffectCures.MILK`), serta uji mesin dan
+tali mod pendamping lengkap. Uji lokal dua proses belum mencakup latensi
+jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
+uji membedakan simulasi dari tangkapan layar game.
 
 ## Menghasilkan paket dan menguji
 
@@ -63,15 +126,18 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261224.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
-cargo test --locked -p mod-farmers-delight -- --include-ignored --nocapture
+cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture
+cargo test -j 1 --locked -p horizon-client-lib --lib menu::tests::cooking_pot_quick_move -- --test-threads=1
+cargo check -j 1 --locked -p horizon-client --no-default-features --bin tachyon-desktop
 ```
 
 Gunakan `--update-recipes` saat mengubah generator untuk memperbarui
 `src/recipes.json` serta `src/overlay.json` dalam crate. Indeks menyimpan
-106 resep talenan, 28 panci, dan 12 resep integrasi Create. Paket juga
+106 resep talenan, 28 panci, dan 12 resep integrasi Create. Sebanyak 16
+resep Immersive Engineering disertakan bersama kondisi pemuatan dari JAR. Paket juga
 memuat 169 resep tipe vanilla dan satu adaptasi adonan. Ada bahan yang
 bergantung pada mod pendamping. Sebagian tag menggunakan pilihan bawaan
 untuk profil tanpa NeoForge.
@@ -90,7 +156,7 @@ javac --release 21 -proc:none '@cp.txt' -d . tools/ModelOracle.java tools/Refere
 java '@cp.txt' ModelOracle $env:FD_JAR $env:MC_ASSETS_JAR quads.json
 java '@cp.txt' ReferenceView quads.json $env:FD_JAR
 $env:FD_ORACLE = (Resolve-Path ./quads.json).Path
-cargo test --manifest-path ../game/Cargo.toml --locked -p mod-farmers-delight --test content -- --ignored --nocapture
+cargo test -j 1 --manifest-path ../game/Cargo.toml --locked -p mod-farmers-delight --test content -- --ignored --nocapture
 ```
 
 Hasil referensi mencakup 473 kombinasi model dan rotasi untuk 8.174 bidang

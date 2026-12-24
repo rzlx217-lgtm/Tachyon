@@ -102,7 +102,16 @@ impl Game<'_> {
         let after_name_index = lines.len().min(1);
         lines.splice(after_name_index..after_name_index, after_name);
         let mut component = None;
-        self.native_tooltip_component(stack, &mut component);
+        if let Some(pot) = self.fd_pot_tooltip(stack) {
+            let font = &self.gui.atlas.font;
+            let width = font.width_text(&pot.servings);
+            component = Some(match pot.meal {
+                Some((_, name)) => [width.max(20.0 + font.width_text(&name)), 26.0],
+                None => [width, 10.0],
+            });
+        } else {
+            self.native_tooltip_component(stack, &mut component);
+        }
         let images: Vec<TooltipImage> = tooltip_component_size(component)
             .and_then(|size| {
                 Some(TooltipImage {
@@ -202,7 +211,46 @@ impl Game<'_> {
         let Ok(stack) = crate::game::api_values::stack_value(stack) else {
             return;
         };
-        self.native_tooltip_component_draw(&stack, batch, origin, size);
+        if let Some(pot) = self.fd_pot_tooltip(&stack) {
+            let [x, y] = origin;
+            batch.text_styled(&self.gui.atlas, &pot.servings, x, y, 0xffaaaaaa, true);
+            if let Some((meal, name)) = pot.meal {
+                self.draw_item_model(batch, &meal, x, y + 10.0);
+                batch.text_styled(&self.gui.atlas, &name, x + 20.0, y + 14.0, u32::MAX, true);
+            }
+        } else {
+            self.native_tooltip_component_draw(&stack, batch, origin, size);
+        }
+    }
+
+    fn fd_pot_tooltip(&self, stack: &ItemStack) -> Option<CookingPotTooltip> {
+        use horizon_client::text::Text;
+        if stack.item.as_ref() != mod_farmers_delight::pot::MENU {
+            return None;
+        }
+        let pot = horizon_client::crafting::delight::read_pot(stack);
+        let Some(meal) = pot
+            .as_ref()
+            .and_then(mod_farmers_delight::Pot::carried_meal)
+        else {
+            return Some(CookingPotTooltip {
+                servings: Text::tr("tooltip.farmersdelight.cooking_pot.empty", &[]),
+                meal: None,
+            });
+        };
+        let servings = if meal.1 == 1 {
+            Text::tr("tooltip.farmersdelight.cooking_pot.single_serving", &[])
+        } else {
+            Text::tr(
+                "tooltip.farmersdelight.cooking_pot.many_servings",
+                &[&meal.1],
+            )
+        };
+        let name = Text::literal(self.pack.names.display_item(&meal.0));
+        Some(CookingPotTooltip {
+            servings,
+            meal: Some((ItemStack::new(&meal.0, meal.1), name)),
+        })
     }
 
     /// `RenderTooltipEvent.GatherComponents` for an item's tooltip: the
@@ -285,6 +333,11 @@ impl Game<'_> {
         }
         Some(result)
     }
+}
+
+struct CookingPotTooltip {
+    servings: horizon_client::text::Text,
+    meal: Option<(ItemStack, horizon_client::text::Text)>,
 }
 
 pub(super) enum Element {

@@ -228,6 +228,11 @@ fn legacy_pot_and_locked_slots() {
         r#"{"ingredients":["farmersdelight:rice"],"progress":99,"ready":null}"#,
     )
     .unwrap();
+    let old: Pot = serde_json::from_str(
+        r#"{"ingredients":[],"progress":0,"ready":["farmersdelight:cooked_rice",2]}"#,
+    )
+    .unwrap();
+    assert_eq!(old.carried_container(), stack("minecraft:bowl", 1));
     assert_eq!(p.arrow(), 23);
     p.tick(true, |_| 64).unwrap();
     let meal = p.slots();
@@ -532,6 +537,8 @@ fn meal_survives_transport_without_duplicate_loose_drops() {
     for _ in 0..6400 {
         p.tick(true, |_| 1);
     }
+    let carried_container = p.carried_container();
+    assert_eq!(carried_container, stack("minecraft:bowl", 1));
     let (meal, loose, xp) = p.dismantle();
     assert_eq!(meal, stack("farmersdelight:cooked_rice", 63));
     assert_eq!(
@@ -542,7 +549,18 @@ fn meal_survives_transport_without_duplicate_loose_drops() {
         ]
     );
     assert!((xp - 22.4).abs() < 0.001);
-    let mut pot = Pot::from_meal(meal.unwrap()).unwrap();
+    let mut pot = Pot::from_meal_with_container(meal.unwrap(), carried_container).unwrap();
+    assert_eq!(
+        pot.carried_container(),
+        Some(Stack("minecraft:bowl".into(), 1))
+    );
+    assert_eq!(
+        Pot::from_meal_with_container(
+            Stack("farmersdelight:cooked_rice".into(), 1),
+            Some(Stack("minecraft:glass_bottle".into(), 1)),
+        ),
+        None
+    );
     assert_eq!(pot.serve_held("minecraft:glass_bottle"), None);
     for _ in 0..63 {
         assert_eq!(
@@ -552,6 +570,7 @@ fn meal_survives_transport_without_duplicate_loose_drops() {
     }
     assert_eq!(pot.serve_held("minecraft:bowl"), None);
     assert!(pot.empty());
+    assert_eq!(pot.carried_container(), None);
     for (id, count) in [
         ("minecraft:diamond", 1),
         ("farmersdelight:cooked_rice", 65),

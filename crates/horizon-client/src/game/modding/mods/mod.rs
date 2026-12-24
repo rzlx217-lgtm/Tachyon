@@ -284,9 +284,23 @@ fn builtin_registries(root: &Path) -> horizon_client::Result<horizon_protocol::r
 /// Freeze native component IDs before reading content or opening a connection.
 /// With no mod registering any, nothing is installed, which every reader
 /// treats as no custom components, and `registries.json` isn't read.
-pub(super) fn register_components(root: &std::path::Path) -> horizon_client::Result<()> {
+pub(super) fn register_components(root: &Path, mods: &ModsState) -> horizon_client::Result<()> {
     let mut names = Vec::new();
     Game::native_component_types(&RegistrationContext::new(), &mut names);
+    // The content importer supplies the pot, while the built-in Rust port
+    // writes its components. Register them before the LAN identity is frozen.
+    if mods
+        .selected
+        .iter()
+        .chain(built_in_packages(&mods.native).iter())
+        .any(|p| {
+            let manifest = &p.package.manifest;
+            manifest.id == "farmersdelight" && manifest.version == "1.3.4"
+        })
+    {
+        use mod_farmers_delight::pot::{CONTAINER_COMPONENT, MEAL_COMPONENT};
+        names.extend([MEAL_COMPONENT.to_owned(), CONTAINER_COMPONENT.to_owned()]);
+    }
     if names.is_empty() {
         return Ok(());
     }

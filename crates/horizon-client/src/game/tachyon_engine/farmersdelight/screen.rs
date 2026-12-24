@@ -159,7 +159,12 @@ impl Game<'_> {
         }
     }
 
-    pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) -> Option<Stack> {
+    pub(in crate::game) fn fd_remove_pot(
+        &mut self,
+        pos: Pos,
+        pot: Pot,
+    ) -> Option<(Stack, Option<Stack>)> {
+        let container = pot.carried_container();
         let (meal, loose, xp) = pot.dismantle();
         let drops = self
             .ui
@@ -172,7 +177,7 @@ impl Game<'_> {
                 self.spawn_item_own(ItemStack::new(&id, count), at, 10);
             }
         }
-        meal
+        meal.map(|meal| (meal, container))
     }
 
     pub(in crate::game) fn fd_commit_pot(

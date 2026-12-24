@@ -117,7 +117,9 @@ impl Game<'_> {
             horizon_client::cooldowns::group(stack, info.and_then(|i| i.use_cooldown.as_ref()));
         let partial = self.clock.fraction() as f32;
         // BundleItem overrides the bar with its fullness.
-        let mut bar = if info.is_some_and(|item| item.bundle) {
+        let mut bar = if stack.item.as_ref() == mod_farmers_delight::pot::MENU {
+            horizon_client::crafting::delight::pot_item_bar(stack)
+        } else if info.is_some_and(|item| item.bundle) {
             horizon_client::bundle::Contents::of(self.items(), stack)
                 .and_then(|contents| contents.bar())
         } else {

@@ -24,7 +24,7 @@ jobs:
           key: tachyon-windows-fast
           cache-on-failure: true
       - name: Build the Windows game
-        run: cargo build --locked -p horizon-client --bin tachyon-desktop --profile fast
+        run: cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
       - name: Stage the executable
         run: Copy-Item -LiteralPath target/fast/tachyon-desktop.exe -Destination Tachyon.exe
       - uses: actions/upload-artifact@v4

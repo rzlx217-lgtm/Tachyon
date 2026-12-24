@@ -4224,12 +4224,12 @@ impl Game<'_> {
                     p.cause_food_exhaustion(0.005);
                 }
                 let mut stacks = self.block_loot_at(pos, state, held.as_ref(), loot_entity);
-                if let Some(meal) = meal.as_ref()
+                if let Some((meal, container)) = meal.as_ref()
                     && let Some(item) = stacks
                         .iter_mut()
                         .find(|s| &*s.item == mod_farmers_delight::pot::MENU)
                 {
-                    horizon_client::crafting::delight::write_pot(item, Some(meal));
+                    horizon_client::crafting::delight::write_pot(item, Some(meal), container.as_ref());
                 }
                 let silk = held
                     .as_ref()
@@ -11492,7 +11492,7 @@ pub(in crate::game) fn bootstrap_mods(
     native_chunk_generator::install();
     native_biome_source::install();
     native_density_function::install();
-    mods::register_components(vanilla_root)?;
+    mods::register_components(vanilla_root, &options.mods)?;
     mods::register_standalone_models(options.execution_role);
     mods::register_layer_definitions(options.execution_role, vanilla_root);
     mods::register_debug_entries(options.execution_role);
