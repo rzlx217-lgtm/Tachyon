@@ -58,9 +58,7 @@ pub struct OnboardNetworkState {
 fn is_redstone_wire_or_gate(id: &str) -> bool {
     matches!(
         id,
-        "minecraft:redstone_wire"
-            | "simulated:redstone_inductor"
-            | "simulated:redstone_accumulator"
+        "minecraft:redstone_wire" | "simulated:redstone_accumulator"
     )
 }
 
@@ -111,6 +109,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "minecraft:redstone_torch"
             | "minecraft:redstone_wall_torch"
             | "minecraft:repeater"
+            | "simulated:redstone_inductor"
             | "minecraft:lever"
             | "simulated:throttle_lever"
             | "create:analog_lever"

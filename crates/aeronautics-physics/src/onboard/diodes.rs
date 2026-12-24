@@ -9,7 +9,10 @@ pub(super) fn collect(blocks: &[BlockCell], active: &[usize]) -> HashMap<usize, 
         .enumerate()
         .filter_map(|(i, &index)| {
             let b = &blocks[index];
-            if !matches!(b.id.as_str(), "minecraft:comparator" | "minecraft:repeater") {
+            if !matches!(
+                b.id.as_str(),
+                "minecraft:comparator" | "minecraft:repeater" | "simulated:redstone_inductor"
+            ) {
                 return None;
             }
             let input = Dir::from_name(b.facing.as_str())?;
@@ -52,6 +55,16 @@ impl Inputs {
         if cell.id == "minecraft:repeater" {
             // This snapshot does not model repeater delays or locking.
             return u8::from(self.rear > 0) * 15;
+        }
+        if cell.id == "simulated:redstone_inductor" {
+            // Simulated's inductor is a one-way diode. Its normal mode copies
+            // the rear signal, while the inverted mode exposes the complement.
+            let rear = self.rear.min(15);
+            return if cell.machine.as_deref().and_then(|m| m.get("inverted")) == Some("true") {
+                15 - rear
+            } else {
+                rear
+            };
         }
         let rear = if self.rear >= 15 {
             15
@@ -137,7 +150,7 @@ pub(super) fn solve(
                 spring = spring_at(offset(rear, facing));
             }
             ports.spring = spring;
-        } else if !index.contains_key(&rear) {
+        } else if gate.id == "minecraft:repeater" && !index.contains_key(&rear) {
             // A repeater lifted without its external source retains the
             // captured power until it has a modeled onboard input.
             ports.rear = u8::from(gate.powered) * 15;
@@ -262,6 +275,38 @@ mod tests {
             let net = evaluate_onboard(&cells, 64., 0.);
             assert_eq!(net.signals.get(&[0, 0, 1]), Some(&expected));
         }
+    }
+
+    #[test]
+    fn an_inductor_copies_or_inverts_only_its_rear_signal() {
+        let mut cells = [
+            BlockCell::new([0; 3], "simulated:redstone_inductor", Facing::North),
+            BlockCell::new([0, 0, 1], "aeronautics:steam_vent", Facing::North),
+            BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North),
+            BlockCell::new([0, 0, -1], "create:analog_lever", Facing::North),
+        ];
+        cells[3].machine = Some(Box::new(Machine {
+            signal: 8,
+            ..Default::default()
+        }));
+        for (inverted, expected) in [("false", 8), ("true", 7)] {
+            cells[0].machine = Some(Box::new(Machine {
+                properties: vec![("inverted".into(), inverted.into())],
+                ..Default::default()
+            }));
+            let net = evaluate_onboard(&cells, 64., 0.);
+            assert_eq!(net.signals.get(&[0, 0, 1]), Some(&expected));
+            assert!(!net.signals.contains_key(&[1, 0, 0]));
+        }
+        // Even without another onboard source, an inverted inductor emits 15.
+        // A stale powered flag at lift is not a captured analog input.
+        cells[0].powered = true;
+        let idle = evaluate_onboard(&cells[..3], 64., 0.);
+        assert_eq!(idle.signals.get(&[0, 0, 1]), Some(&15));
+        cells[2].id = "minecraft:redstone_block".into();
+        cells[0].machine = None;
+        let side = evaluate_onboard(&cells[..3], 64., 0.);
+        assert!(!side.signals.contains_key(&[0, 0, 1]));
     }
 
     #[test]
