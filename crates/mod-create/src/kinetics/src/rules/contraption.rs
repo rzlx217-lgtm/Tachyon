@@ -1241,6 +1241,7 @@ fn has_vertical_facing(state: &State) -> bool {
             | "aeronautics:gyroscopic_propeller_bearing"
             | "simulated:swivel_bearing"
             | "simulated:swivel_bearing_link_block"
+            | "simulated:torsion_spring"
     ) {
         return true;
     }
@@ -1736,6 +1737,15 @@ mod tests {
             assert_eq!(rolled.get("axis_along_first"), Some("false"));
             assert_eq!(rotate_state(&rolled, Axis::Z, -1), head);
         }
+    }
+
+    #[test]
+    fn torsion_spring_output_points_down_after_pitching_south_to_down() {
+        let spring = State::parse("simulated:torsion_spring[facing=south,powered=true]");
+        let pitched = rotate_state(&spring, Axis::X, 1);
+        assert_eq!(pitched.get("facing"), Some("down"));
+        assert_eq!(pitched.get("powered"), Some("true"));
+        assert_eq!(rotate_state(&pitched, Axis::X, -1), spring);
     }
 
     #[test]

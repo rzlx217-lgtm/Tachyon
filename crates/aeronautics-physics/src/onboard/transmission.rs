@@ -12,6 +12,7 @@ const AXLE_LOAD: f32 = 4.0;
 const BOREHEAD_BEARING_LOAD: f32 = 8.0;
 const MOUNTED_POTATO_CANNON_LOAD: f32 = 2.0;
 const TORSION_SPRING_INPUT_LOAD: f32 = 16.0;
+const TORSION_SPRING_OUTPUT_CAPACITY: f32 = 8.0;
 
 fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
     let id = cell.id.as_str();
@@ -92,7 +93,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
         }
         "create:turntable" => Kind::shafts(&[Dir::Down]),
         // The front is a separate kinetic source in Simulated. Keep the rear
-        // input isolated until the driven output has its own network node.
+        // input isolated from the output even while the spring is winding.
         "simulated:torsion_spring" => {
             return Some(Node {
                 impact: TORSION_SPRING_INPUT_LOAD,
@@ -144,6 +145,7 @@ pub(super) fn solve(
 ) {
     let mut nodes = BTreeMap::new();
     let mut links = BTreeMap::new();
+    let mut sources = BTreeMap::new();
     let mut actuators = Vec::new();
     let mut wired = false;
     let defaults = Machine::default();
@@ -161,6 +163,16 @@ pub(super) fn solve(
             continue;
         };
         let pos = cell.local;
+        if cell.id == "simulated:torsion_spring" && m.generated != 0.0 {
+            sources.insert(
+                pos,
+                create_kinetics::ShaftSource {
+                    face: Dir::from_name(cell.facing.as_str()).unwrap(),
+                    rpm: m.generated,
+                    capacity: TORSION_SPRING_OUTPUT_CAPACITY,
+                },
+            );
+        }
         if !m.links.is_empty() {
             links.insert(pos, m.links.clone());
         }
@@ -202,7 +214,19 @@ pub(super) fn solve(
         );
         wired = true;
     }
-    let solution = create_kinetics::solve_with_links(&nodes, &links);
+    let solution = create_kinetics::solve_with_shaft_sources(&nodes, &links, &sources);
+    for (pos, source) in sources {
+        let front = source.face.normal();
+        let target = [0, 1, 2].map(|i| pos[i] + front[i]);
+        let rpm = nodes
+            .get(&target)
+            .filter(|n| source.connects_to(n.kind))
+            .map_or(source.rpm, |n| {
+                solution.speeds[&target]
+                    * create_kinetics::face_sign(n.kind, source.face.opposite())
+            });
+        net.spring_outputs.insert(pos, rpm);
+    }
     if !wired {
         wired = actuators.iter().any(|c| {
             let behind = c.facing.unit();
@@ -319,6 +343,59 @@ mod tests {
         blocks[1].facing = North;
         let free = evaluate_onboard(&blocks, 64., 0.).solution;
         assert_eq!(free.speeds[&[-1, 0, 0]], -32.);
+    }
+
+    #[test]
+    fn torsion_spring_return_drives_only_its_front_network_and_stalls_under_load() {
+        let mut spring = BlockCell::new([0; 3], "simulated:torsion_spring", East);
+        spring.machine = Some(Box::new(Machine {
+            generated: -32.,
+            ..Default::default()
+        }));
+        let mut blocks = [
+            BlockCell::new([-1, 0, 0], "create:creative_motor", East),
+            spring,
+            BlockCell::new([1, 0, 0], "create:shaft", East),
+            BlockCell::new([2, 0, 0], "aeronautics:wooden_propeller", East),
+        ];
+        let active = evaluate_onboard(&blocks, 64., 0.);
+        assert_eq!(active.solution.speeds[&[0; 3]], 16.);
+        assert_eq!(active.drives[&[2, 0, 0]], -32.);
+        let front = active.solution.networks[active.solution.network_of[&[1, 0, 0]]];
+        assert_eq!((front.stress, front.capacity), (256., 256.));
+        blocks[2].id = "create:mechanical_press".into();
+        let stalled = evaluate_onboard(&blocks, 64., 0.);
+        assert_eq!(stalled.spring_outputs[&[0; 3]], 0.);
+        assert_eq!(stalled.drives[&[2, 0, 0]], 0.);
+        assert_eq!(stalled.solution.speeds[&[0; 3]], 16.);
+        blocks[2].id = "create:creative_motor".into();
+        blocks[2].facing = West;
+        blocks[2].machine = Some(Box::new(Machine {
+            target: Some(-16),
+            ..Default::default()
+        }));
+        let jammed = evaluate_onboard(&blocks, 64., 0.);
+        assert_eq!(jammed.solution.breaks, vec![[1, 0, 0]]);
+        assert_eq!(jammed.spring_outputs[&[0; 3]], 0.);
+    }
+
+    #[test]
+    fn a_disengaged_clutch_keeps_the_returning_spring_free_of_the_far_motor() {
+        let mut spring = BlockCell::new([0; 3], "simulated:torsion_spring", East);
+        spring.machine = Some(Box::new(Machine {
+            generated: 32.,
+            ..Default::default()
+        }));
+        let parts = [
+            spring,
+            BlockCell::new([1, 0, 0], "create:clutch", East),
+            BlockCell::new([1, 1, 0], "minecraft:redstone_block", Up),
+            BlockCell::new([2, 0, 0], "create:creative_motor", West),
+        ];
+        let net = evaluate_onboard(&parts, 64., 0.);
+        assert_eq!(net.spring_outputs[&[0; 3]], 32.);
+        assert_eq!(net.solution.speeds[&[2, 0, 0]], -16.);
+        assert!(net.solution.breaks.is_empty());
     }
 
     #[test]

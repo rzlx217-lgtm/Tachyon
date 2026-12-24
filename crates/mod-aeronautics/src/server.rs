@@ -11,6 +11,7 @@ mod smart;
 mod spring;
 mod sublevel;
 pub(crate) mod swivel;
+pub(crate) mod torsion;
 
 use crate::transfer::{self, CargoBlock, Cell, Edit, error};
 use create_kinetics::rules::{

@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 83] = [
+const STATES: [&str; 85] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -90,6 +90,8 @@ const STATES: [&str; 83] = [
     "aeronautics:mounted_potato_cannon[axis_along_first=true,blocked=true,facing=south,powered=true]",
     "minecraft:mangrove_trapdoor[open=false]",
     "simulated:physics_assembler[face=floor,facing=north]",
+    "simulated:torsion_spring[facing=east,powered=false]",
+    "simulated:torsion_spring[facing=east,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -440,7 +442,13 @@ impl BlockStatesBackend for World {
         Some(s == state(0))
     }
     fn block_state_has_block_entity(&self, s: BlockState) -> Option<bool> {
-        Some((3..=4).chain(9..=12).chain(77..=80).any(|i| s == state(i)))
+        Some(
+            (3..=4)
+                .chain(9..=12)
+                .chain(77..=80)
+                .chain(83..=84)
+                .any(|i| s == state(i)),
+        )
     }
 }
 impl BlockEntitiesBackend for World {
@@ -1252,6 +1260,9 @@ mod plunger_tests;
 
 #[path = "rope_tests.rs"]
 mod rope_tests;
+
+#[path = "torsion_tests.rs"]
+mod torsion_tests;
 
 #[path = "spring_tests.rs"]
 mod spring_tests;

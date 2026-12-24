@@ -1,0 +1,151 @@
+use super::*;
+
+const POS: Pos = [10, 65, 10];
+const MOTOR: Pos = [9, 65, 10];
+const PROP: Pos = [11, 65, 10];
+const POWER: Pos = [10, 66, 10];
+
+fn setup() -> (World, ActiveVessel) {
+    let mut w = World::default();
+    w.blocks
+        .extend([(POS, state(83)), (MOTOR, state(9)), (PROP, state(13))]);
+    w.blocks.insert(POWER, state(72));
+    let mut data = Compound::new();
+    data.insert("ScrollValue".into(), Tag::Int(60));
+    w.contents.insert(MOTOR, data);
+    let mut spring = Compound::new();
+    spring.insert("Custom".into(), Tag::Int(42));
+    w.contents.insert(POS, spring);
+    load(&w);
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[MOTOR, [11, 66, 10]]]);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let v = lock().vessels.remove(&id).unwrap();
+    (w, v)
+}
+
+fn step(w: &mut World, v: &mut ActiveVessel) -> f32 {
+    aeronautics_physics::rapier_world::prepare_onboard(&mut v.body, None);
+    let rpm = v.body.onboard.drives[&[1, 0, 0]];
+    sublevel::Batch::capture(v)
+        .tick(w, &mut v.body)
+        .unwrap()
+        .apply(v);
+    rpm
+}
+
+fn angle(nbt: &Compound) -> f64 {
+    let Tag::Compound(out) = &nbt[&"TorsionSpringOutput".into()] else {
+        panic!()
+    };
+    let Tag::Double(bits) = out[&"Angle".into()] else {
+        panic!()
+    };
+    f64::from_bits(bits)
+}
+
+fn stored(v: &ActiveVessel) -> f64 {
+    let i = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == torsion::BLOCK)
+        .unwrap();
+    angle(&v.cargo[i].data().unwrap().unwrap())
+}
+
+#[test]
+fn winding_survives_reload_and_landing_before_rewinding_without_input() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut v) = setup();
+    let id = v.body.id;
+    assert_eq!(step(&mut w, &mut v), 0.);
+    assert_eq!(step(&mut w, &mut v), 60.);
+    assert_eq!(stored(&v), 18.);
+    lock().vessels.insert(id, v);
+    persist(&w, &lock()).unwrap();
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    for degrees in [36., 54., 72., 90., 90., 90.] {
+        assert_eq!(step(&mut w, &mut v), 60.);
+        assert_eq!(stored(&v), degrees);
+    }
+    assert_eq!(step(&mut w, &mut v), 0.);
+    let i = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == "create:creative_motor")
+        .unwrap();
+    sublevel::configure(&mut v.body.blocks[i], &mut v.cargo[i], 0).unwrap();
+    for _ in 0..3 {
+        assert_eq!(step(&mut w, &mut v), 0.);
+        assert_eq!(stored(&v), 90.);
+    }
+    lock().vessels.insert(id, v);
+    w.refuse_save = true;
+    assert!(disassemble_vessel(&mut w, id, None).is_err());
+    assert!(!w.contents.contains_key(&POS));
+    w.refuse_save = false;
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(84));
+    assert_eq!(angle(&w.contents[&POS]), 90.);
+    assert_eq!(w.contents[&POS][&"Custom".into()], Tag::Int(42));
+    w.blocks.insert(POWER, state(0));
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert_eq!(step(&mut w, &mut v), 0.);
+    for degrees in [72., 54., 36., 18., 0., 0., 0.] {
+        assert_eq!(step(&mut w, &mut v), -60.);
+        assert_eq!(stored(&v), degrees);
+    }
+    assert_eq!(step(&mut w, &mut v), 0.);
+    clear();
+}
+
+#[test]
+fn legacy_plain_spring_lands_before_its_first_tick() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut v) = setup();
+    let id = v.body.id;
+    let i = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == torsion::BLOCK)
+        .unwrap();
+    v.cargo[i] = Cell::empty(state(83)).pack(&w).unwrap();
+    lock().vessels.insert(id, v);
+    persist(&w, &lock()).unwrap();
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(83));
+    assert!(w.contents[&POS].is_empty());
+    clear();
+}
+
+#[test]
+fn a_negative_drive_stops_at_the_configured_angle_on_a_fractional_last_step() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut v) = setup();
+    for (cell, cargo) in v.body.blocks.iter_mut().zip(&mut v.cargo) {
+        if cell.id == torsion::BLOCK {
+            let mut data = cargo.data().unwrap().unwrap();
+            data.insert("ScrollValue".into(), Tag::Int(45));
+            cargo.replace_data(&data).unwrap();
+        } else if cell.id == "create:creative_motor" {
+            sublevel::configure(cell, cargo, -64).unwrap();
+        }
+    }
+    assert_eq!(step(&mut w, &mut v), 0.);
+    for angle in [-19.2, -38.4, -45., -45., -45.] {
+        assert_eq!(step(&mut w, &mut v), -64.);
+        assert!((stored(&v) - angle).abs() < 1e-5);
+    }
+    assert_eq!(step(&mut w, &mut v), 0.);
+    assert_eq!(stored(&v), -45.);
+    clear();
+}

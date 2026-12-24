@@ -725,10 +725,47 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>) -> Solution {
 /// joins two conveyors at the same speed whichever of them lists it, and only between two
 /// Chain Conveyors (`propagateRotationTo` answers 0 for any other block).
 pub fn solve_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<Pos>>) -> Solution {
-    let plain = solve_once_with_links(nodes, links);
-    rules::speed_controller::resolve_with(nodes, plain, &|driven| {
-        solve_once_with_links(driven, links)
-    })
+    solve_with_shaft_sources(nodes, links, &BTreeMap::new())
+}
+
+/// A generator on an independent output shaft, such as a torsion spring.
+/// The key in `sources` is its block position. Its ordinary node still owns
+/// the input shaft and never supplies stress capacity to this output.
+#[derive(Clone, Copy, Debug)]
+pub struct ShaftSource {
+    pub face: Dir,
+    pub rpm: f32,
+    pub capacity: f32,
+}
+
+impl ShaftSource {
+    /// A disengaged clutch can belong to the network on its far side. Its
+    /// reported speed must not be fed back into this independent output.
+    pub fn connects_to(self, kind: Kind) -> bool {
+        kind.has_shaft(self.face.opposite()) && !is_cut(kind)
+    }
+}
+
+/// Feed the adjacent shaft as an additional generator without replacing any
+/// generator already on that block. The two shafts share no kinetic edge.
+pub fn solve_with_shaft_sources(
+    nodes: &BTreeMap<Pos, Node>,
+    links: &BTreeMap<Pos, Vec<Pos>>,
+    sources: &BTreeMap<Pos, ShaftSource>,
+) -> Solution {
+    let mut inputs = BTreeMap::<Pos, Vec<ShaftSource>>::new();
+    for (&origin, &source) in sources {
+        let target = add(origin, source.face.normal());
+        if source.rpm != 0.0
+            && source.rpm.is_finite()
+            && let Some(node) = nodes.get(&target)
+            && source.connects_to(node.kind)
+        {
+            inputs.entry(target).or_default().push(source);
+        }
+    }
+    let solve = |parts: &BTreeMap<Pos, Node>| solve_driven(parts, links, &inputs);
+    rules::speed_controller::resolve_with(nodes, solve(nodes), &solve)
 }
 
 /// How a Sequenced Gearshift's end `face` turns relative to the end the rotation comes in by:
@@ -771,6 +808,14 @@ pub(crate) fn solve_once_with_links(
     nodes: &BTreeMap<Pos, Node>,
     links: &BTreeMap<Pos, Vec<Pos>>,
 ) -> Solution {
+    solve_driven(nodes, links, &BTreeMap::new())
+}
+
+fn solve_driven(
+    nodes: &BTreeMap<Pos, Node>,
+    links: &BTreeMap<Pos, Vec<Pos>>,
+    sources: &BTreeMap<Pos, Vec<ShaftSource>>,
+) -> Solution {
     // Chains join both ways, whichever end lists them.
     let mut chained: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
     for (from, targets) in links {
@@ -791,6 +836,7 @@ pub(crate) fn solve_once_with_links(
         .filter(|(pos, node)| node.generated != 0.0 && !cut(pos))
         .map(|(pos, _)| *pos)
         .collect();
+    order.extend(sources.keys().copied());
     order.extend(nodes.keys().filter(|pos| !cut(pos)));
     order.extend(nodes.keys().filter(|pos| cut(pos)));
     for root in order {
@@ -804,6 +850,11 @@ pub(crate) fn solve_once_with_links(
         // The end each Sequenced Gearshift was first reached by: its input, the end its block
         // speed (the factor) is that of. Create's is the end of its source.
         let mut inputs: BTreeMap<Pos, Dir> = BTreeMap::new();
+        if sequenced_modifier(nodes[&root].kind).is_some()
+            && let Some(source) = sources.get(&root).and_then(|v| v.first())
+        {
+            inputs.insert(root, source.face.opposite());
+        }
         while let Some(pos) = queue.pop_front() {
             let kind = nodes[&pos].kind;
             let factor = factors[&pos];
@@ -899,6 +950,19 @@ pub(crate) fn solve_once_with_links(
             if node.generated != 0.0 {
                 network.capacity += node.capacity * node.generated.abs();
                 asks.push((pos, node.generated / factor));
+            }
+            if let Some(extra) = sources.get(&pos) {
+                for source in extra {
+                    let face = source.face.opposite();
+                    let end = sequenced_modifier(node.kind).map_or(1.0, |modifier| {
+                        split_end(modifier, inputs.get(&pos).copied(), face)
+                    });
+                    if end != 0.0 {
+                        network.capacity += source.capacity * source.rpm.abs();
+                        let speed = source.rpm * face_sign(node.kind, face) / end;
+                        asks.push((pos, speed / factor));
+                    }
+                }
             }
         }
         let fastest = asks

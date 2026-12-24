@@ -152,6 +152,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
+        super::torsion::BLOCK => m.generated = super::torsion::queued(&data),
         "create:analog_lever" => m.signal = int("State").clamp(0, 15) as u8,
         "create:sequenced_gearshift" => m.modifier = int("Modifier").clamp(-2, 2),
         "create:windmill_bearing" if int("Running") != 0 => {
@@ -188,9 +189,12 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
         return Err(error("cargo"));
     }
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
-        // Earlier packs shipped the cannon as a plain block. Give these
-        // vessels an empty entity before they can land, even before tick one.
-        if cell.id == super::cannon::BLOCK && saved.data()?.is_none() {
+        // Upgrade vessels carrying these as plain blocks before their first landing.
+        if matches!(
+            cell.id.as_str(),
+            super::cannon::BLOCK | super::torsion::BLOCK
+        ) && saved.data()?.is_none()
+        {
             saved.replace_data(&Compound::new())?;
         }
         project(cell, saved)?;
@@ -246,8 +250,12 @@ impl Batch {
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| {
-                (cell.id.starts_with("create:") || cell.id == super::cannon::BLOCK)
-                    .then(|| (i, v.cargo[i].clone()))
+                (cell.id.starts_with("create:")
+                    || matches!(
+                        cell.id.as_str(),
+                        super::cannon::BLOCK | super::torsion::BLOCK
+                    ))
+                .then(|| (i, v.cargo[i].clone()))
             })
             .collect();
         Self {
@@ -266,6 +274,19 @@ impl Batch {
         }
         let mut shots = Vec::new();
         let mut records = self.prepare(host, body, &mut shots)?;
+        // Project all records before exposing even the first machine change.
+        let projected = records
+            .iter()
+            .filter(|(index, _)| body.blocks[*index].id != super::cannon::BLOCK)
+            .map(|(index, cargo)| {
+                let mut cell = body.blocks[*index].clone();
+                project(&mut cell, cargo)?;
+                Ok((*index, cell.machine))
+            })
+            .collect::<Result<Vec<_>, Text>>()?;
+        for (index, machine) in projected {
+            body.blocks[index].machine = machine;
+        }
         // All machine data is now encodable. A failed summon leaves that
         // cannon's original ammo and timer in place for a later tick.
         let mut recoil = super::cannon::Recoil::default();
@@ -276,7 +297,10 @@ impl Batch {
         );
         for (index, cargo) in &records {
             let cell = &mut body.blocks[*index];
-            if cell.id == super::cannon::BLOCK {
+            if matches!(
+                cell.id.as_str(),
+                super::cannon::BLOCK | super::torsion::BLOCK
+            ) {
                 let state = CreateState::parse(&cargo.state);
                 cell.powered = state.flag("powered");
                 if let Some(machine) = &mut cell.machine {
@@ -300,6 +324,12 @@ impl Batch {
             let cell = &body.blocks[index];
             if cell.id == super::cannon::BLOCK {
                 if let Some(cargo) = super::cannon::tick(host, body, index, cargo, shots)? {
+                    updates.push((index, cargo));
+                }
+                continue;
+            }
+            if cell.id == super::torsion::BLOCK {
+                if let Some(cargo) = super::torsion::tick(body, index, cargo)? {
                     updates.push((index, cargo));
                 }
                 continue;
@@ -346,19 +376,6 @@ impl Batch {
             cargo.state = text;
             cargo.replace_data(&data)?;
             updates.push((index, cargo));
-        }
-        // Project all records before exposing even the first machine change.
-        let projected = updates
-            .iter()
-            .filter(|(index, _)| body.blocks[*index].id != super::cannon::BLOCK)
-            .map(|(index, cargo)| {
-                let mut cell = body.blocks[*index].clone();
-                project(&mut cell, cargo)?;
-                Ok((*index, cell.machine))
-            })
-            .collect::<Result<Vec<_>, Text>>()?;
-        for (index, machine) in projected {
-            body.blocks[index].machine = machine;
         }
         Ok(updates)
     }

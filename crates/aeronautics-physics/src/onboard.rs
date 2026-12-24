@@ -25,6 +25,8 @@ pub struct OnboardNetworkState {
     /// Absence means a legacy craft. A zero entry means an undriven actuator.
     pub drives: std::collections::BTreeMap<Pos, f32>,
     pub signals: std::collections::BTreeMap<Pos, u8>,
+    /// Signed speed of each active torsion spring output after load and jams.
+    pub spring_outputs: std::collections::BTreeMap<Pos, f32>,
     pub kinetic_rpm: f32,
     pub has_kinetic_drivetrain: bool,
     pub connected_propellers: usize,
