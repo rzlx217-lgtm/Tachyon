@@ -1104,6 +1104,8 @@ pub struct Extra {
     pub adopted_body: Option<Arc<str>>,
     pub using_item: i32,
     pub using_off_hand: bool,
+    /// Client-side elapsed game ticks for a player flipping a held skillet.
+    pub skillet_elapsed: Option<i64>,
     /// `LivingEntity.recentKineticEnemies`: when the entities this mob's
     /// spear stabbed in the current use were stabbed (game time). It exists
     /// only while a kinetic weapon is in use.
@@ -1393,6 +1395,17 @@ impl Extra {
     }
     pub fn main_hand_stack(&self) -> Option<&crate::items::ItemStack> {
         self.slot_stack(horizon_items::equipment::MAINHAND)
+    }
+    pub fn used_stack(&self) -> Option<&crate::items::ItemStack> {
+        use horizon_items::equipment::{MAINHAND, OFFHAND};
+        if self.using_item <= 0 {
+            return None;
+        }
+        self.slot_stack(if self.using_off_hand {
+            OFFHAND
+        } else {
+            MAINHAND
+        })
     }
     /// `LivingEntity.swapHandItems`: the two hands trade their whole stacks,
     /// with the enchantments and trims `gear` keeps for them.

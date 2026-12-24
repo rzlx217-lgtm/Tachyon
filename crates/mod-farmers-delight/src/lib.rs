@@ -221,32 +221,11 @@ pub fn skillet_ticks(campfire: u32, fire_aspect: u32) -> u32 {
     (seconds * 20).max(60).min(time)
 }
 
-/// A single attack press turns the food over once. The simulation uses ticks,
-/// while the renderer samples the same arc between ticks.
-#[derive(Default)]
-pub struct Flip {
-    started: Option<u32>,
-    down: bool,
-    turned: bool,
-}
-impl Flip {
-    pub fn tick(&mut self, ticks: u32, pressed: bool) -> bool {
-        if self.started.is_some_and(|t| ticks.saturating_sub(t) >= 12) {
-            self.started = None;
-            self.turned = !self.turned;
-        }
-        if pressed && !self.down && self.started.is_none() {
-            self.started = Some(ticks);
-        }
-        self.down = pressed;
-        self.started.is_some_and(|t| ticks.saturating_sub(t) == 4)
-    }
-    pub fn sample(&self, ticks: u32, partial: f32) -> (f32, bool) {
-        let t = self.started.map_or(0.0, |start| {
-            ((ticks.saturating_sub(start) as f32 + partial) / 12.0).clamp(0.0, 1.0)
-        });
-        (t, self.turned)
-    }
+/// SkilletItem.onUseTick keeps the timestamp through the last frame of the arc.
+pub const FLIP_TICKS: i64 = 12;
+
+pub fn flip_progress(elapsed: i64, partial: f32) -> f32 {
+    ((elapsed as f32 + partial) / FLIP_TICKS as f32).clamp(0., 1.)
 }
 
 /// The shared work field is a single byte-length-prefixed string. Never split

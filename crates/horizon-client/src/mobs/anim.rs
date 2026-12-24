@@ -502,6 +502,8 @@ pub struct Hum {
     pub swim: f32,
     /// `isUsingItem`: the swim stroke leaves the arms alone.
     pub using_item: bool,
+    /// Arm side (true for left) and X rotation while flipping food.
+    pub skillet: Option<(bool, f32)>,
     /// The arm the current swing moves (`Some(true)` for the right one).
     pub swing_right_arm: Option<bool>,
     /// The swing is a STAB (`SwingAnimationType` 2): a spear's jab.
@@ -528,6 +530,7 @@ impl Hum {
             weapon_swing: false,
             swim: 0.0,
             using_item: false,
+            skillet: None,
             swing_right_arm: None,
             stab: false,
             left_main: false,
@@ -687,6 +690,9 @@ pub(super) fn humanoid(p: &mut Poses, s: &State, h: &Hum) {
         .flatten()
     {
         pose_arm(p, if right { h.right } else { h.left }, right, h);
+    }
+    if let Some((left, angle)) = h.skillet {
+        p.xrot(if left { "left_arm" } else { "right_arm" }, angle);
     }
     // setupAttackAnimation: a WHACK or STAB swing of the swinging hand's arm.
     let hx = p.get("head")[3];
@@ -1023,6 +1029,14 @@ fn vanilla_setup(
             h.passenger = m.extra.passenger;
             h.swim = m.extra.swim.amount(s.partial);
             h.using_item = m.extra.using_item > 0;
+            if player
+                && h.using_item
+                && let Some(ticks) = m.extra.skillet_elapsed
+            {
+                let progress = mod_farmers_delight::flip_progress(ticks, s.partial);
+                let angle = (-15. * (progress * 2. * PI).msin() - 20.).to_radians();
+                h.skillet = Some((m.main_arm_left() != m.extra.using_off_hand, angle));
+            }
             h.swing_right_arm = m.extra.swing_right_arm;
             h.stab = m.extra.swing_stab;
             h.left_main = m.main_arm_left();

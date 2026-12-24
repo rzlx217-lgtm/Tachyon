@@ -28,11 +28,11 @@ melaporkan masalah. Untuk mulai memasak, ambil kompor dan panci dengan
 ### Profil pengembangan Pantry
 
 Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
-paket hasil konversi dari revisi yang sama. Di folder uji, jalankan
-`Play-Kitchen.cmd` untuk membuka dunia kreatif Pantry dari profil `lab`.
-Skrip memakai `FarmersDelight-1.3.4-20261224.hmod` dan sumber daya lokal.
-Audio dimatikan. Dapur berada di sekitar `0 106 0`. Simpan cadangan jika
-memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
+paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
+Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
+dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
+`FarmersDelight-1.3.4-20261225.hmod`. Dapur berada di sekitar `0 106 0`.
+Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
 Paket memuat 132 blok dan 184 item. Gunakan impor di launcher atau
@@ -88,16 +88,21 @@ dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
 
 Untuk resep api unggun berdurasi 600 tick, wajan di tangan memerlukan
 120 tick (6 detik), 80 tick dengan Fire Aspect I, atau 60 tick dengan
-Fire Aspect II. Animasi orang pertama berlangsung 12 tick. Membalik bahan
-tidak mempercepat pemasakan. Server mengurangi bahan di tangan lain saat
-matang, termasuk dalam mode kreatif. Melepas tombol sebelum matang atau
-mengganti bahan membatalkan tindakan tanpa memberikan hasil.
+Fire Aspect II. Server memindahkan satu bahan dari tangan lain ke wajan saat memasak
+dimulai, termasuk dalam mode kreatif. Melepas tombol sebelum matang
+mengembalikan bahan ke inventaris. Bila inventaris penuh, bahan jatuh di
+dekat pemain. Jika wajan berpindah slot saat digunakan, bahan yang sudah
+tersimpan dapat dimasak lagi tanpa mengambil bahan kedua.
+
+Klik kiri saat memasak untuk membalik bahan selama 12 tick. Klien pemain
+dan pengamat memakai waktu mulai dari server. Balikan tidak mempercepat
+pemasakan. Bilah jingga menunjukkan progres memasak.
 
 | Makanan atau efek | Perilaku |
 | --- | --- |
 | Jus melon | Memulihkan dua poin kesehatan, setara satu hati. |
-| Cokelat panas | Menghapus satu efek buruk yang terdaftar secara acak. |
-| Susu botol | Menghapus satu efek aktif yang terdaftar secara acak. |
+| Cokelat panas | Menghapus satu efek buruk acak yang dapat disembuhkan dengan susu. |
+| Susu botol | Menghapus satu efek aktif acak yang dapat disembuhkan dengan susu. |
 | Sup jamur dan sup bit Minecraft | Memberi Nourishment selama 3 menit ketika efek mod terdaftar. |
 | Semur kelinci Minecraft | Memberi Nourishment selama 5 menit, dengan nilai dasar 14 nutrisi dan 21 saturasi sebelum dibatasi tingkat makanan. |
 | Nourishment | Mengizinkan makan saat kenyang dan menahan kelelahan saat saturasi tidak diperlukan untuk regenerasi alami. |
@@ -141,9 +146,10 @@ menerima panci berisi dua porsi sari apel dan komponen botol kaca. Tamu
 menempatkan panci dalam mode bertahan hidup, menambangnya, dan memungutnya
 kembali dengan jumlah porsi dan komponen wadah yang sama.
 
-Pekerjaan yang masih terbuka mencakup animasi balikan wajan untuk pengamat
-orang ketiga, aturan obat per efek NeoForge (`EffectCures.MILK`), serta uji mesin dan
-tali mod pendamping lengkap. Uji lokal dua proses belum mencakup latensi
+Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
+dalam wajan dan pengembalian satu bahan setelah muat ulang. Verifikasi
+balikan dari sisi pengamat LAN dan uji mesin serta tali mod pendamping
+masih terbuka. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
 
@@ -156,11 +162,11 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261224.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261225.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture
-cargo test -j 1 --locked -p horizon-client-lib --lib menu::tests::cooking_pot_quick_move -- --test-threads=1
+cargo test -j 1 --locked -p horizon-client-lib --lib -- cooking_pot_ skillet_ milk_cures_survive --test-threads=1
 cargo check -j 1 --locked -p horizon-client --no-default-features --bin tachyon-desktop
 ```
 

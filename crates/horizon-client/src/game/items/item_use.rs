@@ -115,11 +115,6 @@ impl Game<'_> {
         self.use_start = super::using_item::UseStart {
             ticks_set,
             item: Some(stack.clone()),
-            skillet: if &*stack.item == "farmersdelight:skillet" {
-                self.skillet_ingredient(self.held_slot())
-            } else {
-                None
-            },
         };
         // `LivingEntity.startUsingItem`: `causeUseVibration(ITEM_INTERACT_START)`
         // when the use effects of the stack ask for interaction vibrations.
@@ -181,7 +176,7 @@ impl Game<'_> {
             return false;
         }
         if &*stack.item == "farmersdelight:skillet" {
-            return self.skillet_near_heat() && self.start_using_item();
+            return self.start_skillet(stack);
         }
         self.start_using_item();
         true
@@ -219,7 +214,7 @@ impl Game<'_> {
         if let Some(consumable) = self.consumable(stack) {
             self.finish_consuming(info, &consumable, stack);
         } else if &*stack.item == "farmersdelight:skillet" {
-            self.finish_skillet(stack);
+            self.finish_skillet(slot, stack);
         } else if &*stack.item == "minecraft:spyglass" {
             self.stop_spyglass();
         }

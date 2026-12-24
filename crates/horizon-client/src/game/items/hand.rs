@@ -733,6 +733,11 @@ impl Game<'_> {
         if visible.0 == held.0 && visible.1.as_ref() == Some(stack) {
             return;
         }
+        if visible.1.as_ref().is_some_and(|old| {
+            horizon_client::crafting::delight::skillet::cooking_changed(old, stack)
+        }) {
+            *same = true;
+        }
         if !mod_api::__private::item_listens(
             mod_api::HookId::ShouldCauseReequipAnimation,
             &stack.item,

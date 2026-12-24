@@ -2,20 +2,13 @@
 //! `releaseUsingItem`, `stopUsingItem`): eating and drinking, goat horns, bundles, and the
 //! vibrations a use makes.
 use super::*;
+use horizon_client::crafting::delight::skillet;
 
 /// Captured item and whether Start or Tick has overridden the remaining duration.
 #[derive(Default)]
 pub(super) struct UseStart {
     pub(super) ticks_set: bool,
     pub(super) item: Option<ItemStack>,
-    pub(super) skillet: Option<SkilletUse>,
-}
-/// Reserve an ingredient by identity. It stays in the other hand until the
-/// server finishes, so a release, disconnect or inventory edit cannot duplicate it.
-pub(super) struct SkilletUse {
-    slot: usize,
-    pub(super) raw: ItemStack,
-    pub(super) flip: mod_farmers_delight::Flip,
 }
 
 impl UseStart {
@@ -23,35 +16,28 @@ impl UseStart {
         Self {
             ticks_set: false,
             item: Some(item),
-            skillet: None,
         }
     }
 }
 
 impl Game<'_> {
-    pub(super) fn skillet_ingredient(&self, slot: usize) -> Option<SkilletUse> {
-        let slot = if slot == shield::OFFHAND_SLOT {
+    fn skillet_input_slot(&self) -> usize {
+        if self.held_slot() == shield::OFFHAND_SLOT {
             self.selected
         } else {
             shield::OFFHAND_SLOT
-        };
-        let raw = self.stack_in(slot)?.clone();
-        (raw.count > 0).then_some(SkilletUse {
-            slot,
-            raw,
-            flip: Default::default(),
-        })
+        }
     }
 
     pub(super) fn skillet_duration(&self, stack: &ItemStack) -> i32 {
-        let slot = self
-            .using
-            .map_or_else(|| self.held_slot(), |(slot, _)| slot);
-        let Some(input) = self.skillet_ingredient(slot) else {
+        if let Some(duration) = skillet::duration(stack) {
+            return duration;
+        }
+        let Some(raw) = self.stack_in(self.skillet_input_slot()) else {
             return 0;
         };
         self.recipes()
-            .cook(&self.loop_context, "minecraft:campfire_cooking", &input.raw)
+            .cook(&self.loop_context, "minecraft:campfire_cooking", raw)
             .map_or(0, |recipe| {
                 mod_farmers_delight::skillet_ticks(
                     recipe.time,
@@ -61,57 +47,101 @@ impl Game<'_> {
             })
     }
 
-    pub(super) fn skillet_near_heat(&self) -> bool {
-        let Some(p) = &self.player else {
-            return false;
-        };
+    pub(super) fn start_skillet(&mut self, stack: &ItemStack) -> bool {
+        let Some(p) = &self.player else { return false };
         let pos = p.position;
+        let [x, y, z] = [pos.x, pos.y, pos.z].map(|v| v.floor() as i32);
+        if p.fire_ticks <= 0
+            && !(-1..=1).any(|dx| {
+                (-1..=1).any(|dy| (-1..=1).any(|dz| self.fd_heat([x + dx, y + dy, z + dz])))
+            })
+        {
+            return false;
+        }
+        // A tool moved mid-use already owns its unit. Resume without charging again.
+        if skillet::ingredient(stack).is_some() {
+            return skillet::duration(stack).is_some() && self.start_using_item();
+        }
         if self.eye_in_water(pos.x, pos.y + f64::from(p.dimensions.eye_height), pos.z) {
             return false;
         }
-        let [x, y, z] = [pos.x, pos.y, pos.z].map(|v| v.floor() as i32);
-        p.fire_ticks > 0
-            || (-1..=1).any(|dx| {
-                (-1..=1).any(|dy| (-1..=1).any(|dz| self.fd_heat([x + dx, y + dy, z + dz])))
-            })
-    }
-
-    pub(super) fn animate_skillet(&mut self, ticks: u32) {
-        let Some(pan) = &mut self.use_start.skillet else {
-            return;
+        let slot = self.skillet_input_slot();
+        let Some(raw) = self.stack_in(slot).cloned() else {
+            return false;
         };
-        let sound = if pan.flip.tick(ticks, self.left) {
-            "farmersdelight:block.skillet.add_food"
-        } else if ticks % 50 == 0 {
-            "farmersdelight:block.skillet.sizzle"
-        } else {
-            return;
-        };
-        self.audio.play_unshared(sound, None, 0.4, 1.0);
-    }
-
-    pub(super) fn finish_skillet(&mut self, stack: &ItemStack) {
-        let Some(pan) = self.use_start.skillet.take() else {
-            return;
-        };
-        if !self.is_logical_server()
-            || self.stack_in(pan.slot) != Some(&pan.raw)
-            || (pan.slot != shield::OFFHAND_SLOT && pan.slot != self.selected)
-        {
-            return;
-        }
-        let Some(result) = self
-            .recipes()
-            .cook(&self.loop_context, "minecraft:campfire_cooking", &pan.raw)
-            .map(|recipe| recipe.result.clone())
+        let Some(recipe) =
+            self.recipes()
+                .cook(&self.loop_context, "minecraft:campfire_cooking", &raw)
         else {
+            return false;
+        };
+        let Some((loaded, rest)) = skillet::load(stack, &raw, recipe.time) else {
+            return false;
+        };
+        if !self.start_using_item() {
+            return false;
+        }
+        if self.is_logical_server() {
+            // A Start hook can replace either stack. Never restore a stale snapshot.
+            if self.held() != Some(stack) || self.stack_in(slot) != Some(&raw) {
+                self.stop_using_item(stack);
+                return false;
+            }
+            *self.stack_in_mut(slot) = rest;
+            *self.held_mut() = Some(loaded.clone());
+            self.use_start.item = Some(loaded);
+        }
+        true
+    }
+
+    pub(super) fn flip_skillet(&mut self) {
+        let Some((slot, _)) = self.using else { return };
+        let now = self.world.game_time;
+        if !self.use_hand_changed(slot)
+            && let Some(stack) = self.stack_in_mut(slot)
+        {
+            skillet::flip(stack, now);
+        }
+    }
+
+    pub(super) fn animate_skillet(&mut self, stack: &ItemStack) {
+        let time = skillet::elapsed(stack, self.world.game_time);
+        let sound = match time {
+            Some(4) => "farmersdelight:block.skillet.add_food",
+            Some(10..=12) => "farmersdelight:block.skillet.sizzle",
+            None | Some(..=3) if self.world.random.next_int_bound(50).unwrap_or(1) == 0 => {
+                "farmersdelight:block.skillet.sizzle"
+            }
+            _ => return,
+        };
+        let pitch = self.world.random.next_float() * 0.2 + 0.9;
+        self.audio.play_unshared(sound, None, 0.4, pitch);
+    }
+
+    // Release and completion must take from the live tool exactly once. A
+    // replacement or a moved stack must never pay out a second copy.
+    fn take_skillet(&mut self, slot: usize, stack: &ItemStack) -> Option<ItemStack> {
+        if !self.is_logical_server()
+            || self.use_hand_changed(slot)
+            || self.stack_in(slot) != Some(stack)
+        {
+            return None;
+        }
+        skillet::take(self.stack_in_mut(slot).as_mut()?)
+    }
+
+    pub(super) fn finish_skillet(&mut self, slot: usize, stack: &ItemStack) {
+        let Some(raw) = self.take_skillet(slot, stack) else {
             return;
         };
-        let mut rest = pan.raw;
-        rest.count -= 1;
-        *self.stack_in_mut(pan.slot) = (rest.count > 0).then_some(rest);
-        self.give_or_drop(result);
-        self.trigger_item("minecraft:consume_item", stack);
+        if let Some(result) = self
+            .recipes()
+            .cook(&self.loop_context, "minecraft:campfire_cooking", &raw)
+            .map(|recipe| recipe.result.clone())
+        {
+            self.give_or_drop(result);
+            self.trigger_item("minecraft:consume_item", stack);
+        }
     }
 
     /// `Consumable.startConsuming` for a held consumable: food needs
@@ -293,14 +323,24 @@ impl Game<'_> {
             self.tick_bundle(slot, ticks, &stack, &info);
             return;
         }
-        if let Some(pan) = &self.use_start.skillet {
-            if self.stack_in(pan.slot) != Some(&pan.raw)
-                || (pan.slot != shield::OFFHAND_SLOT && pan.slot != self.selected)
-            {
+        if stack.item.as_ref() == skillet::ITEM {
+            if skillet::ingredient(&stack).is_none() || skillet::duration(&stack).is_none() {
                 self.stop_using_item(&stack);
                 return;
             }
-            self.animate_skillet(ticks);
+            let now = self.world.game_time;
+            if let Some(pan) = self
+                .stack_in_mut(slot)
+                .as_mut()
+                .filter(|pan| **pan == stack)
+            {
+                skillet::advance(pan, now);
+            }
+            // The timestamp can expire on the very last cooking tick.
+            if let Some(pan) = self.stack_in(slot).cloned() {
+                self.tick_mod_use(slot, ticks, &pan);
+            }
+            return;
         }
         if self.mod_use(&stack) {
             self.tick_mod_use(slot, ticks, &stack);
@@ -358,6 +398,11 @@ impl Game<'_> {
             "minecraft:bow" if release => self.release_bow(stack, self.ticks_held(stack, ticks)),
             "minecraft:trident" if release => self.release_trident(self.ticks_held(stack, ticks)),
             "minecraft:spyglass" if spyglass => self.stop_spyglass(),
+            skillet::ITEM if release => {
+                if let Some(raw) = self.take_skillet(self.held_slot(), stack) {
+                    self.give_or_drop(raw);
+                }
+            }
             _ => {}
         }
         if release {

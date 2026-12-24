@@ -287,7 +287,7 @@ fn builtin_registries(root: &Path) -> horizon_client::Result<horizon_protocol::r
 pub(super) fn register_components(root: &Path, mods: &ModsState) -> horizon_client::Result<()> {
     let mut names = Vec::new();
     Game::native_component_types(&RegistrationContext::new(), &mut names);
-    // The content importer supplies the pot, while the built-in Rust port
+    // The content importer supplies the pot and skillet, while the built-in Rust port
     // writes its components. Register them before the LAN identity is frozen.
     if mods
         .selected
@@ -300,6 +300,7 @@ pub(super) fn register_components(root: &Path, mods: &ModsState) -> horizon_clie
     {
         use mod_farmers_delight::pot::{CONTAINER_COMPONENT, MEAL_COMPONENT};
         names.extend([MEAL_COMPONENT.to_owned(), CONTAINER_COMPONENT.to_owned()]);
+        names.extend(horizon_client::crafting::delight::skillet::COMPONENTS.map(str::to_owned));
     }
     if names.is_empty() {
         return Ok(());

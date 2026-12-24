@@ -1,6 +1,8 @@
 //! Dynamic recipes loaded only when a data pack supplies the corresponding
 //! serializer. Farmer's Delight stores carried pot contents in its own item
 //! components, which remain opaque but survive saves and LAN sync.
+pub mod skillet;
+
 use super::ItemStack;
 use horizon_core::nbt::Tag;
 use horizon_items::item_nbt::{item_from_nbt, item_to_nbt};

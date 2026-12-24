@@ -366,18 +366,12 @@ fn held_skillet_timing_and_flip_are_tick_based() {
     assert_eq!(skillet_ticks(600, 2), 60);
     assert_eq!(skillet_ticks(0, 0), 120);
     assert_eq!(skillet_ticks(40, 5), 40);
-    let mut flip = Flip::default();
-    for tick in 0..=12 {
-        assert_eq!(flip.tick(tick, true), tick == 4);
-        if tick == 6 {
-            assert_eq!(flip.sample(tick, 0.), (0.5, false));
-        }
-    }
-    assert_eq!(flip.sample(12, 0.), (0., true));
-    flip.tick(13, false);
-    flip.tick(14, true);
-    flip.tick(26, false);
-    assert_eq!(flip.sample(26, 0.), (0., false));
+    assert_eq!(flip_progress(-1, 0.5), 0.);
+    assert_eq!(flip_progress(0, 0.), 0.);
+    assert_eq!(flip_progress(4, 0.5), 0.375);
+    assert_eq!(flip_progress(6, 0.), 0.5);
+    assert_eq!(flip_progress(12, 0.), 1.);
+    assert_eq!(flip_progress(13, 0.), 1.);
 }
 
 #[test]

@@ -505,7 +505,22 @@ impl Game<'_> {
             } else {
                 horizon_client::cit::Hand::Main
             };
-            let state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, hand);
+            let mut state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, hand);
+            if matches!(
+                context,
+                Context::ThirdPersonLeftHand | Context::ThirdPersonRightHand
+            ) && let Some((pan, raw, pose)) = self.skillet_poses(&stack, alpha as f32, false)
+            {
+                for layer in &mut state.layers {
+                    layer.matrix = pan;
+                }
+                let food = self.resolve_item(&raw, Context::Fixed, None, 0);
+                if lit {
+                    self.submit_item_world(&food, t * pose, light, out);
+                } else {
+                    self.submit_item_unlit(&food, t * pose, light, out);
+                }
+            }
             if lit
                 && let Some(skinned) = skin.as_deref_mut()
                 && self.skin_item_into(&state, t, light, skinned)

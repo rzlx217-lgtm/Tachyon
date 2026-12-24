@@ -27,6 +27,7 @@ use super::render_tick::{mob_tracking_body, player_tracking_body};
 use super::{Dim, Game, Mining, Screen, level_sounds::LevelSound};
 use crate::game::api_values::TryIntoApi;
 use horizon_client::actions::Action;
+use horizon_client::crafting::delight::skillet;
 use horizon_client::first_person::{Hand, SwingAnimation};
 use horizon_client::input_queue::InputQueue;
 use horizon_client::{
@@ -4028,11 +4029,7 @@ impl Game<'_> {
                                     && let Some(stack) = self.stack_in(slot).cloned()
                                 {
                                     self.use_duration = self.use_duration(&stack);
-                                    let skillet = &*stack.item == "farmersdelight:skillet";
                                     self.use_start = super::using_item::UseStart::of(stack);
-                                    if skillet {
-                                        self.use_start.skillet = self.skillet_ingredient(slot);
-                                    }
                                 }
                             }
                             _ => {}
@@ -7143,15 +7140,14 @@ impl Game<'_> {
                 // AvatarRenderer.getArmPose: the used item's use animation
                 // poses the arm.
                 m.extra.use_animation = animation;
+                m.extra.skillet_elapsed = m
+                    .extra
+                    .used_stack()
+                    .and_then(|stack| skillet::elapsed(stack, game_time));
             }
             if m.extra.using_item > 0 {
                 if player {
-                    let item = if m.extra.using_off_hand {
-                        m.extra.slot_stack(horizon_items::equipment::OFFHAND)
-                    } else {
-                        m.extra.slot_stack(horizon_items::equipment::MAINHAND)
-                    }
-                    .map(|s| s.item.clone());
+                    let item = m.extra.used_stack().map(|s| s.item.clone());
                     if let Some(item) = item {
                         let eye = m.eye_height();
                         let at = [m.position.x, m.position.y, m.position.z];
@@ -8665,12 +8661,8 @@ impl Game<'_> {
         // Another hotbar slot picked: LivingEntity.updatingUsingItem sees a
         // different stack in the hand. The off hand keeps its item.
         let in_hand = slot == self.selected || slot == super::shield::OFFHAND_SLOT;
-        if in_hand
-            && stack
-                .as_ref()
-                .is_some_and(|s| &*s.item == "farmersdelight:skillet")
-        {
-            self.animate_skillet(ticks);
+        if in_hand && let Some(pan) = stack.as_ref().filter(|s| s.item.as_ref() == skillet::ITEM) {
+            self.animate_skillet(pan);
         }
         // A mod's item: held until the button lets go, counted for the mod.
         if self.mod_use_tick(slot, ticks, !self.right || !in_hand) {
@@ -8832,6 +8824,19 @@ impl Game<'_> {
             return;
         }
         let (attack, use_item) = (self.left, self.right);
+        if input.attack_clicked()
+            && let Some((slot, _)) = self.using
+            && let Some(pan) = self.stack_in(slot)
+            && pan.item.as_ref() == skillet::ITEM
+            && skillet::elapsed(pan, self.world.game_time).is_none()
+        {
+            self.send_play(S::CustomPayload(
+                horizon_protocol::packets::configuration::CustomPayload {
+                    channel: skillet::FLIP_CHANNEL.into(),
+                    data: Vec::new(),
+                },
+            ));
+        }
         input.tick(&mut RemoteInputWorld(self), attack, use_item);
         self.remote_queued_keys();
         if let Some(r) = self.remote.as_mut() {
@@ -10021,10 +10026,19 @@ impl Game<'_> {
                 .map(|m| {
                     let e = &m.extra;
                     let armor = horizon_items::equipment::ARMOR.map(|slot| e.slot_id(slot));
+                    let pan = e.used_stack().and_then(|stack| {
+                        let raw = skillet::ingredient(stack)?;
+                        Some(serde_json::json!({
+                            "ingredient": raw.item.as_ref(),
+                            "elapsed": e.skillet_elapsed,
+                            "flipped": skillet::flipped(stack),
+                        }))
+                    });
                     serde_json::json!({
                         "id": m.id,
                         "swinging": m.ai.swinging,
                         "using": m.extra.using_item,
+                        "skillet": pan,
                         "armor": armor,
                         "main_hand": e.main_hand_id(),
                         "off_hand": e.off_hand_id(),

@@ -84,6 +84,11 @@ impl InteractionInput {
     pub fn press(&mut self, button: Button) {
         self.clicks[button as usize].press();
     }
+    /// A click can begin and end between ticks. Item-use actions can inspect it
+    /// before `tick` drains the queues while using an item.
+    pub fn attack_clicked(&self) -> bool {
+        self.clicks[Button::Attack as usize].count() != 0
+    }
     /// Take the pending input, leaving empty callback queues with the same refusal latches.
     /// The owner must merge callback input back after the tick. Clearing or temporarily taking
     /// input must not restart diagnostics during the lifetime of the owning Remote.

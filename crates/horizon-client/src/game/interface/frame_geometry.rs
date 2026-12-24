@@ -474,38 +474,16 @@ impl Game<'_> {
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
             );
-            if &*stack.item == "farmersdelight:skillet"
-                && used_hand == Some(hand)
-                && let Some((_, ticks)) = self.using
-                && let Some(pan) = &self.use_start.skillet
-            {
-                use glam::{Mat4, Vec3};
-                use std::f32::consts::PI;
-                let (t, turned) = pan.flip.sample(ticks, a);
-                let rise = (PI * t).sin();
-                let translate = |x, y, z| Mat4::from_translation(Vec3::new(x, y, z));
-                let base = translate(0., 5. / 16., -7. / 16.)
-                    * Mat4::from_scale(Vec3::splat(0.9))
-                    * translate(-0.5, -0.5, -0.5);
-                let pan_pose = base
-                    * translate(0., 0., 1.)
-                    * Mat4::from_rotation_x(-PI / 12. * (2. * PI * t).sin())
-                    * translate(0., 0., -1. - 0.2 * rise);
+            if let Some((pan_pose, ingredient, food_pose)) = self.skillet_poses(&stack, a, true) {
                 for layer in &mut state.layers {
                     layer.matrix = pan_pose;
                 }
-                let mut ingredient = pan.raw.clone();
-                ingredient.count = 1;
                 let food = self.resolve_item(
                     &ingredient,
                     horizon_assets::item_model::DisplayContext::Fixed,
                     None,
                     0,
                 );
-                let food_pose = base
-                    * translate(0.5, 0.0625 + 0.4 * rise, 0.5)
-                    * Mat4::from_rotation_x(PI * (0.5 + t + if turned { 1. } else { 0. }))
-                    * Mat4::from_scale(Vec3::splat(0.5));
                 self.submit_item_world(
                     &food,
                     m * food_pose,
@@ -528,6 +506,45 @@ impl Game<'_> {
         }
         (out, runs)
     }
+    /// The cooking model's hand transforms and SkilletItemRenderer's two
+    /// independent poses. The third-person arm itself tilts during a flip.
+    pub(super) fn skillet_poses(
+        &self,
+        stack: &ItemStack,
+        partial: f32,
+        first_person: bool,
+    ) -> Option<(glam::Mat4, ItemStack, glam::Mat4)> {
+        use glam::{Mat4, Vec3};
+        use horizon_client::crafting::delight::skillet;
+        use std::f32::consts::PI;
+        let raw = skillet::ingredient(stack)?;
+        let t = skillet::elapsed(stack, self.world.game_time).map_or(0., |ticks| {
+            mod_farmers_delight::flip_progress(ticks, partial)
+        });
+        let rise = (PI * t).sin();
+        let translate = |x, y, z| Mat4::from_translation(Vec3::new(x, y, z));
+        let base = if first_person {
+            translate(0., 5. / 16., -7. / 16.) * Mat4::from_scale(Vec3::splat(0.9))
+        } else {
+            translate(0., 13. / 16., 1.5 / 16.)
+                * Mat4::from_rotation_x(70_f32.to_radians())
+                * Mat4::from_scale(Vec3::splat(0.85))
+        } * translate(-0.5, -0.5, -0.5);
+        let pan = if first_person {
+            base * translate(0., 0., 1.)
+                * Mat4::from_rotation_x(-PI / 12. * (2. * PI * t).sin())
+                * translate(0., 0., -1. - 0.2 * rise)
+        } else {
+            base
+        };
+        let turn = if skillet::flipped(stack) { 1. } else { 0. };
+        let food = base
+            * translate(0.5, 0.0625 + 0.4 * rise, 0.5)
+            * Mat4::from_rotation_x(PI * (0.5 + t + turn))
+            * Mat4::from_scale(Vec3::splat(0.5));
+        Some((pan, raw, food))
+    }
+
     /// WeatherEffectRenderer: rain and snow columns within the weather radius.
     pub(super) fn weather_geometry(
         &mut self,
