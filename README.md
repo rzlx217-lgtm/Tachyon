@@ -1,83 +1,88 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
-    <img src="docs/media/readme/title-light.png" alt="Horizon" width="320">
-  </picture>
+  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" height="96" alt="Logo Tachyon">
 </p>
+
+<h1 align="center">Tachyon</h1>
 
 <p align="center">
-  <b>Minecraft: Java Edition 26.3, rewritten from scratch in Rust.</b><br>
-  It opens your worlds, generates the same terrain and plays by the same rules, without Java.
+  <strong>Minecraft Java Edition 26.3 di Windows dan Android</strong><br>
+  <a href="#mulai-bermain">Mulai bermain</a> ·
+  <a href="#progres-port">Progres port</a> ·
+  <a href="#roadmap-modpack">Roadmap modpack</a> ·
+  <a href="https://github.com/barkfart34-netizen/Tachyon/releases">Semua rilis</a>
 </p>
 
-<p align="center">
-  <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition.</sub>
-</p>
+Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
-<p align="center">
-  <a href="https://playhorizon.dev/docs/install"><b>Install guide</b></a> ·
-  <a href="https://playhorizon.dev/docs/"><b>Docs</b></a> ·
-  <a href="https://playhorizon.dev/mods"><b>Mods</b></a> ·
-  <a href="https://discord.gg/playhorizon"><b>Discord</b></a>
-</p>
+Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
-<p align="center">
-  <img src="docs/media/readme/hero-lookout.webp" alt="A player's view from a wooden lookout over a village: a friend in diamond armour sneaks at the edge while a creeper flashes white behind her, another friend rides a horse between the houses below, and forest, snowy peaks and the sea run to the horizon" width="100%">
-</p>
+## Progres port
 
-<p align="center">
-  <img src="docs/media/readme/signs.webp" alt="Three wooden signs: 3.5x faster start than modded Java, 38 percent more FPS than Java with Sodium, and a mod API to port your mods to Rust" width="100%">
-</p>
+**13 Desember 2026** · Rilis Windows #21 dan Android #26 memakai [versi kode yang sama](https://github.com/barkfart34-netizen/Tachyon/commit/eca3786654bc131be91ada469ecc8b46bf64b014).
 
-<p align="center">
-  <sub>Against Java Edition with Sodium, Lithium, FerriteCore and ImmediatelyFast on a Ryzen 7 9800X3D with an RTX 5080. More computers on the <a href="https://playhorizon.dev/benchmarks">benchmarks page</a>.</sub>
-</p>
+| Komponen | Capaian | Apa yang dihitung |
+| --- | ---: | --- |
+| [Create 6.0.10](docs/tachyon/create-port.md) | **100%** | 243 dari 243 kelompok blok dan item sudah dideklarasikan di Create-Horizon 0.1.6. |
+| [Create Aeronautics 1.3.3](docs/tachyon/aeronautics-port.md#5-tahapan-pengerjaan-roadmap-terurut) | **75%** | 3 dari 4 tahap selesai. Tahap 4 sudah mencakup pengaturan sensor ketinggian dan kecepatan. |
+| [Inventaris All of Create: Aeronautics](docs/tachyon/all-of-create-aeronautics-mods.csv) | **100%** | Seluruh 231 JAR sudah dipetakan ke gelombang kerja W0 sampai W6. |
 
-<h2 align="center">What you get</h2>
+[Create-Horizon](https://github.com/leanwrldd/Create-Horizon/blob/5dff5d42d73bf85d67cd2abdcceed6fa488038d0/README.md#progress) menghitung 16 warna kursi sebagai satu kelompok. Perilaku tiap blok tetap perlu diuji di dalam game. Untuk Aeronautics, setiap tahap berbobot sama meski beban kerjanya berbeda. Belum ada angka yang mengukur seberapa banyak fitur seluruh modpack yang sudah berfungsi.
 
-- **Vanilla Minecraft:** survival, creative and hardcore in every dimension, with the same terrain, mobs, villagers and redstone. Your saves open as they are.
-- **Multiplayer:** vanilla and Horizon servers, LAN, and invite codes for playing your world with friends. You can [host a server](https://playhorizon.dev/docs/hosting) too.
-- **Mods:** Horizon's own mod system, with mods like zoom and a minimap, and shader packs. Browse the [catalogue](https://playhorizon.dev/mods) or [make a mod](https://playhorizon.dev/docs/make-a-mod).
-- **Beyond vanilla:** terrain up to 1,024 chunks away, HDR, controller support, graphics presets and dynamic lights.
+### Yang sudah masuk rilis
 
-The dedicated server is measured too: in a four-thread server run, Horizon averaged 47.83 ms per tick with 50 bots while vanilla's watchdog stopped its server during warm-up. Horizon used 1.11 GB of RSS at 50 bots, and the full comparison against vanilla, Paper and Fabric + Lithium is in [the server benchmark](docs/performance/server-vs-vanilla.md). Paper is a separately optimized, feature-breaking server and is a reference point rather than a direct vanilla-compatible comparison.
+- **Create** mendukung jalur produksi, stasiun dan jadwal kereta. Aliran cairan, kereta dan Schematicannon masih perlu diuji bersama add-on lain.
+- **Aeronautics tahap 1 dan 2** mencakup perakitan kendaraan, tabrakan dengan medan dan kendaraan lain, animasi roda serta interaksi dengan blok di atas kapal.
+- **Tahap 3** menghubungkan poros dan roda gigi dengan baling-baling. Redstone bisa mengendalikan rem roda dan pemanas balon. Pemain juga bisa menyetel suspensi dan membuka kargo saat berada di kendaraan.
 
-<h2 align="center">What you need</h2>
+### Yang sedang diuji
 
-- **Your own copy of Minecraft: Java Edition.** Horizon ships no Minecraft files. It builds them from the game you bought, so install version 26.3 and start it once.
-- **Windows, macOS or Linux:** Windows on x64 or ARM64, macOS 12 or later, Linux on x86-64.
+Cabang [`tachyon-stage4-diagram`](https://github.com/barkfart34-netizen/Tachyon/tree/tachyon-stage4-diagram) memuat perubahan berikut yang belum ada di Windows #21 dan Android #26.
 
-<h2 align="center">Made by the Horizon Team</h2>
+- [Diagram kapal](https://github.com/barkfart34-netizen/Tachyon/blob/ef0085677a20e4d9cd917c9ed530fac958ae6c72/docs/tachyon/aeronautics-port.md#13-desember-2026--tahap-4-slice-2) menampilkan kapal dari atas, depan dan samping. Pilih blok untuk melihat posisinya terhadap pusat massa kapal.
+- [JEI-Horizon](https://github.com/barkfart34-netizen/Tachyon/commit/b71b11b3a24c05aa37f9a139d16750a2ec365117) menampilkan resep mesin Create dan Kinetica. [Launcher Android](https://github.com/barkfart34-netizen/Tachyon/commit/807d3b850c25d982e851fa5f156a65e7788126c3) mendapat tampilan baru dan ikon adaptif.
+- [Tes paket Create pada versi rilis](https://github.com/barkfart34-netizen/Tachyon/actions/runs/48914879931) gagal karena masih mengharapkan versi 0.1.3. Setelah [perbaikan deklarasi dan tes](https://github.com/barkfart34-netizen/Tachyon/commit/aceb94ccdf8623c3102f5648e15759d7081c7cbd), [pemeriksaan cabang pengembangan lulus](https://github.com/barkfart34-netizen/Tachyon/actions/runs/49096219917) dengan 644 blok dan 693 item.
 
-<table align="center">
-  <tr>
-    <td align="center" width="140"><a href="https://github.com/kacpherek"><img src="https://github.com/kacpherek.png?size=160" width="80" alt="Kacper"><br><b>Kacper</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/Online5277"><img src="https://github.com/Online5277.png?size=160" width="80" alt="Cosmic"><br><b>Cosmic</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/levzzz5154"><img src="https://github.com/levzzz5154.png?size=160" width="80" alt="levzzz"><br><b>levzzz</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/rdbtCVS"><img src="https://github.com/rdbtCVS.png?size=160" width="80" alt="rdbt"><br><b>rdbt</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/dezer-x"><img src="https://github.com/dezer-x.png?size=160" width="80" alt="Anthony S"><br><b>Anthony S</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/NikitaMGrimm"><img src="https://github.com/NikitaMGrimm.png?size=160" width="80" alt="Nikita"><br><b>Nikita</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/ludovic111"><img src="https://github.com/ludovic111.png?size=160" width="80" alt="Ludovic Marie"><br><b>Ludovic Marie</b></a><br><sub>Founder</sub></td>
-  </tr>
-</table>
+## Roadmap modpack
 
-<p align="center">
-  <sub>and everyone who has contributed</sub><br><br>
-  <a href="https://github.com/horizon-rust/horizon/graphs/contributors"><img src="https://contrib.rocks/image?repo=horizon-rust/horizon&max=72&columns=12" alt="Everyone who has contributed to Horizon"></a>
-</p>
+Target jangka panjangnya adalah membawa *All of Create: Aeronautics* dari Minecraft 1.21.1 NeoForge ke Tachyon. Dari 231 JAR, **67 (29,0%)** masuk W0 karena fungsinya sudah tersedia atau khusus untuk Java. **164 JAR lainnya (71,0%)** tersebar di gelombang berikutnya.
 
-<p align="center">
-  <a href="https://blacksmith.sh"><img src="docs/media/readme/blacksmith.png" alt="CI powered by Blacksmith" width="280"></a>
-</p>
+| Gelombang | JAR | Status dan target |
+| --- | ---: | --- |
+| W0 | 67 | **Selesai.** Identifikasi komponen bawaan Horizon dan pustaka Java yang tidak diperlukan. |
+| W1 | 23 | Impor struktur dunia, resep, 33 bab FTB Quests dan 3 tabel hadiah. |
+| W2 | 7 | **2 port aktif** untuk Create dan Aeronautics. Berikutnya API untuk kendaraan, slot aksesori Curios dan animasi GeckoLib. |
+| W4b | 17 | Impor blok dekorasi, bahan makanan dan komponen bangunan. |
+| W3 | 19 | Tambahkan dukungan add-on kendaraan seperti Propulsion, Submarine dan Loconautics. |
+| W4a | 48 | Hubungkan sistem listrik, pengolahan minyak, logistik dan jaringan kereta. |
+| W5 | 13 | Port konten di luar Create, termasuk Quark, Supplementaries dan Farmer's Delight. |
+| W6 | 37 | **JEI sedang diuji.** Target lain mencakup Jade, peta Xaero, klaim wilayah dan kontrol Android. |
 
-<p align="center">
-  <a href="docs/native-client.md#run-from-a-checkout"><b>Build guide</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
-  <a href="GOVERNANCE.md"><b>Governance</b></a> ·
-  <a href="https://github.com/sponsors/ludovic111"><b>Sponsor</b></a>
-</p>
+Urutan ini mengikuti [rencana port lengkap](docs/tachyon/all-of-create-aeronautics-plan.md). W4b didahulukan karena banyak blok dan resepnya bisa diimpor langsung dari data.
 
-<sub>Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), for the project's original work. Code merged before the move from MIT stays available under the [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences, see the [notices](THIRD_PARTY_NOTICES.md). Founded by [Ludovic Marie](https://lu4ovic.com) and built by the Horizon Team and [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors). You can support it on [GitHub Sponsors](https://github.com/sponsors/ludovic111).</sub>
+### Langkah berikutnya untuk Aeronautics
 
-<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
+- [ ] Uji diagram kapal dan kemudi di perangkat Android fisik.
+- [ ] Lengkapi layar **Linked Typewriter**, **Nameplate** dan sensor ketinggian.
+- [ ] Implementasikan sambungan putar, pegas, penggulung tali dan konektor untuk merapatkan kapal.
+- [ ] Ukur kinerja server saat menyimulasikan kapal berukuran 2.048 blok.
+
+## Mulai bermain
+
+Gunakan salinan Minecraft Java Edition milikmu. Kedua paket rilis ini untuk penggunaan pribadi.
+
+| Platform | Persyaratan | Instalasi |
+| --- | --- | --- |
+| [Windows #21](https://github.com/barkfart34-netizen/Tachyon/releases/tag/tachyon-windows-21) | x64, DirectX 12 atau Vulkan | Ekstrak `Tachyon-windows.zip`. Biarkan folder `resources` di sebelah `Tachyon.exe`, lalu jalankan aplikasi dan buat profil pemain. |
+| [Android #26](https://github.com/barkfart34-netizen/Tachyon/releases/tag/tachyon-26) | Android 10+, ARM64, Vulkan | Pasang `Tachyon.apk`. Buka aplikasi, tunggu sampai statusnya **Ready**, lalu isi nama pemain. |
+
+Untuk mencoba kapal udara, buka **Installations → Modrinth Content** di Windows atau gulir tab **Play** di Android. Pada **Create Aeronautics**, pilih **Get → Download**. Launcher juga mengunduh Create jika belum terpasang. Setelah unduhan selesai, tekan **Play** dan buat dunia Creative untuk mencoba perakitan.
+
+Tachyon [mengambil aset dan data dari Modrinth](crates/horizon-client/src/tachyon/fetch.rs) dan menyimpannya di perangkat. Kode mesin dan fisika berjalan di Rust. Untuk mod lain, impor `.jar` hanya memuat data yang didukung. Logika Java di dalamnya tidak dijalankan.
+
+## Kode dan lisensi
+
+[Mesin Create](crates/mod-create) · [Integrasi Aeronautics](crates/mod-aeronautics) · [Fisika kendaraan](crates/aeronautics-physics) · [Konten Tachyon](tachyon/content) · [Panduan build Horizon](docs/native-client.md#run-from-a-checkout)
+
+Ludovic Marie mendirikan [Horizon](https://github.com/horizon-rust/horizon), yang dikembangkan oleh [tim dan kontributornya](https://github.com/horizon-rust/horizon/graphs/contributors). Kode asli Horizon menggunakan [GNU LGPL versi 3 atau lebih baru](LICENSE). Kode sebelum peralihan lisensi tetap tersedia dengan [lisensi MIT](LICENSES/MIT.txt). Lihat juga [kredit dan lisensi pihak ketiga](THIRD_PARTY_NOTICES.md).
+
+<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB. [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
