@@ -546,7 +546,7 @@ impl BlockEntityPart for Inductor {
     }
 }
 
-pub(super) fn interval(data: &Compound) -> i32 {
+pub(crate) fn interval(data: &Compound) -> i32 {
     number(data, "ScrollValue").unwrap_or(10).clamp(0, 72_000)
 }
 

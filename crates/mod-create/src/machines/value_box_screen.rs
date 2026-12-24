@@ -12,7 +12,7 @@
 //!   current value is marked on the bar and stays selected until the pointer moves (or the wheel is turned); then
 //!   the value under the pointer is the one set.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, mpsc};
 
 use crate::compat::{
     ClientTickPostEvent, Flow, Hooks, Host, KeyEvent, NativeScreenKind, ScreenClosingEvent,
@@ -61,9 +61,16 @@ impl Target {
     }
 }
 
+enum Destination {
+    Create(Target),
+    // Another mod owns the target and its network protocol. Dropping an
+    // unconfirmed board disconnects the receiver without submitting anything.
+    External(mpsc::Sender<Settings>),
+}
+
 /// The open value board.
 struct Open {
-    target: Target,
+    destination: Destination,
     behaviour: Behaviour,
     max_stack: i32,
     title: String,
@@ -81,6 +88,82 @@ struct Open {
     closing: bool,
     /// `ValueSettingsScreen`'s hover tick (`ticksOpen`, `soundCoolDown`, `lastHovered`).
     hover: HoverSound,
+}
+
+impl Open {
+    fn new(
+        destination: Destination,
+        behaviour: Behaviour,
+        max_stack: i32,
+        title: String,
+        current: Settings,
+        sticky: bool,
+    ) -> Self {
+        Self {
+            destination,
+            behaviour,
+            max_stack,
+            title,
+            layout: None,
+            current,
+            selected: current,
+            pointer_drives: false,
+            last_mouse: None,
+            sticky,
+            closing: false,
+            hover: HoverSound::default(),
+        }
+    }
+
+    fn confirm(&mut self) -> Option<Message> {
+        if std::mem::replace(&mut self.closing, true) {
+            return None;
+        }
+        match &self.destination {
+            Destination::Create(target) => Some(Message::Set {
+                pos: target.pos,
+                net_id: target.def.net_id,
+                side: target.side_id(),
+                row: self.selected.row,
+                value: self.selected.value,
+            }),
+            Destination::External(sender) => {
+                let _ = sender.send(self.selected);
+                None
+            }
+        }
+    }
+}
+
+/// Open Create's board for a target managed by another mod. A mouse drag
+/// commits on release. A mapped key or touch uses explicit confirmation.
+/// The receiver yields at most one selection and disconnects on cancellation.
+pub fn open_value_board(
+    host: &mut dyn mod_api::ClientHost,
+    behaviour: Behaviour,
+    values: &board::Values,
+    label: &str,
+) -> Option<mpsc::Receiver<Settings>> {
+    if !host.playing() || client().open.is_some() {
+        return None;
+    }
+    let title = say(&crate::compat::Adapter::Client(host), label);
+    let sticky = cfg!(target_os = "android") || !client().right_down;
+    if !host.mod_screen_open(MOD) {
+        return None;
+    }
+    let (sender, receiver) = mpsc::channel();
+    let mut c = client();
+    c.hold = None;
+    c.open = Some(Open::new(
+        Destination::External(sender),
+        behaviour,
+        values.max_stack,
+        title,
+        board::settings_of(behaviour, values),
+        sticky,
+    ));
+    Some(receiver)
 }
 
 #[derive(Default)]
@@ -236,20 +319,14 @@ impl Hooks for Screen {
                     Kind::Value { .. } => say(&*host, target.def.label()),
                 };
                 if host.mod_screen_open(MOD) {
-                    client().open = Some(Open {
-                        target,
+                    client().open = Some(Open::new(
+                        Destination::Create(target),
                         behaviour,
-                        max_stack: item.values.max_stack,
+                        item.values.max_stack,
                         title,
-                        layout: None,
                         current,
-                        selected: current,
-                        pointer_drives: false,
-                        last_mouse: None,
                         sticky,
-                        closing: false,
-                        hover: HoverSound::default(),
-                    });
+                    ));
                 }
             }
         }
@@ -335,15 +412,9 @@ impl Hooks for Screen {
                         open.last_mouse = Some(mouse);
                     }
                     TouchButton::Confirm => {
-                        let message = Message::Set {
-                            pos: open.target.pos,
-                            net_id: open.target.def.net_id,
-                            side: open.target.side_id(),
-                            row: open.selected.row,
-                            value: open.selected.value,
-                        };
-                        open.closing = true;
-                        c.outbox.push(message);
+                        if let Some(message) = open.confirm() {
+                            c.outbox.push(message);
+                        }
                     }
                     TouchButton::Cancel => {
                         open.closing = true;
@@ -392,15 +463,9 @@ impl Hooks for Screen {
         {
             open.selected = layout.closest(event.screen.mouse, host.has_shift_down());
         }
-        let message = Message::Set {
-            pos: open.target.pos,
-            net_id: open.target.def.net_id,
-            side: open.target.side_id(),
-            row: open.selected.row,
-            value: open.selected.value,
-        };
-        open.closing = true;
-        c.outbox.push(message);
+        if let Some(message) = open.confirm() {
+            c.outbox.push(message);
+        }
         Flow::Cancel
     }
 
@@ -497,7 +562,9 @@ fn panel_geometry<F: Fn(&str) -> String>(
     let b = &layout.board;
     let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
     let icon = b.icon_mode;
-    let tip = if open.sticky && open.target.def.slot == Slot::Swivel {
+    let tip = if open.sticky
+        && matches!(&open.destination, Destination::Create(t) if t.def.slot == Slot::Swivel)
+    {
         words("tachyon_aeronautics.swivel.confirm")
     } else if open.sticky {
         words("gui.done")
@@ -828,6 +895,32 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
 mod tests {
     use super::*;
     use create_kinetics::rules::value_box_blocks::boxes;
+
+    #[test]
+    fn external_board_returns_only_the_first_confirmed_value_and_discards_cancelled_edits() {
+        use mpsc::TryRecvError;
+        let (tx, rx) = mpsc::channel();
+        let mut board = Open::new(
+            Destination::External(tx),
+            Behaviour::Inductor { inverted: true },
+            64,
+            String::new(),
+            Settings { row: 0, value: 10 },
+            false,
+        );
+        board.selected = Settings { row: 2, value: 15 };
+        assert!(board.confirm().is_none());
+        board.selected.value = 16;
+        assert!(board.confirm().is_none());
+        assert_eq!(rx.try_recv(), Ok(Settings { row: 2, value: 15 }));
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        let (tx, rx) = mpsc::channel();
+        board.destination = Destination::External(tx);
+        board.closing = true;
+        assert!(board.confirm().is_none());
+        drop(board);
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Disconnected));
+    }
 
     #[test]
     fn mapped_use_taps_are_sticky_and_mouse_holds_still_commit_on_release() {

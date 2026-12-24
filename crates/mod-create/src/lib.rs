@@ -30,6 +30,7 @@ pub mod sublevel;
 pub use machines::potato_cannon::fire_mounted_potato;
 pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
+pub use machines::value_box_screen::open_value_board;
 pub(crate) mod util;
 
 use std::collections::BTreeMap;

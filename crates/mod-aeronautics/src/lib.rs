@@ -6,6 +6,7 @@ mod entity_collision;
 mod fx;
 mod glue;
 mod guide;
+mod inductor_panel;
 mod interact;
 pub mod net;
 mod placement;
@@ -512,6 +513,7 @@ impl Hooks for Mod {
         solid::clear();
         glue::update(None);
         guide::publish(None);
+        inductor_panel::clear();
         spring::apply(spring::Update::Reset);
         plunger::apply(plunger::Update::Reset);
         rope::apply(rope::Update::Reset);
@@ -764,7 +766,23 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        if event.key == mod_api::InteractionKey::Use
+            && event.hand == mod_api::Hand::Main
+            && inductor_panel::use_key(host, event.attempt == mod_api::InteractionAttempt::Press)
+        {
+            event.swing_hand = false;
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        inductor_panel::tick(host);
         placement::client_tick(host);
         solid::client_tick();
         rope::client_tick(host);
