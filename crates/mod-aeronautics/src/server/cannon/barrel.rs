@@ -55,6 +55,13 @@ impl Barrel {
         self.hit.is_some()
     }
 
+    /// Retraction in units of the clip ray. The renderer uses half this value in blocks.
+    pub(super) fn blocked_length(self) -> f32 {
+        self.hit
+            .map(|(distance, _)| (1.0 - distance / REACH + 0.1875).clamp(0.0, 2.0) as f32)
+            .unwrap_or(0.0)
+    }
+
     pub(super) fn can_fire(self) -> bool {
         self.hit.is_none_or(|(_, trapdoor)| trapdoor)
     }

@@ -136,10 +136,20 @@ impl ActiveVessel {
         })
     }
 
+    fn cannon_visuals(&self) -> Vec<crate::net::CannonVisual> {
+        self.cargo
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.body.blocks[*index].id == cannon::BLOCK)
+            .filter_map(|(index, cargo)| cannon::visual(index, cargo))
+            .collect()
+    }
+
     fn snapshot(&self, grabbed_by: Option<u128>) -> crate::net::VesselSnapshot {
         let mut snap = snapshot_from(&self.body, &self.dimension, self.pilot, self.telemetry);
         snap.pilot_seat = self.pilot_seat;
         snap.grabbed_by = grabbed_by;
+        snap.cannon_visuals = self.cannon_visuals().into();
         for (block, cargo) in snap.blocks.iter_mut().zip(&self.cargo) {
             if cargo.state != block.block_id {
                 block.state = Some(cargo.state.clone());
@@ -175,6 +185,7 @@ impl ActiveVessel {
             grabbed_by,
             wheel_visuals: self.body.wheel_visuals.clone(),
             telemetry: self.telemetry,
+            cannon_visuals: self.cannon_visuals(),
         }
     }
 
@@ -196,6 +207,7 @@ impl ActiveVessel {
             wheel_visuals: Vec::new(),
             telemetry: self.telemetry,
             blocks: Vec::new(),
+            cannon_visuals: Default::default(),
         }
     }
 }
@@ -3383,6 +3395,9 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let Some(active) = s.vessels.get_mut(&v.body.id) else {
                 continue;
             };
+            let cannon_changed = changes
+                .as_ref()
+                .is_ok_and(|batch| batch.updates_cannon(&v.body));
             let mut changed = match changes {
                 Ok(batch) => batch.apply(active),
                 Err(_) => {
@@ -3455,6 +3470,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 || vel_len > 1e-2
                 || grab_changed
                 || rpm_changed
+                || (cannon_changed && !changed)
                 || due_heartbeat
             {
                 active.last_broadcast_pos = active.body.position;

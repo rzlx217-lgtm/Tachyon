@@ -9,6 +9,7 @@ pub const PAYLOAD_ID: &str = "tachyon_aeronautics:net";
 const STATE_RECORD: u32 = 1 << 31;
 const EXTRA_VESSEL_ANIM: u32 = u32::MAX;
 const EXTRA_VESSEL_GRAB: u32 = u32::MAX - 1;
+const EXTRA_CANNON: u32 = u32::MAX - 2;
 
 pub const ACTION_CONTROL: u8 = 0;
 pub const ACTION_DISASSEMBLE: u8 = 1;
@@ -314,6 +315,30 @@ pub struct PilotPacket {
     pub action: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CannonState {
+    Charging,
+    Charged,
+    Firing,
+}
+
+/// Server-authoritative visual state for a mounted potato cannon.
+///
+/// The block state remains in `RenderBlock::state`; this record carries the
+/// block-entity timers and loaded item needed by the animated renderer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CannonVisual {
+    pub block_index: u16,
+    pub charge: f32,
+    pub barrel_timer: u8,
+    pub state: CannonState,
+    pub blocked_length: f32,
+    pub item_timer: u8,
+    pub item_rotation: i32,
+    pub ammo: Option<String>,
+}
+
 /// Server -> Client authoritative 6-DOF vessel snapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VesselSnapshot {
@@ -333,6 +358,7 @@ pub struct VesselSnapshot {
     pub wheel_visuals: Vec<WheelVisualState>,
     pub telemetry: StepTelemetry,
     pub blocks: Vec<RenderBlock>,
+    pub cannon_visuals: std::sync::Arc<Vec<CannonVisual>>,
 }
 
 /// Compact per-tick server -> client delta update (omits static block list).
@@ -349,6 +375,7 @@ pub struct VesselPoseUpdate {
     pub grabbed_by: Option<u128>,
     pub wheel_visuals: Vec<WheelVisualState>,
     pub telemetry: StepTelemetry,
+    pub cannon_visuals: Vec<CannonVisual>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -660,6 +687,7 @@ pub fn snapshot_from(
         wheel_visuals: vessel.wheel_visuals.clone(),
         telemetry,
         blocks: render_blocks_from(&vessel.blocks),
+        cannon_visuals: Default::default(),
     }
 }
 
@@ -766,6 +794,9 @@ impl<'a> Reader<'a> {
     fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
+    fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
+    }
     fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
@@ -853,6 +884,95 @@ impl<'a> Reader<'a> {
         }
         Some(out)
     }
+}
+
+pub(crate) fn cannons_match_blocks(visuals: &[CannonVisual], blocks: &[RenderBlock]) -> bool {
+    visuals.iter().all(|c| {
+        blocks
+            .get(usize::from(c.block_index))
+            .is_some_and(|b| b.block_id == crate::CANNON)
+    })
+}
+
+fn push_cannon_visuals(out: &mut Vec<u8>, visuals: &[CannonVisual]) {
+    if visuals.is_empty() {
+        return;
+    }
+    out.extend_from_slice(&EXTRA_CANNON.to_le_bytes());
+    let count = visuals.len().min(crate::server::MAX_BLOCKS) as u16;
+    out.extend_from_slice(&count.to_le_bytes());
+    for visual in visuals.iter().take(usize::from(count)) {
+        out.extend_from_slice(&visual.block_index.to_le_bytes());
+        out.extend_from_slice(&visual.charge.to_le_bytes());
+        out.push(visual.barrel_timer);
+        out.push(visual.state as u8);
+        out.extend_from_slice(&visual.blocked_length.to_le_bytes());
+        out.push(visual.item_timer);
+        out.extend_from_slice(&visual.item_rotation.to_le_bytes());
+        match &visual.ammo {
+            Some(ammo) => {
+                let bytes = ammo.as_bytes();
+                let len = bytes.len().min(255) as u8;
+                out.push(len);
+                out.extend_from_slice(&bytes[..usize::from(len)]);
+            }
+            None => out.push(0),
+        }
+    }
+}
+
+fn read_cannon_visuals_body(r: &mut Reader<'_>) -> Option<Vec<CannonVisual>> {
+    let count = usize::from(r.u16()?);
+    // Each entry occupies 18 bytes plus the optional ammo identifier.
+    if !(1..=crate::server::MAX_BLOCKS).contains(&count) || count > r.0.len() / 18 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    let mut previous = None;
+    for _ in 0..count {
+        let block_index = r.u16()?;
+        let charge = r.f32()?;
+        let barrel_timer = r.u8()?;
+        let state = match r.u8()? {
+            0 => CannonState::Charging,
+            1 => CannonState::Charged,
+            2 => CannonState::Firing,
+            _ => return None,
+        };
+        let blocked_length = r.f32()?;
+        let item_timer = r.u8()?;
+        let item_rotation = r.i32()?;
+        let ammo_len = usize::from(r.u8()?);
+        let ammo = if ammo_len == 0 {
+            None
+        } else {
+            let id = std::str::from_utf8(r.take(ammo_len)?).ok()?;
+            create_kinetics::rules::potato_cannon::type_for(id)?;
+            Some(id.to_owned())
+        };
+        if previous.is_some_and(|index| index >= block_index)
+            || usize::from(block_index) >= crate::server::MAX_BLOCKS
+            || !(0.0..=1.0).contains(&charge)
+            || barrel_timer > 100
+            || !(0.0..=2.0).contains(&blocked_length)
+            || item_timer > 20
+            || !(-1..=9999).contains(&item_rotation)
+        {
+            return None;
+        }
+        previous = Some(block_index);
+        out.push(CannonVisual {
+            block_index,
+            charge,
+            barrel_timer,
+            state,
+            blocked_length,
+            item_timer,
+            item_rotation,
+            ammo,
+        });
+    }
+    Some(out)
 }
 
 impl ServerMsg {
@@ -1052,6 +1172,7 @@ impl ServerMsg {
                 }
                 push_telemetry(&mut out, &p.telemetry);
                 push_wheels(&mut out, &p.wheel_visuals);
+                push_cannon_visuals(&mut out, &p.cannon_visuals);
             }
             ServerMsg::Snapshot(s) => {
                 out.push(1);
@@ -1127,6 +1248,7 @@ impl ServerMsg {
                     out.extend_from_slice(&EXTRA_VESSEL_GRAB.to_le_bytes());
                     out.extend_from_slice(&grabber.to_le_bytes());
                 }
+                push_cannon_visuals(&mut out, &s.cannon_visuals);
             }
         }
         out
@@ -1269,6 +1391,18 @@ impl ServerMsg {
                 let grabbed_by = if r.u8()? != 0 { Some(r.u128()?) } else { None };
                 let telemetry = r.telemetry()?;
                 let wheel_visuals = r.wheels()?;
+                let cannon_visuals = if r.0.is_empty() {
+                    Vec::new()
+                } else {
+                    if r.u32()? != EXTRA_CANNON {
+                        return None;
+                    }
+                    let visuals = read_cannon_visuals_body(&mut r)?;
+                    if !r.0.is_empty() {
+                        return None;
+                    }
+                    visuals
+                };
                 Some(ServerMsg::PoseUpdate(VesselPoseUpdate {
                     id,
                     position,
@@ -1281,6 +1415,7 @@ impl ServerMsg {
                     grabbed_by,
                     wheel_visuals,
                     telemetry,
+                    cannon_visuals,
                 }))
             }
             1 => {
@@ -1327,6 +1462,7 @@ impl ServerMsg {
                 let mut pilot_seat = None;
                 let mut grabbed_by = None;
                 let mut wheel_visuals = Vec::new();
+                let mut cannon_visuals = Vec::new();
                 while !r.0.is_empty() {
                     let record = r.u32()?;
                     if record == EXTRA_VESSEL_ANIM {
@@ -1344,6 +1480,16 @@ impl ServerMsg {
                     }
                     if record == EXTRA_VESSEL_GRAB {
                         grabbed_by = Some(r.u128()?);
+                        continue;
+                    }
+                    if record == EXTRA_CANNON {
+                        if !cannon_visuals.is_empty() {
+                            return None;
+                        }
+                        cannon_visuals = read_cannon_visuals_body(&mut r)?;
+                        if !cannons_match_blocks(&cannon_visuals, &blocks) {
+                            return None;
+                        }
                         continue;
                     }
                     let block = blocks.get_mut((record & !STATE_RECORD) as usize)?;
@@ -1385,6 +1531,7 @@ impl ServerMsg {
                     wheel_visuals,
                     telemetry,
                     blocks,
+                    cannon_visuals: cannon_visuals.into(),
                 }))
             }
             9 => {
@@ -1693,6 +1840,7 @@ mod tests {
             pilot_seat: Some([0, 1, 0]),
             grabbed_by: Some(0xAAAA_BBBB_CCCC_DDDD_1111_2222_3333_4444),
             propeller_angle: 1.75,
+            cannon_visuals: Default::default(),
             wheel_visuals: vec![WheelVisualState {
                 local: [1, 0, -2],
                 compression: 0.25,
@@ -1740,6 +1888,7 @@ mod tests {
             burner_heat: 5,
             propeller_angle: 2.25,
             grabbed_by: Some(0x5555_6666_7777_8888_9999_0000_1111_2222),
+            cannon_visuals: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry {
                 altitude: 65.75,
@@ -1753,10 +1902,32 @@ mod tests {
                 grounded: false,
             },
         };
-        assert_eq!(
-            ServerMsg::decode(&ServerMsg::PoseUpdate(upd.clone()).encode()),
-            Some(ServerMsg::PoseUpdate(upd))
-        );
+        let legacy = ServerMsg::PoseUpdate(upd.clone());
+        assert_eq!(ServerMsg::decode(&legacy.encode()), Some(legacy));
+        let mut update = upd;
+        let mut cannon = CannonVisual {
+            block_index: 4,
+            charge: 0.5,
+            state: CannonState::Charging,
+            barrel_timer: 3,
+            blocked_length: 0.6875,
+            item_timer: 7,
+            item_rotation: 837,
+            ammo: Some("minecraft:potato".into()),
+        };
+        update.cannon_visuals.push(cannon.clone());
+        let packet = ServerMsg::PoseUpdate(update.clone());
+        let mut bytes = packet.encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(packet));
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+        bytes.push(0);
+        assert!(ServerMsg::decode(&bytes).is_none());
+        update.cannon_visuals.push(cannon.clone());
+        assert!(ServerMsg::decode(&ServerMsg::PoseUpdate(update.clone()).encode()).is_none());
+        cannon.block_index = 5;
+        cannon.charge = f32::NAN;
+        update.cannon_visuals[1] = cannon;
+        assert!(ServerMsg::decode(&ServerMsg::PoseUpdate(update).encode()).is_none());
         assert_eq!(
             ServerMsg::decode(&ServerMsg::SetLocalGrab(9).encode()),
             Some(ServerMsg::SetLocalGrab(9))

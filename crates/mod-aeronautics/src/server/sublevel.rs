@@ -363,6 +363,13 @@ impl Batch {
         Ok(updates)
     }
 
+    /// Timer and inventory changes need a pose packet even when the hull is at rest.
+    pub(super) fn updates_cannon(&self, body: &RigidContraption) -> bool {
+        self.records
+            .iter()
+            .any(|(i, _)| body.blocks[*i].id == super::cannon::BLOCK)
+    }
+
     pub(super) fn apply(self, v: &mut ActiveVessel) -> bool {
         let mut geometry_changed = false;
         v.recoil.merge(self.recoil);

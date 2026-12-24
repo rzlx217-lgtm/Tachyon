@@ -20,7 +20,10 @@ mod transfer;
 mod ui;
 pub use attachment::attachment_boxes;
 use render::rotor_id;
-pub use render::{ACTIVE_ASSEMBLER, SMART_HINGE, rotor_models, smart_hinge};
+pub use render::{
+    ACTIVE_ASSEMBLER, CANNON_BARREL, CANNON_BELLOW, CANNON_COG, CannonAnimation, SMART_HINGE,
+    cannon_base_model, rotor_models, smart_hinge,
+};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -36,6 +39,7 @@ use mod_api::{
 };
 
 pub const ID: &str = "tachyon_aeronautics";
+const CANNON: &str = "aeronautics:mounted_potato_cannon";
 pub const VERSION: &str = "0.1.0";
 
 /// The bundled blocks are `simulated:<dye>_nameplate`.

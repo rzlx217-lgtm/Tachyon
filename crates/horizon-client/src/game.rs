@@ -2382,8 +2382,7 @@ impl Game<'_> {
                         .binary_search_by_key(&(index as u16), |r| r.index)
                         .ok()
                         .map(|i| vessel.drives[i]);
-                    if let Some(animation) =
-                        mod_aeronautics::cannon_animation(b, drive, partial as f32)
+                    if let Some(animation) = vessel.cannon_animation(index, drive, partial as f32)
                         && let Some(base_name) = mod_aeronautics::cannon_base_model(b)
                         && let Some(base) = catalog.standalone(base_name)
                         && let Some(barrel) = catalog.standalone(mod_aeronautics::CANNON_BARREL)
@@ -2398,7 +2397,7 @@ impl Game<'_> {
                             false,
                         )
                         .matrix_rows();
-                        let rotation = horizon_client::world_geometry::row_major(
+                        let rotation = horizon_client::world_geometry::row_major_3x4(
                             rows.as_flattened().try_into().unwrap(),
                         );
                         let around = |m| {
@@ -2407,10 +2406,13 @@ impl Game<'_> {
                                 * Mat4::from_translation(Vec3::splat(-0.5))
                         };
                         let state_pose = around(rotation);
-                        let part_pose = |m| block_mat * state_pose * m;
+                        let base_pose = block_mat * state_pose;
+                        let partial_pose =
+                            base_pose * around(Mat4::from_rotation_z(animation.roll));
+                        let part_pose = |m| partial_pose * m;
                         self.baked_model_vertices(
                             [base],
-                            part_pose(Mat4::IDENTITY),
+                            base_pose,
                             |_| light,
                             true,
                             |_| None,
@@ -2424,17 +2426,19 @@ impl Game<'_> {
                             |_| None,
                             out,
                         );
-                        self.baked_model_vertices(
-                            [bellow],
-                            part_pose(
-                                Mat4::from_rotation_z(std::f32::consts::PI)
-                                    * Mat4::from_translation(Vec3::Y * animation.bellow_offset),
-                            ),
-                            |_| light,
-                            true,
-                            |_| None,
-                            out,
-                        );
+                        for turn in [0., std::f32::consts::PI] {
+                            self.baked_model_vertices(
+                                [bellow],
+                                part_pose(
+                                    around(Mat4::from_rotation_z(turn))
+                                        * Mat4::from_translation(Vec3::Y * animation.bellow_offset),
+                                ),
+                                |_| light,
+                                true,
+                                |_| None,
+                                out,
+                            );
+                        }
                         self.baked_model_vertices(
                             [cog],
                             part_pose(around(Mat4::from_rotation_z(animation.cog_angle))),
@@ -2444,6 +2448,31 @@ impl Game<'_> {
                             out,
                         );
                         self.lit_entity(start..out.len());
+                        if let Some(id) = animation.ammo {
+                            let stack = horizon_client::items::ItemStack::new(id, 1);
+                            let state = self.resolve_item(
+                                &stack,
+                                horizon_assets::item_model::DisplayContext::Fixed,
+                                None,
+                                0,
+                            );
+                            let r = animation.item_rotation as f32;
+                            let rotation = glam::Quat::from_xyzw(
+                                (r * 0.4).sin(),
+                                (r * 1.4).cos(),
+                                (r * 3.).sin(),
+                                (r * 5.).cos(),
+                            )
+                            .normalize();
+                            let axis = Vec3::from_array(b.facing.unit().map(|n| n as f32));
+                            let pose = block_mat
+                                * Mat4::from_scale_rotation_translation(
+                                    Vec3::splat(0.35),
+                                    rotation,
+                                    Vec3::splat(0.5) + axis * animation.item_offset,
+                                );
+                            self.submit_item_world(&state, pose, light, out);
+                        }
                         continue;
                     }
                     let replacement = if b.block_id == "simulated:physics_assembler" {

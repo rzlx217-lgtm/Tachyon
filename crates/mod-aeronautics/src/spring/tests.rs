@@ -273,6 +273,7 @@ fn support_vessel() -> RenderVessel {
         burner_heat: 0,
         propeller_angle: 0.,
         wheel_visuals: vec![],
+        cannons: Default::default(),
         blocks: Arc::new(snap.blocks),
     }
 }

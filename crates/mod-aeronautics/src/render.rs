@@ -85,7 +85,11 @@ pub fn smart_hinge(block: &crate::net::RenderBlock, orientation: Quat) -> Option
     ))
 }
 
-const CANNON: &str = "aeronautics:mounted_potato_cannon";
+use crate::{
+    CANNON,
+    net::{CannonState, CannonVisual},
+};
+use std::sync::Arc;
 pub const CANNON_BARREL: &str = "aeronautics:block/mounted_potato_cannon/partials/barrel";
 pub const CANNON_BELLOW: &str = "aeronautics:block/mounted_potato_cannon/partials/bellow";
 pub const CANNON_COG: &str = "aeronautics:block/mounted_potato_cannon/partials/cog";
@@ -111,11 +115,7 @@ fn block_property<'a>(block: &'a crate::net::RenderBlock, name: &str) -> Option<
         })
 }
 
-/// The stripped static model that matches the cannon's state variant.
-pub fn cannon_base_model(block: &crate::net::RenderBlock) -> Option<&'static str> {
-    if block.block_id != CANNON {
-        return None;
-    }
+fn cannon_vertical(block: &crate::net::RenderBlock) -> Option<bool> {
     let facing = block_property(block, "facing").unwrap_or_else(|| block.facing.as_str());
     let along_first = block_property(block, "axis_along_first") == Some("true");
     let vertical = match facing {
@@ -124,6 +124,15 @@ pub fn cannon_base_model(block: &crate::net::RenderBlock) -> Option<&'static str
         "up" | "down" => false,
         _ => return None,
     };
+    Some(vertical)
+}
+
+/// The stripped static model that matches the cannon's state variant.
+pub fn cannon_base_model(block: &crate::net::RenderBlock) -> Option<&'static str> {
+    if block.block_id != CANNON {
+        return None;
+    }
+    let vertical = cannon_vertical(block)?;
     let powered = block_property(block, "powered") == Some("true");
     Some(match (vertical, powered) {
         (false, false) => CANNON_BASES[0],
@@ -133,33 +142,138 @@ pub fn cannon_base_model(block: &crate::net::RenderBlock) -> Option<&'static str
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CannonAnimation {
-    /// Local model-space barrel translation along the cannon's +Z axis.
-    pub barrel_offset: f32,
-    /// Local model-space bellow translation. With charge NBT unavailable to the
-    /// render snapshot, this keeps the vanilla empty-cannon position.
-    pub bellow_offset: f32,
-    /// Cog angle in radians, interpolated from the onboard kinetic reading.
-    pub cog_angle: f32,
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CannonCog {
+    angle: f32,
+    speed: f32,
+    step: f32,
+    last_timer: Option<u8>,
 }
 
-/// Available vessel snapshot state supports blocked-barrel and kinetic-cog
-/// motion. Charge and firing timers remain server-only for now.
-pub fn cannon_animation(
+impl CannonCog {
+    pub(crate) fn tick(&mut self, visual: &CannonVisual, rpm: f32) {
+        // MountedPotatoCannonBlockEntity.tick advances the cog before applying
+        // the firing kick. An unchanged packet must not kick it twice.
+        let target = 32. * (1. - (-rpm.abs() / 32.).exp()) * 0.3;
+        self.speed += (target - self.speed) * 0.3;
+        self.step = self.speed;
+        self.angle = (self.angle + self.step).rem_euclid(360.);
+        let timer = visual.barrel_timer;
+        if self.last_timer != Some(timer)
+            && ((visual.state == CannonState::Firing && timer > 0)
+                || (timer == 3 && self.last_timer == Some(2)))
+        {
+            self.speed = f32::from(timer) * 75.;
+        }
+        self.last_timer = Some(timer);
+    }
+}
+
+pub(crate) fn same_mounts(a: &[CannonVisual], b: &[CannonVisual]) -> bool {
+    a.iter()
+        .map(|c| c.block_index)
+        .eq(b.iter().map(|c| c.block_index))
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CannonFrame {
+    visuals: Arc<Vec<CannonVisual>>,
+    cogs: Arc<Vec<CannonCog>>,
+}
+
+impl CannonFrame {
+    pub(crate) fn new(visuals: &Arc<Vec<CannonVisual>>, cogs: &Arc<Vec<CannonCog>>) -> Self {
+        Self {
+            visuals: Arc::clone(visuals),
+            cogs: Arc::clone(cogs),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CannonAnimation<'a> {
+    pub barrel_offset: f32,
+    pub bellow_offset: f32,
+    pub cog_angle: f32,
+    pub roll: f32,
+    pub ammo: Option<&'a str>,
+    pub item_offset: f32,
+    pub item_rotation: i32,
+}
+
+impl solid::RenderVessel {
+    pub fn cannon_animation(
+        &self,
+        index: usize,
+        drive: Option<crate::net::DriveReading>,
+        partial: f32,
+    ) -> Option<CannonAnimation<'_>> {
+        let block = self.blocks.get(index)?;
+        if block.block_id != CANNON {
+            return None;
+        }
+        let visual = self
+            .cannons
+            .visuals
+            .binary_search_by_key(&(index as u16), |c| c.block_index)
+            .ok()
+            .map(|i| (&self.cannons.visuals[i], self.cannons.cogs[i]));
+        Some(cannon_animation(block, drive, partial, visual))
+    }
+}
+
+fn cannon_animation<'a>(
     block: &crate::net::RenderBlock,
     drive: Option<crate::net::DriveReading>,
     partial: f32,
-) -> Option<CannonAnimation> {
-    (block.block_id == CANNON).then(|| CannonAnimation {
-        barrel_offset: if block_property(block, "blocked") == Some("true") {
-            -0.5
-        } else {
-            0.0
-        },
+    visual: Option<(&'a CannonVisual, CannonCog)>,
+) -> CannonAnimation<'a> {
+    let blocked = block_property(block, "blocked") == Some("true");
+    let vertical = cannon_vertical(block).unwrap_or(false);
+    let mut result = CannonAnimation {
+        barrel_offset: if blocked { -0.5 } else { 0. },
         bellow_offset: -0.15,
-        cog_angle: drive.map_or(0.0, |reading| reading.rotation(partial)),
-    })
+        cog_angle: drive.map_or(0., |r| r.rotation(partial)),
+        roll: if vertical {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.
+        },
+        ammo: None,
+        item_offset: 0.,
+        item_rotation: 0,
+    };
+    let Some((v, cog)) = visual else {
+        return result;
+    };
+    let t = partial.clamp(0., 1.);
+    let barrel_time = f32::from(v.barrel_timer) - 1. + t;
+    if !blocked {
+        let x = f64::from((barrel_time - 0.5).max(0.));
+        result.barrel_offset = (-0.375 * x * (1. - x).exp()) as f32;
+        result.item_offset = 0.8 * (1. - (-0.25 * (f32::from(v.item_timer) + t)).exp());
+    } else if v.blocked_length > 0. {
+        result.barrel_offset = -0.5 * v.blocked_length;
+    }
+    let distance = match v.state {
+        CannonState::Firing => 0.25 + 0.75 * barrel_time,
+        CannonState::Charged => 0.,
+        CannonState::Charging => {
+            let step = v
+                .ammo
+                .as_deref()
+                .and_then(create_kinetics::rules::potato_cannon::type_for)
+                .map_or(0., |kind| {
+                    drive.map_or(0., |d| d.rpm.abs()) / (64. * kind.reload_ticks.max(1) as f32)
+                });
+            1. - (v.charge + step * t)
+        }
+    };
+    result.bellow_offset = -0.15 * distance.clamp(0., 1.);
+    result.cog_angle = (cog.angle - (1. - t) * cog.step).to_radians();
+    result.ammo = v.ammo.as_deref();
+    result.item_rotation = v.item_rotation;
+    result
 }
 
 const STANDALONE_MODELS: [&str; 7] = [
@@ -542,6 +656,10 @@ fn cannon_model_and_animation_follow_all_mount_axes_and_live_drive_state() {
                 "{facing:?} {along_first}"
             );
             assert_eq!(model.ends_with("_powered"), powered);
+            assert_eq!(
+                cannon_animation(&block, None, 0., None).roll.to_degrees(),
+                if vertical { 90. } else { 0. }
+            );
         }
     }
 
@@ -563,14 +681,37 @@ fn cannon_model_and_animation_follow_all_mount_axes_and_live_drive_state() {
         angle: 0.25,
         ..DriveReading::default()
     };
-    let open = cannon_animation(&make(false), Some(reading), 0.5).unwrap();
-    let blocked = cannon_animation(&make(true), Some(reading), 0.5).unwrap();
+    let open = cannon_animation(&make(false), Some(reading), 0.5, None);
+    let blocked = cannon_animation(&make(true), Some(reading), 0.5, None);
     assert_eq!(open.barrel_offset, 0.0);
     assert_eq!(blocked.barrel_offset, -0.5);
     assert_eq!(open.bellow_offset, -0.15);
     let expected_cog = 0.25 + 120.0 * 0.5 * std::f32::consts::TAU / 1200.0;
     assert!((open.cog_angle - expected_cog).abs() < 1e-6);
     assert_eq!(blocked.cog_angle, open.cog_angle);
+    let v = CannonVisual {
+        block_index: 0,
+        charge: 0.5,
+        barrel_timer: 100,
+        state: CannonState::Charging,
+        blocked_length: 0.6875,
+        item_timer: 4,
+        item_rotation: 37,
+        ammo: Some("minecraft:potato".into()),
+    };
+    let mut cog = CannonCog::default();
+    cog.tick(&v, -64.);
+    let drive = Some(DriveReading {
+        rpm: -64.,
+        ..Default::default()
+    });
+    let frame = cannon_animation(&make(false), drive, 0.5, Some((&v, cog)));
+    assert!((frame.bellow_offset + 0.07).abs() < 1e-6);
+    assert!((frame.item_offset - 0.540278).abs() < 1e-6);
+    assert!((frame.cog_angle.to_degrees() - 1.245117).abs() < 1e-5);
+    let stopped = cannon_animation(&make(true), drive, 0.5, Some((&v, cog)));
+    assert_eq!(stopped.item_offset, 0.);
+    assert_eq!(stopped.barrel_offset, -0.34375);
 }
 
 #[test]

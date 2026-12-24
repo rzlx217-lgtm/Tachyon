@@ -23,6 +23,7 @@ pub(crate) struct ClientVessel {
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
+    cogs: Arc<Vec<crate::render::CannonCog>>,
     name: Arc<str>,
     pub blocks: Arc<Vec<RenderBlock>>,
     pub prev_position: Vec3,
@@ -59,6 +60,7 @@ pub struct RenderVessel {
     pub burner_heat: u8,
     pub propeller_angle: f32,
     pub wheel_visuals: Vec<WheelVisualState>,
+    pub(crate) cannons: crate::render::CannonFrame,
     pub blocks: Arc<Vec<RenderBlock>>,
 }
 
@@ -118,6 +120,7 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
                 burner_heat: v.snapshot.burner_heat,
                 propeller_angle,
                 wheel_visuals,
+                cannons: crate::render::CannonFrame::new(&v.snapshot.cannon_visuals, &v.cogs),
                 blocks: Arc::clone(&v.blocks),
             }
         })
@@ -198,7 +201,8 @@ pub(crate) fn set_drives(id: u64, sequence: u64, readings: Vec<crate::net::Drive
 }
 
 pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
-    if !vec_finite_safe(&snap.position)
+    if !crate::net::cannons_match_blocks(&snap.cannon_visuals, &snap.blocks)
+        || !vec_finite_safe(&snap.position)
         || !vec_finite_safe(&snap.velocity)
         || !snap.orientation.iter().all(|v| v.is_finite())
         || !snap.angular_velocity.iter().all(|v| v.is_finite())
@@ -299,6 +303,18 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
             None,
         ),
     };
+    // Power and obstruction can replace the block state without replacing the cog.
+    let cogs = map
+        .get(&snap.id)
+        .filter(|old| {
+            crate::render::same_mounts(&old.snapshot.cannon_visuals, &snap.cannon_visuals)
+                && snap.cannon_visuals.iter().all(|c| {
+                    let i = usize::from(c.block_index);
+                    old.blocks.get(i).map(|b| b.local) == blocks.get(i).map(|b| b.local)
+                })
+        })
+        .map(|old| Arc::clone(&old.cogs))
+        .unwrap_or_else(|| Arc::new(vec![Default::default(); snap.cannon_visuals.len()]));
     let target_position = snap.position;
     let target_orientation = snap.orientation;
     let target_propeller_angle = snap.propeller_angle;
@@ -317,6 +333,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
         ClientVessel {
             drive_sequence,
             drives,
+            cogs,
             snapshot: snap,
             name,
             blocks,
@@ -372,6 +389,14 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
     v.snapshot.grabbed_by = upd.grabbed_by;
     v.snapshot.telemetry = upd.telemetry;
     v.snapshot.wheel_visuals = upd.wheel_visuals.clone();
+    if crate::net::cannons_match_blocks(&upd.cannon_visuals, &v.blocks)
+        && *v.snapshot.cannon_visuals != upd.cannon_visuals
+    {
+        if !crate::render::same_mounts(&v.snapshot.cannon_visuals, &upd.cannon_visuals) {
+            v.cogs = Arc::new(vec![Default::default(); upd.cannon_visuals.len()]);
+        }
+        v.snapshot.cannon_visuals = upd.cannon_visuals.into();
+    }
 
     v.target_position = upd.position;
     v.target_orientation = upd.orientation;
@@ -397,6 +422,16 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
 pub fn client_tick() {
     let mut map = vessels();
     for v in map.values_mut() {
+        for (cog, cannon) in Arc::make_mut(&mut v.cogs)
+            .iter_mut()
+            .zip(v.snapshot.cannon_visuals.iter())
+        {
+            let rpm = v
+                .drives
+                .binary_search_by_key(&cannon.block_index, |r| r.index)
+                .map_or(0., |i| v.drives[i].rpm);
+            cog.tick(cannon, rpm);
+        }
         for r in Arc::make_mut(&mut v.drives) {
             r.angle =
                 (r.angle + r.rpm * std::f32::consts::TAU / 1200.).rem_euclid(std::f32::consts::TAU);
@@ -982,6 +1017,7 @@ mod tests {
             pilot_seat: None,
             grabbed_by: None,
             propeller_angle: 0.0,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1058,6 +1094,7 @@ mod tests {
             pilot_seat: None,
             grabbed_by: None,
             propeller_angle: 0.0,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1084,6 +1121,7 @@ mod tests {
             burner_heat: 10,
             propeller_angle: 1.25,
             grabbed_by: Some(42),
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry {
                 altitude: 66.5,
@@ -1108,6 +1146,7 @@ mod tests {
             burner_heat: 0,
             propeller_angle: 0.0,
             grabbed_by: None,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
         });
@@ -1139,6 +1178,7 @@ mod tests {
             pilot_seat: None,
             grabbed_by: None,
             propeller_angle: 0.0,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1163,6 +1203,7 @@ mod tests {
             burner_heat: 0,
             propeller_angle: 0.0,
             grabbed_by: None,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
         });
@@ -1199,6 +1240,7 @@ mod tests {
             pilot_seat: None,
             grabbed_by: None,
             propeller_angle: 0.0,
+            cannon_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: Vec::new(),
@@ -1216,6 +1258,7 @@ mod tests {
                 burner_heat: 0,
                 propeller_angle: 0.0,
                 grabbed_by: None,
+                cannon_visuals: Default::default(),
                 wheel_visuals: Vec::new(),
                 telemetry: StepTelemetry::default(),
             });

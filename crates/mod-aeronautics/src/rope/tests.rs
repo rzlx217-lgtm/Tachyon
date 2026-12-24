@@ -159,6 +159,7 @@ fn recessed_eye_rotates_around_the_vessel_center_and_waits_for_its_pose() {
         burner_heat: 0,
         propeller_angle: 0.,
         wheel_visuals: vec![],
+        cannons: Default::default(),
         blocks: Arc::default(),
     }];
     let [eye, pin] = connector.sockets(&vessels).unwrap();
@@ -196,6 +197,7 @@ fn selected_holder_must_still_match_the_vessel_block_and_its_orientation() {
         burner_heat: 0,
         propeller_angle: 0.,
         wheel_visuals: vec![],
+        cannons: Default::default(),
         blocks: Arc::new(snap.blocks),
     }];
     assert!(selected.present(&Host, &vessels));

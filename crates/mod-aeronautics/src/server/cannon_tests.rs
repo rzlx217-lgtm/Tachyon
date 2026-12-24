@@ -114,9 +114,19 @@ fn world_loading_keeps_the_held_stack_on_refusal_and_accepts_only_sixteen() {
     assert!(!cannon::interact_world(&mut w, 8, level, HEAD));
     assert_eq!(w.held.as_ref().unwrap().count(), 20);
     assert!(w.contents[&HEAD].is_empty());
+    assert!(w.random.is_none());
     w.refuse_ammo = false;
     assert!(cannon::interact_world(&mut w, 8, level, HEAD));
     assert_eq!(w.held.as_ref().unwrap().count(), 4);
+    // java.util.Random(42).nextInt(10000)
+    assert_eq!(
+        w.contents[&HEAD].get(&"ItemRotationID".into()),
+        Some(&Tag::Int(1130))
+    );
+    assert_eq!(
+        w.contents[&HEAD].get(&"ItemTimer".into()),
+        Some(&Tag::Int(0))
+    );
     assert_eq!(
         w.contents[&HEAD].get(&"inventory".into()),
         loaded("minecraft:potato", 16).get(&"inventory".into())
@@ -161,6 +171,8 @@ fn pulse_survives_reload_and_the_tilted_ship_receives_off_center_recoil() {
     let mut expected = loaded("minecraft:potato", 1);
     expected.insert("State".into(), Tag::String("CHARGING".into()));
     expected.insert("ChargeTimer".into(), Tag::Float(0));
+    expected.insert("BarrelTimer".into(), Tag::Int(3));
+    expected.insert("ItemTimer".into(), Tag::Int(0));
     assert_eq!(cargo(&v).data().unwrap().unwrap(), expected);
     let drive = v.take_drive(None);
     assert!(v_len(v_sub(drive.impulse_linear, v_scale(axis, -0.1))) < 1e-8);
@@ -184,12 +196,79 @@ fn pulse_survives_reload_and_the_tilted_ship_receives_off_center_recoil() {
 }
 
 #[test]
+fn mounted_cannon_snapshot_and_updates_animate_the_last_shot_without_replacing_the_hull() {
+    use crate::{net::CannonState, solid};
+    let _server = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _client = solid::SOLID_TEST_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    solid::clear();
+    let (mut w, mut v) = assemble(loaded("minecraft:potato", 1), false);
+    run(&mut w, &mut v, 15);
+    let snapshot = ServerMsg::Snapshot(v.snapshot(None));
+    let ServerMsg::Snapshot(snap) = ServerMsg::decode(&snapshot.encode()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(snap.cannon_visuals.len(), 1);
+    let index = usize::from(snap.cannon_visuals[0].block_index);
+    assert_eq!(snap.blocks[index].block_id, cannon::BLOCK);
+    assert_eq!(snap.cannon_visuals[0].state, CannonState::Charged);
+    solid::apply_snapshot(snap);
+    let initial = solid::render_vessels(DIM, 0.).remove(0);
+    let full = initial.cannon_animation(index, None, 0.).unwrap();
+    assert_eq!(full.ammo, Some("minecraft:potato"));
+    assert_eq!(full.bellow_offset, 0.);
+    for t in 0..=4 {
+        let changes = sublevel::Batch::capture(&v)
+            .tick(&mut w, &mut v.body)
+            .unwrap();
+        assert!(changes.updates_cannon(&v.body));
+        assert!(!changes.apply(&mut v));
+        let pose = ServerMsg::PoseUpdate(v.pose_update(None));
+        let ServerMsg::PoseUpdate(update) = ServerMsg::decode(&pose.encode()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(update.cannon_visuals[0].barrel_timer, t);
+        solid::apply_pose_update(update);
+        solid::client_tick();
+        let frame = solid::render_vessels(DIM, 0.5).remove(0);
+        assert!(std::sync::Arc::ptr_eq(&initial.blocks, &frame.blocks));
+        let animation = frame.cannon_animation(index, None, 0.5).unwrap();
+        assert_eq!(animation.ammo.is_some(), t < 3);
+        if t == 2 {
+            assert!((animation.barrel_offset + 0.375).abs() < 1e-6);
+        }
+        if t == 4 {
+            assert!((animation.barrel_offset + 0.1522522).abs() < 1e-5);
+            assert_eq!(animation.bellow_offset, -0.15);
+        }
+    }
+    assert_eq!(w.shots.len(), 1);
+    run(&mut w, &mut v, 100);
+    let rest = v.pose_update(None);
+    assert_eq!(rest.cannon_visuals[0].barrel_timer, 100);
+    assert_eq!(rest.cannon_visuals[0].item_timer, 20);
+    assert!(
+        !sublevel::Batch::capture(&v)
+            .tick(&mut w, &mut v.body)
+            .unwrap()
+            .updates_cannon(&v.body)
+    );
+    solid::clear();
+}
+
+#[test]
 fn a_captured_block_prevents_the_trigger_from_latching() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, mut v) = assemble(loaded("minecraft:potato", 1), true);
     run(&mut w, &mut v, 22);
     assert!(w.shots.is_empty());
     assert!(cargo(&v).state.contains("blocked=true"));
+    let visual = v.snapshot(None);
+    let cannon = &visual.cannon_visuals[0];
+    assert!((cannon.blocked_length - 1.1875).abs() < 1e-6);
+    let packet = ServerMsg::Snapshot(visual);
+    assert_eq!(ServerMsg::decode(&packet.encode()), Some(packet));
     let saved = cargo(&v).data().unwrap().unwrap();
     assert_eq!(
         saved.get(&"State".into()),
@@ -208,6 +287,11 @@ fn world_cannon_retracts_for_mangrove_and_uses_the_create_impact_listener_once()
     w.blocks.extend([(HEAD, state(77)), (FRONT, state(1))]);
     let mut data = loaded("minecraft:potato", 1);
     data.insert("State".into(), Tag::String("CHARGED".into()));
+    assert!(cannon::tick_world(&mut w, HEAD, &mut data));
+    assert_eq!(
+        data.get(&"BlockedLength".into()),
+        Some(&Tag::Float(0.6875_f32.to_bits()))
+    );
     assert!(!cannon::tick_world(&mut w, HEAD, &mut data));
     assert_eq!(w.blocks[&HEAD], state(80));
     w.blocks.insert(FRONT, state(81));
