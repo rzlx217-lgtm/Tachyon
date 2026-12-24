@@ -7,6 +7,26 @@ Versi lain tetap memakai jalur impor generik Tachyon.
 
 ## Mencoba di Windows
 
+### ZIP pengujian dari GitHub Actions
+
+Ekstrak `TachyonKitchen.zip` ke folder baru. Paket hanya berisi EXE Windows x64,
+skrip uji, dokumentasi dan lisensi. Siapkan Python 3.11+, JAR dengan hash di
+atas dan sumber daya Tachyon 26.3 milik sendiri. Ganti kedua lokasi contoh
+berikut dengan lokasi lokal. Folder sumber daya memuat `horizon-resources.json`.
+
+```powershell
+python smoke.py "C:\Mods\fd.jar" "C:\Tachyon\resources"
+python smoke.py "C:\Mods\fd.jar" "C:\Tachyon\resources" --play
+```
+
+Perintah pertama memeriksa impor dan pemuatan dunia tanpa membuka jendela.
+Perintah kedua membuka dunia kreatif Kitchen. Setiap pemanggilan membuat
+profil sementara baru dan mencetak lokasinya. Simpan log dari profil itu bila
+melaporkan masalah. Untuk mulai memasak, ambil kompor dan panci dengan
+`/give @s farmersdelight:stove` dan `/give @s farmersdelight:cooking_pot`.
+
+### Profil pengembangan Pantry
+
 Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Di folder uji, jalankan
 `Play-Kitchen.cmd` untuk membuka dunia kreatif Pantry dari profil `lab`.

@@ -2,12 +2,48 @@ name: Farmer’s Delight for Tachyon Windows
 on:
   push:
     branches: [port/farmers-delight-1.3.4]
-    paths-ignore: ['docs/**']
+    paths: ['**', '!docs/**', 'docs/tachyon/farmers-delight.md']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: farmers-delight-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
+  source:
+    if: github.ref == 'refs/heads/port/farmers-delight-1.3.4'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.source.outputs.run }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Packaging-only pushes can use the tested binary from the direct parent.
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- . ':!.github/workflows/farmers-delight-build.yml' \
+              ':!docs/tachyon/farmers-delight.md' ':!tools/farmersdelight/smoke.py'; then
+            exit 0
+          fi
+          parent=$(git rev-parse HEAD^)
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run=$(gh api "$api/workflows/farmers-delight-build.yml/runs?head_sha=$parent&event=push&status=success" \
+            --jq '.workflow_runs | map(select(.head_branch == "port/farmers-delight-1.3.4"))[0].id // empty')
+          if [[ -n "$run" ]] && gh api "$api/runs/$run/artifacts" \
+              --jq '.artifacts[] | select(.name == "TachyonKitchen" and .expired == false) | .id' | grep -q .; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "sha=$parent" >> "$GITHUB_OUTPUT"
+          fi
   kitchen:
+    needs: source
+    if: '!needs.source.outputs.run'
     runs-on: windows-latest
     timeout-minutes: 110
     env:
@@ -36,6 +72,8 @@ jobs:
       - name: Run kitchen tests
         run: cargo test -j 1 --locked -p mod-farmers-delight --lib --profile fast
   pot-menu:
+    needs: source
+    if: '!needs.source.outputs.run'
     runs-on: windows-latest
     timeout-minutes: 110
     env:
@@ -53,3 +91,64 @@ jobs:
           cache-on-failure: true
       - name: Test cooking pot transfers and crafting remainders
         run: cargo test -j 1 --locked -p horizon-client-lib --lib cooking_pot_ -- --test-threads=1
+  draft:
+    needs: [source, kitchen, pot-menu]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/port/farmers-delight-1.3.4' &&
+      needs.source.result == 'success' &&
+      (needs.source.outputs.run != '' ||
+      (needs.kitchen.result == 'success' && needs.pot-menu.result == 'success'))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      BUILD_RUN: ${{ needs.source.outputs.run || github.run_id }}
+      BUILD_SHA: ${{ needs.source.outputs.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: TachyonKitchen
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+          path: binary
+      - name: Package only the executable, instructions, smoke test and notices
+        run: |
+          test -s binary/Tachyon.exe
+          zip -j TachyonKitchen.zip binary/Tachyon.exe docs/tachyon/farmers-delight.md \
+            tools/farmersdelight/smoke.py LICENSE LICENSES/{FarmersDelight,GPL-3.0,MIT}.txt THIRD_PARTY_NOTICES.md
+          unzip -t TachyonKitchen.zip
+          sha256sum TachyonKitchen.zip > SHA256SUMS.txt
+      - name: Create a draft prerelease for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="fd-1.3.4-test-${GITHUB_SHA:0:12}"
+          # A dispatch and a push can queue the same revision. Never publish or replace a release.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | [.draft, .prerelease, (.assets | length)] | @csv")
+          if [[ -n "$existing" ]]; then
+            [[ "$existing" == "true,true,2" ]] || exit 1
+            echo "Draft $tag already exists."
+            exit 0
+          fi
+          cat > notes.md <<EOF
+          **Build uji Windows x64** · profil fast · [EXE dan uji Rust]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN) dari $BUILD_SHA.
+
+          ## Perubahan untuk penguji
+          - Panci menyimpan isi, wadah saji dan nama khusus saat dipanen atau disalin dengan Pick Block.
+          - Buku resep mencakup 28 masakan. Shift+klik memindahkan bahan dan wadah ke slot masing-masing.
+          - Uji juga wajan di tangan, minuman dan sinkronisasi panci lewat LAN. Lihat farmers-delight.md untuk batas cakupan.
+
+          ## Cara menguji
+          1. Periksa SHA-256 ZIP dengan SHA256SUMS.txt lalu ekstrak. Siapkan Python 3.11+, JAR NeoForge Farmer's Delight 1.21.1-1.3.4 dan folder resources Tachyon 26.3 milik sendiri. JAR dan aset game tidak disertakan.
+          2. Dari folder ekstraksi jalankan \`python smoke.py "C:\Mods\fd.jar" "C:\Tachyon\resources"\` dengan lokasi berkas Anda. Tunggu PASS. Skrip memakai profil sementara dan menampilkan lokasi log.
+          3. Tambahkan \`--play\` untuk dunia kreatif baru. Gunakan \`/give @s farmersdelight:cooking_pot\` dan \`/give @s farmersdelight:stove\`. Letakkan panci di atas kompor menyala, masak beras dan masukkan mangkuk. Periksa apakah nasi bisa diambil dan isi tetap benar setelah memuat ulang.
+          4. Saat melaporkan masalah sertakan revisi $GITHUB_SHA, langkah, hasil yang diharapkan dan hasil aktual. Jangan unggah JAR atau aset game.
+          EOF
+          gh release create "$tag" TachyonKitchen.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "Farmer's Delight 1.3.4 Test Draft — Windows x64 · ${GITHUB_SHA:0:12}" --notes-file notes.md
