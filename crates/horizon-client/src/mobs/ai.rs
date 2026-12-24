@@ -7612,6 +7612,7 @@ mod hidden_speed_causal_tests {
                 let h = crate::effects::EffectInstance {
                     id: "h202:cancel",
                     registry_index: Some(0),
+                    cures: None,
                     client_blend: (false, false),
                     duration: 200,
                     amplifier: 0,

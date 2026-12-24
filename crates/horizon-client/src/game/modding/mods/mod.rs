@@ -1334,13 +1334,17 @@ fn register_mob_effects(mods: &[horizon_client::mod_content::ContentMod]) {
         return;
     }
     let ids: Vec<String> = effects.iter().map(|e| e.id.clone()).collect();
-    let set = brewing::register_mod_effects(effects.into_iter().map(|e| {
+    let set = brewing::register_mod_effects_with_cures(effects.into_iter().map(|e| {
         let category = match e.category {
             EffectCategory::Beneficial => Category::Beneficial,
             EffectCategory::Harmful => Category::Harmful,
             EffectCategory::Neutral => Category::Neutral,
         };
-        (e.id.clone(), e.color, category, e.sort_order)
+        let milk = e
+            .cures
+            .as_ref()
+            .is_none_or(|cures| cures.iter().any(|c| c == "milk"));
+        (e.id.clone(), e.color, category, e.sort_order, milk)
     }));
     if !set
         && brewing::mod_effects()

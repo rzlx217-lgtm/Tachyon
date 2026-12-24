@@ -21,11 +21,33 @@ pub struct EffectInstance {
     /// `MobEffectInstance.showIcon`: whether the HUD and inventory list it.
     pub show_icon: bool,
     pub hidden: Option<Box<EffectInstance>>,
+    /// Instance override. An empty list explicitly opts out of all cures.
+    pub cures: Option<std::sync::Arc<[String]>>,
     /// Previous and current client blend factors for effects with no blend
     /// duration. Darkness and nausea use their existing longer fades instead.
     pub client_blend: (bool, bool),
 }
+pub fn read_cures(tag: &horizon_core::nbt::Tag) -> Option<std::sync::Arc<[String]>> {
+    let horizon_core::nbt::Tag::List(cures) = tag.get("neoforge:cures")? else {
+        return None;
+    };
+    Some(
+        cures
+            .iter()
+            .filter_map(|c| horizon_client_core::nbt_value::text(Some(c)))
+            .collect(),
+    )
+}
 impl EffectInstance {
+    /// Filter before drawing a random effect. Hot cocoa also requires HARMFUL.
+    pub fn milk_cure_target(&self, harmful_only: bool) -> Option<usize> {
+        let def = potions::effect_by_index(self.registry_index?)?;
+        let milk = self
+            .cures
+            .as_ref()
+            .map_or(def.milk_curable, |cures| cures.iter().any(|c| c == "milk"));
+        (milk && (!harmful_only || def.category == potions::Category::Harmful)).then_some(def.index)
+    }
     pub fn new(id: &'static str, duration: i32, amplifier: i32) -> Self {
         Self::resolved(
             id,
@@ -53,6 +75,7 @@ impl EffectInstance {
             visible: true,
             show_icon: true,
             hidden: None,
+            cures: None,
             client_blend: (false, false),
         }
     }
@@ -121,6 +144,8 @@ impl EffectInstance {
             self.show_icon = take.show_icon;
             changed = true;
         }
+        // NeoForge keeps the active instance's cures on update. Only a
+        // hidden effect taking over (setDetailsFrom) replaces them.
         changed
     }
     /// `MobEffectInstance.tickClient`: a client counts its effects down
@@ -151,6 +176,7 @@ impl EffectInstance {
             self.ambient = h.ambient;
             self.visible = h.visible;
             self.show_icon = h.show_icon;
+            self.cures = h.cures;
             self.hidden = h.hidden;
         }
     }
@@ -325,6 +351,7 @@ pub struct SavedEffect {
     /// `hidden_effect`: the weaker, longer instance of the same effect that
     /// comes back when this one ends.
     pub hidden: Option<Box<SavedEffect>>,
+    pub cures: Option<std::sync::Arc<[String]>>,
 }
 impl SavedEffect {
     /// Ambient off, particles and icon shown, nothing hidden: the codec's
@@ -337,6 +364,7 @@ impl SavedEffect {
             ambient: false,
             particles: true,
             icon: true,
+            cures: None,
             hidden: None,
         }
     }
@@ -348,6 +376,7 @@ impl SavedEffect {
             ambient: e.ambient,
             particles: e.visible,
             icon: e.show_icon,
+            cures: e.cures.clone(),
             hidden: e.hidden.as_deref().map(|h| Box::new(Self::of(h))),
         }
     }
@@ -358,6 +387,7 @@ impl SavedEffect {
         e.ambient = self.ambient;
         e.visible = self.particles;
         e.show_icon = self.icon;
+        e.cures = self.cures.clone();
         e.hidden = self.hidden.as_deref().map(|h| Box::new(h.instance(id)));
         e
     }
@@ -536,18 +566,30 @@ impl PlayerEffects {
         effects: &[(&'static str, i32, i32)],
         scale: f32,
     ) -> (Vec<EffectInstance>, Vec<EffectAction>) {
+        Self::contents_instances(
+            effects.iter().map(|(id, duration, amp)| {
+                let id = potions::effect(id).map_or("speed", |e| e.id);
+                EffectInstance::new(id, *duration, *amp)
+            }),
+            scale,
+        )
+    }
+    /// Keep custom flags and cures when scaling a potion's effects.
+    pub fn contents_instances(
+        effects: impl IntoIterator<Item = EffectInstance>,
+        scale: f32,
+    ) -> (Vec<EffectInstance>, Vec<EffectAction>) {
         let mut lasting = Vec::new();
         let mut now = Vec::new();
-        for (id, duration, amp) in effects {
-            let id = potions::effect(id).map_or("speed", |e| e.id);
-            if potions::effect(id).is_some_and(|e| e.instant) {
-                now.extend(instant(id, *amp, 1.0));
+        for mut e in effects {
+            if e.registry_index
+                .and_then(potions::effect_by_index)
+                .is_some_and(|d| d.instant)
+            {
+                now.extend(instant(e.id, e.amplifier, 1.0));
             } else {
-                lasting.push(EffectInstance::new(
-                    id,
-                    scaled_duration(*duration, scale),
-                    *amp,
-                ));
+                e.duration = scaled_duration(e.duration, scale);
+                lasting.push(e);
             }
         }
         (lasting, now)
@@ -764,6 +806,21 @@ mod tests {
         assert_eq!(PlayerEffects::flags(loaded.get("speed").unwrap()), 2);
     }
     #[test]
+    fn milk_and_cocoa_select_only_curable_instances() {
+        let mut poison = EffectInstance::new("poison", 120, 0);
+        let speed = EffectInstance::new("speed", 120, 0);
+        assert_eq!(speed.milk_cure_target(true), None);
+        assert_eq!(speed.milk_cure_target(false), speed.registry_index);
+        assert_eq!(poison.milk_cure_target(true), poison.registry_index);
+        for cures in [vec![], vec!["honey".to_owned()]] {
+            poison.cures = Some(cures.into());
+            assert_eq!(poison.milk_cure_target(true), None);
+            assert_eq!(poison.milk_cure_target(false), None);
+        }
+        poison.cures = Some(["honey".to_owned(), "milk".to_owned()].into());
+        assert_eq!(poison.milk_cure_target(true), poison.registry_index);
+    }
+    #[test]
     fn adding_counts_a_change_only_when_the_effect_changed() {
         let mut fx = PlayerEffects::default();
         fx.add(EffectInstance::new("speed", 100, 0));
@@ -820,12 +877,17 @@ mod tests {
     /// The only test here that registers mod effects (once per process).
     #[test]
     fn a_mod_effect_saves_under_its_namespace() {
-        potions::register_mod_effects([(
+        potions::register_mod_effects_with_cures([(
             "ruby:glow".to_owned(),
             0xFF0000,
             potions::Category::Neutral,
             None,
+            false,
         )]);
+        let mut glow = EffectInstance::new("ruby:glow", 100, 0);
+        assert_eq!(glow.milk_cure_target(false), None);
+        glow.cures = Some(["milk".to_owned()].into());
+        assert_eq!(glow.milk_cure_target(false), glow.registry_index);
         let mut fx = PlayerEffects::default();
         fx.add(EffectInstance::new(
             potions::effect("ruby:glow").unwrap().id,

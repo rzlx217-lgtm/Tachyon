@@ -707,6 +707,9 @@ pub struct MobEffect {
     /// compares the colour, which it is when absent.
     #[serde(default)]
     pub sort_order: Option<i32>,
+    /// NeoForge cure names. Absent uses the standard cures, empty allows none.
+    #[serde(default, rename = "neoforge:cures")]
+    pub cures: Option<Vec<String>>,
 }
 
 /// Vanilla's `DyeColor` names, by id.

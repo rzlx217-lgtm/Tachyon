@@ -131,16 +131,7 @@ impl Game<'_> {
                         .effects
                         .list
                         .iter()
-                        .filter_map(|effect| {
-                            if cocoa
-                                && !horizon_client::brewing::effect(effect.id).is_some_and(|def| {
-                                    def.category == horizon_client::brewing::Category::Harmful
-                                })
-                            {
-                                return None;
-                            }
-                            effect.registry_index
-                        })
+                        .filter_map(|effect| effect.milk_cure_target(cocoa))
                         .collect();
                     if !choices.is_empty() {
                         let i = self

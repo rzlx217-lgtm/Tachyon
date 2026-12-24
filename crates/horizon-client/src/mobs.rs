@@ -4506,6 +4506,7 @@ impl Mob {
                 ambient: false,
                 visible: true,
                 show_icon: stored.show_icon,
+                cures: None,
                 client_blend: (false, false),
                 hidden: None,
             };

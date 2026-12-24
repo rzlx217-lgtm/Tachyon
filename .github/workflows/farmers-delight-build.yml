@@ -89,8 +89,10 @@ jobs:
         with:
           key: fd-menu
           cache-on-failure: true
-      - name: Test cooking pot transfers and crafting remainders
-        run: cargo test -j 1 --locked -p horizon-client-lib --lib cooking_pot_ -- --test-threads=1
+      - name: Test cooking pot transfers, crafting remainders and saved cures
+        run: cargo test -j 1 --locked -p horizon-client-lib --lib -- cooking_pot_ milk_cures_survive --test-threads=1
+      - name: Test milk, cocoa and potion effect updates
+        run: cargo test -j 1 --locked -p horizon-client-render --lib -- effects::tests::milk_and_cocoa effects::tests::a_mod_effect_saves brewing::tests::custom_effect_cures --test-threads=1
   draft:
     needs: [source, kitchen, pot-menu]
     if: >-

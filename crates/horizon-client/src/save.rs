@@ -5142,6 +5142,7 @@ fn read_effect_details(e: &Tag, id: &str) -> crate::effects::SavedEffect {
         particles,
         // Details.CODEC: `show_icon` defaults to `show_particles`.
         icon: get("show_icon").map_or(particles, |v| v != 0),
+        cures: crate::effects::read_cures(e),
         hidden: e
             .get("hidden_effect")
             .map(|h| Box::new(read_effect_details(h, id))),
@@ -5167,6 +5168,12 @@ fn effect_details(e: &crate::effects::SavedEffect) -> Vec<(&'static str, Tag)> {
         details.push(("show_particles", Tag::Byte(0)));
     }
     details.push(("show_icon", Tag::Byte(i8::from(e.icon))));
+    if let Some(cures) = &e.cures {
+        details.push((
+            "neoforge:cures",
+            Tag::List(cures.iter().map(|c| string(c)).collect()),
+        ));
+    }
     if let Some(hidden) = &e.hidden {
         details.push(("hidden_effect", Tag::compound(effect_details(hidden))));
     }
@@ -8675,6 +8682,33 @@ mod tests {
             icon,
             ..crate::effects::SavedEffect::new(id, duration, amplifier)
         }
+    }
+
+    #[test]
+    fn milk_cures_survive_saving_and_unhiding() {
+        use crate::effects::PlayerEffects;
+        let tag = Tag::compound([
+            ("duration", Tag::Int(1)),
+            ("amplifier", Tag::Byte(1)),
+            ("neoforge:cures", Tag::List(vec![])),
+            (
+                "hidden_effect",
+                Tag::compound([
+                    ("duration", Tag::Int(100)),
+                    (
+                        "neoforge:cures",
+                        Tag::List(vec![string("milk"), string("honey")]),
+                    ),
+                ]),
+            ),
+        ]);
+        let saved = read_effect_details(&tag, "minecraft:poison");
+        let written = Tag::compound(effect_details(&saved));
+        let mut fx = PlayerEffects::from_saved(&[read_effect_details(&written, &saved.id)]);
+        assert_eq!(fx.list[0].milk_cure_target(false), None);
+        fx.tick();
+        assert!(fx.list[0].milk_cure_target(true).is_some());
+        assert_eq!(fx.saved()[0].cures.as_deref().unwrap(), ["milk", "honey"]);
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub struct EffectDef {
     pub color: u32,
     pub category: Category,
     pub instant: bool,
+    /// Whether a new instance includes NeoForge's EffectCures.MILK.
+    pub milk_curable: bool,
     /// `IMobEffectExtension.getSortOrder`: where the effect sits in the HUD and inventory
     /// lists. The colour, unless a content mod declared an order.
     pub sort_order: i32,
@@ -49,6 +51,7 @@ const fn fx(index: usize, id: &'static str, color: u32, category: Category) -> E
         color,
         category,
         instant: false,
+        milk_curable: true,
         sort_order: color as i32,
     }
 }
@@ -114,13 +117,23 @@ static MOD_EFFECTS: OnceLock<Vec<EffectDef>> = OnceLock::new();
 pub fn register_mod_effects(
     effects: impl IntoIterator<Item = (String, u32, Category, Option<i32>)>,
 ) -> bool {
+    register_mod_effects_with_cures(
+        effects
+            .into_iter()
+            .map(|(id, color, category, order)| (id, color, category, order, true)),
+    )
+}
+/// Register mod effects that may override the default milk cure.
+pub fn register_mod_effects_with_cures(
+    effects: impl IntoIterator<Item = (String, u32, Category, Option<i32>, bool)>,
+) -> bool {
     if MOD_EFFECTS.get().is_some() {
         return false;
     }
     let defs: Vec<EffectDef> = effects
         .into_iter()
         .enumerate()
-        .map(|(index, (id, color, category, sort_order))| {
+        .map(|(index, (id, color, category, sort_order, milk_curable))| {
             debug_assert!(id.contains(':'), "{id} has no namespace");
             let def = fx(
                 EFFECTS.len() + index,
@@ -129,6 +142,7 @@ pub fn register_mod_effects(
                 category,
             );
             EffectDef {
+                milk_curable,
                 sort_order: sort_order.unwrap_or(def.sort_order),
                 ..def
             }

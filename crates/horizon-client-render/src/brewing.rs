@@ -14,7 +14,7 @@ use std::{collections::HashSet, path::Path};
 pub use horizon_client_core::potions::{
     BASE_POTION_COLOR, Category, EFFECTS, EffectDef, POTIONS, PotionDef, all_effects,
     description_id, effect, is_mod_effect, mod_effects, namespaced, potion, potion_color,
-    register_mod_effects, set_pack_colors,
+    register_mod_effects, register_mod_effects_with_cures, set_pack_colors,
 };
 /// `MobEffectUtil.formatDuration` at 20 TPS.
 pub fn format_duration(ticks: i32) -> String {
@@ -110,6 +110,8 @@ pub fn contents_instances(stack: &ItemStack) -> Vec<crate::effects::EffectInstan
             );
             instance.ambient = number(e.get("ambient")).unwrap_or(0) != 0;
             instance.visible = number(e.get("show_particles")) != Some(0);
+            instance.show_icon = number(e.get("show_icon")).map_or(instance.visible, |v| v != 0);
+            instance.cures = crate::effects::read_cures(e);
             effects.push(instance);
         }
     }
@@ -983,6 +985,39 @@ mod tests {
         assert_eq!(lines[0].0, "resistance (∞)");
         let lines = effect_lines([("minecraft:resistance", 15, 0)], 1.0, &translate);
         assert_eq!(lines[0].0, "resistance");
+    }
+    /// NeoForge effect cure lists replace defaults and travel with merged effects.
+    #[test]
+    fn custom_effect_cures_override_defaults_and_survive_updates() {
+        use horizon_core::nbt::Tag;
+        let custom = |cures: Vec<&str>| {
+            Tag::compound([
+                ("id", Tag::String("minecraft:poison".into())),
+                ("duration", Tag::Int(200)),
+                (
+                    "neoforge:cures",
+                    Tag::List(cures.into_iter().map(|c| Tag::String(c.into())).collect()),
+                ),
+            ])
+        };
+        let mut stack = ItemStack::new("minecraft:potion", 1);
+        stack.data_mut().potion_extra.push((
+            "custom_effects".into(),
+            Tag::List(vec![custom(vec!["honey"])]),
+        ));
+        use crate::effects::{EffectInstance, PlayerEffects};
+        let (mut lasting, _) = PlayerEffects::contents_instances(contents_instances(&stack), 0.5);
+        let mut active = lasting.remove(0);
+        assert_eq!(active.duration, 100);
+        assert_eq!(active.milk_cure_target(false), None);
+        assert!(active.update(&EffectInstance::new("poison", 200, 0)));
+        assert!(!active.update(&EffectInstance::new("poison", 50, 0)));
+        assert!(active.update(&EffectInstance::new("poison", 20, 1)));
+        assert_eq!(active.cures.as_deref().unwrap(), ["honey"]);
+        assert_eq!(active.milk_cure_target(true), None);
+        let mut ordinary = EffectInstance::new("poison", 100, 0);
+        assert!(ordinary.update(&active));
+        assert_eq!(ordinary.milk_cure_target(false), ordinary.registry_index);
     }
     /// `PotionContents.addPotionTooltip` lists `getAllEffects`: the potion's
     /// effects, then the custom ones, and a potion with only custom effects

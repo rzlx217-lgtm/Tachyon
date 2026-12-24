@@ -976,8 +976,8 @@ impl Game<'_> {
         }
         // PotionContents.onConsume: the potion's and the custom effects, at the
         // stack's POTION_DURATION_SCALE.
-        let (lasting, now) = PlayerEffects::contents_effects(
-            &brewing::contents_effects(stack),
+        let (lasting, now) = PlayerEffects::contents_instances(
+            brewing::contents_instances(stack),
             stack.potion_duration_scale(),
         );
         for e in lasting {
