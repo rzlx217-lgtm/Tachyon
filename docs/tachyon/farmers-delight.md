@@ -95,6 +95,13 @@ panci memerlukan sumber aktif tepat di bawahnya atau di bawah satu penghantar
 panas seperti hopper. Bahan yang tidak sesuai atau kepala yang terendam air
 memicu petunjuk di atas hotbar saat mencoba memasak dengan wajan di tangan.
 
+Wajan terpasang menerima satu tumpukan dan memasak satu bahan per siklus.
+Klik kanan dengan tangan kosong untuk mengeluarkan sisanya. Dalam mode
+kreatif, memasukkan bahan mempertahankan tumpukan di tangan dan mengosongkan
+wajan membuang sisanya. Air mengeluarkan bahan dari wajan dan mencegah
+pengisian. Pick Block menyalin wajan beserta nama, kerusakan dan enchantment.
+Saat ditambang, sisa bahan jatuh terpisah dari wajan.
+
 Untuk resep api unggun berdurasi 600 tick, wajan di tangan memerlukan
 120 tick (6 detik), 80 tick dengan Fire Aspect I, atau 60 tick dengan
 Fire Aspect II. Server memindahkan satu bahan dari tangan lain ke wajan saat memasak

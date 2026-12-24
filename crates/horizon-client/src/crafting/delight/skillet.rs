@@ -112,6 +112,27 @@ pub fn advance(stack: &mut ItemStack, now: i64) {
     }
 }
 
+/// Keep an opaque, single-unit snapshot for non-default stacks. The station
+/// count is authoritative after each cooking cycle, including after a reload.
+pub fn snapshot(stack: &ItemStack) -> Option<String> {
+    if stack.damage == 0 && stack.extra.is_none() {
+        return None;
+    }
+    let mut unit = stack.clone();
+    unit.count = 1;
+    Some(crate::snbt::to_snbt(&item_to_nbt(&unit)))
+}
+
+pub fn restore(id: &str, count: u32, snapshot: Option<&str>) -> ItemStack {
+    let mut stack = snapshot
+        .and_then(|s| crate::command::snbt::parse_fully(s).ok())
+        .and_then(|tag| item_from_nbt(&tag))
+        .filter(|s| s.item.as_ref() == id && s.count == 1)
+        .unwrap_or_else(|| ItemStack::new(id, 1));
+    stack.count = count;
+    stack
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +175,20 @@ mod tests {
             pan.data_mut().set_other(INGREDIENT, Some(tag));
             assert!(take(&mut pan).is_none());
         }
+    }
+
+    #[test]
+    fn skillet_snapshot_preserves_tool_and_only_returns_uncooked_units() {
+        let mut pan = ItemStack::new(ITEM, 1);
+        pan.damage = 17;
+        pan.data_mut().custom_name = Some(Tag::String("Pantry".into()));
+        let saved = snapshot(&pan);
+        assert_eq!(restore(ITEM, 1, saved.as_deref()), pan);
+        let mut raw = ItemStack::new("minecraft:beef", 5);
+        raw.data_mut().custom_name = Some(Tag::String("Dinner".into()));
+        let saved = snapshot(&raw);
+        raw.count = 3;
+        assert_eq!(restore("minecraft:beef", 3, saved.as_deref()), raw);
+        assert_eq!(restore(ITEM, 1, saved.as_deref()), ItemStack::new(ITEM, 1));
     }
 }

@@ -766,3 +766,59 @@ fn server_predicates_keep_block_states_and_projectile_constraints() {
     }
     assert_eq!((placements, harvest, hit), (31, 1, 1));
 }
+
+#[test]
+fn placed_skillet_keeps_tool_and_cooks_one_unit_per_cycle_after_reload() {
+    let mut pan = Skillet::default();
+    pan.tool = Some("named pan".into());
+    let beef = Stack("minecraft:beef".into(), 3);
+    let steak = Stack("minecraft:cooked_beef".into(), 1);
+    assert!(!pan.insert(Stack(beef.0.clone(), 0), None, steak.clone(), 600, 1));
+    assert!(pan.insert(
+        beef.clone(),
+        Some("named beef".into()),
+        steak.clone(),
+        600,
+        1
+    ));
+    assert!(!pan.insert(beef, None, steak.clone(), 600, 1));
+    let mut station = Station::Skillet(pan);
+    for _ in 0..40 {
+        assert!(station.tick(true).is_none());
+    }
+    assert!(station.tick(false).is_none());
+    let mut station: Station =
+        serde_json::from_str(&serde_json::to_string(&station).unwrap()).unwrap();
+    for _ in 0..41 {
+        assert!(station.tick(true).is_none());
+    }
+    assert_eq!(station.tick(true).unwrap().output, vec![steak.clone()]);
+    assert_eq!(station.display(), vec![("minecraft:beef".into(), 2)]);
+    assert_eq!(station.status().unwrap().1, 0);
+    for _ in 0..79 {
+        assert!(station.tick(true).is_none());
+    }
+    assert_eq!(station.tick(true).unwrap().output, vec![steak]);
+    let Station::Skillet(pan) = &mut station else {
+        panic!()
+    };
+    assert_eq!(
+        pan.take(),
+        Some((Stack("minecraft:beef".into(), 1), Some("named beef".into())))
+    );
+    assert_eq!(pan.take(), None);
+    assert_eq!(pan.tool.as_deref(), Some("named pan"));
+    assert!(!station.empty());
+    assert!(station.tick(true).is_none());
+}
+
+#[test]
+fn legacy_skillet_finishes_its_single_ingredient_once() {
+    let mut pan: Station = serde_json::from_str(r#"{"Skillet":[{"raw":"minecraft:cod","cooked":["minecraft:cooked_cod",1],"total":120,"progress":119}]}"#).unwrap();
+    assert_eq!(
+        pan.tick(true).unwrap().output,
+        vec![Stack("minecraft:cooked_cod".into(), 1)]
+    );
+    assert!(pan.empty());
+    assert!(pan.tick(true).is_none());
+}

@@ -26,6 +26,12 @@ impl Game<'_> {
             let pot = horizon_client::crafting::delight::placed_pot(stack);
             self.fd_store_pot([pos.x, pos.y, pos.z], pot, 0.);
         }
+        if &*stack.item == horizon_client::crafting::delight::skillet::ITEM
+            && self.is_logical_server()
+            && self.fd_block([pos.x, pos.y, pos.z]) == &*stack.item
+        {
+            self.fd_place_skillet([pos.x, pos.y, pos.z], stack);
+        }
         if &*stack.item == "farmersdelight:full_tatami_mat" {
             self.fd_place_mat_head(pos);
         }

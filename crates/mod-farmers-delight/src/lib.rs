@@ -263,11 +263,107 @@ pub struct Grill {
     progress: u32,
 }
 
+impl Grill {
+    fn advance(&mut self, heat: bool) -> bool {
+        self.progress = if heat {
+            self.progress.saturating_add(1)
+        } else {
+            self.progress.saturating_sub(2)
+        };
+        self.progress >= self.total
+    }
+}
+
+/// A placed skillet owns its tool separately from its single ingredient slot.
+/// The game adapter encodes the two optional component-bearing stacks as SNBT.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Skillet {
+    pub tool: Option<String>,
+    food: Option<Grill>,
+    count: u32,
+    input: Option<String>,
+}
+
+impl Skillet {
+    pub fn insert(
+        &mut self,
+        raw: Stack,
+        input: Option<String>,
+        cooked: Stack,
+        time: u32,
+        fire_aspect: u32,
+    ) -> bool {
+        if self.food.is_some() || !(1..=64).contains(&raw.1) || raw.0.is_empty() {
+            return false;
+        }
+        self.food = Some(Grill {
+            raw: raw.0,
+            cooked,
+            total: skillet_ticks(time, fire_aspect),
+            progress: 0,
+        });
+        self.count = raw.1;
+        self.input = input;
+        true
+    }
+
+    pub fn occupied(&self) -> bool {
+        self.food.is_some()
+    }
+
+    pub fn take(&mut self) -> Option<(Stack, Option<String>)> {
+        let raw = self.food.take()?.raw;
+        Some((
+            Stack(raw, std::mem::take(&mut self.count)),
+            self.input.take(),
+        ))
+    }
+
+    fn cook(&mut self, heat: bool) -> Option<Stack> {
+        let food = self.food.as_mut()?;
+        if !food.advance(heat) {
+            return None;
+        }
+        let result = food.cooked.clone();
+        if self.count > 1 {
+            self.count -= 1;
+            food.progress = 0;
+        } else {
+            self.take();
+        }
+        Some(result)
+    }
+}
+
+// Older saves stored a zero- or one-element list with one unit per recipe.
+fn read_skillet<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Skillet, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Current(Skillet),
+        Legacy(Vec<Grill>),
+    }
+    match Saved::deserialize(d)? {
+        Saved::Current(pan)
+            if (pan.occupied() && (1..=64).contains(&pan.count))
+                || (!pan.occupied() && pan.count == 0) =>
+        {
+            Ok(pan)
+        }
+        Saved::Legacy(mut items) if items.len() <= 1 => Ok(Skillet {
+            count: items.len() as u32,
+            food: items.pop(),
+            ..Skillet::default()
+        }),
+        _ => Err(serde::de::Error::custom("invalid skillet slot")),
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub enum Station {
     Board(String),
     Stove(Vec<Grill>),
-    Skillet(Vec<Grill>),
+    Skillet(#[serde(deserialize_with = "read_skillet")] Skillet),
     Pot(Pot),
 }
 
@@ -285,7 +381,7 @@ impl Station {
         Some(match block {
             "farmersdelight:cutting_board" => Self::Board(String::new()),
             "farmersdelight:stove" => Self::Stove(Vec::new()),
-            "farmersdelight:skillet" => Self::Skillet(Vec::new()),
+            "farmersdelight:skillet" => Self::Skillet(Skillet::default()),
             "farmersdelight:cooking_pot" => Self::Pot(Pot::default()),
             _ => return None,
         })
@@ -304,24 +400,24 @@ impl Station {
         match self {
             Self::Board(s) => s.is_empty(),
             Self::Pot(p) => p.empty(),
-            Self::Stove(g) | Self::Skillet(g) => g.is_empty(),
+            Self::Stove(g) => g.is_empty(),
+            Self::Skillet(pan) => pan.tool.is_none() && !pan.occupied(),
         }
     }
 
     /// Recipe, percent cooked, and the serving container for a finished portion.
     pub fn status(&self) -> Option<(&str, u32, Option<&str>)> {
-        match self {
-            Self::Pot(p) => p.status(),
-            Self::Stove(g) | Self::Skillet(g) => {
-                let food = g.first()?;
-                Some((
-                    &food.cooked.0,
-                    food.progress.saturating_mul(100) / food.total.max(1),
-                    None,
-                ))
-            }
-            Self::Board(_) => None,
-        }
+        let food = match self {
+            Self::Pot(p) => return p.status(),
+            Self::Stove(g) => g.first()?,
+            Self::Skillet(pan) => pan.food.as_ref()?,
+            Self::Board(_) => return None,
+        };
+        Some((
+            &food.cooked.0,
+            food.progress.saturating_mul(100) / food.total.max(1),
+            None,
+        ))
     }
 
     pub fn work_status(&self) -> Option<String> {
@@ -335,7 +431,8 @@ impl Station {
         match self {
             Self::Board(_) => false,
             Self::Pot(p) => p.progressing(),
-            Self::Stove(g) | Self::Skillet(g) => g.iter().any(|s| s.progress > 0),
+            Self::Skillet(pan) => pan.food.as_ref().is_some_and(|s| s.progress > 0),
+            Self::Stove(g) => g.iter().any(|s| s.progress > 0),
         }
     }
 
@@ -349,7 +446,12 @@ impl Station {
                 .flatten()
                 .map(|s| (s.0, s.1))
                 .collect(),
-            Self::Stove(g) | Self::Skillet(g) => g.iter().map(|s| (s.raw.clone(), 1)).collect(),
+            Self::Skillet(pan) => pan
+                .food
+                .iter()
+                .map(|s| (s.raw.clone(), pan.count))
+                .collect(),
+            Self::Stove(g) => g.iter().map(|s| (s.raw.clone(), 1)).collect(),
         }
     }
 
@@ -361,7 +463,6 @@ impl Station {
         mut roll: impl FnMut() -> f32,
     ) -> Option<Change> {
         let mut change = Change::default();
-        let skillet = matches!(self, Self::Skillet(_));
         match self {
             Self::Board(id) => {
                 if id.is_empty() {
@@ -391,20 +492,24 @@ impl Station {
                 }
             }
             Self::Pot(p) => p.interact(held, &mut change)?,
-            Self::Stove(g) | Self::Skillet(g) => {
+            Self::Skillet(pan) => {
                 if let Some(raw) = held {
-                    if g.len() >= if skillet { 1 } else { 6 } {
+                    let (cooked, time) = cook?;
+                    if !pan.insert(Stack(raw.into(), 1), None, cooked, time, 0) {
                         return None;
                     }
-                    let (cooked, time) = cook?;
-                    let total = if skillet {
-                        skillet_ticks(time, 0)
-                    } else {
-                        time
-                    };
-                    if skillet {
-                        change.sound = Some("farmersdelight:block.skillet.add_food");
+                    change.consume = true;
+                    change.sound = Some("farmersdelight:block.skillet.add_food");
+                } else {
+                    change.output.push(pan.take()?.0);
+                }
+            }
+            Self::Stove(g) => {
+                if let Some(raw) = held {
+                    if g.len() >= 6 {
+                        return None;
                     }
+                    let (cooked, total) = cook?;
                     g.push(Grill {
                         raw: raw.into(),
                         cooked,
@@ -431,14 +536,10 @@ impl Station {
         match self {
             Self::Board(_) => return None,
             Self::Pot(p) => return p.tick(heat, max),
-            Self::Stove(g) | Self::Skillet(g) => {
+            Self::Skillet(pan) => change.output.push(pan.cook(heat)?),
+            Self::Stove(g) => {
                 g.retain_mut(|s| {
-                    s.progress = if heat {
-                        s.progress.saturating_add(1)
-                    } else {
-                        s.progress.saturating_sub(2)
-                    };
-                    if s.progress < s.total {
+                    if !s.advance(heat) {
                         return true;
                     }
                     change.output.push(s.cooked.clone());

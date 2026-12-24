@@ -187,6 +187,11 @@ impl Game<'_> {
         {
             horizon_client::crafting::delight::write_picked_pot(&mut stack, &pot);
         }
+        if &*facts.name == horizon_client::crafting::delight::skillet::ITEM
+            && let Some(tool) = self.fd_pick_skillet(pos)
+        {
+            stack = tool;
+        }
         let mut patch = Compound::new();
         // BeehiveBlock.getCloneItemStack: the honey level as the item's block state.
         if include_data

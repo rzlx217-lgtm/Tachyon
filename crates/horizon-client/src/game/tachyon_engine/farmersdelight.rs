@@ -9,6 +9,7 @@ use mod_farmers_delight::{
 };
 
 mod screen;
+mod skillet;
 
 type Pos = [i32; 3];
 
@@ -102,7 +103,21 @@ impl Game<'_> {
             if !self.world.loaded(x, z) {
                 return true;
             }
-            if self.fd_block(p) != station.block() {
+            let removed = self.fd_block(p) != station.block();
+            if let Station::Skillet(pan) = station {
+                if removed || self.fd_property(p, "waterlogged") == Some("true") {
+                    if let Some(input) = skillet::extract(pan) {
+                        drops.push((p, input));
+                        changed = true;
+                    }
+                    changed |= removed;
+                    return !removed && !station.empty();
+                }
+                if !pan.occupied() {
+                    return true;
+                }
+            }
+            if removed {
                 for (id, count) in station.display() {
                     drops.push((p, ItemStack::new(&id, count)));
                 }
@@ -148,7 +163,8 @@ impl Game<'_> {
         }
         let hand = held.map_or("", |s| &*s.item);
         match name {
-            "stove" | "skillet" => {
+            "skillet" => true,
+            "stove" => {
                 hand.is_empty()
                     || hand == "minecraft:flint_and_steel"
                     || hand.ends_with("_shovel")
@@ -515,6 +531,9 @@ impl Game<'_> {
             }
             return true;
         }
+        if block == horizon_client::crafting::delight::skillet::ITEM {
+            return self.fd_use_skillet(pos, held);
+        }
         let Some(empty) = Station::new(&block) else {
             return false;
         };
@@ -601,7 +620,7 @@ impl Game<'_> {
                 format!("{name}  {progress}%")
             });
         }
-        if block == "farmersdelight:cooking_pot" {
+        if matches!(block, "farmersdelight:cooking_pot" | "farmersdelight:skillet") {
             let mut counts = std::collections::BTreeMap::new();
             for (id, count) in items {
                 *counts.entry(id).or_insert(0u32) += count;

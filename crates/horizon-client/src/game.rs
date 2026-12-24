@@ -4212,6 +4212,11 @@ impl Game<'_> {
         if let Some(pot) = &pot {
             self.fd_remove_pot(pos, pot.clone());
         }
+        let skillet = if removed && &*facts.name == horizon_client::crafting::delight::skillet::ITEM {
+            self.fd_remove_skillet(pos)
+        } else {
+            None
+        };
         if !creative {
             // The stack as the removal left it: a listener may have swapped it.
             let held = self.held().cloned();
@@ -4231,6 +4236,11 @@ impl Game<'_> {
                         .find(|s| &*s.item == mod_farmers_delight::pot::MENU)
                 {
                     horizon_client::crafting::delight::write_picked_pot(item, pot);
+                }
+                if let Some(tool) = skillet
+                    && let Some(item) = stacks.iter_mut().find(|s| s.item == tool.item)
+                {
+                    *item = tool;
                 }
                 let silk = held
                     .as_ref()
