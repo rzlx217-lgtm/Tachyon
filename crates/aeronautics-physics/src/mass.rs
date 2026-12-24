@@ -44,6 +44,9 @@ pub struct BlockCell {
     pub id: String,
     pub facing: Facing,
     pub powered: bool,
+    /// Whether the captured block can pass a comparator reading from the next cell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comparator_conductor: bool,
     /// Burner heat level (`0..=15`) when `role == BlockRole::Burner`.
     pub heat: u8,
     /// Mounted tire on `offroad:wheel_mount`.
@@ -95,6 +98,7 @@ impl BlockCell {
             id: id.into(),
             facing,
             powered: false,
+            comparator_conductor: false,
             heat: 0,
             tire: None,
             shape: None,

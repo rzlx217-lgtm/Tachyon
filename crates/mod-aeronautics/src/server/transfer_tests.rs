@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 89] = [
+const STATES: [&str; 90] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -96,6 +96,7 @@ const STATES: [&str; 89] = [
     "create:sequenced_gearshift[axis=x,state=1,vertical=false]",
     "minecraft:comparator[facing=north,mode=compare,powered=false]",
     "minecraft:comparator[facing=north,mode=subtract,powered=false]",
+    "minecraft:glass",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -371,6 +372,9 @@ impl PlayersBackend for World {
     }
 }
 impl LevelsBackend for World {
+    fn level_is_redstone_conductor(&self, _: LevelRef, pos: Pos) -> Option<bool> {
+        Some(self.blocks.get(&pos) == Some(&state(1)))
+    }
     fn level_random(&self, _: LevelRef) -> Option<api::LegacyRandom> {
         Some(
             self.random

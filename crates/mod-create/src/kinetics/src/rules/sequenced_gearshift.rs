@@ -343,7 +343,11 @@ impl Instruction {
             return None;
         }
         let output = theoretical * self.speed_modifier() as f32;
-        TurnAngle::from_relative(if output == 0.0 { 0.0 } else { f64::from(self.value) / f64::from(output) })
+        TurnAngle::from_relative(if output == 0.0 {
+            0.0
+        } else {
+            f64::from(self.value) / f64::from(output)
+        })
     }
 }
 

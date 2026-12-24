@@ -76,6 +76,7 @@ pub fn assemble_connected(
             id: sample.id,
             facing: sample.facing,
             powered: sample.powered,
+            comparator_conductor: false,
             heat: sample.heat,
             tire: sample.tire,
             shape: None,

@@ -586,3 +586,50 @@ fn using_a_carried_comparator_switches_mode_without_rotating_it_or_losing_power(
         state = next;
     }
 }
+
+#[test]
+fn a_reloaded_comparator_can_read_through_one_stone_but_not_glass_or_two_stones() {
+    use aeronautics_physics::{BlockCell, Facing, onboard::evaluate_onboard};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for (material, gap, expected) in [(1, 1, 3), (89, 1, 0), (1, 2, 0)] {
+        let mut w = World::default();
+        let comparator = [10, 65, 11 + gap];
+        w.blocks.extend([
+            (POS, state(83)),
+            (MOTOR, state(9)),
+            (PROP, state(13)),
+            (POWER, state(72)),
+            (comparator, state(87)),
+        ]);
+        for z in 11..11 + gap {
+            w.blocks.insert([10, 65, z], state(material));
+        }
+        let mut input = Compound::new();
+        input.insert("ScrollValue".into(), Tag::Int(60));
+        w.contents.insert(MOTOR, input);
+        w.contents.insert(POS, Compound::new());
+        load(&w);
+        lock()
+            .glued_boxes
+            .insert(DIM.into(), vec![[MOTOR, [11, 66, 11 + gap]]]);
+        let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+        let mut v = lock().vessels.remove(&id).unwrap();
+        step(&mut w, &mut v);
+        step(&mut w, &mut v);
+        assert_eq!(stored(&v), 18.);
+        lock().vessels.insert(id, v);
+        persist(&w, &lock()).unwrap();
+        clear();
+        load(&w);
+        let mut cells = lock().vessels.remove(&id).unwrap().body.blocks;
+        let output = [0, 0, gap + 2];
+        cells.push(BlockCell::new(output, "create:clutch", Facing::East));
+        let net = evaluate_onboard(&cells, 65., 0.);
+        assert_eq!(
+            net.signals.get(&output).copied().unwrap_or(0),
+            expected,
+            "material={material}, gap={gap}"
+        );
+        clear();
+    }
+}

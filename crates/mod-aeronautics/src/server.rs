@@ -777,7 +777,21 @@ fn assemble(
     let mut edits = Vec::with_capacity(positions.len());
     let mut cargo = Vec::with_capacity(positions.len());
     let mut plates = Vec::new();
+    // A full collision cube need not conduct redstone (glass, for example).
+    // Ask the level before lift, only at the input of a mounted comparator.
+    let comparator_inputs: std::collections::HashSet<Pos> = contraption
+        .blocks
+        .iter()
+        .filter(|cell| cell.id == "minecraft:comparator")
+        .map(|cell| {
+            let step = cell.facing.unit();
+            [0, 1, 2].map(|i| cell.local[i] + step[i] as i32)
+        })
+        .collect();
     for (&pos, cell) in positions.iter().zip(&mut contraption.blocks) {
+        if comparator_inputs.contains(&cell.local) {
+            cell.comparator_conductor = level.is_redstone_conductor(&*host, pos).unwrap_or(false);
+        }
         let before = Cell::capture(host, level, pos)?;
         let boxes = level
             .block_shape(
@@ -2896,16 +2910,15 @@ fn try_interact_vessel(
             let mut sound_name: &'static str = "minecraft:block.lever.click";
             let mut sound_pitch: f32 = 1.0;
             let mut volume = 0.7;
-            // Query the host before locking the vessel state.
-            let may_build =
-                host.player(player_uuid).and_then(|p| p.may_build(&*host)) == Some(true);
+            if hit.block_id == "minecraft:comparator" && player.may_build(&*host) != Some(true) {
+                return false;
+            }
             {
                 let mut s = lock();
                 let grabber = grabber_of(&s.grabs, vessel_id);
                 if let Some(v) = s.vessels.get_mut(&vessel_id)
                     && let Some(cargo_entry) = v.cargo.get_mut(block_index)
                     && let Some(cell) = v.body.blocks.get_mut(block_index)
-                    && (cell.id != "minecraft:comparator" || may_build)
                     && let Some((new_state, active_now, snd, pitch)) =
                         toggle_onboard_block_state(&cell.id, &cargo_entry.state)
                 {

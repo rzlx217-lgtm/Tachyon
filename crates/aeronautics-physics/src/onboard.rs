@@ -195,7 +195,21 @@ pub(crate) fn evaluate_with_bearing(
         index_by_pos.insert(blocks[orig_idx].local, sparse_idx);
     }
 
-    // A directly attached comparator samples the previous completed machine tick.
+    // Leave ordinary solid blocks out of the redstone propagation graph.
+    // Only the single intervening conductor is relevant to the analog query.
+    let conductors: std::collections::HashSet<Pos> = if active_indices
+        .iter()
+        .any(|&idx| blocks[idx].id == "minecraft:comparator")
+    {
+        blocks
+            .iter()
+            .filter(|b| b.comparator_conductor)
+            .map(|b| b.local)
+            .collect()
+    } else {
+        Default::default()
+    };
+    // A comparator samples the previous completed machine tick.
     // Its block facing points at its input. Power leaves only the opposite face.
     // Keep a zero reading directional too, so the output wire cannot feed it back.
     let mut comparator_outputs = HashMap::new();
@@ -209,7 +223,16 @@ pub(crate) fn evaluate_with_bearing(
             continue;
         };
         let behind = [0, 1, 2].map(|i| cell.local[i] + input.normal()[i]);
-        let Some(&source) = index_by_pos.get(&behind) else {
+        let target = if conductors.contains(&behind)
+            && !index_by_pos
+                .get(&behind)
+                .is_some_and(|&i| blocks[active_indices[i]].id == "simulated:torsion_spring")
+        {
+            [0, 1, 2].map(|i| behind[i] + input.normal()[i])
+        } else {
+            behind
+        };
+        let Some(&source) = index_by_pos.get(&target) else {
             continue;
         };
         let spring = &blocks[active_indices[source]];
