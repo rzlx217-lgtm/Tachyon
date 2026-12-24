@@ -204,7 +204,8 @@ pub(crate) fn evaluate_with_bearing(
         if cell.id != "minecraft:comparator" {
             continue;
         }
-        let Some(input) = Dir::from_name(cell.facing.as_str()) else {
+        let Some(input) = Dir::from_name(cell.facing.as_str()).filter(|d| d.axis() != Axis::Y)
+        else {
             continue;
         };
         let behind = [0, 1, 2].map(|i| cell.local[i] + input.normal()[i]);
@@ -225,49 +226,88 @@ pub(crate) fn evaluate_with_bearing(
         comparator_outputs.insert(sparse_idx, (forward, strength));
     }
 
-    // 1. Onboard redstone BFS over active onboard cells only
+    // Sample wire power before injecting comparator outputs. This keeps the
+    // result independent of block order, including when both sides are wired.
     let mut signal = vec![0_u8; active_indices.len()];
-    let mut rqueue: VecDeque<usize> = VecDeque::new();
+    let mut rqueue = VecDeque::new();
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
-        let s = comparator_outputs.get(&sparse_idx).map_or_else(
-            || source_redstone_power(&blocks[orig_idx], world_y, speed_mps),
-            |&(_, value)| value,
-        );
+        let s = source_redstone_power(&blocks[orig_idx], world_y, speed_mps);
         if s > 0 {
             signal[sparse_idx] = s;
             rqueue.push_back(sparse_idx);
         }
     }
-
-    while let Some(sparse_idx) = rqueue.pop_front() {
-        let orig_idx = active_indices[sparse_idx];
-        let cur_sig = signal[sparse_idx];
-        let pos = blocks[orig_idx].local;
-        let output = comparator_outputs.get(&sparse_idx);
-        let source_like =
-            output.is_some() || source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
-        let conductor = source_like || is_redstone_wire_or_gate(&blocks[orig_idx].id);
-        let next_sig = if source_like || blocks[orig_idx].id == "minecraft:repeater" {
-            cur_sig
-        } else {
-            cur_sig.saturating_sub(1)
-        };
-        if !conductor || next_sig == 0 {
-            continue;
-        }
-        for d in DIRS {
-            if output.is_some_and(|(forward, _)| d != *forward) {
+    let propagate = |signal: &mut [u8], rqueue: &mut VecDeque<usize>| {
+        while let Some(sparse_idx) = rqueue.pop_front() {
+            let orig_idx = active_indices[sparse_idx];
+            let cur_sig = signal[sparse_idx];
+            let pos = blocks[orig_idx].local;
+            let output = comparator_outputs.get(&sparse_idx);
+            let source_like = output.is_some()
+                || source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
+            let conductor = source_like || is_redstone_wire_or_gate(&blocks[orig_idx].id);
+            let next_sig = if source_like || blocks[orig_idx].id == "minecraft:repeater" {
+                cur_sig
+            } else {
+                cur_sig.saturating_sub(1)
+            };
+            if !conductor || next_sig == 0 {
                 continue;
             }
-            let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
-            if let Some(&n_sparse) = index_by_pos.get(&np)
-                && !comparator_outputs.contains_key(&n_sparse)
-                && signal[n_sparse] < next_sig
-            {
-                signal[n_sparse] = next_sig;
-                rqueue.push_back(n_sparse);
+            for d in DIRS {
+                if output.is_some_and(|(forward, _)| d != *forward) {
+                    continue;
+                }
+                let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
+                if let Some(&n_sparse) = index_by_pos.get(&np)
+                    && !comparator_outputs.contains_key(&n_sparse)
+                    && signal[n_sparse] < next_sig
+                {
+                    signal[n_sparse] = next_sig;
+                    rqueue.push_back(n_sparse);
+                }
             }
         }
+    };
+    propagate(&mut signal, &mut rqueue);
+
+    for (&idx, &(forward, input)) in &comparator_outputs {
+        if input == 0 {
+            continue;
+        }
+        let comparator = &blocks[active_indices[idx]];
+        let [x, y, z] = comparator.local;
+        let [dx, _, dz] = forward;
+        let side = |sign: i32| {
+            let pos = [x + sign * dz, y, z - sign * dx];
+            let Some(&neighbor) = index_by_pos.get(&pos) else {
+                return 0;
+            };
+            match blocks[active_indices[neighbor]].id.as_str() {
+                "minecraft:redstone_block" => 15,
+                "minecraft:redstone_wire" => signal[neighbor],
+                _ => 0,
+            }
+        };
+        // DiodeBlock.getAlternateSignal takes the stronger side. Compare
+        // passes equality, whereas subtraction at equality leaves zero.
+        let alternate = side(1).max(side(-1));
+        let subtract =
+            comparator.machine.as_deref().and_then(|m| m.get("mode")) == Some("subtract");
+        let output = if subtract {
+            input.saturating_sub(alternate)
+        } else if alternate > input {
+            0
+        } else {
+            input
+        };
+        if output > 0 {
+            signal[idx] = output;
+            rqueue.push_back(idx);
+        }
+    }
+    if !rqueue.is_empty() {
+        propagate(&mut signal, &mut rqueue);
     }
 
     let mut redstone_burner_heat = 0_u8;

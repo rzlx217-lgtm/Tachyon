@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 87] = [
+const STATES: [&str; 89] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -94,6 +94,8 @@ const STATES: [&str; 87] = [
     "simulated:torsion_spring[facing=east,powered=true]",
     "create:sequenced_gearshift[axis=x,state=0,vertical=false]",
     "create:sequenced_gearshift[axis=x,state=1,vertical=false]",
+    "minecraft:comparator[facing=north,mode=compare,powered=false]",
+    "minecraft:comparator[facing=north,mode=subtract,powered=false]",
 ];
 
 fn state(i: u32) -> BlockState {

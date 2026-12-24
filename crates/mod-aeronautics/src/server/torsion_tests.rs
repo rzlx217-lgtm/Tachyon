@@ -294,6 +294,23 @@ fn vessel_reloads_a_partial_gearshift_turn_with_its_original_front_limit() {
 }
 
 #[test]
+fn stalled_output_keeps_its_travel_and_a_live_turn_keeps_its_initial_limit() {
+    let mut data = Compound::new();
+    torsion::advance(&mut data, 60., 0., true, Some(25.));
+    // One stalled tick spends time but no angle. A changed rear context at
+    // unchanged speed affects only the next stroke (Output.beginTurnTo).
+    for (actual, expected) in [(0., 0.), (60., 18.), (60., 25.)] {
+        torsion::advance(&mut data, 60., actual, true, Some(40.));
+        assert_eq!(angle(&data), expected);
+        let (rpm, turn) = torsion::drive(&data);
+        assert_eq!((rpm, turn.unwrap().effective(rpm)), (60., 25.));
+    }
+    torsion::advance(&mut data, 0., 60., true, None);
+    assert_eq!(angle(&data), 25.);
+    assert_eq!(torsion::drive(&data), (0., None));
+}
+
+#[test]
 fn stationary_power_change_preserves_a_wound_spring_until_the_first_solve() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = World {
@@ -477,5 +494,65 @@ fn onboard_comparator_sends_only_the_wound_side_forward_without_self_locking() {
     cells[1].facing = Facing::South;
     let away = aeronautics_physics::onboard::evaluate_onboard(&cells, 65., 0.);
     assert!(!away.signals.contains_key(&[0, 0, 2]));
+    clear();
+}
+
+#[test]
+fn a_vessel_comparator_uses_the_stronger_side_and_its_saved_mode() {
+    use aeronautics_physics::{BlockCell, Facing, mass::Machine, onboard::evaluate_onboard};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut vessel) = setup();
+    for _ in 0..3 {
+        step(&mut w, &mut vessel);
+    }
+    // 36 out of 90 degrees supplies six. The two wires get independent
+    // strengths from analog levers, without powering the spring directly.
+    let spring = vessel
+        .body
+        .blocks
+        .iter()
+        .find(|b| b.id == torsion::BLOCK)
+        .unwrap()
+        .clone();
+    let lever = |x, signal| {
+        let mut cell = BlockCell::new([x, 0, 1], "create:analog_lever", Facing::East);
+        cell.machine = Some(Box::new(Machine {
+            signal,
+            ..Default::default()
+        }));
+        cell
+    };
+    let mut cells = [
+        spring,
+        BlockCell::new([0, 0, 1], "minecraft:comparator", Facing::North),
+        BlockCell::new([0, 0, 2], "create:clutch", Facing::East),
+        BlockCell::new([1, 0, 1], "minecraft:redstone_wire", Facing::North),
+        BlockCell::new([-1, 0, 1], "minecraft:redstone_wire", Facing::North),
+        lever(2, 2),
+        lever(-2, 4),
+    ];
+    for (mode, left, right, expected) in [
+        (87, 4, 2, 6),
+        (87, 1, 6, 6),
+        (87, 7, 0, 0),
+        (88, 4, 2, 2),
+        (88, 1, 5, 1),
+        (88, 6, 1, 0),
+        (88, 1, 12, 0),
+    ] {
+        let cargo = Cell::empty(state(mode)).pack(&w).unwrap();
+        sublevel::project(&mut cells[1], &cargo).unwrap();
+        cells[5] = lever(2, right);
+        cells[6] = lever(-2, left);
+        let net = evaluate_onboard(&cells, 65., 0.);
+        assert_eq!(net.signals.get(&[0, 0, 2]).copied().unwrap_or(0), expected);
+        assert!(!net.signals.contains_key(&[0; 3]));
+    }
+    cells[5] = lever(2, 0);
+    cells[6] = lever(-2, 0);
+    cells[3].id = "minecraft:redstone_block".into();
+    cells.reverse();
+    let net = evaluate_onboard(&cells, 65., 0.);
+    assert!(!net.signals.contains_key(&[0, 0, 2]));
     clear();
 }

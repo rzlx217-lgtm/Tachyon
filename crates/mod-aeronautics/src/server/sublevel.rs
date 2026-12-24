@@ -112,7 +112,8 @@ fn number(data: &Compound, key: &str) -> Option<i32> {
 }
 
 pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
-    if !cell.id.starts_with("create:")
+    if cell.id != "minecraft:comparator"
+        && !cell.id.starts_with("create:")
         && !cell.id.starts_with("aeronautics:")
         && !cell.id.starts_with("simulated:")
         && !cell.id.starts_with("offroad:")
@@ -122,6 +123,14 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
     let state = CreateState::parse(&cargo.state);
     if state.name != cell.id {
         return Err(error("cargo"));
+    }
+    if cell.id == "minecraft:comparator" {
+        // Mode travels in the block state, including for pre-existing vessels.
+        cell.machine = Some(Box::new(Machine {
+            properties: state.props,
+            ..Default::default()
+        }));
+        return Ok(());
     }
     // Rebuild old full-cube saves before the collider cache or snapshot is built.
     if let Some(name) = cell.id.strip_prefix("simulated:")
