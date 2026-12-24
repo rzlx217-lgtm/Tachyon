@@ -51,6 +51,7 @@ impl Mount {
 
     pub(super) fn link(self) -> crate::net::RenderBlock {
         crate::net::RenderBlock {
+            inductor_interval: None,
             local: self.dir().normal().map(|v| -v),
             block_id: LINK.into(),
             state: Some(format!("{LINK}[facing={}]", self.facing.as_str())),

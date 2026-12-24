@@ -1664,6 +1664,11 @@ fn handle_cargo_click(
 pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, data: &[u8]) {
     if let Some(msg) = ClientMsg::decode(data) {
         match msg {
+            ClientMsg::Inductor {
+                vessel_id,
+                pos,
+                settings,
+            } => inductor::use_panel(host, player_uuid, vessel_id, pos, settings),
             ClientMsg::PullAssembler { vessel_id, pos } => {
                 pull_assembler(host, player_uuid, vessel_id, pos)
             }
@@ -2936,7 +2941,7 @@ fn try_interact_vessel(
                 if !inductor::can_toggle(&*host, player, held_id, sneaking) {
                     return false;
                 }
-                volume = inductor::VOLUME;
+                return inductor::interact_aboard(host, &dim, &hit, None);
             } else if hit.block_id == "minecraft:comparator"
                 && player.may_build(&*host) != Some(true)
             {
@@ -2966,7 +2971,6 @@ fn try_interact_vessel(
                         volume = 0.3;
                     }
                     if cell_id == "minecraft:comparator"
-                        || cell_id == inductor::BLOCK
                         || crate::interact::reversible_propeller(&cell_id)
                     {
                         cell.machine.get_or_insert_with(Default::default).properties =

@@ -1,6 +1,10 @@
 //! Simulated's redstone inductor stores the uninverted output and a tick counter.
 use super::{CargoBlock, CreateState, Pos, RigidContraption, sublevel::number};
-use create_kinetics::Dir;
+use aeronautics_physics::math::{Vec3, v_add, v_len, v_scale, v_sub};
+use create_kinetics::{
+    Dir,
+    rules::value_box_board::{self as board, Settings},
+};
 use mod_api::{
     BlockEntityPart, BlockPart, BlockState, BlockUpdateFlags, Compound, Direction, HostSide,
     LevelRef, NeighbourUpdate, PlayerRef, ServerHost, SoundSource, Tag, Text,
@@ -166,6 +170,236 @@ pub(super) fn interact_world(
     true
 }
 
+/// Resolve the same first surface on both grids. Never trust the position or
+/// the vessel ID in a short-click or settings packet as a raycast result.
+pub(super) fn use_panel(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    vessel_id: u64,
+    pos: Pos,
+    settings: Option<Settings>,
+) {
+    let Some(player) = host.player(uuid) else {
+        return;
+    };
+    if !can_toggle(
+        host,
+        player,
+        &super::held_item_id(host, player),
+        player.is_secondary_use_active(host).unwrap_or(false),
+    ) {
+        return;
+    }
+    let dim = super::player_dim(host, player);
+    let Some(level) = host.level(&dim) else {
+        return;
+    };
+    let Some((eye, look)) = crate::interact::player_eye_and_look(host, player) else {
+        return;
+    };
+    let reach = if player.game_mode(host).is_some_and(|mode| mode as i32 == 1) {
+        5.
+    } else {
+        4.5
+    };
+    let Some(clip) = level.clip(
+        host,
+        eye,
+        v_add(eye, v_scale(look, reach)),
+        mod_api::ClipBlock::Collider,
+        mod_api::ClipFluid::None,
+    ) else {
+        return;
+    };
+    if clip.world_border {
+        return;
+    }
+    let distance = if clip.miss {
+        reach
+    } else {
+        v_len(v_sub(clip.location, eye))
+    };
+    if !(0.0..=reach).contains(&distance) {
+        return;
+    }
+    let contact = {
+        let state = super::lock();
+        let vessels: Vec<_> = state
+            .vessels
+            .values()
+            .filter(|v| v.dimension == dim)
+            .map(|v| (v.body.id, &v.body))
+            .collect();
+        crate::interact::raycast_vessel_blocks(&vessels, eye, look, distance)
+    };
+    if let Some(hit) = contact {
+        if hit.vessel_id == vessel_id
+            && hit.local == pos
+            && hit.block_id == BLOCK
+            && crate::interact::inductor_panel(pos, hit.local_point)
+        {
+            interact_aboard(host, &dim, &hit, settings);
+        }
+        return;
+    }
+    if vessel_id != 0
+        || clip.miss
+        || clip.block != pos
+        || !level.is_loaded(host, pos)
+        || !crate::interact::inductor_panel(pos, clip.location)
+    {
+        return;
+    }
+    let Some(block) = level.block_state(host, pos) else {
+        return;
+    };
+    let Some(text) = host.block_state_string(block) else {
+        return;
+    };
+    let state = CreateState::parse(&text);
+    let Some(back) = facing(&state).filter(|_| state.name == BLOCK) else {
+        return;
+    };
+    let Some(choice) = settings else {
+        interact_world(host, level, pos, &text);
+        return;
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return;
+    };
+    let Some(mut data) = entity.data(host) else {
+        return;
+    };
+    let Some(ticks) = board::inductor_ticks(choice) else {
+        return;
+    };
+    let previous = interval(&data);
+    if ticks != previous {
+        data.insert("ScrollValue".into(), Tag::Int(ticks));
+        let raw = output(&data);
+        if entity.replace_data(host, data) != Ok(true) {
+            return;
+        }
+        outputs().insert((host.dimension(), pos), raw);
+        host.block_entity_sync(pos);
+        notify(host, level, pos, block, back);
+    }
+    feedback(
+        host,
+        level,
+        pos.map(|x| f64::from(x) + 0.5),
+        previous,
+        choice,
+    );
+}
+
+// RedstoneInductorValueBehaviour compares board coordinates for feedback,
+// even when a different row encodes the same number of ticks.
+fn feedback(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    center: Vec3,
+    previous: i32,
+    choice: Settings,
+) {
+    let values = board::Values {
+        scroll: previous,
+        ..Default::default()
+    };
+    if board::settings_of(board::Behaviour::Inductor { inverted: false }, &values) == choice {
+        return;
+    }
+    for (sound, volume, pitch) in [
+        ("minecraft:entity.item_frame.add_item", 0.25, 2.),
+        ("minecraft:block.note_block.iron_xylophone", 0.03, 1.125),
+    ] {
+        let _ = level.play_sound(host, sound, center, SoundSource::Blocks, volume, pitch);
+    }
+}
+
+pub(super) fn interact_aboard(
+    host: &mut dyn ServerHost,
+    dim: &str,
+    hit: &crate::interact::VesselHit,
+    settings: Option<Settings>,
+) -> bool {
+    let Some(level) = host.level(dim) else {
+        return false;
+    };
+    let (id, index) = (hit.vessel_id, hit.block_index);
+    let mut state = super::lock();
+    let grabber = super::grabber_of(&state.grabs, id);
+    let Some(v) = state.vessels.get_mut(&id).filter(|v| v.dimension == dim) else {
+        return false;
+    };
+    if !v
+        .body
+        .blocks
+        .get(index)
+        .is_some_and(|c| c.id == BLOCK && c.local == hit.local)
+    {
+        return false;
+    }
+    let Some(cargo) = v.cargo.get_mut(index) else {
+        return false;
+    };
+    let center = v.body.local_to_world(hit.local.map(|x| f64::from(x) + 0.5));
+    let mut next = cargo.clone();
+    enum Feedback {
+        Click(f32),
+        Interval(i32, Settings),
+    }
+    let sound = if let Some(choice) = settings {
+        let Some(ticks) = board::inductor_ticks(choice) else {
+            return false;
+        };
+        let Ok(Some(mut data)) = next.data() else {
+            return false;
+        };
+        let previous = interval(&data);
+        if ticks == previous {
+            drop(state);
+            feedback(host, level, center, previous, choice);
+            return true;
+        }
+        data.insert("ScrollValue".into(), Tag::Int(ticks));
+        if next.replace_data(&data).is_err() {
+            return false;
+        }
+        Feedback::Interval(previous, choice)
+    } else {
+        let Some((text, _, _, pitch)) = super::toggle_onboard_block_state(BLOCK, &next.state)
+        else {
+            return false;
+        };
+        next.state = text;
+        Feedback::Click(pitch)
+    };
+    let cell = &mut v.body.blocks[index];
+    let mut projected = cell.clone();
+    if super::sublevel::project(&mut projected, &next).is_err() {
+        return false;
+    }
+    let old_cell = std::mem::replace(cell, projected);
+    let old_cargo = std::mem::replace(cargo, next);
+    if super::persist(host, &state).is_err() {
+        let v = state.vessels.get_mut(&id).unwrap();
+        v.body.blocks[index] = old_cell;
+        v.cargo[index] = old_cargo;
+        return false;
+    }
+    let snapshot = state.vessels[&id].snapshot(grabber);
+    drop(state);
+    match sound {
+        Feedback::Click(pitch) => {
+            let _ = level.play_sound(host, CLICK, center, SoundSource::Blocks, VOLUME, pitch);
+        }
+        Feedback::Interval(previous, choice) => feedback(host, level, center, previous, choice),
+    }
+    super::broadcast_msg(host, &super::ServerMsg::Snapshot(snapshot));
+    true
+}
+
 fn notify(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -312,7 +546,7 @@ impl BlockEntityPart for Inductor {
     }
 }
 
-fn interval(data: &Compound) -> i32 {
+pub(super) fn interval(data: &Compound) -> i32 {
     number(data, "ScrollValue").unwrap_or(10).clamp(0, 72_000)
 }
 

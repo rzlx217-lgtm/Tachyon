@@ -15,6 +15,17 @@ pub(crate) struct VesselHit {
     pub distance: f64,
 }
 
+/// The inductor has a single unsided slot, even when the ray enters the side of the coil.
+pub(crate) fn inductor_panel(pos: Pos, point: Vec3) -> bool {
+    use create_kinetics::rules::value_box::{Props, Slot};
+    let props = Props::new(crate::server::inductor::BLOCK, &|_| None);
+    Slot::Inductor.test_hit(
+        &props,
+        create_kinetics::Dir::Up,
+        v_sub(point, pos.map(f64::from)),
+    )
+}
+
 pub(crate) const VALUE_STEERING_LIMIT: u8 = 1;
 pub(crate) const VALUE_WHEEL_STIFFNESS: u8 = 2;
 pub(crate) const VALUE_THROTTLE_TRIM: u8 = 3;

@@ -324,3 +324,135 @@ fn ground_use_switches_the_output_immediately_without_resetting_the_delay() {
     }
     clear();
 }
+
+fn panel_world() -> World {
+    let mut w = World {
+        // The test clip resolves halfway along the 4.5-block ray at z = 10 + 5/16.
+        feet: Some([10.5, 65.34375 - 1.62, 8.0625]),
+        clip: Some(POS),
+        ..Default::default()
+    };
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 42),
+        42,
+    ));
+    w.blocks.insert(POS, state(91));
+    w.contents.insert(
+        POS,
+        Compound::from([
+            ("OutputSignal".into(), Tag::Int(4)),
+            ("DelayTicks".into(), Tag::Int(7)),
+        ]),
+    );
+    load(&w);
+    w
+}
+
+fn panel_packet(id: u64, pos: Pos, selection: Option<(i32, i32)>) -> Vec<u8> {
+    ClientMsg::Inductor {
+        vessel_id: id,
+        pos,
+        settings: selection
+            .map(|(row, value)| create_kinetics::rules::value_box_board::Settings { row, value }),
+    }
+    .encode()
+}
+
+#[test]
+fn ground_panel_checks_the_ray_and_changes_only_the_interval() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = panel_world();
+    let select = panel_packet(0, POS, Some((1, 4)));
+    let send = |w: &mut World| on_client_packet(w, 42, &select);
+    w.deny_build = true;
+    send(&mut w);
+    w.deny_build = false;
+    w.sneaking = true;
+    send(&mut w);
+    w.sneaking = false;
+    w.held = Some(ItemStack::new(api::__private::parts_installation::item_key(6), 1).unwrap());
+    send(&mut w);
+    w.held = None;
+    w.clip = Some(REAR);
+    send(&mut w);
+    w.clip = Some(POS);
+    w.feet.as_mut().unwrap()[0] = 10.2;
+    send(&mut w);
+    w.feet.as_mut().unwrap()[0] = 10.5;
+    for choice in [(3, 1), (0, -1), (1, 61)] {
+        on_client_packet(&mut w, 42, &panel_packet(0, POS, Some(choice)));
+    }
+    on_client_packet(&mut w, 42, &select[..22]);
+    assert_eq!(w.contents[&POS].len(), 2);
+    assert_eq!(w.blocks[&POS], state(91));
+    assert!(w.synced.is_empty() && w.sounds.is_empty());
+    send(&mut w);
+    send(&mut w);
+    let data = &w.contents[&POS];
+    assert_eq!(data[&"ScrollValue".into()], Tag::Int(80));
+    assert_eq!(data[&"DelayTicks".into()], Tag::Int(7));
+    assert_eq!(emitted(&w, api::Direction::South, false), 4);
+    assert_eq!(w.synced, [POS]);
+    assert_eq!(w.neighbor_updates, [POS, FRONT]);
+    assert_eq!(
+        w.sounds,
+        [
+            "minecraft:entity.item_frame.add_item",
+            "minecraft:block.note_block.iron_xylophone"
+        ]
+    );
+    on_client_packet(&mut w, 42, &panel_packet(0, POS, None));
+    assert_eq!(emitted(&w, api::Direction::South, false), 11);
+    assert_eq!(w.contents[&POS][&"ScrollValue".into()], Tag::Int(80));
+    clear();
+}
+
+#[test]
+fn ship_panel_rejects_hidden_or_stale_targets_and_syncs_only_committed_intervals() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = panel_world();
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    w.sent.clear();
+    w.sounds.clear();
+    let select = panel_packet(id, [0; 3], Some((2, 60)));
+    let send = |w: &mut World| on_client_packet(w, 42, &select);
+    w.feet.as_mut().unwrap()[2] = 7.5;
+    w.clip = Some(REAR);
+    send(&mut w);
+    w.clip = None;
+    w.feet.as_mut().unwrap()[2] = 3.;
+    send(&mut w);
+    w.feet.as_mut().unwrap()[2] = 8.;
+    on_client_packet(&mut w, 42, &panel_packet(id, [1, 0, 0], Some((0, 20))));
+    on_client_packet(&mut w, 42, &panel_packet(id + 1, [0; 3], Some((0, 20))));
+    w.refuse_save = true;
+    send(&mut w);
+    assert!(w.sounds.is_empty() && w.sent.is_empty());
+    assert_eq!(
+        lock().vessels[&id].snapshot(None).blocks[0].inductor_interval,
+        Some(10)
+    );
+    w.refuse_save = false;
+    send(&mut w);
+    assert_eq!(w.sent.len(), 1);
+    let Some(ServerMsg::Snapshot(snap)) = ServerMsg::decode(&w.sent[0].1.0) else {
+        panic!("missing ship snapshot")
+    };
+    assert_eq!(snap.blocks[0].inductor_interval, Some(72_000));
+    assert_eq!(snap.blocks[0].state.as_deref(), Some(STATES[91]));
+    on_client_packet(&mut w, 42, &panel_packet(id, [0; 3], None));
+    on_client_packet(&mut w, 42, &panel_packet(id, [0; 3], Some((0, 0))));
+    clear();
+    load(&w);
+    assert_eq!(
+        lock().vessels[&id].snapshot(None).blocks[0].inductor_interval,
+        Some(0)
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(93));
+    let data = &w.contents[&POS];
+    assert_eq!(data[&"ScrollValue".into()], Tag::Int(0));
+    assert_eq!(data[&"DelayTicks".into()], Tag::Int(7));
+    assert_eq!(data[&"OutputSignal".into()], Tag::Int(4));
+    clear();
+}

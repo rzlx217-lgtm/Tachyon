@@ -1021,6 +1021,7 @@ mod tests {
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
+                inductor_interval: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),
@@ -1098,6 +1099,7 @@ mod tests {
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
+                inductor_interval: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),
@@ -1182,6 +1184,7 @@ mod tests {
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
+                inductor_interval: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),

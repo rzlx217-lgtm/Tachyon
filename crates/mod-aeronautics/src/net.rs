@@ -10,6 +10,7 @@ const STATE_RECORD: u32 = 1 << 31;
 const EXTRA_VESSEL_ANIM: u32 = u32::MAX;
 const EXTRA_VESSEL_GRAB: u32 = u32::MAX - 1;
 const EXTRA_CANNON: u32 = u32::MAX - 2;
+const EXTRA_INDUCTOR: u32 = u32::MAX - 3;
 
 pub const ACTION_CONTROL: u8 = 0;
 pub const ACTION_DISASSEMBLE: u8 = 1;
@@ -97,6 +98,12 @@ pub fn valid_typewriter_frequency(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
+    /// A short click toggles inversion. A board selection sets the interval.
+    Inductor {
+        vessel_id: u64,
+        pos: Pos,
+        settings: Option<create_kinetics::rules::value_box_board::Settings>,
+    },
     /// Zero identifies terrain, otherwise `pos` is vessel-local.
     PullAssembler {
         vessel_id: u64,
@@ -144,6 +151,21 @@ impl ClientMsg {
         let mut out = Vec::with_capacity(24);
         out.push(CLIENT_MSG_MAGIC);
         match *self {
+            Self::Inductor {
+                vessel_id,
+                pos,
+                settings,
+            } => {
+                out.push(if settings.is_some() { 9 } else { 8 });
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for x in pos {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+                if let Some(choice) = settings {
+                    out.extend_from_slice(&choice.row.to_le_bytes());
+                    out.extend_from_slice(&choice.value.to_le_bytes());
+                }
+            }
             Self::PullAssembler { vessel_id, pos } => {
                 out.push(7);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
@@ -246,6 +268,23 @@ impl ClientMsg {
                 revision: if r.0.is_empty() { 0 } else { r.u64()? },
             }),
             3 => Some(Self::CargoClose),
+            tag @ (8 | 9) if r.0.len() == if tag == 8 { 20 } else { 28 } => {
+                let vessel_id = r.u64()?;
+                let pos = [r.i32()?, r.i32()?, r.i32()?];
+                let settings = if tag == 9 {
+                    Some(create_kinetics::rules::value_box_board::Settings {
+                        row: r.i32()?,
+                        value: r.i32()?,
+                    })
+                } else {
+                    None
+                };
+                Some(Self::Inductor {
+                    vessel_id,
+                    pos,
+                    settings,
+                })
+            }
             7 if r.0.len() == 20 => Some(Self::PullAssembler {
                 vessel_id: r.u64()?,
                 pos: [r.i32()?, r.i32()?, r.i32()?],
@@ -300,6 +339,8 @@ pub struct RenderBlock {
     pub block_id: String,
     /// Captured registry state for blocks with properties, e.g. a top slab.
     pub state: Option<String>,
+    /// ScrollValue is block entity data, separate from the registry state.
+    pub inductor_interval: Option<i32>,
     pub role_code: u8,
     pub facing: Facing,
     pub rgb: u32,
@@ -654,6 +695,9 @@ pub fn render_blocks_from(cells: &[BlockCell]) -> Vec<RenderBlock> {
                 local: cell.local,
                 block_id: cell.id.clone(),
                 state: None,
+                inductor_interval: (cell.id == crate::server::inductor::BLOCK)
+                    .then(|| cell.machine.as_ref().and_then(|m| m.target))
+                    .flatten(),
                 role_code: encode_role(role),
                 facing: cell.facing,
                 rgb: block_rgb(&cell.id, role),
@@ -1217,6 +1261,11 @@ impl ServerMsg {
                 // Older clients stop after the block list. Each extra record has an
                 // index and length: boxes by default, a UTF-8 state when flagged.
                 for (i, b) in s.blocks.iter().take(count as usize).enumerate() {
+                    if let Some(ticks) = b.inductor_interval {
+                        out.extend_from_slice(&EXTRA_INDUCTOR.to_le_bytes());
+                        out.extend_from_slice(&(i as u32).to_le_bytes());
+                        out.extend_from_slice(&ticks.to_le_bytes());
+                    }
                     if let Some(state) = &b.state {
                         out.extend_from_slice(&((i as u32) | STATE_RECORD).to_le_bytes());
                         out.extend_from_slice(&(state.len() as u32).to_le_bytes());
@@ -1451,6 +1500,7 @@ impl ServerMsg {
                         local,
                         block_id,
                         state: None,
+                        inductor_interval: None,
                         role_code,
                         facing,
                         rgb,
@@ -1480,6 +1530,18 @@ impl ServerMsg {
                     }
                     if record == EXTRA_VESSEL_GRAB {
                         grabbed_by = Some(r.u128()?);
+                        continue;
+                    }
+                    if record == EXTRA_INDUCTOR {
+                        let block = blocks.get_mut(r.u32()? as usize)?;
+                        let ticks = r.i32()?;
+                        if block.block_id != crate::server::inductor::BLOCK
+                            || block.inductor_interval.is_some()
+                            || !(0..=72_000).contains(&ticks)
+                        {
+                            return None;
+                        }
+                        block.inductor_interval = Some(ticks);
                         continue;
                     }
                     if record == EXTRA_CANNON {
@@ -1864,6 +1926,7 @@ mod tests {
                 local: [0, 0, 0],
                 block_id: "simulated:steering_wheel".into(),
                 state: Some("simulated:steering_wheel[facing=north]".into()),
+                inductor_interval: None,
                 role_code: encode_role(BlockRole::Helm),
                 facing: Facing::North,
                 rgb: 0xD8_A840,

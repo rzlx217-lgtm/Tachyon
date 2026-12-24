@@ -164,6 +164,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         }
         super::inductor::BLOCK => {
             cell.powered = powered;
+            m.target = Some(super::inductor::interval(&data));
             m.signal = int("OutputSignal").clamp(0, 15) as u8;
         }
         super::torsion::BLOCK => {
