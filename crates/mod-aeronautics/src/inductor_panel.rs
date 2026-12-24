@@ -7,14 +7,18 @@ use crate::{
 };
 use aeronautics_physics::{
     Pos,
-    math::{v_len, v_sub},
+    math::{v_add, v_len, v_sub},
 };
 use create_kinetics::rules::{
     contraption::State,
-    value_box_board::{Behaviour, Settings, Values},
+    value_box::{Props, Slot},
+    value_box_board::{Behaviour, Settings, Values, inductor_text},
     value_box_input::{Held, Hold},
 };
-use mod_api::{ClientHost, CrosshairTarget, EquipmentSlot, PayloadBytes, PayloadId};
+use mod_api::{
+    ClientHost, CrosshairTarget, EquipmentSlot, PayloadBytes, PayloadId, SubmitCustomGeometryEvent,
+    WorldDepth, WorldLine,
+};
 use std::sync::{
     Mutex, PoisonError,
     mpsc::{Receiver, TryRecvError},
@@ -46,8 +50,55 @@ struct Panel {
     ticks: i32,
 }
 
-fn aim(host: &dyn ClientHost) -> Option<Panel> {
+fn vessel_panel(
+    dimension: &'static str,
+    vessels: &[solid::RenderVessel],
+    hit: &interact::VesselHit,
+) -> Option<Panel> {
+    if hit.block_id != inductor::BLOCK || !interact::inductor_panel(hit.local, hit.local_point) {
+        return None;
+    }
+    let block = vessels
+        .iter()
+        .find(|v| v.id == hit.vessel_id)?
+        .blocks
+        .get(hit.block_index)?;
+    Some(Panel {
+        target: Target {
+            dimension,
+            vessel_id: hit.vessel_id,
+            pos: hit.local,
+        },
+        inverted: block
+            .state
+            .as_deref()
+            .is_some_and(|s| State::parse(s).flag("inverted")),
+        ticks: block.inductor_interval.unwrap_or(10),
+    })
+}
+
+// Input uses the latest tick pose. The outline uses the same interpolated
+// vessels as the renderer, including any nearer hull that hides the panel.
+fn aim(host: &dyn ClientHost, frame: Option<&[solid::RenderVessel]>) -> Option<Panel> {
     if !host.playing() || !host.window_focused() || solid::local_pilot_vessel_id().is_some() {
+        return None;
+    }
+    let dimension = host.dimension();
+    let crosshair = host.crosshair_target();
+    let terrain = match &crosshair {
+        Some(CrosshairTarget::Block { pos, state, hit }) => {
+            let pos = [pos.x, pos.y, pos.z];
+            if interact::inductor_panel(pos, hit.point) {
+                host.block_state_string(*state)
+                    .filter(|s| s.split('[').next() == Some(inductor::BLOCK))
+                    .map(|s| (pos, s))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if terrain.is_none() && !solid::has_inductors_in(dimension) {
         return None;
     }
     let player = host.local_player()?;
@@ -62,55 +113,30 @@ fn aim(host: &dyn ClientHost) -> Option<Panel> {
     if held == "create:wrench" || !crate::assembler::can_pull(&held, false) {
         return None;
     }
-    let dimension = host.dimension();
     let (eye, look) = interact::player_eye_and_look(host, player)?;
     let reach: f64 = if player.is_creative(host) == Some(true) {
         5.
     } else {
         4.5
     };
-    let crosshair = host.crosshair_target();
-    let distance = match &crosshair {
+    let distance = match crosshair {
         Some(CrosshairTarget::Block { hit, .. }) => v_len(v_sub(hit.point, eye)),
-        Some(CrosshairTarget::Entity { point, .. }) => v_len(v_sub(*point, eye)),
+        Some(CrosshairTarget::Entity { point, .. }) => v_len(v_sub(point, eye)),
         _ => f64::INFINITY,
     };
-    if solid::has_vessels_in(dimension) {
-        let vessels = solid::render_vessels(dimension, 1.);
-        if let Some(hit) = guide::aboard(&vessels, eye, look, reach.min(distance)) {
-            if hit.block_id != inductor::BLOCK
-                || !interact::inductor_panel(hit.local, hit.local_point)
-            {
-                return None;
-            }
-            let block = vessels
-                .iter()
-                .find(|v| v.id == hit.vessel_id)?
-                .blocks
-                .get(hit.block_index)?;
-            return Some(Panel {
-                target: Target {
-                    dimension,
-                    vessel_id: hit.vessel_id,
-                    pos: hit.local,
-                },
-                inverted: block
-                    .state
-                    .as_deref()
-                    .is_some_and(|s| State::parse(s).flag("inverted")),
-                ticks: block.inductor_interval.unwrap_or(10),
-            });
+    let latest;
+    let vessels = match frame {
+        Some(v) => v,
+        None => {
+            latest = solid::render_vessels(dimension, 1.);
+            &latest
         }
-    }
-    let CrosshairTarget::Block { pos, state, hit } = crosshair? else {
-        return None;
     };
-    let pos = [pos.x, pos.y, pos.z];
-    if distance > reach || !interact::inductor_panel(pos, hit.point) {
-        return None;
+    if let Some(hit) = guide::aboard(vessels, eye, look, reach.min(distance)) {
+        return vessel_panel(dimension, vessels, &hit);
     }
-    let text = host.block_state_string(state)?;
-    if text.split('[').next() != Some(inductor::BLOCK) {
+    let (pos, text) = terrain?;
+    if distance > reach {
         return None;
     }
     let ticks = host
@@ -128,6 +154,65 @@ fn aim(host: &dyn ClientHost) -> Option<Panel> {
     })
 }
 
+static HOVER: Mutex<Option<Panel>> = Mutex::new(None);
+
+fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<[WorldLine; 4]> {
+    let support = if target.vessel_id == 0 {
+        None
+    } else {
+        Some(vessels.iter().find(|v| v.id == target.vessel_id)?)
+    };
+    // The square is invariant under the four horizontal facing rotations.
+    // Lift from the 5.5/16 hit centre to just above the 6/16 coil surface.
+    let pose = Slot::Inductor.pose(
+        &Props::new(inductor::BLOCK, &|_| None),
+        create_kinetics::Dir::Up,
+    )?;
+    let corners = pose
+        .corners(0.5, (0.375 + 1. / 512. - pose.offset[1]) / pose.scale)
+        .map(|corner| {
+            let local = v_add(target.pos.map(f64::from), corner);
+            support.map_or(local, |v| {
+                solid::to_world(v.position, v.orientation, v.center_of_mass, local)
+            })
+        });
+    Some(std::array::from_fn(|i| {
+        WorldLine::new(
+            corners[i],
+            corners[(i + 1) % 4],
+            0xFFFFFFFF,
+            2.,
+            WorldDepth::Tested,
+        )
+    }))
+}
+
+pub(crate) fn draw(
+    host: &dyn ClientHost,
+    event: &mut SubmitCustomGeometryEvent<'_>,
+    vessels: &[solid::RenderVessel],
+) {
+    let panel = aim(host, Some(vessels));
+    *HOVER.lock().unwrap_or_else(PoisonError::into_inner) = panel;
+    if let Some(lines) = panel.and_then(|p| outline(p.target, vessels)) {
+        let _ = event.draw.lines(&lines);
+    }
+}
+
+pub(crate) fn hud(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext) {
+    let Some(panel) = HOVER.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+        return;
+    };
+    if !host.playing() || host.dimension() != panel.target.dimension {
+        return;
+    }
+    let tr = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
+    let value = inductor_text(panel.ticks, panel.inverted, &tr);
+    let title = format!("{}  {value}", tr(LABEL));
+    let detail = tr("tachyon_aeronautics.inductor.edit");
+    crate::render::help_panel(draw, &title, &detail, 0xFFFBDC7D, 5.);
+}
+
 enum Interaction {
     Holding(Target, Hold),
     Board(Target, Receiver<Settings>),
@@ -142,13 +227,14 @@ fn active() -> std::sync::MutexGuard<'static, Option<Interaction>> {
 
 pub(crate) fn clear() {
     *active() = None;
+    *HOVER.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 pub(crate) fn use_key(host: &dyn ClientHost, press: bool) -> bool {
     if active().is_some() {
         return true;
     }
-    if press && let Some(panel) = aim(host) {
+    if press && let Some(panel) = aim(host, None) {
         *active() = Some(Interaction::Holding(panel.target, Hold::start()));
         return true;
     }
@@ -199,7 +285,7 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
     }
     let down = matches!(host.mapping("key.use"), Ok(Some(m)) if m.down);
     let panel = if matches!(action, Interaction::Holding(..)) {
-        aim(host)
+        aim(host, None)
     } else {
         None
     };
@@ -241,6 +327,58 @@ mod tests {
         inverted: true,
         ticks: 1200,
     };
+
+    #[test]
+    fn rolled_vessel_panel_reads_the_snapshot_and_outlines_the_coil_in_world_space() {
+        use aeronautics_physics::{BlockCell, Facing};
+        use std::sync::Arc;
+        let mut blocks =
+            net::render_blocks_from(&[BlockCell::new([0; 3], inductor::BLOCK, Facing::North)]);
+        let block = &mut blocks[0];
+        block.shape = Some(
+            vec![
+                [0., 0., 0., 1., 0.125, 1.],
+                [0.25, 0.125, 0.3125, 0.75, 0.375, 0.6875],
+            ]
+            .into(),
+        );
+        block.state =
+            Some("simulated:redstone_inductor[facing=north,inverted=true,powered=false]".into());
+        block.inductor_interval = Some(1200);
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let vessels = [solid::RenderVessel {
+            id: 9,
+            // World centre of mass is the origin plus [0.5; 3], here [4, 6, 7].
+            position: [3.5, 5.5, 6.5],
+            orientation: [h, 0., 0., h],
+            center_of_mass: [0.5; 3],
+            drives: Arc::default(),
+            name: Arc::from(""),
+            engine_rpm: 0.,
+            burner_heat: 0,
+            propeller_angle: 0.,
+            wheel_visuals: vec![],
+            cannons: Default::default(),
+            blocks: Arc::new(blocks),
+        }];
+        let cast = |y, reach| guide::aboard(&vessels, [2., y, 7.], [1., 0., 0.], reach);
+        assert!(cast(6., 2.).is_none());
+        let plate = cast(6.4, 3.).unwrap();
+        assert!(vessel_panel(DIM, &vessels, &plate).is_none());
+        let panel = vessel_panel(DIM, &vessels, &cast(6., 3.).unwrap()).unwrap();
+        assert_eq!(panel.ticks, 1200);
+        assert!(panel.inverted);
+        assert!(outline(panel.target, &[]).is_none());
+        let lines = outline(panel.target, &vessels).unwrap();
+        for (i, line) in lines.iter().enumerate() {
+            let [x, y, z] = line.from;
+            assert!((4.12..4.125).contains(&x));
+            assert!(((y - 6.).abs() - 0.25).abs() < 1e-9 && ((z - 7.).abs() - 0.25).abs() < 1e-9);
+            assert_eq!(line.to, lines[(i + 1) % 4].from);
+            assert!((v_len(v_sub(line.to, line.from)) - 0.5).abs() < 1e-9);
+            assert_eq!(line.depth, WorldDepth::Tested);
+        }
+    }
 
     #[test]
     fn release_before_six_ticks_toggles_once_and_a_changed_grid_cancels_the_hold() {

@@ -20,6 +20,7 @@ pub use mod_create::solid::client::LocalPlayer;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
+    has_inductor: bool,
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
@@ -232,6 +233,14 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let unchanged_blocks = map
         .get(&snap.id)
         .filter(|old| old.snapshot.blocks == snap.blocks);
+    let has_inductor = unchanged_blocks.map_or_else(
+        || {
+            snap.blocks
+                .iter()
+                .any(|b| b.block_id == crate::server::inductor::BLOCK)
+        },
+        |v| v.has_inductor,
+    );
     let hull = unchanged_blocks
         .map(|old| Arc::clone(&old.hull))
         .unwrap_or_else(|| Arc::new(Hull::new(&snap)));
@@ -331,6 +340,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     map.insert(
         snap.id,
         ClientVessel {
+            has_inductor,
             drive_sequence,
             drives,
             cogs,
@@ -492,6 +502,13 @@ pub fn has_vessels_in(dimension: &str) -> bool {
     vessels()
         .values()
         .any(|v| v.snapshot.dimension == dimension)
+}
+
+/// Avoid raycasting every hull every frame when no vessel carries this panel.
+pub(crate) fn has_inductors_in(dimension: &str) -> bool {
+    vessels()
+        .values()
+        .any(|v| v.has_inductor && v.snapshot.dimension == dimension)
 }
 
 /// Lightweight copies for the rope solver. Release the vessel registry before

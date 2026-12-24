@@ -4,6 +4,7 @@
   "tachyon_aeronautics.diagram.stalled": "Stalled",
   "tachyon_aeronautics.drive.rpm": "Target RPM",
   "tachyon_aeronautics.drive.signal": "Redstone strength",
+  "tachyon_aeronautics.inductor.edit": "Use to invert the signal. Hold to set the interval.",
   "tachyon_aeronautics.torsion.limit": "Angle limit",
   "tachyon_aeronautics.torsion.degrees": "°",
   "tachyon_aeronautics.diagram.title": "Vessel diagram",

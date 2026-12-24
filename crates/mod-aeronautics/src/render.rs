@@ -359,6 +359,7 @@ pub(crate) fn draw_animated_parts(
     event: &mut SubmitCustomGeometryEvent<'_>,
 ) {
     let vessels = solid::render_vessels(host.dimension(), f64::from(event.view.partial_tick));
+    crate::inductor_panel::draw(host, event, &vessels);
     let aim = crate::guide::aim(host, &vessels);
     let spring = crate::spring::draw(host, event, &vessels, aim);
     let [rope_model, knot] = {
@@ -562,6 +563,7 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
     }
     let Some(id) = solid::local_pilot_vessel_id() else {
         crate::guide::draw(host, draw);
+        crate::inductor_panel::hud(host, draw);
         if let Some((count, mass, limited)) = crate::glue::status(host.dimension()) {
             let label = |name: &str| {
                 let key = format!("tachyon_aeronautics.smart.{name}");
