@@ -28,6 +28,8 @@ pub enum Behaviour {
     Scroll { min: i32, max: i32, default: i32 },
     /// Simulated's single row, with a major tick every eighth turn.
     Angle,
+    /// Simulated uses the Brass Diode time board with a distinct zero-tick mode.
+    Inductor { inverted: bool },
     /// `KineticScrollValueBehaviour` (Creative Motor, Rotation Speed Controller): two bars of 256, the top
     /// clockwise, every 32 marked; the value is signed (`createBoard`: 256, 32, rows "⟳" and "⟲").
     Kinetic { min: i32, max: i32, default: i32 },
@@ -54,6 +56,16 @@ pub struct Board {
 /// `Amount` board; `translate` words a language key.
 pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> String) -> Board {
     match behaviour {
+        Behaviour::Inductor { .. } => Board {
+            max_value: 60,
+            milestone_interval: 10,
+            rows: vec![
+                translate("create.generic.unit.ticks"),
+                translate("create.generic.unit.seconds"),
+                translate("create.generic.unit.minutes"),
+            ],
+            icon_mode: false,
+        },
         Behaviour::Angle => Board {
             max_value: 360,
             milestone_interval: 45,
@@ -118,6 +130,17 @@ impl Default for Values {
 /// `ValueSettingsBehaviour.getValueSettings`.
 pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
     match behaviour {
+        Behaviour::Inductor { .. } => {
+            let (row, unit) = match v.scroll {
+                0..=60 => (0, 1),
+                61..=1200 => (1, 20),
+                _ => (2, 1200),
+            };
+            Settings {
+                row,
+                value: v.scroll / unit,
+            }
+        }
         Behaviour::Angle | Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings {
             row: 0,
             value: v.scroll,
@@ -144,6 +167,7 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
     }
     let mut next = *v;
     match behaviour {
+        Behaviour::Inductor { .. } => next.scroll = inductor_ticks(settings)?,
         Behaviour::Angle => {
             // The leftmost mark is 0 on the board and maps to the minimum 1°.
             if settings.row != 0 || !(0..=360).contains(&settings.value) {
@@ -171,6 +195,31 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
     (next != *v).then_some(next)
 }
 
+/// RedstoneInductorValueBehaviour allows zero only on the ticks row.
+pub fn inductor_ticks(settings: Settings) -> Option<i32> {
+    let value = settings.value;
+    if !(0..=60).contains(&value) {
+        return None;
+    }
+    match settings.row {
+        0 => Some(value),
+        1 => Some(value.max(1) * 20),
+        2 => Some(value.max(1) * 1200),
+        _ => None,
+    }
+}
+
+/// The coil label switches to minutes at exactly 1200 ticks. The cursor still shows 60 seconds.
+pub fn inductor_text(ticks: i32, inverted: bool, translate: &dyn Fn(&str) -> String) -> String {
+    match ticks {
+        0 if inverted => translate("block.simulated.redstone_inductor.invert"),
+        0 => translate("block.simulated.redstone_inductor.copy"),
+        1..=60 => format!("{ticks}t"),
+        61..1200 => format!("{}s", ticks / 20),
+        _ => format!("{}m", ticks / 1200),
+    }
+}
+
 /// `FilteringBehaviour.getCountLabelForValueBox`: what the filter's box shows next to its item (nothing when
 /// the count isn't shown, `*` for an up-to of a full stack).
 pub fn count_label(shown: bool, v: &Values) -> String {
@@ -192,6 +241,11 @@ pub fn format(
     translate: &dyn Fn(&str) -> String,
 ) -> String {
     match behaviour {
+        Behaviour::Inductor { inverted } => match settings.row {
+            1 => format!("0:{:02}", settings.value),
+            2 => format!("{}:00", settings.value),
+            _ => inductor_text(settings.value, inverted, translate),
+        },
         Behaviour::Angle => format!(
             "{}{}",
             settings.value.clamp(1, 360),
@@ -371,6 +425,52 @@ mod tests {
         "create.x.forced_split",
         "create.x.round_robin",
     ];
+
+    #[test]
+    fn inductor_board_distinguishes_copy_invert_and_three_time_units() {
+        let mode = Behaviour::Inductor { inverted: false };
+        let spec = board(mode, 64, &words);
+        assert_eq!(spec.rows, ["ticks", "seconds", "minutes"]);
+        assert_eq!((spec.max_value, spec.milestone_interval), (60, 10));
+        for (scroll, row, value, cursor, label) in [
+            (0, 0, 0, "copy", "copy"),
+            (60, 0, 60, "60t", "60t"),
+            (80, 1, 4, "0:04", "4s"),
+            (1200, 1, 60, "0:60", "1m"),
+            (2400, 2, 2, "2:00", "2m"),
+            (72000, 2, 60, "60:00", "60m"),
+        ] {
+            let v = Values {
+                scroll,
+                ..Values::default()
+            };
+            let choice = settings_of(mode, &v);
+            assert_eq!(choice, Settings { row, value });
+            assert_eq!(inductor_ticks(choice), Some(scroll));
+            assert_eq!(format(mode, 64, choice, &words), cursor);
+            assert_eq!(inductor_text(scroll, false, &words), label);
+        }
+        assert_eq!(
+            format(
+                Behaviour::Inductor { inverted: true },
+                64,
+                Settings::default(),
+                &words
+            ),
+            "invert"
+        );
+        let initial = Values {
+            scroll: 10,
+            ..Values::default()
+        };
+        let change = |row, value| apply(mode, &initial, Settings { row, value }).map(|v| v.scroll);
+        assert_eq!(change(0, 0), Some(0));
+        assert_eq!(change(1, 0), Some(20));
+        assert_eq!(change(2, 0), Some(1200));
+        for (row, value) in [(-1, 1), (3, 1), (0, -1), (1, 61), (2, i32::MAX)] {
+            assert_eq!(change(row, value), None);
+        }
+    }
 
     #[test]
     fn a_scroll_value_board_runs_zero_to_max_with_every_tenth_marked() {

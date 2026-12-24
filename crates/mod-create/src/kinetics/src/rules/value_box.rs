@@ -168,6 +168,8 @@ pub enum Slot {
     Swivel,
     /// The four lateral faces of the fixed base of a Torsion Spring.
     Torsion,
+    /// Simulated places this unsided slot just below the top of the coil.
+    Inductor,
     /// `CreativeMotorBlockEntity.MotorValueBox`.
     Motor,
     /// `SpeedControllerBlockEntity.ControllerValueBoxTransform`.
@@ -213,7 +215,11 @@ impl Slot {
     pub fn sided(self) -> bool {
         !matches!(
             self,
-            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver
+            Slot::Saw
+                | Slot::SmartPipe
+                | Slot::Roller { .. }
+                | Slot::TrackObserver
+                | Slot::Inductor
         )
     }
 
@@ -272,7 +278,11 @@ impl Slot {
                 let shape = p.text("shape").unwrap_or_default();
                 super::cart_assembler::mode_box_on_side(&shape, side)
             }
-            Slot::Saw | Slot::SmartPipe | Slot::Roller { .. } | Slot::TrackObserver => true,
+            Slot::Saw
+            | Slot::SmartPipe
+            | Slot::Roller { .. }
+            | Slot::TrackObserver
+            | Slot::Inductor => true,
             Slot::Deployer => {
                 let Some(facing) = p.dir("facing") else {
                     return false;
@@ -397,6 +407,7 @@ impl Slot {
                 ))
             }
             Slot::FilteredDetector { .. } => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
+            Slot::Inductor => Some(voxel_space(8.0, 5.5, 8.0)),
             Slot::TrackObserver => Some(voxel_space(8.0, 15.5, 8.0)),
             Slot::Roller { h_offset } => {
                 let angle = horizontal_angle(p.dir("facing")?) + 180.0;
@@ -471,7 +482,7 @@ impl Slot {
                 turns
             }
             Slot::TrackObserver => vec![(Axis::X, 90.0)],
-            Slot::Roller { .. } => {
+            Slot::Roller { .. } | Slot::Inductor => {
                 // `RollerValueBox.rotate`: `rotateYDegrees(horizontalAngle(facing) + 180).rotateXDegrees(90)`.
                 let angle = horizontal_angle(p.dir("facing").unwrap_or(Dir::North)) + 180.0;
                 vec![(Axis::Y, angle), (Axis::X, 90.0)]
@@ -1147,6 +1158,21 @@ mod tests {
         let p = props("create:smart_fluid_pipe", &get);
         assert_eq!(Slot::SmartPipe.rotations(&p, Dir::Up)[1], (Axis::X, -45.0));
         assert!((Slot::SmartPipe.scale() - 0.51).abs() < 1e-12);
+    }
+
+    #[test]
+    fn inductor_panel_is_centered_on_the_coil_regardless_of_the_entering_face() {
+        let get = |key: &str| (key == "facing").then(|| "east".to_owned());
+        let p = props("simulated:redstone_inductor", &get);
+        let slot = Slot::Inductor;
+        assert_eq!(
+            slot.rotations(&p, Dir::Up),
+            [(Axis::Y, 270.), (Axis::X, 90.)]
+        );
+        assert!(slot.test_hit(&p, Dir::Up, [0.5, 0.375, 0.5]));
+        assert!(slot.test_hit(&p, Dir::West, [0.3125, 0.34375, 0.5]));
+        assert!(!slot.test_hit(&p, Dir::North, [0.5, 0.34375, 0.25]));
+        assert!(!slot.test_hit(&p, Dir::Up, [0.25, 0.125, 0.25]));
     }
 
     #[test]
