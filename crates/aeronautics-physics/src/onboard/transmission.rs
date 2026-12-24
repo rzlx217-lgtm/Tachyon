@@ -170,6 +170,7 @@ pub(super) fn solve(
                 create_kinetics::ShaftSource {
                     face: Dir::from_name(cell.facing.as_str()).unwrap(),
                     rpm: m.generated,
+                    turn_angle: m.turn_angle,
                     capacity: TORSION_SPRING_OUTPUT_CAPACITY,
                 },
             );

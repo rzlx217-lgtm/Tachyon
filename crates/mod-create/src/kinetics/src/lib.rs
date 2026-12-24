@@ -317,7 +317,10 @@ pub enum Joint {
     /// the rotation comes in by turns at the block's speed, the other at `modifier` times it
     /// (0 stands still: idle, in a delay or waiting). Which end is the input is decided as the
     /// network is walked (the first reached), see [`solve`].
-    Sequenced { modifier: i8, angle: Option<TurnAngle> },
+    Sequenced {
+        modifier: i8,
+        angle: Option<TurnAngle>,
+    },
     /// A Rotation Speed Controller (`SpeedControllerBlockEntity`): an ordinary shaft through it,
     /// and, if a large cogwheel stands above it across its axis, that cogwheel is driven at
     /// `target` RPM as a generator ([`rules::speed_controller::resolve`]). `target` is the
@@ -750,6 +753,8 @@ pub fn solve_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<P
 /// the input shaft and never supplies stress capacity to this output.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShaftSource {
+    /// Travel per RPM at the start of this output stroke, independent of its input.
+    pub turn_angle: Option<TurnAngle>,
     pub face: Dir,
     pub rpm: f32,
     pub capacity: f32,
@@ -899,10 +904,19 @@ fn solve_driven(
         // The end each Sequenced Gearshift was first reached by: its input, the end its block
         // speed (the factor) is that of. Create's is the end of its source.
         let mut inputs: BTreeMap<Pos, Dir> = BTreeMap::new();
-        if sequenced_modifier(nodes[&root].kind).is_some()
-            && let Some(source) = sources.get(&root).and_then(|v| v.first())
+        if let Some(source) = sources
+            .get(&root)
+            .and_then(|v| v.iter().max_by(|a, b| a.rpm.abs().total_cmp(&b.rpm.abs())))
         {
-            inputs.insert(root, source.face.opposite());
+            if sequenced_modifier(nodes[&root].kind).is_some() {
+                inputs.insert(root, source.face.opposite());
+            } else if nodes[&root].generated.abs() < source.rpm.abs()
+                && let Some(turn) = source.turn_angle
+            {
+                // A split shaft feeds its neighbour directly. The ordinary node
+                // at the source position belongs to the rear network.
+                solution.turn_angles.insert(root, turn);
+            }
         }
         while let Some(pos) = queue.pop_front() {
             let kind = nodes[&pos].kind;
@@ -910,7 +924,10 @@ fn solve_driven(
             // First arrival establishes a source, just as it establishes the input face.
             // A second sequencer owns its output even during a distance instruction.
             let turn = match kind {
-                Kind::Shafts(Ends { joint: Joint::Sequenced { angle, .. }, .. }) => angle.filter(|_| inputs.contains_key(&pos)),
+                Kind::Shafts(Ends {
+                    joint: Joint::Sequenced { angle, .. },
+                    ..
+                }) => angle.filter(|_| inputs.contains_key(&pos)),
                 _ => solution.turn_angles.get(&pos).copied(),
             };
             // A powered clutch is a dead end: it passes nothing on.

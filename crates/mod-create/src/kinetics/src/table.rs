@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{Dir, Kind, Network, Node, Pos, ShaftSource, solve_with_shaft_sources};
+use crate::{Dir, Kind, Network, Node, Pos, ShaftSource, TurnAngle, solve_with_shaft_sources};
 
 /// `Direction.getNearest` of a player's look (`getNearestLookingDirection`).
 pub fn looking(yaw: f32, pitch: f32) -> Dir {
@@ -88,7 +88,7 @@ impl Networks {
         pos: Pos,
         input: Node,
         mut command: ShaftSource,
-        advance: impl FnOnce(f32, f32, Option<f64>) -> f32,
+        advance: impl FnOnce(f32, f32, Option<f64>) -> (f32, Option<TurnAngle>),
     ) {
         let same = self.kind_at(dimension, pos) == Some(input.kind);
         let (rpm, broken) = self.report(dimension, pos, input);
@@ -100,7 +100,8 @@ impl Networks {
             && previous.command == command
             && let Some((actual, limit)) = previous.solved
         {
-            command.rpm = advance(if broken { 0. } else { rpm }, actual, limit);
+            (command.rpm, command.turn_angle) =
+                advance(if broken { 0. } else { rpm }, actual, limit);
         }
         let changed = old.is_none_or(|o| o.command != command) || !same;
         let solved = if changed {
@@ -212,7 +213,10 @@ impl Networks {
                 .collect();
             let solution = solve_with_shaft_sources(&nodes, &links, &sources);
             for (&pos, output) in outputs {
-                output.solved = Some((output.command.solved_speed(pos, &nodes, &solution), solution.angle_limit(pos)));
+                output.solved = Some((
+                    output.command.solved_speed(pos, &nodes, &solution),
+                    solution.angle_limit(pos),
+                ));
             }
             self.breaks
                 .insert(dimension, solution.breaks.into_iter().collect());
@@ -240,6 +244,7 @@ mod tests {
             ..Node::passive(Kind::shafts(&[Dir::West]))
         };
         let mut output = ShaftSource {
+            turn_angle: None,
             face: Dir::East,
             rpm: -32.,
             capacity: 8.,
@@ -260,7 +265,7 @@ mod tests {
         table.report(dim, [0; 3], motor());
         table.report_split(dim, pos, input, output, |rear, actual, _| {
             assert_eq!((rear, actual), (16., -32.));
-            48.
+            (48., None)
         });
         output.rpm = 48.;
         load.impact = 9.;
@@ -269,7 +274,7 @@ mod tests {
         assert!(table.network_at(dim, front).unwrap().overstressed);
         table.report_split(dim, pos, input, output, |rear, actual, _| {
             assert_eq!((rear, actual), (16., 0.));
-            48.
+            (48., None)
         });
         load.impact = 8.;
         table.report(dim, front, load);
@@ -280,6 +285,38 @@ mod tests {
         table.advance();
         assert_eq!(table.speed_at(dim, front), Some(0.));
         assert_eq!(table.network_at(dim, front).unwrap().capacity, 0.);
+    }
+
+    #[test]
+    fn a_new_split_turn_at_constant_rpm_reaches_the_next_machine_on_the_next_solve() {
+        let mut table = Networks::default();
+        let dim = "test:turn";
+        let rear = Node::passive(Kind::shafts(&[Dir::West]));
+        let mut command = ShaftSource {
+            face: Dir::East,
+            rpm: 32.,
+            capacity: 8.,
+            turn_angle: TurnAngle::from_relative(0.5),
+        };
+        let idle = ShaftSource {
+            rpm: 0.,
+            turn_angle: None,
+            ..command
+        };
+        for expected in [None, Some(16.), Some(48.)] {
+            table.report_split(dim, [0; 3], rear, command, |_, _, _| {
+                command.turn_angle = TurnAngle::from_relative(1.5);
+                (32., command.turn_angle)
+            });
+            let mut received = None;
+            table.report_split(dim, [1, 0, 0], rear, idle, |rpm, _, limit| {
+                assert_eq!(rpm, 32.);
+                received = limit;
+                (0., None)
+            });
+            assert_eq!(received, expected);
+            table.advance();
+        }
     }
 
     #[test]

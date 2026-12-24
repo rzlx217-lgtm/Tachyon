@@ -151,6 +151,149 @@ fn a_negative_drive_stops_at_the_configured_angle_on_a_fractional_last_step() {
 }
 
 #[test]
+fn sequenced_spring_advertises_the_whole_stroke_through_gears_until_stop_and_rewind() {
+    use create_kinetics::rules::sequenced_gearshift::{Instruction, Modifier, Op};
+    use create_kinetics::{Axis, Dir, Kind, Node, ShaftSource, solve_with_shaft_sources};
+    use std::collections::BTreeMap;
+
+    // 30 RPM, reverse x2, 25 degrees. A large cog doubles the spring's output
+    // on the way to a second spring. Neither spring can drive the motor.
+    let step = Instruction {
+        modifier: Modifier::BackFast,
+        ..Instruction::with(Op::TurnAngle, 25)
+    };
+    let first = [2, 0, 0];
+    let second = [4, 1, 1];
+    let rear = Node::passive(Kind::shafts(&[Dir::West]));
+    let mut nodes = BTreeMap::from([
+        (
+            [0; 3],
+            Node {
+                generated: 30.,
+                capacity: 1024.,
+                ..Node::passive(Kind::Motor(Dir::East))
+            },
+        ),
+        (
+            [1, 0, 0],
+            Node::passive(Kind::sequenced_with_angle(
+                Axis::X,
+                -2,
+                step.turn_angle(30.),
+            )),
+        ),
+        (first, rear),
+        ([3, 0, 0], Node::passive(Kind::LargeCogwheel(Axis::X))),
+        ([3, 1, 1], Node::passive(Kind::Cogwheel(Axis::X))),
+        (second, rear),
+    ]);
+    let mut data = Compound::new();
+    let mut follower = Compound::new();
+    for (i, (actual, degrees, downstream)) in [
+        (0., 0., 0.),
+        (-60., -18., 0.),
+        (-60., -25., 36.),
+        (0., -25., 50.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 2 {
+            nodes.insert([1, 0, 0], Node::passive(Kind::sequenced(Axis::X, 0)));
+        }
+        let (rpm, turn_angle) = torsion::drive(&data);
+        let source = ShaftSource {
+            face: Dir::East,
+            rpm,
+            capacity: 8.,
+            turn_angle,
+        };
+        let solved =
+            solve_with_shaft_sources(&nodes, &BTreeMap::new(), &BTreeMap::from([(first, source)]));
+        assert_eq!(source.solved_speed(first, &nodes, &solved), actual);
+        assert_eq!(solved.angle_limit([0; 3]), None);
+        assert_eq!(solved.angle_limit(first), (i < 2).then_some(25.));
+        assert_eq!(solved.angle_limit(second), (actual != 0.).then_some(50.));
+        torsion::advance(
+            &mut data,
+            solved.speeds[&first],
+            actual,
+            true,
+            solved.angle_limit(first),
+        );
+        let next = torsion::queued(&follower);
+        torsion::advance(
+            &mut follower,
+            solved.speeds[&second],
+            next,
+            true,
+            solved.angle_limit(second),
+        );
+        assert_eq!(angle(&data), degrees);
+        if i == 0 {
+            assert_eq!(torsion::queued(&follower), 0.);
+        } else {
+            assert_eq!(angle(&follower), downstream);
+        }
+    }
+    torsion::advance(&mut data, 0., 0., false, None);
+    let (rpm, turn) = torsion::drive(&data);
+    assert_eq!((rpm, turn.unwrap().effective(rpm)), (60., 25.));
+}
+
+#[test]
+fn vessel_reloads_a_partial_gearshift_turn_with_its_original_front_limit() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    let motor = [8, 65, 10];
+    w.blocks.extend([
+        (motor, state(9)),
+        (MOTOR, state(85)),
+        (POS, state(83)),
+        (PROP, state(13)),
+        ([9, 66, 10], state(72)),
+        (POWER, state(72)),
+    ]);
+    let mut input = Compound::new();
+    input.insert("ScrollValue".into(), Tag::Int(30));
+    w.contents.insert(motor, input);
+    let mut turn = Compound::new();
+    turn.insert("Type".into(), Tag::String("TURN_ANGLE".into()));
+    turn.insert("Modifier".into(), Tag::String("BACK_FAST".into()));
+    turn.insert("Value".into(), Tag::Int(25));
+    let mut program = Compound::new();
+    program.insert("Instructions".into(), Tag::List(vec![Tag::Compound(turn)]));
+    w.contents.insert(MOTOR, program);
+    w.contents.insert(POS, Compound::new());
+    load(&w);
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[motor, [11, 66, 10]]]);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let mut vessel = lock().vessels.remove(&id).unwrap();
+    assert_eq!(step(&mut w, &mut vessel), 0.);
+    assert_eq!(step(&mut w, &mut vessel), 0.);
+    assert_eq!(vessel.body.onboard.solution.angle_limit([0; 3]), Some(25.));
+    assert_eq!(step(&mut w, &mut vessel), -60.);
+    assert_eq!(stored(&vessel), -18.);
+    lock().vessels.insert(id, vessel);
+    persist(&w, &lock()).unwrap();
+    clear();
+    load(&w);
+    let mut vessel = lock().vessels.remove(&id).unwrap();
+    assert_eq!(step(&mut w, &mut vessel), -60.);
+    assert_eq!(
+        vessel.body.onboard.solution.angle_limit([1, 0, 0]),
+        Some(25.)
+    );
+    assert_eq!(stored(&vessel), -25.);
+    assert_eq!(step(&mut w, &mut vessel), 0.);
+    assert_eq!(vessel.body.onboard.solution.angle_limit([1, 0, 0]), None);
+    assert_eq!(stored(&vessel), -25.);
+    clear();
+}
+
+#[test]
 fn stationary_power_change_preserves_a_wound_spring_until_the_first_solve() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = World {

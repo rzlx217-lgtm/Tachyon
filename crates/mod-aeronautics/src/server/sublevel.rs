@@ -153,7 +153,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.backwards = int("Backwards") != 0;
         }
         super::torsion::BLOCK => {
-            m.generated = super::torsion::queued(&data);
+            (m.generated, m.turn_angle) = super::torsion::drive(&data);
             m.target = Some(super::torsion::limit(&data));
             m.torsion_reading = create_kinetics::Dir::from_name(cell.facing.as_str())
                 .and_then(|face| super::torsion::comparator(face, &data))

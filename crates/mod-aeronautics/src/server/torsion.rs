@@ -3,7 +3,8 @@
 //! and stage the next command with the vessel's other machine updates.
 use super::{CargoBlock, CreateState};
 use aeronautics_physics::RigidContraption;
-use create_kinetics::{Axis, Dir, Kind, Node, ShaftSource};
+use create_kinetics::rules::sequenced_gearshift::to_angular;
+use create_kinetics::{Axis, Dir, Kind, Node, ShaftSource, TurnAngle};
 use mod_api::{BlockEntityPart, BlockPart, Compound, Tag, Text};
 
 use create_kinetics::rules::{value_box::Props, value_box_blocks as boxes};
@@ -201,15 +202,17 @@ pub(super) fn tick_world(
         impact: 16.,
         ..Node::passive(Kind::shafts(&[face.opposite()]))
     };
+    let (rpm, turn_angle) = drive(data);
     let output = ShaftSource {
         face,
-        rpm: queued(data),
+        rpm,
+        turn_angle,
         capacity: 8.,
     };
     let mut changed = power_changed;
     mod_create::report_split_shaft(dim, pos, input, output, |rpm, actual, turn| {
         changed |= advance(data, rpm, actual, powered, turn);
-        queued(data)
+        drive(data)
     });
     if publish(dim, pos, face, data)
         && let Some(state) = level.block_state(&*host, pos)
@@ -261,6 +264,16 @@ pub(super) fn queued(data: &Compound) -> f32 {
     }
 }
 
+/// The output owns its own turn even while rewinding with no rear input.
+pub(super) fn drive(data: &Compound) -> (f32, Option<TurnAngle>) {
+    let rpm = queued(data);
+    let turn = match data.get(&OUTPUT.into()) {
+        Some(Tag::Compound(out)) if rpm != 0. => mod_create::read_turn_angle(out),
+        _ => None,
+    };
+    (rpm, turn)
+}
+
 pub(super) fn tick(
     body: &RigidContraption,
     index: usize,
@@ -298,7 +311,13 @@ pub(super) fn tick(
 
 /// One transition for both the world and local vessel network. A disconnected
 /// or overloaded output must never consume angular travel at its requested RPM.
-pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool, turn: Option<f64>) -> bool {
+pub(super) fn advance(
+    data: &mut Compound,
+    input: f32,
+    rpm: f32,
+    powered: bool,
+    turn: Option<f64>,
+) -> bool {
     // Parent and output have separate SequencedAngleLimit fields. The parent
     // caps a new turn. Only the output consumes degrees as it actually moves.
     let turn = turn.filter(|_| input != 0.);
@@ -325,11 +344,12 @@ pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool, 
     let mut progress = integer(out, "RotationProgressTicks");
     let mut remaining = angle(out, "SequencedAngleLimit", 720.).max(0.);
     let generated = next;
+    let mut new_turn = None;
     if next != 0. {
         progress += 1;
-        let delta = f64::from(rpm * 0.3).clamp(-remaining, remaining);
+        let delta = f64::from(f64::from(to_angular(rpm)).clamp(-remaining, remaining) as f32);
         current = (current + delta).clamp(-360., 360.);
-        remaining -= delta.abs();
+        remaining = (remaining - delta.abs()).max(0.);
         if progress >= duration {
             next = 0.;
             progress = -1;
@@ -344,7 +364,7 @@ pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool, 
         limit * f64::from(input.signum())
     };
     if next != 0. {
-        if target != goal || (input == 0. && powered) || (input != 0. && (last != next || previous_turn != turn)) {
+        if target != goal || (input == 0. && powered) || (input != 0. && last != next) {
             next = 0.;
             progress = -1;
             duration = -1;
@@ -359,7 +379,10 @@ pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool, 
         };
         last = last.abs().copysign((goal - current) as f32);
         next = last;
-        let step = f64::from(last.abs() * 0.3);
+        // Output.beginTurnTo advertises this ratio for the entire stroke.
+        // Only the local remaining distance shrinks on subsequent ticks.
+        new_turn = TurnAngle::from_relative(remaining / f64::from(last.abs()));
+        let step = f64::from(to_angular(last.abs()));
         duration = ((remaining / step).ceil() as i32).saturating_add(2);
         progress = 0;
     }
@@ -376,6 +399,9 @@ pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool, 
         Some(Tag::Compound(tags)) => tags,
         _ => Compound::new(),
     };
+    if new_turn.is_some() || next == 0. {
+        mod_create::write_turn_angle(&mut out, new_turn);
+    }
     if let Some(max) = turn {
         data.insert("SequencedAngleLimit".into(), Tag::Double(max.to_bits()));
     } else {

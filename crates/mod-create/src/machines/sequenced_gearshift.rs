@@ -142,34 +142,50 @@ pub(crate) fn read_sequence(nbt: &Compound) -> Sequence {
         powered_previously: util::boolean(nbt, PREV_POWERED),
         overshoot: TRIMMED_OVERSHOOT,
     };
-    if let Some(step) = seq.instruction(seq.current).filter(|step| step.op == Op::TurnAngle) {
-        let saved = util::get(nbt, "Sequence").and_then(|tag| {
-            if text(tag, "Mode")? != Op::TurnAngle.name() {
-                return None;
-            }
-            let Tag::Double(bits) = tag.get("Value")? else { return None };
-            create_kinetics::TurnAngle::from_relative(f64::from_bits(*bits))
-        });
+    if let Some(step) = seq
+        .instruction(seq.current)
+        .filter(|step| step.op == Op::TurnAngle)
+    {
+        let saved = read_turn_angle(nbt);
         // Legacy saves only stored the program and the last input speed.
         seq.turn_angle = saved.or_else(|| {
-            let speed = util::float(nbt, kinetic::THEORY).or_else(|| util::float(nbt, kinetic::SPEED))?;
+            let speed =
+                util::float(nbt, kinetic::THEORY).or_else(|| util::float(nbt, kinetic::SPEED))?;
             step.turn_angle(speed)
         });
     }
     seq
 }
 
+/// Read the angular context shared by gearshifts and independent shaft outputs.
+pub fn read_turn_angle(nbt: &Compound) -> Option<create_kinetics::TurnAngle> {
+    let tag = util::get(nbt, "Sequence")?;
+    if text(tag, "Mode")? != Op::TurnAngle.name() {
+        return None;
+    }
+    let Tag::Double(bits) = tag.get("Value")? else {
+        return None;
+    };
+    create_kinetics::TurnAngle::from_relative(f64::from_bits(*bits))
+}
+
+/// Keep the original travel per RPM separate from the remaining travel.
+pub fn write_turn_angle(nbt: &mut Compound, angle: Option<create_kinetics::TurnAngle>) {
+    if let Some(angle) = angle {
+        let mut context = Compound::new();
+        context.insert("Mode".into(), Tag::String(Op::TurnAngle.name().into()));
+        context.insert("Value".into(), Tag::Double(angle.relative().to_bits()));
+        nbt.insert("Sequence".into(), Tag::Compound(context));
+    } else {
+        util::remove(nbt, "Sequence");
+    }
+}
+
 /// Writes only what differs, as every write to a block entity counts as a change.
 pub(crate) fn write_sequence(nbt: &mut Compound, now: &Sequence, before: &Sequence) {
-    if now.turn_angle != before.turn_angle || now.turn_angle.is_some() != util::has(nbt, "Sequence") {
-        if let Some(angle) = now.turn_angle {
-            let mut context = Compound::new();
-            context.insert("Mode".into(), Tag::String(Op::TurnAngle.name().into()));
-            context.insert("Value".into(), Tag::Double(angle.relative().to_bits()));
-            nbt.insert("Sequence".into(), Tag::Compound(context));
-        } else {
-            util::remove(nbt, "Sequence");
-        }
+    if now.turn_angle != before.turn_angle || now.turn_angle.is_some() != util::has(nbt, "Sequence")
+    {
+        write_turn_angle(nbt, now.turn_angle);
     }
     if now.current != before.current || !util::has(nbt, INDEX) {
         nbt.insert(INDEX.into(), Tag::Int(now.current));

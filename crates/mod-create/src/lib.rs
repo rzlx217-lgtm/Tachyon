@@ -94,6 +94,8 @@ pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32
     report_shaft(&mut networks(), dimension, pos, axis, 0.)
 }
 
+pub use machines::sequenced_gearshift::{read_turn_angle, write_turn_angle};
+
 /// Advance a machine with independent input and output on the world network.
 /// The callback only changes local machine data. Calling host hooks here would
 /// reenter the locked network table.
@@ -102,7 +104,7 @@ pub fn report_split_shaft(
     pos: [i32; 3],
     input: Node,
     output: create_kinetics::ShaftSource,
-    advance: impl FnOnce(f32, f32, Option<f64>) -> f32,
+    advance: impl FnOnce(f32, f32, Option<f64>) -> (f32, Option<create_kinetics::TurnAngle>),
 ) {
     networks().report_split(dimension, pos, input, output, advance);
 }
