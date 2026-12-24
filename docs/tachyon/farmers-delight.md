@@ -9,7 +9,9 @@ Versi lain tetap memakai jalur impor generik Tachyon.
 
 ### ZIP pengujian dari GitHub Actions
 
-Ekstrak `TachyonKitchen.zip` ke folder baru. Paket hanya berisi EXE Windows x64,
+Unduh artefak `TachyonKitchen-package` dari run GitHub Actions dan buka
+arsip luarnya. Cocokkan SHA-256 `TachyonKitchen.zip` dengan `SHA256SUMS.txt`,
+lalu ekstrak ZIP tersebut ke folder baru. Paket hanya berisi EXE Windows x64,
 skrip uji, dokumentasi dan lisensi. Siapkan Python 3.11+, JAR dengan hash di
 atas dan sumber daya Tachyon 26.3 milik sendiri. Ganti kedua lokasi contoh
 berikut dengan lokasi lokal. Folder sumber daya memuat `horizon-resources.json`.
@@ -51,7 +53,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Talenan | Klik kanan dengan bahan, lalu pakai pisau atau alat resep. Tangan kosong mengembalikan bahan. |
 | Kompor | Nyalakan memakai pemantik dan padamkan dengan sekop. Jika tidak tertutup, kompor dapat memanggang enam bahan dengan resep api unggun. |
 | Wajan di atas blok | Jongkok sambil klik kanan untuk meletakkan wajan di atas sumber panas. Masukkan bahan dengan resep api unggun. |
-| Wajan di tangan | Pegang wajan dan bahan pada tangan berbeda. Berdiri dekat kompor menyala, arahkan ke ruang kosong, lalu tahan klik kanan. Klik kiri untuk membalik bahan. |
+| Wajan di tangan | Pegang wajan dan bahan pada tangan berbeda. Berdiri dekat kompor, arahkan ke ruang kosong, lalu tahan klik kanan. Klik kiri untuk membalik bahan. |
 | Panci | Klik kanan untuk membuka inventaris. Isi enam slot bahan di kiri. Masukkan wadah di bawah panah dan ambil sajian di kanan bawah. Slot kanan atas menunjukkan makanan di dalam panci. |
 | Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
@@ -85,6 +87,13 @@ termasuk panci kosong. Format lama yang menyimpan makanan di `minecraft:containe
 dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
 
 ### Wajan dan makanan
+
+Wajan di tangan bisa digunakan saat pemain terbakar atau berada dalam jarak
+satu blok di setiap sumbu dari blok bertag `farmersdelight:heat_sources`.
+Kompor dan api unggun padam juga memenuhi syarat ini. Wajan terpasang dan
+panci memerlukan sumber aktif tepat di bawahnya atau di bawah satu penghantar
+panas seperti hopper. Bahan yang tidak sesuai atau kepala yang terendam air
+memicu petunjuk di atas hotbar saat mencoba memasak dengan wajan di tangan.
 
 Untuk resep api unggun berdurasi 600 tick, wajan di tangan memerlukan
 120 tick (6 detik), 80 tick dengan Fire Aspect I, atau 60 tick dengan
@@ -152,6 +161,13 @@ balikan dari sisi pengamat LAN dan uji mesin serta tali mod pendamping
 masih terbuka. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
+
+Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
+repo setelah menyiapkan `FD_HMOD` dan `FD_RESOURCES` seperti di bawah.
+
+```powershell
+python tools/farmersdelight/heat_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+```
 
 ## Menghasilkan paket dan menguji
 

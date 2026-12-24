@@ -12,17 +12,6 @@ mod screen;
 
 type Pos = [i32; 3];
 
-fn tray_source(id: &str) -> bool {
-    matches!(
-        id,
-        "minecraft:campfire"
-            | "minecraft:soul_campfire"
-            | "minecraft:fire"
-            | "minecraft:soul_fire"
-            | "minecraft:lava"
-    )
-}
-
 impl Game<'_> {
     pub(in crate::game) fn fd_block(&self, [x, y, z]: Pos) -> &str {
         self.pack
@@ -75,18 +64,25 @@ impl Game<'_> {
         }
     }
 
-    pub(in crate::game) fn fd_heat(&self, p: Pos) -> bool {
-        match self.fd_block(p) {
-            "farmersdelight:stove" | "minecraft:campfire" | "minecraft:soul_campfire" => {
-                self.fd_property(p, "lit") == Some("true")
-            }
-            "minecraft:fire"
-            | "minecraft:soul_fire"
-            | "minecraft:magma_block"
-            | "minecraft:lava"
-            | "minecraft:lava_cauldron" => true,
-            _ => false,
-        }
+    // SkilletItem checks the tag alone, even for an extinguished campfire.
+    pub(in crate::game) fn fd_heat_source(&self, p: Pos) -> bool {
+        self.named_block_in_tag("farmersdelight:heat_sources", self.fd_block(p))
+    }
+
+    // HeatableBlockEntity checks lit on the source and allows one conductor.
+    // A source directly below takes precedence even if it is currently off.
+    fn fd_heated(&self, [x, y, z]: Pos) -> bool {
+        let below = [x, y - 1, z];
+        let source = if self.fd_heat_source(below) {
+            below
+        } else if self.named_block_in_tag("farmersdelight:heat_conductors", self.fd_block(below))
+            && self.fd_heat_source([x, y - 2, z])
+        {
+            [x, y - 2, z]
+        } else {
+            return false;
+        };
+        self.fd_property(source, "lit") != Some("false")
     }
 
     pub(super) fn fd_tick(&self, owner: &mut Owner, drops: &mut Vec<(Pos, ItemStack)>) -> bool {
@@ -116,20 +112,15 @@ impl Game<'_> {
             if matches!(station, Station::Board(_)) {
                 return true;
             }
-            let source = if matches!(station, Station::Stove(_)) {
-                p
-            } else if matches!(
-                self.fd_block([x, y - 1, z]),
-                "minecraft:hopper" | "create:chute"
-            ) {
-                [x, y - 2, z]
+            let heated = if matches!(station, Station::Stove(_)) {
+                self.fd_property(p, "lit") == Some("true")
             } else {
-                [x, y - 1, z]
+                self.fd_heated(p)
             };
             let was_progressing = station.progressing();
-            if let Some(change) = station.tick_with_limit(self.fd_heat(source), |id| {
-                self.stack_max_size(&ItemStack::new(id, 1))
-            }) {
+            if let Some(change) =
+                station.tick_with_limit(heated, |id| self.stack_max_size(&ItemStack::new(id, 1)))
+            {
                 for Stack(id, n) in change.output {
                     drops.push(([x, y + 1, z], ItemStack::new(&id, n)));
                 }
@@ -318,7 +309,9 @@ impl Game<'_> {
                 let below = [pos[0], pos[1] - 1, pos[2]];
                 let support = if self.fd_property(pos, "support") != Some("handle") {
                     "handle"
-                } else if tray_source(self.fd_block(below)) {
+                } else if self
+                    .named_block_in_tag("farmersdelight:tray_heat_sources", self.fd_block(below))
+                {
                     "tray"
                 } else {
                     "none"
@@ -352,7 +345,7 @@ impl Game<'_> {
         }
         match block.as_str() {
             "farmersdelight:stove" => {
-                let lit = self.fd_heat(pos);
+                let lit = self.fd_property(pos, "lit") == Some("true");
                 if (!lit && hand == Some("minecraft:flint_and_steel"))
                     || (lit && hand.and_then(tool) == Some("shovel"))
                 {
@@ -1062,7 +1055,10 @@ impl super::super::GameLevel<'_> {
         below: BlockStateId,
         hanging: bool,
     ) -> Option<BlockStateId> {
-        let tray = self.native_state_block(below).is_some_and(tray_source);
+        let tray = self.native_state_block(below).is_some_and(|name| {
+            self.items
+                .block_in_tag("farmersdelight:tray_heat_sources", name)
+        });
         let support = match self.native_state_block(state)? {
             "farmersdelight:skillet" => {
                 if tray {

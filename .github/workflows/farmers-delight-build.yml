@@ -124,6 +124,16 @@ jobs:
             tools/farmersdelight/smoke.py LICENSE LICENSES/{FarmersDelight,GPL-3.0,MIT}.txt THIRD_PARTY_NOTICES.md
           unzip -t TachyonKitchen.zip
           sha256sum TachyonKitchen.zip > SHA256SUMS.txt
+      # Keep the verified ZIP available even if release creation is denied.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TachyonKitchen-package
+          path: |
+            TachyonKitchen.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
       - name: Create a draft prerelease for this revision
         env:
           GH_TOKEN: ${{ github.token }}

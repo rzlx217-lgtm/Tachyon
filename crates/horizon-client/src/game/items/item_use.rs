@@ -172,11 +172,12 @@ impl Game<'_> {
     }
     /// A right click with a `mod_use` item: `startUsingItem` (CONSUME).
     pub(super) fn start_mod_use(&mut self, stack: &ItemStack) -> bool {
-        if !self.mod_use(stack) {
-            return false;
-        }
+        // A skillet with no matching recipe still gives the player a hint.
         if &*stack.item == "farmersdelight:skillet" {
             return self.start_skillet(stack);
+        }
+        if !self.mod_use(stack) {
+            return false;
         }
         self.start_using_item();
         true

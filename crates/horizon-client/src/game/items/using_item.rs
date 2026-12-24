@@ -53,7 +53,7 @@ impl Game<'_> {
         let [x, y, z] = [pos.x, pos.y, pos.z].map(|v| v.floor() as i32);
         if p.fire_ticks <= 0
             && !(-1..=1).any(|dx| {
-                (-1..=1).any(|dy| (-1..=1).any(|dz| self.fd_heat([x + dx, y + dy, z + dz])))
+                (-1..=1).any(|dy| (-1..=1).any(|dz| self.fd_heat_source([x + dx, y + dy, z + dz])))
             })
         {
             return false;
@@ -62,20 +62,27 @@ impl Game<'_> {
         if skillet::ingredient(stack).is_some() {
             return skillet::duration(stack).is_some() && self.start_using_item();
         }
+        let slot = self.skillet_input_slot();
+        let Some((raw, time)) = self.stack_in(slot).and_then(|raw| {
+            let recipe =
+                self.recipes()
+                    .cook(&self.loop_context, "minecraft:campfire_cooking", raw)?;
+            Some((raw.clone(), recipe.time))
+        }) else {
+            self.send_overlay_message(horizon_client::text::Text::translate(
+                "item.farmersdelight.skillet.how_to_cook",
+                &[],
+            ));
+            return false;
+        };
         if self.eye_in_water(pos.x, pos.y + f64::from(p.dimensions.eye_height), pos.z) {
+            self.send_overlay_message(horizon_client::text::Text::translate(
+                "item.farmersdelight.skillet.underwater",
+                &[],
+            ));
             return false;
         }
-        let slot = self.skillet_input_slot();
-        let Some(raw) = self.stack_in(slot).cloned() else {
-            return false;
-        };
-        let Some(recipe) =
-            self.recipes()
-                .cook(&self.loop_context, "minecraft:campfire_cooking", &raw)
-        else {
-            return false;
-        };
-        let Some((loaded, rest)) = skillet::load(stack, &raw, recipe.time) else {
+        let Some((loaded, rest)) = skillet::load(stack, &raw, time) else {
             return false;
         };
         if !self.start_using_item() {

@@ -196,15 +196,9 @@ impl Game<'_> {
         true
     }
 
-    fn fd_pot_data(&self, [x, y, z]: Pos, pot: &Pot, known: u32) -> [i16; 4] {
-        let below = [x, y - 1, z];
-        let source = if matches!(self.fd_block(below), "minecraft:hopper" | "create:chute") {
-            [x, y - 2, z]
-        } else {
-            below
-        };
+    fn fd_pot_data(&self, pos: Pos, pot: &Pot, known: u32) -> [i16; 4] {
         [
-            i16::from(self.fd_heat(source)),
+            i16::from(self.fd_heated(pos)),
             pot.arrow() as i16,
             known as i16,
             (known >> 16) as i16,
