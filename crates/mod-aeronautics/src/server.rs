@@ -318,6 +318,7 @@ fn save_path() -> mod_api::ConfigPath {
 }
 
 pub(crate) fn load(host: &dyn ServerHost) {
+    inductor::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     let result = match host.world_data_files().read(&save_path()) {
         Ok(bytes) => serde_json::from_slice::<State>(&bytes).map_err(|e| e.to_string()),
@@ -415,6 +416,7 @@ fn lock() -> MutexGuard<'static, State> {
 }
 
 pub(crate) fn clear() {
+    inductor::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     *lock() = State::default();
 }
@@ -778,6 +780,7 @@ fn assemble(
     let mut edits = Vec::with_capacity(positions.len());
     let mut cargo = Vec::with_capacity(positions.len());
     let mut plates = Vec::new();
+    let mut inductors = Vec::new();
     // A full collision cube need not conduct redstone (glass, for example).
     // Ask the level before lift, only at the input of a mounted comparator.
     let comparator_inputs: std::collections::HashSet<Pos> = contraption
@@ -809,6 +812,9 @@ fn assemble(
             .collect();
         if shape != [[0., 0., 0., 1., 1., 1.]] {
             cell.shape = Some(shape);
+        }
+        if cell.id == inductor::BLOCK {
+            inductors.push((pos, before.state));
         }
         let mut packed = before.pack(host)?;
         if cell.id == dock::BASE {
@@ -922,9 +928,11 @@ fn assemble(
     }) {
         // Removing the plates also fired their block change hook. Restore their labels on rollback.
         lock().landed_names.extend(plates);
+        inductor::transferred(host, level, &inductors);
         return Err(err);
     }
     *lock() = next;
+    inductor::transferred(host, level, &inductors);
     if let Some(uuid) = pilot_uuid {
         release_grab(host, uuid);
     }
@@ -978,6 +986,7 @@ pub(crate) fn disassemble_vessel(
         .ok_or_else(|| error("unloaded"))?;
 
     let count = vessel.cargo.len();
+    let mut inductors = Vec::new();
     let mut edits = Vec::with_capacity(count + 1);
     let transform = if let Some(mount) = vessel.bearing {
         edits.push(mount.edit(host, level, false)?);
@@ -1012,6 +1021,9 @@ pub(crate) fn disassemble_vessel(
             ));
         }
         let mut after = cargo.unpack(host, &transform)?;
+        if cell.id == inductor::BLOCK {
+            inductors.push((pos, after.state));
+        }
         if cell.id == dock::BASE {
             dock::land(host, &vessel.dimension, pos, &mut after, &mut next)?;
         }
@@ -1053,6 +1065,7 @@ pub(crate) fn disassemble_vessel(
         commit_transfer(host, &next, &create_glue, &restored)
     })?;
     *lock() = next;
+    inductor::transferred(host, level, &inductors);
 
     if let Some(pilot) = vessel.pilot {
         send_to_player(host, pilot, &ServerMsg::SetLocalPilot(0));

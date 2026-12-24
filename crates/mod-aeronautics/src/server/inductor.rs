@@ -1,6 +1,12 @@
 //! Simulated's redstone inductor stores the uninverted output and a tick counter.
-use super::{CargoBlock, CreateState, RigidContraption, sublevel::number};
-use mod_api::{BlockEntityPart, BlockPart, Compound, Tag, Text};
+use super::{CargoBlock, CreateState, Pos, RigidContraption, sublevel::number};
+use create_kinetics::Dir;
+use mod_api::{
+    BlockEntityPart, BlockPart, BlockState, BlockUpdateFlags, Compound, Direction, HostSide,
+    LevelRef, NeighbourUpdate, ServerHost, Tag, Text,
+};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 pub(crate) const BLOCK: &str = "simulated:redstone_inductor";
 
@@ -16,7 +22,187 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
 pub(super) struct Inductor;
 
 #[mod_api::horizon_part]
-impl BlockPart for Inductor {}
+impl BlockPart for Inductor {
+    fn is_signal_source(
+        &self,
+        _: &dyn mod_api::LevelHost,
+        event: &mut mod_api::IsSignalSourceEvent,
+    ) {
+        event.source = true;
+    }
+
+    fn should_redstone_wire_connect_to(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::ShouldRedstoneWireConnectToEvent,
+    ) {
+        event.connected = event.direction.is_some_and(|side| {
+            level
+                .state_string(event.state)
+                .and_then(|s| facing(&CreateState::parse(&s)))
+                .is_some_and(|back| side == back || side == back.opposite())
+        });
+    }
+
+    fn should_check_weak_power(
+        &self,
+        _: &dyn mod_api::LevelHost,
+        event: &mut mod_api::ShouldCheckWeakPowerEvent,
+    ) {
+        // The imported copper template must not conduct power from the sides.
+        event.check = false;
+    }
+
+    fn block_signal(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockSignalEvent) {
+        // The Part receives the emitting face, opposite to getSignal's direction.
+        event.signal = 0;
+        let Some(text) = level.state_string(event.state) else {
+            return;
+        };
+        let state = CreateState::parse(&text);
+        if facing(&state) != Some(event.face.opposite()) {
+            return;
+        }
+        let key = (
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+        let raw = i32::from(outputs().get(&key).copied().unwrap_or(0));
+        event.signal = if state.flag("inverted") {
+            15 - raw
+        } else {
+            raw
+        };
+    }
+
+    fn on_block_state_change(
+        &self,
+        level: mod_api::LevelSide<'_>,
+        event: &mut mod_api::OnBlockStateChangeEvent,
+    ) {
+        if let mod_api::LevelSide::Server(level) = level
+            && level.state_block(event.new) != Some(BLOCK)
+        {
+            outputs().remove(&(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            ));
+        }
+    }
+}
+
+// The level's signal hook cannot resolve an entity by position, and its NBT is
+// checked out while ticking. Keep this projection independent of vessel locks:
+// neighbour callbacks can run synchronously inside a vessel operation.
+type Outputs = HashMap<(&'static str, Pos), u8>;
+fn outputs() -> std::sync::MutexGuard<'static, Outputs> {
+    static OUTPUTS: LazyLock<Mutex<Outputs>> = LazyLock::new(Mutex::default);
+    OUTPUTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn clear() {
+    outputs().clear();
+}
+
+fn facing(state: &CreateState) -> Option<Direction> {
+    match state.dir("facing")? {
+        Dir::North => Some(Direction::North),
+        Dir::South => Some(Direction::South),
+        Dir::West => Some(Direction::West),
+        Dir::East => Some(Direction::East),
+        _ => None,
+    }
+}
+
+fn output(data: &Compound) -> u8 {
+    number(data, "OutputSignal").unwrap_or(0).clamp(0, 15) as u8
+}
+
+fn notify(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    state: BlockState,
+    back: Direction,
+) {
+    let front = [0, 1, 2].map(|i| pos[i] - back.normal()[i]);
+    for at in [pos, front] {
+        let _ = level.update_neighbors(host, at, state, NeighbourUpdate::Neighbours);
+    }
+}
+
+// Transfers suppress neighbour updates until every block and its data have
+// committed. Publish the entire group before any callback can read a chain.
+pub(super) fn transferred(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    blocks: &[(Pos, BlockState)],
+) {
+    let mut updates = Vec::new();
+    for &(pos, block) in blocks {
+        let Some(back) = host
+            .block_state_string(block)
+            .and_then(|s| facing(&CreateState::parse(&s)))
+        else {
+            continue;
+        };
+        let key = (host.dimension(), pos);
+        if level.block_state(&*host, pos) == Some(block) {
+            let Some(data) = host.block_entity(level, pos).and_then(|be| be.data(&*host)) else {
+                continue;
+            };
+            let raw = output(&data);
+            if outputs().insert(key, raw) == Some(raw) {
+                continue;
+            }
+        } else {
+            outputs().remove(&key);
+        }
+        updates.push((pos, block, back));
+    }
+    for (pos, block, back) in updates {
+        notify(host, level, pos, block, back);
+    }
+}
+
+pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compound) -> bool {
+    let dim = host.dimension();
+    let Some(level) = host.level(dim) else {
+        return false;
+    };
+    let Some(mut block) = level.block_state(&*host, pos) else {
+        return false;
+    };
+    let Some(text) = host.block_state_string(block) else {
+        return false;
+    };
+    let mut state = CreateState::parse(&text);
+    let Some(back) = facing(&state).filter(|_| state.name == BLOCK) else {
+        return false;
+    };
+    let rear = [0, 1, 2].map(|i| pos[i] + back.normal()[i]);
+    let Some(signal) = level.signal(&*host, rear, back) else {
+        return false;
+    };
+    let input = signal.clamp(0, 15) as u8;
+    if state.flag("powered") != (input > 0) {
+        state.set("powered", if input > 0 { "true" } else { "false" });
+        let Some(next) = host.block_state_id(&state.text()) else {
+            return false;
+        };
+        if level.set_block(host, pos, next, BlockUpdateFlags::CLIENTS) != Ok(true) {
+            return false;
+        }
+        block = next;
+    }
+    let changed = advance(data, input);
+    let raw = output(data);
+    if outputs().insert((dim, pos), raw) != Some(raw) {
+        host.block_entity_sync(pos);
+        notify(host, level, pos, block, back);
+    }
+    changed
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Inductor {
@@ -27,6 +213,59 @@ impl BlockEntityPart for Inductor {
     ) -> Option<Compound> {
         Some(Compound::new())
     }
+
+    fn block_entity_on_load(
+        &self,
+        host: HostSide<'_>,
+        event: &mut mod_api::BlockEntityOnLoadEvent,
+    ) {
+        if let HostSide::Server(host) = host
+            && let Some(pos) = event.entity.position(&*host)
+            && let Some(level) = event.entity.level(&*host)
+            && let Some(block) = level.block_state(&*host, pos)
+        {
+            transferred(host, level, &[(pos, block)]);
+        }
+    }
+
+    fn on_chunk_unloaded(&self, host: HostSide<'_>, event: &mut mod_api::OnChunkUnloadedEvent<'_>) {
+        if let HostSide::Server(host) = host {
+            outputs().remove(&(host.dimension(), event.pos));
+        }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let data = &event.entity.nbt;
+        Some(Compound::from([
+            ("OutputSignal".into(), Tag::Int(i32::from(output(data)))),
+            ("ScrollValue".into(), Tag::Int(interval(data))),
+        ]))
+    }
+
+    fn block_entity_ticks(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::BlockEntityTicksEvent<'_>,
+    ) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::BlockEntityTickEvent<'_>,
+    ) {
+        if !tick_world(host, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+fn interval(data: &Compound) -> i32 {
+    number(data, "ScrollValue").unwrap_or(10).clamp(0, 72_000)
 }
 
 pub(super) fn tick(
@@ -61,9 +300,9 @@ pub(super) fn tick(
 /// three ticks. Both fields persist in the block entity's cargo.
 fn advance(data: &mut Compound, input: u8) -> bool {
     let input = input.min(15);
-    let mut output = number(data, "OutputSignal").unwrap_or(0).clamp(0, 15) as u8;
+    let mut output = output(data);
     let mut ticks = number(data, "DelayTicks").unwrap_or(0).clamp(0, 72_000);
-    let interval = number(data, "ScrollValue").unwrap_or(10).clamp(0, 72_000);
+    let interval = interval(data);
     let before_output = output;
     let before_ticks = ticks;
     if output == 0 && input == 0 {

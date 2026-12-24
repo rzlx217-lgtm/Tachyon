@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 92] = [
+const STATES: [&str; 94] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -99,6 +99,8 @@ const STATES: [&str; 92] = [
     "minecraft:glass",
     "simulated:redstone_inductor[facing=north,inverted=false,powered=false]",
     "simulated:redstone_inductor[facing=north,inverted=false,powered=true]",
+    "simulated:redstone_inductor[facing=north,inverted=true,powered=false]",
+    "simulated:redstone_inductor[facing=north,inverted=true,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -113,6 +115,9 @@ struct World {
     file: RefCell<Option<Vec<u8>>>,
     refuse_save: bool,
     signal: i32,
+    signals: HashMap<(Pos, api::Direction), i32>,
+    neighbor_updates: Vec<Pos>,
+    synced: Vec<Pos>,
     clock: Option<i64>,
     feet: Option<Vec3>,
     comparator_updates: Vec<Pos>,
@@ -268,7 +273,15 @@ impl api::ServerHost for World {
         Some(api::BackendMutRef::of(self))
     }
 }
-api::impl_server_host_areas!(World, except(config, services, mod_state, entities));
+api::impl_server_host_areas!(
+    World,
+    except(config, services, mod_state, entities, block_entities)
+);
+impl BlockEntitiesServerHost for World {
+    fn block_entity_sync(&mut self, pos: Pos) {
+        self.synced.push(pos);
+    }
+}
 impl EntitiesServerHost for World {
     fn summon(&mut self, dim: &str, kind: &str, pos: Vec3, nbt: Compound) -> Option<u32> {
         assert_eq!((dim, kind), (DIM, "minecraft:snowball"));
@@ -415,6 +428,9 @@ impl LevelsBackend for World {
     ) -> Option<bool> {
         Some(self.blocks.get(&pos).is_some_and(|&b| b == state(1)))
     }
+    fn level_signal(&self, _: LevelRef, pos: Pos, side: api::Direction) -> Option<i32> {
+        Some(self.signals.get(&(pos, side)).copied().unwrap_or_default())
+    }
     fn level_best_neighbor_signal(&self, _: LevelRef, _: Pos) -> Option<i32> {
         Some(self.signal)
     }
@@ -457,7 +473,7 @@ impl BlockStatesBackend for World {
                 .chain(9..=12)
                 .chain(77..=80)
                 .chain(83..=84)
-                .chain(90..=91)
+                .chain(90..=93)
                 .any(|i| s == state(i)),
         )
     }
@@ -592,6 +608,8 @@ impl LevelsBackendMut for World {
     ) -> Result<bool, api::LevelWriteError> {
         if matches!(update, api::NeighbourUpdate::OutputSignal) {
             self.comparator_updates.push(pos);
+        } else if matches!(update, api::NeighbourUpdate::Neighbours) {
+            self.neighbor_updates.push(pos);
         }
         Ok(true)
     }
@@ -613,12 +631,28 @@ impl LevelsBackendMut for World {
         s: BlockState,
         _: BlockUpdateFlags,
     ) -> Result<bool, api::LevelWriteError> {
-        self.contents.remove(&pos);
-        if self.block_state_has_block_entity(s) == Some(true) {
-            self.contents.insert(pos, Compound::new());
-        }
-        // The old plate hears the write before the transfer can commit or roll back.
+        // The old block hears the write before the transfer can commit or roll back.
         let old = self.blocks.insert(pos, s).unwrap_or_else(|| state(0));
+        if api::LevelHost::state_block(self, old) != api::LevelHost::state_block(self, s) {
+            self.contents.remove(&pos);
+            if self.block_state_has_block_entity(s) == Some(true) {
+                self.contents.insert(pos, Compound::new());
+            }
+        }
+        if old != s && api::LevelHost::state_block(self, old) == Some(inductor::BLOCK) {
+            api::BlockPart::on_block_state_change(
+                &inductor::Inductor,
+                api::LevelSide::Server(self),
+                &mut api::OnBlockStateChangeEvent {
+                    dimension: api::LevelDimension::Overworld,
+                    pos: api::BlockPos::new(pos[0], pos[1], pos[2]),
+                    state: old,
+                    old,
+                    new: s,
+                    predicted: false,
+                },
+            );
+        }
         if old != s
             && [old, s].iter().any(|&b| {
                 matches!(

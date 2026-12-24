@@ -2,6 +2,97 @@ use super::*;
 
 const POS: Pos = [10, 65, 10];
 const REAR: Pos = [10, 65, 9];
+const FRONT: Pos = [10, 65, 11];
+
+fn emitted(w: &World, face: api::Direction, direct: bool) -> i32 {
+    let mut event = api::BlockSignalEvent {
+        dimension: api::LevelDimension::Overworld,
+        pos: api::BlockPos::new(10, 65, 10),
+        state: w.blocks[&POS],
+        face,
+        direct,
+        signal: -1,
+    };
+    api::BlockPart::block_signal(&inductor::Inductor, w, &mut event);
+    event.signal
+}
+
+#[test]
+fn ground_inductor_reads_only_the_rear_and_connects_wire_along_its_axis() {
+    use api::Direction::{North, South, West};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World {
+        signal: 15,
+        ..Default::default()
+    };
+    load(&w);
+    w.blocks.insert(POS, state(92));
+    w.signals
+        .extend([((REAR, North), 6), (([9, 65, 10], West), 15)]);
+    let mut data = Compound::from([
+        ("ScrollValue".into(), Tag::Int(0)),
+        ("DelayTicks".into(), Tag::Int(3)),
+    ]);
+    assert!(inductor::tick_world(&mut w, POS, &mut data));
+    assert_eq!(w.blocks[&POS], state(93));
+    assert_eq!(data[&"OutputSignal".into()], Tag::Int(6));
+    assert_eq!(w.neighbor_updates, [POS, FRONT]);
+    for face in api::Direction::ALL {
+        for direct in [true, false] {
+            assert_eq!(emitted(&w, face, direct), if face == South { 9 } else { 0 });
+        }
+    }
+    for direction in api::Direction::ALL.into_iter().map(Some).chain([None]) {
+        let axial = matches!(direction, Some(North | South));
+        let mut event = api::ShouldRedstoneWireConnectToEvent {
+            dimension: api::LevelDimension::Overworld,
+            pos: api::BlockPos::new(10, 65, 10),
+            state: w.blocks[&POS],
+            direction,
+            connected: !axial,
+        };
+        api::BlockPart::should_redstone_wire_connect_to(&inductor::Inductor, &w, &mut event);
+        assert_eq!(event.connected, axial);
+    }
+    assert_eq!(w.synced, [POS]);
+    w.synced.clear();
+    w.neighbor_updates.clear();
+    w.signals.remove(&(REAR, North));
+    for _ in 0..2 {
+        assert!(inductor::tick_world(&mut w, POS, &mut data));
+    }
+    assert_eq!(w.blocks[&POS], state(92));
+    assert!(w.neighbor_updates.is_empty());
+    assert!(w.synced.is_empty());
+    assert_eq!(emitted(&w, South, false), 9);
+    assert!(inductor::tick_world(&mut w, POS, &mut data));
+    assert_eq!(emitted(&w, South, false), 15);
+    assert_eq!(w.synced, [POS]);
+    assert_eq!(w.neighbor_updates, [POS, FRONT]);
+    clear();
+}
+
+#[test]
+fn failed_lift_restores_the_output_and_removal_leaves_no_power_behind() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    load(&w);
+    w.blocks.insert(POS, state(90));
+    let mut data = Compound::from([("OutputSignal".into(), Tag::Int(8))]);
+    inductor::tick_world(&mut w, POS, &mut data);
+    w.contents.insert(POS, data);
+    w.refuse_save = true;
+    assert!(assemble_at(&mut w, DIM, POS, None).is_err());
+    assert_eq!(emitted(&w, api::Direction::South, false), 8);
+    w.refuse_save = false;
+    assemble_at(&mut w, DIM, POS, None).unwrap();
+    let level = w.level(DIM).unwrap();
+    level
+        .set_block(&mut w, POS, state(90), BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    assert_eq!(emitted(&w, api::Direction::South, false), 0);
+    clear();
+}
 
 fn step(w: &mut World, v: &mut ActiveVessel) {
     aeronautics_physics::rapier_world::prepare_onboard(&mut v.body, None);
@@ -59,6 +150,15 @@ fn a_vessel_inductor_resumes_its_interval_after_reload_and_lands_with_its_output
     ] {
         assert_eq!(landed[&key.into()], Tag::Int(value));
     }
+    assert_eq!(emitted(&w, api::Direction::South, true), 5);
+    w.signals.insert((REAR, api::Direction::North), 15);
+    let mut data = w.contents.remove(&POS).unwrap();
+    w.neighbor_updates.clear();
+    inductor::tick_world(&mut w, POS, &mut data);
+    assert!(w.neighbor_updates.is_empty());
+    inductor::tick_world(&mut w, POS, &mut data);
+    assert_eq!(emitted(&w, api::Direction::South, false), 6);
+    assert_eq!(w.neighbor_updates, [POS, FRONT]);
     clear();
 }
 
