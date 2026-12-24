@@ -182,6 +182,15 @@ impl Game<'_> {
         // (`new ItemStack(potted)`), an empty pot as the pot itself.
         let item = picked_item(self.res.behaviours(), state, item)?;
         let mut stack = ItemStack::new(item, 1);
+        if &*facts.name == mod_farmers_delight::pot::MENU
+            && let Some(pot) = self.fd_read_pot(pos)
+        {
+            horizon_client::crafting::delight::write_picked_pot(
+                &mut stack,
+                &pot,
+                self.world.block_names.get(&key),
+            );
+        }
         let mut patch = Compound::new();
         // BeehiveBlock.getCloneItemStack: the honey level as the item's block state.
         if include_data

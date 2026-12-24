@@ -82,6 +82,15 @@ pub fn write_pot(stack: &mut ItemStack, meal: Option<&Stack>, container: Option<
     stack.tidy();
 }
 
+/// `CookingPotBlock.getCloneItemStack`: the pot block entity's collected name,
+/// meal and serving container are part of its item even without Ctrl.
+pub fn write_picked_pot(stack: &mut ItemStack, pot: &Pot, custom_name: Option<&Tag>) {
+    let container = pot.carried_container();
+    write_pot(stack, pot.carried_meal(), container.as_ref());
+    stack.data_mut().custom_name = custom_name.cloned();
+    stack.tidy();
+}
+
 impl Kind {
     pub(super) fn read(serializer: &str) -> Option<Self> {
         match serializer {
@@ -247,6 +256,38 @@ mod tests {
         );
         write_pot(&mut pot, None, Some(&bowl));
         assert_eq!(pot, ItemStack::new(MENU, 1));
+    }
+
+    #[test]
+    fn cooking_pot_pick_copies_meal_container_and_name_without_changing_the_source() {
+        let pot = Pot::from_meal_with_container(
+            Stack("farmersdelight:cooked_rice".into(), 2),
+            Some(Stack("minecraft:bowl".into(), 1)),
+        )
+        .unwrap();
+        let original = pot.clone();
+        let name = Tag::String(r#"{"text":"Saved pot"}"#.into());
+        let mut item = ItemStack::new(MENU, 1);
+
+        write_picked_pot(&mut item, &pot, Some(&name));
+
+        assert_eq!(pot, original);
+        assert_eq!(
+            item.data().and_then(|data| data.custom_name.as_ref()),
+            Some(&name)
+        );
+        let data = item.data().unwrap();
+        assert_eq!(
+            data.other(MEAL_COMPONENT),
+            Some(&item_to_nbt(&ItemStack::new(
+                "farmersdelight:cooked_rice",
+                2
+            )))
+        );
+        assert_eq!(
+            data.other(CONTAINER_COMPONENT),
+            Some(&item_to_nbt(&ItemStack::new("minecraft:bowl", 1)))
+        );
     }
 
     #[test]

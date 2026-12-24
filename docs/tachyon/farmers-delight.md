@@ -58,8 +58,10 @@ bersama jenis wadah saji. Bahan, wadah yang belum dipakai dan sajian di
 slot keluaran jatuh terpisah jika aturan dunia mengizinkan. Gabungkan
 panci dengan satu wadah yang sesuai di kisi kerajinan untuk mengambil
 satu porsi. Panci berisi menampilkan bilah biru. Tooltip menunjukkan
-jumlah porsi, ikon, dan nama hidangan. Format lama yang menyimpan makanan di `minecraft:container`
-tetap dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
+jumlah porsi, ikon, dan nama hidangan. Pick Block menyalin makanan, wadah saji,
+dan nama panci yang tersimpan meskipun tanpa Ctrl. Panci di dunia tetap
+utuh. Format lama yang menyimpan makanan di `minecraft:container` tetap
+dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
 
 ### Wajan dan makanan
 
@@ -111,7 +113,15 @@ Setelah memuat ulang dunia, periksa jumlah beras dan mangkuk termasuk porsi
 di keluaran. Uji `/place feature` memeriksa penempatan beserta syarat tanah
 dan air. Frekuensi alami tiap bioma belum diukur.
 
-Pekerjaan yang masih terbuka mencakup animasi balikan wajan untuk pengamat
+EXE Windows dari [build 51555236385](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51555236385)
+lulus uji menu, wajan di tangan, efek makanan, penempatan sembilan fitur,
+dan perolehan advancement. Dalam uji LAN pada build yang sama, tamu
+menerima panci berisi dua porsi sari apel dan komponen botol kaca. Tamu
+menempatkan panci dalam mode bertahan hidup, menambangnya, dan memungutnya
+kembali dengan jumlah porsi dan komponen wadah yang sama.
+
+Pekerjaan yang masih terbuka mencakup penyimpanan nama panci saat
+penempatan dan panen, animasi balikan wajan untuk pengamat
 orang ketiga, aturan obat per efek NeoForge (`EffectCures.MILK`), serta uji mesin dan
 tali mod pendamping lengkap. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
