@@ -163,6 +163,35 @@ fn a_vessel_inductor_resumes_its_interval_after_reload_and_lands_with_its_output
 }
 
 #[test]
+fn a_loaded_inductor_exposes_the_coil_and_the_plate_to_vessel_rays() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.insert(POS, state(90));
+    w.contents.insert(POS, Compound::new());
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    {
+        let mut state = lock();
+        // Simulate a ship assembled with the old full-cube template.
+        state.vessels.get_mut(&id).unwrap().body.blocks[0].shape = None;
+        persist(&w, &state).unwrap();
+    }
+    clear();
+    load(&w);
+    let vessel = lock().vessels.remove(&id).unwrap();
+    let cast = |x, z| {
+        let eye = vessel.body.local_to_world([x, 2., z]);
+        crate::interact::raycast_vessel_blocks(&[(id, &vessel.body)], eye, [0., -1., 0.], 3.)
+            .unwrap()
+            .local_point[1]
+    };
+    assert_eq!(cast(0.5, 0.5), 0.375);
+    assert_eq!(cast(0.28, 0.5), 0.375);
+    assert_eq!(cast(0.5, 0.28), 0.125);
+    clear();
+}
+
+#[test]
 fn a_carried_inductor_switches_inversion_without_losing_facing_or_power() {
     let mut state = STATES[91].to_owned();
     for (inverted, pitch) in [(true, 0.6), (false, 0.5)] {

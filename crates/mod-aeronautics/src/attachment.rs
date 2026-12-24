@@ -11,6 +11,18 @@ pub fn attachment_boxes(
     along_first: bool,
 ) -> Option<Vec<[f32; 6]>> {
     let face = Dir::from_name(facing)?;
+    // SimBlockShapes.REDSTONE_INDUCTOR rotates only the raised coil about Y.
+    if name == "redstone_inductor" {
+        let coil = match face {
+            Dir::North | Dir::South => [4, 2, 5, 12, 6, 11],
+            Dir::West | Dir::East => [5, 2, 4, 11, 6, 12],
+            _ => return None,
+        };
+        return Some(vec![
+            [0., 0., 0., 1., 0.125, 1.],
+            coil.map(|v| v as f32 / 16.),
+        ]);
+    }
     let y = face.axis().index();
     let z = rotation_axis(face, along_first).index();
     let x = 3 - y - z;

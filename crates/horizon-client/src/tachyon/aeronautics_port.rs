@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "16";
+pub const VERSION: &str = "17";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -135,15 +135,20 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
     }
     if matches!(
         spec.name,
-        "spring" | "torsion_spring" | "rope_winch" | "rope_connector"
+        "spring" | "torsion_spring" | "rope_winch" | "rope_connector" | "redstone_inductor"
     ) {
         let (properties, variants): (&[&str], &[&str]) = match spec.name {
             "spring" => (&["facing", "size"], &["small", "medium", "large"]),
-            "torsion_spring" => (&["facing"], &[""]),
+            "torsion_spring" | "redstone_inductor" => (&["facing"], &[""]),
             _ => (&["facing", "axis_along_first"], &["false", "true"]),
         };
         let mut values = Map::new();
-        for &face in FACING_6 {
+        let faces = if spec.name == "redstone_inductor" {
+            FACING_4
+        } else {
+            FACING_6
+        };
+        for &face in faces {
             for &variant in variants {
                 let key = if variant.is_empty() {
                     face.to_owned()
@@ -2347,6 +2352,7 @@ mod tests {
         for (block, count) in [
             ("spring", 18),
             ("torsion_spring", 6),
+            ("redstone_inductor", 4),
             ("rope_winch", 12),
             ("rope_connector", 12),
         ] {
@@ -2354,6 +2360,19 @@ mod tests {
             let shapes = &read_json(&path).unwrap()["shapes"];
             let values = shapes["values"].as_object().unwrap();
             assert_eq!(values.len(), count);
+            if block == "redstone_inductor" {
+                assert_eq!(shapes["properties"], json!(["facing"]));
+                assert_eq!(values["north"], values["south"]);
+                assert_eq!(values["west"], values["east"]);
+                assert_eq!(
+                    values["north"][1],
+                    json!([0.25, 0.125, 0.3125, 0.75, 0.375, 0.6875])
+                );
+                assert_eq!(
+                    values["east"][1],
+                    json!([0.3125, 0.125, 0.25, 0.6875, 0.375, 0.75])
+                );
+            }
             if block == "spring" {
                 assert_eq!(shapes["properties"], json!(["facing", "size"]));
                 assert_eq!(
