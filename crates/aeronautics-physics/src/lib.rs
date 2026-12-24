@@ -11,6 +11,7 @@ pub mod docking;
 pub mod mass;
 pub mod math;
 pub mod onboard;
+pub use onboard::torsion_reading;
 pub mod rapier_world;
 pub mod rope;
 pub mod sensors;

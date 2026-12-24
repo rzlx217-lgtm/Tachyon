@@ -9,6 +9,24 @@ use crate::sensors::{altitude_sensor_signal, velocity_sensor_signal};
 
 mod transmission;
 
+use create_kinetics::{Axis, Dir};
+
+// Simulated receives the comparator's facing (towards its input). Horizon's
+// hook receives the opposite direction, the face of the source touching it.
+pub fn torsion_reading(facing: Dir, degrees: f32, limit: i32) -> Option<(Dir, u8)> {
+    if facing.axis() == Axis::Y || f64::from(degrees.abs()) < 0.99 {
+        return None;
+    }
+    let scaled = (degrees / limit as f32).clamp(-1., 1.) * 15.;
+    let clockwise = facing.clockwise_about(Axis::Y);
+    let contact = if scaled * facing.sign() as f32 > 0. {
+        clockwise
+    } else {
+        clockwise.opposite()
+    };
+    Some((contact, scaled.abs().ceil() as u8))
+}
+
 const DIRS: [Pos; 6] = [
     [1, 0, 0],
     [-1, 0, 0],
@@ -177,11 +195,44 @@ pub(crate) fn evaluate_with_bearing(
         index_by_pos.insert(blocks[orig_idx].local, sparse_idx);
     }
 
+    // A directly attached comparator samples the previous completed machine tick.
+    // Its block facing points at its input. Power leaves only the opposite face.
+    // Keep a zero reading directional too, so the output wire cannot feed it back.
+    let mut comparator_outputs = HashMap::new();
+    for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
+        let cell = &blocks[orig_idx];
+        if cell.id != "minecraft:comparator" {
+            continue;
+        }
+        let Some(input) = Dir::from_name(cell.facing.as_str()) else {
+            continue;
+        };
+        let behind = [0, 1, 2].map(|i| cell.local[i] + input.normal()[i]);
+        let Some(&source) = index_by_pos.get(&behind) else {
+            continue;
+        };
+        let spring = &blocks[active_indices[source]];
+        if spring.id != "simulated:torsion_spring" {
+            continue;
+        }
+        let forward = input.opposite().normal();
+        let strength = spring
+            .machine
+            .as_ref()
+            .and_then(|m| m.torsion_reading)
+            .filter(|(contact, _)| *contact == forward)
+            .map_or(0, |(_, n)| n);
+        comparator_outputs.insert(sparse_idx, (forward, strength));
+    }
+
     // 1. Onboard redstone BFS over active onboard cells only
     let mut signal = vec![0_u8; active_indices.len()];
     let mut rqueue: VecDeque<usize> = VecDeque::new();
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
-        let s = source_redstone_power(&blocks[orig_idx], world_y, speed_mps);
+        let s = comparator_outputs.get(&sparse_idx).map_or_else(
+            || source_redstone_power(&blocks[orig_idx], world_y, speed_mps),
+            |&(_, value)| value,
+        );
         if s > 0 {
             signal[sparse_idx] = s;
             rqueue.push_back(sparse_idx);
@@ -192,7 +243,9 @@ pub(crate) fn evaluate_with_bearing(
         let orig_idx = active_indices[sparse_idx];
         let cur_sig = signal[sparse_idx];
         let pos = blocks[orig_idx].local;
-        let source_like = source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
+        let output = comparator_outputs.get(&sparse_idx);
+        let source_like =
+            output.is_some() || source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
         let conductor = source_like || is_redstone_wire_or_gate(&blocks[orig_idx].id);
         let next_sig = if source_like || blocks[orig_idx].id == "minecraft:repeater" {
             cur_sig
@@ -203,8 +256,12 @@ pub(crate) fn evaluate_with_bearing(
             continue;
         }
         for d in DIRS {
+            if output.is_some_and(|(forward, _)| d != *forward) {
+                continue;
+            }
             let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
             if let Some(&n_sparse) = index_by_pos.get(&np)
+                && !comparator_outputs.contains_key(&n_sparse)
                 && signal[n_sparse] < next_sig
             {
                 signal[n_sparse] = next_sig;

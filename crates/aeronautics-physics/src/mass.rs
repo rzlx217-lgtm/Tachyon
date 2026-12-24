@@ -9,6 +9,8 @@ use crate::math::{Facing, Pos, Vec3};
 /// Runtime projection of a vessel's saved state. Cargo owns the original properties and NBT.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Machine {
+    /// Contact normal and strength available to a comparator, never a direct power source.
+    pub torsion_reading: Option<([i32; 3], u8)>,
     pub properties: Vec<(String, String)>,
     pub target: Option<i32>,
     pub signal: u8,

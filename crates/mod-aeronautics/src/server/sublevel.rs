@@ -155,6 +155,9 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         super::torsion::BLOCK => {
             m.generated = super::torsion::queued(&data);
             m.target = Some(super::torsion::limit(&data));
+            m.torsion_reading = create_kinetics::Dir::from_name(cell.facing.as_str())
+                .and_then(|face| super::torsion::comparator(face, &data))
+                .map(|(side, power)| (side.normal(), power));
         }
         "create:analog_lever" => m.signal = int("State").clamp(0, 15) as u8,
         "create:sequenced_gearshift" => m.modifier = int("Modifier").clamp(-2, 2),

@@ -39,31 +39,21 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
 
 pub(super) struct Spring;
 
-// Simulated receives the comparator's facing (towards its input). Horizon's
-// hook receives the opposite direction, the face of the source touching it.
-fn reading(facing: Dir, degrees: f32, limit: i32) -> Option<(Dir, u8)> {
-    if facing.axis() == Axis::Y || f64::from(degrees.abs()) < 0.99 {
-        return None;
-    }
-    let scaled = (degrees / limit as f32).clamp(-1., 1.) * 15.;
-    let clockwise = facing.clockwise_about(Axis::Y);
-    let contact = if scaled * facing.sign() as f32 > 0. {
-        clockwise
-    } else {
-        clockwise.opposite()
+use aeronautics_physics::torsion_reading as reading;
+
+pub(super) fn comparator(face: Dir, data: &Compound) -> Option<(Dir, u8)> {
+    let degrees = match data.get(&OUTPUT.into()) {
+        Some(Tag::Compound(out)) => angle(out, "Angle", 360.) as f32,
+        _ => 0.,
     };
-    Some((contact, scaled.abs().ceil() as u8))
+    reading(face, degrees, limit(data))
 }
 
 // LevelHost cannot look up an entity by position during a comparator query.
 // Publish before neighbour updates so they can observe the new value even
 // while this block entity is out of the level for its own tick.
 fn publish(dim: &str, pos: [i32; 3], face: Dir, data: &Compound) -> bool {
-    let degrees = match data.get(&OUTPUT.into()) {
-        Some(Tag::Compound(out)) => angle(out, "Angle", 360.) as f32,
-        _ => 0.,
-    };
-    let next = reading(face, degrees, limit(data));
+    let next = comparator(face, data);
     let key = (dim.to_owned(), pos);
     let mut state = super::lock();
     match next {

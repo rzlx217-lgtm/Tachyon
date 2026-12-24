@@ -302,3 +302,37 @@ fn stationary_comparator_refreshes_after_limit_edits_and_forgets_a_removed_sprin
     assert_eq!(read(&w, api::Direction::South), 0);
     clear();
 }
+
+#[test]
+fn onboard_comparator_sends_only_the_wound_side_forward_without_self_locking() {
+    use aeronautics_physics::{BlockCell, Facing};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut vessel) = setup();
+    step(&mut w, &mut vessel);
+    step(&mut w, &mut vessel);
+    assert_eq!(stored(&vessel), 18.);
+    let spring = vessel
+        .body
+        .blocks
+        .iter()
+        .find(|b| b.id == torsion::BLOCK)
+        .unwrap()
+        .clone();
+    let mut cells = [
+        spring,
+        BlockCell::new([0, 0, 1], "minecraft:comparator", Facing::North),
+        BlockCell::new([0, 0, 2], "create:clutch", Facing::East),
+        BlockCell::new([1, 0, 1], "create:clutch", Facing::East),
+        BlockCell::new([0, 0, -1], "minecraft:comparator", Facing::South),
+        BlockCell::new([0, 0, -2], "create:clutch", Facing::East),
+    ];
+    let net = aeronautics_physics::onboard::evaluate_onboard(&cells, 65., 0.);
+    assert_eq!(net.signals.get(&[0, 0, 2]), Some(&3));
+    for pos in [[0; 3], [1, 0, 1], [0, 0, -2]] {
+        assert!(!net.signals.contains_key(&pos));
+    }
+    cells[1].facing = Facing::South;
+    let away = aeronautics_physics::onboard::evaluate_onboard(&cells, 65., 0.);
+    assert!(!away.signals.contains_key(&[0, 0, 2]));
+    clear();
+}
