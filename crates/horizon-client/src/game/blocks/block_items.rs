@@ -185,11 +185,7 @@ impl Game<'_> {
         if &*facts.name == mod_farmers_delight::pot::MENU
             && let Some(pot) = self.fd_read_pot(pos)
         {
-            horizon_client::crafting::delight::write_picked_pot(
-                &mut stack,
-                &pot,
-                self.world.block_names.get(&key),
-            );
+            horizon_client::crafting::delight::write_picked_pot(&mut stack, &pot);
         }
         let mut patch = Compound::new();
         // BeehiveBlock.getCloneItemStack: the honey level as the item's block state.

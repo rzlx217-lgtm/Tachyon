@@ -59,8 +59,9 @@ slot keluaran jatuh terpisah jika aturan dunia mengizinkan. Gabungkan
 panci dengan satu wadah yang sesuai di kisi kerajinan untuk mengambil
 satu porsi. Panci berisi menampilkan bilah biru. Tooltip menunjukkan
 jumlah porsi, ikon, dan nama hidangan. Pick Block menyalin makanan, wadah saji,
-dan nama panci yang tersimpan meskipun tanpa Ctrl. Panci di dunia tetap
-utuh. Format lama yang menyimpan makanan di `minecraft:container` tetap
+dan nama panci meskipun tanpa Ctrl. Panci di dunia tetap utuh. Nama dari
+landasan tempa tampil sebagai judul menu dan tetap terbawa saat panci dipanen,
+termasuk panci kosong. Format lama yang menyimpan makanan di `minecraft:container` tetap
 dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
 
 ### Wajan dan makanan
@@ -120,8 +121,7 @@ menerima panci berisi dua porsi sari apel dan komponen botol kaca. Tamu
 menempatkan panci dalam mode bertahan hidup, menambangnya, dan memungutnya
 kembali dengan jumlah porsi dan komponen wadah yang sama.
 
-Pekerjaan yang masih terbuka mencakup penyimpanan nama panci saat
-penempatan dan panen, animasi balikan wajan untuk pengamat
+Pekerjaan yang masih terbuka mencakup animasi balikan wajan untuk pengamat
 orang ketiga, aturan obat per efek NeoForge (`EffectCures.MILK`), serta uji mesin dan
 tali mod pendamping lengkap. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder

@@ -82,13 +82,27 @@ pub fn write_pot(stack: &mut ItemStack, meal: Option<&Stack>, container: Option<
     stack.tidy();
 }
 
-/// `CookingPotBlock.getCloneItemStack`: the pot block entity's collected name,
-/// meal and serving container are part of its item even without Ctrl.
-pub fn write_picked_pot(stack: &mut ItemStack, pot: &Pot, custom_name: Option<&Tag>) {
+/// Copies the pot block entity's collected name, meal and serving container
+/// when it is harvested or picked, including Pick Block without Ctrl.
+pub fn write_picked_pot(stack: &mut ItemStack, pot: &Pot) {
     let container = pot.carried_container();
     write_pot(stack, pot.carried_meal(), container.as_ref());
-    stack.data_mut().custom_name = custom_name.cloned();
+    stack.data_mut().custom_name = pot_custom_name(pot);
     stack.tidy();
+}
+
+/// The station save keeps the name component as SNBT alongside the pot slots.
+pub fn pot_custom_name(pot: &Pot) -> Option<Tag> {
+    crate::command::snbt::parse_fully(pot.custom_name.as_deref()?).ok()
+}
+
+pub fn placed_pot(stack: &ItemStack) -> Pot {
+    let mut pot = read_pot(stack).unwrap_or_default();
+    pot.custom_name = stack
+        .data()
+        .and_then(|data| data.custom_name.as_ref())
+        .map(crate::snbt::to_snbt);
+    pot
 }
 
 impl Kind {
@@ -259,22 +273,19 @@ mod tests {
     }
 
     #[test]
-    fn cooking_pot_pick_copies_meal_container_and_name_without_changing_the_source() {
+    fn cooking_pot_pick_copies_meal_and_container_without_changing_the_source() {
         let pot = Pot::from_meal_with_container(
             Stack("farmersdelight:cooked_rice".into(), 2),
             Some(Stack("minecraft:bowl".into(), 1)),
         )
         .unwrap();
-        let original = pot.clone();
-        let name = Tag::String(r#"{"text":"Saved pot"}"#.into());
         let mut item = ItemStack::new(MENU, 1);
 
-        write_picked_pot(&mut item, &pot, Some(&name));
+        write_picked_pot(&mut item, &pot);
 
-        assert_eq!(pot, original);
         assert_eq!(
-            item.data().and_then(|data| data.custom_name.as_ref()),
-            Some(&name)
+            pot.carried_meal(),
+            Some(&Stack("farmersdelight:cooked_rice".into(), 2))
         );
         let data = item.data().unwrap();
         assert_eq!(
@@ -288,6 +299,28 @@ mod tests {
             data.other(CONTAINER_COMPONENT),
             Some(&item_to_nbt(&ItemStack::new("minecraft:bowl", 1)))
         );
+    }
+
+    #[test]
+    fn cooking_pot_name_survives_placement_save_and_collection_even_when_empty() {
+        let name = Tag::compound([
+            ("text", Tag::String("Field kitchen".into())),
+            ("color", Tag::String("gold".into())),
+        ]);
+        let mut item = ItemStack::new(MENU, 1);
+        item.data_mut().custom_name = Some(name.clone());
+        let pot = placed_pot(&item);
+        let station = mod_farmers_delight::Station::Pot(pot);
+        assert!(!station.empty());
+        let saved = serde_json::to_string(&station).unwrap();
+        let mod_farmers_delight::Station::Pot(reloaded) = serde_json::from_str(&saved).unwrap()
+        else {
+            panic!("expected saved cooking pot");
+        };
+        let mut collected = ItemStack::new(MENU, 1);
+        write_picked_pot(&mut collected, &reloaded);
+        assert_eq!(pot_custom_name(&reloaded), Some(name));
+        assert_eq!(collected, item);
     }
 
     #[test]

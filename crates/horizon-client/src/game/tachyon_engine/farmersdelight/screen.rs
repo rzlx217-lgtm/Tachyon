@@ -3,6 +3,7 @@ use super::*;
 use crate::game::Screen;
 use horizon_client::{
     containers::{BlockEntity, ModBlockEntity, ModBlockEntityFields},
+    crafting::delight::pot_custom_name,
     lan::{data::component_nbt, menu::Slots},
     text::Text,
 };
@@ -159,13 +160,8 @@ impl Game<'_> {
         }
     }
 
-    pub(in crate::game) fn fd_remove_pot(
-        &mut self,
-        pos: Pos,
-        pot: Pot,
-    ) -> Option<(Stack, Option<Stack>)> {
-        let container = pot.carried_container();
-        let (meal, loose, xp) = pot.dismantle();
+    pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) {
+        let (_, loose, xp) = pot.dismantle();
         let drops = self
             .ui
             .rules
@@ -177,7 +173,6 @@ impl Game<'_> {
                 self.spawn_item_own(ItemStack::new(&id, count), at, 10);
             }
         }
-        meal.map(|meal| (meal, container))
     }
 
     pub(in crate::game) fn fd_commit_pot(
@@ -231,6 +226,10 @@ impl Game<'_> {
         self.world
             .block_entities
             .insert(key, BlockEntity::Mod(Box::new(entity)));
+        match pot_custom_name(&pot) {
+            Some(name) => self.world.block_names.insert(key, name),
+            None => self.world.block_names.remove(&key),
+        };
         self.fd_local_pot = Some(pos);
         self.container = Some(key);
         self.open_native_screen(key, Some(pos.into()), 0, MENU, None);
@@ -254,7 +253,11 @@ impl Game<'_> {
         let window = host.hub.open_menu_window(
             conn,
             MENU,
-            component_nbt(&Text::translate("block.farmersdelight.cooking_pot", &[]).component()),
+            pot_custom_name(&pot).unwrap_or_else(|| {
+                component_nbt(
+                    &Text::translate("container.farmersdelight.cooking_pot", &[]).component(),
+                )
+            }),
             Some(pos.into()),
             Slots::Native,
             items(&pot),

@@ -4208,9 +4208,10 @@ impl Game<'_> {
         // The block's parts first, then playerWillDestroy and Level.removeBlock.
         let (removed, state, harvest) =
             self.player_destroy_block_removal(pos, state, &facts, held.as_ref(), filled_hive);
-        let meal = pot
-            .filter(|_| removed)
-            .and_then(|p| self.fd_remove_pot(pos, p));
+        let pot = pot.filter(|_| removed);
+        if let Some(pot) = &pot {
+            self.fd_remove_pot(pos, pot.clone());
+        }
         if !creative {
             // The stack as the removal left it: a listener may have swapped it.
             let held = self.held().cloned();
@@ -4224,12 +4225,12 @@ impl Game<'_> {
                     p.cause_food_exhaustion(0.005);
                 }
                 let mut stacks = self.block_loot_at(pos, state, held.as_ref(), loot_entity);
-                if let Some((meal, container)) = meal.as_ref()
+                if let Some(pot) = &pot
                     && let Some(item) = stacks
                         .iter_mut()
                         .find(|s| &*s.item == mod_farmers_delight::pot::MENU)
                 {
-                    horizon_client::crafting::delight::write_pot(item, Some(meal), container.as_ref());
+                    horizon_client::crafting::delight::write_picked_pot(item, pot);
                 }
                 let silk = held
                     .as_ref()
@@ -5435,7 +5436,9 @@ impl Game<'_> {
             return self.remote_close_container();
         }
         if self.fd_local_pot.take().is_some() {
-            self.world.block_entities.remove(&(i32::MIN, 0, 0));
+            let key = (i32::MIN, 0, 0);
+            self.world.block_entities.remove(&key);
+            self.world.block_names.remove(&key);
             self.container = None;
             self.mod_screen = None;
         }

@@ -83,9 +83,20 @@ impl Game<'_> {
         let arrow = s.data.get(1).copied().unwrap_or_default().clamp(0, 24);
         blit(89., 25., 15., (arrow + 1) as f32, 17.);
         let grey = rgba(64, 64, 64, 255);
-        let title =
-            self.translate_with_fallback("container.farmersdelight.cooking_pot", "Cooking Pot");
-        batch.text(atlas, &title, ox + 28., oy + 6., grey, false);
+        let title = self
+            .remote_menu_title()
+            .or_else(|| {
+                self.fd_local_pot?;
+                self.world
+                    .block_names
+                    .get(&s.key)
+                    .map(horizon_client::component::name_text)
+            })
+            .unwrap_or_else(|| {
+                horizon_client::text::Text::translate("container.farmersdelight.cooking_pot", &[])
+            });
+        crate::game::screen_info::name_container(|| title.plain());
+        batch.text_styled(atlas, &title, ox + 28., oy + 6., grey, false);
         let inventory = self.translate_with_fallback("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8., oy + 72., grey, false);
         batch.sprite_scaled(

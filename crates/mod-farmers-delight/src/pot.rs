@@ -14,6 +14,9 @@ pub struct Pot {
     #[serde(alias = "ingredients")]
     inputs: [Option<Stack>; 6],
     progress: u32,
+    /// The custom text component encoded as SNBT by the game adapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name: Option<String>,
     pub(super) ready: Option<Stack>,
     #[serde(default)]
     meal_container: Option<Stack>,
@@ -150,7 +153,8 @@ impl Pot {
     }
 
     pub(super) fn empty(&self) -> bool {
-        self.inputs.iter().all(Option::is_none)
+        self.custom_name.is_none()
+            && self.inputs.iter().all(Option::is_none)
             && self.container.is_none()
             && self.output.is_none()
             && self.ready.is_none()
