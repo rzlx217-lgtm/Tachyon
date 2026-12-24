@@ -44,6 +44,8 @@ pub struct OnboardNetworkState {
     /// Absence means a legacy craft. A zero entry means an undriven actuator.
     pub drives: std::collections::BTreeMap<Pos, f32>,
     pub signals: std::collections::BTreeMap<Pos, u8>,
+    /// Rear input sampled by each onboard redstone inductor.
+    pub redstone_inputs: std::collections::BTreeMap<Pos, u8>,
     /// Signed speed of each active torsion spring output after load and jams.
     pub spring_outputs: std::collections::BTreeMap<Pos, f32>,
     pub kinetic_rpm: f32,
@@ -240,6 +242,7 @@ pub(crate) fn evaluate_with_bearing(
     };
     propagate(&mut signal, &mut rqueue);
 
+    let mut redstone_inputs = std::collections::BTreeMap::new();
     if !diodes.is_empty() {
         diodes::solve(
             &diodes,
@@ -248,6 +251,7 @@ pub(crate) fn evaluate_with_bearing(
             &index_by_pos,
             &mut signal,
             &mut rqueue,
+            &mut redstone_inputs,
         );
     }
     if !rqueue.is_empty() {
@@ -293,6 +297,7 @@ pub(crate) fn evaluate_with_bearing(
         redstone_burner_heat,
         powered_steam_vents,
         signals,
+        redstone_inputs,
         redstone_brake,
         analog_throttle_trim,
         ..Default::default()

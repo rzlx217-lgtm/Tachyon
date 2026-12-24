@@ -57,13 +57,13 @@ impl Inputs {
             return u8::from(self.rear > 0) * 15;
         }
         if cell.id == "simulated:redstone_inductor" {
-            // Simulated's inductor is a one-way diode. Its normal mode copies
-            // the rear signal, while the inverted mode exposes the complement.
-            let rear = self.rear.min(15);
+            // The block entity ramps OutputSignal toward its sampled input on
+            // a tick interval. Only its stored output is exposed by the block.
+            let output = cell.machine.as_deref().map_or(0, |m| m.signal.min(15));
             return if cell.machine.as_deref().and_then(|m| m.get("inverted")) == Some("true") {
-                15 - rear
+                15 - output
             } else {
-                rear
+                output
             };
         }
         let rear = if self.rear >= 15 {
@@ -88,6 +88,7 @@ pub(super) fn solve(
     index: &HashMap<Pos, usize>,
     signal: &mut [u8],
     outputs: &mut VecDeque<usize>,
+    redstone_inputs: &mut std::collections::BTreeMap<Pos, u8>,
 ) {
     let conductors: HashSet<_> = blocks
         .iter()
@@ -163,6 +164,9 @@ pub(super) fn solve(
     // Each edge is visited once. Cycles have no settled value in this
     // snapshot and remain off until tick-level feedback is available.
     while let Some(i) = ready.pop_front() {
+        if cell(i).id == "simulated:redstone_inductor" {
+            redstone_inputs.insert(cell(i).local, inputs[&i].rear.min(15));
+        }
         let power = inputs[&i].output(cell(i));
         signal[i] = power;
         if power > 0 {
@@ -278,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn an_inductor_copies_or_inverts_only_its_rear_signal() {
+    fn an_inductor_samples_the_rear_and_outputs_its_saved_signal_only_to_the_front() {
         let mut cells = [
             BlockCell::new([0; 3], "simulated:redstone_inductor", Facing::North),
             BlockCell::new([0, 0, 1], "aeronautics:steam_vent", Facing::North),
@@ -289,23 +293,39 @@ mod tests {
             signal: 8,
             ..Default::default()
         }));
-        for (inverted, expected) in [("false", 8), ("true", 7)] {
+        for (inverted, output, expected) in [("false", 8, 8), ("true", 8, 7)] {
             cells[0].machine = Some(Box::new(Machine {
                 properties: vec![("inverted".into(), inverted.into())],
+                signal: output,
                 ..Default::default()
             }));
             let net = evaluate_onboard(&cells, 64., 0.);
+            assert_eq!(net.redstone_inputs.get(&[0, 0, 0]), Some(&8));
             assert_eq!(net.signals.get(&[0, 0, 1]), Some(&expected));
             assert!(!net.signals.contains_key(&[1, 0, 0]));
         }
-        // Even without another onboard source, an inverted inductor emits 15.
-        // A stale powered flag at lift is not a captured analog input.
+        // The lever input is sampled, while the output remains the saved value.
+        cells[0].machine = Some(Box::new(Machine {
+            signal: 3,
+            ..Default::default()
+        }));
+        let delayed = evaluate_onboard(&cells, 64., 0.);
+        assert_eq!(delayed.redstone_inputs.get(&[0, 0, 0]), Some(&8));
+        assert_eq!(delayed.signals.get(&[0, 0, 1]), Some(&3));
+
+        // Even without another onboard source, an inverted inductor with saved
+        // output zero emits 15. Captured powered state is not its output value.
         cells[0].powered = true;
+        cells[0].machine = Some(Box::new(Machine {
+            properties: vec![("inverted".into(), "true".into())],
+            ..Default::default()
+        }));
         let idle = evaluate_onboard(&cells[..3], 64., 0.);
         assert_eq!(idle.signals.get(&[0, 0, 1]), Some(&15));
         cells[2].id = "minecraft:redstone_block".into();
         cells[0].machine = None;
         let side = evaluate_onboard(&cells[..3], 64., 0.);
+        assert_eq!(side.redstone_inputs.get(&[0, 0, 0]), Some(&0));
         assert!(!side.signals.contains_key(&[0, 0, 1]));
     }
 

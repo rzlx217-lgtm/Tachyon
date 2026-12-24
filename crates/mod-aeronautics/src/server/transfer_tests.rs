@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 90] = [
+const STATES: [&str; 92] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -97,6 +97,8 @@ const STATES: [&str; 90] = [
     "minecraft:comparator[facing=north,mode=compare,powered=false]",
     "minecraft:comparator[facing=north,mode=subtract,powered=false]",
     "minecraft:glass",
+    "simulated:redstone_inductor[facing=north,inverted=false,powered=false]",
+    "simulated:redstone_inductor[facing=north,inverted=false,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -455,6 +457,7 @@ impl BlockStatesBackend for World {
                 .chain(9..=12)
                 .chain(77..=80)
                 .chain(83..=84)
+                .chain(90..=91)
                 .any(|i| s == state(i)),
         )
     }
@@ -1271,6 +1274,9 @@ mod plunger_tests;
 
 #[path = "rope_tests.rs"]
 mod rope_tests;
+
+#[path = "inductor_tests.rs"]
+mod inductor_tests;
 
 #[path = "torsion_tests.rs"]
 mod torsion_tests;

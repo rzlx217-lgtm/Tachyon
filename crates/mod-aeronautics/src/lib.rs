@@ -471,6 +471,7 @@ impl Hooks for Mod {
         }
         if cx.mods().get("simulated").is_some() {
             server::torsion::register(r);
+            server::inductor::register(r);
         }
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
         r.block_part_tag("simulated:swivel_bearings", server::swivel::Bearing);

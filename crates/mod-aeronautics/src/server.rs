@@ -3,6 +3,7 @@
 mod borehead;
 pub(crate) mod cannon;
 pub(crate) mod dock;
+pub(crate) mod inductor;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
@@ -2910,7 +2911,11 @@ fn try_interact_vessel(
             let mut sound_name: &'static str = "minecraft:block.lever.click";
             let mut sound_pitch: f32 = 1.0;
             let mut volume = 0.7;
-            if hit.block_id == "minecraft:comparator" && player.may_build(&*host) != Some(true) {
+            if matches!(
+                hit.block_id.as_str(),
+                "minecraft:comparator" | inductor::BLOCK
+            ) && player.may_build(&*host) != Some(true)
+            {
                 return false;
             }
             {
@@ -2937,6 +2942,7 @@ fn try_interact_vessel(
                         volume = 0.3;
                     }
                     if cell_id == "minecraft:comparator"
+                        || cell_id == inductor::BLOCK
                         || crate::interact::reversible_propeller(&cell_id)
                     {
                         cell.machine.get_or_insert_with(Default::default).properties =
@@ -3699,6 +3705,16 @@ pub(crate) fn toggle_onboard_block_state(
     state_str: &str,
 ) -> Option<(String, bool, &'static str, f32)> {
     let mut st = CreateState::parse(state_str);
+    if block_id == inductor::BLOCK {
+        let next = !st.flag("inverted");
+        st.set("inverted", if next { "true" } else { "false" });
+        return Some((
+            st.text(),
+            next,
+            "minecraft:block.lever.click",
+            if next { 0.5 } else { 0.6 },
+        ));
+    }
     if block_id == "minecraft:comparator" {
         let subtract = match st.get("mode")? {
             "compare" => true,

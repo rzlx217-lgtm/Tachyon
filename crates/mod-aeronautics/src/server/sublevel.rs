@@ -99,7 +99,7 @@ pub(super) fn move_stack(
     Some(change)
 }
 
-fn number(data: &Compound, key: &str) -> Option<i32> {
+pub(super) fn number(data: &Compound, key: &str) -> Option<i32> {
     match data.get(&key.into())? {
         Tag::Int(n) => Some(*n),
         Tag::Byte(n) => Some(i32::from(*n)),
@@ -144,6 +144,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         cell.shape = Some(boxes);
     }
     let data = cargo.data()?.unwrap_or_default();
+    let powered = state.flag("powered");
     let mut m = Machine {
         properties: state.props,
         target: number(&data, "ScrollValue").or_else(|| number(&data, "GeneratedSpeed")),
@@ -160,6 +161,10 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         "create:hand_crank" => {
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
+        }
+        super::inductor::BLOCK => {
+            cell.powered = powered;
+            m.signal = int("OutputSignal").clamp(0, 15) as u8;
         }
         super::torsion::BLOCK => {
             (m.generated, m.turn_angle) = super::torsion::drive(&data);
@@ -209,7 +214,7 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
         // Upgrade vessels carrying these as plain blocks before their first landing.
         if matches!(
             cell.id.as_str(),
-            super::cannon::BLOCK | super::torsion::BLOCK
+            super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK
         ) && saved.data()?.is_none()
         {
             saved.replace_data(&Compound::new())?;
@@ -270,7 +275,7 @@ impl Batch {
                 (cell.id.starts_with("create:")
                     || matches!(
                         cell.id.as_str(),
-                        super::cannon::BLOCK | super::torsion::BLOCK
+                        super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK
                     ))
                 .then(|| (i, v.cargo[i].clone()))
             })
@@ -298,10 +303,11 @@ impl Batch {
             .map(|(index, cargo)| {
                 let mut cell = body.blocks[*index].clone();
                 project(&mut cell, cargo)?;
-                Ok((*index, cell.machine))
+                Ok((*index, cell.machine, cell.powered))
             })
             .collect::<Result<Vec<_>, Text>>()?;
-        for (index, machine) in projected {
+        for (index, machine, powered) in projected {
+            body.blocks[index].powered = powered;
             body.blocks[index].machine = machine;
         }
         // All machine data is now encodable. A failed summon leaves that
@@ -347,6 +353,12 @@ impl Batch {
             }
             if cell.id == super::torsion::BLOCK {
                 if let Some(cargo) = super::torsion::tick(body, index, cargo)? {
+                    updates.push((index, cargo));
+                }
+                continue;
+            }
+            if cell.id == super::inductor::BLOCK {
+                if let Some(cargo) = super::inductor::tick(body, index, cargo)? {
                     updates.push((index, cargo));
                 }
                 continue;

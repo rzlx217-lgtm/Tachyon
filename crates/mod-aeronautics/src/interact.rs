@@ -102,6 +102,7 @@ pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
         block_id,
         "minecraft:lever"
             | "minecraft:comparator"
+            | "simulated:redstone_inductor"
             | "simulated:throttle_lever"
             | "minecraft:redstone_lamp"
             | "minecraft:copper_bulb"
@@ -498,6 +499,7 @@ mod tests {
             "minecraft:oak_door",
             "minecraft:spruce_trapdoor",
             "minecraft:oak_fence_gate",
+            "simulated:redstone_inductor",
             "simulated:throttle_lever",
         ] {
             let hit = VesselHit {
