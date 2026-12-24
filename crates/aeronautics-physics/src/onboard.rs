@@ -107,6 +107,7 @@ fn mechanical(id: &str) -> bool {
         || matches!(
             id,
             "simulated:rope_winch"
+                | "simulated:torsion_spring"
                 | "offroad:borehead_bearing"
                 | "aeronautics:mounted_potato_cannon"
         )

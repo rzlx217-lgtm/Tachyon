@@ -11,6 +11,7 @@ const PROPELLER_LOAD: f32 = 8.0;
 const AXLE_LOAD: f32 = 4.0;
 const BOREHEAD_BEARING_LOAD: f32 = 8.0;
 const MOUNTED_POTATO_CANNON_LOAD: f32 = 2.0;
+const TORSION_SPRING_INPUT_LOAD: f32 = 16.0;
 
 fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
     let id = cell.id.as_str();
@@ -90,6 +91,14 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
             Kind::pinion(rules::piston::rotation_axis(facing, along), facing)
         }
         "create:turntable" => Kind::shafts(&[Dir::Down]),
+        // The front is a separate kinetic source in Simulated. Keep the rear
+        // input isolated until the driven output has its own network node.
+        "simulated:torsion_spring" => {
+            return Some(Node {
+                impact: TORSION_SPRING_INPUT_LOAD,
+                ..Node::passive(Kind::shafts(&[facing.opposite()]))
+            });
+        }
         "offroad:borehead_bearing"
         | "simulated:rope_winch"
         | "aeronautics:mounted_potato_cannon" => {
@@ -258,6 +267,58 @@ mod tests {
             net.solution.speeds.get(&[2, 0, 0]).copied().unwrap_or(0.),
             0.
         );
+    }
+
+    #[test]
+    fn torsion_spring_draws_stress_from_the_rear_without_coupling_the_front() {
+        for (face, reverse, front, rpm) in [
+            (East, West, [1, 0, 0], 16.0),
+            (West, East, [-1, 0, 0], -16.0),
+            (Up, Down, [0, 1, 0], 16.0),
+            (Down, Up, [0, -1, 0], -16.0),
+            (South, North, [0, 0, 1], 16.0),
+            (North, South, [0, 0, -1], -16.0),
+        ] {
+            let back = front.map(|n| -n);
+            let mut blocks = [
+                BlockCell::new(back, "create:creative_motor", face),
+                BlockCell::new([0; 3], "simulated:torsion_spring", face),
+                BlockCell::new(front, "create:shaft", face),
+            ];
+            let net = evaluate_onboard(&blocks, 64.0, 0.0);
+            assert_eq!(net.solution.speeds[&[0; 3]], rpm, "{face:?}");
+            assert_eq!(net.solution.speeds[&front], 0.0, "{face:?}");
+            let input = net.solution.network_of[&[0; 3]];
+            assert_eq!(net.solution.networks[input].stress, 256.0, "{face:?}");
+
+            blocks[0].id = "create:shaft".into();
+            blocks[2].id = "create:creative_motor".into();
+            blocks[2].facing = reverse;
+            let driven_from_front = evaluate_onboard(&blocks, 64.0, 0.0);
+            assert_eq!(driven_from_front.solution.speeds[&front], -rpm, "{face:?}");
+            assert_eq!(driven_from_front.solution.speeds[&[0; 3]], 0.0, "{face:?}");
+        }
+    }
+
+    #[test]
+    fn a_hand_crank_stalls_only_when_driving_the_torsion_spring_input() {
+        let mut crank = BlockCell::new([-1, 0, 0], "create:hand_crank", West);
+        crank.machine = Some(Box::new(Machine {
+            crank_ticks: 2,
+            ..Default::default()
+        }));
+        let mut blocks = [
+            crank,
+            BlockCell::new([0; 3], "simulated:torsion_spring", East),
+        ];
+        let stalled = evaluate_onboard(&blocks, 64., 0.).solution;
+        let input = stalled.networks[stalled.network_of[&[0; 3]]];
+        assert_eq!((input.capacity, input.stress), (256., 512.));
+        assert!(input.overstressed);
+        assert_eq!(stalled.speeds[&[-1, 0, 0]], 0.);
+        blocks[1].facing = North;
+        let free = evaluate_onboard(&blocks, 64., 0.).solution;
+        assert_eq!(free.speeds[&[-1, 0, 0]], -32.);
     }
 
     #[test]
