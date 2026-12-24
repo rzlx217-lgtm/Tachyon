@@ -516,6 +516,9 @@ def build(jar):
                 files[path] = jar.read(path)
         elif path.startswith(DATA+"advancement/"):
             advancement = read(jar, path)
+            # Match the enabled crop crate recipes (FD's default configuration).
+            if advancement.get("neoforge:conditions") == [{"type": FD+"vanilla_crates_enabled"}]:
+                del advancement["neoforge:conditions"]
             # 26.3 indexes RecipeUnlockedTrigger by the plural recipes field.
             # Validate against the server codec before loading the advancement tree.
             for criterion in advancement["criteria"].values():

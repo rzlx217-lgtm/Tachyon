@@ -706,6 +706,21 @@ fn advancement_catalog_preserves_recipe_rewards_and_main_tree() {
         assert!(rewards.insert(recipe));
     }
     assert_eq!(rewards.len(), 197);
+    // VanillaCrateEnabledCondition defaults to true. The recipe and its
+    // unlock must both load without the NeoForge condition codec.
+    for crop in ["beetroot", "carrot", "potato"] {
+        let name = format!("{crop}_crate");
+        for folder in ["recipe", "advancement/recipes/building_blocks"] {
+            let path = format!("data/farmersdelight/{folder}/{name}.json");
+            assert!(
+                !patches[&path]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("neoforge:conditions")
+            );
+        }
+        assert!(rewards.contains(format!("farmersdelight:{name}").as_str()));
+    }
     assert!(
         recipe_ids()
             .iter()
