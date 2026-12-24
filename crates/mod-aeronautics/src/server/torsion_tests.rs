@@ -633,3 +633,40 @@ fn a_reloaded_comparator_can_read_through_one_stone_but_not_glass_or_two_stones(
         clear();
     }
 }
+
+#[test]
+fn only_builders_can_switch_a_vessel_comparator_and_broadcast_the_new_mode() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.insert(POS, state(87));
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 42),
+        42,
+    ));
+    // The test player faces south. Aim through the base of the comparator.
+    w.feet = Some([10.5, 65.0625 - 1.62, 8.]);
+    w.deny_build = true;
+    assert!(!try_interact_vessel(&mut w, 42, None, ""));
+    assert_eq!(lock().vessels[&id].cargo[0].state, STATES[87]);
+    assert!(w.sent.is_empty() && w.sounds.is_empty());
+
+    w.deny_build = false;
+    assert!(try_interact_vessel(&mut w, 42, None, ""));
+    assert_eq!(lock().vessels[&id].cargo[0].state, STATES[88]);
+    assert_eq!(w.sounds, ["minecraft:block.comparator.click"]);
+    let (_, channel, volume, pitch) = w.sound_params[0];
+    assert_eq!(
+        (channel, volume, pitch),
+        (api::SoundSource::Blocks, 0.3, 0.55)
+    );
+    assert_eq!(w.sent.len(), 1);
+    let (uuid, packet) = &w.sent[0];
+    let Some(ServerMsg::Snapshot(snap)) = ServerMsg::decode(&packet.0) else {
+        panic!()
+    };
+    assert_eq!((*uuid, snap.id), (42, id));
+    assert_eq!(snap.blocks[0].state.as_deref(), Some(STATES[88]));
+    clear();
+}
