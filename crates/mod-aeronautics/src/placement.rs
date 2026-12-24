@@ -498,6 +498,10 @@ impl Mount {
                 set("facing", dir.name());
                 set("axis_along_first", if first { "true" } else { "false" });
             }
+            // DiodeBlock has its input toward the player, even on a wall.
+            Self::Horizontal if id == crate::server::inductor::BLOCK => {
+                set("facing", horizontal.opposite().name());
+            }
             Self::Horizontal => {
                 let dir = if face.axis() == Axis::Y {
                     horizontal.opposite()
@@ -681,6 +685,29 @@ mod tests {
         }
         assert_eq!(sail_color("simulated:custom_sail"), None);
         assert_eq!(sail_color("create:white_symmetric_sail"), None);
+    }
+
+    #[test]
+    fn inductor_input_faces_the_player_regardless_of_support_or_sneaking() {
+        for (yaw, back) in [
+            (0., "north"),
+            (90., "east"),
+            (180., "south"),
+            (-90., "west"),
+        ] {
+            for face in Dir::ALL {
+                for sneak in [true, false] {
+                    let state = placed(
+                        Mount::Horizontal,
+                        crate::server::inductor::BLOCK,
+                        face,
+                        yaw,
+                        sneak,
+                    );
+                    assert_eq!(state["facing"], back);
+                }
+            }
+        }
     }
 
     #[test]

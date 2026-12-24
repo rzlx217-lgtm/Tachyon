@@ -165,7 +165,7 @@ fn a_vessel_inductor_resumes_its_interval_after_reload_and_lands_with_its_output
 #[test]
 fn a_carried_inductor_switches_inversion_without_losing_facing_or_power() {
     let mut state = STATES[91].to_owned();
-    for (inverted, pitch) in [(true, 0.5), (false, 0.6)] {
+    for (inverted, pitch) in [(true, 0.6), (false, 0.5)] {
         let (next, active, sound, tone) =
             toggle_onboard_block_state(inductor::BLOCK, &state).unwrap();
         let parsed = CreateState::parse(&next);
@@ -198,6 +198,11 @@ fn only_builders_can_switch_a_vessel_inductor_inversion() {
     assert_eq!(lock().vessels[&id].cargo[0].state, STATES[90]);
     assert!(w.sent.is_empty() && w.sounds.is_empty());
     w.deny_build = false;
+    assert!(!try_interact_vessel(&mut w, 42, None, "create:wrench"));
+    w.sneaking = true;
+    assert!(!try_interact_vessel(&mut w, 42, None, ""));
+    assert!(w.sent.is_empty() && w.sounds.is_empty());
+    w.sneaking = false;
     assert!(try_interact_vessel(&mut w, 42, None, ""));
     {
         let vessels = lock();
@@ -216,5 +221,77 @@ fn only_builders_can_switch_a_vessel_inductor_inversion() {
         );
     }
     assert_eq!(w.sounds, ["minecraft:block.lever.click"]);
+    assert_eq!((w.sound_params[0].2, w.sound_params[0].3), (0.3, 0.6));
+    clear();
+}
+
+#[test]
+fn ground_use_switches_the_output_immediately_without_resetting_the_delay() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 42),
+        42,
+    ));
+    w.blocks.insert(POS, state(91));
+    let saved = Compound::from([
+        ("OutputSignal".into(), Tag::Int(4)),
+        ("DelayTicks".into(), Tag::Int(7)),
+    ]);
+    w.contents.insert(POS, saved.clone());
+    load(&w);
+    let use_block = |w: &mut World, stack: Option<&ItemStack>| {
+        let click = api::__private::parts_installation::block_click(
+            api::LogicalSide::Server,
+            api::LevelDimension::Overworld,
+            POS,
+            api::BlockHit::new([10.5, 65.125, 10.5], [0, 1, 0], false),
+            Hand::Main,
+            stack,
+            (42, 42),
+        );
+        let mut result = InteractionResult::Pass;
+        let flow = right_click_block(
+            w,
+            &mut RightClickBlockEvent {
+                click: &click,
+                use_block: &mut api::TriState::Default,
+                use_item: &mut api::TriState::Default,
+                cancellation_result: &mut result,
+                cancelled: false,
+            },
+        );
+        (flow, result)
+    };
+    let pass = (Flow::Continue, InteractionResult::Pass);
+    w.deny_build = true;
+    assert_eq!(use_block(&mut w, None), pass);
+    w.deny_build = false;
+    w.sneaking = true;
+    assert_eq!(use_block(&mut w, None), pass);
+    w.sneaking = false;
+    let wrench = ItemStack::new(api::__private::parts_installation::item_key(6), 1).unwrap();
+    assert_eq!(use_block(&mut w, Some(&wrench)), pass);
+    assert_eq!(w.blocks[&POS], state(91));
+    assert!(w.sounds.is_empty() && w.neighbor_updates.is_empty());
+    for (next, signal, pitch) in [(93, 11, 0.6), (91, 4, 0.5)] {
+        assert_eq!(
+            use_block(&mut w, None),
+            (Flow::Cancel, InteractionResult::Consume)
+        );
+        assert_eq!(w.blocks[&POS], state(next));
+        assert_eq!(emitted(&w, api::Direction::South, false), signal);
+        assert_eq!(w.contents[&POS], saved);
+        assert_eq!(w.neighbor_updates, [POS, FRONT]);
+        w.neighbor_updates.clear();
+        assert_eq!(
+            w.sounds.pop().as_deref(),
+            Some("minecraft:block.lever.click")
+        );
+        assert_eq!(
+            w.sound_params.pop(),
+            Some(([10.5, 65.5, 10.5], SoundSource::Blocks, 0.3, pitch))
+        );
+    }
     clear();
 }

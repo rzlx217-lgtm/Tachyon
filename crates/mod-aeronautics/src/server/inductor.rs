@@ -3,7 +3,7 @@ use super::{CargoBlock, CreateState, Pos, RigidContraption, sublevel::number};
 use create_kinetics::Dir;
 use mod_api::{
     BlockEntityPart, BlockPart, BlockState, BlockUpdateFlags, Compound, Direction, HostSide,
-    LevelRef, NeighbourUpdate, ServerHost, Tag, Text,
+    LevelRef, NeighbourUpdate, PlayerRef, ServerHost, SoundSource, Tag, Text,
 };
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -116,6 +116,54 @@ fn facing(state: &CreateState) -> Option<Direction> {
 
 fn output(data: &Compound) -> u8 {
     number(data, "OutputSignal").unwrap_or(0).clamp(0, 15) as u8
+}
+
+pub(super) const CLICK: &str = "minecraft:block.lever.click";
+pub(super) const VOLUME: f32 = 0.3;
+
+pub(super) fn can_toggle(
+    host: &dyn ServerHost,
+    player: PlayerRef,
+    held: &str,
+    sneaking: bool,
+) -> bool {
+    !sneaking && held != "create:wrench" && player.may_build(host) == Some(true)
+}
+
+pub(super) fn toggle(state: &mut CreateState) -> (bool, f32) {
+    let inverted = !state.flag("inverted");
+    state.set("inverted", if inverted { "true" } else { "false" });
+    (inverted, if inverted { 0.6 } else { 0.5 })
+}
+
+pub(super) fn interact_world(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    text: &str,
+) -> bool {
+    let mut state = CreateState::parse(text);
+    let Some(back) = facing(&state) else {
+        return false;
+    };
+    let Some(data) = host.block_entity(level, pos).and_then(|be| be.data(&*host)) else {
+        return false;
+    };
+    let (_, pitch) = toggle(&mut state);
+    let Some(next) = host.block_state_id(&state.text()) else {
+        return false;
+    };
+    // A player can use a newly loaded block before its first tick.
+    outputs().insert((host.dimension(), pos), output(&data));
+    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+    if level.set_block(host, pos, next, flags) != Ok(true) {
+        return false;
+    }
+    host.block_entity_sync(pos);
+    notify(host, level, pos, next, back);
+    let center = pos.map(|v| f64::from(v) + 0.5);
+    let _ = level.play_sound(host, CLICK, center, SoundSource::Blocks, VOLUME, pitch);
+    true
 }
 
 fn notify(

@@ -135,6 +135,7 @@ struct World {
     pushes: Vec<(u32, Vec3)>,
     creative: bool,
     deny_build: bool,
+    sneaking: bool,
     online: Vec<PlayerRef>,
     sent: Vec<(u128, PayloadBytes)>,
     drops: Vec<(Pos, ItemStack)>,
@@ -187,6 +188,9 @@ impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
         if key == api::__private::parts_installation::item_key(1) {
             return spring::BLOCK.into();
+        }
+        if key == api::__private::parts_installation::item_key(6) {
+            return "create:wrench".into();
         }
         if key == api::__private::parts_installation::item_key(5) {
             return "minecraft:potato".into();
@@ -359,7 +363,7 @@ impl LivingBackend for World {
 }
 impl PlayersBackend for World {
     fn player_is_secondary_use_active(&self, _: PlayerRef) -> Option<bool> {
-        Some(false)
+        Some(self.sneaking)
     }
     fn player_game_mode(&self, _: PlayerRef) -> Option<api::GameMode> {
         None
