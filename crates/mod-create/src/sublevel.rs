@@ -17,6 +17,12 @@ pub struct Sublevel {
     overflow: bool,
 }
 
+/// Use the same saved instruction as the stationary machine, including its initial RPM.
+pub fn sequenced_output(data: &Compound) -> (i32, Option<create_kinetics::TurnAngle>) {
+    let seq = machines::sequenced_gearshift::read_sequence(data);
+    (seq.modifier(), seq.turn_angle)
+}
+
 /// Only expose machines that use the local host. In particular, no assembly,
 /// world-breaking or free item entities at the vessel's local coordinates.
 pub fn processes(id: &str) -> bool {

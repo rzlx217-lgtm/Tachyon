@@ -23,6 +23,7 @@ pub mod state;
 pub mod stress;
 mod table;
 
+pub use rules::sequenced_gearshift::TurnAngle;
 pub use table::{Networks, looking};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -316,7 +317,7 @@ pub enum Joint {
     /// the rotation comes in by turns at the block's speed, the other at `modifier` times it
     /// (0 stands still: idle, in a delay or waiting). Which end is the input is decided as the
     /// network is walked (the first reached), see [`solve`].
-    Sequenced { modifier: i8 },
+    Sequenced { modifier: i8, angle: Option<TurnAngle> },
     /// A Rotation Speed Controller (`SpeedControllerBlockEntity`): an ordinary shaft through it,
     /// and, if a large cogwheel stands above it across its axis, that cogwheel is driven at
     /// `target` RPM as a generator ([`rules::speed_controller::resolve`]). `target` is the
@@ -401,10 +402,16 @@ impl Kind {
     /// A Sequenced Gearshift along `axis` whose output turns at `modifier` times its input
     /// (`Instruction.getSpeedModifier`: -2, -1, 0, 1 or 2).
     pub fn sequenced(axis: Axis, modifier: i32) -> Self {
+        Self::sequenced_with_angle(axis, modifier, None)
+    }
+
+    /// The output can carry a turn independently of its speed modifier.
+    pub fn sequenced_with_angle(axis: Axis, modifier: i32, angle: Option<TurnAngle>) -> Self {
         Kind::Shafts(Ends {
             faces: Self::face_bits(&Self::axis_ends(axis)),
             joint: Joint::Sequenced {
                 modifier: modifier.clamp(-2, 2) as i8,
+                angle,
             },
         })
     }
@@ -653,9 +660,17 @@ pub struct Solution {
     pub networks: Vec<Network>,
     /// The side that drives each Sequenced Gearshift. Its other end may have a different speed.
     pub sequence_inputs: BTreeMap<Pos, Dir>,
+    /// Only blocks reached through the output of an angular instruction.
+    pub turn_angles: BTreeMap<Pos, TurnAngle>,
 }
 
 impl Solution {
+    pub fn angle_limit(&self, pos: Pos) -> Option<f64> {
+        let rpm = *self.theoretical.get(&pos)?;
+        let value = self.turn_angles.get(&pos)?.effective(rpm);
+        (rpm != 0. && value.is_finite()).then_some(value)
+    }
+
     /// Which block breaks in a jammed network, as Create decides it: the one whose change made it
     /// jam. Create checks each change as it happens and breaks the block the new rotation spreads
     /// from (`RotationPropagator.propagateNewSource` destroys its current block; a generator turned
@@ -814,7 +829,7 @@ fn split_end(modifier: i8, input: Option<Dir>, face: Dir) -> f32 {
 fn sequenced_modifier(kind: Kind) -> Option<i8> {
     match kind {
         Kind::Shafts(Ends {
-            joint: Joint::Sequenced { modifier },
+            joint: Joint::Sequenced { modifier, .. },
             ..
         }) => Some(modifier),
         _ => None,
@@ -892,6 +907,12 @@ fn solve_driven(
         while let Some(pos) = queue.pop_front() {
             let kind = nodes[&pos].kind;
             let factor = factors[&pos];
+            // First arrival establishes a source, just as it establishes the input face.
+            // A second sequencer owns its output even during a distance instruction.
+            let turn = match kind {
+                Kind::Shafts(Ends { joint: Joint::Sequenced { angle, .. }, .. }) => angle.filter(|_| inputs.contains_key(&pos)),
+                _ => solution.turn_angles.get(&pos).copied(),
+            };
             // A powered clutch is a dead end: it passes nothing on.
             if is_cut(kind) {
                 continue;
@@ -968,6 +989,8 @@ fn solve_driven(
                         queue.push_back(next);
                         if let Some(face) = entered {
                             inputs.insert(next, face);
+                        } else if let Some(turn) = turn {
+                            solution.turn_angles.insert(next, turn);
                         }
                     }
                 }

@@ -160,7 +160,9 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
                 .map(|(side, power)| (side.normal(), power));
         }
         "create:analog_lever" => m.signal = int("State").clamp(0, 15) as u8,
-        "create:sequenced_gearshift" => m.modifier = int("Modifier").clamp(-2, 2),
+        "create:sequenced_gearshift" => {
+            (m.modifier, m.turn_angle) = mod_create::sublevel::sequenced_output(&data);
+        }
         "create:windmill_bearing" if int("Running") != 0 => {
             if let Some(Tag::Compound(moving)) = data.get(&"Contraption".into()) {
                 let sails = number(moving, "Sails").unwrap_or_default();

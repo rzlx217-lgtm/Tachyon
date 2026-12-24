@@ -10,9 +10,8 @@
 //! instruction's modifier (forward 2x, forward, back, back 2x); otherwise it stands still.
 //!
 //! Known differences from Create, for the README:
-//! - Create passes the instruction's target on down the network (`SequenceContext`) so a bearing,
-//!   piston, pulley or gantry stops at exactly the angle or distance. Here nothing downstream
-//!   hears it, so the instruction instead runs for exactly the ticks the turn needs, rounded up
+//! - Torsion springs consume the propagated `TURN_ANGLE` context. Bearings, pistons, pulleys
+//!   and gantries still rely on timing alone, so the gearshift runs for the required ticks rounded up
 //!   ([`TRIMMED_OVERSHOOT`] where Create adds [`OVERSHOOT`] ticks it later cuts off): the output turns
 //!   up to one tick's worth too far.
 //! - Create counts the progress of an interrupted instruction at the input's speed whatever the
@@ -28,7 +27,7 @@ use crate::{Axis, Dir};
 pub const MAX_INSTRUCTIONS: usize = 5;
 /// Ticks Create adds to a turning instruction because "target will stop early" downstream.
 pub const OVERSHOOT: i32 = 2;
-/// What this port adds: nothing hears the target, so no extra ticks.
+/// Keep timed consumers without sequence support from turning for two extra ticks.
 pub const TRIMMED_OVERSHOOT: i32 = 0;
 
 /// `KineticBlockEntity.convertToAngular`: degrees a tick at `speed` RPM.
@@ -316,10 +315,43 @@ pub fn padded(program: &[Instruction]) -> Vec<Instruction> {
 /// running) after a call: `Some(n)` sets it, `None` leaves it.
 pub type State = Option<u8>;
 
+/// `SequenceContext` for a TURN_ANGLE. The ratio uses the output RPM when
+/// the instruction starts. A later speed change only retimes the instruction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnAngle(f64);
+
+// The private value is always finite, so equality is reflexive even in a `Kind`.
+impl Eq for TurnAngle {}
+
+impl TurnAngle {
+    pub fn from_relative(value: f64) -> Option<Self> {
+        value.is_finite().then_some(Self(value))
+    }
+
+    pub fn relative(self) -> f64 {
+        self.0
+    }
+
+    pub fn effective(self, theoretical: f32) -> f64 {
+        (self.0 * f64::from(theoretical)).abs()
+    }
+}
+
+impl Instruction {
+    pub fn turn_angle(self, theoretical: f32) -> Option<TurnAngle> {
+        if self.op != Op::TurnAngle || !(1..=360).contains(&self.value) {
+            return None;
+        }
+        let output = theoretical * self.speed_modifier() as f32;
+        TurnAngle::from_relative(if output == 0.0 { 0.0 } else { f64::from(self.value) / f64::from(output) })
+    }
+}
+
 /// The running sequence (`SequencedGearshiftBlockEntity`'s fields).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sequence {
     pub instructions: Vec<Instruction>,
+    pub turn_angle: Option<TurnAngle>,
     /// `currentInstruction`; -1 when idle.
     pub current: i32,
     /// `currentInstructionDuration`; -1 while waiting for redstone.
@@ -337,6 +369,7 @@ impl Default for Sequence {
     fn default() -> Self {
         Sequence {
             instructions: default_program(),
+            turn_angle: None,
             current: -1,
             duration: -1,
             progress: 0.0,
@@ -374,12 +407,14 @@ impl Sequence {
         match self.instruction(index) {
             Some(instruction) if instruction.op != Op::End => {
                 self.duration = instruction.duration(0.0, theoretical, self.overshoot);
+                self.turn_angle = instruction.turn_angle(theoretical);
                 self.current = index;
                 self.progress = 0.0;
                 self.timer = 0;
                 Some((index + 1) as u8)
             }
             _ => {
+                self.turn_angle = None;
                 self.current = -1;
                 self.duration = -1;
                 self.progress = 0.0;
@@ -848,6 +883,23 @@ mod tests {
         seq.run(0, 16.0, true);
         seq.tick(16.0, 16.0, true);
         assert!((seq.progress - 9.6).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_turn_angle_context_keeps_the_requested_output_rotation_across_speed_ratios() {
+        let instruction = Instruction {
+            modifier: Modifier::ForwardFast,
+            ..Instruction::with(Op::TurnAngle, 90)
+        };
+        let context = instruction.turn_angle(16.0).unwrap();
+        assert_eq!(context.effective(32.0), 90.0);
+        assert_eq!(context.effective(-32.0), 90.0);
+
+        let mut seq = sequence(vec![instruction]);
+        seq.run(0, 16.0, true);
+        assert_eq!(seq.turn_angle, Some(context));
+        seq.run(1, 16.0, true);
+        assert_eq!(seq.turn_angle, None);
     }
 
     #[test]

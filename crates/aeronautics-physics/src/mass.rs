@@ -17,6 +17,7 @@ pub struct Machine {
     pub crank_ticks: i32,
     pub backwards: bool,
     pub modifier: i32,
+    pub turn_angle: Option<create_kinetics::TurnAngle>,
     pub generated: f32,
     /// Active press or mixer stroke, in the machine's own progress units.
     pub stroke: Option<(u16, u8)>,

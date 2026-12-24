@@ -159,8 +159,8 @@ fn stationary_power_change_preserves_a_wound_spring_until_the_first_solve() {
     };
     w.blocks.insert(POS, state(83));
     let mut data = Compound::new();
-    assert!(torsion::advance(&mut data, 60., 0., false));
-    assert!(torsion::advance(&mut data, 60., 60., false));
+    assert!(torsion::advance(&mut data, 60., 0., false, None));
+    assert!(torsion::advance(&mut data, 60., 60., false, None));
     assert!(torsion::tick_world(&mut w, POS, &mut data));
     assert_eq!(w.blocks[&POS], state(84));
     assert_eq!(angle(&data), 18.);
@@ -181,7 +181,7 @@ fn reversing_the_motor_finishes_the_current_step_and_pauses_before_reversing() {
         (0., 0., 12., -40.),
         (0., -40., 0., -40.),
     ] {
-        assert!(torsion::advance(&mut data, input, actual, false));
+        assert!(torsion::advance(&mut data, input, actual, false, None));
         assert_eq!((angle(&data), torsion::queued(&data)), (expected, command));
     }
 }
@@ -261,9 +261,9 @@ fn stationary_comparator_refreshes_after_limit_edits_and_forgets_a_removed_sprin
     clear();
     w.blocks.insert(POS, state(84));
     let mut data = Compound::new();
-    torsion::advance(&mut data, 60., 0., true);
-    torsion::advance(&mut data, 60., 60., true);
-    torsion::advance(&mut data, 0., 60., true);
+    torsion::advance(&mut data, 60., 0., true, None);
+    torsion::advance(&mut data, 60., 60., true, None);
+    torsion::advance(&mut data, 0., 60., true, None);
     assert_eq!(angle(&data), 36.);
     let pos = api::BlockPos::new(10, 65, 10);
     let read = |w: &World, face| {

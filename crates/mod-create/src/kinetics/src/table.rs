@@ -31,7 +31,8 @@ pub fn looking(yaw: f32, pitch: f32) -> Dir {
 struct Output {
     command: ShaftSource,
     seen: u64,
-    solved: Option<f32>,
+    // Output RPM and rear angle limit from the same completed solve.
+    solved: Option<(f32, Option<f64>)>,
 }
 
 /// Every kinetic block the server ticked lately, by dimension, and what solving them gave.
@@ -87,7 +88,7 @@ impl Networks {
         pos: Pos,
         input: Node,
         mut command: ShaftSource,
-        advance: impl FnOnce(f32, f32) -> f32,
+        advance: impl FnOnce(f32, f32, Option<f64>) -> f32,
     ) {
         let same = self.kind_at(dimension, pos) == Some(input.kind);
         let (rpm, broken) = self.report(dimension, pos, input);
@@ -97,9 +98,9 @@ impl Networks {
             && let Some(previous) = old
             && previous.seen < self.tick
             && previous.command == command
-            && let Some(actual) = previous.solved
+            && let Some((actual, limit)) = previous.solved
         {
-            command.rpm = advance(if broken { 0. } else { rpm }, actual);
+            command.rpm = advance(if broken { 0. } else { rpm }, actual, limit);
         }
         let changed = old.is_none_or(|o| o.command != command) || !same;
         let solved = if changed {
@@ -211,7 +212,7 @@ impl Networks {
                 .collect();
             let solution = solve_with_shaft_sources(&nodes, &links, &sources);
             for (&pos, output) in outputs {
-                output.solved = Some(output.command.solved_speed(pos, &nodes, &solution));
+                output.solved = Some((output.command.solved_speed(pos, &nodes, &solution), solution.angle_limit(pos)));
             }
             self.breaks
                 .insert(dimension, solution.breaks.into_iter().collect());
@@ -250,14 +251,14 @@ mod tests {
             ..Node::passive(Kind::Shaft(Axis::X))
         };
         table.report(dim, [0; 3], motor());
-        table.report_split(dim, pos, input, output, |_, _| panic!("cold start"));
+        table.report_split(dim, pos, input, output, |_, _, _| panic!("cold start"));
         table.report(dim, front, load);
         table.advance();
         assert_eq!(table.speed_at(dim, front), Some(-32.));
         assert_eq!(table.network_at(dim, front).unwrap().capacity, 256.);
         assert_eq!(table.network_at(dim, pos).unwrap().stress, 256.);
         table.report(dim, [0; 3], motor());
-        table.report_split(dim, pos, input, output, |rear, actual| {
+        table.report_split(dim, pos, input, output, |rear, actual, _| {
             assert_eq!((rear, actual), (16., -32.));
             48.
         });
@@ -266,7 +267,7 @@ mod tests {
         table.report(dim, front, load);
         table.advance();
         assert!(table.network_at(dim, front).unwrap().overstressed);
-        table.report_split(dim, pos, input, output, |rear, actual| {
+        table.report_split(dim, pos, input, output, |rear, actual, _| {
             assert_eq!((rear, actual), (16., 0.));
             48.
         });

@@ -19,6 +19,7 @@ pub struct Entity {
     /// A Sequenced Gearshift's output speed as a multiple of its input: the running instruction's
     /// (`SequencedGearshiftBlockEntity.getModifier`), 0 while it is idle.
     pub sequence_modifier: i32,
+    pub turn_angle: Option<crate::TurnAngle>,
 }
 
 /// The kind of the block `id` (`create:shaft`) in the state `property` reads
@@ -63,9 +64,10 @@ pub fn kind<'a>(
             },
         }),
         // `SequencedGearshiftBlock`, `SpeedControllerBlock`: `axis` is their horizontal axis.
-        "sequenced_gearshift" => Kind::sequenced(
+        "sequenced_gearshift" => Kind::sequenced_with_angle(
             rotation_axis(axis()?, flag("vertical")?),
             entity.sequence_modifier,
+            entity.turn_angle,
         ),
         "rotation_speed_controller" => Kind::speed_controller(axis()?, entity.target),
         // `DrillBlock`: its shaft comes in from the back.

@@ -102,7 +102,7 @@ pub fn report_split_shaft(
     pos: [i32; 3],
     input: Node,
     output: create_kinetics::ShaftSource,
-    advance: impl FnOnce(f32, f32) -> f32,
+    advance: impl FnOnce(f32, f32, Option<f64>) -> f32,
 ) {
     networks().report_split(dimension, pos, input, output, advance);
 }

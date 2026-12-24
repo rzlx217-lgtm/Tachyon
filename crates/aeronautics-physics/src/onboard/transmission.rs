@@ -33,6 +33,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
         target: machine.target.unwrap_or(16).clamp(-256, 256),
         signal,
         sequence_modifier: machine.modifier,
+        turn_angle: machine.turn_angle,
     };
     let role = catalog::classify(id).role;
     let actuator = match role {
