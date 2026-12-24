@@ -3,7 +3,7 @@
 //! and stage the next command with the vessel's other machine updates.
 use super::{CargoBlock, CreateState};
 use aeronautics_physics::RigidContraption;
-use create_kinetics::{Kind, Node, ShaftSource};
+use create_kinetics::{Axis, Dir, Kind, Node, ShaftSource};
 use mod_api::{BlockEntityPart, BlockPart, Compound, Tag, Text};
 
 use create_kinetics::rules::{value_box::Props, value_box_blocks as boxes};
@@ -37,10 +37,100 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         .expect("native torsion spring block entity");
 }
 
-struct Spring;
+pub(super) struct Spring;
+
+// Simulated receives the comparator's facing (towards its input). Horizon's
+// hook receives the opposite direction, the face of the source touching it.
+fn reading(facing: Dir, degrees: f32, limit: i32) -> Option<(Dir, u8)> {
+    if facing.axis() == Axis::Y || f64::from(degrees.abs()) < 0.99 {
+        return None;
+    }
+    let scaled = (degrees / limit as f32).clamp(-1., 1.) * 15.;
+    let clockwise = facing.clockwise_about(Axis::Y);
+    let contact = if scaled * facing.sign() as f32 > 0. {
+        clockwise
+    } else {
+        clockwise.opposite()
+    };
+    Some((contact, scaled.abs().ceil() as u8))
+}
+
+// LevelHost cannot look up an entity by position during a comparator query.
+// Publish before neighbour updates so they can observe the new value even
+// while this block entity is out of the level for its own tick.
+fn publish(dim: &str, pos: [i32; 3], face: Dir, data: &Compound) -> bool {
+    let degrees = match data.get(&OUTPUT.into()) {
+        Some(Tag::Compound(out)) => angle(out, "Angle", 360.) as f32,
+        _ => 0.,
+    };
+    let next = reading(face, degrees, limit(data));
+    let key = (dim.to_owned(), pos);
+    let mut state = super::lock();
+    match next {
+        Some(value) => state.torsion_outputs.insert(key, value) != Some(value),
+        None => state.torsion_outputs.remove(&key).is_some(),
+    }
+}
 
 #[mod_api::horizon_part]
-impl BlockPart for Spring {}
+impl BlockPart for Spring {
+    fn has_analog_output(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::HasAnalogOutputEvent,
+    ) {
+        event.output = level
+            .state_string(event.state)
+            .and_then(|s| CreateState::parse(&s).dir("facing"))
+            .is_some_and(|f| f.axis() != Axis::Y);
+    }
+
+    fn analog_output(&self, _: &dyn mod_api::LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        let key = (
+            event.dimension.key().id().to_owned(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+        let side = match event.face {
+            mod_api::Direction::East => Dir::East,
+            mod_api::Direction::West => Dir::West,
+            mod_api::Direction::North => Dir::North,
+            mod_api::Direction::South => Dir::South,
+            _ => {
+                event.output = 0;
+                return;
+            }
+        };
+        event.output = super::lock()
+            .torsion_outputs
+            .get(&key)
+            .filter(|(face, _)| *face == side)
+            .map_or(0, |(_, value)| i32::from(*value));
+    }
+
+    fn on_block_state_change(
+        &self,
+        level: mod_api::LevelSide<'_>,
+        event: &mut mod_api::OnBlockStateChangeEvent,
+    ) {
+        let mod_api::LevelSide::Server(level) = level else {
+            return;
+        };
+        if level.state_block(event.new) != Some(BLOCK)
+            || level
+                .state_string(event.old)
+                .and_then(|s| CreateState::parse(&s).dir("facing"))
+                != level
+                    .state_string(event.new)
+                    .and_then(|s| CreateState::parse(&s).dir("facing"))
+        {
+            let key = (
+                event.dimension.key().id().to_owned(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+            super::lock().torsion_outputs.remove(&key);
+        }
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Spring {
@@ -131,6 +221,11 @@ pub(super) fn tick_world(
         changed |= advance(data, rpm, actual, powered);
         queued(data)
     });
+    if publish(dim, pos, face, data)
+        && let Some(state) = level.block_state(&*host, pos)
+    {
+        let _ = level.update_neighbors(host, pos, state, mod_api::NeighbourUpdate::OutputSignal);
+    }
     changed
 }
 
@@ -299,4 +394,30 @@ pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool) 
     out.insert("CurrentState".into(), Tag::Int(i32::from(next != 0.)));
     data.insert(OUTPUT.into(), Tag::Compound(out));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparator_reads_only_the_wound_side_and_rounds_away_from_zero() {
+        for (facing, side) in [
+            (Dir::North, Dir::West),
+            (Dir::South, Dir::West),
+            (Dir::East, Dir::South),
+            (Dir::West, Dir::South),
+        ] {
+            assert_eq!(reading(facing, 0.98, 90), None);
+            assert_eq!(reading(facing, -0.98, 90), None);
+            assert_eq!(reading(facing, 0.99, 90), Some((side, 1)));
+            assert_eq!(reading(facing, 18., 90), Some((side, 3)));
+            assert_eq!(reading(facing, 45., 90), Some((side, 8)));
+            assert_eq!(reading(facing, -45., 90), Some((side.opposite(), 8)));
+            assert_eq!(reading(facing, -90., 45), Some((side.opposite(), 15)));
+        }
+        for facing in [Dir::Up, Dir::Down] {
+            assert_eq!(reading(facing, 360., 360), None);
+        }
+    }
 }

@@ -278,6 +278,8 @@ struct State {
     #[serde(skip)]
     dock_outputs: HashMap<(String, Pos), u8>,
     #[serde(skip)]
+    torsion_outputs: HashMap<(String, Pos), (Dir, u8)>,
+    #[serde(skip)]
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
     last_block_click: HashMap<u128, i64>,

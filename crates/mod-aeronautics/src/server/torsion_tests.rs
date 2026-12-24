@@ -250,3 +250,55 @@ fn lateral_angle_setting_survives_landing_and_rejects_wrong_targets_and_values()
     assert_eq!(w.contents[&POS][&"Custom".into()], Tag::Int(42));
     clear();
 }
+
+#[test]
+fn stationary_comparator_refreshes_after_limit_edits_and_forgets_a_removed_spring() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World {
+        signal: 15,
+        ..World::default()
+    };
+    clear();
+    w.blocks.insert(POS, state(84));
+    let mut data = Compound::new();
+    torsion::advance(&mut data, 60., 0., true);
+    torsion::advance(&mut data, 60., 60., true);
+    torsion::advance(&mut data, 0., 60., true);
+    assert_eq!(angle(&data), 36.);
+    let pos = api::BlockPos::new(10, 65, 10);
+    let read = |w: &World, face| {
+        let mut event = api::AnalogOutputEvent {
+            dimension: api::LevelDimension::Overworld,
+            pos,
+            state: state(84),
+            face,
+            output: -1,
+        };
+        api::BlockPart::analog_output(&torsion::Spring, w, &mut event);
+        event.output
+    };
+    torsion::tick_world(&mut w, POS, &mut data);
+    assert_eq!(read(&w, api::Direction::South), 6);
+    assert_eq!(read(&w, api::Direction::North), 0);
+    assert_eq!(read(&w, api::Direction::East), 0);
+    torsion::tick_world(&mut w, POS, &mut data);
+    assert_eq!(w.comparator_updates, vec![POS]);
+    data.insert("ScrollValue".into(), Tag::Int(45));
+    torsion::tick_world(&mut w, POS, &mut data);
+    assert_eq!(read(&w, api::Direction::South), 12);
+    assert_eq!(w.comparator_updates, vec![POS, POS]);
+    api::BlockPart::on_block_state_change(
+        &torsion::Spring,
+        api::LevelSide::Server(&mut w),
+        &mut api::OnBlockStateChangeEvent {
+            dimension: api::LevelDimension::Overworld,
+            pos,
+            state: state(84),
+            old: state(84),
+            new: state(0),
+            predicted: false,
+        },
+    );
+    assert_eq!(read(&w, api::Direction::South), 0);
+    clear();
+}

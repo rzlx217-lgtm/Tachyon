@@ -527,6 +527,9 @@ impl PlayersBackendMut for World {
     }
 }
 impl api::LevelHost for World {
+    fn state_string(&self, block: BlockState) -> Option<String> {
+        BlockStatesHost::block_state_string(self, block)
+    }
     fn state_block(&self, block: BlockState) -> Option<&str> {
         STATES.iter().enumerate().find_map(|(i, name)| {
             (state(i as u32) == block).then(|| name.split('[').next().unwrap())
