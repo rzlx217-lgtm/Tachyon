@@ -216,15 +216,7 @@ pub(super) fn solve(
     }
     let solution = create_kinetics::solve_with_shaft_sources(&nodes, &links, &sources);
     for (pos, source) in sources {
-        let front = source.face.normal();
-        let target = [0, 1, 2].map(|i| pos[i] + front[i]);
-        let rpm = nodes
-            .get(&target)
-            .filter(|n| source.connects_to(n.kind))
-            .map_or(source.rpm, |n| {
-                solution.speeds[&target]
-                    * create_kinetics::face_sign(n.kind, source.face.opposite())
-            });
+        let rpm = source.solved_speed(pos, &nodes, &solution);
         net.spring_outputs.insert(pos, rpm);
     }
     if !wired {

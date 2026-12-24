@@ -94,6 +94,19 @@ pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32
     report_shaft(&mut networks(), dimension, pos, axis, 0.)
 }
 
+/// Advance a machine with independent input and output on the world network.
+/// The callback only changes local machine data. Calling host hooks here would
+/// reenter the locked network table.
+pub fn report_split_shaft(
+    dimension: &'static str,
+    pos: [i32; 3],
+    input: Node,
+    output: create_kinetics::ShaftSource,
+    advance: impl FnOnce(f32, f32) -> f32,
+) {
+    networks().report_split(dimension, pos, input, output, advance);
+}
+
 const CANNON_IMPACT: f32 = 2.;
 
 /// A stationary mounted cannon transmits rotation and costs 2 SU per RPM.

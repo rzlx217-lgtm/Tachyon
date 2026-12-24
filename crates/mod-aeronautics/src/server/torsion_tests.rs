@@ -149,3 +149,39 @@ fn a_negative_drive_stops_at_the_configured_angle_on_a_fractional_last_step() {
     assert_eq!(stored(&v), -45.);
     clear();
 }
+
+#[test]
+fn stationary_power_change_preserves_a_wound_spring_until_the_first_solve() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World {
+        signal: 15,
+        ..World::default()
+    };
+    w.blocks.insert(POS, state(83));
+    let mut data = Compound::new();
+    assert!(torsion::advance(&mut data, 60., 0., false));
+    assert!(torsion::advance(&mut data, 60., 60., false));
+    assert!(torsion::tick_world(&mut w, POS, &mut data));
+    assert_eq!(w.blocks[&POS], state(84));
+    assert_eq!(angle(&data), 18.);
+    assert_eq!(torsion::queued(&data), 60.);
+}
+
+#[test]
+fn reversing_the_motor_finishes_the_current_step_and_pauses_before_reversing() {
+    let mut data = Compound::new();
+    for (input, actual, expected, command) in [
+        (60., 0., 0., 60.),
+        (60., 60., 18., 60.),
+        (-40., 60., 36., 0.),
+        (-40., 0., 36., -40.),
+        (-40., -40., 24., -40.),
+        (-40., 0., 24., -40.),
+        (0., -40., 12., 0.),
+        (0., 0., 12., -40.),
+        (0., -40., 0., -40.),
+    ] {
+        assert!(torsion::advance(&mut data, input, actual, false));
+        assert_eq!((angle(&data), torsion::queued(&data)), (expected, command));
+    }
+}

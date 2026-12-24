@@ -651,6 +651,8 @@ pub struct Solution {
     /// The network each block is in, as an index into `networks`.
     pub network_of: BTreeMap<Pos, usize>,
     pub networks: Vec<Network>,
+    /// The side that drives each Sequenced Gearshift. Its other end may have a different speed.
+    pub sequence_inputs: BTreeMap<Pos, Dir>,
 }
 
 impl Solution {
@@ -731,7 +733,7 @@ pub fn solve_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<P
 /// A generator on an independent output shaft, such as a torsion spring.
 /// The key in `sources` is its block position. Its ordinary node still owns
 /// the input shaft and never supplies stress capacity to this output.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShaftSource {
     pub face: Dir,
     pub rpm: f32,
@@ -739,9 +741,41 @@ pub struct ShaftSource {
 }
 
 impl ShaftSource {
+    /// Speed of this end after the connected load, other generators and any
+    /// controller have been resolved. A shaft without a load spins freely.
+    pub fn solved_speed(
+        self,
+        origin: Pos,
+        nodes: &BTreeMap<Pos, Node>,
+        solution: &Solution,
+    ) -> f32 {
+        if self.rpm == 0.0 || !self.rpm.is_finite() {
+            return 0.0;
+        }
+        let target = add(origin, self.face.normal());
+        nodes
+            .get(&target)
+            .filter(|n| self.connects_to(n.kind))
+            .map_or(self.rpm, |n| {
+                let face = self.face.opposite();
+                let end = sequenced_modifier(n.kind).map_or(1.0, |modifier| {
+                    split_end(
+                        modifier,
+                        solution.sequence_inputs.get(&target).copied(),
+                        face,
+                    )
+                });
+                if end == 0.0 {
+                    self.rpm
+                } else {
+                    solution.speeds[&target] * face_sign(n.kind, face) * end
+                }
+            })
+    }
+
     /// A disengaged clutch can belong to the network on its far side. Its
     /// reported speed must not be fed back into this independent output.
-    pub fn connects_to(self, kind: Kind) -> bool {
+    fn connects_to(self, kind: Kind) -> bool {
         kind.has_shaft(self.face.opposite()) && !is_cut(kind)
     }
 }
@@ -1002,6 +1036,7 @@ fn solve_driven(
         for (&pos, &factor) in &factors {
             solution.speeds.insert(pos, factor * root_speed);
         }
+        solution.sequence_inputs.append(&mut inputs);
         solution.networks.push(network);
     }
     solution

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{Dir, Kind, Network, Node, Pos, solve_with_links};
+use crate::{Dir, Kind, Network, Node, Pos, ShaftSource, solve_with_shaft_sources};
 
 /// `Direction.getNearest` of a player's look (`getNearestLookingDirection`).
 pub fn looking(yaw: f32, pitch: f32) -> Dir {
@@ -28,6 +28,12 @@ pub fn looking(yaw: f32, pitch: f32) -> Dir {
     }
 }
 
+struct Output {
+    command: ShaftSource,
+    seen: u64,
+    solved: Option<f32>,
+}
+
 /// Every kinetic block the server ticked lately, by dimension, and what solving them gave.
 #[derive(Default)]
 pub struct Networks {
@@ -38,6 +44,7 @@ pub struct Networks {
     /// The chains of each Chain Conveyor that reported them (world positions of the conveyors
     /// they reach), with the tick it last reported in.
     links: HashMap<&'static str, BTreeMap<Pos, (Vec<Pos>, u64)>>,
+    outputs: HashMap<&'static str, BTreeMap<Pos, Output>>,
     speeds: HashMap<&'static str, BTreeMap<Pos, f32>>,
     /// The speeds as they would be without overstress (`Solution::theoretical`).
     theoretical: HashMap<&'static str, BTreeMap<Pos, f32>>,
@@ -69,6 +76,46 @@ impl Networks {
             .copied()
             .unwrap_or(0.0);
         (speed, breaks)
+    }
+
+    /// Report independent shaft ends. Only advance the machine after its exact
+    /// command has participated in a solve, including after a load or rotation.
+    /// The new output is published for the following tick, like ordinary nodes.
+    pub fn report_split(
+        &mut self,
+        dimension: &'static str,
+        pos: Pos,
+        input: Node,
+        mut command: ShaftSource,
+        advance: impl FnOnce(f32, f32) -> f32,
+    ) {
+        let same = self.kind_at(dimension, pos) == Some(input.kind);
+        let (rpm, broken) = self.report(dimension, pos, input);
+        let outputs = self.outputs.entry(dimension).or_default();
+        let old = outputs.get(&pos);
+        if same
+            && let Some(previous) = old
+            && previous.seen < self.tick
+            && previous.command == command
+            && let Some(actual) = previous.solved
+        {
+            command.rpm = advance(if broken { 0. } else { rpm }, actual);
+        }
+        let changed = old.is_none_or(|o| o.command != command) || !same;
+        let solved = if changed {
+            None
+        } else {
+            old.and_then(|o| o.solved)
+        };
+        self.dirty |= changed;
+        outputs.insert(
+            pos,
+            Output {
+                command,
+                seen: self.tick,
+                solved,
+            },
+        );
     }
 
     /// [`Networks::report`] for a Chain Conveyor, which also names the conveyors its chains
@@ -127,6 +174,11 @@ impl Networks {
             nodes.retain(|_, (_, seen)| *seen + 1 >= tick);
             self.dirty |= nodes.len() != before;
         }
+        for outputs in self.outputs.values_mut() {
+            let before = outputs.len();
+            outputs.retain(|_, output| output.seen + 1 >= tick);
+            self.dirty |= outputs.len() != before;
+        }
         for links in self.links.values_mut() {
             let before = links.len();
             links.retain(|_, (_, seen)| *seen + 1 >= tick);
@@ -151,7 +203,16 @@ impl Networks {
                         .collect()
                 })
                 .unwrap_or_default();
-            let solution = solve_with_links(&nodes, &links);
+            let outputs = self.outputs.entry(dimension).or_default();
+            let sources = outputs
+                .iter()
+                .filter(|(_, o)| o.command.rpm != 0.)
+                .map(|(&pos, o)| (pos, o.command))
+                .collect();
+            let solution = solve_with_shaft_sources(&nodes, &links, &sources);
+            for (&pos, output) in outputs {
+                output.solved = Some(output.command.solved_speed(pos, &nodes, &solution));
+            }
             self.breaks
                 .insert(dimension, solution.breaks.into_iter().collect());
             self.speeds.insert(dimension, solution.speeds);
@@ -168,6 +229,57 @@ mod tests {
     use crate::{Axis, Kind};
 
     const MOTOR_CAPACITY: f32 = 16384.0;
+
+    #[test]
+    fn split_output_observes_the_solved_load_and_expires_even_when_a_shaft_replaces_it() {
+        let dim = "test:split";
+        let mut table = Networks::default();
+        let input = Node {
+            impact: 16.,
+            ..Node::passive(Kind::shafts(&[Dir::West]))
+        };
+        let mut output = ShaftSource {
+            face: Dir::East,
+            rpm: -32.,
+            capacity: 8.,
+        };
+        let pos = [1, 0, 0];
+        let front = [2, 0, 0];
+        let mut load = Node {
+            impact: 8.,
+            ..Node::passive(Kind::Shaft(Axis::X))
+        };
+        table.report(dim, [0; 3], motor());
+        table.report_split(dim, pos, input, output, |_, _| panic!("cold start"));
+        table.report(dim, front, load);
+        table.advance();
+        assert_eq!(table.speed_at(dim, front), Some(-32.));
+        assert_eq!(table.network_at(dim, front).unwrap().capacity, 256.);
+        assert_eq!(table.network_at(dim, pos).unwrap().stress, 256.);
+        table.report(dim, [0; 3], motor());
+        table.report_split(dim, pos, input, output, |rear, actual| {
+            assert_eq!((rear, actual), (16., -32.));
+            48.
+        });
+        output.rpm = 48.;
+        load.impact = 9.;
+        table.report(dim, front, load);
+        table.advance();
+        assert!(table.network_at(dim, front).unwrap().overstressed);
+        table.report_split(dim, pos, input, output, |rear, actual| {
+            assert_eq!((rear, actual), (16., 0.));
+            48.
+        });
+        load.impact = 8.;
+        table.report(dim, front, load);
+        table.advance();
+        assert_eq!(table.speed_at(dim, front), Some(48.));
+        table.report(dim, pos, Node::passive(Kind::Shaft(Axis::X)));
+        table.report(dim, front, load);
+        table.advance();
+        assert_eq!(table.speed_at(dim, front), Some(0.));
+        assert_eq!(table.network_at(dim, front).unwrap().capacity, 0.);
+    }
 
     #[test]
     fn looking_follows_minecrafts_yaw_and_pitch() {

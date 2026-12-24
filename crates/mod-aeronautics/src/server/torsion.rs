@@ -3,13 +3,12 @@
 //! and stage the next command with the vessel's other machine updates.
 use super::{CargoBlock, CreateState};
 use aeronautics_physics::RigidContraption;
+use create_kinetics::{Kind, Node, ShaftSource};
 use mod_api::{BlockEntityPart, BlockPart, Compound, Tag, Text};
 
 pub(super) const BLOCK: &str = "simulated:torsion_spring";
 const OUTPUT: &str = "TorsionSpringOutput";
 
-// A landed block retains its winding and the queued rotation for reassembly.
-// The world kinetic network does not yet drive the two shafts.
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let kind = r
         .block_entity_type("torsion_spring")
@@ -33,6 +32,77 @@ impl BlockEntityPart for Spring {
     ) -> Option<Compound> {
         Some(Compound::new())
     }
+
+    fn block_entity_ticks(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::BlockEntityTicksEvent<'_>,
+    ) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::BlockEntityTickEvent<'_>,
+    ) {
+        if !tick_world(host, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+pub(super) fn tick_world(
+    host: &mut dyn mod_api::ServerHost,
+    pos: [i32; 3],
+    data: &mut Compound,
+) -> bool {
+    let dim = host.dimension();
+    let Some(level) = host.level(dim) else {
+        return false;
+    };
+    let Some(text) = level
+        .block_state(&*host, pos)
+        .and_then(|s| host.block_state_string(s))
+    else {
+        return false;
+    };
+    let mut state = CreateState::parse(&text);
+    let Some(face) = state.dir("facing").filter(|_| state.name == BLOCK) else {
+        return false;
+    };
+    let Some(signal) = level.best_neighbor_signal(&*host, pos) else {
+        return false;
+    };
+    let powered = signal > 0;
+    let power_changed = state.flag("powered") != powered;
+    if power_changed {
+        state.set("powered", if powered { "true" } else { "false" });
+        let Some(next) = host.block_state_id(&state.text()) else {
+            return false;
+        };
+        if !matches!(
+            level.set_block(host, pos, next, mod_api::BlockUpdateFlags::CLIENTS),
+            Ok(true)
+        ) {
+            return false;
+        }
+    }
+    let input = Node {
+        impact: 16.,
+        ..Node::passive(Kind::shafts(&[face.opposite()]))
+    };
+    let output = ShaftSource {
+        face,
+        rpm: queued(data),
+        capacity: 8.,
+    };
+    let mut changed = power_changed;
+    mod_create::report_split_shaft(dim, pos, input, output, |rpm, actual| {
+        changed |= advance(data, rpm, actual, powered);
+        queued(data)
+    });
+    changed
 }
 
 fn speed(data: &Compound, key: &str) -> f32 {
@@ -98,35 +168,46 @@ pub(super) fn tick(
         cargo.state = state.text();
     }
     let mut data = cargo.data()?.unwrap_or_default();
-    let previous = speed(&data, "Speed");
-    let limit = match integer(&data, "ScrollValue") {
+    let rpm = body
+        .onboard
+        .spring_outputs
+        .get(&pos)
+        .copied()
+        .unwrap_or_default();
+    if !advance(&mut data, input, rpm, powered) && !power_changed {
+        return Ok(None);
+    }
+    cargo.replace_data(&data)?;
+    Ok(Some(cargo))
+}
+
+/// One transition for both the world and local vessel network. A disconnected
+/// or overloaded output must never consume angular travel at its requested RPM.
+pub(super) fn advance(data: &mut Compound, input: f32, rpm: f32, powered: bool) -> bool {
+    let previous = speed(data, "Speed");
+    let limit = match integer(data, "ScrollValue") {
         n @ 1..=360 => f64::from(n),
         _ => 90.,
     };
-    let mut next = queued(&data);
-    let mut out = match data.remove(&OUTPUT.into()) {
+    let mut next = queued(data);
+    let empty = Compound::new();
+    let out = match data.get(&OUTPUT.into()) {
         Some(Tag::Compound(tags)) => tags,
-        _ => Compound::new(),
+        _ => &empty,
     };
-    let old = angle(&out, "Angle", 360.);
+    let old = angle(out, "Angle", 360.);
     let mut current = old;
-    let mut target = angle(&out, "TargetAngle", 360.);
-    let mut last = speed(&out, "LastSpringSpeed");
+    let mut target = angle(out, "TargetAngle", 360.);
+    let mut last = speed(out, "LastSpringSpeed");
     if previous != input {
         last = if input == 0. { previous } else { input };
     }
-    let mut duration = integer(&out, "RotationDurationTicks");
-    let mut progress = integer(&out, "RotationProgressTicks");
-    let mut remaining = angle(&out, "SequencedAngleLimit", 720.).max(0.);
+    let mut duration = integer(out, "RotationDurationTicks");
+    let mut progress = integer(out, "RotationProgressTicks");
+    let mut remaining = angle(out, "SequencedAngleLimit", 720.).max(0.);
     let generated = next;
     if next != 0. {
         progress += 1;
-        let rpm = body
-            .onboard
-            .spring_outputs
-            .get(&pos)
-            .copied()
-            .unwrap_or_default();
         let delta = f64::from(rpm * 0.3).clamp(-remaining, remaining);
         current = (current + delta).clamp(-360., 360.);
         remaining -= delta.abs();
@@ -159,15 +240,18 @@ pub(super) fn tick(
         duration = ((remaining / step).ceil() as i32).saturating_add(2);
         progress = 0;
     }
-    if !power_changed
-        && generated == 0.
+    if generated == 0.
         && next == 0.
         && previous == input
-        && angle(&out, "OldAngle", 360.) == current
-        && speed(&out, "GeneratedSpeed") == 0.
+        && angle(out, "OldAngle", 360.) == current
+        && speed(out, "GeneratedSpeed") == 0.
     {
-        return Ok(None);
+        return false;
     }
+    let mut out = match data.remove(&OUTPUT.into()) {
+        Some(Tag::Compound(tags)) => tags,
+        _ => Compound::new(),
+    };
     data.insert("Speed".into(), Tag::Float(input.to_bits()));
     for (key, value) in [
         ("OldAngle", old),
@@ -188,6 +272,5 @@ pub(super) fn tick(
     out.insert("RotationProgressTicks".into(), Tag::Int(progress));
     out.insert("CurrentState".into(), Tag::Int(i32::from(next != 0.)));
     data.insert(OUTPUT.into(), Tag::Compound(out));
-    cargo.replace_data(&data)?;
-    Ok(Some(cargo))
+    true
 }
