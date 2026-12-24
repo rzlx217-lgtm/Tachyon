@@ -306,9 +306,17 @@ pub(crate) fn evaluate_with_bearing(
             let Some(&neighbor) = index_by_pos.get(&pos) else {
                 return 0;
             };
-            match blocks[active_indices[neighbor]].id.as_str() {
+            let source = &blocks[active_indices[neighbor]];
+            match source.id.as_str() {
                 "minecraft:redstone_block" => 15,
                 "minecraft:redstone_wire" => signal[neighbor],
+                "minecraft:repeater"
+                    if source.powered
+                        && Dir::from_name(source.facing.as_str())
+                            == Dir::from_normal([-sign * dz, 0, sign * dx]) =>
+                {
+                    15
+                }
                 _ => 0,
             }
         };

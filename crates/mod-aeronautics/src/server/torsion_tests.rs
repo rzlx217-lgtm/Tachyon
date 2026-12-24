@@ -670,3 +670,50 @@ fn only_builders_can_switch_a_vessel_comparator_and_broadcast_the_new_mode() {
     assert_eq!(snap.blocks[0].state.as_deref(), Some(STATES[88]));
     clear();
 }
+
+#[test]
+fn a_vessel_comparator_reads_only_a_powered_repeater_facing_its_side() {
+    use aeronautics_physics::{BlockCell, Facing, mass::Machine, onboard::evaluate_onboard};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut vessel) = setup();
+    step(&mut w, &mut vessel);
+    step(&mut w, &mut vessel);
+    let spring = vessel
+        .body
+        .blocks
+        .iter()
+        .find(|b| b.id == torsion::BLOCK)
+        .unwrap()
+        .clone();
+    let comparator = BlockCell {
+        machine: Some(Box::new(Machine {
+            properties: vec![("mode".into(), "compare".into())],
+            ..Default::default()
+        })),
+        ..BlockCell::new([0, 0, 1], "minecraft:comparator", Facing::North)
+    };
+    let clutch = BlockCell::new([0, 0, 2], "create:clutch", Facing::East);
+    let repeater = |facing, powered| {
+        let mut cell = BlockCell::new([1, 0, 1], "minecraft:repeater", facing);
+        cell.powered = powered;
+        cell
+    };
+    for (facing, powered, expected) in [
+        (Facing::West, true, 0),
+        (Facing::East, true, 3),
+        (Facing::West, false, 3),
+    ] {
+        let net = evaluate_onboard(
+            &[
+                spring.clone(),
+                comparator.clone(),
+                clutch.clone(),
+                repeater(facing, powered),
+            ],
+            65.,
+            0.,
+        );
+        assert_eq!(net.signals.get(&[0, 0, 2]).copied().unwrap_or(0), expected);
+    }
+    clear();
+}
