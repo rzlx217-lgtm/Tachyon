@@ -172,8 +172,8 @@ impl Game<'_> {
                     .collect();
                 Ok(Some(json!({
                     "screen": if self.screen == Screen::Inventory { "inventory" } else { "other" },
-                    "station": self.station.as_ref().map(|s| format!("{:?}", s.kind)),
-                    "name": self.station.as_ref().map(|s| s.name.clone()),
+                    "station": self.station.as_ref().map(|s| format!("{:?}", s.kind)).or_else(|| self.remote_menu_type().map(str::to_owned)),
+                    "name": self.station.as_ref().map(|s| s.name.clone()).or_else(|| self.remote_menu_title().map(|title| title.plain())),
                     "info": self.station_info(),
                     "carried": self.carried.as_ref().map(stack_json),
                     "level": self.experience.level,
