@@ -7,6 +7,7 @@ use crate::mass::BlockCell;
 use crate::math::Pos;
 use crate::sensors::{altitude_sensor_signal, velocity_sensor_signal};
 
+mod diodes;
 mod transmission;
 
 use create_kinetics::{Axis, Dir};
@@ -58,8 +59,6 @@ fn is_redstone_wire_or_gate(id: &str) -> bool {
     matches!(
         id,
         "minecraft:redstone_wire"
-            | "minecraft:repeater"
-            | "minecraft:comparator"
             | "simulated:redstone_inductor"
             | "simulated:redstone_accumulator"
     )
@@ -111,6 +110,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
         "minecraft:redstone_block"
             | "minecraft:redstone_torch"
             | "minecraft:redstone_wall_torch"
+            | "minecraft:repeater"
             | "minecraft:lever"
             | "simulated:throttle_lever"
             | "create:analog_lever"
@@ -148,6 +148,7 @@ fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     if is_potential_redstone_source(&cell.id)
         || mechanical(&cell.id)
         || cell.id == crate::docking::CONNECTOR
+        || cell.id == "minecraft:comparator"
         || is_redstone_wire_or_gate(&cell.id)
     {
         return true;
@@ -195,62 +196,8 @@ pub(crate) fn evaluate_with_bearing(
         index_by_pos.insert(blocks[orig_idx].local, sparse_idx);
     }
 
-    // Leave ordinary solid blocks out of the redstone propagation graph.
-    // Only the single intervening conductor is relevant to the analog query.
-    let conductors: std::collections::HashSet<Pos> = if active_indices
-        .iter()
-        .any(|&idx| blocks[idx].id == "minecraft:comparator")
-    {
-        blocks
-            .iter()
-            .filter(|b| b.comparator_conductor)
-            .map(|b| b.local)
-            .collect()
-    } else {
-        Default::default()
-    };
-    // A comparator samples the previous completed machine tick.
-    // Its block facing points at its input. Power leaves only the opposite face.
-    // Keep a zero reading directional too, so the output wire cannot feed it back.
-    let mut comparator_outputs = HashMap::new();
-    for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
-        let cell = &blocks[orig_idx];
-        if cell.id != "minecraft:comparator" {
-            continue;
-        }
-        let Some(input) = Dir::from_name(cell.facing.as_str()).filter(|d| d.axis() != Axis::Y)
-        else {
-            continue;
-        };
-        let behind = [0, 1, 2].map(|i| cell.local[i] + input.normal()[i]);
-        let target = if conductors.contains(&behind)
-            && !index_by_pos
-                .get(&behind)
-                .is_some_and(|&i| blocks[active_indices[i]].id == "simulated:torsion_spring")
-        {
-            [0, 1, 2].map(|i| behind[i] + input.normal()[i])
-        } else {
-            behind
-        };
-        let Some(&source) = index_by_pos.get(&target) else {
-            continue;
-        };
-        let spring = &blocks[active_indices[source]];
-        if spring.id != "simulated:torsion_spring" {
-            continue;
-        }
-        let forward = input.opposite().normal();
-        let strength = spring
-            .machine
-            .as_ref()
-            .and_then(|m| m.torsion_reading)
-            .filter(|(contact, _)| *contact == forward)
-            .map_or(0, |(_, n)| n);
-        comparator_outputs.insert(sparse_idx, (forward, strength));
-    }
-
-    // Sample wire power before injecting comparator outputs. This keeps the
-    // result independent of block order, including when both sides are wired.
+    // Sample passive wires first. Diodes receive input through named faces only.
+    let diodes = diodes::collect(blocks, &active_indices);
     let mut signal = vec![0_u8; active_indices.len()];
     let mut rqueue = VecDeque::new();
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
@@ -265,11 +212,11 @@ pub(crate) fn evaluate_with_bearing(
             let orig_idx = active_indices[sparse_idx];
             let cur_sig = signal[sparse_idx];
             let pos = blocks[orig_idx].local;
-            let output = comparator_outputs.get(&sparse_idx);
+            let output = diodes.get(&sparse_idx);
             let source_like = output.is_some()
                 || source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
             let conductor = source_like || is_redstone_wire_or_gate(&blocks[orig_idx].id);
-            let next_sig = if source_like || blocks[orig_idx].id == "minecraft:repeater" {
+            let next_sig = if source_like {
                 cur_sig
             } else {
                 cur_sig.saturating_sub(1)
@@ -278,12 +225,12 @@ pub(crate) fn evaluate_with_bearing(
                 continue;
             }
             for d in DIRS {
-                if output.is_some_and(|(forward, _)| d != *forward) {
+                if output.is_some_and(|input| d != input.opposite().normal()) {
                     continue;
                 }
                 let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
                 if let Some(&n_sparse) = index_by_pos.get(&np)
-                    && !comparator_outputs.contains_key(&n_sparse)
+                    && !diodes.contains_key(&n_sparse)
                     && signal[n_sparse] < next_sig
                 {
                     signal[n_sparse] = next_sig;
@@ -294,48 +241,15 @@ pub(crate) fn evaluate_with_bearing(
     };
     propagate(&mut signal, &mut rqueue);
 
-    for (&idx, &(forward, input)) in &comparator_outputs {
-        if input == 0 {
-            continue;
-        }
-        let comparator = &blocks[active_indices[idx]];
-        let [x, y, z] = comparator.local;
-        let [dx, _, dz] = forward;
-        let side = |sign: i32| {
-            let pos = [x + sign * dz, y, z - sign * dx];
-            let Some(&neighbor) = index_by_pos.get(&pos) else {
-                return 0;
-            };
-            let source = &blocks[active_indices[neighbor]];
-            match source.id.as_str() {
-                "minecraft:redstone_block" => 15,
-                "minecraft:redstone_wire" => signal[neighbor],
-                "minecraft:repeater"
-                    if source.powered
-                        && Dir::from_name(source.facing.as_str())
-                            == Dir::from_normal([-sign * dz, 0, sign * dx]) =>
-                {
-                    15
-                }
-                _ => 0,
-            }
-        };
-        // DiodeBlock.getAlternateSignal takes the stronger side. Compare
-        // passes equality, whereas subtraction at equality leaves zero.
-        let alternate = side(1).max(side(-1));
-        let subtract =
-            comparator.machine.as_deref().and_then(|m| m.get("mode")) == Some("subtract");
-        let output = if subtract {
-            input.saturating_sub(alternate)
-        } else if alternate > input {
-            0
-        } else {
-            input
-        };
-        if output > 0 {
-            signal[idx] = output;
-            rqueue.push_back(idx);
-        }
+    if !diodes.is_empty() {
+        diodes::solve(
+            &diodes,
+            blocks,
+            &active_indices,
+            &index_by_pos,
+            &mut signal,
+            &mut rqueue,
+        );
     }
     if !rqueue.is_empty() {
         propagate(&mut signal, &mut rqueue);

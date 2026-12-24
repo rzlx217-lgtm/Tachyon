@@ -693,23 +693,18 @@ fn a_vessel_comparator_reads_only_a_powered_repeater_facing_its_side() {
         ..BlockCell::new([0, 0, 1], "minecraft:comparator", Facing::North)
     };
     let clutch = BlockCell::new([0, 0, 2], "create:clutch", Facing::East);
-    let repeater = |facing, powered| {
-        let mut cell = BlockCell::new([1, 0, 1], "minecraft:repeater", facing);
-        cell.powered = powered;
-        cell
-    };
-    for (facing, powered, expected) in [
-        (Facing::West, true, 0),
-        (Facing::East, true, 3),
-        (Facing::West, false, 3),
+    // An east-side repeater reads east to emit west. Use the state parser
+    // from lift so its facing cannot accidentally become an output normal.
+    for (state, expected) in [
+        ("minecraft:repeater[facing=east,powered=true]", 0),
+        ("minecraft:repeater[facing=west,powered=true]", 3),
+        ("minecraft:repeater[facing=east,powered=false]", 3),
     ] {
+        let (id, facing, powered, _) = parse_state_props(state);
+        let mut repeater = BlockCell::new([1, 0, 1], &id, facing);
+        repeater.powered = powered;
         let net = evaluate_onboard(
-            &[
-                spring.clone(),
-                comparator.clone(),
-                clutch.clone(),
-                repeater(facing, powered),
-            ],
+            &[spring.clone(), comparator.clone(), clutch.clone(), repeater],
             65.,
             0.,
         );
