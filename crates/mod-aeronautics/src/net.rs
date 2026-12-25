@@ -11,6 +11,7 @@ const EXTRA_VESSEL_ANIM: u32 = u32::MAX;
 const EXTRA_VESSEL_GRAB: u32 = u32::MAX - 1;
 const EXTRA_CANNON: u32 = u32::MAX - 2;
 const EXTRA_INDUCTOR: u32 = u32::MAX - 3;
+const EXTRA_INDUCTOR_SIGNAL: u32 = u32::MAX - 4;
 
 pub const ACTION_CONTROL: u8 = 0;
 pub const ACTION_DISASSEMBLE: u8 = 1;
@@ -341,6 +342,8 @@ pub struct RenderBlock {
     pub state: Option<String>,
     /// ScrollValue is block entity data, separate from the registry state.
     pub inductor_interval: Option<i32>,
+    /// Raw OutputSignal used to color Simulated's redstone indicator.
+    pub inductor_signal: Option<u8>,
     pub role_code: u8,
     pub facing: Facing,
     pub rgb: u32,
@@ -698,6 +701,7 @@ pub fn render_blocks_from(cells: &[BlockCell]) -> Vec<RenderBlock> {
                 inductor_interval: (cell.id == crate::server::inductor::BLOCK)
                     .then(|| cell.machine.as_ref().and_then(|m| m.target))
                     .flatten(),
+                inductor_signal: None,
                 role_code: encode_role(role),
                 facing: cell.facing,
                 rgb: block_rgb(&cell.id, role),
@@ -1266,6 +1270,11 @@ impl ServerMsg {
                         out.extend_from_slice(&(i as u32).to_le_bytes());
                         out.extend_from_slice(&ticks.to_le_bytes());
                     }
+                    if let Some(signal) = b.inductor_signal {
+                        out.extend_from_slice(&EXTRA_INDUCTOR_SIGNAL.to_le_bytes());
+                        out.extend_from_slice(&(i as u32).to_le_bytes());
+                        out.push(signal);
+                    }
                     if let Some(state) = &b.state {
                         out.extend_from_slice(&((i as u32) | STATE_RECORD).to_le_bytes());
                         out.extend_from_slice(&(state.len() as u32).to_le_bytes());
@@ -1501,6 +1510,7 @@ impl ServerMsg {
                         block_id,
                         state: None,
                         inductor_interval: None,
+                        inductor_signal: None,
                         role_code,
                         facing,
                         rgb,
@@ -1542,6 +1552,18 @@ impl ServerMsg {
                             return None;
                         }
                         block.inductor_interval = Some(ticks);
+                        continue;
+                    }
+                    if record == EXTRA_INDUCTOR_SIGNAL {
+                        let block = blocks.get_mut(r.u32()? as usize)?;
+                        let signal = r.u8()?;
+                        if block.block_id != crate::server::inductor::BLOCK
+                            || block.inductor_signal.is_some()
+                            || signal > 15
+                        {
+                            return None;
+                        }
+                        block.inductor_signal = Some(signal);
                         continue;
                     }
                     if record == EXTRA_CANNON {
@@ -1927,16 +1949,39 @@ mod tests {
                 block_id: "simulated:steering_wheel".into(),
                 state: Some("simulated:steering_wheel[facing=north]".into()),
                 inductor_interval: None,
+                inductor_signal: None,
                 role_code: encode_role(BlockRole::Helm),
                 facing: Facing::North,
                 rgb: 0xD8_A840,
                 tire: Some(TireKind::Standard),
                 shape: Some(vec![[0., 0., 0., 1., 0.5, 1.]]),
+            },
+            RenderBlock {
+                local: [1, 0, 0],
+                block_id: crate::server::inductor::BLOCK.into(),
+                state: Some(format!(
+                    "{}[facing=north,inverted=false]",
+                    crate::server::inductor::BLOCK
+                )),
+                inductor_interval: Some(20),
+                inductor_signal: Some(12),
+                role_code: encode_role(BlockRole::Hull),
+                facing: Facing::North,
+                rgb: 0x808080,
+                tire: None,
+                shape: None,
             }],
         };
         let decoded = ServerMsg::decode(&ServerMsg::Snapshot(snap.clone()).encode())
             .expect("decode ServerMsg");
-        assert_eq!(ServerMsg::Snapshot(snap), decoded);
+        assert_eq!(ServerMsg::Snapshot(snap.clone()), decoded);
+
+        let mut invalid = ServerMsg::Snapshot(snap).encode();
+        let marker = EXTRA_INDUCTOR_SIGNAL.to_le_bytes();
+        let at = invalid.windows(4).position(|bytes| bytes == marker).unwrap();
+        // Record layout is marker, block index, signal. Change the signal above its legal range.
+        invalid[at + 8] = 16;
+        assert!(ServerMsg::decode(&invalid).is_none());
     }
 
     #[test]

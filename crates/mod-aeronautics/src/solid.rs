@@ -1039,6 +1039,7 @@ mod tests {
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
                 inductor_interval: None,
+                inductor_signal: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),
@@ -1117,6 +1118,7 @@ mod tests {
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
                 inductor_interval: None,
+                inductor_signal: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),
@@ -1202,6 +1204,7 @@ mod tests {
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
                 inductor_interval: None,
+                inductor_signal: None,
                 state: None,
                 local: [0, 0, 0],
                 block_id: "minecraft:oak_planks".into(),

@@ -118,7 +118,7 @@ fn facing(state: &CreateState) -> Option<Direction> {
     }
 }
 
-fn output(data: &Compound) -> u8 {
+pub(crate) fn output(data: &Compound) -> u8 {
     number(data, "OutputSignal").unwrap_or(0).clamp(0, 15) as u8
 }
 

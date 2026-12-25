@@ -156,6 +156,13 @@ impl ActiveVessel {
             if cargo.state != block.block_id {
                 block.state = Some(cargo.state.clone());
             }
+            if block.block_id == inductor::BLOCK {
+                block.inductor_signal = cargo
+                    .data()
+                    .ok()
+                    .flatten()
+                    .map(|data| inductor::output(&data));
+            }
         }
         dock::append_heads(&mut snap);
         if let Some(mount) = self.bearing {
