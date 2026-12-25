@@ -11,7 +11,8 @@ fn all_recipes_have_reachable_inputs() {
     assert_eq!(RECIPES.meals.len(), 28);
     for cut in &RECIPES.cuts {
         for id in &cut.0 {
-            let mut b = Station::Board(id.clone());
+            let mut b = Station::new("farmersdelight:cutting_board").unwrap();
+            put(&mut b, id);
             let hand = match cut.1.as_str() {
                 "knife" => "farmersdelight:iron_knife".into(),
                 "shears" => "minecraft:shears".into(),
@@ -30,7 +31,7 @@ fn all_recipes_have_reachable_inputs() {
 
 #[test]
 fn board_requires_the_right_tool_and_rolls_optional_drops() {
-    for (roll, n) in [(0.499, 2), (0.5, 1)] {
+    for (roll, n) in [(0.499, 2), (0.5, 2), (0.501, 1)] {
         let mut b = Station::new("farmersdelight:cutting_board").unwrap();
         put(&mut b, "farmersdelight:wild_cabbages");
         assert!(
@@ -47,6 +48,60 @@ fn board_requires_the_right_tool_and_rolls_optional_drops() {
         );
         assert!(b.empty());
     }
+}
+
+#[test]
+fn cutting_board_keeps_the_remainder_and_rolls_each_unit_with_fortune() {
+    let mut board = board::Board::default();
+    let raw = "farmersdelight:wild_cabbages";
+    assert_eq!(board.insert(raw, 2, Some("sample".into()), 64, false), 2);
+    assert_eq!(board.insert(raw, 64, Some("sample".into()), 64, false), 62);
+    let mut rolls = [0.99, 0.59, 0.61].into_iter();
+    let change = board
+        .cut("farmersdelight:iron_knife", 1, || rolls.next().unwrap())
+        .unwrap();
+    assert_eq!(
+        change.output,
+        [
+            Stack("farmersdelight:cabbage_seeds".into(), 1),
+            Stack("minecraft:yellow_dye".into(), 1)
+        ]
+    );
+    assert_eq!(rolls.next(), None);
+    let saved = serde_json::to_string(&Station::Board(board)).unwrap();
+    let Station::Board(board) = serde_json::from_str(&saved).unwrap() else {
+        panic!()
+    };
+    assert_eq!(board.stored(), Some((raw, 63, Some("sample"))));
+    let mut old: Station = serde_json::from_str(r#"{"Board":"minecraft:beef"}"#).unwrap();
+    assert_eq!(
+        old.interact(None, None, || unreachable!()).unwrap().output,
+        [Stack("minecraft:beef".into(), 1)]
+    );
+    assert!(old.empty());
+}
+
+#[test]
+fn cutting_board_carved_tool_survives_reload_and_cannot_be_processed() {
+    let mut board = board::Board::default();
+    assert_eq!(
+        board.insert("minecraft:iron_axe", 1, Some("enchanted".into()), 1, true),
+        1
+    );
+    let saved = serde_json::to_string(&Station::Board(board)).unwrap();
+    let Station::Board(mut board) = serde_json::from_str(&saved).unwrap() else {
+        panic!()
+    };
+    assert_eq!(board.insert("minecraft:beef", 1, None, 64, false), 0);
+    assert!(
+        board
+            .cut("minecraft:iron_pickaxe", 0, || unreachable!())
+            .is_none()
+    );
+    assert_eq!(
+        board.stored(),
+        Some(("minecraft:iron_axe", 1, Some("enchanted")))
+    );
 }
 
 #[test]

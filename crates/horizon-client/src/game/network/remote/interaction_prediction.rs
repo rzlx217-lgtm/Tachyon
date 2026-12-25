@@ -230,7 +230,18 @@ impl Game<'_> {
                 && held.is_some()
                 && vanilla_block
                 && self.shelf_hit(&hit).is_some();
-            let (result, changes) = if let Some(answer) = block_answer {
+            let carving = hand == Hand::Main
+                && !spectator
+                && sneaking
+                && canceled.is_none()
+                && use_block.or(true)
+                && held
+                    .as_ref()
+                    .is_some_and(|s| self.fd_carving_tool(hit.pos, s))
+                && self.fd_board_looks_empty(hit.pos);
+            let (result, changes) = if carving {
+                (InteractionResult::Success, DryUse::default())
+            } else if let Some(answer) = block_answer {
                 if let Some(result) = crate::game::native_hooks::block_use_result(answer) {
                     (result, DryUse::default())
                 } else if hand == Hand::Main {

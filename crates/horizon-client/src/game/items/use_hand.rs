@@ -63,6 +63,18 @@ impl Game<'_> {
                 }
             }
         }
+        if sneaking
+            && self.hand == Hand::Main
+            && use_block.or(true)
+            && let Some(hit) = block_hit
+            && self
+                .held()
+                .is_some_and(|s| self.fd_carving_tool(hit.pos, s))
+            && self.fd_use_board(hit.pos, true)
+        {
+            self.swing_arm();
+            return Ok(true);
+        }
         // ServerPlayerGameMode.useItemOn: the held item's onItemUseFirst, when RightClickBlock didn't deny the item, ahead of the sneak gate and every block behaviour. Any non-PASS answer ends this hand's block interaction.
         if use_item.or(true)
             && let Some(hit) = block_hit

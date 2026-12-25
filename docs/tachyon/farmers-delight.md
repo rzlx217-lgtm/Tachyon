@@ -50,7 +50,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 
 | Blok | Interaksi |
 | --- | --- |
-| Talenan | Klik kanan dengan bahan, lalu pakai pisau atau alat resep. Tangan kosong mengembalikan bahan. |
+| Talenan | Klik kanan untuk menyimpan tumpukan bahan yang sama. Pakai alat resep untuk memotong satu bahan. Tangan kosong mengambil sisa tumpukan. Jongkok dan klik dengan alat ukir untuk menyimpannya di talenan. |
 | Kompor | Klik kanan dengan bahan resep api unggun. Nyalakan dengan pemantik atau bola api, padamkan dengan sekop atau ember air. |
 | Wajan di atas blok | Jongkok sambil klik kanan untuk meletakkan wajan di atas sumber panas. Masukkan bahan dengan resep api unggun. |
 | Wajan di tangan | Pegang wajan dan bahan pada tangan berbeda. Berdiri dekat kompor, arahkan ke ruang kosong, lalu tahan klik kanan. Klik kiri untuk membalik bahan. |
@@ -226,7 +226,10 @@ menyala dan padam, serta efek luka pada mob dengan dan tanpa perlindungan.
 Uji pijakan pemain dan mob di EXE masih terbuka.
 
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
-dalam wajan dan pengembalian satu bahan setelah muat ulang. Uji mesin dan
+dalam wajan dan pengembalian satu bahan setelah muat ulang. Talenan mencakup
+tumpukan tersisa, peluang hasil per unit dengan Fortune, kompatibilitas simpanan
+lama, dan alat ukir setelah muat ulang. Sinyal komparator talenan serta perilaku
+talenan saat terendam atau penyangganya hilang belum selesai diverifikasi. Uji mesin dan
 tali mod pendamping masih terbuka. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.

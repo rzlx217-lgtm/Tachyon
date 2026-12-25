@@ -11,6 +11,7 @@ use mod_farmers_delight::{
 use horizon_client::crafting::delight::skillet::{restore, snapshot};
 use mod_farmers_delight::stove::{self, Action};
 
+mod board;
 mod screen;
 mod skillet;
 
@@ -304,15 +305,19 @@ impl Game<'_> {
                     return true;
                 }
             }
+            if let Station::Board(board) = station {
+                if removed && let Some(stack) = board::stored(board) {
+                    drops.push((p, KitchenDrop::Spill(vec![stack], false)));
+                    changed = true;
+                }
+                return !removed;
+            }
             if removed {
                 for (id, count) in station.display() {
                     drops.push((p, KitchenDrop::Loose(ItemStack::new(&id, count))));
                 }
                 changed = true;
                 return false;
-            }
-            if matches!(station, Station::Board(_)) {
-                return true;
             }
             let heated = self.fd_heated(p);
             if let Some(change) =
@@ -359,10 +364,7 @@ impl Game<'_> {
                             .cook(&self.loop_context, "minecraft:campfire_cooking", s)
                             .is_some())
             }),
-            "cutting_board" => {
-                hand.is_empty() || tool(hand).is_some() || mod_farmers_delight::can_cut(hand)
-            }
-            "cooking_pot" => true,
+            "cutting_board" | "cooking_pot" => true,
             "budding_tomatoes" | "tomatoes" | "tomatoes_on_rope"
                 if hand == "minecraft:bone_meal" =>
             {
@@ -545,6 +547,7 @@ impl Game<'_> {
             return true;
         }
         match block.as_str() {
+            "farmersdelight:cutting_board" => return self.fd_use_board(pos, false),
             "farmersdelight:stove" => {
                 return held.as_ref().is_some_and(|s| self.fd_use_stove(pos, s));
             }
@@ -746,9 +749,6 @@ impl Game<'_> {
             self.tachyon_spend_held(1);
         }
         if change.wear {
-            if block == "farmersdelight:cutting_board" {
-                self.trigger("farmersdelight:use_cutting_board", |_, _| true);
-            }
             self.damage_held(1);
         }
         for Stack(id, n) in change.output {
@@ -788,7 +788,9 @@ impl Game<'_> {
         }
         if matches!(
             block,
-            "farmersdelight:cooking_pot" | "farmersdelight:skillet"
+            "farmersdelight:cooking_pot"
+                | "farmersdelight:skillet"
+                | "farmersdelight:cutting_board"
         ) {
             let mut counts = std::collections::BTreeMap::new();
             for (id, count) in items {
@@ -854,9 +856,18 @@ impl Game<'_> {
             let [x, y, z] = pos;
             let light =
                 horizon_client::block_entity_render::vertex_light(self.world.light(x, y + 1, z));
-            // DefaultStoveRenderer rotates by the opposite of the stove's facing.
-            let yaw = if grid { yaw + 180. } else { yaw };
-            let seed = if grid {
+            let board = block == "farmersdelight:cutting_board";
+            let carved = board
+                && shown
+                    .work
+                    .get(&pos)
+                    .is_some_and(|s| s == "farmersdelight:carved");
+            let yaw = if grid || (board && !carved) {
+                yaw + 180.
+            } else {
+                yaw
+            };
+            let seed = if grid || board {
                 BlockPos::new(x, y, z).pack() as i32
             } else {
                 0
@@ -865,8 +876,9 @@ impl Game<'_> {
                 if *count == 0 {
                     continue;
                 }
+                let stack = ItemStack::new(id, 1);
                 let item = self.resolve_item(
-                    &ItemStack::new(id, 1),
+                    &stack,
                     DisplayContext::Fixed,
                     None,
                     seed.wrapping_add(i as i32),
@@ -880,23 +892,54 @@ impl Game<'_> {
                 } else {
                     Vec3::ZERO
                 };
-                // A log sits upright. A sprite lies flat above the board's top.
-                let (height, scale, tilt) =
-                    if item.uses_block_light() && block == "farmersdelight:cutting_board" {
-                        (0.30, 0.8, Mat4::IDENTITY)
-                    } else {
-                        (
-                            height,
-                            scale,
-                            Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
-                        )
+                let (height, scale, tilt) = if carved {
+                    let angle: f32 = match tool(id) {
+                        Some("pickaxe" | "hoe") => 225.,
+                        _ if id == "minecraft:trident" => 135.,
+                        _ => 180.,
                     };
-                let pose = Mat4::from_translation(origin.as_vec3() + Vec3::new(0.5, height, 0.5))
-                    * Mat4::from_rotation_y(yaw.to_radians())
-                    * Mat4::from_translation(offset)
-                    * tilt
-                    * Mat4::from_scale(Vec3::splat(scale));
-                self.submit_item_world(&item, pose, light, out);
+                    (0.23, 0.6, Mat4::from_rotation_z(angle.to_radians()))
+                } else if board
+                    && item.uses_block_light()
+                    && !self
+                        .res
+                        .items()
+                        .item_in_tag("farmersdelight:flat_on_cutting_board", id)
+                {
+                    (0.30, 0.8, Mat4::IDENTITY)
+                } else {
+                    (
+                        height,
+                        scale,
+                        Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                    )
+                };
+                let copies = if board && *count > 1 && !carved {
+                    let max = self.stack_max_size(&stack).clamp(1, 64);
+                    1 + ((*count).min(max) * 4).div_ceil(max)
+                } else {
+                    1
+                };
+                let mut random = (copies > 1).then(|| {
+                    horizon_core::random::LegacyRandom::new(i64::from(
+                        self.pack.item_renderer.item_id(id),
+                    ))
+                });
+                for layer in 0..copies {
+                    let mut jitter = || {
+                        random
+                            .as_mut()
+                            .map_or(0., |r| (r.next_float() * 2. - 1.) * 0.075)
+                    };
+                    let center =
+                        Vec3::new(0.5 + jitter(), height + 0.03 * layer as f32, 0.5 + jitter());
+                    let pose = Mat4::from_translation(origin.as_vec3() + center)
+                        * Mat4::from_rotation_y(yaw.to_radians())
+                        * Mat4::from_translation(offset)
+                        * tilt
+                        * Mat4::from_scale(Vec3::splat(scale));
+                    self.submit_item_world(&item, pose, light, out);
+                }
             }
         }
     }

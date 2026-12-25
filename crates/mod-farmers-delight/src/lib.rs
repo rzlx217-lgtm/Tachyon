@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::LazyLock};
 
+pub mod board;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod import;
 pub mod loot;
@@ -362,7 +363,7 @@ fn read_skillet<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Skillet, D::Er
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub enum Station {
-    Board(String),
+    Board(#[serde(deserialize_with = "board::read")] board::Board),
     Stove(stove::Stove),
     Skillet(#[serde(deserialize_with = "read_skillet")] Skillet),
     Pot(Pot),
@@ -380,7 +381,7 @@ pub struct Change {
 impl Station {
     pub fn new(block: &str) -> Option<Self> {
         Some(match block {
-            "farmersdelight:cutting_board" => Self::Board(String::new()),
+            "farmersdelight:cutting_board" => Self::Board(board::Board::default()),
             "farmersdelight:stove" => Self::Stove(stove::Stove::default()),
             "farmersdelight:skillet" => Self::Skillet(Skillet::default()),
             "farmersdelight:cooking_pot" => Self::Pot(Pot::default()),
@@ -399,7 +400,7 @@ impl Station {
 
     pub fn empty(&self) -> bool {
         match self {
-            Self::Board(s) => s.is_empty(),
+            Self::Board(s) => s.count() == 0,
             Self::Pot(p) => p.empty(),
             Self::Stove(g) => g.foods().next().is_none(),
             Self::Skillet(pan) => pan.tool.is_none() && !pan.occupied(),
@@ -422,6 +423,11 @@ impl Station {
     }
 
     pub fn work_status(&self) -> Option<String> {
+        if let Self::Board(board) = self
+            && board.carved()
+        {
+            return Some("farmersdelight:carved".into());
+        }
         let (item, progress, container) = self.status()?;
         let value = format!("{item}|{progress}|{}", container.unwrap_or_default());
         kitchen_status(&value)?;
@@ -439,8 +445,11 @@ impl Station {
 
     pub fn display(&self) -> Vec<(String, u32)> {
         match self {
-            Self::Board(id) if !id.is_empty() => vec![(id.clone(), 1)],
-            Self::Board(_) => Vec::new(),
+            Self::Board(board) => board
+                .stored()
+                .into_iter()
+                .map(|(id, n, _)| (id.to_owned(), n))
+                .collect(),
             Self::Pot(p) => p
                 .slots()
                 .into_iter()
@@ -461,35 +470,22 @@ impl Station {
         &mut self,
         held: Option<&str>,
         cook: Option<(Stack, u32)>,
-        mut roll: impl FnMut() -> f32,
+        roll: impl FnMut() -> f32,
     ) -> Option<Change> {
         let mut change = Change::default();
         match self {
-            Self::Board(id) => {
-                if id.is_empty() {
-                    *id = held.filter(|v| can_cut(v))?.to_owned();
+            Self::Board(board) => {
+                if let Some(hand) = held {
+                    if board.insert(hand, 1, None, 64, false) == 0 {
+                        return board.cut(hand, 0, roll);
+                    }
                     change.sound = Some("farmersdelight:block.cutting_board.place_item");
                     change.consume = true;
-                } else if let Some(hand) = held {
-                    let kind = tool(hand)?;
-                    let recipe = RECIPES
-                        .cuts
-                        .iter()
-                        .find(|c| c.1 == kind && c.0.contains(id))?;
-                    for (item, count, chance) in &recipe.2 {
-                        if *chance >= 1.0 || roll() < *chance {
-                            change.output.push(Stack(item.clone(), *count));
-                        }
-                    }
-                    change.sound = recipe
-                        .3
-                        .as_deref()
-                        .or(Some("farmersdelight:block.cutting_board.knife_cut"));
-                    change.wear = true;
-                    id.clear();
                 } else {
+                    let (id, n, _) = board.stored()?;
                     change.sound = Some("farmersdelight:block.cutting_board.remove_item");
-                    change.output.push(Stack(std::mem::take(id), 1));
+                    change.output.push(Stack(id.to_owned(), n));
+                    *board = board::Board::default();
                 }
             }
             Self::Pot(p) => p.interact(held, &mut change)?,
