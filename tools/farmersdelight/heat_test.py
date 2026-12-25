@@ -41,9 +41,14 @@ def check_heat(send):
         try:
             if source == "minecraft:stone":
                 time.sleep(0.7)
-                assert not send("status")["using"] and count("minecraft:beef") == 2
+                # SkilletItem.use passes this click to the other hand. Creative
+                # players may start eating the beef in slot 40 without cooking.
+                using = send("status")["using"]
+                assert using is None or using[0] == 40, using
+                assert "skillet_ingredient" not in send("inventory")["held"].get("components", "")
+                assert count("minecraft:beef") == 2
             else:
-                wait_for(lambda: send("status")["using"] and count("minecraft:beef") == 1, 4)
+                wait_for(lambda: (send("status")["using"] or [None])[0] == 0 and count("minecraft:beef") == 1, 4)
                 assert "Sample" in send("inventory")["held"]["components"]
         finally:
             send("mouse right up")
