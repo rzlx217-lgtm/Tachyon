@@ -276,7 +276,9 @@ fn cannon_animation<'a>(
     result
 }
 
-const STANDALONE_MODELS: [&str; 7] = [
+const INDUCTOR_INDICATOR: &str = "simulated:block/redstone_inductor/redstone_indicator";
+
+const STANDALONE_MODELS: [&str; 8] = [
     crate::assembler::BASE,
     crate::assembler::LEVER,
     SMART_HINGE,
@@ -284,6 +286,7 @@ const STANDALONE_MODELS: [&str; 7] = [
     ACTIVE_ASSEMBLER,
     crate::rope::MODEL,
     crate::rope::KNOT,
+    INDUCTOR_INDICATOR,
 ];
 
 static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(Mutex::default);
@@ -354,6 +357,27 @@ fn centered_transform(q: Quat, scale: f32) -> [f32; 12] {
     ]
 }
 
+fn inductor_signal_color(signal: u8) -> u32 {
+    let power = f32::from(signal.min(15)) / 15.0;
+    let red = power * 0.6 + if power > 0.0 { 0.4 } else { 0.3 };
+    let green = (power * power * 0.7 - 0.5).max(0.0);
+    let blue = (power * power * 0.6 - 0.7).max(0.0);
+    0xFF00_0000
+        | ((red * 255.0) as u32) << 16
+        | ((green * 255.0) as u32) << 8
+        | (blue * 255.0) as u32
+}
+
+fn inductor_facing_rotation(facing: aeronautics_physics::Facing) -> Quat {
+    let yaw = match facing {
+        aeronautics_physics::Facing::North => 0.0,
+        aeronautics_physics::Facing::East => -std::f64::consts::FRAC_PI_2,
+        aeronautics_physics::Facing::South => std::f64::consts::PI,
+        aeronautics_physics::Facing::West => std::f64::consts::FRAC_PI_2,
+        aeronautics_physics::Facing::Up | aeronautics_physics::Facing::Down => 0.0,
+    };
+    aeronautics_physics::math::quat_from_euler(yaw, 0.0, 0.0)
+}
 pub(crate) fn draw_animated_parts(
     host: &dyn ClientHost,
     event: &mut SubmitCustomGeometryEvent<'_>,
@@ -413,6 +437,36 @@ pub(crate) fn draw_animated_parts(
                         origin,
                         centered_transform(vessel.orientation, heat_scale),
                         tint,
+                        LightCoords::FULL_BRIGHT,
+                        Overlay::NONE,
+                    ));
+            }
+            if b.block_id == crate::server::inductor::BLOCK
+                && let Some(signal) = b.inductor_signal
+                && models.contains_key(INDUCTOR_INDICATOR)
+            {
+                let local = [
+                    f64::from(b.local[0]) + 0.5,
+                    f64::from(b.local[1]) + 0.5,
+                    f64::from(b.local[2]) + 0.5,
+                ];
+                let origin = solid::to_world(
+                    vessel.position,
+                    vessel.orientation,
+                    vessel.center_of_mass,
+                    local,
+                );
+                let rotation = aeronautics_physics::math::quat_mul(
+                    vessel.orientation,
+                    inductor_facing_rotation(b.facing),
+                );
+                by_model
+                    .entry(INDUCTOR_INDICATOR)
+                    .or_default()
+                    .push(ModelInstance::new(
+                        origin,
+                        centered_transform(rotation, 1.0),
+                        inductor_signal_color(signal),
                         LightCoords::FULL_BRIGHT,
                         Overlay::NONE,
                     ));
@@ -716,6 +770,28 @@ fn cannon_model_and_animation_follow_all_mount_axes_and_live_drive_state() {
     assert_eq!(stopped.barrel_offset, -0.34375);
 }
 
+#[test]
+fn inductor_indicator_tint_and_facing_match_vanilla_redstone_power() {
+    use aeronautics_physics::Facing;
+
+    assert_eq!(inductor_signal_color(0), 0xFF4C_0000);
+    assert_eq!(inductor_signal_color(15), 0xFFFF_3200);
+    for (facing, expected) in [
+        (Facing::North, [0.0, 0.0, -1.0]),
+        (Facing::East, [1.0, 0.0, 0.0]),
+        (Facing::South, [0.0, 0.0, 1.0]),
+        (Facing::West, [-1.0, 0.0, 0.0]),
+    ] {
+        let actual = q_rotate(inductor_facing_rotation(facing), [0.0, 0.0, -1.0]);
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(a, e)| (a - e).abs() < 1e-9),
+            "{facing:?}: {actual:?}"
+        );
+    }
+}
 #[test]
 fn smart_rotor_tilt_matches_the_mounted_axis_for_both_blade_models() {
     use aeronautics_physics::{BlockCell, Facing, quat_from_euler};
