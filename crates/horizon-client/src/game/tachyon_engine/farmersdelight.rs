@@ -8,10 +8,20 @@ use mod_farmers_delight::{
     BUD, HANGING, ROPE, Stack, Station, VINE, feast, tomato_can_climb, tomato_stage, tool,
 };
 
+use horizon_client::crafting::delight::skillet::{restore, snapshot};
+use mod_farmers_delight::stove::{self, Action};
+
 mod screen;
 mod skillet;
 
 type Pos = [i32; 3];
+
+pub(super) enum KitchenDrop {
+    Loose(ItemStack),
+    Skillet(ItemStack),
+    Stove(ItemStack),
+    Spill(Vec<ItemStack>, bool),
+}
 
 impl Game<'_> {
     pub(in crate::game) fn fd_block(&self, [x, y, z]: Pos) -> &str {
@@ -42,7 +52,14 @@ impl Game<'_> {
         let Ok(id) = registry.resolve(&state) else {
             return false;
         };
-        id != old && self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
+        let flags = if state.name == "farmersdelight:stove" && key == "lit" {
+            horizon_world::level::flags::UPDATE_ALL_IMMEDIATE
+        } else {
+            horizon_world::level::flags::UPDATE_ALL
+        };
+        id != old
+            && self.level_set_with_flags(p, id, flags).is_ok()
+            && self.world.block(p[0], p[1], p[2]) == id
     }
 
     pub(in crate::game) fn fd_replace(&mut self, p: Pos, name: &str) -> bool {
@@ -53,14 +70,18 @@ impl Game<'_> {
     }
 
     fn fd_sound(&mut self, pos: Pos, event: &str) {
+        self.fd_sound_at(pos, event, 1., 1.);
+    }
+
+    fn fd_sound_at(&mut self, pos: Pos, event: &str, volume: f32, pitch: f32) {
         if let Some(level) = self.native_level(self.native_dimension()) {
             self.native_level_play_sound(
                 level,
                 event,
                 pos.map(|v| f64::from(v) + 0.5),
                 4,
-                1.0,
-                1.0,
+                volume,
+                pitch,
             );
         }
     }
@@ -86,7 +107,7 @@ impl Game<'_> {
         self.fd_property(source, "lit") != Some("false")
     }
 
-    pub(super) fn fd_eject_from_skillet(&mut self, [x, y, z]: Pos, stack: ItemStack) {
+    fn fd_eject_from_skillet(&mut self, [x, y, z]: Pos, stack: ItemStack) {
         let speed = f64::from(0.08_f32);
         let [dx, dz] = match self.fd_property([x, y, z], "facing") {
             Some("east") => [0., speed],
@@ -101,12 +122,134 @@ impl Game<'_> {
         );
     }
 
-    pub(super) fn fd_tick(
-        &self,
-        owner: &mut Owner,
-        drops: &mut Vec<(Pos, ItemStack)>,
-        skillet_drops: &mut Vec<(Pos, ItemStack, bool)>,
-    ) -> bool {
+    fn fd_stove_covered(&self, pos: Pos) -> bool {
+        let [x, y, z] = pos;
+        let above = [x, y + 1, z];
+        self.outline_boxes_iter(self.world.block(x, y + 1, z), &self.be_anims, above, false)
+            .any(|b| stove::covers_grill(std::array::from_fn(|i| b[i] - f64::from(above[i % 3]))))
+    }
+
+    fn fd_stove_action(&self, pos: Pos, item: &str) -> Option<Action> {
+        let items = self.res.items();
+        stove::action(
+            self.fd_property(pos, "lit") == Some("true"),
+            item,
+            items.item_in_tag("minecraft:shovels", item) || tool(item) == Some("shovel"),
+            items.item_in_tag("c:buckets/water", item),
+        )
+    }
+
+    fn fd_use_stove(&mut self, pos: Pos, held: &ItemStack) -> bool {
+        if let Some(action) = self.fd_stove_action(pos, &held.item) {
+            let ignite = matches!(action, Action::Flint | Action::FireCharge);
+            if !self.fd_set(pos, "lit", if ignite { "true" } else { "false" }) {
+                return false;
+            }
+            match action {
+                Action::Flint => {
+                    let pitch = self.world.random.next_float() * 0.4 + 0.8;
+                    self.fd_sound_at(pos, "minecraft:item.flintandsteel.use", 1., pitch);
+                    self.damage_held_in_slot(1, self.acting_hand_slot());
+                }
+                Action::FireCharge => {
+                    let pitch = (self.world.random.next_float() - self.world.random.next_float())
+                        * 0.2
+                        + 1.;
+                    self.fd_sound_at(pos, "minecraft:item.firecharge.use", 1., pitch);
+                    self.tachyon_spend_held(1);
+                }
+                Action::Shovel => {
+                    self.level_event_at(1009, pos, 0);
+                    self.damage_held_in_slot(1, self.acting_hand_slot());
+                }
+                Action::Water => {
+                    self.fd_sound(pos, "minecraft:entity.generic.extinguish_fire");
+                    if !self.creative {
+                        *self.held_mut() = self.crafting_remainder(held);
+                    }
+                }
+            }
+            self.post_block_game_event("minecraft:block_change", pos, self.sculk_actor(), None);
+            return true;
+        }
+        // fd_takes_use checked the outline and recipe. A full stove still consumes the click.
+        let Some(recipe) =
+            self.recipes()
+                .cook(&self.loop_context, "minecraft:campfire_cooking", held)
+        else {
+            return false;
+        };
+        let dim = self.dim.id();
+        let inserted = OWNERS.with_borrow_mut(|owners| {
+            let owner = owners.entry(dim).or_default();
+            owner.load(&self.save.root, dim);
+            let Station::Stove(stove) = owner
+                .kitchens
+                .entry(pos)
+                .or_insert_with(|| Station::Stove(stove::Stove::default()))
+            else {
+                return false;
+            };
+            if !stove.insert(
+                &held.item,
+                snapshot(held),
+                Stack(recipe.result.item.to_string(), recipe.result.count),
+                recipe.time,
+            ) {
+                return false;
+            }
+            owner.save(&self.save.root, dim);
+            true
+        });
+        if inserted {
+            self.tachyon_spend_held(1);
+            self.fd_sound_at(pos, "minecraft:block.lantern.place", 0.5, 1.);
+            self.post_block_game_event(
+                "minecraft:block_change",
+                pos,
+                self.sculk_actor(),
+                Some(self.world.block(pos[0], pos[1], pos[2])),
+            );
+        }
+        true
+    }
+
+    pub(super) fn fd_drop(&mut self, p: Pos, kind: KitchenDrop) {
+        match kind {
+            KitchenDrop::Loose(stack) => self.pop_resource(p, stack),
+            KitchenDrop::Skillet(stack) => self.fd_eject_from_skillet(p, stack),
+            KitchenDrop::Spill(stacks, covered) => {
+                for stack in stacks {
+                    self.drop_item_stack_containers(p, stack);
+                }
+                if covered {
+                    self.fd_stove_changed(p);
+                }
+            }
+            KitchenDrop::Stove(stack) => {
+                let [x, y, z] = p.map(f64::from);
+                let dx = self.world.random.next_gaussian() * f64::from(0.01_f32);
+                let dz = self.world.random.next_gaussian() * f64::from(0.01_f32);
+                self.spawn_item_thrown(
+                    stack,
+                    [x + 0.5, y + 1., z + 0.5],
+                    [dx, f64::from(0.1_f32), dz],
+                );
+                self.fd_stove_changed(p);
+            }
+        }
+    }
+
+    fn fd_stove_changed(&mut self, p: Pos) {
+        self.post_block_game_event(
+            "minecraft:block_change",
+            p,
+            None,
+            Some(self.world.block(p[0], p[1], p[2])),
+        );
+    }
+
+    pub(super) fn fd_tick(&self, owner: &mut Owner, drops: &mut Vec<(Pos, KitchenDrop)>) -> bool {
         if owner.kitchens.is_empty()
             || self
                 .pack
@@ -124,10 +267,34 @@ impl Game<'_> {
                 return true;
             }
             let removed = self.fd_block(p) != station.block();
+            let was_progressing = station.progressing();
+            if let Station::Stove(stove) = station {
+                if removed || self.fd_stove_covered(p) {
+                    let inputs = stove
+                        .drain()
+                        .map(|(id, data)| restore(&id, 1, data.as_deref()))
+                        .collect();
+                    drops.push((p, KitchenDrop::Spill(inputs, !removed)));
+                    changed = true;
+                    return false;
+                }
+                let heat = self.fd_property(p, "lit") == Some("true");
+                owner.mills_changed |= heat || was_progressing;
+                for (food, data) in stove.tick(heat) {
+                    let raw = restore(&food.raw, 1, data.as_deref());
+                    let cooked = self
+                        .recipes()
+                        .cook(&self.loop_context, "minecraft:campfire_cooking", &raw)
+                        .map_or(raw, |recipe| recipe.result.clone());
+                    drops.push((p, KitchenDrop::Stove(cooked)));
+                    changed = true;
+                }
+                return !station.empty();
+            }
             if let Station::Skillet(pan) = station {
                 if removed || self.fd_property(p, "waterlogged") == Some("true") {
                     if let Some(input) = skillet::extract(pan) {
-                        skillet_drops.push((p, input, false));
+                        drops.push((p, KitchenDrop::Loose(input)));
                         changed = true;
                     }
                     changed |= removed;
@@ -139,7 +306,7 @@ impl Game<'_> {
             }
             if removed {
                 for (id, count) in station.display() {
-                    drops.push((p, ItemStack::new(&id, count)));
+                    drops.push((p, KitchenDrop::Loose(ItemStack::new(&id, count))));
                 }
                 changed = true;
                 return false;
@@ -147,21 +314,16 @@ impl Game<'_> {
             if matches!(station, Station::Board(_)) {
                 return true;
             }
-            let heated = if matches!(station, Station::Stove(_)) {
-                self.fd_property(p, "lit") == Some("true")
-            } else {
-                self.fd_heated(p)
-            };
-            let was_progressing = station.progressing();
+            let heated = self.fd_heated(p);
             if let Some(change) =
                 station.tick_with_limit(heated, |id| self.stack_max_size(&ItemStack::new(id, 1)))
             {
                 for Stack(id, n) in change.output {
                     let stack = ItemStack::new(&id, n);
                     if matches!(station, Station::Skillet(_)) {
-                        skillet_drops.push((p, stack, true));
+                        drops.push((p, KitchenDrop::Skillet(stack)));
                     } else {
-                        drops.push(([x, y + 1, z], stack));
+                        drops.push(([x, y + 1, z], KitchenDrop::Loose(stack)));
                     }
                 }
                 changed = true;
@@ -189,16 +351,14 @@ impl Game<'_> {
         let hand = held.map_or("", |s| &*s.item);
         match name {
             "skillet" => true,
-            "stove" => {
-                hand.is_empty()
-                    || hand == "minecraft:flint_and_steel"
-                    || hand.ends_with("_shovel")
-                    || held.is_some_and(|s| {
-                        self.recipes()
+            "stove" => held.is_some_and(|s| {
+                self.fd_stove_action(p, &s.item).is_some()
+                    || (!self.fd_stove_covered(p)
+                        && self
+                            .recipes()
                             .cook(&self.loop_context, "minecraft:campfire_cooking", s)
-                            .is_some()
-                    })
-            }
+                            .is_some())
+            }),
             "cutting_board" => {
                 hand.is_empty() || tool(hand).is_some() || mod_farmers_delight::can_cut(hand)
             }
@@ -386,26 +546,7 @@ impl Game<'_> {
         }
         match block.as_str() {
             "farmersdelight:stove" => {
-                let lit = self.fd_property(pos, "lit") == Some("true");
-                if (!lit && hand == Some("minecraft:flint_and_steel"))
-                    || (lit && hand.and_then(tool) == Some("shovel"))
-                {
-                    if self.fd_set(pos, "lit", if lit { "false" } else { "true" }) {
-                        self.damage_held(1);
-                        self.fd_sound(
-                            pos,
-                            if lit {
-                                "minecraft:block.fire.extinguish"
-                            } else {
-                                "minecraft:item.flintandsteel.use"
-                            },
-                        );
-                    }
-                    return true;
-                }
-                if self.fd_block(above) != "minecraft:air" && hand.is_some() {
-                    return false;
-                }
+                return held.as_ref().is_some_and(|s| self.fd_use_stove(pos, s));
             }
             "farmersdelight:rice" | "farmersdelight:rice_panicles" => {
                 let mut base = pos;
@@ -682,12 +823,22 @@ impl Game<'_> {
             let [x, y, z] = pos;
             let light =
                 horizon_client::block_entity_render::vertex_light(self.world.light(x, y + 1, z));
-            for (i, (id, _)) in items.iter().take(if grid { 6 } else { 1 }).enumerate() {
+            // DefaultStoveRenderer rotates by the opposite of the stove's facing.
+            let yaw = if grid { yaw + 180. } else { yaw };
+            let seed = if grid {
+                BlockPos::new(x, y, z).pack() as i32
+            } else {
+                0
+            };
+            for (i, (id, count)) in items.iter().take(if grid { 6 } else { 1 }).enumerate() {
+                if *count == 0 {
+                    continue;
+                }
                 let item = self.resolve_item(
                     &ItemStack::new(id, 1),
                     DisplayContext::Fixed,
                     None,
-                    i as i32,
+                    seed.wrapping_add(i as i32),
                 );
                 if item.is_empty() {
                     continue;
@@ -811,6 +962,11 @@ impl super::super::GameLevel<'_> {
         else {
             return;
         };
+        if name == "stove" {
+            placed = self
+                .native_state_with_property(placed, "lit", "true")
+                .unwrap_or(placed);
+        }
         if matches!(name, "cooking_pot" | "skillet") {
             let below = self.world.block(p.x, p.y - 1, p.z);
             if self.fd_water(p.x, p.y, p.z) {

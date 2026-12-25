@@ -307,7 +307,7 @@ def declare_block(name, state):
                 props[k].append(v)
     block["template"] = MC+template
     if props:
-        defaults = {"facing": "north", "support": "none", "lit": "true", "part": "foot"}
+        defaults = {"facing": "north", "support": "none", "part": "foot"}
         block["state_properties"] = {}
         block["default_state"] = {}
         for k, vs in props.items():
@@ -315,8 +315,6 @@ def declare_block(name, state):
             block["state_properties"][k] = dict(type="boolean") if boolean else dict(type="enum", values=vs)
             block["default_state"][k] = ("false" if boolean else
                                          max(vs) if k == "servings" else defaults.get(k, vs[0]))
-            if k == "lit":
-                block["default_state"][k] = "true"
     return block
 
 

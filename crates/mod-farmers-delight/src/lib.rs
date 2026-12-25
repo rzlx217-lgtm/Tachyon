@@ -253,6 +253,7 @@ pub fn kitchen_status(value: &str) -> Option<(&str, u32, Option<&str>)> {
 }
 
 pub mod pot;
+pub mod stove;
 pub use pot::Pot;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -362,7 +363,7 @@ fn read_skillet<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Skillet, D::Er
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub enum Station {
     Board(String),
-    Stove(Vec<Grill>),
+    Stove(stove::Stove),
     Skillet(#[serde(deserialize_with = "read_skillet")] Skillet),
     Pot(Pot),
 }
@@ -380,7 +381,7 @@ impl Station {
     pub fn new(block: &str) -> Option<Self> {
         Some(match block {
             "farmersdelight:cutting_board" => Self::Board(String::new()),
-            "farmersdelight:stove" => Self::Stove(Vec::new()),
+            "farmersdelight:stove" => Self::Stove(stove::Stove::default()),
             "farmersdelight:skillet" => Self::Skillet(Skillet::default()),
             "farmersdelight:cooking_pot" => Self::Pot(Pot::default()),
             _ => return None,
@@ -400,7 +401,7 @@ impl Station {
         match self {
             Self::Board(s) => s.is_empty(),
             Self::Pot(p) => p.empty(),
-            Self::Stove(g) => g.is_empty(),
+            Self::Stove(g) => g.foods().next().is_none(),
             Self::Skillet(pan) => pan.tool.is_none() && !pan.occupied(),
         }
     }
@@ -409,7 +410,7 @@ impl Station {
     pub fn status(&self) -> Option<(&str, u32, Option<&str>)> {
         let food = match self {
             Self::Pot(p) => return p.status(),
-            Self::Stove(g) => g.first()?,
+            Self::Stove(g) => g.foods().next()?,
             Self::Skillet(pan) => pan.food.as_ref()?,
             Self::Board(_) => return None,
         };
@@ -432,7 +433,7 @@ impl Station {
             Self::Board(_) => false,
             Self::Pot(p) => p.progressing(),
             Self::Skillet(pan) => pan.food.as_ref().is_some_and(|s| s.progress > 0),
-            Self::Stove(g) => g.iter().any(|s| s.progress > 0),
+            Self::Stove(g) => g.foods().any(|s| s.progress > 0),
         }
     }
 
@@ -451,7 +452,7 @@ impl Station {
                 .iter()
                 .map(|s| (s.raw.clone(), pan.count))
                 .collect(),
-            Self::Stove(g) => g.iter().map(|s| (s.raw.clone(), 1)).collect(),
+            Self::Stove(g) => g.display(),
         }
     }
 
@@ -505,21 +506,12 @@ impl Station {
                 }
             }
             Self::Stove(g) => {
-                if let Some(raw) = held {
-                    if g.len() >= 6 {
-                        return None;
-                    }
-                    let (cooked, total) = cook?;
-                    g.push(Grill {
-                        raw: raw.into(),
-                        cooked,
-                        total,
-                        progress: 0,
-                    });
-                    change.consume = true;
-                } else {
-                    change.output.push(Stack(g.pop()?.raw, 1));
+                let (cooked, total) = cook?;
+                if !g.insert(held?, None, cooked, total) {
+                    return None;
                 }
+                change.consume = true;
+                change.sound = Some("minecraft:block.lantern.place");
             }
         }
         Some(change)
@@ -538,13 +530,9 @@ impl Station {
             Self::Pot(p) => return p.tick(heat, max),
             Self::Skillet(pan) => change.output.push(pan.cook(heat)?),
             Self::Stove(g) => {
-                g.retain_mut(|s| {
-                    if !s.advance(heat) {
-                        return true;
-                    }
-                    change.output.push(s.cooked.clone());
-                    false
-                });
+                change
+                    .output
+                    .extend(g.tick(heat).map(|(food, _)| food.cooked));
                 if change.output.is_empty() {
                     return None;
                 }

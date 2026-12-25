@@ -240,6 +240,13 @@ fn verify_tachyon_models() {
     let mut baked = 0;
     let mut signs = 0;
     let mut oracle = env::var_os("FD_ORACLE").map(oracle::Oracle::load);
+    let stove = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:stove")
+        .unwrap();
+    assert_eq!(stove.default_state["lit"], "false");
+    assert_eq!(stove.default_state["facing"], "north");
     for b in &content.blocks {
         let mut states = templates
             .get(&b.template)

@@ -1,6 +1,7 @@
 """Exercise SkilletItem and HeatableBlockEntity on an isolated Windows world."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -20,11 +21,6 @@ def wait_for(predicate, seconds=10):
 
 
 def check_heat(send):
-    def count(item):
-        inv = send("inventory")
-        return sum(s.get("count", 0) for s in inv["hotbar"] + inv["main"] + [inv["offhand"]]
-                   if s.get("item") == item)
-
     send("fill -5 104 -5 5 104 5 minecraft:stone")
     send("fill -5 105 -5 5 110 5 minecraft:air")
     send("tp 0.5 105 -0.65")
@@ -33,7 +29,7 @@ def check_heat(send):
     send("hotbar 1")
     send("command item replace entity @s weapon.mainhand with farmersdelight:skillet")
     send('command item replace entity @s weapon.offhand with minecraft:beef[minecraft:custom_name={text:"Sample"}] 2')
-    wait_for(lambda: count("minecraft:beef") == 2)
+    wait_for(lambda: count(send, "minecraft:beef") == 2)
     for source in ("minecraft:stone", "minecraft:campfire[lit=false]", "farmersdelight:stove[lit=false]"):
         send("setblock 0 105 0 " + source)
         wait_for(lambda: send("block 0 105 0").get("block") == source.split("[")[0])
@@ -46,14 +42,14 @@ def check_heat(send):
                 using = send("status")["using"]
                 assert using is None or using[0] == 40, using
                 assert "skillet_ingredient" not in send("inventory")["held"].get("components", "")
-                assert count("minecraft:beef") == 2
+                assert count(send, "minecraft:beef") == 2
             else:
-                wait_for(lambda: (send("status")["using"] or [None])[0] == 0 and count("minecraft:beef") == 1, 4)
+                wait_for(lambda: (send("status")["using"] or [None])[0] == 0 and count(send, "minecraft:beef") == 1, 4)
                 assert "Sample" in send("inventory")["held"]["components"]
         finally:
             send("mouse right up")
-        wait_for(lambda: not send("status")["using"] and count("minecraft:beef") == 2)
-        assert count("minecraft:cooked_beef") == 0
+        wait_for(lambda: not send("status")["using"] and count(send, "minecraft:beef") == 2)
+        assert count(send, "minecraft:cooked_beef") == 0
         print("PASS handheld", source)
     send("command clear @s")
     send("setblock 0 106 0 farmersdelight:cooking_pot")
@@ -81,11 +77,88 @@ def check_heat(send):
     print("PASS pot waits for lit stove")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("exe", "resources", "hmod"):
-        parser.add_argument(name, type=Path)
-    args = parser.parse_args()
+def count(send, item):
+    inv = send("inventory")
+    return sum(s.get("count", 0) for s in inv["hotbar"] + inv["main"] + [inv["offhand"]]
+               if s.get("item") == item)
+
+
+def check_flips(host, guest, gallery):
+    def equipment():
+        others = guest("status")["server"]["player_equipment"]
+        return others[0] if len(others) == 1 else {}
+
+    def observed():
+        return equipment().get("skillet") or {}
+
+    def flipping():
+        elapsed = observed().get("elapsed")
+        return isinstance(elapsed, int) and 0 <= elapsed <= 12
+
+    def turned():
+        pan = observed()
+        return pan.get("flipped") and pan.get("elapsed") is None
+
+    host("command tp PantryGuest 1.65 105 -3.4 23 13")
+    time.sleep(1.4)
+    guest("look 23 13")
+    guest("key f1 tap")
+    for hand, other in (("main", "off"), ("off", "main")):
+        # A creative player can eat the beef before the offhand receives the click.
+        if hand == "off":
+            host("command gamemode survival @s")
+            wait_for(lambda: not host("status")["creative"])
+        host("command clear @s")
+        host("hotbar 1")
+        host(f"command item replace entity @s weapon.{hand}hand with farmersdelight:skillet")
+        host(f"command item replace entity @s weapon.{other}hand with minecraft:beef")
+        wait_for(lambda: equipment().get(hand + "_hand") == "farmersdelight:skillet"
+                 and equipment().get(other + "_hand") == "minecraft:beef" and not observed())
+        host("mouse right down")
+        try:
+            wait_for(lambda: observed().get("ingredient") == "minecraft:beef", 4)
+            assert count(host, "minecraft:beef") == 0 and not observed().get("flipped")
+            guest(f"screenshot {gallery / (hand + '-start.png')}")
+            host("mouse left down")
+            try:
+                wait_for(flipping, 2)
+            finally:
+                host("mouse left up")
+            guest(f"screenshot {gallery / (hand + '-flip.png')}")
+            wait_for(turned, 3)
+            guest(f"screenshot {gallery / (hand + '-turned.png')}")
+            if hand == "main":
+                wait_for(lambda: count(host, "minecraft:cooked_beef") == 1, 16)
+        finally:
+            host("mouse right up")
+        wait_for(lambda: bool(equipment()) and not observed() and not host("status")["using"])
+        wait_for(lambda: count(host, "minecraft:beef") == int(hand == "off"))
+        assert count(host, "minecraft:cooked_beef") == int(hand == "main")
+        guest(f"screenshot {gallery / (hand + '-after.png')}")
+        print("PASS guest observed ingredient, flip and cleanup", hand, flush=True)
+
+
+def check_lan(args, host, home):
+    host("fill -5 104 -6 5 104 2 minecraft:spruce_planks")
+    host("fill -5 105 -6 5 109 2 minecraft:air")
+    host("setblock 0 105 0 farmersdelight:stove[lit=true]")
+    host("tp 0.5 105 -0.65")
+    host("look 180 3")
+    wait_for(lambda: host("block 0 105 0").get("block") == "farmersdelight:stove")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    host(f"command publish true {port}")
+    try:
+        with instance(args, port) as (guest, _):
+            check_flips(host, guest, home)
+            guest("disconnect")
+    finally:
+        host("command unpublish")
+
+
+@contextmanager
+def instance(args, port=None):
     home = Path(tempfile.mkdtemp(prefix="KitchenHeat-"))
     print(home, flush=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TACHYON_", "HORIZON_"))}
@@ -95,13 +168,17 @@ def main():
         (home / key).mkdir()
         env[key] = str(home / key)
     resources = args.resources.resolve(strict=True)
-    env.update(HORIZON_LAUNCHER_NO_SELF_UPDATE="1", HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1",
+    env.update(HORIZON_TEST_LOOPBACK="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1", HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1",
                HORIZON_NO_HEARTBEAT="1", TACHYON_GAME="1", TACHYON_RESOURCES=str(resources))
     endpoint = home / "control.json"
     command = [args.exe.resolve(strict=True), "--resources", resources, "--game-dir", home,
-               "--world", "Heat", "--test-terrain", "--seed", "5", "--creative", "--offscreen",
-               "--no-pause", "--render-distance", "2", "--name", "HeatTest", "--control-socket",
-               endpoint, "--dev-mod", args.hmod.resolve(strict=True), "--timeout-seconds", "360"]
+               "--offscreen", "--width", "640", "--height", "400", "--no-pause", "--render-distance", "2",
+               "--name", "PantryGuest" if port else "HeatTest", "--control-socket", endpoint,
+               "--dev-mod", args.hmod.resolve(strict=True), "--timeout-seconds", "420"]
+    if port:
+        command.extend(["--server", f"127.0.0.1:{port}"])
+    else:
+        command.extend(["--world", "Heat", "--test-terrain", "--seed", "5", "--creative"])
     with (home / "game.log").open("w") as log, subprocess.Popen(
             command, cwd=home, env=env, stdout=log, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as game:
@@ -120,16 +197,30 @@ def main():
                 try:
                     wait_for(lambda: send("status").get("screen") == "playing", 120)
                     time.sleep(2)
-                    check_heat(send)
+                    yield send, home
                 finally:
                     send("quit")
-            assert game.wait(timeout=60) == 0
+            result = game.wait(timeout=60)
+            assert result == 0, result
         finally:
             if game.poll() is None:
                 try:
                     game.wait(timeout=25)
                 except subprocess.TimeoutExpired:
                     game.terminate()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("exe", "resources", "hmod"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--lan", action="store_true", help="Check skillet flips with a second loopback client")
+    args = parser.parse_args()
+    with instance(args) as (host, home):
+        if args.lan:
+            check_lan(args, host, home)
+        else:
+            check_heat(host)
 
 
 if __name__ == "__main__":

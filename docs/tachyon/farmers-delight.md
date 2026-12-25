@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261225.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -51,7 +51,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Blok | Interaksi |
 | --- | --- |
 | Talenan | Klik kanan dengan bahan, lalu pakai pisau atau alat resep. Tangan kosong mengembalikan bahan. |
-| Kompor | Nyalakan memakai pemantik dan padamkan dengan sekop. Jika tidak tertutup, kompor dapat memanggang enam bahan dengan resep api unggun. |
+| Kompor | Klik kanan dengan bahan resep api unggun. Nyalakan dengan pemantik atau bola api, padamkan dengan sekop atau ember air. |
 | Wajan di atas blok | Jongkok sambil klik kanan untuk meletakkan wajan di atas sumber panas. Masukkan bahan dengan resep api unggun. |
 | Wajan di tangan | Pegang wajan dan bahan pada tangan berbeda. Berdiri dekat kompor, arahkan ke ruang kosong, lalu tahan klik kanan. Klik kiri untuk membalik bahan. |
 | Panci | Klik kanan untuk membuka inventaris. Isi enam slot bahan di kiri. Masukkan wadah di bawah panah dan ambil sajian di kanan bawah. Slot kanan atas menunjukkan makanan di dalam panci. |
@@ -85,6 +85,31 @@ dan nama panci meskipun tanpa Ctrl. Panci di dunia tetap utuh. Nama dari
 landasan tempa tampil sebagai judul menu dan tetap terbawa saat panci dipanen,
 termasuk panci kosong. Format lama yang menyimpan makanan di `minecraft:container` tetap
 dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
+
+### Kompor
+
+Kompor yang diletakkan pemain langsung menyala. Perintah `/setblock`
+tanpa properti `lit` menghasilkan kompor padam. Dalam mode bertahan hidup,
+pemantik dan sekop kehilangan satu poin ketahanan per pemakaian biasa.
+Bola api habis satu dan ember air menjadi ember kosong.
+
+Setiap klik memasukkan satu bahan ke slot kosong pertama dari enam slot.
+Bahan bisa diletakkan saat api padam. Progres berkurang dua tick per tick
+selama kompor padam, hingga nol. Resep 600 tick perlu 30 detik dengan
+panas tetap pada 20 tick per detik. Hasil matang keluar dari tengah kisi
+ke atas tanpa menggeser bahan lain. Tangan kosong tidak mengambil bahan.
+
+Menutup bagian tengah kisi atau membongkar kompor menjatuhkan bahan yang
+belum matang beserta nama dan komponennya. Pelat setengah blok di bagian
+atas ruang di atas kompor tidak menyentuh kisi. Pelat di bagian bawah
+menutupnya. Simulasi lokal `../Pratinjau-Kompor.html` memperagakan enam
+resep dari paket dan efek pendinginan. Untuk membuat ulang simulasi secara
+lokal, pasang Pillow lalu jalankan perintah berikut dari root repo setelah
+menyiapkan `FD_HMOD`.
+
+```powershell
+python tools/farmersdelight/stove_preview.py $env:FD_HMOD ../Pratinjau-Kompor.html
+```
 
 ### Wajan dan makanan
 
@@ -162,10 +187,29 @@ menerima panci berisi dua porsi sari apel dan komponen botol kaca. Tamu
 menempatkan panci dalam mode bertahan hidup, menambangnya, dan memungutnya
 kembali dengan jumlah porsi dan komponen wadah yang sama.
 
+EXE Windows dari [build 51695287955](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51695287955)
+pada commit `307d43db` lulus empat skenario panas dengan paket 25 Desember.
+Di dekat batu, klik dapat diteruskan ke tangan yang memegang daging tanpa
+memulai memasak. Wajan di tangan bisa memasak di dekat api unggun atau
+kompor padam. Panci di atas kompor menunggu sampai api menyala.
+
+Pada build itu, dua klien Windows di dunia uji baru lulus 15 pemeriksaan
+LAN. Tamu melihat bahan, waktu balikan, dan sisi yang sudah dibalik pada
+kedua tangan. Wajan di tangan utama menghasilkan satu steak. Untuk menguji
+wajan di tangan kedua, pemain beralih ke mode bertahan hidup saat kenyang
+agar daging di tangan utama tidak dimakan. Pembatalan mengembalikan satu
+daging mentah. Kedua klien keluar normal. Pengujian ini mendahului perubahan
+kompor enam slot.
+
+Uji logika kompor mencakup pemilihan alat, irisan bentuk blok dengan kisi,
+urutan slot setelah bahan matang, pendinginan setelah muat ulang, pembacaan
+simpanan lama dan pengembalian bahan saat tertutup. Luka akibat menginjak
+kisi, penghindaran oleh mob, asap, partikel api dan suara latar kompor masih
+perlu dicocokkan dengan JAR.
+
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
-dalam wajan dan pengembalian satu bahan setelah muat ulang. Verifikasi
-balikan dari sisi pengamat LAN dan uji mesin serta tali mod pendamping
-masih terbuka. Uji lokal dua proses belum mencakup latensi
+dalam wajan dan pengembalian satu bahan setelah muat ulang. Uji mesin dan
+tali mod pendamping masih terbuka. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
 
@@ -174,7 +218,11 @@ repo setelah menyiapkan `FD_HMOD` dan `FD_RESOURCES` seperti di bawah.
 
 ```powershell
 python tools/farmersdelight/heat_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/heat_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
+
+Dengan `--lan`, skrip membuat dua profil sementara dan menyimpan tangkapan
+dari sisi tamu di folder profil pertama. Jalankan kedua perintah bergantian.
 
 ## Menghasilkan paket dan menguji
 
@@ -185,7 +233,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261225.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

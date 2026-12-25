@@ -143,6 +143,109 @@ fn stove_and_skillet_cook_only_when_hot() {
 }
 
 #[test]
+fn stove_cooling_survives_reload_and_stops_at_zero() {
+    let mut station = Station::new("farmersdelight:stove").unwrap();
+    let result = Stack("minecraft:cooked_cod".into(), 1);
+    station
+        .interact(Some("minecraft:cod"), Some((result.clone(), 10)), || 0.0)
+        .unwrap();
+    for _ in 0..7 {
+        assert!(station.tick(true).is_none());
+    }
+    for _ in 0..2 {
+        assert!(station.tick(false).is_none());
+    }
+    let saved = serde_json::to_string(&station).unwrap();
+    let mut cooled: Station = serde_json::from_str(&saved).unwrap();
+    for _ in 0..6 {
+        assert!(cooled.tick(true).is_none());
+    }
+    assert_eq!(cooled.tick(true).unwrap().output, [result.clone()]);
+    for _ in 0..4 {
+        assert!(station.tick(false).is_none());
+    }
+    for _ in 0..9 {
+        assert!(station.tick(true).is_none());
+    }
+    assert_eq!(station.tick(true).unwrap().output, [result]);
+}
+
+#[test]
+fn stove_controls_pass_through_in_the_wrong_state() {
+    use stove::{Action::*, action};
+    for (item, shovel, water, on, off) in [
+        (
+            "minecraft:fire_charge",
+            false,
+            false,
+            None,
+            Some(FireCharge),
+        ),
+        ("minecraft:flint_and_steel", false, false, None, Some(Flint)),
+        ("minecraft:iron_shovel", true, false, Some(Shovel), None),
+        ("minecraft:water_bucket", false, false, Some(Water), None),
+        ("other:water", false, true, Some(Water), None),
+        ("minecraft:bucket", false, false, None, None),
+    ] {
+        assert_eq!(action(true, item, shovel, water), on);
+        assert_eq!(action(false, item, shovel, water), off);
+    }
+}
+
+#[test]
+fn stove_only_ejects_for_outlines_crossing_the_grilling_area() {
+    use stove::covers_grill;
+    assert!(covers_grill([0., 0., 0., 1., 0.5, 1.]));
+    assert!(covers_grill([0.4, 0., 0.4, 0.6, 1., 0.6]));
+    assert!(!covers_grill([0., 0.5, 0., 1., 1., 1.]));
+    assert!(!covers_grill([0., 0., 0., 3. / 16., 1., 1.]));
+    assert!(!covers_grill([0., 1. / 16., 0., 1., 1., 1.]));
+    assert!(!covers_grill([0., 0., 13. / 16., 1., 1., 1.]));
+}
+
+#[test]
+fn stove_preserves_slots_and_returns_named_inputs_once_when_covered() {
+    let mut s: Station = serde_json::from_str(r#"{"Stove":[{"raw":"minecraft:cod","cooked":["minecraft:cooked_cod",1],"total":600,"progress":599}]}"#).unwrap();
+    let Station::Stove(grate) = &mut s else {
+        unreachable!()
+    };
+    assert!(grate.insert(
+        "minecraft:beef",
+        Some("named".into()),
+        Stack("minecraft:cooked_beef".into(), 1),
+        600
+    ));
+    assert!(s.interact(None, None, || 0.).is_none());
+    assert_eq!(
+        s.tick(true).unwrap().output,
+        [Stack("minecraft:cooked_cod".into(), 1)]
+    );
+    let mut s: Station = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(
+        s.display(),
+        [("minecraft:air".into(), 0), ("minecraft:beef".into(), 1)]
+    );
+    let Station::Stove(grate) = &mut s else {
+        unreachable!()
+    };
+    assert!(grate.insert(
+        "minecraft:egg",
+        None,
+        Stack("farmersdelight:fried_egg".into(), 1),
+        600
+    ));
+    assert_eq!(
+        grate.drain().collect::<Vec<_>>(),
+        [
+            ("minecraft:egg".into(), None),
+            ("minecraft:beef".into(), Some("named".into()))
+        ]
+    );
+    assert!(s.empty());
+    assert!(s.tick(true).is_none());
+}
+
+#[test]
 fn light_water_and_nearby_activators_accelerate_composting() {
     assert!(!compost_advances(1, false, 12, 0.08));
     assert!(compost_advances(1, false, 13, 0.08));
