@@ -298,6 +298,11 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
+    if name == "cutting_board":
+        # Inherit SimpleWaterloggedBlock for buckets and water ticks. The JAR
+        # supplies the facing variants and the board's own shape above.
+        template = "waxed_copper_grate"
+        inherit.add("waterlogged")
     if name == "rope":
         block["collision_shapes"] = {"default": []}
     for key in state.get("variants", {}):
@@ -315,6 +320,8 @@ def declare_block(name, state):
             block["state_properties"][k] = dict(type="boolean") if boolean else dict(type="enum", values=vs)
             block["default_state"][k] = ("false" if boolean else
                                          max(vs) if k == "servings" else defaults.get(k, vs[0]))
+    if name == "cutting_board":
+        block["default_state"]["waterlogged"] = "false"
     return block
 
 

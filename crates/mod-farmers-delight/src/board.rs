@@ -47,6 +47,17 @@ impl Board {
         self.count
     }
 
+    /// CuttingBoardBlock.getAnalogOutputSignal reads the smaller of the
+    /// handler's slot limit and the stored stack's component-aware limit.
+    pub fn signal(&self, stack_limit: u32) -> i32 {
+        if self.count == 0 {
+            return 0;
+        }
+        let capacity = stack_limit.clamp(1, 64);
+        let fraction = self.count.min(capacity) as f32 / capacity as f32;
+        (fraction * 14.0).floor() as i32 + 1
+    }
+
     pub fn stored(&self) -> Option<(&str, u32, Option<&str>)> {
         (self.count > 0).then_some((&self.id, self.count, self.input.as_deref()))
     }

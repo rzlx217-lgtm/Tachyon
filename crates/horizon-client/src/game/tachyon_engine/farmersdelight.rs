@@ -1042,6 +1042,17 @@ impl super::super::GameLevel<'_> {
                 .native_state_with_property(placed, "lit", "true")
                 .unwrap_or(placed);
         }
+        if name == "cutting_board"
+            && self
+                .behaviours
+                .fluid(self.world.block(p.x, p.y, p.z))
+                .kind()
+                == horizon_world::fluid::FluidKind::Water
+        {
+            placed = self
+                .native_state_with_property(placed, "waterlogged", "true")
+                .unwrap_or(placed);
+        }
         if matches!(name, "cooking_pot" | "skillet") {
             let below = self.world.block(p.x, p.y - 1, p.z);
             if self.fd_water(p.x, p.y, p.z) {
@@ -1383,6 +1394,8 @@ impl super::super::GameLevel<'_> {
 
     pub(in crate::game) fn fd_update_shape(
         &self,
+        ticks: &mut Ticks,
+        pos: BlockPos,
         state: BlockStateId,
         d: Direction,
         neighbour: BlockStateId,
@@ -1395,6 +1408,24 @@ impl super::super::GameLevel<'_> {
             return;
         };
         match s.name.as_str() {
+            "farmersdelight:cutting_board" if d == Direction::Down => {
+                let floor = BlockPos::new(pos.x, pos.y - 1, pos.z);
+                let signals = self.behaviours.signals(self, ticks);
+                if !signals.can_support_rigid_block(floor)
+                    && !signals.can_support_center(floor, Direction::Up)
+                {
+                    // Returning air bypasses the template's normal water tick.
+                    if s.properties.get("waterlogged").is_some_and(|v| v == "true") {
+                        self.native_schedule_fluid_tick(
+                            ticks,
+                            [pos.x, pos.y, pos.z],
+                            "minecraft:water",
+                            5,
+                        );
+                    }
+                    *new = self.registry.default_state("minecraft:air");
+                }
+            }
             "farmersdelight:skillet" | "farmersdelight:cooking_pot" if d == Direction::Down => {
                 let hanging = s.properties.get("support").is_some_and(|v| v == "handle");
                 *new = self.fd_support(state, neighbour, hanging);

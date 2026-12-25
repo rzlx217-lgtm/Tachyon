@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226-burn.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226-water.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -85,6 +85,20 @@ dan nama panci meskipun tanpa Ctrl. Panci di dunia tetap utuh. Nama dari
 landasan tempa tampil sebagai judul menu dan tetap terbawa saat panci dipanen,
 termasuk panci kosong. Format lama yang menyimpan makanan di `minecraft:container` tetap
 dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
+
+### Talenan
+
+Komparator membaca 0 saat talenan kosong. Setengah tumpukan seperti
+32 daging sapi atau 8 telur menghasilkan sinyal 8. Setelah satu dari
+32 daging dipotong, sinyal turun menjadi 7. Tumpukan penuh atau satu
+kapak yang tidak bisa ditumpuk menghasilkan 15.
+
+Letakkan talenan di atas permukaan yang menopang pinggiran atau bagian
+tengahnya, misalnya batu atau pagar. Pelat bawah tidak cukup tinggi.
+Jika penyangga hilang, talenan terlepas dan isinya keluar. Talenan yang
+dipasang di sumber air menampung air itu. Aliran air tidak mengisinya
+saat dipasang. Buat ulang paket dari JAR untuk mendapatkan properti
+`waterlogged`. Paket lama hanya menyediakan arah hadap.
 
 ### Kompor
 
@@ -228,11 +242,21 @@ Uji pijakan pemain dan mob di EXE masih terbuka.
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
 dalam wajan dan pengembalian satu bahan setelah muat ulang. Talenan mencakup
 tumpukan tersisa, peluang hasil per unit dengan Fortune, kompatibilitas simpanan
-lama, dan alat ukir setelah muat ulang. Sinyal komparator talenan serta perilaku
-talenan saat terendam atau penyangganya hilang belum selesai diverifikasi. Uji mesin dan
-tali mod pendamping masih terbuka. Uji lokal dua proses belum mencakup latensi
+lama, alat ukir setelah muat ulang, sinyal komparator dan batas tumpukan.
+Uji impor memeriksa 2.546 keadaan blok, termasuk empat arah talenan basah
+dan kering. Pengujian mesin dan tali mod pendamping masih terbuka. Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
+
+Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
+paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
+keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,
+penempatan di sumber air dan hilangnya penyangga.
+
+```powershell
+python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
 
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
 repo setelah menyiapkan `FD_HMOD` dan `FD_RESOURCES` seperti di bawah.
@@ -254,7 +278,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-burn.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-water.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

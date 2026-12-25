@@ -82,6 +82,25 @@ fn cutting_board_keeps_the_remainder_and_rolls_each_unit_with_fortune() {
 }
 
 #[test]
+fn cutting_board_comparator_tracks_cuts_and_stack_limits() {
+    let mut board = board::Board::default();
+    assert_eq!(board.signal(64), 0);
+    assert_eq!(board.insert("minecraft:beef", 32, None, 64, false), 32);
+    assert_eq!(board.signal(64), 8);
+    board.cut("farmersdelight:iron_knife", 0, || 0.5).unwrap();
+    assert_eq!(board.signal(64), 7);
+    assert_eq!(board.insert("minecraft:beef", 33, None, 99, false), 33);
+    assert_eq!(board.signal(99), 15);
+
+    let mut eggs = board::Board::default();
+    eggs.insert("minecraft:egg", 8, None, 16, false);
+    assert_eq!(eggs.signal(16), 8);
+    let mut tool = board::Board::default();
+    tool.insert("minecraft:iron_axe", 1, None, 1, true);
+    assert_eq!(tool.signal(1), 15);
+}
+
+#[test]
 fn cutting_board_carved_tool_survives_reload_and_cannot_be_processed() {
     let mut board = board::Board::default();
     assert_eq!(

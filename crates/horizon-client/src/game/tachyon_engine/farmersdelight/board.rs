@@ -5,12 +5,40 @@ use horizon_client::{
     particles::{ParticleOptions, ParticleType},
     text::Text,
 };
-use horizon_core::random::RandomSource;
+use horizon_core::{geometry::Direction, position::BlockPos, random::RandomSource};
+use horizon_world::registry::BlockStateId;
 use mod_farmers_delight::board::Board;
 
 pub(super) fn stored(board: &Board) -> Option<ItemStack> {
     let (id, count, data) = board.stored()?;
     Some(restore(id, count, data))
+}
+
+impl crate::game::GameLevel<'_> {
+    pub(in crate::game) fn fd_is_board(&self, state: BlockStateId) -> bool {
+        self.native_state_block(state) == Some("farmersdelight:cutting_board")
+    }
+
+    pub(in crate::game) fn fd_board_signal(&self, pos: BlockPos) -> i32 {
+        let dim = self.dimension.key().id();
+        OWNERS
+            .with(|owners| {
+                let owners = owners.try_borrow().ok()?;
+                let station = owners.get(dim)?.kitchens.get(&[pos.x, pos.y, pos.z])?;
+                let Station::Board(board) = station else {
+                    return None;
+                };
+                let stack = stored(board)?;
+                Some(board.signal(stack.max_stack_size(self.items)))
+            })
+            .unwrap_or(0)
+    }
+
+    pub(in crate::game) fn fd_board_supported(&self, pos: BlockPos) -> bool {
+        let below = self.world.block(pos.x, pos.y - 1, pos.z);
+        self.behaviours.is_face_sturdy_rigid(below, Direction::Up)
+            || self.behaviours.is_face_sturdy_center(below, Direction::Up)
+    }
 }
 
 impl Game<'_> {

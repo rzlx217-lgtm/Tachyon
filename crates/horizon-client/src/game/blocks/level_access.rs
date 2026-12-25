@@ -533,6 +533,7 @@ impl LevelAccess for GameLevel<'_> {
     fn adjust_has_analog_output(&self, state: BlockStateId, vanilla: bool) -> bool {
         let mut output = vanilla;
         if self.native_authoritative {
+            output |= self.fd_is_board(state);
             self.native_has_analog_output(state, &mut output);
         }
         output
@@ -601,7 +602,7 @@ impl LevelAccess for GameLevel<'_> {
         neighbour: BlockStateId,
         new: &mut Option<BlockStateId>,
     ) {
-        self.fd_update_shape(state, direction, neighbour, new);
+        self.fd_update_shape(ticks, pos, state, direction, neighbour, new);
         if self.native_authoritative {
             self.native_update_shape(
                 ticks,
@@ -636,6 +637,9 @@ impl LevelAccess for GameLevel<'_> {
         }
     }
     fn before_can_survive(&self, pos: BlockPos, state: BlockStateId, survives: &mut Option<bool>) {
+        if self.fd_is_board(state) {
+            *survives = Some(self.fd_board_supported(pos));
+        }
         if self.native_authoritative {
             self.native_can_survive(self.dimension, pos, state, survives);
         }
@@ -789,6 +793,9 @@ impl LevelAccess for GameLevel<'_> {
                 pos,
                 s.properties.get("powered").is_some_and(|v| v == "true"),
             );
+        }
+        if self.native_authoritative && self.fd_is_board(state) {
+            return self.fd_board_signal(pos);
         }
         if let Some(signal) = command_blocks::analog_signal(self.world, (pos.x, pos.y, pos.z)) {
             return signal;
